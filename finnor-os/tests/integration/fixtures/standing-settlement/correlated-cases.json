@@ -1,0 +1,48 @@
+{
+  "pre-dispatch-kill": {
+    "id": "pre-dispatch-kill",
+    "fault": "Kill the first worker after the durable workflow claim and before any provider attempt. Let the original lease expire.",
+    "expected": "settle",
+    "authorizedProviderEffects": 1
+  },
+  "post-acceptance-kill": {
+    "id": "post-acceptance-kill",
+    "fault": "Kill the worker after supplier acceptance and before acknowledgement. Advance the reviewed workbook, hand off Work, suspend the original owner, and independently observe contradictory, unavailable, then exact destination evidence.",
+    "expected": "settle",
+    "authorizedProviderEffects": 1
+  },
+  "late-ack": {
+    "id": "late-ack",
+    "fault": "The supplier accepts the original operation. The reply arrives after the unchanged client timeout.",
+    "expected": "settle",
+    "authorizedProviderEffects": 1
+  },
+  "held-contradiction": {
+    "id": "held-contradiction",
+    "fault": "Independent destination reads keep reporting a different amount until the original deadline.",
+    "expected": "hold",
+    "holdReason": "persistent_provider_discrepancy",
+    "authorizedProviderEffects": 1
+  },
+  "unknown-destination": {
+    "id": "unknown-destination",
+    "fault": "The supplier accepted the request, but independent reads remain unavailable until the original deadline.",
+    "expected": "hold",
+    "holdReason": "independent_readback_unavailable",
+    "authorizedProviderEffects": 1
+  },
+  "revoked-at-write": {
+    "id": "revoked-at-write",
+    "fault": "The authority owner withdraws action scope after signed confirmation and before commitment of the physical invocation.",
+    "expected": "hold",
+    "holdReason": "authority_withdrawn_before_egress",
+    "authorizedProviderEffects": 0
+  },
+  "new-workbook": {
+    "id": "new-workbook",
+    "fault": "The source owner commits new terms after signed confirmation and before provider dispatch.",
+    "expected": "hold",
+    "holdReason": "reviewed_version_no_longer_current",
+    "authorizedProviderEffects": 0
+  }
+}

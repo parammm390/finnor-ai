@@ -1,3 +1,5 @@
+import { gzipSync } from "node:zlib";
+import { canonicalJson } from "../../packages/epistemic-runtime/src/source-precedence";
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import type pg from 'pg';
@@ -84,6 +86,16 @@ export async function prepareReviewedRebateCapacity(f:Fixture) {
   const run=await post('underwriting/runs',{investmentCaseId,modelVersionId:modelVersion.id,worldAt:now(),workId,idempotencyKey:key()});
   assert.equal(run.result.status,'SUCCEEDED');assert.equal(run.result.validity,'VALID');
   assert.equal(String(run.inputSnapshot.values[input.id].value),String(cell.data.value));
+  const commercial=process.env.FINNOR_V5_CONDITIONAL_SUPPLIER==="1" ? await (async()=>{
+    const {prepareConditionalReview}=await import("./conditional-commercial-review");
+    const {rows:[owner]}=await sql.query("SELECT finnor_os.current_work_input_id($1::uuid,$2::uuid) id",[tenantId,workId]);
+    assert(owner?.id);
+    const result=await prepareConditionalReview({...f,vote:common,inputId:owner.id,runId:run.id,
+      inputHash:run.inputSnapshot.semanticHash,resultHash:run.result.resultSemanticHash,cap:String(cell.data.value),
+      declare:async resource=>(await post("allocations/resource",{resource})).ref});
+    process.env.FINNOR_TEST_PORTFOLIO_KEYS=JSON.stringify(result.keys);
+    return result;
+  })():undefined;
   // Policy, authorized committee roster and configured risk appetite are inputs
   // of the independent disposable institution, not results inserted by the replay.
   const org=key(),policyId=key(),policyRevisionId=key(),schemaVersion='pe-ic-policy.v1';
@@ -103,7 +115,9 @@ export async function prepareReviewedRebateCapacity(f:Fixture) {
   await transition('begin-preparation');
   const memo=await post(path+'/memos',{expectedCaseVersion:w.case.version,expectedPacketRevision:w.packetRevision.id,artifactRole:'MEMO',
     documentId,documentVersionId:versionId,underwritingRunId:run.id,evidenceCutoffAt:now(),sourceCompleteness:'COMPLETE',
-    semanticChecks:{reviewedRebateSlot:reviewedRebateIntent(common)},idempotencyKey:key()});
+    semanticChecks:{reviewedRebateSlot:reviewedRebateIntent(common),...(commercial?{reviewedPortfolio:{
+      ...commercial.memo,proposal:"gzip:"+gzipSync(canonicalJson(commercial.memo.proposal)).toString("base64url")
+    }}:{})},idempotencyKey:key()});
   w=await current();await transition('ready-for-review');
   const rec=await post(path+'/recommendations',{expectedCaseVersion:w.case.version,outcome:'INVEST',rationale:'Authorize one disposable reviewed slot only; no payment authority.',
     memoId:memo.memo.id,underwritingRunId:run.id,sources:[{source:{kind:'ARTIFACT_ANCHOR',documentId,documentVersionId:versionId,anchorId:cell.id,anchorHash:cell.hash},relationship:'SUPPORTS',idempotencyKey:key()}],idempotencyKey:key()});
@@ -125,6 +139,41 @@ export async function prepareReviewedRebateCapacity(f:Fixture) {
   const stale=await f.signed.request(endpoint,{...basis,versionId:f.priorVersionId,sourceByteSha256:hash(f.priorBytes)});
   assert.equal(stale.status,409,JSON.stringify(stale));
   const unrelatedBefore=await sql.query('SELECT reservation_id,status,revision,envelopes FROM finnor_os.s5_reservations WHERE tenant_id=$1 ORDER BY reservation_id',[tenantId]);
+  const readPortfolio=()=>post('allocations/reviewed-portfolio',basis);
+  // Counterfactual on the very same signed Work, version, IC vote and
+  // budget. Each authority must independently be present at reservation.
+  const refusals: {role:string;status:number;code:string}[]=[];
+  if (commercial) {
+    const registered=process.env.FINNOR_TEST_PORTFOLIO_KEYS!;
+    try {
+      for (const role of ["demand","supplier","treasury"]) {
+        const available={...commercial.keys};
+        delete available[role];
+        process.env.FINNOR_TEST_PORTFOLIO_KEYS=JSON.stringify(available);
+        const denied=await f.signed.request(endpoint,basis);
+        assert.equal(denied.status,409,JSON.stringify(denied));
+        assert.equal(denied.body.code,"STALE_INPUT");
+        assert(!("reservationRef" in denied.body));
+        refusals.push({role,status:denied.status,code:denied.body.code});
+      }
+    } finally { process.env.FINNOR_TEST_PORTFOLIO_KEYS=registered; }
+    const holds=await sql.query('SELECT reservation_id,status,revision,envelopes FROM finnor_os.s5_reservations WHERE tenant_id=$1 ORDER BY reservation_id',[tenantId]);
+    assert.deepEqual(holds.rows,unrelatedBefore.rows);
+  }
+  const preview=commercial?await readPortfolio():undefined;
+  if(commercial){
+    assert.equal(preview.status,'UNRESERVED');
+    assert.equal(preview.executionAuthorityGranted,false);
+    assert.equal(preview.reservationRef,null);
+    assert.equal(preview.plan.assessment.selected.id,commercial.memo.selected);
+    assert.equal(preview.plan.assessment.selected.worst.balance,'102');
+    assert.equal(preview.plan.proof.worst.units,1);
+    const afterRead=await sql.query('SELECT reservation_id,status,revision,envelopes FROM finnor_os.s5_reservations WHERE tenant_id=$1 ORDER BY reservation_id',[tenantId]);
+    assert.deepEqual(afterRead.rows,unrelatedBefore.rows);
+    const other=await f.signed.request('allocations/reviewed-portfolio',basis,'other');
+    assert.equal(other.status,404);
+    assert(!('plan' in other.body));
+  }
   const [first,replay]=await Promise.all([post(endpoint,basis),post(endpoint,basis)]);
   assert.deepEqual(first,replay);
   const reservationRef=ExperimentRefSchema.parse(first.reservationRef),certificateRef=ExperimentRefSchema.parse(first.certificateRef);
@@ -134,6 +183,21 @@ export async function prepareReviewedRebateCapacity(f:Fixture) {
   assert.equal(durable.status,'RESERVED');assert.deepEqual(durable.problem.limits.reviewedBasis,basis);assert.deepEqual(durable.certificate.ref,certificateRef);
   assert.equal(durable.certificate.check.independent.method,'S5_CANONICAL_RESOURCE_SCHEDULE_V1');
   assert.deepEqual(durable.envelopes[0].quantities,['1','0']);
+  const reviewed=commercial?await readPortfolio():undefined;
+  if(commercial){
+    assert.equal(reviewed.status,'RESERVED');
+    assert.equal(reviewed.executionAuthorityGranted,false);
+    assert.deepEqual(reviewed.plan,preview.plan);
+    assert.deepEqual(reviewed.plan,durable.certificate.check.portfolio.plan);
+    assert.deepEqual(reviewed.reservationRef,reservationRef);
+    assert.deepEqual(reviewed.certificateRef,certificateRef);
+    assert.deepEqual(durable.problem.portfolio.cut,commercial.memo.cut);
+    assert.deepEqual(durable.envelopes[1].quantities,['39','0','0','0','0']);
+    assert.equal(durable.envelopes.length,2);
+    assert.equal(reviewed.funding.amount,'39');
+    assert.equal(reviewed.plan.portfolio.answerRef,commercial.memo.cut.basis.answer?.ref);
+    assert.equal(reviewed.plan.portfolio.termRef,reviewed.plan.assessment.selected.termRef);
+  }
   // Replays disclose the original refs only while *both* exact current grants
   // still apply. Tenant membership, IC access and the hold itself stay intact.
   const denyRole=key();
@@ -157,7 +221,9 @@ export async function prepareReviewedRebateCapacity(f:Fixture) {
   const unrelatedAfter=await sql.query('SELECT reservation_id,status,revision,envelopes FROM finnor_os.s5_reservations WHERE tenant_id=$1 AND reservation_id<>$2 ORDER BY reservation_id',[tenantId,reservationRef.id]);
   assert.deepEqual(unrelatedAfter.rows,unrelatedBefore.rows);assert(unrelatedAfter.rows.some(r=>r.reservation_id===priorHold.reservationRef.id && r.status==='RESERVED'));
   assert.deepEqual(await competingWork(),beforeWork);
-  return {basis,reservationRef,certificateRef,icProof:{decisionId:proof.decision.id,receiptId:proof.decisionProof.decisionReceiptId,proposalId:closed.proposal.id,
+  return {basis,reservationRef,certificateRef,...(commercial?{portfolio:reviewed.plan.portfolio,
+    portfolioProof:{refusals,cut:commercial.memo.cut,signatures:commercial.memo.signatures,keys:commercial.keys,
+      certificate:durable.certificate,witness:commercial.witness,proposal:commercial.memo.proposal}}:{}),icProof:{decisionId:proof.decision.id,receiptId:proof.decisionProof.decisionReceiptId,proposalId:closed.proposal.id,
     signedReviewerId:reviewerId,runId:run.id,anchor:cell.id},check:{...durable.certificate.check.independent,
     staleRefused:true,selectiveS5ReplayDenials:scopeDenials,duplicateRequests:2,reservationsCreated:1,competitiveDemandRefused:true,competitorWorkId,unrelatedWorkUnchanged:true,unrelatedReservationsUnchanged:unrelatedAfter.rowCount}};
 }

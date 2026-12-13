@@ -13,7 +13,7 @@
 import { withTenant, domainActions, businessEffects, decisionReceipts, actionLog, authorityApprovalRequests, authorityStates, decodeKeysetCursor, employeeRoleAssignments, employeeVisibleWork, encodeKeysetCursor, exactInstant, InvalidKeysetCursorError, olderThan, works, type KeysetPosition } from "@finnor/db";
 import { inArray, desc, asc, eq, and, exists, notExists, notInArray, or, sql } from "drizzle-orm";
 import { requireContext, errorResponse } from "../../../../lib/auth";
-import { requestEmployee, workScopedApprovalActions } from "../../../../lib/work-access";
+import { assertCurrentWorkPage, requestEmployee, workScopedApprovalActions } from "../../../../lib/work-access";
 import { extractPredicted } from "../../../../lib/predicted-outcome";
 import { canExerciseAuthorityBatch, eligibleApproversForActions } from "@finnor/authority";
 import type { AuthorityResource, BusinessEffectSet } from "@finnor/shared-types";
@@ -212,6 +212,7 @@ export async function GET(req: Request): Promise<Response> {
       if (!current) return Response.json({ error: "Approval authority changed. Refresh the approval queue.", code: "APPROVAL_AUTHORITY_CHANGED" },
         { status: 409, headers: { "cache-control": "private, no-store" } });
     }
+    if (ctx.deliverySession || ctx.authorityRevision !== undefined) await assertCurrentWorkPage(ctx, scopedWorkIds);
     return Response.json({
       actions,
       page: {

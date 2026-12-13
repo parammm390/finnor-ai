@@ -15,6 +15,13 @@ const canonical = value => JSON.stringify(value, (_, node) =>
     ? Object.fromEntries(Object.entries(node).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
     : node);
 const cases = [
+  ["an unreported second invocation exists", d => {
+    const rows = settlement(d).providerAttempts;
+    rows.push({...rows[0], invocation_id:crypto.randomUUID()});
+  }, /one durable attempt/],
+  ["dispatch evidence is missing", d => { settlement(d).providerAttempts[0].request_may_have_left_at = null; }, /dispatch marker/],
+  ["the signed invocation was replaced", d => { settlement(d).signedRead.commitment.attempts[0].invocationId = crypto.randomUUID(); }, /invocation identity/],
+  ["settlement is from a dirty tree", d => { settlement(d).sourceCut.workingPatchSha256 = "0".repeat(64); }, /source cut/],
   ["signed Work rejected the read", d => { settlement(d).signedRead.httpStatus = 403; }, /Signed Work HTTP status/],
   ["provider returned the wrong posting date", d => { okGet(d).body.creditPostedOn = "2025-07-01"; }, /Destination GET does not match/],
   ["provider returned different reviewed terms", d => { okGet(d).body.costMinor = "1001"; }, /Destination GET does not match/],

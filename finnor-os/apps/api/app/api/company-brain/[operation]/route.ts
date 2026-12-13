@@ -396,7 +396,13 @@ async function dispatchPost(req:Request,route:{operation:string}, onPrepared?: (
       }
       case "canvas-cut": {
         const input = z.object({ root: RootSchema.nullable(), workId: UuidSchema.nullable(), icCaseId: UuidSchema.nullable(), icAsOf: z.union([TimestampSchema, z.literal(false)]).nullable().optional() }).strict().parse(body);
-        return Response.json(await readCanvasCut(ctx, input, req.signal), { headers: { "cache-control": "private, no-store" } });
+        return Response.json(await readCanvasCut(ctx, input, req.signal, {
+          workVoteFence: true,
+          commercialReview: async (auth, workId, signal) => {
+            const { readCommercialReview } = await import("../../../../../../packages/orchestration/src/commercial-review");
+            return readCommercialReview(auth, workId, signal);
+          },
+        }), { headers: { "cache-control": "private, no-store" } });
       }
       case "projection": {
         const input = RootedSchema.parse(body);

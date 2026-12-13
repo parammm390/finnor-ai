@@ -50,6 +50,8 @@ function decisionBasis(underwriting: (UnderwritingWorkspace & { exactPin?: Run }
   const memo = ic.artifacts.memo
   const canInspectMemo = Boolean(ic.case.currentMemoId && ic.memo?.id === ic.case.currentMemoId && typeof memo?.documentId === "string" && typeof memo.documentVersionId === "string")
   if (!ic.underwriting?.eligibleUnderPinnedPolicy) return { ...observed, state: "blocked", reason: "The pinned run is not eligible under the committee’s pinned policy.", nextAction: canInspectMemo ? "inspect_memo" : null }
+  if (!intent && (ic.canvasEvidence?.historical || (ic.case.state === "VOTING" && ic.packetRevision?.openedRevisionId && ic.packetRevision.id !== ic.packetRevision.openedRevisionId)))
+    return { ...observed, state: "historical", reason: "The reviewed packet changed. Previous votes remain on their original basis." }
   const canReviewVote = !intent && ic.case.state === "VOTING" && Boolean(icVoteBasis(ic).basis)
   return { ...observed, state: intent ? "historical" : "current", reason: null, nextAction: canReviewVote ? "review_vote" : canInspectMemo ? "inspect_memo" : null }
 }

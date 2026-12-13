@@ -6,6 +6,7 @@ import { centropyGet, centropyPost } from "../lib/api"
 import { onBusinessInvalidation } from "../lib/business-invalidation"
 import { usePrivateRequestScope } from "../lib/use-private-request-scope"
 import { userMessage } from "../lib/user-message"
+import type { CanvasWorkRefresh } from "./canvas-work-refresh"
 
 const terms = z.object({ revision: z.number().int().positive(), deliverable: z.string(),
   compensation: z.object({ value: z.string(), unit: z.string() }), subdelegation: z.boolean(), expiresAt: z.string() })
@@ -50,7 +51,7 @@ const date = (value: string) => new Date(value).toLocaleString()
 
 /** No resolved response is cached. Rendered terms and mutation inputs belong to
  * one exact authenticated scope and are withdrawn before every new read. */
-export function WorkforceExecutionPanel({ workId, participant = false }: { workId: string; participant?: boolean }) {
+export function WorkforceExecutionPanel({ workId, participant = false, workRefresh }: { workId: string; participant?: boolean; workRefresh?: CanvasWorkRefresh }) {
   const { key, allowed, isCurrent, invalidate } = usePrivateRequestScope("workforce:" + workId,
     participant ? "WORKFORCE_PARTICIPANT" : "OWNER")
   const [metadata, setMetadata] = useState<Scoped<Listing> | null>(null)
@@ -60,6 +61,7 @@ export function WorkforceExecutionPanel({ workId, participant = false }: { workI
   const [input, setInput] = useState<Scoped<string> | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [reading, setReading] = useState<string | null>(null)
+  const waiting = useRef(false)
   const generation = useRef(0)
   const inFlight = useRef<{ key: string; serial: number } | null>(null)
   const head = useRef<{ key: string; id: string; revision: number } | null>(null)
@@ -71,6 +73,7 @@ export function WorkforceExecutionPanel({ workId, participant = false }: { workI
   const working = busy === key
 
   const refresh = useCallback(async () => {
+    if (waiting.current) return
     if (inFlight.current?.key === key && inFlight.current.serial === generation.current) return
     const scope = key, serial = ++generation.current
     const current = () => isCurrent(scope) && serial === generation.current
@@ -108,19 +111,37 @@ export function WorkforceExecutionPanel({ workId, participant = false }: { workI
     return () => { generation.current += 1 }
   }, [refresh])
   useEffect(() => {
-    const withdraw = () => { generation.current += 1; setRead(null); setMetadata(null); setInput(null); invalidate() }
+    const retire = () => {
+      generation.current += 1
+      setRead(null); setMetadata(null); setInput(null); setMessage(null)
+      invalidate()
+    }
+    const withdraw = () => {
+      workRefresh?.cancel(withdraw)
+      waiting.current = false
+      retire()
+    }
     const changedVisibility = () => withdraw()
     window.addEventListener("offline", withdraw)
     window.addEventListener("online", withdraw)
     document.addEventListener("visibilitychange", changedVisibility)
     const unsubscribe = onBusinessInvalidation(signal => {
-      if (signal.tags.some(tag => ["work", "workforce", "agents", "authority", "source"].includes(tag))) withdraw()
+      if (signal.source !== "resync" && !signal.tags.some(tag => ["work", "workforce", "agents", "authority", "source", "connections", "workspace"].includes(tag))) return
+      if (!workRefresh?.defer(signal, withdraw)) return withdraw()
+      // Close the scope now, including any outstanding read or click.
+      // Only the next listing request may wait for the Canvas read.
+      if (!waiting.current) {
+        waiting.current = true
+        retire()
+      }
     })
     return () => {
+      workRefresh?.cancel(withdraw)
+      waiting.current = false
       window.removeEventListener("offline", withdraw); window.removeEventListener("online", withdraw)
       document.removeEventListener("visibilitychange", changedVisibility); unsubscribe()
     }
-  }, [invalidate])
+  }, [invalidate, workRefresh])
   useEffect(() => {
     if (!allowed || working || reading === key) return
     const timer = window.setTimeout(() => void refresh(), visible?.status === "CLOSED" ? 15000 : 3000)
@@ -128,7 +149,7 @@ export function WorkforceExecutionPanel({ workId, participant = false }: { workI
   }, [allowed, key, reading, refresh, visible, working])
 
   async function mutate(operation: Mutation, body: unknown) {
-    if (working || !isCurrent(key)) return
+    if (waiting.current || working || !isCurrent(key)) return
     const scope = key
     generation.current += 1; setRead(null); setMetadata(null); setBusy(scope); setMessage(null)
     try {

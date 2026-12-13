@@ -1,0 +1,143 @@
+// A real bearer and PostgreSQL transaction at both ends of a delayed response.
+import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
+import pg from "pg";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { ownedHttp } from "../../scripts/v5/owned-http.mts";
+import { GET as readWork } from "../../apps/api/app/api/works/[id]/route";
+import { GET as readList } from "../../apps/api/app/api/me/desk/route";
+import { GET as readChanges } from "../../apps/api/app/api/operational-deltas/route";
+import { GET as readPending } from "../../apps/api/app/api/actions/pending/route";
+import * as desk from "../../apps/api/lib/employee-desk";
+import * as authority from "@finnor/authority";
+import { closePool } from "@finnor/db";
+
+describe.skipIf(!process.env.DATABASE_URL)("signed Work delivery at the last owner cut", () => {
+  const admin = new pg.Client({ connectionString: process.env.ADMIN_DATABASE_URL ?? process.env.DATABASE_URL });
+  let http: Awaited<ReturnType<typeof ownedHttp>>;
+  const tenant = randomUUID(), successor = randomUUID(), peer = randomUUID();
+  const originalDesk = desk.readEmployeeDesk;
+
+  async function user(id: string) {
+    await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role) VALUES($1,$2,$3,'participant')",
+      [id, tenant, id + "@example.test"]);
+  }
+  async function offer(owner: string) {
+    const id = randomUUID();
+    await admin.query(`INSERT INTO finnor_os.works(id,tenant_id,initial_channel,initial_instruction,created_by,current_owner_id)
+      VALUES($1,$2,'console',$3,$4,$5)`, [id, tenant, "Restricted " + id, successor, owner]);
+    return id;
+  }
+  const transfer = (id: string) => admin.query("UPDATE finnor_os.works SET current_owner_id=created_by WHERE id=$1",[id]);
+  async function request(principal: string, path: string) {
+    return new Request(http.origin + "/api/" + path, { headers: { authorization: "Bearer " + await http.issue(principal) } });
+  }
+  async function get(principal: string, id: string) {
+    return readWork(await request(principal, "works/" + id + "?view=desk"), { params: Promise.resolve({ id }) });
+  }
+  beforeAll(async () => {
+    await admin.connect();
+    await admin.query("INSERT INTO finnor_os.tenants(id,name) VALUES($1,'Delivery fixture')", [tenant]);
+    await user(successor);
+    await user(peer);
+    for (const key of ["AUTH_DEV_BYPASS","SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","RATE_LIMIT_PER_MINUTE","RATE_LIMIT_IP_PER_MINUTE"]) {
+      vi.stubEnv(key, process.env[key]);
+    }
+    vi.stubEnv("FINNOR_AUTH_PROVIDER","supabase");
+    http = await ownedHttp(resolve(import.meta.dirname,"../../.."),admin);
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+  afterAll(async () => { await http?.close(); await admin.end(); await closePool(); vi.unstubAllEnvs(); });
+
+  for (const change of ["reassigned", "ended", "reassigned and returned", "changed input"] as const) {
+    it("discards the assembled Desk when " + change, async () => {
+      const actor = randomUUID();
+      await user(actor);
+      const id = await offer(actor), other = await offer(peer);
+      expect((await get(actor,id)).status).toBe(200);
+      vi.spyOn(desk,"readEmployeeDesk").mockImplementationOnce(async (...args) => {
+        const rows = await originalDesk(...args);
+        expect(JSON.stringify(rows)).toContain("Restricted " + id);
+        if (change === "ended") {
+          const result = await http.call(actor,"live-controls",{operation:"end-delivery",input:{}});
+          expect(result.status).toBe(200);
+        } else if (change === "changed input") {
+          await admin.query("UPDATE finnor_os.works SET initial_instruction='Updated' WHERE id=$1",[id]);
+        } else {
+          await transfer(id);
+          if (change === "reassigned and returned") await admin.query("UPDATE finnor_os.works SET current_owner_id=$2 WHERE id=$1",[id,actor]);
+        }
+        return rows;
+      });
+      const response = await get(actor,id);
+      expect(response.status).toBe(change === "reassigned" ? 404 : change === "ended" ? 403 : 409);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(await response.text()).not.toContain(id);
+      expect((await get(peer,other)).status).toBe(200);
+      if (change === "reassigned") {
+        expect((await get(actor,id)).status).toBe(404);
+        const handoff = await readList(await request(successor,"me/desk"));
+        expect((await handoff.json()).works.filter((work: {id:string}) => work.id === id)).toHaveLength(1);
+      }
+      if (change === "ended") {
+        expect((await readPending(await request(actor,"actions/pending"))).status).toBe(403);
+        expect((await readChanges(await request(actor,"operational-deltas"))).status).toBe(403);
+      }
+    });
+  }
+
+  it("withdraws a pending approval and list assembled before transfer", async () => {
+    const actor = randomUUID();
+    await user(actor);
+    const id = await offer(actor);
+    await admin.query(`INSERT INTO finnor_os.domain_actions(tenant_id,work_id,action_type,payload,status)
+      VALUES($1,$2,'financing_draw','{}','pending')`,[tenant,id]);
+    const eligible = authority.eligibleApproversForActions;
+    vi.spyOn(authority,"eligibleApproversForActions").mockImplementationOnce(async (...args) => {
+      const result = await eligible(...args);
+      await transfer(id);
+      return result;
+    });
+    const pending = await readPending(await request(actor,"actions/pending"));
+    expect(pending.status).toBe(409);
+    expect(await pending.text()).not.toContain(id);
+    const next = await offer(actor);
+    vi.spyOn(desk,"readEmployeeDesk").mockImplementationOnce(async (...args) => {
+      const rows = await originalDesk(...args);
+      expect(JSON.stringify(rows)).toContain(next);
+      await transfer(next);
+      return rows;
+    });
+    const list = await readList(await request(actor,"me/desk"));
+    expect(list.status).toBe(409);
+    expect(await list.text()).not.toContain(next);
+    expect(await (await readPending(await request(actor,"actions/pending"))).text()).not.toContain(id);
+  });
+
+  it("filters a private prefix while advancing an employee's retained recovery cursor", async () => {
+    const actor = randomUUID();
+    await user(actor);
+    async function page(principal: string, cursor?: string) {
+      const query = cursor ? "?limit=1&cursor=" + encodeURIComponent(cursor) : "";
+      const response = await readChanges(await request(principal,"operational-deltas" + query));
+      expect(response.status).toBe(200);
+      return response.json();
+    }
+    const before = await page(actor);
+    const old = await offer(actor);
+    await transfer(old);
+    const keep = await offer(actor);
+    let cursor = before.cursor;
+    let own = false;
+    for (let turn = 0; turn < 10; turn++) {
+      const next = await page(actor,cursor);
+      expect(JSON.stringify(next)).not.toContain(old);
+      if (JSON.stringify(next).includes(keep)) own = true;
+      if (!next.hasMore) break;
+      expect(next.cursor).not.toBe(cursor);
+      cursor = next.cursor;
+    }
+    expect(own).toBe(true);
+    expect(JSON.stringify(await page(successor,before.cursor))).toContain(old);
+  });
+});

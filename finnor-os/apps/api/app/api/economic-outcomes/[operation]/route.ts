@@ -1,5 +1,5 @@
 import { fieldProgrammeRegistration, fieldProgrammeRead, registerFieldProgramme, readFieldProgramme } from '../../../../../../packages/private-equity/src/enterprise-field-programme';
-import { readEnterpriseSupplierCreditPosting } from '../../../../../../packages/private-equity/src/enterprise-supplier-credit-posting';
+import { readEnterpriseSupplierCreditPosting, readSupplierEconomicHistory } from '../../../../../../packages/private-equity/src/enterprise-supplier-credit-posting';
 import { registerEnterpriseEconomicAssignmentProtocol, assignEnterpriseEconomicProgramme } from '../../../../../../packages/private-equity/src/enterprise-economic-assignments';
 import { reconcileEnterpriseEconomicAggregate, readEnterpriseEconomicLearningAssessment } from '../../../../../../packages/private-equity/src/enterprise-economic-consumers';
 import { z } from 'zod';
@@ -61,11 +61,12 @@ export async function POST(req: Request, { params }: {
             }
             case 'read': {
                 const v = z.union([
-                    z.object({ id: text, projection: z.literal('supplier-credit-posting'), workId: z.string().uuid(), effectId: z.string().uuid() }).strict(),
+                    z.object({ id: text, projection: z.enum(['supplier-credit-posting','supplier-economic-history']), workId: z.string().uuid(), effectId: z.string().uuid() }).strict(),
                     z.object({ id: text, projection: z.literal('field-test-value') }).strict(),
                     z.object({ id: text, protectedReadback: z.boolean().optional() }).strict(),
                 ]).parse(body);
-                if ('workId' in v) return reply(await readEnterpriseSupplierCreditPosting(ctx, v));
+                if ('workId' in v) return reply(v.projection === 'supplier-economic-history'
+                    ? await readSupplierEconomicHistory(ctx, v) : await readEnterpriseSupplierCreditPosting(ctx, v));
                 return reply('projection' in v ? await readEnterpriseFieldTestValue(ctx, v.id) : await readEnterpriseEconomicRecord(ctx, v));
             }
             case 'history': return reply(await readEnterpriseEconomicHistory(ctx, z.object({ estimandId: text, knowledgeAt: z.string().datetime({ offset: true }).optional() }).strict().parse(body)));

@@ -1,3 +1,4 @@
+import { assertCurrentWorkPage } from "../../../lib/work-access";
 import { employeeVisibleWork, works, withTenant, workLifecycleOutcome } from "@finnor/db";
 import { and, desc, eq, notInArray } from "drizzle-orm";
 import { errorResponse, requireContext } from "../../../lib/auth";
@@ -24,6 +25,7 @@ export async function GET(req: Request): Promise<Response> {
       ))
       .orderBy(desc(works.updatedAt))
       .limit(100), actorId);
+    await assertCurrentWorkPage(ctx, rows.map(({ work }) => work.id));
     return Response.json({ works: rows.map(({ work }) => ({ ...work, finalOutcome: workLifecycleOutcome(work.finalOutcome) })) },
       { headers: { "cache-control": "private, no-store" } });
   } catch (err) {

@@ -17,6 +17,7 @@ import {
   renewComputeControlLease,
   renewComputeResourceLeases,
   withGovernedProviderInvocation,
+  withGovernedModelInvocation,
 } from "@finnor/db";
 import { readComputePressureSignals } from "../../apps/api/lib/backpressure";
 import { JobQueue } from "../../apps/worker/src/queue";
@@ -24,6 +25,7 @@ import { startHeartbeat, WORKER_HEARTBEAT_ID } from "../../apps/worker/src/heart
 import { migrate } from "../../packages/db/migrate";
 import { assertDisposableDatabaseTarget } from "../../packages/db/production-target-guard";
 import { seed, SEED_TENANT_ID } from "../../packages/db/seed";
+import { releaseBudget, reserveBudget } from "../../packages/tools/src/provider-budget";
 import { resolveProvider } from "@finnor/tools";
 
 const DB_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@127.0.0.1:5432/finnor";
@@ -512,6 +514,28 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
     expect(first.rows).toEqual([{ idempotency_key: high }]);
   });
 
+  it("advances an accepted workflow before equal-priority planning while honoring aged Work", async () => {
+    const worker = new JobQueue(`scope3:INTERACTIVE:${randomUUID()}`, 3, "INTERACTIVE");
+    const order: unknown[] = [];
+    worker.register("run_objective_iteration", async payload => { order.push(payload.qualification); },
+      PRODUCTION_JOB_CONTRACTS.run_objective_iteration);
+    worker.register("run_workflow_step_v2", async payload => { order.push(payload.qualification); },
+      PRODUCTION_JOB_CONTRACTS.run_workflow_step_v2);
+    for (const qualification of ["aged", "fresh"]) {
+      await worker.enqueue("run_objective_iteration", { tenantId: SEED_TENANT_ID, qualification },
+        `scope3:${qualification}`, "interactive", 100);
+    }
+    await worker.enqueue("run_workflow_step_v2", { tenantId: SEED_TENANT_ID, qualification: "workflow" },
+      "scope3:workflow", "interactive", 100, 2);
+    await getPool().query(
+      `UPDATE jobs SET run_at=now()-interval '1 second' WHERE idempotency_key='scope3:fresh'`);
+    await getPool().query(
+      `UPDATE jobs SET run_at=now()-($1::int+1)*interval '1 second' WHERE idempotency_key='scope3:aged'`,
+      [worker.priorityAgingSeconds]);
+    for (let claim = 0; claim < 3; claim++) expect(await worker.tick()).toBe(true);
+    expect(order).toEqual(["aged", "workflow", "fresh"]);
+  });
+
   it("keeps global jobs in an explicit fair bucket independent of tenant backlog", async () => {
     const tenantProducer = queueFor("BACKGROUND");
     for (let i = 0; i < 20; i += 1) {
@@ -708,6 +732,159 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
     }
+  });
+
+  it("rotates a waiting peer past a fresh priority flood before the class aging timer", async () => {
+    const producer = queueFor("BACKGROUND");
+    for (let i = 0; i < 8; i++) {
+      await producer.enqueue("learning_digest", { tenantId: SEED_TENANT_ID }, "scope3:hot-" + i, "batch", 100);
+    }
+    await producer.enqueue("learning_digest", { tenantId: OTHER_TENANT_ID }, "scope3:small", "batch", 0);
+    await getPool().query("UPDATE jobs SET run_at=now()-interval '1 second' WHERE idempotency_key LIKE 'scope3:%'");
+    await getPool().query("UPDATE compute_tenant_claim_state SET last_claimed_at=NULL WHERE workload_class='BACKGROUND'");
+    for (let i = 0; i < 2; i++) expect(await producer.tick()).toBe(true);
+    const { rows } = await getPool().query("SELECT status FROM jobs WHERE idempotency_key='scope3:small'");
+    expect(rows).toEqual([{ status: "completed" }]);
+  });
+
+  it("protects an observation within four tenant grants and still drains aged planning", async () => {
+    const order: string[] = [];
+    const queue = new JobQueue("scope3:protected", 3, "INTERACTIVE");
+    for (const type of ["observe_external_effect", "run_objective_iteration"] as const) {
+      queue.register(type, async () => { order.push(type); }, PRODUCTION_JOB_CONTRACTS[type]);
+    }
+    for (let i = 0; i < 6; i++) {
+      await queue.enqueue("run_objective_iteration", { tenantId: SEED_TENANT_ID }, "scope3:plan-" + i, "interactive", 100);
+    }
+    await getPool().query("UPDATE jobs SET run_at=now()-interval '1 hour' WHERE idempotency_key LIKE 'scope3:plan-%'");
+    await queue.enqueue("observe_external_effect", { tenantId: SEED_TENANT_ID }, "scope3:observe", "interactive", 0);
+    for (let i = 0; i < 4; i++) expect(await queue.tick()).toBe(true);
+    expect(order.filter(type => type === "observe_external_effect")).toHaveLength(1);
+    expect(order.filter(type => type === "run_objective_iteration")).toHaveLength(3);
+  });
+
+  it("skips incompatible protection and aged deliveries without consuming their attempts", async () => {
+    const seen: string[] = [];
+    const consumer = new JobQueue("scope3:filter", 3, "INTERACTIVE");
+    for (const type of ["observe_external_effect", "process_instruction"] as const) {
+      consumer.register(type, async payload => { seen.push(String(payload.label)); }, PRODUCTION_JOB_CONTRACTS[type]);
+    }
+    for (const type of ["observe_external_effect", "process_instruction"] as const) {
+      await consumer.enqueue(type, { tenantId: SEED_TENANT_ID, label: type }, "scope3:future-version-" + type, "interactive", 100);
+    }
+    await getPool().query(`UPDATE jobs SET run_at=now()-interval '1 hour',protocol_version=999
+      WHERE idempotency_key LIKE 'scope3:future-version-%'`);
+    await getPool().query(`UPDATE compute_tenant_claim_state SET claim_count=3
+      WHERE tenant_key=$1 AND workload_class='INTERACTIVE'`, [SEED_TENANT_ID]);
+    await consumer.enqueue("process_instruction", { tenantId: SEED_TENANT_ID, label: "ready" }, "scope3:ready", "interactive", 0);
+    expect(await consumer.tick()).toBe(true);
+    expect(await consumer.tick()).toBe(false);
+    expect(seen).toEqual(["ready"]);
+    const untouched = await getPool().query(`SELECT count(*)::int AS n FROM jobs
+      WHERE idempotency_key LIKE 'scope3:future-version-%' AND status='queued' AND attempts=0`);
+    expect(untouched.rows).toEqual([{ n: 2 }]);
+  });
+
+  it("rechecks the durable queue on a new poll even when no notification arrived", async () => {
+    const consumer = queueFor("INTERACTIVE");
+    expect(await consumer.tick()).toBe(false);
+    await enqueue("process_instruction", SEED_TENANT_ID);
+    expect(await consumer.tick()).toBe(true);
+  });
+
+  it("serializes competing multi-resource grants and never spends a fence twice", async () => {
+    const keys = ["scope3:one", "scope3:two"];
+    await getPool().query(`INSERT INTO compute_resource_policies(resource_key,capacity,per_tenant_capacity,source)
+      SELECT k,1,1,'disposable' FROM unnest($1::text[]) k`, [keys]);
+    const results = await Promise.allSettled(Array.from({ length: 12 }, (_, i) => acquireComputeResourceLeases({
+      resourceKeys: i%2 ? [...keys].reverse() : keys, requiredResourceKeys: keys,
+      ownerId: "scope3:race-" + i, tenantId: i%2 ? SEED_TENANT_ID : OTHER_TENANT_ID, workloadClass: "INTERACTIVE",
+    })));
+    const winners = results.flatMap(row => row.status === "fulfilled" ? [row.value] : []);
+    expect(winners).toHaveLength(1);
+    for (const row of results) if (row.status === "rejected") expect(row.reason).toBeInstanceOf(ComputeCapacityUnavailableError);
+    const first = winners[0]!;
+    expect(first.map(lease => lease.resourceKey)).toEqual(keys);
+    await releaseComputeResourceLeases(first, "fixture");
+    const next = await acquireComputeResourceLeases({ resourceKeys: keys, requiredResourceKeys: keys,
+      ownerId: "scope3:successor", tenantId: OTHER_TENANT_ID, workloadClass: "INTERACTIVE" });
+    expect(next.map(lease => lease.fence)).toEqual([2, 2]);
+    expect(await renewComputeResourceLeases(first)).toBe(false);
+    await releaseComputeResourceLeases(first, "stale");
+    expect(await renewComputeResourceLeases(next)).toBe(true);
+    await releaseComputeResourceLeases(next, "fixture");
+  });
+
+  it("cannot publish a retry from an expired physical delivery, even before takeover", async () => {
+    await enqueue("process_instruction", SEED_TENANT_ID);
+    const queue = queueFor("INTERACTIVE", async () => {
+      await getPool().query(`UPDATE jobs SET lease_expires_at=clock_timestamp()-interval '1 second'
+        WHERE idempotency_key LIKE 'scope3:%' AND status='running'`);
+      throw new ComputeCapacityUnavailableError("model:global");
+    });
+    await queue.tick();
+    expect(await queue.recoverExpiredRunningJobs()).toBe(1);
+    const { rows } = await getPool().query(`SELECT j.status,j.attempts,j.capacity_defer_count,d.outcome
+      FROM jobs j JOIN job_delivery_attempts d ON j.id=d.job_id WHERE j.idempotency_key LIKE 'scope3:%'`);
+    expect(rows).toEqual([{ status: "queued", attempts: 1, capacity_defer_count: 0, outcome: "lease_lost" }]);
+  });
+
+  it("accounts for occupied units and rolls back the entire policy set on refusal", async () => {
+    const keys = ["scope3:a", "scope3:b"];
+    await getPool().query(`INSERT INTO compute_resource_policies(resource_key,capacity,per_tenant_capacity,source)
+      SELECT k,3,3,'disposable' FROM unnest($1::text[]) k`, [keys]);
+    const input = { workloadClass: "INTERACTIVE" as const, tenantId: SEED_TENANT_ID,
+      ownerId: "scope3:weighted", requiredResourceKeys: keys, resourceKeys: keys };
+    const leases = await acquireComputeResourceLeases(input);
+    await getPool().query("UPDATE compute_resource_leases SET units=3 WHERE lease_token=$1", [leases[1]!.token]);
+    await expect(acquireComputeResourceLeases({ ...input, ownerId: "scope3:blocked", tenantId: OTHER_TENANT_ID }))
+      .rejects.toBeInstanceOf(ComputeCapacityUnavailableError);
+    const { rows } = await getPool().query("SELECT next_fence FROM compute_resource_policies WHERE resource_key=ANY($1)", [keys]);
+    expect(rows).toEqual([{ next_fence: "2" }, { next_fence: "2" }]);
+    await releaseComputeResourceLeases(leases, "fixture");
+  });
+
+  it("does not start protected model work after its original deadline passes in admission", async () => {
+    const ownerId = "scope3:admission-wait";
+    const key = "model:bedrock:scope3-deadline";
+    await getPool().query(`INSERT INTO compute_resource_policies(resource_key,capacity,per_tenant_capacity,lease_seconds,source)
+      VALUES($1,1,1,120,'disposable')`, [key]);
+    const lock = await getPool().connect();
+    let calls = 0;
+    try {
+      await lock.query("BEGIN");
+      await lock.query("SELECT resource_key FROM compute_resource_policies WHERE resource_key=$1 FOR UPDATE", [key]);
+      const result = withGovernedModelInvocation({ provider: "bedrock", model: "scope3-deadline",
+        ownerId, tenantId: SEED_TENANT_ID, requireGovernance: true, deadlineAt: Date.now() + 150 },
+      async () => ++calls).catch((error: unknown) => error);
+      await new Promise(resolve => setTimeout(resolve, 220));
+      await lock.query("COMMIT");
+      expect(await result).toBeInstanceOf(Error);
+      expect(calls).toBe(0);
+      const { rows } = await getPool().query("SELECT id FROM compute_resource_leases WHERE owner_id=$1 AND released_at IS NULL", [ownerId]);
+      expect(rows).toEqual([]);
+    } finally {
+      await lock.query("ROLLBACK");
+      lock.release();
+    }
+  });
+
+  it("keeps a peer's keyed allocation through anonymous cancellation and UTC rollover", async () => {
+    const provider = "scope3-" + randomUUID();
+    const day = new Date("2026-01-31T23:59:59.999Z");
+    const nextDay = new Date(day.getTime() + 1);
+    const reserve = (key: string, date: Date = day) =>
+      reserveBudget(SEED_TENANT_ID, provider, "calls", 3, 2, date, key);
+    expect(await reserve("owned")).toMatchObject({ granted: 2, used: 2 });
+    expect(await reserveBudget(SEED_TENANT_ID, provider, "calls", 3, 1, day)).toMatchObject({ granted: 1 });
+    expect(await releaseBudget(SEED_TENANT_ID, provider, "calls", 3, day)).toBe(2);
+    expect(await reserve("unrelated", nextDay)).toMatchObject({ date: "2026-02-01", used: 2 });
+    expect(await reserve("owned")).toMatchObject({ date: "2026-01-31", used: 2 });
+    expect(await reserve("competing")).toMatchObject({ allowed: false, granted: 1, used: 3 });
+    expect(await releaseBudget(SEED_TENANT_ID, provider, "calls", 2, day, "owned")).toBe(1);
+    expect(await releaseBudget(SEED_TENANT_ID, provider, "calls", 2, day, "owned")).toBe(1);
+    expect(await reserve("owned")).toMatchObject({ allowed: false, granted: 0, used: 1 });
+    await expect(reserveBudget(SEED_TENANT_ID, provider, "calls", 3, 1, "2026-02-30")).rejects.toThrow("Invalid provider budget");
   });
 
   it("reserves model capacity for foreground and enforces per-tenant limits", async () => {

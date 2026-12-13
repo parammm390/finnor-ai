@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react"
 import { CentropyApiError } from "@/components/centropy/lib/api"
 import { getCurrentAccessGeneration, getCurrentSessionKey, useCentropyAuth } from "@/components/centropy/lib/centropy-auth"
+import type { CanvasWorkRefresh } from "./canvas-work-refresh"
 import { onBusinessInvalidation } from "@/components/centropy/lib/business-invalidation"
 import {
   ApplicationInputError,
@@ -34,6 +35,7 @@ import type {
 } from "../../../../finnor-os/packages/shared-types/src/application-semantics"
 
 export type ApplicationSemanticsPanelProps = ApplicationWorkSelection & {
+  workRefresh?: CanvasWorkRefresh
   onSelectWork?: (workId: string) => void
 }
 
@@ -599,6 +601,8 @@ export function ApplicationSemanticsPanel(props: ApplicationSemanticsPanelProps)
   const sessionKey = session ? `${session.user.id}:${getCurrentAccessGeneration()}:${session.access_token}` : null
   const ready = Boolean(sessionKey && getCurrentSessionKey() === sessionKey
     && !loading && !authError && role === "owner" && !roleLoading && !roleError && available)
+  const { workRefresh } = props
+  const waiting = useRef(false)
   const generation = useRef(0)
   const fence = useRef<Fence | null>(null)
   if (!fence.current || fence.current.key !== scopeKey
@@ -720,7 +724,7 @@ export function ApplicationSemanticsPanel(props: ApplicationSemanticsPanelProps)
   }, [workSelection, scopeKey, isCurrent, erasePrivate])
 
   const refresh = useCallback(async (clear: boolean) => {
-    if (!ready || !sessionKey || fence.current?.stamp !== stamp || activeAction.current?.stamp === stamp
+    if (waiting.current || !ready || !sessionKey || fence.current?.stamp !== stamp || activeAction.current?.stamp === stamp
       || !navigator.onLine || document.visibilityState !== "visible") return
     if (!clear && activeRead.current?.marker.stamp === stamp && !activeRead.current.controller.signal.aborted) return
     const marker = { stamp, sequence: ++generation.current, sessionKey }
@@ -733,6 +737,7 @@ export function ApplicationSemanticsPanel(props: ApplicationSemanticsPanelProps)
   }, [ready, sessionKey, stamp, erasePrivate, readCanonical])
 
   const invalidate = useCallback((message: string) => {
+    waiting.current = false
     generation.current++
     activeRead.current?.controller.abort()
     actionController.current?.abort()
@@ -793,16 +798,38 @@ export function ApplicationSemanticsPanel(props: ApplicationSemanticsPanelProps)
     }
   }, [stamp, refresh, invalidate])
 
-  useEffect(() => onBusinessInvalidation(signal => {
-    if (!signal.tags.some(tag => ["work", "company-brain", "authority", "connections", "source", "workspace"].includes(tag))) return
-    // The maintained client publishes our own write acknowledgement too; it is
-    // not a revocation event or completion. Its explicit post-write read owns it.
-    if (signal.source === "mutation" && /company-brain\/application-(?:acquire|execute|cancel)$/.test(signal.path ?? "")) return
-    if (signal.tags.some(tag => ["authority", "connections", "source", "workspace"].includes(tag))) {
-      invalidate("Owner state or access changed. Private evidence and inputs are cleared pending current-use revalidation.")
+  useEffect(() => {
+    const resume = () => {
+      if (!waiting.current) return
+      waiting.current = false
+      void refresh(false)
     }
-    void refresh(false)
-  }), [invalidate, refresh])
+    const release = onBusinessInvalidation(signal => {
+      const withdraw = signal.source === "resync" || signal.tags.some(tag => ["authority", "connections", "source", "workspace"].includes(tag))
+      if (!withdraw && !signal.tags.some(tag => tag === "work" || tag === "company-brain")) return
+      // A write acknowledgement already has its own post-write read.
+      if (!withdraw && signal.source === "mutation" && /company-brain\/application-(?:acquire|execute|cancel)$/.test(signal.path ?? "")) return
+      if (!withdraw && !activeAction.current && workRefresh?.defer(signal, resume)) {
+        if (!waiting.current) {
+          waiting.current = true
+          generation.current++
+          activeRead.current?.controller.abort()
+          projectionRetry.current = null
+          setNotice({ stamp, phase: "reading", message: "Checking the current Work…" })
+        }
+        return
+      }
+      workRefresh?.cancel(resume)
+      waiting.current = false
+      if (withdraw) invalidate("Owner state or access changed. Private evidence and inputs are cleared pending current-use revalidation.")
+      void refresh(false)
+    })
+    return () => {
+      release()
+      workRefresh?.cancel(resume)
+      waiting.current = false
+    }
+  }, [invalidate, refresh, workRefresh, stamp])
 
   useEffect(() => {
     if (currentNotice?.phase !== "retrying" || !sessionKey) return
@@ -839,7 +866,7 @@ export function ApplicationSemanticsPanel(props: ApplicationSemanticsPanelProps)
   }, [selected, stamp, refresh])
 
   async function control(kind: "acquire" | "execute" | "cancel", draft?: ApplicationExecutionDraft | ApplicationAcquisitionDraft) {
-    if (!ready || !sessionKey || !visible || !snapshot || snapshot.stamp !== stamp || fence.current?.stamp !== stamp
+    if (waiting.current || !ready || !sessionKey || !visible || !snapshot || snapshot.stamp !== stamp || fence.current?.stamp !== stamp
       || getCurrentSessionKey() !== sessionKey || activeAction.current?.stamp === stamp
       || currentNotice?.phase === "reading" || !navigator.onLine || document.visibilityState !== "visible") return
     if (kind !== "cancel" && unconfirmedRef.current?.stamp === stamp) {

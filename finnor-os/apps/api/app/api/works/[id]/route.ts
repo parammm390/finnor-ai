@@ -6,7 +6,7 @@ import { authorizeWorkAnswer, readWorkDocumentReview, readWorkOutcomePack } from
 import { PeDomainError } from "@finnor/private-equity/src/types";
 import { errorResponse, requireContext } from "../../../../lib/auth";
 import { readEmployeeDesk } from "../../../../lib/employee-desk";
-import { requestEmployee, requireVisibleWork } from "../../../../lib/work-access";
+import { assertCurrentWorkResponse, readWorkResponseVersion, requestEmployee, requireVisibleWork } from "../../../../lib/work-access";
 
 /** Canonical Work read: one tenant-scoped aggregate with every durable causal edge. */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
@@ -17,8 +17,38 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   try {
     const { id } = await params;
     const ctx = await requireContext(req);
-    await requireVisibleWork(ctx, id);
+    if (searchParams.get("view") === "supplier-economic-history") {
+      const gate = await readWorkResponseVersion(ctx, id, "supplier-economic-history");
+      const effectId = searchParams.get("effectId"), receiptDigest = searchParams.get("receiptDigest");
+      const missing = () => Response.json({ error: "History unavailable" }, { status: 404, headers: privateHeaders });
+      if (searchParams.size !== 3 || !effectId || !receiptDigest) return missing();
+      const { readSupplierEconomicHistoryForReceipt } = await import(
+        "../../../../../../packages/private-equity/src/enterprise-supplier-credit-posting");
+      const { LedgerFault } = await import("../../../../../../packages/governed-execution/src/protocol");
+      try {
+        const history = await readSupplierEconomicHistoryForReceipt({ auth: ctx }, { workId: id, effectId, receiptDigest });
+        await assertCurrentWorkResponse(ctx, gate, "supplier-economic-history");
+        req.signal.throwIfAborted();
+        return Response.json({ history, receiptDigest: history.receiptDigest }, { headers: privateHeaders });
+      } catch (error) {
+        if (error instanceof LedgerFault && [403, 404].includes(error.status)) return missing();
+        throw error;
+      }
+    }
+    if (searchParams.get("view") === "commercial-review") {
+      const gate = await readWorkResponseVersion(ctx, id, "commercial-review");
+      const missing = () => Response.json({ error: "Review unavailable" }, { status: 404, headers: privateHeaders });
+      if (searchParams.size !== 1) return missing();
+      const { readCommercialReview } = await import("../../../../../../packages/orchestration/src/commercial-review");
+      const review = await readCommercialReview(ctx, id, req.signal);
+      if (!review) return missing();
+      await assertCurrentWorkResponse(ctx, gate, "commercial-review");
+      req.signal.throwIfAborted();
+      if (Date.now() >= Date.parse(review.latestExclusive)) return missing();
+      return Response.json(review, { headers: privateHeaders });
+    }
     if (searchParams.get("view") === "financial-evidence") {
+      const gate = await readWorkResponseVersion(ctx, id, "financial-evidence");
       // No caller-selected root, owner, clock, grant or proof of completeness.
       const metric = searchParams.get("metric")?.trim();
       const raw = searchParams.get("basis") ?? "";
@@ -31,25 +61,35 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       const deadline = started + 20_000;
       const evidence = await readWorkFinancialEvidence({ auth: ctx }, id,
         { metric, basis: basis.data, deadline }, undefined, req.signal);
-      await requireVisibleWork(ctx, id);
+      await assertCurrentWorkResponse(ctx, gate, "financial-evidence");
       req.signal.throwIfAborted();
       if (Date.now() >= evidence.expires) return Response.json({ error: "Review expired" }, { status: 408, headers: privateHeaders });
       return Response.json({ evidence }, { headers: privateHeaders });
     }
     if (deskView) {
+      const gate = await readWorkResponseVersion(ctx, id, "desk");
       const [work] = await readEmployeeDesk(ctx, id);
       if (!work) return Response.json({ error: "Work not found" }, { status: 404, headers: privateHeaders });
       const standingSettlement = await readStandingSettlement(ctx.tenantId, id, requestEmployee(ctx));
-      await requireVisibleWork(ctx, id);
+      // Authenticated delivery has a principal revision or session. Preserve
+      // the local snapshot reader's visibility check when neither is supplied.
+      if (ctx.deliverySession || ctx.authorityRevision !== undefined) await assertCurrentWorkResponse(ctx, gate, "desk");
+      else await requireVisibleWork(ctx, id);
       return Response.json({ work: standingSettlement.length ? { ...work, standingSettlement } : work }, { headers: privateHeaders });
     }
+    await requireVisibleWork(ctx, id);
     await reconcileWorkStatus(ctx.tenantId, id);
+    const exportBrief = searchParams.get("export") === "valuation-brief";
+    const purpose = exportBrief ? "valuation-brief" : "work";
+    const gate = await readWorkResponseVersion(ctx, id, purpose);
     const work = await workAggregate(ctx.tenantId, id);
     if (!work) return Response.json({ error: "Work not found" }, { status: 404 });
     await authorizeWorkAnswer(ctx, id, work);
-    const exportBrief = searchParams.get("export") === "valuation-brief";
     const { documentReview, brief } = await readWorkDocumentReview(ctx, work, req.signal, exportBrief);
-    await requireVisibleWork(ctx, id);
+    if (exportBrief) {
+      await authorizeWorkAnswer(ctx, id, work);
+      await assertCurrentWorkResponse(ctx, gate, purpose);
+    }
     if (brief !== undefined) return new Response(brief, { headers: {
       ...privateHeaders,
       "content-type": "text/markdown; charset=utf-8",
@@ -63,14 +103,15 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     }
     const outcomePack = await withTenant(ctx.tenantId, db => readWorkOutcomePack(db, ctx.tenantId, id));
     const standingSettlement = await readStandingSettlement(ctx.tenantId, id, requestEmployee(ctx));
-    await requireVisibleWork(ctx, id);
+    await authorizeWorkAnswer(ctx, id, work);
+    await assertCurrentWorkResponse(ctx, gate, purpose);
     return Response.json({ work: { ...work, outcomePack, standingSettlement, ...(documentReview ? { documentReview } : {}) } },
       { headers: privateHeaders });
   } catch (err) {
     if (err instanceof PeDomainError && err.code === "PE_ENTITY_NOT_FOUND")
       return Response.json({ error: "Work not found" }, { status: 404, headers: { "cache-control": "private, no-store" } });
     const response = errorResponse(err);
-    if (deskView || searchParams.get("view") === "financial-evidence") response.headers.set("cache-control", privateHeaders["cache-control"]);
+    response.headers.set("cache-control", privateHeaders["cache-control"]);
     return response;
   }
 }

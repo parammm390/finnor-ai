@@ -253,6 +253,28 @@ describe("production-correctness intake boundary", () => {
     mocks.storedEconomicQuery.mockReset();
   });
 
+  it("keeps the clarification question out of the durable action reference", async () => {
+    const question = "Which fixture acquisition at 7850 do you mean?";
+    mocks.prepareEmployeeConversationTurn.mockResolvedValueOnce({
+      threadId: ids.threadId, employeeId: ids.employeeId, userMessage: { id: ids.userMessageId }, duplicate: false,
+      context: { resolution: { resolvedReferences: [], status: "clarification_required" } },
+    });
+    mocks.handleInstructionResult.mockResolvedValueOnce({
+      actions: [{ id: ids.instructionId, actionType: "clarification_request", payload: { question }, status: "pending" }],
+    });
+    const response = await objectivesPOST(request("/api/objectives", { objective: "Clarify this", channel: "text" }));
+    const body = await response.json();
+    expect(body.planned[0].payload.question).toBe(question);
+    expect(mocks.persistEmployeeAssistantTurn).toHaveBeenCalledWith(expect.objectContaining({
+      workId: ids.workId, workInputId: ids.workInputId, text: question,
+      referenceText: expect.stringMatching(/original Work/),
+      outcomeRefs: [{ kind: "domain_action", id: ids.instructionId, status: "pending" }],
+    }));
+    expect(mocks.persistEmployeeAssistantTurn).not.toHaveBeenCalledWith(expect.objectContaining({
+      referenceText: expect.stringMatching(/fixture|7850/),
+    }));
+  });
+
   it("keeps objective core success when assistant projection persistence fails", async () => {
     mocks.persistEmployeeAssistantTurn.mockRejectedValueOnce(new Error("assistant projection unavailable"));
 

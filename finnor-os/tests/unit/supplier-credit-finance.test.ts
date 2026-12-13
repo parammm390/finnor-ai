@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EconomicRef } from '../../packages/shared-types/src/economic-attribution';
 import type { FieldTestAccountingLine, FieldTestMandate, FieldTestReconciliationInput } from '../../packages/shared-types/src/field-test-attribution';
 import type { PeMutationContext } from '../../packages/private-equity/src/types';
-import { bindSupplierCreditPosting, readEnterpriseSupplierCreditPosting, supplierCreditDestinationClaim, supplierUnitClaim, supplierUnitKey, supplierJournalKey } from '../../packages/private-equity/src/enterprise-supplier-credit-posting';
+import { readSupplierEconomicHistoryForReceipt, readSupplierEconomicHistory, bindSupplierCreditPosting, readEnterpriseSupplierCreditPosting, readProtectedFieldSupplierPosting, supplierCreditDestinationClaim, supplierUnitClaim, supplierUnitKey, supplierJournalKey } from '../../packages/private-equity/src/enterprise-supplier-credit-posting';
 import { sha256 } from '../../packages/planning/src/canonical';
 import { economicHash } from '../../packages/epistemic-runtime/src/economic-attribution';
 import { evaluatePriceLeakage, priceLeakagePostingClaim } from '../../packages/epistemic-runtime/src/price-leakage';
@@ -12,7 +12,7 @@ const { history, fetchRecord, sources, visible, settlements, tx, latest } = vi.h
 }));
 vi.mock('../../packages/db', () => ({canReadEmployeeWork: visible, withTenantTransaction: tx}));
 vi.mock('../../packages/db/standing-settlement', () => ({readStandingSettlement: settlements}));
-vi.mock('../../packages/private-equity/src/economic-store', () => ({economicActor: (c: PeMutationContext) => c.auth.userId,
+vi.mock('../../packages/private-equity/src/economic-store', () => ({authorizeEconomicActor:vi.fn(),economicActor: (c: PeMutationContext) => c.auth.userId,
   listStoredEconomicHistory: history, readStoredEconomicRecord: fetchRecord}));
 vi.mock('../../packages/private-equity/src/enterprise-economic-attribution', () => ({
   economicSourceContent: (v: {reference: {content: unknown}}) => v.reference.content, resolveEconomicSourceCut: sources,
@@ -86,11 +86,101 @@ describe('S7 joined supplier-credit finance readback', () => {
     history.mockResolvedValue({complete:true,knowledgeAt:at('129999'),records:records()});
     sources.mockResolvedValue(cut());
   });
+  it("locates one exact independently verified receipt from the original Work and withholds it after correction", async () => {
+    const locator = () => readSupplierEconomicHistoryForReceipt(ctx,{workId,effectId,receiptDigest});
+    const loc = {recordId:postingRef.id,receiptDigest};
+    latest.mockImplementation(async (sql:string) => ({rows:sql.includes("AS \"recordId\"")?[loc]:[positive]}));
+    await expect(locator()).resolves.toMatchObject({status:"MATCHED_GROSS_POSTING",originalWorkId:workId,
+      effectId,receiptDigest,gross:{settlementReceiptDigest:receiptDigest}});
+    const correction=ref("tail","S7");
+    history.mockResolvedValue({complete:true,knowledgeAt:at("150000"),records:[
+      ...records(),{ref:correction,payload:{entryKind:"INVALIDATION"}}]});
+    await expect(locator()).resolves.toMatchObject({status:"RECONCILIATION_REQUIRED",receiptDigest,corrections:[correction],gross:null});
+    await expect(readSupplierEconomicHistoryForReceipt(ctx,{workId:id(99),effectId,receiptDigest})).rejects.toThrow("ECONOMIC_CONTEXT_UNAVAILABLE");
+    await expect(readSupplierEconomicHistoryForReceipt(ctx,{workId,effectId,receiptDigest:"sha256:"+"b".repeat(64)})).rejects.toThrow("ECONOMIC_CONTEXT_UNAVAILABLE");
+  });
+  it("denies conflicting claims, denied Work and an unverified link even when the locator matches",async()=>{
+    const locator=()=>readSupplierEconomicHistoryForReceipt(ctx,{workId,effectId,receiptDigest});
+    const loc={recordId:postingRef.id,receiptDigest};
+    latest.mockResolvedValue({rows:[loc,{...loc,recordId:"rival"}]});
+    await expect(locator()).rejects.toThrow("ECONOMIC_CONTEXT_UNAVAILABLE");
+    latest.mockResolvedValue({rows:[loc]});
+    visible.mockResolvedValue(false);
+    await expect(locator()).rejects.toThrow("ECONOMIC_CONTEXT_UNAVAILABLE");
+    visible.mockResolvedValue(true);
+    settlements.mockResolvedValue([]);
+    await expect(locator()).rejects.toThrow("ECONOMIC_CONTEXT_UNAVAILABLE");
+  });
+  it("does not leak the positive during a second claimant race on another mandate",async()=>{
+    let matches=1;
+    const loc={recordId:postingRef.id,receiptDigest};
+    latest.mockImplementation(async (sql:string) => ({rows:sql.includes("AS \"recordId\"")?Array(matches).fill(loc):[positive]}));
+    sources.mockImplementation(async()=>{matches=2;return cut()});
+    await expect(readSupplierEconomicHistoryForReceipt(ctx,{workId,effectId,receiptDigest})).rejects.toThrow("ECONOMIC_CONTEXT_UNAVAILABLE");
+  });
+  it("keeps a proven contradiction disputed even after a fresh repeat of the first positive",async()=>{
+    latest.mockResolvedValue({rows:[{...positive,disputed:true}]});
+    await expect(read()).rejects.toThrow("SUPPLIER_DESTINATION_RECONCILIATION_REQUIRED");
+  });
+  it('withholds a second equal claim on the original intervention under a new journal and effect', async () => {
+    const [posted, intended] = records();
+    const other = structuredClone(posted);
+    other.ref = ref('another-record','S7');
+    other.payload.entry.lineId = 'another-line';
+    other.payload.entry.canonicalObjectId = 'other-journal';
+    other.payload.entry.sourceRef = ref(supplierJournalKey(journal,'other-journal'));
+    const link = other.payload.entry.priceLeakageBasis!.supplierCredit!;
+    link.effectId = id(99);
+    link.claimBindingRef = ref(supplierUnitKey(id(99)));
+    history.mockResolvedValue({complete:true,knowledgeAt:at('129999'),records:[posted,intended,other]});
+    await expect(read()).rejects.toMatchObject({code:'SUPPLIER_POSTING_RECONCILIATION_REQUIRED'});
+  });
+  it('does not publish a stale result when finance invalidates the entry during external confirmation', async () => {
+    sources.mockImplementation(async () => {
+      history.mockResolvedValue({complete:true,knowledgeAt:at('150000'),records:[
+        ...records(),{ref:ref('new-correction','S7'),payload:{entryKind:'INVALIDATION'}}]});
+      return cut();
+    });
+    await expect(read()).rejects.toMatchObject({code:'SUPPLIER_POSTING_RECONCILIATION_REQUIRED'});
+  });
+  it('keeps the original identity while withholding money on a tail invalidation',async()=>{
+    const correction=ref('late-restatement','S7');
+    history.mockResolvedValue({complete:true,knowledgeAt:at('150000'),records:[
+      ...records(),{ref:correction,payload:{entryKind:'INVALIDATION'}}]});
+    await expect(readSupplierEconomicHistory(ctx,{id:postingRef.id,workId,effectId})).resolves.toMatchObject({
+      originalWorkId:workId,originalDeadlineAt:receipt.originalDeadlineAt,status:'RECONCILIATION_REQUIRED',
+      corrections:[correction],gross:null,recognizedNetProfit:null,incrementalCash:null,
+    });
+    await expect(readSupplierEconomicHistory(ctx,{id:postingRef.id,workId:id(73),effectId})).rejects.toThrow('ECONOMIC_CONTEXT_UNAVAILABLE');
+  });
   it('returns the independently signed gross entry and its custody receipts, never profit or cash', async () => {
     await expect(read()).resolves.toMatchObject({status:'MATCHED_GROSS_POSTING',originalWorkId:workId,effectId,settlementReceiptDigest:receiptDigest,
       journalLineId:'AP-J-77:3',grossCreditMinor:'3200',originalDeadlineAt:receipt.originalDeadlineAt,settledOnTime:true,
       recognizedNetProfit:null,attributableNetProfit:null,incrementalCash:null,fieldGate:'OPEN',executionAuthorityGranted:false});
     expect(sources).toHaveBeenCalledWith(ctx, [journal,unit,source], undefined,{issuers:new Map([['FINANCIAL_SOURCE',issuer]]),rightsRef:'registered-right'});
+  });
+  it('holds the field posting even if the fixture provider credit is relabelled by a finance source', async () => {
+    const relabelled = cut();
+    sources.mockResolvedValue({...relabelled, evidence: relabelled.evidence.map(item => ({
+      ...item, sourceOrigin: 'FIELD', protectionDomain: 'REVIEWED_PROTECTED_DOMAIN',
+    }))});
+    await expect(readProtectedFieldSupplierPosting(ctx, {id:postingRef.id,workId,effectId}))
+      .rejects.toThrow('SUPPLIER_PROTECTED_FIELD_POSTING_REQUIRED');
+  });
+  it('binds the field-qualified original credit to the native S5 reservation', async () => {
+    const protectedCut = cut();
+    sources.mockResolvedValue({...protectedCut, evidence: protectedCut.evidence.map(item => ({
+      ...item, sourceOrigin: 'FIELD', protectionDomain: 'REVIEWED_PROTECTED_DOMAIN',
+    }))});
+    const allocation=ref('native-reservation','S5');
+    latest.mockResolvedValue({rows:[{...positive,reservation:allocation,attemptId:id(30)}]});
+    settlements.mockResolvedValue([{effectId,verifiedReceipt:{...receipt,provider:'external-ap',allocation}}]);
+    await expect(readProtectedFieldSupplierPosting(ctx, {id:postingRef.id,workId,effectId}))
+      .resolves.toMatchObject({reservationId:'native-reservation',recognizedNetProfit:null,incrementalCash:null});
+  });
+  it('holds a previously positive receipt after the actual allocation becomes unavailable',async()=>{
+    settlements.mockResolvedValue([{effectId,verifiedReceipt:{...receipt,allocation:ref('stale-reservation','S5')}}]);
+    await expect(read()).rejects.toThrow('SUPPLIER_FIELD_RESERVATION_CUSTODY_UNPROVEN');
   });
   it('keeps the historical digest when a strictly newer independent read reconfirms the same economic facts', async () => {
     const checkedAt=at('126001'), refreshed={...witness,observedAt:checkedAt};

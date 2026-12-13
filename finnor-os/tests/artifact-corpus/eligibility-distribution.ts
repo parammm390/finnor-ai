@@ -19,18 +19,21 @@ export function withTermsWorksheet(workbook: Buffer, worksheetWorkbook: Buffer, 
   const base = new OfficePackage(workbook);
   const worksheet = new OfficePackage(worksheetWorkbook);
   const parts = new Map([...base.parts].map(([name, part]) => [name, part.bytes]));
+  // These synthetic workbooks use consecutive one-based sheet and relationship IDs.
+  const index = base.parts.has("xl/worksheets/sheet2.xml") ? 3 : 2;
+  if (base.parts.has("xl/worksheets/sheet" + index + ".xml")) throw Error("Worksheet already exists");
   const append = (part: string, closingTag: string, entry: string) =>
     parts.set(part, Buffer.from(base.text(part).replace(closingTag, entry + closingTag)));
   append("[Content_Types].xml", "</Types>",
-    '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>');
-  append("xl/workbook.xml", "</sheets>", `<sheet name="${xmlEscape(sheetName)}" sheetId="2" r:id="rId2"/>`);
+    `<Override PartName="/xl/worksheets/sheet${index}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`);
+  append("xl/workbook.xml", "</sheets>", `<sheet name="${xmlEscape(sheetName)}" sheetId="${index}" r:id="rId${index}"/>`);
   append("xl/_rels/workbook.xml.rels", "</Relationships>",
-    '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>');
-  parts.set("xl/worksheets/sheet2.xml", worksheet.parts.get("xl/worksheets/sheet1.xml")!.bytes);
+    `<Relationship Id="rId${index}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${index}.xml"/>`);
+  parts.set(`xl/worksheets/sheet${index}.xml`, worksheet.parts.get("xl/worksheets/sheet1.xml")!.bytes);
   return writeZip(parts);
 }
 
-function termsWorkbook(name: string, fieldLabels: string[], values: string[], formulaCell?: number): Buffer {
+export function termsWorkbook(name: string, fieldLabels: string[], values: string[], formulaCell?: number): Buffer {
   const sheetNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
   const relationshipsNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
   const relationships = (type: string, target: string) => `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${relationshipsNs}/${type}" Target="${target}"/></Relationships>`;

@@ -4,6 +4,7 @@ import Link from "next/link"
 import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, Copy, FileText, History, Inbox, ListChecks, LockKeyhole, LogOut, RefreshCw } from "lucide-react"
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import { z } from "zod"
+import { onBusinessInvalidation } from "../lib/business-invalidation"
 import { centropyGet } from "../lib/api"
 import { useCentropyAuth } from "../lib/centropy-auth"
 import { usePrivateRequestScope } from "../lib/use-private-request-scope"
@@ -219,7 +220,7 @@ function DeskItems({ works }: { works: WorkItem[] }) {
   </>
 }
 
-function DecisionBrief({ work, isCurrent }: { work: z.infer<typeof decisionBrief>; isCurrent: () => boolean }) {
+function DecisionBrief({ work, isCurrent, onWorkUnavailable }: { work: z.infer<typeof decisionBrief>; isCurrent: () => boolean; onWorkUnavailable: () => void }) {
   return <article className="ed-card">
     <WorkHeading work={work} />
     <div className="ed-detail-grid">
@@ -247,7 +248,7 @@ function DecisionBrief({ work, isCurrent }: { work: z.infer<typeof decisionBrief
       </section>
       <section aria-label="Impact">
         <h3>Impact</h3>
-        {work.standingSettlement.length ? <SettlementCommitments commitments={work.standingSettlement} workId={work.id} isCurrent={isCurrent} />
+        {work.standingSettlement.length ? <SettlementCommitments commitments={work.standingSettlement} workId={work.id} isCurrent={isCurrent} onWorkUnavailable={onWorkUnavailable} />
           : <p>Financial impact isn’t known from this record. {work.evidence.length ? "Only version identifiers and dates are visible; exhibit content is not shown." : work.evidenceComplete ? "No cited exhibit versions are recorded on this Work." : "The complete cited exhibit history is unavailable."}</p>}
         {work.evidence.length > 0 && <Provenance items={work.evidence} />}
       </section>
@@ -256,11 +257,31 @@ function DecisionBrief({ work, isCurrent }: { work: z.infer<typeof decisionBrief
   </article>
 }
 
+// A refresh never inherits an earlier request's right to disclose a receipt.
+// Keep harmless polling in-place so it cannot reset a disclosure or focus.
+function useDeskUpdates(scope: ReturnType<typeof usePrivateRequestScope>, workId?: string | null) {
+  const { allowed, invalidate } = scope
+  const [revision, refresh] = useState(0)
+  useEffect(() => {
+    if (!allowed || workId === null) return
+    const timer = setInterval(() => refresh(n => n + 1), 30_000)
+    const release = onBusinessInvalidation(({ path, source, tags }) => {
+      if (source === "resync" || tags.some(t => ["authority", "connections", "m365"].includes(t))) return invalidate()
+      const target = path?.match(/^\/?works\/([a-f0-9-]{36})(?:\/|$)/i)?.[1]
+      if (target && workId && target.toLowerCase() !== workId.toLowerCase()) return
+      if (target || tags.some(t => ["work", "documents", "artifacts", "receipt", "corrections", "ic"].includes(t))) invalidate()
+    })
+    return () => { clearInterval(timer); release() }
+  }, [allowed, invalidate, workId])
+  return revision
+}
+
 export function EmployeeDesk() {
   const mounted = useSyncExternalStore(subscribeToMount, clientMounted, serverMounted)
   const auth = useCentropyAuth()
   const scope = usePrivateRequestScope("employee-desk", "WORKFORCE_PARTICIPANT")
   const { allowed, key, isCurrent } = scope
+  const revision = useDeskUpdates(scope)
   const [read, setRead] = useState<{ key: string; data: z.infer<typeof desk> | null } | null>(null)
   useEffect(() => {
     const controller = new AbortController()
@@ -271,7 +292,7 @@ export function EmployeeDesk() {
       if (!controller.signal.aborted && isCurrent(key)) setRead({ key, data: null })
     })
     return () => controller.abort()
-  }, [allowed, key, isCurrent])
+  }, [allowed, key, isCurrent, revision])
   const current = scope.allowed && read?.key === scope.key ? read : null
   const loading = !mounted || auth.loading || auth.roleLoading
   return <DeskFrame title="Your desk" role={mounted ? auth.role : null} actions={mounted && (auth.session ? <>
@@ -289,7 +310,9 @@ export function EmployeeDesk() {
 export function EmployeeDeskWork({ workId }: { workId: string | null }) {
   const mounted = useSyncExternalStore(subscribeToMount, clientMounted, serverMounted)
   const auth = useCentropyAuth()
-  const { allowed, key, isCurrent } = usePrivateRequestScope("employee-desk-work:" + workId, "WORKFORCE_PARTICIPANT")
+  const scope = usePrivateRequestScope("employee-desk-work:" + workId, "WORKFORCE_PARTICIPANT")
+  const { allowed, key, isCurrent } = scope
+  const revision = useDeskUpdates(scope, workId)
   const [read, setRead] = useState<{ key: string; work: z.infer<typeof decisionBrief> | null } | null>(null)
   useEffect(() => {
     if (!allowed || !workId) return
@@ -302,7 +325,7 @@ export function EmployeeDeskWork({ workId }: { workId: string | null }) {
       if (!controller.signal.aborted && isCurrent(key)) setRead({ key, work: null })
     })
     return () => controller.abort()
-  }, [allowed, key, isCurrent, workId])
+  }, [allowed, key, isCurrent, workId, revision])
   const current = allowed && read?.key === key ? read : null
   const loading = !mounted || auth.loading || auth.roleLoading
   return <DeskFrame title="Decision brief" role={mounted ? auth.role : null} back>
@@ -312,6 +335,7 @@ export function EmployeeDeskWork({ workId }: { workId: string | null }) {
         (auth.session ? "Your Work record is unavailable." : <Link href="/centropy/login">Sign in to view Work</Link>)}</p>
       : !current ? <Skeleton message="Loading your decision brief…" />
       : !current.work ? <p className="ed-card ed-message" role="alert">Work not found or unavailable.</p>
-      : <DecisionBrief key={key} work={current.work} isCurrent={() => isCurrent(key)} />}
+      : <DecisionBrief key={key} work={current.work} isCurrent={() => isCurrent(key)}
+          onWorkUnavailable={() => { if (isCurrent(key)) { scope.invalidate(); setRead({ key, work: null }) } }} />}
   </DeskFrame>
 }

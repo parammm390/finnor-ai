@@ -288,6 +288,7 @@ export interface FieldTestReconciliationInput {
   priorReconciliationRef: EconomicRef | null;
   allIncrementalCostsBookedOnce: boolean;
   priceLeakage?: {
+    observation?: { registrationRef: EconomicRef; untilExclusiveAt: string };
     validations: PriceLeakageValidation[];
     close: PriceLeakageClose | null;
     completeHistory: boolean;

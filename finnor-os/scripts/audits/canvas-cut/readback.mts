@@ -1,6 +1,7 @@
 /** Disposable local identities, signed HTTP and canonical PostgreSQL owners.
  * Never reads a pre-existing database or sends a provider effect. */
 import assert from 'node:assert/strict';
+import {checkCompletions} from './completions.mjs';
 import {execFileSync} from 'node:child_process';
 import {randomUUID, createHash} from 'node:crypto';
 import {channel} from 'node:diagnostics_channel';
@@ -87,6 +88,10 @@ try {
   assert.equal(votes.rows[0].n,0);
   const mixed={...changed.raw,sources:{...changed.raw.sources,ic:reviewed.raw.sources.ic}};
   await assert.rejects(stageCanvasCut(mixed,select));
+  const orders = {
+    current: await checkCompletions(changed.raw.sources,()=>stageCanvasCut(changed.raw,select),changed.frame),
+    mixedRejected: await checkCompletions(mixed.sources,()=>stageCanvasCut(mixed,select),null),
+  };
   const historical=await read({...select,icAsOf:reviewed.frame.ic!.asOf});
   assert.equal(historical.frame.ic!.packetRevision,null);
   assert(!Object.values(historical.frame.ic!.controls).some(Boolean));
@@ -108,7 +113,7 @@ try {
   assert(!rolled.underwriting!.runs.some(r=>r.id===fixture.underwritingRunId));
   assert.equal(rolled.underwriting!.exactPin?.id,fixture.underwritingRunId);
   assert.equal(rolled.underwriting!.exactPin?.resultHash,rolled.manifest.versions.ic!.pinnedRun?.resultHash);
-  console.log(JSON.stringify({status:'PASS',boundedRead:{visibleRuns:rolled.underwriting!.runs.length,exactPin:rolled.underwriting!.exactPin?.id},profile:'signed fixture HTTP; disposable PostgreSQL; independent artifact byte digests',selection:select,original:reviewed.frame.signature,replacement:changed.frame.signature,historical:historical.frame.signature,pin:evidence,staleVoteStatus:denied.status,durableVotes:votes.rows[0].n,packetBefore:reviewed.frame.ic!.packetRevision!.id,packetAfter:changed.frame.ic!.packetRevision!.id,partial:partial.body.manifest.unavailable},null,2));
+  console.log(JSON.stringify({revision:execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),status:'PASS',orders,boundedRead:{visibleRuns:rolled.underwriting!.runs.length,exactPin:rolled.underwriting!.exactPin?.id},profile:'signed fixture HTTP; disposable PostgreSQL; independent artifact byte digests',selection:select,original:reviewed.frame.signature,replacement:changed.frame.signature,historical:historical.frame.signature,pin:evidence,staleVoteStatus:denied.status,durableVotes:votes.rows[0].n,packetBefore:reviewed.frame.ic!.packetRevision!.id,packetAfter:changed.frame.ic!.packetRevision!.id,partial:partial.body.manifest.unavailable},null,2));
 } finally {
   await http?.close();
   await cluster.stop();

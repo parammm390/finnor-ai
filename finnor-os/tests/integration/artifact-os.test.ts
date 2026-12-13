@@ -526,6 +526,28 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
         });
         expect(minima).toEqual(index === 0 ? [84n,100n,99n,105n] : [81n,97n,96n,102n]);
       }
+      // The workbook reader accepts case-insensitive cell coordinates.
+      // A second payable on such a row must defeat the sole-payable premise
+      // on the signed Work path too, even if a register omits that row.
+      const third = new OfficePackage(v18);
+      const late = row(11,"DueNow","4").replace(/r="([A-M])11"/g, (_, column: string) => 'r="' + column.toLowerCase() + '11"');
+      const v19 = await put(third.patch(new Map([[sheet, Buffer.from(third.text(sheet)
+        .replace("A1:M10","A1:M11").replace("</sheetData>",late + "</sheetData>"))]]), [sheet]), amended);
+      const live = await signed.readResponse("works/" + workId, {
+        view: "financial-evidence", metric: "DueNow", basis: JSON.stringify(basis),
+      });
+      expect(live.status).toBe(200);
+      const { evidence } = await live.json();
+      expect(evidence).toMatchObject({ status:"disputed", singleOccurrence:"refuted", executable:false,
+        scope: { workId, tenantId: tenantA, principalId: ownerA }, reviewedDigest: old.reviewedDigest,
+        reviewState:"superseded", boundary: { complete:false } });
+      expect(evidence.facts).toMatchObject([
+        { value:"3", location:{ sheet:"Financials",cell:"C2" }, versionId:v19.version.id },
+        { value:"4", location:{ sheet:"Financials",cell:"C11" }, versionId:v19.version.id },
+      ]);
+      expect(await read("DueNow", roster(v19,[2]))).toMatchObject({
+        status:"disputed", singleOccurrence:"refuted", boundary:{ complete:false },
+      });
     } finally {
       await signed.close();
       await admin.query("UPDATE finnor_os.employee_role_assignments SET active=false WHERE tenant_id=$1 AND role_id=$2", [tenantA,role]);

@@ -144,6 +144,10 @@ export const IcOpenVotingSchema = z.object({
 // Deliberately no voterId/memberId/actorId/tenantId: recordIcVote derives the
 // canonical voter exclusively from the verified request context.
 export const IcVoteSchema = z.object({
+  reviewedWork: z.object({
+    workId: IcUuidSchema, eventSequence: z.number().int().nonnegative().nullable(),
+    planRevision: z.number().int().nonnegative().nullable(), authorityRevision: z.number().int().positive(),
+  }).strict().optional(),
   expectedPacketRevision,
   recommendationId: IcUuidSchema,
   memoId: IcUuidSchema,

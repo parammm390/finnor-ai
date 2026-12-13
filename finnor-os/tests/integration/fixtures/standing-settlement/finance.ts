@@ -95,6 +95,8 @@ export async function startSupplierFinanceFixture(p: {
     }, registeredAt, 'intended');
     // Shadow is a real bound. Do not move the approval or original deadline.
     if (Date.now() < Date.parse(periodStartAt)) await delay(Date.parse(periodStartAt) - Date.now());
+    let reversePosting: (() => Promise<{correction: EconomicRef; original: EconomicRef; line: FieldTestAccountingLine;
+      refusal: string; oldAssessment: string; foreign: number}>) | undefined;
     const finish = async (v: {signed: Signed; effectId: string; providerCalls: readonly Call[]; receipt: unknown; approvals: readonly unknown[]; approverWithdrawnAt?: string}) => {
       const receipt = v.receipt as {receiptDigest: string; effectId: string; workId: string; observedAt: string;
         effectHash: string; actionId:string; approvedAt: string; originalDeadlineAt: string; commandId: string;
@@ -174,11 +176,42 @@ export async function startSupplierFinanceFixture(p: {
       const fieldValue = await route(v.signed, 'read', {id: assessment.ref.id, projection: 'field-test-value'});
       assert.equal(assessment.payload.fieldGateStatus, 'OPEN'); assert.equal(fieldValue.recognized, null);
       assert.equal(fieldValue.attributed, null);
+      // A subsequent journal correction is a new signed fact. It can
+      // invalidate the current projection without rewriting a Work receipt.
+      reversePosting = async () => {
+        const reversedAt = iso();
+        const correction: FieldTestAccountingLine = {
+          ...line, lineId: 'reverse-' + p.workId, canonicalObjectId: 'reversal-' + gl.lineId,
+          accrualAt: reversedAt, periodCloseAt: reversedAt,
+          amount: {lower: '-' + gl.amount, upper: '-' + gl.amount},
+          priceLeakageBasis: {kind: 'REVERSAL', destinationRef: dest, reversesLineId: line.lineId},
+        };
+        correction.sourceRef = await publish('FINANCIAL_SOURCE', supplierJournalKey(dest, correction.canonicalObjectId),
+          priceLeakagePostingClaim(ref, correction));
+        const write = () => append(v.signed, 'ACCOUNTING_LINE', correction, reversedAt, 'reversal');
+        const reversal = await write(), replay = await write();
+        assert(replay.semanticReplay); assert.deepEqual(reversal.ref, replay.ref);
+        assert.notEqual(record.ref.id, reversal.ref.id);
+        const current = await v.signed.request('economic-outcomes/read', query);
+        assert.equal(current.status, 409);
+        assert.equal(current.body.code, 'SUPPLIER_POSTING_RECONCILIATION_REQUIRED');
+        assert.equal(current.body.grossCreditMinor, undefined);
+        const old = await route(v.signed, 'read', {id: assessment.ref.id, projection:'field-test-value'});
+        assert.equal(old.status, 'RECONCILIATION_REQUIRED');
+        assert.equal(old.recognized, null); assert.equal(old.attributed, null);
+        const foreign = await v.signed.request('economic-outcomes/read', query, 'other');
+        assert.equal(foreign.status, 404);
+        return {correction:reversal.ref,original:record.ref,line:correction,refusal:current.body.code,
+          oldAssessment:old.status,foreign:foreign.status};
+      };
       return {mandateRef: ref, intendedRef: intended.ref, approvalWitnessId:authority.id, postedHistoricalAuthorization:auth, financeSourceIssuer:financial, postingRef: record.ref, assessmentRef: assessment.ref,
         projection: matched, observedCohortCounts:counts, fieldValue, singleSemanticPosting: true, competingUnitAndJournalClaimsRejected: true, foreignPrincipalStatus: denied.status,
         sourceOrigin: 'GENERATED_CHALLENGE', qualification: 'LOCAL_SIGNED_OWNER_AND_GENERATED_AP_JOURNAL; NO_FIELD_RECOGNITION_OR_CASH'};
     };
-    return {mandateRef: ref, intendedRef: intended.ref, finish, close};
+    return {mandateRef: ref, intendedRef: intended.ref, finish, close, reverse: async () => {
+      assert(reversePosting, 'Original signed posting required');
+      return reversePosting();
+    }};
   } catch (error) { await close(); throw error; }
 }
 
@@ -232,6 +265,7 @@ export async function exerciseLaterSupplierCreditConflict(
   const writes = providerCalls.filter(v => v.method === 'POST' && v.effectId === effectId);
   assert.equal(writes.length, 1);
   return {workId,effectId,operationId:original.operationId,postingRef:matched.postingRecordRef,matchingMinor:original.postedCreditMinor,
+    ...(after.supplierRight ? {correction:latest.evidence.observed,disputedMinor:after.disputedMinor} : {}),
     conflictingMinor:observed.postedCreditMinor,firstCheckedAt:original.observedAt,conflictCheckedAt:latest.checkedAt,
     historicalReceiptDigest:original.receiptDigest,afterReceiptDigest:after.verifiedReceipt.receiptDigest,historicalReceiptUnchanged:true,
     signedMatchBefore:matched.status,afterStatus:held.status,afterCode:held.body.code,

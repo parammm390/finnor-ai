@@ -6,6 +6,7 @@ import { PORTFOLIO_REBATE_METHOD } from "@finnor/private-equity/src/economic-orc
 import type { BusinessEffectSet } from "@finnor/shared-types";
 import { z } from "zod";
 import { eligibilityProviderOrigin, eligibilityProviderProfileDigest, eligibilityProviderInput, ELIGIBILITY_TEST_PROVIDER, rebateScopeSchema } from "../../tools/src/eligibility-test-provider";
+import { supplierRight, supplierRightForWork } from "../../tools/src/supplier-acceptance";
 import { trackPortfolioRebateSettlementTx } from "../../db/standing-settlement";
 import { eligibilityCapacityForWork, eligibilityCapacityRef as testCapacityRef } from "./eligibility-capacity-scope";
 import { hasObjectiveActionReservationTx, reserveObjectiveActionTx } from "./objective-action-budget";
@@ -34,7 +35,7 @@ const bindingSchema = z.object({
   contractId: z.string(), currency: z.string(), grossMinor: amount, costMinor: amount,
   rebateScope: rebateScopeSchema.optional(),
   providerProfileDigest: z.string().regex(/^[a-f0-9]{64}$/),
-  testCapacity: testCapacityRef.optional(),
+  testCapacity: testCapacityRef.optional(), supplierRight: supplierRight.optional(),
 }).strict();
 
 function reviewedDecision(record: unknown) {
@@ -57,6 +58,16 @@ function bindDecision(decision: NonNullable<ReturnType<typeof reviewedDecision>>
     providerProfileDigest,
     ...(testCapacity ? { testCapacity } : {}),
   };
+}
+
+function rightForDecision(config: unknown, integrationId: string, decision: NonNullable<ReturnType<typeof reviewedDecision>>,
+  values: ReturnType<typeof bindDecision>, now: string) {
+  return supplierRightForWork(config, {
+    tenantId: decision.tenantId, workId: decision.workId, principalId: decision.principalId, integrationId,
+    documentId: values.documentId, versionId: values.versionId, sourceByteSha256: values.sourceByteSha256,
+    contractId: values.contractId, currency: values.currency, grossMinor: values.grossMinor, costMinor: values.costMinor,
+    rebateScope: values.rebateScope, testCapacity: values.testCapacity, providerProfileDigest: values.providerProfileDigest,
+  }, now);
 }
 
 export function eligibilityTestCapacityForEffect(effect: BusinessEffectSet) {
@@ -83,13 +94,14 @@ async function eligibilityDecisionViolationTx(db: Db, action: Pick<typeof domain
   const bound = bindingSchema.safeParse(effect.delta.values);
   if (!bound.success || !workId || !initiatedBy || effect.operation.name !== ELIGIBILITY_ACTION
       || effect.source.workId !== workId || effect.source.domainActionId !== action.id) return "Eligibility effect has no exact reviewed decision";
-  const input = bound.data;
+  const { supplierRight: approvedRight, ...input } = bound.data;
   await lockTenantMaterialCutTx(db, tenantId);
-  const [{ currentVersion, byteDigest, record, withinDeadline, ownerAuthorized } = {}] = (await db.execute<{
-    currentVersion: string | null; byteDigest: string | null; record: unknown; withinDeadline: boolean; ownerAuthorized: boolean;
+  const [{ currentVersion, byteDigest, record, withinDeadline, ownerAuthorized, deadline } = {}] = (await db.execute<{
+    currentVersion: string | null; byteDigest: string | null; record: unknown; withinDeadline: boolean; ownerAuthorized: boolean; deadline: string;
   }>(sql`
     SELECT h.version_id AS "currentVersion", v.byte_sha256 AS "byteDigest",
       p.planning_snapshot->'eligibilityDecision' AS record,
+      to_char(l.deadline_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS deadline,
       clock_timestamp() < least(${input.latestSafeDate}::timestamptz,l.deadline_at) AS "withinDeadline",
       (u.role='owner' AND u.status='active' AND u.id=${initiatedBy}::uuid) AS "ownerAuthorized"
     FROM finnor_os.work_plan_revisions p
@@ -104,20 +116,51 @@ async function eligibilityDecisionViolationTx(db: Db, action: Pick<typeof domain
       AND p.objective_loop_id=${input.objectiveLoopId}::uuid AND p.status='active'
   `)).rows;
   const decision = reviewedDecision(record);
-  if (!decision || decision.principalId !== initiatedBy || sha256(bindDecision(decision, input.planRevisionId, input.providerProfileDigest, input.testCapacity)) !== sha256(input)) {
+  if (!decision || decision.tenantId !== tenantId || decision.workId !== workId || decision.principalId !== initiatedBy
+      || sha256(bindDecision(decision, input.planRevisionId, input.providerProfileDigest, input.testCapacity)) !== sha256(input)) {
     return "Eligibility effect has no exact current decision";
   }
   if (!ownerAuthorized || (approver !== undefined && approver !== initiatedBy)) return "Eligibility effect requires its current authorized Work owner";
   if (currentVersion !== input.versionId || byteDigest !== input.sourceByteSha256) return "Eligibility source head changed after decision";
+  if (approvedRight?.schema === "finnor.conditional-rebate.v2" && approvedRight.originalDeadlineAt.slice(0, -1) + "000Z" !== deadline)
+    return "Supplier answer belongs to a different Work deadline";
   if (!withinDeadline) return "Eligibility decision passed its latest safe exercise time";
   const integrationId = effect.bindings.find(binding => binding.provider === ELIGIBILITY_TEST_PROVIDER)?.tenantIntegrationId;
   if (!integrationId) return "Eligibility effect has no exact disposable provider binding";
-  const integration = (await db.execute<{ config: unknown }>(sql`SELECT config FROM finnor_os.tenant_integrations
+  const integration = (await db.execute<{ config: unknown; now: string }>(sql`SELECT config,
+    to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS now FROM finnor_os.tenant_integrations
     WHERE tenant_id=${tenantId}::uuid AND id=${integrationId}::uuid
       AND binding=${ELIGIBILITY_TEST_PROVIDER} AND capability='payments' AND mode='emulator' AND health<>'down'`)).rows[0];
   const origin = eligibilityProviderOrigin(integration?.config);
   if (!origin || eligibilityProviderProfileDigest(origin) !== input.providerProfileDigest) return "Eligibility disposable provider profile changed";
-  const capacity = eligibilityCapacityForWork(integration?.config, workId);
+  if (!integration) return "Eligibility account unavailable";
+  const conditional = rightForDecision(integration.config, integrationId, decision, input, integration.now);
+  if (!conditional.ok || sha256(conditional.right) !== sha256(approvedRight)) return "The exact supplier right is no longer available";
+  // The approval and dispatch owner use the same S5 origin. An unsigned
+  // one-slot reservation cannot acquire a cash claim by changing the profile.
+  // S5 independently reconstructs the entire signed cut at invocation.
+  if (approvedRight?.portfolio) {
+    const reservation = input.testCapacity, terms = approvedRight.portfolio;
+    if (!reservation || !input.rebateScope) return "The reviewed portfolio has no reservation";
+    const check = await db.execute(sql`
+      SELECT 1 FROM finnor_os.s5_reservation_origins o
+      JOIN finnor_os.s5_reservations r USING (tenant_id,reservation_id,allocation_digest)
+      JOIN finnor_os.s5_proposals p ON p.tenant_id=r.tenant_id AND p.content_digest=r.allocation_digest
+      WHERE o.tenant_id=${tenantId}::uuid AND o.principal_id=${initiatedBy}::uuid
+        AND o.reservation_id=${reservation.id} AND o.body->'ref'=${JSON.stringify(reservation)}::jsonb
+        AND p.problem #>> '{limits,workId}'=${workId}
+        AND p.problem #>> '{limits,reviewedBasis,versionId}'=${input.versionId}
+        AND p.problem #>> '{limits,reviewedBasis,originalDeadlineAt}'=${terms.originalDeadlineAt}
+        AND p.problem #>> '{portfolio,cutDigest}'=${terms.cutDigest}
+        AND p.problem #>> '{portfolio,collectionRight}'=${terms.collectionRight}
+        AND p.certificate #> '{check,portfolio,plan,portfolio}'=${JSON.stringify(terms)}::jsonb
+        AND r.envelopes=p.certificate #> '{check,envelopes}' AND jsonb_array_length(r.envelopes)=2
+        AND r.revocation_reason IS NULL AND r.status='RESERVED'
+        AND clock_timestamp()<(p.certificate->>'validUntil')::timestamptz
+      LIMIT 2`);
+    if (check.rows.length !== 1) return "The exact reviewed portfolio is unavailable";
+  }
+  const capacity = eligibilityCapacityForWork(integration.config, workId);
   if (!capacity.ok || sha256(capacity.ref ?? null) !== sha256(input.testCapacity ?? null)) return "Eligibility disposable S5 capacity profile changed";
   return null;
 }
@@ -150,7 +193,10 @@ export async function stageEligibilityEffectTx(db: Db, tenantId: string, workId:
   if (!origin) return;
   const capacity = eligibilityCapacityForWork(integrations[0]!.config, workId);
   if (!capacity.ok) return;
-  const values = bindDecision(decision, planRevisionId, eligibilityProviderProfileDigest(origin), capacity.ref);
+  const terms = bindDecision(decision, planRevisionId, eligibilityProviderProfileDigest(origin), capacity.ref);
+  const selected = rightForDecision(integrations[0]!.config, integrations[0]!.id, decision, terms, new Date().toISOString());
+  if (!selected.ok) return;
+  const values = selected.right ? { ...terms, supplierRight: selected.right } : terms;
   const existing = await db.execute(sql`SELECT id FROM finnor_os.domain_actions
     WHERE tenant_id=${tenantId}::uuid AND work_id=${workId}::uuid AND action_type=${ELIGIBILITY_ACTION}
       AND payload->>'planRevisionId'=${planRevisionId} LIMIT 1`);

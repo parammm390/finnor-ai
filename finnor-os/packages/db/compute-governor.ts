@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { captureActualInitialP3Grant, captureActualP3Origin, finishActualP3Origin } from "../governed-execution/src/specialist-origin-context";
 import { getPool } from "./index";
-import { connectWithExecutionDeadline, releaseOwnedComputeLeases } from "./execution-deadline";
+import { connectWithExecutionDeadline, releaseOwnedComputeLeases, withDatabaseExecutionDeadline } from "./execution-deadline";
 import { parseWorkloadClass, type WorkloadClass } from "./compute-contract";
 
 export class ComputeCapacityUnavailableError extends Error {
@@ -57,40 +57,54 @@ export async function acquireComputeResourceLeases(input: {
     if (missingRequired.length) {
       throw new Error(`Mandatory compute resource policy is absent or disabled: ${missingRequired.join(", ")}`);
     }
+    // Use a *new* READ COMMITTED snapshot after acquiring every policy lock.
+    // A single statement which waits on FOR UPDATE can miss the winning
+    // transaction's just-committed leases. Count units, not holder rows.
+    const usage = await client.query<{ resource_key: string; total: string; tenant: string }>(`
+      SELECT resource_key, sum(units)::text AS total,
+             coalesce(sum(units) FILTER (WHERE tenant_key=$2),0)::text AS tenant
+        FROM compute_resource_leases
+       WHERE resource_key=ANY($1::text[]) AND released_at IS NULL AND expires_at>statement_timestamp()
+       GROUP BY resource_key`, [keys, tenantKey]);
+    const occupied = new Map(usage.rows.map(row => [row.resource_key, row]));
+    const background = input.workloadClass === "BACKGROUND" || input.workloadClass === "HEAVY";
     for (const policy of policies.rows) {
-      const active = await client.query<{ total: string; tenant: string }>(`
-        SELECT count(*)::text AS total,
-               count(*) FILTER (WHERE tenant_key=$2)::text AS tenant
-          FROM compute_resource_leases
-         WHERE resource_key=$1 AND released_at IS NULL AND expires_at>clock_timestamp()`,
-      [policy.resource_key, tenantKey]);
-      const total = Number(active.rows[0]?.total ?? 0);
-      const tenant = Number(active.rows[0]?.tenant ?? 0);
-      // A low-priority call cannot borrow the foreground reserve: leases are
-      // intentionally non-preemptive, so lending it while idle could strand an
-      // interactive call that arrives one millisecond later.
-      const reserved = policy.interactive_reserve;
-      const classLimit = input.workloadClass === "BACKGROUND" || input.workloadClass === "HEAVY"
-        ? Math.max(0, policy.capacity - reserved) : policy.capacity;
-      if (total >= classLimit || tenant >= policy.per_tenant_capacity) {
+      const active = occupied.get(policy.resource_key);
+      const classLimit = policy.capacity - (background ? policy.interactive_reserve : 0);
+      if (Number(active?.total ?? 0) >= classLimit || Number(active?.tenant ?? 0) >= policy.per_tenant_capacity) {
         throw new ComputeCapacityUnavailableError(policy.resource_key);
       }
+      if (!Number.isSafeInteger(Number(policy.next_fence))) throw new Error("Compute fence exceeds safe integer range");
     }
-    const leases: ComputeResourceLease[] = [];
-    for (const policy of policies.rows) {
-      const token = randomUUID();
-      const fence = Number(policy.next_fence);
-      await client.query("UPDATE compute_resource_policies SET next_fence=next_fence+1 WHERE resource_key=$1", [policy.resource_key]);
-      const originalGrant = await client.query<{ initialAcquiredUtcMicros: string; initialExpiresUtcMicros: string }>(`
+
+    // One grant statement regardless of how many model/provider policies
+    // apply. Only allocate locked keys, even if another policy appears now.
+    const leases = policies.rows.map(policy => ({ resourceKey: policy.resource_key, token: randomUUID(),
+      fence: Number(policy.next_fence), ownerId: input.ownerId, leaseSeconds: policy.lease_seconds }));
+    const grants = await client.query<{
+      initialAcquiredUtcMicros: string; initialExpiresUtcMicros: string;
+    }>(`
+      WITH advanced AS (
+        UPDATE compute_resource_policies p SET next_fence=next_fence+1
+          FROM unnest($1::text[], $5::uuid[]) AS request(key, token)
+         WHERE p.resource_key=request.key
+         RETURNING p.resource_key,p.next_fence-1 AS fence,p.lease_seconds,request.token
+      ), granted AS (
         INSERT INTO compute_resource_leases(
-          resource_key,tenant_key,workload_class,owner_id,lease_token,fence,expires_at
-        ) VALUES($1,$2,$3,$4,$5,$6,clock_timestamp()+($7::int || ' seconds')::interval)
-        RETURNING (extract(epoch FROM (expires_at-($7::int || ' seconds')::interval))*1000000)::bigint::text AS "initialAcquiredUtcMicros",
-          (extract(epoch FROM expires_at)*1000000)::bigint::text AS "initialExpiresUtcMicros"`,
-      [policy.resource_key, tenantKey, input.workloadClass, input.ownerId, token, fence, policy.lease_seconds]);
-      const originalLease = { resourceKey: policy.resource_key, token, fence, ownerId: input.ownerId,
-        leaseSeconds: policy.lease_seconds };
-      const initial = originalGrant.rows[0]!;
+          resource_key,tenant_key,workload_class,owner_id,lease_token,fence,acquired_at,heartbeat_at,expires_at
+        )
+        SELECT resource_key,$2,$3,$4,token,fence,statement_timestamp(),statement_timestamp(),
+          statement_timestamp()+make_interval(secs=>lease_seconds)
+          FROM advanced
+        RETURNING resource_key,acquired_at,expires_at
+      )
+      SELECT (extract(epoch FROM g.acquired_at)*1000000)::bigint::text AS "initialAcquiredUtcMicros",
+             (extract(epoch FROM g.expires_at)*1000000)::bigint::text AS "initialExpiresUtcMicros"
+        FROM granted g ORDER BY g.resource_key`,
+    [leases.map(lease => lease.resourceKey), tenantKey, input.workloadClass, input.ownerId, leases.map(lease => lease.token)]);
+    if (grants.rowCount !== policies.rows.length) throw new Error("Incomplete compute resource grant");
+    for (const [index, originalLease] of leases.entries()) {
+      const initial = grants.rows[index]!;
       captureActualInitialP3Grant(originalLease, {
         schema: "finnor.specialist.actual-initial-p3-grant.v1", resourceKey: originalLease.resourceKey,
         tokenSha256: createHash("sha256").update(originalLease.token).digest("hex"),
@@ -98,7 +112,6 @@ export async function acquireComputeResourceLeases(input: {
         initialAcquiredUtcMicros: initial.initialAcquiredUtcMicros,
         initialExpiresUtcMicros: initial.initialExpiresUtcMicros,
       });
-      leases.push(originalLease);
     }
     await client.query("COMMIT");
     return leases;
@@ -120,6 +133,11 @@ export async function renewComputeResourceLeases(leases: readonly ComputeResourc
   const client = await connectWithExecutionDeadline(getPool());
   try {
     await client.query("BEGIN");
+    // Serialize with admission in the same resource order. Otherwise a
+    // renewal can commit after a new holder has counted the old row expired.
+    await client.query(`SELECT resource_key FROM compute_resource_policies
+      WHERE resource_key=ANY($1::text[]) ORDER BY resource_key FOR SHARE`,
+    [leases.map(lease => lease.resourceKey)]);
     const matched = await client.query<{ id: string }>(`
       SELECT l.id FROM compute_resource_leases l
       JOIN jsonb_to_recordset($1::jsonb) AS owned(resource_key text,token uuid,fence bigint,owner_id text)
@@ -136,7 +154,8 @@ export async function renewComputeResourceLeases(leases: readonly ComputeResourc
          SET heartbeat_at=clock_timestamp(),
              expires_at=clock_timestamp()+(p.lease_seconds::text||' seconds')::interval
         FROM compute_resource_policies p
-       WHERE l.id=ANY($1::uuid[]) AND p.resource_key=l.resource_key`,
+       WHERE l.id=ANY($1::uuid[]) AND p.resource_key=l.resource_key
+         AND l.released_at IS NULL AND l.expires_at>clock_timestamp()`,
     [matched.rows.map((row) => row.id)]);
     if (renewed.rowCount !== leases.length) {
       await client.query("ROLLBACK");
@@ -206,11 +225,13 @@ export async function withGovernedModelInvocation<T>(input: {
 }, invoke: (capacitySignal: AbortSignal, leases: readonly ComputeResourceLease[]) => Promise<T>): Promise<T> {
   if (!input.requireGovernance && process.env.FINNOR_ENVIRONMENT !== "production" && process.env.P3_GOVERNORS !== "1")
     return invoke(new AbortController().signal, []);
+  if (input.deadlineAt !== undefined && !Number.isFinite(input.deadlineAt))
+    throw new Error("Model invocation requires a finite deadline");
   if (input.requireGovernance && (!Number.isFinite(input.deadlineAt)
     || Number(input.deadlineAt) <= Date.now() || Number(input.deadlineAt) - Date.now() > 60_000))
     throw new Error("Protected model invocation requires a current bounded physical deadline");
   const ownerId = input.ownerId ?? `model:${randomUUID()}`;
-  const leases = await acquireComputeResourceLeases({
+  const acquire = () => acquireComputeResourceLeases({
     resourceKeys: ["model:global", `model-provider:${input.provider}`, `model:${input.provider}:${input.model}`],
     requiredResourceKeys: ["model:global", `model-provider:${input.provider}`,
       ...(input.requireGovernance ? [`model:${input.provider}:${input.model}`] : [])],
@@ -218,7 +239,12 @@ export async function withGovernedModelInvocation<T>(input: {
     workloadClass: currentComputeClass(input.channel),
     ownerId,
   });
+  const deadline = input.deadlineAt;
+  const leases = deadline === undefined ? await acquire() : await withDatabaseExecutionDeadline(
+    performance.now() + (deadline - Date.now()), acquire);
   try {
+    if (deadline !== undefined && (!Number.isFinite(deadline) || deadline <= Date.now()))
+      throw new Error("Model invocation deadline exhausted during admission");
     // A disappearing governor must not free capacity before the physical call's
     // absolute deadline. Renewal loss also aborts the adapter's actual I/O.
     if (input.requireGovernance && leases.some(lease =>

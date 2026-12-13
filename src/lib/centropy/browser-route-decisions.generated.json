@@ -224,6 +224,7 @@
       ["allocations/reserve-reviewed-capacity",8],
       ["allocations/resource",8],
       ["allocations/resources",4],
+      ["allocations/reviewed-portfolio",8],
       ["allocations/settle",8],
       ["allocations/validate",4],
       ["branches/cancel",12],

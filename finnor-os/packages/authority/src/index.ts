@@ -233,8 +233,8 @@ async function loadAuthorities(db: AuthorityReadDb, tenantId: string, employeeId
       eq(employeeRoleAssignments.tenantId, tenantId),
       inArray(employeeRoleAssignments.employeeId, uniqueEmployeeIds),
       eq(employeeRoleAssignments.active, true),
-      sql`${employeeRoleAssignments.effectiveFrom} <= clock_timestamp()`,
-      or(isNull(employeeRoleAssignments.expiresAt), sql`${employeeRoleAssignments.expiresAt} > clock_timestamp()`),
+      sql`${employeeRoleAssignments.effectiveFrom} <= statement_timestamp()`,
+      or(isNull(employeeRoleAssignments.expiresAt), sql`${employeeRoleAssignments.expiresAt} > statement_timestamp()`),
     )).orderBy(employeeRoleAssignments.id);
   const roleIds = [...new Set(assignmentsWithEmployee.map((row) => row.roleId))];
   const grantRows = roleIds.length === 0 ? [] : await db.select().from(roleAuthorityGrants).where(and(eq(roleAuthorityGrants.tenantId, tenantId), inArray(roleAuthorityGrants.roleId, roleIds)));
@@ -278,6 +278,7 @@ async function eligibleApproversTx(
   chainId: string,
   actionType: string,
   resources: AuthorityResource[],
+  request: AuthorityRequest,
 ): Promise<string[]> {
   const [step] = await db.select().from(approvalChainSteps).where(and(eq(approvalChainSteps.tenantId, tenantId), eq(approvalChainSteps.approvalChainId, chainId), eq(approvalChainSteps.sequence, 1))).limit(1);
   if (!step) return [];
@@ -285,21 +286,16 @@ async function eligibleApproversTx(
   const candidates = await db.select({ id: users.id }).from(users).where(and(eq(users.tenantId, tenantId), eq(users.status, "active")));
   const authorities = await loadAuthorities(db, tenantId, candidates.map((candidate) => candidate.id));
   const eligible: string[] = [];
-  for (const candidate of candidates) {
-    const auth = authorities.get(candidate.id);
-    if (!auth?.employee || auth.employee.status !== "active") continue;
-    const matching = auth.grants.filter((grant) => capabilityMatches(grant.capability, capability) && grant.effect === "allow");
-    let allowed = false;
-    for (const grant of matching) {
-      const assignment = auth.assignments.find((row) => row.roleId === grant.roleId);
-      if (!assignment) continue;
-      const everyResource = await everyResourceAllows(resources, async (resource) => (
-        resourceTypeMatches(grant.resourceType, resource.type)
-        && await scopeAllows(db, tenantId, candidate.id, assignment, resource)
-      ));
-      if (everyResource) { allowed = true; break; }
+  const review: AuthorityRequest = {
+    operation: "approval", capability, resources, risk: request.risk, amountUsd: request.amountUsd,
+    exactAmountUsd: request.exactAmountUsd, workId: request.workId,
+  };
+  for (const { id } of candidates) {
+    const auth = authorities.get(id);
+    if (auth?.employee?.role !== "owner") continue;
+    if (await canExerciseAuthorityOnDb({ tenantId, userId: id, employeeId: id, role: "owner" }, review, db, false, auth)) {
+      eligible.push(id);
     }
-    if (allowed) eligible.push(candidate.id);
   }
   return eligible;
 }
@@ -477,7 +473,7 @@ async function evaluateAuthorityOnDb(ctx: TenantContext, request: AuthorityReque
       const chain = allows.find((row) => row.grant.approvalChainId)?.grant.approvalChainId ?? null;
       // A configured chain can elevate a limit breach; absent one, fail closed.
       if (!chain) return insertDecision(db, { ctx, request, employeeId, revision: auth.revision, outcome: "denied", reasonCode, evidence });
-      const eligible = await eligibleApproversTx(db, ctx.tenantId, chain, request.capability.replace(/^action:/, ""), resources);
+      const eligible = await eligibleApproversTx(db, ctx.tenantId, chain, request.capability.replace(/^action:/, ""), resources, request);
       if (eligible.length === 0) return insertDecision(db, { ctx, request, employeeId, revision: auth.revision, outcome: "denied", reasonCode: "no_authorized_approver", chainId: chain, evidence: { ...evidence, limitReason: reasonCode } });
       return insertDecision(db, { ctx, request, employeeId, revision: auth.revision, outcome: "approval_required", reasonCode, chainId: chain, eligibleApproverIds: eligible, evidence });
     }
@@ -486,7 +482,7 @@ async function evaluateAuthorityOnDb(ctx: TenantContext, request: AuthorityReque
     if (!requiresApproval) return insertDecision(db, { ctx, request, employeeId, revision: auth.revision, outcome: "allowed", reasonCode: "grant_allows", evidence: { ...evidence, selectedGrantId: chosen.grant.id } });
     const chain = chosen.grant.approvalChainId;
     if (!chain) return insertDecision(db, { ctx, request, employeeId, revision: auth.revision, outcome: "denied", reasonCode: "approval_chain_missing", evidence });
-    const eligible = await eligibleApproversTx(db, ctx.tenantId, chain, request.capability.replace(/^action:/, ""), resources);
+    const eligible = await eligibleApproversTx(db, ctx.tenantId, chain, request.capability.replace(/^action:/, ""), resources, request);
     if (eligible.length === 0) return insertDecision(db, { ctx, request, employeeId, revision: auth.revision, outcome: "denied", reasonCode: "no_authorized_approver", chainId: chain, evidence });
     return insertDecision(db, { ctx, request, employeeId, revision: auth.revision, outcome: "approval_required", reasonCode: request.policyRequiresApproval ? "policy_requires_approval" : "grant_requires_approval", chainId: chain, eligibleApproverIds: eligible, evidence: { ...evidence, selectedGrantId: chosen.grant.id } });
 }
@@ -506,6 +502,7 @@ export async function recordActionAuthority(params: {
       capability: params.request.capability,
       risk: params.request.risk,
       amountUsd: params.request.amountUsd ?? null,
+      exactAmountUsd: params.request.exactAmountUsd ?? null,
       resources: normalizeResources(params.request),
       approvalChainId: params.decision.approvalChainId,
       eligibleApproverIds: params.decision.eligibleApproverIds,
@@ -600,6 +597,7 @@ export async function evaluateActionApproval(ctx: TenantContext, actionId: strin
     capability: row.stepCapability ?? `approve:${row.actionType}`,
     resources,
     amountUsd: typeof context.amountUsd === "number" ? context.amountUsd : undefined,
+    exactAmountUsd: typeof context.exactAmountUsd === "string" ? context.exactAmountUsd : undefined,
     risk: context.risk === "low" || context.risk === "high" ? context.risk : "medium",
     workId: row.workId ?? undefined,
     domainActionId: actionId,
@@ -607,7 +605,8 @@ export async function evaluateActionApproval(ctx: TenantContext, actionId: strin
     businessEffectHash: row.effectSemanticHash ?? undefined,
   };
   const invalidStep = row.requestStatus === "pending" && !approvalStep;
-  if (invalidStep || (row.businessEffectId && (!row.effectSemanticHash || (row.requestId && (row.requestBusinessEffectId !== row.businessEffectId || row.requestBusinessEffectHash !== row.effectSemanticHash))))) {
+  if (invalidStep || (row.businessEffectId && !row.effectSemanticHash) || (row.requestId &&
+      (row.requestBusinessEffectId !== row.businessEffectId || row.requestBusinessEffectHash !== row.effectSemanticHash))) {
     const decision = await withTenant(ctx.tenantId, (db) => insertDecision(db, {
       ctx,
       request,
@@ -648,6 +647,20 @@ export async function finalizeApprovalAuthorityTx(db: Db, params: {
   }
   const [request] = await db.select().from(authorityApprovalRequests)
     .where(and(eq(authorityApprovalRequests.tenantId, tenantId), eq(authorityApprovalRequests.domainActionId, actionId))).for("update");
+  // Expiry and a future deny can cross the decision boundary without an
+  // authority revision write. Recheck after waiting for the request lock.
+  if (authority.employeeId) {
+    const id = authority.employeeId;
+    const auth = await loadAuthority(db, tenantId, id);
+    const evidence = record(authority.evidence);
+    if (params.approverId !== id || authority.outcome !== "allowed" || !auth.employee ||
+        !await canExerciseAuthorityOnDb({ tenantId, userId: id, employeeId: id, role: "owner" }, {
+          operation: "approval", capability: authority.capability, risk: authority.risk,
+          resources: Array.isArray(evidence.resources) ? evidence.resources as AuthorityResource[] : [],
+          amountUsd: authority.amountUsd ?? undefined,
+          exactAmountUsd: typeof evidence.exactAmountUsd === "string" ? evidence.exactAmountUsd : undefined,
+        }, db, false, auth)) throw new ApprovalBasisChangedError();
+  }
   if (!request && !basis) return;
   if (!request || !basis || request.status !== "pending" || request.id !== basis.requestId || request.currentStep !== basis.sequence
     || request.businessEffectId !== authority.businessEffectId || request.businessEffectHash !== authority.businessEffectHash) {
@@ -713,15 +726,15 @@ export async function employeeAuthoritySnapshot(ctx: TenantContext, workforcePar
 }
 
 async function authorityTemporalBoundaryTx(ctx: TenantContext, client: PoolClient) {
-  const temporal = await client.query<{ valid_until: Date | null }>(
-    `SELECT min(event_at) valid_until FROM (
+  const temporal = await client.query<{ valid_until: string | null }>(
+    `SELECT to_char(min(event_at) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') valid_until FROM (
        SELECT effective_from event_at FROM finnor_os.employee_role_assignments
-        WHERE tenant_id=$1 AND employee_id=$2 AND active AND effective_from>clock_timestamp()
+        WHERE tenant_id=$1 AND employee_id=$2 AND active AND effective_from>statement_timestamp()
        UNION ALL
        SELECT expires_at FROM finnor_os.employee_role_assignments
-        WHERE tenant_id=$1 AND employee_id=$2 AND active AND expires_at>clock_timestamp()
+        WHERE tenant_id=$1 AND employee_id=$2 AND active AND expires_at>statement_timestamp()
       ) temporal`, [ctx.tenantId, ctx.employeeId ?? ctx.userId]);
-  return temporal.rows[0]?.valid_until?.toISOString() ?? null;
+  return temporal.rows[0]?.valid_until ?? null;
 }
 
 async function lockedRoleProjection(ctx: TenantContext, client: PoolClient, lock: boolean, workforceParticipant:boolean) {
@@ -779,12 +792,12 @@ async function canonicalAuthoritySourceProofs(ctx: TenantContext, requests: read
   for (const request of requests) {
     const applicable: CanonicalAuthoritySourceProof["applicable"] = [], resources = normalizeResources(request);
     for (const grant of auth.grants) {
-      if (!capabilityMatches(grant.capability, request.capability) ||
-          !resources.every(resource => resourceTypeMatches(grant.resourceType, resource.type))) continue;
+      if (!capabilityMatches(grant.capability, request.capability)) continue;
       // Use exactly the same selected canonical assignment as the evaluator.
       const assignment = auth.assignments.find(value => value.roleId === grant.roleId);
-      if (!assignment || !await everyResourceAllows(resources,
-        resource => scopeAllows(db, ctx.tenantId, ctx.employeeId ?? ctx.userId, assignment, resource))) continue;
+      if (!assignment || !await grantResourcesApply(grant.effect, resources,
+        async resource => resourceTypeMatches(grant.resourceType, resource.type)
+          && await scopeAllows(db, ctx.tenantId, ctx.employeeId ?? ctx.userId, assignment, resource))) continue;
       const { roleKey: _displayKey, ...sourceAssignment } = assignment;
       applicable.push({ assignment: sourceAssignment, grant });
     }
@@ -970,7 +983,7 @@ export async function validateExactControlApprovalsTx(
 }
 
 async function canExerciseAuthorityOnDb(ctx: TenantContext, request: AuthorityRequest, db: AuthorityReadDb,
-  workforceParticipant = false, preloaded?: LoadedAuthority): Promise<boolean> {
+  workforceParticipant = false, preloaded?: LoadedAuthority, scopeCache?: Map<string, boolean>): Promise<boolean> {
     const employeeId = ctx.employeeId ?? (UUID.test(ctx.userId) ? ctx.userId : null);
     const legacyApprovalAllowed = async (): Promise<boolean> => {
       if (process.env.NODE_ENV === "production" || request.operation !== "approval" || ctx.role !== "owner") return false;
@@ -1001,8 +1014,16 @@ async function canExerciseAuthorityOnDb(ctx: TenantContext, request: AuthorityRe
       const scopeAllowed = await grantResourcesApply(
         grant.effect,
         resources,
-        async (resource) => resourceTypeMatches(grant.resourceType, resource.type)
-          && await scopeAllows(db, ctx.tenantId, employeeId, assignment, resource),
+        async (resource) => {
+          if (!resourceTypeMatches(grant.resourceType, resource.type)) return false;
+          if (!scopeCache || assignment.scope.kind !== "assigned") return scopeAllows(db, ctx.tenantId, employeeId, assignment, resource);
+          const key = JSON.stringify([employeeId, resource.type, resource.id]);
+          const known = scopeCache.get(key);
+          if (known !== undefined) return known;
+          const allowed = await scopeAllows(db, ctx.tenantId, employeeId, assignment, resource);
+          scopeCache.set(key, allowed);
+          return allowed;
+        },
       );
       evaluated.push({
         grant,
@@ -1021,54 +1042,66 @@ export async function eligibleApproversForActions(tenantId: string, actionIds: s
   const uniqueActionIds = [...new Set(actionIds)];
   if (uniqueActionIds.length === 0) return {};
   const read = async (db: Db) => {
-    const actions = await db.select({ id: domainActions.id, actionType: domainActions.actionType, authorityContext: domainActions.authorityContext })
-      .from(domainActions)
-      .where(and(eq(domainActions.tenantId, tenantId), inArray(domainActions.id, uniqueActionIds)))
-      .limit(uniqueActionIds.length);
-    const requests = await db.select({ id: authorityApprovalRequests.id, domainActionId: authorityApprovalRequests.domainActionId, currentStep: authorityApprovalRequests.currentStep })
+    const requests = await db.select({
+      id: authorityApprovalRequests.id,
+      currentStep: authorityApprovalRequests.currentStep,
+      actionId: domainActions.id,
+      actionType: domainActions.actionType,
+      workId: domainActions.workId,
+      authorityContext: domainActions.authorityContext,
+      effectId: businessEffects.id,
+      effectHash: businessEffects.semanticHash,
+    })
       .from(authorityApprovalRequests)
+      .innerJoin(domainActions, and(eq(domainActions.tenantId, authorityApprovalRequests.tenantId),
+        eq(domainActions.id, authorityApprovalRequests.domainActionId)))
+      .leftJoin(businessEffects, and(eq(businessEffects.tenantId, domainActions.tenantId),
+        eq(businessEffects.id, domainActions.businessEffectId)))
       .where(and(
         eq(authorityApprovalRequests.tenantId, tenantId),
         eq(authorityApprovalRequests.status, "pending"),
         inArray(authorityApprovalRequests.domainActionId, uniqueActionIds),
+        sql`((${domainActions.businessEffectId} IS NULL AND ${authorityApprovalRequests.businessEffectId} IS NULL
+          AND ${authorityApprovalRequests.businessEffectHash} IS NULL) OR (
+          ${businessEffects.semanticHash} IS NOT NULL
+          AND ${authorityApprovalRequests.businessEffectId} IS NOT DISTINCT FROM ${domainActions.businessEffectId}
+          AND ${authorityApprovalRequests.businessEffectHash} IS NOT DISTINCT FROM ${businessEffects.semanticHash}
+        ))`,
       ));
+    const result: Record<string, string[]> = Object.fromEntries(uniqueActionIds.map((actionId) => [actionId, []]));
+    if (!requests.length) return result;
     const requestIds = requests.map((request) => request.id);
-    const steps = requestIds.length === 0 ? [] : await db.select({ approvalRequestId: authorityApprovalRequestSteps.approvalRequestId, sequence: authorityApprovalRequestSteps.sequence, approverCapability: authorityApprovalRequestSteps.approverCapability })
+    const steps = await db.select({ approvalRequestId: authorityApprovalRequestSteps.approvalRequestId, sequence: authorityApprovalRequestSteps.sequence, approverCapability: authorityApprovalRequestSteps.approverCapability })
       .from(authorityApprovalRequestSteps)
-      .where(and(eq(authorityApprovalRequestSteps.tenantId, tenantId), inArray(authorityApprovalRequestSteps.approvalRequestId, requestIds)));
+      .where(and(eq(authorityApprovalRequestSteps.tenantId, tenantId), eq(authorityApprovalRequestSteps.status, "pending"),
+        inArray(authorityApprovalRequestSteps.approvalRequestId, requestIds)));
     const candidates = await db.select({ id: users.id }).from(users).where(and(eq(users.tenantId, tenantId), eq(users.status, "active")));
     const authorities = await loadAuthorities(db, tenantId, candidates.map((candidate) => candidate.id));
-    const requestByActionId = new Map(requests.map((request) => [request.domainActionId, request] as const));
     const stepByRequestId = new Map(steps.map((step) => [`${step.approvalRequestId}:${step.sequence}`, step] as const));
     const scopeCache = new Map<string, boolean>();
-    const result: Record<string, string[]> = Object.fromEntries(uniqueActionIds.map((actionId) => [actionId, []]));
 
-    for (const action of actions) {
-      const request = requestByActionId.get(action.id);
-      const step = request ? stepByRequestId.get(`${request.id}:${request.currentStep}`) : undefined;
+    for (const request of requests) {
+      const step = stepByRequestId.get(`${request.id}:${request.currentStep}`);
       if (!step) continue;
-      const capability = step.approverCapability.replaceAll("$action", action.actionType);
-      const context = record(action.authorityContext);
-      const resources = Array.isArray(context.resources) ? context.resources as AuthorityResource[] : [{ type: "*" }];
+      const context = record(request.authorityContext);
+      const review: AuthorityRequest = {
+        operation: "approval",
+        capability: step.approverCapability.replaceAll("$action", request.actionType),
+        resources: Array.isArray(context.resources) ? context.resources as AuthorityResource[] : [],
+        risk: context.risk === "low" || context.risk === "high" ? context.risk : "medium",
+        amountUsd: typeof context.amountUsd === "number" ? context.amountUsd : undefined,
+        exactAmountUsd: typeof context.exactAmountUsd === "string" ? context.exactAmountUsd : undefined,
+        workId: request.workId ?? undefined,
+        domainActionId: request.actionId,
+        businessEffectId: request.effectId ?? undefined,
+        businessEffectHash: request.effectHash ?? undefined,
+      };
       for (const candidate of candidates) {
         const auth = authorities.get(candidate.id);
-        if (!auth?.employee || auth.employee.status !== "active") continue;
-        const matching = auth.grants.filter((grant) => capabilityMatches(grant.capability, capability) && grant.effect === "allow");
-        let allowed = false;
-        for (const grant of matching) {
-          const assignment = auth.assignments.find((row) => row.roleId === grant.roleId);
-          if (!assignment) continue;
-          const everyResource = await everyResourceAllows(resources, async (resource) => {
-            if (!resourceTypeMatches(grant.resourceType, resource.type)) return false;
-            const cacheKey = `${candidate.id}:${assignment.roleId}:${resource.type}:${resource.id ?? "*"}`;
-            if (scopeCache.has(cacheKey)) return scopeCache.get(cacheKey)!;
-            const scopeAllowed = await scopeAllows(db, tenantId, candidate.id, assignment, resource);
-            scopeCache.set(cacheKey, scopeAllowed);
-            return scopeAllowed;
-          });
-          if (everyResource) { allowed = true; break; }
+        if (auth?.employee?.role !== "owner") continue;
+        if (await canExerciseAuthorityOnDb({tenantId,userId:candidate.id,employeeId:candidate.id,role:"owner"}, review, db, false, auth, scopeCache)) {
+          result[request.actionId]!.push(candidate.id);
         }
-        if (allowed) result[action.id]!.push(candidate.id);
       }
     }
     return result;
@@ -1084,7 +1117,26 @@ export async function eligibleApproversForAction(tenantId: string, actionId: str
 /** Used by durable workers immediately before effects. It rejects stale/revoked
  * initiator authority even when an earlier approval decision was valid. */
 export async function revalidateActionExecution(tenantId: string, actionId: string, operation: "execution" | "durable_operation" = "execution", operationId?: string): Promise<AuthorityDecision> {
-  const [loaded] = await withTenant(tenantId, (db) => db
+  return (await actionExecutionAuthority(tenantId, actionId, operation, operationId)).decision;
+}
+
+/** Take the employee and grant revision locks on the caller's mutation client.
+ * A grant can also become effective or expire without writing a revision. Return
+ * the first such boundary so the caller can fence the final write on the DB clock. */
+export function revalidateActionExecutionTx(tenantId: string, actionId: string, client: PoolClient) {
+  return actionExecutionAuthority(tenantId, actionId, "execution", undefined, client);
+}
+
+async function actionExecutionAuthority(
+  tenantId: string,
+  actionId: string,
+  operation: "execution" | "durable_operation",
+  operationId: string | undefined,
+  client?: PoolClient,
+): Promise<{decision: AuthorityDecision; validBefore: string | null}> {
+  const scopedDb = client ? transactionDb(client) : undefined;
+  const read = <T>(fn: (db: Db) => Promise<T>) => scopedDb ? fn(scopedDb) : withTenant(tenantId, fn);
+  const [loaded] = await read((db) => db
     .select({ action: domainActions, effect: businessEffects })
     .from(domainActions)
     .leftJoin(businessEffects, and(eq(businessEffects.tenantId, tenantId), eq(businessEffects.id, domainActions.businessEffectId)))
@@ -1103,17 +1155,24 @@ export async function revalidateActionExecution(tenantId: string, actionId: stri
       risk: context.risk === "low" || context.risk === "high" ? context.risk : "medium",
       resources: Array.isArray(context.resources) ? context.resources as AuthorityResource[] : [],
       amountUsd: typeof context.amountUsd === "number" ? context.amountUsd : undefined,
+      exactAmountUsd: typeof context.exactAmountUsd === "string" ? context.exactAmountUsd : undefined,
       workId: action.workId ?? undefined,
       domainActionId: action.id,
       operationId,
       businessEffectId: action.businessEffectId ?? undefined,
       businessEffectHash: loaded.effect?.semanticHash,
     };
+  let validBefore: string | null = null;
+  const result = (decision: AuthorityDecision) => ({ decision, validBefore });
+  if (client) {
+    await lockCurrentAuthorityTx(ctx, client);
+    validBefore = await authorityTemporalBoundaryTx(ctx, client);
+  }
   // `failed` means the provider returned a known negative outcome and may enter the
   // existing one-shot retry policy. Unknown/reconciliation/divergent effects remain
   // excluded and therefore fail closed before any repeat mutation.
   if (action.businessEffectId && (!loaded.effect || !["authorized", "executing", "failed", "partially_verified", "verified"].includes(loaded.effect.status))) {
-    return withTenant(tenantId, (db) => insertDecision(db, {
+    return result(await read((db) => insertDecision(db, {
       ctx,
       request,
       employeeId,
@@ -1121,31 +1180,31 @@ export async function revalidateActionExecution(tenantId: string, actionId: stri
       outcome: "denied",
       reasonCode: "business_effect_not_authorized",
       evidence: { businessEffectId: action.businessEffectId, effectStatus: loaded.effect?.status ?? null },
-    }));
+    })));
   }
-  const decision = await evaluateAuthority(ctx, request);
-  if (decision.outcome === "denied") return decision;
+  const decision = await read(db => evaluateAuthorityOnDb(ctx, request, db));
+  if (decision.outcome === "denied") return result(decision);
   if(employeeId&&loaded.effect){
     try{
-      const standing=await withTenantTransaction(tenantId,{userId:employeeId},(_db,c)=>
-        hasStandingContactAuthorization(c,tenantId,actionId,loaded.effect!.effect as import('@finnor/shared-types').BusinessEffectSet));
+      const check = (c: PoolClient) => hasStandingContactAuthorization(c,tenantId,actionId,loaded.effect!.effect as import('@finnor/shared-types').BusinessEffectSet);
+      const standing = client ? await check(client) : await withTenantTransaction(tenantId,{userId:employeeId},(_db,c)=>check(c));
       if(standing){
         if(decision.outcome!=='allowed')throw Error('S6_STANDING_CANNOT_OVERRIDE_REQUIRED_ROLE_CHAIN');
-        const issuer=await evaluateAuthority(ctx,{...request,operation:'approval',capability:`approve:${action.actionType}`});
+        const issuer=await read(db=>evaluateAuthorityOnDb(ctx,{...request,operation:'approval',capability:`approve:${action.actionType}`},db));
         if(issuer.outcome!=='allowed')throw Error('S6_STANDING_ISSUER_AUTHORITY_REVOKED');
-        return withTenant(tenantId,db=>insertDecision(db,{ctx,request,employeeId,revision:issuer.authorityRevision,
-          outcome:'allowed',reasonCode:'exact_standing_contact_authority',evidence:{priorDecisionId:decision.id,standingIssuerDecisionId:issuer.id}}));
+        return result(await read(db=>insertDecision(db,{ctx,request,employeeId,revision:issuer.authorityRevision,
+          outcome:'allowed',reasonCode:'exact_standing_contact_authority',evidence:{priorDecisionId:decision.id,standingIssuerDecisionId:issuer.id}})));
       }
     }catch{
-      return withTenant(tenantId,db=>insertDecision(db,{ctx,request,employeeId,revision:decision.authorityRevision,
-        outcome:'denied',reasonCode:'standing_contact_current_binding_invalid',evidence:{priorDecisionId:decision.id}}));
+      return result(await read(db=>insertDecision(db,{ctx,request,employeeId,revision:decision.authorityRevision,
+        outcome:'denied',reasonCode:'standing_contact_current_binding_invalid',evidence:{priorDecisionId:decision.id}})));
     }
   }
   const originallyRequiredApproval = context.outcome === "approval_required" || decision.outcome === "approval_required";
-  if (!originallyRequiredApproval) return decision;
-  return withTenant(tenantId, async (db) => {
-    const [approval] = await db.select({ id: authorityApprovalRequests.id, status: authorityApprovalRequests.status, businessEffectId: authorityApprovalRequests.businessEffectId, businessEffectHash: authorityApprovalRequests.businessEffectHash }).from(authorityApprovalRequests).where(and(eq(authorityApprovalRequests.tenantId, tenantId), eq(authorityApprovalRequests.domainActionId, actionId))).limit(1);
-    if (action.businessEffectId && (approval?.businessEffectId !== action.businessEffectId || approval.businessEffectHash !== loaded.effect?.semanticHash)) {
+  if (!originallyRequiredApproval) return result(decision);
+  return result(await read(async (db) => {
+    const [approval] = await db.select({ id: authorityApprovalRequests.id, status: authorityApprovalRequests.status, approvalChainId: authorityApprovalRequests.approvalChainId, businessEffectId: authorityApprovalRequests.businessEffectId, businessEffectHash: authorityApprovalRequests.businessEffectHash }).from(authorityApprovalRequests).where(and(eq(authorityApprovalRequests.tenantId, tenantId), eq(authorityApprovalRequests.domainActionId, actionId))).limit(1);
+    if ((approval?.businessEffectId ?? null) !== action.businessEffectId || (approval?.businessEffectHash ?? null) !== (loaded.effect?.semanticHash ?? null)) {
       return insertDecision(db, {
         ctx,
         request,
@@ -1156,7 +1215,7 @@ export async function revalidateActionExecution(tenantId: string, actionId: stri
         evidence: { priorDecisionId: decision.id, approvalRequestId: approval?.id ?? null, actionBusinessEffectId: action.businessEffectId, approvalBusinessEffectId: approval?.businessEffectId ?? null },
       });
     }
-    if (approval?.status !== "approved") {
+    if (approval?.status !== "approved" || (client && decision.outcome === "approval_required" && decision.approvalChainId !== approval.approvalChainId)) {
       if (decision.outcome === "approval_required") return decision;
       return insertDecision(db, {
         ctx,
@@ -1177,5 +1236,5 @@ export async function revalidateActionExecution(tenantId: string, actionId: stri
       reasonCode: "approved_authority_chain",
       evidence: { priorDecisionId: decision.id, approvalRequestId: approval.id },
     });
-  });
+  }));
 }

@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { DOCUMENT_SOURCE_REVISION_EVENT, DOCUMENT_SOURCE_REVISION_SOURCE } from '@finnor/db';
-import { canExerciseAuthorityTx } from '@finnor/authority';
+import { canExerciseAuthorityBatchTx, lockCurrentAuthorityTx } from '@finnor/authority';
 import { ExperimentRefSchema } from '../../epistemic-runtime/src/experiments';
 import { AllocationContractError, sameAllocationRef } from '../../epistemic-runtime/src/allocation-contracts';
 import { requireCurrentFinalizedIcPacketTx } from './ic-repository';
@@ -36,10 +36,13 @@ export async function assertReviewedRebateBasisTx(ctx: PeMutationContext, c: Poo
   const actor = ctx.auth.employeeId ?? ctx.auth.userId;
   // The supplier decision's existing S1 read contract, under the aggregate
   // owner's current authority lock. Do not substitute a synthetic capability.
-  if (!await canExerciseAuthorityTx(ctx.auth,{operation:'query',capability:'query:pe_world_state',risk:'low',workId:b.workId,
-    resources:[{type:'work',id:b.workId},{type:'document',id:b.documentId}]},c) ||
-      !await canExerciseAuthorityTx(ctx.auth,{operation:'query',capability:'query:pe_world_state',risk:'low',
-        resource:{type:'pe_ic_case',id:b.icCaseId}},c)) throw denied();
+  await lockCurrentAuthorityTx(ctx.auth,c);
+  const [workSourceAllowed, committeeAllowed] = await canExerciseAuthorityBatchTx(ctx.auth,[
+    {operation:'query',capability:'query:pe_world_state',risk:'low',workId:b.workId,
+      resources:[{type:'work',id:b.workId},{type:'document',id:b.documentId}]},
+    {operation:'query',capability:'query:pe_world_state',risk:'low',resource:{type:'pe_ic_case',id:b.icCaseId}},
+  ],c);
+  if (!workSourceAllowed || !committeeAllowed) throw denied();
   // S5 portfolio -> current authority -> exact review version -> Work/IC.
   // Review-only writes never take the S5 portfolio lock. Acquire separately:
   // the next READ COMMITTED statement must see the writer that just released.

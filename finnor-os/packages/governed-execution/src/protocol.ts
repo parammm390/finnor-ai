@@ -13,23 +13,24 @@ const CANONICAL_ENCODING = 'S6_CANONICAL_JSON_V1';
 
 class ExactUtf8 {
   #digest?: string;
+  #length?: number;
   #bytes?: Buffer;
 
   constructor(readonly text: string) {}
 
-  get byteLength(): number { return this.#bytes?.length ?? Buffer.byteLength(this.text); }
+  get byteLength(): number { return this.#length ??= this.#bytes?.length ?? Buffer.byteLength(this.text); }
 
   digest(): string { return this.#digest ??= createHash('sha256').update(this.#bytes ?? this.text).digest('hex'); }
 
-  sign(key: KeyObject): Buffer { return sign(null, this.bytes(), key); }
+  sign(key: KeyObject): Buffer { return sign(null, this.#cryptoBytes(), key); }
 
-  verify(key: KeyObject, signature: Buffer): boolean { return verify(null, this.bytes(), key, signature); }
+  verify(key: KeyObject, signature: Buffer): boolean { return verify(null, this.#cryptoBytes(), key, signature); }
 
   // Network frames receive their own buffer and cannot mutate a preimage
   // already authenticated or retained for another use.
   copyBytes(): Buffer { return Buffer.from(this.text, 'utf8'); }
 
-  private bytes(): Buffer { return this.#bytes ??= Buffer.from(this.text, 'utf8'); }
+  #cryptoBytes(): Buffer { return this.#bytes ??= Buffer.from(this.text, 'utf8'); }
 }
 
 /** An immutable fragment of the historical S6 canonical encoding. */
@@ -37,9 +38,14 @@ export interface CanonicalContentSpan extends JsonFootprint {
   offset: number;
 }
 
+const fragmentToken = Symbol();
+const verifiedFragments = new WeakSet<CanonicalPreimageV1>();
 export class CanonicalPreimageV1 extends ExactUtf8 {
-  private constructor(text: string, readonly nodes: number, readonly depth: number) {
+  private constructor(token: symbol, text: string, readonly nodes: number, readonly depth: number) {
     super(text);
+    // TypeScript private constructors alone do not protect JS callers.
+    if (token !== fragmentToken) throw new LedgerFault(400, 'NON_CANONICAL_JSON');
+    verifiedFragments.add(this);
     Object.freeze(this);
   }
 
@@ -48,32 +54,52 @@ export class CanonicalPreimageV1 extends ExactUtf8 {
   // node, depth and byte limits, including repeats of the same fragment.
   static encode(value: unknown, byteFault?: LedgerFault): CanonicalPreimageV1 {
     const encoded = encode(value, true, byteFault);
-    return new CanonicalPreimageV1(encoded.text, encoded.nodes, encoded.depth);
+    return new CanonicalPreimageV1(fragmentToken, encoded.text, encoded.nodes, encoded.depth);
+  }
+
+  /** Untrusted input cannot introduce an already-encoded fragment. */
+  static fromJson(value: unknown, byteFault?: LedgerFault): CanonicalPreimageV1 {
+    const encoded = encode(value, false, byteFault);
+    return new CanonicalPreimageV1(fragmentToken, encoded.text, encoded.nodes, encoded.depth);
   }
 
   /** Independently accept exact canonical UTF-8 text. Most canonical
    * objects survive JSON.parse in canonical key order. Verify that order and
    * use the native JSON writer, with the legacy encoder for reordered keys. */
-  static parseExact(text: string) {
+  static parseExact(text: string, freeze = false) {
+    if (text.length > EVIDENCE_BYTE_LIMIT || Buffer.byteLength(text) > EVIDENCE_BYTE_LIMIT) {
+      throw new LedgerFault(413, 'EVIDENCE_PREIMAGE_BYTE_BOUND');
+    }
     const value: unknown = JSON.parse(text);
     let nodes = 0, depth = 0;
     const orderedShapes = new Map<string, string[]>();
-    function ordered(v: unknown, level: number): boolean {
+    let inOrder = true;
+    // The parsed tree belongs exclusively to this call. Freeze its nodes in
+    // the same pass that charges the bundle footprint, including on the
+    // fallback for integer keys. No trust is inherited by a later snapshot.
+    function inspect(v: unknown, level: number): void {
       if (++nodes > MAX_NODES || level > MAX_DEPTH) throw new LedgerFault(413, 'JSON_COMPLEXITY_LIMIT');
       if (level > depth) depth = level;
-      if (v === null || typeof v !== 'object') return true;
-      if (Array.isArray(v)) return v.every(item => ordered(item, level + 1));
-      const record = v as Record<string, unknown>, keys = Object.keys(record);
-      const shape = keys.length >= 4 && keys.length <= 32 ? keys.join('\0') : null;
-      const previous = shape !== null && shape.length <= 4096 ? orderedShapes.get(shape) : undefined;
-      if (!previous || keys.length !== previous.length || !keys.every((key, index) => key === previous[index])) {
-        if (keys.some((key,index) => index > 0 && keys[index-1]!.localeCompare(key) > 0)) return false;
-        if (shape !== null && shape.length <= 4096 && orderedShapes.size < 128) orderedShapes.set(shape, keys);
+      if (v === null || typeof v !== 'object') return;
+      if (Array.isArray(v)) {
+        for (const item of v) inspect(item, level + 1);
+      } else {
+        const record = v as Record<string, unknown>, keys = Object.keys(record);
+        if (inOrder) {
+          const shape = keys.length >= 4 && keys.length <= 32 ? keys.join('\0') : null;
+          const previous = shape !== null && shape.length <= 4096 ? orderedShapes.get(shape) : undefined;
+          if (!previous || keys.length !== previous.length || !keys.every((key, index) => key === previous[index])) {
+            if (keys.some((key,index) => index > 0 && keys[index-1]!.localeCompare(key) > 0)) inOrder = false;
+            else if (shape !== null && shape.length <= 4096 && orderedShapes.size < 128) orderedShapes.set(shape, keys);
+          }
+        }
+        for (const key of keys) inspect(record[key], level + 1);
       }
-      return keys.every(key => ordered(record[key], level + 1));
+      if (freeze) Object.freeze(v);
     }
-    if (ordered(value, 0) && JSON.stringify(value) === text) {
-      return {value, preimage: new CanonicalPreimageV1(text, nodes, depth)};
+    inspect(value, 0);
+    if (inOrder && JSON.stringify(value) === text) {
+      return {value, preimage: new CanonicalPreimageV1(fragmentToken, text, nodes, depth)};
     }
     const preimage = this.encode(value);
     if (preimage.text !== text) throw new LedgerFault(400, 'NON_CANONICAL_EVIDENCE_PREIMAGE');
@@ -97,7 +123,7 @@ export class CanonicalPreimageV1 extends ExactUtf8 {
       previousCharacter = character + fragment.text.length;
       previousByte = offset + byteLength;
     }
-    return {preimage: new CanonicalPreimageV1(encoded.text, encoded.nodes, encoded.depth), spans};
+    return {preimage: new CanonicalPreimageV1(fragmentToken, encoded.text, encoded.nodes, encoded.depth), spans};
   }
 
   /** A nonempty JSON body plus a signature member, inside one named object. */
@@ -196,7 +222,7 @@ function encode(value: unknown, allowFragments: boolean, byteFault?: LedgerFault
   }
   function visit(v: unknown, level: number): void {
     if (++nodes > MAX_NODES || level > MAX_DEPTH) throw new LedgerFault(413, 'JSON_COMPLEXITY_LIMIT');
-    if (allowFragments && level > depth) depth = level;
+    if (level > depth) depth = level;
     if (v === null) { write('null'); return; }
     if (typeof v === 'string' || typeof v === 'boolean' || typeof v === 'number' && Number.isFinite(v)) {
       write(JSON.stringify(v)); return;
@@ -211,6 +237,7 @@ function encode(value: unknown, allowFragments: boolean, byteFault?: LedgerFault
     }
     if (v && typeof v === 'object') {
       if (allowFragments && v instanceof CanonicalPreimageV1) {
+        if (!verifiedFragments.has(v)) throw new LedgerFault(400, 'NON_CANONICAL_JSON');
         nodes += v.nodes - 1;
         depth = Math.max(depth, level + v.depth);
         if (nodes > MAX_NODES || depth > MAX_DEPTH) throw new LedgerFault(413, 'JSON_COMPLEXITY_LIMIT');

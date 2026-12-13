@@ -111,7 +111,8 @@ export async function inspectReview(signed: Signed, b: Basis, p: Prepared, mode:
 
 export async function finishJourney(input:{
   signed: Signed; b: Basis; capacity: Prepared; finance: Finance; settlement: Settlement; financePrincipalId: string;
-  competingWork?: {workId:string;effectId?:string;refusal?:string}; review: Awaited<ReturnType<typeof inspectReview>>; mode: JourneyMode; evidenceDirectory:string;
+  afterDelivery?: (signed:Signed, matched:Awaited<ReturnType<Finance['finish']>>['projection']) => Promise<void>;
+  competingWork?: {workId:string;effectId?:string;refusal?:string}; review: Awaited<ReturnType<typeof inspectReview>>; mode: JourneyMode; evidenceDirectory:string; caseId?: string;
 }) {
   const {signed,b,capacity,finance,settlement,review,mode}=input;
   const {effectId,effectHash,actionId,materialEventId}=settlement;
@@ -196,14 +197,109 @@ export async function finishJourney(input:{
 
   expect(posting.projection).toMatchObject({status:"MATCHED_GROSS_POSTING",settlementReceiptDigest:receipt.receiptDigest,
     grossCreditMinor:"3200",recognizedNetProfit:null,incrementalCash:null});
-  const evidence={schema:"finnor.v5.supplier-joined-case.v1",mode,sourceCut:settlement.sourceCut,
+  const evidence={schema:"finnor.v5.supplier-joined-case.v1",mode,...(input.caseId ? {caseId:input.caseId} : {}),sourceCut:settlement.sourceCut,
     proofEnvironment:"DISPOSABLE_SIGNED_HTTP_CANONICAL_OWNERS",workId:b.workId,tenantId:b.tenantId,dealId:b.dealId,
     clocks,finalReadbackEvidence,financePrincipalId:input.financePrincipalId,postSettlementReserveReplay:{status:closed.status,code:closed.body.code},source:review.current,prior:historical,review,competingWork:input.competingWork,capacity,settlement,proof:proof.body,receipt,posting,finishedAt:new Date().toISOString()};
-  await writeFile(join(input.evidenceDirectory,`v5-${mode}.json`),JSON.stringify(evidence,null,2)+"\n");
+  await writeFile(join(input.evidenceDirectory,`v5-${input.caseId ?? mode}.json`),JSON.stringify(evidence,null,2)+"\n");
   // Preserve raw observations even when an independent cutoff fails.
   if(!clocks.workTransitionBeforeDelivery?.committed_at || !firstFinanceObservedAt || !finalSignedWorkAt) throw Error('Missing canonical/signed delivery witness');
   for (const t of [clocks.workTransitionBeforeDelivery.committed_at,clocks.firstSignedWorkAt,published.committed_at,firstFinanceObservedAt,finalSignedWorkAt]) {
     expect(instant(t),`original delivery cutoff exceeded by ${t}`).toBeLessThanOrEqual(instant(b.originalDeadlineAt));
   }
+  let verifyDispute: (() => Promise<void>) | undefined;
+  if (mode === 'ordinary' && !input.caseId) {
+    // Exercise the actual Stage 4 Work/S5/S6 read after measuring the original
+    // gross fixture. Keep its outcome independent of gross and field income.
+    const {verifyFieldOperatingWork} = await import('../../../../packages/private-equity/src/enterprise-field-programme');
+    const row = {interventionId: b.workId, workId: b.workId, destinationReadbackRef: null,
+      effect: {id: effectId, semanticHash: effectHash, reservationRef: capacity.reservationRef}};
+    const verify = (claim: typeof row, start = settlement.enteredAt, actor = b.actorId) =>
+      verifyFieldOperatingWork(b.tenantId, actor, {cases:[claim],coveredWorkIds:[claim.workId]}, start, b.originalDeadlineAt);
+    const wrongHash = {...row,effect:{...row.effect,semanticHash:bytesHash(effectHash)}};
+    const wrongReservation = {...row,effect:{...row.effect,reservationRef:{...row.effect.reservationRef,
+      contentDigest:bytesHash(row.effect.reservationRef.contentDigest)}}};
+    const foreignOwner = await b.admin.query<{id: string}>(`SELECT id FROM finnor_os.users
+      WHERE tenant_id=$1 AND id<>$2 AND status='active' LIMIT 1`, [b.tenantId,b.actorId]);
+    expect(foreignOwner.rows).toHaveLength(1);
+    const checks = {
+      original: await verify(row),
+      substitutedEffectDigest: await verify(wrongHash),
+      substitutedReservationDigest: await verify(wrongReservation),
+      laterShadowStart: await verify(row, b.originalDeadlineAt),
+      differentPrincipal: await verify(row, settlement.enteredAt, foreignOwner.rows[0]!.id),
+    };
+    await writeFile(join(input.evidenceDirectory, 'field-native-verification.json'), JSON.stringify({
+      scope:'DISPOSABLE_ORIGINAL_WORK_AND_SETTLED_RESERVATION', sourceRevision:settlement.sourceCut.revision,
+      tenantId:b.tenantId, actorId:b.actorId, workId:b.workId, effectId, effectHash, reservationRef:capacity.reservationRef,
+      originalDeadlineAt:b.originalDeadlineAt, checks,
+    },null,2)+'\n');
+    expect(checks).toEqual({original:true,substitutedEffectDigest:false,substitutedReservationDigest:false,laterShadowStart:false,differentPrincipal:false});
+    for (const invalid of [
+      {cases:[], coveredWorkIds:[]},
+      {cases:[row,row], coveredWorkIds:[row.workId,row.workId]},
+      {cases:[row], coveredWorkIds:[]},
+    ]) {
+      expect(await verifyFieldOperatingWork(b.tenantId,b.actorId,invalid,settlement.enteredAt,b.originalDeadlineAt)).toBe(false);
+    }
+    if (input.afterDelivery) verifyDispute = async () => { expect(await verify(row)).toBe(false); };
+  }
+  // Independently dispute the matched amount before posting the correcting
+  // journal. Each denial therefore has exactly one expected reason.
+  await input.afterDelivery?.(signed,posting.projection);
+  await verifyDispute?.();
+  if ((mode === 'adverse' || input.afterDelivery) && !input.caseId) {
+    const reversal = await finance.reverse();
+    const rows = (await b.admin.query(`
+      SELECT record_id,body->'payload'->'entry' AS entry,
+        to_char(pg_xact_commit_timestamp(xmin) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS committed_at
+      FROM finnor_os.s7_economic_records WHERE tenant_id=$1 AND estimand_id=$2
+        AND body->'payload'->>'entryKind'='ACCOUNTING_LINE' ORDER BY pg_xact_commit_timestamp(xmin),record_id`,
+    [b.tenantId,posting.mandateRef.id])).rows;
+    expect(rows.map(r=>r.record_id)).toEqual([posting.postingRef.id,reversal.correction.id]);
+    const current = await signed.read('works/'+b.workId);
+    expect(current.status).toBe(200);
+    const after = current.body.work.standingSettlement.find((row:{effectId:string})=>row.effectId===effectId);
+    expect(after?.verifiedReceipt).toEqual(receipt);
+    await writeFile(join(input.evidenceDirectory,'later-reversal.json'),
+      JSON.stringify({workId:b.workId,tenantId:b.tenantId,effectId,rows,reversal,receipt:after.verifiedReceipt})+'\n',
+      {flag:'wx',mode:0o600});
+  }
   return evidence;
+}
+
+export async function finishHeldJourney(input: {
+  signed: Signed; b: Basis; capacity: Prepared; finance: Finance; settlement: Settlement;
+  review: Awaited<ReturnType<typeof inspectReview>>; caseId: string; evidenceDirectory: string;
+}) {
+  const { signed, b, capacity, finance, settlement, review, caseId } = input;
+  const { workId, tenantId, actorId } = b;
+  const { effectId } = settlement;
+  const projection = { id: finance.intendedRef.id, workId, effectId, projection: "supplier-credit-posting" };
+  const [reviewed, historical, denied, history] = await Promise.all([
+    exactDownload(signed, b.documentId, b.versionId, b.currentBytes),
+    exactDownload(signed, b.documentId, b.priorVersionId, b.priorBytes),
+    signed.request("economic-outcomes/read", projection),
+    signed.request("economic-outcomes/field-test-history", {mandateRecordId:finance.mandateRef.id}),
+  ]);
+  const financeLines = (await b.admin.query(`
+    SELECT record_id,body->'payload'->>'entryKind' AS kind,to_char(pg_xact_commit_timestamp(xmin) AT TIME ZONE 'UTC',
+      'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS committed_at
+    FROM finnor_os.s7_economic_records WHERE tenant_id=$1 AND principal_id=$2 AND body->'payload'->>'entryKind'='ACCOUNTING_LINE'
+      AND estimand_id=$3
+  `, [tenantId, actorId, finance.mandateRef.id])).rows;
+  const reopened = await signed.read(`works/${workId}`);
+  expect(reopened.status, JSON.stringify(reopened.body)).toBe(200);
+  const commitment = reopened.body.work.standingSettlement.find((row: {effectId: string}) => row.effectId === effectId);
+  expect(commitment?.verifiedReceipt).toBeNull();
+  expect(reopened.body.work.work.status).not.toBe("completed");
+  expect(denied.status).toBe(404);
+  expect(history.status).toBe(200);
+  expect(financeLines).toEqual([]);
+  const evidence = {
+    schema: "finnor.v5.supplier-held-case.v1", caseId, workId, tenantId, sourceCut: settlement.sourceCut,
+    reviewed, historical, review, capacity, settlement, evidenceAt: new Date().toISOString(),
+    reopened: { status: reopened.status, work: reopened.body.work.work, commitment },
+    finance: { projection, denied, history, financeLines },
+  };
+  await writeFile(join(input.evidenceDirectory, `v5-${caseId}.json`), JSON.stringify(evidence, null, 2) + "\n");
 }

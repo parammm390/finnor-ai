@@ -8,35 +8,11 @@ import { getDocumentContent } from "@finnor/data-platform";
 import { openVersionStream } from "@finnor/artifacts/src/version-stream";
 import { ARTIFACT_LIMITS } from "@finnor/ooxml";
 import { artifactActor } from "../../../../lib/artifacts";
-import type { TenantContext } from "@finnor/shared-types";
 import { and, eq, sql } from "drizzle-orm";
 import { requireContext } from "../../../../lib/auth";
-import { artifactErrorResponse, requireReadableArtifact } from "../../../../lib/artifacts";
+import { artifactErrorResponse, canDeliverArtifact, requireReadableArtifact } from "../../../../lib/artifacts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-// Re-read local authority at the delivery boundary. One signed request counts
-// once at ingress. A suspended or remapped employee cannot finish a slow read.
-async function visible(ctx: TenantContext, id: string) {
-  if (ctx.deliverySession && Date.parse(ctx.deliverySession.expiresAt) <= Date.now()) return false;
-  await requireReadableArtifact(ctx, id);
-  const session = ctx.deliverySession;
-  return withTenant(ctx.tenantId, async db => {
-    const result = await db.execute(sql`
-      SELECT 1 FROM finnor_os.documents d
-      JOIN finnor_os.users u ON u.tenant_id=d.tenant_id AND u.id=${ctx.userId}::uuid
-      LEFT JOIN finnor_os.authority_states s ON s.tenant_id=u.tenant_id
-      WHERE d.tenant_id=${ctx.tenantId}::uuid AND d.id=${id}::uuid AND d.archived_at IS NULL
-      AND u.status='active' AND u.role=${ctx.role}
-      AND (${ctx.authorityRevision ?? null}::integer IS NULL OR coalesce(s.revision,1)=${ctx.authorityRevision ?? null}::integer)
-      AND NOT EXISTS (
-        SELECT 1 FROM finnor_os.auth_delivery_sessions a
-        WHERE a.tenant_id=d.tenant_id AND a.session_id=${session?.sessionId ?? null}::uuid
-          AND (a.revoked_at IS NOT NULL OR a.principal_id<>u.id OR a.subject IS DISTINCT FROM ${session?.subject ?? null})
-      )`);
-    return result.rows.length === 1;
-  }, ctx.employeeId ?? ctx.userId);
-}
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   try {
@@ -61,7 +37,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         WHERE d.tenant_id=${ctx.tenantId}::uuid AND d.id=${id}::uuid AND v.id=${versionId}::uuid
           AND d.archived_at IS NULL
       `)).rows, ctx.employeeId ?? ctx.userId);
-      if (!await visible(ctx, id)) return Response.json({ error: "Document not found" }, { status: 404, headers: { "cache-control": "private, no-store" } });
+      if (!await canDeliverArtifact(ctx, id)) return Response.json({ error: "Document not found" }, { status: 404, headers: { "cache-control": "private, no-store" } });
       return Response.json(version ?? { error: "Document version not found" }, {
         status: version ? 200 : 404, headers: { "cache-control": "private, no-store" },
       });
@@ -69,7 +45,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     if (versionId) {
       const stream = await openVersionStream(artifactActor(ctx), {
         documentId: id, versionId, deadline, byteBudget: ARTIFACT_LIMITS.bytes, signal: req.signal,
-      }, (_, documentId) => visible(ctx, documentId));
+      }, (_, documentId) => canDeliverArtifact(ctx, documentId));
       if (!stream) return Response.json({ error: "Document version not found" }, { status: 404, headers: { "cache-control": "private, no-store" } });
       const base = stream.title.replace(/[^ -~]|["\\/]/g, "_").slice(0, 180).replace(/\.[a-z0-9]+$/i, "") || `document-${id}`;
       const disposition = stream.format === "pdf" ? "inline" : "attachment";

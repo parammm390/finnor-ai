@@ -146,3 +146,43 @@ describe('prospective upper bound, never realized wealth',()=>{
     expect(()=>economicHeadroom(c)).toThrow('HEADROOM_UNDECLARED_RESOURCE');
   });
 });
+
+describe('Stage 4 funded cash perimeter', () => {
+  const fieldPlan: ProgrammePlan = {
+    ...plan, field: { cashFrom: binding.from, fundedAccountsDigest: h(90), openingGrossDeployedMinor: '5',
+      cases: [], allocationApprovalRef: ref, incumbent: {
+        challengerId: 'team', stackAndTermsDigest: h(6), intendedPolicyDigest: h(91),
+      } },
+  };
+  const tape = () => {
+    const {f,b} = make([
+      e('predecessor-cost',1,'OPERATING','-8',{capitalDeployedMinor:'8'}),
+      e('purchase',2,'INVESTING','-50',{capitalDeployedMinor:'50',fundedMinor:'50'}),
+      e('debt-draw',3,'DEBT_PRINCIPAL','60'),close1,
+      e('realization',day+1,'OPERATING','100'),
+      e('repayment',day+2,'DEBT_PRINCIPAL','-60',{capitalDeployedMinor:'60'}),
+      e('refund',day+3,'OPERATING','-5',{capitalDeployedMinor:'5'}),close2,
+    ], [['92','0'],['42','0'],['102','0'],['102','0'],['202','0'],['142','0'],['137','0'],['137','0']]);
+    b.fundedAccountsDigest=fieldPlan.field!.fundedAccountsDigest;
+    for(const [i,row] of b.checkpoints.entries()) {
+      const v=f.events[i]!;
+      row.movement={bankEntryId:v.amountMinor==='0'?null:'bank:'+v.id,kind:v.kind,actualMinor:v.amountMinor};
+    }
+    return {f,b};
+  };
+  it('charges set-up, capital, refunds and principal outlays while excluding new debt proceeds', () => {
+    const {f,b}=tape(), cash=evaluateCash(fieldPlan,f,b);
+    expect(cash).toMatchObject({incrementalMinor:'-23',minUnrestrictedMinor:'42',grossDeployedMinor:'128',
+      reasons:['INCREMENTAL_LIFECYCLE_CASH_NOT_POSITIVE','GROSS_DEPLOYMENT_LIMIT_BREACHED']});
+    expect(cash.dated?.map(row=>row.cumulativeIncrementalMinor)).toEqual(['-8','-58','-58','-58','42','-18','-23','-23']);
+  });
+  it('rejects reversing debt labels, reusing bank entries or hiding prior funding', () => {
+    const {f,b}=tape();
+    b.checkpoints[0]!.movement!.kind='DEBT_PRINCIPAL';
+    b.checkpoints[1]!.movement!.bankEntryId=b.checkpoints[0]!.movement!.bankEntryId;
+    f.events[5]!.capitalDeployedMinor='0';
+    expect(evaluateCash(fieldPlan,f,b).reasons).toEqual(expect.arrayContaining([
+      'FIELD_PRIMARY_BANK_MOVEMENT_UNPROVEN','CASH_CAPITAL_DEPLOYMENT_UNDERCOUNTED',
+    ]));
+  });
+});
