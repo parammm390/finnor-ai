@@ -101,13 +101,17 @@ export function SettlementCommitments({ commitments, workId, isCurrent, onWorkUn
         .resolvedOptions().maximumFractionDigits ?? 2
       const amount = (minor: string) => exactCapitalAmount(minor, digits, commitment.currency)
       const originalDeadline = new Date(commitment.originalDeadlineAt)
+      const disputed = "disputedMinor" in commitment && typeof commitment.disputedMinor === "string"
+        && /^\d+$/.test(commitment.disputedMinor) && /[1-9]/.test(commitment.disputedMinor)
       return <article key={commitment.effectId}>
         <div className="ct-standing-settlement__heading">
           <strong>Portfolio rebate</strong>
-          <span>{label(commitment.disposition)}</span>
+          <span>{disputed ? "Disputed after settlement" : label(commitment.disposition)}</span>
         </div>
         <p>Original deadline <time dateTime={commitment.originalDeadlineAt} title={commitment.originalDeadlineAt}>{originalDeadline.toLocaleString()}</time></p>
-        <p><strong>{amount(commitment.outstandingMinor)}</strong> outstanding of {amount(commitment.exposureMinor)}
+        {disputed && <p role="status">The destination contradicted the receipt. Current balance unverified.</p>}
+        <p>{disputed ? <>Original exposure {amount(commitment.exposureMinor)}</> :
+          <><strong>{amount(commitment.outstandingMinor)}</strong> outstanding of {amount(commitment.exposureMinor)}</>}
           {commitment.outstandingAtDeadlineMinor !== null
             ? <> · {amount(commitment.outstandingAtDeadlineMinor)} outstanding at the deadline</> : null}</p>
         {commitment.verifiedReceipt != null && <CreditReceipt key={JSON.stringify([commitment.effectId, commitment.verifiedReceipt])} workId={workId} commitment={commitment} isCurrent={isCurrent} onWorkUnavailable={onWorkUnavailable} />}

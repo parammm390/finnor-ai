@@ -306,7 +306,11 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
     asOf: requestedBasisAsOf && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3,6}Z$/.test(requestedBasisAsOf) && Number.isFinite(Date.parse(requestedBasisAsOf)) ? requestedBasisAsOf : null,
   } : null, [basisRequested, selectedIcCaseId, requestedBasisRunId, requestedBasisAsOf])
   const icReadCut = basisIntent ? basisIntent.caseId && basisIntent.runId && basisIntent.asOf ? basisIntent.asOf : false : null
-  const canvasSources = useCanvasSources(activeWorkId, canvasRoot, ready && Boolean(threadId || worldMode || canvasRoot), canvasRefresh + refreshToken, underwritingRefresh, selectedIcCaseId, icReadCut, completedWorkInstructionId)
+  // An explicit root can be readable before the signed thread tells us
+  // which Work it selected. Do not mount a committee-only decision in
+  // that gap. A loaded thread with no Work may still review its committee.
+  const threadKnown = !fromRoute || investigation.loaded?.thread.id === fromRoute
+  const canvasSources = useCanvasSources(activeWorkId, canvasRoot, ready && threadKnown && Boolean(threadId || worldMode || canvasRoot), canvasRefresh + refreshToken, underwritingRefresh, selectedIcCaseId, icReadCut, completedWorkInstructionId)
   const canvasIc = basisIntent && !matchesCommitteeBasis(canvasSources.ic.data, basisIntent) ? null : canvasSources.ic.data
   let basisHref: string | null = null
   if (canvasIc?.case.primaryUnderwritingRunId && canvasRoot?.entityType === "pe_deal" && canvasSources.ic.status === "ready") {
@@ -835,13 +839,15 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
           {threadId && canvasDocument ? <button type="button" className="ct-answer__work-link" aria-expanded={workDetailsOpen} onClick={() => setWorkDetailsKey(workDetailsOpen ? null : detailsKey)}>{workDetailsOpen ? "Hide details" : "Details"}</button> : null}
         </section> : null}
         {!compactWork ? <>
-        {ready && !auth.roleLoading && !replayWorkId && activeWorkId && canvasSources.work.status === "ready"
+        {ready && !auth.roleLoading && !replayWorkId && activeWorkId && (canvasSources.work.status === "ready" || canvasSources.work.status === "loading")
           && !canvasSources.work.error && canvasSources.work.data?.work.id === activeWorkId
           && canvasSources.work.data.read?.complete === true
-          ? <Suspense fallback={<p role="status">Opening organization transformation programme…</p>}>
-            <OrganizationTransformationPanel key={`organization:${mutationScopeKey}:${activeWorkId}`} workId={activeWorkId}
+          ? <div hidden={canvasSources.work.status !== "ready"}>
+            <Suspense fallback={<p role="status">Opening organization transformation programme…</p>}>
+            <OrganizationTransformationPanel workRefresh={canvasSources.workRefresh} key={`organization:${mutationScopeKey}:${activeWorkId}`} workId={activeWorkId}
               onChanged={() => { setRefreshToken(value => value + 1); setCanvasRefresh(value => value + 1) }} />
-          </Suspense> : null}
+            </Suspense>
+          </div> : null}
         {!worldMode && canvasRoot && focusedObject && canvasSources.projection.data && canvasSources.projection.status !== "error"
           ? <LiveInstitutionalControl root={canvasRoot} focus={focusedObject} workId={activeWorkId} onChanged={() => setCanvasRefresh(value => value + 1)} /> : null}
         {worldMode ? <WorldExplorer key={`${auth.session.user.id}:${auth.session.access_token}`} root={canvasRoot} projection={canvasSources.projection.data} projectionStatus={canvasSources.projection.status} projectionError={canvasSources.projection.error} initialObject={routeSelectedObject} workId={activeWorkId} onSelectRoot={selectWorldRoot} onSelectObject={selectWorldObject} onAsk={askAboutWorldNode} onRefresh={() => setCanvasRefresh((value) => value + 1)} />

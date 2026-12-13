@@ -236,7 +236,8 @@ export function decisionVersion(cut: CanvasCut) {
       ic.configId, ic.packetRevisionId, ic.memoId, ic.recommendationId, ic.pinnedRun, ic.decisionId, ic.evidence?.revision],
     cut.ic?.viewer.employeeId, cut.ic?.controls.recordVote, Boolean(cut.ic?.reviewedWork),
     cut.work?.canvasChoices?.decisionDigest, cut.work?.canvasChoices?.exploration.result.proposal,
-    cut.work?.canvasChoices?.remaining, cut.work?.canvasChoices?.latestExclusive,
+    cut.work?.canvasChoices?.exploration.result.basis, cut.work?.canvasChoices?.exploration.anchor,
+    cut.work?.canvasChoices?.exploration.result.alternatives, cut.work?.canvasChoices?.remaining, cut.work?.canvasChoices?.latestExclusive,
   ])
 }
 
@@ -247,6 +248,8 @@ export function decisionGap(cut: CanvasCut): string | null {
   const { versions, selection } = manifest
   if (selection.workId && !work?.read?.complete) return "The selected Work is unavailable or incomplete."
   if (!ic || !underwriting || !versions.projection) return "The committee and underwriting reads are incomplete."
+  if (work && ic.controls?.recordVote && !ic.reviewedWork)
+    return "The committee has not verified the selected Work revision. Voting is paused."
   if (work && !versions.projection.visibleWorkIds.includes(work.work.id) && versions.work?.committeeCaseId !== ic.case.id)
     return "The selected Work is not linked to this decision."
   if (work && !versions.work?.committeeCaseId && ic.underwriting?.run.workId !== work.work.id) {

@@ -1,6 +1,7 @@
 /** Disposable local identities, signed HTTP and canonical PostgreSQL owners.
  * Never reads a pre-existing database or sends a provider effect. */
 import assert from 'node:assert/strict';
+import {facts,compareSurface,type Surface} from './review-oracle.mts';
 import {execFileSync} from 'node:child_process';
 import {randomUUID, createHash} from 'node:crypto';
 import {once} from 'node:events';
@@ -93,11 +94,13 @@ try {
   // The shell needs a thread and a Next navigation adapter. Business reads,
   // identity, the committee write and every evidence request use signed HTTP.
   const fixtureHttp=http;
+  const peerEmail=(await cluster.admin.query('SELECT email FROM finnor_os.users WHERE tenant_id=$1 AND id=$2',
+    [fixture.tenantId,other])).rows[0]!.email;
   const web=resolve(os,'..');
   const compiled=await build({absWorkingDir:web,stdin:{resolveDir:web,contents:`
     import {getSupabaseBrowser} from "@/lib/centropy/supabase-browser";
     const sdk=await getSupabaseBrowser();
-    const login=await sdk.auth.signInWithPassword({email:${JSON.stringify(http.loginEmail)},password:"local-disposable-no-authority"});
+    const login=await sdk.auth.signInWithPassword({email:location.search.includes("peer=1")?${JSON.stringify(peerEmail)}:${JSON.stringify(http.loginEmail)},password:"local-disposable-no-authority"});
     if(login.error)throw login.error;
     await import("./scripts/centropy/workspace-refresh.fixture.tsx");`},
     bundle:true,format:'esm',splitting:true,outdir:'mounted-audit',platform:'browser',target:'es2022',jsx:'automatic',
@@ -115,7 +118,7 @@ try {
         export const useSearchParams=()=>{current();return new URLSearchParams(location.search)};
         export const useRouter=()=>({push:navigate,replace:navigate});`}));
     }}]});
-  const thread={id:randomUUID(),title:'Supplier terms',summary:null,revision:1,activeWorkId:fixture.workId,
+  const thread={id:randomUUID(),title:'Supplier terms',summary:null,revision:1,activeWorkId:fixture.workId as string|null,
     activeObjectiveLoopId:null,lastActivityAt:direct.asOf,createdAt:direct.asOf,summaryThroughSequence:0,
     activeReferences:[],unresolvedReferences:[],outcomeRefs:[]};
   const destination='/centropy/investigations/'+thread.id;
@@ -124,22 +127,46 @@ try {
     'GET '+doc,'GET '+doc+'/ir/'+artifact.version.id]);
   const adjacent=['POST company-brain/application-projection','GET workforce/execution-programs',
     'POST company-brain/institution-read','GET organization/transformation-programs/read',
-    'GET organization/transformation-programs/offers','GET organization/transformation-programs/packets'];
+    'GET organization/transformation-programs/offers','GET organization/transformation-programs/packets',
+    'GET organization/transformation-programs/input'];
   for(const route of adjacent) allowed.add(route);
   const billing:Record<string,{starts:number,finished:number,status:Record<string,number>,bytes:number,elapsedMs:number}>={};
   const calls:string[]=[], cuts:string[]=[], sizes:number[]=[], errors:string[]=[];
   // Independently observe the fixture's decision facts in PostgreSQL rather
   // than reusing stageCanvasCut or the presenter to decide what is correct.
-  type Expected={ packet:string; basis:string; eligible:boolean; rationale:string; historical:boolean; head:string; seq:number|null };
+  type Expected={ peer?:boolean; truth:Awaited<ReturnType<typeof facts>>; at:string; packet:string; basis:string; eligible:boolean; rationale:string; historical:boolean; head:string; seq:number|null };
   const witnesses=new Map<string,Expected>();
   const invalid=new Set<string>();
   const timings:number[]=[];
   let streaming = false, lowWater = -1;
   const intervals: Array<{from:number,observed:number,through:number}> = [];
   async function witness(data:Record<string,any>, lower:number) {
-    const { versions, checkedAt }=data.manifest;
-    if (!versions.ic || !versions.work || !versions.underwriting) return;
     const start=performance.now();
+    const { versions, checkedAt }=data.manifest;
+    if (!versions.ic || !versions.underwriting) return;
+    if (data.sources.ic.viewer.employeeId===other) {
+      assert(!versions.work && !data.manifest.selection.workId);
+      const truth=await facts(cluster.admin,{...fixture,ownerId:other},checkedAt);
+      assert(truth.controls.recordVote || truth.controls.readyForReview);
+      assert.equal(versions.ic.packetRevisionId,truth.packet);
+      assert.deepEqual(data.sources.ic.controls,truth.controls);
+      assert.equal(versions.ic.caseVersion,truth.o.version);
+      assert.equal(versions.ic.pinnedRun.id,truth.o.run);
+      witnesses.set(data.signature,{peer:true,truth,at:data.sources.ic.asOf,packet:truth.packet,
+        basis:truth.o.opened.packetRevisionId,eligible:truth.controls.recordVote,historical:false,head:truth.o.version_id,seq:null,
+        rationale:truth.o.rec.rationale});
+      timings.push(performance.now()-start);
+      return;
+    }
+    const missing=!versions.work;
+    if (missing) {
+      assert.equal(data.sources.work,null);
+      assert(data.manifest.unavailable.includes('work'));
+      const match=await cluster.admin.query('SELECT 1 FROM finnor_os.works WHERE tenant_id=$1 AND id=$2',
+        [fixture.tenantId,data.manifest.selection.workId]);
+      assert.equal(match.rowCount,lower<0 ? 0 : 1);
+      if (lower>=0) assert.equal(data.manifest.selection.workId,fixture.workId);
+    }
     const observed=(await cluster.admin.query(`
       SELECT c.version,c.vote_set_version,c.voting_basis_version,c.state,c.current_recommendation_id,c.current_memo_id,
         c.primary_underwriting_run_id, r.rationale, u.input_hash,u.result_hash,i.version AS investment_version,
@@ -170,7 +197,12 @@ try {
     assert.equal(mv.pinnedRun.inputHash,observed.input_hash);
     assert.equal(mv.pinnedRun.resultHash,observed.result_hash);
     assert.equal(versions.underwriting.investmentCaseVersion,observed.investment_version);
-    if (lower < 0) assert.equal(versions.work.eventSequence,observed.seq);
+    if (missing) {
+      // The owner withdraws a real Work if a second durable head wins
+      // between its first snapshot and the final visibility check.
+      if (lower>=0) assert(observed.seq>lower,'Withheld stable selected Work');
+    }
+    else if (lower < 0) assert.equal(versions.work.eventSequence,observed.seq);
     else {
       // A concurrent writer can advance the tip after the owner's read.
       // Require the real event, with lower and upper bounds from separate
@@ -182,20 +214,32 @@ try {
       assert.equal(hit.rowCount,1);
       intervals.push({from:lower,observed:value,through:observed.seq});
     }
-    assert.equal(pin.pinnedContentHash,createHash('sha256').update(bytes1).digest('hex'));
+    assert.equal(pin.pinnedContentHash,createHash('sha256').update(pin.pinnedVersionId===artifact.version.id?bytes1:bytes2).digest('hex'));
     assert.equal(pin.currentVersionId,observed.version_id);
     assert.equal(pin.currentContentHash,observed.byte_sha256);
-    const historical=observed.version_id!==artifact.version.id;
+    const historical=observed.version_id!==pin.pinnedVersionId;
     const eligible=observed.eligible && !observed.voted && !historical && observed.state==='VOTING';
     assert.equal(data.sources.ic.controls.recordVote,eligible);
-    const opened=reviewed.frame.ic!.packetRevision!.id;
-    assert.equal(mv.packetRevisionId===opened,!historical);
-    witnesses.set(data.signature,{ packet:mv.packetRevisionId,basis:opened,eligible,historical,
-      head:observed.version_id,seq:versions.work.eventSequence,rationale:observed.rationale });
+    const truth=await facts(cluster.admin,fixture,checkedAt);
+    const time=Date.parse(data.sources.ic.asOf);
+    assert(time>=Date.parse(checkedAt) && time<=truth.o.until.getTime());
+    const opened=truth.o.opened.packetRevisionId;
+    assert.equal(pin.pinnedVersionId,truth.o.link.document_version_id);
+    assert.equal(data.sources.ic.currentRecommendation.rationale,truth.o.rec.rationale);
+    assert.deepEqual(data.sources.ic.packetRevision.changedSections,truth.changes);
+    assert.deepEqual(data.sources.ic.controls,truth.controls);
+    assert.equal(truth.packet,mv.packetRevisionId);
+    assert.equal(truth.o.voting_basis_version,mv.votingBasisVersion);
+    if(observed.state==='VOTING') assert.equal(mv.packetRevisionId===opened,!historical);
+    witnesses.set(data.signature,{ truth,at:data.sources.ic.asOf,packet:mv.packetRevisionId,basis:opened,eligible:eligible&&!missing,historical,
+      head:observed.version_id,seq:versions.work?.eventSequence??null,rationale:observed.rationale });
     timings.push(performance.now()-start);
   }
+  let blockThread=false,threadReached=()=>{},resumeThread=()=>{},unboundCuts=0;
   let jsBytes=0, mode:'live'|'missing'|'duplicate'|'delay'='live';
   let release=()=>{}, reached=()=>{};
+  let changeValue=false;
+  const citationReads:{version:string|null;bytes:number}[]=[];
   const host=createServer(async(req,res)=>{
     const url=new URL(req.url!,'http://127.0.0.1');
     const path=url.pathname.replace(/^\/api\/centropy\//,'');
@@ -215,7 +259,14 @@ try {
         res.writeHead(200,{'content-type':css?'text/css':'text/javascript'});res.end(asset.contents);return;
       }
       if(path==='threads')return send(200,{threads:[thread],nextCursor:null});
-      if(path==='threads/'+thread.id)return send(200,{thread,messages:[]});
+      if(path==='threads/'+thread.id){
+        if (blockThread) {
+          threadReached();
+          await new Promise<void>(ok=>{resumeThread=ok;});
+        }
+        return send(200,{thread,messages:[]});
+      }
+      if(blockThread&&path===aggregate)unboundCuts++;
       if(path==='threads/'+thread.id+'/canvas')return send(200,{state:null});
       const op=req.method+' '+path;
       calls.push(op);
@@ -235,13 +286,20 @@ try {
         row.bytes+=Buffer.byteLength(JSON.stringify(data));
         row.elapsedMs+=performance.now()-started;
       }
-      if(path===aggregate && upstream.ok && data.manifest.selection.workId && data.manifest.selection.root) {
+      if(path===aggregate && upstream.ok && (data.manifest.selection.workId || data.sources.ic?.viewer.employeeId===other) && data.manifest.selection.root) {
         cuts.push(data.signature);sizes.push(Buffer.byteLength(JSON.stringify(data)));
         if(mode==='missing'||mode==='duplicate') invalid.add(data.signature);
         else await witness(data,lower);
         if(mode==='missing') delete data.sources.ic;
         if(mode==='duplicate') data.sources.underwriting.runs.push(data.sources.underwriting.runs[0]);
         if(mode==='delay') { reached();await new Promise<void>(yes=>{release=yes;}); }
+      }
+      if(path===doc || path.startsWith(doc+'/ir/')) {
+        citationReads.push({version:url.searchParams.get('versionId')??path.split('/').at(-1)!,bytes:Buffer.byteLength(JSON.stringify(data))});
+        // Alter one literal in the fixture response, leaving the original identity
+        // and hash untouched. The reviewer must never be shown this as verified.
+        const node=data.node??data.nodes?.[0];
+        if(changeValue && node?.id===n.id) { node.data.value='999';changeValue=false; }
       }
       send(upstream.status,data);
     } catch(error){errors.push(String(error));send(500,{});}
@@ -256,10 +314,11 @@ try {
     page.on('pageerror',error=>errors.push(error.message));
     // Intercept only the four complete payload digests at the actual atomic
     // admission point. No reimplementation of the hook, renderer or validator.
-    const frames:{ signature:string; state:string; packet:string; enabled:boolean; pending:boolean; hasChoice:boolean;
+    const frames:{ surface:Surface; signature:string; state:string; packet:string; enabled:boolean; pending:boolean; hasChoice:boolean;
       hasReview:boolean; confirming:boolean; submitting:boolean; text:string }[]=[];
-    await page.exposeFunction('captureDecision',(frame:typeof frames[number])=>frames.push(frame));
-    await page.addInitScript({content:`
+    const track=async (target:typeof page)=>{
+    await target.exposeFunction('captureDecision',(frame:typeof frames[number])=>frames.push(frame));
+    await target.addInitScript({content:`
       let previous='';
       function observe() {
         const review=document.querySelector('[aria-label="Decision review"]');
@@ -267,7 +326,30 @@ try {
         const signature=review.closest('[data-canvas-cut]')?.dataset.canvasCut;
         const enabled=!!review.querySelector('.ct-ic-vote__primary:not(:disabled)');
         const vote=review.querySelector('.ct-ic-vote');
-        const frame={signature,state:review.dataset.reviewState,packet:review.dataset.packet,enabled,
+        const txt=(s)=>review.querySelector(s)?.textContent??'';
+        const many=(s)=>[...review.querySelectorAll(s)].map(n=>n.textContent);
+        const pressed=(name)=>[...vote?.querySelectorAll('button:not(:disabled)')??[]].some(n=>n.textContent.includes(name));
+        const box=vote?.querySelector('input[type=checkbox]');
+        const surface={
+          version:review.dataset.caseVersion,at:review.querySelector('.ct-review__lead time')?.dateTime,
+          title:txt('.ct-review__lead h3'),lead:txt('.ct-review__lead p:last-child'),
+          facts:many('.ct-review__facts dd'),controls:many('.ct-review__actions button:not(:disabled)'),
+          detail:txt(':scope > details > ol:not(.ct-review__timeline)'),timeline:txt('.ct-review__timeline'),
+          checks:many(':scope > details > p'),basis:many('.ct-ic-vote__basis dd'),
+          confirm:!!box?.checked,submit:pressed('Record my vote'),cancel:pressed('Cancel'),choice:!!vote?.querySelector('select:not(:disabled)'),
+          options:[...vote?.querySelectorAll('option')??[]].map(el=>el.value),
+          editing:!!vote?.querySelector('textarea:not([readonly])'),reviewButton:enabled,
+          partial:review.innerText.includes('The selected Work is unavailable'),
+          round:txt('.ct-review__lead .ct-eyebrow'),
+          run:review.querySelector(':scope > details > code')?.previousElementSibling?.textContent??'',
+          blocks:many('.ct-ic-vote__blockers li'),basisStatus:txt('.ct-ic-vote header strong'),
+          confirmation:!!box,dialog:!!review.querySelector('dialog[open]'),close:!!review.querySelector('dialog[open] > button:enabled'),
+          citation:[...review.querySelectorAll('.ct-citation__version')].map(panel=>({
+            label:panel.getAttribute('aria-label'),values:[...panel.querySelectorAll('dd')].map(n=>n.textContent),
+            hashes:[...panel.querySelectorAll('code')].map(n=>n.textContent),identity:panel.querySelector('details p:nth-of-type(3)')?.textContent
+          }))
+        };
+        const frame={surface,signature,state:review.dataset.reviewState,packet:review.dataset.packet,enabled,
           pending:review.innerText.includes('Checking the latest decision before you can act.'),
           hasChoice:!!vote?.querySelector('select')?.value,hasReview:!!vote?.querySelector('.ct-ic-vote__primary'),
           confirming:!!vote?.querySelector('.ct-ic-vote__review'),submitting:!!vote?.querySelector('textarea[readonly]'),
@@ -278,6 +360,8 @@ try {
       const watch=()=>{observe();requestAnimationFrame(watch);};
       requestAnimationFrame(watch);
     `});
+    };
+    await track(page);
     await page.addInitScript(()=>{
       const native=crypto.subtle.digest.bind(crypto.subtle);
       const pending=new Map<string,()=>void>();
@@ -322,6 +406,23 @@ try {
     await page.keyboard.press('Escape');await expect(cite).toBeFocused();
     assert.equal(page.url(),route);
     const disclosureJs=jsBytes-initialJs;
+    console.log('FIRST_CITATION '+JSON.stringify({reads:citationReads.length,bytes:citationReads.reduce((n,row)=>n+row.bytes,0),disclosureMs}));
+    const captures=process.env.FINNOR_TEST_REVIEW_CAPTURES;
+    if(captures) {
+      await page.setViewportSize({width:1440,height:1450});
+      await review.screenshot({path:resolve(captures,'current-review.png')});
+      await page.setViewportSize({width:1440,height:1000});
+    }
+    changeValue=true;
+    await cite.click();
+    const dialog=page.getByRole('dialog',{name:'Cited evidence'});
+    await expect(dialog.locator('article, [role=alert]')).toBeVisible();
+    assert(!changeValue,'Expected the response carrying the source cell');
+    assert.equal(await anchor.count(),0,'An altered workbook literal was shown as a verified citation');
+    await expect(dialog.getByRole('alert')).toContainText('could not be verified');
+    await page.keyboard.press('Escape');await expect(cite).toBeFocused();
+    assert.equal(citationReads.length,2,'Each disclosure must read exactly one cited anchor');
+
     await page.setViewportSize({width:390,height:844});
     const pane=page.getByRole('group',{name:'Workspace view'}).getByRole('button',{name:'Canvas',exact:true});
     await pane.click();
@@ -504,6 +605,23 @@ try {
     await page.context().setOffline(false);
     await ready();
     console.log('Verified transport faults and offline recovery');
+    // An explicit root in the URL cannot stand in for the Investigation's
+    // still unknown Work. Hold the real thread read over multiple paints.
+    const waitingForThread=new Promise<void>(ok=>{threadReached=ok;});
+    blockThread=true;
+    await page.reload();
+    await waitingForThread;
+    await page.evaluate(`new Promise(done=>{
+      let ticks=0;
+      const check=()=>{if(++ticks>=45)done();else requestAnimationFrame(check);};
+      requestAnimationFrame(check);
+    })`);
+    const premature=await review.count();
+    blockThread=false;
+    resumeThread();
+    assert.deepEqual({unboundCuts,premature},{unboundCuts:0,premature:0});
+    await ready();
+    console.log('Verified thread selection before committee admission');
     const cdp=await page.context().newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate',{rate:4});
     const slow=performance.now();
@@ -561,11 +679,174 @@ try {
     await expect(review).toContainText(row.packet_revision_id);
     assert.equal(await review.getByText(/Refreshing the case/).count(),0,"Historical evidence cannot keep the pending vote notice");
     await expect(review.locator('.ct-ic-vote__notice')).toHaveCount(0);
+    if(captures) {
+      await page.setViewportSize({width:1440,height:1850});
+      await review.screenshot({path:resolve(captures,'historical-vote.png')});
+      await page.setViewportSize({width:1440,height:1000});
+    }
+    const prevCount=citationReads.length;
+    const past=review.getByRole('button',{name:/Open earlier citation/});
+    await past.click();
+    await expect(anchor).toContainText(n.hash);
+    const earlierEvidence=anchor.getByRole('region',{name:'Earlier citation'});
+    await expect(earlierEvidence.locator('dd').first()).toHaveText('100');
+    assert.deepEqual(citationReads.slice(prevCount).map(x=>x.version),[artifact.version.id]);
+    await anchor.getByRole('button',{name:'Compare the same cell'}).click();
+    const replacementEvidence=anchor.getByRole('region',{name:'Replacement at review'});
+    await expect(replacementEvidence.locator('dd').first()).toHaveText('120');
+    await expect(replacementEvidence).toContainText(replacement.version.id);
+    await expect(earlierEvidence.locator('dd').first()).toHaveText('100');
+    assert.deepEqual(citationReads.slice(prevCount).map(x=>x.version),[artifact.version.id,replacement.version.id]);
+    if(captures) await dialog.screenshot({path:resolve(captures,'workbook-comparison.png')});
+    await anchor.getByRole('button',{name:'Hide comparison'}).click();
+    await expect(replacementEvidence).toHaveCount(0);
+    changeValue=true;
+    await anchor.getByRole('button',{name:'Compare the same cell'}).click();
+    await expect(anchor.getByRole('alert')).toContainText('replacement cell could not be verified');
+    assert(!changeValue);
+    await expect(earlierEvidence.locator('dd').first()).toHaveText('100');
+    await expect(replacementEvidence).toHaveCount(0);
+    await expect(anchor.locator('dd')).toHaveText(['100']);
+    await page.keyboard.press('Escape');await expect(past).toBeFocused();
+    const query={view:'citation',anchorId:n.id,versionId:artifact.version.id};
+    const missingVersion=await http.readResponse(doc,{view:'citation',anchorId:n.id});
+    assert.equal(missingVersion.status,400);await missingVersion.body?.cancel();
+    const wrongAnchor=await http.readResponse(doc,{...query,anchorId:n.id+'-absent'});
+    assert.equal(wrongAnchor.status,404);await wrongAnchor.body?.cancel();
+    const afterChange=await http.readResponse(doc,query);
+    assert.equal(afterChange.status,200);
+    assert.equal(afterChange.headers.get('cache-control'),'private, no-store');
+    const exact=await afterChange.json() as Record<string,any>;
+    assert.equal(exact.versionId,artifact.version.id);
+    assert.equal(exact.node.hash,n.hash);
+    assert.equal(String(exact.node.data.value),'100');
+    assert.deepEqual(Object.keys(exact).sort(),['byteSha256','documentId','kind','node','semanticHash','title','versionId']);
+    console.log('CITATION_CHECKS '+JSON.stringify({first:100,second:120,readsIncludingRejectedRetry:citationReads.slice(prevCount).length,alteredRejected:true,alteredComparisonRejected:true,missingPin:missingVersion.status,missingAnchor:wrongAnchor.status}));
+
     const head=await read();
     assert.equal(pinOf(head).currentVersionId,replacement.version.id);
     assert.equal(head.frame.ic!.controls.recordVote,false);
     assert.equal(await review.getAttribute('data-packet'),head.frame.ic!.packetRevision!.id);
     assert.equal(calls.filter(c=>c.endsWith('/votes')).length,1);
+    // A signed amendment must survive the intermediate READY states. A
+    // reviewer may keep notes, but confirmation never rolls to the new basis.
+    assert.equal(peerCanVote,true);
+    const actualPeer=await http.read(icPath,'other');
+    assert.equal(actualPeer.status,200);
+    assert.equal(actualPeer.body.controls.recordVote,false,'A new workbook also invalidates the peer’s old packet');
+    const replacementNode=(await cluster.admin.query(`
+      SELECT node->>'id' AS id,node->>'hash' AS hash FROM finnor_os.artifact_ir_snapshots s
+      CROSS JOIN LATERAL jsonb_array_elements(s.ir->'nodes') node
+      WHERE s.version_id=$1 AND node->>'id'=$2`,[replacement.version.id,n.id])).rows[0];
+    assert(replacementNode && replacementNode.hash!==n.hash);
+    await rationale.focus();
+    await rationale.evaluate((el:HTMLTextAreaElement)=>el.setSelectionRange(2,8,'backward'));
+    const revised=await http.request(icPath+'/recommendations',{
+      expectedCaseVersion:head.frame.ic!.case.version,outcome:'INVEST_WITH_CONDITIONS',
+      rationale:'Assess the new supplier amount in the revised workbook.',
+      memoId:pinned.memoId,underwritingRunId:pinned.underwritingRunId,
+      sources:[{source:{kind:'ARTIFACT_ANCHOR',documentId:artifact.documentId,documentVersionId:replacement.version.id,
+        anchorId:replacementNode.id,anchorHash:replacementNode.hash},relationship:'SUPPORTS',idempotencyKey:randomUUID()}],
+      idempotencyKey:randomUUID()});
+    assert.equal(revised.status,201,JSON.stringify(revised.body));
+    const updated=(await http.read(icPath)).body;
+    assert.equal(updated.case.state,'READY_FOR_REVIEW');
+    await changed([icPath]);
+    await expect(review).toContainText(updated.currentRecommendation.rationale);
+    await expect(rationale).toHaveValue('Verify the cited payment term');
+    await expect(rationale).toBeFocused();
+    assert.deepEqual(await rationale.evaluate((el:HTMLTextAreaElement)=>[el.selectionStart,el.selectionEnd,el.selectionDirection]),[2,8,'backward']);
+    await expect(review.getByRole('button',{name:'Record my vote'})).toHaveCount(0);
+    const renewed=await http.request(icPath+'/ready-for-vote',{expectedVersion:updated.case.version,expectedPacketRevision:updated.packetRevision.id});
+    assert.equal(renewed.status,200,JSON.stringify(renewed.body));
+    const basis=(await http.read(icPath)).body;
+    await changed([icPath]);
+    await expect(review).toHaveAttribute('data-packet',basis.packetRevision.id);
+    await expect(review).toHaveAttribute('data-case-version',String(basis.case.version));
+    await expect(rationale).toHaveValue('Verify the cited payment term');
+    await expect(rationale).toBeFocused();
+    const round=await http.request(icPath+'/voting/open',{...pinned,recommendationId:basis.case.currentRecommendationId,
+      expectedCaseVersion:basis.case.version,expectedPacketRevision:basis.packetRevision.id,idempotencyKey:randomUUID()});
+    assert.equal(round.status,200,JSON.stringify(round.body));
+    const roundAck=performance.now();
+    const renewedRead=await read();
+    const currentId=renewedRead.frame.ic!.packetRevision!.id;
+    assert.notEqual(currentId,row.packet_revision_id);
+    assert.equal(pinOf(renewedRead).pinnedVersionId,replacement.version.id);
+    await changed([icPath]);
+    await expect(review).toHaveAttribute('data-review-state','vote');
+    await expect(review).toHaveAttribute('data-packet',currentId);
+    await expect(review).toContainText(row.packet_revision_id);
+    await expect(rationale).toHaveValue('Verify the cited payment term');
+    await expect(choice).toHaveValue('DEFER');
+    await expect(vote.getByRole('checkbox')).toHaveCount(0);
+    const freshReady=performance.now();
+    await cite.focus();await page.keyboard.press('Enter');
+    await expect(anchor).toContainText(replacementNode.hash);
+    await expect(anchor.locator('dd')).toHaveText(['120']);
+    await page.keyboard.press('Escape');await expect(cite).toBeFocused();
+    await choice.selectOption('REJECT');
+    await rationale.fill('The new term fails the current review.');
+    await vote.getByRole('button',{name:'Review official vote'}).press('Enter');
+    await vote.getByRole('checkbox').press('Space');
+    const recorded=page.waitForResponse(r=>r.url().endsWith('/votes'));
+    await vote.getByRole('button',{name:'Record my vote'}).press('Enter');
+    const answer=await recorded;
+    assert(answer.ok(),String(answer.status()));
+    const nextVote=(await answer.json()).vote;
+    await expect(review).toContainText(/Recorded votes · 2/);
+    const freshAutomationMs=performance.now()-freshReady;
+    const persisted=(await cluster.admin.query(`SELECT id,choice,packet_revision_id,voting_basis_version,employee_id
+      FROM finnor_os.pe_ic_votes WHERE tenant_id=$1 AND ic_case_id=$2 ORDER BY voting_basis_version`,
+      [fixture.tenantId,fixture.icCaseId])).rows;
+    assert.deepEqual(persisted,[row,{...row,id:nextVote.id,packet_revision_id:currentId,
+      choice:'REJECT',voting_basis_version:renewedRead.frame.ic!.case.votingBasisVersion}]);
+    assert.equal(calls.filter(c=>c.endsWith('/votes')).length,2);
+    assert.equal(page.url(),route);
+    console.log('Verified two signed votes on separate packets');
+    const lawful=await http.read(icPath,'other');
+    assert.equal(lawful.status,200);
+    assert.equal(lawful.body.controls.recordVote,true);
+    assert.equal(lawful.body.packetRevision.id,currentId);
+    const refused=await http.request(icPath+'/votes',{...pinned,expectedVotingBasisVersion:row.voting_basis_version,
+      expectedPacketRevision:row.packet_revision_id,choice:'APPROVE',idempotencyKey:randomUUID()});
+    assert.equal(refused.status,409);
+    const inaccessible={...select,workId:randomUUID()};
+    const partial=await http.call('canvas-cut',inaccessible);
+    assert.equal(partial.status,200);
+    assert.equal(partial.body.sources.work,null);
+    assert(partial.body.manifest.unavailable.includes('work'));
+    assert(partial.body.sources.ic && partial.body.sources.underwriting);
+    thread.activeWorkId=inaccessible.workId;
+    await page.reload();
+    await expect(review).toContainText('The selected Work is unavailable or incomplete.');
+    await expect(review).toHaveAttribute('data-review-state','inspect');
+    await expect(review.locator('select:enabled,button:enabled')).toHaveCount(1);
+    await expect(review.getByRole('button',{name:'Committee record'})).toBeEnabled();
+    await page.waitForFunction(()=>document.querySelector('[aria-label="Decision review"]')?.textContent?.includes("unavailable or incomplete"));
+    thread.activeWorkId=fixture.workId;
+    await page.reload();
+    await expect(review).toHaveAttribute('data-packet',currentId);
+    await expect(review).toContainText('Record dissent');
+    // A separate, still authorized voter opens the committee itself.
+    // Never lend the peer the suspended employee's Work or local notes.
+    thread.activeWorkId=null;
+    const colleague=await browser.newPage({viewport:{width:1440,height:1000}});
+    colleague.on('pageerror',error=>errors.push(error.message));
+    await track(colleague);
+    const identity=await http.read('me','other');
+    assert.equal(identity.status,200,'Peer must have separate current signed access');
+    const peerReview=colleague.getByRole('region',{name:'Decision review'});
+    const peerForm=peerReview.getByRole('region',{name:'Official committee vote'});
+    await colleague.goto(route+'&peer=1');
+    await expect(peerReview).toHaveAttribute('data-review-state','vote');
+    await expect(peerReview).toHaveAttribute('data-packet',currentId);
+    await expect(peerForm.locator('textarea')).toHaveValue('');
+    await expect(peerForm.locator('select')).toHaveValue('');
+    await peerForm.locator('select').selectOption('ABSTAIN');
+    await expect(peerForm.getByRole('button',{name:'Review official vote'})).toBeEnabled();
+    await colleague.evaluate(()=>new Promise<void>(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+    thread.activeWorkId=fixture.workId;
     // Deny a still-authenticated employee while an older successful read is held.
     const captured=new Promise<void>(ok=>{reached=ok;});
     mode='delay';await refresh();await captured;
@@ -573,9 +854,33 @@ try {
       [fixture.tenantId,fixture.ownerId]);
     mode='live';
     const refusal=page.waitForResponse(r=>r.url().endsWith(aggregate)&&[401,403,404].includes(r.status()));
-    await page.evaluate(()=>(window as any).invalidateCanvasAuthority());
+    await Promise.all([page,colleague].map(target=>target.evaluate(()=>(window as any).invalidateCanvasAuthority())));
     await expect(review).toHaveCount(0);release();await refusal;
     await expect(page.locator('[data-canvas-cut]')).toHaveCount(0);
+    const withdrawn=await http.readResponse(doc,query);
+    assert([401,403,404].includes(withdrawn.status));
+    await withdrawn.body?.cancel();
+    const afterRevocation=await http.request(icPath+'/votes',{...pinned,recommendationId:updated.case.currentRecommendationId,
+      expectedVotingBasisVersion:nextVote.votingBasisVersion,expectedPacketRevision:currentId,choice:'REJECT',idempotencyKey:randomUUID()});
+    assert([401,403,404].includes(afterRevocation.status));
+    assert.equal((await cluster.admin.query('SELECT id FROM finnor_os.pe_ic_votes WHERE tenant_id=$1 AND ic_case_id=$2',[fixture.tenantId,fixture.icCaseId])).rowCount,2);
+    await expect(dialog).toHaveCount(0);
+    // This seat is still active. The changed roster forces a new
+    // review for everyone before the next vote can be accepted.
+    await expect(peerReview).toHaveAttribute('data-review-state','renew');
+    await expect(peerReview).toContainText("eligible signers");
+    await expect(peerReview.getByRole('button',{name:'Open review controls'})).toBeEnabled();
+    await expect(peerForm).toContainText('Voting is unavailable for this packet.');
+    await expect(peerForm.locator('button:enabled')).toHaveCount(0);
+    const moved=await http.read(icPath,'other');
+    assert.equal(moved.status,200);
+    assert.equal(moved.body.controls.readyForReview,true);
+    assert.equal(moved.body.controls.recordVote,false);
+    assert.notEqual(moved.body.packetRevision.id,currentId);
+    await expect(peerReview).toHaveAttribute('data-packet',moved.body.packetRevision.id);
+    await expect(review).toHaveCount(0);
+    assert(frames.some(f=>witnesses.get(f.signature)?.peer&&f.enabled));
+    assert.equal(calls.filter(c=>c.endsWith('/votes')).length,2);
     assert.deepEqual(errors,[]);
     assert(frames.length>=24);
     for(const frame of frames) {
@@ -583,6 +888,9 @@ try {
       const expected=witnesses.get(frame.signature);
       assert(expected,'No durable readback for visible decision');
       assert.equal(frame.packet,expected.packet);
+      assert.equal(frame.surface.at,expected.at);
+      assert.equal(frame.surface.partial,!expected.peer && expected.seq===null);
+      compareSurface(frame.surface,expected.truth,frame.pending,frame.hasChoice,frame.submitting,frame.confirming,expected.peer);
       assert(frame.text.includes(expected.rationale),'Recommendation disagreed with the decision');
       if(frame.enabled || frame.state==='vote') assert(expected.eligible,'Ineligible vote displayed');
       if(frame.pending) assert(!frame.enabled && frame.state!=='vote','Action survived a superseded cut');
@@ -596,8 +904,24 @@ try {
         assert.equal(frame.enabled,false);
       }
     }
+    assert(frames.some(f=>f.surface.partial));
+    assert(frames.some(f=>f.surface.citation.length===2));
+    // The adjacent organization owner withholds an absent request with
+    // a private 404. Never mask a competing context or throw this away.
+    const w5=await cluster.admin.query('SELECT id FROM finnor_os.w5_requests WHERE tenant_id=$1 AND principal_id=$2 AND work_id=$3',
+      [fixture.tenantId,fixture.ownerId,fixture.workId]);
+    assert.equal(w5.rowCount,0);
+    assert(billing['GET organization/transformation-programs/read']?.status['404']);
+    assert(billing['GET organization/transformation-programs/input']?.status['200']);
+    const trial=frames.find(f=>f.surface.reviewButton && !f.pending)!;
+    const truth=witnesses.get(trial.signature)!.truth;
+    for (const mutation of [{title:'Already voted'}, {reviewButton:false}, {submit:true},
+        {facts:trial.surface.facts.slice(1)}, {basis:trial.surface.basis.slice(1)}, {timeline:'unrelated Work'}]) {
+      assert.throws(()=>compareSurface({...trial.surface,...mutation},truth,false,true,false,false),assert.AssertionError);
+    }
     assert(frames.some(f=>witnesses.get(f.signature)?.historical && f.text.includes('Historical vote')));
-    const evidence=frames.map(({text:description,...frame})=>({
+    const evidence=frames.map(({text:description,surface,...frame})=>({
+      surfaceDigest:createHash('sha256').update(JSON.stringify(surface)).digest('hex'),
       ...frame,labelDigest:createHash('sha256').update(description).digest('hex'),...witnesses.get(frame.signature) && {seq:witnesses.get(frame.signature)!.seq,
         eligible:witnesses.get(frame.signature)!.eligible,historical:witnesses.get(frame.signature)!.historical},
     }));
@@ -605,7 +929,7 @@ try {
     console.log(JSON.stringify({status:'PASS',profile:'Disposable database, signed loopback, authored thread and Next navigation, scripted reviewer',
       renderedTransitions:frames.length,verifiedSnapshots:witnesses.size,independentSqlMs:timings.reduce((a,b)=>a+b,0),
       normalReads,normalMs,loadedMs,firstOpenMs,slowOpenMs,slowWithinFiveSeconds:slowOpenMs<=5000,initialJs,initialCalls,disclosureMs,disclosureJs,orders:times.length,
-      gatedRefreshP99Ms:Math.max(...times),retryMs,automationMs,workbookWriteMs:acknowledged-start,refreshedMs,
+      times,roundAckToReadyMs:freshReady-roundAck,freshAutomationMs,gatedRefreshP99Ms:Math.max(...times),retryMs,automationMs,workbookWriteMs:acknowledged-start,refreshedMs,
       peerCanVote,selectedEvents:100,otherEvents:100,burstReads,inFlightRetries:1,jsBytes,requests:calls.length,
       cutCount:cuts.length,cutBytes:sizes.reduce((a,b)=>a+b,0),refused:1,corrupted:2},null,2));
   } catch(error) {
@@ -613,7 +937,7 @@ try {
     throw error;
   } finally {
     console.log('ADJACENT_DUE '+JSON.stringify(billing));
-    release();await browser.close();host.closeAllConnections();host.close();
+    resumeThread();release();await browser.close();host.closeAllConnections();host.close();
   }
 } finally {
   await http?.close();

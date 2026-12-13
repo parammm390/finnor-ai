@@ -10,7 +10,7 @@ const minor = z.string().regex(/^-?(0|[1-9][0-9]{0,39})$/);
 const point = z.object({ at: z.union([z.literal("entry"), iso]), balance: minor });
 const history = z.object({
   collection: z.enum(["early", "late", "absent"]), minimum: point,
-  outstanding: minor, breach: point.nullable(),
+  outstanding: minor, breach: point.nullable(), points: z.array(point).length(4).optional(),
 });
 const alternative = z.object({
   key: digest, offer: key, kind: key, method: key.nullable(), latest: z.int().positive(),
@@ -21,7 +21,7 @@ const alternative = z.object({
   histories: z.array(history).length(3),
   onRefusalOrSilence: z.object({ move: z.literal("decline"), cost: minor, retainPriorHold: minor }),
 });
-const review = z.object({
+export const canvasChoices = z.object({
   workId: z.uuid(), tenantId: z.uuid(), employeeId: z.uuid(), workInputId: z.uuid(),
   objectiveLoopId: z.uuid(), planRevisionId: z.uuid(), plannerAttemptId: z.uuid().nullable(),
   authorityRevision: z.int().nonnegative(), accessDecisionId: z.uuid(),
@@ -47,7 +47,7 @@ const review = z.object({
   }),
 });
 
-export type CanvasChoices = z.infer<typeof review>;
+export type CanvasChoices = z.infer<typeof canvasChoices>;
 export type CanvasAlternative = z.infer<typeof alternative>;
 type Binding = {
   tenantId: string; employeeId: string; workId: string; authorityRevision: number; checkedAt: string;
@@ -58,7 +58,7 @@ type Binding = {
 /** Exact joins only. A different head, principal, revision, budget owner or
  * ambiguous selection withholds this comparison without hiding ordinary Work. */
 export function bindCanvasChoices(input: unknown, binding: Binding): CanvasChoices | null {
-  const parsed = review.safeParse(input);
+  const parsed = canvasChoices.safeParse(input);
   if (!parsed.success) return null;
   const v = parsed.data;
   const plan = binding.plans.at(-1);
@@ -83,7 +83,18 @@ export function bindCanvasChoices(input: unknown, binding: Binding): CanvasChoic
   const selected = alternatives.find(a => a.key === proposal);
   if (proposal ? !selected || selected.reasons.length > 0 || selected.latest <= t : alternatives.some(a => !a.reasons.length)) return null;
   for (const a of alternatives) {
-    if (new Set(a.histories.map(h => h.collection)).size !== 3
+    for (const h of a.histories) {
+      if (h.points) {
+        const [entry, early, due, late] = h.points;
+        if (!entry || entry.at!=="entry" || !early || !due || !late || due.at !== terms.fixedDue ||
+          !(Date.parse(early.at) < Date.parse(due.at) && Date.parse(due.at) < Date.parse(late.at))) return null;
+        const minimum = h.points.reduce((m,p) => BigInt(p.balance)<BigInt(m.balance) ? p : m);
+        const first = h.points.find(p => BigInt(p.balance)<BigInt(terms.floor)) ?? null;
+        if (JSON.stringify(minimum)!==JSON.stringify(h.minimum) || JSON.stringify(first)!==JSON.stringify(h.breach)) return null;
+      }
+    }
+    if (a.histories.some(h => BigInt(h.minimum.balance)<BigInt(a.worst.balance))
+      || new Set(a.histories.map(h => h.collection)).size !== 3
       || !a.histories.some(h => h.collection === a.worst.collection && h.minimum.at === a.worst.at && h.minimum.balance === a.worst.balance)
       || a.latest > Math.min(Date.parse(deadline), Date.parse(terms.commitBy))
       || (a.trigger === "on-collection" && (!terms.collection.irrevocable || a.triggerRef !== terms.collection.id))

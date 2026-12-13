@@ -34,8 +34,8 @@ export function CommercialComparison({ view, live }: { view: CanvasChoices; live
   const [exploring, choose] = useState<string | null>(null)
   const row = alternatives.find(candidate => candidate.key === exploring) ?? nominated ?? alternatives[0]
   if (!row) return null
-  const failure = nominated && closestFailedChoice(nominated, alternatives)
-  const latest = Math.min(row.latest, Date.parse(view.latestExclusive))
+  const failure = closestFailedChoice(nominated ?? row, alternatives.filter(other => other !== (nominated ?? row)))
+  const latest = Math.min(row.latest, Date.parse(view.latestExclusive), Date.parse(assumptions.terms.commitBy))
   const gaps = [...new Set([...row.missingRights, "fresh-vote", "funding-reservation", "destination-acceptance"])]
   return <section className="ct-review ct-choices" aria-label="Commercial alternatives">
     <div className="ct-review__lead">
@@ -52,12 +52,13 @@ export function CommercialComparison({ view, live }: { view: CanvasChoices; live
           </option>)}
         </select>
       </label>
-      <button type="button" aria-disabled={!exploring} onClick={() => choose(null)}>Reset comparison</button>
+      <button type="button" disabled={!exploring} onClick={() => choose(null)}>Reset comparison</button>
     </div>
     <p role="status">{row.reasons.length ? "Fails on " + row.reasons.map(label).join(", ") : "Conditional only"} ·
       Lowest balance {row.worst.balance} against a floor of {floor} · {row.worst.collection} collection, {date(row.worst.at)}</p>
     <dl className="ct-review__facts">
-      <div><dt>Timing</dt><dd>Before {date(latest)}. This is a cutoff. No guaranteed start time is supplied.</dd></div>
+      <div><dt>Last safe review boundary</dt><dd>Before {date(latest)}. Binding commitment by {date(assumptions.terms.commitBy)}. No dispatch lead time is guaranteed.</dd></div>
+      <div><dt>Who may act</dt><dd>You may compare the terms. Release, approval and delivery require their owners.</dd></div>
       <div><dt>Existing obligations</dt><dd>{held} held · {dueNow} due now · {row.displaced} displaced by this choice</dd></div>
       <div><dt>What must still happen</dt><dd>{gaps.map(label).join(" · ")}</dd></div>
       <div><dt>Payment term</dt><dd>{row.dueNow} now · fee {row.fee} · {row.reserved} reserved
@@ -65,7 +66,7 @@ export function CommercialComparison({ view, live }: { view: CanvasChoices; live
         {row.trigger === "on-collection" && <> · {row.deferred} due only on irrevocable collection of {collection.amount} ({collection.id})</>}
       </dd></div>
       <div><dt>Decline on refusal or silence</dt><dd>Cost {row.onRefusalOrSilence.cost} · prior hold {row.onRefusalOrSilence.retainPriorHold} stays in place</dd></div>
-      <div><dt>Nearest failed alternative</dt><dd>{failure ? <>{description(failure)} · {failure.reasons.map(label).join(", ")}
+      <div><dt>Nearest failed alternative</dt><dd>{failure ? <>{description(failure)} · {failure.reasons.map(label).join(", ")} · minimum {failure.worst.balance} at {date(failure.worst.at)} ({failure.worst.collection} collection)
         <p>Fewest changed offer, inquiry, payment, reserve and fee terms from the proposed choice.</p></> : "No comparable failed proposal supplied."}</dd></div>
     </dl>
     <table><caption>Collection timing for the selected terms</caption>
@@ -75,6 +76,11 @@ export function CommercialComparison({ view, live }: { view: CanvasChoices; live
         <td>{history.breach ? date(history.breach.at) : "None reported"}</td><td>{history.outstanding}</td>
       </tr>)}</tbody>
     </table>
+    {row.histories.every(h => h.points) && <details><summary>Cash timeline for each collection outcome</summary>
+      {row.histories.map(h => <div key={h.collection}><strong>{label(h.collection)} collection</strong>
+        <ol className="ct-review__timeline">{h.points?.map(point =>
+          <li key={point.at}>{date(point.at)} · available {point.balance}</li>)}</ol></div>)}
+    </details>}
     <details><summary>Evidence, deadline and remaining budget</summary>
       <p>Original deadline {date(view.deadlineAt)} · {view.remaining.steps} steps · {view.remaining.queries} queries · {view.remaining.actions} actions · {view.remaining.estimatedCostMicros} cost micros</p>
       <p>Version <code>{view.previousVersionId}</code> → <code>{view.versionId}</code></p>
@@ -83,7 +89,7 @@ export function CommercialComparison({ view, live }: { view: CanvasChoices; live
     </details>
     <div className="ct-review__actions"><button type="button" onClick={() => { if (live()) openSource(true) }}>Open cited terms · {view.exploration.anchor.sheet} A1</button></div>
     {showSource && <SourceDialog citation={{
-      documentId: view.documentId, documentVersionId: view.versionId,
+      documentId: view.documentId, documentVersionId: view.versionId, byteSha256: view.sourceByteSha256,
       anchorId: view.exploration.anchor.id, anchorHash: view.exploration.anchor.hash, historical: false,
       context: "Conditional terms",
     }} live={live} close={() => openSource(false)} />}

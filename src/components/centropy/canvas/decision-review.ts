@@ -1,8 +1,11 @@
-import type { IcWorkspace, UnderwritingRun, UnderwritingWorkspace, WorkAggregateView } from "../product/contracts"
+import type { CanvasCut } from "./canvas-read-cut"
+import type { IcWorkspace, UnderwritingRun, UnderwritingWorkspace } from "../product/contracts"
 
 export type Citation = {
   documentId: string
   documentVersionId: string
+  byteSha256: string
+  comparison?: { versionId: string; byteSha256: string; anchorHash?: string }
   anchorId: string
   anchorHash: string
   historical: boolean
@@ -17,10 +20,14 @@ export function decisionCitations(ic: IcWorkspace): Citation[] {
       if (link?.sourceKind !== "ARTIFACT_ANCHOR") continue
       const { documentId, documentVersionId, anchorId, anchorHash } = link
       const pin = ic.canvasEvidence?.documents.find(d => d.documentId === documentId && d.pinnedVersionId === documentVersionId)
-      if (!pin || typeof anchorId !== "string" || !anchorId || !/^[a-f0-9]{64}$/.test(anchorHash)) continue
+      if (!pin || !/^[a-f0-9]{64}$/.test(pin.pinnedContentHash) || typeof anchorId !== "string" || !anchorId || !/^[a-f0-9]{64}$/.test(anchorHash)) continue
       const key = JSON.stringify([documentId, documentVersionId, anchorId, anchorHash])
+      const historical = pin.currentVersionId !== documentVersionId
+      const comparison = historical && pin.currentVersionId && pin.currentContentHash &&
+        /^[a-f0-9]{64}$/.test(pin.currentContentHash) && anchorId.startsWith("cell:")
+        ? { versionId: pin.currentVersionId, byteSha256: pin.currentContentHash } : undefined
       if (!seen.has(key)) seen.set(key, { documentId, documentVersionId, anchorId, anchorHash,
-        historical: pin.currentVersionId !== documentVersionId, context })
+        byteSha256: pin.pinnedContentHash, historical, comparison, context })
     }
   }
   include(ic.currentRecommendation?.sources, "Recommendation")
@@ -51,7 +58,7 @@ export function nearestFailure(pin: UnderwritingRun, runs: UnderwritingRun[]) {
 export const words = (value: string) => value.replace(/([a-z])([A-Z])/g, "$1 $2").replaceAll("_", " ").toLowerCase()
 
 export function reviewFacts(ic: IcWorkspace, underwriting?: (UnderwritingWorkspace & { exactPin?: UnderwritingRun }) | null,
-  work?: WorkAggregateView | null) {
+  work?: CanvasCut["work"]) {
   const packet = ic.packetRevision
   const previous = Boolean(ic.canvasEvidence?.historical || (packet?.openedRevisionId && packet.id !== packet.openedRevisionId))
   const id = ic.case.primaryUnderwritingRunId
@@ -65,6 +72,10 @@ export function reviewFacts(ic: IcWorkspace, underwriting?: (UnderwritingWorkspa
     if (typeof value === "string" && Number.isFinite(Date.parse(value))) boundaries.push({ label, at: value })
   }
   for (const item of work?.standingSettlement ?? []) if (!item.settledAt) deadline("Original settlement deadline", item.originalDeadlineAt)
+  if (work?.canvasChoices) {
+    deadline("Binding commitment", work.canvasChoices.exploration.result.assumptions.terms.commitBy)
+    deadline("Original Work deadline", work.canvasChoices.deadlineAt)
+  }
   for (const wait of work?.eventWaits ?? []) if (wait.status === "waiting") deadline(words(wait.eventType), wait.deadlineAt)
   for (const member of ic.committee.members) if (member.employeeId === ic.viewer.employeeId && member.votingEligible
     && Date.parse(String(member.effectiveFrom)) <= Date.parse(ic.asOf)
