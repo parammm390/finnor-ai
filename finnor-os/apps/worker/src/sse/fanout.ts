@@ -6,8 +6,10 @@ import {
   decodeOperationalCursor,
   withDatabaseExecutionDeadline,
   encodeOperationalCursor,
+  OperationalCheckpointConflict,
   OperationalCursorError,
   operationalDeltaViewerKey,
+  operationalWorkIds,
   readOperationalDeltaCheckpoint,
   readOperationalDeltas,
   type OperationalDeltaViewer,
@@ -23,7 +25,7 @@ export const FANOUT_LIMITS = Object.freeze({
   stalledMillis: 15_000,
   readMillis: 2_500,
   pollMillis: 1_000,
-  heartbeatMillis: 15_000,
+  heartbeatMillis: 2_000,
 });
 
 type Checkpoint = Awaited<ReturnType<typeof readOperationalDeltaCheckpoint>>;
@@ -32,13 +34,13 @@ type Reader = {
   checkpoint: typeof readOperationalDeltaCheckpoint;
   page: typeof readOperationalDeltas;
 };
-type Frame = { workId: string | null; seq: bigint; cursor: string; wire: string; bytes: number };
+type Frame = { inserted?: string | null; workIds: string[]; seq: bigint; cursor: string; wire: string; bytes: number };
 export type StreamViewer = OperationalDeltaViewer & { expiresAt?: number };
 type Subscriber = {
   res: ServerResponse;
   scope: string;
   rightsVersion?: string;
-  visibleWork?: ReadonlySet<string>;
+  membership?: ReadonlySet<string>;
   viewer?: StreamViewer;
   scanSeq: bigint;
   lastFrameSent: string | null;
@@ -142,6 +144,7 @@ export class TenantDeltaFanout {
     if (this.disposed || !safeResponse(res)) return;
     const session: Subscriber = {
       res, scope: plan.scope, viewer: plan.viewer, scanSeq: plan.startSeq, lastFrameSent: null,
+      membership: plan.viewer && this.checkpoint?.visibility?.get(operationalDeltaViewerKey(plan.viewer))?.membership,
       rightsVersion: plan.viewer && this.checkpoint?.visibility?.get(operationalDeltaViewerKey(plan.viewer))?.version,
       needDrain: false, pressureSince: null, replayRunning: false,
       replayQueued: false, closed: false,
@@ -225,6 +228,11 @@ export class TenantDeltaFanout {
     this.syncWanted = true;
     if (this.syncPromise) return this.syncPromise;
     const task = (async () => {
+      // PostgreSQL can deliver several row notices from the same commit
+      // synchronously. Mark every invalidation immediately in wake(), then
+      // let that callback finish before consuming its pending read. A notice
+      // during the actual page/proof still fences it and queues another cut.
+      if (this.notified) await Promise.resolve();
       while (this.syncWanted && !this.disposed) {
         this.syncWanted = false;
         const hinted = this.notified;
@@ -265,11 +273,18 @@ export class TenantDeltaFanout {
   // A check that was already in flight when a reader resumed cannot authorize
   // that reader. Discard delayed results, including an older successful check.
   private async freshCheckpoint(viewers: StreamViewer[], workIds: string[]): Promise<Checkpoint> {
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let remaining = 2; remaining >= 0; remaining--) {
       const generation = this.invalidation;
       const started = performance.now();
-      const cut = await this.reader.checkpoint(this.tenantId, viewers, workIds);
-      if (generation === this.invalidation && performance.now() - started < FANOUT_LIMITS.pollMillis) return cut;
+      try {
+        const cut = await this.reader.checkpoint(this.tenantId, viewers, workIds);
+        if (generation === this.invalidation && performance.now() - started < FANOUT_LIMITS.pollMillis) return cut;
+      } catch (error) {
+        // Legitimate consecutive commits can split every principal read.
+        // Use only the remaining freshness attempts and the same outer DB
+        // deadline. Never publish a partial cut or retry a database failure.
+        if (!(error instanceof OperationalCheckpointConflict) || remaining === 0) throw error;
+      }
     }
     throw new SupersededCheckpoint();
   }
@@ -277,8 +292,8 @@ export class TenantDeltaFanout {
   private async readCheckpoint(pending: readonly Frame[] = []): Promise<Checkpoint> {
     const viewers = this.watchViewers();
     const workIds = new Set<string>();
-    for (const frame of this.frames) if (frame.workId) workIds.add(frame.workId);
-    for (const frame of pending) if (frame.workId) workIds.add(frame.workId);
+    for (const frame of this.frames) for (const id of frame.workIds) workIds.add(id);
+    for (const frame of pending) for (const id of frame.workIds) workIds.add(id);
     const checkpoint = await this.freshCheckpoint([...viewers.values()], [...workIds]);
     this.lastProof = performance.now();
     this.closeInactiveViewers(viewers, checkpoint.activeViewers);
@@ -346,7 +361,8 @@ export class TenantDeltaFanout {
         if (seq <= covered) continue;
         const wire = wireDelta(delta);
         const size = Buffer.byteLength(wire);
-        pending.push({ workId: delta.workId, seq, cursor: delta.cursor, wire, bytes: size });
+        pending.push({ inserted: delta.changeType === "works.insert" ? delta.workId : null,
+          workIds: operationalWorkIds(delta), seq, cursor: delta.cursor, wire, bytes: size });
         bytes += size;
         covered = seq;
       }
@@ -432,14 +448,19 @@ export class TenantDeltaFanout {
       const key = session.viewer && operationalDeltaViewerKey(session.viewer);
       if (key && !checkpoint.activeViewers.has(key)) continue;
       const current = key ? checkpoint.visibility?.get(key) : undefined;
-      const lostWork = current && session.visibleWork && [...session.visibleWork].some(id => !current.visibleWork.has(id));
-      if (current && (lostWork || session.rightsVersion !== current.version)) {
+      // A new Work already has its own ordinary insert frame. Old schemas
+      // compare the exact membership, without invalidating unrelated cards
+      // on insert or mistaking eviction from the replay buffer for revocation.
+      const prior = session.membership, next = current?.membership;
+      const changed = prior && next && ([...prior].some(id => !next.has(id)) ||
+        [...next].some(id => !prior.has(id) && !this.frames.some(f => f.seq > session.scanSeq && f.inserted === id)));
+      if (current && (changed || session.rightsVersion !== current.version)) {
         // Never put a grant, principal, session id or internal version on the wire.
         // Old clients still have to pass the normal authenticated read and write.
         if (!this.send(session, 'event: invalidate\ndata: {"cause":"authority"}\n\n')) continue;
         session.rightsVersion = current.version;
       }
-      if (current) session.visibleWork = current.visibleWork;
+      if (current) session.membership = current.membership;
       if (resync || session.scope !== checkpoint.scope || session.scanSeq < checkpoint.minimum - 1n) {
         this.terminalResync(session, checkpoint.cursor);
       } else if (session.scanSeq < this.covered) {
@@ -465,7 +486,7 @@ export class TenantDeltaFanout {
     }
     for (let index = start; index < this.frames.length; index++) {
       const frame = this.frames[index]!;
-      if (session.viewer && frame.workId && !visibleWork?.has(frame.workId)) {
+      if (session.viewer && frame.workIds.some(id => !visibleWork?.has(id))) {
         // Skip privately. Do not send the Work id, entity, status or timestamp,
         // and never advance the client-owned Last-Event-ID for a filtered row.
         session.scanSeq = frame.seq;
@@ -523,7 +544,7 @@ export class TenantDeltaFanout {
       const retentionRevision = this.retentionRevision;
       const page = await this.reader.page(this.tenantId, encodeOperationalCursor(scope, session.scanSeq));
       if (session.closed) return;
-      const workIds = [...new Set(page.deltas.flatMap(delta => delta.workId ? [delta.workId] : []))];
+      const workIds = [...new Set(page.deltas.flatMap(operationalWorkIds))];
       const checkpoint = await this.freshCheckpoint(session.viewer ? [session.viewer] : [], workIds);
       if (session.closed) return;
       if (session.viewer && !checkpoint.activeViewers.has(operationalDeltaViewerKey(session.viewer))) {
@@ -559,7 +580,7 @@ export class TenantDeltaFanout {
           session.scanSeq = this.coverageStart;
           return;
         }
-        if (session.viewer && delta.workId && !visibility?.visibleWork.has(delta.workId)) {
+        if (session.viewer && operationalWorkIds(delta).some(id => !visibility?.visibleWork.has(id))) {
           session.scanSeq = seq;
           continue;
         }
@@ -594,7 +615,11 @@ export class TenantDeltaFanout {
         this.disconnect(session);
         continue;
       }
-      if (now >= this.nextHeartbeat && !session.needDrain) this.send(session, ": heartbeat\n\n");
+      // A stalled or expired check cannot renew the mounted reader's lease.
+      if (now >= this.nextHeartbeat && !session.needDrain && this.checkpoint &&
+          now < this.checkpoint.validBefore && performance.now() - this.lastProof < 1_500) {
+        this.send(session, ": heartbeat\n\n");
+      }
     }
     if (now >= this.nextHeartbeat) this.nextHeartbeat = now + FANOUT_LIMITS.heartbeatMillis;
   }

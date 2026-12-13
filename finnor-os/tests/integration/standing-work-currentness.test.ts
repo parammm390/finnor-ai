@@ -1,13 +1,13 @@
 // L1. Disposable PostgreSQL only. No provider, timer service, or model.
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { assertCurrentWorkAccess, readWorkAccessVersion } from "../../apps/api/lib/work-access";
 import { canExerciseAuthority } from "@finnor/authority";
 import { hydrateEmployeeConversationAnswers, isPrivateAnswer } from "../../packages/orchestration/src/conversation-answer-read";
 import { withTenant } from "@finnor/db";
 import {
-  createWorkEventWaitTx, ingestIntegrationEventTx, processWorkEventWaitDeadlineTx,
+  createWorkEventWaitTx, ingestIntegrationEventTx, processWorkEventWaitDeadlineTx, recoverStandingWaitTx,
   WORK_EVENT_WAIT_SETTLEMENT_MS,
 } from "../../packages/db/event-fabric";
 
@@ -82,6 +82,73 @@ describe.skipIf(!process.env.DATABASE_URL)("standing Work recovery", () => {
       WHERE c.wait_id=$1`, [original.wait.id]);
     expect(rows.rows).toMatchObject([{ current_owner_id: principal, deadline_at: input.deadlineAt, step_count: 1,
       max_actions: 2, cause: "event", payload: { expectedRevision: 1, expectedStepNumber: 2, wakeEventId: eventId } }]);
+  });
+
+  it("rechecks original eligible evidence, never an ignored signal, replaced timer or hint payload", async () => {
+    const input = await fixture();
+    const { wait } = await withTenant(tenantId, db => createWorkEventWaitTx(db, input));
+    const check = () => withTenant(tenantId, db => recoverStandingWaitTx(db, tenantId, wait.id));
+    const ignored = randomUUID(), first = randomUUID(), second = randomUUID();
+    const put = (id: string, seconds: number, status: string) => admin.query(`INSERT INTO finnor_os.integration_events
+      (id,tenant_id,source,source_event_id,event_type,occurred_at,resource_type,resource_id,status)
+      VALUES($1,$2,'repair',$1::uuid::text,'action.state_changed',statement_timestamp()-$4*interval '1 second','document',$3,$5)`,
+      [id, tenantId, input.waitFor.resource.id, seconds, status]);
+    await put(ignored, 5, "ignored");
+    expect(await check()).toBeNull();
+    const replay = await withTenant(tenantId, db => ingestIntegrationEventTx(db, {
+      tenantId, source: "repair", sourceEventId: ignored, eventType: input.waitFor.eventType, resource: input.waitFor.resource,
+    }));
+    expect(replay).toMatchObject({ duplicate: true, wakeClaimIds: [] });
+    await put(second, 1, "received");
+    await put(first, 3, "received");
+    const results = await Promise.all([check(), check()]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    const saved = await admin.query(`SELECT w.matched_event_id,j.run_at,c.cause FROM finnor_os.work_event_waits w
+      JOIN finnor_os.jobs j ON j.idempotency_key='work-event-wait:'||w.id::text||':deadline'
+      JOIN finnor_os.work_wake_claims c ON c.wait_id=w.id WHERE w.id=$1`,[wait.id]);
+    expect(saved.rows).toEqual([{ matched_event_id:first, run_at:new Date(+input.deadlineAt + WORK_EVENT_WAIT_SETTLEMENT_MS), cause:"event" }]);
+  });
+
+  it("orders the wake after a Work append that commits while the wake is blocked", async () => {
+    const input = await fixture();
+    const { wait } = await withTenant(tenantId, db => createWorkEventWaitTx(db, input));
+    const first = new pg.Client({ connectionString: process.env.ADMIN_DATABASE_URL ?? process.env.DATABASE_URL });
+    await first.connect();
+    try {
+      await first.query("BEGIN");
+      const locked = await first.query(`SELECT pg_backend_pid() AS owner FROM finnor_os.works
+        WHERE id=$1 AND tenant_id=$2 FOR NO KEY UPDATE`, [input.workId, tenantId]);
+      const owner = locked.rows[0].owner;
+      const evidence = "unchanged/".repeat(4000);
+      const event = {tenantId, source:"contention", sourceEventId:randomUUID(), eventType:input.waitFor.eventType,
+        resource:input.waitFor.resource, payload:{ evidence }, evidenceRefs:[{type:"document",id:input.waitFor.resource.id}]};
+      const pending = withTenant(tenantId, db => ingestIntegrationEventTx(db, event));
+      // Observe the actual lock conflict before writing history, independent
+      // of the order in which JavaScript callbacks happen to run.
+      try {
+        await vi.waitFor(async () => {
+          const blocked = await admin.query("SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))", [owner]);
+          expect(blocked.rows.length).toBeGreaterThan(0);
+        }, { timeout: 4000 });
+        await first.query(`INSERT INTO finnor_os.work_events(tenant_id,work_id,seq,event_type,to_status,payload)
+          VALUES ($1,$2,1,'prior_append','executing','{}')`, [tenantId,input.workId]);
+        await first.query("COMMIT");
+      } catch (error) {
+        await first.query("ROLLBACK");
+        await pending.catch(() => undefined);
+        throw error;
+      }
+      const accepted = await pending;
+      expect(accepted.matchedWaitIds).toEqual([wait.id]);
+      expect((await withTenant(tenantId, db => ingestIntegrationEventTx(db, event))).wakeClaimIds).toEqual([]);
+      const events = await admin.query(`SELECT seq,event_type FROM finnor_os.work_events
+        WHERE work_id=$1 ORDER BY seq`, [input.workId]);
+      expect(events.rows).toEqual([{seq:1,event_type:"prior_append"},{seq:2,event_type:"objective_event_wake_claimed"}]);
+      const saved = await admin.query(`SELECT e.payload,e.evidence_refs,e.status,j.payload->>'wakeWaitId' AS linked
+        FROM finnor_os.integration_events e JOIN finnor_os.work_wake_claims c ON c.integration_event_id=e.id
+        JOIN finnor_os.jobs j ON j.id=c.job_id WHERE e.id=$1`, [accepted.eventId]);
+      expect(saved.rows).toEqual([{payload:event.payload,evidence_refs:event.evidenceRefs,status:"matched",linked:wait.id}]);
+    } finally { await first.end(); }
   });
 
   it("preserves wildcard waits, shared resources and Work-bound actions without a duplicate claim", async () => {

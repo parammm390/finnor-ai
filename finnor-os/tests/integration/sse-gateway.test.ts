@@ -275,6 +275,24 @@ describe.skipIf(!available)("B1.T2 — SSE gateway", () => {
         VALUES($1,$2,'{}',true)`, [tenantId,randomUUID()]);
       await vi.waitFor(() => expect(invalidations()).toBeGreaterThan(beforePolicy), {timeout:3000});
       expect(foreignStream.chunks.join("")).not.toContain("event: invalidate");
+      // A new cursor admission has to learn about a future boundary even
+      // when neither a new commit nor a notification follows that time.
+      await stopCentropyEventListener();
+      try {
+        const effective = new Date(Date.now() + 1_600);
+        await admin.query(`INSERT INTO finnor_os.domain_policies(tenant_id,action_type,policy,requires_confirmation,effective_from)
+          VALUES($1,$2,'{}',true,$3)`, [tenantId,randomUUID(),effective]);
+        const reconnected = await connectSse(port, tenantId, cursor, activeToken);
+        opened.push(reconnected);
+        expect(Date.now()).toBeLessThan(+effective);
+        await vi.waitFor(() => expect(reconnected.chunks.join("")).toContain("event: invalidate"), {timeout:5000});
+        const lag = Date.now() - +effective;
+        expect(lag).toBeGreaterThanOrEqual(0);
+        expect(lag).toBeLessThan(5000);
+        expect(reconnected.response.destroyed).toBe(false);
+        expect(foreignStream.chunks.join("")).not.toContain("event: invalidate");
+        console.info("L1 policy reconnect", JSON.stringify({effectiveLagMs:lag,listener:false}));
+      } finally { await startCentropyEventListener(); }
     } finally {
       for (const stream of opened) stream.req.destroy();
       await issuer?.close();
@@ -283,6 +301,131 @@ describe.skipIf(!available)("B1.T2 — SSE gateway", () => {
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;
       }
+    }
+  });
+
+  it.each([1, 3, 7])("retries a split signed checkpoint during handoff and %i interleaved commits", async (commits) => {
+    const admin = new pg.Client({ connectionString: DB_URL });
+    await admin.connect();
+    const original = { ...process.env };
+    const streams: Awaited<ReturnType<typeof connectSse>>[] = [];
+    let issuer: Awaited<ReturnType<typeof ownedHttp>> | undefined;
+    const query = pg.Client.prototype.query;
+    const changes = Array.from({ length: commits }, () => {
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      return { action: randomUUID(), gate, release };
+    });
+    try {
+      const creator = randomUUID(), prior = randomUUID(), work = randomUUID();
+      await admin.query(`INSERT INTO finnor_os.users(id,tenant_id,email,role)
+        VALUES ($1,$3,$4,'owner'),($2,$3,$5,'owner')`,
+        [creator, prior, tenantId, creator + "@example.test", prior + "@example.test"]);
+      await admin.query(`INSERT INTO finnor_os.works(id,tenant_id,initial_channel,initial_instruction,created_by,current_owner_id)
+        VALUES($1,$2,'text','Concurrent handoff',$3,$4)`, [work, tenantId, creator, prior]);
+      process.env.FINNOR_AUTH_PROVIDER = "supabase";
+      issuer = await ownedHttp(resolve(import.meta.dirname, "../../.."), admin);
+      const token = await issuer.issue(creator);
+      streams.push(await connectSse(port, tenantId, undefined, token));
+      streams.push(await connectSse(port, tenantId, undefined, await issuer.issue(prior)));
+      const [peer, old] = [streams[0]!, streams[1]!];
+      const marker = (await adminDb().insert(domainActions).values({
+        tenantId, actionType: "signed_checkpoint_marker", payload: {}, status: "draft",
+      }).returning())[0]!.id;
+      await vi.waitFor(() => expect(streams.every(s => s.chunks.join("").includes(marker))).toBe(true), { timeout: 2000 });
+      const cursor = operationalFrames(peer.chunks).at(-1)!.id;
+      await stopCentropyEventListener();
+      let applied = 0;
+      let committed = 0;
+      // Only order the two real database queries. Leave all results, policies,
+      // row security, bearer validation and the HTTP response untouched.
+      pg.Client.prototype.query = function(this: pg.Client, ...args: unknown[]) {
+        const send = () => Reflect.apply(query, this, args);
+        const q = args[0] as {text?: string; values?: unknown[]};
+        const change = changes[applied];
+        if (!change || !String(q?.text ?? q).includes("SELECT state.scope, state.last_seq")) return send();
+        const values = JSON.stringify(q?.values ?? args[1] ?? []);
+        if (values.includes(creator)) return change.gate.then(send);
+        if (!values.includes(prior)) return send();
+        return Promise.resolve(send()).then(async row => {
+          await admin.query("BEGIN");
+          if (applied === 0) await admin.query("UPDATE finnor_os.works SET current_owner_id=created_by WHERE id=$1", [work]);
+          await admin.query(`INSERT INTO finnor_os.domain_actions(id,tenant_id,work_id,action_type,payload,status)
+            VALUES ($1,$2,$3,'signed_checkpoint_split','{}','draft')`, [change.action, tenantId, work]);
+          await admin.query("COMMIT");
+          if (!applied) committed = performance.now();
+          applied++;
+          return row;
+        }).finally(change.release);
+      } as typeof query;
+      const resumed = await connectSse(port, tenantId, cursor, token);
+      streams.push(resumed);
+      expect(applied).toBe(commits);
+      await vi.waitFor(() => {
+        for (const stream of [peer, resumed]) {
+          for (const { action } of changes) expect(stream.chunks.join("")).toContain(action);
+        }
+        expect(old.chunks.join("")).toContain("event: invalidate");
+      }, { timeout: 5000 });
+      const lagMs = performance.now() - committed;
+      expect(lagMs).toBeLessThan(5000);
+      expect(old.chunks.join("")).not.toContain(work);
+      for (const { action } of changes) expect(old.chunks.join("")).not.toContain(action);
+      expect(streams.every(s => !s.response.destroyed)).toBe(true);
+      for (const stream of [peer, resumed]) {
+        for (const { action } of changes) {
+          expect(operationalFrames(stream.chunks).filter(f => JSON.stringify(f.data).includes(action))).toHaveLength(1);
+        }
+      }
+      console.info("L1 split checkpoint", JSON.stringify({ lagMs, skewed: applied === commits, commits, sockets: streams.length }));
+    } finally {
+      pg.Client.prototype.query = query;
+      for (const change of changes) change.release();
+      for (const stream of streams) stream.req.destroy();
+      await startCentropyEventListener();
+      await issuer?.close();
+      await admin.end();
+      for (const key of Object.keys(process.env)) if (!(key in original)) delete process.env[key];
+      Object.assign(process.env, original);
+    }
+  });
+
+  it("withdraws a pre-admission Work without a later delta, notification or peer disruption", async () => {
+    const admin = new pg.Client({ connectionString: DB_URL });
+    await admin.connect();
+    const original = { ...process.env };
+    const streams: Awaited<ReturnType<typeof connectSse>>[] = [];
+    let issuer: Awaited<ReturnType<typeof ownedHttp>> | undefined;
+    try {
+      const creator = randomUUID(), holder = randomUUID(), work = randomUUID();
+      await admin.query(`INSERT INTO finnor_os.users(id,tenant_id,email,role)
+        VALUES ($1,$3,$4,'owner'),($2,$3,$5,'owner')`,
+        [creator,holder,tenantId,creator+"@example.test",holder+"@example.test"]);
+      await admin.query(`INSERT INTO finnor_os.works(id,tenant_id,initial_channel,initial_instruction,created_by,current_owner_id)
+        VALUES($1,$2,'text','Quiet handoff',$3,$4)`, [work, tenantId, creator, holder]);
+      process.env.FINNOR_AUTH_PROVIDER = "supabase";
+      issuer = await ownedHttp(resolve(import.meta.dirname, "../../.."), admin);
+      for (const id of [creator, holder]) streams.push(await connectSse(port, tenantId, undefined, await issuer.issue(id)));
+      const peer = streams[0]!, prior = streams[1]!;
+      const position = async () => (await admin.query(
+        "SELECT last_seq FROM finnor_os.tenant_operational_delta_cursors WHERE tenant_id=$1", [tenantId])).rows[0].last_seq;
+      const before = await position();
+      await stopCentropyEventListener();
+      try {
+        await admin.query("UPDATE finnor_os.works SET current_owner_id=created_by WHERE id=$1", [work]);
+        await vi.waitFor(() => expect(prior.chunks.join("")).toContain("event: invalidate"), { timeout: 5000 });
+        expect(await position()).toBe(before);
+        expect(prior.chunks.join("")).not.toContain(work);
+        expect(peer.chunks.join("")).not.toContain("event: invalidate");
+        expect(peer.response.destroyed).toBe(false);
+        expect(prior.response.destroyed).toBe(false);
+      } finally { await startCentropyEventListener(); }
+    } finally {
+      for (const stream of streams) stream.req.destroy();
+      await issuer?.close();
+      await admin.end();
+      for (const key of Object.keys(process.env)) if (!(key in original)) delete process.env[key];
+      Object.assign(process.env, original);
     }
   });
 

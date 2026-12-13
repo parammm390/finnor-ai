@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
-import { employeeVisibleWork, withTenant, works, readOperationalDeltas, decodeOperationalCursor, OperationalCursorError,
+import { employeeVisibleWork, withTenant, works, operationalWorkIds, readOperationalDeltas, decodeOperationalCursor, OperationalCursorError,
   canReadEmployeeInstruction, canReadEmployeeInstructionTx, canReadEmployeeWork, domainActions, type Db } from "@finnor/db";
 import type { TenantContext } from "@finnor/shared-types";
 import { ELIGIBILITY_ACTION } from "../../../packages/orchestration/src/eligibility-effect";
@@ -18,7 +18,18 @@ export const workScopedApprovalActions = [ELIGIBILITY_ACTION, SOURCING_ACTION, "
 export async function canReadWorkScopedAction(
   ctx: TenantContext, action: Pick<typeof domainActions.$inferSelect, "actionType" | "workId">,
 ): Promise<boolean> {
-  if (!workScopedApprovalActions.some(type => type === action.actionType)) return true;
+  if (!workScopedApprovalActions.some(type => type === action.actionType)) {
+    if (!ctx.deliverySession) return true;
+    // The idempotent branch of confirm also discloses action state. Verify the
+    // exact provider session before any branch of a non-Work decision.
+    return withTenant(ctx.tenantId, async db => (await db.execute(sql`
+      SELECT 1 FROM finnor_os.users u LEFT JOIN finnor_os.authority_states s ON s.tenant_id=u.tenant_id
+      WHERE u.tenant_id=${ctx.tenantId} AND u.id=${requestEmployee(ctx)}
+        AND u.role=${ctx.role} AND u.status='active' AND ${currentDelivery(ctx)}
+        AND (${ctx.authorityRevision ?? null}::integer IS NULL
+          OR coalesce(s.revision,1)=${ctx.authorityRevision ?? null}::integer)
+    `)).rows.length === 1, requestEmployee(ctx));
+  }
   if (!action.workId) return false;
   if (!ctx.deliverySession) return canReadEmployeeWork(ctx.tenantId, action.workId, requestEmployee(ctx));
   return Boolean(await currentWork(ctx, action.workId, "approval"));
@@ -42,7 +53,7 @@ export async function requireVisibleInstruction(ctx: TenantContext, instructionI
   if (!visible) throw new AuthError("Instruction not found", 404);
 }
 
-export type WorkReadPurpose = "work" | "desk" | "approval" | "valuation-brief" | "observation";
+export type WorkReadPurpose = "work" | "desk" | "approval" | "valuation-brief" | "observation" | "financial-evidence" | "thread" | "execution" | "replay" | "objective";
 /** Server-only identity of one outstanding wait. Null means the owner has
  * no scheduled check or named assignee. Never infer a replacement. */
 export interface StandingWorkObligation {
@@ -65,7 +76,7 @@ export interface WorkAccessVersion {
 
 // A first-use API session need not have opened a stream. An end-delivery
 // tombstone is binding even if this particular JWT has never opened a stream.
-function currentDelivery(ctx: TenantContext) {
+export function currentDelivery(ctx: TenantContext) {
   const witness = ctx.deliverySession;
   if (!witness) return sql`true`;
   const id = requestEmployee(ctx);
@@ -152,7 +163,7 @@ export async function readEmployeeOperationalDeltas(ctx: TenantContext, cursor?:
   if (!z.uuid().safeParse(id).success) throw new AuthError("Realtime access is unavailable", 403);
   const page = await readOperationalDeltas(ctx.tenantId, cursor, limit);
   const decoded = decodeOperationalCursor(page.cursor);
-  const ids = [...new Set(page.deltas.flatMap(delta => delta.workId ? [delta.workId] : []))];
+  const ids = [...new Set(page.deltas.flatMap(operationalWorkIds))];
   const proof = await withTenant(ctx.tenantId, async db => (await db.execute<{
     scope: string; seq: string; visible: string[]; retained: boolean;
   }>(sql`
@@ -172,5 +183,30 @@ export async function readEmployeeOperationalDeltas(ctx: TenantContext, cursor?:
     return { ...page, cursor: proof.scope + ":" + proof.seq, status: "resync_required" as const, deltas: [], hasMore: false };
   }
   const visible = new Set(proof.visible);
-  return { ...page, deltas: page.deltas.filter(delta => !delta.workId || visible.has(delta.workId)) };
+  return { ...page, deltas: page.deltas.filter(delta => operationalWorkIds(delta).every(workId => visible.has(workId))) };
+}
+
+/** Final, fresh principal check for list responses. The partial page may
+ * include a relationship that was withdrawn during assembly. Keep other
+ * cards and the original pagination position. A Desk listing requires an
+ * assignment, whereas opening the individual Work also permits its creator. */
+export async function visibleResponseWorkIds(
+  ctx: TenantContext, workIds: readonly string[], assignmentOnly = false,
+): Promise<ReadonlySet<string>> {
+  const actor = requestEmployee(ctx);
+  const unavailable = () => new AuthError("Employee access is unavailable", 403, { "cache-control": "private, no-store" });
+  if (!z.uuid().safeParse(actor).success) throw unavailable();
+  const ids = [...new Set(workIds.filter(id => z.uuid().safeParse(id).success))];
+  const row = await withTenant(ctx.tenantId, async db => (await db.execute<{ visible: string[] }>(sql`
+    SELECT ARRAY(
+      SELECT ${works.id} FROM ${works}
+      WHERE ${works.tenantId}=u.tenant_id AND ${works.id}=ANY(${sql.param(ids)}::uuid[])
+        AND ${employeeVisibleWork(actor)}
+        ${assignmentOnly ? sql`AND (${works.currentOwnerId}=u.id OR ${works.assignedTo}=u.id)` : sql``}
+    ) AS visible FROM finnor_os.users u
+    WHERE u.tenant_id=${ctx.tenantId} AND u.id=${actor} AND u.status='active'
+      AND u.role=${ctx.role} AND ${currentDelivery(ctx)}
+  `)).rows[0], actor);
+  if (!row || (ctx.deliverySession && Date.parse(ctx.deliverySession.expiresAt) <= Date.now())) throw unavailable();
+  return new Set(row.visible);
 }

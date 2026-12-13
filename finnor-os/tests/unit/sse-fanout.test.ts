@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { EventEmitter } from "node:events";
 import type { ServerResponse } from "node:http";
 import type { OperationalDelta } from "@finnor/shared-types";
-import { operationalDeltaViewerKey, type OperationalDeltaViewer } from "@finnor/db";
+import { OperationalCheckpointConflict, operationalDeltaViewerKey, type OperationalDeltaViewer } from "@finnor/db";
 import { TenantDeltaFanout } from "../../apps/worker/src/sse/fanout";
 
 const SCOPE = "11111111-1111-4111-8111-111111111111";
@@ -109,6 +109,44 @@ async function until(condition: () => boolean): Promise<void> {
 }
 
 describe("shared durable SSE tail", () => {
+  it("refuses persistent disagreement and propagates other failures immediately", async () => {
+    for (const err of [new OperationalCheckpointConflict(), new Error("unavailable")]) {
+      let reads = 0;
+      const tail = new TenantDeltaFanout("test-tenant", () => undefined, () => undefined, {
+        checkpoint: async () => { reads++; throw err; },
+        page: async () => { throw new Error("Unverified read"); },
+      });
+      try {
+        await expect(tail.prepare()).rejects.toBe(err);
+        expect(reads).toBe(err instanceof OperationalCheckpointConflict ? 3 : 1);
+        expect(tail.inUse).toBe(false);
+      } finally {
+        tail.dispose();
+      }
+    }
+  });
+
+  it("reads one page and one fresh proof for a synchronous burst from a single commit", async () => {
+    const f = fixture();
+    const viewer = { userId: "employee-a", email: "a@example.test" };
+    f.allow(viewer);
+    const socket = new WritableSse();
+    f.tail.attach(socket.response(), await f.tail.prepare(SCOPE + ":0", viewer));
+    try {
+      // Complete post-admission verification before sending this transaction.
+      await f.tail.wake();
+      const before = f.counters();
+      for (let i = 1; i <= 100; i++) f.add(BigInt(i));
+      await Promise.all(Array.from({ length: 100 }, () => f.tail.wake(true)));
+      const ids = socket.text.split("\n").filter(line => line.startsWith("id: "));
+      expect(ids).toEqual(Array.from({ length: 100 }, (_, i) => "id: " + SCOPE + ":" + (i + 1)));
+      expect(f.counters().pageCalls - before.pageCalls).toBe(1);
+      expect(f.counters().checkpointCalls - before.checkpointCalls).toBe(1);
+    } finally {
+      f.tail.dispose();
+    }
+  });
+
   it("fans out one committed frame to 32 subscribers with one shared page and exact cursor order", async () => {
     const f = fixture();
     const admitted = await Promise.all(Array.from({ length: 32 }, () => f.tail.prepare(SCOPE + ":0")));

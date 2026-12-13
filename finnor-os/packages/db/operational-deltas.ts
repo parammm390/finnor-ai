@@ -12,6 +12,14 @@ export class OperationalCursorError extends Error {
   }
 }
 
+/** Distinct from a database error, invalid identity or expired read budget. */
+export class OperationalCheckpointConflict extends Error {
+  constructor() {
+    super("Watch checkpoint changed during verification");
+    this.name = "OperationalCheckpointConflict";
+  }
+}
+
 export interface DecodedOperationalCursor { scope: string; seq: bigint }
 
 export function encodeOperationalCursor(scope: string, seq: bigint): string {
@@ -43,6 +51,16 @@ function safeRefs(value: unknown): CanonicalEntityRef[] {
       ? [{ entityType: row.entityType, entityId: row.entityId } as CanonicalEntityRef]
       : [];
   });
+}
+
+/** Work references survive a nullable work_id (e.g. ON DELETE SET NULL).
+ * A multi-source invalidation requires visibility of every referenced Work. */
+export function operationalWorkIds(delta: OperationalDelta): string[] {
+  const ids = delta.workId ? [delta.workId] : [];
+  for (const ref of delta.entityRefs) {
+    if (ref.entityType === "work" && !ids.includes(ref.entityId)) ids.push(ref.entityId);
+  }
+  return ids;
 }
 
 /** Reads one RLS-scoped replay page. A missing cursor deliberately establishes at
@@ -174,6 +192,8 @@ export interface OperationalDeltaCheckpoint {
 
 interface ViewerVisibility {
   revision: number;
+  workRevision: string;
+  membership?: ReadonlySet<string>;
   role: string;
   version: string;
   visibleWork: ReadonlySet<string>;
@@ -211,7 +231,7 @@ export async function readOperationalWatchProof(requests: readonly OperationalWa
   }));
   const identities = viewers.map(({ tenantId, viewer, watch }, position) => {
     const prior = requests[watch]!.checkpoint.visibility.get(operationalDeltaViewerKey(viewer));
-    return { ...watchViewer(tenantId, viewer, position), role: prior?.role, revision: prior?.revision };
+    return { ...watchViewer(tenantId, viewer, position), role: prior?.role, revision: prior?.revision, work_revision: prior?.workRevision };
   });
   const result = await withDatabaseExecutionDeadline(deadline, async () => {
     const client = await connectWithExecutionDeadline(getPool());
@@ -252,9 +272,18 @@ export async function readOperationalDeltaCheckpoint(
   }
   const principalCut = (group: OperationalDeltaViewer[]) => withTenant(tenantId, async db => {
     const principal = group[0]?.userId;
+    // During a rolling upgrade the old database has no generation table.
+    // Compare the exact visible membership instead. Do not cache availability
+    // across transactions, pool changes or restoration of a different schema.
+    const installed = principal && (await db.execute<{ present: boolean }>(sql`
+      SELECT to_regclass('finnor_os.work_visibility_revisions') IS NOT NULL AS present
+    `)).rows[0]?.present;
+    const membership = installed ? sql`coalesce(wr.revision,0)::text`
+      : principal ? sql`(SELECT coalesce(string_agg(${works.id}::text,',' ORDER BY ${works.id}),'')
+          FROM ${works} WHERE ${works.tenantId}=u.tenant_id AND ${employeeVisibleWork(principal)})` : sql`NULL`;
     const permissions = principal ? sql`
       LEFT JOIN LATERAL (
-        SELECT u.role, coalesce(a.revision,1) AS revision,
+        SELECT u.role, coalesce(a.revision,1) AS revision, ${membership} AS work_revision,
           ARRAY(SELECT v.position FROM jsonb_to_recordset(
               ${JSON.stringify(group.map((v, i) => ({ ...watchViewer(tenantId, v, i), role: v.role })))}::jsonb
             ) v(position int,email text,session_id uuid,subject text,role text)
@@ -263,6 +292,10 @@ export async function readOperationalDeltaCheckpoint(
             JOIN finnor_os.auth_delivery_sessions d ON d.tenant_id=u.tenant_id AND d.principal_id=u.id
               AND d.session_id=v.session_id AND d.subject=v.subject AND d.revoked_at IS NULL
               AND d.expires_at>statement_timestamp()) AS active,
+          (SELECT min(d.expires_at) FROM finnor_os.auth_delivery_sessions d
+            WHERE d.tenant_id=u.tenant_id AND d.principal_id=u.id AND d.revoked_at IS NULL
+              AND d.session_id=ANY(${sql.param(group.flatMap(v => v.session ? [v.session.id] : []))}::uuid[])
+              AND d.expires_at>statement_timestamp()) AS session_boundary,
           (SELECT min(t) FROM finnor_os.employee_role_assignments r
             CROSS JOIN LATERAL (VALUES (r.effective_from),(r.expires_at)) boundary(t)
             WHERE r.tenant_id=u.tenant_id AND r.employee_id=u.id AND r.active AND t>statement_timestamp()) AS boundary,
@@ -276,18 +309,19 @@ export async function readOperationalDeltaCheckpoint(
             WHERE ${works.tenantId}=u.tenant_id AND ${works.id}=ANY(${sql.param(workIds)}::uuid[])
               AND ${employeeVisibleWork(principal)})` : sql`ARRAY[]::uuid[]`} AS visible
         FROM finnor_os.users u LEFT JOIN finnor_os.authority_states a ON a.tenant_id=u.tenant_id
+        ${installed ? sql`LEFT JOIN finnor_os.work_visibility_revisions wr ON wr.tenant_id=u.tenant_id AND wr.principal_id=u.id` : sql``}
         WHERE u.id=${principal}::uuid AND u.tenant_id=state.tenant_id AND u.status='active'
           AND u.role IN ('owner','participant')
       ) rights ON true` : sql``;
     const read = () => db.execute<{
       scope: string; high_water: string; minimum: string | null; retention_revision: string;
-      snapshot: string | null; policy_version: string; batch_proof: boolean; role: string; revision: number; effective: string;
+      snapshot: string | null; policy_version: string; batch_proof: boolean; role: string; revision: number; work_revision: string; effective: string;
       active: number[] | null; visible: string[]; until_ms: number | null;
     }>(sql`
       SELECT state.scope, state.last_seq::text AS high_water, ${sql.raw(primarySnapshot)} AS snapshot,
-        to_regprocedure('finnor_os.prove_operational_watch_v2(jsonb,jsonb)') IS NOT NULL AS batch_proof,
+        (${!!installed} AND to_regprocedure('finnor_os.prove_operational_watch_v2(jsonb,jsonb)') IS NOT NULL) AS batch_proof,
         policies.version AS policy_version,
-        ${principal ? sql`rights.*, floor(extract(epoch FROM least(rights.boundary,policies.boundary))*1000)::float8 AS until_ms,` : sql``}
+        ${principal ? sql`rights.*, floor(extract(epoch FROM least(rights.boundary,rights.session_boundary,policies.boundary))*1000)::float8 AS until_ms,` : sql``}
         (SELECT min(seq)::text FROM finnor_os.operational_deltas WHERE tenant_id=state.tenant_id) AS minimum,
         COALESCE((SELECT revision::text FROM finnor_os.operational_delta_retention_revision
           WHERE tenant_id=state.tenant_id),'0') AS retention_revision
@@ -310,34 +344,62 @@ export async function readOperationalDeltaCheckpoint(
   }, group[0]?.userId);
 
   const pending = groups.size ? [...groups.values()] : [[]];
-  const visibility = new Map<string, ViewerVisibility>();
-  let first: Awaited<ReturnType<typeof principalCut>>["row"] | undefined;
-  let validBefore = Infinity;
-  // Bound concurrent pool demand. Different cuts cannot prove a quiet gateway.
-  for (let i = 0; i < pending.length; i += 4) {
-    const cuts = await Promise.all(pending.slice(i,i+4).map(principalCut));
-    for (const { row, group } of cuts) {
-      first ??= row;
-      if (row.scope !== first.scope || row.retention_revision !== first.retention_revision ||
-          BigInt(row.high_water) < BigInt(first.high_water)) throw new Error("Watch checkpoint changed during verification");
-      if (row.snapshot !== first.snapshot) first.snapshot = null;
-      validBefore = Math.min(validBefore, row.until_ms ?? Infinity);
-      const visibleWork = new Set(row.visible);
-      for (const index of row.active ?? []) {
-        const viewer = group[index]!;
-        visibility.set(operationalDeltaViewerKey(viewer), {
-          role: row.role, revision: row.revision, visibleWork,
-          version: JSON.stringify([row.role, row.effective, row.policy_version]),
-        });
+  // A reconnect can straddle a commit. Promise completion order says
+  // nothing about which principal read the older ledger. Never publish a
+  // mixture or disconnect a peer merely because one read won that race.
+  // Keep one RLS transaction per principal and the caller's original timeout.
+  type Cut = Awaited<ReturnType<typeof principalCut>>;
+  const collect = async (): Promise<Cut[]> => {
+    const rows: Cut[] = [];
+    for (let i = 0; i < pending.length; i += 4) {
+      rows.push(...await Promise.all(pending.slice(i, i + 4).map(principalCut)));
+    }
+    return rows;
+  };
+  const coherent = async () => {
+    let prior: string | undefined;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const cuts = await collect();
+      const first = cuts[0]?.row;
+      if (!first) throw new Error("Missing Watch checkpoint");
+      if (cuts.some(({ row }) => row.scope !== first.scope || row.high_water !== first.high_water ||
+          row.minimum !== first.minimum || row.retention_revision !== first.retention_revision ||
+          row.policy_version !== first.policy_version || row.batch_proof !== first.batch_proof)) {
+        prior = undefined;
+        continue;
       }
+      if (cuts.length === 1 || (first.snapshot && cuts.every(({ row }) => row.snapshot === first.snapshot))) {
+        return { cuts, first, snapshot: first.snapshot };
+      }
+      // A quiet reassignment may leave the cursor unchanged. If snapshots
+      // differ (including unrelated commits), require two consecutive reads
+      // agreeing on every scoped result. Never cache this as a quiet proof.
+      const signature = JSON.stringify(cuts.map(({ row }) => ({ ...row, snapshot: null })));
+      if (signature === prior) return { cuts, first, snapshot: null };
+      prior = signature;
+    }
+    throw new OperationalCheckpointConflict();
+  };
+  const { cuts, first, snapshot } = await coherent();
+  const visibility = new Map<string, ViewerVisibility>();
+  let validBefore = Infinity;
+  for (const { row, group } of cuts) {
+    validBefore = Math.min(validBefore, row.until_ms ?? Infinity);
+    const visibleWork = new Set(row.visible);
+    const membership = row.batch_proof ? undefined : new Set(row.work_revision ? row.work_revision.split(",") : []);
+    for (const index of row.active ?? []) {
+      const viewer = group[index]!;
+      visibility.set(operationalDeltaViewerKey(viewer), {
+        role: row.role, revision: row.revision, workRevision: row.work_revision, visibleWork, membership,
+        version: JSON.stringify([row.role, row.effective, row.policy_version, row.batch_proof ? row.work_revision : null]),
+      });
     }
   }
-  if (!first) throw new Error("Missing Watch checkpoint");
   const highWater = BigInt(first.high_water);
   return {
     scope: first.scope, cursor: encodeOperationalCursor(first.scope, highWater), highWater,
     minimum: first.minimum === null ? highWater + 1n : BigInt(first.minimum),
-    retentionRevision: first.retention_revision, snapshot: first.snapshot, validBefore,
+    retentionRevision: first.retention_revision, snapshot, validBefore,
     batchProof: first.batch_proof && !workIds.length, policyVersion: first.policy_version,
     activeViewers: new Set(visibility.keys()), visibility,
   };
