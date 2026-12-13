@@ -291,7 +291,8 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
         const activity = await getPool().query<{ count: string }>(
           `SELECT count(*)::text AS count FROM pg_stat_activity
             WHERE pid<>pg_backend_pid() AND wait_event_type='Lock'
-              AND query LIKE 'SELECT state FROM compute_plane_cutover%'`,
+              AND query IN ('SELECT state FROM compute_plane_cutover WHERE singleton=true FOR SHARE',
+                            'BEGIN; SELECT state FROM compute_plane_cutover WHERE singleton=true FOR SHARE')`,
         );
         if (Number(activity.rows[0]?.count) > 0) { waiting = true; break; }
         await new Promise((resolveDelay) => setTimeout(resolveDelay, 20));
@@ -325,7 +326,7 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
       patched.set(client, original);
       const query = original.bind(client) as (...args: unknown[]) => unknown;
       client.query = ((...args: unknown[]) => {
-        const sql = args[0];
+        const sql = typeof args[0] === "string" ? args[0] : (args[0] as { text?: string })?.text;
         if (typeof sql === "string" && sql.includes("INSERT INTO job_delivery_attempts")) {
           deliveryInserted.add(client);
         }
@@ -815,6 +816,36 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
     await releaseComputeResourceLeases(next, "fixture");
   });
 
+  it("clears only the original timed-out grants even if the caller reuses its array", async () => {
+    const keys = ["scope3:drain-1", "scope3:drain-2"];
+    await getPool().query(`INSERT INTO compute_resource_policies(resource_key,capacity,per_tenant_capacity,source)
+      SELECT k,2,1,'disposable' FROM unnest($1::text[]) k`, [keys]);
+    const take = (tenantId: string, ownerId: string) => acquireComputeResourceLeases({
+      resourceKeys: keys, requiredResourceKeys: keys, ownerId, tenantId, workloadClass: "INTERACTIVE",
+    });
+    const original = await take(SEED_TENANT_ID, "scope3:blocked");
+    const peer = await take(OTHER_TENANT_ID, "scope3:peer");
+    const locker = await getPool().connect();
+    try {
+      await locker.query("BEGIN");
+      await locker.query("SELECT id FROM compute_resource_leases WHERE owner_id='scope3:blocked' FOR UPDATE");
+      await expect(releaseComputeResourceLeases(original, "timed-out")).rejects.toMatchObject({
+        name: "DatabaseExecutionDeadlineError",
+      });
+      original.splice(0, original.length, ...peer);
+    } finally {
+      await locker.query("ROLLBACK");
+      locker.release();
+    }
+    await vi.waitFor(async () => {
+      const { rows } = await getPool().query(`SELECT owner_id,release_reason FROM compute_resource_leases
+        WHERE resource_key=ANY($1::text[]) AND released_at IS NOT NULL`, [keys]);
+      expect(rows).toEqual(keys.map(() => ({ owner_id: "scope3:blocked", release_reason: "timed-out" })));
+    }, { timeout: 2_000 });
+    expect(await renewComputeResourceLeases(peer)).toBe(true);
+    await releaseComputeResourceLeases(peer, "fixture");
+  });
+
   it("cannot publish a retry from an expired physical delivery, even before takeover", async () => {
     await enqueue("process_instruction", SEED_TENANT_ID);
     const queue = queueFor("INTERACTIVE", async () => {
@@ -867,6 +898,33 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
       await lock.query("ROLLBACK");
       lock.release();
     }
+  });
+
+  it("charges concurrent originals once and keeps denied replays at zero after a refund", async () => {
+    const provider = "scope3-" + randomUUID();
+    const day = "2026-01-31";
+    const take = (key: string, amount = 1) => reserveBudget(SEED_TENANT_ID, provider, "calls", 2, amount, day, key);
+    const same = await Promise.all(Array.from({ length: 6 }, () => take("first")));
+    for (const receipt of same) expect(receipt).toMatchObject({ granted: 1, used: 1, allowed: true });
+    const race = await Promise.all(["a", "b"].map(key => take(key)));
+    expect(race.map(x => x.granted).sort()).toEqual([0, 1]);
+    for (const receipt of race) expect(receipt.used).toBe(2);
+    const denied = race[0]!.granted ? "b" : "a";
+    expect(await releaseBudget(SEED_TENANT_ID, provider, "calls", 1, day, "first")).toBe(1);
+    expect(await take(denied)).toMatchObject({ granted: 0, used: 1, allowed: false });
+    expect(await take("large", Number.MAX_SAFE_INTEGER)).toMatchObject({ granted: 1, used: 2, allowed: false });
+  });
+
+  it("leaves even the first fence untouched when all slots belong to foreground", async () => {
+    const key = "scope3:reserved";
+    await getPool().query(`INSERT INTO compute_resource_policies
+      (resource_key,capacity,per_tenant_capacity,interactive_reserve,source) VALUES($1,1,1,1,'disposable')`, [key]);
+    const request = { tenantId: SEED_TENANT_ID, ownerId: "scope3:empty", resourceKeys: [key], requiredResourceKeys: [key] };
+    await expect(acquireComputeResourceLeases({ ...request, workloadClass: "BACKGROUND" }))
+      .rejects.toBeInstanceOf(ComputeCapacityUnavailableError);
+    const granted = await acquireComputeResourceLeases({ ...request, workloadClass: "INTERACTIVE" });
+    expect(granted.map(lease => lease.fence)).toEqual([1]);
+    await releaseComputeResourceLeases(granted, "fixture");
   });
 
   it("keeps a peer's keyed allocation through anonymous cancellation and UTC rollover", async () => {

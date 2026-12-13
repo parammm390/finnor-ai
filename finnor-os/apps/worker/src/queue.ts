@@ -128,7 +128,11 @@ function classClaimSql(scoped: boolean): string {
   SELECT j.id,j.tenant_id AS "tenantId",j.type,j.protocol_version AS "protocolVersion",
          s.tenant_key AS "tenantKey"
     FROM compute_tenant_claim_state s
-    JOIN jobs j ON j.id=coalesce(
+    -- A scalar equality lets a generic plan hash all historical jobs and
+    -- repeat the correlated candidate lookup. The singleton array keeps
+    -- the lookup parameterized by this tenant. It still selects at most
+    -- one id and cannot lock a job before the outer fairness ordering.
+    JOIN jobs j ON j.id=ANY(ARRAY[coalesce(
       CASE WHEN s.claim_count%4=3 THEN (
         SELECT eligible.id FROM jobs eligible ${eligible} AND eligible.type IN ${protectedTypes}
         ORDER BY eligible.run_at,eligible.id LIMIT 1
@@ -137,9 +141,12 @@ function classClaimSql(scoped: boolean): string {
        ORDER BY eligible.run_at,eligible.priority DESC,eligible.id LIMIT 1),
       (SELECT eligible.id FROM jobs eligible ${eligible}
        ORDER BY eligible.priority DESC,
-                (eligible.type IN ${protectedTypes} OR eligible.type IN ('run_workflow_step_v2','run_workflow_step_v3')) DESC,
+                -- Background sweeps already have a guaranteed turn. Giving
+                -- them every equal-priority tie can bury short work forever.
+                (eligible.type <> 'scan_approval_expiry' AND (eligible.type IN ${protectedTypes}
+                  OR eligible.type IN ('run_workflow_step_v2','run_workflow_step_v3'))) DESC,
                 eligible.run_at,eligible.id LIMIT 1)
-    )
+    )])
    WHERE s.workload_class=$2
      ${scoped ? "AND s.tenant_key=$5::uuid::text" : ""}
      AND (SELECT count(*) FROM jobs active
@@ -446,33 +453,35 @@ export class JobQueue {
     try {
       client = await getPool().connect();
       try {
-        await client.query("BEGIN");
+        // Two distinct statements in a single simple-query round trip. The
+        // next command must still take a fresh snapshot after the epoch lock.
+        const begin = await client.query(this.workloadClass
+          ? "BEGIN; SELECT state FROM compute_plane_cutover WHERE singleton=true FOR SHARE"
+          : "BEGIN");
         if (signal?.aborted) {
           await client.query("ROLLBACK");
           return false;
         }
         if (this.workloadClass) {
-          // Hold a shared lock through the claim transaction. Activation needs
-          // the row's exclusive lock, so no class claimant can race the epoch
-          // change while the old monolith is still authoritative.
-          const cutover = await client.query<{ state: string }>(
-            "SELECT state FROM compute_plane_cutover WHERE singleton=true FOR SHARE",
-          );
+          // pg returns a result per statement for a simple multi-query.
+          if (!Array.isArray(begin) || begin.length !== 2) throw new Error("Missing worker cutover read");
+          const cutover = begin[1];
           if (cutover.rows[0]?.state !== "authoritative") {
             this.emptyProbe++;
             await client.query("COMMIT");
             return false;
           }
         }
-        await client.query("SELECT set_config('finnor.compute_epoch',$1,true), set_config('finnor.workload_class',$2,true)", [
-          String(COMPUTE_CUTOVER_EPOCH), this.workloadClass ?? "",
-        ]);
+        // The pool uses session connections. Cache only fixed SQL plans on
+        // that physical connection. Eligibility, capability and epoch are
+        // evaluated anew. Never reuse a selected id or grant across ticks.
         const { rows } = this.workloadClass
-          ? await client.query(
-            this.claimScope ? SCOPED_CLASS_CLAIM_SQL : CLASS_CLAIM_SQL,
-            [compatibilityJson, this.workloadClass, this.priorityAgingSeconds, this.tenantInflightLimit,
-              ...(this.claimScope?[this.claimScope.tenantId,this.claimScope.jobId]:[])],
-          )
+          ? await client.query({
+            name: this.claimScope ? "worker-scoped-ready-v2" : "worker-class-ready-v2",
+            text: this.claimScope ? SCOPED_CLASS_CLAIM_SQL : CLASS_CLAIM_SQL,
+            values: [compatibilityJson, this.workloadClass, this.priorityAgingSeconds, this.tenantInflightLimit,
+              ...(this.claimScope ? [this.claimScope.tenantId, this.claimScope.jobId] : [])],
+          })
           : await client.query(
             `SELECT id,tenant_id AS "tenantId",type,protocol_version AS "protocolVersion",
                     workload_class AS "workloadClass",tenant_key AS "tenantKey"
@@ -498,13 +507,18 @@ export class JobQueue {
           return false;
         }
         const claimToken = randomUUID();
-        const claimed = await client.query(
-          `WITH claimed AS (
+        const claimed = await client.query({
+          name: "worker-claim-delivery-v1",
+          text: `WITH claimant AS MATERIALIZED (
+             SELECT set_config('finnor.compute_epoch',$12,true),
+                    set_config('finnor.workload_class',coalesce($8::text,''),true)
+           ), claimed AS (
              UPDATE jobs
                 SET status='running',attempts=attempts+1,started_at=statement_timestamp(),
                     lease_owner=$2,lease_expires_at=statement_timestamp()+make_interval(secs=>$3::int),
                     lease_heartbeat_at=statement_timestamp(),claim_token=$4,
                     claim_fence=claim_fence+1,retry_safety=$5
+              FROM claimant
               WHERE id=$1 AND status='queued' AND protocol_version=$7 AND run_at<=clock_timestamp()
                 AND tenant_id IS NOT DISTINCT FROM $6::uuid AND type=$9
                 AND ($8::text IS NULL OR (workload_class=$8 AND tenant_key=$10 AND
@@ -532,10 +546,10 @@ export class JobQueue {
                   (extract(epoch FROM started_at)*1000000)::bigint::text AS "originalClaimAcquiredUtcMicros",
                   (extract(epoch FROM lease_expires_at)*1000000)::bigint::text AS "originalClaimExpiresUtcMicros"
              FROM claimed c CROSS JOIN delivery`,
-          [candidate.id, this.instanceId, this.leaseSeconds, claimToken,
+          values: [candidate.id, this.instanceId, this.leaseSeconds, claimToken,
             registration.contract.retrySafety, candidate.tenantId, candidate.protocolVersion, this.workloadClass,
-            candidate.type, candidate.tenantKey, this.tenantInflightLimit],
-        );
+            candidate.type, candidate.tenantKey, this.tenantInflightLimit, String(COMPUTE_CUTOVER_EPOCH)],
+        });
         if (claimed.rows.length !== 1) {
           await client.query("ROLLBACK");
           return false;
@@ -662,8 +676,9 @@ export class JobQueue {
       await heartbeat.stop();
       const ms = Date.now() - start;
       if (heartbeat.lost) throw new Error("Worker lost the durable job lease before completion could be committed");
-      const completed = await getPool().query(
-        `WITH finished AS (
+      const completed = await getPool().query({
+        name: "worker-finish-delivery-v1",
+        text: `WITH finished AS (
            UPDATE jobs SET status='completed',completed_at=now(),started_at=NULL,
                            lease_owner=NULL,lease_expires_at=NULL,lease_heartbeat_at=NULL,claim_token=NULL
             WHERE id=$1 AND status='running' AND lease_owner=$2 AND claim_token=$3 AND claim_fence=$4
@@ -672,8 +687,8 @@ export class JobQueue {
          )
          UPDATE job_delivery_attempts SET outcome='completed',finished_at=clock_timestamp(),heartbeat_at=clock_timestamp()
           WHERE id=$5 AND claim_token=$3 AND EXISTS (SELECT 1 FROM finished)`,
-        [job.id, this.instanceId, job.claimToken, job.claimFence, job.deliveryAttemptId],
-      );
+        values: [job.id, this.instanceId, job.claimToken, job.claimFence, job.deliveryAttemptId],
+      });
       if (completed.rowCount !== 1) throw new Error("Worker no longer owns the durable job lease");
       Sentry.addBreadcrumb({ category: "job", message: job.type, data: { ok: true, ms, correlationId } });
       log.info({ ok: true, ms }, `job ${job.type} completed`);
@@ -875,11 +890,15 @@ export class JobQueue {
     // Each slot claims through FOR UPDATE SKIP LOCKED. The cap prevents one process
     // from turning an outage into an unbounded set of in-flight provider calls.
     const wantsHints = ["run_objective_iteration", "run_workforce_assignment", "advance_closing_programme_v1",
-      "run_workflow_step_v2", "observe_external_effect"]
+      "run_workflow_step_v2", "run_workflow_step_v3", "observe_external_effect"]
       .some(type => this.handlers.has(type));
     const unlisten = wantsHints ? listenForReadyObjectiveJobs(() => this.wake()) : undefined;
     try {
-      await Promise.all(Array.from({ length: concurrency }, () => this.runSlot(pollMs, signal)));
+      // A committed NOTIFY can disappear even on a healthy session. Limit
+      // the fallback delay on interactive wake consumers. Keep faster polls,
+      // the other classes and the same number of claim slots unchanged.
+      const fallbackMs = wantsHints && this.workloadClass === "INTERACTIVE" ? Math.min(500, pollMs) : pollMs;
+      await Promise.all(Array.from({ length: concurrency }, () => this.runSlot(fallbackMs, signal)));
     } finally {
       await unlisten?.();
     }

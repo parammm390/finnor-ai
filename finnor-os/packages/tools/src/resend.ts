@@ -8,7 +8,8 @@
 // honestly-reported non-send, never silently dropped and never routed around.
 
 import { IntegrationError } from "./errors";
-import { claimBudget } from "./provider-budget";
+import { randomUUID } from "node:crypto";
+import { reserveBudget, releaseBudget } from "./provider-budget";
 import { withCircuitBreaker } from "./provider-circuit-breaker";
 import type { TenantCredentialContext } from "@finnor/security";
 
@@ -61,14 +62,17 @@ export async function sendResendEmail(input: ResendSendInput, context: ResendCre
     };
   }
 
-  const budget = await claimBudget(input.tenantId, "resend", "email", dailyResendCap());
+  const attempt = randomUUID();
+  const budget = await reserveBudget(input.tenantId, "resend", "email", dailyResendCap(), 1, undefined, attempt);
   if (!budget.allowed) {
     return { sent: false, blocked: true, reason: `daily Resend send cap reached (${budget.used}/${budget.cap})` };
   }
 
+  let entered = false;
   const messageId = await withCircuitBreaker(
     "resend",
     async () => {
+      entered = true;
       const doFetch = fetchOverride ?? fetch;
       const res = await doFetch(RESEND_API_URL, {
         method: "POST",
@@ -82,7 +86,12 @@ export async function sendResendEmail(input: ResendSendInput, context: ResendCre
       return json.id ?? "sent";
     },
     { tenantId: input.tenantId },
-  );
+  ).catch(async (error: unknown) => {
+    // The breaker can refuse before the callback. Only that path proves
+    // no handoff. A lost reply or failure after entry keeps the full debit.
+    if (!entered) await releaseBudget(input.tenantId, "resend", "email", 1, budget.date, attempt);
+    throw error;
+  });
 
   return { sent: true, messageId };
 }

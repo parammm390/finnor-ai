@@ -15,6 +15,7 @@ import {
   setResendFetchForTesting,
   resendProviderStatus,
 } from "../../packages/tools/src/resend";
+import { budgetUsage, claimBudget } from "../../packages/tools/src/provider-budget";
 import { circuitSnapshot } from "../../packages/tools/src/provider-circuit-breaker";
 import { createCredentialContextForTesting } from "@finnor/security";
 
@@ -125,7 +126,15 @@ describe.skipIf(!available)("Resend adapter (A3.T5)", () => {
     const snap = await circuitSnapshot("resend", TENANT);
     expect(snap.state).toBe("open");
 
-    await expect(sendResendEmail({ tenantId: TENANT, to: "someone@finnorai.com", subject: "x", html: "x" }, resendContext())).rejects.toThrow(/degraded/);
+    await Promise.all(Array.from({ length: 12 }, () =>
+      expect(sendResendEmail({ tenantId: TENANT, to: "someone@finnorai.com", subject: "x", html: "x" }, resendContext()))
+        .rejects.toThrow(/degraded/)));
+    expect(await budgetUsage(TENANT, "resend", "email")).toBe(3);
+  });
+
+  it("never bills a fraction for a refused all-or-nothing claim", async () => {
+    expect(await claimBudget(TENANT, "resend", "email", 2, 3)).toEqual({ allowed: false, used: 0, cap: 2 });
+    expect(await claimBudget(TENANT, "resend", "email", 2, 2)).toEqual({ allowed: true, used: 2, cap: 2 });
   });
 
   it("reports configured:true only when RESEND_API_KEY is set", () => {
