@@ -7,7 +7,12 @@ import {EvidenceSourceSchema,FinancialSemanticsSchema,type EvidenceSource,type F
 import {canonicalExact,exactScale} from './exact';
 type Source=Extract<EvidenceSource,{kind:'artifact'}>;
 export interface DocumentPayload {bytes:string;source:Source;digest:string;version:string}
-export interface DocumentExtraction {rows:FinancialRow[];witnesses:EvidenceWitness[];reasons:string[];sourceCounts:Array<{id:string;expected:number;actual:number}>;nativeOperations:unknown[]}
+export interface RegisteredRange {
+ sheet:string; firstRow:number; lastRow:number;
+ // Intervals, not one allocation per missing row in a sparse worksheet.
+ missing:Array<{first:number;last:number}>;
+}
+export interface DocumentExtraction {registeredRange?:RegisteredRange;rows:FinancialRow[];witnesses:EvidenceWitness[];reasons:string[];sourceCounts:Array<{id:string;expected:number;actual:number}>;nativeOperations:unknown[]}
 const HEADERS=['entityId','metricKey','value','periodStart','periodEnd','currencyCode','frequency','unit','calendar','consolidation','instrument','scale','sign'] as const;
 function periodInstant(raw:string){
  const explicit=/^\d{4}-\d{2}-\d{2}$/.test(raw)?raw+'T00:00:00.000Z':raw;
@@ -42,6 +47,7 @@ async function parseFinancialRows(input:{
  bytes:Buffer; digest:string; version:string; source:Pick<Source,'documentId'|'subject'|'layout'>;
  selection?:Source; pdfTimeoutMs?:number;
 }):Promise<DocumentExtraction>{
+ let registeredRange: RegisteredRange | undefined;
  const {source,bytes,selection}=input;if(bytes.length>6_000_000||sha256(bytes)!==input.digest)throw Error('DOCUMENT_BYTES_DIGEST_OR_BOUND_MISMATCH');
  const selectedPeriod=selection?{start:periodInstant(selection.periodStart),end:periodInstant(selection.periodEnd)}:null;
  if(selectedPeriod&&(!selectedPeriod.start||!selectedPeriod.end||comparePeriod(selectedPeriod.start,selectedPeriod.end)>0))throw Error('DOCUMENT_PERIOD_INTERPRETATION_UNAVAILABLE');
@@ -53,6 +59,15 @@ async function parseFinancialRows(input:{
   const columns=source.layout.columns;if(!columns)throw Error('REGISTERED_XLSX_COLUMN_LAYOUT_REQUIRED');for(const h of HEADERS){if(!/^[A-Z]{1,3}$/.test(columns[h]))throw Error('XLSX_COLUMN_ADDRESS_REQUIRED');const header=cells.get(columns[h]+source.layout.headerRow);if(header?.value!==h||header.formula)throw Error('XLSX_HEADER_SCHEMA_MISMATCH');}
   const numbers=[...new Set([...cells.keys()].map(a=>Number(a.replace(/^[A-Z]+/,''))).filter(n=>n>source.layout.headerRow))].sort((a,b)=>a-b);if(numbers.length>1000)throw Error('XLSX_SOURCE_ROW_BOUND');
   for(const ordinal of numbers){const values=Object.fromEntries(HEADERS.map(h=>[h,cells.get(columns[h]+ordinal)?.value??'']));const formula=HEADERS.some(h=>cells.get(columns[h]+ordinal)?.formula);if(!formula&&HEADERS.every(h=>!values[h]))continue;allRecords++;const material=cells.get(columns.value+ordinal);records.push({values,anchor:{sheet:sheet.name,cell:columns.value+ordinal},formula,rawValue:material?.value??'',ordinal});}
+  if (!selection) {
+   const firstRow = source.layout.headerRow + 1;
+   registeredRange = { sheet: sheet.name, firstRow, lastRow: records.at(-1)?.ordinal ?? firstRow - 1, missing: [] };
+   let next = firstRow;
+   for (const { ordinal } of records) {
+    if (ordinal > next) registeredRange.missing.push({ first: next, last: ordinal - 1 });
+    next = ordinal + 1;
+   }
+  }
  }else if(source.layout.format==='pdf'){
   if(bytes.subarray(0,5).toString()!=='%PDF-')throw Error('PDF_MAGIC_REQUIRED');const {interpret}=await import('@finnor/artifacts');const ir=await interpret(bytes,{timeoutMs:input.pdfTimeoutMs??25000});if(ir.nodes.some(n=>n.data.status!=='TEXT_AVAILABLE'))reasons.push('PDF_OCR_REQUIRED_OR_PARTIAL_TEXT');let headerSeen=false;
   for(const page of ir.nodes){const pageNum=Number(page.data.page),text=String(page.data.text??'');for(const quote of text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean)){if(quote===HEADERS.join('|')){headerSeen=true;continue;}if(/^--\s*\d+\s+of\s+\d+\s*--$/.test(quote))continue;if(!headerSeen||quote.split('|').length!==HEADERS.length){reasons.push('PDF_UNPARSED_MATERIAL_TEXT');continue;}const values=Object.fromEntries(HEADERS.map((h,i)=>[h,quote.split('|')[i]!.trim()]));allRecords++;records.push({values,anchor:{page:pageNum,quote},formula:false,rawValue:values.value!,ordinal:allRecords});}}
@@ -70,10 +85,17 @@ async function parseFinancialRows(input:{
   if(semantics.entityId!==source.subject.entityId)continue;
   if(selection&&selectedPeriod&&(v.metricKey!==selection.metricKey||start.iso!==selectedPeriod.start?.iso||end.iso!==selectedPeriod.end?.iso))continue;
   if(selection&&(semantics.unit!==selection.unit||semantics.currencyCode!==selection.currencyCode||semantics.frequency!==selection.frequency||semantics.calendar!==selection.calendar||semantics.consolidation!==selection.consolidation||semantics.instrument!==selection.instrument||semantics.scale!==selection.scale||semantics.sign!==selection.sign)){reasons.push('DOCUMENT_FINANCIAL_SEMANTICS_MISMATCH');continue;}
-  const value=exactScale(canonicalExact(v.value!),semantics.scale,semantics.sign),normalized={...semantics,scale:'1' as const,sign:'AS_RECORDED' as const};const id=source.layout.format+':'+input.version+':'+record.ordinal+':value';
+  let value: string;
+  try { value=exactScale(canonicalExact(v.value!),semantics.scale,semantics.sign); }
+  catch (error) {
+   if (selection) throw error;
+   reasons.push('INVALID_REGISTERED_AMOUNT');
+   continue;
+  }
+  const normalized={...semantics,scale:'1' as const,sign:'AS_RECORDED' as const};const id=source.layout.format+':'+input.version+':'+record.ordinal+':value';
   const witness:EvidenceWitness={id,sourceKind:source.layout.format,owner:'S1_BOUND_DOCUMENT_VERSION',recordId:source.documentId,version:input.version,contentDigest:input.digest,field:'value',rawValue:record.rawValue,anchor:record.anchor,semantics,modulePath:['DocumentVersion:immutable-bytes',source.layout.format==='xlsx'?'SpreadsheetIR:raw-xml-value':source.layout.format==='pdf'?'PDFParse:actual-page-text':'AppleVision:actual-image-regions',...(source.layout.format==='image'?['AppleVision:binary:'+process.env.FINNOR_P4_OCR_SHA256]:[]),'P4:registered-table-layout','P4:exact-scale-sign'],uncertainty:['SOURCE_ASSERTION_NOT_CANONICAL_TRUTH',...(source.layout.format==='image'?['OCR_CONFIDENCE_NOT_CALIBRATED']:[])]};
   witnesses.push(witness);rows.push({recordId:source.documentId+':'+record.ordinal,metricKey:v.metricKey!,value,semantics:normalized,witnessIds:[id],fields:{...v,value,entityType:normalized.entityType,scale:'1',sign:'AS_RECORDED'}});
  }
  if(!rows.length)reasons.push(selection&&!reasons.length?'EXACT_REGISTERED_DOCUMENT_VALUE_ABSENT':'EXACT_REGISTERED_DOCUMENT_VALUE_UNAVAILABLE');
- return {rows,witnesses,nativeOperations,reasons:[...new Set(reasons)],sourceCounts:[{id:'parsed-tabular-records',expected:allRecords,actual:records.length}]};
+ return {...(registeredRange ? {registeredRange} : {}),rows,witnesses,nativeOperations,reasons:[...new Set(reasons)],sourceCounts:[{id:'parsed-tabular-records',expected:allRecords,actual:records.length}]};
 }

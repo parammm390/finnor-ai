@@ -192,7 +192,10 @@ export class OfficePackage {
    const xml = /\.(?:xml|rels)$/i.test(name);
    if (xml) ensure(size<=ARTIFACT_LIMITS.xmlBytes,"XML_TOO_LARGE");
    const defer = mode === streamLarge && !xml && method===8 && size>4*windowBytes;
-   const bytes = defer ? null : expand(entry);
+   // A stored (method 0) member is already a bounded extent of the ZIP.
+   // Validate it in place. The public bytes accessor still returns a copy.
+   const bytes = defer ? null : method === 0 ? entry.compressed : expand(entry);
+   if (method === 0) ensure(entry.compressed.length === size && checksum(entry.compressed) === crc, "ZIP_CHECKSUM_MISMATCH");
    if (defer) this.#pending.add(name);
    this.#packed.set(name,entry);
    this.parts.set(name, makePart(name, entry, bytes));
@@ -304,7 +307,10 @@ export interface SemanticIR {schema:string;kind:string;nodes:SemanticNode[];warn
 export function node(part:string,n:XmlNode,kind:string,data:Record<string,unknown>,id=part+'#'+n.path):SemanticNode {return {id,part,path:n.path,kind,hash:semanticHash(data),data};}
 export function finishIR(pkg:OfficePackage,schema:string,nodes:SemanticNode[],warnings:string[],interpreted:readonly string[]):SemanticIR {
  const opaqueParts=Object.fromEntries([...pkg.parts].filter(([k])=>!interpreted.includes(k)).map(([k,v])=>[k,v.hash]));
- const result={schema,kind:pkg.format,nodes,warnings:[...new Set(warnings)].sort(),opaqueParts};ensure(Buffer.byteLength(canonical(result))<=ARTIFACT_LIMITS.irBytes,'IR_TOO_LARGE');return {...result,semanticHash:semanticHash(result)};
+ const result={schema,kind:pkg.format,nodes,warnings:[...new Set(warnings)].sort(),opaqueParts};
+ const encoded=canonical(result);
+ ensure(Buffer.byteLength(encoded)<=ARTIFACT_LIMITS.irBytes,'IR_TOO_LARGE');
+ return {...result,semanticHash:sha256(encoded)};
 }
 export interface SemanticChange {id:string;kind:string;before?:string;after?:string}
 export function diffIR(a:SemanticIR,b:SemanticIR):SemanticChange[]{const left=new Map(a.nodes.map(n=>[n.id,n])),right=new Map(b.nodes.map(n=>[n.id,n]));const out:SemanticChange[]=[];
