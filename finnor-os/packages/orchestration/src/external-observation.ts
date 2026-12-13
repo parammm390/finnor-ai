@@ -14,7 +14,7 @@ import {
   workflowSteps,
 } from "@finnor/db";
 import { observeExternalEffect } from "@finnor/data-platform";
-import { recordStandingSettlementReadbackTx } from "../../db/standing-settlement";
+import { recordStandingSettlementReadbackTx, supplierInvocationDeadline } from "../../db/standing-settlement";
 import type { BusinessEffectSet, ExternalEffectObservation } from "@finnor/shared-types";
 import { advanceWorkflow, completeReconciledStep, completeStep, failStep, type StepObservationFence } from "@finnor/workflow-runtime/steps";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
@@ -211,7 +211,7 @@ export async function settleExternalEffectObservation(
         const key = delegated.tool + ":semantic:" + createHash("sha256").update(effect.id).digest("hex").slice(0, 32);
         const marker = await db.execute<SupplierAttempt & { timely: boolean }>(sql`
           SELECT a.id AS "attemptId",i.id AS "invocationId",${exactInstant(sql`i.request_may_have_left_at`)} AS "dispatchedAt",
-            ${exactInstant(sql`least(c.original_deadline_at,(e.effect #>> '{delta,values,latestSafeDate}')::timestamptz)`)} AS deadline,
+            ${supplierInvocationDeadline("i")} AS deadline,
             i.request_may_have_left_at<=${checkedAt} AND ${checkedAt}::timestamptz<=clock_timestamp() AS timely
           FROM finnor_os.provider_operation_attempts a
           JOIN finnor_os.provider_invocations i ON i.tenant_id=a.tenant_id AND i.provider_operation_attempt_id=a.id

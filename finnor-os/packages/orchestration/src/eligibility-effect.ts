@@ -96,11 +96,12 @@ async function eligibilityDecisionViolationTx(db: Db, action: Pick<typeof domain
       || effect.source.workId !== workId || effect.source.domainActionId !== action.id) return "Eligibility effect has no exact reviewed decision";
   const { supplierRight: approvedRight, ...input } = bound.data;
   await lockTenantMaterialCutTx(db, tenantId);
-  const [{ currentVersion, byteDigest, record, withinDeadline, ownerAuthorized } = {}] = (await db.execute<{
-    currentVersion: string | null; byteDigest: string | null; record: unknown; withinDeadline: boolean; ownerAuthorized: boolean;
+  const [{ currentVersion, byteDigest, record, withinDeadline, ownerAuthorized, deadline } = {}] = (await db.execute<{
+    currentVersion: string | null; byteDigest: string | null; record: unknown; withinDeadline: boolean; ownerAuthorized: boolean; deadline: string;
   }>(sql`
     SELECT h.version_id AS "currentVersion", v.byte_sha256 AS "byteDigest",
       p.planning_snapshot->'eligibilityDecision' AS record,
+      to_char(l.deadline_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS deadline,
       clock_timestamp() < least(${input.latestSafeDate}::timestamptz,l.deadline_at) AS "withinDeadline",
       (u.role='owner' AND u.status='active' AND u.id=${initiatedBy}::uuid) AS "ownerAuthorized"
     FROM finnor_os.work_plan_revisions p
@@ -121,6 +122,8 @@ async function eligibilityDecisionViolationTx(db: Db, action: Pick<typeof domain
   }
   if (!ownerAuthorized || (approver !== undefined && approver !== initiatedBy)) return "Eligibility effect requires its current authorized Work owner";
   if (currentVersion !== input.versionId || byteDigest !== input.sourceByteSha256) return "Eligibility source head changed after decision";
+  if (approvedRight?.schema === "finnor.conditional-rebate.v2" && approvedRight.originalDeadlineAt.slice(0, -1) + "000Z" !== deadline)
+    return "Supplier answer belongs to a different Work deadline";
   if (!withinDeadline) return "Eligibility decision passed its latest safe exercise time";
   const integrationId = effect.bindings.find(binding => binding.provider === ELIGIBILITY_TEST_PROVIDER)?.tenantIntegrationId;
   if (!integrationId) return "Eligibility effect has no exact disposable provider binding";

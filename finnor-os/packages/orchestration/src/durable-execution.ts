@@ -835,9 +835,11 @@ async function commitDelegatedDispatch(
   }
 
   const [current] = (await client.query<{ valid_before: string; attempt_id: string; operation_id: string }>(`
-    SELECT pa.id AS attempt_id, o.id AS operation_id, least(s.lease_expires_at, l.deadline_at, c.original_deadline_at, $10::timestamptz,
+    SELECT pa.id AS attempt_id, o.id AS operation_id, to_char(least(
+      (e.effect #>> '{delta,values,supplierRight,acceptBefore}')::timestamptz, s.lease_expires_at, l.deadline_at, c.original_deadline_at, $10::timestamptz,
       $11::timestamptz, $16::timestamptz, (SELECT min(p.effective_from) FROM finnor_os.domain_policy_revisions p
-        WHERE p.tenant_id=cmd.tenant_id AND p.policy_id=cmd.policy_id AND p.effective_from>$15::timestamptz))::text AS valid_before
+        WHERE p.tenant_id=cmd.tenant_id AND p.policy_id=cmd.policy_id AND p.effective_from>$15::timestamptz))
+      AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS valid_before
     FROM finnor_os.workflow_steps s
     JOIN finnor_os.workflow_runs r ON r.tenant_id=s.tenant_id AND r.id=s.workflow_run_id
     JOIN finnor_os.commands cmd ON cmd.tenant_id=r.tenant_id AND cmd.id=r.command_id
@@ -892,6 +894,9 @@ async function commitDelegatedDispatch(
     tenantId, domainActionId: loaded.action.id, step: "provider_dispatch_authorized",
     input: { invocationId, commandId: command.id, workId, businessEffectId: effect.id, authorizedEffectHash: effect.semanticHash,
       operationId: current.operation_id, attemptId: current.attempt_id, integrationId, requestHash,
+      // Persist the narrowest authority, policy, source, lease and Work cut in
+      // the same transaction as the marker. Later lease changes cannot widen it.
+      ...(delta.values.supplierRight !== undefined ? { acceptBefore: current.valid_before } : {}),
       reservationRef: testCapacity?.reservationRef ?? null, workflowStepClaimId: loaded.workflowStepClaimId },
     output: { authorityDecisionId: decision.id, authorityRevision: decision.authorityRevision, actorId },
   });

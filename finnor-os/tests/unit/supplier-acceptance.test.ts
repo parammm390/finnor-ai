@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it, vi } from "vitest";
 import { sha256 } from "../../packages/planning/src/canonical";
-import { supplierRightForWork, verifySupplierResult } from "../../packages/tools/src/supplier-acceptance";
-import { conditionalSupplier } from "../integration/fixtures/conditional-supplier";
+import { supplierQuestion, supplierRightForWork, verifySupplierResult } from "../../packages/tools/src/supplier-acceptance";
+import { answerOwner, conditionalSupplier } from "../integration/fixtures/conditional-supplier";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); vi.unstubAllEnvs(); });
@@ -82,4 +82,105 @@ it.each([17, 18])("retains the prior hold and the independently due amount at v%
   const paths = (["early", "late", "absent"] as const).map(when => plans.map(plan => minimum(plan, when)));
   const worst = version === 17 ? [84n, 100n, 99n, 105n] : [81n, 97n, 96n, 102n];
   expect(paths).toEqual([[worst[0], worst[1], worst[3], worst[3]], worst, worst]);
+});
+
+it("rejects a forged revision even if the requestor recomputes If-Match", () => {
+  const { supplier, subject, right, request, headers } = prepare();
+  const forged = { ...right, revision: randomUUID() };
+  expect(() => supplier.accept(subject, forged, request,
+    { ...headers, "if-match": '"' + sha256(forged) + '"' }, () => clock(4))).toThrow();
+  expect(supplier.read(request.effectId)).toBeUndefined();
+});
+
+it("compares the strict upper bound at equal instants across SQL and JS precision", () => {
+  const { supplier, subject, right, request, marker, headers } = prepare();
+  supplier.accept(subject, right, request, headers, () => clock(4));
+  const state = supplier.read(request.effectId)!;
+  expect(verifySupplierResult(right, request, { ...marker, deadline: clock(4) }, state, clock(5))).toBe(false);
+  expect(verifySupplierResult(right, request, marker, state, "2026-01-01T00:00:04.000001Z")).toBe(true);
+});
+
+function confirmed() {
+  const one = prepare();
+  const { subject, supplier, marker, request } = one;
+  const allowed = { subject: sha256(subject), answerBy: clock(2), originalDeadlineAt: clock(28) };
+  const question = supplierQuestion(allowed.subject, allowed.answerBy, allowed.originalDeadlineAt);
+  const authority = answerOwner(allowed);
+  const answer = authority.answer(question,clock(1));
+  const right = supplier.bind(subject,answer,authority.key,clock(2),clock(2),clock(28),clock(25));
+  vi.stubEnv("FINNOR_DISPOSABLE_SUPPLIER_ANSWER", authority.key);
+  vi.stubEnv("FINNOR_DISPOSABLE_SUPPLIER_WITNESS", right.witness);
+  const grant = { ...marker, deadline: "2026-01-01T00:00:06.000000Z", rightDigest:sha256(right),
+    decisionDigest:request.decisionDigest,effectHash:request.effectHash,effectId:request.effectId };
+  const headers = { ...one.headers, "if-match": '"' + sha256(right) + '"',
+    "x-accept-before":grant.deadline, "x-dispatched-at":grant.dispatchedAt };
+  return { ...one, legacy:one.right, right, headers, grant, question, answer, authority, allowed };
+}
+
+it("requires an independently authorized, affirmative, one-use answer before the original cutoff", () => {
+  const { subject,supplier,right,legacy,authority,question,allowed,answer } = confirmed();
+  const config = (r: unknown) => ({supplierRightByWork:{[subject.workId]:r}});
+  const admits = (r:unknown) => supplierRightForWork(config(r),subject,clock(3)).ok;
+  expect(admits(right)).toBe(true);
+  expect(supplierRightForWork({},subject,clock(3)).ok).toBe(false);
+  expect(admits(legacy)).toBe(false);
+  expect(admits({...right,answer:{...answer,affirmed:false}})).toBe(false);
+  expect(admits({...right,originalDeadlineAt:clock(29)})).toBe(false);
+  expect(() => authority.answer(question,clock(2))).toThrow();
+  expect(() => answerOwner(allowed).answer(sha256("other"),clock(1))).toThrow();
+  const second = answerOwner(allowed);
+  expect(() => supplier.bind(subject,second.answer(question,clock(1)),authority.key,clock(2),clock(2),clock(28))).toThrow();
+  const negative = answerOwner(allowed);
+  expect(() => supplier.bind(subject,negative.answer(question,clock(1),false),negative.key,clock(2),clock(2),clock(28))).toThrow();
+  expect(() => supplier.bind(subject,answer,authority.key,clock(3),clock(2),clock(28))).toThrow();
+  vi.stubEnv("FINNOR_DISPOSABLE_SUPPLIER_WITNESS", right.issuer);
+  expect(admits(right)).toBe(false);
+});
+
+it("rejects a different decision, invitation, authority window or invocation before recording anything", () => {
+  const {subject,supplier,right,request,headers,grant} = confirmed();
+  const changed = {...request,decisionDigest:sha256("a different decision")};
+  expect(() => supplier.accept(subject,right,changed,{...headers,"x-request-digest":sha256(changed)},()=>clock(4),grant)).toThrow();
+  expect(() => supplier.accept(subject,right,request,headers,()=>clock(4))).toThrow();
+  for (const key of Object.keys(grant)) {
+    expect(() => supplier.accept(subject,right,request,headers,()=>clock(4),{...grant,[key]:randomUUID()})).toThrow();
+  }
+  expect(() => supplier.accept(subject,right,request,{...headers,"x-accept-before":clock(25)},()=>clock(4),grant)).toThrow();
+  expect(supplier.read(request.effectId)).toBeUndefined();
+});
+
+it.each(["accepted","withdrawn","expired"])("retains a single %s outcome over restart, key rotation and delayed reads", status => {
+  const {subject,supplier,right,request,headers,grant} = confirmed();
+  if(status==="withdrawn") supplier.withdraw(right.revision);
+  supplier.accept(subject,right,request,headers,()=>clock(status==="expired"?6:4),grant);
+  if(status==="accepted") supplier.withdraw(right.revision);
+  supplier.restart();
+  vi.stubEnv("FINNOR_DISPOSABLE_SUPPLIER_ISSUER",right.witness);
+  expect(supplierRightForWork({supplierRightByWork:{[subject.workId]:right}},subject,clock(5)).ok).toBe(false);
+  const retained = supplier.read(request.effectId)!;
+  expect(retained.status).toBe(status==="accepted"?"credit_posted":"closed_unaccepted");
+  if(status!=="accepted") expect(retained.reason).toBe(status);
+  expect(verifySupplierResult(right,request,grant,retained,clock(32))).toBe(true);
+  expect(verifySupplierResult(right,request,{...grant,deadline:clock(20)},retained,clock(32))).toBe(false);
+  supplier.accept(subject,right,request,headers,()=>clock(7),grant);
+  expect(supplier.read(request.effectId)).toEqual(retained);
+  if (status==="accepted") {
+    const dispute = supplier.conflictingRead(request.effectId);
+    expect(verifySupplierResult(right,request,grant,dispute,clock(32))).toBe(true);
+    expect(dispute.postedCreditMinor).not.toBe(request.grossMinor);
+    expect(supplier.read(request.effectId)).toEqual(retained);
+  }
+});
+
+it("another revision or effect key cannot double-credit an already posted service period", () => {
+  const {supplier,subject,right,request,headers} = prepare();
+  supplier.accept(subject,right,request,headers,()=>clock(4));
+  supplier.restart();
+  const replacement = supplier.issue({...subject,versionId:randomUUID()},clock(2),clock(25));
+  const next = {...request,effectId:randomUUID()};
+  const retry = {...headers,"idempotency-key":next.effectId,"if-match":'"'+sha256(replacement)+'"',"x-request-digest":sha256(next)};
+  expect(() => supplier.accept(subject,replacement,next,retry,()=>clock(5))).toThrow();
+  const other = supplier.issue(subject,clock(2),clock(25));
+  expect(() => supplier.accept(subject,other,next,{...retry,"if-match":'"'+sha256(other)+'"'},()=>clock(5))).toThrow();
+  expect(supplier.read(next.effectId)).toBeUndefined();
 });

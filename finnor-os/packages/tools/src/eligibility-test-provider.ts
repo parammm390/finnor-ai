@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { withTenant } from "@finnor/db";
 import { z } from "zod";
 import { sha256 } from "../../planning/src/canonical";
+import { supplierInvocationDeadline } from "../../db/standing-settlement";
 import { exactInstant } from "../../db/keyset";
 import { supplierRight, type SupplierAttempt } from "./supplier-acceptance";
 import { brokerResponseBytes } from "../../governed-execution/src/broker-io";
@@ -53,7 +54,7 @@ async function destination(tenantId: string, integrationId: string, effectId: st
     SELECT t.config,e.semantic_hash AS "effectHash",e.effect #>> '{delta,values,providerProfileDigest}' AS profile,
       e.effect #> '{delta,values,supplierRight}' AS terms, o.request_hash AS "requestHash",
       p.id AS "attemptId",i.id AS "invocationId",${exactInstant(sql`i.request_may_have_left_at`)} AS "dispatchedAt",
-      ${exactInstant(sql`least(c.original_deadline_at,(e.effect #>> '{delta,values,latestSafeDate}')::timestamptz)`)} AS deadline
+      ${supplierInvocationDeadline("i")} AS deadline
     FROM finnor_os.tenant_integrations t
     JOIN finnor_os.external_operations o ON o.tenant_id=t.tenant_id AND o.integration_id=t.id AND o.provider=t.binding
     JOIN finnor_os.business_effects e ON e.tenant_id=o.tenant_id AND e.id=o.business_effect_id AND e.domain_action_id=o.domain_action_id
@@ -70,6 +71,9 @@ async function destination(tenantId: string, integrationId: string, effectId: st
     throw new Error("Exact disposable eligibility provider dispatch is unavailable");
   }
   const right = row.terms === null ? null : supplierRight.parse(row.terms);
+  if (right && (!row.deadline || row.dispatchedAt >= row.deadline)) {
+    throw new Error("Conditional dispatch has no valid committed acceptance window");
+  }
   return { row, right, endpoint: origin + (right ? "/conditional-operations" : "/operations") };
 }
 
@@ -87,6 +91,7 @@ export async function dispatchEligibilityTestProvider(tenantId: string, integrat
     headers["x-attempt-id"] = row.attemptId;
     headers["x-invocation-id"] = row.invocationId;
     headers["x-accept-before"] = row.deadline;
+    if (right.schema === "finnor.conditional-rebate.v2") headers["x-dispatched-at"] = row.dispatchedAt;
     headers["x-request-digest"] = sha256(request);
   }
   const response = await fetch(endpoint, {
