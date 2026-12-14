@@ -71,10 +71,10 @@ export function Composer({ modifiedEnter = false, onSubmit, draft, onDraftChange
   }, [onVoiceListeningChange])
   const lastFocusRequest = useRef<string | undefined>(undefined)
   useEffect(() => {
-    if (!focusRequest || !available || lastFocusRequest.current === focusRequest) return
+    if (!focusRequest || lastFocusRequest.current === focusRequest) return
     lastFocusRequest.current = focusRequest
     input.current?.focus()
-  }, [focusRequest, available])
+  }, [focusRequest])
 
   function toggleVoice() {
     if (voiceState === "starting" || voiceState === "listening") {
@@ -138,15 +138,14 @@ export function Composer({ modifiedEnter = false, onSubmit, draft, onDraftChange
     const instruction = value.trim()
     if (!available || !instruction || busy || submitting.current || recording) return
     submitting.current = true
+    input.current?.focus()
     try {
       if (await onSubmit(instruction, channel, modelSelection)) {
-        onDraftChange(current => current === draft ? EMPTY_DRAFT : current)
         setVoiceState("idle")
         setVoiceError(null)
       }
     } catch { /* Submission notices are shown by the Investigation. */ }
     finally { submitting.current = false }
-    input.current?.focus()
   }
 
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -171,7 +170,7 @@ export function Composer({ modifiedEnter = false, onSubmit, draft, onDraftChange
       const text = event.target.value
       onDraftChange(previous => ({ ...previous, text }))
     }} onKeyDown={keyDown}
-      placeholder={redirecting ? "What should this Objective do instead?" : prompt ?? "Ask a question or state an objective…"} disabled={busy || !available} />
+      placeholder={busy ? "Draft a follow-up…" : redirecting ? "What should this Objective do instead?" : prompt ?? "Ask a question or state an objective…"} />
     {partial ? <p className="ct-composer__partial" aria-live="polite">Hearing: {partial}</p> : null}
     {voiceState === "final" ? <p className="ct-composer__partial" role="status">Voice draft ready. Review it before sending to this Investigation.</p> : null}
     {voiceError ? <p className="ct-composer__voice-error" role="alert">{voiceError}</p> : null}
@@ -208,7 +207,7 @@ export function Composer({ modifiedEnter = false, onSubmit, draft, onDraftChange
     </div>
     <div className="ct-composer__band">
       <div className="ct-composer__context" data-bound={contextLabel ? "true" : undefined}><Globe2 size={14} aria-hidden /><span>{contextLabel ?? "Workspace context"}</span>{contextLabel && onClearContext ? <button type="button" onClick={onClearContext} aria-label="Clear selected context"><X size={13} aria-hidden /></button> : null}</div>
-      <span className="ct-composer__draft">{busy ? "Sending…" : !available ? "Restoring…" : hasDraft ? <><i aria-hidden /> Private draft</> : stop ? null : <><CornerDownLeft size={12} aria-hidden /> {modifiedEnter ? "⌘ / Ctrl + Enter" : "Enter"} to send</>}</span>
+      <span className="ct-composer__draft">{busy ? hasDraft ? "Private draft · Send after reply" : "Sending…" : !available ? "Restoring…" : hasDraft ? <><i aria-hidden /> Private draft</> : stop ? null : <><CornerDownLeft size={12} aria-hidden /> {modifiedEnter ? "⌘ / Ctrl + Enter" : "Enter"} to send</>}</span>
     </div>
   </form>
 }

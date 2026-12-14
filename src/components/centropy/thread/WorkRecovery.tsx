@@ -4,7 +4,7 @@ import { useRef, useState } from "react"
 import { AlertTriangle, ArrowRight, RotateCcw } from "lucide-react"
 import { centropyPost } from "@/components/centropy/lib/api"
 import type { WorkAggregateView } from "@/components/centropy/product/contracts"
-import { userMessage } from "../lib/user-message"
+import { modelConfigurationMessage, userMessage } from "../lib/user-message"
 
 function summary(value: unknown): string {
   if (typeof value === "string" && value.trim()) return value.trim().slice(0, 300)
@@ -80,7 +80,7 @@ export function WorkRecovery({ aggregate, current, onChanged }: { aggregate: Wor
 
   return <section className="ct-recovery" aria-label="Work recovery" data-state={work.status}>
     <header><span><AlertTriangle size={16} /> {work.status === "recovery" ? "RECOVERY IN PROGRESS" : "WORK NEEDS RECOVERY"}</span><strong>{work.status.replaceAll("_", " ")}</strong></header>
-    <p>{summary(work.failure)}</p>
+    <p>{modelConfigurationMessage(summary(work.failure)) ?? summary(work.failure)}</p>
     {plannerRejection ? <div className="ct-recovery__diagnosis"><strong>Planner rejection · attempt {plannerRejection.attempt}</strong><ul>{plannerRejection.issues.map((issue) => <li key={issue}>{issue}</li>)}</ul><small>The proposed plan was rejected before its actions could run. Review the Work trace and current records before retrying.</small></div> : null}
     <div className="ct-recovery__record"><span>{aggregate.planRevisions.length} plan revision{aggregate.planRevisions.length === 1 ? "" : "s"}</span><span>{aggregate.actions.length} recorded action{aggregate.actions.length === 1 ? "" : "s"}</span><span>{aggregate.businessEffects.length} business effect{aggregate.businessEffects.length === 1 ? "" : "s"}</span><span>{aggregate.receipts.filter((receipt) => receipt.finalizedAt).length} finalized receipt{aggregate.receipts.filter((receipt) => receipt.finalizedAt).length === 1 ? "" : "s"}</span></div>
     {work.status === "recovery" ? <small>The backend holds a retry claim. This Work will update when its planner attempt advances.</small> : reviewing ? <div className="ct-recovery__review"><strong>Retry this exact Work?</strong><p>The backend will re-enter planning with its latest durable input. Recorded actions, effects, and receipts remain available for inspection. The new attempt can reach governed effects.</p><div><button type="button" onClick={() => setReviewing(false)} disabled={busy}>Cancel</button><button type="button" onClick={() => void retry()} disabled={!current || busy}><RotateCcw size={14} /> {busy ? "Requesting retry…" : "Retry Work"}</button></div></div> : <button type="button" onClick={() => setReviewing(true)} disabled={!current || Boolean(notice)}>Review retry <ArrowRight size={14} /></button>}

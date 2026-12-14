@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { OperationalQueryDecision } from "./fast-read-lane";
 import { isConsequentialAction } from "./compiler";
 import { INFORMATIONAL_QUESTION, REQUESTED_WORK, businessParameterChangeClauses, hasRequestedBusinessEffect, isDocumentFinancialReviewQuestion, isReadOnlyConversationQuestion, isSuppliedAnalysisQuestion, textInterpretationInstruction } from "./conversation-intent";
+import { standaloneGreetingLocale } from "./standalone-greeting";
 import { ATOMIC_VERB } from "./instruction-effects";
 import { exactGrowthAndExitRequest } from "./objective-success";
 import { describeLLMRoute, isProviderConfigured, resolveProvider, type LLMChannel } from "./llm";
@@ -171,6 +172,11 @@ export async function resolveInstructionRoute(
 ): Promise<InstructionRouteDecision> {
   const fallback = () => classifyInstructionRoute(input);
   if (isDocumentFinancialReviewQuestion(input.instruction) || workspaceHelp(input.instruction)) return fallback();
+  if (input.conversational && standaloneGreetingLocale(input.instruction)) return fallback();
+  if (/^\s*what\s+is\s+your\s+(?:understanding|interpretation)\s+of\s+(?:this|the)\s+(?:note|message|statement|passage)\b[^:.!?;\r\n]*:/i.test(input.instruction)) {
+    const decision = fallback();
+    if (decision.route === "CONVERSATION" && isReadOnlyConversationQuestion(input.instruction)) return decision;
+  }
   if (input.deterministicOnly || Buffer.byteLength(input.instruction) > 8_000 || input.signal?.aborted) return fallback();
   // The typed lane and other explicitly owned answers retain their existing gates.
   if (input.fastReadDecision.route === "fast_read") {

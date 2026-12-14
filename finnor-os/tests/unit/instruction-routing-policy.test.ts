@@ -13,6 +13,21 @@ const query = {
 } as const;
 
 describe("semantic instruction intake", () => {
+  it("keeps passive evidence qualifications and exact greetings off the intent provider", async () => {
+    const complete = vi.fn(async () => { throw new Error("unexpected intent call"); });
+    const note = "What is your understanding of this note: The amounts are client-supplied and have not been independently audited.";
+    for (const instruction of [note, "hola!", "hi"]) {
+      const conversational = isConversationalTurn(instruction);
+      const result = await resolveInstructionRoute({ instruction, conversational, fastReadDecision: planner, ctx: { tenantId: "tenant" } }, complete);
+      expect(result.route).toBe("CONVERSATION");
+    }
+    expect(complete).not.toHaveBeenCalled();
+    for (const instruction of [note + " Then share the draft.", "Hi, please send the report."]) {
+      const result = classifyInstructionRoute({ instruction, conversational: isConversationalTurn(instruction), fastReadDecision: planner });
+      expect(result.route).toBe("OBJECTIVE");
+    }
+  });
+
   it("keeps a supported financial document comparison on its deterministic answer path", async () => {
     const instruction = 'Compare FY2027 Adjusted EBITDA forecasts on PDF pages 87 and 88 of "Cedar memo" at 8x EV/EBITDA, treating $ as USD.';
     const complete = vi.fn(async () => JSON.stringify({ route: "OBJECTIVE", confidence: "high",

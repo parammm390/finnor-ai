@@ -8,6 +8,9 @@
 .ct-workspace .ct-split[data-thread-only] .ct-turn p { font-size:16px; line-height:1.65; }
 .ct-workspace .ct-split[data-thread-only] .ct-compose-area { padding-bottom:12px; }
 .ct-compose-area { min-width:0; }
+.ct-workspace .ct-outgoing { margin:8px 12px 8px auto; padding:8px 12px; width:fit-content; max-width:90%; max-height:6em; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; border-radius:14px; background:var(--ct-raised); font-size:14px; line-height:1.5; text-align:left; }
+.ct-workspace .ct-unsent { display:flex; align-items:center; justify-content:flex-end; gap:8px; }
+.ct-workspace .ct-unsent button { flex:none; color:var(--ct-accent); padding:8px; }
 .ct-workspace .ct-canvas-switch, .ct-workspace .ct-select-deal { display:inline-flex; align-items:center; gap:8px; background:transparent; border:1px solid var(--ct-line-strong); border-radius:8px; color:var(--ct-text); padding:8px 12px; font-size:13px; white-space:nowrap; }
 .ct-workspace .ct-select-deal { margin:6px 12px; color:var(--ct-accent); }
 .ct-workspace .ct-canvas-switch:hover, .ct-workspace .ct-select-deal:hover { background:var(--ct-raised); }

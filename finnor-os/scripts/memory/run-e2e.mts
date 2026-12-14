@@ -65,7 +65,7 @@ try {
   const ctx = { tenantId, employeeId, userId: employeeId, role: "owner" as const };
   const workerCapture = join(output, "worker-prompts.jsonl");
   async function workerOnce(mode = "compaction") {
-    const child = spawn(process.execPath, ["node_modules/tsx/dist/cli.mjs", "scripts/memory/worker-once.mts", mode], {
+    const child = spawn(process.execPath, ["--import", "tsx", "scripts/memory/worker-once.mts", mode], {
       cwd: process.cwd(), env: { ...process.env, DATABASE_URL: database.workerUrl, FINNOR_MEMORY_CAPTURE_FILE: workerCapture }, stdio: ["ignore", "pipe", "pipe"]
     });
     let stdout = "", stderr = "";

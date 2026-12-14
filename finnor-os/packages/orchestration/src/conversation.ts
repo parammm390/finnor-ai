@@ -10,7 +10,7 @@ import type { PlanningCapabilityManifestEntry } from "./plugin-registry";
 import { parseDocumentReviewRequest, isSuppliedFinancialCalculation, isSuppliedAnalysisQuestion } from "./conversation-intent";
 import { answerSuppliedFinancialQuestion } from "./financial-explanation";
 
-import { standaloneGreetingLocale } from "./standalone-greeting";
+import { legacyGreetingReply, standaloneGreetingLocale } from "./standalone-greeting";
 
 const SOCIAL_TURN = /^(?:thanks?|thank\s+you|how\s+are\s+you|who\s+are\s+you|are\s+you\s+there|help)[!.?,\s]*$/i;
 const CAPABILITY_TURN = /^(?:what(?: all)? can you (?:do|handle)(?: for me)?|what(?: all)? can you help me accomplish|what(?: all)? do you (?:do|handle|support)|how can you help(?: me)?|what can i ask(?: you)?|what are you able to do|help me accomplish)(?: across my business| for private equity| in detail)?$/i;
@@ -158,19 +158,44 @@ export class LLMConversationResponder implements ConversationResponder {
     opts: ConversationAnswerOptions,
   ): Promise<AnswerEnvelope> {
     const guidance = workspaceHelp(instruction);
-    if (guidance) {
+    const greeting = !opts.modelSelection || opts.modelSelection === "auto" ? legacyGreetingReply(instruction) : null;
+    const direct = (spokenSummary: string): AnswerEnvelope => {
       const asOf = this.now().toISOString();
       return {
-        kind: "answer", intent: "conversation", readOnly: true, spokenSummary: guidance,
-        display: { title: "Next step", facts: [] }, evidence: [], asOf,
+        kind: "answer", intent: "conversation", readOnly: true, spokenSummary,
+        display: { title: greeting ? "CENTROPY" : "Next step", facts: [] }, evidence: [], asOf,
         freshness: { status: "unknown", observedAt: asOf },
       };
+    };
+    if (guidance) return direct(guidance);
+    if (greeting) {
+      // A greeting needs no earlier messages. Never send a populated thread to a
+      // provider just to say hello, even when the thread is eligible for compaction.
+      if (opts.conversationContext?.exactRecentMessages.some(message => message.instructionId !== opts.instructionId)) {
+        return direct(greeting);
+      }
+      try {
+        return await this.generateAnswer(instruction, ctx, memory, opts);
+      } catch (error) {
+        // The persisted reply can be verified from the exact greeting alone.
+        if (opts.signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
+        return direct(greeting);
+      }
     }
     if (classifyConversationTurn(instruction, opts) === "capability_discovery") {
       return capabilityAnswer(opts.capabilityManifest, this.now().toISOString());
     }
     const documentReview = parseDocumentReviewRequest(instruction);
     if (documentReview) return answerDocumentFinancialReview(documentReview, ctx, opts, this.now().toISOString());
+    return this.generateAnswer(instruction, ctx, memory, opts);
+  }
+
+  private async generateAnswer(
+    instruction: string,
+    ctx: TenantContext,
+    memory: MemorySnapshot,
+    opts: ConversationAnswerOptions,
+  ): Promise<AnswerEnvelope> {
     await ensureSecretsLoaded();
     const channel = opts.channel ?? "text";
     const provider = this.provider ?? (opts.modelSelection && opts.modelSelection !== "auto"

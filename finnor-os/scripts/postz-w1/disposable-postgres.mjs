@@ -68,12 +68,23 @@ export function ownDisposablePostgres(scratch, databaseDirectory = scratch, rece
       for (const child of before.filter(row => row.kind === "initdb")) {
         try { process.kill(child.pid, "SIGTERM"); } catch (error) { if (error.code !== "ESRCH") throw error; }
       }
+      const stopDeadline = performance.now() + 3000;
       if (before.some(row => row.kind === "postgres")) {
         const stopped = spawnSync(pgCtl, ["-D", database, "-m", "immediate", "-w", "-t", "3", "stop"],
           { encoding: "utf8", timeout: 4000, maxBuffer: 16384 });
         observation.stop = { exitCode: stopped.status, signal: stopped.signal, error: stopped.error?.code ?? null };
       }
-      const remaining = livePostgres(database);
+      // pg_ctl may observe postmaster.pid disappearing a moment before the
+      // postmaster exits. Recheck only the same processes, within the original
+      // stop window. Exit hooks are synchronous, so timers cannot run here.
+      let remaining = livePostgres(database);
+      const original = new Set(before.map(row => row.pid));
+      const pause = new Int32Array(new SharedArrayBuffer(4));
+      while (observation.stop?.exitCode === 0 && remaining.length &&
+          remaining.every(row => original.has(row.pid)) && performance.now() < stopDeadline) {
+        Atomics.wait(pause, 0, 0, Math.min(25, Math.max(0, stopDeadline - performance.now())));
+        remaining = livePostgres(database);
+      }
       observation.remainingProcesses = remaining;
       if (remaining.length) throw Error("OWNED_POSTGRES_STILL_RUNNING");
       observation.clusterStopped = true;

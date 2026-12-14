@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { InstructionEvent } from "../product/instruction-event-model"
-import { completedInstructionForWork, investigationProgress, objectiveReasonForDisplay } from "./investigation-progress"
+import { completedInstructionForWork, failedModelReply, investigationProgress, objectiveReasonForDisplay } from "./investigation-progress"
 import { readAnswerResult } from "./answer-result"
 import { inFlightAtomicStopId, readExecution } from "../thread/ExecutionObject"
 
@@ -13,6 +13,21 @@ function trace(phase: InstructionEvent["phase"], payload: InstructionEvent["payl
 }
 
 describe("Investigation Canvas progress", () => {
+  it("offers editing only for a terminal conversation failure before dispatch", () => {
+    const plan = trace("planning", { route: "conversation" })
+    const failed = trace("failed", { error: "LLM_CONTEXT_UNKNOWN_CAPACITY: custom:route:answer:text" })
+    const reply = { ...failed, terminal: true, lifecycle: { status: "failed", workId: "work" },
+      events: [...plan.events, { ...failed.events[0], seq: 2 }] }
+    expect(failedModelReply(reply)).toBe("work")
+    expect(readExecution(reply).display?.detail).toContain("Choose another available model")
+    expect(readExecution(reply).display?.detail).not.toContain("custom:route")
+    expect(investigationProgress({ ...idle, trace: reply })?.title).toBe("Couldn’t generate a reply")
+    expect(failedModelReply({ ...reply, terminal: false })).toBeNull()
+    expect(failedModelReply({ ...reply, lifecycle: { status: "superseded", workId: "work" } })).toBeNull()
+    expect(failedModelReply({ ...reply, events: [...trace("dispatched").events, ...failed.events] })).toBeNull()
+    expect(failedModelReply({ ...reply, events: [...trace("planning", { route: "objective" }).events, ...failed.events] })).toBeNull()
+  })
+
   it("keeps the composer usable when the last event is planning but the Work is blocked", () => {
     const result = readExecution(trace("plan_ready"), "blocked")
     expect(result.status?.tone).toBe("waiting")

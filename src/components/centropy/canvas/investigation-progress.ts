@@ -1,3 +1,4 @@
+import { modelConfigurationMessage } from "../lib/user-message"
 import { instructionEventDisplay, instructionTerminalPhase } from "../product/instruction-event-model"
 import type { InstructionTraceSnapshot } from "../runtime/instruction-events"
 
@@ -5,6 +6,17 @@ const preparing = ["received", "understanding", "planning", "ready", "actionable
 
 export function completedInstructionForWork(trace: InstructionTraceSnapshot | null, workId: string | null): string | null {
   return workId && trace?.lifecycle?.workId === workId && trace.lifecycle.status === "completed" ? trace.instructionId : null
+}
+
+// Only offer a copy of the question for a failed reply. Never turn an
+// instruction that may have dispatched an action into a new send.
+export function failedModelReply(trace: InstructionTraceSnapshot | null) {
+  if (!trace?.terminal || trace.phase !== "failed" || trace.lifecycle?.status !== "failed") return null
+  const failure = trace.events.at(-1)
+  const planning = trace.events.at(-2)
+  if (failure?.phase !== "failed" || failure.payload.actionId || planning?.phase !== "planning" ||
+    planning.payload.route !== "conversation" || !modelConfigurationMessage(failure.payload.error)) return null
+  return trace.lifecycle.workId
 }
 
 export function isAssignmentBlock(reason: string | null, failure?: unknown) {
@@ -33,6 +45,8 @@ export function investigationProgress({ submitting, trace, workStatus, hasPendin
   if (hasPendingReview || status === "awaiting_approval")
     return { title: "Needs your review", detail: "Open the Thread to review the pending action." }
   if (status === "blocked") return { title: "Work is blocked", detail: blockedReason ?? "Check the Thread or open work details to see what’s blocking it." }
+  if (status === "failed" && failedModelReply(trace))
+    return { title: "Couldn’t generate a reply", detail: "Your question is saved in the thread. You can edit it and choose another available model." }
   if (status === "recovery" || status === "failed" || (!workStatus && trace?.terminal && trace.phase === "failed"))
     return { title: "Work needs attention", detail: "Open the Thread to see the available recovery options." }
   if (!workStatus && trace?.terminal) return null
