@@ -184,7 +184,7 @@ function WorldExplorerContent({ root, projection, projectionStatus, projectionEr
     <aside className="ct-invitations" aria-label="Invitations">
       <h3>Invitations</h3>
     <details onToggle={event => setServiceInvitationsOpen(event.currentTarget.open)}>
-      <summary>Service invitations</summary>
+      <summary>My purpose-bound service invitations</summary>
       {serviceInvitationsOpen ? <RealWorldServicePanel /> : null}
     </details>
     <GrowthBusinessInvitations contextKey={root ? `${root.entityType}:${root.entityId}` : "all-roots"}
