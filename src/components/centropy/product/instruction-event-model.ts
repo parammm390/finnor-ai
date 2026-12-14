@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { modelConfigurationMessage } from "../lib/user-message"
 
 export const MAX_INSTRUCTION_SEQUENCE = 2_147_483_647
 export const InstructionTerminalPhaseSchema = z.enum(["completed", "failed", "cancelled", "superseded"])
@@ -96,7 +97,7 @@ export function instructionEventDisplay(event: InstructionEvent): InstructionEve
   const actionId = small(event.payload.actionId)
   const route = small(event.payload.route)
   const stage = small(event.payload.stage)
-  const error = small(event.payload.error)
+  const error = modelConfigurationMessage(event.payload.error) ?? small(event.payload.error)
   const result = object(event.payload.result)
   const answer = result?.kind === "answer"
   const answerTitle = small(object(result?.display)?.title)

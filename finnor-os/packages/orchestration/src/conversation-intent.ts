@@ -62,6 +62,8 @@ function hasUnclassifiedAnalysisContinuation(value: string): boolean {
   for (const clause of clauses) {
     const text = clause.trim().replace(/^(?:(?:and|or|please)\s+)+/i, "");
     if (!text || /^(?:do\s+not|don['’]t|never)\b/i.test(text)) continue;
+    // A passive qualification of the supplied data is not an instruction to verify it.
+    if (/^(?:has|have|had)\s+(?:not\s+)?been\s+(?:independently\s+)?(?:verified|confirmed|audited|validated|reviewed|checked)$/i.test(text)) continue;
     if (/^(?:i|we)\s+(?:have(?:\s+not)?|haven['’]t|did(?:\s+not)?|didn['’]t)\s+(?:supplied|provided|included|specified)\b/i.test(text)) continue;
     if (/^(?:what|how|which|show|explain|calculate|compute|compare|analy[sz]e|assess|evaluate|estimate|apply|preserve|separate|identify|quantify|rank|state|note|include|list|consider)\b/i.test(text)) continue;
     if (/^(?:[+−-]?\d|[$€£]|USD\b|EUR\b|GBP\b|INR\b|JPY\b|CAD\b|AUD\b|CHF\b|SGD\b|HKD\b|CNY\b|AED\b|FY\d)/i.test(text)) continue;

@@ -4,7 +4,7 @@
 import { strict as assert } from "node:assert";
 import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -241,11 +241,11 @@ try {
       const runtimeOwner = await provisionRecoveryWorkerRole(authority.url("authority"), owner, "runtime_" + randomUUID().replaceAll("-", ""), "disposable-runtime-" + randomUUID());
       await assert.rejects(() => assertRecoveryOwner(original), /RECOVERY_OWNER_REVOKED/);
       trial.phases.fenceMs = performance.now() - phase;
-      phase = performance.now(); target = await newCluster(id, method === "logical");
+      phase = performance.now(); target = await newCluster(id, method !== "prepared-image");
       if (method === "prepared-image") await restoreDatabaseImage(imageCluster.data, target.data, image);
       await target.start(); trial.phases.emptyTargetProvisionMs = performance.now() - phase;
       phase = performance.now();
-      if (method === "logical") { await target.createDatabase(); await migrate(target.url()); await configureRoles(target.url()); await restoreAllTables(target.url(), dump); }
+      if (method !== "prepared-image") { await target.createDatabase(); await migrate(target.url()); await configureRoles(target.url()); await restoreAllTables(target.url(), dump); }
       trial.phases.schemaAndDataRestoreMs = performance.now() - phase;
       phase = performance.now(); trial.database = await verifyRestoredDatabase(target.url(), dump); trial.phases.independentDatabaseVerificationMs = performance.now() - phase;
       trial.runtimeRoles = await runtimeRolePosture(target.url()); assert.deepEqual(trial.runtimeRoles, originalRuntimeRoles);
@@ -348,6 +348,31 @@ try {
     await save();
   }
 
+  // A separate fault episode, outside the paired estimator. Retain the
+  // attempt and start its clock before stopping the source or testing the image.
+  // A missing standby permits a verified logical restore, never a partial copy.
+  if (args.includes("--standby-down")) {
+    const primary = await activateRecoveryOwner(authority.url("authority"), "recovery-" + randomUUID(), "original", null);
+    const original = await provisionRecoveryWorkerRole(authority.url("authority"), primary,
+      "original_" + randomUUID().replaceAll("-", ""), "disposable-original-" + randomUUID());
+    const offline = join(root, "offline-image");
+    const began = performance.now(), lossDeclaredAt = new Date().toISOString();
+    await source.stop(true);
+    await rename(imageCluster.data, offline);
+    try {
+      await assert.rejects(() => restoreDatabaseImage(imageCluster.data, join(root, "absent-standby"), image),
+        (error: NodeJS.ErrnoException) => error.code === "ENOENT" && Boolean(error.path?.startsWith(imageCluster.data + "/")));
+      const failedProbeMs = performance.now() - began;
+      const restored = await runTrial(0, "standby-down", original, began, {
+        lossDeclaredAt, recoveryPointAgeMs: Date.parse(lossDeclaredAt) - Date.parse(dump.recoveryPoint.capturedAt),
+      });
+      await assert.rejects(() => assertRecoveryOwner(original), /RECOVERY_OWNER_REVOKED/);
+      report.faults.push({ scenario: "standby-down", status: "PASS", failedProbeMs, trial: "standby-down-01",
+        recovery: "VERIFIED_LOGICAL_RESTORE_WITH_ORIGINAL_CLOCK" });
+      await rm(restored, { recursive: true, force: false });
+    } finally { await rename(offline, imageCluster.data); await source.start(); }
+    await save();
+  }
   // Exercise a backend death after real inserts have begun, prove transaction
   // rollback against the target's previous state, then retry from that state.
   console.log("RECOVERY injecting loss during restore");

@@ -175,7 +175,7 @@ function commitCutPredicate(timestampParameter: string, alias?: string): string 
 async function latestExact(
   client: PeClient,
   tenantId: string,
-  at: Date,
+  at: Date | string,
   entityTypes: readonly string[],
   entityIds: string[],
 ): Promise<HistoryRow[]> {
@@ -199,7 +199,7 @@ async function latestExact(
 async function latestBySnapshotField(
   client: PeClient,
   tenantId: string,
-  at: Date,
+  at: Date | string,
   entityTypes: PeEntityType[],
   field: "strategy_id" | "opportunity_id" | "deal_id",
   values: string[],
@@ -224,7 +224,7 @@ async function latestBySnapshotField(
 async function latestLinks(
   client: PeClient,
   tenantId: string,
-  at: Date,
+  at: Date | string,
   root: PeWorldRootRef,
   dealIds: string[],
 ): Promise<HistoryRow[]> {
@@ -593,7 +593,7 @@ function collectUuid(rows: Array<Record<string, unknown>>, field: string): strin
 async function latestTenantHistory(
   client: PeClient,
   tenantId: string,
-  knowledgeAt: Date,
+  knowledgeAt: Date | string,
 ): Promise<HistoryRow[]> {
   const types = [...new Set<string>([...PE_ENTITY_TYPES, ...INSTITUTIONAL_TYPES, "work_entity_link"])];
   type ExactCandidate = Omit<HistoryRow, "snapshot" | "entity_type" | "snapshot_json"> & {
@@ -639,6 +639,7 @@ async function latestTenantHistory(
   }
   return candidates;
 }
+
 
 function asString(row: HistoryRow, field: string): string | null {
   const value = row.snapshot[field];
@@ -782,6 +783,7 @@ export interface PeWorldTemporalQuery {
   validAt?: Date | string;
   knowledgeAt?: Date | string;
   omitAuxiliaryTasks?: true;
+  includeCurrentDocumentHeads?: true;
 }
 
 /** Historical cuts require retained database commit visibility. Current reads
@@ -871,10 +873,14 @@ async function reconstructPrivateEquityWorldState(
   }
 
   const execute = async (client: PeClient): Promise<PeWorldState> => {
-    const transactionAt = (await client.query<{ at: Date }>("SELECT clock_timestamp() AS at")).rows[0]!.at;
+    const { at: transactionAt, exact } = (await client.query<{ at: Date; exact: string }>(
+      "SELECT at, at::text AS exact FROM (SELECT clock_timestamp() AS at) instant",
+    )).rows[0]!;
     if (requestedKnowledgeAt && requestedKnowledgeAt > transactionAt) throw new PeDomainError("PE_INVALID_TEMPORAL_TIMESTAMP", "Knowledge time cannot be in the future");
     const clock = requestedKnowledgeAt ?? transactionAt;
     const validClock = requestedValidAt ?? clock;
+    const knowledgeCut = !requestedKnowledgeAt && temporal?.includeCurrentDocumentHeads ? exact : clock;
+    const validCut = !requestedValidAt && knowledgeCut !== clock ? exact : validClock;
     const stateAt = clock.toISOString();
     const validAt = validClock.toISOString();
     const tenant = await client.query<{ tenant_id: string | null }>(
@@ -931,7 +937,7 @@ async function reconstructPrivateEquityWorldState(
     }
 
     const history = new Map<string, HistoryRow>();
-    const rootRows = await latestExact(client, ctx.auth.tenantId, clock, [root.entityType], [root.entityId]);
+    const rootRows = await latestExact(client, ctx.auth.tenantId, knowledgeCut, [root.entityType], [root.entityId]);
     addHistory(history, rootRows);
     const rootRow = rootRows[0];
     // A root created after `at` is truthfully absent then. Never substitute its
@@ -951,7 +957,9 @@ async function reconstructPrivateEquityWorldState(
     }
 
     let tenantCandidates: HistoryRow[];
-    try { tenantCandidates = await latestTenantHistory(client, ctx.auth.tenantId, clock); }
+    try {
+      tenantCandidates = await latestTenantHistory(client, ctx.auth.tenantId, knowledgeCut);
+    }
     catch (error) {
       if (!(error instanceof PeDomainError) || error.code !== "PE_PERMITTED_VIEW_BYTES_EXCEEDED") throw error;
       const world = emptyWorld(root, validAt, stateAt, { status: "partial", baselineAt: fullBaselineAt, unavailableEntityTypes: [], reasons: ["PERMITTED_CANDIDATE_BYTE_BUDGET_EXCEEDED"] });
@@ -965,21 +973,21 @@ async function reconstructPrivateEquityWorldState(
     let dealRows: HistoryRow[] = [];
     if (root.entityType === "pe_strategy") {
       strategyRows = rootRows;
-      opportunityRows = await latestBySnapshotField(client, ctx.auth.tenantId, clock, ["pe_opportunity"], "strategy_id", [root.entityId]);
+      opportunityRows = await latestBySnapshotField(client, ctx.auth.tenantId, knowledgeCut, ["pe_opportunity"], "strategy_id", [root.entityId]);
       addHistory(history, opportunityRows);
-      dealRows = await latestBySnapshotField(client, ctx.auth.tenantId, clock, ["pe_deal"], "opportunity_id", opportunityRows.map((row) => row.entity_id));
+      dealRows = await latestBySnapshotField(client, ctx.auth.tenantId, knowledgeCut, ["pe_deal"], "opportunity_id", opportunityRows.map((row) => row.entity_id));
     } else if (root.entityType === "pe_opportunity") {
       opportunityRows = rootRows;
-      dealRows = await latestBySnapshotField(client, ctx.auth.tenantId, clock, ["pe_deal"], "opportunity_id", [root.entityId]);
+      dealRows = await latestBySnapshotField(client, ctx.auth.tenantId, knowledgeCut, ["pe_deal"], "opportunity_id", [root.entityId]);
       const strategyId = rootRow.snapshot.strategy_id;
-      if (typeof strategyId === "string") strategyRows = await latestExact(client, ctx.auth.tenantId, clock, ["pe_strategy"], [strategyId]);
+      if (typeof strategyId === "string") strategyRows = await latestExact(client, ctx.auth.tenantId, knowledgeCut, ["pe_strategy"], [strategyId]);
     } else if (root.entityType === "pe_deal") {
       dealRows = rootRows;
       const opportunityId = rootRow.snapshot.opportunity_id;
       if (typeof opportunityId === "string") {
-        opportunityRows = await latestExact(client, ctx.auth.tenantId, clock, ["pe_opportunity"], [opportunityId]);
+        opportunityRows = await latestExact(client, ctx.auth.tenantId, knowledgeCut, ["pe_opportunity"], [opportunityId]);
         const strategyId = opportunityRows[0]?.snapshot.strategy_id;
-        if (typeof strategyId === "string") strategyRows = await latestExact(client, ctx.auth.tenantId, clock, ["pe_strategy"], [strategyId]);
+        if (typeof strategyId === "string") strategyRows = await latestExact(client, ctx.auth.tenantId, knowledgeCut, ["pe_strategy"], [strategyId]);
       }
     } else {
       strategyRows = connectedRows.filter((row) => row.entity_type === "pe_strategy");
@@ -991,12 +999,12 @@ async function reconstructPrivateEquityWorldState(
     addHistory(history, dealRows);
     const dealIds = dealRows.map((row) => row.entity_id);
     const childRows = root.entityType === "pe_strategy" || root.entityType === "pe_opportunity" || root.entityType === "pe_deal"
-      ? await latestBySnapshotField(client, ctx.auth.tenantId, clock, DEAL_CHILD_TYPES, "deal_id", dealIds)
+      ? await latestBySnapshotField(client, ctx.auth.tenantId, knowledgeCut, DEAL_CHILD_TYPES, "deal_id", dealIds)
       : connectedRows.filter((row) => DEAL_CHILD_TYPES.includes(row.entity_type as PeEntityType));
     addHistory(history, childRows);
-    const opportunityCases = await latestBySnapshotField(client, ctx.auth.tenantId, clock, ["pe_investment_case"], "opportunity_id", opportunityRows.map(row=>row.entity_id));
+    const opportunityCases = await latestBySnapshotField(client, ctx.auth.tenantId, knowledgeCut, ["pe_investment_case"], "opportunity_id", opportunityRows.map(row=>row.entity_id));
     addHistory(history, opportunityCases);
-    const linkRows = await latestLinks(client, ctx.auth.tenantId, clock, root, dealIds);
+    const linkRows = await latestLinks(client, ctx.auth.tenantId, knowledgeCut, root, dealIds);
     addHistory(history, linkRows);
 
     const reasons: string[] = [];
@@ -1070,11 +1078,18 @@ async function reconstructPrivateEquityWorldState(
     const encodedEntityRefs = JSON.stringify(entityRefs);
 
     const documentIds = collectUuid(documentLinks, "documentId");
+    const includeHeads = temporal?.includeCurrentDocumentHeads && !requestedKnowledgeAt && !requestedValidAt;
     const documentsRaw = documentIds.length ? await client.query<SqlRow>(
-      `SELECT id::text,kind,title,source_system,created_at
-         FROM finnor_os.documents WHERE tenant_id=$1 AND id=ANY($2::uuid[]) AND created_at<=$3
-        ORDER BY created_at,id LIMIT $4`,
-      [ctx.auth.tenantId, documentIds, clock, MAX_WORLD_ROWS + 1],
+      `SELECT d.id::text,d.kind,d.title,d.source_system,d.created_at
+       ${includeHeads ? ",v.id::text AS current_version_id,v.version_ordinal AS current_version_number,v.byte_sha256 AS current_content_hash,v.created_at AS current_version_created_at" : ""}
+       FROM finnor_os.documents d
+       ${includeHeads ? `LEFT JOIN finnor_os.document_version_heads h
+          ON h.tenant_id=d.tenant_id AND h.document_id=d.id AND h.kind='current' AND h.head_key='default'
+        LEFT JOIN finnor_os.document_versions v
+          ON v.tenant_id=h.tenant_id AND v.document_id=h.document_id AND v.id=h.version_id` : ""}
+       WHERE d.tenant_id=$1 AND d.id=ANY($2::uuid[]) AND d.created_at<=$3
+       ORDER BY d.created_at,d.id LIMIT $4`,
+      [ctx.auth.tenantId, documentIds, knowledgeCut, MAX_WORLD_ROWS + 1],
     ) : { rows: [] as SqlRow[] };
     if (documentsRaw.rows.length) {
       reasons.push("Core Document metadata has no temporal version; historical payload is an explicitly marked current projection");
@@ -1093,7 +1108,7 @@ async function reconstructPrivateEquityWorldState(
           SELECT v.snapshot FROM finnor_os.evidence_source_versions v
           WHERE v.tenant_id=$1 AND v.source_id=ANY($2::uuid[]) AND v.as_of<=$3 AND v.retrieved_at<=$4 AND v.created_at<=$4 AND ${commitCutPredicate("$4", "v")}
           ORDER BY v.source_id,v.version_number DESC,v.id DESC LIMIT $5
-        ) permitted_evidence`, [ctx.auth.tenantId, evidenceSourceIds, validClock, clock, MAX_WORLD_ROWS + 1]);
+        ) permitted_evidence`, [ctx.auth.tenantId, evidenceSourceIds, validCut, knowledgeCut, MAX_WORLD_ROWS + 1]);
       if (BigInt(payload.rows[0]?.bytes ?? "0") > BigInt(MAX_PERMITTED_SNAPSHOT_BYTES)) {
         const world = emptyWorld(root, validAt, stateAt, { status: "partial", baselineAt: fullBaselineAt, unavailableEntityTypes: [], reasons: ["PERMITTED_EVIDENCE_BYTE_BUDGET_EXCEEDED"] });
         if (buildBelief) world.beliefView = worldBeliefView(ctx, world, [], authorization);
@@ -1113,7 +1128,7 @@ async function reconstructPrivateEquityWorldState(
         WHERE s.tenant_id=$1 AND s.id=ANY($2::uuid[])
           AND v.as_of<=$3 AND v.retrieved_at<=$4 AND v.created_at<=$4 AND ${commitCutPredicate("$4", "v")}
         ORDER BY s.id,v.version_number DESC,v.id DESC LIMIT $5`,
-      [ctx.auth.tenantId, evidenceSourceIds, validClock, clock, MAX_WORLD_ROWS + 1],
+      [ctx.auth.tenantId, evidenceSourceIds, validCut, knowledgeCut, MAX_WORLD_ROWS + 1],
     ) : { rows: [] as Array<PrivateEquityAssertionSourceRow & SqlRow> };
     if (evidenceVersionsRaw.rows.length > MAX_WORLD_ROWS) reasons.push(`Evidence exceeded the ${MAX_WORLD_ROWS}-row deterministic bound`);
     const explicitVersionsBySource = new Map<string, Set<string>>();
@@ -1201,7 +1216,7 @@ async function reconstructPrivateEquityWorldState(
              WHERE scoped.entity_type=e.entity_type AND scoped.entity_id=e.entity_id
           ) OR e.payload->>'dealId'=ANY($4::text[]))
         ORDER BY e.occurred_at,e.id LIMIT $5`,
-      [ctx.auth.tenantId, clock, encodedEntityRefs, dealIds, MAX_WORLD_ROWS + 1],
+      [ctx.auth.tenantId, knowledgeCut, encodedEntityRefs, dealIds, MAX_WORLD_ROWS + 1],
     ) : { rows: [] as SqlRow[] };
     if ([taskRaw.rows, eventsRaw.rows].some((rows) => rows.length > MAX_WORLD_ROWS)) {
       reasons.push(`Related Core graph rows exceeded the ${MAX_WORLD_ROWS}-row deterministic bound`);
@@ -1395,6 +1410,7 @@ async function reconstructPrivateEquityWorldState(
       closingItems: arrayFor(safeMap, "pe_closing_item"),
       documents: documents.slice(0, MAX_WORLD_ROWS),
       evidence,
+      ...(includeHeads ? { evidenceSourceIds } : {}),
       ...providerContext,
       documentLinks,
       evidenceLinks,

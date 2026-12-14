@@ -1,4 +1,5 @@
-import { OperationalCursorError, readOperationalDeltas } from "@finnor/db";
+import { readEmployeeOperationalDeltas } from "../../../lib/work-access";
+import { OperationalCursorError } from "@finnor/db";
 import { AuthError, errorResponse, requireContext } from "../../../lib/auth";
 
 export async function GET(req: Request): Promise<Response> {
@@ -8,7 +9,7 @@ export async function GET(req: Request): Promise<Response> {
     const limitValue = search.get("limit");
     const limit = limitValue === null ? undefined : Number(limitValue);
     if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) throw new AuthError("limit must be a positive integer", 400);
-    const page = await readOperationalDeltas(ctx.tenantId, search.get("cursor"), limit);
+    const page = await readEmployeeOperationalDeltas(ctx, search.get("cursor"), limit);
     return Response.json(page, { headers: { "cache-control": "private, no-store" } });
   } catch (error) {
     if (error instanceof OperationalCursorError) {

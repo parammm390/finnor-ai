@@ -24,13 +24,14 @@ export async function driveNativeProgram(admin: pg.Client,
     assert(120_000 - (performance.now() - started) > 0, "W1_TERMINAL_STATUS_ACCEPTED_AFTER_DEADLINE");
     if (terminal.includes(parent.status)) return parent.status as string;
     if (!ran) {
-      const next = (await admin.query(`SELECT extract(epoch FROM (min(run_at)-clock_timestamp()))*1000 AS wait_ms
+      const next = (await raced(admin.query(`SELECT extract(epoch FROM (min(run_at)-clock_timestamp()))*1000 AS wait_ms
         FROM finnor_os.jobs WHERE status='queued' AND type=ANY($1::text[])`,
-        [["run_harness_program_v1", "run_evidence_derivation_v1", "run_compute_search_unit_v1"]])).rows[0];
+        [["run_harness_program_v1", "run_evidence_derivation_v1", "run_compute_search_unit_v1"]]), signal)).rows[0];
       assert(next.wait_ms !== null, "W1_NO_ORIGINAL_SCHEDULED_CONTINUATION");
-      // An empty actual queue tick also has a 2000ms claim-cache backoff.
-      // A due job is not evidence that no original continuation exists.
-      const waitMs = Math.max(2050, Math.ceil(Number(next.wait_ms)));
+      // tick() can claim again immediately. Only runLoop() applies the idle
+      // poll interval. Briefly back off if a due row was locked at claim time.
+      const delay = Math.ceil(Number(next.wait_ms));
+      const waitMs = delay <= 0 ? 50 : delay;
       assert(waitMs > 0 && waitMs < 120_000 - (performance.now() - started), "W1_NEXT_ORIGINAL_JOB_NOT_EXECUTABLE_WITHIN_DRIVER_BOUND");
       await new Promise<void>(resolve => setTimeout(resolve, waitMs));
     }

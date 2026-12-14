@@ -11,6 +11,21 @@ const memory = {
 };
 
 describe("real conversational lane", () => {
+  it("falls back to a verifiable greeting only for standalone auto turns", async () => {
+    const complete = vi.fn(async () => { throw new Error("provider unavailable"); });
+    const responder = new LLMConversationResponder({ name: "offline", contextWindowTokens: 131072, complete });
+    const ctx = { tenantId: "tenant-a", userId: "owner-a", role: "owner" } as const;
+    const opts = { capabilityManifest: [] };
+    expect(await responder.answer("Hi!", ctx, memory, opts)).toMatchObject({
+      spokenSummary: "Hi! How can I help?", evidence: [], readOnly: true, intent: "conversation",
+    });
+    await expect(responder.answer("Hi! What did we discuss?", ctx, memory, opts)).rejects.toThrow("provider unavailable");
+    await expect(responder.answer("Hi!", ctx, memory, { ...opts, modelSelection: "ergo" })).rejects.toThrow("provider unavailable");
+    const controller = new AbortController();
+    controller.abort();
+    await expect(responder.answer("Olá", ctx, memory, { ...opts, signal: controller.signal })).rejects.toThrow();
+  });
+
   it.each(["hey", "Hello!", "how are you?", "What can you help me accomplish across my business?", "hey what all can you do ?", "What all do you handle?"])(
     "recognizes a real conversational turn: %s",
     (instruction) => expect(isConversationalTurn(instruction)).toBe(true),

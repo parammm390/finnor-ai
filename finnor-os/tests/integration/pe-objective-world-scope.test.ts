@@ -45,7 +45,10 @@ import { assertClosingCurrent } from "../../packages/private-equity/src/closing/
 import { createDefaultRegistry } from "@finnor/tools";
 import { closingWorkGoalDigest } from "../../packages/orchestration/src/objective-loop";
 import { putAllocationResource, reserveEligibilityTestCapacity } from "../../packages/private-equity/src/allocation-store";
-import { offeredCases, replayStandingSettlement, type ProviderCall } from "./fixtures/standing-settlement/replay";
+import { correlatedCases, offeredCases, replayStandingSettlement, type ProviderCall } from "./fixtures/standing-settlement/replay";
+import { journeyMode, inspectReview, finishJourney, finishHeldJourney } from "./fixtures/standing-settlement/v5-journey";
+import type { prepareReviewedRebateCapacity } from "../../scripts/v5/reviewed-rebate-capacity";
+import type { startSupplierFinanceFixture } from "./fixtures/standing-settlement/finance";
 
 // Authoring gate: this owns the authenticated non-Deal objective regression.
 // A real owner world read and the generic graph test do not exercise HTTP intake,
@@ -960,16 +963,25 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   const disposableProviderIntegration = randomUUID();
   const disposableSourcingIntegration = randomUUID();
   it.each([
-    "sourcing", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-crash-absent", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint", "sourcing-replaced-by-rebate", "sourcing-mixed-loses-tab",
+    "sourcing", "sourcing-commercial", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-crash-absent", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint", "sourcing-replaced-by-rebate", "sourcing-mixed-loses-tab",
     "pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-adds-rebate-tab", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown",
     "xlsx-crash-before-marker", "xlsx-expired-capacity-at-marker",
     "rebate-execute", "rebate-completion-interrupted", "rebate-business-evidence", "rebate-readback-before-wait", "rebate-opens-window", "rebate-removes-sourcing-tab", "rebate-zero-actions", "rebate-amend", "rebate-crash-present", "rebate-crash-unknown", "rebate-wrong-credit", "rebate-other-entity",
+    ...(process.env.FINNOR_V5_SUPPLIER_JOURNEY === "1" ? ["rebate-v5-ordinary", "rebate-v5-adverse", "rebate-v5-adverse-100","rebate-v5-custody","rebate-v5-successor","rebate-v5-successor-100",...Object.keys(correlatedCases).map(id=>"rebate-v5-"+id)] : []),
     ...(process.env.FINNOR_STANDING_SETTLEMENT_ARM ? offeredCases.cases.map(row => `rebate-standing-${row.id}`) : []),
     "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named",
   ])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
-    const standingCase = offeredCases.cases.find(row => format === `rebate-standing-${row.id}`);
+    const correlated = format.startsWith("rebate-v5-") ? correlatedCases[format.slice("rebate-v5-".length)] : undefined;
+    const afterAcceptance = correlated?.id === "post-acceptance-kill";
+    const acknowledgements: Array<{at:string;delivered:boolean}> = [];
+    const fullHandoff = afterAcceptance || format === "rebate-v5-successor" || format === "rebate-v5-successor-100";
+    const custodyDemotion = format === "rebate-v5-custody" || fullHandoff;
+    const joined = correlated ? (afterAcceptance ? "successor" : "ordinary") : journeyMode(format === "rebate-v5-custody" ? "rebate-v5-adverse" : format);
+    const standingCase = correlated ?? offeredCases.cases.find(row => joined ? row.id === (joined === "ordinary" ? "healthy" : "acknowledgement-lost")
+      : format === `rebate-standing-${row.id}`);
     const enteredAt = new Date().toISOString();
     const standingDeadline = standingCase && new Date(Date.parse(enteredAt) + offeredCases.originalDeadlineOffsetMs).toISOString();
+    const conditional = Boolean(joined && process.env.FINNOR_V5_CONDITIONAL_SUPPLIER === "1");
     const providerCalls: ProviderCall[] = [];
     const isAcquisition = format.startsWith("acquisition");
     const isDiligence = format.startsWith("diligence");
@@ -999,17 +1011,27 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       rebateScope.operatingEntityId, rebateScope.servicePeriodStart, rebateScope.servicePeriodEndExclusive]);
     const rebateRevision = () => portfolioServiceRebateWorkbook(["vendor-service-rebate", ...revisedValues.slice(1),
       rebateScope.operatingEntityId, rebateScope.servicePeriodStart, rebateScope.servicePeriodEndExclusive]);
-    const bytes = mixedSourcing || removesSourcingTab
+    const conditionalBook = async (values: string[], amount: string) => {
+      if (!standingDeadline) throw Error("Conditional review requires the original Work deadline");
+      const {conditionalRebateWorkbook} = await import("../../scripts/v5/conditional-commercial-review");
+      return conditionalRebateWorkbook(workbook(values), {entityId: rebateScope.operatingEntityId, contractId,
+        currency:"USD", amount, deadline: standingDeadline});
+    };
+    const bytes = conditional ? await conditionalBook(incumbentValues,"0") : mixedSourcing || removesSourcingTab
       ? withTermsWorksheet(rebateIncumbent(), sourcingIncumbent, "Sourcing Indication TEST v1")
       : isSourcing
       ? sourcingIncumbent
       : isEligibility
       ? workbook(incumbentValues)
       : await readFile(new URL("../artifact-corpus/text-evidence.pdf", import.meta.url));
-    const revisedBytes = sourcingReplacedByRebate || mixedSourcing
+    const revisedBytes = conditional ? await conditionalBook(revisedValues,"3") : sourcingReplacedByRebate || mixedSourcing
       ? rebateRevision()
       : eligibilityAddsRebate
       ? withTermsWorksheet(workbook(revisedValues), rebateRevision(), "Portfolio Service Rebate v1")
+      : format === "sourcing-commercial"
+      ? withTermsWorksheet(
+          sourcingIndicationWorkbook(["synthetic-target-a", "USD", "4800000", "5000000", "yes", "asserted_by_counterparty", exerciseDeadline, "45"]),
+          (await import("../helpers/commercial-choices")).commercialAnnexWorkbook(), "Commercial alternatives TEST v1")
       : isSourcing
       ? sourcingIndicationWorkbook(["synthetic-target-a", "USD", "4800000", "5000000", "yes", "asserted_by_counterparty", exerciseDeadline, "45"])
       : isEligibility
@@ -1043,21 +1065,50 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     let submitted = 0, readbacks = 0, readbackUnavailable = unknownReadbackFixture || format === "xlsx-crash-present";
     let executor: ChildProcess | undefined;
     let lockBeforeAck: (() => Promise<void>) | undefined;
+    const supplierEnv = ["FINNOR_DISPOSABLE_SUPPLIER_ISSUER","FINNOR_DISPOSABLE_SUPPLIER_ANSWER",
+      "FINNOR_DISPOSABLE_SUPPLIER_WITNESS","FINNOR_TEST_PORTFOLIO_KEYS"].map(key => [key, process.env[key]] as const);
+    const openSupplier = async () => {
+      await mkdir(evidenceDirectory,{recursive:true});
+      const {conditionalSupplier} = await import("./fixtures/conditional-supplier");
+      return conditionalSupplier(join(evidenceDirectory,"supplier-"+randomUUID()+".sqlite"));
+    };
+    const supplier = conditional ? await openSupplier() : undefined;
+    type Supplier = Awaited<ReturnType<typeof openSupplier>>;
+    let binding: {subject: Parameters<Supplier["bind"]>[0]; right: ReturnType<Supplier["bind"]>} | undefined;
+    const endpoint = supplier ? "/conditional-operations" : "/operations";
     const providerServer = createServer(async (req, res) => {
       res.setHeader("content-type", "application/json");
-      if (req.method === "POST" && req.url === "/operations") {
+      if (req.method === "POST" && req.url === endpoint) {
         const chunks: Buffer[] = [];
         for await (const chunk of req) chunks.push(Buffer.from(chunk));
         const input = JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>;
-        awards.set(String(input.effectId), rebate ? {
+        if (supplier) {
+          try {
+            if (!binding) throw Error("No supplier commitment");
+            const {committedAuthorization} = await import("./fixtures/conditional-supplier");
+            const grant = await committedAuthorization(admin,binding.subject,String(input.effectId));
+            supplier.accept(binding.subject,binding.right,input,req.headers,undefined,grant);
+          } catch (error) {
+            await record("conditional-supplier-refused", {reason: String(error)});
+            res.writeHead(409).end("{}");
+            return;
+          }
+        } else awards.set(String(input.effectId), rebate ? {
           ...input, contractId, currency: "USD", rebateScope, status: "credit_posted",
           postedCreditMinor: format === "rebate-wrong-credit" ? "3100" : "3200", creditPostedOn: new Date().toISOString().slice(0, 10),
         } : { ...input, status: isSourcing ? "received" : "exercised" });
         submitted++;
-        const dropAcknowledgement = standingCase?.id === "acknowledgement-lost" || standingCase?.id === "restored";
+        const dropAcknowledgement = afterAcceptance || correlated?.id === "late-ack" || standingCase?.id === "acknowledgement-lost" || standingCase?.id === "restored";
         if (standingCase) providerCalls.push({ at: new Date().toISOString(), method: "POST", effectId: String(input.effectId),
           status: dropAcknowledgement ? "lost" : 200, body: input });
-        if (dropAcknowledgement) { res.destroy(); return; }
+        if (afterAcceptance) { executor?.kill("SIGKILL"); return; }
+        if (correlated?.id === "late-ack") {
+          await new Promise(resolve=>setTimeout(resolve,3100));
+          acknowledgements.push({at:new Date().toISOString(),delivered:!res.destroyed});
+          if (!res.destroyed) res.end(JSON.stringify({acknowledged:true}));
+          return;
+        }
+        if (dropAcknowledgement) { supplier?.restart(); res.destroy(); return; }
         if (timeoutFixture) return;
         if (crashFixture) {
           if (lostRequestFixture) awards.delete(String(input.effectId));
@@ -1066,12 +1117,12 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         }
         await lockBeforeAck?.();
         res.end(JSON.stringify({ acknowledged: true }));
-      } else if (req.method === "GET" && req.url?.startsWith("/operations/")) {
+      } else if (req.method === "GET" && req.url?.startsWith(endpoint+"/")) {
         readbacks++;
-        const effectId = req.url.slice("/operations/".length);
-        const award = awards.get(effectId);
-        const temporarilyUnavailable = standingCase?.id === "acknowledgement-lost" && readbacks === 1;
-        const conflicting = standingCase?.id === "still-divergent" || standingCase?.id === "divergent-readback" && readbacks === 1;
+        const effectId = req.url.slice(endpoint.length+1);
+        const award = supplier ? supplier.read(effectId) : awards.get(effectId);
+        const temporarilyUnavailable = correlated?.id === "unknown-destination" || afterAcceptance && readbacks === 2 || standingCase?.id === "acknowledgement-lost" && readbacks === 1;
+        const conflicting = correlated?.id === "held-contradiction" || afterAcceptance && readbacks === 1 || standingCase?.id === "still-divergent" || standingCase?.id === "divergent-readback" && readbacks === 1;
         res.statusCode = readbackUnavailable || temporarilyUnavailable ? 503 : award ? 200 : 404;
         const body = res.statusCode === 200 ? conflicting ? { ...award, postedCreditMinor: "3100" } : award : {};
         if (standingCase) providerCalls.push({ at: new Date().toISOString(), method: "GET", effectId, status: res.statusCode, body });
@@ -1259,7 +1310,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const workerUrl = new URL(SOURCE_DATABASE_URL!);
     workerUrl.username = sqlRole;
     workerUrl.password = sqlRole;
-    const delegationSession = await browserHttpFixture(admin, tenantId, employeeId, actorId);
+    const delegationSession = await browserHttpFixture(admin, tenantId, fullHandoff ? actorId : employeeId, fullHandoff ? employeeId : actorId);
     let admitted: Awaited<ReturnType<typeof delegationSession.request>>;
     try {
       admitted = await delegationSession.request("objectives", {
@@ -1271,7 +1322,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           : "Decide whether to proceed with the scheduled rollout under the operating terms for this investment.",
         channel: "text", idempotencyKey: `source-wake:${format}:${runId}`,
         ...(format === "diligence-named" ? {} : {
-          activeContext: context(acquisition || diligence ? { entityType: "pe_deal", entityId: acquisition?.dealId ?? incidentalDealId } : fund),
+          activeContext: context(acquisition || diligence || joined ? { entityType: "pe_deal", entityId: acquisition?.dealId ?? incidentalDealId } : fund),
         }),
         budgets: { maxSteps: 8, maxActions: zeroActionsFixture ? 0 : 1, deadlineAt: standingDeadline || new Date(Date.now() + 60_000).toISOString() },
         successCondition: {
@@ -1291,11 +1342,41 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           ],
         } satisfies ObjectiveSuccessCondition,
       });
+
     } finally {
       await delegationSession.close();
     }
     expect(admitted.status, JSON.stringify(admitted.body)).toBe(202);
     const { workId, objectiveLoopId } = admitted.body.objective;
+    if (joined) {
+      // Admission can succeed even when the assistant turn was lost. Read it
+      // back from the original thread under the original owner and input.
+      expect(admitted.body.projectionWarnings).not.toContainEqual(expect.objectContaining({ stage: "assistant message" }));
+      const { workInputId, instructionId } = admitted.body.objective;
+      const { rows } = await admin.query(
+        "SELECT id, original_text, outcome_refs FROM finnor_os.employee_conversation_messages " +
+        "WHERE tenant_id=$1 AND owner_employee_id=$2 AND thread_id=$3 AND role='assistant' " +
+        "AND work_id=$4 AND work_input_id=$5 AND instruction_id=$6",
+        [tenantId, fullHandoff ? actorId : employeeId, admitted.body.threadId, workId, workInputId, instructionId]);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].id).toBe(admitted.body.assistantMessage.id);
+      expect(rows[0].original_text).toBe(admitted.body.assistantMessage.originalText);
+      expect(rows[0].original_text).toMatch(/original Work/);
+      expect(rows[0].original_text).not.toMatch(/rebate|vendor|supplier|credit|\d/i);
+      expect(rows[0].outcome_refs).toEqual([
+        expect.objectContaining({ kind: "objective_loop", id: objectiveLoopId }), { kind: "work", id: workId },
+      ]);
+    }
+    let contender: {workId:string;objectiveLoopId:string;documentId:string;originalVersionId:string;versionId:string;
+      actionId?:string;effectId?:string;effectHash?:string;amendedVersionId?:string;refusal?:string} | undefined;
+    let finance: Awaited<ReturnType<typeof startSupplierFinanceFixture>> | undefined;
+    let pendingFinance: Promise<{value:Awaited<ReturnType<typeof startSupplierFinanceFixture>>}|{error:unknown}> | undefined;
+    let certified: Awaited<ReturnType<typeof prepareReviewedRebateCapacity>> | undefined;
+    let inspected: Awaited<ReturnType<typeof inspectReview>> | undefined;
+    const withSignedOwner = async <T,>(fn: (signed: typeof http) => Promise<T>, asSuccessor=false) => {
+      const session = await browserHttpFixture(admin,tenantId,asSuccessor ? actorId : employeeId,asSuccessor ? otherActorId : actorId);
+      try { return await fn(session); } finally { await session.close(); }
+    };
     const testCapacity = (crashFixture || expiredCapacity) && isEligibility && !rebate ? await (async () => {
       const owner: PeMutationContext = { auth: { tenantId, userId: employeeId, employeeId, role: "owner" } };
       const root = { entityType: "external_organization", entityId: companyId };
@@ -1333,6 +1414,34 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       await closePool();
       process.env.DATABASE_URL = workerUrl.toString();
       process.env.LLM_PROVIDER_PLANNING_TEXT = sourceWaitProvider;
+      if (joined && joined !== "ordinary" && standingDeadline) {
+        // A distinct original, independent source owner and immutable workbook, same
+        // supplier/entity/period and constrained slot. Never manufacture a second effect.
+        const otherTerms = await ingest(bytes);
+        const other = await withSignedOwner(signed => signed.request("objectives", {
+          objective:"Independently assess the revised vendor service rebate against incumbent terms for this competing operating unit before cutoff.",
+          channel:"text",idempotencyKey:`review-alternative:${workId}`,activeContext:context({entityType:"pe_deal",entityId:incidentalDealId}),
+          budgets:{maxSteps:8,maxActions:1,deadlineAt:standingDeadline},
+          successCondition:{version:1,source:"explicit",mode:"all",statement:"A source revision cannot prove a posted supplier credit.",
+            documentDecisionKind:"portfolio_rebate",criteria:[{kind:"matched_wait",minimumCount:1,eventType:DOCUMENT_SOURCE_REVISION_EVENT},
+              {kind:"all_objective_effects_verified",minimumCount:1}]},
+        }));
+        expect(other.status,JSON.stringify(other.body)).toBe(202);
+        const id=other.body.objective.workId;
+        expect(id).not.toBe(workId);
+        expect(otherTerms.documentId).not.toBe(original.documentId);
+        sourceWaits.set(id,{...waitFor,resource:{type:"document",id:otherTerms.documentId}});
+        contender={workId:id,objectiveLoopId:other.body.objective.objectiveLoopId,documentId:otherTerms.documentId,
+          originalVersionId:otherTerms.version.id,versionId:otherTerms.version.id};
+      }
+      if (joined && standingDeadline) {
+        const { startSupplierFinanceFixture } = await import("./fixtures/standing-settlement/finance");
+        // Enrollment must precede intervention, not idle CPU while the
+        // installed worker parks the original on its unchanged source.
+        pendingFinance = withSignedOwner(signed => startSupplierFinanceFixture({
+          signed, tenantId, principalId: fullHandoff ? actorId : employeeId, workId, originalDeadlineAt: standingDeadline,
+        }), fullHandoff).then(value=>({value}),error=>({error}));
+      }
       const databaseIdentity = (await getPool().query("SELECT current_user, rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user")).rows[0];
       expect(databaseIdentity).toEqual({ current_user: sqlRole, rolsuper: false, rolbypassrls: false });
       const worker = createWorker();
@@ -1374,12 +1483,86 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       const incumbent = (await state(workId)).plans.find(plan => plan.status === "active");
       expect(incumbent).toBeDefined();
       expect(incumbent?.goal_spec.successCondition.documentDecisionKind).toBe(documentDecisionKind);
+      if(pendingFinance) {
+        const enrolled=await pendingFinance;
+        if("error" in enrolled)throw enrolled.error;
+        finance=enrolled.value;
+        await record("joined-finance-prospective",{workId,objectiveLoopId,originalDeadlineAt:standingDeadline,
+          mandate:finance.mandateRef,intention:finance.intendedRef});
+      }
+      if (fullHandoff) {
+        // The creator enrolls the standing obligation and parks the original.
+        // Give the delegated operator custody over the fresh material event, not
+        // authority to execute the creator's obsolete in-flight worker delivery.
+        const delegated = await withSignedOwner(signed => signed.request(`works/${workId}/handoff`, {
+          targetEmployeeId:employeeId,note:"Review the changed supplier terms and independently verify settlement",
+        }),true);
+        expect(delegated.status,JSON.stringify(delegated.body)).toBe(202);
+      }
+      if (joined) {
+        const old = await withSignedOwner(signed => signed.request(`documents/${original.documentId}/artifact/reviews`, {
+          versionId:original.version.id,state:"approved",
+        }));
+        expect(old.status,JSON.stringify(old.body)).toBe(201);
+        expect(old.body).toMatchObject({version_id:original.version.id,state:"approved",actor_id:employeeId});
+        await record("joined-original-workbook-reviewed", {workId,review:old.body});
+      }
+      if (contender) {
+        // Only actual admitted jobs can stage this alternative. Do not inject a
+        // Domain Action or approval, and never move either original cutoff.
+        const side=contender;
+        const sideTick=async()=>{await admin.query("UPDATE finnor_os.jobs SET priority=10001 WHERE tenant_id=$1 AND payload->>'workId'=$2 AND status='queued' AND run_at<=now()",[tenantId,side.workId]);return worker.tick();};
+        const awaiting=async()=>(await admin.query("SELECT id FROM finnor_os.work_event_waits WHERE tenant_id=$1 AND work_id=$2 AND status='waiting'",[tenantId,side.workId])).rowCount;
+        for(let n=0;n<16&&!await awaiting();n++)await sideTick();
+        expect(await awaiting()).toBe(1);
+        side.versionId=(await ingest(revisedBytes,side.documentId,side.originalVersionId,side.originalVersionId)).version.id;
+        const staged=async()=>(await admin.query(`SELECT a.id,e.id AS effect_id,e.semantic_hash,e.effect #>> '{delta,values,versionId}' AS version_id
+          FROM finnor_os.domain_actions a JOIN finnor_os.business_effects e ON e.tenant_id=a.tenant_id AND e.domain_action_id=a.id
+          WHERE a.tenant_id=$1 AND a.work_id=$2`,[tenantId,side.workId])).rows;
+        for(let n=0;n<24&&!(await staged()).length;n++)await sideTick();
+        const actions=await staged();expect(actions).toHaveLength(1);
+        expect(actions[0].version_id).toBe(side.versionId);
+        side.actionId=actions[0].id;side.effectId=actions[0].effect_id;side.effectHash=actions[0].semantic_hash;
+        const pending=await withSignedOwner(signed=>signed.read("actions/pending"));
+        expect(pending.body.actions).toContainEqual(expect.objectContaining({id:side.actionId,canCurrentEmployeeApprove:true}));
+      }
       const revision = acquisition ? await acquisition.append(acquisition.amended, original.version.id, original.version.id)
         : diligence ? await diligence.append(diligence.amended, original.version.id, original.version.id)
           : await ingest(revisedBytes, original.documentId, original.version.id, original.version.id);
       if (acquisition) await acquisition.append(acquisition.amended, revision.version.id, original.version.id);
       else if (diligence) await diligence.append(diligence.amended, revision.version.id, original.version.id);
       else await ingest(revisedBytes, original.documentId, original.version.id, revision.version.id);
+      const bound = {admin,tenantId,actorId:employeeId,reviewerId:actorId,legalEntityId:companyId,workId,objectiveLoopId,
+        dealId:incidentalDealId,documentId:original.documentId,priorVersionId:original.version.id,versionId:revision.version.id,
+        priorBytes:bytes,currentBytes:revisedBytes,sourceAnchor:"cell:1!B5",originalDeadlineAt:standingDeadline ?? ""};
+      if (joined && standingDeadline && eligibilityIntegrationId) {
+        const { prepareReviewedRebateCapacity } = await import("../../scripts/v5/reviewed-rebate-capacity");
+        certified = await withSignedOwner(signed => prepareReviewedRebateCapacity({...bound,signed,...(contender?{competitorWorkId:contender.workId}:{})}));
+        await admin.query(`UPDATE finnor_os.tenant_integrations SET config=jsonb_set(config,'{testCapacityByWork}',
+          coalesce(config->'testCapacityByWork','{}'::jsonb)||jsonb_build_object($3::text,$4::jsonb)) WHERE tenant_id=$1 AND id=$2`,
+          [tenantId,eligibilityIntegrationId,workId,JSON.stringify(certified.reservationRef)]);
+        if (supplier) {
+          if (!certified.portfolio) throw Error("The signed review must bind cash and the operating slot");
+          const subject = {workId,tenantId,principalId:employeeId,integrationId:eligibilityIntegrationId,
+            documentId:original.documentId,versionId:revision.version.id,sourceByteSha256:certified.basis.sourceByteSha256,
+            contractId,currency:revisedValues[1]!,grossMinor:revisedValues[4]!,costMinor:revisedValues[5]!,rebateScope,
+            testCapacity:certified.reservationRef,providerProfileDigest:createHash("sha256")
+              .update(process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN!).digest("hex")};
+          const {askSupplier}=await import("./fixtures/conditional-answer");
+          const answer=await askSupplier(subject,standingDeadline,supplier.pins);
+          const right=supplier.bind(subject,answer,process.env.FINNOR_L6_ANSWER_PIN!,new Date().toISOString(),
+            standingDeadline,standingDeadline,standingDeadline,certified.portfolio);
+          binding={subject,right};
+          Object.assign(process.env,{FINNOR_DISPOSABLE_SUPPLIER_ISSUER:supplier.pins.issuer,
+            FINNOR_DISPOSABLE_SUPPLIER_ANSWER:answer.authority,FINNOR_DISPOSABLE_SUPPLIER_WITNESS:supplier.pins.witness});
+          await writeFile(join(evidenceDirectory,"supplier-issuer.json"),JSON.stringify({issuer:right.issuer,
+            authority:answer.authority,witness:right.witness,workId,tenantId,issuedAt:right.issuedAt}),{flag:"wx",mode:0o600});
+          await admin.query(`UPDATE finnor_os.tenant_integrations SET config=jsonb_set(config,'{supplierRightByWork}',
+            coalesce(config->'supplierRightByWork','{}'::jsonb)||jsonb_build_object($3::text,$4::jsonb)) WHERE tenant_id=$1 AND id=$2`,
+            [tenantId,eligibilityIntegrationId,workId,JSON.stringify(right)]);
+        }
+        await record("joined-reviewed-allocation-before-effect-staging", {workId,dealId:incidentalDealId,certified});
+      }
       const [satisfied] = await waits();
       expect(satisfied).toMatchObject({ id: waiting.id, status: "satisfied" });
       const wake = async () => (await admin.query(`SELECT j.status,j.attempts,j.payload,c.consumed_at FROM finnor_os.work_wake_claims c
@@ -1448,11 +1631,16 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       }
       const claims = await wake();
       const current = await state(workId);
+      if (fullHandoff && current.plans.length < 2) {
+        const transitions=(await admin.query("SELECT event_type,from_status,to_status,payload,created_at FROM finnor_os.work_events WHERE tenant_id=$1 AND work_id=$2 ORDER BY seq",[tenantId,workId])).rows;
+        const jobs=(await admin.query("SELECT type,status,last_error,attempts,run_at FROM finnor_os.jobs WHERE tenant_id=$1 AND payload->>'workId'=$2 ORDER BY accepted_at",[tenantId,workId])).rows;
+        await record("successor-staging-hold",{workId,transitions,jobs});
+      }
       await record("signed-installed-worker-source-wake", { admitted, databaseIdentity, incumbent, satisfied, claims, current });
       expect(claims).toHaveLength(1);
       expect(claims[0]).toMatchObject({ status: "completed", attempts: 1, payload: { workId, objectiveLoopId, wakeEventId: satisfied.matched_event_id } });
       expect(claims[0].consumed_at).toBeInstanceOf(Date);
-      expect(current.loop).toMatchObject({ id: objectiveLoopId, created_by: employeeId });
+      expect(current.loop).toMatchObject({ id: objectiveLoopId, created_by: fullHandoff ? actorId : employeeId });
       expect(current.plans.map(plan => plan.status)).toEqual(["superseded", "active"]);
       expect(current.plans[0].id).toBe(incumbent?.id);
       expect(current.plans.every(plan => plan.completion_proof == null)).toBe(true);
@@ -1647,6 +1835,37 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           sourceRef: "objective.sourcing_indication", versionHash: decision.digest,
         });
         expect(plan.planning_snapshot.eligibilityDecision).toBeUndefined();
+        if (format === "sourcing-commercial") {
+          await withSignedOwner(async signed => {
+            const path = `works/${workId}`, query = { view: "commercial-review" };
+            const result = await signed.readResponse(path, query);
+            expect(result.status).toBe(200);
+            expect(result.headers.get("cache-control")).toContain("no-store");
+            const projection = await result.json();
+            expect(projection).toMatchObject({
+              tenantId, employeeId, workId, objectiveLoopId, decisionDigest: decision.digest,
+              documentId: original.documentId, versionId: revision.version.id, previousVersionId: original.version.id,
+              sourceByteSha256: createHash("sha256").update(revisedBytes).digest("hex"),
+              authorityGranted: false, priorVoteAppliesToProposal: false,
+              exploration: { anchor: { sheet: "Commercial alternatives TEST v1", address: "A1" },
+                conditionalOnly: true, result: { status: "proposal", authorityGranted: false } },
+            });
+            const choices = projection.exploration.result;
+            expect(choices.alternatives).toContainEqual(expect.objectContaining({
+              key: choices.proposal, dueNow: "39", deferred: "6", trigger: "on-collection",
+              termRef: null, missingRights: expect.arrayContaining(["verified-answer", "binding-supplier-term"]),
+            }));
+            expect(choices.alternatives).toContainEqual(expect.objectContaining({
+              trigger: "fixed", defeatingFuture: expect.objectContaining({ collection: "late",
+                breach: expect.objectContaining({ balance: "96" }) }),
+            }));
+            expect((await signed.readResponse(path, query, "other")).status).toBe(404);
+            expect({ submitted, readbacks }).toEqual({ submitted: 0, readbacks: 0 });
+            await record("signed-commercial-conditional-only", { workId, objectiveLoopId, employeeId,
+              versionId: projection.versionId, decisionDigest: projection.decisionDigest,
+              proposal: choices.proposal, deadlineAt: projection.deadlineAt, remaining: projection.remaining });
+          });
+        }
         await record("signed-installed-worker-sourcing-indication", { format, workId, objectiveLoopId, planRevisionId: current.plans[1].id, revision: plan.revision, decision });
         const effects = (await admin.query(`SELECT e.id, e.domain_action_id, e.semantic_hash, e.effect
           FROM finnor_os.business_effects e JOIN finnor_os.domain_actions a
@@ -2015,6 +2234,34 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                   expect(new Date(stagedWorkRead.body.work.standingSettlement[0].originalDeadlineAt).toISOString()).toBe(standingDeadline);
                 }
               }
+              if (joined && certified) {
+                // Separate Work/documents: displaying a pinned packet cannot authorize the
+                // independent stale effect. There is still exactly one worker slot.
+                [inspected] = await Promise.all([inspectReview(reviewSession,bound,certified,joined,effect.domain_action_id,effect.id,effect.semantic_hash), (async () => {
+                if(contender) {
+                  const side=contender;
+                  const before=await reviewSession.read("actions/pending");
+                  expect(before.body.actions).toContainEqual(expect.objectContaining({id:side.actionId}));
+                  // This change is material only to the other prepared action.
+                  const changed=workbook([contractId,"USD","15","300","1700","1000",exerciseDeadline,"45"]);
+                  side.amendedVersionId=(await ingest(changed,side.documentId,side.versionId,side.versionId)).version.id;
+                  const stale=await reviewSession.request(`actions/${side.actionId}/confirm`,{typedConfirmation:true,expectedEffectHash:side.effectHash});
+                  if(stale.status===200) {
+                    const step=await claimStep(tenantId,stale.body.result.output.workflowStepId);
+                    expect(step).not.toBeNull();
+                    await executeAuthorizedEffectStep(tenantId,step!.id,{},stepFence(step!));
+                  } else expect(stale.status,JSON.stringify(stale.body)).toBe(409);
+                  const state=(await admin.query(`SELECT e.status,s.terminal_reason,
+                    (SELECT count(*)::int FROM finnor_os.integration_operations i WHERE i.tenant_id=e.tenant_id AND i.business_effect_id=e.id) AS dispatches
+                    FROM finnor_os.business_effects e LEFT JOIN finnor_os.workflow_steps s ON s.tenant_id=e.tenant_id AND s.business_effect_id=e.id
+                    WHERE e.tenant_id=$1 AND e.id=$2`,[tenantId,side.effectId])).rows[0];
+                  expect(state.dispatches).toBe(0);
+                  if(stale.status===200) expect(state).toMatchObject({status:"cancelled",terminal_reason:"Eligibility source head changed after decision"});
+                  side.refusal=stale.status===200 ? state.terminal_reason : JSON.stringify(stale.body);
+                  await record("joined-competing-work-stale-approval-withdrawn",{...side,dispatches:state.dispatches,deadline:standingDeadline});
+                }
+                })()]);
+              }
               const response = await reviewSession.request(`actions/${effect.domain_action_id}/confirm`, {
                 typedConfirmation: true, expectedEffectHash: effect.semantic_hash,
               });
@@ -2028,11 +2275,104 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           })() : await approve(effect.semantic_hash);
           expect(approval).toMatchObject({ status: "success", output: { authorized: true, queued: true } });
           if (standingCase && stagedWorkRead && standingDeadline) {
-            await replayStandingSettlement({ row: standingCase, admin, sourceUrl: SOURCE_DATABASE_URL!, tenantId,
+            const step = String(approval.output.workflowStepId);
+            const interrupt = async () => {
+              const child=spawn(process.execPath,["--import=tsx","tests/integration/fixtures/scope2-crash-child.ts",
+                "v5-prepared-worker",tenantId],{env:{...process.env,NODE_ENV:"test"},stdio:["pipe","pipe","pipe"]});
+              executor=child;
+              return await new Promise<{signal:string}>((resolve,reject)=>{
+                let diagnostics="",output="",sent=false,timedOut=false;
+                child.stderr.on("data",chunk=>{diagnostics=(diagnostics+String(chunk)).slice(-2048);});
+                child.stdout.on("data",chunk=>{
+                  output+=String(chunk);
+                  if (!sent && output.includes("V5_WORKER_READY")) {
+                    sent=true;
+                    child.stdin.write(JSON.stringify({stepId:step,beforeDispatch:!afterAcceptance})+"\n");
+                  }
+                });
+                const timer=setTimeout(()=>{timedOut=true;child.kill("SIGKILL");},Math.max(1,Date.parse(standingDeadline)-Date.now()));
+                child.once("error",error=>{clearTimeout(timer);reject(error);});
+                child.once("exit",(_code,signal)=>{
+                  clearTimeout(timer);
+                  if (!sent || timedOut || signal!=="SIGKILL") reject(Error("Worker failed to reach boundary "+diagnostics));
+                  else resolve({signal});
+                });
+              });
+            };
+            const advanceWorkbook = async () => {
+              const next = [...revisedValues];
+              next[4]="3100";
+              const update=await ingest(workbook(next),original.documentId,revision.version.id,revision.version.id);
+              expect(update.version.id).not.toBe(revision.version.id);
+              return {documentId:original.documentId,originalVersionId:revision.version.id,newVersionId:update.version.id};
+            };
+            const settlement = await replayStandingSettlement({ row: standingCase,
+              ...(correlated?{correlated:{interrupt,advanceWorkbook,acknowledgements}}:{}), ...(joined ? {joined:{mode:joined,authorityRoleId:roleId,custodyDemotion}} : {}), admin, sourceUrl: SOURCE_DATABASE_URL!, tenantId,
               workId, objectiveLoopId, originalOwnerId: employeeId, alternateOwnerId: actorId,
               stepId: String(approval.output.workflowStepId), effectId: effect.id, effectHash: effect.semantic_hash,
               actionId: effect.domain_action_id, materialEventId: satisfied.matched_event_id, sourceVersionId: revision.version.id,
               enteredAt, deadlineAt: standingDeadline, providerCalls, evidenceDirectory, sourceCut, stagedWorkRead });
+            if (joined && (!custodyDemotion || fullHandoff)) {
+              if (!finance || !certified || !inspected) throw Error("A signed owner transition was not observed");
+              const ready = {finance,capacity:certified,review:inspected};
+              if (correlated?.expected === "hold") {
+                await withSignedOwner(signed => finishHeldJourney({signed,b:bound,...ready,settlement,caseId:correlated.id,evidenceDirectory}));
+                return;
+              }
+              const dispute: NonNullable<Parameters<typeof finishJourney>[0]["afterDelivery"]> = async (signed, matched) => {
+                const {exerciseLaterSupplierCreditConflict} = await import("./fixtures/standing-settlement/finance");
+                await record("joined-finance-later-conflict", await exerciseLaterSupplierCreditConflict(
+                  signed, matched, effect.effect,
+                  () => supplier ? supplier.correct(effect.id,"3100") : awards.set(effect.id, {...awards.get(effect.id),postedCreditMinor:"3100"}), providerCalls));
+              };
+              const completed = await withSignedOwner(signed => finishJourney({signed,b:bound,...ready,settlement,
+                ...(supplier ? {afterDelivery:dispute} : {}),...(correlated?{caseId:correlated.id}:{}),competingWork:contender,mode:joined,
+                financePrincipalId:fullHandoff ? actorId : employeeId,evidenceDirectory}),fullHandoff);
+              const correctionIds: string[] = [];
+              if (supplier) {
+                const effectId = effect.id, receiptDigest = completed.receipt.receiptDigest;
+                await withSignedOwner(async signed => {
+                  const view = "supplier-economic-history", path = "works/"+workId;
+                  const read = await signed.readResponse(path,{view,effectId,receiptDigest});
+                  expect(read.status).toBe(200);
+                  const {history} = await read.json();
+                  expect(history).toMatchObject({originalWorkId:workId,effectId,receiptDigest,
+                    status:"RECONCILIATION_REQUIRED",gross:null,recognizedNetProfit:null,incrementalCash:null,executionAuthorityGranted:false});
+                  for (const item of history.corrections) correctionIds.push(item.id);
+                  expect(correctionIds).toHaveLength(1);
+                  const wrong = receiptDigest.replace(/.$/, receiptDigest.endsWith("0")?"1":"0");
+                  expect((await signed.readResponse(path,{view,effectId,receiptDigest:wrong})).status).toBe(404);
+                  expect((await signed.readResponse(path,{view,effectId,receiptDigest},"other")).status).toBe(404);
+                  const signedFinance = await signed.request("economic-outcomes/read",{
+                    projection:view,id:completed.posting.projection.postingRecordRef.id,workId,effectId});
+                  expect(signedFinance.status).toBe(200);
+                  await record("joined-signed-finance-history",{workId,effectId,receiptDigest,history});
+                },fullHandoff);
+              }
+              const mount = process.env.FINNOR_V5_MOUNTED_RECEIPT;
+              if (mount === "1" || mount === "remote") {
+                if (mount === "remote" && !fullHandoff) throw Error("A signed successor is required for remote withdrawal");
+                const {checkMountedSupplierReceipt}=await import("../../scripts/v5/mounted-supplier-receipt.mts");
+                await withSignedOwner(signed=>checkMountedSupplierReceipt({origin:signed.origin,authOrigin:signed.authOrigin,loginEmail:signed.loginEmail,
+                  workId,effectId:effect.id,receiptDigest:completed.receipt.receiptDigest,documentId:original.documentId,versionId:revision.version.id,
+                  ...(supplier ? {correctionIds,deadline:standingDeadline} : {}),
+                  sourceHash:completed.source.sha256,grossText:"32.00 USD",directory:evidenceDirectory,revision:String(sourceCut.revision),
+                  ...(mount === "remote" ? { withdrawAccess: async () => {
+                    // Only the disposable signed successor, after independent
+                    // settlement and while the correct workbook is in flight.
+                    const changed = await admin.query(
+                      "UPDATE finnor_os.users SET status='suspended' WHERE tenant_id=$1 AND id=$2 AND status='active' RETURNING id",
+                      [tenantId, actorId]);
+                    expect(changed.rowCount).toBe(1);
+                    const check = await admin.query(
+                      "SELECT id,status,clock_timestamp() AS observed_at FROM finnor_os.users WHERE tenant_id=$1 AND id=$2",
+                      [tenantId, actorId]);
+                    expect(check.rows[0]).toMatchObject({id:actorId,status:"suspended"});
+                    return {employeeId:actorId, committedAt:new Date(check.rows[0].observed_at).toISOString()};
+                  }} : {})}),fullHandoff);
+              }
+              if (!supplier && !correlated && joined === "ordinary") await withSignedOwner(signed => dispute(signed, completed.posting.projection));
+            }
             return;
           }
           if (executeFixture) {
@@ -2387,7 +2727,17 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         expect(decision).toBeUndefined();
       }
     } finally {
+      if (joined && eligibilityIntegrationId) await admin.query(`UPDATE finnor_os.tenant_integrations
+        SET config=config #- ARRAY['testCapacityByWork',$3::text] #- ARRAY['supplierRightByWork',$3::text] WHERE tenant_id=$1 AND id=$2`,[tenantId,eligibilityIntegrationId,workId]);
+      if (contender) sourceWaits.delete(contender.workId);
+      if(!finance && pendingFinance) {const r=await pendingFinance; if("value" in r) finance=r.value;}
+      await finance?.close();
       sourceWaits.delete(workId);
+      supplier?.close();
+      if (conditional) for (const [key, value] of supplierEnv) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
       providerServer.closeAllConnections();
       if (providerServer.listening) await new Promise<void>(resolve => providerServer.close(() => resolve()));
       if (priorProvider === undefined) delete process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN;

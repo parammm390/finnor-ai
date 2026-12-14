@@ -1,13 +1,13 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { createHash } from "node:crypto"
 import { changedPullRequestFiles, classifyPullRequestFiles, evaluateRequiredPrVerdict } from "./pr-verdict-policy.mjs"
-import { ownerExportPath, sourceCheckFailures, verifyCiProcess, workflowJob } from "./ci-process-policy.mjs"
+import { createCiProcessVerifier, ownerExportPath, sourceCheckFailures, verifyCiProcess, workflowJob } from "./ci-process-policy.mjs"
 import { verifyTestExecution } from "./verify-test-execution.mjs"
 import { readGit } from "./worktree-state.mjs"
 import { verifyLiveEc2Frontend } from "./stage-ec2-release.mjs"
@@ -697,135 +697,140 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
   assert.ok(chromiumSetup, "mounted transport requires a browser setup script")
   const syntax = spawnSync("bash", ["-n"], { input: chromiumSetup.replace(/^ {10}/gm, ""), encoding: "utf8" })
   assert.equal(syntax.status, 0, syntax.stderr)
+  function editJob(text, id, find, replacement) {
+    const original = workflowJob(text, id)
+    assert.ok(original, `missing mutation target: ${id}`)
+    const changed = original.replace(find, () => replacement)
+    assert.notEqual(changed, original, `mutation missed its target in ${id}`)
+    // An Actions shell body can contain $'...': it must never be interpreted as
+    // String.replace's special "insert the rest of the input" substitution.
+    const next = text.replace(original, () => changed)
+    assert.equal(workflowJob(next, id), changed, `mutation landed outside ${id}`)
+    return next
+  }
+  const certifiedJobDiagnostic = {
+    "frontend-artifact": "EC2 frontend must build",
+    "runtime-artifact": "certified runtime image must verify clean source",
+    "runtime-arm64-artifact": "native ARM64 runtime only for certified main",
+    "ec2-stage": "EC2 staging must use protected main authorization",
+    "ec2-deploy": "Virginia activation must preflight",
+    release: "production authority must wait for certification",
+  }
   const mutations = [
-    ["unreadable-workflow-title", "ci.yml", text => text.replace(/^name:.*$/m, "name: backend-ci")],
-    ["unnamed-workflow-job", "ci.yml", text => text.replace(/^    name:.*\n/m, "")],
-    ["supabase-migration-parity-optional", "ci.yml", text => {
-      const block = workflowJob(text, "supabase-migration-parity")
-      return text.replace(block, block.replace("    runs-on:", "    continue-on-error: true\n    runs-on:"))
-    }],
-    ["w1-integration-branch-omitted", "w1-owning-verification.yml", text => text.replace(", codex/zw-integration-quality-20261115", "")],
-    ["w3-integration-branch-omitted", "w3-owning-verification.yml", text => text.replace(", codex/zw-integration-quality-20261115", "")],
-    ["w1-controls-omitted", "w1-owning-verification.yml", text => text.replace(", owning-regressions]", "]")],
-    ["w3-publication-omitted", "w3-owning-verification.yml", text => text.replace(", full-positive-and-publication,", ",")],
-    ["w1-result-conditional", "w1-owning-verification.yml", text => text.replace("if: ${{ always() }}", "if: ${{ success() }}")],
-    ["w3-result-conditional", "w3-owning-verification.yml", text => text.replace("if: ${{ always() }}", "if: ${{ success() }}")],
-    ["w1-receipt-omitted", "w1-owning-verification.yml", text => text.replace("uses: ./.github/workflows/ci-completion.yml", "uses: ./.github/workflows/source-checks.yml")],
-    ["w3-receipt-omitted", "w3-owning-verification.yml", text => text.replace("uses: ./.github/workflows/ci-completion.yml", "uses: ./.github/workflows/source-checks.yml")],
-    ["w1-finite-outcome-omitted", "w1-owning-episode.yml", text => text.replace("name: Retain a finite W1 outcome", "name: Hide the W1 outcome")],
-    ["w3-compiler-heap-regressed", "w3-owning-episode.yml", text => text.replace("--max-old-space-size=3072", "--max-old-space-size=2048")],
-    ["w3-finite-outcome-omitted", "w3-owning-episode.yml", text => text.replace("name: Retain a finite W3 outcome", "name: Hide the W3 outcome")],
-    ["duplicate-main-trigger", "ci.yml", text => text.replace("  workflow_call:", "  push:\n    branches: [main]\n  workflow_call:")],
-    ["worker-cache-export-on-pr", "ci.yml", text => text.replace("github.event_name != 'pull_request' && format('type=gha,mode=max,scope=finnor-worker-{0}'", "format('type=gha,mode=max,scope=finnor-worker-{0}'")],
-    ["worker-cache-producer-not-on-main", "worker-build-cache.yml", text => text.replace("branches: [main]", "branches: [other]")],
-    ["worker-cache-producer-uses-wrong-scope", "worker-build-cache.yml", text => text.replace("cache-to: type=gha,mode=max,scope=finnor-worker-", "cache-to: type=gha,mode=max,scope=finnor-worker-other-")],
-    ["worker-cache-releases-miss-locked-inputs", "production-release.yml", text => text.replace("type=gha,scope=finnor-worker-dependencies-", "type=gha,scope=finnor-worker-other-")],
-    ["unguarded-image-work", "pr-verdict.yml", text => text.replace("needs: [classify, source]", "needs: classify")],
+    ["unreadable-workflow-title", "ci.yml", "workflow title must explain", text => text.replace(/^name:.*$/m, "name: backend-ci")],
+    ["unnamed-workflow-job", "ci.yml", "descriptive job display name", text => text.replace(/^    name:.*\n/m, "")],
+    ["supabase-migration-parity-optional", "ci.yml", "Supabase PostgreSQL 17 migration parity", text => editJob(text, "supabase-migration-parity", "    runs-on:", "    continue-on-error: true\n    runs-on:")],
+    ["w1-integration-branch-omitted", "w1-owning-verification.yml", "existing owner verification must run on the integration branch", text => text.replace(", codex/zw-integration-quality-20261115", "")],
+    ["w3-integration-branch-omitted", "w3-owning-verification.yml", "existing owner verification must run on the integration branch", text => text.replace(", codex/zw-integration-quality-20261115", "")],
+    ["w1-controls-omitted", "w1-owning-verification.yml", "fail-closed terminal result", text => text.replace(", owning-regressions]", "]")],
+    ["w3-publication-omitted", "w3-owning-verification.yml", "fail-closed terminal result", text => text.replace(", full-positive-and-publication,", ",")],
+    ["w1-result-conditional", "w1-owning-verification.yml", "fail-closed terminal result", text => text.replace("if: ${{ always() }}", "if: ${{ success() }}")],
+    ["w3-result-conditional", "w3-owning-verification.yml", "fail-closed terminal result", text => text.replace("if: ${{ always() }}", "if: ${{ success() }}")],
+    ["w1-receipt-omitted", "w1-owning-verification.yml", "existing source-bound receipt", text => text.replace("uses: ./.github/workflows/ci-completion.yml", "uses: ./.github/workflows/source-checks.yml")],
+    ["w3-receipt-omitted", "w3-owning-verification.yml", "existing source-bound receipt", text => text.replace("uses: ./.github/workflows/ci-completion.yml", "uses: ./.github/workflows/source-checks.yml")],
+    ["w1-finite-outcome-omitted", "w1-owning-episode.yml", "W1 failures require a privacy-safe finite outcome", text => text.replace("name: Retain a finite W1 outcome", "name: Hide the W1 outcome")],
+    ["w3-compiler-heap-regressed", "w3-owning-episode.yml", "bounded 3 GiB heap", text => text.replace("--max-old-space-size=3072", "--max-old-space-size=2048")],
+    ["w3-finite-outcome-omitted", "w3-owning-episode.yml", "W3 failures require a privacy-safe finite outcome", text => text.replace("name: Retain a finite W3 outcome", "name: Hide the W3 outcome")],
+    ["duplicate-main-trigger", "ci.yml", "not a duplicate Git trigger", text => text.replace("  workflow_call:", "  push:\n    branches: [main]\n  workflow_call:")],
+    ["worker-cache-export-on-pr", "ci.yml", "worker smoke must read shared build caches", text => text.replace("github.event_name != 'pull_request' && format('type=gha,mode=max,scope=finnor-worker-{0}'", "format('type=gha,mode=max,scope=finnor-worker-{0}'")],
+    ["worker-cache-producer-not-on-main", "worker-build-cache.yml", "main must warm locked worker stages", text => text.replace("branches: [main]", "branches: [other]")],
+    ["worker-cache-producer-uses-wrong-scope", "worker-build-cache.yml", "main must warm locked worker stages", text => text.replace("cache-to: type=gha,mode=max,scope=finnor-worker-", "cache-to: type=gha,mode=max,scope=finnor-worker-other-")],
+    ["worker-cache-releases-miss-locked-inputs", "production-release.yml", "worker smoke must read shared build caches", text => text.replace("type=gha,scope=finnor-worker-dependencies-", "type=gha,scope=finnor-worker-other-")],
+    ["unguarded-image-work", "pr-verdict.yml", "expensive PR work must wait for source checks", text => text.replace("needs: [classify, source]", "needs: classify")],
     ...["frontend-artifact", "runtime-artifact", "ec2-stage", "ec2-deploy", "release"].map(job => [
-      `skip-certified-${job}`, "production-release.yml", text => {
-        const block = workflowJob(text, job)
-        return text.replace(block, block.replace("!cancelled()", "success()"))
-      },
+      `skip-certified-${job}`, "production-release.yml", certifiedJobDiagnostic[job], text => editJob(text, job, "!cancelled()", "success()"),
     ]),
-    ["stage-without-successful-frontend", "production-release.yml", text => text.replace("needs.frontend-artifact.result == 'success'", "true")],
-    ["arm64-release-without-certification", "production-release.yml", text => {
-      const job = workflowJob(text, "runtime-arm64-artifact")
-      return text.replace(job, job.replace("needs.post-merge-certification.result == 'success'", "true"))
-    }],
-    ["arm64-publish-without-smoke", "arm64-runtime-build.yml", text => text.replace("bash scripts/release/smoke-worker-image.sh", "true")],
-    ["arm64-publish-from-pr", "arm64-runtime-qualification.yml", text => text.replace("contents: read", "packages: write")],
-    ["deploy-without-successful-runtime", "production-release.yml", text => text.replace("needs.runtime-artifact.result == 'success'", "true")],
-    ["ec2-without-database-migration", "production-release.yml", text => text.replace("npm run release:migrate:production -- --ec2", "true")],
-    ["ec2-migration-without-preflight", "production-release.yml", text => text.replace("activate-ec2-release.mjs --preflight-only", "activate-ec2-release.mjs")],
-    ["ec2-stage-uses-x64-build", "production-release.yml", text => text.replace("runs-on: ubuntu-24.04-arm", "runs-on: ubuntu-latest")],
-    ["ec2-stage-skips-certification", "production-release.yml", text => text.replace("needs: [release-target, post-merge-certification, frontend-artifact]", "needs: [release-target, frontend-artifact]")],
-    ["ec2-stage-misses-protected-environment", "production-release.yml", text => {
-      const stage = workflowJob(text, "ec2-stage")
-      return text.replace(stage, stage.replace(/^    environment: production\n/m, ""))
-    }],
-    ["ec2-stage-misses-guard-environment", "production-release.yml", text => {
-      const job = workflowJob(text, "ec2-stage")
-      return text.replace(job, job.replace("FINNOR_ENVIRONMENT: production", "FINNOR_ENVIRONMENT: preview"))
-    }],
-    ["frontend-build-omits-verified-production-auth", "production-release.yml", text =>
+    ["stage-without-successful-frontend", "production-release.yml", "EC2 staging must use protected main authorization", text => text.replace("needs.frontend-artifact.result == 'success'", "true")],
+    ["arm64-release-without-certification", "production-release.yml", "native ARM64 runtime only for certified main", text => editJob(text, "runtime-arm64-artifact", "needs.post-merge-certification.result == 'success'", "true")],
+    ["arm64-publish-without-smoke", "arm64-runtime-build.yml", "compiled owner smoke", text => text.replace("bash scripts/release/smoke-worker-image.sh", "true")],
+    ["arm64-publish-from-pr", "arm64-runtime-qualification.yml", "without registry write authority", text => text.replace("contents: read", "packages: write")],
+    ["deploy-without-successful-runtime", "production-release.yml", "production authority must wait for certification", text => text.replace("needs.runtime-artifact.result == 'success'", "true")],
+    ["ec2-without-database-migration", "production-release.yml", "Virginia activation must preflight", text => text.replace("npm run release:migrate:production -- --ec2", "true")],
+    ["ec2-migration-without-preflight", "production-release.yml", "Virginia activation must preflight", text => text.replace("activate-ec2-release.mjs --preflight-only", "activate-ec2-release.mjs")],
+    ["ec2-stage-uses-x64-build", "production-release.yml", "EC2 frontend must build", text => editJob(text, "frontend-artifact", "runs-on: ubuntu-24.04-arm", "runs-on: ubuntu-latest")],
+    ["ec2-stage-skips-certification", "production-release.yml", "EC2 staging must use protected main authorization", text => text.replace("needs: [release-target, post-merge-certification, frontend-artifact]", "needs: [release-target, frontend-artifact]")],
+    ["ec2-stage-misses-protected-environment", "production-release.yml", "EC2 staging must use protected main authorization", text => editJob(text, "ec2-stage", /^    environment: production\n/m, "")],
+    ["ec2-stage-misses-guard-environment", "production-release.yml", "EC2 staging must use protected main authorization", text => editJob(text, "ec2-stage", "FINNOR_ENVIRONMENT: production", "FINNOR_ENVIRONMENT: preview")],
+    ["frontend-build-omits-verified-production-auth", "production-release.yml", "EC2 frontend must build", text =>
       text.replace('node scripts/release/verify-production-browser-auth.mjs >> "$GITHUB_ENV"', "true")],
-    ["ec2-stage-counted-as-deploy", "production-release.yml", text => text.replace("DEPLOY_RESULT: ${{ needs.release.result }}", "DEPLOY_RESULT: ${{ needs.ec2-stage.result }}")],
-    ["ec2-stage-counted-as-activation", "production-release.yml", text => text.replace("EC2_DEPLOY_RESULT: ${{ needs.ec2-deploy.result }}", "EC2_DEPLOY_RESULT: ${{ needs.ec2-stage.result }}")],
+    ["ec2-stage-counted-as-deploy", "production-release.yml", "production delivery must check certification and deployment", text => text.replace("DEPLOY_RESULT: ${{ needs.release.result }}", "DEPLOY_RESULT: ${{ needs.ec2-stage.result }}")],
+    ["ec2-stage-counted-as-activation", "production-release.yml", "production delivery must check certification and deployment", text => text.replace("EC2_DEPLOY_RESULT: ${{ needs.ec2-deploy.result }}", "EC2_DEPLOY_RESULT: ${{ needs.ec2-stage.result }}")],
     ...["runtime-arm64-artifact", "ec2-deploy"].map(name => [
-      `${name}-without-staging`, "production-release.yml", text => {
-        const job = workflowJob(text, name)
-        return text.replace(job, job.replace("needs.ec2-stage.result == 'success'", "true"))
-      },
+      `${name}-without-staging`, "production-release.yml", certifiedJobDiagnostic[name], text => editJob(text, name, "needs.ec2-stage.result == 'success'", "true"),
     ]),
-    ["production-source-checks-before-target", "production-release.yml", text => {
-      const job = workflowJob(text, "source-release-gate")
-      return text.replace(job, job.replace("needs: release-target", "needs: []"))
-    }],
-    ["production-dispatch-with-inputs", "production-release.yml", text => text.replace("  workflow_dispatch:", "  workflow_dispatch:\n    inputs: {}")],
-    ["recovery-granted-on-push", "production-release.yml", text => text.replace("FINNOR_EC2_RECOVER_EXISTING_ORIGIN: ${{ github.event_name == 'workflow_dispatch' && inputs.recover_existing_origin }}", "FINNOR_EC2_RECOVER_EXISTING_ORIGIN: true")],
-    ["production-dispatch-off-main", "production-release.yml", text => text.replace("if: ${{ github.ref == 'refs/heads/main' }}", "if: ${{ true }}")],
-    ["production-dispatch-skips-dependency-scan", "production-release.yml", text => text.replace("run_dependency_scan: true", "run_dependency_scan: false")],
-    ["ec2-activation-depends-on-vercel-canaries", "production-release.yml", text => {
-      const job = workflowJob(text, "ec2-deploy")
-      return text.replace(job, job.replace("      - name: Preflight the staged Virginia release",
-        "      - run: node scripts/release/verify-supplier-canary-release.mjs supplierCanaryApp\n      - name: Preflight the staged Virginia release"))
-    }],
-    ["ec2-activation-uses-amd64", "production-release.yml", text => text.replace("FINNOR_RUNTIME_IMAGE_ID: ${{ needs.runtime-arm64-artifact.outputs.image_id }}", "FINNOR_RUNTIME_IMAGE_ID: ${{ needs.runtime-artifact.outputs.image_id }}")],
-    ["release-omits-validated-z4-artifact", "production-release.yml", text => text.replace("needs.backend-release-gate.outputs.z4_native_artifact", "github.run_attempt")],
-    ["release-native-installer-dirties-the-checkout", "production-release.yml", text =>
+    ["production-source-checks-before-target", "production-release.yml", "production configuration must be checked before source checks", text => editJob(text, "source-release-gate", "needs: release-target", "needs: []")],
+    ["production-dispatch-with-inputs", "production-release.yml", "default-off dispatch inputs", text => text.replace("  workflow_dispatch:", "  workflow_dispatch:\n    inputs: {}")],
+    ["recovery-granted-on-push", "production-release.yml", "recovery preparation must keep protected staging", text => text.replace("FINNOR_EC2_RECOVER_EXISTING_ORIGIN: ${{ github.event_name == 'workflow_dispatch' && inputs.recover_existing_origin }}", "FINNOR_EC2_RECOVER_EXISTING_ORIGIN: true")],
+    ["production-dispatch-off-main", "production-release.yml", "production configuration must be checked before source checks", text => text.replace("if: ${{ github.ref == 'refs/heads/main' }}", "if: ${{ true }}")],
+    ["production-dispatch-skips-dependency-scan", "production-release.yml", "same dependency scan as pushes", text => text.replace("run_dependency_scan: true", "run_dependency_scan: false")],
+    ["ec2-activation-depends-on-vercel-canaries", "production-release.yml", "Virginia activation must preflight", text => editJob(text, "ec2-deploy", "      - name: Preflight the staged Virginia release",
+        "      - run: node scripts/release/verify-supplier-canary-release.mjs supplierCanaryApp\n      - name: Preflight the staged Virginia release")],
+    ["ec2-activation-uses-amd64", "production-release.yml", "Virginia activation must preflight", text => text.replace("FINNOR_RUNTIME_IMAGE_ID: ${{ needs.runtime-arm64-artifact.outputs.image_id }}", "FINNOR_RUNTIME_IMAGE_ID: ${{ needs.runtime-artifact.outputs.image_id }}")],
+    ["release-omits-validated-z4-artifact", "production-release.yml", "certified runtime image must verify clean source", text => text.replace("needs.backend-release-gate.outputs.z4_native_artifact", "github.run_attempt")],
+    ["release-native-installer-dirties-the-checkout", "production-release.yml", "certified runtime image must verify clean source", text =>
       text.replace("python3 -B finnor-os/scripts/project-z/z4/ci-native.py install", "python3 finnor-os/scripts/project-z/z4/ci-native.py install")],
-    ["worker-omits-validated-z4-artifact", "ci.yml", text => {
-      const job = workflowJob(text, "worker-image")
-      return text.replace(job, job.replace("needs.project-z-native-assets.outputs.artifact_name", "github.run_attempt"))
-    }],
-    ["worker-builds-the-pr-merge-instead-of-the-native-source", "ci.yml", text => {
-      const job = workflowJob(text, "worker-image")
-      return text.replace(job, job.replace("ref: ${{ github.event.pull_request.head.sha || github.sha }}", "ref: ${{ github.sha }}"))
-    }],
-    ["production-misses-security", "production-release.yml", text => text.replace(", security-release-gate", "")],
-    ["delivery-skips-deploy-result", "production-release.yml", text => text.replace("DEPLOY_RESULT: ${{ needs.release.result }}", "DEPLOY_RESULT: success")],
-    ["delivery-skipped-with-deploy", "production-release.yml", text => {
-      const delivery = workflowJob(text, "production-delivery")
-      return text.replace(delivery, delivery.replace(/^    if: .*\n/m, ""))
-    }],
-    ["overlapping-production-mutations", "production-release.yml", text => {
-      const deploy = workflowJob(text, "ec2-deploy")
-      return text.replace(deploy, deploy.replace("group: finnor-production-release", "group: isolated-deploy"))
-    }],
-    ["delivery-dispatch-off-main", "production-release.yml", text => text.replace("always() && github.ref == 'refs/heads/main'", "always()")],
-    ["production-cancelled", "production-release.yml", text => text.replace("cancel-in-progress: false", "cancel-in-progress: true")],
-    ["missing-test-shard", "ci.yml", text => text.replace("shard: [1, 2, 3]", "shard: [1, 2]")],
-    ["s4-unpinned-interpreter", "ci.yml", text => text.replaceAll("3.12.13", "3.14.4")],
-    ["s4-unhashed-dependencies", "ci.yml", text => text.replace("pip sync --require-hashes --only-binary :all:", "pip sync --only-binary :all:")],
-    ["s4-backend-identity-omitted", "ci.yml", text => text.replace("assert sys.version.split()[0] == '3.12.13'", "pass")],
-    ["s4-original-owner-omitted", "ci.yml", text => text.replace("python3 scripts/s4/run-local.py", "true # original owner omitted")],
-    ["s4-owner-conditional", "ci.yml", text => text.replace("  operating-profit:\n", "  operating-profit:\n    if: false\n")],
-    ["missing-z4-native-build", "ci.yml", text => text.replace("ci-native.py prepare", "ci-native.py omitted")],
-    ["wrong-z4-producer-output", "ci.yml", text => text.replaceAll("needs.project-z-native-assets.outputs.artifact_name", "github.run_attempt")],
-    ["wrong-z4-source", "ci.yml", text => text.replaceAll("ref: ${{ github.event.pull_request.head.sha || github.sha }}", "ref: main")],
-    ["missing-z4-install-validation", "ci.yml", text => text.replaceAll("ci-native.py install", "ci-native.py unchecked")],
-    ["missing-public-z4", "ci.yml", text => text.replace("--phase=z4", "--phase=z3")],
-    ["source-bypasses-workflow-validation", "source-checks.yml", text => text.replace("needs: validate", "needs: []")],
-    ["missing-readiness-certification", "release-readiness.yml", text => text.replace("certification: [scope4, scope5]", "certification: [scope4]")],
-    ["missing-source-aggregate", "source-checks.yml", text => text.replace("sourceCheckFailures", "ignoredSourceFailures")],
-    ["missing-generated-source-chain", "source-checks.yml", text => text.replace("npm run release:generated:check", "true")],
-    ["source-lint-discards-exit-code", "source-checks.yml", text => text.replace('test "$LINT_EXIT_CODE" = 0', "true")],
-    ["missing-economic-constructor-check", "source-checks.yml", text => text.replace("node --import=tsx scripts/y1/build-constructor.mts --check", "true")],
-    ["missing-backend-execution-proof", "ci.yml", text => text.replace("node ../scripts/release/verify-test-execution.mjs", "echo")],
+    ["worker-omits-validated-z4-artifact", "ci.yml", "source-bound Z4 proof binaries", text => editJob(text, "worker-image", "needs.project-z-native-assets.outputs.artifact_name", "github.run_attempt")],
+    ["worker-builds-the-pr-merge-instead-of-the-native-source", "ci.yml", "same exact current source", text => editJob(text, "worker-image", "ref: ${{ github.event.pull_request.head.sha || github.sha }}", "ref: ${{ github.sha }}")],
+    ["production-misses-security", "production-release.yml", "production certification must require security-release-gate", text => text.replace(", security-release-gate", "")],
+    ["delivery-skips-deploy-result", "production-release.yml", "production delivery must check certification and deployment", text => text.replace("DEPLOY_RESULT: ${{ needs.release.result }}", "DEPLOY_RESULT: success")],
+    ["delivery-skipped-with-deploy", "production-release.yml", "production delivery must check certification and deployment", text => editJob(text, "production-delivery", /^    if: .*\n/m, "")],
+    ["overlapping-production-mutations", "production-release.yml", "production mutations share a non-cancelling lock", text => editJob(text, "ec2-deploy", "group: finnor-production-release", "group: finnor-production-RELEASE")],
+    ["delivery-dispatch-off-main", "production-release.yml", "production delivery must check certification and deployment", text => editJob(text, "production-delivery", "always() && github.ref == 'refs/heads/main'", "always()")],
+    ["production-cancelled", "production-release.yml", "production mutations must not be cancelled", text => text.replace("cancel-in-progress: false", "cancel-in-progress: true")],
+    ["missing-test-shard", "ci.yml", "all three independent test shards", text => text.replace("shard: [1, 2, 3]", "shard: [1, 2]")],
+    ["s4-unpinned-interpreter", "ci.yml", "pinned interpreter and complete hash-locked scientific runtime", text => text.replaceAll("3.12.13", "3.14.4")],
+    ["s4-unhashed-dependencies", "ci.yml", "pinned interpreter and complete hash-locked scientific runtime", text => text.replace("pip sync --require-hashes --only-binary :all:", "pip sync --only-binary :all:")],
+    ["s4-backend-identity-omitted", "ci.yml", "actual Python, NumPy, SciPy and HiGHS identity", text => text.replace("assert sys.version.split()[0] == '3.12.13'", "pass")],
+    ["s4-original-owner-omitted", "ci.yml", "complete original owner and replay path", text => text.replace("python3 scripts/s4/run-local.py", "true # original owner omitted")],
+    ["s4-owner-conditional", "ci.yml", "complete original owner and replay path", text => text.replace("  operating-profit:\n", "  operating-profit:\n    if: false\n")],
+    ["missing-z4-native-build", "ci.yml", "fail-closed locked build producer", text => text.replace("ci-native.py prepare", "ci-native.py omitted")],
+    ["wrong-z4-producer-output", "ci.yml", "native consumers must verify and install", text => text.replaceAll("needs.project-z-native-assets.outputs.artifact_name", "github.run_attempt")],
+    ["wrong-z4-source", "ci.yml", "same exact current source", text => text.replaceAll("ref: ${{ github.event.pull_request.head.sha || github.sha }}", "ref: main")],
+    ["missing-z4-install-validation", "ci.yml", "native consumers must verify and install", text => text.replaceAll("ci-native.py install", "ci-native.py unchecked")],
+    ["missing-public-z4", "ci.yml", "independent public phase", text => text.replace("--phase=z4", "--phase=z3")],
+    ["source-bypasses-workflow-validation", "source-checks.yml", "workflow validation must precede", text => text.replace("needs: validate", "needs: []")],
+    ["missing-readiness-certification", "release-readiness.yml", "independent readiness certifications", text => text.replace("certification: [scope4, scope5]", "certification: [scope4]")],
+    ["readiness-backend-only", "release-readiness.yml", "install and await both locked workspaces", text => text.replace("npm ci &", "true &")],
+    ["readiness-ignored-install", "release-readiness.yml", "install and await both locked workspaces", text => text.replace('wait "$backend_install" || status=1', 'wait "$backend_install" || true')],
+    ["missing-source-aggregate", "source-checks.yml", "fail-closed aggregate", text => text.replace("sourceCheckFailures", "ignoredSourceFailures")],
+    ["missing-generated-source-chain", "source-checks.yml", "full generated chain", text => text.replace("npm run release:generated:check", "true")],
+    ["source-lint-discards-exit-code", "source-checks.yml", "source lint must consume", text => text.replace('test "$LINT_EXIT_CODE" = 0', "true")],
+    ["missing-economic-constructor-check", "source-checks.yml", "full generated chain", text => text.replace("node --import=tsx scripts/y1/build-constructor.mts --check", "true")],
+    ["missing-backend-execution-proof", "ci.yml", "observed Vitest results", text => text.replace("node ../scripts/release/verify-test-execution.mjs", "echo")],
   ]
-  for (const [name, file, mutate] of mutations) {
-    const directory = mkdtempSync(join(tmpdir(), `finnor-ci-${name}-`))
-    try {
-      cpSync(join(root, ".github/workflows"), join(directory, ".github/workflows"), { recursive: true })
+  // Keep every mutation on disk and run the real verifier against all workflows.
+  // Restore the original bytes between cases instead of rebuilding the whole mirror.
+  const diagnostics = {}
+  const verifyMirror = createCiProcessVerifier()
+  const directory = mkdtempSync(join(tmpdir(), "finnor-ci-workflow-mutations-"))
+  try {
+    cpSync(join(root, ".github/workflows"), join(directory, ".github/workflows"), { recursive: true })
+    assert.deepEqual(verifyMirror(directory).failures, [], "the isolated mirror must pass unmodified")
+    for (const [name, file, expected, mutate] of mutations) {
       const path = join(directory, ".github/workflows", file)
       const before = readFileSync(path, "utf8")
       const after = mutate(before)
       assert.notEqual(before, after, `mutation ${name} must change its input`)
+      // Warm a pristine parse. The lock mutation preserves both size and mtime,
+      // so a metadata-only parse cache would incorrectly reuse the old job.
+      const sameMetadata = name === "overlapping-production-mutations"
+      if (sameMetadata) {
+        assert.equal(Buffer.byteLength(before), Buffer.byteLength(after))
+        utimesSync(path, 1_700_000_000, 1_700_000_000)
+        assert.deepEqual(verifyMirror(directory).failures, [])
+      }
       writeFileSync(path, after)
-      assert.ok(verifyCiProcess(directory).failures.length, name)
-    } finally { rmSync(directory, { recursive: true, force: true }) }
-  }
-  records.push({ case: "actual-workflow-graph", baselineAccepted: true, rejectedMutations: mutations.map(([name]) => name) })
+      if (sameMetadata) utimesSync(path, 1_700_000_000, 1_700_000_000)
+      try {
+        const { failures } = verifyMirror(directory)
+        diagnostics[name] = failures
+        assert.ok(failures.some(failure => failure.includes(expected)),
+          `${name}: expected ${expected}; got ${JSON.stringify(failures)}`)
+      } finally { writeFileSync(path, before) }
+    }
+    assert.deepEqual(verifyMirror(directory).failures, [], "the restored mirror must pass")
+  } finally { rmSync(directory, { recursive: true, force: true }) }
+  records.push({ case: "actual-workflow-graph", baselineAccepted: true, rejectedMutations: mutations.map(([name]) => name), diagnostics })
 })
 
 test("actual source diagnostic aggregate rejects all failed or omitted required checks", () => {

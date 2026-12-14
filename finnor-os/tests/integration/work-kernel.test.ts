@@ -529,6 +529,21 @@ describe.skipIf(!available)("Upgrade 2 durable Work kernel", () => {
     expect((await workAggregate(TENANT_ID, received.workId))!.work).toMatchObject({ status: "cancelled" });
   });
 
+  it("keeps an older executing action visible until the work it owns settles", async () => {
+    const first = await receiveWork({ tenantId: TENANT_ID, instruction: "Start the original action", channel: "text" });
+    const next = await receiveWork({ tenantId: TENANT_ID, workId: first.workId, instruction: "Review the replacement action", channel: "text" });
+    const originalActionId = randomUUID();
+    await withTenant(TENANT_ID, db => db.insert(domainActions).values([
+      { id: originalActionId, tenantId: TENANT_ID, workId: first.workId, instructionId: first.instructionId,
+        actionType: "original_action", status: "executing" },
+      { tenantId: TENANT_ID, workId: first.workId, instructionId: next.instructionId,
+        actionType: "replacement_action", status: "rejected" },
+    ]));
+    expect(await reconcileWorkStatus(TENANT_ID, first.workId)).toBe("executing");
+    await withTenant(TENANT_ID, db => db.update(domainActions).set({ status: "completed" }).where(eq(domainActions.id, originalActionId)));
+    expect(await reconcileWorkStatus(TENANT_ID, first.workId)).toBe("cancelled");
+  });
+
   it("accepts meaningful persistent work before a legacy one-shot planner can time out and deduplicates the Objective", async () => {
     let plannerCalls = 0;
     const planner = {

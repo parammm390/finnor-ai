@@ -2,7 +2,7 @@
 // a migration. The bundle exists because serverless functions can't read the SQL
 // directory from disk; importing the bundle traces it into the deployment.
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { orderMigrationNames } from "../packages/db/migration-order";
+import { orderMigrationNames } from "../packages/db/migration-order.ts";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -15,6 +15,7 @@ if (!migrationHead) throw new Error("Migration source population is empty");
 // explicitly reconciled historical and X1/X2 peer overlaps below. This does not
 // allocate another migration at any of these ordinals.
 const historicalPairs = new Map([
+  ["0224", new Set(["postz_zzzzzzzzzzz_0224_ready_workflow_jobs.sql", "postz_zzzzzzzzzzzz_0224_document_source_wake.sql"])],
   ["0195",new Set(["0195_postx_y1_economic_action_theory.sql","0195_private_input_responses.sql"])],
   ["0131",new Set(["0131_egress_bounded_read_indexes.sql","0131_private_equity_release_baseline.sql"])],
   ["0141",new Set(["0141_private_equity_outcome_pack_ids.sql","0141_restricted_digest_projection_access.sql"])],
@@ -40,6 +41,14 @@ const historicalPairs = new Map([
   ["0191",new Set(["0191_x4_system_identification.sql","0191_frontier5_x2_application_semantics.sql"])],
 ]);
 const ids = new Map<string,string>();
+const workOrdinals = new Map([
+  ["postz_zzzzzzzzzzz_0223_reviewed_rebate_slot.sql", "0223"],
+  ["postz_zzzzzzzzzzz_0224_ready_workflow_jobs.sql", "0224"],
+  ["postz_zzzzzzzzzzzz_0224_document_source_wake.sql", "0224"],
+  ["postz_zzzzzzzzzzzzz_0225_action_state_wake.sql", "0225"],
+  ["postz_zzzzzzzzzzzzzz_0226_operational_watch_proof.sql", "0226"],
+  ["postz_zzzzzzzzzzzzzzz_0227_combined_work_wakes.sql", "0227"],
+]);
 for (const name of files) {
   // Exact separately owned migration identities from the integrated sources.
   if (["postx_y4_confidential_economic_computation.sql","postx_y4_confidential_owner_consumption.sql","postx_y4_runtime_migration_order.sql","postx_y4_runtime_owner_integrity.sql","postx_y4_runtime_recipient_recovery.sql","postx_y5_capability_1_capability_provider_runs.sql","postx_y5_capability_2_nango_readonly_sources.sql","postx_y5_capability_3_capability_private_evidence.sql","postx_y5_capability_4_capability_planner_activations.sql","postx_y5_capability_5_capability_nango_lifecycle.sql","postx_y6_conversation_memory.sql","postx_y7_uniform_algorithms.sql","postx_y8_oauth_request_connection_revision.sql","postx_y9_ic_terminal_basis_fence.sql","postz_w1_native_orchestration.sql","postz_w1_objective_budget_guard.sql","postz_w1_objective_query_custody.sql","postz_w1_ordinary_economic_reads.sql","postz_w1_source_link_binding.sql","postz_w1_z_closing_reader_privacy.sql","postz_w1_zz_ordinary_source_reader.sql","postz_w2_accountable_workforce.sql","postz_w2_compensation_payment_preparation.sql","postz_w2_dynamic_workforce.sql","postz_w2_execution_completion.sql","postz_w2_participant_binding_expiry.sql","postz_w2_protected_child.sql","postz_w2_protected_child_history.sql","postz_w2_z_participant_identity.sql","postz_z0_institution_application_bridge.sql","postz_z1_shared_work.sql","postz_z1_shared_work_portfolio_v2.sql","postz_z1_shared_work_portfolio_v3.sql","postz_z3_viability.sql","postz_z4_execution_proof.sql","postz_z5_institution_linker.sql","postz_zi_integrated_source_change_fences.sql","postz_zz_w2_participant_authority_boundary.sql","postz_zzz_native_reader_policy_acl.sql","postz_zzzz_closing_operational_lease_fences.sql","postz_zzzzz_specialist_reader_policy_acl.sql"].includes(name)) continue;
@@ -49,7 +58,7 @@ for (const name of files) {
     || name === "postz_zzzzzzzz_durable_scheduler_due_state.sql"
     || name === "postz_zzzzzzzzz_atomic_scheduler_scans.sql"
     || name === "postz_zzzzzzzzzz_standing_settlement.sql") continue;
-  const id = name.split("_")[0]!;
+  const id = workOrdinals.get(name) ?? name.split("_")[0]!;
   if (!/^\d{4}[a-z]?$/.test(id)) throw new Error(`Invalid migration ID: ${name}`);
   const prior=ids.get(id),historical=historicalPairs.get(id);
   if (prior && !(historical?.has(prior)&&historical.has(name))) throw new Error(`Duplicate migration ID ${id}; serialize the integration before generating the bundle`);

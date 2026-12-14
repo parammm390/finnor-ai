@@ -2,18 +2,22 @@
 
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { lazy, Suspense, useState } from "react"
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react"
 import { ArrowDown, ArrowUp, ArrowUpRight, CircleAlert, FileCheck2, FileText, Layers3, Pin, RefreshCw } from "lucide-react"
 import type { PeWorldRootRef } from "@/components/centropy/pe/contracts"
 import type { IcWorkspace, UnderwritingWorkspace, WorkAggregateView } from "@/components/centropy/product/contracts"
 import { CanvasBlockSchema, CanvasDocumentEnvelopeSchema, type CanvasBlock } from "./canvas-contract"
 import { WorkStageGlyph } from "../thread/AgentMotion"
 import { CanvasSectionNav, canvasSectionDomId } from "./CanvasSectionNav"
+import type { CanvasCut } from "./canvas-read-cut"
+import { DecisionReview, type ReviewState } from "./DecisionReview"
 import { CanvasInstrument } from "./CanvasInstrument"
 import type { CreatedDeck } from "./ArtifactTemplateDesk"
 import { useCanvasPreferences } from "./use-canvas-preferences"
 import { verifiedWorkDeck, type WorkDeck } from "./work-deck-model"
 
+const SettlementCommitments = lazy(() => import("./SettlementCommitments").then(module => ({ default: module.SettlementCommitments })))
+const CommercialComparison = lazy(() => import("./CommercialComparison").then(module => ({ default: module.CommercialComparison })))
 const ComputeSearchPanel = lazy(() => import("./ComputeSearchPanel").then(module=>({default:module.ComputeSearchPanel})))
 const CapitalProgramPanel = lazy(() => import("./CapitalProgramPanel").then(module=>({default:module.CapitalProgramPanel})))
 const CapitalFormationPanel = lazy(() => import("./CapitalFormationPanel").then(module=>({default:module.CapitalFormationPanel})))
@@ -32,7 +36,6 @@ const PrimaryDiligencePanel = lazy(() => import("./PrimaryDiligencePanel").then(
 const BilateralOpportunityPanel = lazy(() => import("./BilateralOpportunityPanel").then(module=>({default:module.BilateralOpportunityPanel})))
 const ApplicationSemanticsPanel = lazy(() => import("./ApplicationSemanticsPanel").then(module => ({ default: module.ApplicationSemanticsPanel })))
 const UnderwritingScenarioLab = lazy(() => import("./UnderwritingScenarioLab").then((module) => ({ default: module.UnderwritingScenarioLab })))
-const IcVoteControl = lazy(() => import("./IcVoteControl").then((module) => ({ default: module.IcVoteControl })))
 const IcCaseContinuation = lazy(() => import("./IcCaseContinuation").then((module) => ({ default: module.IcCaseContinuation })))
 const IcHumanControls = lazy(() => import("../controls/IcHumanControls").then((module) => ({ default: module.IcHumanControls })))
 const IcReplaceUnderwritingRun = lazy(() => import("../controls/IcHumanControls").then((module) => ({ default: module.IcReplaceUnderwritingRun })))
@@ -74,7 +77,7 @@ function RecordRows({ rows, onInspect }: { rows: Array<{ id: string; label: stri
 
 type UnderwritingPayload = Extract<CanvasBlock, { type: "underwriting_summary" }>["payload"]
 type IcPayload = Extract<CanvasBlock, { type: "ic_governance" }>["payload"]
-type BasisReview = { href: string | null; historical: boolean; canVote: boolean }
+type BasisReview = ReviewState
 type BasisPayload = Extract<CanvasBlock, { type: "decision_basis" }>["payload"]
 
 function displayFinancialValue(value: string, unit: string): string {
@@ -121,6 +124,7 @@ function IcContent({ payload, workspace, writable, basisReview, onRefresh, onSel
     <p className="ct-canvas-block__lede">{payload.caseTitle} · {payload.caseState.replaceAll("_", " ")}</p>
     {basisReview?.historical ? <p>This committee record is read-only. Readiness shown here describes the linked revision, not current permission to act.</p> : null}
     <div className="ct-canvas-block__metrics"><div><strong>{payload.terminalDecision ? "Complete" : payload.votingEligible ? "Eligible" : "Not eligible"}</strong><span>voting</span></div><div><strong>{payload.terminalDecision ? "Recorded" : payload.decisionEligible ? "Eligible" : "Not eligible"}</strong><span>decision</span></div><div><strong>{payload.quorum ? `${payload.quorum.actual}/${payload.quorum.required}` : "Unknown"}</strong><span>quorum{payload.quorum ? ` · ${payload.quorum.status}` : ""}</span></div></div>
+    {workspace?.canvasEvidence?.historical ? <p role="status" className="ct-canvas-block__warning">This committee record is pinned to earlier evidence. Review the current packet before acting.</p> : null}
     {workspace?.memo?.sourceCompleteness === "CONFLICTING" ? <p className="ct-canvas-block__warning">Source evidence is conflicting. Reconcile it before using this memo as a decision basis.</p> : null}
     <div className="ct-ic-artifacts" aria-label="Pinned committee artifacts"><div><span>PINNED ARTIFACTS</span><p>Open the exact memo or deck version recorded by the committee before reviewing its decision.</p></div><div>{memoArtifact && onOpenArtifact ? <button type="button" aria-label={`Open memo, pinned version ${memoArtifact.versionId}`} onClick={() => onOpenArtifact(memoArtifact.documentId, memoArtifact.versionId, memoArtifact.projection)}><FileText size={17} /><span><strong>Open memo</strong><small title={memoArtifact.versionId}>Version …{memoArtifact.versionId.slice(-8)}</small></span><ArrowUpRight size={15} /></button> : null}{deckArtifact && onOpenArtifact ? <button type="button" aria-label={`Open deck, pinned version ${deckArtifact.versionId}`} onClick={() => onOpenArtifact(deckArtifact.documentId, deckArtifact.versionId, deckArtifact.projection)}><FileText size={17} /><span><strong>Open deck</strong><small title={deckArtifact.versionId}>Version …{deckArtifact.versionId.slice(-8)}</small></span><ArrowUpRight size={15} /></button> : null}{memoUnavailable ? <p role="status">The pinned memo is unavailable in this workspace.</p> : null}{!memoUnavailable && !memoArtifact && !deckArtifact ? <p>No exact artifact version is pinned in the loaded committee record.</p> : null}</div></div>
     {onDeckCreated && onOpenDraft ? <Suspense fallback={<p>Reading IC deck preparation…</p>}><ArtifactTemplateDesk caseTitle={payload.caseTitle} createdDeck={createdDeck ?? null} workDeck={workDeck ?? null} onDeckCreated={onDeckCreated} onOpenDraft={onOpenDraft} /></Suspense> : null}
@@ -134,7 +138,6 @@ function IcContent({ payload, workspace, writable, basisReview, onRefresh, onSel
       <section><strong>Recorded votes</strong>{workspace.votes.length ? <ul>{workspace.votes.map((vote) => <li key={vote.id}>{vote.choice?.replaceAll("_", " ") ?? "Choice unavailable"}{vote.rationale ? ` · ${vote.rationale}` : ""}</li>)}</ul> : <p>No votes recorded.</p>}</section>
       <section><strong>Dissent and conditions</strong>{workspace.dissents.map((dissent) => <p key={dissent.id}>Dissent · {dissent.rationale ?? "Rationale unavailable"}</p>)}{workspace.conditions.map((condition) => <p key={condition.id}>{condition.title ?? "Condition"} · {condition.state?.replaceAll("_", " ") ?? "state unavailable"}</p>)}{!workspace.dissents.length && !workspace.conditions.length ? <p>None recorded.</p> : null}</section>
     </div></details> : null}
-    {workspace?.case.state === "VOTING" && onRefresh ? <Suspense fallback={<p>Reading voting control…</p>}><IcVoteControl key={workspace.case.id} workspace={workspace} writable={Boolean(writable && basisReview?.canVote)} onRefresh={onRefresh} /></Suspense> : null}
     {workspace && onRefresh ? <Suspense fallback={<p>Reading committee controls…</p>}><IcHumanControls workspace={workspace} writable={Boolean(writable)} onRecorded={onRefresh} /></Suspense> : null}
     {payload.decision ? <p className="ct-canvas-block__outcome"><strong>Persisted Decision</strong>{payload.decision}</p> : null}
   </>
@@ -152,7 +155,7 @@ function BasisContent({ payload, workspace, writable, href, onOpenArtifact }: { 
     {payload.status && payload.validity ? <p>Run status: {payload.status} · Validity: {payload.validity}</p> : null}
     {payload.reason ? <p className="ct-canvas-block__warning">{payload.reason}</p> : null}
     {payload.outputs.length ? <details className="ct-underwriting-all"><summary>Inspect pinned run outputs</summary><ul>{payload.outputs.map(output => <li key={output.nodeId}>{output.label} · {displayFinancialValue(output.value, output.unit)} · {output.unit} · {output.truthClass.replaceAll("_", " ")}</li>)}</ul></details> : null}
-    {payload.nextAction === "review_vote" && writable && workspace ? <p><strong>Next action:</strong> <a href={`#${canvasSectionDomId(`ic-governance:${workspace.case.id}`)}`}>Review your vote on this basis</a></p> : null}
+    {payload.nextAction === "review_vote" && writable && workspace ? <p><strong>Next action:</strong> <a href={`#${canvasSectionDomId(`review:${workspace.case.id}`)}`}>Review your vote on this basis</a></p> : null}
     {payload.nextAction === "inspect_memo" && memo && onOpenArtifact ? <p><strong>Next action:</strong> <button type="button" className="ct-canvas-block__replay" onClick={() => onOpenArtifact(memo.documentId, memo.versionId, memo.projection)}>Open exact pinned memo <ArrowUpRight size={14} /></button></p> : null}
     {href ? <p><Link href={href} prefetch={false}>Link to this exact committee revision</Link></p> : null}
   </>
@@ -172,7 +175,7 @@ function BlockContent({ root, workId, onSelectProgramWork, block, onInspectEntit
     case "evidence_execution": return <Suspense fallback={<p>Opening evidence calculations…</p>}><EvidenceWorkbench key={block.payload.root.entityId} root={block.payload.root} workId={block.payload.workId}/></Suspense>
     case "primary_diligence": return <Suspense fallback={<p>Opening primary due diligence…</p>}><PrimaryDiligencePanel key={`${block.payload.root.entityId}:${block.payload.workId}`} {...block.payload} onSelectWork={onSelectProgramWork}/></Suspense>
     case "bilateral_opportunity": return <Suspense fallback={<p>Opening bilateral opportunity creation…</p>}><BilateralOpportunityPanel key={`${block.payload.root.entityId}:${block.payload.workId}`} {...block.payload} onSelectWork={onSelectProgramWork}/></Suspense>
-    case "work_execution": return <><p className="ct-canvas-block__lede">{block.payload.objective}</p><ol className="ct-work-stages">{block.payload.stages.map((stage) => <li key={stage.id} data-state={stage.state}><WorkStageGlyph state={stage.state} /><div><strong>{stage.label}</strong><p>{stage.detail}</p></div></li>)}</ol>{block.payload.failure ? <p className="ct-canvas-block__warning">Failure recorded: {block.payload.failure}</p> : null}{block.payload.finalOutcome ? <p className="ct-canvas-block__outcome"><strong>Persisted outcome</strong>{block.payload.finalOutcome}</p> : null}{onOpenReplay ? <button className="ct-canvas-block__replay" type="button" onClick={() => { const workId = block.workRefs[0]?.workId; if (workId) onOpenReplay(workId) }}><Layers3 size={15} /> Why did this happen? <ArrowUpRight size={14} /></button> : null}{root && workId && block.workRefs.some(ref => ref.workId === workId && ref.recordType === "work") ? <Suspense fallback={<p role="status">Opening current Work application operations…</p>}><ApplicationSemanticsPanel key={`${root.entityType}:${root.entityId}:${workId}`} root={root} workId={workId} onSelectWork={onSelectProgramWork}/></Suspense> : <p>Select an accessible WORLD root and reload this exact Work to inspect application operations.</p>}</>
+    case "work_execution": return <><p className="ct-canvas-block__lede">{block.payload.objective}</p><ol className="ct-work-stages">{block.payload.stages.map((stage) => <li key={stage.id} data-state={stage.state}><WorkStageGlyph state={stage.state} /><div><strong>{stage.label}</strong><p>{stage.detail}</p></div></li>)}</ol>{block.payload.failure ? <p className="ct-canvas-block__warning">Failure recorded: {block.payload.failure}</p> : null}{block.payload.finalOutcome ? <p className="ct-canvas-block__outcome"><strong>Persisted outcome</strong>{block.payload.finalOutcome}</p> : null}{onOpenReplay ? <button className="ct-canvas-block__replay" type="button" onClick={() => { const workId = block.workRefs[0]?.workId; if (workId) onOpenReplay(workId) }}><Layers3 size={15} /> Why did this happen? <ArrowUpRight size={14} /></button> : null}{root && workId && block.workRefs.some(ref => ref.workId === workId && ref.recordType === "work") ? <Suspense fallback={<p role="status">Opening current Work application operations…</p>}><ApplicationSemanticsPanel workRefresh={basisReview?.workRefresh} key={`${root.entityType}:${root.entityId}:${workId}`} root={root} workId={workId} onSelectWork={onSelectProgramWork}/></Suspense> : <p>Select an accessible WORLD root and reload this exact Work to inspect application operations.</p>}</>
     case "closing_readiness": return <><div className="ct-canvas-block__metrics"><div><strong>{block.payload.conditions.length}</strong><span>recorded conditions</span></div><div><strong>{block.payload.openRisks}</strong><span>open risks or findings</span></div><div><strong>{block.payload.sourceCoverage}</strong><span>source coverage</span></div></div><RecordRows rows={block.payload.conditions} onInspect={onInspectEntity} />{block.payload.transactionId ? <Suspense fallback={<p>Reading verified transaction closing…</p>}><ClosingProgrammePanel key={block.payload.transactionId} transactionId={block.payload.transactionId} onChanged={onRefresh} /></Suspense> : null}</>
     case "risk_register": return <RecordRows rows={block.payload.risks} onInspect={onInspectEntity} />
     case "ic_readiness": return <><div className="ct-canvas-block__subhead">Questions and dissent · {block.payload.questions.length}</div><RecordRows rows={block.payload.questions} onInspect={onInspectEntity} /><div className="ct-canvas-block__subhead">Recorded decisions · {block.payload.decisions.length}</div><RecordRows rows={block.payload.decisions} onInspect={onInspectEntity} /></>
@@ -198,7 +201,7 @@ export function displayedTruthState(block: CanvasBlock, errors: CanvasSourceErro
   return errors.some((error) => error.kind === block.sourceKind && error.retained) ? "STALE" : block.truthState
 }
 
-export function CanvasDocument({ onSelectProgramWork, document, root, sourceErrors, refreshing, onRefresh, onRefreshUnderwriting, onInspectEntity, onOpenReplay, onSelectIcCase, onFocusThread, onChooseSource, work, underwriting, underwritingReady, ic, icReady, basisReview }: { onSelectProgramWork?: (workId: string) => void; document: unknown; root?: PeWorldRootRef | null; sourceErrors: CanvasSourceError[]; refreshing: boolean; onRefresh: () => void; onRefreshUnderwriting?: () => void; onInspectEntity?: (id: string) => void; onOpenReplay?: (workId: string) => void; onSelectIcCase?: (id: string) => void; onFocusThread?: () => void; onChooseSource?: () => void; work?: WorkAggregateView | null; underwriting?: UnderwritingWorkspace | null; underwritingReady?: boolean; ic?: IcWorkspace | null; icReady?: boolean; basisReview?: BasisReview }) {
+export function CanvasDocument({ onSelectProgramWork, document, root, sourceErrors, refreshing, onRefresh, onRefreshUnderwriting, onInspectEntity, onOpenReplay, onSelectIcCase, onFocusThread, onChooseSource, work, underwriting, underwritingReady, ic, icReady, basisReview }: { onSelectProgramWork?: (workId: string) => void; document: unknown; root?: PeWorldRootRef | null; sourceErrors: CanvasSourceError[]; refreshing: boolean; onRefresh: () => void; onRefreshUnderwriting?: () => void; onInspectEntity?: (id: string) => void; onOpenReplay?: (workId: string) => void; onSelectIcCase?: (id: string) => void; onFocusThread?: () => void; onChooseSource?: () => void; work?: CanvasCut["work"]; underwriting?: UnderwritingWorkspace | null; underwritingReady?: boolean; ic?: IcWorkspace | null; icReady?: boolean; basisReview?: BasisReview }) {
   const pathname = usePathname()
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -207,11 +210,22 @@ export function CanvasDocument({ onSelectProgramWork, document, root, sourceErro
   const verifiedDeck = verifiedWorkDeck(work, root?.entityType === "pe_deal" ? root.entityId : null)
   const workDeck = verifiedDeck && ic?.case.id === verifiedDeck.caseId && ic.case.dealId === root?.entityId ? verifiedDeck : null
   const [sourcesOpen, setSourcesOpen] = useState(false)
+  const [arranging, setArranging] = useState(false)
   const [selectedInstrument, setSelectedInstrument] = useState<{ threadId: string; workId: string | null; id: string } | null>(null)
   const draftDocumentId = searchParams.get("artifactDocumentId")
   const draftVersionId = searchParams.get("artifactVersionId")
   const draftArtifact = draftDocumentId && draftVersionId && UUID_PATTERN.test(draftDocumentId) && UUID_PATTERN.test(draftVersionId) && searchParams.get("artifactMode") === "draft" ? { documentId: draftDocumentId, versionId: draftVersionId, projection: {}, pinned: false as const } : null
-  const openArtifact = pinnedArtifact ?? draftArtifact
+  const opener = useRef<HTMLElement | null>(null)
+  const pinAllowed = pinnedArtifact && ic && [ic.artifacts.memo, ic.artifacts.deck].some(item =>
+    item?.documentId === pinnedArtifact.documentId && item.documentVersionId === pinnedArtifact.versionId)
+  const openArtifact = pinAllowed ? pinnedArtifact : draftArtifact
+  useLayoutEffect(() => {
+    if (!pinAllowed && pinnedArtifact) setPinnedArtifact(null)
+    if (!openArtifact && opener.current) {
+      opener.current.focus()
+      opener.current = null
+    }
+  }, [openArtifact, pinnedArtifact, pinAllowed])
   function setDraftUrl(documentId: string | null, versionId: string | null) {
     const params = new URLSearchParams(searchParams.toString())
     if (documentId && versionId && UUID_PATTERN.test(documentId) && UUID_PATTERN.test(versionId)) { params.set("artifactMode", "draft"); params.set("artifactDocumentId", documentId); params.set("artifactVersionId", versionId) }
@@ -220,21 +234,57 @@ export function CanvasDocument({ onSelectProgramWork, document, root, sourceErro
   }
   const valid = CanvasDocumentEnvelopeSchema.safeParse(document)
   const preferences = useCanvasPreferences(valid.success ? valid.data.threadId : null, valid.success ? valid.data.layout.blockIds : [])
-  if (openArtifact) return <Suspense fallback={<div className="ct-canvas__invalid" role="status">Opening exact artifact…</div>}><ArtifactCanvas key={`${openArtifact.documentId}:${openArtifact.versionId}`} documentId={openArtifact.documentId} initialVersionId={openArtifact.versionId} readOnly={basisReview?.historical} pinnedVersionId={openArtifact.pinned ? openArtifact.versionId : undefined} pinnedProjection={openArtifact.projection} ic={openArtifact.pinned ? null : ic} icReady={icReady} onIcRefresh={onRefresh} onSelectIcCase={onSelectIcCase} onClose={() => { if (openArtifact.pinned) setPinnedArtifact(null); else setDraftUrl(null, null) }} onVersionChange={openArtifact.pinned ? undefined : (versionId) => setDraftUrl(openArtifact.documentId, versionId)} /></Suspense>
+
   if (!valid.success) return <div className="ct-canvas__invalid" role="alert"><CircleAlert size={20} /><h2>Canvas cannot be verified</h2><p>The presentation contract failed validation. Canonical Work and source records remain intact.</p><button type="button" onClick={onRefresh}>Reload from sources</button></div>
   const blocks = new Map(valid.data.blocks.flatMap((block) => block && typeof block === "object" && !Array.isArray(block) && typeof (block as Record<string, unknown>).id === "string" ? [[(block as { id: string }).id, block] as const] : []))
   const sections = preferences.order.map((id) => { const parsed = CanvasBlockSchema.safeParse(blocks.get(id)); return { id, title: parsed.success ? parsed.data.title : "Unsupported instrument", type: parsed.success ? parsed.data.type : "unsupported" } })
   const empty = !refreshing && !root && !work && !sourceErrors.length && valid.data.blocks.length === 0
-  return <div className="ct-canvas-document" data-empty={empty || undefined}>
-    <header className="ct-canvas-document__header"><div><span className="ct-eyebrow">INVESTIGATION CANVAS</span><h2>{valid.data.title}</h2>{!empty ? <p>Instruments follow the records attached to this Investigation. Every state below is scoped to its source.</p> : null}</div><button type="button" onClick={onRefresh} aria-label="Refresh Canvas sources" disabled={refreshing}><RefreshCw size={16} /></button></header>
-    <div className="ct-canvas-document__meta">{!empty ? <span><Layers3 size={15} /> {refreshing && valid.data.blocks.length === 0 ? "Loading instruments" : `${valid.data.blocks.length} instrument${valid.data.blocks.length === 1 ? "" : "s"}`}</span> : null}{valid.data.blocks.length > 0 ? <span>Assembled {dateLabel(valid.data.revision.builtAt)}</span> : null}{refreshing ? <span>Checking sources…</span> : null}<button type="button" aria-expanded={sourcesOpen} onClick={() => setSourcesOpen((value) => !value)}>{sourcesOpen ? "Close source diagnostics" : "Inspect source diagnostics"}</button></div>
+  function focusGovernance() {
+    const section = sections.find(item => item.type === "ic_governance")
+    if (!section || !valid.success) return
+    setSelectedInstrument({ threadId: valid.data.threadId, workId: work?.work.id ?? null, id: section.id })
+    requestAnimationFrame(() => {
+      const element = window.document.getElementById(canvasSectionDomId(section.id))
+      if (!element) return
+      element.tabIndex = -1
+      element.focus({ preventScroll: true })
+      element.scrollIntoView({ block: "start" })
+    })
+  }
+  return <>
+    {openArtifact ? <Suspense fallback={<div className="ct-canvas__invalid" role="status">Opening exact artifact…</div>}><ArtifactCanvas key={`${openArtifact.documentId}:${openArtifact.versionId}`} documentId={openArtifact.documentId} initialVersionId={openArtifact.versionId} readOnly={openArtifact.pinned || basisReview?.historical} pinnedVersionId={openArtifact.pinned ? openArtifact.versionId : undefined} pinnedProjection={openArtifact.projection} ic={openArtifact.pinned ? null : ic} icReady={icReady} onIcRefresh={onRefresh} onSelectIcCase={onSelectIcCase} onClose={() => { if (openArtifact.pinned) setPinnedArtifact(null); else setDraftUrl(null, null) }} onVersionChange={openArtifact.pinned ? undefined : (versionId) => setDraftUrl(openArtifact.documentId, versionId)} /></Suspense> : null}
+    <div hidden={Boolean(openArtifact)} style={openArtifact ? { display: "none" } : undefined} className="ct-canvas-document" data-canvas-cut={/^[a-f0-9]{64}$/.test(valid.data.revision.canonicalSignature) ? valid.data.revision.canonicalSignature : undefined} data-empty={empty || undefined}>
+    <header className="ct-canvas-document__header"><div><span className="ct-eyebrow">INVESTIGATION CANVAS</span><h2>{valid.data.title}</h2></div><button type="button" onClick={onRefresh} aria-label="Refresh Canvas sources" disabled={refreshing}><RefreshCw size={16} /></button></header>
+    <div className="ct-canvas-document__meta">{!empty ? <span><Layers3 size={15} /> {refreshing && valid.data.blocks.length === 0 ? "Loading sections" : `${valid.data.blocks.length} section${valid.data.blocks.length === 1 ? "" : "s"}`}</span> : null}{valid.data.blocks.length > 0 ? <span>Assembled {dateLabel(valid.data.revision.builtAt)}</span> : null}{refreshing ? <span>Checking sources…</span> : null}<button type="button" aria-expanded={sourcesOpen} onClick={() => setSourcesOpen((value) => !value)}>{sourcesOpen ? "Close source diagnostics" : "Inspect source diagnostics"}</button></div>
+    {ic && basisReview && sections.some(section => section.type === "ic_governance")
+      ? <div key={ic.case.id} id={canvasSectionDomId("review:" + ic.case.id)}>
+        <DecisionReview ic={ic} work={work} underwriting={underwriting} ready={Boolean(icReady)} review={basisReview}
+          onRefresh={onRefresh} onGovernance={focusGovernance} />
+      </div> : null}
+    {work?.canvasChoices && basisReview?.isLive && !basisReview.historical && !basisReview.gap
+      ? <Suspense fallback={<p role="status">Opening the conditional terms…</p>}>
+        <CommercialComparison key={work.canvasChoices.exploration.result.basis} view={work.canvasChoices} live={basisReview.isLive} />
+      </Suspense> : null}
+    {work?.standingSettlement?.length && basisReview?.isLive && basisReview.withdraw && !basisReview.historical
+      && !sourceErrors.some(error => error.kind === "work")
+      ? <Suspense fallback={<p role="status">Checking the original Work receipt…</p>}>
+        <SettlementCommitments key={work.work.id} workId={work.work.id} commitments={work.standingSettlement}
+          isCurrent={basisReview.isLive} onWorkUnavailable={basisReview.withdraw} />
+      </Suspense> : null}
     <CanvasSectionNav sections={sections} onSelect={id => setSelectedInstrument({ threadId: valid.data.threadId, workId: work?.work.id ?? null, id })} />
     {work
       ? <Suspense fallback={<p role="status">Reading standing responsibility…</p>}><InstitutionProgramPanel key={work.work.id} workId={work.work.id} /></Suspense> : null}
     {work && !sourceErrors.some(error => error.kind === "work")
-      ? <Suspense fallback={<p role="status">Reading accountable workforce…</p>}><WorkforceExecutionPanel key={work.work.id} workId={work.work.id} /></Suspense> : null}
-    {!empty ? <div className="ct-canvas-layout"><span>THREAD CANVAS ORDER · {preferences.status === "loading" ? "READING" : preferences.status.toUpperCase()}</span>{preferences.dirty && preferences.status === "ready" ? <button type="button" onClick={() => void preferences.save()}>Save order and focus</button> : null}{["unavailable", "uncertain"].includes(preferences.status) ? <button type="button" onClick={preferences.reload}>Reload saved order</button> : null}{preferences.message ? <p role="status">{preferences.message}</p> : null}</div> : null}
-    {work?.work.id ? <Suspense fallback={<p role="status">Opening research tools…</p>}><ResearchCapabilityDesk /></Suspense> : null}
+      ? <Suspense fallback={<p role="status">Reading accountable workforce…</p>}><WorkforceExecutionPanel workRefresh={basisReview?.workRefresh} key={work.work.id} workId={work.work.id} /></Suspense> : null}
+    {!empty ? <div className="ct-canvas-layout">
+      <button type="button" aria-pressed={arranging} onClick={() => setArranging(value => !value)}>
+        {arranging ? "Finish arranging" : "Arrange sections"}
+      </button>
+      {arranging && preferences.status === "loading" ? <span role="status">Loading saved layout…</span> : null}
+      {preferences.dirty && preferences.status === "ready" ? <button type="button" onClick={() => void preferences.save()}>Save order and focus</button> : null}
+      {["unavailable", "uncertain"].includes(preferences.status) ? <button type="button" onClick={preferences.reload}>Reload saved order</button> : null}
+      {preferences.message ? <p role="status">{preferences.message}</p> : null}
+    </div> : null}
     {sourcesOpen ? <Suspense fallback={<p role="status">Opening source diagnostics…</p>}><SourceDiagnostics root={root ?? null} /></Suspense> : null}
     {sourceErrors.map((error) => <p className="ct-canvas__source-error" role="alert" key={error.kind}>{({ work: "Work", company_brain: "Company Brain", underwriting: "Underwriting", ic: "Investment committee" })[error.kind]} source unavailable · {error.message}. {error.retained ? "Its last loaded instruments are marked stale." : "No instrument from this source is shown."}</p>)}
     {preferences.order.length ? preferences.order.map((id, index) => {
@@ -248,7 +298,10 @@ export function CanvasDocument({ onSelectProgramWork, document, root, sourceErro
       // application read as soon as the restored root and matching Work are present.
       const currentWorkInstrument = block.type === "work_execution" && Boolean(root && work
         && block.workRefs.some(ref => ref.recordType === "work" && ref.workId === work.work.id))
-      return <section className="ct-canvas-block" id={canvasSectionDomId(block.id)} key={id} data-type={block.type} data-focused={focused}><header><div><span className="ct-canvas-block__index">{String(index + 1).padStart(2, "0")} / {block.type.replaceAll("_", " ")}</span><h3>{block.title}</h3></div><div className="ct-canvas-block__controls"><button type="button" title={`Move ${block.title} up`} aria-label={`Move ${block.title} up`} disabled={preferences.status !== "ready" || index === 0} onClick={() => preferences.move(id, -1)}><ArrowUp size={14} /></button><button type="button" title={`Move ${block.title} down`} aria-label={`Move ${block.title} down`} disabled={preferences.status !== "ready" || index === preferences.order.length - 1} onClick={() => preferences.move(id, 1)}><ArrowDown size={14} /></button><button type="button" title={`Focus ${block.title}`} aria-label={`Focus ${block.title}`} aria-pressed={preferences.focusedId === id} disabled={preferences.status !== "ready"} onClick={() => preferences.focus(id)}><Pin size={14} /></button><Truth state={displayedTruthState(block, sourceErrors)} /></div></header><CanvasInstrument key={`${valid.data.threadId}:${work?.work.id ?? "none"}`} focused={focused || currentWorkInstrument}><BlockContent root={block.type !== "work_execution" && sourceErrors.some(error => error.kind === "company_brain") ? null : root} workId={block.type !== "work_execution" && sourceErrors.some(error => error.kind === "work") ? null : work?.work.id ?? null} onSelectProgramWork={onSelectProgramWork} block={block} onInspectEntity={onInspectEntity} onOpenReplay={onOpenReplay} onOpenArtifact={(documentId, versionId, projection) => setPinnedArtifact({ documentId, versionId, projection, pinned: true })} onOpenDraft={(documentId, versionId) => setDraftUrl(documentId, versionId)} createdDeck={createdDeck} workDeck={workDeck} onDeckCreated={setCreatedDeck} underwriting={underwriting} underwritingReady={underwritingReady} ic={ic} icReady={icReady} basisReview={basisReview} onSelectIcCase={onSelectIcCase} onRefresh={block.type === "underwriting_summary" ? onRefreshUnderwriting ?? onRefresh : onRefresh} /></CanvasInstrument><footer><SourceReferences block={block} onInspectEntity={onInspectEntity} /><time dateTime={block.asOf}>As of {dateLabel(block.asOf)}</time></footer></section>
+      return <section className="ct-canvas-block" id={canvasSectionDomId(block.id)} key={id} data-type={block.type} data-focused={focused}><header><div><span className="ct-canvas-block__index">{String(index + 1).padStart(2, "0")}</span><h3>{block.title}</h3></div><div className="ct-canvas-block__controls">{arranging ? <><button type="button" title={`Move ${block.title} up`} aria-label={`Move ${block.title} up`} disabled={preferences.status !== "ready" || index === 0} onClick={() => preferences.move(id, -1)}><ArrowUp size={14} /></button><button type="button" title={`Move ${block.title} down`} aria-label={`Move ${block.title} down`} disabled={preferences.status !== "ready" || index === preferences.order.length - 1} onClick={() => preferences.move(id, 1)}><ArrowDown size={14} /></button><button type="button" title={`Focus ${block.title}`} aria-label={`Focus ${block.title}`} aria-pressed={preferences.focusedId === id} disabled={preferences.status !== "ready"} onClick={() => preferences.focus(id)}><Pin size={14} /></button></> : null}<Truth state={displayedTruthState(block, sourceErrors)} /></div></header><CanvasInstrument key={`${valid.data.threadId}:${work?.work.id ?? "none"}`} focused={focused || currentWorkInstrument}><BlockContent root={block.type !== "work_execution" && sourceErrors.some(error => error.kind === "company_brain") ? null : root} workId={block.type !== "work_execution" && sourceErrors.some(error => error.kind === "work") ? null : work?.work.id ?? null} onSelectProgramWork={onSelectProgramWork} block={block} onInspectEntity={onInspectEntity} onOpenReplay={onOpenReplay} onOpenArtifact={(documentId, versionId, projection) => {
+        opener.current = window.document.activeElement as HTMLElement | null
+        setPinnedArtifact({ documentId, versionId, projection, pinned: true })
+      }} onOpenDraft={(documentId, versionId) => setDraftUrl(documentId, versionId)} createdDeck={createdDeck} workDeck={workDeck} onDeckCreated={setCreatedDeck} underwriting={underwriting} underwritingReady={underwritingReady} ic={ic} icReady={icReady} basisReview={basisReview} onSelectIcCase={onSelectIcCase} onRefresh={block.type === "underwriting_summary" ? onRefreshUnderwriting ?? onRefresh : onRefresh} /></CanvasInstrument><footer><SourceReferences block={block} onInspectEntity={onInspectEntity} /><time dateTime={block.asOf}>As of {dateLabel(block.asOf)}</time></footer></section>
     }) : empty ? <section className="ct-canvas-start" aria-label="Start this Canvas">
       <div className="ct-canvas-start__mark" aria-hidden><Layers3 size={29} strokeWidth={1.25} /></div>
       <h3>Start with a question or a source</h3>
@@ -258,5 +311,7 @@ export function CanvasDocument({ onSelectProgramWork, document, root, sourceErro
         {onChooseSource ? <button type="button" className="ct-workspace-action" onClick={onChooseSource}>Browse WORLD <ArrowUpRight size={14} aria-hidden /></button> : null}
       </div>
     </section> : <div className="ct-canvas__empty-document" role="status"><Layers3 size={24} /><h3>{refreshing ? "Assembling instruments…" : "No instruments assembled yet"}</h3><p>{refreshing ? "Checking the records attached to this Investigation." : "This Investigation has no linked Work or accessible root projection to render. State an objective in the Thread to begin."}</p></div>}
+    {work?.work.id ? <Suspense fallback={<p role="status">Opening research tools…</p>}><ResearchCapabilityDesk /></Suspense> : null}
   </div>
+  </>
 }

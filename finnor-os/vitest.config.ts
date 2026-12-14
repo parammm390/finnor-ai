@@ -108,6 +108,7 @@ export default defineConfig({
       "@finnor/spreadsheet-ir": r("./packages/spreadsheet-ir/src/index.ts"),
       "@finnor/document-ir": r("./packages/document-ir/src/index.ts"),
       "@finnor/presentation-ir": r("./packages/presentation-ir/src/index.ts"),
+      "@finnor/artifacts/src": r("./packages/artifacts/src"),
       "@finnor/artifacts": r("./packages/artifacts/src/index.ts"),
       "@finnor/plugins-shared": r("./packages/domain-plugins/shared/plugin-interface.ts"),
     },

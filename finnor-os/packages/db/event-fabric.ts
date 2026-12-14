@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, eq, gte, lte, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { lockTenantMaterialCutTx, type Db } from "./index";
 import {
   integrationEvents,
@@ -79,7 +79,23 @@ export interface IntegrationEventIngestResult {
   wakeClaimIds: string[];
 }
 
-type EventRow = typeof integrationEvents.$inferSelect;
+// The matcher and the claim consume only the committed correlation fields.
+// Retain the full evidence in its canonical row. In particular do not decode
+// arbitrary payloads on a duplicate delivery or an unrelated wait search.
+const eventFields = {
+  id: integrationEvents.id, tenantId: integrationEvents.tenantId, eventType: integrationEvents.eventType,
+  occurredAt: integrationEvents.occurredAt, receivedAt: integrationEvents.receivedAt,
+  source: integrationEvents.source, trustClass: integrationEvents.trustClass, status: integrationEvents.status,
+  matchedAt: integrationEvents.matchedAt, workId: integrationEvents.workId,
+  partyType: integrationEvents.partyType, partyId: integrationEvents.partyId,
+  resourceType: integrationEvents.resourceType, resourceId: integrationEvents.resourceId,
+  delegationId: integrationEvents.delegationId, taskId: integrationEvents.taskId,
+  acknowledgementRequestId: integrationEvents.acknowledgementRequestId, computerRunId: integrationEvents.computerRunId,
+  domainActionId: integrationEvents.domainActionId, provider: integrationEvents.provider,
+  providerConversationId: integrationEvents.providerConversationId, providerMessageId: integrationEvents.providerMessageId,
+  applicationRef: integrationEvents.applicationRef, correlationId: integrationEvents.correlationId,
+};
+type EventRow = Pick<typeof integrationEvents.$inferSelect, keyof typeof eventFields>;
 type WaitRow = typeof workEventWaits.$inferSelect;
 
 // A short durable settlement window lets an event transaction already in flight at
@@ -89,6 +105,18 @@ export const WORK_EVENT_WAIT_SETTLEMENT_MS = 2_000;
 export const DOCUMENT_SOURCE_REVISION_EVENT = "document.source_revision";
 export const DOCUMENT_SOURCE_REVISION_SOURCE = "artifact_custody";
 export const PE_PREREQUISITE_SOURCE = "pe_execution_graph";
+const ACTION_STATE_EVENT = "action.state_changed";
+
+// Keep predicate literals in the statement so PostgreSQL can use the partial
+// indexes regardless of whether this caller uses a generic prepared plan.
+const documentEventOwner = sql`${integrationEvents.eventType}='document.source_revision'
+  AND ${integrationEvents.resourceType}='document' AND ${integrationEvents.source}='artifact_custody'
+  AND ${integrationEvents.trustClass}='trusted_runtime'`;
+const documentWaitOwner = sql`${workEventWaits.expectedEventType}='document.source_revision'
+  AND ${workEventWaits.resourceType}='document' AND ${workEventWaits.status}='waiting'`;
+const actionEventScope = sql`${integrationEvents.eventType}='action.state_changed'
+  AND ${integrationEvents.status}<>'ignored' AND ${integrationEvents.domainActionId} IS NOT NULL`;
+const actionWaitScope = sql`${workEventWaits.expectedEventType}='action.state_changed' AND ${workEventWaits.status}='waiting'`;
 
 const pePrerequisiteStates: Readonly<Record<string, readonly string[]>> = {
   pe_request: ["fulfilled", "cancelled"],
@@ -147,7 +175,13 @@ function hasStrongWaitCorrelation(wait: WorkEventWaitCriteria): boolean {
 /** Exact refs only. A party name/id by itself is intentionally not strong enough to
  * cross Work boundaries; the event must also carry this Work or a resource-level
  * correlation such as DelegationRef, TaskRef, run id, provider conversation, or id. */
-export function integrationEventMatchesWait(event: EventRow, wait: WaitRow): boolean {
+export function integrationEventMatchesWait(event: typeof integrationEvents.$inferSelect, wait: WaitRow): boolean {
+  return matchesWait(event, wait);
+}
+
+// The public contract still takes complete records. Only internal reads
+// project away payload and evidence fields before invoking the same matcher.
+function matchesWait(event: EventRow, wait: WaitRow): boolean {
   if (event.tenantId !== wait.tenantId || event.eventType !== wait.expectedEventType) return false;
   const peResource = pePrerequisiteResource(event.eventType);
   if (peResource && (event.source !== PE_PREREQUISITE_SOURCE || event.trustClass !== "trusted_runtime"
@@ -181,15 +215,17 @@ export function integrationEventMatchesWait(event: EventRow, wait: WaitRow): boo
 }
 
 async function appendWakeWorkEventTx(db: Db, wait: WaitRow, event: EventRow, cause: "event" | "deadline"): Promise<void> {
-  await db.execute(sql`SELECT id FROM ${works} WHERE ${works.tenantId}=${wait.tenantId} AND ${works.id}=${wait.workId} FOR NO KEY UPDATE`);
-  const [work] = await db.select().from(works).where(and(eq(works.tenantId, wait.tenantId), eq(works.id, wait.workId))).limit(1);
+  const [work] = await db.select({ status: works.status }).from(works)
+    .where(and(eq(works.tenantId, wait.tenantId), eq(works.id, wait.workId))).for("no key update");
   if (!work) throw new Error("Event wait Work disappeared while claiming wake");
-  const [latest] = await db.select({ maxSeq: sql<number>`coalesce(max(${workEvents.seq}),0)::int` }).from(workEvents).where(eq(workEvents.workId, wait.workId));
   await db.update(works).set({ status: "executing", updatedAt: new Date() }).where(and(eq(works.tenantId, wait.tenantId), eq(works.id, wait.workId)));
   await db.insert(workEvents).values({
     tenantId: wait.tenantId,
     workId: wait.workId,
-    seq: (latest?.maxSeq ?? 0) + 1,
+    // Only read history in a later statement, after acquiring the Work
+    // lock. A concurrent append may have committed while we were waiting.
+    seq: sql`(SELECT coalesce(max(${workEvents.seq}),0) + 1 FROM ${workEvents}
+      WHERE ${workEvents.workId}=${wait.workId})`,
     eventType: cause === "event" ? "objective_event_wake_claimed" : "objective_deadline_wake_claimed",
     fromStatus: work.status,
     toStatus: "executing",
@@ -203,9 +239,13 @@ async function claimWaitWakeTx(
   event: EventRow,
   cause: "event" | "deadline",
 ): Promise<{ waitId: string; wakeClaimId: string } | null> {
-  await db.execute(sql`SELECT id FROM ${workObjectiveLoops} WHERE ${workObjectiveLoops.tenantId}=${wait.tenantId} AND ${workObjectiveLoops.id}=${wait.objectiveLoopId} FOR NO KEY UPDATE`);
-  const [loop] = await db.select().from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, wait.tenantId), eq(workObjectiveLoops.id, wait.objectiveLoopId))).limit(1);
-  if (!loop) throw new Error("Event wait Objective Loop disappeared");
+  const [loop] = await db.select({
+    id: workObjectiveLoops.id, workId: workObjectiveLoops.workId, revision: workObjectiveLoops.revision,
+    state: workObjectiveLoops.state, deadlineAt: workObjectiveLoops.deadlineAt, stepCount: workObjectiveLoops.stepCount,
+  }).from(workObjectiveLoops).where(and(
+    eq(workObjectiveLoops.tenantId, wait.tenantId), eq(workObjectiveLoops.id, wait.objectiveLoopId),
+  )).for("no key update");
+  if (!loop || loop.workId !== wait.workId) throw new Error("Event wait Objective Loop disappeared or belongs to a different Work");
   // A late business result belongs in owner truth. Leave the unresolved Work
   // wait visible and never reopen its execution budget after expiry.
   if (cause === "event" && pePrerequisiteResource(event.eventType)
@@ -228,7 +268,7 @@ async function claimWaitWakeTx(
     ? { status: "satisfied", matchedEventId: event.id, satisfiedAt: terminalAt, updatedAt: terminalAt }
     : { status: "timed_out", matchedEventId: event.id, timedOutAt: terminalAt, updatedAt: terminalAt })
     .where(and(eq(workEventWaits.tenantId, wait.tenantId), eq(workEventWaits.id, wait.id), eq(workEventWaits.status, "waiting")))
-    .returning();
+    .returning({ id: workEventWaits.id });
   if (!claimedWait) return null;
   const revision = loop.revision;
   const jobId = randomUUID();
@@ -250,7 +290,7 @@ async function claimWaitWakeTx(
     idempotencyKey: `objective-wake:${wait.id}`,
     lane: "interactive",
     priority: 100,
-  }).onConflictDoNothing({ target: jobs.idempotencyKey }).returning();
+  }).onConflictDoNothing({ target: jobs.idempotencyKey }).returning({ id: jobs.id });
   if (!job) throw new Error("A wake job already exists without its semantic wake claim");
   const [updatedLoop] = await db.update(workObjectiveLoops).set({
     state: "continue",
@@ -260,7 +300,7 @@ async function claimWaitWakeTx(
     leaseOwner: null,
     leaseUntil: null,
     updatedAt: new Date(),
-  }).where(and(eq(workObjectiveLoops.tenantId, wait.tenantId), eq(workObjectiveLoops.id, wait.objectiveLoopId), eq(workObjectiveLoops.revision, loop.revision))).returning();
+  }).where(and(eq(workObjectiveLoops.tenantId, wait.tenantId), eq(workObjectiveLoops.id, wait.objectiveLoopId), eq(workObjectiveLoops.revision, loop.revision))).returning({ id: workObjectiveLoops.id });
   if (!updatedLoop) throw new Error("Objective revision changed while claiming an event wake");
   const [wake] = await db.insert(workWakeClaims).values({
     tenantId: wait.tenantId,
@@ -271,7 +311,7 @@ async function claimWaitWakeTx(
     cause,
     objectiveRevision: revision,
     jobId: job.id,
-  }).returning();
+  }).returning({ id: workWakeClaims.id });
   if (!wake) throw new Error("Unable to persist semantic wake claim");
   await appendWakeWorkEventTx(db, wait, event, cause);
   return { waitId: wait.id, wakeClaimId: wake.id };
@@ -280,15 +320,109 @@ async function claimWaitWakeTx(
 async function matchingWaitsForEventTx(db: Db, event: EventRow): Promise<WaitRow[]> {
   const peResource = pePrerequisiteResource(event.eventType);
   if (peResource && (event.source !== PE_PREREQUISITE_SOURCE || event.trustClass !== "trusted_runtime" || !event.resourceId)) return [];
-  const candidates = await db.select().from(workEventWaits).where(and(
+  const isDocument = event.eventType === DOCUMENT_SOURCE_REVISION_EVENT;
+  if (isDocument && (event.source !== DOCUMENT_SOURCE_REVISION_SOURCE || event.trustClass !== "trusted_runtime"
+    || event.resourceType !== "document" || !event.resourceId || !event.applicationRef)) return [];
+  const read = (candidateScope?: SQL) => db.select().from(workEventWaits).where(and(
     eq(workEventWaits.tenantId, event.tenantId),
     eq(workEventWaits.status, "waiting"),
     eq(workEventWaits.expectedEventType, event.eventType),
     lte(workEventWaits.earliestAt, event.occurredAt),
     peResource ? eq(workEventWaits.resourceType, peResource) : undefined,
     peResource && event.resourceId ? eq(workEventWaits.resourceId, event.resourceId) : undefined,
+    candidateScope,
   )).orderBy(asc(workEventWaits.createdAt));
-  return candidates.filter((wait) => integrationEventMatchesWait(event, wait));
+  const documentScope = isDocument ? and(documentWaitOwner, eq(workEventWaits.resourceId, event.resourceId!),
+    eq(workEventWaits.applicationRef, event.applicationRef!)) : undefined;
+  // A missing wait action is a wildcard. A missing event action can match only
+  // a wildcard, and those waits can still match on a shared resource or Work.
+  const actionScope = event.eventType === ACTION_STATE_EVENT ? and(actionWaitScope, or(
+    isNull(workEventWaits.domainActionId),
+    event.domainActionId ? eq(workEventWaits.domainActionId, event.domainActionId) : undefined,
+  )) : undefined;
+  // Action-less waits can share a resource across Works. Eliminate only
+  // contradictions of the exact matcher. Null on the wait is a wildcard and
+  // an event without a Work can still satisfy multiple eligible owners.
+  const candidateScope = documentScope ?? (actionScope && and(
+    actionScope,
+    event.workId ? eq(workEventWaits.workId, event.workId) : undefined,
+    or(isNull(workEventWaits.resourceId), event.resourceId && event.resourceType
+      ? and(eq(workEventWaits.resourceId, event.resourceId), eq(workEventWaits.resourceType, event.resourceType))
+      : undefined),
+  ));
+  const matches = (await read(candidateScope)).filter(wait => matchesWait(event, wait));
+  // The original ordering has no final tie-breaker. Let the canonical search
+  // retain custody of ordering when the indexed search can encounter a tie.
+  if (candidateScope && matches.some((wait, index) => index > 0 && +matches[index - 1]!.createdAt === +wait.createdAt)) {
+    return (await read()).filter(wait => matchesWait(event, wait));
+  }
+  return matches;
+}
+
+async function firstMatchingEventTx(db: Db, wait: WaitRow, ...criteria: Array<SQL | undefined>): Promise<EventRow | undefined> {
+  const read = (candidateScope?: SQL) => db.select(eventFields).from(integrationEvents).where(and(
+    eq(integrationEvents.tenantId, wait.tenantId),
+    eq(integrationEvents.eventType, wait.expectedEventType),
+    ne(integrationEvents.status, "ignored"),
+    ...criteria,
+    candidateScope,
+  )).orderBy(asc(integrationEvents.occurredAt), asc(integrationEvents.receivedAt));
+  const documentScope = wait.expectedEventType === DOCUMENT_SOURCE_REVISION_EVENT && wait.resourceType === "document"
+    && wait.resourceId && wait.applicationRef
+    ? and(documentEventOwner, eq(integrationEvents.resourceId, wait.resourceId), eq(integrationEvents.applicationRef, wait.applicationRef))
+    : undefined;
+  const actionScope = wait.expectedEventType === ACTION_STATE_EVENT && wait.domainActionId
+    ? and(actionEventScope, eq(integrationEvents.domainActionId, wait.domainActionId),
+      gte(integrationEvents.occurredAt, wait.earliestAt))
+    : undefined;
+  const resourceScope = wait.expectedEventType === ACTION_STATE_EVENT && wait.resourceId && wait.resourceType
+    ? and(eq(integrationEvents.resourceId, wait.resourceId), eq(integrationEvents.resourceType, wait.resourceType),
+      or(isNull(integrationEvents.workId), eq(integrationEvents.workId, wait.workId)))
+    : undefined;
+  const candidateScope = documentScope ?? and(actionScope, resourceScope);
+  const candidates = await read(candidateScope);
+  const index = candidates.findIndex(event => matchesWait(event, wait));
+  if (index < 0) return undefined;
+  const first = candidates[index]!;
+  if (candidateScope && candidates.slice(index + 1).some(event => +event.occurredAt === +first.occurredAt
+    && +event.receivedAt === +first.receivedAt && matchesWait(event, wait))) {
+    return (await read()).find(event => matchesWait(event, wait));
+  }
+  return first;
+}
+
+function firstEligibleEvidenceTx(db: Db, stored: WaitRow) {
+  const peResource = pePrerequisiteResource(stored.expectedEventType);
+  return firstMatchingEventTx(db, stored,
+    gte(integrationEvents.occurredAt, stored.earliestAt),
+    lte(integrationEvents.occurredAt, stored.deadlineAt ?? new Date("9999-12-31T23:59:59.999Z")),
+    peResource ? eq(integrationEvents.resourceType, peResource) : undefined,
+    peResource && stored.resourceId ? eq(integrationEvents.resourceId, stored.resourceId) : undefined,
+    peResource ? eq(integrationEvents.source, PE_PREREQUISITE_SOURCE) : undefined,
+    peResource ? sql`NOT EXISTS (SELECT 1 FROM ${workWakeClaims} c JOIN ${workEventWaits} prior
+        ON prior.tenant_id=c.tenant_id AND prior.id=c.wait_id
+      WHERE c.tenant_id=${stored.tenantId} AND c.work_id=${stored.workId} AND c.integration_event_id=${integrationEvents.id}
+        AND prior.plan_node_id IS NOT DISTINCT FROM ${stored.planNodeId}::text)` : undefined,
+  );
+}
+
+/** A repair job is only a hint. Reacquire the registration locks and repeat
+ * the original canonical search. Neither a job id nor its payload can supply
+ * an outcome, reset the deadline, grant authority or choose a winning event. */
+export async function recoverStandingWaitTx(db: Db, tenantId: string, waitId: string): Promise<string | null> {
+  await lockTenantWorkEventFabricTx(db, tenantId);
+  const [wait] = await db.select().from(workEventWaits).where(and(
+    eq(workEventWaits.tenantId, tenantId), eq(workEventWaits.id, waitId), eq(workEventWaits.status, "waiting"),
+  )).limit(1);
+  if (!wait) return null;
+  const winner = await firstEligibleEvidenceTx(db, wait);
+  if (!winner) return null;
+  const wake = await claimWaitWakeTx(db, wait, winner, "event");
+  if (!wake) return null;
+  await db.update(integrationEvents).set({
+    status: "matched", matchedAt: winner.matchedAt ?? new Date(), processedAt: new Date(),
+  }).where(and(eq(integrationEvents.tenantId, tenantId), eq(integrationEvents.id, winner.id)));
+  return wake.wakeClaimId;
 }
 
 /** Caller already verified provider authenticity and deterministically resolved the
@@ -323,8 +457,8 @@ export async function ingestIntegrationEventTx(db: Db, input: IntegrationEventIn
     contentTreatment: "untrusted_evidence",
     instructionEligible: false,
     status: "received",
-  }).onConflictDoNothing({ target: [integrationEvents.tenantId, integrationEvents.source, integrationEvents.sourceEventId] }).returning();
-  const [event] = inserted ? [inserted] : await db.select().from(integrationEvents).where(and(
+  }).onConflictDoNothing({ target: [integrationEvents.tenantId, integrationEvents.source, integrationEvents.sourceEventId] }).returning(eventFields);
+  const [event] = inserted ? [inserted] : await db.select(eventFields).from(integrationEvents).where(and(
     eq(integrationEvents.tenantId, input.tenantId),
     eq(integrationEvents.source, input.source.slice(0, 120)),
     eq(integrationEvents.sourceEventId, input.sourceEventId.slice(0, 500)),
@@ -332,7 +466,7 @@ export async function ingestIntegrationEventTx(db: Db, input: IntegrationEventIn
   if (!event) throw new Error("Canonical integration event replay claim disappeared");
   // Owner commits and exact wait registration each check the other side under
   // the fabric lock. Replaying the same immutable owner version adds no wake.
-  if (!inserted && pePrerequisiteResource(event.eventType)) {
+  if (!inserted && (event.status === "ignored" || pePrerequisiteResource(event.eventType))) {
     return { eventId: event.id, duplicate: true, matchedWaitIds: [], wakeClaimIds: [] };
   }
   const matches = await matchingWaitsForEventTx(db, event);
@@ -373,8 +507,7 @@ export async function createWorkEventWaitTx(db: Db, input: CreateWorkEventWaitIn
       eq(workPlanRevisions.id, input.planRevisionId),
     )).limit(1) : [];
   const earliestAt = input.earliestAt ?? plan?.createdAt ?? new Date();
-  if (deadlineAt && deadlineAt < earliestAt) throw new Error("Durable event wait deadline precedes its earliest event time");
-  const [wait] = await db.insert(workEventWaits).values({
+  const identity = {
     tenantId: input.tenantId,
     workId: input.workId,
     objectiveLoopId: input.objectiveLoopId,
@@ -397,18 +530,28 @@ export async function createWorkEventWaitTx(db: Db, input: CreateWorkEventWaitIn
     providerMessageId: input.waitFor.providerMessageId?.slice(0, 500) ?? null,
     applicationRef: input.waitFor.applicationRef?.slice(0, 500) ?? null,
     correlationId: input.waitFor.correlationId?.slice(0, 500) ?? null,
+  };
+  // A restarted worker may be past the original deadline. Never insert an
+  // invalid interval, but still let a retry recover its durable registration.
+  const invalidInterval = deadlineAt && deadlineAt < earliestAt;
+  const [wait] = invalidInterval ? [] : await db.insert(workEventWaits).values({
+    ...identity,
     conditionSummary: input.conditionSummary.slice(0, 2000),
     continuationPolicy: { mode: "reinspect_current_state", maxDecisions: 1 },
     earliestAt,
     deadlineAt,
   }).onConflictDoNothing({ target: workEventWaits.objectiveStepId }).returning();
   const [stored] = wait ? [wait] : await db.select().from(workEventWaits).where(and(eq(workEventWaits.tenantId, input.tenantId), eq(workEventWaits.objectiveStepId, input.objectiveStepId))).limit(1);
+  if (!stored && invalidInterval) throw new Error("Durable event wait deadline precedes its earliest event time");
   if (!stored) throw new Error("Unable to persist durable event wait");
+  if (!wait && (Object.keys(identity) as (keyof typeof identity)[]).some(key => stored[key] !== identity[key])) {
+    throw new Error("Durable event wait identity changed on retry");
+  }
   if (stored.deadlineAt && stored.status === "waiting") {
     await db.insert(jobs).values({
       tenantId: input.tenantId,
       type: "process_work_event_wait_deadline",
-      payload: { tenantId: input.tenantId, waitId: stored.id, _correlationId: input.workId },
+      payload: { tenantId: input.tenantId, waitId: stored.id, _correlationId: stored.workId },
       runAt: new Date(stored.deadlineAt.getTime() + WORK_EVENT_WAIT_SETTLEMENT_MS),
       idempotencyKey: `work-event-wait:${stored.id}:deadline`,
       lane: "interactive",
@@ -417,21 +560,7 @@ export async function createWorkEventWaitTx(db: Db, input: CreateWorkEventWaitIn
     }).onConflictDoNothing({ target: jobs.idempotencyKey });
   }
   if (stored.status !== "waiting") return { wait: stored, wakeClaimId: null };
-  const existingEvents = await db.select().from(integrationEvents).where(and(
-    eq(integrationEvents.tenantId, input.tenantId),
-    eq(integrationEvents.eventType, stored.expectedEventType),
-    ne(integrationEvents.status, "ignored"),
-    gte(integrationEvents.occurredAt, earliestAt),
-    lte(integrationEvents.occurredAt, deadlineAt ?? new Date("9999-12-31T23:59:59.999Z")),
-    peResource ? eq(integrationEvents.resourceType, peResource) : undefined,
-    peResource && stored.resourceId ? eq(integrationEvents.resourceId, stored.resourceId) : undefined,
-    peResource ? eq(integrationEvents.source, PE_PREREQUISITE_SOURCE) : undefined,
-    peResource ? sql`NOT EXISTS (SELECT 1 FROM ${workWakeClaims} c JOIN ${workEventWaits} prior
-        ON prior.tenant_id=c.tenant_id AND prior.id=c.wait_id
-      WHERE c.tenant_id=${stored.tenantId} AND c.work_id=${stored.workId} AND c.integration_event_id=${integrationEvents.id}
-        AND prior.plan_node_id IS NOT DISTINCT FROM ${stored.planNodeId}::text)` : undefined,
-  )).orderBy(asc(integrationEvents.occurredAt), asc(integrationEvents.receivedAt));
-  const existing = existingEvents.find((event) => integrationEventMatchesWait(event, stored));
+  const existing = await firstEligibleEvidenceTx(db, stored);
   if (!existing) return { wait: stored, wakeClaimId: null };
   const wake = await claimWaitWakeTx(db, stored, existing, "event");
   if (wake) await db.update(integrationEvents).set({ status: "matched", matchedAt: new Date(), processedAt: new Date() }).where(eq(integrationEvents.id, existing.id));
@@ -447,13 +576,7 @@ export async function processWorkEventWaitDeadlineTx(db: Db, tenantId: string, w
   const [wait] = await db.select().from(workEventWaits).where(and(eq(workEventWaits.tenantId, tenantId), eq(workEventWaits.id, waitId))).limit(1);
   if (!wait || wait.status !== "waiting") return { outcome: "terminal" };
   if (!wait.deadlineAt || wait.deadlineAt.getTime() + WORK_EVENT_WAIT_SETTLEMENT_MS > now.getTime()) return { outcome: "not_due" };
-  const candidates = await db.select().from(integrationEvents).where(and(
-    eq(integrationEvents.tenantId, tenantId),
-    eq(integrationEvents.eventType, wait.expectedEventType),
-    ne(integrationEvents.status, "ignored"),
-    lte(integrationEvents.occurredAt, wait.deadlineAt),
-  )).orderBy(asc(integrationEvents.occurredAt), asc(integrationEvents.receivedAt));
-  const winner = candidates.find((event) => integrationEventMatchesWait(event, wait));
+  const winner = await firstEligibleEvidenceTx(db, wait);
   if (winner) {
     const wake = await claimWaitWakeTx(db, wait, winner, "event");
     if (wake) await db.update(integrationEvents).set({ status: "matched", matchedAt: new Date(), processedAt: new Date() }).where(eq(integrationEvents.id, winner.id));
@@ -476,8 +599,8 @@ export async function processWorkEventWaitDeadlineTx(db: Db, tenantId: string, w
     contentTreatment: "untrusted_evidence",
     instructionEligible: false,
     status: "received",
-  }).onConflictDoNothing({ target: [integrationEvents.tenantId, integrationEvents.source, integrationEvents.sourceEventId] }).returning();
-  const [deadlineEvent] = created ? [created] : await db.select().from(integrationEvents).where(and(eq(integrationEvents.tenantId, tenantId), eq(integrationEvents.source, "deadline"), eq(integrationEvents.sourceEventId, sourceEventId))).limit(1);
+  }).onConflictDoNothing({ target: [integrationEvents.tenantId, integrationEvents.source, integrationEvents.sourceEventId] }).returning(eventFields);
+  const [deadlineEvent] = created ? [created] : await db.select(eventFields).from(integrationEvents).where(and(eq(integrationEvents.tenantId, tenantId), eq(integrationEvents.source, "deadline"), eq(integrationEvents.sourceEventId, sourceEventId))).limit(1);
   if (!deadlineEvent) throw new Error("Deadline event replay claim disappeared");
   const wake = await claimWaitWakeTx(db, wait, deadlineEvent, "deadline");
   if (wake) await db.update(integrationEvents).set({ status: "matched", matchedAt: new Date(), processedAt: new Date() }).where(eq(integrationEvents.id, deadlineEvent.id));

@@ -106,10 +106,16 @@ jobs:
           node-version: 22.22.3
       - name: Verify actual SHA and exact committed marker or verified absence
         id: select
+        env:
+          REQUIRED_PROFILE: ${{ vars.FINNOR_REQUIRED_PHASE_W_PROFILE }}
         timeout-minutes: 1
         run: |
           set -euo pipefail
           selection="$(node scripts/release/select-phase-w-release-profile.mjs --source "$GITHUB_WORKSPACE" --sha "$GITHUB_SHA")"
+          if [[ -n "$REQUIRED_PROFILE" ]]; then
+            test "$REQUIRED_PROFILE" = PHASE_W_FULL_PRD
+            grep -Fxq 'release_profile=PHASE_W_FULL_PRD' <<< "$selection"
+          fi
           printf '%s\n' "$selection" >> "$GITHUB_OUTPUT"
           printf 'Committed release profile selection:\n```\n%s\n```\n' "$selection" >> "$GITHUB_STEP_SUMMARY"
 
@@ -120,15 +126,27 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Verify the installed evidence against independent release configuration
+        env:
+          CANDIDATE_SHA: ${{ needs.release-profile.outputs.source_sha }}
+          PHASE_W_TRUST: ${{ vars.FINNOR_PHASE_W_TRUST }}
+          PHASE_W_EVIDENCE: ${{ vars.FINNOR_PHASE_W_EVIDENCE }}
+        run: node scripts/release/phase-w-installed-evidence.mjs
       - name: Refuse unqualified all-five installed and remaining full-PRD claims
+        if: ${{ always() }}
         id: hold
         env:
           CANDIDATE_SHA: ${{ needs.release-profile.outputs.source_sha }}
         run: |
           set -euo pipefail
           test "$CANDIDATE_SHA" = "$GITHUB_SHA"
-          printf 'PHASE_W_RELEASE_BLOCKED for %s: genuine all-five installed qualification and remaining mandatory field, comparison and economic evidence are absent. NativeControlledDEV or W3-only cold cannot authorize this release.\n' "$CANDIDATE_SHA" >> "$GITHUB_STEP_SUMMARY"
-          printf '::error::PHASE_W_RELEASE_BLOCKED: missing genuine all-five installed and remaining full-PRD qualification.\n'
+          printf 'PHASE_W_RELEASE_BLOCKED for %s: independent admission of all-five originals and mandatory field, comparison and economic evidence remains required. NativeControlledDEV or W3-only cold cannot authorize this release.\n' "$CANDIDATE_SHA" >> "$GITHUB_STEP_SUMMARY"
+          printf '::error::PHASE_W_RELEASE_BLOCKED: installed attestations alone do not authorize full-PRD release.\n'
           exit 1
 
   source-release-gate:

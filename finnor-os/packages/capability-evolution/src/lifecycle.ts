@@ -7,6 +7,8 @@ import { ExecutionLineageSchema, verifyCapabilityEffectReconciliation, verifyCap
 import { CanaryPlanSchema, CanaryLeaseSchema, verifyNativeCanaryPlan, verifyNativeCanaryUse, verifyNativeCanaryUncertainOutcome, assertNativeCanaryCapacity, type NativeCanaryPlan, type NativeCanaryUse } from './canary';
 import { createPublicKey, verify } from 'node:crypto';
 import { z } from 'zod';
+import { UpgradeFrontierPolicySchema, AddCutSchema, assertCut, validateFrontierPolicy, assertFrontierHandoff,
+    assertMatchedFrontier, corpusDigest, readRetainedCut, readChoiceChecks, type RetainedCut } from './upgrade-frontier';
 import type { CanonicalAllocationProblem } from '@finnor/shared-types';
 import { verifyAllocationCertificateAsync } from '../../epistemic-runtime/src/allocation-verifier';
 import { allocationSourcesCurrent } from '../../epistemic-runtime/src/allocation-producer';
@@ -32,6 +34,7 @@ const PolicySchema = z.object({ schema: z.literal('finnor.s8.lifecycle-policy.v1
 // allocation RevisionBodySchema and parseRevision remain unchanged at 128 pins.
 const LifecyclePolicySchema=PolicySchema.extend({
     sourcePins:PolicySchema.shape.sourcePins.max(256),
+    upgradeFrontier:UpgradeFrontierPolicySchema.optional(),
     applicationSemantics:ApplicationPortConfigurationSchema.optional(),
     specialistAnalysis:specialistPortConfigurationSchema.optional(),
     institutionCompiler:z.object({
@@ -89,6 +92,7 @@ export class CapabilityEvolution {
     private specialistAnalysis: WorkforceSpecialistCapabilityPort|null=null;
     private specialistReplay: JournalEntry[]=[];
     private states = new Map<string, RevisionState>();
+    private readonly retainedCuts: RetainedCut[];
     private active: string | null = null;
     private generation = 0;
     private uses = new Map<string, any>();
@@ -108,6 +112,8 @@ export class CapabilityEvolution {
     private constructor(readonly policy: Policy, private journal: CapabilityJournal,boundary:CanonicalS8JournalBoundary|null,
         private readonly checkpointReader:ReturnType<typeof createOwnerTransportReferenceReader>) {
         this.canonicalBoundary=boundary;
+        if (policy.upgradeFrontier) validateFrontierPolicy(policy.upgradeFrontier);
+        this.retainedCuts = [...(policy.upgradeFrontier?.initialCuts ?? [])];
         this.interfaces = new InterfaceCapabilityPort(policy);
         this.applications = new ApplicationCapabilityPort(policy);
         this.applicationSemantics = new ApplicationSemanticsCapabilityPort(policy);
@@ -124,6 +130,11 @@ export class CapabilityEvolution {
     static async open(path: string, root: string,enrollmentOnly=false) {
         const cfg = JSON.parse((await privateFile(path)).toString()) as Config;
         const policy = LifecyclePolicySchema.parse(cfg.signedPolicy.body);
+        // The presently deployed S6 protected event contract has no registered
+        // RETAIN_FRONTIER_CUT event. Do not append a local entry and then find
+        // out while publishing its protected checkpoint (including at restart).
+        if (policy.upgradeFrontier && (policy.domain !== 'DISPOSABLE_TEST_AUTHORITY' || policy.protectedEvents))
+            fault('S8_PROTECTED_UPGRADE_FRONTIER_UNQUALIFIED',503);
         if (policy.domain === 'REVIEWED_PROTECTED_DOMAIN' && !policy.protectedEvents)
             fault('S8_PROTECTED_EVENT_CONTRACT_REQUIRED', 503);
         if(policy.specialistAnalysis&&(policy.domain!=='REVIEWED_PROTECTED_DOMAIN'||!policy.protectedEvents))
@@ -347,6 +358,31 @@ export class CapabilityEvolution {
             fault('S8_ACTIVATION_EXCEEDS_METHOD_ADMISSION');
         await verifyCapabilityMethod({ revision: s.revision, evaluationRef: makeRef('capability-evaluation', s.evaluation), admissionRef: makeRef('capability-admission', s.admission), methodAdmission: activation.methodAdmission, protectionDomain: this.policy.domain });
     }
+    private frontierScope() {
+        const {tenantId, principalId, rightsRef, domain} = this.policy;
+        return {tenantId, principalId, rightsRef, domain};
+    }
+    private checkRegisteredFrontier(p:EvaluationProtocol, s:RevisionState) {
+        if (this.policy.upgradeFrontier) {
+            assertMatchedFrontier(p, this.retainedCuts, this.generation, this.active ? this.states.get(this.active)?.revision : undefined, s.revision);
+        } else if (p.upgradeFrontier) fault('S8_FRONTIER_NOT_CONFIGURED');
+    }
+    private frontierRegistration(input:unknown) {
+        const p=this.policy.upgradeFrontier;
+        if (!p) fault('S8_FRONTIER_NOT_CONFIGURED');
+        const body=AddCutSchema.parse(input);
+        this.scope(body);
+        if(body.rightsRef!==this.policy.rightsRef || body.expectedCorpus!==corpusDigest(this.retainedCuts))
+            fault('S8_FRONTIER_CUT_CONFLICT');
+        assertCut(p, this.retainedCuts, body.cut);
+        return body;
+    }
+    private async checkFrontierProofs() {
+        const verified=[];
+        for (const c of this.retainedCuts) verified.push(await readRetainedCut(this.frontierScope(), c));
+        return {schema:'finnor.s8.retained-upgrade-readback.v1', corpusDigest:corpusDigest(this.retainedCuts), verified,
+            qualification:'EXACT_HISTORICAL_REPRESENTATION_RECEIPT_AND_OWNER_READBACK_ONLY_NO_NEW_EFFECT_AUTHORITY'};
+    }
     private campaignDefinition(p: EvaluationProtocol) { return digest({ domain: p.domain, strata: p.strata, priorDomains: p.priorDomains, oracle: p.oracle, horizon: p.horizon, scoringAssetsDigest: p.scoringAssetsDigest, harnessDigest: p.harnessDigest, baselines: p.baselines, materialGain: p.materialGain, scoreRange: p.scoreRange, confidence: p.confidence, maxSubmissions: p.maxSubmissions, maxWaves: p.maxWaves, minIndependentGroups: p.minIndependentGroups, floors: p.floors, feedback: p.feedback, costAllocation: p.costAllocation }); }
     private async commitReference(kind: string, content: any) {
         return this.commitNamedReference(makeRef(kind, content), content);
@@ -524,6 +560,12 @@ export class CapabilityEvolution {
         return row;
     }
     private replay(entry: JournalEntry) {
+        if (entry.operation === 'RETAIN_FRONTIER_CUT') {
+            const b=this.frontierRegistration(entry.body.body);
+            this.retainedCuts.push(b.cut);
+            if(entry.result.corpusDigest !== corpusDigest(this.retainedCuts)) fault('S8_FRONTIER_REPLAY_MISMATCH',503);
+            return;
+        }
         if(entry.operation.startsWith('SPECIALIST_')){
             this.specialistReplay.push(entry);this.specialistAnalysis?.replay(entry);return;
         }
@@ -765,7 +807,7 @@ export class CapabilityEvolution {
         }
         const roles:Record<string,Actor['roles'][number]>={READ:'READER',PROPOSE:'PROPOSER',
             ATTEMPT:'PROPOSER',RUN_SEARCH:'PROPOSER',REGISTER:'EVALUATOR',EVALUATE:'EVALUATOR',
-            ADMIT:'EVALUATOR',ACTIVATE:'PROMOTER',REVOKE:'PROMOTER',HANDOFF:'PROMOTER',
+            ADMIT:'EVALUATOR',RETAIN_FRONTIER_CUT:'EVALUATOR',ACTIVATE:'PROMOTER',REVOKE:'PROMOTER',HANDOFF:'PROMOTER',
             USE:'CONSUMER',RECHECK:'CONSUMER',RECONCILE:'CONSUMER'};
         if(!Object.hasOwn(roles,op))fault('S8_OPERATION_UNSUPPORTED',404);
         this.role(a,roles[op]!);
@@ -813,10 +855,14 @@ export class CapabilityEvolution {
                 z.object({revisionRef:RefSchema,allocationRef:RefSchema,problemRef:RefSchema,
                     reservedCost:z.number().finite().min(0)}).strict().parse(b);
                 fault('S8_PROTECTED_SEARCH_ALLOCATION_UNAVAILABLE',503);
+            case 'RETAIN_FRONTIER_CUT':{
+                envelope(); this.frontierRegistration(b.body); return;
+            }
             case 'REGISTER':{
                 const p=ProtocolSchema.parse(b?.body);envelope();this.scope(p);
                 const s=this.state(p.revisionRef),prior=[...this.states.values()]
                     .filter(v=>v.revision.episodeId===s.revision.episodeId).flatMap(v=>[...v.protocols.values()]);
+                this.checkRegisteredFrontier(p,s);
                 if(prior.length>=p.maxSubmissions*p.maxWaves||prior.some(v=>this.campaignDefinition(v)!==this.campaignDefinition(p)))
                     fault('S8_CAMPAIGN_MULTIPLICITY_OR_DEFINITION_CHANGED');
                 if(digest([...p.strata].sort())!==digest([...s.revision.domain.strata].sort()))
@@ -876,6 +922,11 @@ export class CapabilityEvolution {
                     maxUses:z.number().int().min(1),validUntil:Instant,evidenceRefs:z.array(RefSchema).max(256),
                     methodAdmission:AllocationMethodAdmissionSchema.optional(),canaryPlan:CanaryPlanSchema.optional()}).strict().parse(b.body);
                 const s=this.state(act.revisionRef);this.current(s);
+                if(this.policy.upgradeFrontier){
+                    const ev=s.evaluation, p=ev&&s.protocols.get(ev.protocolRef.id);
+                    if(!ev||!p||!sameRef(makeRef('evaluation-protocol',p),ev.protocolRef)) fault('S8_FRONTIER_REGISTERED_LEDGER_REQUIRED');
+                    this.checkRegisteredFrontier(p,s);
+                }
                 if(act.expectedGeneration!==this.generation
                     ||!sameRef(act.predecessorRef,this.active?this.states.get(this.active)!.revision.ref:null)
                     ||act.maxDecisionLoss>s.revision.envelope.maxDecisionLoss||act.maxCost>s.revision.envelope.maxCost
@@ -893,9 +944,11 @@ export class CapabilityEvolution {
             case 'REVOKE':{
                 envelope();
                 const body=z.object({revisionRef:RefSchema,expectedGeneration:z.number().int().min(0),
-                    predecessorRef:RefSchema.nullable(),reason:Text}).strict().parse(b.body);
+                    predecessorRef:RefSchema.nullable(),ifActive:z.literal(true).optional(),ifCorpusDigest:hex.optional(),reason:Text}).strict().parse(b.body);
+                if(body.ifActive && this.active!==body.revisionRef.id) fault('S8_FRONTIER_ACTIVE_REVISION_CHANGED');
+                if(body.ifCorpusDigest && (!this.policy.upgradeFrontier || body.ifCorpusDigest!==corpusDigest(this.retainedCuts))) fault('S8_FRONTIER_CUT_CONFLICT');
                 const s=this.state(body.revisionRef);
-                if(body.predecessorRef&&(sameRef(body.predecessorRef,body.revisionRef)||this.active!==body.revisionRef.id
+                if(body.predecessorRef&&(!sameRef(body.predecessorRef,s.activation?.predecessorRef ?? null)||sameRef(body.predecessorRef,body.revisionRef)||this.active!==body.revisionRef.id
                     ||!s.revision.parents.some(parent=>sameRef(parent,body.predecessorRef))))
                     fault('S8_ROLLBACK_PREDECESSOR_LINEAGE_INVALID');
                 if(body.expectedGeneration!==this.generation||s.state==='REVOKED')fault('S8_REVOKE_GENERATION_CONFLICT');
@@ -918,6 +971,9 @@ export class CapabilityEvolution {
                     ||request.successorPolicyDigest!==CapabilityEvolution.handoffTargetDigest(request.successorPolicy))
                     fault('S8_HANDOFF_GENERATION_OR_TARGET_INVALID');
                 const successor=LifecyclePolicySchema.parse(request.successorPolicy);
+                if(successor.upgradeFrontier && (successor.domain!=='DISPOSABLE_TEST_AUTHORITY'||successor.protectedEvents))
+                    fault('S8_PROTECTED_UPGRADE_FRONTIER_UNQUALIFIED',503);
+                assertFrontierHandoff(this.policy.upgradeFrontier, this.retainedCuts, successor.upgradeFrontier);
                 if(successor.responsibilityHandoff||successor.tenantId!==this.policy.tenantId
                     ||successor.principalId!==this.policy.principalId||successor.rightsRef!==this.policy.rightsRef
                     ||successor.domain!==this.policy.domain||successor.maxTotalCost<this.totalCost
@@ -1206,7 +1262,7 @@ export class CapabilityEvolution {
                     if (page.atSequence !== undefined && page.atSequence !== sequence)
                         fault('S8_READ_SNAPSHOT_CHANGED');
                     const take = <T>(items: T[]) => items.slice(page.offset, page.offset + page.limit), count = Math.max(this.states.size, this.attempts.length, this.uses.size, this.journal.entries.length), nextOffset = page.offset + page.limit < count ? page.offset + page.limit : null;
-                    return { ...(this.applicationSemantics.hasHistory() ? { applications: this.applicationSemantics.snapshot(page.offset, page.limit) } : {}), ...(this.handedOff || this.inheritedHandoff ? { responsibilityContinuity: { transferred: this.handedOff, inheritedHandoff: this.inheritedHandoff, actionableActivationTransferred: false } } : {}), active: this.active, generation: this.generation, revisions: take([...this.states.values()]).map(s => ({ ref: s.revision.ref, state: s.state, evaluation: s.evaluation, activation: s.activation })), attempts: take(this.attempts), uses: take([...this.uses.values()]), accounting: { totalCost: this.totalCost, totalLoss: this.totalLoss, useCount: this.useCount }, history: take(this.journal.entries).map(e => ({ sequence: e.sequence, operation: e.operation, requestId: e.requestId, digest: e.digest, knowledgeAt: e.knowledgeAt })), page: { offset: page.offset, limit: page.limit, sequence, nextOffset, complete: page.offset === 0 && nextOffset === null }, counts: { revisions: this.states.size, attempts: this.attempts.length, uses: this.uses.size, history: this.journal.entries.length }, protectedHistory: this.protectedEvents?.snapshot() ?? null, qualification: this.protectedEvents ? 'SIGNED_JOURNAL_AND_AUTHENTICATED_CONSECUTIVE_S6_EVENTS_NO_VALUE_OR_EFFECT_AUTHORITY' : 'ORDINARY_SIGNED_HISTORY_AND_S6_REFERENCE_COMMITMENTS_NO_PROTECTED_S8_EVENT_APPEND' };
+                    return { ...(this.policy.upgradeFrontier ? {upgradeFrontier: {corpusDigest:corpusDigest(this.retainedCuts), cutCount:this.retainedCuts.length}} : {}), ...(this.applicationSemantics.hasHistory() ? { applications: this.applicationSemantics.snapshot(page.offset, page.limit) } : {}), ...(this.handedOff || this.inheritedHandoff ? { responsibilityContinuity: { transferred: this.handedOff, inheritedHandoff: this.inheritedHandoff, actionableActivationTransferred: false } } : {}), active: this.active, generation: this.generation, revisions: take([...this.states.values()]).map(s => ({ ref: s.revision.ref, state: s.state, evaluation: s.evaluation, activation: s.activation })), attempts: take(this.attempts), uses: take([...this.uses.values()]), accounting: { totalCost: this.totalCost, totalLoss: this.totalLoss, useCount: this.useCount }, history: take(this.journal.entries).map(e => ({ sequence: e.sequence, operation: e.operation, requestId: e.requestId, digest: e.digest, knowledgeAt: e.knowledgeAt })), page: { offset: page.offset, limit: page.limit, sequence, nextOffset, complete: page.offset === 0 && nextOffset === null }, counts: { revisions: this.states.size, attempts: this.attempts.length, uses: this.uses.size, history: this.journal.entries.length }, protectedHistory: this.protectedEvents?.snapshot() ?? null, qualification: this.protectedEvents ? 'SIGNED_JOURNAL_AND_AUTHENTICATED_CONSECUTIVE_S6_EVENTS_NO_VALUE_OR_EFFECT_AUTHORITY' : 'ORDINARY_SIGNED_HISTORY_AND_S6_REFERENCE_COMMITMENTS_NO_PROTECTED_S8_EVENT_APPEND' };
                 }
                 case 'PROPOSE': {
                     this.role(a, 'PROPOSER');
@@ -1291,12 +1347,20 @@ export class CapabilityEvolution {
                     result = { attemptId: attempt.attemptId, completion: { status: error || !output?.complete ? 'FAILED' : 'SUCCEEDED', actualCost: null, error: error ?? (!output?.complete ? 'REGISTERED_SEARCH_EXHAUSTED' : null), outputDigest: output ? digest(output) : null, modelComputeRef: computeRef, finishedAt: compute.attempts[0]!.finishedAt }, result: output, computeRef, reservationRetained: true, automaticRetry: false, qualification: 'ACTUAL_NATIVE_CERTIFICATE_AND_BOUNDED_DISPOSABLE_COMPUTATION_NO_PROTECTED_LIVE_SEARCH_AUTHORITY' };
                     break;
                 }
+                case 'RETAIN_FRONTIER_CUT': {
+                    this.role(a, 'EVALUATOR'); assertSignature(b,this.policy.evaluatorKeys,a.principalId);
+                    const body=this.frontierRegistration(b.body);
+                    await readRetainedCut(this.frontierScope(), body.cut);
+                    result={...(await this.commitReference('retained-upgrade-cut', b)), corpusDigest:corpusDigest([...this.retainedCuts,body.cut]), executionAuthorityGranted:false};
+                    break;
+                }
                 case 'REGISTER': {
                     this.role(a, 'EVALUATOR');
                     const p = ProtocolSchema.parse(b.body);
                     assertSignature(b, this.policy.evaluatorKeys, a.principalId);
                     this.scope(p);
                     const s = this.state(p.revisionRef);
+                    this.checkRegisteredFrontier(p,s);
                     const priorCampaign = [...this.states.values()].filter(v => v.revision.episodeId === s.revision.episodeId).flatMap(v => [...v.protocols.values()]);
                     if (priorCampaign.length >= p.maxSubmissions * p.maxWaves || priorCampaign.some(v => this.campaignDefinition(v) !== this.campaignDefinition(p)))
                         fault('S8_CAMPAIGN_MULTIPLICITY_OR_DEFINITION_CHANGED');
@@ -1322,6 +1386,12 @@ export class CapabilityEvolution {
                     const attempts = this.attempts.filter(v => v.episodeId === s.revision.episodeId);
                     if (report.attemptsDigest !== digest(attempts) || report.failedCandidates < attempts.filter(v => ['FAILED', 'DISCARDED', 'UNKNOWN'].includes(v.status)).length)
                         fault('S8_SUPPRESSED_FAILED_SEARCH');
+                    if (this.policy.upgradeFrontier) {
+                        this.checkRegisteredFrontier(p,s);
+                        await readChoiceChecks(this.frontierScope(),this.retainedCuts,s.revision,
+                            this.active ? this.states.get(this.active)?.revision : undefined,
+                            report.protocolRef,report.retainedChoiceReceipts,report.disposition==='BENEFICIAL');
+                    } else if(report.retainedChoiceReceipts) fault('S8_FRONTIER_NOT_CONFIGURED');
                     if (report.disposition === 'BENEFICIAL') {
                         const resolved = new Map<string, [
                             number,
@@ -1387,17 +1457,35 @@ export class CapabilityEvolution {
                         fault('S8_ACTIVATION_PREDECESSOR_LINEAGE_INVALID');
                     await CapabilityEvolution.sources(s.revision.dependencies);
                     await this.protectedCurrent(makeRef('capability-admission', s.admission));
-                    result = { ...(await this.commitReference('capability-activation', b)), state: 'ACTIVATED', generation: this.generation + 1 };
+                    let matched;
+                    if(this.policy.upgradeFrontier) {
+                        const ev=s.evaluation, p=ev && s.protocols.get(ev.protocolRef.id);
+                        if(!ev || !p || !sameRef(makeRef('evaluation-protocol',p),ev.protocolRef)) fault('S8_FRONTIER_REGISTERED_LEDGER_REQUIRED');
+                        this.checkRegisteredFrontier(p,s);
+                        const retained=await this.checkFrontierProofs();
+                        const choices=await readChoiceChecks(this.frontierScope(),this.retainedCuts,s.revision,
+                            this.active ? this.states.get(this.active)?.revision : undefined,ev.protocolRef,ev.retainedChoiceReceipts,true);
+                        assertSignature(b,this.policy.promotionKeys,a.principalId); this.current(s);
+                        if(Date.now() >= Date.parse(activation.validUntil)) fault('S8_ACTIVATION_ENVELOPE_OR_EVIDENCE_INVALID');
+                        matched={scope:'RETAINED_OWNER_COMPATIBILITY_AND_REGISTERED_S8_DOMAIN_ONLY',
+                            candidateRef:s.revision.ref, predecessorRef:activation.predecessorRef, protocolRef:ev.protocolRef,
+                            evaluationRef:makeRef('capability-evaluation',ev), admissionRef:makeRef('capability-admission',s.admission),
+                            resultsCommitment:ev.resultsCommitment, gain:ev.gain, qualification:ev.qualification, retained, choices};
+                    }
+                    result = { ...(matched ? {matched} : {}), ...(await this.commitReference('capability-activation', b)), state: 'ACTIVATED', generation: this.generation + 1 };
                     break;
                 }
                 case 'REVOKE': {
                     this.role(a, 'PROMOTER');
                     assertSignature(b, this.policy.promotionKeys, a.principalId);
-                    const body = z.object({ revisionRef: RefSchema, expectedGeneration: z.number().int().min(0), predecessorRef: RefSchema.nullable(), reason: Text }).strict().parse(b.body), s = this.state(body.revisionRef);
-                    if (body.predecessorRef && (sameRef(body.predecessorRef, body.revisionRef) || this.active !== body.revisionRef.id || !s.revision.parents.some(parent => sameRef(parent, body.predecessorRef))))
+                    const body = z.object({ revisionRef: RefSchema, expectedGeneration: z.number().int().min(0), predecessorRef: RefSchema.nullable(), ifActive:z.literal(true).optional(), ifCorpusDigest:z.string().regex(/^[a-f0-9]{64}$/).optional(), reason: Text }).strict().parse(b.body), s = this.state(body.revisionRef);
+                    if(body.ifActive && this.active!==body.revisionRef.id) fault('S8_FRONTIER_ACTIVE_REVISION_CHANGED');
+                    if(body.ifCorpusDigest && (!this.policy.upgradeFrontier || body.ifCorpusDigest!==corpusDigest(this.retainedCuts))) fault('S8_FRONTIER_CUT_CONFLICT');
+                    if (body.predecessorRef && (!sameRef(body.predecessorRef,s.activation?.predecessorRef ?? null) || sameRef(body.predecessorRef, body.revisionRef) || this.active !== body.revisionRef.id || !s.revision.parents.some(parent => sameRef(parent, body.predecessorRef))))
                         fault('S8_ROLLBACK_PREDECESSOR_LINEAGE_INVALID');
                     if (body.expectedGeneration !== this.generation || s.state === 'REVOKED')
                         fault('S8_REVOKE_GENERATION_CONFLICT');
+                    let retained;
                     if (body.predecessorRef) {
                         const previous = this.state(body.predecessorRef);
                         this.current(previous);
@@ -1408,8 +1496,20 @@ export class CapabilityEvolution {
                         await this.currentExperience(previous.revision);
                         await this.currentMethod(previous);
                         await this.currentCanary(previous);
+                        if (this.policy.upgradeFrontier) {
+                            retained=await this.checkFrontierProofs();
+                            // The revoked revision's matched ledger is the independent
+                            // readback of this exact immediate predecessor as a fallback.
+                            // A new untested behavioral cut cannot be silently skipped.
+                            const ev=s.evaluation;
+                            if(!ev)fault('S8_FRONTIER_REGISTERED_LEDGER_REQUIRED');
+                            await readChoiceChecks(this.frontierScope(),this.retainedCuts,s.revision,
+                                previous.revision,ev.protocolRef,ev.retainedChoiceReceipts,true);
+                            this.current(previous); assertSignature(b,this.policy.promotionKeys,a.principalId);
+                            if(Date.now() >= Date.parse(previous.activation.validUntil)) fault('S8_UNQUALIFIED_ROLLBACK_PREDECESSOR');
+                        }
                     }
-                    result = { ...(await this.commitReference('capability-revocation', b)), state: 'REVOKED', generation: this.generation + 1, restored: body.predecessorRef, unresolvedUsesPreserved: [...this.uses.values()].filter(u => u.status !== 'RECONCILED').length };
+                    result = { ...(retained ? {retained} : {}), ...(await this.commitReference('capability-revocation', b)), state: 'REVOKED', generation: this.generation + 1, restored: body.predecessorRef, unresolvedUsesPreserved: [...this.uses.values()].filter(u => u.status !== 'RECONCILED').length };
                     break;
                 }
                 case 'USE': {
@@ -1455,6 +1555,9 @@ export class CapabilityEvolution {
                     const request = z.object({ runtimeHandoff: z.literal(true), expectedGeneration: z.number().int().min(0), successorPolicyDigest: z.string().regex(/^[a-f0-9]{64}$/), successorPolicy: z.unknown(), reason: Text }).strict().parse(b.body);
                     if (request.expectedGeneration !== this.generation || request.successorPolicyDigest === CapabilityEvolution.handoffTargetDigest(this.policy) || request.successorPolicyDigest !== CapabilityEvolution.handoffTargetDigest(request.successorPolicy)) fault('S8_HANDOFF_GENERATION_OR_TARGET_INVALID');
                     const successor = LifecyclePolicySchema.parse(request.successorPolicy);
+                    if(successor.upgradeFrontier && (successor.domain!=='DISPOSABLE_TEST_AUTHORITY'||successor.protectedEvents))
+                        fault('S8_PROTECTED_UPGRADE_FRONTIER_UNQUALIFIED',503);
+                    assertFrontierHandoff(this.policy.upgradeFrontier, this.retainedCuts, successor.upgradeFrontier);
                     if (successor.responsibilityHandoff || successor.tenantId !== this.policy.tenantId || successor.principalId !== this.policy.principalId || successor.rightsRef !== this.policy.rightsRef || successor.domain !== this.policy.domain
                         || successor.maxTotalCost < this.totalCost || successor.maxTotalLoss < this.totalLoss || successor.maxTotalUses < this.useCount || Date.parse(successor.validUntil) <= Date.now()) fault('S8_HANDOFF_SUCCESSOR_DOMAIN_OR_ENVELOPE');
                     const originalLeases = [...this.uses.keys()].map(id => this.importedLeases.get(id) ?? this.journal.entries.find(e => e.operation === 'USE' && e.result.lease.useId === id)?.result.lease);

@@ -1,14 +1,17 @@
 import { createHash } from "node:crypto";
 import { loadArtifactIRSnapshot } from "@finnor/artifacts";
 import { loadDocumentVersion } from "@finnor/data-platform";
-import { withTenantTransaction } from "@finnor/db";
+import { readableEmployeeWorkIds, withTenantTransaction, type Db } from "@finnor/db";
 import type { SemanticIR } from "@finnor/ooxml";
 import type { DocumentForecastSelection, FinancialDocumentReviewRoot, ReviewedFinancialDocuments } from "@finnor/shared-types";
+import type { PoolClient } from "pg";
 import { authorize, principal, unavailable } from "./owner-context";
 import { parseRegisteredFinancialDocument } from "./evidence-execution/documents-parser";
 import { exactBinary, exactCompare } from "./evidence-execution/exact";
 import { readPdfForecast } from "./evidence-execution/pdf-forecast";
 import type { PeMutationContext } from "./types";
+import { FinancialDocumentReviewReceiptSchema, FinancialSemanticsSchema } from "@finnor/shared-types";
+import { resolveFinancialQuestion, type CoverageReaders, type FinancialQuestion, type ReportedAmount } from "./financial-evidence";
 
 const MAX_DOCUMENTS = 6;
 const MAX_DOCUMENT_BYTES = 2_000_000;
@@ -26,9 +29,11 @@ interface CatalogEntry {
   currentVersionBound: boolean;
 }
 
-function currentDocumentCut(ctx: PeMutationContext, root: FinancialDocumentReviewRoot, includeBytes: boolean, committeeCaseId: string | null, forecastTitle?: string) {
+type ReviewSnapshot = { db: Db; client: PoolClient };
+
+function currentDocumentCut(ctx: PeMutationContext, root: FinancialDocumentReviewRoot, includeBytes: boolean, committeeCaseId: string | null, forecastTitle?: string, snapshot?: ReviewSnapshot) {
   const tenant = ctx.auth.tenantId;
-  return withTenantTransaction(tenant, { userId: principal(ctx), isolation: "repeatable read", readOnly: true }, async (db, client) => {
+  const read = async (db: Db, client: PoolClient) => {
     await authorize(ctx, root, committeeCaseId ? [{ type: "pe_ic_case", id: committeeCaseId }] : [], [], client);
     const company = root.entityType === "pe_deal"
       ? await client.query<{ id: string; name: string }>("SELECT target_organization_id::text AS id, name FROM finnor_os.pe_deals WHERE tenant_id=$1 AND id=$2", [tenant, root.entityId])
@@ -37,7 +42,7 @@ function currentDocumentCut(ctx: PeMutationContext, root: FinancialDocumentRevie
     if (!target) throw unavailable();
     const { id: companyId, name: scopeName } = target;
     const subject = { entityType: "external_organization", entityId: companyId } as const;
-    const catalog = (await client.query<CatalogEntry>(`
+    const entries = (await client.query<CatalogEntry & { knownAt: string | null }>(`
       WITH committee_documents AS (
         SELECT DISTINCT document_id
         FROM finnor_os.pe_document_links
@@ -55,6 +60,7 @@ function currentDocumentCut(ctx: PeMutationContext, root: FinancialDocumentRevie
               AND bound.document_id IN (SELECT document_id FROM committee_documents)))
       )
       SELECT document.id::text, document.title, version.id::text AS "versionId",
+        to_char(version.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "knownAt",
         version.format, version.origin, version.byte_sha256 AS sha256, version.size_bytes::int AS size,
         EXISTS(SELECT 1 FROM bindings WHERE document_id=document.id AND version_id=version.id) AS "currentVersionBound"
       FROM (SELECT document_id FROM bindings UNION SELECT document_id FROM committee_documents) linked
@@ -66,18 +72,20 @@ function currentDocumentCut(ctx: PeMutationContext, root: FinancialDocumentRevie
       WHERE document.archived_at IS NULL
       ORDER BY document.id LIMIT $5
     `, [tenant, root.entityType, root.entityId, companyId, MAX_DOCUMENTS + 1, committeeCaseId])).rows;
-    await authorize(ctx, subject, catalog.map(row => ({ type: "document", id: row.id })), [], client);
+    // Keep the original v1 membership digest and its field order stable.
+    const catalog = entries.map(({knownAt: _knownAt, ...row}) => row);
+    const rights = await authorize(ctx, subject, catalog.map(row => ({ type: "document", id: row.id })), [], client);
     const files: Array<{
-      id: string; title: string; versionId: string; sha256: string; format: "xlsx" | "pdf"; bytes: Buffer; ir?: SemanticIR;
+      id: string; title: string; versionId: string; sha256: string; format: "xlsx" | "pdf"; bytes: Buffer; ir?: SemanticIR; knownAt: string; supersedes: string | null;
     }> = [];
     const gaps = new Set<string>();
     let remainingBytes = MAX_TOTAL_BYTES;
     if (!catalog.length) gaps.add("No current financial source documents were found for this scope.");
     if (catalog.length > MAX_DOCUMENTS) gaps.add("The review could not inspect the full set of bound documents within its limit.");
-    if (!includeBytes) return { subject, scopeName, catalog, files, gaps };
-    for (const source of catalog.slice(0, MAX_DOCUMENTS)) {
+    if (!includeBytes) return { subject, scopeName, catalog, files, gaps, rights };
+    for (const source of entries.slice(0, MAX_DOCUMENTS)) {
       if (forecastTitle !== undefined && (source.title !== forecastTitle || source.format !== "pdf")) continue;
-      if (!source.versionId || !source.currentVersionBound) {
+      if (!source.versionId || !source.knownAt || !source.currentVersionBound) {
         gaps.add("Some bound documents have no current version linked to this scope.");
         continue;
       }
@@ -90,17 +98,21 @@ function currentDocumentCut(ctx: PeMutationContext, root: FinancialDocumentRevie
         continue;
       }
       const loaded = await loadDocumentVersion(db, tenant, source.id, source.versionId);
-      if (!loaded || loaded.bytes.length !== source.size) {
+      if (!loaded || loaded.bytes.length !== source.size || loaded.version.byte_sha256 !== source.sha256 ||
+        createHash("sha256").update(loaded.bytes).digest("hex") !== source.sha256) {
         gaps.add("Some current document bytes are unavailable.");
         continue;
       }
       remainingBytes -= source.size;
       const snapshot = forecastTitle === undefined ? null : await loadArtifactIRSnapshot(db, tenant, source.versionId);
       files.push({ id: source.id, title: source.title, versionId: source.versionId, sha256: source.sha256,
-        format: source.format, bytes: loaded.bytes, ...(snapshot ? { ir: snapshot.ir } : {}) });
+        format: source.format, bytes: loaded.bytes, knownAt: source.knownAt,
+        supersedes: loaded.version.parent_version_id, ...(snapshot ? { ir: snapshot.ir } : {}) });
     }
-    return { subject, scopeName, catalog, files, gaps };
-  });
+    return { subject, scopeName, catalog, files, gaps, rights };
+  };
+  return snapshot ? read(snapshot.db, snapshot.client)
+    : withTenantTransaction(tenant, { userId: principal(ctx), isolation: "repeatable read", readOnly: true }, read);
 }
 
 type Finding = ReviewedFinancialDocuments["findings"][number];
@@ -113,16 +125,23 @@ export async function reviewFinancialDocuments(
   signal?: AbortSignal,
   committeeCaseId: string | null = null,
   forecast?: DocumentForecastSelection,
+  snapshot?: ReviewSnapshot,
 ) {
   signal?.throwIfAborted();
-  const cut = await currentDocumentCut(ctx, root, true, committeeCaseId, forecast?.title);
+  const cut = await currentDocumentCut(ctx, root, true, committeeCaseId, forecast?.title, snapshot);
   const review = forecast ? reviewForecast(cut, forecast) : await reviewRegisteredFinancialTables(cut, signal);
   signal?.throwIfAborted();
-  const current = await currentDocumentCut(ctx, root, false, committeeCaseId);
+  const current = snapshot ? cut : await currentDocumentCut(ctx, root, false, committeeCaseId);
   const membership = JSON.stringify({ subject: cut.subject, catalog: cut.catalog });
   if (membership !== JSON.stringify({ subject: current.subject, catalog: current.catalog })) throw unavailable();
   const digest = createHash("sha256").update(membership).update(JSON.stringify(review)).digest("hex");
-  return { review, digest, scopeName: current.scopeName };
+  return { review, digest, scopeName: current.scopeName, ...(snapshot ? {
+    documents: cut.catalog.map(({ id, versionId, sha256 }) => ({ documentId: id, versionId, contentHash: sha256 })),
+    verifyAccess: async (current: PoolClient) => {
+      await authorize(ctx, root, committeeCaseId ? [{ type: "pe_ic_case", id: committeeCaseId }] : [], [], current);
+      await authorize(ctx, cut.subject, cut.catalog.map(row => ({ type: "document", id: row.id })), [], current);
+    },
+  } : {}) };
 }
 
 type DocumentCut = Awaited<ReturnType<typeof currentDocumentCut>>;
@@ -168,7 +187,7 @@ function reviewForecast(cut: DocumentCut, selection: DocumentForecastSelection):
   return review;
 }
 
-async function reviewRegisteredFinancialTables(cut: DocumentCut, signal?: AbortSignal): Promise<ReviewedFinancialDocuments> {
+async function reviewRegisteredFinancialTables(cut: DocumentCut, signal?: AbortSignal, reported?: ReportedAmount[]): Promise<ReviewedFinancialDocuments> {
   const groups = new Map<string, { key: ComparisonKey; assertions: SourceAssertion[] }>();
   let documentsReviewed = 0;
   for (const file of cut.files) {
@@ -195,7 +214,9 @@ async function reviewRegisteredFinancialTables(cut: DocumentCut, signal?: AbortS
       const anchor = witness?.anchor;
       const location = anchor?.sheet && anchor.cell ? { sheet: anchor.sheet, cell: anchor.cell }
         : anchor?.page && anchor.quote ? { page: anchor.page, quote: anchor.quote } : null;
-      if (!location) throw new Error("Financial source anchor unavailable");
+      if (!location || !witness || witness.contentDigest !== file.sha256 || witness.version !== file.versionId ||
+        witness.recordId !== file.id) throw new Error("Financial source anchor unavailable");
+      reported?.push({ metric: row.metricKey.trim(), value: row.value, witness, knownAt: file.knownAt, supersedes: file.supersedes });
       const { periodStart, periodEnd, currencyCode, unit, frequency, calendar, consolidation, instrument } = row.semantics;
       const key = { metric: row.metricKey.trim(), periodStart, periodEnd, currency: currencyCode, unit, frequency, calendar, consolidation, instrument };
       const index = JSON.stringify({ ...key, metric: key.metric.toLowerCase() });
@@ -210,7 +231,12 @@ async function reviewRegisteredFinancialTables(cut: DocumentCut, signal?: AbortS
   const findings: Finding[] = [];
   let comparableGroups = 0;
   for (const { key, assertions } of groups.values()) {
-    if (new Set(assertions.map(assertion => assertion.source.documentId)).size < 2) continue;
+    if (new Set(assertions.map(assertion => assertion.source.documentId)).size < 2) {
+      if (new Set(assertions.map(a => a.value)).size > 1) {
+        cut.gaps.add("A registered document contains conflicting amounts on the same financial basis.");
+      }
+      continue;
+    }
     comparableGroups++;
     assertions.sort((left, right) => exactCompare(left.value, right.value));
     const low = assertions[0], high = assertions.at(-1);
@@ -223,4 +249,63 @@ async function reviewRegisteredFinancialTables(cut: DocumentCut, signal?: AbortS
     status: "reviewed", coverage: cut.gaps.size ? "partial" : "registered_sources", documentsReviewed,
     comparableGroups, gaps: [...cut.gaps], findings,
   };
+}
+
+// The root comes from the saved Work receipt, not a request title, document
+// path or a caller-selected deal. A fresh source cut may refute the receipt.
+// This internal handoff is read-only and must not become a grant or a vote.
+export async function readWorkFinancialEvidence(ctx: PeMutationContext, workId: string, query: FinancialQuestion,
+  owners?: CoverageReaders, signal?: AbortSignal) {
+  ctx = { ...ctx, auth: { ...ctx.auth } };
+  const tenantId = ctx.auth.tenantId, principalId = principal(ctx);
+  const question = { metric: query.metric.trim(), deadline: query.deadline, basis: FinancialSemanticsSchema.parse(query.basis) };
+  const alive = () => {
+    signal?.throwIfAborted();
+    if (!Number.isSafeInteger(question.deadline) || Date.now() >= question.deadline) throw new Error("EVIDENCE_DEADLINE");
+  };
+  const load = async (includeBytes: boolean) => withTenantTransaction(tenantId,
+    { userId: principalId, isolation: "repeatable read", readOnly: true }, async (db, client) => {
+      alive();
+      const visible = await readableEmployeeWorkIds(tenantId, [workId], principalId, db);
+      if (visible.length !== 1) throw unavailable();
+      const work = await client.query<{ receipt: unknown }>(`
+        SELECT final_outcome->'answer'->'documentReviewReceipt' AS receipt
+        FROM finnor_os.works WHERE tenant_id=$1 AND id=$2 AND created_by=$3 AND status='completed'
+          AND final_outcome->>'kind'='answer' AND final_outcome->'answer'->>'readOnly'='true'`,
+        [tenantId, workId, principalId]);
+      const parsed = FinancialDocumentReviewReceiptSchema.safeParse(work.rows[0]?.receipt);
+      if (!parsed.success || parsed.data.valuation?.forecast) throw unavailable();
+      const receipt = parsed.data;
+      const cut = await currentDocumentCut(ctx, receipt.root, includeBytes, null, undefined, { db, client });
+      if (!question.metric || question.metric.length > 120 || question.basis.entityId !== cut.subject.entityId ||
+        question.basis.entityType !== cut.subject.entityType) throw unavailable();
+      const membership = JSON.stringify({ subject: cut.subject, catalog: cut.catalog });
+      return { receipt, cut, membership };
+    });
+  const { receipt, cut, membership } = await load(true);
+  const rows: ReportedAmount[] = [];
+  const review = await reviewRegisteredFinancialTables(cut, signal, rows);
+  const digest = createHash("sha256").update(membership).update(JSON.stringify(review)).digest("hex");
+  const sources = cut.catalog.map(({id, versionId, sha256}) => ({ documentId: id, versionId, sha256 }));
+  alive();
+  const remaining = question.deadline - Date.now();
+  if (remaining <= 0 || remaining > 2_147_483_647) throw new Error("EVIDENCE_DEADLINE");
+  const limit = AbortSignal.timeout(remaining);
+  const stop = signal ? AbortSignal.any([limit, signal]) : limit;
+  const lookup = resolveFinancialQuestion({ tenantId, principalId, workId, rightsRevision: cut.rights.revision,
+    root: receipt.root, use: "diligence", question }, sources, rows, review.gaps, owners);
+  let cancel: () => void;
+  const timeout = new Promise<never>((_, reject) => {
+    cancel = () => reject(signal?.aborted ? signal.reason : new Error("EVIDENCE_DEADLINE"));
+    if (stop.aborted) cancel();
+    else stop.addEventListener("abort", cancel, { once: true });
+  });
+  const result = await Promise.race([lookup, timeout]).finally(() => stop.removeEventListener("abort", cancel));
+  // An amendment can add a source without modifying any matched record.
+  const latest = await load(false);
+  alive();
+  if (Date.now() >= result.expires || membership !== latest.membership || latest.cut.rights.revision !== cut.rights.revision ||
+    JSON.stringify(receipt) !== JSON.stringify(latest.receipt)) throw unavailable();
+  return { ...result, reviewedDigest: receipt.digest, currentDigest: digest,
+    reviewState: digest === receipt.digest ? "as_reviewed" as const : "superseded" as const };
 }

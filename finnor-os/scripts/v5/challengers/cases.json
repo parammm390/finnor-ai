@@ -1,0 +1,127 @@
+{
+  "schema": "finnor.v5.stage4-cases.v1",
+  "commit": "33e38f683d3d60b683d6da07ded8bcad1f4631f3",
+  "traceProfiles": [
+    "ordinary",
+    "adverse",
+    "adverse-100"
+  ],
+  "positiveOnlyQuotient": false,
+  "office": [
+    [
+      "lbo-style.xlsx",
+      "Assumptions",
+      "D5",
+      26
+    ],
+    [
+      "feature-heavy.xlsx",
+      "Tabelle1",
+      "B2",
+      7
+    ],
+    [
+      "office-features.xlsx",
+      "Values",
+      "B2",
+      11.25
+    ],
+    [
+      "office-formulas.xlsx",
+      "Sheet1",
+      "B1",
+      "Updated disclosure"
+    ]
+  ],
+  "returns": [
+    [
+      "annual-plus",
+      [
+        "2025-01-01",
+        "2026-01-01"
+      ],
+      [
+        -100,
+        121
+      ]
+    ],
+    [
+      "annual-loss",
+      [
+        "2025-01-01",
+        "2026-01-01"
+      ],
+      [
+        -100,
+        84
+      ]
+    ],
+    [
+      "irregular",
+      [
+        "2024-10-30",
+        "2025-02-12",
+        "2026-01-15"
+      ],
+      [
+        -120,
+        35,
+        125
+      ]
+    ],
+    [
+      "leap",
+      [
+        "2024-01-01",
+        "2024-06-01",
+        "2025-01-01",
+        "2025-11-04"
+      ],
+      [
+        -250,
+        37,
+        69,
+        208
+      ]
+    ],
+    [
+      "ambiguous",
+      [
+        "2023-01-01",
+        "2024-01-01",
+        "2024-12-31"
+      ],
+      [
+        -100,
+        230,
+        -132
+      ]
+    ],
+    [
+      "undefined",
+      [
+        "2025-01-01",
+        "2026-01-01"
+      ],
+      [
+        -100,
+        -10
+      ]
+    ]
+  ],
+  "rateAbsoluteTolerance": 1e-7,
+  "activities": [
+    "no-ack-loss",
+    "lost-ack-after-provider-commit",
+    "lost-ack-with-100-unrelated-inputs"
+  ],
+  "authority": [
+    "both granted",
+    "deny read; other scope still eligible",
+    "restore read",
+    "deny allocate; other scope still eligible",
+    "restore allocate"
+  ],
+  "operatingSchedule": "fixed 1 slot, 1 unrelated existing hold, actual finite fixture samples only; adverse profile: revoke action only after accepted activity and preserve custody-specific readback; no new dispatch after revocation.",
+  "confidence": "No population claims or absolute speed ratios; real waits and work noted, no matching staffing, provider pricing, capacity, SLO or independent economic cohort."
+}

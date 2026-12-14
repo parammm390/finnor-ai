@@ -7,6 +7,15 @@ import { SecretsManagerClient, CreateSecretCommand, GetSecretValueCommand, PutSe
 type Provider = "env" | "aws-secrets-manager" | "mounted-files";
 let initialization: Promise<void> | null = null;
 let loadedAt = 0;
+let loadedConfiguration: string | undefined;
+let installedNames: string[] = [];
+
+function configurationKey(): string {
+  const env = process.env;
+  return JSON.stringify([provider(), env.FINNOR_SECRET_IDS, env.FINNOR_RUNTIME_SECRETS_DIR,
+    env.NODE_ENV, env.AUTH_DEV_BYPASS, env.ALLOW_PLAINTEXT_ENV_SECRETS, env.AWS_REGION, env.AWS_BEDROCK_REGION,
+    env.AWS_ENDPOINT_URL_SECRETS_MANAGER]);
+}
 type SecretReferenceReader = (secretId: string, version?: string) => Promise<Record<string, string>>;
 let secretReferenceReaderOverride: SecretReferenceReader | null = null;
 
@@ -154,8 +163,14 @@ export function setAwsSecretWriterForTesting(writer: SecretWriter | null): void 
 /** Loads managed secrets into process memory only; never logs a secret value. */
 export async function ensureSecretsLoaded(): Promise<void> {
   const refreshMs = Number(process.env.SECRET_REFRESH_MS ?? 300_000);
-  if (initialization) return initialization;
-  if (loadedAt && Date.now() - loadedAt < refreshMs) return;
+  const configuration = configurationKey();
+  if (initialization) {
+    await initialization;
+    if (configuration !== configurationKey()) throw new Error("Runtime configuration changed during refresh");
+    return;
+  }
+  const age = Date.now() - loadedAt;
+  if (loadedAt && loadedConfiguration === configuration && age >= 0 && age < refreshMs) return;
   initialization = (async () => {
     // A5.T3: dev-header auth is test/local-only. Treat *any* configured value as a
     // production configuration error rather than relying on a future parser to
@@ -177,20 +192,42 @@ export async function ensureSecretsLoaded(): Promise<void> {
     }
     const map = mappings();
     if (Object.keys(map).length === 0) throw new Error(`SECRETS_PROVIDER=${backend} requires FINNOR_SECRET_IDS`);
+    const names = Object.keys(map);
+    // Removing a binding requires a drained process. A live refresh must never
+    // leave a retired binding behind in the process-wide environment.
+    if (installedNames.some(name => !Object.hasOwn(map, name))) {
+      throw new Error("Runtime secret removal requires a drained restart");
+    }
+    let staged: Record<string, string>;
     if (backend === "mounted-files") {
-      Object.assign(process.env, await readMountedRuntimeSecrets(map));
-      return;
+      staged = await readMountedRuntimeSecrets(map);
+    } else {
+      const client = new SecretsManagerClient({ region: process.env.AWS_REGION ?? process.env.AWS_BEDROCK_REGION ?? "us-east-1" });
+      const bundles = new Map<string, Record<string, string>>();
+      staged = {};
+      try {
+        for (const [envName, secretId] of Object.entries(map)) {
+          if (!/^[A-Z][A-Z0-9_]*$/.test(envName) || runtimeControlKeys.has(envName)) {
+            throw new Error("Invalid managed runtime secret mapping");
+          }
+          // Multiple fields in one secret must come from one provider version.
+          const secret = bundles.get(secretId) ?? await readAwsSecret(client, secretId);
+          bundles.set(secretId, secret);
+          const value = secret[envName] ?? secret.value;
+          if (!value || value.includes("\0")) throw new Error(`Managed runtime secret unavailable for ${envName}`);
+          staged[envName] = value;
+        }
+      } finally { client.destroy?.(); }
     }
-    const client = new SecretsManagerClient({ region: process.env.AWS_REGION ?? process.env.AWS_BEDROCK_REGION ?? "us-east-1" });
-    for (const [envName, secretId] of Object.entries(map)) {
-      const secret = await readAwsSecret(client, secretId);
-      const value = secret[envName] ?? secret.value;
-      if (!value) throw new Error(`Managed secret ${secretId} did not contain ${envName}`);
-      process.env[envName] = value;
-    }
+    if (configuration !== configurationKey()) throw new Error("Runtime configuration changed during refresh");
+    // Publish in one synchronous turn only after every read succeeds. New DB
+    // borrowers select the new pool and in-flight transactions drain on the old one.
+    Object.assign(process.env, staged);
+    installedNames = names;
   })();
   try {
     await initialization;
+    loadedConfiguration = configuration;
     loadedAt = Date.now();
   } catch (error) {
     loadedAt = 0;

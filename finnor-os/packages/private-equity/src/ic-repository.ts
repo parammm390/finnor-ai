@@ -1,7 +1,7 @@
 import {assertEvidenceRunTransactionCurrent} from './evidence-execution/consumer';
 import { randomUUID } from "node:crypto";
 import { canExerciseAuthority, evaluateAuthority, evaluateAuthorityTx } from "@finnor/authority";
-import { attachWorkEntityTx, type Db } from "@finnor/db";
+import { attachWorkEntityTx, canReadEmployeeWork, type Db } from "@finnor/db";
 import type { AuthorityDecision, TenantContext } from "@finnor/shared-types";
 import { finalizeReceiptTx, openReceiptTx } from "@finnor/workflow-runtime/receipts";
 import { aggregateIcDecision, icSemanticHash } from "./ic-aggregation";
@@ -539,6 +539,26 @@ async function readPacketRevisionTx(
   return { id, openedRevisionId, sectionHashes, changedSections, blockedReasons };
 }
 
+/** Recompute this read's dependencies in the final authority snapshot. A
+ * historical selection has no live packet and never authorizes a transition. */
+export async function recheckCanvasPacketTx(client: PeClient, tenantId: string, ic: IcWorkspaceReadModel) {
+  if (!ic.packetRevision) return;
+  const current = (await client.query<IcCaseRow>(
+    `SELECT p.*, clock_timestamp() AS checked_at FROM finnor_os.pe_ic_cases p
+      WHERE p.tenant_id=$1 AND p.id=$2 AND p.version=$3 AND p.vote_set_version=$4`,
+    [tenantId, ic.case.id, ic.case.version, ic.case.voteSetVersion],
+  )).rows[0];
+  if (!current) throw new PeDomainError("IC_PACKET_REVISION_CONFLICT", "The selected committee case changed");
+  const basis = current.primary_underwriting_run_id
+    ? await inspectUnderwritingBasisTx(client, tenantId, current.investment_case_id,
+      current.primary_underwriting_run_id, parseIcPolicySnapshot(ic.committee.config.policySnapshot), true, true)
+    : null;
+  const packet = await readPacketRevisionTx(client, current, current.checked_at as Date, basis);
+  if (packet.id !== ic.packetRevision.id || packet.openedRevisionId !== ic.packetRevision.openedRevisionId) {
+    throw new PeDomainError("IC_PACKET_REVISION_CONFLICT", "The committee packet changed during review");
+  }
+}
+
 async function requirePacketRevisionTx(
   client: PeClient,
   process: IcCaseRow,
@@ -562,6 +582,16 @@ async function requirePacketRevisionTx(
     });
   }
   return packet;
+}
+
+/** Same-transaction read by a downstream owner; no approval or effect is issued. */
+export async function requireCurrentFinalizedIcPacketTx(client: PeClient, tenantId: string,
+  icCaseId: string, decisionId: string, expectedPacketRevision: string): Promise<void> {
+  const current = await loadCaseForUpdate(client, tenantId, icCaseId);
+  if (current.state !== "DECIDED" || current.final_decision_id !== decisionId) {
+    throw new PeDomainError("IC_PACKET_REVISION_CONFLICT", "The reviewed committee decision is no longer current");
+  }
+  await requirePacketRevisionTx(client, current, { expectedPacketRevision }, { ready: true });
 }
 
 async function requireEligibleUnderwritingBasisTx(
@@ -1534,6 +1564,9 @@ export async function recordIcVote(ctx: PeMutationContext, input: {
   memoId: string;
   underwritingRunId: string;
   expectedVotingBasisVersion: number;
+  // An additional precondition for a joined Canvas. It can only narrow
+  // the original committee path, never grant membership or replace a packet.
+  reviewedWork?: { workId: string; eventSequence: number | null; planRevision: number | null; authorityRevision: number };
   choice: IcVoteChoice;
   rationale?: string;
   idempotencyKey: string;
@@ -1567,6 +1600,24 @@ export async function recordIcVote(ctx: PeMutationContext, input: {
     }
     if (process.current_recommendation_id !== input.recommendationId || process.current_memo_id !== input.memoId || process.primary_underwriting_run_id !== input.underwritingRunId) {
       throw new PeDomainError("IC_BASIS_MISMATCH", "Vote does not pin the exact currently-open Recommendation/Memo/UnderwritingRun basis");
+    }
+    if (input.reviewedWork) {
+      const { workId, eventSequence, planRevision, authorityRevision } = input.reviewedWork;
+      assertPeUuid(workId, "Reviewed Work");
+      const tenantId = bound.auth.tenantId;
+      // Keep the event append owner and the case mutation in the same
+      // transaction. Check the current revision after acquiring the Work lock.
+      const locked = await client.query(
+        "SELECT id FROM finnor_os.works WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [tenantId, workId]);
+      const current = locked.rowCount === 1 && await canReadEmployeeWork(tenantId, workId, actorId, _db)
+        && (await client.query(`SELECT 1 WHERE
+          (SELECT seq FROM finnor_os.work_events WHERE tenant_id=$1 AND work_id=$2 ORDER BY seq DESC LIMIT 1)
+            IS NOT DISTINCT FROM $3::bigint
+          AND (SELECT revision FROM finnor_os.work_plan_revisions WHERE tenant_id=$1 AND work_id=$2 ORDER BY revision DESC LIMIT 1)
+            IS NOT DISTINCT FROM $4::integer
+          AND COALESCE((SELECT revision FROM finnor_os.authority_states WHERE tenant_id=$1),1)=$5::integer`,
+          [tenantId, workId, eventSequence, planRevision, authorityRevision])).rowCount === 1;
+      if (!current) throw new PeDomainError("IC_STALE_PRECONDITION", "Reopen the selected Work before voting");
     }
     const recordedAt = new Date();
     const packet = await requirePacketRevisionTx(client, process, input, { ready: true, at: recordedAt });
@@ -2702,7 +2753,7 @@ export async function groundIcSourceReference(ctx: PeMutationContext, input: {
   }, { readOnly: true });
 }
 
-export async function listIcCases(ctx: PeMutationContext, input: { limit?: number } = {}): Promise<{
+export async function listIcCases(ctx: PeMutationContext, input: { limit?: number; investmentCaseIds?: string[] } = {}): Promise<{
   cases: Record<string, unknown>[];
   complete: true;
 }> {
@@ -2723,10 +2774,10 @@ export async function listIcCases(ctx: PeMutationContext, input: { limit?: numbe
            ON memo.tenant_id=process.tenant_id AND memo.id=process.current_memo_id
          LEFT JOIN finnor_os.pe_ic_recommendations recommendation
            ON recommendation.tenant_id=process.tenant_id AND recommendation.id=process.current_recommendation_id
-        WHERE process.tenant_id=$1
+        WHERE process.tenant_id=$1 AND ($3::uuid[] IS NULL OR process.investment_case_id=ANY($3::uuid[]))
         ORDER BY process.updated_at DESC,process.id
         LIMIT $2`,
-      [ctx.auth.tenantId, limit],
+      [ctx.auth.tenantId, limit, input.investmentCaseIds ?? null],
     )).rows;
     return { cases: rows.map(shapePeRow), complete: true };
   }, { readOnly: true });
@@ -2738,6 +2789,7 @@ export async function listIcCases(ctx: PeMutationContext, input: { limit?: numbe
 export async function getIcWorkspace(ctx: PeMutationContext, input: {
   icCaseId: string;
   asOf?: string;
+  includeCanvasRevision?: true;
   allowSupersededExhibit?: boolean;
 }): Promise<IcWorkspaceReadModel> {
   assertPeUuid(input.icCaseId, "icCaseId");
@@ -2756,7 +2808,7 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
     )).rows[0]!.at;
     const at = requestedAt ?? new Date(queryAt);
     const caseHistory = (await client.query<IcHistoryRow>(
-      `SELECT entity_type,entity_id::text,snapshot,
+      `SELECT entity_type,entity_id::text,entity_version,snapshot_hash,snapshot,
               snapshot_hash=encode(public.digest(convert_to(snapshot::text,'UTF8'),'sha256'),'hex') hash_valid
          FROM finnor_os.canonical_entity_versions
         WHERE tenant_id=$1 AND entity_type='pe_ic_case' AND entity_id=$2 AND recorded_at<=$3
@@ -3014,12 +3066,18 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
         if (!blockers.includes("ENTRY_SOURCE_SUPERSEDED")) controlBlockers[control] = [...blockers, "ENTRY_SOURCE_SUPERSEDED"];
       }
     }
+    if (requestedAt) {
+      for (const blockers of Object.values(controlBlockers)) {
+        if (!blockers.includes("HISTORICAL_PACKET_READ_ONLY")) blockers.push("HISTORICAL_PACKET_READ_ONLY");
+      }
+    }
     const controls = Object.fromEntries(Object.entries(controlBlockers).map(([key, blockers]) => [key, blockers.length === 0]));
     const readinessBlockers = state === "CONDITIONS_PENDING" && !staleExhibit
       ? (aggregation?.process.blockers ?? ["AGGREGATION_UNAVAILABLE"])
       : commonBasisBlockers;
     return {
       packetRevision,
+      ...(input.includeCanvasRevision ? { canvasRevision: { entityVersion: Number(caseHistory.entity_version), snapshotHash: String(caseHistory.snapshot_hash) } } : {}),
       viewer: { employeeId: actorId ?? null },
       case: process,
       investmentCase,
@@ -3030,7 +3088,16 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
       underwriting,
       questions,
       recommendations,
-      currentRecommendation,
+      // Only the selected recommendation's locators travel with Canvas.
+      // The Canvas owner checks the pinned versions and current resource rights.
+      currentRecommendation: input.includeCanvasRevision && currentRecommendation ? {
+        ...currentRecommendation,
+        sources: sourcesFor("RECOMMENDATION", currentRecommendation.id).map(link => ({
+          sourceKind: link.sourceKind, documentId: link.documentId, documentVersionId: link.documentVersionId,
+          anchorId: link.anchorId, anchorHash: link.anchorHash, evidenceVersionId: link.evidenceVersionId,
+          expiresAt: link.expiresAt, relationship: link.relationship, truthStatus: link.truthStatus,
+        })),
+      } : currentRecommendation,
       votes,
       dissents,
       conditions,

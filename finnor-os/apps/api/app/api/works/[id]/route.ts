@@ -1,116 +1,117 @@
+import { readWorkFinancialEvidence } from "@finnor/private-equity/src/document-financial-review";
+import { FinancialSemanticsSchema } from "@finnor/shared-types";
 import { readStandingSettlement } from "../../../../../../packages/db/standing-settlement";
-import { autonomyEvaluations, outcomePackRuns, reconcileWorkStatus, withTenant, workAggregate } from "@finnor/db";
-import { FinancialDocumentReviewReceiptSchema, type FinancialDocumentReview } from "@finnor/shared-types";
-import { and, desc, eq } from "drizzle-orm";
-import { z } from "zod";
-import { assertPrivateAnswerReadAccess } from "../../../../../../packages/orchestration/src/conversation-answer-read";
+import { reconcileWorkStatus, withTenant, workAggregate } from "@finnor/db";
+import { authorizeWorkAnswer, readWorkDocumentReview, readWorkOutcomePack } from "../../../../lib/work-presentation";
 import { PeDomainError } from "@finnor/private-equity/src/types";
 import { errorResponse, requireContext } from "../../../../lib/auth";
 import { readEmployeeDesk } from "../../../../lib/employee-desk";
-import { requestEmployee, requireVisibleWork } from "../../../../lib/work-access";
-
-const ReviewWork = z.object({
-  status: z.literal("completed"),
-  createdBy: z.string().uuid(),
-  updatedAt: z.coerce.date(),
-  finalOutcome: z.object({
-    kind: z.literal("answer"),
-    answer: z.object({ documentReviewReceipt: FinancialDocumentReviewReceiptSchema }),
-  }),
-});
+import { assertCurrentWorkResponse, readWorkResponseVersion, requestEmployee, requireVisibleWork } from "../../../../lib/work-access";
 
 /** Canonical Work read: one tenant-scoped aggregate with every durable causal edge. */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
+  const started = Date.now();
   const searchParams = new URL(req.url).searchParams;
   const deskView = searchParams.get("view") === "desk";
   const privateHeaders = { "cache-control": "private, no-store" };
   try {
     const { id } = await params;
     const ctx = await requireContext(req);
-    await requireVisibleWork(ctx, id);
+    if (searchParams.get("view") === "supplier-economic-history") {
+      const gate = await readWorkResponseVersion(ctx, id, "supplier-economic-history");
+      const effectId = searchParams.get("effectId"), receiptDigest = searchParams.get("receiptDigest");
+      const missing = () => Response.json({ error: "History unavailable" }, { status: 404, headers: privateHeaders });
+      if (searchParams.size !== 3 || !effectId || !receiptDigest) return missing();
+      const { readSupplierEconomicHistoryForReceipt } = await import(
+        "../../../../../../packages/private-equity/src/enterprise-supplier-credit-posting");
+      const { LedgerFault } = await import("../../../../../../packages/governed-execution/src/protocol");
+      try {
+        const history = await readSupplierEconomicHistoryForReceipt({ auth: ctx }, { workId: id, effectId, receiptDigest });
+        await assertCurrentWorkResponse(ctx, gate, "supplier-economic-history");
+        req.signal.throwIfAborted();
+        return Response.json({ history, receiptDigest: history.receiptDigest }, { headers: privateHeaders });
+      } catch (error) {
+        if (error instanceof LedgerFault && [403, 404].includes(error.status)) return missing();
+        throw error;
+      }
+    }
+    if (searchParams.get("view") === "commercial-review") {
+      const gate = await readWorkResponseVersion(ctx, id, "commercial-review");
+      const missing = () => Response.json({ error: "Review unavailable" }, { status: 404, headers: privateHeaders });
+      if (searchParams.size !== 1) return missing();
+      const { readCommercialReview } = await import("../../../../../../packages/orchestration/src/commercial-review");
+      const review = await readCommercialReview(ctx, id, req.signal);
+      if (!review) return missing();
+      await assertCurrentWorkResponse(ctx, gate, "commercial-review");
+      req.signal.throwIfAborted();
+      if (Date.now() >= Date.parse(review.latestExclusive)) return missing();
+      return Response.json(review, { headers: privateHeaders });
+    }
+    if (searchParams.get("view") === "financial-evidence") {
+      const gate = await readWorkResponseVersion(ctx, id, "financial-evidence");
+      // No caller-selected root, owner, clock, grant or proof of completeness.
+      const metric = searchParams.get("metric")?.trim();
+      const raw = searchParams.get("basis") ?? "";
+      const invalid = () => Response.json({ error: "Invalid financial question" }, { status: 400, headers: privateHeaders });
+      if (!metric || metric.length > 120 || raw.length > 2048 || searchParams.size !== 3) return invalid();
+      let value: unknown;
+      try { value = JSON.parse(raw); } catch { return invalid(); }
+      const basis = FinancialSemanticsSchema.safeParse(value);
+      if (!basis.success || Date.parse(basis.data.periodStart) > Date.parse(basis.data.periodEnd)) return invalid();
+      const deadline = started + 20_000;
+      const evidence = await readWorkFinancialEvidence({ auth: ctx }, id,
+        { metric, basis: basis.data, deadline }, undefined, req.signal);
+      await assertCurrentWorkResponse(ctx, gate, "financial-evidence");
+      req.signal.throwIfAborted();
+      if (Date.now() >= evidence.expires) return Response.json({ error: "Review expired" }, { status: 408, headers: privateHeaders });
+      return Response.json({ evidence }, { headers: privateHeaders });
+    }
     if (deskView) {
+      const gate = await readWorkResponseVersion(ctx, id, "desk");
       const [work] = await readEmployeeDesk(ctx, id);
       if (!work) return Response.json({ error: "Work not found" }, { status: 404, headers: privateHeaders });
       const standingSettlement = await readStandingSettlement(ctx.tenantId, id, requestEmployee(ctx));
+      // Authenticated delivery has a principal revision or session. Preserve
+      // the local snapshot reader's visibility check when neither is supplied.
+      if (ctx.deliverySession || ctx.authorityRevision !== undefined) await assertCurrentWorkResponse(ctx, gate, "desk");
+      else await requireVisibleWork(ctx, id);
       return Response.json({ work: standingSettlement.length ? { ...work, standingSettlement } : work }, { headers: privateHeaders });
     }
+    await requireVisibleWork(ctx, id);
     await reconcileWorkStatus(ctx.tenantId, id);
+    const exportBrief = searchParams.get("export") === "valuation-brief";
+    const purpose = exportBrief ? "valuation-brief" : "work";
+    const gate = await readWorkResponseVersion(ctx, id, purpose);
     const work = await workAggregate(ctx.tenantId, id);
     if (!work) return Response.json({ error: "Work not found" }, { status: 404 });
-    const parsedOutcome = z.object({ finalOutcome: z.unknown() }).safeParse(work.work);
-    const outcome = parsedOutcome.success ? parsedOutcome.data.finalOutcome : undefined;
-    await assertPrivateAnswerReadAccess(ctx,
-      outcome && typeof outcome === "object" && !Array.isArray(outcome) ? (outcome as Record<string, unknown>).answer : undefined,
-      { workId: id });
-    const exportBrief = searchParams.get("export") === "valuation-brief";
-    let documentReview: FinancialDocumentReview | undefined;
-    const saved = ReviewWork.safeParse(work.work);
-    if (saved.success && saved.data.createdBy === (ctx.employeeId ?? ctx.userId)) {
-      const receipt = saved.data.finalOutcome.answer.documentReviewReceipt;
-      try {
-        const { reviewFinancialDocuments } = await import("@finnor/private-equity/src/document-financial-review");
-        const current = await reviewFinancialDocuments({ auth: ctx }, receipt.root, req.signal, null, receipt.valuation?.forecast);
-        if (current.digest !== receipt.digest) {
-          documentReview = { status: "stale" };
-        } else {
-          documentReview = current.review;
-          if (receipt.valuation) {
-            const { assessDocumentValuation, renderValuationDiligenceBrief } = await import("@finnor/private-equity/src/document-valuation");
-            const valuation = assessDocumentValuation(current.review, receipt.valuation, current.scopeName);
-            documentReview = { ...current.review, valuation };
-            if (exportBrief && valuation.status === "calculated") {
-              const brief = renderValuationDiligenceBrief({ valuation, review: current.review, asOf: saved.data.updatedAt.toISOString() });
-              return new Response(brief, { headers: {
-                ...privateHeaders,
-                "content-type": "text/markdown; charset=utf-8",
-                "content-disposition": 'attachment; filename="finnor-valuation-diligence-brief.md"',
-                "x-content-type-options": "nosniff",
-              } });
-            }
-          }
-        }
-      } catch {
-        documentReview = { status: "unavailable" };
-      }
+    await authorizeWorkAnswer(ctx, id, work);
+    const { documentReview, brief } = await readWorkDocumentReview(ctx, work, req.signal, exportBrief);
+    if (exportBrief) {
+      await authorizeWorkAnswer(ctx, id, work);
+      await assertCurrentWorkResponse(ctx, gate, purpose);
     }
+    if (brief !== undefined) return new Response(brief, { headers: {
+      ...privateHeaders,
+      "content-type": "text/markdown; charset=utf-8",
+      "content-disposition": 'attachment; filename="finnor-valuation-diligence-brief.md"',
+      "x-content-type-options": "nosniff",
+    } });
     if (exportBrief) {
       return documentReview?.status === "stale"
         ? Response.json({ error: "The source versions or coverage changed. Run the valuation again before exporting." }, { status: 409, headers: privateHeaders })
         : Response.json({ error: "No current valuation brief is available for this Work." }, { status: 404, headers: privateHeaders });
     }
-    const outcomePack = await withTenant(ctx.tenantId, async (db) => {
-      const [run] = await db.select({
-        id: outcomePackRuns.id,
-        workId: outcomePackRuns.workId,
-        objectiveLoopId: outcomePackRuns.objectiveLoopId,
-        packId: outcomePackRuns.packId,
-        packVersion: outcomePackRuns.packVersion,
-        mode: outcomePackRuns.mode,
-        status: outcomePackRuns.status,
-        objective: outcomePackRuns.objective,
-        subjectRefs: outcomePackRuns.subjectRefs,
-        blockedReason: outcomePackRuns.blockedReason,
-        finalVerification: outcomePackRuns.finalVerification,
-        updatedAt: outcomePackRuns.updatedAt,
-        completedAt: outcomePackRuns.completedAt,
-      }).from(outcomePackRuns).where(and(eq(outcomePackRuns.tenantId, ctx.tenantId), eq(outcomePackRuns.workId, id))).limit(1);
-      if (!run) return null;
-      const [evaluation] = await db.select({
-        outcome: autonomyEvaluations.outcome,
-        eligible: autonomyEvaluations.eligible,
-        reasonCodes: autonomyEvaluations.reasonCodes,
-        evaluatedAt: autonomyEvaluations.evaluatedAt,
-      }).from(autonomyEvaluations).where(and(eq(autonomyEvaluations.tenantId, ctx.tenantId), eq(autonomyEvaluations.outcomePackRunId, run.id))).orderBy(desc(autonomyEvaluations.evaluatedAt), desc(autonomyEvaluations.id)).limit(1);
-      return { ...run, latestAutonomyDecision: evaluation ?? null };
-    });
+    const outcomePack = await withTenant(ctx.tenantId, db => readWorkOutcomePack(db, ctx.tenantId, id));
     const standingSettlement = await readStandingSettlement(ctx.tenantId, id, requestEmployee(ctx));
+    await authorizeWorkAnswer(ctx, id, work);
+    await assertCurrentWorkResponse(ctx, gate, purpose);
     return Response.json({ work: { ...work, outcomePack, standingSettlement, ...(documentReview ? { documentReview } : {}) } },
       { headers: privateHeaders });
   } catch (err) {
     if (err instanceof PeDomainError && err.code === "PE_ENTITY_NOT_FOUND")
       return Response.json({ error: "Work not found" }, { status: 404, headers: { "cache-control": "private, no-store" } });
     const response = errorResponse(err);
-    if (deskView) response.headers.set("cache-control", privateHeaders["cache-control"]);
+    response.headers.set("cache-control", privateHeaders["cache-control"]);
     return response;
   }
 }

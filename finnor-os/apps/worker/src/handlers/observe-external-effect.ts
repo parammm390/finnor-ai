@@ -12,7 +12,7 @@ import { advanceWorkflow } from "@finnor/workflow-runtime/steps";
 import { materializeSourceRecord, observeExternalEffect } from "@finnor/data-platform";
 import { createSourceAdapterRegistry, IntegrationError, recoverStaleProviderOperations } from "@finnor/tools";
 import { observeRecoveredAuthorizedAttempt, settleRecoveredEligibilityRefusal } from "@finnor/orchestration/durable-execution";
-import { settleExternalEffectObservation } from "@finnor/orchestration/external-observation";
+import { observeDelegatedEffect, settleExternalEffectObservation } from "@finnor/orchestration/external-observation";
 import { delegatedTestDispatch } from "../../../../packages/orchestration/src/delegated-test-effects";
 import { ELIGIBILITY_TEST_PROVIDER, readEligibilityTestProvider } from "../../../../packages/tools/src/eligibility-test-provider";
 import { readSourcingTestProvider, SOURCING_TEST_PROVIDER } from "../../../../packages/tools/src/sourcing-test-provider";
@@ -75,7 +75,8 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
         possibleEgress: sql<boolean>`EXISTS (SELECT 1 FROM finnor_os.provider_operation_attempts a
           JOIN finnor_os.provider_invocations i ON i.tenant_id=a.tenant_id AND i.provider_operation_attempt_id=a.id
           WHERE a.tenant_id=${externalOperations.tenantId} AND a.external_operation_id=${externalOperations.id}
-            AND i.request_may_have_left_at IS NOT NULL)`,
+            AND i.provider=${externalOperations.provider} AND i.integration_id=${externalOperations.integrationId}
+            AND i.request_hash=${externalOperations.requestHash} AND i.request_may_have_left_at IS NOT NULL)`,
         businessEffectId: externalOperations.businessEffectId,
         integrationId: externalOperations.integrationId,
         provider: externalOperations.provider,
@@ -177,6 +178,8 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
         if (await settleRecoveredEligibilityRefusal(tenantId, parkedRuntimeId, operation.externalOperationId)) return;
       } else if (operation.executionState === "known_failed") return;
     }
+    // A queued poll or a pre-egress refusal confers no observation right.
+    if (!("possibleEgress" in operation) || !operation.possibleEgress) return;
     if (!standing && !parkedRuntimeId && operation.workflowStepId) {
       const [step] = await withTenant(tenantId, async db => (await db.execute<{
         status: string; runtime_readback_scheduled: boolean;
@@ -196,7 +199,7 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
     const rebate = "rebateScope" in expected && expected.rebateScope;
     const observed = await (sourcing ? readSourcingTestProvider : readEligibilityTestProvider)(
       tenantId, integration.id, effect.id, providerProfileDigest).catch(() => undefined);
-    await settleExternalEffectObservation(observeExternalEffect({
+    await settleExternalEffectObservation(observeDelegatedEffect({
       tenantId, businessEffectId: effect.id, integrationId: integration.id, provider: operation.provider,
       externalObjectType: sourcing ? "sourcing_indication" : rebate ? "portfolio_service_rebate_credit" : "eligibility_award",
       externalId: effect.id, observedAt: new Date().toISOString(),

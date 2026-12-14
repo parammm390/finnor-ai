@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "apps/api/app/api/economic-outcomes/[operation]/route.ts",
+    "packages/epistemic-runtime/src/field-programme.ts",
+    "packages/private-equity/src/enterprise-field-programme.ts",
+    "scripts/s7/run-field-programme-e2e.mts",
+    "tests/unit/field-programme.test.ts"
+  ]
+}

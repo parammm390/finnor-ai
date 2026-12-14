@@ -46,6 +46,7 @@ import {
   type UnderwritingScenario,
 } from "@finnor/underwriting";
 import { PeDomainError, type PeMutationContext } from "./types";
+import type { IcWorkspaceReadModel } from "./ic-types";
 import { assertPeText, assertPeUuid, peProvenance, peTransaction, type PeClient } from "./repository";
 import { recordUnderwritingMetric } from "./underwriting-telemetry";
 import {resolveEvidenceUnderwritingInputs,assertEvidenceSnapshotCurrent,assertCommitteeFinancialSourceCurrent,type EvidenceUnderwritingBinding} from './evidence-execution/consumer';
@@ -1391,6 +1392,36 @@ export async function listUnderwritingWorkspace(ctx: PeMutationContext, investme
   }, { readOnly: true });
 }
 
+/** Revalidate the existing owner checks for all derived values that will leave the snapshot.
+ * An object-level read grant alone is not a grant over the inputs of an earlier computation. */
+export async function authorizeCanvasUnderwritingRead(ctx: PeMutationContext, client: PeClient,
+  investmentCaseId: string, workspace: Record<string, unknown>) {
+  for (const row of (workspace.runs as Array<{ inputSnapshot: UnderwritingInputSnapshot }>)) {
+    await assertEvidenceSnapshotCurrent(ctx, row.inputSnapshot, client);
+  }
+  for (const row of (workspace.scenarios as Array<{ definition: UnderwritingScenario }>)) {
+    const source = row.definition.committeeEbitdaBasis;
+    if (source) await assertCommitteeFinancialSourceCurrent(ctx, investmentCaseId, source, client);
+  }
+}
+
+/** IC can reference an exact run outside the bounded underwriting workspace. Recheck
+ * those inputs too. A previously qualified, superseded cited entry may remain historical;
+ * that exception never skips role, citation, archive, or other input checks. */
+export async function authorizeCanvasIcRun(ctx: PeMutationContext, client: PeClient, ic: IcWorkspaceReadModel) {
+  const basis = ic.underwriting;
+  if (!basis || basis.run.status !== "SUCCEEDED") return;
+  const { rows: [row] } = await client.query<{ input_snapshot: UnderwritingInputSnapshot }>(
+    `SELECT input_snapshot FROM finnor_os.underwriting_runs WHERE tenant_id=$1 AND investment_case_id=$2 AND id=$3
+       AND model_version_id=$4 AND input_hash=$5 AND result_hash=$6`,
+    [ctx.auth.tenantId, ic.investmentCase.id, basis.run.id, basis.run.modelVersionId, basis.run.inputHash, basis.run.resultHash],
+  );
+  if (!row) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "Exact committee run is no longer available");
+  const allowHistoricalCitedEntry = !basis.eligibleUnderPinnedPolicy && basis.checks.length === 0
+    && basis.eligibilityBlockers.includes("ENTRY_SOURCE_SUPERSEDED");
+  await assertEvidenceSnapshotCurrent(ctx, row.input_snapshot, client, false, { allowHistoricalCitedEntry });
+}
+
 export async function listInvestmentCasesForUnderwriting(ctx: PeMutationContext): Promise<Record<string, unknown>> {
   return peTransaction(ctx, async (_db, client) => {
     const rows = await client.query(
@@ -1412,3 +1443,49 @@ export async function listInvestmentCasesForUnderwriting(ctx: PeMutationContext)
 }
 
 export { UnderwritingError };
+
+/** Reconstruct the exact workbook-only run cited by the finalized memo.
+ * Caller holds the S5, current authority, reviewed-version and IC locks.
+ * Never substitute a recent run, or a stale historical vote. */
+export async function reviewedSupplierInputsTx(ctx: PeMutationContext, client: PeClient,
+  basis: import("./reviewed-rebate-basis").ReviewedRebateBasis) {
+  const { rows: [row] } = await client.query<StoredRunIntegrity & {
+    work_input_id: string; has_portfolio: boolean; portfolio: unknown; model_version_id: string; model_semantic_hash: string;
+    investment_case_id: string; world_at: Date; memo_at: Date; memo_id: string;
+    steps: number; actions: number; queries: number; loop_revision: number;
+  }>(`SELECT finnor_os.current_work_input_id(ic.tenant_id,l.work_id) work_input_id, m.semantic_checks ? 'reviewedPortfolio' has_portfolio, m.semantic_checks->'reviewedPortfolio' portfolio, m.id memo_id, m.created_at memo_at,
+            r.id,r.input_hash,r.input_snapshot,r.result_hash,r.result,r.model_version_id,r.model_semantic_hash,
+            r.investment_case_id,r.world_at,l.max_steps-l.step_count steps,l.max_actions-l.action_count actions,
+            l.max_queries-l.query_count queries,l.revision loop_revision
+       FROM finnor_os.pe_ic_cases ic
+       JOIN finnor_os.pe_ic_memos m ON m.tenant_id=ic.tenant_id AND m.id=ic.current_memo_id AND m.ic_case_id=ic.id
+       JOIN finnor_os.work_objective_loops l ON l.tenant_id=ic.tenant_id AND l.work_id=$3 AND l.id=$4
+       LEFT JOIN finnor_os.underwriting_runs r ON r.tenant_id=ic.tenant_id AND r.investment_case_id=ic.investment_case_id
+         AND r.id=ic.primary_underwriting_run_id AND r.id=m.underwriting_run_id AND r.work_id=l.work_id
+         AND r.scenario_id IS NULL AND r.status='SUCCEEDED' AND r.validity='VALID'
+       WHERE ic.tenant_id=$1 AND ic.id=$2 AND ic.final_decision_id=$5 AND m.document_version_id=$6
+         AND m.document_id=$7`,
+    [ctx.auth.tenantId,basis.icCaseId,basis.workId,basis.objectiveLoopId,basis.decisionId,basis.versionId,basis.documentId]);
+  const stale = () => new PeDomainError("IC_RUN_POLICY_BLOCKED", "Reviewed portfolio evidence is no longer available");
+  if (!row) throw stale();
+  if (!row.has_portfolio) return null; // The original one-slot profile has no commercial claim.
+  if (!row.id || !row.portfolio || row.steps < 0 || row.actions < 0 || row.queries < 0 ||
+      hasConfidentialSnapshot(row.input_snapshot) || row.world_at > row.memo_at) throw stale();
+  await assertStoredRunIntegrity(ctx.auth.tenantId,row,ctx,client);
+  const model = await loadModelVersion(client,ctx.auth.tenantId,row.model_version_id);
+  if (model.row.investment_case_id !== row.investment_case_id || model.compiled.semanticHash !== row.model_semantic_hash)
+    throw stale();
+  const values = Object.values(row.input_snapshot.values);
+  if (!values.length || !values.every(v => v.status === "KNOWN" && v.provenance.length === 1 &&
+      v.provenance[0]?.kind === "artifact_anchor" && v.provenance[0].id === basis.documentId &&
+      v.provenance[0].versionId === basis.versionId && !!v.provenance[0].semanticHash)) throw stale();
+  const snapshot = await resolveInputSnapshot(client,ctx.auth.tenantId,model.row,model.compiled,asIso(row.world_at),{});
+  const result = executeUnderwritingModel(model.compiled,snapshot);
+  if (snapshot.semanticHash !== row.input_hash || result.status !== "SUCCEEDED" || result.validity !== "VALID" ||
+      result.resultSemanticHash !== row.result_hash) throw stale();
+  return {
+    workInputId: row.work_input_id, portfolio: row.portfolio, memoId: row.memo_id, memoAt: row.memo_at.getTime(), runId: row.id,
+    inputHash: row.input_hash, resultHash: row.result_hash,
+    remaining: { steps: row.steps, actions: row.actions, queries: row.queries, revision: row.loop_revision },
+  };
+}

@@ -428,7 +428,11 @@ export async function heartbeatStepClaim(tenantId: string, stepId: string, fence
   const heartbeatAt = new Date();
   return withTenant(tenantId, async (db) => {
     const [owned] = await db.update(workflowSteps).set({
-      leaseExpiresAt: new Date(heartbeatAt.getTime() + workflowStepLeaseSeconds() * 1_000),
+      // Renew the duration that the owner actually obtained. A short standing
+      // claim must not become a five-minute claim on its first heartbeat.
+      leaseExpiresAt: sql`${heartbeatAt.toISOString()}::timestamptz + least(
+        ${workflowStepLeaseSeconds()} * interval '1 second',
+        ${workflowSteps.leaseExpiresAt} - ${workflowSteps.leaseHeartbeatAt})`,
       leaseHeartbeatAt: heartbeatAt,
       updatedAt: heartbeatAt,
     }).where(and(
@@ -466,6 +470,14 @@ export async function claimStep(
   const claimed = await withTenant(tenantId, async (db) => {
     const [candidate] = await db.select({
       stepType: workflowSteps.stepType,
+      // Only approved, short standing obligations need a recovery opportunity
+      // before the original deadline. Keep every other step on its configured lease.
+      shortStandingClaim: sql<boolean>`CASE WHEN ${workflowSteps.stepType}='execute_authorized_effect'
+        THEN EXISTS (SELECT 1 FROM finnor_os.standing_settlement_commitments c
+          WHERE c.tenant_id=${workflowSteps.tenantId} AND c.effect_id=${workflowSteps.businessEffectId}
+            AND c.action_id=${workflowSteps.domainActionId} AND c.approved_at IS NOT NULL
+            AND c.original_deadline_at-c.approved_at <= interval '1 minute'
+            AND c.settled_at IS NULL) ELSE false END`,
       workflowRunId: workflowSteps.workflowRunId,
       protocolVersion: workflowSteps.protocolVersion,
       causalReadyAt: workflowSteps.causalReadyAt,
@@ -496,6 +508,7 @@ export async function claimStep(
     }
     const token = randomUUID();
     const eligibleAt = new Date();
+    const leaseSeconds = Math.min(workflowStepLeaseSeconds(),candidate.shortStandingClaim ? 4 : Infinity);
     const [claimed] = await db
       .update(workflowSteps)
       .set({
@@ -507,7 +520,7 @@ export async function claimStep(
         claimToken: token,
         claimFence: sql`${workflowSteps.claimFence} + 1`,
         claimOwner: effectiveContext?.workerId ?? "legacy-runtime",
-        leaseExpiresAt: new Date(eligibleAt.getTime() + workflowStepLeaseSeconds() * 1000),
+        leaseExpiresAt: new Date(eligibleAt.getTime() + leaseSeconds * 1000),
         leaseHeartbeatAt: eligibleAt,
         attempts: sql`${workflowSteps.attempts} + 1`,
         updatedAt: eligibleAt,
@@ -962,6 +975,21 @@ export async function recoverStaleSteps(tenantId: string, stepId?: string): Prom
   let recovered = 0;
   let reconciled = 0;
 
+  // A sweep's initial snapshot is not a redrive grant. Serialize with the
+  // exact old step before inspecting the absence of a physical invocation.
+  const recoverUnsent = (step: WorkflowStepRow) => withTenant(tenantId, async db => {
+    const [owned] = await db.select({id:workflowSteps.id}).from(workflowSteps).where(and(
+      eq(workflowSteps.tenantId,tenantId),eq(workflowSteps.id,step.id),eq(workflowSteps.status,"leased"),
+      eq(workflowSteps.claimFence,step.claimFence),eq(workflowSteps.dispatchGeneration,step.dispatchGeneration),
+      sql`${workflowSteps.leaseExpiresAt} < clock_timestamp()`,
+    )).for("update");
+    if (!owned) return null;
+    const [possible] = await db.select({id:integrationOperations.id}).from(integrationOperations)
+      .where(and(eq(integrationOperations.tenantId,tenantId),eq(integrationOperations.workflowStepId,step.id),
+        inArray(integrationOperations.status,["running","unknown","succeeded"]))).limit(1);
+    return possible ? null : redriveStepTx(db,tenantId,step.id);
+  });
+
   for (const step of stale) {
     if(step.stepType==='execute_governed_obligation'&&step.effectCommitAt){
       // The protected ExperienceLedger owns external attempts for this class.
@@ -981,8 +1009,7 @@ export async function recoverStaleSteps(tenantId: string, stepId?: string): Prom
     );
 
     if (!claimRow) {
-      await withTenant(tenantId, (db) => redriveStepTx(db, tenantId, step.id));
-      recovered++;
+      if (await recoverUnsent(step)) recovered++;
       continue;
     }
 
@@ -1034,6 +1061,14 @@ export async function recoverStaleSteps(tenantId: string, stepId?: string): Prom
         reconciled++;
       }
       await withTenant(tenantId, async (db) => {
+        // A second recovery or a concurrent observer may have settled the
+        // attempt during the scan. Never demote its successor or final receipt.
+        const [expired] = await db.select({id:workflowSteps.id}).from(workflowSteps).where(and(
+          eq(workflowSteps.tenantId,tenantId),eq(workflowSteps.id,step.id),eq(workflowSteps.status,"leased"),
+          eq(workflowSteps.claimFence,step.claimFence),eq(workflowSteps.dispatchGeneration,step.dispatchGeneration),
+          sql`${workflowSteps.leaseExpiresAt} < clock_timestamp()`,
+        )).for("update");
+        if (!expired) return;
         if (claimRow.status === "running") {
           await db.update(integrationOperations).set({ status: "unknown", updatedAt: new Date() })
             .where(and(eq(integrationOperations.id, claimRow.id), eq(integrationOperations.status, "running")));
@@ -1089,8 +1124,7 @@ export async function recoverStaleSteps(tenantId: string, stepId?: string): Prom
     }
 
     // A known failed attempt did not deliver an effect and is safe to retry.
-    await withTenant(tenantId, (db) => redriveStepTx(db, tenantId, step.id));
-    recovered++;
+    if (await recoverUnsent(step)) recovered++;
   }
 
   return { recovered, reconciled };

@@ -1,3 +1,5 @@
+import { withTenant } from "@finnor/db";
+import { sql } from "drizzle-orm";
 import { ArtifactError, type ArtifactActor } from "@finnor/artifacts";
 import { canReadCitedEntryCalculationDocument } from "../../../packages/private-equity/src/cited-entry-underwriting";
 import { canReadGeneratedCommitteeMemo } from "../../../packages/private-equity/src/ic-memo-access";
@@ -25,6 +27,29 @@ export async function requireReadableArtifact(ctx: TenantContext, documentId: st
   };
   if (!await canReadGeneratedCommitteeMemo(readContext, documentId)
     || !await canReadCitedEntryCalculationDocument(readContext, documentId)) throw new ArtifactError("DOCUMENT_NOT_FOUND");
+}
+
+// Re-read local authority at the delivery boundary. One signed request counts
+// once at ingress. A suspended or remapped employee cannot finish a slow read.
+export async function canDeliverArtifact(ctx: TenantContext, id: string) {
+  if (ctx.deliverySession && Date.parse(ctx.deliverySession.expiresAt) <= Date.now()) return false;
+  await requireReadableArtifact(ctx, id);
+  const session = ctx.deliverySession;
+  return withTenant(ctx.tenantId, async db => {
+    const result = await db.execute(sql`
+      SELECT 1 FROM finnor_os.documents d
+      JOIN finnor_os.users u ON u.tenant_id=d.tenant_id AND u.id=${ctx.userId}::uuid
+      LEFT JOIN finnor_os.authority_states s ON s.tenant_id=u.tenant_id
+      WHERE d.tenant_id=${ctx.tenantId}::uuid AND d.id=${id}::uuid AND d.archived_at IS NULL
+      AND u.status='active' AND u.role=${ctx.role}
+      AND (${ctx.authorityRevision ?? null}::integer IS NULL OR coalesce(s.revision,1)=${ctx.authorityRevision ?? null}::integer)
+      AND NOT EXISTS (
+        SELECT 1 FROM finnor_os.auth_delivery_sessions a
+        WHERE a.tenant_id=d.tenant_id AND a.session_id=${session?.sessionId ?? null}::uuid
+          AND (a.revoked_at IS NOT NULL OR a.principal_id<>u.id OR a.subject IS DISTINCT FROM ${session?.subject ?? null})
+      )`);
+    return result.rows.length === 1;
+  }, ctx.employeeId ?? ctx.userId);
 }
 
 export async function boundedJson(req: Request, maxBytes = 1_048_576): Promise<Record<string, unknown>> {

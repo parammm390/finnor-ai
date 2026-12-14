@@ -150,11 +150,12 @@ export async function workforceStatus(
   tenantId: string,
   request: { page?: { limit?: number; cursor?: string } } = {},
   now = new Date(),
+  scopedDb?: import("@finnor/db").Db,
 ): Promise<WorkforceStatusResult> {
   const limit = requestedLimit(request.page);
   const cursor = request.page?.cursor;
   if (cursor !== undefined && !UUID.test(cursor)) throw new Error("Workforce status cursor must be an AgentProfile UUID");
-  const rows = await withTenant(tenantId, async (db) => {
+  const read = async (db: import("@finnor/db").Db) => {
     const [[profileCount], rawProfileRows] = await Promise.all([
       db.select({ count: sql<number>`count(*)::int` }).from(agentProfiles).where(eq(agentProfiles.tenantId, tenantId)),
       db.select().from(agentProfiles).where(and(
@@ -229,7 +230,8 @@ export async function workforceStatus(
       proposalsTruncated: rawProposalRows.length > PROPOSAL_LIMIT,
       learningTruncated: rawLearningRows.length > LEARNING_REVISION_LIMIT,
     };
-  });
+  };
+  const rows = scopedDb ? await read(scopedDb) : await withTenant(tenantId, read);
 
   const revisions = new Map(rows.revisionRows.map((row) => [row.agentProfileId, row]));
   const assignments = rows.assignmentRows.map(assignmentSummary);

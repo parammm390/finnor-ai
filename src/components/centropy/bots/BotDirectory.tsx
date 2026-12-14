@@ -13,9 +13,8 @@ import "./bots.css"
 type Appearances = Partial<Record<BotProfile["packId"], BotAppearance>>
 const preferenceKey = "centropy:bot-appearance"
 
-export function useBotAppearance() {
+export function useBotAppearance(paused: boolean, setPaused: (paused: boolean) => void) {
   const [choices, setChoices] = useState<Appearances>({})
-  const [paused, setPaused] = useState(false)
   useEffect(() => {
     try {
       const value: unknown = JSON.parse(window.localStorage.getItem(preferenceKey) ?? "{}")

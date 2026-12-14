@@ -125,3 +125,36 @@ describe("Phase 9 CENTROPY proxy boundary", () => {
     await expect(response.json()).resolves.toEqual({ error: "Centropy backend is unavailable" })
   })
 })
+
+describe("authenticated exact-version delivery", () => {
+  const path = "documents/11111111-1111-4111-8111-111111111111"
+  const query = "versionId=22222222-2222-4222-8222-222222222222"
+  const digest = "c".repeat(64)
+  const headers = { "content-type": "application/pdf", "x-finnor-document-sha256": digest }
+  it("delivers a prefix without waiting for the tail and cancels a disconnected reader", async () => {
+    const cancel = vi.fn()
+    const stream = new ReadableStream({
+      start(c) { c.enqueue(Uint8Array.of(1, 2, 3)) },
+      cancel,
+    })
+    fetchMock.mockResolvedValueOnce(new Response(stream, { headers }))
+    const response = await GET(request("GET", path, { headers: AUTH, query }), params(path))
+    expect(response.headers.get("x-finnor-document-sha256")).toBe(digest)
+    expect(response.headers.get("cache-control")).toBe("no-store")
+    const reader = response.body!.getReader()
+    expect((await reader.read()).value).toEqual(Uint8Array.of(1, 2, 3))
+    await reader.cancel()
+    expect(cancel).toHaveBeenCalledTimes(1)
+  })
+
+  it("retains the ingress timeout while waiting for a signed stream to finish", async () => {
+    vi.useFakeTimers()
+    const cancel = vi.fn()
+    fetchMock.mockResolvedValueOnce(new Response(new ReadableStream({ cancel }), { headers }))
+    const response = await GET(request("GET", path, { headers: AUTH, query }), params(path))
+    const pending = expect(response.arrayBuffer()).rejects.toThrow()
+    await vi.advanceTimersByTimeAsync(CENTROPY_PROXY_READ_TIMEOUT_MS + 1)
+    await pending
+    expect(cancel).toHaveBeenCalledTimes(1)
+  })
+})

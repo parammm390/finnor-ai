@@ -1,4 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {setImmediate as yieldTurn} from 'node:timers/promises';
 import {readFile,readdir} from 'node:fs/promises';
 import {resolve,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -17,7 +19,14 @@ CODE_FILES.push(...['r2_check.py','r2_complete.py','r2_supervise.py'].map(name=>
 CODE_FILES.push(...['coalition-programmes','allocations','obligations','policies'].map(name=>'finnor-os/apps/api/app/api/'+name+'/[operation]/route.ts'));
 async function productionFiles(directory:string):Promise<string[]>{const found:string[]=[];for(const entry of await readdir(resolve(base,directory),{withFileTypes:true})){if(entry.name==='node_modules'||entry.name.startsWith('.'))continue;const path=directory+'/'+entry.name;if(entry.isDirectory())found.push(...await productionFiles(path));else if(/\.(?:ts|mts|m|sql)$/.test(entry.name)&&!entry.name.includes('.test.')||entry.name==='package.json')found.push(path);}return found;}
 export async function currentCodeIdentity(){const paths=[...new Set([...CODE_FILES,...await productionFiles('finnor-os/packages')])].sort();const files:Array<{path:string;sha256:string}>=[];
- for(let offset=0;offset<paths.length;offset+=16)files.push(...await Promise.all(paths.slice(offset,offset+16).map(async path=>({path,sha256:sha(await readFile(resolve(base,path)))}))));
+ // Re-read every byte on every cut. Keep small local reads together, yielding
+ // between batches so lease heartbeats and abort timers can run during a scan.
+ for(let offset=0;offset<paths.length;offset+=16){
+  if(offset)await yieldTurn();
+  for(const path of paths.slice(offset,offset+16)){
+   files.push({path,sha256:sha(readFileSync(resolve(base,path)))});
+  }
+ }
  return {digest:sha({files,node:process.version,platform:process.platform,arch:process.arch}),files,node:process.version};}
 // Pinned on actual module load, compared with current source before publication.
 const loadedIdentity=currentCodeIdentity();

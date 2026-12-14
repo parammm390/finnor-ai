@@ -45,6 +45,9 @@ export const runWorkflowStep: JobHandler = async (payload, jobContext) => {
     rawGeneration >= 0
       ? rawGeneration
       : 0;
+  if (rawGeneration !== undefined && rawGeneration !== requestedGeneration) {
+    throw new Error("Invalid workflow step generation");
+  }
   if (!tenantId || !stepId) {
     throw new Error("run_workflow_step requires tenantId and workflowStepId");
   }
@@ -123,7 +126,10 @@ export const runWorkflowStep: JobHandler = async (payload, jobContext) => {
   } : undefined);
   if (!claimed) return;
   const fence = stepFence(claimed);
-  jobContext?.registerHeartbeat(() => heartbeatStepClaim(tenantId, stepId, fence), { leaseSeconds: workflowStepLeaseSeconds() });
+  const leaseSeconds = claimed.leaseExpiresAt && claimed.leaseHeartbeatAt
+    ? (claimed.leaseExpiresAt.getTime() - claimed.leaseHeartbeatAt.getTime()) / 1000
+    : workflowStepLeaseSeconds();
+  jobContext?.registerHeartbeat(() => heartbeatStepClaim(tenantId, stepId, fence), { leaseSeconds });
 
   if (claimed.stepType !== "execute_authorized_effect") {
     await failStep(

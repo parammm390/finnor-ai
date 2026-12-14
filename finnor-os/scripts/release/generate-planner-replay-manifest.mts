@@ -13,9 +13,12 @@ const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, root);
 if (parsed.errors.length) throw new Error(parsed.errors.map(error => ts.flattenDiagnosticMessageText(error.messageText, "\n")).join("\n"));
 const roots = ["packages/orchestration/src/capabilities/gepa-execution.ts", "packages/orchestration/src/capabilities/planner-activation.ts",
   "apps/api/app/api/obligations/[operation]/route.ts", "apps/api/app/api/policies/[operation]/route.ts", "packages/epistemic-runtime/src/allocation-verifier-worker.mjs"];
-const queue = roots.map(file => resolve(root, file)), seen = new Set<string>();
+// Cache resolution only for this one invocation on the candidate checkout.
+const resolutionCache = ts.createModuleResolutionCache(root, ts.sys.useCaseSensitiveFileNames ? name => name : name => name.toLowerCase(), parsed.options);
+const queuedNames = new Set<string>(), seen = new Set<string>();
+const queue = await Promise.all(roots.map(file => realpath(resolve(root, file))));
 while (queue.length) {
-  const file = await realpath(queue.pop()!);
+  const file = queue.pop()!;
   if (seen.has(file) || file === target) continue;
   const name = relative(root, file);
   if (name.startsWith("..") || name.includes("node_modules/")) throw new Error(`REPLAY_SOURCE_OUTSIDE_WORKSPACE:${name}`);
@@ -23,12 +26,15 @@ while (queue.length) {
   const body = await readFile(file, "utf8");
   if (!/\.[cm]?[jt]sx?$/.test(file)) continue;
   for (const imported of ts.preProcessFile(body, true, true).importedFiles) {
-    const dependency = ts.resolveModuleName(imported.fileName, file, parsed.options, ts.sys).resolvedModule;
+    const dependency = ts.resolveModuleName(imported.fileName, file, parsed.options, ts.sys, resolutionCache).resolvedModule;
     if (!dependency) {
       if (imported.fileName.startsWith(".") || imported.fileName.startsWith("@finnor/")) throw new Error(`UNRESOLVED_REPLAY_IMPORT:${name}:${imported.fileName}`);
       continue;
     }
-    const resolved = await realpath(resolve(dependency.resolvedFileName));
+    const lexical = resolve(dependency.resolvedFileName);
+    if (queuedNames.has(lexical)) continue;
+    queuedNames.add(lexical);
+    const resolved = await realpath(lexical);
     if (!relative(root, resolved).startsWith("..") && !resolved.includes("/node_modules/")) queue.push(resolved);
   }
 }
@@ -38,11 +44,17 @@ for (const file of ["package.json", "package-lock.json", "tsconfig.json", "tscon
   "packages/tools/src/capabilities/python/requirements-linux-arm64-cpu.lock.txt",
   "packages/epistemic-runtime/src/allocation-solver.py", "packages/epistemic-runtime/src/intervention-numerics.py",
   "packages/epistemic-runtime/src/intervention-requirements.txt", "packages/db/migrations/0150_portfolio_resource_clearing.sql"]) seen.add(resolve(root, file));
+// An ancestor walk covers every directory above it, so a completed suffix
+// never has to be probed again. Do not persist absence across invocations.
+const visitedDirectories = new Set<string>();
 for (const file of [...seen]) {
   let directory = dirname(file);
-  while (directory.startsWith(root) && directory !== root) {
+  while (directory.startsWith(root) && directory !== root && !visitedDirectories.has(directory)) {
+    visitedDirectories.add(directory);
     const manifest = resolve(directory, "package.json");
-    try { await access(manifest); seen.add(manifest); } catch { /* Intermediate source directories are not packages. */ }
+    try { await access(manifest); seen.add(manifest); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
     directory = dirname(directory);
   }
 }

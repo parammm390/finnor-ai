@@ -178,6 +178,7 @@ export interface IcPacketRevision {
 }
 
 export interface IcWorkspaceReadModel {
+  canvasRevision?: { entityVersion: number; snapshotHash: string };
   packetRevision: IcPacketRevision | null;
   viewer: { employeeId: string | null };
   case: Record<string, unknown>;

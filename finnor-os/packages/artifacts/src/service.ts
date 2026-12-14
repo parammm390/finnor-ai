@@ -1,3 +1,5 @@
+import { appendVerifiedVersion, checkVersionBytes, appendCheckedVersion } from "./verified-version";
+import { readWorkbookLiteral } from "./workbook-literal";
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import {
@@ -6,7 +8,6 @@ import {
   type Db,
 } from "@finnor/db";
 import {
-  appendDocumentVersion,
   createDocument,
   documentHeads,
   listDocumentVersions,
@@ -120,7 +121,7 @@ export async function interpret(bytes: Buffer, options: { fileName?: string; tim
       await parser.destroy();
     }
   } else {
-    const pkg = new OfficePackage(bytes);
+    const pkg = await OfficePackage.open(bytes, deadline);
     ir = pkg.format === "xlsx" || pkg.format === "xlsm"
       ? parseWorkbook(pkg)
       : pkg.format === "docx"
@@ -183,7 +184,12 @@ export async function ingestArtifact(ctx: ArtifactActor, input: {
   expectedHead?: string | null;
   followCurrentHead?: { expectedVersionId: string | null };
   calculationStatus?: CalculationStatus;
-}) {
+}, publicationFence?: (db: Db) => Promise<void>) {
+  // Isolate before the first await. The uploader may reuse its byte buffer.
+  ensure(input.bytes.length <= ARTIFACT_LIMITS.bytes, "ARTIFACT_TOO_LARGE");
+  input = { ...input, bytes: Buffer.from(input.bytes),
+    followCurrentHead: input.followCurrentHead && { ...input.followCurrentHead } };
+  ctx = { ...ctx };
   const materializationStarted = Date.now();
   const metricContext = { tenantId: ctx.tenantId, traceId: ctx.correlationId, documentId: input.documentId };
   recordArtifactMetric(metricContext, "artifact_bytes", input.bytes.length, "bytes");
@@ -217,7 +223,7 @@ export async function ingestArtifact(ctx: ArtifactActor, input: {
         provenance: { createdBy: ctx.userId, sourceSystem: input.origin },
       })).documentId;
     }
-    const version = await appendDocumentVersion(db, {
+    const version = await appendVerifiedVersion(db, {
       tenantId: ctx.tenantId,
       documentId,
       bytes: input.bytes,
@@ -248,6 +254,7 @@ export async function ingestArtifact(ctx: ArtifactActor, input: {
         versionId: version.id, expectedVersionId: input.followCurrentHead.expectedVersionId, sourceObservation: true,
       });
     }
+    await publicationFence?.(db);
     return { documentId, version, ir, calculationStatus: input.calculationStatus ?? inferredCalculationStatus(ir) };
   });
   const completedContext = { ...metricContext, documentId: result.documentId, versionId: result.version.id, format: ir.kind };
@@ -257,7 +264,7 @@ export async function ingestArtifact(ctx: ArtifactActor, input: {
   return result;
 }
 
-export async function getArtifact(ctx: ArtifactActor, documentId: string, versionId?: string) {
+async function readArtifact(ctx: ArtifactActor, documentId: string, versionId?: string) {
   return withTenant(ctx.tenantId, async (db) => {
     const documentResult = await db.execute(sql`
       SELECT id::text,title,kind,storage_ref,source_system,external_id,created_at,archived_at
@@ -271,21 +278,22 @@ export async function getArtifact(ctx: ArtifactActor, documentId: string, versio
     ensure(id, "DOCUMENT_VERSION_NOT_FOUND");
     const loaded = await loadDocumentVersion(db, ctx.tenantId, documentId, id);
     ensure(loaded, "DOCUMENT_VERSION_NOT_FOUND");
+    checkVersionBytes(loaded.version, loaded.bytes);
     const snapshot = await loadArtifactIRSnapshot(db, ctx.tenantId, id);
     const ir = snapshot?.ir ?? await interpret(loaded.bytes);
-    return { document, version: loaded.version, versions, heads, ir, calculationStatus: snapshot?.calculationStatus ?? inferredCalculationStatus(ir) };
+    return { bytes: loaded.bytes, document, version: loaded.version, versions, heads, ir, calculationStatus: snapshot?.calculationStatus ?? inferredCalculationStatus(ir) };
   });
+}
+
+export async function getArtifact(ctx: ArtifactActor, documentId: string, versionId?: string) {
+  const { bytes: _bytes, ...metadata } = await readArtifact(ctx, documentId, versionId);
+  return metadata;
 }
 
 /** Exact native byte reader. Callers retain their current owner authorization.
  * Keep bytes separate from metadata responses and immutable semantic snapshots. */
 export async function getArtifactBytes(ctx: ArtifactActor, documentId: string, versionId: string) {
-  const artifact = await getArtifact(ctx, documentId, versionId);
-  return withTenant(ctx.tenantId, async (db) => {
-    const loaded = await loadDocumentVersion(db, ctx.tenantId, documentId, versionId);
-    ensure(loaded, "DOCUMENT_VERSION_NOT_FOUND");
-    return { ...artifact, bytes: loaded.bytes };
-  });
+  return readArtifact(ctx, documentId, versionId);
 }
 
 export async function queryArtifactIR(ctx: ArtifactActor, documentId: string, versionId: string, input: {
@@ -408,12 +416,17 @@ async function recordAnchorRemaps(db: Db, ctx: ArtifactActor, baseVersionId: str
   }
 }
 
-async function applyArtifactPatchInternal(ctx: ArtifactActor, documentId: string, patch: ArtifactPatch) {
+async function applyArtifactPatchInternal(ctx: ArtifactActor, documentId: string, patch: ArtifactPatch,
+  group?: { db: Db; deadline: number }) {
+  const within = <T>(fn: (db: Db) => Promise<T>) => group ? fn(group.db) : withTenant(ctx.tenantId, fn);
   ensure(patch && typeof patch === "object" && typeof patch.baseVersionId === "string" && typeof patch.draftKey === "string" && Array.isArray(patch.operations), "INVALID_ARTIFACT_PATCH");
   ensure(patch.operations.length > 0 && patch.operations.length <= 1_000 && Buffer.byteLength(canonical(patch)) <= 1_048_576, "PATCH_LIMIT");
   ensure(patch.draftKey.startsWith(`${ctx.userId}:`), "DRAFT_ACTOR_MISMATCH");
+  patch = structuredClone(patch);
+  ctx = { ...ctx };
   const patchHash = semanticHash(patch);
-  const prepared = await withTenant(ctx.tenantId, async (db) => {
+  const deadline = group?.deadline ?? Date.now() + ARTIFACT_LIMITS.parseMs;
+  const prepared = await within(async (db) => {
     const replay = await db.execute(sql`
       SELECT result_version_id,semantic_diff,status,error FROM finnor_os.artifact_operations
       WHERE tenant_id=${ctx.tenantId}::uuid AND document_id=${documentId}::uuid AND base_version_id=${patch.baseVersionId}::uuid AND patch_hash=${patchHash}
@@ -435,20 +448,19 @@ async function applyArtifactPatchInternal(ctx: ArtifactActor, documentId: string
     return { versionId: replay.result_version_id as string, diff: replay.semantic_diff, replayed: true as const };
   }
 
-  const before = await interpret(prepared.loaded.bytes);
-  ensure(before.kind !== "pdf", "PDF_READ_ONLY");
-  const pkg = new OfficePackage(prepared.loaded.bytes);
+  checkVersionBytes(prepared.loaded.version, prepared.loaded.bytes);
+  ensure(prepared.loaded.bytes.subarray(0, 5).toString() !== "%PDF-", "PDF_READ_ONLY");
+  const pkg = await OfficePackage.open(prepared.loaded.bytes, deadline);
+  const before = pkg.format === "xlsx" || pkg.format === "xlsm" ? parseWorkbook(pkg)
+    : pkg.format === "docx" ? parseDocument(pkg) : parsePresentation(pkg);
   const bytes = pkg.format === "xlsx" || pkg.format === "xlsm"
     ? patchWorkbook(pkg, patch.operations as SpreadsheetOperation[])
     : pkg.format === "docx"
       ? patchDocument(pkg, patch.operations as DocumentOperation[])
       : patchPresentation(pkg, patch.operations as PresentationOperation[]);
-  const after = await interpret(bytes);
-  if (patch.expectedSemanticHash) ensure(patch.expectedSemanticHash === after.semanticHash, "UNEXPECTED_SEMANTIC_RESULT");
-  const diff = diffIR(before, after);
-
-  return withTenant(ctx.tenantId, async (db) => {
-    const result = await appendDocumentVersion(db, {
+  ensure(Date.now() < deadline, "ARTIFACT_PARSE_TIMEOUT");
+  return within(async (db) => {
+    const { version: result, bytes: finalized } = await appendCheckedVersion(db, {
       tenantId: ctx.tenantId,
       documentId,
       bytes,
@@ -460,6 +472,13 @@ async function applyArtifactPatchInternal(ctx: ArtifactActor, documentId: string
       sourceRef: patchHash,
       head: { kind: "draft", key: patch.draftKey, expectedVersionId: patch.baseVersionId },
     });
+    // A fresh parser reads the final hidden version. A mismatched semantic
+    // request, broken reference or expired parse aborts the entire transaction.
+    ensure(Date.now() < deadline, "ARTIFACT_PARSE_TIMEOUT");
+    const after = await interpret(finalized, { timeoutMs: deadline - Date.now() });
+    ensure(after.kind === before.kind, "FORMAT_CHANGED");
+    if (patch.expectedSemanticHash !== undefined) ensure(patch.expectedSemanticHash === after.semanticHash, "UNEXPECTED_SEMANTIC_RESULT");
+    const diff = diffIR(before, after);
     await saveArtifactIRSnapshot(db, ctx.tenantId, result.id, after);
     await db.execute(sql`
       INSERT INTO finnor_os.artifact_operations(
@@ -477,6 +496,7 @@ async function applyArtifactPatchInternal(ctx: ArtifactActor, documentId: string
       eventType: "artifact_draft_created",
       payload: { documentVersionId: result.id, baseVersionId: patch.baseVersionId, patchHash, semanticDiff: diff },
     });
+    ensure(Date.now() < deadline, "ARTIFACT_PARSE_TIMEOUT");
     return { version: result, diff, semanticHash: after.semanticHash, replayed: false as const };
   });
 }
@@ -487,8 +507,64 @@ export async function applyArtifactPatch(ctx: ArtifactActor, documentId: string,
     return await applyArtifactPatchInternal(ctx, documentId, patch);
   } catch (error) {
     recordArtifactMetric({ tenantId: ctx.tenantId, traceId: ctx.correlationId, documentId }, "artifact_operation_failures", 1, "count");
+    if (error instanceof Error && error.message === "STALE_BRANCH_HEAD") throw new ArtifactError("STALE_BRANCH_HEAD");
     throw error;
   }
+}
+
+// A linked draft is one typed value and three version CAS operations. The
+// caller owns the effective Work grant. Do not promote a draft to a current
+// head or transfer a prior vote. No link is visible before all three verify.
+type DraftTarget = { documentId: string; baseVersionId: string; draftKey: string; expectedHash: string };
+export async function editLinkedOfficeDrafts(ctx: ArtifactActor, request: {
+  workbook: DraftTarget & { sheetId: string; address: string };
+  memo: DraftTarget & { anchor: string };
+  deck: DraftTarget & { anchor: string };
+  amount: string; deadline: number;
+}, authorize: (db: Db, actor: Readonly<ArtifactActor>, targets: readonly string[]) => Promise<boolean>) {
+  const { workbook, memo, deck, amount, deadline } = structuredClone(request);
+  ctx = Object.freeze({ ...ctx });
+  const ids = Object.freeze([workbook.documentId, memo.documentId, deck.documentId]);
+  ensure(new Set(ids).size === 3 && Number.isSafeInteger(deadline) && deadline > Date.now(), "INVALID_LINKED_DRAFT");
+  const end = Math.min(deadline, Date.now() + ARTIFACT_LIMITS.parseMs);
+  const source = "cell:" + workbook.sheetId + "!" + workbook.address;
+  return withTenant(ctx.tenantId, async db => {
+    ensure(await authorize(db, ctx, ids), "LINKED_DRAFT_DENIED");
+    const edit = async (target: DraftTarget, kind: string, anchor: string, op: ArtifactPatch["operations"][number]) => {
+      const result = await applyArtifactPatchInternal(ctx, target.documentId, {
+        baseVersionId: target.baseVersionId, draftKey: target.draftKey, operations: [op],
+      }, { db, deadline: end });
+      ensure(!result.replayed && result.version.format === kind, "LINKED_DRAFT_CONFLICT");
+      const snapshot = await loadArtifactIRSnapshot(db, ctx.tenantId, result.version.id);
+      const nodes = snapshot?.ir.nodes.filter(n => n.id === anchor);
+      const node = nodes?.[0];
+      ensure(node && nodes?.length === 1, "LINKED_ANCHOR_MISMATCH");
+      if (kind === "xlsx") {
+        const stored = await loadDocumentVersion(db, ctx.tenantId, target.documentId, result.version.id);
+        ensure(stored, "DOCUMENT_VERSION_NOT_FOUND");
+        const literal = await readWorkbookLiteral(stored.bytes, { digest: result.version.byte_sha256,
+          anchor, hash: node.hash, deadline: end });
+        ensure(literal.raw === amount, "LINKED_VALUE_MISMATCH");
+      } else ensure(node.data.text === amount, "LINKED_VALUE_MISMATCH");
+      return { documentId: target.documentId, versionId: result.version.id, sha256: result.version.byte_sha256,
+        anchor, hash: node.hash, part: node.part, path: node.path };
+    };
+    const cell = await edit(workbook, "xlsx", source, { type: "set_number", sheetId: workbook.sheetId,
+      address: workbook.address, expectedHash: workbook.expectedHash, value: amount });
+    const cite = async (target: typeof memo, kind: "docx" | "pptx") => {
+      const saved = await edit(target, kind, target.anchor,
+        { type: "replace_text", expectedHash: target.expectedHash, anchor: target.anchor, text: amount });
+      await db.execute(sql`
+        INSERT INTO finnor_os.artifact_bindings(tenant_id,version_id,anchor_id,anchor_hash,target_kind,target_id,target_anchor,actor_id,created_by)
+        VALUES(${ctx.tenantId}::uuid,${saved.versionId}::uuid,${saved.anchor},${saved.hash},'document_version',
+          ${cell.versionId}::uuid,${source},${ctx.userId}::uuid,${ctx.userId})`);
+      return saved;
+    };
+    const result = { cell, memo: await cite(memo, "docx"), deck: await cite(deck, "pptx") };
+    ensure(await authorize(db, ctx, ids), "LINKED_DRAFT_DENIED");
+    ensure(Date.now() < end, "ARTIFACT_PARSE_TIMEOUT");
+    return result;
+  });
 }
 
 export async function compareArtifacts(ctx: ArtifactActor, documentId: string, left: string, right: string) {
@@ -667,7 +743,7 @@ export async function instantiateArtifactTemplate(ctx: ArtifactActor, input: { t
       if (existing) return existing;
     }
     const document = await createDocument(db, { tenantId: ctx.tenantId, kind: ir.kind, title: input.title, provenance: { createdBy: ctx.userId, sourceSystem: "template_instantiation", ...(input.idempotencyKey ? { externalId: input.idempotencyKey } : {}) } });
-    const version = await appendDocumentVersion(db, {
+    const version = await appendVerifiedVersion(db, {
       tenantId: ctx.tenantId,
       documentId: document.documentId,
       bytes,

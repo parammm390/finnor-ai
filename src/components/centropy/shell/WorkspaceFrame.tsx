@@ -50,11 +50,12 @@ function ThreadList({ directory, selected, onOpen, drafts, appearance, filter = 
 }
 
 export function WorkspaceFrame({
-  view, density, mobilePane, onPaneChange, directory, threadId, email, appearance, drafts,
+  view, density, preferences, mobilePane, onPaneChange, directory, threadId, email, appearance, drafts,
   onNew, onOpen, onWorld, onCanvas, onSettings, onSignOut, children,
 }: {
   view: WorkspaceView
   density: "comfortable" | "compact"
+  preferences?: import("../controls/browser-preferences").BrowserPreferences
   mobilePane: "thread" | "canvas"
   onPaneChange: (pane: "thread" | "canvas") => void
   directory: Directory
@@ -125,7 +126,7 @@ export function WorkspaceFrame({
     }
   }
 
-  return <div className="ct-app ct-workspace" data-view={view} data-mobile-pane={mobilePane} data-density={density} data-sidebar={sidebar ? "open" : "closed"}>
+  return <div className="ct-app ct-workspace" data-view={view} data-mobile-pane={mobilePane} data-density={density} data-text={preferences?.text} data-reading={preferences?.width} data-motion={preferences?.motion} data-sidebar={sidebar ? "open" : "closed"}>
     <header className="ct-topbar">
       <button type="button" className="ct-side-toggle" aria-label={sidebar ? "Hide sidebar" : "Show sidebar"} aria-expanded={sidebar} aria-controls="ct-workspace-sidebar" onClick={() => setSidebar(value => !value)}><PanelLeft size={17} aria-hidden /></button>
       <Link className="ct-brand" href="/centropy" aria-label="CENTROPY new Investigation"><span className="ct-brand__mark" aria-hidden /><strong>Centropy</strong></Link>

@@ -1,9 +1,9 @@
+import { appendVerifiedVersion } from "./verified-version";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { evaluateAuthority } from "@finnor/authority";
 import { enqueueJob, withTenant, type Db } from "@finnor/db";
 import {
-  appendDocumentVersion,
   loadDocumentVersion,
   recordBusinessEvent,
   recordExternalReferenceAcknowledgement,
@@ -187,7 +187,7 @@ export async function createGroundedMemoArtifact(ctx: ArtifactActor, input: {
         financialSourceCompleteness: observed.rows[0]?.status,
       };
     }
-    const version = await appendDocumentVersion(db, {
+    const version = await appendVerifiedVersion(db, {
       tenantId: ctx.tenantId, documentId: input.actionId, bytes, mediaType: MEDIA.docx,
       format: "docx", origin: "finnor_generated", actor: ctx.userId,
       sourceSystem: "ic_memo_draft", sourceRef: input.actionId,
@@ -744,7 +744,7 @@ export async function publishNewArtifactToMicrosoft(
       }
     }
     await withTenant(actor.tenantId, async (db) => {
-      const version = await appendDocumentVersion(db, {
+      const version = await appendVerifiedVersion(db, {
         tenantId: actor.tenantId,
         documentId: input.documentId,
         bytes: readback!.bytes,
