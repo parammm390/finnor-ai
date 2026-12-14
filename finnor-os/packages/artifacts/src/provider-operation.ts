@@ -96,11 +96,11 @@ export function microsoftGraphMutationAudit(input: {
 }): MicrosoftGraphMutationAudit & { preparedInvocationCount(): number } {
   let ordinal = 0;
   let preparedCount = 0;
-  const contexts = new Map<string, ProviderInvocationContext>();
+  const contexts = new Map<string, ProviderInvocationContext & { ordinal: number }>();
 
   return {
     async prepare(request) {
-      ordinal += 1;
+      const requestOrdinal = ++ordinal;
       const context: ProviderInvocationContext = {
         tenantId: input.tenantId,
         providerOperationAttemptId: input.claim.providerOperationAttemptId,
@@ -108,7 +108,7 @@ export function microsoftGraphMutationAudit(input: {
         ...(input.claim.operation.integrationId ? { integrationId: input.claim.operation.integrationId } : {}),
         requestHash: artifactOperationRequestHash({
           logicalRequestHash: input.logicalRequestHash,
-          ordinal,
+          ordinal: requestOrdinal,
           operation: request.operation,
           method: request.method,
         }),
@@ -123,16 +123,21 @@ export function microsoftGraphMutationAudit(input: {
           : {}),
         transportLayer: "http_client",
       };
-      const invocationId = await prepareProviderInvocation(context, ordinal);
+      const invocationId = await prepareProviderInvocation(context, requestOrdinal);
       preparedCount += 1;
-      contexts.set(invocationId, context);
+      contexts.set(invocationId, { ...context, ordinal: requestOrdinal });
       return invocationId;
     },
 
     async markRequestMayHaveLeft(invocationId) {
-      if (!contexts.has(invocationId)) throw new Error("Microsoft Graph invocation audit context is missing");
+      const context = contexts.get(invocationId);
+      if (!context) throw new Error("Microsoft Graph invocation audit context is missing");
       await input.beforeConsequentialDispatch(invocationId);
-      await markProviderRequestMayHaveLeft(input.tenantId, invocationId);
+      // One logical upload can own several distinct physical requests.
+      await markProviderRequestMayHaveLeft(input.tenantId, invocationId, undefined, undefined, {
+        operationId: input.claim.operation.id, attemptId: context.providerOperationAttemptId,
+        logicalHash: input.logicalRequestHash, physicalHash: context.requestHash, ordinal: context.ordinal,
+      });
     },
 
     async acknowledge(invocationId, response) {

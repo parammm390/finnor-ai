@@ -99,23 +99,23 @@ describe.skipIf(!available)("durable Work APIs", () => {
     const intake = { tenantId: TENANT_ID, userId: RECOVERY_OWNER_ID, channel: "text" as const };
     const initial = await receiveWork({ ...intake, instruction: "Review the original material" });
     await transitionWork(TENANT_ID, initial.workId, "completed", "test_original_completed");
-    const read = async () => {
-      const response = await getWork(request(`/api/works/${initial.workId}`), { params: Promise.resolve({ id: initial.workId }) });
-      expect(response.status).toBe(200);
-      const { work }: { work: {
-        work: { status: string };
-        inputs: { id: string }[];
-        events: { eventType: string; toStatus: string }[];
-      } } = await response.json();
+    const detail = () => getWork(request(`/api/works/${initial.workId}`), { params: Promise.resolve({ id: initial.workId }) });
+    const summarize = (work: NonNullable<Awaited<ReturnType<typeof workAggregate>>>) => {
       const lastEvent = work.events.at(-1);
-      return { status: work.work.status, inputId: work.inputs.at(-1)?.id,
+      return { status: work.work.status, inputId: (work.inputs as { id: string }[]).at(-1)?.id,
         lastEvent: lastEvent && { eventType: lastEvent.eventType, toStatus: lastEvent.toStatus } };
+    };
+    const read = async () => {
+      const response = await detail();
+      expect(response.status).toBe(200);
+      return summarize((await response.json()).work);
     };
     const before = await read();
     expect(before).toMatchObject({ status: "completed", inputId: initial.workInputId, lastEvent: { eventType: "test_original_completed" } });
     const gate = new pg.Client({ connectionString: DB_URL, statement_timeout: 3_000 });
     const observer = new pg.Client({ connectionString: DB_URL, statement_timeout: 3_000 });
-    let reading: ReturnType<typeof read> | undefined;
+    let reading: ReturnType<typeof workAggregate> | undefined;
+    let responding: Promise<Response> | undefined;
     try {
       await gate.connect();
       await observer.connect();
@@ -123,15 +123,22 @@ describe.skipIf(!available)("durable Work APIs", () => {
       if (!identity) throw new Error("Disposable lock connection PID unavailable");
       await gate.query("BEGIN");
       await gate.query("LOCK TABLE finnor_os.work_plan_revisions IN ACCESS EXCLUSIVE MODE");
-      reading = read();
-      await waitForBlockedReads(observer, identity.pid, "work_plan_revisions", 1);
+      // The aggregate must retain one snapshot, while the HTTP boundary
+      // must refuse to publish that snapshot after the current input changes.
+      reading = workAggregate(TENANT_ID, initial.workId);
+      responding = detail();
+      await waitForBlockedReads(observer, identity.pid, "work_plan_revisions", 2);
 
       const next = await receiveWork({ ...intake, workId: initial.workId, instruction: "Review the replacement material" });
       await transitionWork(TENANT_ID, initial.workId, "understanding", "test_replacement_started", {}, {
         expectedWorkInputId: next.workInputId,
       });
       await gate.query("COMMIT");
-      const spanning = await reading;
+      const spanning = summarize((await reading)!);
+      const stale = await responding;
+      expect(stale.status).toBe(409);
+      expect(stale.headers.get("cache-control")).toBe("private, no-store");
+      expect(await stale.json()).toEqual({ error: "Work changed. Refresh before continuing." });
       const after = await read();
       const evidence = process.env.FINNOR_TEST_EVIDENCE_DIR;
       if (evidence) {
@@ -140,7 +147,7 @@ describe.skipIf(!available)("durable Work APIs", () => {
           workId: initial.workId, oldInputId: initial.workInputId, newInputId: next.workInputId,
           steps: ["Read completed Work", "Block the aggregate after its parent and input reads",
             "Accept and start a new input through the Work owner", "Release the read and compare with a fresh request"],
-          observed: { blockedReaders: 1, before, spanning, after },
+          observed: { blockedReaders: 2, before, spanning, responseStatus: stale.status, after },
         }, null, 2) + "\n");
       }
       expect(after).toMatchObject({ status: "understanding", inputId: next.workInputId, lastEvent: { eventType: "test_replacement_started" } });
@@ -148,6 +155,7 @@ describe.skipIf(!available)("durable Work APIs", () => {
     } finally {
       await gate.query("ROLLBACK").catch(() => undefined);
       await reading?.catch(() => undefined);
+      await responding?.catch(() => undefined);
       await gate.end();
       await observer.end();
     }
@@ -312,7 +320,7 @@ describe.skipIf(!available)("durable Work APIs", () => {
       tenantId: TENANT_ID, instruction: "Peer's own Work", channel: "text",
       userId: RECOVERY_PEER_ID, sessionId,
     });
-    const actorHeaders = { "x-user-id": RECOVERY_PEER_ID };
+    const actorHeaders = { "x-user-id": RECOVERY_PEER_ID, "x-user-role": "dispatcher" };
     const peerList = await listWorks(request(`/api/works?sessionId=${sessionId}`, TENANT_ID, { headers: actorHeaders }));
     expect(peerList.status).toBe(200);
     expect(peerList.headers.get("cache-control")).toBe("private, no-store");
@@ -351,7 +359,9 @@ describe.skipIf(!available)("durable Work APIs", () => {
     const suspendedDetail = await getWork(request(`/api/works/${ownerWork.workId}`, TENANT_ID, { headers: actorHeaders }), { params: Promise.resolve({ id: ownerWork.workId }) });
     expect(suspendedDetail.status).toBe(404);
     const suspendedList = await listWorks(request(`/api/works?sessionId=${sessionId}`, TENANT_ID, { headers: actorHeaders }));
-    expect((await suspendedList.json() as { works: Array<{ id: string }> }).works).toHaveLength(0);
+    expect(suspendedList.status).toBe(403);
+    expect(suspendedList.headers.get("cache-control")).toBe("private, no-store");
+    expect(await suspendedList.json()).not.toHaveProperty("works");
     await withTenant(TENANT_ID, db => db.update(users).set({ status: "active" })
       .where(eq(users.id, RECOVERY_PEER_ID)));
   });

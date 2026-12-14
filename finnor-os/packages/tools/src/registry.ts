@@ -394,7 +394,7 @@ export class ScopedToolRegistry extends ToolRegistry {
     const result = await this.base.callWithRuntimeContext(name, input, {
       tenantId: this.ctx.tenantId,
       domainActionId: this.ctx.domainActionId,
-      ...(this.ctx.providerIntegrationId ? { providerIntegrationId: this.ctx.providerIntegrationId } : {}),
+      ...(claim.operation.integrationId ? { providerIntegrationId: claim.operation.integrationId } : {}),
       ...(this.ctx.actorId ? { actorId: this.ctx.actorId } : {}),
       ...(this.ctx.purpose ? { purpose: this.ctx.purpose } : {}),
       ...(this.ctx.communicationIdentityId ? { communicationIdentityId: this.ctx.communicationIdentityId } : {}),

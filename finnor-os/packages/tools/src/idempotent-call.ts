@@ -542,7 +542,9 @@ export interface ProviderDispatchWindow {
 }
 export type ProviderDispatchCommit = (client: PoolClient, window?: ProviderDispatchWindow) => Promise<void>;
 
-export async function markProviderRequestMayHaveLeft(tenantId: string, invocationId: string, principalId?: string, beforeCommit?: ProviderDispatchCommit): Promise<void> {
+export async function markProviderRequestMayHaveLeft(tenantId: string, invocationId: string, principalId?: string, beforeCommit?: ProviderDispatchCommit,
+  artifactRequest?: { operationId: string; attemptId: string; logicalHash: string; physicalHash: string; ordinal: number },
+): Promise<void> {
   const marked = await withTenantTransaction(tenantId, { userId: principalId }, async (db, client) => {
     // Serialize with logical retry, failure and recovery. The database clock is
     // checked in the marker update after any lock wait or asynchronous preflight;
@@ -616,7 +618,14 @@ export async function markProviderRequestMayHaveLeft(tenantId: string, invocatio
            AND a.tenant_id=${tenantId}::uuid
            AND o.provider IS NOT DISTINCT FROM ${providerInvocations.provider}
            AND o.integration_id IS NOT DISTINCT FROM ${providerInvocations.integrationId}
-           AND o.request_hash=${providerInvocations.requestHash}
+           AND ${artifactRequest ? sql`(
+             o.owner_type='artifact_operation' AND o.provider='microsoft_graph'
+             AND o.id=${artifactRequest.operationId}::uuid AND a.id=${artifactRequest.attemptId}::uuid
+             AND o.request_hash=${artifactRequest.logicalHash}
+             AND ${providerInvocations.transportLayer}='http_client'
+             AND ${providerInvocations.ordinal}=${artifactRequest.ordinal}
+             AND ${providerInvocations.requestHash}=${artifactRequest.physicalHash}
+           )` : sql`o.request_hash=${providerInvocations.requestHash}` }
            AND (o.provider_idempotency_mode<>'provider_key' OR (
              o.provider_idempotency_key=${providerInvocations.providerIdempotencyKey}
              AND o.provider_idempotency_scope IS NOT DISTINCT FROM ${providerInvocations.providerIdempotencyScope}

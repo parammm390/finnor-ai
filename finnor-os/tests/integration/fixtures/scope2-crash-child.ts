@@ -57,9 +57,10 @@ async function main(): Promise<void> {
 
   if (mode === "eligibility-execute-until-killed" || mode === "eligibility-crash-before-marker") {
     const stepId = required(process.argv[4], "stepId");
+    // Load the executor before taking the short standing lease, as an installed worker does.
+    const { executeAuthorizedEffectStep } = await import("@finnor/orchestration/durable-execution");
     const step = await claimStep(tenantId, stepId);
     if (!step) throw new Error("Could not claim the eligibility effect");
-    const { executeAuthorizedEffectStep } = await import("@finnor/orchestration/durable-execution");
     const tools = mode === "eligibility-crash-before-marker" ? createDefaultRegistry() : undefined;
     if (tools) {
       const call = tools.callWithRuntimeContext.bind(tools);

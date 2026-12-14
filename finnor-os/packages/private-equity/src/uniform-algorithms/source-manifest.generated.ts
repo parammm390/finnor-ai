@@ -584,7 +584,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/artifacts/src/provider-operation.ts",
-      "sha256": "16e56ef4967898afa9d331ad1bf0316c704c9ab7c9090d40e012165efc52b5d6"
+      "sha256": "0953f248ad8e376af80bf66c02cb68c4efd3e9819cc15f4e8d0955811e2677c5"
     },
     {
       "path": "finnor-os/packages/artifacts/src/publication.ts",
@@ -3168,7 +3168,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-manifest.generated.ts",
-      "sha256": "6eba12af6e505f7886eb07e337575ae59e8ed3ca800eef58cdb2c8ff32d0ca7f"
+      "sha256": "cbeb90e0177864e21fbd2c7aeb846c6279f2fd2c8311affaa37ec4f8280dbb89"
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-paths.ts",
@@ -3584,7 +3584,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/tools/src/idempotent-call.ts",
-      "sha256": "a71e20f0ff83c022ffa42a17b8c852cdd580e956f1da40f3fe60c83aa8d17e1a"
+      "sha256": "3a6dd63e417c2679f7361bca71639509b36732bd534fde61047de1a999e579d5"
     },
     {
       "path": "finnor-os/packages/tools/src/identification-provider.ts",
@@ -3644,7 +3644,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/tools/src/registry.ts",
-      "sha256": "401fcf9fe64b71eb23c43dd45c7dc8988d74bd9d8c6e94bc1b21c881597c7a60"
+      "sha256": "254e5ad7fbc32e87b2caa48e4fce5c19cab0c0f4e4ef7339cc48652e99c75ade"
     },
     {
       "path": "finnor-os/packages/tools/src/release.ts",
@@ -6523,5 +6523,5 @@ export default {
       "sha256": "cfdf38bd30611cbec90639311623c1c8de4babc9ac246c08be39d27a98cbe0e3"
     }
   ],
-  "sourceDigest": "aed8438285cec298e76a0f7e2dc3430846b88d2200ceef639c2860d8abea8fe7"
+  "sourceDigest": "58d86d8fc77703607ec94143fbfb48daf8676585ff2e0f305d97ac69d639721b"
 } as const;
