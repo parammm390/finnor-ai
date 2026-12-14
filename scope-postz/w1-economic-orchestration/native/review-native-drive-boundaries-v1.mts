@@ -5,7 +5,8 @@
  *    120s episode bound (watchdog observes M4_UNBOUNDED_PHYSICAL_STATUS_RPC).
  * B: a terminal status observed after the deadline must not be accepted as
  *    success (M4_TERMINAL_STATUS_ACCEPTED_AFTER_DEADLINE).
- * Status ALL_PASS only when both boundaries hold. */
+ * C: a near-term continuation must fit inside the remaining deadline.
+ * D: a stalled continuation lookup must respect that same deadline. */
 import { driveNativeProgram } from "../../../finnor-os/scripts/postz-w1/native-drive.mjs";
 
 type Row = { status: string };
@@ -52,7 +53,28 @@ async function caseTerminalAfterDeadline() {
     observed: defect ? "M4_TERMINAL_STATUS_ACCEPTED_AFTER_DEADLINE" : "TERMINAL_STATUS_DEADLINE_RECHECKED", defect };
 }
 
-const cases = [await caseUnboundedStatusRpc(), await caseTerminalAfterDeadline()];
+async function caseContinuation(stall: boolean) {
+  let ticks = 0;
+  const queue = { tick: async () => ++ticks > 1 };
+  const admin = { query: async (sql: string) => {
+    if (sql.includes("min(run_at)")) {
+      if (stall) return new Promise<never>(() => {});
+      return { rows: [{ wait_ms: "25" }] };
+    }
+    return { rows: [{ status: ticks === 1 ? "WAITING_EVIDENCE" : "TESTED" }] };
+  } };
+  const started = performance.now() - 119_000;
+  const outcome = await Promise.race([
+    driveNativeProgram(admin as never, queue, "00000000-0000-4000-8000-000000000001", started)
+      .catch(error => error instanceof Error ? error.name : String(error)),
+    new Promise<string>(resolve => setTimeout(() => resolve("WATCHDOG"), 3000)),
+  ]);
+  return { case: stall ? "M4.stalled-continuation" : "M4.near-continuation", outcome, ticks,
+    defect: stall ? outcome !== "TimeoutError" || ticks !== 1 : outcome !== "TESTED" || ticks !== 2 };
+}
+
+const cases = [await caseUnboundedStatusRpc(), await caseTerminalAfterDeadline(),
+  await caseContinuation(false), await caseContinuation(true)];
 const defects = cases.filter((c) => c.defect).map((c) => c.case);
 const result = { schema: "finnor.w1.native-drive-boundaries.v1", cases, defects,
   status: defects.length ? "DEFECTS_PRESENT" : "ALL_PASS" };
