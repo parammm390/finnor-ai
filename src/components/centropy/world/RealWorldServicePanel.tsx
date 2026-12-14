@@ -147,7 +147,7 @@ export function RealWorldServicePanel({ workId, participant = false }: { workId?
   }
   return <section aria-label="Real-world service fulfilment" data-testid="w3-service-panel"
     data-w3-context={(participant ? "participant:" : "") + (workId ?? "my-invitations")}>
-    <h4>Real-world service fulfilment</h4>
+    <h4>Service requests and reports</h4>
     <p>Controlled development only. Commitment, observed delivery, inspection, acceptance and payment are separate. No field qualification or admission.</p>
     {participant ? <p>Your own purpose-bound invitations only. No owner Work, intake, sourcing, submission or invitation authority is available in this workspace.</p> : null}
     {notice ? <p role="status">{notice}</p> : null}
@@ -180,12 +180,12 @@ export function RealWorldServicePanel({ workId, participant = false }: { workId?
         onClick={() => void write("consent", { protocolId: protocol.id, revoke: true })}>Revoke my consent</button>
       <p>Protocol reference: {protocol.id}. Reports establish authorship, not sensory or professional truth.</p>
     </details>)}
-    <details><summary>{participant ? "Submit your own participant report" : "Submit an explicit service original or participant report"}</summary>
+    <details><summary>{participant ? "Submit your own participant report" : "Advanced submission · original request or participant report"}</summary>
       <p>{participant ? "Reports establish authorship, not sensory or professional truth. Supply the exact purpose-bound observation JSON for your own current protocol."
         : "Reads never start procurement. Supply exact original references and terms. Do not include prohibited or unnecessary personal data."}</p>
       <label>Operation <select value={operation} onChange={e => setOperation(z.enum(formOperations).parse(e.target.value))} disabled={busy}>
         {(participant ? participantFormOperations : formOperations).map(op => <option key={op} value={op}>{op}</option>)}</select></label>
-      <label>Purpose-bound request JSON <textarea aria-label="Service request JSON" value={currentDraft}
+      <label>Request data (JSON) <textarea aria-label="Service request JSON" value={currentDraft}
         onChange={e => setDraft({ scope: scopeKey, value: e.target.value })}
         maxLength={262144} disabled={busy || !scopeAllowed} /></label>
       <button type="button" disabled={busy || !scopeAllowed || !currentDraft.trim()} onClick={() => {

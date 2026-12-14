@@ -24,7 +24,7 @@ try {
     });
   });
   const database = owned.attach(new EmbeddedPostgres({ databaseDir: directory, user: "finnor", password: "finnor",
-    port, persistent: true, postgresFlags: ["-c", "listen_addresses=127.0.0.1"],
+    port, persistent: true, postgresFlags: ["-c", "listen_addresses=127.0.0.1", "-c", "unix_socket_directories="],
     initdbFlags: mode === "initialise-failure" ? ["--w1-intentionally-invalid-initdb-option"] : [],
     onLog: () => undefined, onError: () => undefined }));
   await database.initialise(); await database.start(); await database.createDatabase("w1_cleanup");

@@ -13,6 +13,21 @@ const query = {
 } as const;
 
 describe("semantic instruction intake", () => {
+  it("keeps passive evidence qualifications and exact greetings off the intent provider", async () => {
+    const complete = vi.fn(async () => { throw new Error("unexpected intent call"); });
+    const note = "What is your understanding of this note: The amounts are client-supplied and have not been independently audited.";
+    for (const instruction of [note, "hola!", "hi"]) {
+      const conversational = isConversationalTurn(instruction);
+      const result = await resolveInstructionRoute({ instruction, conversational, fastReadDecision: planner, ctx: { tenantId: "tenant" } }, complete);
+      expect(result.route).toBe("CONVERSATION");
+    }
+    expect(complete).not.toHaveBeenCalled();
+    for (const instruction of [note + " Then share the draft.", "Hi, please send the report."]) {
+      const result = classifyInstructionRoute({ instruction, conversational: isConversationalTurn(instruction), fastReadDecision: planner });
+      expect(result.route).toBe("OBJECTIVE");
+    }
+  });
+
   it("keeps a supported financial document comparison on its deterministic answer path", async () => {
     const instruction = 'Compare FY2027 Adjusted EBITDA forecasts on PDF pages 87 and 88 of "Cedar memo" at 8x EV/EBITDA, treating $ as USD.';
     const complete = vi.fn(async () => JSON.stringify({ route: "OBJECTIVE", confidence: "high",
@@ -104,6 +119,34 @@ function action(overrides: Partial<DomainAction> = {}): DomainAction {
 }
 
 describe("instruction-routing policy", () => {
+  it.each([
+    ["Which diligence requests still need evidence, and what would satisfy each one?", "open_requests"],
+    ["Review the current closing conditions and show me what can still block the deal.", "closing_readiness"],
+    ["Find the dependencies holding up this deal. Show the owner and source for each.", "critical_dependencies"],
+  ])("answers a scoped deal question without starting an objective: %s", async (instruction, intent) => {
+    const { dealId } = query.request;
+    const decision = interpretOperationalQuery(instruction, { dealId });
+    expect(decision).toMatchObject({ route: "fast_read", request: { intent, dealId } });
+    expect(classifyInstructionRoute({ instruction, fastReadDecision: decision }).route).toBe("QUERY");
+    const unscoped = interpretOperationalQuery(instruction);
+    expect(unscoped.route).toBe("planner");
+    expect(classifyInstructionRoute({ instruction, fastReadDecision: unscoped }).route).toBe("CONVERSATION");
+    const mutation = interpretOperationalQuery(instruction + " Then email the owner.", { dealId });
+    expect(mutation.route).toBe("planner");
+  });
+
+  it("does not use a directory to answer a request for a music link, even on model failure", async () => {
+    const instruction = "help me find midnight trio song !! gimme link for it";
+    const fastReadDecision = interpretOperationalQuery(instruction);
+    expect(fastReadDecision.route).toBe("planner");
+    const complete = vi.fn(async () => { throw Error("unavailable"); });
+    expect(await resolveInstructionRoute({ instruction, fastReadDecision, ctx: { tenantId: "tenant" } }, complete)).toMatchObject({ route: "CONVERSATION" });
+    expect(complete).not.toHaveBeenCalled();
+    expect(interpretOperationalQuery("Show me how to read a memo").route).toBe("planner");
+    expect(interpretOperationalQuery("Find contact Alex Rivera")).toMatchObject({ request: { intent: "party_lookup" } });
+    expect(interpretOperationalQuery("Who is Alex Rivera?")).toMatchObject({ request: { intent: "party_lookup" } });
+  });
+
   it("presents the relationship proved by a critical dependency read", () => {
     const result = {
       intent: "critical_dependencies", status: "ok", count: 1, rows: [{
@@ -112,7 +155,14 @@ describe("instruction-routing policy", () => {
         blockerState: "open", blockedState: "active", resolved: false,
       }],
     } as OperationalQueryResult;
-    expect(operationalQueryPresentation(result).summary).toContain("request request-1 (open) blocks workstream workstream-1 (active)");
+    const summary = operationalQueryPresentation(result).summary;
+    expect(summary).toContain("request request-1 (open) blocks workstream workstream-1 (active)");
+    expect(summary).toContain("Dependency reference missing");
+    expect(summary).not.toContain("undefined");
+    if (result.intent !== "critical_dependencies") throw new Error("Expected dependency result");
+    const withOwner = { ...result, rows: [{ ...result.rows[0]!, dependencyId: "dep-1", ownerRefs: [{ partyType: "employee" as const, partyId: "owner-1" }] }] };
+    expect(operationalQueryPresentation(withOwner).summary).toContain("employee owner-1");
+    expect(operationalQueryPresentation(withOwner).summary).toContain("Dependency dep-1");
   });
 
   it("does not answer an owner breakdown with unqualified closing readiness", () => {

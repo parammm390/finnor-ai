@@ -1,5 +1,6 @@
 /** Synthetic auth only; every business response comes from its actual owner route. */
 import {createServer,type Server} from 'node:http';
+import {pipeline} from 'node:stream/promises';
 import {createHmac,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {readdir} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
@@ -101,14 +102,31 @@ export async function browserHttpFixture(admin:pg.Client|undefined,tenant:string
     :await import(pathToFileURL(join(apiDirectory,route.file)).href);
    const handler=implementation[req.method??'GET'];
    if(typeof handler!=='function'){res.writeHead(405);res.end('{}');return;}
-   const result:Response=await handler(new NextRequest(url,{method:req.method,headers,...(body?{body}:{})}),{params:Promise.resolve(params)});
+   const disconnected=new AbortController();
+   res.once("close",()=>{if(!res.writableFinished)disconnected.abort()});
+   const result:Response=await handler(new NextRequest(url,{method:req.method,headers,signal:disconnected.signal,...(body?{body}:{})}),{params:Promise.resolve(params)});
    const responseHeaders: Record<string, string> = {'content-type':result.headers.get('content-type')??'application/json'};
    for (const name of ['content-disposition','cache-control']) {
     const value=result.headers.get(name);if(value)responseHeaders[name]=value;
    }
-   res.writeHead(result.status,responseHeaders);res.end(Buffer.from(await result.arrayBuffer()));
+   // The real progress route can stay open after a turn is accepted. Stream
+   // events as they arrive and cancel upstream polling if the tab leaves.
+   if(result.body && responseHeaders["content-type"]?.startsWith("text/event-stream")){
+    res.writeHead(result.status,responseHeaders);res.flushHeaders();
+    // Node's Response implements the iterable web stream used by pipeline.
+    const events=result.body as import("node:stream/web").ReadableStream<Uint8Array>;
+    await pipeline(events,res,{signal:disconnected.signal});
+   }else{
+    const payload=Buffer.from(await result.arrayBuffer());
+    res.writeHead(result.status,responseHeaders);res.end(payload);
+   }
    observed.apiRequests.push({operation:(req.method??'GET')+' '+url.pathname,status:result.status});
-  }catch(error){console.error('OWNED_BROWSER_ROUTE_FAILURE',error instanceof Error?error.message:'UNKNOWN');res.writeHead(500);res.end('{"code":"OWNED_BROWSER_HTTP_FAILURE"}');}
+  }catch(error){
+   if(res.destroyed && error instanceof Error && error.name==="AbortError")return;
+   console.error('OWNED_BROWSER_ROUTE_FAILURE',error instanceof Error?error.message:'UNKNOWN');
+   if(res.headersSent || res.destroyed){res.destroy();return;}
+   res.writeHead(500);res.end('{"code":"OWNED_BROWSER_HTTP_FAILURE"}');
+  }
  });
  const origin=await listen(api,transport?.apiPort).catch(async error=>{
   await new Promise<void>(yes=>auth.close(()=>yes()));

@@ -158,6 +158,16 @@ export function InstitutionProgramPanel({ workId }: { workId: string }) {
     } finally { if (isCurrent(key)) setBusy(false) }
   }
   if (!allowed) return null
+  // Keep active obligations and failures in full view. In a fresh Work there
+  // is nothing to compile until the owner supplies sources and authority.
+  if (!configure && phase === "settled" && visibleSources && !visibleSources.request &&
+      !visibleSources.grants.length && !busy && !message) {
+    return <section className="ct-canvas-layout" aria-label="Institution responsibility" aria-busy={false}
+      data-institution-read-state={phase} data-institution-work={workId}>
+      <button type="button" onClick={() => setConfigure(true)}>Configure responsibility inputs</button>
+      <button type="button" onClick={() => void refresh()}>Refresh current owners</button>
+    </section>
+  }
   const artifact = visible?.artifact, program = visible?.programme?.program
   const observed = new Map(program?.observedPostconditions.map(p => [p.stableIdentity, p]) ?? [])
   return <section className="ct-canvas-block ct-institution" aria-label="Institution responsibility"

@@ -20,7 +20,7 @@ export function GrowthBusinessInvitations({ contextKey, companyId, workId }: {
   const [open, setOpen] = useState<string | null>(null)
   if (!scope.allowed) return null
   return <details key={scope.key} onToggle={event => setOpen(event.currentTarget.open ? scope.key : null)}>
-    <summary>My purpose-bound business invitations</summary>
+    <summary>Business invitations</summary>
     {open === scope.key ? <GrowthOperatingProgramPanel contextKey={scope.key} companyId={companyId} workId={workId} /> : null}
   </details>
 }
@@ -29,7 +29,7 @@ export function GrowthOperatingProgramPanel({ workId, contextKey, companyId, own
   workId?: string; contextKey?: string; companyId?: string; ownerWork?: boolean
 }) {
   const auth = useCentropyAuth()
-  const scope = usePrivateRequestScope(JSON.stringify(["growth", workId ?? "my-invitations", contextKey, companyId, ownerWork]),
+  const { isCurrent, key: scopeKey, allowed, invalidate } = usePrivateRequestScope(JSON.stringify(["growth", workId ?? "my-invitations", contextKey, companyId, ownerWork]),
     ownerWork ? undefined : "WORKFORCE_PARTICIPANT")
   const [stored, setStored] = useState<Stored | null>(null), [notice, setNotice] = useState("")
   const [selected, setSelected] = useState(""), [revision, setRevision] = useState(0), [busy, setBusy] = useState(false)
@@ -37,23 +37,23 @@ export function GrowthOperatingProgramPanel({ workId, contextKey, companyId, own
   const writing = useRef<string | null>(null), mutationRevision = useRef(0)
   const onlineVisible = () => typeof navigator !== "undefined" && navigator.onLine
     && document.visibilityState === "visible"
-  const current = scope.allowed && scope.isCurrent(scope.key) && onlineVisible() && stored?.key === scope.key ? stored : null
+  const current = allowed && isCurrent(scopeKey) && onlineVisible() && stored?.key === scopeKey ? stored : null
   const protocol = current?.inbox?.protocols.find(p => p.id === selected)
   const currentProgress = protocol?.status === "CONSENTED" && protocol.disclosure
-    && Date.parse(protocol.expiresAt) > Date.now() && progress?.key === scope.key
+    && Date.parse(protocol.expiresAt) > Date.now() && progress?.key === scopeKey
     && progress.value.protocolId === protocol.id ? progress.value : null
   useEffect(() => {
     setStored(null); setProgress(null); setSelected(""); setNotice(""); setBusy(false); writing.current = null
-  }, [scope.key])
+  }, [scopeKey])
   useEffect(() => {
     let active = true, reading = false
-    const key = scope.key
-    const valid = () => active && scope.isCurrent(key) && onlineVisible()
+    const key = scopeKey
+    const valid = () => active && isCurrent(key) && onlineVisible()
     const clear = () => {
-      mutationRevision.current++; setStored(null); setProgress(null); setSelected(""); setNotice(""); scope.invalidate()
+      mutationRevision.current++; setStored(null); setProgress(null); setSelected(""); setNotice(""); invalidate()
     }
     const refresh = async () => {
-      if (!scope.allowed || !valid() || reading || writing.current === key) return
+      if (!allowed || !valid() || reading || writing.current === key) return
       reading = true
       const readRevision = mutationRevision.current
       const readCurrent = () => valid() && writing.current !== key && readRevision === mutationRevision.current
@@ -95,9 +95,9 @@ export function GrowthOperatingProgramPanel({ workId, contextKey, companyId, own
       window.removeEventListener("offline", clear); window.removeEventListener("online", clear)
       window.removeEventListener("pagehide", clear); document.removeEventListener("visibilitychange", clear)
     }
-  }, [scope.key, scope.allowed, scope.isCurrent, scope.invalidate, workId, ownerWork, auth.role, auth.session?.user.id, revision])
+  }, [scopeKey, allowed, isCurrent, invalidate, workId, ownerWork, auth.role, auth.session?.user.id, revision])
   useEffect(() => {
-    const key = scope.key, now = Date.now()
+    const key = scopeKey, now = Date.now()
     const deadlines = [
       ...(current?.inbox?.protocols.filter(p => p.status === "INVITED" || p.status === "CONSENTED")
         .map(p => Date.parse(p.expiresAt)) ?? []),
@@ -105,18 +105,18 @@ export function GrowthOperatingProgramPanel({ workId, contextKey, companyId, own
     ].filter(at => at > now)
     if (!deadlines.length) return
     const timer = setTimeout(() => {
-      if (scope.isCurrent(key)) {
-        mutationRevision.current++; setStored(null); setProgress(null); setSelected(""); scope.invalidate()
+      if (isCurrent(key)) {
+        mutationRevision.current++; setStored(null); setProgress(null); setSelected(""); invalidate()
       }
     }, Math.min(Math.min(...deadlines) - now, 2147483647))
     return () => clearTimeout(timer)
-  }, [current, scope.key, scope.isCurrent, scope.invalidate])
+  }, [current, scopeKey, isCurrent, invalidate])
   useEffect(() => {
     setProgress(null)
-    if (!scope.allowed || !protocol?.requestId || !protocol.disclosure || protocol.status !== "CONSENTED") return
+    if (!allowed || !protocol?.requestId || !protocol.disclosure || protocol.status !== "CONSENTED") return
     let active = true
-    const key = scope.key, p = protocol, readRevision = mutationRevision.current
-    const valid = () => active && scope.isCurrent(key) && onlineVisible() && writing.current !== key
+    const key = scopeKey, p = protocol, readRevision = mutationRevision.current
+    const valid = () => active && isCurrent(key) && onlineVisible() && writing.current !== key
       && readRevision === mutationRevision.current && Date.parse(p.expiresAt) > Date.now()
     void centropyPost("demand-to-business/protocol-progress", { protocolId: p.id }).then(value => {
       if (!valid()) return
@@ -129,19 +129,19 @@ export function GrowthOperatingProgramPanel({ workId, contextKey, companyId, own
       if (valid()) { setProgress(null); setNotice("Current purpose-bound evidence is unavailable. No report or completion is assumed.") }
     })
     return () => { active = false }
-  }, [protocol, scope.key, scope.allowed, scope.isCurrent, auth.session?.user.id, revision])
+  }, [protocol, scopeKey, allowed, isCurrent, auth.session?.user.id, revision])
   const mutate: GrowthMutation = async run => {
-    const key = scope.key
-    if (!scope.allowed || !scope.isCurrent(key) || !onlineVisible() || writing.current === key) return
+    const key = scopeKey
+    if (!allowed || !isCurrent(key) || !onlineVisible() || writing.current === key) return
     writing.current = key; mutationRevision.current++; setBusy(true); setStored(null); setProgress(null)
-    const valid = () => scope.isCurrent(key) && onlineVisible() && writing.current === key
+    const valid = () => isCurrent(key) && onlineVisible() && writing.current === key
     try {
       await run(valid)
       if (valid()) setNotice("Recorded. Re-reading original evidence and remaining responsibilities. No field or profit qualification.")
     } catch {
       if (valid()) setNotice("No completion is assumed. Re-read the original record before retrying an uncertain write.")
     } finally {
-      if (scope.isCurrent(key)) { writing.current = null; setBusy(false); setRevision(n => n + 1) }
+      if (isCurrent(key)) { writing.current = null; setBusy(false); setRevision(n => n + 1) }
     }
   }
   const evidenceProtocolFor = (kind: "INVOICE" | "ACCOUNTING") => {
@@ -157,22 +157,22 @@ export function GrowthOperatingProgramPanel({ workId, contextKey, companyId, own
     <p>Controlled development only. Interest, commitments, delivery, collection and revenue are separate.
       No genuine market validation, execution authority, admission or realized profit is granted here.</p>
     {notice ? <p role="status">{notice}</p> : null}
-    {!scope.allowed ? <p>Sign in with your own authorized identity to read your purpose-bound records.</p> : null}
+    {!allowed ? <p>Sign in with your own authorized identity to read your purpose-bound records.</p> : null}
     {current?.view ? <>
       <GrowthPreparedOutcomes view={current.view} busy={busy} mutate={mutate} />
-      {current.view.requests.map(request => <GrowthOwnerControls key={scope.key + ":" + request.requestId}
+      {current.view.requests.map(request => <GrowthOwnerControls key={scopeKey + ":" + request.requestId}
         request={request} busy={busy || !current.view!.complete} mutate={mutate} />)}
       <details><summary>Prepare an already authorized native handoff</summary>
         <p>Use original S4 preparation, S5 allocation and consumption receipts, plus this Work&apos;s separate growth mandate.
           This does not create a new grant or issue business authority.</p>
-        <HumanControlDesk key={scope.key} groups={["growth-native-preparation"]} context={{ workId }} fixedFields={["workId"]}
-          writable={!busy && current.view.complete} onRecorded={() => scope.invalidate()} />
+        <HumanControlDesk key={scopeKey} groups={["growth-native-preparation"]} context={{ workId }} fixedFields={["workId"]}
+          writable={!busy && current.view.complete} onRecorded={() => invalidate()} />
       </details>
     </> : null}
     {!workId && companyId && auth.role === "owner" && current ? <details><summary>Open a genuinely new bounded business Work</summary>
       <p>For continuation of existing Work, open that exact Work instead. A new Work does not establish demand or authorize contact.</p>
-      <HumanControlDesk key={scope.key} groups={["growth-intake"]} context={{ companyId }} fixedFields={["companyId"]}
-        writable={!busy} onRecorded={() => scope.invalidate()} />
+      <HumanControlDesk key={scopeKey} groups={["growth-intake"]} context={{ companyId }} fixedFields={["companyId"]}
+        writable={!busy} onRecorded={() => invalidate()} />
     </details> : null}
     {current?.inbox?.protocols.length ? <label>Your own purpose-bound invitation<select value={selected}
       disabled={busy} onChange={event => { setSelected(event.target.value); setProgress(null) }}>
@@ -203,7 +203,7 @@ export function GrowthOperatingProgramPanel({ workId, contextKey, companyId, own
         Revoke future consent, retain original obligations</button>
       {currentProgress ? <>
         <p>Original authored reports: {currentProgress.events.length}. These are not independent proof of actual effects.</p>
-        <GrowthParticipantControls key={scope.key + ":" + protocol.id} protocol={protocol} progress={currentProgress}
+        <GrowthParticipantControls key={scopeKey + ":" + protocol.id} protocol={protocol} progress={currentProgress}
           busy={busy || current?.inbox?.complete !== true} mutate={mutate} evidenceProtocolFor={evidenceProtocolFor} />
       </> : protocol.status === "CONSENTED" ? protocol.requestId
         ? <p>Reading the exact current purpose-bound original evidence…</p>

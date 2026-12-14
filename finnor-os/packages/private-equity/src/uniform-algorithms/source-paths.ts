@@ -1623,5 +1623,11 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/private-equity/src/reviewed-portfolio.ts",
   "finnor-os/packages/private-equity/src/supplier-underwriting.ts",
   "finnor-os/packages/tools/src/supplier-acceptance.ts",
-  "src/components/centropy/canvas/SupplierFinanceHistory.tsx"
+  "src/components/centropy/canvas/SupplierFinanceHistory.tsx",
+  "finnor-os/packages/shared-types/src/operational-query-presentation.ts",
+  "finnor-os/packages/shared-types/src/workspace-questions.ts",
+  "src/components/centropy/bots/DealPicker.tsx",
+  "src/components/centropy/controls/CalendarSources.tsx",
+  "src/components/centropy/controls/browser-preferences.ts",
+  "src/components/centropy/shell/investigation.css"
 ] as const;
