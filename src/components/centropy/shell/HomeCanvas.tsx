@@ -7,7 +7,7 @@ import { centropyGet, centropyPost } from "@/components/centropy/lib/api"
 import { usePrivateRequestScope } from "@/components/centropy/lib/use-private-request-scope"
 import { ConversationThreadSummarySchema } from "../thread/thread-contract"
 import { userMessage } from "../lib/user-message"
-import { readWorkspaceAttention, type AttentionItem } from "./workspace-attention"
+import { attentionRows, readWorkspaceAttention, type AttentionItem } from "./workspace-attention"
 
 const WorkflowRecoveryDesk = lazy(() => import("../controls/WorkflowRecoveryDesk").then((module) => ({ default: module.WorkflowRecoveryDesk })))
 const ArtifactCreationDesk = lazy(() => import("../controls/ArtifactCreationDesk").then((module) => ({ default: module.ArtifactCreationDesk })))
@@ -26,7 +26,8 @@ function dateLabel(value: string): string {
   return new Date(value).toLocaleDateString([], { month: "short", day: "numeric" })
 }
 
-export function HomeCanvas({ onOpenInvestigation }: {
+export function HomeCanvas({ onOpenInvestigation, onSpecialists }: {
+  onSpecialists: () => void
   onOpenInvestigation: (id: string) => void
 }) {
   const [workflowOpen, setWorkflowOpen] = useState(false)
@@ -77,8 +78,10 @@ export function HomeCanvas({ onOpenInvestigation }: {
     }
   }
 
+  const rows = attentionRows(attention.data, works.data)
+  const blocked = works.data.filter(work => work.status === "blocked").length
   return <div className="ct-home">
-    <header className="ct-home__intro"><h1>Work</h1><p>Review what’s running and what needs your attention.</p></header>
+    <header className="ct-home__intro"><h1>Work</h1><p>{works.status === "ready" ? `${works.data.length} active · ${blocked} blocked` : "Review work and outstanding decisions."}</p></header>
 
     {openError ? <p role="alert">{openError}</p> : null}
     {openingWorkId ? <p role="status">Opening the Work’s Investigation…</p> : null}
@@ -88,25 +91,29 @@ export function HomeCanvas({ onOpenInvestigation }: {
         {attention.status === "loading" ? <div className="ct-list-skeleton" role="status"><span className="ct-visually-hidden">Loading human attention…</span><i /><i /></div> : null}
         {attention.error ? <p role="alert">{attention.error}</p> : null}
         {attention.status === "ready" ? <>
-          {attentionCoverage !== "complete" ? <p className="ct-home__coverage">Attention source coverage is {attentionCoverage ?? "unknown"}.</p> : null}
+          {attentionCoverage !== "complete" ? <p className="ct-home__coverage">Some sources could not be checked. This list may be incomplete.</p> : null}
           {attention.data.length ? <>
-            <ol>{attention.data.slice(0, visibleAttention).map(item => <li key={item.id}>
+            {rows.some(({ item }) => item.kind === "no_eligible_ai_worker") &&
+              <button type="button" className="ct-specialist-link" onClick={onSpecialists}>Review specialist access</button>}
+            <ol>{rows.slice(0, visibleAttention).map(({ item, title, guidance, occurrences }) => <li key={item.id}>
               <button type="button" disabled={Boolean(openingWorkId)} onClick={() => void openWork(item.workId)}>
-                <span><strong>{item.reason}</strong><small>{item.nextHumanBoundary.description}</small></span><ArrowRight size={15} aria-hidden />
+                <span><strong>{title}</strong><small>{guidance}</small>
+                  {(item.deadline || occurrences > 1) && <small>{[item.deadline && `Due ${dateLabel(item.deadline)}`, occurrences > 1 && `${occurrences} matching notices`].filter(Boolean).join(" · ")}</small>}
+                </span><ArrowRight size={15} aria-hidden />
               </button>
             </li>)}</ol>
-            {attention.data.length > visibleAttention ? <button type="button" className="ct-home__more" onClick={() => setVisibleAttention(count => count + 20)}>Show more attention items ({attention.data.length - visibleAttention} remaining)</button> : null}
-          </> : <p>{attentionCoverage === "complete" ? "No human attention items are recorded." : "No items returned from the available attention sources."}</p>}
+            {rows.length > visibleAttention ? <button type="button" className="ct-home__more" onClick={() => setVisibleAttention(count => count + 20)}>Show more attention items ({rows.length - visibleAttention} remaining)</button> : null}
+          </> : <p>{attentionCoverage === "complete" ? "Nothing needs your review right now." : "No items returned from the available attention sources."}</p>}
         </> : null}
       </section>
       <section className="ct-home__section" aria-labelledby="ct-home-work">
-        <h2 id="ct-home-work">Work in motion</h2>
+        <h2 id="ct-home-work">Active work</h2>
         {works.status === "loading" ? <div className="ct-list-skeleton" role="status"><span className="ct-visually-hidden">Loading active Work…</span><i /><i /></div> : null}
         {works.error ? <p role="alert">{works.error}</p> : null}
         {works.status === "ready" ? works.data.length ? <>
           <ol>{works.data.slice(0, visibleWorks).map(work => <li key={work.id}>
             <button type="button" disabled={Boolean(openingWorkId)} onClick={() => void openWork(work.id)}>
-              <span><strong>{work.initialInstruction}</strong><small>{work.status.replaceAll("_", " ")} · Open Investigation</small></span>
+              <span><strong>{work.initialInstruction}</strong><small data-state={work.status}>{work.status.replaceAll("_", " ")}</small></span>
               <time dateTime={work.updatedAt}>{dateLabel(work.updatedAt)}</time><ArrowRight size={15} aria-hidden />
             </button>
           </li>)}</ol>

@@ -2,13 +2,17 @@
 
 import { useEffect, useRef, useState } from "react"
 import { z } from "zod"
-import { centropyGet, centropyPost } from "@/components/centropy/lib/api"
+import { CentropyApiError, centropyGet, centropyPost } from "@/components/centropy/lib/api"
 import { userMessage } from "../lib/user-message"
 
 const Source = z.object({ integration_id: z.string().uuid(), source_scope_id: z.string().uuid(), provider_config_key: z.string(), model: z.string(), status: z.enum(["ACTIVE", "DISABLED"]), revision: z.number().int(), cache_enumeration_completed: z.boolean(), history_limited: z.boolean(), updated_at: z.string() })
 const Catalog = z.object({ sources: z.array(Source), providers: z.array(z.object({ providerConfigKey: z.string(), models: z.array(z.string()), readOnly: z.literal(true) })) })
 type CatalogValue = z.infer<typeof Catalog>
-function reason(cause: unknown) { return userMessage(cause, "The connection request could not be completed.") }
+function reason(cause: unknown) {
+  if (cause instanceof CentropyApiError && z.object({ code: z.literal("NANGO_NOT_CONFIGURED") }).safeParse(cause.details).success)
+    return "Additional app connections are not configured for this workspace. Ask your administrator to enable the services you need."
+  return userMessage(cause, "The connection request could not be completed.")
+}
 
 export function NangoConnectionDesk() {
   const [catalog, setCatalog] = useState<CatalogValue | null>(null)
@@ -48,9 +52,10 @@ export function NangoConnectionDesk() {
     } catch (cause) { if (alive.current) setError(`${reason(cause)} Retrying this source reuses the submission key.`) }
     finally { if (alive.current) setBusy(false) }
   }
-  return <details><summary>Connect more read-only sources</summary><section className="ct-source-diagnostics" aria-label="Read-only connected sources">
+  return <details><summary>Connect more read-only sources{!catalog && error && " · unavailable"}{catalog && ` · ${catalog.providers.length} available · ${catalog.sources.length} sources`}</summary><section className="ct-source-diagnostics" aria-label="Read-only connected sources">
     <header><div><span className="ct-eyebrow">CONNECTED SOURCES / NANGO</span><h3>Read-only source connections</h3></div><button type="button" disabled={busy} onClick={() => setRefresh(value => value + 1)}>Refresh sources</button></header>
     <p>Connect an approved service, then sync its configured read-only models. Synced records retain their source and checkpoint.</p>
+    {catalog && !catalog.providers.length && <p>No additional services have been configured for this workspace.</p>}
     {catalog?.providers.length ? <form onSubmit={event => { event.preventDefault(); void connect() }}><label>Service<select aria-label="Service" value={provider} onChange={event => setProvider(event.target.value)}>{catalog.providers.map(item => <option key={item.providerConfigKey} value={item.providerConfigKey}>{item.providerConfigKey}</option>)}</select></label><button type="submit" disabled={busy || !provider}>Create authorization link</button></form> : null}
     {link ? <p><a href={link} target="_blank" rel="noopener noreferrer">Open secure authorization</a><small> · Return here and refresh sources after authorization.</small></p> : null}
     {busy ? <p role="status">Processing connection request…</p> : null}

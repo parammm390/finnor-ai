@@ -1,3 +1,4 @@
+import { workspaceHelp } from "../../shared-types/src/workspace-questions";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { PoolClient } from "pg";
@@ -74,7 +75,8 @@ async function currentAnswer(ctx: TenantContext, candidate: { instruction_text: 
   const witness = answer.readback;
   if (!witness) {
     if (ModelConversation.safeParse(answer).success || CapabilityConversation.safeParse(answer).success) return spokenSummary;
-    return GreetingConversation.safeParse(answer).success && legacyGreetingReply(candidate.instruction_text) === spokenSummary
+    return GreetingConversation.safeParse(answer).success
+      && (legacyGreetingReply(candidate.instruction_text) === spokenSummary || workspaceHelp(candidate.instruction_text) === spokenSummary)
       ? spokenSummary : null;
   }
   // A supplied-input witness cannot authorize a document, query or a

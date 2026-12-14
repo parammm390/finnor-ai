@@ -53,7 +53,8 @@ function DeskFrame({ title, role, actions, children, back = false }: {
     <header className="ed-bar">
       <div className="ed-bar-inner">
         <div className="ed-brand"><span className="ed-brand-mark" aria-hidden="true" />CENTROPY<span className="ed-bar-divider" /> <span>Employee workspace</span></div>
-        <span className="ed-pilot"><span aria-hidden="true" />Pilot · synthetic data</span>
+        {role === "owner" ? <Link className="ed-back" href="/centropy"><ArrowLeft size={16} aria-hidden /> Back to Centropy</Link>
+          : <Link className="ed-back" href="/centropy/workforce">Workforce</Link>}
       </div>
     </header>
     <div className="ed-content">

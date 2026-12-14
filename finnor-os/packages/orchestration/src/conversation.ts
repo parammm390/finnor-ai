@@ -1,3 +1,4 @@
+import { workspaceHelp } from "../../shared-types/src/workspace-questions";
 import { FinancialDocumentReviewRootSchema, type EmployeeConversationContext, type MemorySnapshot, type PeWorldRootRef, type TenantContext } from "@finnor/shared-types";
 import { PeDomainError } from "../../private-equity/src/types";
 import { ensureSecretsLoaded } from "@finnor/security";
@@ -156,6 +157,15 @@ export class LLMConversationResponder implements ConversationResponder {
     memory: MemorySnapshot,
     opts: ConversationAnswerOptions,
   ): Promise<AnswerEnvelope> {
+    const guidance = workspaceHelp(instruction);
+    if (guidance) {
+      const asOf = this.now().toISOString();
+      return {
+        kind: "answer", intent: "conversation", readOnly: true, spokenSummary: guidance,
+        display: { title: "Next step", facts: [] }, evidence: [], asOf,
+        freshness: { status: "unknown", observedAt: asOf },
+      };
+    }
     if (classifyConversationTurn(instruction, opts) === "capability_discovery") {
       return capabilityAnswer(opts.capabilityManifest, this.now().toISOString());
     }

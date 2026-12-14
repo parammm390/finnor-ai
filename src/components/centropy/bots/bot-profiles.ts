@@ -1,3 +1,4 @@
+import { workspaceExamples } from "../../../../finnor-os/packages/shared-types/src/workspace-questions"
 import type { OutcomePackId } from "../../../../finnor-os/packages/shared-types/src/outcome-packs"
 
 export const botCasings = ["keel", "dial", "sill", "crown"] as const
@@ -32,7 +33,7 @@ export const botProfiles: Record<OutcomePackId, BotProfile> = {
     slug: "closing",
     name: "Closing",
     responsibility: "Track conditions, owners, and evidence that could hold up a close.",
-    example: "Review the current closing conditions and show me what can still block the deal.",
+    example: workspaceExamples.closing_readiness,
     appearance: { casing: "keel", finish: "glacier" },
     blinkEvery: 4700,
   },
@@ -41,7 +42,7 @@ export const botProfiles: Record<OutcomePackId, BotProfile> = {
     slug: "diligence",
     name: "Diligence",
     responsibility: "Follow evidence requests through to the right exhibit and version.",
-    example: "Which diligence requests still need evidence, and what would satisfy each one?",
+    example: workspaceExamples.open_requests,
     appearance: { casing: "dial", finish: "iris" },
     blinkEvery: 5800,
   },
@@ -50,7 +51,7 @@ export const botProfiles: Record<OutcomePackId, BotProfile> = {
     slug: "dependencies",
     name: "Dependencies",
     responsibility: "Surface blocking commitments and the next move their owners can take.",
-    example: "Find the dependencies holding up this deal. Show the owner and source for each.",
+    example: workspaceExamples.critical_dependencies,
     appearance: { casing: "sill", finish: "jade" },
     blinkEvery: 3650,
   },
@@ -59,7 +60,7 @@ export const botProfiles: Record<OutcomePackId, BotProfile> = {
     slug: "custom",
     name: "Custom mission",
     responsibility: "Give a deal its own bounded objective and a check for completion.",
-    example: "Help me define a bounded objective and the evidence that would verify completion.",
+    example: workspaceExamples.objective_help,
     appearance: { casing: "crown", finish: "amber" },
     blinkEvery: 6650,
   },

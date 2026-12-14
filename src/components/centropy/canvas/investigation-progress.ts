@@ -7,9 +7,13 @@ export function completedInstructionForWork(trace: InstructionTraceSnapshot | nu
   return workId && trace?.lifecycle?.workId === workId && trace.lifecycle.status === "completed" ? trace.instructionId : null
 }
 
+export function isAssignmentBlock(reason: string | null, failure?: unknown) {
+  return Boolean(failure && typeof failure === "object" && "code" in failure && failure.code === "WORKFORCE_ASSIGNMENT_UNAVAILABLE")
+    || /No (?:configured,? )?enabled AgentProfileRevision is eligible/i.test(reason ?? "")
+}
+
 export function objectiveReasonForDisplay(reason: string | null, failure?: unknown): string | null {
-  if ((failure && typeof failure === "object" && "code" in failure && failure.code === "WORKFORCE_ASSIGNMENT_UNAVAILABLE")
-      || reason?.includes("No enabled AgentProfileRevision is eligible")) {
+  if (isAssignmentBlock(reason, failure)) {
     return "No available AI worker can take the next step. Ask your workspace admin to check worker availability and limits."
   }
   return reason

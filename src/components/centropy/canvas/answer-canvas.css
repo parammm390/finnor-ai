@@ -30,3 +30,9 @@
 .ct-answer footer { margin-top: 30px; }
 .ct-answer__work-link { background: transparent; border: 0; padding: 0; color: var(--ct-muted); font-size: 12px; text-decoration: underline; text-underline-offset: 4px; }
 @media (max-width: 620px) { .ct-answer th, .ct-answer td { padding: 14px 6px; } .ct-answer td { font-size: 16px; } .ct-answer tbody th { font-size: 13px; } }
+
+.ct-evidence article { padding:22px 0; border-bottom:1px solid var(--ct-line); overflow-wrap:anywhere; }
+.ct-evidence small { text-transform:capitalize; color:var(--ct-accent); font-size:13px; }
+.ct-canvas .ct-evidence h3 { font-size:19px; line-height:1.4; margin:7px 0 12px; }
+.ct-canvas .ct-evidence p { line-height:1.6; font-size:14px; color:var(--ct-muted); margin:7px 0; }
+.ct-evidence a { display:block; width:fit-content; margin:12px 0 0; color:var(--ct-accent); text-underline-offset:4px; font-size:14px; }

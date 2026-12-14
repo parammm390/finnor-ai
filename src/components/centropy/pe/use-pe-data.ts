@@ -45,9 +45,9 @@ interface RetainedOptions<T> {
 }
 
 function useRetainedResource<T>({ enabled: requestedEnabled, resourceKey: requestedKey, tag, load, stateFor, confirmedAt }: RetainedOptions<T>): ProductResource<T> {
-  const scope = usePrivateRequestScope(requestedKey)
-  const enabled = requestedEnabled && scope.allowed
-  const resourceKey = scope.key
+  const { isCurrent, key: scopeKey, allowed } = usePrivateRequestScope(requestedKey)
+  const enabled = requestedEnabled && allowed
+  const resourceKey = scopeKey
   const [data, setData] = useState<T | null>(null)
   const [dataKey, setDataKey] = useState<string | null>(null)
   const [status, setStatus] = useState<ProductResource<T>["status"]>("idle")
@@ -88,7 +88,7 @@ function useRetainedResource<T>({ enabled: requestedEnabled, resourceKey: reques
     setErrorValue(null)
     void load()
       .then((value) => {
-        if (!active || !scope.isCurrent(resourceKey)) return
+        if (!active || !isCurrent(resourceKey)) return
         dataRef.current = { key: resourceKey, value }
         setData(value)
         setDataKey(resourceKey)
@@ -97,7 +97,7 @@ function useRetainedResource<T>({ enabled: requestedEnabled, resourceKey: reques
         setLastConfirmedAt(confirmedAt?.(value) ?? new Date().toISOString())
       })
       .catch((cause) => {
-        if (!active || !scope.isCurrent(resourceKey)) return
+        if (!active || !isCurrent(resourceKey)) return
         dataRef.current = null
         setData(null)
         setDataKey(null)
@@ -108,7 +108,7 @@ function useRetainedResource<T>({ enabled: requestedEnabled, resourceKey: reques
         setLastConfirmedAt(null)
       })
     return () => { active = false }
-  }, [confirmedAt, enabled, load, resourceKey, revision, stateFor, scope.isCurrent])
+  }, [confirmedAt, enabled, load, resourceKey, revision, stateFor, isCurrent])
 
   return useMemo(() => ({
     data: enabled && dataKey === resourceKey ? data : null,
@@ -142,13 +142,13 @@ const attentionState = (data: AttentionQueueResult): ProductTruthState => {
   return data.items.length ? "KNOWN" : "KNOWN_EMPTY"
 }
 
-export function useCompanyBrainRoots(): PeResource<CompanyBrainSearchResult[]> {
+export function useCompanyBrainRoots(query = ""): PeResource<CompanyBrainSearchResult[]> {
   const { session } = useCentropyAuth()
   const load = useCallback(async () => {
-    const result = await centropyPost<{ results: CompanyBrainSearchResult[] }>("company-brain/roots", { query: "", limit: 50 })
+    const result = await centropyPost<{ results: CompanyBrainSearchResult[] }>("company-brain/roots", { query, limit: 50 })
     return Array.isArray(result.results) ? result.results.filter(validRootResult) : []
-  }, [])
-  return useRetainedResource({ enabled: Boolean(session), resourceKey: session?.user.id ?? "signed-out", tag: "company-brain", load, stateFor: rootsState })
+  }, [query])
+  return useRetainedResource({ enabled: Boolean(session), resourceKey: JSON.stringify([session?.user.id, query]), tag: "company-brain", load, stateFor: rootsState })
 }
 
 export function useCompanyBrainProjection(root: PeWorldRootRef | null): PeResource<CompanyBrainProjection> {

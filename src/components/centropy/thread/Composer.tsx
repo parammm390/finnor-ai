@@ -25,7 +25,8 @@ function browserRecognition(): RecognitionConstructor | null {
 export type ConversationDraft = { text: string; channel: "text" | "voice" }
 export const EMPTY_DRAFT: ConversationDraft = { text: "", channel: "text" }
 
-export function Composer({ onSubmit, draft, onDraftChange, busy, available = true, contextLabel, onClearContext, redirecting, onRedirectToggle, focusRequest, prompt, onVoiceListeningChange, modelSelection = "auto", modelTransport, onModelSelectionChange, runStatus = null, stop }: {
+export function Composer({ modifiedEnter = false, onSubmit, draft, onDraftChange, busy, available = true, contextLabel, onClearContext, redirecting, onRedirectToggle, focusRequest, prompt, onVoiceListeningChange, modelSelection = "auto", modelTransport, onModelSelectionChange, runStatus = null, stop }: {
+  modifiedEnter?: boolean
   onSubmit: (instruction: string, channel: "text" | "voice", modelSelection: ModelSelection) => Promise<boolean>
   draft: ConversationDraft
   onDraftChange: (update: (current: ConversationDraft) => ConversationDraft) => void
@@ -154,7 +155,7 @@ export function Composer({ onSubmit, draft, onDraftChange, busy, available = tru
       interruptVoice()
       return
     }
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+    if (event.key === "Enter" && !event.shiftKey && (!modifiedEnter || event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) {
       event.preventDefault()
       void submit()
     }
@@ -207,7 +208,7 @@ export function Composer({ onSubmit, draft, onDraftChange, busy, available = tru
     </div>
     <div className="ct-composer__band">
       <div className="ct-composer__context" data-bound={contextLabel ? "true" : undefined}><Globe2 size={14} aria-hidden /><span>{contextLabel ?? "Workspace context"}</span>{contextLabel && onClearContext ? <button type="button" onClick={onClearContext} aria-label="Clear selected context"><X size={13} aria-hidden /></button> : null}</div>
-      <span className="ct-composer__draft">{busy ? "Sending…" : !available ? "Restoring…" : hasDraft ? <><i aria-hidden /> Private draft</> : stop ? null : <><CornerDownLeft size={12} aria-hidden /> Enter to send</>}</span>
+      <span className="ct-composer__draft">{busy ? "Sending…" : !available ? "Restoring…" : hasDraft ? <><i aria-hidden /> Private draft</> : stop ? null : <><CornerDownLeft size={12} aria-hidden /> {modifiedEnter ? "⌘ / Ctrl + Enter" : "Enter"} to send</>}</span>
     </div>
   </form>
 }

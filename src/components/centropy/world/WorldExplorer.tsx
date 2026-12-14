@@ -135,7 +135,11 @@ function WorldExplorerContent({ root, projection, projectionStatus, projectionEr
     ? searchResults.flatMap((result) => projection?.nodes.find((node) => refKey(node.ref) === refKey(result.ref)) ?? [])
     : [...(projection?.nodes.filter((node) => inGroup(node, group)) ?? [])].sort((left, right) => worldPriority(left, root) - worldPriority(right, root) || left.label.localeCompare(right.label))
   const shownRoots = query.trim() && searchResults && !root
-    ? searchResults.flatMap((result) => result.rootRefs.map((candidate) => ({ root: candidate, label: result.label })))
+    ? [...new Map(searchResults.flatMap(result => result.rootRefs.map(candidate => [rootKey(candidate), {
+      root: candidate,
+      label: rootsList.find(item => rootKey(item.root) === rootKey(candidate))?.label
+        ?? (candidate.entityId === result.ref.id ? result.label : `${labelType(candidate.entityType)} · ${candidate.entityId.slice(0, 8)}`),
+    }] as const))).values()]
     : rootsList
 
   function pick(ref: CompanyBrainObjectRef) { setSelected(ref); setTab(ref.type === "work" ? "record" : "overview"); onSelectObject(ref) }
@@ -147,19 +151,13 @@ function WorldExplorerContent({ root, projection, projectionStatus, projectionEr
   const [serviceInvitationsOpen, setServiceInvitationsOpen] = useState(false)
 
   return <div className="ct-world">
-    <header className="ct-world__header"><div><span className="ct-eyebrow">WORLD / COMPANY BRAIN</span><button type="button" onClick={onRefresh} disabled={projectionStatus === "loading"} aria-label="Refresh WORLD projection"><RefreshCw size={15} /> Refresh WORLD</button></div><h2>{root ? projection?.nodes.find((node) => node.ref.type === root.entityType && node.ref.id === root.entityId)?.label ?? "Explore this context" : "Explore institutional truth"}</h2><p>Select a canonical object to propose exact changes and inspect consequences. Chat remains available for explanation.</p></header>
-    <details onToggle={event => setServiceInvitationsOpen(event.currentTarget.open)}>
-      <summary>My purpose-bound service invitations</summary>
-      {serviceInvitationsOpen ? <RealWorldServicePanel /> : null}
-    </details>
-    <GrowthBusinessInvitations contextKey={root ? `${root.entityType}:${root.entityId}` : "all-roots"}
-      companyId={root?.entityType === "external_organization" ? root.entityId : undefined} />
-    <div className="ct-world__toolbar"><label><Search size={17} aria-hidden /><span className="ct-visually-hidden">Search WORLD</span><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={root ? "Search this context…" : "Search all roots…"} /></label><select aria-label="Choose WORLD root" value={root ? rootKey(root) : ""} onChange={(event) => { const found = rootsList.find((item) => rootKey(item.root) === event.target.value); if (found) selectRoot(found.root) }}><option value="">Choose a root</option>{rootsList.map((item) => <option value={rootKey(item.root)} key={rootKey(item.root)}>{item.label}</option>)}</select></div>
-    {searching ? <p className="ct-world__status" role="status">Searching canonical records…</p> : null}
+    <header className="ct-world__header"><div><span className="ct-eyebrow">WORLD</span><button type="button" onClick={onRefresh} disabled={projectionStatus === "loading"} aria-label="Refresh WORLD projection"><RefreshCw size={15} /> Refresh WORLD</button></div><h2>{root ? projection?.nodes.find((node) => node.ref.type === root.entityType && node.ref.id === root.entityId)?.label ?? "Explore this context" : "Deals and organizations"}</h2><p>{root ? "Inspect a record to see its evidence, history and connections." : "Open a deal or organization to see its records. The list shows up to 50 results you can access. Search by name or ID to find others."}</p></header>
+    <div className="ct-world__toolbar"><label><Search size={17} aria-hidden /><span className="ct-visually-hidden">Search WORLD</span><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={root ? "Search this context…" : "Search by name or ID…"} /></label><select aria-label="Choose WORLD root" value={root ? rootKey(root) : ""} onChange={(event) => { const found = rootsList.find((item) => rootKey(item.root) === event.target.value); if (found) selectRoot(found.root) }}><option value="">Select a record</option>{rootsList.map((item) => <option value={rootKey(item.root)} key={rootKey(item.root)}>{item.label}</option>)}</select></div>
+    {searching ? <p className="ct-world__status" role="status">Searching records…</p> : null}
     {searchError ? <p className="ct-world__error" role="alert">{searchError}</p> : null}
-    {roots.error ? <p className="ct-world__error" role="alert">Roots unavailable: {roots.error}</p> : null}
-    {!root ? <div className="ct-world__roots"><span className="ct-eyebrow">START WITH A ROOT</span>{shownRoots.length ? shownRoots.slice(0, 50).map((item) => <button type="button" key={rootKey(item.root)} onClick={() => selectRoot(item.root)}><Globe2 size={18} /><span><strong>{item.label}</strong><small>{labelType(item.root.entityType)}</small></span><ArrowRight size={16} /></button>) : <p>{roots.status === "loading" ? "Loading accessible roots…" : "No matching roots are available."}</p>}</div> : <>
-      {projectionStatus === "loading" && !projection ? <p className="ct-world__status" role="status">Loading the authenticated root projection…</p> : null}
+    {roots.error ? <p className="ct-world__error" role="alert">Records unavailable. {roots.error}</p> : null}
+    {!root ? <div className="ct-world__roots"><span className="ct-eyebrow">{query.trim() ? "SEARCH RESULTS" : "AVAILABLE TO YOU"}</span>{shownRoots.length ? shownRoots.slice(0, 50).map((item) => <button type="button" key={rootKey(item.root)} onClick={() => selectRoot(item.root)}><Globe2 size={18} /><span><strong>{item.label}</strong><small>{labelType(item.root.entityType)}</small></span><ArrowRight size={16} /></button>) : <p>{roots.status === "loading" ? "Loading your records…" : "No matching records are visible. Check the name or ID, or ask the record owner for access."}</p>}</div> : <>
+      {projectionStatus === "loading" && !projection ? <p className="ct-world__status" role="status">Loading records…</p> : null}
       {projectionError ? <p className="ct-world__error" role="alert">Projection unavailable: {projectionError}</p> : null}
       {projection ? <><div className="ct-world__coverage"><span>{projection.nodes.length} connected objects</span><span>{projection.edges.length} relationships</span><span>{projection.bounds.truncated || projection.sourceStatus.some((source) => source.status !== "complete") ? "Partial coverage" : "Supported sources complete"}</span><time dateTime={projection.asOf}>As of {validDate(projection.asOf)}</time></div>
         {group==="work"?<ConfidentialComputationPanel root={root} onWorkCreated={id=>{
@@ -183,5 +181,14 @@ function WorldExplorerContent({ root, projection, projectionStatus, projectionEr
     </>}
     {root && projection ? <details className="ct-record-controls" onToggle={(event) => setControlsOpen(event.currentTarget.open)}><summary>Review institutional and model record changes</summary><p>Record known identities, responsibilities, authority, evidence, or model bindings in the selected investment context.</p>{controlsOpen ? <Suspense fallback={<p>Opening record controls…</p>}><HumanControlDesk groups={["institutional-records", "model-records", "workflow-controls"]} context={{ root, rootRef: root, dealId: root.entityType === "pe_deal" ? root.entityId : undefined, investmentCaseId: projection.nodes.find((node) => node.type === "pe_investment_case")?.ref.id }} writable={projectionStatus === "ready"} onRecorded={onRefresh} /></Suspense> : null}</details> : null}
     {closingType && selectedNode && closingDealId ? <details id="ct-world-closing-controls" className="ct-record-controls" onToggle={(event) => setClosingControlsOpen(event.currentTarget.open)}><summary>Review this human closing decision</summary><p>You author this decision. Its canonical action is grounded and pauses for a separate exact-effect approval before execution.</p>{closingControlsOpen ? <Suspense fallback={<p>Opening the human decision control…</p>}><HumanControlDesk key={`${selectedNode.ref.id}:${closingVersion}`} groups={[closingType]} context={{ payload: { dealId: closingDealId, ...(closingType === "closing-waivers" ? { closingConditionId: selectedNode.ref.id } : { closingItemId: selectedNode.ref.id }), expectedVersion: closingVersion } }} writable={projectionStatus === "ready" && closingEligible && Number.isInteger(closingVersion) && closingVersion > 0} onRecorded={onRefresh} /></Suspense> : null}</details> : null}
+    <aside className="ct-invitations" aria-label="Invitations">
+      <h3>Invitations</h3>
+    <details onToggle={event => setServiceInvitationsOpen(event.currentTarget.open)}>
+      <summary>Service invitations</summary>
+      {serviceInvitationsOpen ? <RealWorldServicePanel /> : null}
+    </details>
+    <GrowthBusinessInvitations contextKey={root ? `${root.entityType}:${root.entityId}` : "all-roots"}
+      companyId={root?.entityType === "external_organization" ? root.entityId : undefined} />
+    </aside>
   </div>
 }

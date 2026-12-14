@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { InstructionEvent } from "../product/instruction-event-model"
 import { completedInstructionForWork, investigationProgress, objectiveReasonForDisplay } from "./investigation-progress"
 import { readAnswerResult } from "./answer-result"
-import { inFlightAtomicStopId } from "../thread/ExecutionObject"
+import { inFlightAtomicStopId, readExecution } from "../thread/ExecutionObject"
 
 const idle = { submitting: false, trace: null, workStatus: null, hasPendingReview: false }
 
@@ -13,9 +13,38 @@ function trace(phase: InstructionEvent["phase"], payload: InstructionEvent["payl
 }
 
 describe("Investigation Canvas progress", () => {
+  it("keeps the composer usable when the last event is planning but the Work is blocked", () => {
+    const result = readExecution(trace("plan_ready"), "blocked")
+    expect(result.status?.tone).toBe("waiting")
+    expect(result.stopInComposer).toBe(false)
+    expect(result.canStop).toBe(true)
+  })
+
+  it("reopens only a complete query for this Work and its current input", () => {
+    const id = crypto.randomUUID(), input = crypto.randomUUID(), dealId = crypto.randomUUID(), queryId = crypto.randomUUID()
+    const intent = "open_requests", asOf = "2026-12-14T11:00:00Z"
+    const result = { kind: "operational_query_result", intent, asOf, count: 1, truncated: false, status: "ok",
+      page: { returned: 1, hasMore: false, truncated: false }, source: { kind: "canonical_postgres", tables: ["pe_requests"] },
+      execution: { id: queryId, workId: id, workInputId: input, status: "succeeded" },
+      rows: [{ id: crypto.randomUUID(), dealId, requestText: "Obtain waiver", requiresAcceptedDeliverable: true, state: "open" }] }
+    const finalOutcome = { kind: "operational_query", query: { request: { intent, dealId }, result, metadata: { queryId, source: "postgresql" } } }
+    const saved = { work: { id, status: "completed", updatedAt: asOf, finalOutcome },
+      inputs: [{ id: input, contextSnapshot: null }], read: { complete: true, truncatedTables: [], limit: 50 },
+      queryExecutions: [{ id: queryId, intent, status: "succeeded", resultSummary: null }] }
+    expect(readAnswerResult(saved)?.text).toContain("Obtain waiver")
+    expect(readAnswerResult(saved)?.text).toContain("accepted deliverable")
+    expect(readAnswerResult({ ...saved, inputs: [{ id: crypto.randomUUID(), contextSnapshot: null }] })).toBeNull()
+    expect(readAnswerResult({ ...saved, work: { ...saved.work, id: crypto.randomUUID() } })).toBeNull()
+    expect(readAnswerResult({ ...saved, queryExecutions: [] })).toBeNull()
+    expect(readAnswerResult({ ...saved, read: { ...saved.read, complete: false } })).toBeNull()
+    result.rows[0]!.dealId = crypto.randomUUID()
+    expect(readAnswerResult(saved)).toBeNull()
+  })
+
   it("explains a workforce blocker without exposing internal profile configuration", () => {
     const detail = "No available AI worker can take the next step. Ask your workspace admin to check worker availability and limits."
     expect(objectiveReasonForDisplay(null, { code: "WORKFORCE_ASSIGNMENT_UNAVAILABLE" })).toBe(detail)
+    expect(objectiveReasonForDisplay("No configured, enabled AgentProfileRevision is eligible for the selected PlanNode.")).toBe(detail)
     expect(investigationProgress({ ...idle, workStatus: "blocked", blockedReason:
       objectiveReasonForDisplay("No enabled AgentProfileRevision is eligible for query:closing_readiness.") })).toEqual({
       title: "Work is blocked", detail,

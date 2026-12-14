@@ -14,7 +14,8 @@ import { CURRENT_MIGRATION_HEAD } from "../../packages/db/migration-head";
 import { browserHttpFixture } from "../../scripts/v2/browser-http-fixture.mjs";
 import { startHeartbeat } from "../../apps/worker/src/heartbeat";
 import { readWorkerFleetReadiness } from "../../apps/api/lib/worker-readiness";
-import { createClosingCondition, createDeal, createWorkstream } from "@finnor/private-equity";
+import { workspaceExamples } from "../../packages/shared-types/src/workspace-questions";
+import { addDealParty, createRequest, createClosingCondition, createDeal, createWorkstream } from "@finnor/private-equity";
 
 // This real intake regression owns routing, persisted thread continuity and the
 // read-only result. Phrase tests and context-loader tests cannot observe them.
@@ -572,6 +573,48 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     }
     console.log(`DEFAULT_SUMMARY_COMPLETION_MS ${intent} ${elapsedMs}`);
   });
+
+  it("keeps navigation in the thread and resolves the bot examples against the selected deal", async () => {
+    const greeting = await submit("hi");
+    const music = "help me find midnight trio song !! gimme link for it";
+    for (const question of [music, workspaceExamples.open_requests, workspaceExamples.objective_help, "when do i have my next meet?"]) {
+      const result = await submit(question, greeting.body.threadId);
+      expectDiscovery(result);
+      expect(result.body.conversationOnly).toBe(true);
+      const saved = await http.read("threads/" + result.body.threadId);
+      expect(saved.body.messages.at(-1)).toMatchObject({ originalText: result.body.answer.spokenSummary, workId: null });
+      expect(saved.body.thread.activeWorkId).toBeNull();
+    }
+    const auth = { tenantId, userId: actorId, employeeId: actorId, role: "owner" } as const;
+    const owner = { partyType: "employee", partyId: actorId } as const;
+    const companyId = randomUUID(), roleId = randomUUID();
+    await admin.query("INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind) VALUES($1,$2,$3,'Diligence target','other')", [companyId,tenantId,companyId]);
+    await admin.query("INSERT INTO finnor_os.employee_roles(id,tenant_id,key,name) VALUES($1,$2,$3,'Deal reader')", [roleId,tenantId,roleId]);
+    await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,'{\"kind\":\"tenant\"}')", [tenantId,actorId,roleId]);
+    await admin.query("INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required) VALUES($1,$2,'*','*','allow','high',false)", [tenantId,roleId]);
+    const dealId = String((await createDeal({ auth }, { name: "Project Juniper", targetOrganizationId: companyId, dealLeadEmployeeId: actorId,
+      signedLoiAt: new Date(), targetClosingAt: new Date(Date.now() + 86_400_000) })).row.id);
+    const workstreamId = String((await createWorkstream({ auth }, { dealId, kind: "closing", name: "Closing", owner })).row.id);
+    const party = await addDealParty({ auth }, { dealId, party: { partyType: "external_organization", partyId: companyId }, role: "lender" });
+    const requestText = "Provide the signed lender waiver";
+    await createRequest({ auth }, { dealId, workstreamId, owner, requestText, requestedFromDealPartyId: String(party.row.id), requiresAcceptedDeliverable: true });
+    const selected = { entityType: "pe_deal", entityId: dealId };
+    for (const intent of ["open_requests", "closing_readiness", "critical_dependencies"] as const) {
+      const result = await submit(workspaceExamples[intent], undefined, "actor", {
+        version: 1, capturedAt: new Date().toISOString(), source: "text", selectedEntities: [selected], businessRoot: selected,
+        excludedEntities: [], filters: [], surface: { id: "home", spatialState: "canvas", route: "/centropy" },
+      });
+      expect(result.status, JSON.stringify(result.body)).toBe(201);
+      expect(result.state).toMatchObject({ work: { status: "completed" }, loops: [], actions: [], queries: [{ intent, status: "succeeded" }] });
+      const saved = await http.read("works/" + result.body.workId);
+      expect(saved.body.work.work.finalOutcome.query).toMatchObject({ request: { intent, dealId },
+        result: { execution: { workInputId: result.body.workInputId, workId: result.body.workId, status: "succeeded" } } });
+      if (intent === "open_requests") {
+        expect(result.body.answer.spokenSummary).toContain(requestText);
+        expect(result.body.answer.spokenSummary).toMatch(/accepted deliverable/i);
+      }
+    }
+  }, 60_000);
 
   it("stops capability continuation at a changed business topic", async () => {
     const first = await submit("What can you do?"); expectDiscovery(first);
