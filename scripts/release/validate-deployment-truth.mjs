@@ -136,7 +136,12 @@ for (const argument of ['--preflight-evidence="$FINNOR_PREFLIGHT_EVIDENCE"', '--
 required(!workflow.includes("azure/login") && !workflow.includes("deploy-azure-worker") && !workflow.includes("FINNOR_CORE_CERTIFICATION_FILE="), "production workflow still carries Azure or Phase 6 certification machinery")
 const backendCi = read(".github/workflows/ci.yml")
 required(backendCi.includes("  worker-image:") && backendCi.includes("run: bash scripts/release/smoke-worker-image.sh"), "mandatory PR backend gate omits the exact production worker image smoke")
-required(backendCi.includes("  production-artifacts:") && backendCi.includes("run: node scripts/release/production-artifact.e2e.mjs"), "mandatory backend gate omits the real four-component Vercel artifact/runtime proof")
+required(backendCi.includes("  production-artifacts:") && backendCi.includes("run: node scripts/release/production-artifact.e2e.mjs"), "mandatory backend gate omits the four-component ARM64 artifact/runtime proof")
+const artifactProof = read("scripts/release/production-artifact.e2e.mjs")
+for (const check of ["build-standalone-frontend.sh", "ec2-suppliers.test.mjs", "finnor-os/Dockerfile.worker", "emittedApiCustody(image)", "await apiRuntime(buildArtifacts(dir))"]) {
+  required(artifactProof.includes(check), "Missing EC2 artifact verification: " + check)
+}
+required(!backendCi.includes("vercel@") && !artifactProof.includes('run("vercel"'), "EC2 verification must be independent of the legacy builder")
 const prVerdict = read(".github/workflows/pr-verdict.yml")
 required(prVerdict.includes("uses: ./.github/workflows/ci.yml") && backendCi.includes("npm test -- --exclude tests/integration/phase6-conversation-context-kernel.test.ts"), "PR backend gate must run the full active suite while excluding the retired Phase 6 integration fixture")
 required(!/\bprj_[A-Za-z0-9]+|\bteam_[A-Za-z0-9]+/.test(workflow), "production workflow must resolve Vercel IDs from the canonical contract")

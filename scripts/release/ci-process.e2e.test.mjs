@@ -205,7 +205,7 @@ test("production target preflight fails before builds when the deployment is unc
   const cases = [
     { name: "no configuration", bindings: empty, missing: keys },
     { name: "complete Virginia configuration", bindings, target: "ec2" },
-    { name: "legacy enabled", bindings: empty, legacy: "true", target: "legacy" },
+    { name: "legacy publication retired", bindings: empty, legacy: "true", invalid: "Legacy publication is retired" },
     { name: "conflicting targets", bindings, legacy: "true" },
     ...keys.map(key => ({ name: `missing ${key}`, bindings: { ...bindings, [key]: "" }, missing: [key] })),
     { name: "old Virginia account", bindings: { ...bindings, FINNOR_EC2_STAGE_ACCOUNT: "236550433442" }, invalid: "FINNOR_EC2_STAGE_ACCOUNT" },

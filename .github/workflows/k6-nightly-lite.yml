@@ -35,7 +35,6 @@ jobs:
           AUTH_BEARER_TOKEN: ${{ secrets.K6_STAGING_AUTH_BEARER_TOKEN }}
           K6_FIXTURE_DEAL_ID: ${{ secrets.K6_STAGING_FIXTURE_DEAL_ID || vars.K6_STAGING_FIXTURE_DEAL_ID }}
           K6_FIXTURE_WORKSTREAM_ID: ${{ secrets.K6_STAGING_FIXTURE_WORKSTREAM_ID || vars.K6_STAGING_FIXTURE_WORKSTREAM_ID }}
-          VERCEL_BYPASS_SECRET: ${{ secrets.K6_STAGING_VERCEL_BYPASS_SECRET }}
           K6_RUN_ID: nightly-${{ github.run_id }}-${{ github.run_attempt }}
           K6_EVIDENCE_FILE: k6-load-evidence.json
           INBOX_RATE: "5"

@@ -15,12 +15,12 @@ case "$platform" in
 esac
 
 repository="$(jq -er .canonicalGit.repository infra/deployment/production.contract.json)"
-[[ "$GITHUB_REPOSITORY" == "$repository" && "$GITHUB_REF" == refs/heads/main ]]
-[[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
-[[ "$GITHUB_REPOSITORY_ID" == "$(jq -er .canonicalGit.repositoryId infra/deployment/production.contract.json)" ]]
-[[ "$GITHUB_REPOSITORY_OWNER_ID" == "$(jq -er .canonicalGit.repositoryOwnerId infra/deployment/production.contract.json)" ]]
-[[ "$FINNOR_COMMIT_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$FINNOR_COMMIT_SHA" ]]
-[[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+[[ "$GITHUB_REPOSITORY" == "$repository" && "$GITHUB_REF" == refs/heads/main ]] || exit 1
+[[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || exit 1
+[[ "$GITHUB_REPOSITORY_ID" == "$(jq -er .canonicalGit.repositoryId infra/deployment/production.contract.json)" ]] || exit 1
+[[ "$GITHUB_REPOSITORY_OWNER_ID" == "$(jq -er .canonicalGit.repositoryOwnerId infra/deployment/production.contract.json)" ]] || exit 1
+[[ "$FINNOR_COMMIT_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$FINNOR_COMMIT_SHA" ]] || exit 1
+[[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]] || exit 1
 node scripts/release/verify-release.mjs
 
 smoke="$RUNNER_TEMP/finnor-worker-image-smoke"
