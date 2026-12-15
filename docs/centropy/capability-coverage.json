@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-14T14:27:39.205Z",
-  "sourceBaseCommit": "ba127a56cb83142e236a9208bb9eb9b8b6955c62",
+  "generatedAt": "2026-12-15T02:02:36.083Z",
+  "sourceBaseCommit": "0b0998e86742f02a4c328db5a36b2b8a7a0abc82",
   "manifestSha256": "1d67a2f8904f5d907a960879531b34a1a995f7f85af2418782a55cfe91a0ba17",
   "formsSha256": "729a97f3e453520866309e2f2233f8f2470ccc47896dea6906f73bada2d88a64",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -24,9 +24,9 @@
     "dynamicFrontendCalls": 90,
     "unresolvedDynamicCalls": 0,
     "disposition": {
-      "ACTIVE_TYPED_HUMAN_CONTROL": 69,
+      "ACTIVE_TYPED_HUMAN_CONTROL": 68,
       "INTENTIONAL_COMPATIBILITY": 25,
-      "ACTIVE_DIRECT_FRONTEND_PATH": 428,
+      "ACTIVE_DIRECT_FRONTEND_PATH": 429,
       "RESTRICTED_SYSTEM_OR_ADMIN": 65,
       "PROVIDER_PROTOCOL_CALLBACK": 2,
       "BACKEND_API_NO_MOUNTED_FRONTEND": 112,
@@ -676,7 +676,7 @@
       "file": "src/components/centropy/thread/ObjectiveControl.tsx",
       "route": "works/:ref/objective",
       "method": "POST",
-      "line": 25,
+      "line": 29,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -1293,7 +1293,7 @@
       },
       {
         "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
-        "sha256": "005ca5deaf484271337cbca7fe4a8fa8c2846c3121fe13dacf4eaacef52d2ea1"
+        "sha256": "61b4ae18de79efaa7fea81f818b1a7a1e87896d6672c35bebbe64d8afebe80b2"
       },
       {
         "file": "finnor-os/packages/shared-types/src/workspace-questions.ts",
@@ -1793,7 +1793,7 @@
       },
       {
         "file": "src/components/centropy/canvas/investigation-progress.ts",
-        "sha256": "1d513d0525489d8e4dd49c950bfc501360b3e49a45e6f045310a1a4b3fd18c7d"
+        "sha256": "bc647218c0aaa190a38417629ad2e41e0964871037c38a6351002a0883856841"
       },
       {
         "file": "src/components/centropy/canvas/use-canvas-sources.ts",
@@ -1933,7 +1933,7 @@
       },
       {
         "file": "src/components/centropy/thread/ObjectiveControl.tsx",
-        "sha256": "049b7354afa5faf2b758f7c7701f211cbbe49c80770bdee41098add973593ceb"
+        "sha256": "e406a18baadd464e36813a58f87da95b33000594ec02033946527e2c88059d90"
       },
       {
         "file": "src/components/centropy/thread/VerifiedIcOutcome.tsx",
@@ -8661,12 +8661,20 @@
         "e2e/centropy-artifact-controls.spec.ts",
         "e2e/centropy-governed-message.spec.ts",
         "e2e/centropy-ic-deck-work-action.spec.ts",
-        "e2e/centropy-ic-memo-recommendation.spec.ts"
+        "e2e/centropy-ic-memo-recommendation.spec.ts",
+        "finnor-os/tests/integration/capability-discovery-http.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/workforce/profiles/route.ts",
       "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "GET /api/workforce/profiles",
       "frontendSourceBindings": [
+        {
+          "file": "src/components/centropy/thread/ObjectiveControl.tsx",
+          "route": "workforce/profiles",
+          "method": "GET",
+          "line": 77,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        },
         {
           "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
           "route": "workforce/profiles",
@@ -47329,12 +47337,21 @@
         "e2e/centropy-artifact-controls.spec.ts",
         "e2e/centropy-governed-message.spec.ts",
         "e2e/centropy-ic-deck-work-action.spec.ts",
-        "e2e/centropy-ic-memo-recommendation.spec.ts"
+        "e2e/centropy-ic-memo-recommendation.spec.ts",
+        "finnor-os/tests/integration/capability-discovery-http.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/workforce/profiles/route.ts",
-      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
+      "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "POST /api/workforce/profiles",
-      "frontendSourceBindings": [],
+      "frontendSourceBindings": [
+        {
+          "file": "src/components/centropy/thread/ObjectiveControl.tsx",
+          "route": "workforce/profiles",
+          "method": "POST",
+          "line": 83,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        }
+      ],
       "humanForms": [
         {
           "id": "http.post.workforce.profiles",
@@ -47552,7 +47569,7 @@
           "file": "src/components/centropy/thread/ObjectiveControl.tsx",
           "route": "works/:ref/objective",
           "method": "POST",
-          "line": 25,
+          "line": 29,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],

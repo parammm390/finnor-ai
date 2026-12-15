@@ -24,9 +24,38 @@ export function isAssignmentBlock(reason: string | null, failure?: unknown) {
     || /No (?:configured,? )?enabled AgentProfileRevision is eligible/i.test(reason ?? "")
 }
 
-export function objectiveReasonForDisplay(reason: string | null, failure?: unknown): string | null {
+export function assignmentBlock(reason: string | null, observation: unknown) {
+  if (!observation || typeof observation !== "object" || !("workforceStatus" in observation)
+    || observation.workforceStatus !== "unassigned" || !("ineligibility" in observation)) return null
+  const evidence = observation.ineligibility
+  if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)) return null
+  const rows: unknown[] = Object.values(evidence)
+  if (!rows.every(row => Array.isArray(row) && row.length && row.every(code => typeof code === "string"))) return null
+  // Older steps stored only the node kind. Only accept an exact single-capability reason.
+  const legacy = /^No enabled AgentProfileRevision is eligible for ([a-z0-9_:.-]+)\.$/.exec(reason ?? "")?.[1]
+  const value = "capability" in observation ? observation.capability : null
+  const capability = typeof value === "string" && !["query", "check", "wait"].includes(value) ? value : legacy
+  const check = capability === "check:objective_success"
+  const task = check ? "verify completion" : typeof capability === "string" && /^query:[a-z0-9_]{1,90}$/.test(capability)
+    ? "read " + capability.slice(6).replaceAll("_", " ") : "perform this step"
+  if (!rows.length) return {
+    canReviewVerifier: check && (!reason || legacy === capability),
+    detail: `No active specialist was available to ${task}. Review specialist access before continuing this Work.`,
+  }
+  const matching = (rows as string[][]).filter(row => !row.includes("CAPABILITY_NOT_GRANTED"))
+  const causes = new Set(matching.flat())
+  const detail = !matching.length ? `No active specialist has permission to ${task}. Review the required permissions before continuing.`
+    : causes.has("POLICY_PROHIBITED") ? "Workspace policy blocks this step. Review the policy with an authorized owner."
+    : causes.has("REPEATED_WORKER_FAILURE") ? "A specialist failed repeatedly on this step. Review its previous attempts before continuing."
+    : causes.has("AUTONOMY_BUDGET_EXHAUSTED") ? "A specialist reached a work limit. Review the remaining budget and deadline before continuing."
+    : causes.has("MODEL_ROUTE_UNAVAILABLE") ? "The required model route was unavailable. Check the specialist’s model connection."
+    : "The step could not be assigned. Review the current plan and specialist access."
+  return { canReviewVerifier: false, detail }
+}
+
+export function objectiveReasonForDisplay(reason: string | null, failure?: unknown, observation?: unknown): string | null {
   if (isAssignmentBlock(reason, failure)) {
-    return "No available AI worker can take the next step. Ask your workspace admin to check worker availability and limits."
+    return assignmentBlock(reason, observation)?.detail ?? "The step could not be assigned. Open the Work to review its specialist permissions and limits."
   }
   return reason
 }

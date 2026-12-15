@@ -531,6 +531,33 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     expect(historicalWork.success_condition.criteria).not.toContainEqual(expect.objectContaining({ kind: "canonical_query" }));
     const conditionText = "Obtain signed lender consent";
     await createClosingCondition({ auth }, { dealId, workstreamId, conditionText, category: "financing", owner });
+    if (intent === "closing_readiness") {
+      const stalled = await submit(`Prepare a short summary of ${subject} for ${dealName}`);
+      const original = { tenantId, workId: stalled.body.workId, objectiveLoopId: stalled.body.objective.objectiveLoopId };
+      const worker = new FinnorOrchestrator();
+      expect(await worker.runObjectiveIteration(original)).toBe("blocked");
+      const blocked = await http.read(`works/${original.workId}`);
+      expect(blocked.body.work).toMatchObject({ read: { complete: true }, work: { status: "blocked" }, objectiveLoop: {
+        state: "blocked", reason: "No enabled AgentProfileRevision is eligible for check:objective_success.",
+      } });
+      expect(blocked.body.work.objectiveSteps.at(-1).observation).toMatchObject({
+        workforceStatus: "unassigned", capability: "check:objective_success", ineligibility: {},
+      });
+      const profiles = await http.read("workforce/profiles");
+      expect(profiles.body.data).toMatchObject({ configurationState: "unconfigured", page: { totalCount: 0 } });
+      const setup = await http.request("workforce/profiles", {
+        key: "objective-verifier", name: "Objective verifier",
+        capabilityGrants: [{ kind: "check", capability: "check:objective_success" }],
+      });
+      expect(setup.status, JSON.stringify(setup.body)).toBe(201);
+      const continued = await http.request(`works/${original.workId}/objective`, { command: "continue" });
+      expect(continued.status, JSON.stringify(continued.body)).toBe(202);
+      expect(await worker.runObjectiveIteration(original)).toBe("completed");
+      const saved = await http.read(`works/${original.workId}`);
+      expect(saved.body.work.work.status).toBe("completed");
+      expect(saved.body.work.objectiveLoop.id).toBe(original.objectiveLoopId);
+      expect(saved.body.work.actions).toHaveLength(0);
+    }
     await configureAgentProfile(tenantId, createDefaultPluginRegistry(), {
       key: `summary-${intent}`, name: "Summary worker", actor: auth,
       capabilityGrants: [{ kind: "query", capability: `query:${intent}` }, { kind: "check", capability: "check:objective_success" }],
