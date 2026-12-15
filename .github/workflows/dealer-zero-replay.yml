@@ -45,6 +45,7 @@ jobs:
           node-version: 22.22.3
           cache: npm
           cache-dependency-path: finnor-os/package-lock.json
+      - run: npm ci --prefix .. --no-audit --no-fund
       - run: npm ci
       - run: npm run typecheck
       - name: Verify release truth without production credentials

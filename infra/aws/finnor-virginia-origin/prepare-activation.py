@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -288,9 +289,89 @@ def restore_on_failure(previous, started, stopped):
     return True
 
 
+# From the protected stage and ARM64 publication for the last certified
+# main before this recovery. The live build cannot write revision-bound votes.
+DISPLACED_SHA = "df83594d4b7378d3d81be51482084386b398ad65"
+RECOVERY_HEAD = "postz_zzzzzzzzzzzzzzz_0227_combined_work_wakes.sql"
+FALLBACK = (
+    "88f9d8a1132000542d6d768992ba3c1aff77913f",
+    "36632de004b7dcdb2ca2c54a39f0e419b279d97ef74cbfa5f67d8a2e6b1c1271",
+    "sha256:1d9e0655b5d17f087d98b01896d730685a21ee196c020e041a6c442ef542e71c",
+    "sha256:5325ddafa5f8845f997d4e832b2af058545cd788c4f1f5792b7637cf3796218d",
+    "61c365f454af62ceda4a5b36e687e385e9682dfc0cf74be78fe128969d881e62",
+    "98ac663ce2b5f30239ed0e45460ed9d4406f52d78746f214aa318e2b14e4a8db",
+)
+
+
+def verify_tree(directory, expected):
+    if directory.is_symlink() or not directory.is_dir():
+        raise RuntimeError("Missing fallback tree")
+    checksum = hashlib.sha256()
+    for entry in sorted(directory.rglob("*")):
+        mode = entry.lstat().st_mode
+        if stat.S_ISLNK(mode):
+            fingerprint = os.readlink(entry)
+        elif stat.S_ISREG(mode):
+            digest = hashlib.sha256()
+            with entry.open("rb") as source:
+                for block in iter(lambda: source.read(1024 * 1024), b""):
+                    digest.update(block)
+            fingerprint = digest.hexdigest()
+        elif stat.S_ISDIR(mode):
+            fingerprint = ""
+        else:
+            raise RuntimeError("Unsupported fallback file")
+        record = [entry.relative_to(directory).as_posix(), mode, fingerprint]
+        checksum.update(json.dumps(record, separators=(",", ":")).encode() + b"\n")
+    if checksum.hexdigest() != expected:
+        raise RuntimeError("The certified fallback frontend has changed")
+
+
+def check_displaced(record, migration):
+    slot = record["slot"]
+    if (slot["migrationHead"] != "postz_zzzzzzz_migration_ledger_runtime_acl.sql"
+            or slot["commitSha"] != DISPLACED_SHA or migration != RECOVERY_HEAD
+            or len(record.get("workers", [])) != len(CLASSES)):
+        raise RuntimeError("Unrecognized displaced release")
+    body = read(slot["api"], "/api/ready", 503, timeout=20)
+    checks = body["checks"]
+    if (body.get("ok") is not False or body["provenance"]["commitSha"] != DISPLACED_SHA
+            or {name for name, check in checks.items() if check.get("ok") is not True}
+            != {"migrations", "migrationLedgerAcl"}
+            or checks["migrations"]["detail"] != migration
+            or checks["migrationLedgerAcl"]["detail"] != {"head": migration, "restricted": True}
+            or not all(checks[name]["ok"] is True for name in (
+                "database", "secrets", "modelRoutes", "productAuthority", "runtimeHeartbeat",
+                "runtimeEpoch", "workerFleet", "runtimeRelease"))):
+        raise RuntimeError("Live failure is not confined to the obsolete schema")
+
+
+def qualify_fallback(record, image_id):
+    slot = record["slot"]
+    deadline = time.monotonic() + 110
+    while True:
+        body = read(slot["api"], "/api/ready", (200, 503), timeout=20)
+        if body.get("ok") is True:
+            break
+        if time.monotonic() >= deadline:
+            raise RuntimeError("The fallback never reached full readiness")
+        time.sleep(2)
+    for name in [record["containers"]["api"], record["containers"]["realtime"], *record["workers"]]:
+        if inspect(name)["Image"] != image_id:
+            raise RuntimeError("Uncertified fallback runtime")
+    control.atomic_json(control.CONFIG / "previous-slot.json", slot)
+    control.capture_readiness(slot)
+    subprocess.run(["node", str(ROOT / "scripts/release/activate-prepared-ec2-release.mjs"),
+                    "--verify-fallback"], check=True, cwd=ROOT, timeout=60)
+
+
 def main():
     os.umask(0o077)
-    commit, archive, digest, image_id, frontend_sha, frontend_tree = sys.argv[1:]
+    prepare_release(sys.argv[1:])
+
+
+def prepare_release(args, *, standby=False, replacement=None):
+    commit, archive, digest, image_id, frontend_sha, frontend_tree = args
     contract = json.loads((ROOT / "infra/deployment/production.contract.json").read_text())
     release = contract["release"]
     disabled = release.get("ec2AiCapacity") == "disabled"
@@ -305,11 +386,11 @@ def main():
     records.mkdir(mode=0o700, exist_ok=True)
     artifact = artifact_identity(full_sha, archive, digest, image_id, frontend_sha, frontend_tree)
     candidate_path = records / f"{full_sha}-{artifact}.json"
-    if prepared.exists():
+    if prepared.exists() and not standby and not replacement:
         record = json.loads(prepared.read_text())
         if (candidate_path.exists() and record.get("artifactIdentity") == artifact
                 and preparation_matches(record, full_sha, archive, digest, image_id, frontend_sha, frontend_tree)):
-            activate(sys.argv[1:])
+            activate(args)
             return
         previous_artifact = record.get("artifactIdentity") or record["plan"]["candidate"]["commitSha"]
         journal = control.STATE / "activation" / f"{previous_artifact}.json"
@@ -321,13 +402,36 @@ def main():
     if (receipt["treeSha256"] != frontend_tree or receipt["commitSha"] != full_sha
             or receipt["sha256"] != frontend_sha or not (directory / "standalone/server.js").is_file()):
         raise RuntimeError("Missing certified standalone slot")
+    if standby:
+        if args != FALLBACK or candidate_path.exists():
+            raise RuntimeError("Fallback slot is not available for a fresh rehearsal")
+        verify_tree(directory / "standalone", frontend_tree)
     docker("pull", image, timeout=300)
     if docker("image", "inspect", "--format", "{{.Id}} {{.Os}}/{{.Architecture}}", image) != f"{image_id} linux/arm64":
         raise RuntimeError("Pulled runtime config does not match the certified ARM64 image")
     previous, migrate_caddy = previous_slot(records, bootstrap_sha, migration)
+    displaced = None
+    if replacement:
+        displaced = previous["slot"]
+        if displaced != replacement["displaced"] or migrate_caddy:
+            raise RuntimeError("Live routing changed during fallback verification")
+        previous = replacement["record"]
+    elif previous["slot"]["commitSha"] == DISPLACED_SHA and migration == RECOVERY_HEAD and not standby:
+        if disabled or migrate_caddy or full_sha in (DISPLACED_SHA, FALLBACK[0]):
+            raise RuntimeError("Recovery requires a distinct enabled candidate")
+        fallback = prepare_release(FALLBACK, standby=True)
+        try:
+            return prepare_release(args, replacement=fallback)
+        except Exception:
+            if restore_on_failure(fallback["displaced"], fallback["started"], fallback["stopped"]):
+                fallback["path"].unlink(missing_ok=True)
+            raise
     previous_disabled = (disabled or previous["slot"]["commitSha"] in
                          (bootstrap_sha, release.get("ec2AiDisabledRollbackSha")))
-    previous["slot"]["migrationHead"] = migration
+    if standby:
+        check_displaced(previous, migration)
+    else:
+        previous["slot"]["migrationHead"] = migration
     previous_slot_file = control.CONFIG / "previous-slot.json"
     candidate_slot_file = control.CONFIG / "candidate-slot.json"
     control.atomic_json(previous_slot_file, previous["slot"])
@@ -381,10 +485,11 @@ def main():
     stopped = []
     activation_started = False
     try:
-        captured = control.capture_readiness(previous_slot_spec, allow_degraded=previous_disabled)
-        if (captured["status"] != (503 if previous_disabled else 200)
-                or captured["body"].get("checks", {}).get("migrations", {}).get("detail") != migration):
-            raise RuntimeError("Previous slot did not prove the same production migration head")
+        if not standby:
+            captured = control.capture_readiness(previous_slot_spec, allow_degraded=previous_disabled)
+            if (captured["status"] != (503 if previous_disabled else 200)
+                    or captured["body"].get("checks", {}).get("migrations", {}).get("detail") != migration):
+                raise RuntimeError("Previous slot did not prove the same production migration head")
         for name in old_workers:
             stopped.append(name)
             docker("stop", "--time", "120", name, timeout=130)
@@ -426,6 +531,11 @@ def main():
                       ("--no-healthcheck", *memory_limit(profile["memory"])))
                 started.append(name)
         wait_release(candidate["slot"]["frontend"], "/api/release", 200, full_sha)
+        if standby:
+            qualify_fallback(candidate, image_id)
+            control.atomic_json(candidate_path, candidate)
+            return {"record": candidate, "displaced": previous_slot_spec, "started": started,
+                    "stopped": stopped, "path": candidate_path}
         control.atomic_json(candidate_slot_file, candidate["slot"])
         control.atomic_json(candidate_path, candidate)
         if migrate_caddy:
@@ -434,10 +544,10 @@ def main():
         control.prepare(previous_slot_spec, control.slot(candidate_slot_file), Namespace(
             frontend_sha=frontend_sha, web_sha=archive, image_digest=digest, image_id=image_id,
             api_container=names[0], realtime_container=names[2], artifact_identity=artifact,
-            candidate_workers=workers, previous_workers=old_workers,
+            candidate_workers=workers, previous_workers=old_workers, displaced=displaced,
         ))
         activation_started = True
-        activate(sys.argv[1:])
+        activate(args)
     except Exception:
         if not activation_started:
             for name in reversed(started):
@@ -445,10 +555,11 @@ def main():
                     docker("rm", "-f", name)
                 except RuntimeError:
                     pass
-            for name in stopped:
-                docker("start", name)
+            if not displaced:
+                for name in stopped:
+                    docker("start", name)
             candidate_path.unlink(missing_ok=True)
-        elif restore_on_failure(previous["slot"], started, stopped):
+        elif restore_on_failure(displaced or previous["slot"], started, [] if displaced else stopped):
             candidate_path.unlink(missing_ok=True)
         raise
 

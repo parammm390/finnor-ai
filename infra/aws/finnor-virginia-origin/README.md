@@ -79,3 +79,11 @@ The protected staging job publishes both synthetic supplier roles before the run
 - Install the reviewed stage document as a new version through the managed release stack. Verify its content and pin FINNOR_EC2_STAGE_DOCUMENT_VERSION. Keep the prior version for rollback. The controller checksum in that document must match supplier.py. No activation document, IAM expansion, extra instance or open inbound port is needed.
 - The systemd sockets use Caddy's existing private directory. Dynamic users receive per-role credentials. The processes have private networks, a 128 MiB memory ceiling and a 20% CPU quota each, and close after 60 idle seconds. Caddy keeps the last working pair reachable while the candidate is tested. The previous slot is retained for rollback.
 - Confirm the signed commit, build, source, migration head, cutover protocol, role, deployment slot and protected login journey on both routes. Keep release, runtime, traffic and tenant checks enabled. Never use a production tenant as a staging fixture.
+
+### Recovering from the packet revision migration
+
+The December 8 image cannot write revision-bound votes after migration 0213. Its readiness response is a failure. Never designate that image as the rollback release. For this single transition, the activation owner uses the certified frontend and ARM64 runtime from [the previous protected run](https://github.com/parammm390/finnor-ai/actions/runs/49606953580) as a separate standby.
+
+The host verifies the standby tree, image and live dependency checks before it changes any routes. It runs only one set of workers at a time. Both standby and candidate must independently reach HTTP 200 with the required schema. The Caddy transaction records the displaced listeners separately, switches both routes together and targets the qualified standby if public verification fails. The next ordinary release uses the standard two-slot path.
+
+If a rehearsal stops before traffic changes, check the active Caddy destinations and worker identities before retrying. An existing standby record blocks a fresh rehearsal. Retain the registered standby and its frontend until a subsequent release has a verified replacement. Never edit the migration ledger or a readiness receipt to force a promotion.
