@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 const FULL_COMMIT_SHA = /^[0-9a-f]{40}$/i;
 const CURRENT_MIGRATION_HEAD = "postz_zzzzzzzzzzzzzzz_0227_combined_work_wakes.sql";
@@ -120,7 +120,11 @@ export default function handler(req, res) {
     if (req.method === "GET") return send(res, 200, page("Supplier Canary Sign In", `<h1>Supplier Canary Sign In</h1><p class="muted">Authorized deterministic test account only.</p><form method="post" action="/login"><label for="username">Username</label><input id="username" name="username" type="email" autocomplete="username" required><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required><button type="submit">Sign in</button></form>`));
     if (req.method !== "POST") return send(res, 405, page("Method not allowed", "<h1>Method not allowed</h1>"), { Allow: "GET, POST" });
     const body = formBody(req);
-    if (!secureEqual(body.username, process.env.CANARY_USERNAME) || !secureEqual(body.password, process.env.CANARY_PASSWORD)) {
+    const digest = process.env.CANARY_PASSWORD_SHA256;
+    const validPassword = digest
+      ? secureEqual(createHash("sha256").update(String(body.password ?? "")).digest("hex"), digest)
+      : Boolean(process.env.CANARY_PASSWORD) && secureEqual(body.password, process.env.CANARY_PASSWORD);
+    if (!process.env.CANARY_USERNAME || !secureEqual(body.username, process.env.CANARY_USERNAME) || !validPassword) {
       return send(res, 401, page("Sign in failed", "<h1>Sign in failed</h1><p>The test account could not be authenticated.</p>"));
     }
     const access = sign({ sub: "finnor-canary", exp: Date.now() + 10 * 60_000 }, signingKey);

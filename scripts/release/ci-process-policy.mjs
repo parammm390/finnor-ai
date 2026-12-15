@@ -199,7 +199,7 @@ function verifyWorkflowSet(workflows, workflowJob, productionConcurrencyGroup) {
   const existingStage = "github.event_name == 'workflow_dispatch' && (inputs.stage_existing_origin_only || inputs.recover_existing_origin)"
   require(/^on:\n  push:\n    branches: \[main\]\n  workflow_dispatch:\n    inputs:\n      stage_existing_origin_only:\n        description: "[^"\n]+"\n        type: boolean\n        default: false\n      recover_existing_origin:\n        description: "[^"\n]+"\n        type: boolean\n        default: false\n\n/m.test(production),
     "production release must trigger on main and accept existing-host preparation and recovery only as default-off dispatch inputs")
-  require(target.includes("permissions: {}") && !/environment:|secrets\./.test(target)
+  require(!target.includes("target=legacy") && target.includes("target=ec2") && target.includes("permissions: {}") && !/environment:|secrets\./.test(target)
     && jobCondition(target) === canonicalRef
     && workflowJob(production, "release-profile").includes("needs: release-target")
     && workflowJob(production, "source-release-gate").includes("needs: release-target")
@@ -261,13 +261,15 @@ function verifyWorkflowSet(workflows, workflowJob, productionConcurrencyGroup) {
     "EC2 frontend must build on the certified ARM64 runner with the verified browser authentication settings and without production credentials")
   const ec2Stage = workflowJob(production, "ec2-stage")
   const stageAuthorizationAt = ec2Stage.indexOf("production-mutation-guard.mjs issue")
-  const canaryPreflightAt = ec2Stage.indexOf("node scripts/release/verify-supplier-canary-team.mjs --preflight")
+  const canaryPreflightAt = ec2Stage.indexOf("node scripts/release/ec2-suppliers.mjs")
   const stageAt = ec2Stage.indexOf("scripts/release/stage-ec2-release.mjs")
   require(ec2Stage.includes("needs: [release-target, post-merge-certification, frontend-artifact]")
     && jobCondition(ec2Stage) === `${certifiedFor("ec2")} && needs.frontend-artifact.result == 'success'`
     && ec2Stage.includes("role-to-assume: ${{ vars.FINNOR_EC2_STAGE_ROLE_ARN }}")
     && /^ {4}environment: production$/m.test(ec2Stage)
     && /^ {6}FINNOR_ENVIRONMENT: production$/m.test(ec2Stage)
+    && !/vercel|continue-on-error:|deploy-production\.mjs/i.test(ec2Stage)
+    && ["APP_ACCESS", "AUTH_ACCESS", "PASSWORD"].every(key => ec2Stage.split("secrets.FINNOR_SUPPLIER_" + key + " }}").length === 3)
     && stageAuthorizationAt >= 0 && canaryPreflightAt > stageAuthorizationAt && stageAt > canaryPreflightAt
     && ec2Stage.includes("command_id: ${{ steps.stage.outputs.command_id }}")
     && ec2Stage.includes("web_sha256: ${{ steps.stage.outputs.web_sha256 }}")

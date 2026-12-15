@@ -31,6 +31,16 @@
       "type": "String",
       "interpolationType": "ENV_VAR",
       "allowedPattern": "^[0-9a-f]{64}$"
+    },
+    "SupplierPhase": {
+      "type": "String",
+      "interpolationType": "ENV_VAR",
+      "allowedPattern": "^(prepare|promote|revert)$"
+    },
+    "SupplierHashes": {
+      "type": "String",
+      "interpolationType": "ENV_VAR",
+      "allowedPattern": "^[0-9a-f]{64},[0-9a-f]{64},[0-9a-f]{64}$"
     }
   },
   "mainSteps": [
@@ -239,9 +249,20 @@
           "            candidate.unlink(missing_ok=True)",
           "    else:",
           "        frontend_slot = materialize_frontend(target, directory)",
+          "    phase = parameter(\"SupplierPhase\", \"prepare|promote|revert\")",
+          "    hashes = parameter(\"SupplierHashes\", \"[0-9a-f]{64},[0-9a-f]{64},[0-9a-f]{64}\").split(\",\")",
+          "    with tarfile.open(target, \"r:\") as certified_bundle:",
+          "        with tarfile.open(fileobj=certified_bundle.extractfile(\"source.tar.gz\"), mode=\"r:gz\") as certified_source:",
+          "            helper = certified_source.extractfile(\"infra/aws/finnor-virginia-origin/supplier.py\").read(65537)",
+          "    if hashlib.sha256(helper).hexdigest() != \"3726858196374b2e227c2cab2bd6eba9112591c72a69cb1b05170683eaf36bbc\":",
+          "        raise SystemExit(\"Supplier controller differs from the pinned document\")",
+          "    namespace = {}",
+          "    exec(compile(helper, \"supplier.py\", \"exec\"), namespace)",
+          "    supplier = namespace[\"publish\"](target, commit, artifact_hash, phase, dict(zip((\"app\", \"auth\", \"password\"), hashes)))",
           "    print(json.dumps({",
           "        \"state\": \"STAGED\", \"commitSha\": commit, \"artifactSha256\": artifact_hash,",
           "        \"artifactBytes\": artifact_bytes, \"contractSha256\": contract_hash,",
+          "        \"supplier\": supplier,",
           "        \"frontendSlot\": frontend_slot,",
           "    }, separators=(\",\", \":\")))",
           "PY"

@@ -34,6 +34,7 @@ async function main() {
   const contractSha256 = await digest(CONTRACT_PATH)
   const stage = await waitForCommand(region, instance, stageCommand, stageDocument.name, stageVersion)
   if (stage?.state !== "STAGED" || stage.commitSha !== commitSha ||
+      !["promote", "current"].includes(stage.supplier?.phase) || !/^[0-9a-f]{24}$/.test(stage.supplier?.slot) ||
       stage.artifactSha256 !== webSha256 || stage.contractSha256 !== contractSha256) {
     throw new Error("The host did not stage the certified web release from this run")
   }

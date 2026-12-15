@@ -1,3 +1,4 @@
+import { certifySuppliers, credentials } from "./ec2-suppliers.mjs"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { appendFileSync, createReadStream, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
@@ -209,23 +210,26 @@ async function main() {
         saved.ServerSideEncryption !== "AES256") {
       throw new Error("The stored release archive differs from the verified build")
     }
-    await authorizeProductionMutation(operation)
-    const { Command } = aws(region, "ssm", "send-command", "--document-name", stageDocument.name,
-      "--document-version", version, "--document-hash", documentHash, "--document-hash-type", "Sha256",
-      "--instance-ids", instance, "--timeout-seconds", "120", "--parameters", JSON.stringify({
-        Account: [account], Bucket: [bucket], CommitSha: [commitSha],
-        ArtifactSha256: [archiveHash], ArtifactBytes: [String(contentLength)],
-        ContractSha256: [manifest.contractSha256],
-      }))
-    const commandId = requireMatch(Command?.CommandId, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, "SSM command ID")
-    const receipt = await waitForCommand(region, instance, commandId, stageDocument.name, version)
-    if (receipt.state !== "STAGED" || receipt.commitSha !== commitSha || receipt.artifactSha256 !== archiveHash ||
-        receipt.contractSha256 !== manifest.contractSha256 || receipt.artifactBytes !== contentLength) {
-      throw new Error("Systems Manager returned a different staging receipt")
-    }
-    if (requireFrontendSlot(receipt, commitSha).sha256 !== frontendHash) {
-      throw new Error("Systems Manager materialized a different standalone archive")
-    }
+    const { receipt, commandId } = await certifySuppliers(archiveHash, commitSha, credentials(env), async supplierParameters => {
+      await authorizeProductionMutation(operation)
+      const { Command } = aws(region, "ssm", "send-command", "--document-name", stageDocument.name,
+        "--document-version", version, "--document-hash", documentHash, "--document-hash-type", "Sha256",
+        "--instance-ids", instance, "--timeout-seconds", "120", "--parameters", JSON.stringify({
+          ...supplierParameters, Account: [account], Bucket: [bucket], CommitSha: [commitSha],
+          ArtifactSha256: [archiveHash], ArtifactBytes: [String(contentLength)],
+          ContractSha256: [manifest.contractSha256],
+        }))
+      const commandId = requireMatch(Command?.CommandId, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, "SSM command ID")
+      const receipt = await waitForCommand(region, instance, commandId, stageDocument.name, version)
+      if (receipt.state !== "STAGED" || receipt.commitSha !== commitSha || receipt.artifactSha256 !== archiveHash ||
+          receipt.contractSha256 !== manifest.contractSha256 || receipt.artifactBytes !== contentLength) {
+        throw new Error("Systems Manager returned a different staging receipt")
+      }
+      if (requireFrontendSlot(receipt, commitSha).sha256 !== frontendHash) {
+        throw new Error("Systems Manager materialized a different standalone archive")
+      }
+      return { receipt, commandId }
+    })
     if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `command_id=${commandId}\nweb_sha256=${archiveHash}\n`)
     console.log(JSON.stringify({ ...receipt, instance, commandId }))
   } finally {
