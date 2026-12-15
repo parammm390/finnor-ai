@@ -4,6 +4,7 @@ import { check, fail, sleep } from 'k6';
 import { Counter, Trend } from 'k6/metrics';
 
 const contract = JSON.parse(open('../../infra/deployment/production.contract.json'));
+const readOnly = __ENV.K6_READ_ONLY === "1";
 const base = (__ENV.BASE_URL || '').replace(/\/$/, '');
 const tenant = __ENV.TENANT_ID;
 const deal = __ENV.K6_FIXTURE_DEAL_ID;
@@ -28,12 +29,12 @@ const submitted = new Counter('submitted_work');
 
 export const options = {
   maxRedirects: 0,
-  scenarios: {
+  scenarios: readOnly ? { reads: { executor: "constant-vus", vus: readVus, duration, exec: "readModel" } } : {
     intake: { executor: 'constant-arrival-rate', rate: intakeRate, timeUnit: '1s', duration, preAllocatedVUs: Math.max(2, intakeRate), maxVUs: intakeRate * 3, exec: 'intake' },
     reads: { executor: 'constant-vus', vus: readVus, duration, exec: 'readModel' },
     approvals: { executor: 'constant-arrival-rate', rate: approvalRate, timeUnit: '1m', duration, preAllocatedVUs: 2, maxVUs: 10, exec: 'approveOwnedFinding' },
   },
-  thresholds: {
+  thresholds: readOnly ? { checks: ["rate==1"], http_req_failed: ["rate==0"], read_model_duration: ["p(95)<800"], http_reqs: ["count>2"] } : {
     checks: ['rate==1'], http_req_failed: ['rate==0'], dropped_iterations: ['count==0'],
     intake_ack_duration: ['p(95)<500'], read_model_duration: ['p(95)<800'],
     submitted_work: ['count>0'], durable_work_readbacks: ['count>0'], reviewed_approvals: ['count>0'],
@@ -41,7 +42,8 @@ export const options = {
 };
 
 function params(name) {
-  return { headers: { authorization: `Bearer ${__ENV.AUTH_BEARER_TOKEN}`, 'content-type': 'application/json', ...(__ENV.VERCEL_BYPASS_SECRET ? { 'x-vercel-protection-bypass': __ENV.VERCEL_BYPASS_SECRET } : {}) }, tags: { name }, timeout: '30s', redirects: 0 };
+  const auth = name === 'release' ? {} : { authorization: `Bearer ${__ENV.AUTH_BEARER_TOKEN}` };
+  return { headers: { ...auth, 'content-type': 'application/json', ...(__ENV.VERCEL_BYPASS_SECRET ? { 'x-vercel-protection-bypass': __ENV.VERCEL_BYPASS_SECRET } : {}) }, tags: { name }, timeout: '30s', redirects: 0 };
 }
 function body(response, label) {
   if (!check(response, { [`${label}: HTTP 200`]: row => row.status === 200 })) fail(label + ' failed');
@@ -54,12 +56,13 @@ function context() {
 export function setup() {
   const loopback = __ENV.K6_DISPOSABLE_LOOPBACK === '1' && __ENV.NODE_ENV === 'test' && /^http:\/\/(?:127\.0\.0\.1|localhost):[0-9]+$/.test(base);
   if (!(loopback || /^https:\/\/[a-z0-9.-]+(?::[0-9]+)?$/i.test(base))) throw new Error('A staging HTTPS origin or explicit disposable loopback is required');
-  if ([contract.topology.api.productionUrl, contract.topology.frontend.productionUrl].some(origin => origin.replace(/\/$/, '') === base)) throw new Error('Canonical production targets are forbidden');
-  if (![tenant, deal, workstream].every(value => uuid.test(value || '')) || !__ENV.AUTH_BEARER_TOKEN || !/^[a-zA-Z0-9_-]{8,100}$/.test(runId || '')) throw new Error('Tenant, disposable PE Deal/Workstream, token and unique run ID are required');
+  if ([contract.topology.api.productionUrl, contract.topology.frontend.productionUrl].some(origin => origin.replace(/\/$/, '').toLowerCase() === base.toLowerCase().replace(/:443$/, '').replace(/\.$/, ''))) throw new Error('Canonical production targets are forbidden');
+  if (!(readOnly ? [tenant] : [tenant, deal, workstream]).every(value => uuid.test(value || '')) || !__ENV.AUTH_BEARER_TOKEN || !/^[a-zA-Z0-9_-]{8,100}$/.test(runId || '')) throw new Error('Tenant, disposable PE Deal/Workstream, token and unique run ID are required');
   const release = body(http.get(base + '/api/release', params('release')), 'release');
   if (release.environment !== 'staging' && !(loopback && ['test', 'development'].includes(release.environment))) throw new Error('Target does not identify itself as staging');
   const identity = body(http.get(base + '/api/me', params('identity')), 'identity');
   if (identity.tenantId !== tenant || !uuid.test(identity.employeeId || '') || identity.role !== 'owner') throw new Error('Authenticated identity must be the configured disposable tenant owner');
+  if (readOnly) return {};
   const roots = body(http.post(base + '/api/company-brain/roots', JSON.stringify({ query: deal, limit: 1 }), params('fixture-root')), 'fixture root');
   if (!Array.isArray(roots.results) || !roots.results.some(row => Array.isArray(row.rootRefs) && row.rootRefs.some(root => root.entityType === 'pe_deal' && root.entityId === deal))) throw new Error('Configured synthetic Deal is not visible to the caller');
   return { employeeId: identity.employeeId, environment: release.environment };
@@ -103,8 +106,15 @@ export function approveOwnedFinding(data) {
   approvals.add(1);
 }
 export function handleSummary(data) {
-  const thresholdPass = Object.values(data.metrics).every(metric => Object.values(metric.thresholds || {}).every(threshold => threshold.ok))
-    && ['submitted_work', 'durable_work_readbacks', 'reviewed_approvals'].every(name => data.metrics[name] && data.metrics[name].values.count > 0);
+  const thresholdsMet = Object.values(data.metrics).every(metric => Object.values(metric.thresholds || {}).every(threshold => threshold.ok));
+  if (readOnly) {
+    const latency = data.metrics.read_model_duration;
+    const passed = thresholdsMet && latency && Number.isFinite(latency.values['p(95)']) && data.metrics.http_reqs.values.count > 2;
+    const proof = { schema: 'finnor.staging-attention-reads.v1', status: passed ? 'PASS' : 'FAIL', duration, readVus,
+      latencyMs: latency?.values, qualification: 'Authenticated attention reads only. Intake, durable readback and approvals were not tested.' };
+    return { [__ENV.K6_EVIDENCE_FILE || 'k6-read-evidence.json']: JSON.stringify(proof, null, 2) };
+  }
+  const thresholdPass = thresholdsMet && ['submitted_work', 'durable_work_readbacks', 'reviewed_approvals'].every(name => data.metrics[name] && data.metrics[name].values.count > 0);
   const inputs = { base, tenantId: tenant, dealId: deal, workstreamId: workstream, runId, intakeRate, readVus, approvalRate, duration };
   const proof = { schema: 'finnor.staging-load-probe.v1', generatedAt: new Date().toISOString(), status: thresholdPass ? 'PASS' : 'FAIL', inputs, metrics: data.metrics,
     steps: ['Require staging release identity and configured caller tenant', 'Verify synthetic PE Deal visibility', 'Submit reviewed Work and read it canonically', 'Query attention', 'Create only a run-owned synthetic finding, bind reviewed effect, approve and reread'],

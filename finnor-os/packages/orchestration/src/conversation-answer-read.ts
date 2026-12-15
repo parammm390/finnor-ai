@@ -7,6 +7,7 @@ import { withTenantTransaction, type LoadedEmployeeConversationThread } from "@f
 import { FinancialExplanationSchema, type TenantContext } from "@finnor/shared-types";
 import { loadEnterpriseBeliefView, validateBeliefViewPin } from "../../private-equity/src/enterprise-beliefs";
 import { PeDomainError, type PeWorldRootRef } from "@finnor/private-equity/src/types";
+import { sequenceReply } from "./conversation-intent";
 import { legacyGreetingReply } from "./standalone-greeting";
 
 const Pin = z.object({
@@ -43,7 +44,7 @@ const CapabilityConversation = z.object({
   ...ConversationAnswerFields,
   evidence: z.tuple([z.object({ source: z.literal("planning_capability_manifest"), kind: z.literal("CANONICAL"), ref: z.literal("planningCapabilitiesForVertical") })]),
 });
-const GreetingConversation = z.object({
+const DeterministicConversation = z.object({
   ...ConversationAnswerFields,
   evidence: z.array(z.never()).length(0),
 });
@@ -75,8 +76,9 @@ async function currentAnswer(ctx: TenantContext, candidate: { instruction_text: 
   const witness = answer.readback;
   if (!witness) {
     if (ModelConversation.safeParse(answer).success || CapabilityConversation.safeParse(answer).success) return spokenSummary;
-    return GreetingConversation.safeParse(answer).success
-      && (legacyGreetingReply(candidate.instruction_text) === spokenSummary || workspaceHelp(candidate.instruction_text) === spokenSummary)
+    return DeterministicConversation.safeParse(answer).success
+      && (legacyGreetingReply(candidate.instruction_text) === spokenSummary || workspaceHelp(candidate.instruction_text) === spokenSummary
+        || sequenceReply(candidate.instruction_text) === spokenSummary)
       ? spokenSummary : null;
   }
   // A supplied-input witness cannot authorize a document, query or a

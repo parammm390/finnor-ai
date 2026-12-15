@@ -16,11 +16,12 @@ const works = new Map(), actions = new Map(), observations = []
 const server = createServer(async (incoming, outgoing) => {
   const send = (status, body) => outgoing.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
   try {
-    assert.equal(incoming.headers.authorization, 'Bearer DISPOSABLE_LOAD_TOKEN')
     const url = new URL(incoming.url, 'http://127.0.0.1')
+    if (mode === 'read-only' && incoming.method !== 'GET') writes += 1
+    assert.equal(incoming.headers.authorization, url.pathname === '/api/release' ? undefined : 'Bearer DISPOSABLE_LOAD_TOKEN')
     const chunks = []; for await (const chunk of incoming) chunks.push(chunk)
     const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {}
-    if (url.pathname === '/api/release') return send(200, { environment: mode === 'production' ? 'production' : 'staging' })
+    if (url.pathname === '/api/release') return send(200, { environment: mode.startsWith('production') ? 'production' : 'staging' })
     if (url.pathname === '/api/me') return send(200, { userId: employee, employeeId: employee, tenantId: tenant, role: 'owner' })
     if (url.pathname === '/api/company-brain/roots') return send(200, { results: [{ rootRefs: [{ entityType: 'pe_deal', entityId: deal }] }] })
     if (url.pathname === '/api/read-models/attention') return send(200, { data: { items: [], sourceStatus: { status: 'complete' } } })
@@ -56,12 +57,17 @@ const server = createServer(async (incoming, outgoing) => {
 try {
   await new Promise(done => server.listen(0, '127.0.0.1', done))
   const base = 'http://127.0.0.1:' + server.address().port
-  for (const selected of ['valid', 'missing-readback', 'approval-conflict', 'production']) {
+  for (const selected of ['valid', 'missing-readback', 'approval-conflict', 'production', 'read-only', 'production-read-only']) {
     mode = selected; works.clear(); actions.clear(); writes = 0; confirmations = 0
     const caseOutput = resolve(output, selected); await mkdir(caseOutput, { recursive: true })
     const env = { PATH: process.env.PATH, HOME: process.env.HOME, BASE_URL: base, TENANT_ID: tenant, AUTH_BEARER_TOKEN: 'DISPOSABLE_LOAD_TOKEN',
       K6_FIXTURE_DEAL_ID: deal, K6_FIXTURE_WORKSTREAM_ID: stream, K6_RUN_ID: randomUUID(), K6_DISPOSABLE_LOOPBACK: '1', NODE_ENV: 'test',
       INBOX_RATE: '1', READ_VUS: '1', APPROVAL_RATE: '60', LOAD_DURATION: '2s', K6_EVIDENCE_FILE: resolve(caseOutput, 'load-evidence.json'), K6_NO_USAGE_REPORT: 'true' }
+    if (selected.endsWith('read-only')) {
+      env.K6_READ_ONLY = '1'
+      delete env.K6_FIXTURE_DEAL_ID
+      delete env.K6_FIXTURE_WORKSTREAM_ID
+    }
     const child = spawn(executable, ['run', '--no-color', '--summary-export', resolve(caseOutput, 'summary.json'), 'scripts/k6-load-test.js'], { cwd: resolve(root, 'finnor-os'), env, stdio: ['ignore', 'pipe', 'pipe'] })
     let log = ''; child.stdout.on('data', chunk => { log += chunk }); child.stderr.on('data', chunk => { log += chunk })
     const exitCode = await new Promise((done, reject) => { child.once('error', reject); child.once('close', done) })
@@ -70,13 +76,19 @@ try {
       assert.equal(exitCode, 0, log)
       const proof = JSON.parse(await readFile(resolve(caseOutput, 'load-evidence.json'), 'utf8'))
       assert.equal(proof.status, 'PASS'); assert(writes > 0 && confirmations > 0)
+    } else if (selected === 'read-only') {
+      assert.equal(exitCode, 0, log)
+      const proof = JSON.parse(await readFile(resolve(caseOutput, 'load-evidence.json'), 'utf8'))
+      assert.equal(proof.schema, 'finnor.staging-attention-reads.v1')
+      assert.equal(proof.status, 'PASS')
+      assert(Number.isFinite(proof.latencyMs['p(95)']))
     } else assert.notEqual(exitCode, 0, 'A negative control passed: ' + selected)
-    if (selected === 'production') assert.equal(writes, 0)
+    if (selected.startsWith('production') || selected === 'read-only') assert.equal(writes, 0)
     observations.push({ selected, exitCode, writes, confirmations })
   }
 } finally {
   server.closeAllConnections(); await new Promise(done => server.close(done))
   await writeFile(resolve(output, 'k6-probe-e2e.json'), JSON.stringify({ observations, qualification: 'Actual k6 runtime and HTTP requests against a controlled DTO/protocol adapter matching current route contracts. This proves harness behavior and failure thresholds, not staging performance or business execution.', rerun: 'node scripts/audits/verify-k6-probe.mjs --k6 <k6 executable> --out <external directory>' }, null, 2))
 }
-assert.equal(observations.length, 4)
+assert.equal(observations.length, 6)
 console.log(JSON.stringify({ output, observations }))

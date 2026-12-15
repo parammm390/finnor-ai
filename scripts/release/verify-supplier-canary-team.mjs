@@ -5,6 +5,12 @@ import { vercelProtectionHeaders } from "./vercel-protection.mjs"
 
 const components = ["supplierCanaryApp", "supplierCanaryAuth"]
 
+export function supplierPublicationBlock(component, result) {
+  if (!components.includes(component) || result.status === 0) return null
+  if (!/team exceeded (?:our |the )?fair[- ]use limits and has been blocked/i.test(`${result.stderr}\n${result.stdout}`)) return null
+  return `Vercel blocked ${component} because the team exceeded fair-use limits. Resolve the restriction with Vercel before rerunning the certified release. EC2 staging and activation require both verified supplier canaries.`
+}
+
 export async function verifySupplierCanaryPrerequisites(commitSha) {
   const topology = loadContract().topology
   for (const component of components) vercelProtectionHeaders(component)
@@ -34,7 +40,8 @@ export async function verifySupplierCanaryPrerequisites(commitSha) {
   }).catch(() => { throw new Error("Supplier canary team lookup could not reach Vercel") })
   if (!response.ok) throw new Error(`Supplier canary team lookup returned HTTP ${response.status}`)
   const team = await response.json().catch(() => null)
-  if (team?.id !== teamId || team.blocked || team.billing?.plan !== "hobby" || team.billing?.status !== "active") {
+  if (team?.id === teamId && team.blocked) throw new Error("Vercel has blocked the supplier team. Resolve the team restriction before rerunning the release.")
+  if (team?.id !== teamId || team.billing?.plan !== "hobby" || team.billing?.status !== "active") {
     throw new Error("Supplier canary publication requires the verified active Hobby team under the no-new-charge release constraint")
   }
   return { provider: "vercel", plan: "hobby", active: true }

@@ -9,7 +9,7 @@ import { aiCapacityUnavailable, modelSelectionUnavailable, productionAiCapacityD
 import { assertCurrentEmployeeWorkOwner, receiveWork, attachValidatedWorkInputContext, recordWorkInputRoute, recordWorkResponse, readWorkInputResponse, transitionWork, workAggregate, withTenant, workEvents, domainActions, businessEffects, WorkQueryInProgressError, WorkControlAuthorizationError } from "@finnor/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { EconomicReadReplySchema, type EmployeeConversationContext } from "@finnor/shared-types";
-import { acceptedInstructionRoute, classifyConversationTurn, classifyInstructionRoute, deterministicQueryHash, resolveInstructionRoute, interactionAwareOperationalDecision, interpretOperationalQuery, OperatingInteractionContextError, resolveOperatingInteractionContext } from "@finnor/orchestration";
+import { acceptedInstructionRoute, isStandaloneText, classifyConversationTurn, classifyInstructionRoute, deterministicQueryHash, resolveInstructionRoute, interactionAwareOperationalDecision, interpretOperationalQuery, OperatingInteractionContextError, resolveOperatingInteractionContext } from "@finnor/orchestration";
 import { linkEmployeeConversationTurnToWork, persistEmployeeAssistantTurn, prepareEmployeeConversationTurn, previewEmployeeConversationTurn } from "@finnor/orchestration";
 import { randomUUID } from "node:crypto";
 import { assertEconomicReadReplyAccess, storedEconomicQuery, answerEconomicQuery, economicReadForInput } from "@finnor/orchestration";
@@ -161,6 +161,10 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
       );
     }
     const instructionId = body.data.instructionId ?? randomUUID();
+    // A new, self-contained text turn has no business scope to look up or persist.
+    // Explicit continuations still validate the Work and its references.
+    const standaloneText = !body.data.workId && isStandaloneText(body.data.instruction);
+    const selectedContext = standaloneText ? undefined : body.data.activeContext;
     const resolveContext = (context: unknown, workId?: string) => resolveOperatingInteractionContext({
       tenantId: ctx.tenantId, context, channel: body.data.channel, workId,
     });
@@ -172,7 +176,7 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
         deterministicRead,
       });
     const enrichContext = async (activeContext: Awaited<ReturnType<typeof resolveContext>>, { resolution }: Pick<EmployeeConversationContext, "resolution">, workId?: string) => {
-      if (resolution.status === "clarification_required" || resolution.resolvedReferences.length === 0) return activeContext;
+      if (standaloneText || resolution.status === "clarification_required" || resolution.resolvedReferences.length === 0) return activeContext;
       // Persist canonical conversation resolution alongside the canvas selection.
       const base = activeContext ?? {
         version: 1 as const, capturedAt: new Date().toISOString(), source: body.data.channel,
@@ -204,7 +208,7 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
       return { fastReadDecision, instructionRouteDecision };
     };
     const inspectRoute = async (id: string, workId?: string, deterministicOnly = false) => {
-      const baseContext = await resolveContext(body.data.activeContext, workId);
+      const baseContext = await resolveContext(selectedContext, workId);
       const preview = await previewEmployeeConversationTurn({
         ctx, threadId: body.data.threadId, instruction: body.data.instruction, instructionId: id,
         workId, activeContext: baseContext && { ...baseContext },
@@ -330,7 +334,7 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
     let preclassifiedRoute: Awaited<ReturnType<typeof classify>> | undefined;
     let prepared;
     try {
-      const baseContext = preflight ? preflight.baseContext : await resolveContext(body.data.activeContext, received.workId);
+      const baseContext = preflight ? preflight.baseContext : await resolveContext(selectedContext, received.workId);
       let deterministicRead = false;
       if (preflight) {
         activeContext = preflight.activeContext;

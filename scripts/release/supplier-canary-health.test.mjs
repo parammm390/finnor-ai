@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import handler from "../../finnor-os/apps/supplier-canary/api/index.mjs"
 import { loadContract } from "./release-policy.mjs"
-import { verifySupplierCanaryPrerequisites } from "./verify-supplier-canary-team.mjs"
+import { supplierPublicationBlock, verifySupplierCanaryPrerequisites } from "./verify-supplier-canary-team.mjs"
 
 const managedEnvironment = [
   "PORTAL_ROLE",
@@ -133,3 +133,13 @@ test("an unverified alias needs working protected credentials and an active free
   await assert.rejects(verifySupplierCanaryPrerequisites(sha), /VERCEL_SUPPLIER_CANARY_AUTH_AUTOMATION_BYPASS_SECRET is required/)
   assert.equal(fetch.mock.callCount(), 0)
 }))
+
+test("diagnoses an explicit publication refusal without copying provider output or treating it as success", () => {
+  const result = { status: 1, stderr: "Error: Your Team exceeded our fair use limits and has been blocked. private-diagnostic" }
+  const message = supplierPublicationBlock("supplierCanaryApp", result)
+  assert.match(message, /Resolve the restriction with Vercel/)
+  assert.doesNotMatch(message, /private-diagnostic/)
+  assert.equal(supplierPublicationBlock("supplierCanaryAuth", { ...result, status: 0 }), null)
+  assert.equal(supplierPublicationBlock("frontend", result), null)
+  assert.equal(supplierPublicationBlock("supplierCanaryAuth", { status: 1, stderr: "connection timeout" }), null)
+})

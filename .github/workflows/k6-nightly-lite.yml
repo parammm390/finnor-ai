@@ -21,13 +21,32 @@ jobs:
           K6_STAGING_BASE_URL: ${{ secrets.K6_STAGING_BASE_URL != '' }}
           K6_STAGING_TENANT_ID: ${{ secrets.K6_STAGING_TENANT_ID != '' }}
           K6_STAGING_AUTH_BEARER_TOKEN: ${{ secrets.K6_STAGING_AUTH_BEARER_TOKEN != '' }}
+        run: >-
+          bash scripts/audits/check-live-ci-inputs.sh "$RUNNER_TEMP/staging-preflight.json"
+          K6_STAGING_BASE_URL K6_STAGING_TENANT_ID K6_STAGING_AUTH_BEARER_TOKEN
+      - uses: grafana/setup-k6-action@db07bd9765aac508ef18982e52ab937fe633a065
+      - name: Check disposable write fixtures
+        id: fixtures
+        working-directory: .
+        env:
           K6_STAGING_FIXTURE_DEAL_ID: ${{ (secrets.K6_STAGING_FIXTURE_DEAL_ID || vars.K6_STAGING_FIXTURE_DEAL_ID) != '' }}
           K6_STAGING_FIXTURE_WORKSTREAM_ID: ${{ (secrets.K6_STAGING_FIXTURE_WORKSTREAM_ID || vars.K6_STAGING_FIXTURE_WORKSTREAM_ID) != '' }}
         run: >-
           bash scripts/audits/check-live-ci-inputs.sh "$RUNNER_TEMP/staging-preflight.json"
-          K6_STAGING_BASE_URL K6_STAGING_TENANT_ID K6_STAGING_AUTH_BEARER_TOKEN
           K6_STAGING_FIXTURE_DEAL_ID K6_STAGING_FIXTURE_WORKSTREAM_ID
-      - uses: grafana/setup-k6-action@db07bd9765aac508ef18982e52ab937fe633a065
+      # Keep the missing-fixture failure visible even if the separate read probe passes.
+      - name: Measure authenticated attention reads when writes are blocked
+        if: failure() && steps.fixtures.outcome == 'failure'
+        env:
+          BASE_URL: ${{ secrets.K6_STAGING_BASE_URL }}
+          TENANT_ID: ${{ secrets.K6_STAGING_TENANT_ID }}
+          AUTH_BEARER_TOKEN: ${{ secrets.K6_STAGING_AUTH_BEARER_TOKEN }}
+          VERCEL_BYPASS_SECRET: ${{ secrets.K6_STAGING_VERCEL_BYPASS_SECRET }}
+          K6_RUN_ID: nightly-${{ github.run_id }}-${{ github.run_attempt }}
+          K6_READ_ONLY: "1"
+          READ_VUS: "1"
+          LOAD_DURATION: "15s"
+        run: k6 run scripts/k6-load-test.js
       - name: Run the configured staging load probe
         env:
           BASE_URL: ${{ secrets.K6_STAGING_BASE_URL }}
@@ -51,3 +70,4 @@ jobs:
             ${{ runner.temp }}/staging-preflight.json
             finnor-os/k6-nightly-lite-summary.json
             finnor-os/k6-load-evidence.json
+            finnor-os/k6-read-evidence.json
