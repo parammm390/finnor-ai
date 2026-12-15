@@ -144,3 +144,18 @@ test("diagnoses an explicit publication refusal without copying provider output 
   assert.equal(supplierPublicationBlock("frontend", result), null)
   assert.equal(supplierPublicationBlock("supplierCanaryAuth", { status: 1, stderr: "connection timeout" }), null)
 })
+
+test("active billing cannot override a Vercel usage suspension", t => withEnvironment({
+  ...canaryProtection, VERCEL_TOKEN: "team-fixture",
+}, async () => {
+  const team = { id: topology.supplierCanaryApp.organizationId, blocked: null, billing: { plan: "hobby", status: "active" },
+    softBlock: { reason: "FAIR_USE_LIMITS_EXCEEDED", blockedDueToOverageType: "fluidCpuDuration", unpauseAt: Date.UTC(2025, 0, 1) } }
+  t.mock.method(globalThis, "fetch", async () => Response.json(team))
+  // Even a past estimate cannot authorize publishing while the restriction remains.
+  await assert.rejects(verifySupplierCanaryPrerequisites(), /fair-use CPU limit.*2025-01-01T00:00:00.000Z/)
+  team.softBlock = { reason: "private-provider-response", unpauseAt: Number.MAX_SAFE_INTEGER }
+  await assert.rejects(verifySupplierCanaryPrerequisites(), error =>
+    error.message.includes("team restriction") && !error.message.includes("private-provider-response"))
+  team.softBlock = null
+  assert.equal((await verifySupplierCanaryPrerequisites()).active, true)
+}))
