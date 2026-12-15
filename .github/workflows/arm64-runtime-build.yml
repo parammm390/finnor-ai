@@ -59,21 +59,26 @@ jobs:
       - name: Require exact current main for publication
         if: ${{ inputs.publish }}
         run: node scripts/release/verify-release.mjs
-      - name: Install source-locked dependencies
-        run: npm ci --prefix finnor-os --no-audit --no-fund
-      - name: Prepare a disposable worker database
-        working-directory: finnor-os
-        env:
-          DATABASE_URL: postgres://finnor:finnor@127.0.0.1:5432/finnor
-          FINNOR_TEST_MANAGED_EXTENSIONS: omit
+      - name: Build locked ARM64 proof tools alongside disposable database setup
         run: |
-          npm run db:bundle
-          git diff --exit-code -- packages/db/migrations-bundle.ts packages/db/migration-head.ts
-          npm run db:migrate
-          npm run setup:langgraph
-      - name: Build and verify the source-bound ARM64 proof tools
+          set -euo pipefail
+          (
+            npm ci --prefix finnor-os --no-audit --no-fund
+            cd finnor-os
+            export DATABASE_URL=postgres://finnor:finnor@127.0.0.1:5432/finnor
+            export FINNOR_TEST_MANAGED_EXTENSIONS=omit
+            npm run db:bundle
+            git diff --exit-code -- packages/db/migrations-bundle.ts packages/db/migration-head.ts
+            npm run db:migrate
+            npm run setup:langgraph
+          ) &
+          database_pid=$!
+          status=0
+          python3 -B finnor-os/scripts/project-z/z4/ci-native.py prepare --repository "$GITHUB_WORKSPACE" --expected-sha "$FINNOR_COMMIT_SHA" --output "$RUNNER_TEMP/z4-assets" --work "$RUNNER_TEMP/z4-build" --target "$Z4_TARGET" || status=1
+          wait "$database_pid" || status=1
+          exit "$status"
+      - name: Verify and install the source-bound ARM64 proof tools
         run: |
-          python3 -B finnor-os/scripts/project-z/z4/ci-native.py prepare --repository "$GITHUB_WORKSPACE" --expected-sha "$FINNOR_COMMIT_SHA" --output "$RUNNER_TEMP/z4-assets" --work "$RUNNER_TEMP/z4-build" --target "$Z4_TARGET"
           node finnor-os/scripts/project-z/z4/ci-assets-e2e.mjs "$RUNNER_TEMP/z4-assets" "$RUNNER_TEMP/z4-arm64-install.json" "$Z4_TARGET"
           python3 -B finnor-os/scripts/project-z/z4/ci-native.py install --repository "$GITHUB_WORKSPACE" --expected-sha "$FINNOR_COMMIT_SHA" --artifact "$RUNNER_TEMP/z4-assets" --image-context --target "$Z4_TARGET"
           test -z "$(git status --porcelain)"

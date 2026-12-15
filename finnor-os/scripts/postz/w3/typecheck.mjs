@@ -16,7 +16,6 @@ const args = process.argv.slice(2);
 const partitions = 12;
 const childHeapMiB = 2048;
 const aggregateRssBytes = 3072 * 1024 ** 2;
-const recycleHeapBytes = childHeapMiB * 1024 ** 2 * 0.7;
 const recycleRssBytes = aggregateRssBytes * 0.75;
 
 if (args[0] === "--worker") {
@@ -42,6 +41,11 @@ if (args[0] === "--worker") {
     configurationSha256: sha(JSON.stringify({ options: parsed.options, roots: parsed.fileNames,
       references: parsed.projectReferences ?? [] })), graphSha256: sha(JSON.stringify(graph)),
   };
+  // Reuse the smaller owner graph across adjacent buckets. Keep at least
+  // 378 MiB of heap free at the decision point. Larger or growing projects
+  // keep the conservative threshold. RSS, wall and heap limits apply to both.
+  const ownerGraph = project.endsWith("/scripts/postz/w3/tsconfig.json") && graph.length <= 4100;
+  const recycleHeapBytes = childHeapMiB * 1024 ** 2 * (ownerGraph ? 0.815 : 0.7);
   const commonDiagnostics = [...parsed.errors, ...program.getOptionsDiagnostics(), ...program.getGlobalDiagnostics()];
   const reportPart = (id, checked, diagnostics) => {
     const errors = diagnostics.map(diagnostic => {

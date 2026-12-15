@@ -76,7 +76,7 @@ Reusable source validation: workflow syntax, release/governance regressions and 
 - Owner: [`.github/workflows/source-checks.yml`](/.github/workflows/source-checks.yml)
 - Acceptance: [`.github/workflows/source-checks.yml#validate`](/.github/workflows/source-checks.yml) (job `validate`)
 - Current pointer: [`.github/workflows/source-checks.yml`](/.github/workflows/source-checks.yml)
-- Entry points: [`.github/workflows/source-checks.yml`](/.github/workflows/source-checks.yml), [`.github/workflows/source-checks.yml#validate`](/.github/workflows/source-checks.yml) (job `validate`), [`.github/workflows/source-checks.yml#governance`](/.github/workflows/source-checks.yml) (job `governance`), [`.github/workflows/source-checks.yml#source`](/.github/workflows/source-checks.yml) (job `source`)
+- Entry points: [`.github/workflows/source-checks.yml`](/.github/workflows/source-checks.yml), [`.github/workflows/source-checks.yml#validate`](/.github/workflows/source-checks.yml) (job `validate`), [`.github/workflows/source-checks.yml#governance`](/.github/workflows/source-checks.yml) (job `governance`), [`.github/workflows/source-checks.yml#pr-native-assets`](/.github/workflows/source-checks.yml) (job `pr-native-assets`), [`.github/workflows/source-checks.yml#source`](/.github/workflows/source-checks.yml) (job `source`)
 
 ### pr-checks
 

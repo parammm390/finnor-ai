@@ -152,6 +152,20 @@ function verifyWorkflowSet(workflows, workflowJob, productionConcurrencyGroup) {
   require(certificates.split("\n").map(line => line.trim()).join("\n").includes(installBoth),
     "readiness must install and await both locked workspaces before checking shared contracts")
   const sourceWorkflow = workflows["source-checks.yml"] ?? ""
+  const earlyAssets = workflowJob(sourceWorkflow, "pr-native-assets")
+  require(earlyAssets.includes("needs: validate") && earlyAssets.includes("if: ${{ github.event_name == 'pull_request' && inputs.backend && inputs.prepare_pr_assets }}")
+    && earlyAssets.includes("ref: ${{ github.event.pull_request.head.sha || github.sha }}")
+    && earlyAssets.includes('ci-native.py prepare --repository "$GITHUB_WORKSPACE" --expected-sha "$SOURCE_SHA"')
+    && earlyAssets.includes("if-no-files-found: error") && earlyAssets.includes("persist-credentials: false")
+    && sourceWorkflow.includes("value: ${{ jobs.pr-native-assets.outputs.artifact_name }}"),
+    "Early native preparation requires validated PR source and strict artifact output")
+  require(workflowJob(pr, "source").includes("prepare_pr_assets: true")
+    && workflowJob(pr, "backend").includes("pr_native_artifact: ${{ needs.source.outputs.pr_native_artifact }}")
+    && projectZAssets.split("if: ${{ inputs.pr_native_artifact == '' }}").length === 4
+    && projectZAssets.includes('test "$GITHUB_EVENT_NAME" = pull_request')
+    && projectZAssets.includes('"${BASH_REMATCH[1]}" == "$GITHUB_RUN_ID"')
+    && projectZAssets.includes('"${BASH_REMATCH[2]}" -le "$GITHUB_RUN_ATTEMPT"'),
+    "PR native reuse must be scoped to the producer run with an independent release build")
   for (const name of ["source", "governance"]) {
     require(/needs: validate\b/.test(workflowJob(sourceWorkflow, name)), `${name}: workflow validation must precede parallel source/governance work`)
   }

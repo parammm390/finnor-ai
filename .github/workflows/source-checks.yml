@@ -1,7 +1,13 @@
 name: "Source - Workflow rules, generated inputs and types"
 on:
   workflow_call:
+    outputs:
+      pr_native_artifact:
+        value: ${{ jobs.pr-native-assets.outputs.artifact_name }}
     inputs:
+      prepare_pr_assets:
+        type: boolean
+        default: false
       backend:
         type: boolean
         default: true
@@ -240,4 +246,37 @@ jobs:
           name: ci-source-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/finnor-ci-process/*
           if-no-files-found: warn
+          retention-days: 7
+
+  # Only the credential-free compiler overlaps diagnostics. Image work stays behind all source checks.
+  pr-native-assets:
+    needs: validate
+    if: ${{ github.event_name == 'pull_request' && inputs.backend && inputs.prepare_pr_assets }}
+    name: "Z4 setup - Build locked proof binaries"
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    defaults:
+      run:
+        working-directory: .
+    outputs:
+      artifact_name: ${{ steps.identity.outputs.artifact_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Prepare existing locked native backend
+        env:
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 finnor-os/scripts/project-z/z4/ci-native.py prepare --repository "$GITHUB_WORKSPACE" --expected-sha "$SOURCE_SHA" --output "$RUNNER_TEMP/z4-assets" --work "$RUNNER_TEMP/z4-build"
+      - name: Name the successful producer artifact for failed-job reruns
+        id: identity
+        run: echo "artifact_name=project-z-native-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: ${{ steps.identity.outputs.artifact_name }}
+          path: ${{ runner.temp }}/z4-assets/
+          if-no-files-found: error
           retention-days: 7

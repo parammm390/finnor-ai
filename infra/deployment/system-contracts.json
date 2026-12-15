@@ -260,6 +260,7 @@
         ".github/workflows/source-checks.yml",
         ".github/workflows/source-checks.yml#validate",
         ".github/workflows/source-checks.yml#governance",
+        ".github/workflows/source-checks.yml#pr-native-assets",
         ".github/workflows/source-checks.yml#source"
       ],
       "summary": "Reusable source validation: workflow syntax, release/governance regressions and source diagnostics.",

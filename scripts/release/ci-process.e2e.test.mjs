@@ -569,13 +569,59 @@ npm() {
   records.push({ case: "virginia-migration-secret", scenarios })
 })
 
+test("ARM64 preparation joins both processes and propagates every failed prerequisite", () => {
+  const workflow = readFileSync(join(root, ".github/workflows/arm64-runtime-build.yml"), "utf8")
+  const script = workflow.split("Build locked ARM64 proof tools alongside disposable database setup")[1]
+    .split("run: |\n")[1].split("\n      - name:")[0]
+  for (const fail of ["none", "ci", "db:bundle", "diff", "db:migrate", "setup:langgraph", "prepare"]) {
+    const directory = mkdtempSync(join(tmpdir(), "arm-setup-"))
+    try {
+      mkdirSync(join(directory, "finnor-os"))
+      const prefix = `record() { echo "$1" >> "$GITHUB_WORKSPACE/steps"; [[ "$FAIL" != "$1" ]]; }
+npm() { if [[ "$1" == ci ]]; then record ci; else record "$2"; fi; }
+git() { record "$1"; }
+python3() { record "$3"; }
+`
+      const run = spawnSync("bash", ["-e", "-c", prefix + script], { cwd: directory, env: {
+        FAIL: fail, FINNOR_COMMIT_SHA: "a".repeat(40), GITHUB_WORKSPACE: directory, RUNNER_TEMP: directory, Z4_TARGET: "arm" } })
+      const steps = readFileSync(join(directory, "steps"), "utf8").trim().split("\n")
+      assert.equal(run.status, fail === "none" ? 0 : 1, fail)
+      assert.equal(steps.filter(step => step === "prepare").length, 1)
+      const database = ["ci", "db:bundle", "diff", "db:migrate", "setup:langgraph"]
+      assert.deepEqual(steps.filter(step => step !== "prepare"),
+        database.includes(fail) ? database.slice(0, database.indexOf(fail) + 1) : database)
+    } finally { rmSync(directory, { recursive: true, force: true }) }
+  }
+})
+
+test("native proof handoff accepts only this PR run and completed attempt numbers", () => {
+  const job = workflowJob(readFileSync(join(root, ".github/workflows/ci.yml"), "utf8"), "project-z-native-assets")
+  const script = job.split("id: identity")[1].split("run: |\n")[1].split("\n      - ")[0]
+  const directory = mkdtempSync(join(tmpdir(), "native-artifact-"))
+  try {
+    for (const [event, value, valid] of [
+      ["push", "", true], ["pull_request", "project-z-native-17-1", true], ["pull_request", "project-z-native-17-2", true],
+      ["push", "project-z-native-17-1", false], ["pull_request", "project-z-native-18-1", false],
+      ["pull_request", "project-z-native-17-3", false], ["pull_request", "project-z-native-17-0", false],
+      ["pull_request", "project-z-native-17-1\nother=bad", false],
+    ]) {
+      const output = join(directory, "output")
+      writeFileSync(output, "")
+      const run = spawnSync("bash", ["-e", "-c", script], { env: { GITHUB_EVENT_NAME: event, PREPARED: value,
+        GITHUB_RUN_ID: "17", GITHUB_RUN_ATTEMPT: "2", GITHUB_OUTPUT: output } })
+      assert.equal(run.status === 0, valid, event + value)
+      assert.equal(readFileSync(output, "utf8"), valid ? "artifact_name=" + (value || "project-z-native-17-2") + "\n" : "")
+    }
+  } finally { rmSync(directory, { recursive: true, force: true }) }
+})
+
 test("actual image-owner shell collects independent R4 evidence and fails closed", () => {
   const smoke = readFileSync(join(root, "scripts/release/smoke-worker-image.sh"), "utf8")
   const start = smoke.indexOf("run_r3_owner() (\n")
   assert.ok(start > 0)
-  const scenarios = ["pass", "r3-case-fails", "r3-case-omitted", "r3-process-fails", "r4-process-fails", "r4-wrong-image"]
+  const scenarios = ["pass", "primary-fails", "r3-case-fails", "r3-case-omitted", "r3-process-fails", "r4-process-fails", "r4-wrong-image"]
   const observations = []
-  for (const [scenario, schedule] of scenarios.flatMap(scenario => ["parallel", "serial"].map(schedule => [scenario, schedule]))) {
+  for (const [scenario, schedule] of scenarios.flatMap(scenario => ["parallel", "pair", "serial"].map(schedule => [scenario, schedule]))) {
     const directory = mkdtempSync(join(tmpdir(), "finnor-image-owner-process-"))
     const put = (path, value) => { const target = join(directory, path); mkdirSync(dirname(target), { recursive: true }); writeFileSync(target, JSON.stringify(value)) }
     const commit = "a".repeat(40), tree = "c".repeat(40), image = `sha256:${"b".repeat(64)}`
@@ -597,13 +643,22 @@ evidence=${JSON.stringify(join(directory, "evidence"))}
 image_id=${image}
 image="$image_id"
 source_tree=${tree}
-awk() { if [[ "$SCHEDULE" == parallel ]]; then echo 16777216; else echo 6291456; fi; }
+awk() { if [[ "$SCHEDULE" == parallel ]]; then echo 16777216; elif [[ "$SCHEDULE" == pair ]]; then echo 9437184; else echo 6291456; fi; }
 nproc() { echo 4; }
+run_primary_owner() (
+  if [[ "$SCHEDULE" == parallel ]]; then
+    for attempt in {1..100}; do [[ ! -f "$evidence/r4-started" ]] || break; sleep .01; done
+    [[ -f "$evidence/r4-started" ]] || exit 83
+    touch "$evidence/primary-overlap"
+  fi
+  touch "$evidence/primary-finished"
+  if [[ "$SCENARIO" == primary-fails ]]; then exit 25; fi
+)
 docker() {
   [[ " $* " == *" $image_id "* ]] || return 80
   case "$*" in
     *scripts/r3/run-owner-e2e.mts*)
-      if [[ "$SCHEDULE" == parallel ]]; then
+      if [[ "$SCHEDULE" != serial ]]; then
         for attempt in {1..100}; do [[ ! -f "$evidence/r4-started" ]] || break; sleep .01; done
         [[ -f "$evidence/r4-started" ]] || return 81
         touch "$evidence/overlap-observed"
@@ -624,7 +679,9 @@ docker() {
       assert.equal(run.status, scenario === "pass" ? 0 : 1, `${scenario}: ${run.stderr}`)
       assert.ok(existsSync(join(directory, "evidence/r3-finished")), `${scenario} ${schedule} R3 executed`)
       assert.ok(existsSync(join(directory, "evidence/r4-started")), `${scenario} ${schedule} R4 executed`)
-      assert.equal(existsSync(join(directory, "evidence/overlap-observed")), schedule === "parallel")
+      assert.equal(existsSync(join(directory, "evidence/overlap-observed")), schedule !== "serial")
+      assert.equal(existsSync(join(directory, "evidence/primary-overlap")), schedule === "parallel")
+      assert.ok(existsSync(join(directory, "evidence/primary-finished")))
       assert.doesNotMatch(run.stdout, /INVALID_CONTINUATION/)
       observations.push({ scenario, schedule, exitCode: run.status, independentR4Reached: true, output: run.stderr })
     } finally { rmSync(directory, { recursive: true, force: true }) }
@@ -797,6 +854,10 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["s4-backend-identity-omitted", "ci.yml", "actual Python, NumPy, SciPy and HiGHS identity", text => text.replace("assert sys.version.split()[0] == '3.12.13'", "pass")],
     ["s4-original-owner-omitted", "ci.yml", "complete original owner and replay path", text => text.replace("python3 scripts/s4/run-local.py", "true # original owner omitted")],
     ["s4-owner-conditional", "ci.yml", "complete original owner and replay path", text => text.replace("  operating-profit:\n", "  operating-profit:\n    if: false\n")],
+    ["early-assets-without-validation", "source-checks.yml", "Early native preparation", text => text.replace("pr-native-assets:\n    needs: validate", "pr-native-assets:")],
+    ["early-assets-without-preparation", "source-checks.yml", "Early native preparation", text => text.replace("ci-native.py prepare", "ci-native.py omitted")],
+    ["cross-run-artifact", "ci.yml", "PR native reuse", text => text.replace("$GITHUB_RUN_ID", "$OTHER_RUN_ID")],
+    ["missing-artifact-handoff", "pr-verdict.yml", "PR native reuse", text => text.replace("needs.source.outputs.pr_native_artifact", "other")],
     ["missing-z4-native-build", "ci.yml", "fail-closed locked build producer", text => text.replace("ci-native.py prepare", "ci-native.py omitted")],
     ["wrong-z4-producer-output", "ci.yml", "native consumers must verify and install", text => text.replaceAll("needs.project-z-native-assets.outputs.artifact_name", "github.run_attempt")],
     ["wrong-z4-source", "ci.yml", "same exact current source", text => text.replaceAll("ref: ${{ github.event.pull_request.head.sha || github.sha }}", "ref: main")],

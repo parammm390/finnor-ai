@@ -69,6 +69,7 @@ jobs:
     if: ${{ needs.classify.outputs.source == 'true' }}
     uses: ./.github/workflows/source-checks.yml
     with:
+      prepare_pr_assets: true
       backend: ${{ needs.classify.outputs.backend == 'true' }}
       root: ${{ needs.classify.outputs.root == 'true' }}
 
@@ -77,6 +78,8 @@ jobs:
     needs: [classify, source]
     if: ${{ needs.classify.outputs.backend == 'true' }}
     uses: ./.github/workflows/ci.yml
+    with:
+      pr_native_artifact: ${{ needs.source.outputs.pr_native_artifact }}
 
   root:
     name: "Frontend checks"
