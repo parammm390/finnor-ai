@@ -2748,7 +2748,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "a15d4ee7cf59714f9e888840c21eed7f04eb18e3827e1fd230cc4bdd289956aa"
+      "sha256": "8a8901e2497ae90230bbefd70f66d299b471cc5415da2eb68bd5fe5f55bd6480"
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3168,7 +3168,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-manifest.generated.ts",
-      "sha256": "cbeb90e0177864e21fbd2c7aeb846c6279f2fd2c8311affaa37ec4f8280dbb89"
+      "sha256": "272c92dffd2805f391d778b13a9ba2abd83e951e2849f0909581d62e16e9a3c1"
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-paths.ts",
@@ -4576,7 +4576,7 @@ export default {
     },
     {
       "path": "package.json",
-      "sha256": "f321b6dd12e2ee6966d069b59cc5c6216f86aeb5762a503563ec2fb5a3887781"
+      "sha256": "f0009b22a98bff64f0de49d6575d557e990afd20afe8a2870bb8f10e9afe5d95"
     },
     {
       "path": "scope-frontier5/x1-institutional-programme-compiler/profile.json",
@@ -6523,5 +6523,5 @@ export default {
       "sha256": "cfdf38bd30611cbec90639311623c1c8de4babc9ac246c08be39d27a98cbe0e3"
     }
   ],
-  "sourceDigest": "58d86d8fc77703607ec94143fbfb48daf8676585ff2e0f305d97ac69d639721b"
+  "sourceDigest": "ea5ebbe295949eb79dda2b45536a1837495c7c11aa7d3c9377e799f756b74f94"
 } as const;

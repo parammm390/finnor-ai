@@ -93,7 +93,8 @@ def prepare(previous, candidate, args):
         raise ValueError("Rollback readiness was recorded for a different slot")
     atomic_json(CONFIG / "prepared-activation.json", {
         "plan": {"schema": "finnor.ec2-traffic.v1", "hosts": HOSTS, "ids": IDS,
-                 "previous": previous, "candidate": candidate, "migrationHead": candidate["migrationHead"]},
+                 "previous": previous, "candidate": candidate, "migrationHead": candidate["migrationHead"],
+                 **({"displaced": args.displaced} if getattr(args, "displaced", None) else {})},
         "previousReadiness": readiness["body"],
         "previousReadinessStatus": readiness.get("status", 200),
         "adminSocket": str(SOCKET),

@@ -208,7 +208,7 @@ test("production target preflight fails before builds when the deployment is unc
   const cases = [
     { name: "no configuration", bindings: empty, missing: keys },
     { name: "complete Virginia configuration", bindings, target: "ec2" },
-    { name: "legacy enabled", bindings: empty, legacy: "true", target: "legacy" },
+    { name: "legacy publication retired", bindings: empty, legacy: "true", invalid: "Legacy publication is retired" },
     { name: "conflicting targets", bindings, legacy: "true" },
     ...keys.map(key => ({ name: `missing ${key}`, bindings: { ...bindings, [key]: "" }, missing: [key] })),
     { name: "old Virginia account", bindings: { ...bindings, FINNOR_EC2_STAGE_ACCOUNT: "236550433442" }, invalid: "FINNOR_EC2_STAGE_ACCOUNT" },
@@ -569,6 +569,40 @@ npm() {
   records.push({ case: "virginia-migration-secret", scenarios })
 })
 
+test("backend compiler and disposable migrations both vote in either schedule", () => {
+  const workflow = readFileSync(join(root, ".github/workflows/source-checks.yml"), "utf8")
+  const script = workflowJob(workflow, "source").split("id: backend")[1].split("run: |\n")[1].split("\n      - name:")[0]
+  const commands = ["run-owners.mts", "run-integrated.mts", "check-signed-review.mts", "check-secret-refresh.mts",
+    "check-work-wake-upgrade.mts", "typecheck", "constructor"]
+  for (const memory of ["unknown", "16777216"]) for (const fail of ["none", ...commands]) {
+    const directory = mkdtempSync(join(tmpdir(), "backend-check-"))
+    try {
+      const prefix = `record() { touch "$RUNNER_TEMP/$1"; [[ "$FAIL" != "$1" ]]; }
+awk() { echo "$MEMORY"; }
+nproc() { echo 4; }
+timeout() {
+  if [[ "$6" == scripts/r1/* && "$MEMORY" == 16777216 ]]; then
+    for attempt in {1..100}; do [[ ! -f "$RUNNER_TEMP/typecheck" ]] || break; sleep .01; done
+    [[ -f "$RUNNER_TEMP/typecheck" ]] || return 71
+  fi
+  record "$(basename "$6")"
+}
+npm() {
+  if [[ "$MEMORY" == unknown && ! -f "$RUNNER_TEMP/run-owners.mts" ]]; then return 72; fi
+  record "$2"
+}
+node() { record constructor; }
+`
+      const run = spawnSync("bash", ["-e", "-c", prefix + script], { cwd: directory, timeout: 5000,
+        env: { FAIL: fail, MEMORY: memory, RUNNER_TEMP: directory } })
+      assert.equal(run.status, fail === "none" ? 0 : 1, fail + run.stderr)
+      assert.ok(existsSync(join(directory, "typecheck")) && existsSync(join(directory, "constructor")))
+      if (fail === "none") assert.deepEqual(readdirSync(directory).sort(), [...commands].sort())
+      else assert.ok(existsSync(join(directory, fail)))
+    } finally { rmSync(directory, { recursive: true, force: true }) }
+  }
+})
+
 test("ARM64 preparation joins both processes and propagates every failed prerequisite", () => {
   const workflow = readFileSync(join(root, ".github/workflows/arm64-runtime-build.yml"), "utf8")
   const script = workflow.split("Build locked ARM64 proof tools alongside disposable database setup")[1]
@@ -854,6 +888,8 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["s4-backend-identity-omitted", "ci.yml", "actual Python, NumPy, SciPy and HiGHS identity", text => text.replace("assert sys.version.split()[0] == '3.12.13'", "pass")],
     ["s4-original-owner-omitted", "ci.yml", "complete original owner and replay path", text => text.replace("python3 scripts/s4/run-local.py", "true # original owner omitted")],
     ["s4-owner-conditional", "ci.yml", "complete original owner and replay path", text => text.replace("  operating-profit:\n", "  operating-profit:\n    if: false\n")],
+    ["lost-migration-exit", "source-checks.yml", "Every backend migration", text => text.replace('wait "$migrations" || status=1', 'wait "$migrations" || true')],
+    ["lost-full-typecheck", "source-checks.yml", "Every backend migration", text => text.replace("npm run typecheck || status=1", "true")],
     ["early-assets-without-validation", "source-checks.yml", "Early native preparation", text => text.replace("pr-native-assets:\n    needs: validate", "pr-native-assets:")],
     ["early-assets-without-preparation", "source-checks.yml", "Early native preparation", text => text.replace("ci-native.py prepare", "ci-native.py omitted")],
     ["cross-run-artifact", "ci.yml", "PR native reuse", text => text.replace("$GITHUB_RUN_ID", "$OTHER_RUN_ID")],

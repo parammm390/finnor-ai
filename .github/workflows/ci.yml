@@ -253,8 +253,8 @@ jobs:
 
   production-artifacts:
     name: "Build - Application and worker artifacts"
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
     env:
       # The API production build type-checks the whole backend, which needs more
       # than the 2 GB default heap of a 7 GB runner.
@@ -271,7 +271,6 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             finnor-os/package-lock.json
-      - run: npm install --global vercel@50.15.1
       - name: Verify durable API artifact handoff
         run: node --test scripts/release/api-artifact.e2e.test.mjs
       - name: Build every production artifact and exercise the actual compiled API

@@ -28,7 +28,7 @@ async function main(): Promise<void> {
       if (tokenA === tokenB) throw new Error('Tenant probe identities must be different');
       const request = async (path: string, token: string, body?: unknown) => {
         const response = await fetch(new URL(path, base), { method: body === undefined ? 'GET' : 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
-          headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...(process.env.VERCEL_AUTOMATION_BYPASS_SECRET ? { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET } : {}) },
+          headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
           ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
         if (!response.ok) { await response.body?.cancel(); throw new Error(`${path} returned HTTP ${response.status}`); }
         const text = await response.text();

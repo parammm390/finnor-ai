@@ -13,6 +13,17 @@ const workerImportSpecifiers = [...readFileSync(join(backend, "apps/worker/src/i
   .matchAll(/^\s*import\b(?:[\s\S]*?\bfrom\s*)?["']([^"']+)["'];?/gm)]
   .map((match) => match[1])
 
+test("the changing application layer follows the independent runtime copies and precedes sealing", () => {
+  const runtime = readFileSync(join(backend, "Dockerfile.worker"), "utf8").split("FROM scientific-runtime AS runtime\n")[1]
+  const layers = [...runtime.matchAll(/^COPY --from=\S+ (\S+) (\S+)$/gm)]
+  assert.ok(layers.length > 1)
+  assert.equal(layers.at(-1)[0], "COPY --from=dependencies /app /app")
+  assert.ok(layers.at(-1).index < runtime.indexOf("RUN node --import=tsx scripts/release/generate-planner-replay-manifest.mts --check"))
+  for (const [, , target] of layers.slice(0, -1)) {
+    assert.ok(target.startsWith("/") && target !== "/" && !/^\/app(?:\/|$)/.test(target))
+  }
+})
+
 test("the actual image layout imports every worker owner and rechecks source custody outside the checkout", (t) => {
   const dockerfile = readFileSync(join(backend, "Dockerfile.worker"), "utf8")
   const context = readFileSync(join(backend, "Dockerfile.worker.dockerignore"), "utf8")

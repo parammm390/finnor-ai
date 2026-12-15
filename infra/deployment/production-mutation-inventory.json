@@ -70,7 +70,9 @@
       "id": "aws-ec2-web-staging",
       "path": "scripts/release/stage-ec2-release.mjs",
       "supportingPaths": [
-        "infra/aws/finnor-ec2-stage.json"
+        "infra/aws/finnor-ec2-stage.json",
+        "infra/aws/finnor-virginia-origin/supplier.py",
+        "scripts/release/ec2-suppliers.mjs"
       ],
       "classification": "PRODUCTION_MUTATOR",
       "state": "ACTIVE",
@@ -333,6 +335,7 @@
         "scripts/release/ci-process.e2e.test.mjs",
         "scripts/release/observe-v5-comparison.test.mjs",
         "scripts/release/ec2-stage-account-plan.test.mjs",
+        "scripts/release/ec2-suppliers.test.mjs",
         "scripts/release/ec2-traffic.e2e.test.mjs",
         "scripts/release/postgres-connection.test.mjs",
         "scripts/release/production-mutation-guard.test.mjs",
@@ -468,7 +471,6 @@
         "finnor-os/scripts/release/check-secret-refresh.mts",
         "finnor-os/scripts/release/check-signed-review.mts",
         "finnor-os/scripts/release/check-work-wake-upgrade.mts",
-        "finnor-os/scripts/release/first-diagnostics.mjs",
         "scripts/release/generate-release-inputs.mjs"
       ],
       "classification": "READ_ONLY",

@@ -18,7 +18,18 @@ function validatePlan(plan, adminSocket, journalPath) {
   if (plan.candidate?.migrationHead !== plan.migrationHead) {
     throw new Error("The candidate release must support the observed database migration head")
   }
-  if (![plan.previous, plan.candidate].every(slot => /^[0-9a-f]{40}$/.test(slot.commitSha ?? ""))) {
+  const slots = [plan.previous, plan.candidate]
+  if (plan.displaced !== undefined) {
+    if (plan.displaced?.commitSha !== "df83594d4b7378d3d81be51482084386b398ad65" ||
+        plan.displaced.migrationHead !== "postz_zzzzzzz_migration_ledger_runtime_acl.sql" ||
+        plan.previous.commitSha !== "88f9d8a1132000542d6d768992ba3c1aff77913f" ||
+        plan.migrationHead !== "postz_zzzzzzzzzzzzzzz_0227_combined_work_wakes.sql" ||
+        [plan.displaced.commitSha, plan.previous.commitSha].includes(plan.candidate.commitSha)) {
+      throw new Error("Unrecognized schema recovery plan")
+    }
+    slots.push(plan.displaced)
+  }
+  if (!slots.every(slot => /^[0-9a-f]{40}$/.test(slot.commitSha ?? ""))) {
     throw new Error("Both releases must identify a full commit SHA")
   }
   for (const role of routeKinds) {
@@ -26,11 +37,11 @@ function validatePlan(plan, adminSocket, journalPath) {
       || !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(plan.ids?.[role] ?? "")) {
       throw new Error("Missing owned hostname and Caddy handler identity for " + role)
     }
-    for (const slot of [plan.previous, plan.candidate]) {
+    for (const slot of slots) {
       const address = /^127\.0\.0\.1:([1-9][0-9]{0,4})$/.exec(slot[role] ?? "")
       if (!address || Number(address[1]) > 65535) throw new Error("A loopback upstream is required for " + role)
     }
-    if (plan.previous[role] === plan.candidate[role]) throw new Error("Candidate needs its own " + role + " listener")
+    if (new Set(slots.map(slot => slot[role])).size !== slots.length) throw new Error("Candidate needs its own " + role + " listener")
   }
   if (plan.ids.frontend === plan.ids.realtime || plan.hosts.frontend === plan.hosts.realtime) {
     throw new Error("Frontend and realtime ingress must have distinct identities")
@@ -148,6 +159,8 @@ async function writeJournal(path, value) {
 export async function activateEc2Traffic({ adminSocket, journalPath, plan, verifyPrepared, verifyPublic, recoverOnly = false, beforeRollback = async () => {} }) {
   validatePlan(plan, adminSocket, journalPath)
   const { previous, candidate, migrationHead } = plan
+  // An obsolete live slot can be a source of traffic, never its rollback target.
+  const source = plan.displaced ?? previous
   const planDigest = createHash("sha256").update(canonicalJson(plan)).digest("hex")
   const recorded = await readJournal(journalPath)
   if (recorded && (recorded.schema !== journalSchema || recorded.planDigest !== planDigest
@@ -172,13 +185,13 @@ export async function activateEc2Traffic({ adminSocket, journalPath, plan, verif
 
   async function revert() {
     const current = await snapshot(adminSocket, plan)
-    if (!pointsTo(current, candidate) && !pointsTo(current, previous)) {
+    if (!pointsTo(current, candidate) && !pointsTo(current, previous) && !pointsTo(current, source)) {
       throw new Error("A different release now owns routing")
     }
     await beforeRollback()
     await verifyPrepared(previous)
     const live = await snapshot(adminSocket, plan)
-    if (pointsTo(live, candidate)) {
+    if (pointsTo(live, candidate) || (plan.displaced && pointsTo(live, source))) {
       if (recoverOnly && recorded.state === "prepared") await persist("rolling-back", candidate)
       await changeRoutes(adminSocket, plan, live, previous)
     }
@@ -196,10 +209,10 @@ export async function activateEc2Traffic({ adminSocket, journalPath, plan, verif
     const rollback = await revert()
     throw Object.assign(new Error("Interrupted traffic transaction reverted"), { rollback })
   }
-  if (pointsTo(current, previous)) {
+  if (pointsTo(current, source)) {
     await verifyPrepared(previous)
     await verifyPrepared(candidate)
-    if (!recorded) await persist("prepared", previous)
+    if (!recorded) await persist("prepared", source)
     await changeRoutes(adminSocket, plan, current, candidate)
   } else if (!recorded || !pointsTo(current, candidate)) {
     throw new Error("Live routes differ from the recorded production release")
