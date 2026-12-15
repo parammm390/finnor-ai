@@ -26,7 +26,7 @@ jobs:
       mode: native
   owning-regressions:
     name: "W1 - Recovery and refusal checks (${{ matrix.mode }})"
-    needs: native-positive
+    # Each control builds a fresh fixture. The verdict requires the separate positive oracle too.
     strategy:
       fail-fast: false
       matrix:

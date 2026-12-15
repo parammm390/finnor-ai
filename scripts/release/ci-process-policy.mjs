@@ -390,9 +390,32 @@ function verifyWorkflowSet(workflows, workflowJob, productionConcurrencyGroup) {
   require(armBuilder.includes("cache-from: type=gha,scope=finnor-worker-ARM64")
     && armBuilder.includes("cache-to: ${{ inputs.publish && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=finnor-worker-ARM64' || '' }}"),
     "ARM64 cache export requires main publication")
+  for (const build of [imageCheck, armBuilder]) {
+    const setup = build.split(/^      - /m).find(step => step.includes("uses: docker/setup-buildx-action@"))
+    require(setup?.includes("keep-state: ${{ github.event_name == 'pull_request' && runner.environment == 'github-hosted' }}")
+      && !setup.includes("cleanup:"), "BuildKit state may only remain on disposable PR runners with builder cleanup")
+  }
   const z0 = workflowJob(workflows["project-z0-native.yml"] ?? "", "original-owner")
   require(z0.split("\n").some(line => line.includes("name: native-lifecycle-") && line.includes("format('-{0}', matrix.mode)")),
     "Z0 lifecycle artifacts must distinguish recovery modes")
+
+  for (const [file, prefix, verdict] of [
+    ["phase-w-verification.yml", "w1-", "native-controlled-dev"],
+    ["w1-owning-verification.yml", "", "verdict"],
+  ]) {
+    const text = workflows[file] ?? ""
+    const positive = workflowJob(text, prefix + "native-positive")
+    const controls = workflowJob(text, prefix + "owning-regressions")
+    const terminal = workflowJob(text, verdict)
+    const episode = "uses: ./.github/workflows/w1-owning-episode.yml"
+    require(positive.includes(episode) && positive.split("\n").includes("      mode: native")
+      && controls.includes(episode) && controls.includes("mode: ${{ matrix.mode }}")
+      && controls.includes("mode: [abc, internal-read-standing, internal-pressure, internal-revocation, internal-sequential, internal-drift]")
+      && controls.includes("fail-fast: false") && !/^    (?:if|continue-on-error|needs):/m.test(positive + controls)
+      && terminal.includes("needs." + prefix + "native-positive.result")
+      && terminal.includes("needs." + prefix + "owning-regressions.result"),
+      file + ": require independent W1 native and all six adverse modes before qualification")
+  }
 
   const w3Compile = w3Episode.split(/^      - /m).find(step => step.includes("typescript/bin/tsc"))
   require(w3Compile?.includes("if: ${{ inputs.episode == 'fast' }}") && !w3Compile.includes("continue-on-error:"),

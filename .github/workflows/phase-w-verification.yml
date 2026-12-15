@@ -80,7 +80,7 @@ jobs:
       mode: native
   w1-owning-regressions:
     name: "Verify W1 adverse owner controls"
-    needs: w1-native-positive
+    # Each control builds a fresh fixture. The verdict requires the separate positive oracle too.
     strategy:
       fail-fast: false
       matrix:
