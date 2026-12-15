@@ -8,7 +8,7 @@ import { setTimeout as wait } from "node:timers/promises"
 import { test } from "node:test"
 import { promisify } from "node:util"
 import { activateEc2Traffic } from "./activate-ec2-traffic.mjs"
-import { activatePreparedEc2Release } from "./activate-prepared-ec2-release.mjs"
+import { activatePreparedEc2Release, assertFallbackReadiness } from "./activate-prepared-ec2-release.mjs"
 import { verifyEc2Origins } from "./verify-ec2-origins.mjs"
 
 const caddy = process.env.FINNOR_CADDY_BINARY
@@ -532,4 +532,157 @@ test("a schema head mismatch refuses traffic activation before touching Caddy", 
   const after = await admin(fixtureState.socket)
   assert.equal(after.headers.etag, before.headers.etag)
   await fixtureState.verifyPublic(oldSha)
+})
+
+const displacedSha = "df83594d4b7378d3d81be51482084386b398ad65"
+const fallbackSha = "88f9d8a1132000542d6d768992ba3c1aff77913f"
+const recoveryHead = "postz_zzzzzzzzzzzzzzz_0227_combined_work_wakes.sql"
+
+function fallbackEvidence() {
+  const body = readiness(fallbackSha, recoveryHead)
+  const proof = { restricted: true, head: recoveryHead }
+  Object.assign(body.checks, {
+    database: { ok: true }, runtimeHeartbeat: { ok: true },
+    migrationLedgerAcl: { ok: true, detail: { ...proof } },
+  })
+  body.checks.runtimeRelease.detail.releaseShas = [fallbackSha]
+  body.checks.modelRoutes.detail = { configured: true, providerProfile: "bedrock-mantle", mantleModels: [{ ok: true }] }
+  return { proof, capture: { body, status: 200, slot: { commitSha: fallbackSha, migrationHead: recoveryHead } } }
+}
+
+test("an independent fallback needs positive HTTP, origin, model, worker and ledger evidence", () => {
+  const verify = ({ capture, proof }) => assertFallbackReadiness(capture, proof, recoveryHead)
+  verify(fallbackEvidence())
+  for (const mutate of [
+    x => { x.capture.status = 503 },
+    x => { x.capture.body.ok = false },
+    x => { x.capture.slot.commitSha = displacedSha },
+    x => { x.capture.body.provenance.source = "unverified" },
+    x => { x.capture.body.checks.database.ok = false },
+    x => { x.capture.body.checks.migrations.ok = false },
+    x => { x.capture.body.checks.runtimeRelease.detail.releaseShas.push(displacedSha) },
+    x => { x.capture.body.checks.workerFleet.detail.computeClassCounts.HEAVY = 0 },
+    x => { x.capture.body.checks.modelRoutes.detail.mantleModels[0].ok = false },
+    x => { x.capture.body.checks.migrationLedgerAcl.detail.restricted = false },
+    x => { x.proof.restricted = false },
+    x => { x.proof.head = head },
+  ]) {
+    const input = fallbackEvidence()
+    mutate(input)
+    assert.throws(() => verify(input), /fallback|failed readiness/, String(mutate))
+  }
+})
+
+for (const outcome of ["active", "reverted", "bad fallback", "candidate 503", "unknown source"]) {
+  test("real Caddy only rolls back to a certified same-schema standby: " + outcome, { skip: !caddy }, async t => {
+    const { proof, capture } = fallbackEvidence()
+    const candidateReady = readiness(nextSha, recoveryHead)
+    if (outcome === "candidate 503") candidateReady.ok = false
+    const f = await fixture(t, { previousSha: displacedSha, candidateReady, migrationHead: recoveryHead })
+    const api = await listen(t, (_req, res) => res.end(JSON.stringify(capture.body)))
+    f.plan.displaced = { ...f.plan.previous, migrationHead: "postz_zzzzzzz_migration_ledger_runtime_acl.sql" }
+    f.plan.previous = { ...capture.slot, api: "127.0.0.1:" + api.address().port,
+      frontend: await backend(t, fallbackSha, "frontend"), realtime: await backend(t, fallbackSha, "realtime") }
+    if (outcome === "unknown source") f.plan.displaced.commitSha = oldSha
+    if (outcome === "bad fallback") capture.body.checks.migrationLedgerAcl.ok = false
+    let restores = 0
+    const run = () => activatePreparedEc2Release({
+      plan: f.plan, journalPath: f.journalPath, adminSocket: f.socket,
+      previousReadiness: capture.body, previousReadinessStatus: capture.status,
+      readLedgerProof: () => proof, restoreWorkers: async () => { restores++ },
+      readPublic: async (origin, path, status) => {
+        const body = await (await f.readPublic(hosts[origin], path, status)).json()
+        if (outcome === "reverted" && body.release?.commitSha === nextSha) return { ...body, realtime: false }
+        return body
+      },
+    })
+    if (outcome === "active") assert.equal((await run()).state, "active")
+    else await assert.rejects(run, {
+      reverted: /reverted/, "bad fallback": /fallback/, "candidate 503": /failed readiness/,
+      "unknown source": /Unrecognized schema recovery plan/,
+    }[outcome])
+    assert.equal(restores, ["active", "unknown source"].includes(outcome) ? 0 : 1)
+    await f.verifyPublic(outcome === "active" ? nextSha : outcome === "reverted" ? fallbackSha : displacedSha)
+    assert.equal((await (await f.readPublic(hosts.unrelated, "/")).json()).commitSha, "untouched")
+  })
+}
+
+test("host prepares a certified fallback before the candidate and restores the source on preflight failure", async () => {
+  const script = new URL("../../infra/aws/finnor-virginia-origin/prepare-activation.py", import.meta.url).pathname
+  await promisify(execFile)("python3", ["-B", "-c", `
+import json, runpy, sys, tempfile
+from pathlib import Path
+from unittest.mock import patch
+sys.path.insert(0, str(Path(sys.argv[1]).parent))
+prepare = runpy.run_path(sys.argv[1])["prepare_release"]
+g = prepare.__globals__
+control = g["control"]
+head, old, fallback = g["RECOVERY_HEAD"], g["DISPLACED_SHA"], g["FALLBACK"]
+args = ("a"*40, "b"*64, "sha256:"+"c"*64, "sha256:"+"d"*64, "e"*64, "f"*64)
+record = g["slot_record"](old, "postz_zzzzzzz_migration_ledger_runtime_acl.sql", (9100,9101,9102), ("api","web","sse"))
+record["workers"] = ["old-"+key for key in g["CLASSES"]]
+routes = {"main":{"routes":[{"match":[{"host":[host]}],"handle":[{"@id":control.IDS[role],
+    "handler":"reverse_proxy","upstreams":[{"dial":record["slot"][role]}]}]} for role,host in control.HOSTS.items()]}}
+def docker(*cmd, **kwargs):
+    if cmd[0] == "image":
+        return (fallback[3] if cmd[-1].endswith(fallback[2]) else args[3])+" linux/arm64"
+    if cmd[0] == "stop": running.remove(cmd[-1])
+    if cmd[0] == "start": running.add(cmd[-1])
+    if cmd[0] == "rm": running.discard(cmd[-1])
+def start(name, *a):
+    running.add(name)
+    assert sum("-worker-" in n or n.startswith("old-") for n in running) <= 4
+def inspect(name):
+    return {"Image":fallback[3],"Config":{"Cmd":["node","server.js"],"Env":[
+        "FINNOR_DEPLOYMENT_ID=i-0123456789abcdef0-frontend","SECRETS_PROVIDER=aws-secrets-manager",
+        "FINNOR_API_INSTANCE_ID=host","FINNOR_SECRET_IDS={}"]}}
+def read(address,path,status,**kwargs):
+    checks={key:{"ok":True} for key in ("database","migrations","migrationLedgerAcl","secrets","modelRoutes",
+        "productAuthority","runtimeHeartbeat","runtimeEpoch","workerFleet","runtimeRelease")}
+    checks["migrations"]["detail"]=head
+    checks["migrationLedgerAcl"]["detail"]={"head":head,"restricted":True}
+    if address == record["slot"]["api"]:
+        checks["migrations"]["ok"]=checks["migrationLedgerAcl"]["ok"]=False
+        return {"ok":False,"provenance":{"commitSha":old},"checks":checks}
+    sha = fallback[0] if any(fallback[0][:12] in name and "-worker-" in name for name in running) or not any(args[0][:12] in name for name in running) else args[0]
+    return {"ok":True,"provenance":{"commitSha":sha},"checks":checks}
+def capture(slot, **kwargs):
+    assert slot["commitSha"] == fallback[0]
+    data={"slot":slot,"body":read(slot["api"],"",200),"status":200}
+    control.atomic_json(control.CONFIG/"previous-readiness.json",data)
+    return data
+def activate(values):
+    data=json.loads((control.CONFIG/"prepared-activation.json").read_text())
+    assert data["plan"]["displaced"]==record["slot"]
+    assert data["plan"]["previous"]["commitSha"]==fallback[0]
+    assert data["plan"]["candidate"]["commitSha"]==args[0]
+    assert len(data["previousWorkers"])==len(data["candidateWorkers"])==4
+    assert all(n in running for n in data["candidateWorkers"])
+    assert not any(n in running for n in data["previousWorkers"])
+    if fail: raise RuntimeError("rejected candidate")
+control.capture_readiness=capture
+g.update(docker=docker,inspect=inspect,start=start,activate=activate,read=read,wait_release=lambda *a:None,
+    verify_tree=lambda *a:None,caddy=lambda *a:(routes,"tag"),require_memory=lambda n:None)
+for fail in (False,True):
+    with tempfile.TemporaryDirectory() as temp, patch("shutil.which",return_value="psql"), patch("subprocess.run") as verify:
+        control.CONFIG=control.STATE=Path(temp)
+        running=set(record["workers"])
+        (control.CONFIG/"slots").mkdir()
+        control.atomic_json(control.CONFIG/"slots"/"source.json",record)
+        for rev,_,_,_,web,tree in (fallback,args):
+            location=Path("frontend-slots")/(rev+"-"+web)
+            folder=control.STATE/location
+            (folder/"standalone").mkdir(parents=True)
+            (folder/"standalone/server.js").touch()
+            control.atomic_json(folder/"receipt.json",{"treeSha256":tree,"sha256":web,"commitSha":rev,
+                "relativeDirectory":str(location/"standalone")})
+        try:
+            prepare(args)
+            assert not fail
+        except RuntimeError as error:
+            assert fail and str(error)=="rejected candidate", str(error)
+            assert running==set(record["workers"])
+            assert list((control.CONFIG/"slots").iterdir())==[control.CONFIG/"slots"/"source.json"]
+        assert verify.call_count==1 and verify.call_args.args[0][-1]=="--verify-fallback"
+`, script])
 })

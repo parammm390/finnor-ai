@@ -74,6 +74,35 @@ function assertReady(result, slot) {
   if (failures.length) throw new Error("Release " + slot.commitSha + " failed readiness: " + failures.join(", "))
 }
 
+export function assertFallbackReadiness({ body, status, slot }, proof, migrationHead) {
+  if (slot?.commitSha !== "88f9d8a1132000542d6d768992ba3c1aff77913f" ||
+      slot.migrationHead !== migrationHead || migrationHead !== "postz_zzzzzzzzzzzzzzz_0227_combined_work_wakes.sql" ||
+      proof?.head !== migrationHead || proof.restricted !== true || status !== 200) {
+    throw new Error("Unverified fallback identity, readiness or ledger permissions")
+  }
+  const runtime = observedRuntimeReadiness(body, status)
+  const ledger = body?.checks?.migrationLedgerAcl
+  if (!runtime?.apiReady || !runtime.workerReady || !runtime.policyReady || !runtime.providerReady ||
+      body.provenance.buildId !== "finnor-" + slot.commitSha.slice(0, 12) ||
+      body.provenance.version !== "0.1.0+" + slot.commitSha.slice(0, 12) ||
+      body.checks.database?.ok !== true || body.checks.runtimeHeartbeat?.ok !== true ||
+      ledger?.ok !== true || ledger.detail?.restricted !== true || ledger.detail.head !== migrationHead ||
+      !Object.values(body.checks).every(check => check?.ok === true)) {
+    throw new Error("The fallback has not demonstrated full production readiness")
+  }
+  assertReady(assessSlotReadiness(body, slot, { ok: true, status }, {}), slot)
+}
+
+async function verifyFallback() {
+  const capture = await readControlFile("/etc/finnor-release/previous-readiness.json")
+  const contract = loadContract()
+  assertFallbackReadiness(capture, readHostLedgerProof(contract), contract.release.requiredMigrationHead)
+  const { slot } = capture
+  await verifyEc2Origins(slot.commitSha, readEc2OriginJson({
+    frontend: loopback(slot.frontend), realtime: loopback(slot.realtime),
+  }), { certified: true })
+}
+
 export async function activatePreparedEc2Release({ plan, adminSocket, journalPath, previousReadiness, previousReadinessStatus = 200,
   readPublic, ec2AiCapacity, ec2BootstrapRollbackSha, ec2AiDisabledRollbackSha, recoveryMigrationHead,
   verifyCandidateContainers = () => {},
@@ -87,7 +116,7 @@ export async function activatePreparedEc2Release({ plan, adminSocket, journalPat
     bootstrapRollback: slot === plan.previous && slot.commitSha === ec2BootstrapRollbackSha,
     rollbackLedgerProof,
   })
-  const needsLedgerProof = plan.previous.commitSha === ec2AiDisabledRollbackSha
+  const needsLedgerProof = Boolean(plan.displaced) || plan.previous.commitSha === ec2AiDisabledRollbackSha
   const certified = slot => slot === plan.candidate || needsLedgerProof || !policy(slot).bootstrapRollback && ec2AiCapacity === "disabled"
   if (needsLedgerProof) {
     rollbackLedgerProof = await readLedgerProof?.()
@@ -104,12 +133,16 @@ export async function activatePreparedEc2Release({ plan, adminSocket, journalPat
       const response = await requestEc2Origin(origin, "/api/ready", Math.min(20_000, remaining))
       const readinessSlot = recoveryMigrationHead === undefined ? slot : { ...slot, migrationHead: recoveryMigrationHead }
       const body = await response.json().catch(() => null)
-      return { ...assessSlotReadiness(body, readinessSlot, response, policy(slot)),
+      const result = assessSlotReadiness(body, readinessSlot, response, policy(slot))
+      if (plan.displaced && slot === plan.previous && result.ok) {
+        assertFallbackReadiness({ body, status: response.status, slot }, await readLedgerProof(), plan.migrationHead)
+      }
+      return { ...result,
         observation: observedRuntimeReadiness(body, response.status, observedAt) }
     }
     let result = await read()
     const retry = () => result.retryable || result.release?.mixedRuntimes > 0
-      || (slot === plan.candidate && result.checks.workerFleet === false)
+      || ((slot === plan.candidate || plan.displaced) && result.checks.workerFleet === false)
     while (waitForHeartbeatDrain && retry() && deadline - performance.now() > readinessPollMs) {
       await setTimeout(readinessPollMs)
       result = await read()
@@ -117,18 +150,26 @@ export async function activatePreparedEc2Release({ plan, adminSocket, journalPat
     assertReady(result, slot)
     return result.observation
   }
+  let restoring = false
   return activateEc2Traffic({
     plan, adminSocket, journalPath, recoverOnly: recoveryMigrationHead !== undefined,
-    beforeRollback: restoreWorkers,
+    beforeRollback: async () => {
+      await restoreWorkers()
+      restoring = true
+    },
     verifyPrepared: async slot => {
       const read = readEc2OriginJson({ frontend: loopback(slot.frontend), realtime: loopback(slot.realtime) })
       try {
         if (slot === plan.candidate) verifyCandidateContainers()
         await verifyEc2Origins(slot.commitSha, read, { certified: certified(slot), ec2AiCapacity: policy(slot).ec2AiCapacity })
         if (slot === plan.previous) {
+          if (plan.displaced) {
+            assertFallbackReadiness({ body: previousReadiness, status: previousReadinessStatus, slot },
+              rollbackLedgerProof, plan.migrationHead)
+          }
           assertReady(assessSlotReadiness(previousReadiness, slot,
             { ok: previousReadinessStatus === 200, status: previousReadinessStatus }, policy(slot)), slot)
-          if (recoveryMigrationHead !== undefined) await verifyReady(slot, true)
+          if (recoveryMigrationHead !== undefined || (plan.displaced && restoring)) await verifyReady(slot, true)
           observeReadiness({ priorCompatible: { commitSha: slot.commitSha, migrationHead: slot.migrationHead } })
         } else await verifyReady(slot, true)
       } catch (error) {
@@ -266,7 +307,8 @@ async function main() {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const task = process.argv.length === 3 && process.argv[2] === "--recover-interrupted" ? recoverInterruptedActivation : main
+  const task = process.argv.length === 3 && process.argv[2] === "--verify-fallback" ? verifyFallback
+    : process.argv.length === 3 && process.argv[2] === "--recover-interrupted" ? recoverInterruptedActivation : main
   await task().catch(error => {
     console.error(error.message)
     process.exitCode = 1
