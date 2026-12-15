@@ -2,7 +2,8 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import handler from "../../finnor-os/apps/supplier-canary/api/index.mjs"
 import { loadContract } from "./release-policy.mjs"
-import { supplierPublicationBlock, verifySupplierCanaryPrerequisites } from "./verify-supplier-canary-team.mjs"
+import { supplierPublicationBlock } from "./vercel-auth.mjs"
+import { verifySupplierCanaryPrerequisites } from "./verify-supplier-canary-team.mjs"
 
 const managedEnvironment = [
   "PORTAL_ROLE",

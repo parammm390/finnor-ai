@@ -5,12 +5,6 @@ import { vercelProtectionHeaders } from "./vercel-protection.mjs"
 
 const components = ["supplierCanaryApp", "supplierCanaryAuth"]
 
-export function supplierPublicationBlock(component, result) {
-  if (!components.includes(component) || result.status === 0) return null
-  if (!/team exceeded (?:our |the )?fair[- ]use limits and has been blocked/i.test(`${result.stderr}\n${result.stdout}`)) return null
-  return `Vercel blocked ${component} because the team exceeded fair-use limits. Resolve the restriction with Vercel before rerunning the certified release. EC2 staging and activation require both verified supplier canaries.`
-}
-
 export async function verifySupplierCanaryPrerequisites(commitSha) {
   const topology = loadContract().topology
   for (const component of components) vercelProtectionHeaders(component)

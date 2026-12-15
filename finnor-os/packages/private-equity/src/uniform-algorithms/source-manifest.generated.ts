@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "b5d433e3cecfabd0ffb0375c54cb66d993658e02a74f1f8f2f29b92d24d36c25"
+      "sha256": "720a1e82f51a89bd2fa936ae3982a4a32f62b5236e9e146c1d7d419555d3d380"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -1368,7 +1368,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/conversation-intent.ts",
-      "sha256": "18c33f4a333e87626849130d51a05a677d1e18f748d6847588d4f53440fe716f"
+      "sha256": "69cac58597ad4ec278a6178438711f0c8b51c30b2b9a56233885df1a97da0d57"
     },
     {
       "path": "finnor-os/packages/orchestration/src/conversation-kernel.ts",
@@ -1384,7 +1384,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/conversation.ts",
-      "sha256": "18923ca1d19b7d3c201a376b86a8d021b44fc191241d3862dab59cb10b9108e9"
+      "sha256": "c8c32df7d603b47d1e7fc87dcaec6265fc7a5423d3bbc4fc489d43fbc053ff80"
     },
     {
       "path": "finnor-os/packages/orchestration/src/critic.ts",
@@ -1436,11 +1436,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/index.ts",
-      "sha256": "19bec8733aca10ee95d52128a187ed373d302e5940d33bae7e9ba937c078c592"
+      "sha256": "d4c1ba01cf1f5cb9321c0cde6e645466eb08e96f41b0b5e61ba96d71dd8c5d93"
     },
     {
       "path": "finnor-os/packages/orchestration/src/instruction-routing.ts",
-      "sha256": "c9411ebc11c136a901c0f1ec65d7013b31e7f6d0b860c3fc12afa50baafdddc6"
+      "sha256": "9e359b0cc8f68b60a698add829cc263fc4ce0962e815ee42ce56da7aa3323035"
     },
     {
       "path": "finnor-os/packages/orchestration/src/instruction-trace.ts",
@@ -1472,7 +1472,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-loop.ts",
-      "sha256": "4101a5bbdb66179aab0dabc5ac946394e8e574ce7ea1cbcd140820dcccc96508"
+      "sha256": "d18ae0193261d252a15a055fe80ea5a260ccbe0a11f2d521e6c02c29bed69853"
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-success.ts",
@@ -4668,7 +4668,7 @@ export default {
     },
     {
       "path": "src/components/centropy/shell/CentropyWorkspace.tsx",
-      "sha256": "005ca5deaf484271337cbca7fe4a8fa8c2846c3121fe13dacf4eaacef52d2ea1"
+      "sha256": "9936e83f04de4803c66475ed59c6612dfec416e3899abca3c6e843acbe27a0e2"
     },
     {
       "path": "src/components/centropy/shell/HomeCanvas.tsx",
@@ -4688,7 +4688,7 @@ export default {
     },
     {
       "path": "src/components/centropy/thread/ObjectiveControl.tsx",
-      "sha256": "049b7354afa5faf2b758f7c7701f211cbbe49c80770bdee41098add973593ceb"
+      "sha256": "46ccd3afa3a1a31ae20767bf91ec9118a64f84b0cabe67ecc1110f53795d03a4"
     },
     {
       "path": "src/components/centropy/thread/OutcomePacks.tsx",
@@ -5652,7 +5652,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/conversation-answer-read.ts",
-      "sha256": "f6ff8c05df2f0d76198c6a06bdb9d33024201496a63089b51b9deb88afebe1f8"
+      "sha256": "59f8846163f6fc66b736e9063775528ea2fa0978acf3b39f3cbe0c2f1645d29e"
     },
     {
       "path": "finnor-os/packages/orchestration/src/project-z/z0-convergence/index.ts",
@@ -6248,7 +6248,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/investigation-progress.ts",
-      "sha256": "1d513d0525489d8e4dd49c950bfc501360b3e49a45e6f045310a1a4b3fd18c7d"
+      "sha256": "54646f556e1e4aed6bf2b351f71794ae6663804400aece4778efae7cfc8b2fa5"
     },
     {
       "path": "scripts/centropy/route-methods.mjs",
@@ -6504,7 +6504,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/shared-types/src/workspace-questions.ts",
-      "sha256": "bd13a85bec246803bdacca596691bcd98cbc2e1a8e35efc37e690122426f0577"
+      "sha256": "2534715d32409ec95d22a8b4dad6f926a791447a2826284fc7db218a3dd7b945"
     },
     {
       "path": "src/components/centropy/bots/DealPicker.tsx",
@@ -6523,5 +6523,5 @@ export default {
       "sha256": "cfdf38bd30611cbec90639311623c1c8de4babc9ac246c08be39d27a98cbe0e3"
     }
   ],
-  "sourceDigest": "58d86d8fc77703607ec94143fbfb48daf8676585ff2e0f305d97ac69d639721b"
+  "sourceDigest": "df803c8334403945a45e3842813ddc3d7e5b65d3842cf2180907e78a153f6ec5"
 } as const;

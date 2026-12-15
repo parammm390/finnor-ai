@@ -7,8 +7,7 @@ import { authorizeProductionMutation } from "./production-mutation-guard.mjs"
 import { readProtectedEnv, sanitizeVercelBuildEnvironment } from "./protected-env.mjs"
 import { readGit, worktreeStatus } from "./worktree-state.mjs"
 import { apiBuildContext, normalizeApiProjectRoot, vercelBuildConfiguration, materializeApiFunctions } from "./vercel-build-context.mjs"
-import { supplierPublicationBlock } from "./verify-supplier-canary-team.mjs"
-import { runAuthenticatedVercel } from "./vercel-auth.mjs"
+import { runAuthenticatedVercel, supplierPublicationBlock } from "./vercel-auth.mjs"
 
 const appName = process.argv[2]
 const prepareOnly = process.argv.includes("--prepare-only")
