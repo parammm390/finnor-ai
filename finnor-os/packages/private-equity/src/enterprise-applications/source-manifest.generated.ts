@@ -124,7 +124,7 @@ export default {
     },
     {
       "path": "finnor-os/package-lock.json",
-      "sha256": "463481fa2886cd3d5ce0dad1c8f477447df69966e6937adab3a1c56bfec593b8"
+      "sha256": "ea36584b1b38460b963af29057dd06bbb50e142d267ba56a96b82d02e0a49394"
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-control.ts",
@@ -200,7 +200,7 @@ export default {
     },
     {
       "path": "package-lock.json",
-      "sha256": "c016dd46d633f2a4cd12fc00914cb4da47ec686d09c1d34beb7a025ec504dcef"
+      "sha256": "8ab9eaaa25959cc3c7b3a289a64dc5efd5e5c7a01a7c74611f6d4da16b01ab96"
     },
     {
       "path": "finnor-os/scripts/x3/stamp-source.mts",
