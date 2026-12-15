@@ -21,6 +21,7 @@ const server = createServer(async (incoming, outgoing) => {
     assert.equal(incoming.headers.authorization, url.pathname === '/api/release' ? undefined : 'Bearer DISPOSABLE_LOAD_TOKEN')
     const chunks = []; for await (const chunk of incoming) chunks.push(chunk)
     const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {}
+    if (url.pathname === '/api/release' && mode === 'paused-read-only') return send(503, { detail: 'private-response-marker' })
     if (url.pathname === '/api/release') return send(200, { environment: mode.startsWith('production') ? 'production' : 'staging' })
     if (url.pathname === '/api/me') return send(200, { userId: employee, employeeId: employee, tenantId: tenant, role: 'owner' })
     if (url.pathname === '/api/company-brain/roots') return send(200, { results: [{ rootRefs: [{ entityType: 'pe_deal', entityId: deal }] }] })
@@ -57,7 +58,7 @@ const server = createServer(async (incoming, outgoing) => {
 try {
   await new Promise(done => server.listen(0, '127.0.0.1', done))
   const base = 'http://127.0.0.1:' + server.address().port
-  for (const selected of ['valid', 'missing-readback', 'approval-conflict', 'production', 'read-only', 'production-read-only']) {
+  for (const selected of ['valid', 'missing-readback', 'approval-conflict', 'production', 'read-only', 'production-read-only', 'paused-read-only']) {
     mode = selected; works.clear(); actions.clear(); writes = 0; confirmations = 0
     const caseOutput = resolve(output, selected); await mkdir(caseOutput, { recursive: true })
     const env = { PATH: process.env.PATH, HOME: process.env.HOME, BASE_URL: base, TENANT_ID: tenant, AUTH_BEARER_TOKEN: 'DISPOSABLE_LOAD_TOKEN',
@@ -83,12 +84,16 @@ try {
       assert.equal(proof.status, 'PASS')
       assert(Number.isFinite(proof.latencyMs['p(95)']))
     } else assert.notEqual(exitCode, 0, 'A negative control passed: ' + selected)
-    if (selected.startsWith('production') || selected === 'read-only') assert.equal(writes, 0)
+    if (selected === 'paused-read-only') {
+      assert.match(log, /release failed \(HTTP 503\)/)
+      assert.doesNotMatch(log, /private-response-marker/)
+    }
+    if (selected.startsWith('production') || selected.endsWith('read-only')) assert.equal(writes, 0)
     observations.push({ selected, exitCode, writes, confirmations })
   }
 } finally {
   server.closeAllConnections(); await new Promise(done => server.close(done))
   await writeFile(resolve(output, 'k6-probe-e2e.json'), JSON.stringify({ observations, qualification: 'Actual k6 runtime and HTTP requests against a controlled DTO/protocol adapter matching current route contracts. This proves harness behavior and failure thresholds, not staging performance or business execution.', rerun: 'node scripts/audits/verify-k6-probe.mjs --k6 <k6 executable> --out <external directory>' }, null, 2))
 }
-assert.equal(observations.length, 6)
+assert.equal(observations.length, 7)
 console.log(JSON.stringify({ output, observations }))

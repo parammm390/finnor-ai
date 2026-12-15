@@ -46,7 +46,7 @@ function params(name) {
   return { headers: { ...auth, 'content-type': 'application/json', ...(__ENV.VERCEL_BYPASS_SECRET ? { 'x-vercel-protection-bypass': __ENV.VERCEL_BYPASS_SECRET } : {}) }, tags: { name }, timeout: '30s', redirects: 0 };
 }
 function body(response, label) {
-  if (!check(response, { [`${label}: HTTP 200`]: row => row.status === 200 })) fail(label + ' failed');
+  if (!check(response, { [`${label}: HTTP 200`]: row => row.status === 200 })) fail(label + ' failed (HTTP ' + response.status + ')');
   try { return response.json(); } catch { fail(label + ' returned invalid JSON'); }
 }
 function context() {
