@@ -80,12 +80,15 @@ const requiredCases = [
   "actual-workflow-graph",
   "source-diagnostics-aggregate",
   "real-owner-export-containment",
+  "both-workspace-installs",
+  "hosted-image-space",
+  "standalone-dealer-comparison",
 ]
 const startedAt = new Date().toISOString()
 test.after(() => {
   const evidence = process.env.FINNOR_CI_PROCESS_EVIDENCE_DIR
   if (!evidence) return
-  const files = ["scripts/release/ci-process.e2e.test.mjs", "scripts/release/pr-verdict-policy.mjs", "scripts/release/ci-process-policy.mjs", "scripts/release/worktree-state.mjs", "infra/aws/finnor-ec2-activate.json", "infra/aws/finnor-virginia-origin/compose.yaml", "infra/aws/finnor-virginia-origin/control.py", "infra/aws/finnor-virginia-origin/prepare-activation.py", ...readdirSync(join(root, ".github/workflows")).filter(name => /\.ya?ml$/.test(name)).sort().map(name => `.github/workflows/${name}`)]
+  const files = ["scripts/release/ci-image-space.sh", "scripts/release/ci-install-workspaces.sh", "finnor-os/scripts/replay-dealer-zero.ts", "scripts/release/ci-process.e2e.test.mjs", "scripts/release/pr-verdict-policy.mjs", "scripts/release/ci-process-policy.mjs", "scripts/release/worktree-state.mjs", "infra/aws/finnor-ec2-activate.json", "infra/aws/finnor-virginia-origin/compose.yaml", "infra/aws/finnor-virginia-origin/control.py", "infra/aws/finnor-virginia-origin/prepare-activation.py", ...readdirSync(join(root, ".github/workflows")).filter(name => /\.ya?ml$/.test(name)).sort().map(name => `.github/workflows/${name}`)]
   const inputs = Object.fromEntries(files.map(path => [path, createHash("sha256").update(readFileSync(join(root, path))).digest("hex")]))
   const observed = new Set(records.map(record => record.case))
   const complete = records.length === requiredCases.length && requiredCases.every(name => observed.has(name))
@@ -726,8 +729,14 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["w3-publication-omitted", "w3-owning-verification.yml", "fail-closed terminal result", text => text.replace(", full-positive-and-publication,", ",")],
     ["w1-result-conditional", "w1-owning-verification.yml", "fail-closed terminal result", text => text.replace("if: ${{ always() }}", "if: ${{ success() }}")],
     ["w3-result-conditional", "w3-owning-verification.yml", "fail-closed terminal result", text => text.replace("if: ${{ always() }}", "if: ${{ success() }}")],
-    ["w1-receipt-omitted", "w1-owning-verification.yml", "existing source-bound receipt", text => text.replace("uses: ./.github/workflows/ci-completion.yml", "uses: ./.github/workflows/source-checks.yml")],
-    ["w3-receipt-omitted", "w3-owning-verification.yml", "existing source-bound receipt", text => text.replace("uses: ./.github/workflows/ci-completion.yml", "uses: ./.github/workflows/source-checks.yml")],
+    ["obsolete-reporter", "pr-verdict.yml", "retired PR 187", text => text.replace("  actions: read", "  actions: read\n  pr_number: 187")],
+    ["arm-cache-export-on-pr", "arm64-runtime-build.yml", "ARM64 cache export", text => text.replace("inputs.publish && github.event_name", "github.event_name")],
+    ["z0-colliding-artifacts", "project-z0-native.yml", "distinguish recovery modes", text => text.replace("format('-{0}', matrix.mode)", "''")],
+    ["w3-bypasses-compile", "phase-w-verification.yml", "successful fast compilation", text => text.replace("needs: w3-fast-owner", "needs: source-checks")],
+    ["w3-misplaced-compile", "w3-owning-episode.yml", "fast journey must own", text => text.replace("inputs.episode == 'fast'", "inputs.episode == 'native'")],
+    ["w2-control-without-preflight", "phase-w-verification.yml", "successful exact comparison", text => text.replace("needs: w2-compensation-positive", "needs: source-checks")],
+    ["w2-missing-reader-policy", "w2-compensation-episode.yml", "must require verify-reader", text => text.replace("verify-reader-policy-plans.mts", "ignored.mts")],
+    ["w2-conditional-comparison", "w2-compensation-episode.yml", "every episode", text => text.replace("        env:\n          FINNOR_COMPENSATION_EPISODE", "        if: false\n        env:\n          FINNOR_COMPENSATION_EPISODE")],
     ["w1-finite-outcome-omitted", "w1-owning-episode.yml", "W1 failures require a privacy-safe finite outcome", text => text.replace("name: Retain a finite W1 outcome", "name: Hide the W1 outcome")],
     ["w3-compiler-heap-regressed", "w3-owning-episode.yml", "bounded 3 GiB heap", text => text.replace("--max-old-space-size=3072", "--max-old-space-size=2048")],
     ["w3-finite-outcome-omitted", "w3-owning-episode.yml", "W3 failures require a privacy-safe finite outcome", text => text.replace("name: Retain a finite W3 outcome", "name: Hide the W3 outcome")],
@@ -860,4 +869,85 @@ test("real owner-export paths reject traversal, absolute targets and escaping sy
     for (const target of rejected) assert.throws(() => ownerExportPath(owner, target))
     records.push({ case: "real-owner-export-containment", exactCandidateAccepted: true, invalidTargetsRejected: rejected.length, escapingSymlinkRejected: true })
   } finally { rmSync(directory, { recursive: true, force: true }) }
+})
+
+test("locked workspace installation waits for both exits and propagates either failure", () => {
+  const dir = mkdtempSync(join(tmpdir(), "finnor-install-"))
+  try {
+    writeFileSync(join(dir, "npm"), `#!/bin/bash
+set -eu
+case "$*" in
+  "ci --no-audit --no-fund") side=root; other=backend; code=$ROOT_CODE ;;
+  "ci --prefix finnor-os --no-audit --no-fund") side=backend; other=root; code=$BACKEND_CODE ;;
+  *) exit 91 ;;
+esac
+touch "$DIR/$side"
+for i in {1..100}; do
+  if [[ -f "$DIR/$other" ]]; then
+    echo "$side" >> "$DIR/completed"
+    exit "$code"
+  fi
+  sleep 0.01
+done
+exit 92
+`, { mode: 0o700 })
+    for (const [first, second] of [[0, 0], [1, 0], [0, 2], [1, 2]]) {
+      const run = mkdtempSync(join(dir, "run-"))
+      const result = spawnSync("bash", ["scripts/release/ci-install-workspaces.sh"], {
+        cwd: root, timeout: 5000, encoding: "utf8",
+        env: { PATH: dir + ":/usr/bin:/bin", DIR: run, ROOT_CODE: String(first), BACKEND_CODE: String(second) },
+      })
+      assert.equal(result.status, first || second ? 1 : 0, result.stderr)
+      assert.deepEqual(readFileSync(join(run, "completed"), "utf8").trim().split("\n").sort(), ["backend", "root"])
+    }
+    records.push({ case: "both-workspace-installs", passed: true })
+  } finally { rmSync(dir, { force: true, recursive: true }) }
+})
+
+test("image cleanup runs only on small or unmeasured hosted runners", () => {
+  const dir = mkdtempSync(join(tmpdir(), "finnor-disk-"))
+  try {
+    writeFileSync(join(dir, "df"), '#!/bin/bash\necho header\necho "fs 0 0 $FREE_KIB 0 /"\n', { mode: 0o700 })
+    writeFileSync(join(dir, "sudo"), '#!/bin/bash\necho cleanup-requested\nexit "$CLEANUP_CODE"\n', { mode: 0o700 })
+    for (const [runner, free, cleanup, code] of [
+      ["self-hosted", "0", false, 0], ["github-hosted", "83886080", false, 0],
+      ["github-hosted", "83886079", true, 0], ["github-hosted", "unknown", true, 0],
+      ["github-hosted", "0", true, 1],
+    ]) {
+      const result = spawnSync("bash", ["scripts/release/ci-image-space.sh"], {
+        cwd: root, timeout: 5000, encoding: "utf8",
+        env: { PATH: dir + ":/usr/bin:/bin", RUNNER_ENVIRONMENT: runner, FREE_KIB: free, CLEANUP_CODE: String(code) },
+      })
+      assert.equal(result.stdout.includes("cleanup-requested"), cleanup)
+      assert.equal(result.status, code, result.stderr)
+    }
+    records.push({ case: "hosted-image-space", passed: true })
+  } finally { rmSync(dir, { force: true, recursive: true }) }
+})
+
+test("pinned Node executes the actual Dealer Zero comparator without installing packages", () => {
+  const workflow = readFileSync(join(root, ".github/workflows/dealer-zero-replay.yml"), "utf8")
+  const job = workflowJob(workflow, "receipt-diff")
+  assert.doesNotMatch(job, /npm ci|npx /)
+  assert.match(job, /run: node --experimental-strip-types scripts\/replay-dealer-zero\.ts/)
+  const dir = mkdtempSync(join(tmpdir(), "finnor-replay-"))
+  try {
+    cpSync(join(root, "finnor-os/scripts/replay-dealer-zero.ts"), join(dir, "compare.ts"))
+    const receipt = { action: "credit", expected: 7, actual: 7 }
+    for (const [candidate, equal] of [
+      [JSON.stringify([receipt, receipt]), true],
+      [JSON.stringify([receipt]), false],
+      [JSON.stringify([receipt, { ...receipt, actual: 8 }]), false],
+      ["", false], ["[", false],
+    ]) {
+      const result = spawnSync(process.execPath, ["--experimental-strip-types", "compare.ts"], {
+        cwd: dir, timeout: 5000, encoding: "utf8", env: {
+          DEALER_ZERO_REPLAY_BASELINE: JSON.stringify([receipt, receipt]), DEALER_ZERO_REPLAY_CANDIDATE: candidate,
+        },
+      })
+      assert.equal(result.status, equal ? 0 : 1, result.stderr)
+      if (candidate.length > 1) assert.equal(JSON.parse(result.stdout).equal, equal)
+    }
+    records.push({ case: "standalone-dealer-comparison", passed: true })
+  } finally { rmSync(dir, { force: true, recursive: true }) }
 })

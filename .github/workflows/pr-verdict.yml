@@ -27,7 +27,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          # Merge-base and --no-renames need historical commits and trees.
+          # Keep HEAD and its files, omit historical file bodies here only.
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
@@ -106,22 +109,6 @@ jobs:
     needs: [classify, source]
     if: ${{ needs.classify.outputs.backend == 'true' }}
     uses: ./.github/workflows/release-readiness.yml
-
-  completion-receipt:
-    name: "Report completed PR checks"
-    needs: verdict
-    if: ${{ always() && github.event.pull_request.number == 187 }}
-    permissions:
-      actions: read
-      contents: read
-      issues: read
-      pull-requests: write
-    uses: ./.github/workflows/ci-completion.yml
-    with:
-      pr_number: 187
-      head_sha: ${{ github.event.pull_request.head.sha }}
-      gate: required-pr-verdict
-      result: ${{ needs.verdict.result }}
 
   verdict:
     name: required-pr-verdict

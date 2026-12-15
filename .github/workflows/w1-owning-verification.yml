@@ -52,18 +52,3 @@ jobs:
           console.log(JSON.stringify({ phase: "W1", checks: results }))
           if (!Object.values(results).every(result => result === "success")) throw Error("W1_REQUIRED_CHECKS_FAILED")
           NODE
-  completion-receipt:
-    name: "Report completed W1 checks"
-    needs: verdict
-    if: ${{ always() && github.ref_name == 'codex/zw-integration-quality-20261115' }}
-    permissions:
-      actions: read
-      contents: read
-      issues: read
-      pull-requests: write
-    uses: ./.github/workflows/ci-completion.yml
-    with:
-      pr_number: 187
-      head_sha: ${{ github.sha }}
-      gate: "W1 result - economic orchestration and recovery"
-      result: ${{ needs.verdict.result }}

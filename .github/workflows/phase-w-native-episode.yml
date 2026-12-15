@@ -33,7 +33,7 @@ jobs:
         timeout-minutes: 5
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
       - name: Require the exact caller-selected committed cut
         timeout-minutes: 1
@@ -45,12 +45,9 @@ jobs:
         timeout-minutes: 5
         with:
           node-version: 22.22.3
-      - name: Acquire exact root dependencies
+      - name: Install both locked workspaces
+        run: bash scripts/release/ci-install-workspaces.sh
         timeout-minutes: 5
-        run: npm ci --no-audit --no-fund
-      - name: Acquire exact backend dependencies
-        timeout-minutes: 5
-        run: npm ci --prefix finnor-os --no-audit --no-fund
       - name: Prepare both exact existing scientific populations
         timeout-minutes: 5
         run: |

@@ -277,7 +277,6 @@
         ".github/workflows/ci.yml",
         ".github/workflows/security.yml",
         ".github/workflows/marketing-ci.yml",
-        ".github/workflows/ci-completion.yml",
         ".github/workflows/worker-build-cache.yml"
       ],
       "summary": "PR, shared CI and supporting build/cache/security workflows; not production mutation owners."

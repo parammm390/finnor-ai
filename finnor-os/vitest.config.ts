@@ -8,19 +8,33 @@ const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
 // Estimate test-body time and include the per-file cost of isolated Vitest
 // imports. Discovery supplies the entire file set, including new tests.
-const isolatedFileSetupMs = 2_000;
+// Rounded medians from Actions runs 49340743164, 48971933849 and 48948676602.
+// The setup estimate includes imports, teardown and reporter overhead.
+const isolatedFileSetupMs = 1_200;
 const suiteWeightsMs = new Map(Object.entries({
-  "tests/integration/pe-objective-world-scope.test.ts": 400_000,
-  "tests/integration/economic-attribution-owner.e2e.test.ts": 90_000,
-  "tests/integration/scope2-crash-matrix.test.ts": 40_000,
-  "tests/integration/computer-execution-fabric.test.ts": 23_000,
-  "tests/integration/capability-discovery-http.test.ts": 20_000,
-  "tests/integration/private-equity-phase4.test.ts": 18_000,
-  "tests/integration/production-protected-runtime-probe.test.ts": 16_000,
-  "tests/integration/private-equity-p5-ic-runtime.test.ts": 13_000,
-  "tests/integration/single-action-runtime-bridge.test.ts": 10_000,
+  "tests/integration/pe-objective-world-scope.test.ts": 199_000,
+  "tests/integration/economic-attribution-owner.e2e.test.ts": 58_000,
+  "tests/integration/scope2-crash-matrix.test.ts": 29_000,
+  "tests/integration/private-equity-p5-ic-runtime.test.ts": 22_000,
+  "tests/integration/computer-execution-fabric.test.ts": 16_000,
+  "tests/performance/underwriting-performance.test.ts": 14_000,
+  "tests/integration/capability-discovery-http.test.ts": 13_000,
   "tests/integration/vapi-status-update-notify.test.ts": 10_000,
-  "tests/integration/field-test-attribution-ledger.e2e.test.ts": 10_000,
+  "tests/integration/artifact-os.test.ts": 10_000,
+  "tests/integration/production-protected-runtime-probe.test.ts": 10_000,
+  "tests/integration/private-equity-phase4.test.ts": 10_000,
+  "tests/integration/backup-restore.test.ts": 9_000,
+  "tests/integration/private-equity-p7-upgrade.test.ts": 7_000,
+  "tests/integration/private-equity-p4-underwriting.test.ts": 6_000,
+  "tests/integration/private-equity-phase2.test.ts": 6_000,
+  "tests/integration/private-equity-upgrade.test.ts": 6_000,
+  "tests/integration/private-equity-scope4-digital-twin.test.ts": 6_000,
+  "tests/integration/recovery-receipts.test.ts": 5_000,
+  "tests/integration/runtime-database-role-isolation.test.ts": 5_000,
+  "tests/integration/phase7-performance.test.ts": 5_000,
+  "tests/integration/field-test-attribution-ledger.e2e.test.ts": 5_000,
+  "tests/integration/scope1-orchestration-concurrency.test.ts": 5_000,
+  "tests/integration/single-action-runtime-bridge.test.ts": 5_000,
 }));
 
 class BackendSequencer extends BaseSequencer {

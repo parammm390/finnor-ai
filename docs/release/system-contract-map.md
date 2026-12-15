@@ -84,7 +84,7 @@ PR, shared CI and supporting build/cache/security workflows; not production muta
 
 - Owner: [`.github/workflows/pr-verdict.yml`](/.github/workflows/pr-verdict.yml)
 - Acceptance: [`scripts/release/verify-ci-workflows.mjs`](/scripts/release/verify-ci-workflows.mjs)
-- Entry points: [`.github/workflows/pr-verdict.yml`](/.github/workflows/pr-verdict.yml), [`.github/workflows/ci.yml`](/.github/workflows/ci.yml), [`.github/workflows/security.yml`](/.github/workflows/security.yml), [`.github/workflows/marketing-ci.yml`](/.github/workflows/marketing-ci.yml), [`.github/workflows/ci-completion.yml`](/.github/workflows/ci-completion.yml), [`.github/workflows/worker-build-cache.yml`](/.github/workflows/worker-build-cache.yml)
+- Entry points: [`.github/workflows/pr-verdict.yml`](/.github/workflows/pr-verdict.yml), [`.github/workflows/ci.yml`](/.github/workflows/ci.yml), [`.github/workflows/security.yml`](/.github/workflows/security.yml), [`.github/workflows/marketing-ci.yml`](/.github/workflows/marketing-ci.yml), [`.github/workflows/worker-build-cache.yml`](/.github/workflows/worker-build-cache.yml)
 
 ### documentation
 

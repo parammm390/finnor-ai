@@ -46,6 +46,9 @@ test("system contract documents require source checks without requiring runtime 
 })
 
 test("backend, root, workflow, and dependency scopes select only their applicable gates", () => {
+  for (const file of [".dockerignore", "vendor/finnor-picomatch-4.0.7-finnor.1.tgz"]) {
+    assert.equal(classifyPullRequestFiles([file]).backend, true)
+  }
   assert.deepEqual(classifyPullRequestFiles(["finnor-os/apps/api/index.ts"]), { backend: true, root: false, dependencies: false })
   assert.deepEqual(classifyPullRequestFiles(["src/app/page.tsx"]), { backend: false, root: true, dependencies: false })
   assert.deepEqual(classifyPullRequestFiles([".github/workflows/new.yml"]), { backend: true, root: true, dependencies: false })
@@ -112,4 +115,14 @@ test("changed-file evidence is lossless even for unusual Git filenames", () => {
   const files = ["docs/name with spaces.md", "docs/line\nbreak.md", "finnor-os/ü.ts"]
   assert.deepEqual(decodeChangedFiles(encodeChangedFiles(files)), files)
   assert.throws(() => decodeChangedFiles(Buffer.from("{}", "utf8").toString("base64")), /invalid/)
+})
+
+test("lost scope outputs cannot make a required gate inapplicable", () => {
+  for (const key of ["backendApplicable", "rootApplicable", "dependencyApplicable"]) {
+    for (const value of [false, undefined]) {
+      const result = evaluate(["package-lock.json"], { [key]: value })
+      assert.equal(result.verdict.verdict, "FAIL")
+      assert.deepEqual(result.failures, ["scope disagrees with changed files"])
+    }
+  }
 })
