@@ -140,11 +140,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "a4a7b2f46690eb59cf8733ace63968a6be1c78def76eef7b212c2257d97d90df"
+      "sha256": "9190cfb1ec0973ab2c9f03b888e228dc01ec44770b3494922c770308f375c1e6"
     },
     {
       "path": "finnor-os/packages/authority/src/index.ts",
-      "sha256": "f754469e9f6d2e0e0cdb98bfe2a87254d29d23e4101c99eaee09dddd416c2d11"
+      "sha256": "46b27791166cf45216a033bc7f0963e4b75295e85d43ea8affca6e05d0a1b9c5"
     },
     {
       "path": "finnor-os/packages/private-equity/src/owner-context.ts",
@@ -244,7 +244,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-beliefs.ts",
-      "sha256": "0295b8e0c9c2d82c59c713f019f8d4efe832533bd470b55573ccf37485acad33"
+      "sha256": "6ef7c5e03508f53afbc30548d978161993acefb34256e4577bf936350d991248"
     },
     {
       "path": "finnor-os/packages/db/execution-deadline.ts",
@@ -284,7 +284,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/index.ts",
-      "sha256": "7aafd67320e0f2cf8a48a880c10c6f91062f8f513847d0b27cf56cdf9507324d"
+      "sha256": "e248d9ed3b127351b08bb35a8b7ca10f0d48e533b85d3428c02feaf2cef4cdb7"
     },
     {
       "path": "finnor-os/packages/security/src/auth.ts",
@@ -372,7 +372,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "7716db9682824196c0f759247d1ae7a0454cce95ca646828f5689f23e26a0231"
+      "sha256": "56a3374fe202b2125b144aba6a5a4706940c5b45062aa36703496dcbb7517094"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/identification.ts",

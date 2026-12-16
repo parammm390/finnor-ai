@@ -19,6 +19,7 @@ import {
   works,
   transactionDb,
   type Db,
+  disposableReadPlan,
 } from "@finnor/db";
 import type { PoolClient } from "pg";
 import { isClosingProviderAction } from "@finnor/shared-types";
@@ -696,7 +697,7 @@ export async function finalizeApprovalAuthorityTx(db: Db, params: {
 async function readRoleProjection(ctx: TenantContext, client: PoolClient, workforceParticipant: boolean, temporal: boolean) {
   const employeeId = ctx.employeeId ?? ctx.userId;
   const result = await client.query<{ employee_id:string; revision:number; roles:string[]; valid_until:Date|null }>(
-    `WITH cut AS MATERIALIZED (SELECT clock_timestamp() AS t),
+    disposableReadPlan(client, `WITH cut AS MATERIALIZED (SELECT clock_timestamp() AS t),
           assignments AS MATERIALIZED (
             SELECT a.id,a.role_id,a.effective_from,a.expires_at FROM finnor_os.employee_role_assignments a
             WHERE a.tenant_id=$1 AND a.employee_id=$2 AND a.active)
@@ -710,7 +711,7 @@ async function readRoleProjection(ctx: TenantContext, client: PoolClient, workfo
             ELSE NULL END AS valid_until
      FROM finnor_os.users u CROSS JOIN cut
      LEFT JOIN finnor_os.authority_states state ON state.tenant_id=u.tenant_id
-     WHERE u.tenant_id=$1 AND u.id=$2 AND u.status='active' AND u.role=ANY($3::text[])`,
+     WHERE u.tenant_id=$1 AND u.id=$2 AND u.status='active' AND u.role=ANY($3::text[])`),
     [ctx.tenantId, employeeId, workforceParticipant ? ["owner","participant"] : ["owner"], temporal]);
   return result.rows[0];
 }
