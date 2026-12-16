@@ -2200,7 +2200,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/digital-twin.ts",
-      "sha256": "14d0ec9b6a2fd72afb24d1824493134d40dbc9867f9d69d04a27872631014fc0"
+      "sha256": "9163447b45156455764eb61aa92c3cde48629bc9b9e4a2fdfc9aa50f27e86fdd"
     },
     {
       "path": "finnor-os/packages/private-equity/src/durable-epistemic.ts",
@@ -6523,5 +6523,5 @@ export default {
       "sha256": "cfdf38bd30611cbec90639311623c1c8de4babc9ac246c08be39d27a98cbe0e3"
     }
   ],
-  "sourceDigest": "b69d81004937c4316b5637c005b3736718379375d86ee48db7b60122132b0193"
+  "sourceDigest": "9c7ace21ebdcedf05f3684a78127dac7cba4f71d37d62fd25b01286b2247b8de"
 } as const;
