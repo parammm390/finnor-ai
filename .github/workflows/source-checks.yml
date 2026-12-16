@@ -109,17 +109,21 @@ jobs:
         working-directory: finnor-os
         run: |
           set -euo pipefail
+          report_failure() {
+            printf '::error::Backend check %s exited with status %s\n' "$1" "$2" >&2
+            status=1
+          }
           run_migrations() (
             export FINNOR_R1_EVIDENCE_DIR="$RUNNER_TEMP/finnor-r1-migration-preflight"
-            timeout --signal=TERM --kill-after=10s 90s node --import=tsx scripts/r1/run-owners.mts runtime-migrations
-            timeout --signal=TERM --kill-after=10s 90s node --import=tsx scripts/r4/run-integrated.mts --migration-only --output "$RUNNER_TEMP/finnor-r4-migration-preflight"
+            timeout --signal=TERM --kill-after=10s 90s node --import=tsx scripts/r1/run-owners.mts runtime-migrations || { report_failure run-owners.mts "$?"; exit 1; }
+            timeout --signal=TERM --kill-after=10s 90s node --import=tsx scripts/r4/run-integrated.mts --migration-only --output "$RUNNER_TEMP/finnor-r4-migration-preflight" || { report_failure run-integrated.mts "$?"; exit 1; }
             unset FINNOR_R1_EVIDENCE_DIR
             status=0
             timeout --signal=TERM --kill-after=10s 90s node --import=tsx scripts/release/check-signed-review.mts &
             signed_read=$!
-            timeout --signal=TERM --kill-after=5s 15s node --import=tsx scripts/release/check-secret-refresh.mts || status=1
-            timeout --signal=TERM --kill-after=10s 90s node --import=tsx scripts/release/check-work-wake-upgrade.mts || status=1
-            wait "$signed_read" || status=1
+            timeout --signal=TERM --kill-after=5s 15s node --import=tsx scripts/release/check-secret-refresh.mts || report_failure check-secret-refresh.mts "$?"
+            timeout --signal=TERM --kill-after=10s 90s node --import=tsx scripts/release/check-work-wake-upgrade.mts || report_failure check-work-wake-upgrade.mts "$?"
+            wait "$signed_read" || report_failure check-signed-review.mts "$?"
             exit "$status"
           )
           # Start the mandatory full compiler in place of speculative diagnostics.
@@ -134,11 +138,11 @@ jobs:
             wait "$migrations" || status=1
             migrations=""
           fi
-          npm run typecheck || status=1
+          npm run typecheck || report_failure typecheck "$?"
           if [[ -n "$migrations" ]]; then
             wait "$migrations" || status=1
           fi
-          node --import=tsx scripts/y1/build-constructor.mts --check || status=1
+          node --import=tsx scripts/y1/build-constructor.mts --check || report_failure constructor "$?"
           exit "$status"
       - name: Check all root types against the workspace
         id: types

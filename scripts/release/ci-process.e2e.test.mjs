@@ -598,7 +598,10 @@ node() { record constructor; }
       assert.equal(run.status, fail === "none" ? 0 : 1, fail + run.stderr)
       assert.ok(existsSync(join(directory, "typecheck")) && existsSync(join(directory, "constructor")))
       if (fail === "none") assert.deepEqual(readdirSync(directory).sort(), [...commands].sort())
-      else assert.ok(existsSync(join(directory, fail)))
+      else {
+        assert.ok(existsSync(join(directory, fail)))
+        assert.ok(run.stderr.toString().includes("Backend check " + fail + " exited with status 1"), fail)
+      }
     } finally { rmSync(directory, { recursive: true, force: true }) }
   }
 })
@@ -889,7 +892,7 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["s4-original-owner-omitted", "ci.yml", "complete original owner and replay path", text => text.replace("python3 scripts/s4/run-local.py", "true # original owner omitted")],
     ["s4-owner-conditional", "ci.yml", "complete original owner and replay path", text => text.replace("  operating-profit:\n", "  operating-profit:\n    if: false\n")],
     ["lost-migration-exit", "source-checks.yml", "Every backend migration", text => text.replace('wait "$migrations" || status=1', 'wait "$migrations" || true')],
-    ["lost-full-typecheck", "source-checks.yml", "Every backend migration", text => text.replace("npm run typecheck || status=1", "true")],
+    ["lost-full-typecheck", "source-checks.yml", "Every backend migration", text => text.replace('npm run typecheck || report_failure typecheck "$?"', "true")],
     ["early-assets-without-validation", "source-checks.yml", "Early native preparation", text => text.replace("pr-native-assets:\n    needs: validate", "pr-native-assets:")],
     ["early-assets-without-preparation", "source-checks.yml", "Early native preparation", text => text.replace("ci-native.py prepare", "ci-native.py omitted")],
     ["cross-run-artifact", "ci.yml", "PR native reuse", text => text.replace("$GITHUB_RUN_ID", "$OTHER_RUN_ID")],

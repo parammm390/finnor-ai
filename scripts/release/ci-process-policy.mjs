@@ -173,11 +173,11 @@ function verifyWorkflowSet(workflows, workflowJob, productionConcurrencyGroup) {
   const source = workflowJob(sourceWorkflow, "source")
   require(source.includes('import { sourceCheckFailures } from "./scripts/release/ci-process-policy.mjs"') && source.includes("const failures = sourceCheckFailures(") && source.includes("id: aggregate") && source.includes("if: ${{ always() }}"), "independent source diagnostics must end in a fail-closed aggregate")
   require(source.includes("if ! npm run release:generated:check; then")
-    && source.includes("node --import=tsx scripts/y1/build-constructor.mts --check || status=1"),
+    && source.includes("node --import=tsx scripts/y1/build-constructor.mts --check || report_failure constructor"),
     "source gate must require the full generated chain and the economic constructor check before image work")
   require(["scripts/r1/run-owners.mts runtime-migrations", "scripts/r4/run-integrated.mts --migration-only",
     "check-signed-review.mts", "check-secret-refresh.mts", "check-work-wake-upgrade.mts", "run_migrations &",
-    'wait "$signed_read" || status=1', "npm run typecheck || status=1"].every(step => source.includes(step))
+    'wait "$signed_read" || report_failure check-signed-review.mts', "npm run typecheck || report_failure typecheck"].every(step => source.includes(step))
     && source.split('wait "$migrations" || status=1').length === 3,
     "Every backend migration and full typecheck must complete before image work")
   require(source.includes('npm run lint > "$lint_log" 2>&1')
