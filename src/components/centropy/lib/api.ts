@@ -171,9 +171,13 @@ async function centropyRequest<T>(method: CentropyMethod, path: string, body?: u
     responseScope.assertCurrent()
     const value = parseJsonResponse<T>(res, text, method, path)
     if (method !== "GET" && invalidate) {
-      if (resolveBrowserRouteDecision(method, path.replace(/^\/+/, "").split("/"))?.classification !== "READ")
+      const route = path.replace(/^\/+/, "").split("/")
+      if (resolveBrowserRouteDecision(method, route)?.classification !== "READ")
         advancePrivateReadGeneration()
-      publishBusinessInvalidation({ tags: mutationProjectionTags(path, method), source: "mutation", path })
+      const conversationOnly = method === "POST" && route.length === 1 && route[0] === "actions"
+        && value !== null && typeof value === "object" && "conversationOnly" in value && value.conversationOnly === true
+      if (!conversationOnly)
+        publishBusinessInvalidation({ tags: mutationProjectionTags(path, method), source: "mutation", path })
     }
     return value
   } catch (error) {
