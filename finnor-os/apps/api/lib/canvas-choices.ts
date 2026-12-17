@@ -66,14 +66,16 @@ export function bindCanvasChoices(input: unknown, binding: Binding): CanvasChoic
   const { proposal, assumptions, alternatives, currency, unit, asOf, deadline } = v.exploration.result;
   const { terms, scope } = assumptions;
   const t = Date.parse(binding.checkedAt);
+  const cutoff = Math.min(Date.parse(deadline), Date.parse(terms.commitBy));
+  const latest = Date.parse(v.latestExclusive);
   if (!plan || plan.status !== "active" || !wake || plan.id !== v.planRevisionId
     || v.tenantId !== binding.tenantId || v.employeeId !== binding.employeeId || v.workId !== binding.workId
     || v.authorityRevision !== binding.authorityRevision || String(v.authorityRevision) !== assumptions.rightsRevision
     || v.decisionDigest !== wake.digest || v.decisionDigest !== scope.decisionId
     || v.workId !== scope.workId || v.employeeId !== scope.principalId || v.tenantId !== scope.tenantId
     || v.previousVersionId === v.versionId || terms.currency !== currency || terms.unit !== unit
-    || !Number.isFinite(t) || asOf > t || Date.parse(v.decisionAt) > asOf || Date.parse(deadline) !== Date.parse(v.latestExclusive)
-    || Date.parse(deadline) > Date.parse(v.deadlineAt) || t >= Math.min(Date.parse(deadline), Date.parse(terms.commitBy))
+    || !Number.isFinite(t) || asOf > t || Date.parse(v.decisionAt) > asOf || latest > cutoff
+    || Date.parse(deadline) > Date.parse(v.deadlineAt) || t >= latest
     || !binding.documents.some(d => d.documentId === v.documentId && d.versionId === v.versionId && d.contentHash === v.sourceByteSha256)) return null;
   for (const field of ["workId", "tenantId", "workInputId", "objectiveLoopId", "documentId", "versionId",
     "sourceByteSha256", "previousVersionId", "previousByteSha256", "decisionAt"] as const) {
@@ -97,7 +99,7 @@ export function bindCanvasChoices(input: unknown, binding: Binding): CanvasChoic
     if (a.histories.some(h => BigInt(h.minimum.balance) < BigInt(a.worst.balance))
       || new Set(a.histories.map(h => h.collection)).size !== 3
       || !a.histories.some(h => h.collection === a.worst.collection && h.minimum.at === a.worst.at && h.minimum.balance === a.worst.balance)
-      || a.latest > Math.min(Date.parse(deadline), Date.parse(terms.commitBy))
+      || a.latest > cutoff
       || (a.trigger === "on-collection" && (!terms.collection.irrevocable || a.triggerRef !== terms.collection.id))
       || (a.trigger === "fixed" && a.triggerRef !== terms.fixedDue)
       || (a.trigger === "at-entry" && a.triggerRef !== null)) return null;

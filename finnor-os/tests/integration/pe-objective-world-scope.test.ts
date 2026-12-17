@@ -1923,6 +1923,17 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                 conditionalOnly: true, result: { status: "proposal", authorityGranted: false } },
             });
             const choices = projection.exploration.result;
+            expect(Date.parse(choices.assumptions.terms.commitBy)).toBeLessThan(Date.parse(choices.deadline));
+            const { bindCanvasChoices } = await import("../../apps/api/lib/canvas-choices");
+            const checkedAt = new Date(Math.max(Date.now(), choices.asOf)).toISOString();
+            const binding = {
+              tenantId, employeeId, workId, checkedAt, authorityRevision: projection.authorityRevision,
+              plans: [{ id: current.plans[1].id, status: "active", planningSnapshot: plan.planning_snapshot }],
+              documents: [{ documentId: original.documentId, versionId: revision.version.id, contentHash: projection.sourceByteSha256 }],
+            };
+            expect(bindCanvasChoices(projection, binding)?.exploration.result.proposal).toBe(choices.proposal);
+            expect(Date.parse(projection.latestExclusive)).toBe(Date.parse(choices.assumptions.terms.commitBy));
+            expect(bindCanvasChoices(projection, { ...binding, checkedAt: projection.latestExclusive })).toBeNull();
             expect(choices.alternatives).toContainEqual(expect.objectContaining({
               key: choices.proposal, dueNow: "39", deferred: "6", trigger: "on-collection",
               termRef: null, missingRights: expect.arrayContaining(["verified-answer", "binding-supplier-term"]),
