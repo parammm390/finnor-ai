@@ -1094,6 +1094,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       return conditionalSupplier(join(evidenceDirectory,"supplier-"+randomUUID()+".sqlite"));
     };
     const supplier = conditional ? await openSupplier() : undefined;
+    const physicalOrdinary = format === "rebate-v5-ordinary" && !supplier && process.env.FINNOR_SUPPLIER_PHYSICAL_WORKER === "1";
     type Supplier = Awaited<ReturnType<typeof openSupplier>>;
     let binding: {subject: Parameters<Supplier["bind"]>[0]; right: ReturnType<Supplier["bind"]>} | undefined;
     const endpoint = supplier ? "/conditional-operations" : "/operations";
@@ -1124,9 +1125,10 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           postedCreditMinor: format === "rebate-wrong-credit" ? "3100" : "3200", creditPostedOn: new Date().toISOString().slice(0, 10),
         } : { ...input, status: isSourcing ? "received" : "exercised" });
         submitted++;
-        const dropAcknowledgement = conditionalOrdinary || withdrawn || afterAcceptance || recusalUnknownOutcome || correlated?.id === "late-ack" || standingCase?.id === "acknowledgement-lost" || standingCase?.id === "restored";
+        const dropAcknowledgement = physicalOrdinary || conditionalOrdinary || withdrawn || afterAcceptance || recusalUnknownOutcome || correlated?.id === "late-ack" || standingCase?.id === "acknowledgement-lost" || standingCase?.id === "restored";
         if (standingCase) providerCalls.push({ at: new Date().toISOString(), method: "POST", effectId: String(input.effectId),
           status: dropAcknowledgement ? "lost" : 200, body: input });
+        if (physicalOrdinary) (await import("node:diagnostics_channel")).channel("finnor.test.supplier.committed").publish(input.effectId);
         if (afterAcceptance) { executor?.kill("SIGKILL"); return; }
         if (correlated?.id === "late-ack") {
           await new Promise(resolve=>setTimeout(resolve,3100));
@@ -1148,7 +1150,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         const effectId = req.url.slice(endpoint.length+1);
         const award = supplier ? supplier.read(effectId) : awards.get(effectId);
         const temporarilyUnavailable = recusalUnknownOutcome || correlated?.id === "unknown-destination" || afterAcceptance && readbacks === 2
-          || (conditionalOrdinary || standingCase?.id === "acknowledgement-lost") && readbacks === 1;
+          || (physicalOrdinary || conditionalOrdinary || standingCase?.id === "acknowledgement-lost") && readbacks === 1;
         const conflicting = correlated?.id === "held-contradiction" || afterAcceptance && readbacks === 1 || standingCase?.id === "still-divergent" || standingCase?.id === "divergent-readback" && readbacks === 1;
         res.statusCode = readbackUnavailable || temporarilyUnavailable ? 503 : award ? 200 : 404;
         const body = res.statusCode === 200 ? conflicting
@@ -2475,6 +2477,14 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
               stepId: String(approval.output.workflowStepId), effectId: effect.id, effectHash: effect.semantic_hash,
               actionId: effect.domain_action_id, materialEventId: satisfied.matched_event_id, sourceVersionId: revision.version.id,
               enteredAt, deadlineAt: standingDeadline, providerCalls, evidenceDirectory, sourceCut, stagedWorkRead });
+            if (physicalOrdinary) {
+              expect([submitted,awards.size,readbacks]).toEqual([1,1,2]);
+              expect(providerCalls.map(call=>[call.effectId,call.method,call.status])).toEqual([
+                [effect.id,"POST","lost"],[effect.id,"GET",503],[effect.id,"GET",200],
+              ]);
+              expect(awards.get(effect.id)).toEqual(providerCalls[2]!.body);
+              await record("physical-ordinary-reconciled",{effectId:effect.id,submitted,awards:awards.size,readbacks});
+            }
             if (joined && (!custodyDemotion || fullHandoff)) {
               if (!finance || !certified || !inspected) throw Error("A signed owner transition was not observed");
               const ready = {finance,capacity:certified,review:inspected};
