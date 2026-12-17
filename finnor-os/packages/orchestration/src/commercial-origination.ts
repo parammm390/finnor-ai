@@ -160,6 +160,40 @@ export const mandate = z.object({
 type Mandate = z.infer<typeof mandate>;
 const fields = ["grossDebt", "nettedCash", "baseEbitda", "supportedAdditions", "eligibleCharges"] as const;
 type Field = typeof fields[number];
+type BasisGap = { metric: Field; reason: string };
+
+// The screen prices a balance sheet at a single cut against a trailing year
+// of flows. Source values are already scaled and signed by the evidence owner.
+export function financingBasisGap(bases: Record<Field, FinancialSemantics>, now: number): BasisGap | null {
+  const debt = bases.grossDebt;
+  const cut = Date.parse(debt.periodEnd);
+  if (!(cut <= now)) return { metric: "grossDebt", reason: "A historical balance-sheet date is required." };
+  for (const metric of fields) {
+    const b = bases[metric];
+    if (b.entityId !== debt.entityId || b.entityType !== debt.entityType || b.calendar !== debt.calendar
+        || b.consolidation !== debt.consolidation || b.unit !== "currency" || b.currencyCode !== debt.currencyCode) {
+      return { metric, reason: "Match the borrower, reporting perimeter, calendar and currency of gross debt." };
+    }
+    if (Date.parse(b.periodEnd) !== cut) {
+      return { metric, reason: "Use the same reporting end date as gross debt." };
+    }
+    if (metric === "grossDebt" || metric === "nettedCash") {
+      if (b.frequency !== "instant" || Date.parse(b.periodStart) !== cut) {
+        return { metric, reason: "Debt and cash must be balances at the same instant." };
+      }
+    } else {
+      // The register uses inclusive dates. Move the day after the cut back
+      // one calendar year, retaining leap days inside the measured period.
+      const start = new Date(cut);
+      start.setUTCDate(start.getUTCDate() + 1);
+      start.setUTCFullYear(start.getUTCFullYear() - 1);
+      if (b.frequency !== "annual" || Date.parse(b.periodStart) !== start.getTime()) {
+        return { metric, reason: "Use the same trailing year for EBITDA, additions and charges, ending at the balance-sheet date." };
+      }
+    }
+  }
+  return null;
+}
 type Pin = { metric: string; basis: FinancialSemantics; reviewBindingDigest: string };
 type Link = { mandate: Mandate; pins: Record<Field, Pin> };
 // A subset of the server's financial review. Older reads without the
@@ -172,7 +206,7 @@ const financialRead = z.object({
   excluded: z.array(z.unknown()).length(0),
   scope: z.object({ tenantId: ref, principalId: ref, workId: ref, rightsRevision: tick, use: z.literal("diligence"),
     root: z.object({ entityId: ref, entityType: ref }), question: z.object({ metric: ref, basis: z.unknown(), deadline: tick }) }),
-  facts: z.array(z.object({ occurrence: ref, value: amount, basis: z.unknown(), effective: z.unknown(),
+  facts: z.array(z.object({ occurrence: ref, value: amount, basis: z.unknown(), effective: z.object({ periodStart: ref, periodEnd: ref }),
     documentId: ref, versionId: ref, sha256: ref, knownAt: ref, location: z.unknown() })).length(1),
 });
 
@@ -193,6 +227,7 @@ export function reviewFinancingChange(link: Link, reads: Record<Field, unknown>,
   const now = owners.now();
   if (!Number.isSafeInteger(now) || now >= Math.min(completeBy, m.expires)
       || m.evidenceWorkId === m.workId || !owners.current(link)) return null;
+  const bases = {} as Record<Field, FinancialSemantics>;
   const evidence = [];
   const facts: Partial<Record<Field, string>> = {};
   for (const field of fields) {
@@ -204,12 +239,15 @@ export function reviewFinancingChange(link: Link, reads: Record<Field, unknown>,
         || scope.rightsRevision !== m.rightsRevision || scope.root.entityId !== m.entityId || scope.root.entityType !== basis.entityType
         || scope.question.metric !== field || pin.metric !== field || basis.entityType !== link.pins.grossDebt.basis.entityType
         || scope.question.deadline > deadline || expires > scope.question.deadline
-        || expires <= now || !(Date.parse(fact.knownAt) <= now) || fact.effective == null || !fact.location
+        || expires <= now || !(Date.parse(fact.knownAt) <= now) || !fact.location
+        || fact.effective.periodStart !== basis.periodStart || fact.effective.periodEnd !== basis.periodEnd
         || basis.entityId !== m.entityId || basis.unit !== "currency" || basis.currencyCode !== m.currency
         || sha256(scope.question.basis) !== sha256(basis) || sha256(fact.basis) !== sha256(basis)) return null;
+    bases[field] = basis;
     facts[field] = fact.value;
     evidence.push({ field, metric: pin.metric, reviewBindingDigest, dependencyDigest, currentDigest, boundary, fact, expires });
   }
+  if (financingBasisGap(bases, now)) return null;
   const occurrences = new Set(evidence.map(r => r.fact.occurrence));
   if (occurrences.size !== fields.length || new Set(evidence.map(r => r.currentDigest)).size !== 1
       || new Set(evidence.map(r => r.reviewBindingDigest)).size !== fields.length) return null;

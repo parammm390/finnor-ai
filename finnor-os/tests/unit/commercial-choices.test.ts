@@ -66,8 +66,9 @@ it("joins source occurrences to a distinct current mandate and prices the lost c
   };
   const keys = Object.keys(borrower) as (keyof typeof borrower)[];
   const pins = Object.fromEntries(keys.map(metric => [metric, { metric, reviewBindingDigest: "pin-" + metric,
-    basis: { entityId: "company", entityType: "borrower", periodStart: periodEnd, periodEnd, unit: "currency",
-      currencyCode: "USD", frequency: "instant", consolidation: "STANDALONE", instrument: metric,
+    basis: { entityId: "company", entityType: "borrower", periodStart: ["grossDebt", "nettedCash"].includes(metric) ? periodEnd : "2025-07-01T00:00:00Z",
+      periodEnd, unit: "currency",
+      currencyCode: "USD", frequency: ["grossDebt", "nettedCash"].includes(metric) ? "instant" : "annual", consolidation: "STANDALONE", instrument: metric,
       calendar: "GREGORIAN", sign: "AS_RECORDED", scale: "1" } }])) as Link["pins"];
   const link = { mandate, pins };
   function register(metric: keyof typeof borrower) {
@@ -78,7 +79,7 @@ it("joins source occurrences to a distinct current mandate and prices the lost c
       boundary: { complete: true, ranges: ["Financials!A:M"], revision: "registry" },
       scope: { tenantId: "fund", principalId: "partner", rightsRevision: 4, workId: "diligence", use: "diligence",
         root: { entityId: "company", entityType: "borrower" }, question: { metric, basis, deadline } },
-      facts: [{ occurrence: "row-" + metric, value: borrower[metric], basis, effective: periodEnd,
+      facts: [{ occurrence: "row-" + metric, value: borrower[metric], basis, effective: { periodStart: basis.periodStart, periodEnd: basis.periodEnd },
         documentId: "source", versionId: "v19", sha256: "digest", location: { row: metric }, knownAt: periodEnd }] };
   }
   const reads = Object.fromEntries(keys.map(key => [key, register(key)])) as Record<keyof typeof borrower, ReturnType<typeof register>>;
@@ -96,6 +97,21 @@ it("joins source occurrences to a distinct current mandate and prices the lost c
   expect(decision("900")?.recommendation).toBe("walk");
   expect(decision("901")).toMatchObject({ recommendation: "pursue", priorVoteApplies: false, authorityGranted: false,
     missing: ["funding-reservation", "fresh-vote", "destination-acceptance"] });
+  // Each altered fact, question and pin agrees with its own source. Only the
+  // cross-metric policy can detect a mismatch here.
+  for (const [metric, change] of [
+    ["nettedCash", { periodStart: "2019-06-30T00:00:00Z", periodEnd: "2019-06-30T00:00:00Z" }],
+    ["nettedCash", { consolidation: "CONSOLIDATED" }], ["nettedCash", { calendar: "OWNER_RECORDED" }],
+    ["supportedAdditions", { periodStart: "2026-06-01T00:00:00Z" }],
+    ["baseEbitda", { frequency: "instant", periodStart: periodEnd }],
+    ["eligibleCharges", { frequency: "monthly" }],
+  ] as const) {
+    const original = pins[metric];
+    pins[metric] = { ...original, basis: { ...original.basis, ...change } };
+    expect(reviewFinancingChange(link, { ...reads, [metric]: register(metric) },
+      { ...owners, term: () => { throw Error("Incompatible data reached a term owner"); } })).toBeNull();
+    pins[metric] = original;
+  }
   const row = reads.grossDebt;
   for (const change of [{ excluded: ["other basis"] }, { currentDigest: "old" }, { reviewBindingDigest: "replay" },
     { scope: { ...row.scope, workId: "wrong" } }, { scope: { ...row.scope, tenantId: "foreign" } },

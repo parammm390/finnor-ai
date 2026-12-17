@@ -141,7 +141,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!receipt) return unavailable();
     await assertCurrentWorkResponse(ctx, gate, "commercial-review");
     req.signal.throwIfAborted();
-    return Response.json(receipt, { headers });
+    return Response.json(receipt, { status: "evidenceGap" in receipt ? 422 : 200, headers });
   } catch (error) {
     if (error instanceof PeDomainError && error.code === "PE_ENTITY_NOT_FOUND") return unavailable();
     const response = artifactErrorResponse(error);

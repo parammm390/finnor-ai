@@ -43,9 +43,11 @@ export async function exerciseCommercialFinancing(admin: pg.Client, signed: Sign
   const basis = { ...root, periodStart: date + "T00:00:00.000Z", periodEnd: date + "T00:00:00.000Z",
     currencyCode: "USD", frequency: "instant", unit: "currency", calendar: "GREGORIAN",
     consolidation: "STANDALONE", instrument: "acquisition", scale: "1", sign: "AS_RECORDED" };
+  const basisFor = (metric: string) => metric === "grossDebt" || metric === "nettedCash" ? basis
+    : { ...basis, frequency: "annual", periodStart: "2025-01-01T00:00:00.000Z" };
   const rows = [
     "entityId metricKey value periodStart periodEnd currencyCode frequency unit calendar consolidation instrument scale sign".split(" "),
-    ...metrics.map((m,i) => [company,m,amounts[i],date,date,"USD","instant","currency","GREGORIAN","STANDALONE","acquisition","1","AS_RECORDED"]),
+    ...metrics.map((m,i) => [company,m,amounts[i],basisFor(m).periodStart.slice(0,10),date,"USD",basisFor(m).frequency,"currency","GREGORIAN","STANDALONE","acquisition","1","AS_RECORDED"]),
   ].map((values,i) => '<row r="' + (i+1) + '">' + values.map((v,j) => '<c r="' + String.fromCharCode(65+j) + (i+1)
     + '"' + (i && j===2 ? '><v>' + v + '</v>' : ' t="inlineStr"><is><t>' + v + '</t></is>') + '</c>').join("") + '</row>');
   const book = new OfficePackage(createBlankArtifactBytes("xlsx"));
@@ -137,7 +139,7 @@ export async function exerciseCommercialFinancing(admin: pg.Client, signed: Sign
       custody:semanticHash(authentication.statement), corrected:semanticHash(corrected.statement), status:denied.status};
   }
   expect(await evidence()).toMatchObject({ authenticated:true, boundary:{ complete:false } });
-  const questions = metrics.map((metric,i) => ({ metric, basis, complete:true, occurrences:["xlsx:"+source.version.id+":"+(i+2)+":value"] }));
+  const questions = metrics.map((metric,i) => ({ metric, basis:basisFor(metric), complete:true, occurrences:["xlsx:"+source.version.id+":"+(i+2)+":value"] }));
   const enumeration = seal(register,1,{ kind:"register", use:"diligence", documents, asOf:Date.now(), questions });
   await post(evidencePath, enumeration);
   const cut = await evidence();
@@ -150,11 +152,17 @@ export async function exerciseCommercialFinancing(admin: pg.Client, signed: Sign
     originalDeadline:Date.parse(active.deadlineAt), optionDeadline:Date.parse(active.latestExclusive),
     packMinutes:0, voteMinutes:0, handoffMinutes:0, sellerMinutes:0, lenderMinutes:0, sharedPartner:true, terms,
     displaced:{unit:randomUUID(),net:"200000"}, economics:{netAfterCosts:"380000",downsideWithinMandate:true,ref:randomUUID()} };
-  const issue = (revision:number, changes:Partial<typeof terms>, economics = mandate.economics) => seal(issuer,revision,{
+  const issue = (revision:number, changes:Partial<typeof terms>, economics = mandate.economics, cash = basis) => seal(issuer,revision,{
     kind:"mandate", mandate:{...mandate, optionDeadline:mandate.optionDeadline - (revision > 1 ? 1000 : 0),
       terms:{...terms,...changes},economics}, reviewedDigest:cut.reviewedDigest,
-    bases:Object.fromEntries(metrics.map(metric=>[metric,basis])),
+    bases:Object.fromEntries(metrics.map(metric=>[metric,metric === "nettedCash" ? cash : basisFor(metric)])),
   });
+  const stale = "2019-12-31T00:00:00.000Z";
+  for (const cash of [{...basis, periodStart:stale, periodEnd:stale}, {...basis, consolidation:"CONSOLIDATED"}]) {
+    const denied = await post(path, issue(1,{},mandate.economics,cash), 422);
+    expect(denied).toMatchObject({ evidenceGap: { metric:"nettedCash" } });
+    expect(denied).not.toHaveProperty("recommendation");
+  }
   const initial = issue(1,{concession:"0"});
   const receipt = await post(path,initial);
   expect(receipt.link.mandate.evidenceWorkId).toBe(evidenceWorkId);

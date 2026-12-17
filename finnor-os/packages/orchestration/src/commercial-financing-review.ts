@@ -5,7 +5,7 @@ import { commercialEnvelope, appendCommercialRecord, commercialHead, coverageFor
   metrics } from "@finnor/private-equity/src/capital-formation/commercial-records";
 import { readWorkFinancialEvidence } from "@finnor/private-equity/src/document-financial-review";
 import type { CoverageReaders } from "@finnor/private-equity/src/financial-evidence";
-import { mandate, reviewFinancingChange } from "./commercial-origination";
+import { financingBasisGap, mandate, reviewFinancingChange } from "./commercial-origination";
 import { readCommercialReview } from "./commercial-review";
 
 type Link = Parameters<typeof reviewFinancingChange>[0] & { reviewedDigest?: string };
@@ -160,6 +160,8 @@ export async function recordCommercialFinancing(ctx: TenantContext, workId: stri
     if (!m || m.workInputId !== active.workInputId || m.decisionId !== active.decisionDigest
         || m.originalDeadline !== Date.parse(active.deadlineAt) || m.currency !== active.economics.currency
         || m.optionDeadline > Date.parse(active.latestExclusive)) return null;
+    const evidenceGap = financingBasisGap(s.source.bases, Date.now());
+    if (evidenceGap) return { evidenceGap };
     link = await issuePins(ctx, s, signal);
     if (!link) return null;
   } else if (s.source.kind === "seller" || s.source.kind === "lender") {
