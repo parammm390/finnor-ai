@@ -408,7 +408,9 @@ export async function queryArtifactIR(ctx: ArtifactActor, documentId: string, ve
   };
 }
 
-export async function createDraft(ctx: ArtifactActor, documentId: string, baseVersionId: string): Promise<{ draftKey: string; versionId: string }> {
+type DraftFence = (db: Db) => Promise<void>;
+
+export async function createDraft(ctx: ArtifactActor, documentId: string, baseVersionId: string, fence?: DraftFence): Promise<{ draftKey: string; versionId: string }> {
   return withTenant(ctx.tenantId, async (db) => {
     await verifiedSource(db, ctx.tenantId, documentId, baseVersionId, false);
     const draftKey = `${ctx.userId}:${randomUUID()}`;
@@ -416,6 +418,7 @@ export async function createDraft(ctx: ArtifactActor, documentId: string, baseVe
       INSERT INTO finnor_os.document_version_heads(tenant_id,document_id,kind,head_key,version_id)
       VALUES(${ctx.tenantId}::uuid,${documentId}::uuid,'draft',${draftKey},${baseVersionId}::uuid)
     `);
+    await fence?.(db);
     return { draftKey, versionId: baseVersionId };
   });
 }
@@ -465,7 +468,7 @@ async function recordAnchorRemaps(db: Db, ctx: ArtifactActor, baseVersionId: str
 const draftWrites = new Map<string, Promise<void>>();
 
 async function applyArtifactPatchInternal(ctx: ArtifactActor, documentId: string, patch: ArtifactPatch,
-  group?: { db: Db; deadline: number }) {
+  group?: { db: Db; deadline: number }, fence?: DraftFence) {
   const deadline = group?.deadline ?? Date.now() + ARTIFACT_LIMITS.parseMs;
   ensure(patch && typeof patch === "object" && typeof patch.baseVersionId === "string" && typeof patch.draftKey === "string" && Array.isArray(patch.operations), "INVALID_ARTIFACT_PATCH");
   ensure(patch.operations.length > 0 && patch.operations.length <= 1_000 && Buffer.byteLength(canonical(patch)) <= 1_048_576, "PATCH_LIMIT");
@@ -489,14 +492,14 @@ async function applyArtifactPatchInternal(ctx: ArtifactActor, documentId: string
       timer = setTimeout(() => reject(new ArtifactError("ARTIFACT_PARSE_TIMEOUT")), deadline - Date.now());
     })]);
     ensure(Date.now() < deadline, "ARTIFACT_PARSE_TIMEOUT");
-    return await writeDraft(ctx, documentId, patch, deadline);
+    return await writeDraft(ctx, documentId, patch, deadline, undefined, fence);
   } finally {
     if (timer) clearTimeout(timer);
     release();
   }
 }
 
-async function writeDraft(ctx: ArtifactActor, documentId: string, patch: ArtifactPatch, deadline: number, group?: Db) {
+async function writeDraft(ctx: ArtifactActor, documentId: string, patch: ArtifactPatch, deadline: number, group?: Db, fence?: DraftFence) {
   const within = <T>(fn: (db: Db) => Promise<T>) => group ? fn(group) : withTenant(ctx.tenantId, fn);
   const patchHash = semanticHash(patch);
   const prepared = await within(async (db) => {
@@ -504,7 +507,10 @@ async function writeDraft(ctx: ArtifactActor, documentId: string, patch: Artifac
       SELECT result_version_id,semantic_diff,status,error FROM finnor_os.artifact_operations
       WHERE tenant_id=${ctx.tenantId}::uuid AND document_id=${documentId}::uuid AND base_version_id=${patch.baseVersionId}::uuid AND patch_hash=${patchHash}
     `);
-    if (replay.rows[0]) return { replay: replay.rows[0] } as const;
+    if (replay.rows[0]) {
+      await fence?.(db);
+      return { replay: replay.rows[0] } as const;
+    }
     const head = await db.execute(sql`
       SELECT version_id FROM finnor_os.document_version_heads
       WHERE tenant_id=${ctx.tenantId}::uuid AND document_id=${documentId}::uuid AND kind='draft' AND head_key=${patch.draftKey}
@@ -569,15 +575,16 @@ async function writeDraft(ctx: ArtifactActor, documentId: string, patch: Artifac
       eventType: "artifact_draft_created",
       payload: { documentVersionId: result.id, baseVersionId: patch.baseVersionId, patchHash, semanticDiff: diff },
     });
+    await fence?.(db);
     ensure(Date.now() < deadline, "ARTIFACT_PARSE_TIMEOUT");
     return { version: result, diff, semanticHash: after.semanticHash, replayed: false as const };
   });
 }
 
-export async function applyArtifactPatch(ctx: ArtifactActor, documentId: string, patch: ArtifactPatch) {
+export async function applyArtifactPatch(ctx: ArtifactActor, documentId: string, patch: ArtifactPatch, fence?: DraftFence) {
   recordArtifactMetric({ tenantId: ctx.tenantId, traceId: ctx.correlationId, documentId }, "artifact_operations", 1, "count");
   try {
-    return await applyArtifactPatchInternal(ctx, documentId, patch);
+    return await applyArtifactPatchInternal(ctx, documentId, patch, undefined, fence);
   } catch (error) {
     recordArtifactMetric({ tenantId: ctx.tenantId, traceId: ctx.correlationId, documentId }, "artifact_operation_failures", 1, "count");
     if (error instanceof Error && error.message === "STALE_BRANCH_HEAD") throw new ArtifactError("STALE_BRANCH_HEAD");

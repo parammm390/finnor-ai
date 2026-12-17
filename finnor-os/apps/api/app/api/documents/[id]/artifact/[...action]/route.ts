@@ -20,6 +20,7 @@ import {
   type ArtifactWriteMode,
 } from "@finnor/artifacts";
 import { requireContext } from "../../../../../../lib/auth";
+import { retentionDraftFence } from "@finnor/private-equity/src/document-financial-review";
 import { artifactActor, artifactErrorResponse, boundedJson, requireReadableArtifact, requiredString, requiredUuid, UUID } from "../../../../../../lib/artifacts";
 
 export const runtime = "nodejs";
@@ -42,7 +43,7 @@ export async function GET(req: Request, { params }: RouteParams): Promise<Respon
     const { id, action } = await params;
     if (!UUID.test(id)) return Response.json({ error: "Invalid Document ID", code: "invalid_id" }, { status: 400 });
     const ctx = await requireContext(req);
-    await requireReadableArtifact(ctx, id);
+    const restricted = await requireReadableArtifact(ctx, id);
     const actor = artifactActor(ctx);
     const url = new URL(req.url);
     let result: unknown;
@@ -83,6 +84,7 @@ export async function GET(req: Request, { params }: RouteParams): Promise<Respon
     } else {
       return Response.json({ error: "Unknown artifact operation", code: "not_found" }, { status: 404 });
     }
+    if (restricted) await requireReadableArtifact(ctx, id);
     return Response.json(result, { headers: { "cache-control": "private, no-store" } });
   } catch (error) {
     return artifactErrorResponse(error);
@@ -94,15 +96,17 @@ export async function POST(req: Request, { params }: RouteParams): Promise<Respo
     const { id, action } = await params;
     if (!UUID.test(id)) return Response.json({ error: "Invalid Document ID", code: "invalid_id" }, { status: 400 });
     const ctx = await requireContext(req);
-    await requireReadableArtifact(ctx, id);
+    const restricted = await requireReadableArtifact(ctx, id);
+    if (restricted && !["drafts", "patches"].includes(segment(action,0))) throw new ArtifactError("PRIVATE_DRAFT_DENIED");
     const actor = artifactActor(ctx);
     const body = await boundedJson(req);
+    const fence = restricted ? retentionDraftFence({auth:ctx}, id, req.signal) : undefined;
     let result: unknown;
     let responseStatus = 201;
     if (segment(action, 0) === "drafts") {
-      result = await createDraft(actor, id, requiredUuid(body.baseVersionId, "INVALID_BASE_VERSION"));
+      result = await createDraft(actor, id, requiredUuid(body.baseVersionId, "INVALID_BASE_VERSION"), fence);
     } else if (segment(action, 0) === "patches") {
-      result = await applyArtifactPatch(actor, id, body as unknown as ArtifactPatch);
+      result = await applyArtifactPatch(actor, id, body as unknown as ArtifactPatch, fence);
     } else if (segment(action, 0) === "comments") {
       result = await addArtifactComment(actor, id, {
         versionId: requiredUuid(body.versionId, "INVALID_VERSION_ID"),
@@ -175,6 +179,7 @@ export async function POST(req: Request, { params }: RouteParams): Promise<Respo
     } else {
       return Response.json({ error: "Unknown artifact operation", code: "not_found" }, { status: 404 });
     }
+    if (restricted) await requireReadableArtifact(ctx, id);
     return Response.json(result, { status: responseStatus, headers: { "cache-control": "private, no-store" } });
   } catch (error) {
     return artifactErrorResponse(error);

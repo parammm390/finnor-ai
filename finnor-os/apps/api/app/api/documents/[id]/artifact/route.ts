@@ -19,7 +19,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       return Response.json({ error: "A citation needs one version and one anchor" }, { status: 400 });
     }
     if (requestedVersion && !UUID.test(requestedVersion)) return Response.json({ error: "Invalid DocumentVersion ID", code: "invalid_id" }, { status: 400 });
-    await requireReadableArtifact(ctx, id);
+    const restricted = await requireReadableArtifact(ctx, id);
     const artifact = await getArtifact(actor, id, requestedVersion);
     if (citation) {
       // One immutable read supplies the title, byte digest and exact semantic node.
@@ -39,6 +39,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       }, { headers });
     }
     const context = await artifactContext(actor, id, artifact.version.id);
+    if (restricted) await requireReadableArtifact(ctx, id);
     return Response.json({
       documentId: id,
       document: artifact.document,
