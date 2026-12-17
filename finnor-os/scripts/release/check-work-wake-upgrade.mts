@@ -13,8 +13,10 @@ import { disposablePostgres } from "../recovery/disposable-postgres.mjs"
 const root = await mkdtemp(join(tmpdir(), "work-upgrade-"))
 const cluster = await disposablePostgres(root, "upgrade")
 const joinHead = "postz_zzzzzzzzzzzzzzz_0227_combined_work_wakes.sql"
-const subset = (suffix: RegExp) => MIGRATIONS.filter(({ name }) =>
-  !/^postz_z+_022[3-7]_/.test(name) || suffix.test(name))
+const joinIndex = MIGRATIONS.findIndex(({ name }) => name === joinHead)
+assert(joinIndex >= 0)
+const subset = (suffix: RegExp) => MIGRATIONS.slice(0, joinIndex).filter(({ name }) =>
+  !/^postz_z+_022[3-6]_/.test(name) || suffix.test(name))
 const controls = {
   fresh: [],
   populated: subset(/_0223_/),
