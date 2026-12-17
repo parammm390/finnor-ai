@@ -63,7 +63,8 @@ async function currentReferences(ctx: TenantContext, pin: z.infer<typeof Pin>, c
   if (view.dependencyDigest !== pin.dependencyDigest || view.rights.revision !== pin.rightsRevision ||
       view.tenantId !== ctx.tenantId || view.principalId !== pin.principalId) return null;
   return new Set(view.claims.flatMap(claim => claim.provenance.map(ref =>
-    JSON.stringify([ref.id, `${ref.owner}:${ref.entityType}:${ref.revisionId}:${ref.contentDigest}`, claim.knowledgeAt]))));
+    JSON.stringify([ref.id, `${ref.owner}:${ref.entityType}:${ref.revisionId}:${ref.contentDigest}`,
+      claim.knowledgeAt === view.knowledgeAt ? pin.knowledgeAt : claim.knowledgeAt]))));
 }
 
 async function currentAnswer(ctx: TenantContext, candidate: { instruction_text: string; final_outcome: unknown },
