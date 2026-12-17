@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "ecd04f66a53f234e3bf75f809c063513679c725dfab55a9bce9244e6ddc950e4"
+      "sha256": "9c410f5bbd251ff720b4d1fc86d6693a1c8832cfa5f3da281058c2162cf21172"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -1364,7 +1364,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/compiler.ts",
-      "sha256": "ab7b049868f498c951ba735c1581236d6dae214ca8fa12af9c2f1bc0791c3e33"
+      "sha256": "2de79b828c94597df4fa1bf30864aea36844a0798d447133c4cdd0760e5478d8"
     },
     {
       "path": "finnor-os/packages/orchestration/src/conversation-intent.ts",
@@ -2416,7 +2416,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/ic-repository.ts",
-      "sha256": "bc370471802bd5b2265b1595ede6da50fb16977abac67c78d8ae52c0b3e62246"
+      "sha256": "93fb92bc537483f4e2f4430fac54744fcbcc59fbcecf9cec4d55b898e8fb79ca"
     },
     {
       "path": "finnor-os/packages/private-equity/src/ic-telemetry.ts",
@@ -6072,7 +6072,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/cited-entry-underwriting.ts",
-      "sha256": "0d209d0a5a780292a4d5b81b3f1a5247724e493b4c7950bf300e385de8d13bff"
+      "sha256": "00fa925221066c62a615fc4b390e1cd65d37fe092e456d5bbad7c6dba3e0ec7a"
     },
     {
       "path": "finnor-os/packages/private-equity/src/economic-orchestration/eligibility-distribution.ts",
@@ -6428,7 +6428,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/DecisionReview.tsx",
-      "sha256": "9c2aca57ebd646dc49b115d137569e167640d31666396eb052a7c9dd0c0782db"
+      "sha256": "fcd4521df5331417d1b0a99557c650a9ae40dcdff0d0a08f3b4f2fb33138de02"
     },
     {
       "path": "src/components/centropy/canvas/canvas-work-refresh.ts",
@@ -6548,8 +6548,8 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/IcDebtCapacityHandoff.tsx",
-      "sha256": "d2198d97973f8c57bc725be4a3360eaa3e9c507eb53758c65dcefcdb13962a76"
+      "sha256": "074e503a5953adf95684acf4340b81d2d52fa22ac9a18847e7e01c176dab347c"
     }
   ],
-  "sourceDigest": "709a6b2931d8ff8e9349cf3884538c33a248361670c4fc2af6db374612d81003"
+  "sourceDigest": "e0b79a8c5b03e632b2a807eaad1164486dca1d599d20d45014933c2d6afb4b7c"
 } as const;

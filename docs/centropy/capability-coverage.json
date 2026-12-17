@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-17T19:27:33.933Z",
-  "sourceBaseCommit": "539c44eb3efb5830ea7799d75921fdd852e06e44",
+  "generatedAt": "2026-12-17T20:06:28.738Z",
+  "sourceBaseCommit": "020b496b1c516711e7394963f292ff35f7cb4b3a",
   "manifestSha256": "6924561153d04abe29e0ab798d831849aa93f1c36a376673a763e62b7c412bcf",
   "formsSha256": "729a97f3e453520866309e2f2233f8f2470ccc47896dea6906f73bada2d88a64",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1347,7 +1347,7 @@
       },
       {
         "file": "src/components/centropy/canvas/IcDebtCapacityHandoff.tsx",
-        "sha256": "d2198d97973f8c57bc725be4a3360eaa3e9c507eb53758c65dcefcdb13962a76"
+        "sha256": "074e503a5953adf95684acf4340b81d2d52fa22ac9a18847e7e01c176dab347c"
       },
       {
         "file": "src/components/centropy/controls/browser-preferences.ts",
@@ -1411,7 +1411,7 @@
       },
       {
         "file": "src/components/centropy/canvas/DecisionReview.tsx",
-        "sha256": "9c2aca57ebd646dc49b115d137569e167640d31666396eb052a7c9dd0c0782db"
+        "sha256": "fcd4521df5331417d1b0a99557c650a9ae40dcdff0d0a08f3b4f2fb33138de02"
       },
       {
         "file": "src/components/centropy/canvas/canvas-work-refresh.ts",
