@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-17T17:18:38.650Z",
-  "sourceBaseCommit": "093139e7fb062619f0275907f742416f03771531",
+  "generatedAt": "2026-12-17T17:32:06.699Z",
+  "sourceBaseCommit": "f1736487fcb4e95bce5774d0b7a31d8fcbf6b5a8",
   "manifestSha256": "6924561153d04abe29e0ab798d831849aa93f1c36a376673a763e62b7c412bcf",
   "formsSha256": "729a97f3e453520866309e2f2233f8f2470ccc47896dea6906f73bada2d88a64",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1917,7 +1917,7 @@
       },
       {
         "file": "src/components/centropy/world/GrowthParticipantControls.tsx",
-        "sha256": "517f62177f0f5733ac14b7cf81dd8874e4f43e90b3c7e9e10ad35092858d7f1c"
+        "sha256": "09e1dfcdb0701a11c18a2f95a6b07aeb4fa5393d14e5a4c88c19b4f67793d26c"
       },
       {
         "file": "src/components/centropy/world/WorldRelationships.tsx",
@@ -33712,7 +33712,7 @@
           "file": "src/components/centropy/world/GrowthParticipantControls.tsx",
           "route": "demand-to-business/report",
           "method": "POST",
-          "line": 142,
+          "line": 147,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -33782,7 +33782,7 @@
           "file": "src/components/centropy/world/GrowthParticipantControls.tsx",
           "route": "demand-to-business/source",
           "method": "POST",
-          "line": 73,
+          "line": 75,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],

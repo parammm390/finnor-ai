@@ -392,16 +392,19 @@ try {
       });
       const browser = traffic.slice(browserStart) as { path?: string; status?: number }[];
       const statuses = (operation: string) => browser.filter(r => r.path === "/api/demand-to-business/" + operation).map(r => r.status);
-      const refundRequestedMinor = (await journey.read()).request.projection.accounting.refundRequestedMinor;
+      const projection = (await journey.read()).request.projection;
+      const { refundRequestedMinor } = projection.accounting;
+      const { declined, interested } = projection.counts;
+      assert.equal(declined, readback.request.projection.counts.declined + 1, "W4_BUYER_EDITOR_MUST_KEEP_DECLINE");
+      assert.equal(interested, readback.request.projection.counts.interested, "W4_BUYER_EDITOR_MUST_NOT_RECORD_UNCHOSEN_INTEREST");
       assert.equal(refundRequestedMinor, "1", "W4_BUYER_EDITOR_MUST_RECORD_ONE_REFUND_LIABILITY");
-      assert.equal(statuses("report").length, 2);
-      assert.equal(statuses("report")[0], 400);
-      assert(statuses("report")[1]! >= 200 && statuses("report")[1]! < 300);
+      assert.deepEqual(statuses("report"), [400, 200, 200]);
       assert.deepEqual(statuses("consent"), [200]);
-      assert.equal(await reports(), before + 1);
+      assert.equal(await reports(), before + 2);
       assert.equal(recipient.requests.length, requests);
       await artifact("invitation-editor.json", { status: exit === 0 ? "PASS" : "FAIL", report: statuses("report"),
-        consent: statuses("consent"), progress: statuses("protocol-progress"), additionalReports: 1, refundRequestedMinor, additionalRecipientRequests: 0 });
+        consent: statuses("consent"), progress: statuses("protocol-progress"), additionalReports: 2, refundRequestedMinor, declined, interested,
+        additionalRecipientRequests: 0 });
       assert.equal(exit, 0, "W4_INVITATION_EDITOR_REGRESSION");
     } finally { await frontend.stop(); }
     checkBound();
