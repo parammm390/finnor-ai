@@ -78,7 +78,7 @@ async function unrelated(b: Basis, count: number) {
   })();
 }
 
-export async function inspectReview(signed: Signed, b: Basis, p: Prepared, mode: JourneyMode, actionId: string, effectId: string, effectHash: string) {
+export async function inspectReview(signed: Signed, b: Basis, p: Prepared, mode: JourneyMode, actionId: string, effectId: string, effectHash: string, amendCompetingWork?: () => Promise<void>) {
   // Independent display reads can proceed alongside each other, while the
   // material selection is pinned. None authorizes the consequential write.
   const [prior,current,history,first]=await Promise.all([
@@ -91,7 +91,7 @@ export async function inspectReview(signed: Signed, b: Basis, p: Prepared, mode:
   expect(history.status).toBe(200);
   const priorReviews: unknown = await history.json();
   expect(priorReviews).toContainEqual(expect.objectContaining({version_id:b.priorVersionId,state:"approved",actor_id:b.actorId}));
-  const burst = await unrelated(b, mode.endsWith("-100") ? 100 : 1);
+  const [burst] = await Promise.all([unrelated(b, mode.endsWith("-100") ? 100 : 1), amendCompetingWork?.()]);
   const after = await cut(signed, b, p);
   expect(after.manifest.versions.ic.packetRevisionId).toBe(first.manifest.versions.ic.packetRevisionId);
   expect(after.manifest.versions.work.planRevision).toBe(first.manifest.versions.work.planRevision);

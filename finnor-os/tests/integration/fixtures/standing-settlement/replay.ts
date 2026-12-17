@@ -112,6 +112,16 @@ export async function replayStandingSettlement(input: Journal) {
       RETURNING id,payload,accepted_at,completed_at`, [tenantId, actionId, stepId]);
     expect(lost.rowCount).toBeGreaterThan(0);
     attest("observation_delivery_lost", lost.rows);
+    if (row.id === "conditional") {
+      const edges = await admin.query(`SELECT j.id AS job_id, i.id AS integration_operation_id,
+        s.id AS workflow_step_id, s.business_effect_id AS effect_id
+        FROM finnor_os.jobs j JOIN finnor_os.integration_operations i
+          ON i.tenant_id=j.tenant_id AND i.id::text=j.payload->>'integrationOperationId'
+        JOIN finnor_os.workflow_steps s ON s.tenant_id=i.tenant_id AND s.id=i.workflow_step_id
+        WHERE j.tenant_id=$1 AND j.id=ANY($2::uuid[])`, [tenantId, lost.rows.map(job => job.id)]);
+      expect(edges.rows).toEqual([expect.objectContaining({workflow_step_id: stepId, effect_id: effectId})]);
+      attest("observation_job_workflow_step", edges.rows[0]);
+    }
   };
 
   // This worker tick is the regular installed queue/handler. Only the named
@@ -162,7 +172,7 @@ export async function replayStandingSettlement(input: Journal) {
       await executeAuthorizedEffectStep(tenantId, stepId, { tools }, stepFence(step!));
     }
 
-    if (input.joined && input.joined.mode !== "ordinary") {
+    if (input.joined && (input.joined.mode !== "ordinary" || row.id === "conditional")) {
       if (!afterAcceptance) await dispatchOnce();
       // The destination committed, the original acknowledgement was lost, and
       // there is not yet a valid independent observation. Never issue another POST.

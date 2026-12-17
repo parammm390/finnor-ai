@@ -1430,7 +1430,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       await closePool();
       process.env.DATABASE_URL = workerUrl.toString();
       process.env.LLM_PROVIDER_PLANNING_TEXT = sourceWaitProvider;
-      if (joined && joined !== "ordinary" && standingDeadline) {
+      if (joined && (joined !== "ordinary" || conditionalOrdinary) && standingDeadline) {
         // A distinct original, independent source owner and immutable workbook, same
         // supplier/entity/period and constrained slot. Never manufacture a second effect.
         const otherTerms = await ingest(bytes);
@@ -2254,7 +2254,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
               if (joined && certified) {
                 // Separate Work/documents: displaying a pinned packet cannot authorize the
                 // independent stale effect. There is still exactly one worker slot.
-                [inspected] = await Promise.all([inspectReview(reviewSession,bound,certified,joined,effect.domain_action_id,effect.id,effect.semantic_hash), (async () => {
+                inspected = await inspectReview(reviewSession,bound,certified,joined,effect.domain_action_id,effect.id,effect.semantic_hash, async () => {
                 if(contender) {
                   const side=contender;
                   const before=await reviewSession.read("actions/pending");
@@ -2284,7 +2284,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                   side.refusal=stale.status===200 ? state.terminal_reason : JSON.stringify(stale.body);
                   await record("joined-competing-work-stale-approval-withdrawn",{...side,dispatches:state.dispatches,deadline:standingDeadline});
                 }
-                })()]);
+                });
               }
               const response = await reviewSession.request(`actions/${effect.domain_action_id}/confirm`, {
                 typedConfirmation: true, expectedEffectHash: effect.semantic_hash,
