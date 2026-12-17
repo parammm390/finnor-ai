@@ -140,4 +140,28 @@ describe.skipIf(!process.env.DATABASE_URL)("signed Work delivery at the last own
     expect(own).toBe(true);
     expect(JSON.stringify(await page(successor,before.cursor))).toContain(old);
   });
+
+  it("only returns deltas tied to visible Work for participants", async () => {
+    const actor = randomUUID(), owner = randomUUID(), unrelated = randomUUID();
+    await user(actor);
+    await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role) VALUES($1,$2,$3,'owner')",
+      [owner, tenant, owner + "@example.test"]);
+    const initial = await readChanges(await request(actor,"operational-deltas"));
+    const { cursor } = await initial.json();
+    await admin.query(`WITH next AS (
+      UPDATE finnor_os.tenant_operational_delta_cursors SET last_seq=last_seq+1 WHERE tenant_id=$1 RETURNING last_seq
+    ) INSERT INTO finnor_os.operational_deltas(tenant_id,seq,change_type,entity_refs)
+      SELECT $1,last_seq,'integration_truth.update',$2::jsonb FROM next`, [tenant, JSON.stringify([{ entityType: "integration", entityId: unrelated }])]);
+    const own = await offer(actor);
+    const path = "operational-deltas?cursor=" + encodeURIComponent(cursor);
+    const ownerPage = await readChanges(await request(owner,path));
+    expect(ownerPage.status).toBe(200);
+    expect(await ownerPage.text()).toContain(unrelated);
+    const participant = await readChanges(await request(actor,path));
+    expect(participant.status).toBe(200);
+    const page = await participant.json();
+    expect(JSON.stringify(page)).toContain(own);
+    expect(JSON.stringify(page)).not.toContain(unrelated);
+    expect(page.cursor).not.toBe(cursor);
+  });
 });

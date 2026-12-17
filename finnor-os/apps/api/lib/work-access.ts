@@ -227,7 +227,10 @@ export async function readEmployeeOperationalDeltas(ctx: TenantContext, cursor?:
     return { ...page, cursor: proof.scope + ":" + proof.seq, status: "resync_required" as const, deltas: [], hasMore: false };
   }
   const visible = new Set(proof.visible);
-  return { ...page, deltas: page.deltas.filter(delta => operationalWorkIds(delta).every(workId => visible.has(workId))) };
+  return { ...page, deltas: page.deltas.filter(delta => {
+    const workIds = operationalWorkIds(delta);
+    return (ctx.role !== "participant" || workIds.length > 0) && workIds.every(workId => visible.has(workId));
+  }) };
 }
 
 /** Final, fresh principal check for list responses. The partial page may
