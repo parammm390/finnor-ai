@@ -3,6 +3,8 @@ import { LLMPlanner, createDefaultPluginRegistry, plannerActionTypesForVertical 
 import type { LLMProvider } from "@finnor/orchestration";
 import type { MemorySnapshot, OperatingContext } from "@finnor/shared-types";
 import { privateEquityObjectiveSuccessCondition } from "../../packages/orchestration/src/objective-success";
+import { citedEntryModel, citedEntryModelIdentity } from "../../packages/private-equity/src/cited-entry-underwriting";
+import { compileUnderwritingModel } from "@finnor/underwriting";
 
 const memory: MemorySnapshot = { shortTerm: null, longTerm: null, semantic: [], episodic: [], patterns: null };
 
@@ -89,6 +91,11 @@ function privateEquityContext(): OperatingContext {
 }
 
 describe("Private Equity planner isolation", () => {
+  it("recognizes current cited-entry content under a different version label", () => {
+    const model = { ...citedEntryModel("USD", "2025-01-01"), modelVersion: "approved-capacity" };
+    expect(citedEntryModelIdentity(model, compileUnderwritingModel(model).semanticHash)).toMatchObject({ revision: "2" });
+  });
+
   it("uses the current cited model after an upgrade without merging unrelated models", async () => {
     const dealId = "33333333-3333-4333-8333-333333333333";
     const investmentCaseId = "44444444-4444-4444-8444-444444444444";

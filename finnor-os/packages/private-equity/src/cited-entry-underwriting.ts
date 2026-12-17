@@ -165,7 +165,7 @@ export function citedEntryModel(currency: string, periodStart: string): Underwri
 }
 
 export function citedEntryModelUpgrade(definition: UnderwritingModelIR, hash: string): UnderwritingModelIR | null {
-  if (definition.modelKey !== CITED_ENTRY_MODEL || definition.modelVersion !== "1") return null;
+  if (definition.modelKey !== CITED_ENTRY_MODEL) return null;
   const currency = definition.nodes.find(node => node.id === nodeId("sellerEbitda"))?.currency;
   const period = definition.periodDefinition.forecastStart;
   return currency && compileUnderwritingModel(entryModel(currency, period, false)).semanticHash === hash
@@ -177,7 +177,7 @@ export function citedEntryModelIdentity(definition: UnderwritingModelIR, hash: s
   const upgrade = citedEntryModelUpgrade(definition, hash);
   if (upgrade) return { revision: "1", currentHash: compileUnderwritingModel(upgrade).semanticHash, upgrade };
   const currency = definition.nodes.find(node => node.id === nodeId("sellerEbitda"))?.currency;
-  if (definition.modelVersion !== "2" || !currency
+  if (!currency
     || compileUnderwritingModel(citedEntryModel(currency, definition.periodDefinition.forecastStart)).semanticHash !== hash) return null;
   return { revision: "2", currentHash: hash, upgrade: null };
 }
@@ -247,8 +247,7 @@ export async function readCitedEntryCalculation(ctx: PeMutationContext, runId: s
   `, [ctx.auth.tenantId, run.modelVersionId, run.investmentCaseId])).rows[0], { readOnly: true });
   const currency = sources?.definition.nodes.find(node => node.id === nodeId("sellerEbitda"))?.currency;
   if (!sources || !currency || result.status !== "SUCCEEDED" || result.validity !== "VALID"
-    || result.modelSemanticHash !== compileUnderwritingModel(entryModel(currency, sources.definition.periodDefinition.forecastStart,
-      sources.definition.modelVersion !== "1")).semanticHash) {
+    || !citedEntryModelIdentity(sources.definition, result.modelSemanticHash)) {
     refuse("ENTRY_CALCULATION_CONFLICT", "The calculation sheet must resolve to a valid run of the exact cited-entry model.");
   }
   const snapshot = run.inputSnapshot as Awaited<ReturnType<typeof createUnderwritingRun>>["inputSnapshot"];
