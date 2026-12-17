@@ -431,10 +431,12 @@ export function patchWorkbook(pkg: OfficePackage, operations: SpreadsheetOperati
       value = `<c${attributes}><f>${xmlEscape(operation.formula.replace(/^=/, ""))}</f></c>`;
     } else {
       if (operation.type === "set_number") {
-        ensure(operation.value.length <= 256 && /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(operation.value), "INVALID_EXACT_NUMBER");
+        ensure(typeof operation.value === "string" && operation.value.length <= 256 && /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(operation.value), "INVALID_EXACT_NUMBER");
         value = `<c${attributes}><v>${operation.value}</v></c>`;
       } else {
+        ensure(operation.type === "set_value", "UNSUPPORTED_SPREADSHEET_OPERATION");
         const scalarValue = operation.value;
+        ensure(scalarValue === null || ["string", "number", "boolean"].includes(typeof scalarValue), "INVALID_CELL_VALUE");
         if (typeof scalarValue === "number") ensure(Number.isFinite(scalarValue), "NON_FINITE_NUMBER");
         value = typeof scalarValue === "string"
         ? `<c${attributes} t="inlineStr"><is><t xml:space="preserve">${xmlEscape(scalarValue)}</t></is></c>`

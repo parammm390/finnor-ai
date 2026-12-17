@@ -104,7 +104,7 @@ export async function browserHttpFixture(admin:pg.Client|undefined,tenant:string
    if(typeof handler!=='function'){res.writeHead(405);res.end('{}');return;}
    const disconnected=new AbortController();
    res.once("close",()=>{if(!res.writableFinished)disconnected.abort()});
-   const result:Response=await handler(new NextRequest(url,{method:req.method,headers,signal:disconnected.signal,...(body?{body}:{})}),{params:Promise.resolve(params)});
+   const result:Response=await handler(new NextRequest(url,{method:req.method,headers,signal:disconnected.signal,...(body?{body:!transport && headers.get("content-type")==="application/octet-stream" ? bytes : body}:{})}),{params:Promise.resolve(params)});
    const responseHeaders: Record<string, string> = {'content-type':result.headers.get('content-type')??'application/json'};
    for (const name of ['content-disposition','cache-control']) {
     const value=result.headers.get(name);if(value)responseHeaders[name]=value;
@@ -134,11 +134,12 @@ export async function browserHttpFixture(admin:pg.Client|undefined,tenant:string
  }),token=issue(actor),otherToken=issue(otherActor);
  const rawRequest=(path:string,body:unknown,identity:'actor'|'other'|'anonymous'|'invalid',upstream:string,method:'POST'|'GET'|'PUT',query?:Record<string,string>)=>{
   if(!/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(path))throw Error('EXACT_OWNED_API_PATH_REQUIRED');
-  const headers:Record<string,string>={'content-type':'application/json'};
+  const binary=Buffer.isBuffer(body);
+  const headers:Record<string,string>={'content-type':binary?'application/octet-stream':'application/json'};
   if(identity!=='anonymous')headers.authorization='Bearer '+(identity==='other'?otherToken:identity==='invalid'?'invalid.disposable.token':token);
   const url=new URL(upstream+'/api/'+path);
   if(query)url.search=new URLSearchParams(query).toString();
-  return fetch(url,{method,headers,...(method!=='GET'?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(15000)});
+  return fetch(url,{method,headers,...(method!=='GET'?{body:binary?new Uint8Array(body):JSON.stringify(body)}:{}),signal:AbortSignal.timeout(15000)});
  };
  const request=async(path:string,body:unknown,identity:'actor'|'other'|'anonymous'|'invalid'='actor',upstream=origin,method:'POST'|'GET'|'PUT'='POST')=>{
   const response=await rawRequest(path,body,identity,upstream,method);
@@ -148,7 +149,9 @@ export async function browserHttpFixture(admin:pg.Client|undefined,tenant:string
   request('company-brain/'+operation,body,identity,upstream);
  const read=(path:string,identity:'actor'|'other'|'anonymous'|'invalid'='actor')=>request(path,undefined,identity,origin,'GET');
  const readResponse=(path:string,query:Record<string,string>,identity:'actor'|'other'='actor')=>rawRequest(path,undefined,identity,origin,'GET',query);
- return {origin,authOrigin,loginEmail:users.find(u=>u.id===actor)!.email,call,request,read,readResponse,observed,
+ const upload=(path:string,query:Record<string,string>,bytes:Buffer,identity:'actor'|'other'|'anonymous'='actor')=>
+   rawRequest(path,bytes,identity,origin,'POST',query);
+ return {origin,authOrigin,upload,loginEmail:users.find(u=>u.id===actor)!.email,call,request,read,readResponse,observed,
   recordedAuthorization:transport?{actor:'Bearer '+token,other:'Bearer '+otherToken}:undefined,close:async()=>{
   for(const server of [api,auth]){server.closeAllConnections();await new Promise<void>(yes=>server.close(()=>yes()));}
   for(const [key,value]of Object.entries(prior)){if(value===undefined)delete process.env[key];else process.env[key]=value;}

@@ -19,6 +19,7 @@ import {
   type ArtifactCreateWriteMode,
   type ArtifactWriteMode,
 } from "@finnor/artifacts";
+import { uploadWorkDocument } from "@finnor/artifacts/src/source-upload";
 import { requireContext } from "../../../../../../lib/auth";
 import { retentionDraftFence } from "@finnor/private-equity/src/document-financial-review";
 import { artifactActor, artifactErrorResponse, boundedJson, requireReadableArtifact, requiredString, requiredUuid, UUID } from "../../../../../../lib/artifacts";
@@ -99,6 +100,23 @@ export async function POST(req: Request, { params }: RouteParams): Promise<Respo
     const restricted = await requireReadableArtifact(ctx, id);
     if (restricted && !["drafts", "patches"].includes(segment(action,0))) throw new ArtifactError("PRIVATE_DRAFT_DENIED");
     const actor = artifactActor(ctx);
+    if (action.length === 1 && action[0] === "upload") {
+      if (req.headers.get("content-type") !== "application/octet-stream" || !req.body
+          || req.headers.has("content-encoding")) throw new ArtifactError("INVALID_UPLOAD_BODY");
+      const query = new URL(req.url).searchParams;
+      const keys = ["workId", "inputId", "expectedHead", "sha256"];
+      if (query.size !== keys.length || keys.some(key => query.getAll(key).length !== 1)) {
+        throw new ArtifactError("INVALID_UPLOAD_SCOPE");
+      }
+      const length = req.headers.get("content-length");
+      if (!length || !/^[1-9][0-9]{0,9}$/.test(length)) throw new ArtifactError("INVALID_UPLOAD_LENGTH");
+      const saved = await uploadWorkDocument(ctx, {
+        documentId: id, workId: requiredUuid(query.get("workId")), inputId: requiredUuid(query.get("inputId")),
+        expectedHead: requiredUuid(query.get("expectedHead")), sha256: query.get("sha256")!,
+        size: Number(length), deadline: Date.now() + 20_000,
+      }, req.body, req.signal);
+      return Response.json(saved, { status: 201, headers: { "cache-control": "private, no-store" } });
+    }
     const body = await boundedJson(req);
     const fence = restricted ? retentionDraftFence({auth:ctx}, id, req.signal) : undefined;
     let result: unknown;

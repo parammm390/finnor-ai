@@ -822,6 +822,14 @@ const paths = {
       { name: "right", in: "query", required: true, schema: { type: "string", format: "uuid" } },
     ], responses: { "200": { description: "Semantic diff between two immutable versions" } } },
   },
+  "/api/documents/{id}/artifact/upload": {
+    post: { security: secured, parameters: [documentIdParameter,
+      ...["workId", "inputId", "expectedHead"].map(name => ({ name, in: "query", required: true, schema: { type: "string", format: "uuid" } })),
+      { name: "sha256", in: "query", required: true, schema: { type: "string", pattern: "^[a-f0-9]{64}$" } }],
+      requestBody: { required: true, content: { "application/octet-stream": { schema: { type: "string", format: "binary" } } } },
+      responses: { "201": { description: "Verified Office version saved against the current Work input" },
+        "403": { description: "No current upload authority" }, "409": { description: "Document changed or bytes mismatched" } } },
+  },
   "/api/documents/{id}/artifact/drafts": {
     post: { security: secured, parameters: [documentIdParameter], requestBody: json(ArtifactDraftSchema), responses: { "201": { description: "Actor-owned local draft head created from an exact version" }, "409": { description: "Stale version or head" } } },
   },

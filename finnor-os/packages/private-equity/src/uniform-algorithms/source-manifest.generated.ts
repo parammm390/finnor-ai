@@ -264,7 +264,7 @@ export default {
     },
     {
       "path": "finnor-os/scripts/generate-openapi.ts",
-      "sha256": "45d75adfc30994180a8c6ae1293cc1e297663e253eff9158a73f429cde6f117d"
+      "sha256": "92383fb0bcb4ae963c890d44c0d7acf6ee6a0edc4e98d66f9ea827d1b98af4d1"
     },
     {
       "path": "finnor-os/scripts/generate-authz-matrix.ts",
@@ -272,7 +272,7 @@ export default {
     },
     {
       "path": "finnor-os/openapi.json",
-      "sha256": "a1c85247a00cad5e93b3c4797390ef095ab5b5a2e5b21965161a2206d09f2fba"
+      "sha256": "b3144d1197aba528af7a1ae578be1b385780d32f63f2adf55466f4e2b60ed0ef"
     },
     {
       "path": "finnor-os/docs/authz-matrix.md",
@@ -292,11 +292,11 @@ export default {
     },
     {
       "path": "src/lib/centropy/openapi-types.ts",
-      "sha256": "c43a1a3002df3e08551bb17c429dc0181e47030aba2a047c1382c6673ac57e5d"
+      "sha256": "c8de7fd901027fc2242e0c5cf2aee7d9e793e1aa6702deb1083c97ce76a2bd6f"
     },
     {
       "path": "src/lib/jarvis/openapi-types.ts",
-      "sha256": "c43a1a3002df3e08551bb17c429dc0181e47030aba2a047c1382c6673ac57e5d"
+      "sha256": "c8de7fd901027fc2242e0c5cf2aee7d9e793e1aa6702deb1083c97ce76a2bd6f"
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "92ce4362bfb1effeb9688afbc7b966c401a17595b38402f54f98cbe9a4529ac4"
+      "sha256": "3b8daff1a71e601161411d279430f9702255b8293207fbdce3ea3e1e15d6948c"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -3528,7 +3528,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/spreadsheet-ir/src/index.ts",
-      "sha256": "d61fab1bda8ddfa4a1713b7d00f7189c5f71c93dfdf38fdc95bf6b8ba118c396"
+      "sha256": "60e87f59647e845d1e96e5b74c0674d954f0321ad169a2cc47d15b1be28bf41d"
     },
     {
       "path": "finnor-os/packages/tools/src/backup-storage-github.ts",
@@ -6555,5 +6555,5 @@ export default {
       "sha256": "c1d043fe1ad1dd62dcfb66e65610596791977bd82c82708e7910aff59875bd16"
     }
   ],
-  "sourceDigest": "a3518274685a49d88b7b8de4d89585618744b8203d2ad85980ffbc9b2e73d22b"
+  "sourceDigest": "4b018b2e68cef484814f9182c1125e1bccc35e8c25d5df3b63e98c308bc9a543"
 } as const;

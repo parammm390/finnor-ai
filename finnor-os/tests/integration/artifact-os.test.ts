@@ -745,6 +745,51 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
     expect(new OfficePackage(edited).text("xl/styles.xml")).toEqual(new OfficePackage(next.bytes).text("xl/styles.xml"));
   }, 90_000);
 
+  it("publishes exact Office bytes only for the signed current Work input and document head", async () => {
+    const { browserHttpFixture } = await import("../../scripts/v2/browser-http-fixture.mjs");
+    const role = randomUUID();
+    await admin.query("INSERT INTO finnor_os.employee_roles(id,tenant_id,key,name) VALUES($1,$2,$3,'File review')", [role,tenantA,randomUUID()]);
+    await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,'{\"kind\":\"tenant\"}')", [tenantA,ownerA,role]);
+    await admin.query("INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required) VALUES($1,$2,'*','*','allow','high',false)",[tenantA,role]);
+    const peer = randomUUID();
+    await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role,status,display_name) VALUES($1,$2,$3,'owner','active','Other analyst')",
+      [peer, tenantA, peer + "@test.invalid"]);
+    const signed = await browserHttpFixture(admin, tenantA, ownerA, peer);
+    try {
+      const intake = await signed.request("actions", {
+        instruction: "Find financial discrepancies in this company's documents.", channel: "text", idempotencyKey: randomUUID(),
+        activeContext: { version: 1, capturedAt: new Date().toISOString(), source: "text", selectedEntities: [], excludedEntities: [],
+          businessRoot: { entityType: "external_organization", entityId: targetA },
+          surface: { id: "world", route: "/centropy", spatialState: "detail" }, filters: [] },
+      });
+      expect(intake.status, JSON.stringify(intake.body)).toBe(201);
+      const workId = intake.body.workId;
+      const inputId = intake.body.workInputId;
+      expect(inputId).toBeTypeOf("string");
+      const creation = await signed.request("artifacts", { kind: "xlsx", title: "Diligence.xlsx" });
+      expect(creation.status).toBe(201);
+      const blank = creation.body;
+      const bytes = readFileSync(resolve(CORPUS, "lbo-style.xlsx"));
+      const path = "documents/" + blank.documentId + "/artifact/upload";
+      const pins = { workId, inputId, expectedHead: blank.version.id, sha256: sha256(bytes) };
+      expect((await signed.upload(path, pins, bytes, "anonymous")).status).toBe(401);
+      expect([403, 404]).toContain((await signed.upload(path, pins, bytes, "other")).status);
+      expect((await signed.upload(path, { ...pins, inputId: randomUUID() }, bytes)).status).toBe(403);
+      expect((await signed.upload(path, { ...pins, sha256: "0".repeat(64) }, bytes)).status).toBe(409);
+      const response = await signed.upload(path, pins, bytes);
+      const result = await response.json();
+      expect(response.status, JSON.stringify(result)).toBe(201);
+      expect(result).toMatchObject({ workId, inputId, documentId: blank.documentId, version: { byte_sha256: pins.sha256 } });
+      expect((await signed.upload(path, pins, bytes)).status).toBe(409);
+      const download = await signed.readResponse("documents/" + blank.documentId, { versionId: result.version.id });
+      expect(download.status).toBe(200);
+      expect(Buffer.from(await download.arrayBuffer()).equals(bytes)).toBe(true);
+    } finally {
+      await signed.close();
+      await admin.query("DELETE FROM finnor_os.employee_role_assignments WHERE tenant_id=$1 AND role_id=$2", [tenantA,role]);
+    }
+  }, 45_000);
+
   it("reopens the signed Work receipt and retracts a negative finding on an admitted amendment", async () => {
     const { browserHttpFixture } = await import("../../scripts/v2/browser-http-fixture.mjs");
     const { readWorkFinancialEvidence } = await import("../../packages/private-equity/src/document-financial-review");

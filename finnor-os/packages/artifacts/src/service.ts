@@ -256,7 +256,7 @@ export async function ingestArtifact(ctx: ArtifactActor, input: {
     }
     await publicationFence?.(db);
     return { documentId, version, ir, calculationStatus: input.calculationStatus ?? inferredCalculationStatus(ir) };
-  });
+  }, ctx.employeeId ?? ctx.userId);
   const completedContext = { ...metricContext, documentId: result.documentId, versionId: result.version.id, format: ir.kind };
   recordArtifactMetric(completedContext, "artifact_versions_created", 1, "count");
   recordArtifactMetric(completedContext, "artifact_materializations_total", 1, "count");

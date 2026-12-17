@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 a1c85247a00cad5e93b3c4797390ef095ab5b5a2e5b21965161a2206d09f2fba.
+// Generated from finnor-os/openapi.json, SHA-256 b3144d1197aba528af7a1ae578be1b385780d32f63f2adf55466f4e2b60ed0ef.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -11781,6 +11781,64 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{id}/artifact/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query: {
+                    workId: string;
+                    inputId: string;
+                    expectedHead: string;
+                    sha256: string;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            responses: {
+                /** @description Verified Office version saved against the current Work input */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description No current upload authority */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Document changed or bytes mismatched */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;

@@ -10,7 +10,7 @@ const WINDOW = 64 * 1024;
 type Scope = Readonly<{
   workId: string; documentId: string; expectedHead: string; title: string;
   attempt: string; rightsRevision: number; deadline: number; ioBudget: number;
-  size: number; sha256: string;
+  size: number; sha256: string; sourceRef?: string;
 }>;
 type Owner = (actor: Readonly<ArtifactActor>, scope: Scope, db?: Db) => Promise<boolean>;
 
@@ -161,7 +161,7 @@ export function beginDocumentUpload(actor: ArtifactActor, input: Scope, authoriz
         check();
         return await withDatabaseExecutionDeadline(expires, () => ingestArtifact(principal, {
           documentId: scope.documentId, parentVersionId: scope.expectedHead, expectedHead: scope.expectedHead,
-          origin: "manual_upload", title: scope.title, bytes,
+          origin: "manual_upload", title: scope.title, bytes, sourceRef: scope.sourceRef,
         }, current));
       } finally { close(); busy = false; }
     },
