@@ -3,6 +3,8 @@
 import { generateKeyPairSync, randomUUID, sign, type KeyObject } from "node:crypto";
 import { z } from "zod";
 import { DatabaseSync } from "node:sqlite";
+import { channel } from "node:diagnostics_channel";
+import { launchBoundSender } from "./standing-settlement/worker-process";
 import { canonicalJson, sha256 } from "../../../packages/planning/src/canonical";
 import type { Client } from "pg";
 import { authenticSupplierRight, supplierQuestion, type SupplierPortfolio, type Answer, type Right, type SupplierAttempt, type supplierRightForWork } from "../../../packages/tools/src/supplier-acceptance";
@@ -102,12 +104,16 @@ export function conditionalSupplier(path: string) {
       db.prepare("INSERT INTO corrections VALUES (?,?)").run(effectId, JSON.stringify(receipt));
   }
   const pins = { issuer: encode(issuer.publicKey), witness: encode(witness.publicKey) };
+  let stopSender: (() => Promise<void>) | undefined;
   function bind(subject: Subject, answer: Answer, authority: string, receivedAt: string, answerBy: string,
     originalDeadlineAt: string, acceptBefore = originalDeadlineAt, portfolio?: SupplierPortfolio) {
     const terms = { schema: "finnor.conditional-rebate.v2" as const, revision: randomUUID(), subject: sha256(subject),
       issuedAt: receivedAt, receivedAt, answerBy, acceptBefore, originalDeadlineAt, answer, ...pins, ...(portfolio ? { portfolio } : {}) };
     const right = { ...terms, signature: signed(issuer.privateKey, terms) };
     if (answer.authority !== authority || !authenticSupplierRight(right)) throw Error("No independently authorized timely answer");
+    if (process.env.FINNOR_SUPPLIER_PHYSICAL_WORKER === "1") {
+      stopSender = launchBoundSender(subject.workId,{...pins,authority,tenantId:subject.tenantId,rightDigest:sha256(right)});
+    }
     return right;
   }
   function accept(subject: Subject, right: Right, request: Record<string, unknown>,
@@ -165,6 +171,7 @@ export function conditionalSupplier(path: string) {
       }
       db.exec("COMMIT");
     } catch (error) { db.exec("ROLLBACK"); throw error; }
+    channel("finnor.test.supplier.committed").publish(effectId);
   }
   // Report a conflicting ledger amount with a genuine witness. Does not
   // change the original posting, create another effect or reopen its key.
@@ -176,5 +183,5 @@ export function conditionalSupplier(path: string) {
     return { ...state, supplierProof: { ...cut, signature: signed(witness.privateKey, { ...cut, state }) } };
   }
   return { pins, bind, issue, accept, read, readOriginal, correct, conflictingRead, withdraw: (revision: string) => db.prepare("INSERT INTO withdrawn VALUES (?)").run(revision),
-    restart() { db.close(); db = open(); }, close() { db.close(); } };
+    restart() { db.close(); db = open(); }, close() { void stopSender?.(); db.close(); } };
 }

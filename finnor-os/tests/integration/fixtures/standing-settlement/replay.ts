@@ -14,6 +14,7 @@ import { claimStep, stepFence } from "@finnor/workflow-runtime/steps";
 import { createWorker, ACTIVE_SCHEDULED_SCANS } from "../../../../apps/worker/src/index";
 import { scheduleDueWake } from "../../../../apps/worker/src/scheduler";
 import { browserHttpFixture } from "../../../../scripts/v2/browser-http-fixture.mjs";
+import { physicalWorkers } from "./physical-worker";
 
 type Case = { id: string; expected: "settle" | "hold"; fault: string; authorizedProviderEffects: number; holdReason?: string };
 export const offeredCaseBytes = readFileSync(new URL("./offered-cases.json", import.meta.url));
@@ -77,6 +78,8 @@ export async function replayStandingSettlement(input: Journal) {
       else process.env.FINNOR_WORKER_INSTANCE_ID = priorInstance;
     }
   };
+  const physical = process.env.FINNOR_SUPPLIER_PHYSICAL_WORKER === "1"
+    ? physicalWorkers(admin,tenantId,workId,stepId,effectId,deadline) : undefined;
   let workers = runtime();
   let preferInteractive = true;
   let ownerId = input.originalOwnerId;
@@ -172,8 +175,12 @@ export async function replayStandingSettlement(input: Journal) {
       await executeAuthorizedEffectStep(tenantId, stepId, { tools }, stepFence(step!));
     }
 
+    if (physical && row.id === "withdrawn") {
+      attest("physical_worker_killed", await physical.interrupt());
+    }
     if (input.joined && (input.joined.mode !== "ordinary" || row.id === "conditional")) {
-      if (!afterAcceptance) await dispatchOnce();
+      if (physical) attest("physical_worker_killed", await physical.interrupt());
+      else if (!afterAcceptance) await dispatchOnce();
       // The destination committed, the original acknowledgement was lost, and
       // there is not yet a valid independent observation. Never issue another POST.
       const before = await state();
@@ -189,6 +196,7 @@ export async function replayStandingSettlement(input: Journal) {
         [tenantId, input.originalOwnerId, input.joined.authorityRoleId]);
       expect(revoked.rowCount).toBe(1);
       attest("post_acceptance_role_assignment_withdrawn", revoked.rows[0]);
+      if (physical) attest("specialist_occupied",await physical.saturate());
       if (input.joined.custodyDemotion) {
         const held = await readCustody();
         expect(held).toHaveLength(1);
@@ -287,8 +295,9 @@ export async function replayStandingSettlement(input: Journal) {
     session ??= await browserHttpFixture(admin, tenantId, ownerId, ownerId === input.originalOwnerId ? input.alternateOwnerId : input.originalOwnerId);
     let nextSweep = 0;
     const schedulerAdmissions: number[] = [];
+    physical?.resume();
     while (Date.now() < deadline) {
-      if (Date.now() >= nextSweep) {
+      if (!physical && Date.now() >= nextSweep) {
         const outcome = await scheduleDueWake(scans, "standing-settlement-replay", { deadlineOnly: true, background: false });
         schedulerAdmissions.push(outcome.enqueued);
         nextSweep = Date.now() + offeredCases.schedulerPollMs;
@@ -297,7 +306,11 @@ export async function replayStandingSettlement(input: Journal) {
       const primary = preferInteractive ? workers.interactive : workers.background;
       const secondary = preferInteractive ? workers.background : workers.interactive;
       preferInteractive = !preferInteractive;
-      if (!await primary.tick()) await secondary.tick();
+      if (physical) {
+        physical.assertRunning();
+        await physical.releaseAfterDeferral();
+      }
+      else if (!await primary.tick()) await secondary.tick();
       const seen = await state();
       if (seen?.effect_status === "verified" && seen.work_status === "completed") break;
       if ((row.id === "reassigned" || (input.joined?.custodyDemotion && !input.joined.mode.startsWith("successor"))) && seen?.effect_status === "verified" && seen.step_status === "completed") break;
@@ -305,6 +318,7 @@ export async function replayStandingSettlement(input: Journal) {
       await pause(offeredCases.queuePollMs);
     }
     const final = await state();
+    if (physical) attest("physical_deliveries",await physical.evidence());
     expect(new Date(final.deadline_at).toISOString()).toBe(deadlineAt);
     expect(final.owner_id).toBe(ownerId);
     // A presentation read may legitimately reconcile canonical projections. Capture
@@ -467,6 +481,7 @@ export async function replayStandingSettlement(input: Journal) {
     if (row.expected === "hold") expect(signed.work.status).not.toBe("completed");
     return sample;
   } finally {
+    await physical?.stop();
     await session?.close();
     if (admin !== input.admin) await admin.end();
     await closePool();
