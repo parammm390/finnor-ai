@@ -28,7 +28,11 @@ const workRecord = z.object({
   })),
 })
 const desk = z.object({ works: z.array(workRecord) })
-const decisionBrief = workRecord.extend({ standingSettlement: z.array(standingSettlementView).default([]) })
+const decisionBrief = workRecord.extend({
+  standingSettlement: z.array(standingSettlementView.extend({
+    disputedMinor: z.string().regex(/^\d+$/).optional(),
+  })).default([]),
+})
 
 const subscribeToMount = () => () => {}
 const clientMounted = () => true

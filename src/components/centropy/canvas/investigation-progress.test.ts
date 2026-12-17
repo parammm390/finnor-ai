@@ -1,10 +1,28 @@
 import { describe, expect, it } from "vitest"
 import type { InstructionEvent } from "../product/instruction-event-model"
-import { completedInstructionForWork, failedModelReply, investigationProgress, objectiveReasonForDisplay } from "./investigation-progress"
+import { canReadCanvas, completedInstructionForWork, failedModelReply, investigationProgress, objectiveReasonForDisplay, watchAdmission } from "./investigation-progress"
 import { readAnswerResult } from "./answer-result"
 import { inFlightAtomicStopId, readExecution } from "../thread/ExecutionObject"
 
 const idle = { submitting: false, trace: null, workStatus: null, hasPendingReview: false }
+
+it("reports separate watch admission without implying delivery or active monitoring", () => {
+  expect(watchAdmission()).toBeNull()
+  expect(watchAdmission({ status: "queued" })).not.toContain("queued")
+  expect(watchAdmission({ status: "not_started" })).toContain("Watch not started")
+  expect(watchAdmission({ status: "queued", objectiveLoopId: "loop", workId: "work" }))
+    .toBe("Watch queued at submission, not confirmed running. The draft was not sent.")
+})
+
+it("waits for the selected thread even when an explicit root could open a committee-only read", () => {
+  for (const world of [false, true]) {
+    expect(canReadCanvas("next", undefined, true, world)).toBe(false)
+    expect(canReadCanvas("next", "prior", true, world)).toBe(false)
+    expect(canReadCanvas("next", "next", false, world)).toBe(true)
+    expect(canReadCanvas(null, undefined, true, world)).toBe(true)
+  }
+  expect(canReadCanvas(null, undefined, false, false)).toBe(false)
+})
 
 function trace(phase: InstructionEvent["phase"], payload: InstructionEvent["payload"] = {}) {
   return { instructionId: "instruction", lifecycle: null, phase, sequence: 1,

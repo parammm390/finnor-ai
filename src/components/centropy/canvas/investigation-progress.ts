@@ -4,6 +4,20 @@ import type { InstructionTraceSnapshot } from "../runtime/instruction-events"
 
 const preparing = ["received", "understanding", "planning", "ready", "actionable"]
 
+export function watchAdmission(watch?: { status: string; objectiveLoopId?: string; workId?: string }) {
+  if (!watch) return null
+  if (watch.status === "not_started") return "Watch not started. Check the selected scope. The draft was not sent."
+  if (watch.status === "queued" && watch.objectiveLoopId && watch.workId) {
+    return "Watch queued at submission, not confirmed running. The draft was not sent."
+  }
+  return "Check the saved watch status. The draft was not sent."
+}
+
+// A route root alone cannot tell us whether a Work fence is required.
+export function canReadCanvas(threadId: string | null, loadedId: string | undefined, hasRoot: boolean, worldMode: boolean) {
+  return threadId ? loadedId === threadId : hasRoot || worldMode
+}
+
 export function completedInstructionForWork(trace: InstructionTraceSnapshot | null, workId: string | null): string | null {
   return workId && trace?.lifecycle?.workId === workId && trace.lifecycle.status === "completed" ? trace.instructionId : null
 }

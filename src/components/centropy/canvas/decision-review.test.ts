@@ -52,6 +52,8 @@ describe("Signed reviewer dependencies", () => {
     expect(affectsCanvas(selection, cut, "documents/" + id(2))).toBe(true)
     expect(decisionGap(cut)).toMatch(/no verified link/)
     expect(decisionGap({ ...cut, work: null })).toMatch(/unavailable/)
+    const unfenced = { ...cut.ic!, controls: { ...cut.ic!.controls, recordVote: true } }
+    expect(decisionGap({ ...cut, ic: unfenced })).toMatch(/not verified the selected Work revision/)
   })
 
   it("compares only evaluated failures on the same model, engine and effective date", () => {
@@ -135,6 +137,16 @@ describe("Rechecking a reviewed decision", () => {
       priorVoteAppliesToProposal: false, remaining: { steps: 1, actions: 0, queries: 0, estimatedCostMicros: "0" },
       exploration: { conditionalOnly: true, anchor: { sheet: "Terms", address: "A1", id: "cell", hash: "c".repeat(64) }, result } }
     expect(bindCanvasChoices(read, binding)?.exploration.result.alternatives[0].histories[2].outstanding).toBe("6")
+    const points = [minimum, { at: "2026-04-01T00:00:30.000Z", balance: "102" },
+      { at: end, balance: "102" }, { at: "2026-04-01T00:02:00.000Z", balance: "102" }]
+    const series = (changes: object) => bindCanvasChoices({ ...read, exploration: { ...read.exploration,
+      result: { ...result, alternatives: [{ ...option, histories: option.histories.map(h =>
+        h.collection === "absent" ? { ...h, points, ...changes } : h) }] } } }, binding)
+    expect(series({})?.exploration.result.alternatives[0].histories[2].points).toEqual(points)
+    expect(series({ points: points.slice(1) })).toBeNull()
+    expect(series({ breach: minimum })).toBeNull()
+    const dip = { ...points[2], balance: "99" }
+    expect(series({ points: [points[0], points[1], dip, points[3]], minimum: dip, breach: dip })).toBeNull()
     for (const change of [{ checkedAt: end }, { employeeId: id(7) }, { authorityRevision: 6 }, { workId: id(4) },
       { documents: [{ ...binding.documents[0], contentHash: "d".repeat(64) }] }, { plans: [] }])
       expect(bindCanvasChoices(read, { ...binding, ...change })).toBeNull()

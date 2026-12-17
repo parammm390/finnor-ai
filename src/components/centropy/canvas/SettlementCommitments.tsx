@@ -11,6 +11,16 @@ const SupplierFinanceHistory = lazy(() => import("./SupplierFinanceHistory").the
 const label = (value: string) => value.replaceAll("_", " ").toLowerCase()
 const readableTime = (value: string) => new Date(value).toLocaleString()
 
+function holdDecision(disposition: string) {
+  switch (disposition) {
+    case "held": return "Recheck authority and eligibility before any release."
+    case "declined_or_cancelled": return "Do not use the prior approval. Review current terms and authority."
+    case "provider_uncertain": return "Verify the destination before any retry. The original request may have arrived."
+    case "divergent_readback": return "Reconcile the destination against the approved terms. Do not retry."
+    case "outstanding_past_deadline": return "Escalate the overdue exposure. Recheck authority and destination."
+  }
+}
+
 type ScopedView = { workId: string; isCurrent: () => boolean; onWorkUnavailable: () => void }
 
 // Do not infer settlement from a POST, a balance, or a later list entry. Only
@@ -112,13 +122,19 @@ export function SettlementCommitments({ commitments, workId, isCurrent, onWorkUn
         .resolvedOptions().maximumFractionDigits ?? 2
       const amount = (minor: string) => exactCapitalAmount(minor, digits, commitment.currency)
       const originalDeadline = new Date(commitment.originalDeadlineAt)
+      const decision = !commitment.settledAt && holdDecision(commitment.disposition)
+      const disputed = "disputedMinor" in commitment && typeof commitment.disputedMinor === "string"
+        && /^\d+$/.test(commitment.disputedMinor) && /[1-9]/.test(commitment.disputedMinor)
       return <article key={commitment.effectId}>
         <div className="ct-standing-settlement__heading">
           <strong>Portfolio rebate</strong>
-          <span>{label(commitment.disposition)}</span>
+          <span>{disputed ? "Disputed after settlement" : label(commitment.disposition)}</span>
         </div>
         <p>Original deadline <time dateTime={commitment.originalDeadlineAt} title={commitment.originalDeadlineAt}>{originalDeadline.toLocaleString()}</time></p>
-        <p><strong>{amount(commitment.outstandingMinor)}</strong> outstanding of {amount(commitment.exposureMinor)}
+        {decision && <p role="status"><strong>Hold for review.</strong> {decision} Work owner: <code>{commitment.currentOwnerId}</code></p>}
+        {disputed && <p role="status">The destination contradicted the receipt. Current balance unverified.</p>}
+        <p>{disputed ? <>Original exposure {amount(commitment.exposureMinor)}</> :
+          <><strong>{amount(commitment.outstandingMinor)}</strong> outstanding of {amount(commitment.exposureMinor)}</>}
           {commitment.outstandingAtDeadlineMinor !== null
             ? <> · {amount(commitment.outstandingAtDeadlineMinor)} outstanding at the deadline</> : null}</p>
         {commitment.verifiedReceipt != null && <CreditReceipt key={JSON.stringify([commitment.effectId, commitment.verifiedReceipt])} workId={workId} commitment={commitment} isCurrent={isCurrent} onWorkUnavailable={onWorkUnavailable} />}
