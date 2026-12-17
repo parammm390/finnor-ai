@@ -472,15 +472,34 @@ function reviewWindow(d, owners, dispatch, count, primary, killed) {
       ["test-award-slot"],
     );
   } else {
-    const lost = one(fault("observation_delivery_lost").detail);
+    const delivery = fault("observation_delivery_lost");
+    const lost = one(delivery.detail);
+    const link = fault("observation_job_workflow_step");
     assert.equal(lost.payload.tenantId, s.tenantId);
-    // The job names integration_operations. The destination ledger names
-    // external_operations. The job-to-step edge was selected inside the
-    // fixture and is not independently recoverable from this archived census.
-    assert.match(lost.payload.integrationOperationId, /^[a-f0-9-]{36}$/);
+    assert.equal(replacement.detail.stepId, s.stepId);
+    const edge = {
+      job_id: lost.id,
+      integration_operation_id: lost.payload.integrationOperationId,
+      workflow_step_id: s.stepId,
+      effect_id: s.effectId,
+    };
+    for (const id of Object.values(edge))
+      assert.match(id, /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/);
+    assert.deepEqual(link.detail, edge);
+    assert.deepEqual(one(owners.lostObservations), {
+      ...edge,
+      tenant_id: s.tenantId,
+      operation_effect_id: s.effectId,
+      payload: lost.payload,
+      accepted_at: lost.accepted_at,
+      completed_at: lost.completed_at,
+    });
     assert(micros(lost.accepted_at) <= micros(lost.completed_at));
     assert(
-      micros(actual.at) <= micros(lost.completed_at) && micros(lost.completed_at) <= micros(replacement.at),
+      micros(actual.at) <= micros(lost.completed_at) &&
+        micros(lost.completed_at) <= micros(delivery.at) &&
+        micros(delivery.at) <= micros(link.at) &&
+        micros(link.at) <= micros(replacement.at),
     );
   }
   return {
@@ -492,7 +511,7 @@ function reviewWindow(d, owners, dispatch, count, primary, killed) {
     observed,
     instrument: primary.terms.supplierRight?.schema ?? "vendor-service-rebate",
     secondCapacityReference: !!other.terms.testCapacity,
-    jobToWorkflowStep: killed ? undefined : "INDEPENDENT_EDGE_MISSING",
+    jobToWorkflowStep: killed ? undefined : "VERIFIED",
     evidenceLimit: killed ? "SINGLE_FIXTURE_SLOT" : "CONDITIONAL_REBATE_ONLY",
   };
 }

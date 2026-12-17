@@ -118,6 +118,34 @@ if (book) {
 }
 
 if (book && process.env.FINNOR_EXTENDED === "1") {
+  test("the lost delivery must join the original SQL job, operation, step and effect", () => {
+    const parts = original("conditional");
+    assert.equal(verifyOwners(...parts).compoundWindow.jobToWorkflowStep, "VERIFIED");
+    for (const edit of [
+      (s, o) => o.lostObservations.pop(),
+      (s, o) => o.lostObservations.push(o.lostObservations[0]),
+      (s, o) => (o.lostObservations[0].tenant_id = s.workId),
+      (s, o) => (o.lostObservations[0].operation_effect_id = s.workId),
+      (s, o) => (o.lostObservations[0].workflow_step_id = s.effectId),
+      (s, o, link) => s.faults.splice(s.faults.indexOf(link), 1),
+      (s, o, link) => s.faults.push(link),
+      (s, o, link) => (link.at = s.originalDeadlineAt),
+      ...["job_id", "integration_operation_id", "workflow_step_id", "effect_id"].map(
+        (key) => (s, o, link) => (link.detail[key] = s.workId),
+      ),
+      (s, o, link) => {
+        const [lost] = s.faults.find((e) => e.fault === "observation_delivery_lost").detail;
+        lost.payload.integrationOperationId = link.detail.integration_operation_id = s.workId;
+      },
+      (s) => (s.faults.find((e) => e.fault === "queue_consumer_replaced").detail.stepId = s.workId),
+    ]) {
+      const changed = structuredClone(parts);
+      const s = changed[1].settlement;
+      edit(s, changed[3], s.faults.find((e) => e.fault === "observation_job_workflow_step"));
+      assert.throws(() => verifyOwners(...changed), assert.AssertionError);
+    }
+  });
+
   test("same-target pressure requires distinct source material and original dispatch custody", () => {
     for (const mode of ["post-acceptance-kill", "post-acceptance-kill-100", "conditional"]) {
       const parts = original(mode);

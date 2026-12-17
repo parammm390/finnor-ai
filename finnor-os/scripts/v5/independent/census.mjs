@@ -37,7 +37,15 @@ export async function census(db) {
         AND h.operation='DISPOSABLE_ELIGIBILITY_OBSERVATION') AS settlements
       FROM finnor_os.s5_consumption_states s JOIN finnor_os.s5_consumptions u USING(tenant_id,consumption_id)
       JOIN finnor_os.s5_reservations r USING(tenant_id,reservation_id) ORDER BY u.consumption_id`);
-    return { commitments, actions, readings, entries, sources, markers, custody };
+    const lostObservations = await query(`SELECT j.tenant_id,j.id AS job_id,j.payload,j.accepted_at,j.completed_at,
+        i.id AS integration_operation_id,i.business_effect_id AS operation_effect_id,
+        s.id AS workflow_step_id,s.business_effect_id AS effect_id
+      FROM finnor_os.jobs j
+      LEFT JOIN finnor_os.integration_operations i ON i.tenant_id=j.tenant_id
+        AND i.id::text=j.payload->>'integrationOperationId'
+      LEFT JOIN finnor_os.workflow_steps s ON s.tenant_id=i.tenant_id AND s.id=i.workflow_step_id
+      WHERE j.type='observe_external_effect' AND j.status='dead_letter' ORDER BY j.id`);
+    return { commitments, actions, readings, entries, sources, markers, custody, lostObservations };
   } finally {
     await db.query("ROLLBACK");
   }
