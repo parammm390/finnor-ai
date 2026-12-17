@@ -1943,6 +1943,9 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                 breach: expect.objectContaining({ balance: "96" }) }),
             }));
             expect((await signed.readResponse(path, query, "other")).status).toBe(404);
+            const { exerciseCommercialFinancing } = await import("../helpers/commercial-financing");
+            await record("signed-commercial-financing", await exerciseCommercialFinancing(
+              admin, signed, projection, companyId, foreignTenantId, foreignActorId));
             expect({ submitted, readbacks }).toEqual({ submitted: 0, readbacks: 0 });
             await record("signed-commercial-conditional-only", { workId, objectiveLoopId, employeeId,
               versionId: projection.versionId, decisionDigest: projection.decisionDigest,
