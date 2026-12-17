@@ -1293,7 +1293,7 @@ try {
         const { requireContext } = await import("../../../apps/api/lib/auth");
         const { canExerciseWorkforceAuthorityTx } = await import("@finnor/authority");
         const actualPrincipal = await requireContext(new Request(auth.origin + "/api/real-world-services/read",
-          { headers: { authorization: "Bearer " + tokens.get(unrelated) } }));
+          { headers: { authorization: "Bearer " + tokens.get(unrelated) } }), "recipient");
         const original = combinedOriginals.organizationEffectWork;
         assert(original);
         [unrelatedCanonicalWorkReadAllowed, declaredOrganizationWorkReadAllowed] = await db.withTenantTransaction<[boolean, boolean]>(tenant,
