@@ -8,6 +8,7 @@ import { GET as readWork } from "../../apps/api/app/api/works/[id]/route";
 import { GET as readList } from "../../apps/api/app/api/me/desk/route";
 import { GET as readChanges } from "../../apps/api/app/api/operational-deltas/route";
 import { GET as readPending } from "../../apps/api/app/api/actions/pending/route";
+import { GET as readInstruction } from "../../apps/api/app/api/instructions/[id]/route";
 import * as desk from "../../apps/api/lib/employee-desk";
 import * as authority from "@finnor/authority";
 import { closePool } from "@finnor/db";
@@ -112,6 +113,24 @@ describe.skipIf(!process.env.DATABASE_URL)("signed Work delivery at the last own
     expect(list.status).toBe(409);
     expect(await list.text()).not.toContain(next);
     expect(await (await readPending(await request(actor,"actions/pending"))).text()).not.toContain(id);
+  });
+
+  it("refuses instruction text after the same delivery session has ended", async () => {
+    const actor = randomUUID(), instruction = randomUUID(), privateText = "Private instruction " + randomUUID();
+    await user(actor);
+    const work = await offer(actor);
+    await admin.query(`INSERT INTO finnor_os.instruction_sessions(id,tenant_id,work_id,user_id,instruction_text)
+      VALUES($1,$2,$3,$4,$5)`, [instruction, tenant, work, actor, privateText]);
+    const get = async () => readInstruction(await request(actor,"instructions/" + instruction), { params: Promise.resolve({ id: instruction }) });
+    const active = await get();
+    expect(active.status).toBe(200);
+    expect(await active.text()).toContain(privateText);
+    expect((await http.call(actor,"live-controls",{operation:"end-delivery",input:{}})).status).toBe(200);
+    expect((await readList(await request(actor,"me/desk"))).status).toBe(403);
+    const ended = await get();
+    expect(ended.status).toBe(403);
+    expect(ended.headers.get("cache-control")).toContain("no-store");
+    expect(await ended.text()).not.toContain(privateText);
   });
 
   it("filters a private prefix while advancing an employee's retained recovery cursor", async () => {
