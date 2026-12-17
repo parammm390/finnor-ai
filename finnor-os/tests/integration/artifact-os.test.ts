@@ -440,6 +440,190 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
     expect((await getArtifact(actorA, workbook.documentId)).version.id).toBe(workbook.baseVersionId);
   });
 
+  it("delivers a private retention challenge from a signed review and retracts dependent drafts on source loss", async () => {
+    const { browserHttpFixture } = await import("../../scripts/v2/browser-http-fixture.mjs");
+    const role = randomUUID(), peer = randomUUID();
+    await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role,status,display_name) VALUES($1,$2,$3,'owner','active','Other analyst')",
+      [peer, tenantA, peer + "@test.invalid"]);
+    await admin.query("INSERT INTO finnor_os.employee_roles(id,tenant_id,key,name) VALUES($1,$2,$3,'Service diligence')", [role,tenantA,randomUUID()]);
+    await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,'{\"kind\":\"tenant\"}')", [tenantA,ownerA,role]);
+    await admin.query("INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required) VALUES($1,$2,'*','*','allow','high',false)",[tenantA,role]);
+    const signed = await browserHttpFixture(admin, tenantA, ownerA, peer);
+    const root = { entityType: "external_organization", entityId: targetA } as const;
+    const table = async (name: string, header: string, rows: string[][]) => {
+      const blank = new OfficePackage(createBlankArtifactBytes("xlsx"));
+      const sheet = "xl/worksheets/sheet1.xml";
+      const body = [header.split(" "), ...rows].map((fields,i) => '<row r="' + (i+1) + '">' +
+        fields.map((v,j) => '<c r="' + String.fromCharCode(65+j) + (i+1) +
+          '" t="inlineStr"><is><t>' + v + '</t></is></c>').join("") + '</row>').join("");
+      const bytes = blank.patch(new Map([
+        [blank.mainPart, Buffer.from(blank.text(blank.mainPart).replace('name="Sheet1"', 'name="' + name + '"'))],
+        [sheet, Buffer.from('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' + body + '</sheetData></worksheet>')],
+      ]), [blank.mainPart,sheet]);
+      const input = await ingestArtifact(actorA, { bytes, origin: "manual_upload", title: name + ".xlsx" });
+      const cell = input.ir.nodes.find(n => n.id === "cell:1!A1")!;
+      await bindArtifact(actorA, input.documentId, { versionId: input.version.id, anchorId: cell.id, anchorHash: cell.hash,
+        targetKind: "canonical_entity", targetId: targetA, targetEntityType: root.entityType });
+      return input.documentId;
+    };
+    const review = async () => {
+      const response = await signed.request("actions", {
+        instruction: "Find financial discrepancies in this company's documents.",
+        channel: "text", idempotencyKey: randomUUID(), activeContext: {
+          version: 1, capturedAt: new Date().toISOString(), source: "text", selectedEntities: [], excludedEntities: [],
+          businessRoot: root, surface: { id: "world", route: "/centropy", spatialState: "detail" }, filters: [],
+        },
+      });
+      expect(response.status).toBe(201);
+      return response.body.workId as string;
+    };
+    const create = (workId: string) => signed.request("artifacts", { kind: "retention", workId });
+    const download = async (id: string, versionId: string, name: string) => {
+      const response = await signed.readResponse("documents/" + id, { versionId });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      const bytes = Buffer.from(await response.arrayBuffer());
+      const receipt = await signed.readResponse("documents/" + id, {versionId, view:"version-access"});
+      expect(await receipt.json()).toEqual({documentId:id, versionId, sha256:sha256(bytes)});
+      if (process.env.FINNOR_P03_READBACK_DIR) await writeFile(resolve(process.env.FINNOR_P03_READBACK_DIR, name + ".xlsx"), bytes);
+      return new OfficePackage(bytes).text("xl/worksheets/sheet1.xml");
+    };
+    try {
+      const years = [["2023-01-01","2023-12-31"], ["2024-01-01","2024-12-31"]];
+      const ids = Array.from({ length: 1000 }, (_,i) => ["A" + i%100,"C" + i%100]);
+      const service = "account contract site invoice from through netMinor routeCostMinor";
+      await table("Opening", service, ids.map((id,i) => [...id, "S"+i, "I"+i, ...years[0]!, "1000000","700000"]));
+      const loadCurrent = (cost:string) => table("Current", service + " origin", ids.map((id,i) =>
+        [...id, (i<760?"S":"X")+i, "J"+i, ...years[1]!, i<20 || i>=990 ? "2000000":"1000000",cost,i<760?"existing":"unknown"]));
+      const current = await loadCurrent("900000");
+      await table("Renewals", "account contract renewed", ids.slice(0,100).map((id,i) => [...id, i<93?"yes":"no"]));
+      await table("Ledger","entityId currency from through netMinor",years.map((period,i) =>
+        [targetA,"USD",...period,i?"1030000000":"1000000000"]));
+      await table("Terms","entityId currency enterpriseMinor debtMinor cashMinor feesMinor contingentMinor",
+        [[targetA,"USD","4000000000","1000000000","200000000","50000000","500000000"]]);
+      const first = await review();
+      const before = await create(first);
+      expect(before.status, JSON.stringify(before.body)).toBe(201);
+      expect(before.body).toMatchObject({ renewed: 93, direct: 760, remapped: 0, unresolved: 240, contribution: "96000000" });
+      expect(await download(before.body.documentId,before.body.versionId,"signed-opening")).toContain("240");
+      expect(before.body.question).toContain("240 untraced");
+      const media = ["memo","meeting","seller","deck"];
+      const initialCopies: {documentId:string;versionId:string}[] = [];
+      for (const medium of media) {
+        const copy = await signed.request("artifacts",{kind:"retention",workId:first,medium});
+        expect(copy.status).toBe(201);
+        const {documentId,versionId} = copy.body;
+        initialCopies.push({documentId,versionId});
+        const download = await signed.readResponse("documents/"+documentId,{versionId});
+        expect(download.status).toBe(200);
+        const xml = new OfficePackage(Buffer.from(await download.arrayBuffer()))
+          .text(medium==="deck"?"ppt/slides/slide1.xml":"word/document.xml");
+        if (medium !== "seller") expect(xml).toContain("240 remain unresolved");
+      }
+      const crosswalk = await table("Crosswalk","before after effective",ids.slice(760,910).map((_,i) =>
+        ["S"+(760+i),"X"+(760+i),"2024-01-01"]));
+      expect((await create(first)).status).toBe(404);
+      expect((await signed.readResponse("documents/"+before.body.documentId,{versionId:before.body.versionId})).status).toBe(404);
+      for (const item of initialCopies)
+        expect((await signed.readResponse("documents/"+item.documentId,{versionId:item.versionId})).status).toBe(404);
+      const second = await review();
+      const after = await create(second);
+      expect(after.status, JSON.stringify(after.body)).toBe(201);
+      expect(after.body).toMatchObject({ renewed: 93, direct: 760, remapped: 150, unresolved: 90, comparableNet: "780000000",
+        contribution: before.body.contribution, priorContribution: "228000000", executable: false });
+      const { documentId, versionId } = after.body;
+      const path = "documents/" + documentId;
+      expect((await create(second)).body).toMatchObject({documentId,versionId});
+      expect((await signed.request("artifacts",{kind:"retention",workId:second,recipientId:peer})).status).toBe(400);
+      expect((await signed.readResponse(path,{versionId},"other")).status).toBe(404);
+      expect((await signed.request(path+"/artifact/bindings",{})).status).toBe(403);
+      const original = await download(documentId,versionId,"signed-corrected");
+      expect(original).toContain("90 untraced");
+      expect(original).toContain("Opening:912");
+      expect(original).toContain("Crosswalk:2");
+      expect(original).toContain("No service row; check coverage");
+      expect(original).toContain('location="Retention!A' + after.body.schedule + '"');
+      expect(original).toContain("Deferred: max paid");
+      const citation = await signed.readResponse(path+"/artifact",{versionId,view:"citation",anchorId:"cell:1!D15"});
+      expect(await citation.json()).toMatchObject({documentId,versionId,byteSha256:after.body.sha256,node:{data:{value:"S910"}}});
+      expect(after.body.valuation).toContain("fell");
+      expect((await signed.read(path)).status).toBe(404);
+      const companions: {documentId:string;versionId:string}[] = [];
+      for (const medium of media) {
+        const result = await signed.request("artifacts",{kind:"retention",workId:second,medium});
+        expect(result.status,JSON.stringify(result.body)).toBe(201);
+        expect(result.body.dependencyDigest).toBe(after.body.dependencyDigest);
+        const {documentId:id,versionId:version,sha256:hash} = result.body;
+        companions.push({documentId:id,versionId:version});
+        const opened = await signed.readResponse("documents/"+id,{versionId:version});
+        expect(opened.status).toBe(200);
+        const bytes = Buffer.from(await opened.arrayBuffer());
+        expect(sha256(bytes)).toBe(hash);
+        const xml = new OfficePackage(bytes).text(medium==="deck"?"ppt/slides/slide1.xml":"word/document.xml");
+        if (medium === "seller") {
+          expect(xml).toContain("finance director");
+          expect(xml).not.toMatch(/4000000000|4,000,000,000|40,000,000|at risk|Cut |contribution/i);
+        } else {
+          expect(xml).toContain("90 remain unresolved");
+          expect(xml).toContain(after.body.dependencyDigest);
+        }
+        if (process.env.FINNOR_P03_READBACK_DIR) await writeFile(resolve(process.env.FINNOR_P03_READBACK_DIR,
+          "signed-"+medium+(medium==="deck"?".pptx":".docx")),bytes);
+      }
+      expect(original).toContain("150");
+      expect(original).toContain("D7-H7");
+      const draft = await signed.request(path+"/artifact/drafts",{baseVersionId:versionId});
+      expect(draft.status).toBe(201);
+      const ir = await signed.readResponse(path+"/artifact/ir/"+versionId,{id:"cell:1!O15"});
+      const [note] = (await ir.json()).nodes;
+      const patch = {draftKey:draft.body.draftKey, baseVersionId:versionId, operations:[
+        {type:"set_value",sheetId:"1",address:"O15",expectedHash:note.hash,value:"Request invoice and dispatch confirmation"},
+      ]};
+      const save = () => signed.request(path+"/artifact/patches",patch);
+      const fault = "halt_save_" + randomUUID().replaceAll("-","");
+      await admin.query(`CREATE FUNCTION finnor_os.${fault}() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'interrupted before commit'; END; $$`);
+      await admin.query(`CREATE TRIGGER ${fault} AFTER UPDATE ON finnor_os.document_version_heads
+        FOR EACH ROW WHEN (NEW.document_id='${documentId}' AND NEW.kind='draft') EXECUTE FUNCTION finnor_os.${fault}()`);
+      try {
+        expect((await save()).status).toBe(500);
+        const state = await admin.query("SELECT id FROM finnor_os.document_versions WHERE tenant_id=$1 AND document_id=$2",[tenantA,documentId]);
+        expect(state.rows).toEqual([{id:versionId}]);
+      } finally {
+        await admin.query(`DROP TRIGGER ${fault} ON finnor_os.document_version_heads`);
+        await admin.query(`DROP FUNCTION finnor_os.${fault}()`);
+      }
+      const accepted = await save();
+      expect(accepted.status, JSON.stringify(accepted.body)).toBe(201);
+      const replay = await save();
+      expect(replay.body).toMatchObject({replayed:true,versionId:accepted.body.version.id});
+      const edited = await download(documentId,replay.body.versionId,"signed-edited");
+      expect(edited).toContain(patch.operations[0]!.value);
+      expect(edited).toContain("D7-H7");
+      expect(await download(documentId,versionId,"signed-history")).toBe(original);
+      await admin.query("UPDATE finnor_os.documents SET archived_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2",[tenantA,crosswalk]);
+      expect((await signed.readResponse(path,{versionId:replay.body.versionId})).status).toBe(404);
+      expect((await signed.readResponse(path,{versionId})).status).toBe(404);
+      expect((await signed.readResponse(path+"/artifact",{versionId,view:"citation",anchorId:"cell:1!D15"})).status).toBe(404);
+      expect((await signed.readResponse(path+"/artifact/ir/"+versionId,{id:"cell:1!O15"})).status).toBe(404);
+      expect((await save()).status).toBe(404);
+      expect((await create(second)).status).toBe(404);
+      for (const item of companions)
+        expect((await signed.readResponse("documents/"+item.documentId,{versionId:item.versionId})).status).toBe(404);
+      await admin.query("UPDATE finnor_os.documents SET archived_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2",[tenantA,current]);
+      await loadCurrent("600000");
+      const cheaper = await create(await review());
+      expect(cheaper.body).toMatchObject({direct:760,remapped:0,unresolved:240,contribution:"324000000"});
+      expect(cheaper.body.valuation).toContain("did not fall");
+      expect(await download(cheaper.body.documentId,cheaper.body.versionId,"signed-cheaper")).toContain("did not fall");
+      expect((await signed.request("artifacts",{kind:"xlsx",title:"Separate analysis.xlsx"})).status).toBe(201);
+      if (process.env.FINNOR_OFFICE_MEASURE) console.log("RETENTION_RECEIPTS",JSON.stringify(signed.observed.apiRequests));
+    } finally {
+      await signed.close();
+      await admin.query("UPDATE finnor_os.employee_role_assignments SET active=false WHERE tenant_id=$1 AND role_id=$2", [tenantA,role]);
+    }
+  }, 100_000);
+
   it("reconciles service identities without moving price or economics and reopens a native retention edit", async () => {
     const { prepareRetentionWorkpaper, assertRetentionCurrent } = await import("../../packages/private-equity/src/financial-evidence");
     type Cut = Parameters<typeof prepareRetentionWorkpaper>[0];

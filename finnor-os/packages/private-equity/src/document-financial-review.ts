@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
-import { loadArtifactIRSnapshot } from "@finnor/artifacts";
+import { ingestArtifact, loadArtifactIRSnapshot } from "@finnor/artifacts";
+import { canExerciseAuthorityBatchTx, evaluateAuthorityTx } from "@finnor/authority";
+import { parseA1, parseWorkbook } from "@finnor/spreadsheet-ir";
 import { loadDocumentVersion } from "@finnor/data-platform";
-import { readableEmployeeWorkIds, withTenantTransaction, type Db } from "@finnor/db";
-import { semanticHash, type SemanticIR } from "@finnor/ooxml";
+import { readableEmployeeWorkIds, transactionClient, withTenantTransaction, type Db } from "@finnor/db";
+import { ArtifactError, OfficePackage, ensure, semanticHash, type SemanticIR } from "@finnor/ooxml";
 import type { DocumentForecastSelection, FinancialDocumentReviewRoot, ReviewedFinancialDocuments } from "@finnor/shared-types";
 import type { PoolClient } from "pg";
 import { authorize, principal, unavailable } from "./owner-context";
@@ -11,7 +13,7 @@ import { exactBinary, exactCompare } from "./evidence-execution/exact";
 import { readPdfForecast } from "./evidence-execution/pdf-forecast";
 import type { PeMutationContext } from "./types";
 import { FinancialDocumentReviewReceiptSchema, FinancialSemanticsSchema } from "@finnor/shared-types";
-import { resolveFinancialQuestion, type CoverageReaders, type FinancialQuestion, type ReportedAmount } from "./financial-evidence";
+import { assertRetentionCurrent, prepareRetentionWorkpaper, retentionDelivery, resolveFinancialQuestion, type RetentionCut, type CoverageReaders, type FinancialQuestion, type ReportedAmount } from "./financial-evidence";
 
 const MAX_DOCUMENTS = 6;
 const MAX_DOCUMENT_BYTES = 2_000_000;
@@ -275,40 +277,13 @@ export async function readWorkFinancialEvidence(ctx: PeMutationContext, workId: 
     signal?.throwIfAborted();
     if (!Number.isSafeInteger(question.deadline) || Date.now() >= question.deadline) throw new Error("EVIDENCE_DEADLINE");
   };
-  const load = async (includeBytes: boolean) => withTenantTransaction(tenantId,
-    { userId: principalId, isolation: "repeatable read", readOnly: true }, async (db, client) => {
-      alive();
-      const visible = await readableEmployeeWorkIds(tenantId, [workId], principalId, db);
-      if (visible.length !== 1) throw unavailable();
-      const work = await client.query<{ receipt: unknown }>(`
-        SELECT final_outcome->'answer'->'documentReviewReceipt' AS receipt
-        FROM finnor_os.works WHERE tenant_id=$1 AND id=$2 AND created_by=$3 AND status='completed'
-          AND final_outcome->>'kind'='answer' AND final_outcome->'answer'->>'readOnly'='true'`,
-        [tenantId, workId, principalId]);
-      const parsed = FinancialDocumentReviewReceiptSchema.safeParse(work.rows[0]?.receipt);
-      if (!parsed.success || parsed.data.valuation?.forecast) throw unavailable();
-      const receipt = parsed.data;
-      const cut = await currentDocumentCut(ctx, receipt.root, includeBytes, null, undefined, { db, client });
-      if (!question.metric || question.metric.length > 120 || question.basis.entityId !== cut.subject.entityId ||
-        question.basis.entityType !== cut.subject.entityType) throw unavailable();
-      if (ctx.auth.authorityRevision !== undefined && ctx.auth.authorityRevision !== cut.rights.revision) throw unavailable();
-      const session = ctx.auth.deliverySession;
-      // First-use sessions need not have a delivery row. A persisted shorter
-      // lifetime or sign-out must still limit a previously issued token.
-      let validUntil = Math.min(question.deadline, cut.rights.validUntil ? Date.parse(cut.rights.validUntil) : Infinity);
-      if (session) {
-        const delivery = await client.query<{ active: boolean; expires_at: Date }>(`
-          SELECT principal_id=$3 AND subject=$4 AND revoked_at IS NULL AND expires_at>clock_timestamp() AS active, expires_at
-          FROM finnor_os.auth_delivery_sessions WHERE tenant_id=$1 AND session_id=$2`,
-          [tenantId, session.sessionId, principalId, session.subject]);
-        const row = delivery.rows[0];
-        if (row && !row.active) throw unavailable();
-        validUntil = Math.min(validUntil, Date.parse(session.expiresAt), row?.expires_at.getTime() ?? Infinity);
-      }
-      if (!Number.isSafeInteger(validUntil) || validUntil <= Date.now()) throw unavailable();
-      const membership = JSON.stringify({ subject: cut.subject, catalog: cut.catalog });
-      return { receipt, cut, membership, validUntil };
-    });
+  const load = async (includeBytes: boolean) => {
+    alive();
+    const result = await loadReviewedCut(ctx, workId, includeBytes, question.deadline);
+    if (!question.metric || question.metric.length > 120 || question.basis.entityId !== result.cut.subject.entityId ||
+      question.basis.entityType !== result.cut.subject.entityType) throw unavailable();
+    return result;
+  };
   const { receipt, cut, membership, validUntil } = await load(true);
   const rows: ReportedAmount[] = [];
   const review = await reviewRegisteredFinancialTables(cut, signal, rows);
@@ -339,4 +314,214 @@ export async function readWorkFinancialEvidence(ctx: PeMutationContext, workId: 
   const reviewBinding = { dependencyDigest: result.dependencyDigest, reviewedDigest: receipt.digest, currentDigest: digest,
     reviewState: digest === receipt.digest ? "as_reviewed" as const : "superseded" as const };
   return { ...result, ...reviewBinding, reviewBindingDigest: semanticHash(reviewBinding) };
+}
+
+async function loadReviewedCut(ctx: PeMutationContext, workId: string, includeBytes: boolean, deadline: number, snapshot?: ReviewSnapshot) {
+  const tenantId = ctx.auth.tenantId, principalId = principal(ctx);
+  const read = async (db: Db, client: PoolClient) => {
+      const visible = await readableEmployeeWorkIds(tenantId, [workId], principalId, db);
+      if (visible.length !== 1) throw unavailable();
+      const work = await client.query<{ receipt: unknown; input: string | null }>(`
+        SELECT final_outcome->'answer'->'documentReviewReceipt' AS receipt,
+          finnor_os.current_work_input_id(tenant_id,id) AS input
+        FROM finnor_os.works WHERE tenant_id=$1 AND id=$2 AND created_by=$3 AND status='completed'
+          AND final_outcome->>'kind'='answer' AND final_outcome->'answer'->>'readOnly'='true'`,
+        [tenantId, workId, principalId]);
+      const parsed = FinancialDocumentReviewReceiptSchema.safeParse(work.rows[0]?.receipt);
+      if (!parsed.success || parsed.data.valuation?.forecast) throw unavailable();
+      const receipt = parsed.data;
+      const cut = await currentDocumentCut(ctx, receipt.root, includeBytes, null, undefined, { db, client });
+      if (ctx.auth.authorityRevision !== undefined && ctx.auth.authorityRevision !== cut.rights.revision) throw unavailable();
+      const session = ctx.auth.deliverySession;
+      // First-use sessions need not have a delivery row. A persisted shorter
+      // lifetime or sign-out must still limit a previously issued token.
+      let validUntil = Math.min(deadline, cut.rights.validUntil ? Date.parse(cut.rights.validUntil) : Infinity);
+      if (session) {
+        const delivery = await client.query<{ active: boolean; expires_at: Date }>(`
+          SELECT principal_id=$3 AND subject=$4 AND revoked_at IS NULL AND expires_at>clock_timestamp() AS active, expires_at
+          FROM finnor_os.auth_delivery_sessions WHERE tenant_id=$1 AND session_id=$2`,
+          [tenantId, session.sessionId, principalId, session.subject]);
+        const row = delivery.rows[0];
+        if (row && !row.active) throw unavailable();
+        validUntil = Math.min(validUntil, Date.parse(session.expiresAt), row?.expires_at.getTime() ?? Infinity);
+      }
+      if (!Number.isSafeInteger(validUntil) || validUntil <= Date.now()) throw unavailable();
+      const membership = JSON.stringify({ subject: cut.subject, catalog: cut.catalog });
+      return { receipt, cut, membership, validUntil, input: work.rows[0]?.input };
+  };
+  return snapshot ? read(snapshot.db, snapshot.client) : withTenantTransaction(tenantId,
+    { userId: principalId, isolation: "repeatable read", readOnly: true }, read);
+}
+
+const retentionSystem = "work_retention_v1";
+const serviceFields = "account contract site invoice from through netMinor routeCostMinor";
+const layouts = new Map([
+  ["Opening", serviceFields], ["Current", serviceFields + " origin"],
+  ["Ledger", "entityId currency from through netMinor"],
+  ["Renewals", "account contract renewed"], ["Crosswalk", "before after effective"],
+  ["Terms", "entityId currency enterpriseMinor debtMinor cashMinor feesMinor contingentMinor"],
+]);
+type ReviewCut = Awaited<ReturnType<typeof loadReviewedCut>>;
+
+function retentionPermission(workId: string, cut: DocumentCut) {
+  return { operation: "action", capability: "action:private_retention_workpaper", risk: "low", workId,
+    resources: cut.catalog.map(row => ({ type: "document", id: row.id })) } as const;
+}
+
+// Bind the entire reviewed membership, not just sheets that produced matches.
+// The original session, recipient and expiry cannot be substituted on replay.
+async function retentionScope(ctx: PeMutationContext, workId: string, includeBytes: boolean, snapshot?: ReviewSnapshot) {
+  const session = ctx.auth.deliverySession;
+  if (!session || principal(ctx) !== ctx.auth.userId) throw unavailable();
+  const read = async (db: Db, client: PoolClient) => {
+    const review = await loadReviewedCut(ctx, workId, includeBytes, Date.parse(session.expiresAt), { db, client });
+    const { receipt, input, membership, cut, validUntil } = review;
+    if (!input || receipt.valuation || !cut.catalog.length || cut.catalog.length > MAX_DOCUMENTS ||
+      cut.catalog.some(row => !row.currentVersionBound || row.origin !== "manual_upload" || row.format !== "xlsx") ||
+      (includeBytes && cut.files.length !== cut.catalog.length)) throw unavailable();
+    const [allowed] = await canExerciseAuthorityBatchTx(ctx.auth, [retentionPermission(workId, cut)], client);
+    if (!allowed) throw unavailable();
+    const binding = semanticHash([ctx.auth.tenantId, principal(ctx), ctx.auth.role, session.sessionId, session.subject,
+      workId, input, receipt, membership, cut.rights.revision, validUntil]);
+    return { ...review, input, binding };
+  };
+  return snapshot ? read(snapshot.db, snapshot.client) : withTenantTransaction(ctx.auth.tenantId,
+    { userId: principal(ctx), isolation: "repeatable read", readOnly: true }, read);
+}
+
+// Only the registered, literal service extracts are evidence. Identifiers and dates
+// must be text: neither displayed formats nor cached results establish identity.
+async function retentionRows(review: ReviewCut, signal: AbortSignal) {
+  const tables = new Map<string, string[][]>();
+  const sources: RetentionCut["sources"] = [];
+  for (const file of review.cut.files) {
+    signal.throwIfAborted();
+    const book = parseWorkbook(await OfficePackage.open(file.bytes, Math.min(review.validUntil, Date.now()+20_000)));
+    for (const sheet of book.sheets) {
+      const layout = layouts.get(sheet.name);
+      if (!layout) continue;
+      ensure(!tables.has(sheet.name) && sheet.visibility === "visible", "RETENTION_AMBIGUOUS_TABLE");
+      const columns = layout.split(" ");
+      const rows = new Map<number,string[]>();
+      for (const node of book.nodes) {
+        if (node.kind !== "cell" || node.data.sheetId !== sheet.id) continue;
+        const { row, column } = parseA1(String(node.data.address));
+        const { value, formula, type } = node.data;
+        ensure(row <= 1251 && column <= columns.length && formula === null &&
+          (type === "s" || type === "inlineStr") && typeof value === "string", "RETENTION_LITERAL_TEXT_REQUIRED");
+        const fields = rows.get(row) ?? Array<string>(columns.length).fill("");
+        fields[column-1] = value;
+        rows.set(row, fields);
+      }
+      ensure(rows.size && rows.get(1)?.every((v,i) => v === columns[i]), "RETENTION_HEADER");
+      const records: string[][] = [];
+      for (let r = 2; r <= rows.size; r++) {
+        const record = rows.get(r);
+        ensure(record, "RETENTION_ROW_GAP");
+        records.push(record);
+      }
+      tables.set(sheet.name,records);
+      sources.push({ key: sheet.name, sheet: sheet.name, columns: "A:" + String.fromCharCode(64+columns.length),
+        documentId: file.id, versionId: file.versionId, sha256: file.sha256, knownAt: file.knownAt });
+    }
+  }
+  const ledger = tables.get("Ledger"), opening = tables.get("Opening"), current = tables.get("Current");
+  ensure(ledger?.length === 2 && opening && current, "RETENTION_TABLE_MISSING");
+  const currency = ledger[0]![1]!;
+  ensure(ledger.every(r => r[0] === review.cut.subject.entityId && r[1] === currency), "RETENTION_LEDGER_SCOPE");
+  const proposal = tables.get("Terms");
+  const terms = proposal?.[0];
+  if (proposal) ensure(proposal.length === 1 && terms?.[0] === review.cut.subject.entityId && terms[1] === currency, "RETENTION_TERMS");
+  const period = (i: number) => ({ from: ledger[i]![2]!, through: ledger[i]![3]!,
+    ledger: { source: "Ledger", row: i + 2, net: ledger[i]![4]! } });
+  const service = (source: string, r: string[], i: number) => ({ source, row: i+2, account: r[0]!, contract: r[1]!,
+    site: r[2]!, invoice: r[3]!, from: r[4]!, through: r[5]!, net: r[6]!, routeCost: r[7] || null });
+  return {
+    sources, currency, entityId: review.cut.subject.entityId,
+    ...(terms ? {terms: {source:"Terms",row:2,enterprise:terms[2]!,debt:terms[3]!,cash:terms[4]!,fees:terms[5]!,contingent:terms[6]!}} : {}),
+    opening: { ...period(0), rows: opening.map((r,i) => service("Opening",r,i)) },
+    current: { ...period(1), rows: current.map((r,i): RetentionCut["current"]["rows"][number] => {
+      const origin = r[8];
+      ensure(origin === "existing" || origin === "unknown" || origin === "new" || origin === "acquired", "RETENTION_ORIGIN");
+      return { ...service("Current",r,i), origin };
+    }) },
+    renewals: (tables.get("Renewals") ?? []).map((r,i) => {
+      ensure(r[2] === "yes" || r[2] === "no", "RETENTION_RENEWAL");
+      return { source:"Renewals", row:i+2, account:r[0]!, contract:r[1]!, renewed:r[2] === "yes" };
+    }),
+    mappings: (tables.get("Crosswalk") ?? []).map((r,i) => ({
+      source:"Crosswalk", row:i+2, before:r[0]!, after:r[1]!, effective:r[2]!,
+    })),
+  };
+}
+
+export async function createRetentionArtifact(ctx: PeMutationContext, workId: string, signal: AbortSignal, medium = "workbook") {
+  const initial = await retentionScope(ctx, workId, true);
+  const review = await reviewRegisteredFinancialTables(initial.cut, signal);
+  const digest = createHash("sha256").update(initial.membership).update(JSON.stringify(review)).digest("hex");
+  if (digest !== initial.receipt.digest) throw unavailable();
+  const owner = principal(ctx), tenantId = ctx.auth.tenantId;
+  const cut: RetentionCut = { ...await retentionRows(initial, signal), tenantId, workId, inputId: initial.input,
+    principalId: owner, recipientId: owner, expires: initial.validUntil, rightsRevision: initial.cut.rights.revision };
+  const paper = prepareRetentionWorkpaper(cut);
+  const delivery = retentionDelivery(cut, paper, medium);
+  const sourceRef = workId + ":" + initial.binding + ":" + medium;
+  const existing = async (client: PoolClient) => (await client.query<{ documentId: string; versionId: string; hash: string }>(`
+    SELECT document_id AS "documentId", id AS "versionId", byte_sha256 AS hash FROM finnor_os.document_versions
+    WHERE tenant_id=$1 AND source_system=$2 AND source_ref=$3 AND version_ordinal=1 LIMIT 2`,
+    [tenantId, retentionSystem, sourceRef])).rows;
+  const found = await withTenantTransaction(tenantId, {userId: owner, readOnly:true}, (_,client) => existing(client));
+  if (found.length > 1 || (found[0] && found[0].hash !== delivery.sha256)) throw unavailable();
+  let saved = found[0];
+  if (!saved) {
+    signal.throwIfAborted();
+    const result = await ingestArtifact(ctx.auth, { title: delivery.title, bytes: delivery.bytes,
+      origin: "finnor_generated", sourceSystem: retentionSystem, sourceRef }, async db => {
+      const client = transactionClient(db);
+      const decision = await evaluateAuthorityTx(ctx.auth, retentionPermission(workId, initial.cut), client);
+      if (decision.outcome !== "allowed" || decision.authorityRevision !== cut.rightsRevision) throw unavailable();
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [sourceRef]);
+      ensure((await existing(client)).length === 1, "RETENTION_CREATE_CONFLICT");
+      const latest = await retentionScope(ctx, workId, false, {db,client});
+      if (latest.binding !== initial.binding) throw unavailable();
+      // The catalog pins immutable hashes; a changed source requires a new review.
+      assertRetentionCurrent(paper, cut, principal(ctx));
+      signal.throwIfAborted();
+    });
+    saved = { documentId: result.documentId, versionId: result.version.id, hash: result.version.byte_sha256 };
+  }
+  ensure(await requireRetentionAccess(ctx, saved.documentId), "DOCUMENT_NOT_FOUND");
+  signal.throwIfAborted();
+  const { bytes: _privateBytes, ...summary } = paper;
+  return { documentId: saved.documentId, versionId: saved.versionId, ...summary, medium, sha256: delivery.sha256 };
+}
+
+// The first immutable version owns the restriction for every descendant,
+// including historical bytes, draft replays and citation/IR reads.
+export async function requireRetentionAccess(ctx: PeMutationContext, documentId: string, db?: Db) {
+  const read = async (connection: Db, client: PoolClient) => {
+    const marker = await client.query<{ source_ref: string | null; active: boolean }>(`
+      SELECT v.source_ref, d.archived_at IS NULL AS active
+      FROM finnor_os.document_versions v JOIN finnor_os.documents d
+        ON d.tenant_id=v.tenant_id AND d.id=v.document_id
+      WHERE v.tenant_id=$1 AND v.document_id=$2 AND v.source_system=$3 AND v.version_ordinal=1`,
+      [ctx.auth.tenantId,documentId,retentionSystem]);
+    if (!marker.rows.length) return false;
+    const deny = () => new ArtifactError("DOCUMENT_NOT_FOUND");
+    const record = marker.rows[0]!;
+    const workId = record.source_ref?.split(":")[0];
+    if (!record.active || !workId) throw deny();
+    const scope = await retentionScope(ctx, workId, false, {db:connection,client}).catch(() => { throw deny(); });
+    if (!record.source_ref?.startsWith(workId + ":" + scope.binding + ":") || Date.now() >= scope.validUntil) throw deny();
+    return true;
+  };
+  return db ? read(db, transactionClient(db)) : withTenantTransaction(ctx.auth.tenantId,
+    { userId:principal(ctx), isolation:"repeatable read", readOnly:true }, read);
+}
+
+export function retentionDraftFence(ctx: PeMutationContext, documentId: string, signal: AbortSignal) {
+  return async (db: Db) => {
+    ensure(await requireRetentionAccess(ctx, documentId, db), "DOCUMENT_NOT_FOUND");
+    signal.throwIfAborted();
+  };
 }

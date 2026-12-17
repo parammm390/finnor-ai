@@ -140,6 +140,7 @@ export type RetentionCut = {
   current: SalesPeriod & { rows: Array<ServiceRow & { origin: "existing" | "new" | "acquired" | "unknown" }> };
   renewals: Array<RowPin & { account: string; contract: string; renewed: boolean }>;
   mappings: Array<RowPin & { before: string; after: string; effective: string }>;
+  terms?: RowPin & { enterprise: string; debt: string; cash: string; fees: string; contingent: string };
 };
 
 function indexRows<T>(rows: T[], key: (row: T) => string) {
@@ -155,7 +156,7 @@ function indexRows<T>(rows: T[], key: (row: T) => string) {
 
 type Cell = string | bigint | number | { formula: string };
 
-function retentionWorkbook(rows: Cell[][], header: number, last: number) {
+function retentionWorkbook(rows: Cell[][], header: number, last: number, sources: number, schedule?: number) {
   const pkg = new OfficePackage(createBlankArtifactBytes("xlsx"));
   const sheet = "xl/worksheets/sheet1.xml";
   const styles = "xl/styles.xml";
@@ -163,21 +164,32 @@ function retentionWorkbook(rows: Cell[][], header: number, last: number) {
     const r = index + 1;
     const cells = fields.map((field, i) => {
       const address = String.fromCharCode(65 + i) + r;
-      const tag = '<c r="' + address + '" s="' + (r === header || r === 1 || r === last + 2 ? 1 : 0) + '"';
+      const heading = r === header || r === 1 || r === last + 2;
+      const style = heading ? 1 : typeof field === "string" ? 0 : 2;
+      const tag = '<c r="' + address + '" s="' + style + '"';
       if (typeof field === "string") return tag + ' t="inlineStr"><is><t xml:space="preserve">' + xmlEscape(field) + '</t></is></c>';
       if (typeof field === "object") return tag + '><f>' + xmlEscape(field.formula) + '</f></c>';
       return tag + '><v>' + String(field) + '</v></c>';
     });
-    return '<row r="' + r + '">' + cells.join("") + '</row>';
+    const height = r >= 9 && r <= 12 ? 46 : r > last ? 62 : 32;
+    return '<row r="' + r + '" ht="' + height + '" customHeight="1">' + cells.join("") + '</row>';
   }).join("");
-  const xml = '<worksheet xmlns="' + NS.sheet + '"><dimension ref="A1:O' + rows.length + '"/>' +
-    '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView></sheetViews>' +
-    '<cols><col min="1" max="1" width="29" customWidth="1"/><col min="2" max="15" width="25" customWidth="1"/></cols>' +
-    '<sheetData>' + body + '</sheetData><autoFilter ref="A' + header + ':O' + last + '"/></worksheet>';
+  const merges = [9,10,11,12].map(r => '<mergeCell ref="B' + r + ':F' + r + '"/>').join("");
+  const xml = '<worksheet xmlns="' + NS.sheet + '"><dimension ref="A1:R' + rows.length + '"/>' +
+    '<sheetViews><sheetView workbookViewId="0"><pane xSplit="1" ySplit="1" topLeftCell="B2" state="frozen"/></sheetView></sheetViews>' +
+    '<cols><col min="1" max="1" width="30" customWidth="1"/><col min="2" max="14" width="24" customWidth="1"/>' +
+    '<col min="15" max="18" width="34" customWidth="1"/></cols>' +
+    '<sheetData>' + body + '</sheetData><autoFilter ref="A' + header + ':R' + last + '"/>' +
+    '<mergeCells count="4">' + merges + '</mergeCells><hyperlinks>' +
+    '<hyperlink ref="A13" location="Retention!A' + sources + '" tooltip="Source versions and hashes"/>' +
+    '<hyperlink ref="A8" location="Retention!A' + (schedule ?? last+2) + '" tooltip="Review valuation inputs"/>' +
+    '<hyperlink ref="A' + sources + '" location="Retention!A1" tooltip="Return to the decision"/></hyperlinks></worksheet>';
   const style = pkg.text(styles)
     .replace('<fonts count="1"><font/></fonts>', '<fonts count="2"><font/><font><b/><color rgb="FF125275"/></font></fonts>')
-    .replace('<cellXfs count="1">', '<cellXfs count="2">')
-    .replace('</cellXfs>', '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>');
+    .replace(/<cellXfs count="1">.*?<\/cellXfs>/, '<cellXfs count="3">' +
+      [0,1,2].map(i => '<xf numFmtId="' + (i === 2 ? 3 : 0) + '" fontId="' + (i === 1 ? 1 : 0) +
+        '" fillId="0" borderId="0" xfId="0" applyAlignment="1" applyFont="1" applyNumberFormat="1">' +
+        '<alignment vertical="center" wrapText="1"/></xf>').join("") + '</cellXfs>');
   return pkg.patch(new Map([
     [sheet, Buffer.from(xml)], [styles, Buffer.from(style)],
     [pkg.mainPart, Buffer.from(pkg.text(pkg.mainPart).replace('name="Sheet1"', 'name="Retention"'))],
@@ -222,7 +234,7 @@ export function prepareRetentionWorkpaper(cut: RetentionCut) {
     return BigInt(s);
   };
   const locations = new Set<string>();
-  for (const pin of [...opening.rows, ...current.rows, ...renewals, ...mappings, opening.ledger, current.ledger]) {
+  for (const pin of [...opening.rows, ...current.rows, ...renewals, ...mappings, opening.ledger, current.ledger, ...(cut.terms ? [cut.terms] : [])]) {
     ref(pin);
     const location = keys.get(pin.source)!.location + ":" + pin.row;
     ensure(!locations.has(location), "RETENTION_DUPLICATE_LOCATION");
@@ -264,7 +276,7 @@ export function prepareRetentionWorkpaper(cut: RetentionCut) {
   }
   const used = new Set<string>();
   let direct = 0, remapped = 0, comparable = 0n, contribution = 0n, costGaps = 0;
-  let baseNet = 0n, baseContribution = 0n, baseGaps = 0, identityNet = 0n;
+  let baseNet = 0n, baseContribution = 0n, baseGaps = 0;
   const bridge = opening.rows.map(old => {
     const links = byOld.get(old.site);
     const link = links?.[0];
@@ -283,7 +295,7 @@ export function prepareRetentionWorkpaper(cut: RetentionCut) {
       : link ? "ID only" : now.account === old.account && now.contract === old.contract ? "Direct" : "Disputed";
     const economic = status === "Direct";
     if (status === "Direct") direct++;
-    if (status === "ID only") { remapped++; identityNet += amount(now!.net); }
+    if (status === "ID only") remapped++;
     if (status === "Direct" || status === "ID only") used.add(candidate);
     if (economic) {
       baseNet += amount(old.net);
@@ -294,19 +306,33 @@ export function prepareRetentionWorkpaper(cut: RetentionCut) {
       else contribution += amount(now!.net) - amount(now!.routeCost);
     }
     const renewal = renewed.get(old.account);
+    const reason = !unique ? "Crosswalk conflict or date" : !now ? "No service row; check coverage"
+      : candidates?.length !== 1 ? "Multiple service records"
+      : now.origin === "acquired" || now.origin === "new" ? "Origin: " + now.origin
+      : !valid ? "Period or evidence cutoff" : link ? "Reconcile account and contract"
+      : !economic ? "Account or contract changed" : now.routeCost === null || old.routeCost === null ? "Missing route cost" : "";
     const fields: Cell[] = [status, old.account, old.contract, old.site, old.invoice, amount(old.net), ref(old),
       candidate, candidates?.length === 1 ? now!.invoice : "", candidates?.length === 1 ? ref(now!) : "",
       links?.length === 1 ? ref(link!) : "",
       economic ? amount(now!.net) : "", economic && now!.routeCost !== null ? amount(now!.routeCost) : "",
-      renewal ? ref(renewal) : "", ""];
-    return { fields, economic, exposure: amount(old.net) };
+      renewal ? ref(renewal) : "", "", reason, economic && old.routeCost !== null ? amount(old.routeCost) : "",
+      status === "ID only" ? amount(now!.net) : ""];
+    return { fields, priority: economic ? 2 : status === "ID only" ? 1 : 0, exposure: amount(old.net) };
   });
-  bridge.sort((a, b) => Number(a.economic) - Number(b.economic) || (a.exposure > b.exposure ? -1 : a.exposure < b.exposure ? 1 : 0));
+  bridge.sort((a, b) => a.priority - b.priority || (a.exposure > b.exposure ? -1 : a.exposure < b.exposure ? 1 : 0));
   const unresolved = opening.rows.length - direct - remapped;
-  const question = "Of the " + unresolved + " untraced or disputed sites, which changed ID versus stopped service, and what did each cohort earn after route costs?";
-  const valuation = "Hold price. If route margins fell, compare a lower bid with seller risk-sharing on independently verified contribution. ID changes alone do not reprice.";
   const knownContribution = !costGaps && direct > 0;
   const priorContribution = !baseGaps && direct > 0 ? baseContribution : null;
+  const variance = billing.opening.variance !== "0" || billing.current.variance !== "0";
+  const change = knownContribution && priorContribution !== null ? contribution - priorContribution : null;
+  const question = variance ? "Which credits or missing invoice lines explain the gap to the ledger? Show both period tie-outs before we discuss retention."
+    : unresolved ? "Of the " + unresolved + " untraced or disputed sites, which changed ID versus stopped service, and what did each cohort earn after route costs?"
+    : remapped ? "Can you prove the billing owner and full-period route cost for each of the " + remapped + " renamed sites?"
+    : "Which renewed accounts may remove sites without a minimum spend, and how does that change contribution next quarter?";
+  const valuation = variance ? "Stop. Reconcile both periods before relying on the bridge or revising price."
+    : change === null ? "Hold price. Obtain matched route costs before underwriting any contribution."
+    : change < 0n ? "Matched contribution fell. Compare a lower fixed price with seller risk-sharing on independently verified contribution. ID changes alone do not reprice."
+    : "Matched contribution did not fall. Test removal rights and coverage before assuming the result persists. No price increase from an ID correction.";
   const other = current.rows.filter(r => !used.has(r.site));
   const cohorts = indexRows(other, r => r.origin);
   const rows: Cell[][] = [
@@ -314,8 +340,8 @@ export function prepareRetentionWorkpaper(cut: RetentionCut) {
     ["Service periods", opening.from, opening.through, current.from, current.through],
     ["Renewals evidenced", renewed.size, "Opening accounts", byAccount.size, "Not site retention"],
     ["Opening sites", opening.rows.length, "Direct", direct, "ID only", remapped, "Unresolved", unresolved, "Traced", { formula: "D4+F4" }],
-    ["Billed net | opening", BigInt(billing.opening.net), "Ledger variance", BigInt(billing.opening.variance), ref(opening.ledger)],
-    ["Billed net | current", BigInt(billing.current.net), "Ledger variance", BigInt(billing.current.variance), ref(current.ledger)],
+    ["Billed net | opening", BigInt(billing.opening.net), "Ledger variance", { formula:"B5-F5" }, ref(opening.ledger), BigInt(opening.ledger.net)],
+    ["Billed net | current", BigInt(billing.current.net), "Ledger variance", { formula:"B6-F6" }, ref(current.ledger), BigInt(current.ledger.net)],
     ["Comparable net", comparable, "Contribution", "Unverified", "Opening same-site net", baseNet,
       "Opening contribution", priorContribution ?? "Unverified"],
     ["Valuation input", "On hold", "Contribution change", knownContribution && priorContribution !== null ?
@@ -324,18 +350,26 @@ export function prepareRetentionWorkpaper(cut: RetentionCut) {
     ["If unclear", "Request dispatch crosswalk, termination dates, invoices and route cost detail for the highest-exposure rows below."],
     ["Decision", valuation],
     ["Coverage", "Source assertions only. Missing is not churn. ID only excludes economics. Recheck after edits and before use."],
-    ["Work", cut.workId, "Input", cut.inputId, "Expires UTC", new Date(expires).toISOString()],
+    ["Work | go to sources", cut.workId, "Input", cut.inputId, "Expires UTC", new Date(expires).toISOString()],
     ["Status", "Account", "Contract", "Opening site", "Opening invoice", "Opening net", "Opening ref", "Current site",
-      "Current invoice", "Current ref", "Mapping ref", "Comparable net", "Route cost", "Renewal ref", "Review note"],
+      "Current invoice", "Current ref", "Mapping ref", "Comparable net", "Route cost", "Renewal ref", "Review note",
+      "Reason / next check", "Prior matched route cost", "ID-only net (excluded)"],
   ];
   const header = rows.length;
   rows.push(...bridge.map(r => r.fields));
   const last = rows.length;
+  const statusRange = "A" + (header+1) + ":A" + last;
+  rows[3]![3] = { formula: 'COUNTIF(' + statusRange + ',"Direct")' };
+  rows[3]![5] = { formula: 'COUNTIF(' + statusRange + ',"ID only")' };
+  rows[3]![7] = { formula: "B4-J4" };
+  rows[4]![1] = { formula: "SUM(F" + (header+1) + ":F" + last + ")" };
+  rows[6]![5] = { formula: 'SUMIF(' + statusRange + ',"Direct",F' + (header+1) + ':F' + last + ')' };
+  if (priorContribution !== null) rows[6]![7] = { formula: "F7-SUM(Q" + (header+1) + ":Q" + last + ")" };
   rows[6]![1] = { formula: "SUM(L" + (header + 1) + ":L" + last + ")" };
   if (knownContribution) rows[6]![3] = { formula: "B7-SUM(M" + (header + 1) + ":M" + last + ")" };
   rows.push([], ["Current bridge", "Records", "Billed net", "Treatment"],
-    ["Direct", direct, comparable, "Same account, contract and site; verify route invoices."],
-    ["ID only", remapped, identityNet, "Not added to comparable net or contribution. Confirm customer and contract."]);
+    ["Direct", { formula:"D4" }, { formula:"B7" }, "Same account, contract and site; verify route invoices."],
+    ["ID only", { formula:"F4" }, { formula:"SUM(R" + (header+1) + ":R" + last + ")" }, "Excluded; confirm customer and contract."]);
   for (const [origin, records] of cohorts) {
     rows.push([origin, records.length, records.reduce((sum, r) => sum + amount(r.net), 0n), "Excluded; inspect service dates and credits below."]);
   }
@@ -347,15 +381,124 @@ export function prepareRetentionWorkpaper(cut: RetentionCut) {
   rows.push([], ["Crosswalk", "Before", "After", "Effective", "Source"]);
   for (const m of mappings) rows.push(["Verify dispatch", m.before, m.after, m.effective, ref(m)]);
   rows.push([], ["Source key", "Document", "Version", "Sheet", "Columns", "Known at", "SHA-256"]);
+  const register = rows.length;
   for (const s of sources) rows.push([s.key, s.documentId, s.versionId, s.sheet, s.columns, s.knownAt, s.sha256]);
   const dependencyDigest = semanticHash(cut);
   rows.push(["Cut SHA-256", dependencyDigest]);
-  const bytes = retentionWorkbook(rows, header, last);
+  const schedule = rows.length + 1;
+  const terms = cut.terms;
+  if (terms) {
+    const [enterprise, debt, cash, fees, contingent] = [terms.enterprise, terms.debt, terms.cash, terms.fees, terms.contingent].map(amount);
+    ensure(enterprise! > 0n && debt! >= 0n && cash! >= 0n && fees! >= 0n && contingent! >= 0n &&
+      enterprise! + cash! >= debt! + contingent!, "RETENTION_TERMS");
+    const input = schedule + 1, scenario = schedule + 3;
+    rows.push(
+      ["Illustration only", "Enterprise value", "Debt assumed", "Surplus cash", "Fees paid", "At-risk cap", "Assumptions source"],
+      ["Proposed terms", enterprise!, debt!, cash!, fees!, contingent!, ref(terms)],
+      ["Equity bridge", "Seller at close", "Sponsor at close", "Later payment", "Sponsor total", "Check: expect 0"],
+    );
+    for (const [index,label] of ["Full fixed", "Reduced fixed", "Deferred: max paid"].entries()) {
+      const n = scenario + index;
+      rows.push([label, {formula:"B"+input+"-C"+input+"+D"+input+(index ? "-F"+input : "")},
+        {formula:"B"+n+"+E"+input}, index === 2 ? {formula:"F"+input} : 0, {formula:"C"+n+"+D"+n},
+        {formula:"E"+n+"-E"+input+"+C"+input+"-D"+input+"-B"+input+(index === 1 ? "+F"+input : "")}]);
+    }
+    rows.push(["Funding basis", "Debt stays; no new financing. Sponsor pays equity and fees.",
+      "Surplus cash stays in target; not a funding source.", "No discounting. No earn-out credit until independently verified."]);
+  }
+  rows.push(["Dispatch handoff", "Filter status for Untraced and Disputed. Start at the top.",
+    "Compare site, service dates and invoice against dispatch logs.",
+    "Log evidence and owner in Review note. Never infer churn from a gap.",
+    "Finance checks credits and costs. Reissue from corrected sources."]);
+  const bytes = retentionWorkbook(rows, header, last, register, terms ? schedule : undefined);
   ensure(Date.now() < expires, "RETENTION_EXPIRED");
   return { bytes, sha256: sha256(bytes), dependencyDigest, expires, executable: false as const,
     accounts: byAccount.size, renewed: renewed.size, direct, remapped, unresolved, billing, question, valuation,
     comparableNet: String(comparable), contribution: knownContribution ? String(contribution) : null,
-    priorContribution: priorContribution?.toString() ?? null };
+    priorContribution: priorContribution?.toString() ?? null, schedule: terms ? schedule : null };
+}
+
+type Paper = ReturnType<typeof prepareRetentionWorkpaper>;
+
+function decisionPage(title: string, sections: [string,string][], source: string) {
+  const pkg = new OfficePackage(createBlankArtifactBytes("docx"));
+  const paragraph = (text: string, size: number, color: string, bold = false) =>
+    '<w:p><w:pPr><w:spacing w:before="100" w:after="100"/></w:pPr><w:r><w:rPr>' +
+    (bold ? "<w:b/>" : "") + '<w:color w:val="' + color + '"/><w:sz w:val="' + size +
+    '"/></w:rPr><w:t>' + xmlEscape(text) + '</w:t></w:r></w:p>';
+  const body = paragraph("DEAL TEAM   /   PRIVATE DRAFT   /   NOT FOR DISTRIBUTION", 18, "126B6D", true) +
+    paragraph(title, 36, "123450", true) +
+    sections.map(([heading,detail]) => paragraph(heading,23,"126B6D",true) + paragraph(detail,22,"152F45")).join("") +
+    paragraph(source,17,"425C70");
+  const xml = pkg.text(pkg.mainPart).replace(/<w:body>.*?<w:sectPr/, "<w:body>" + body + "<w:sectPr");
+  ensure(xml.includes(xmlEscape(title)), "RETENTION_PAGE");
+  return pkg.patch(new Map([[pkg.mainPart, Buffer.from(xml)]]),[pkg.mainPart]);
+}
+
+function committeeSlide(rows: string[], footer: string) {
+  const pkg = new OfficePackage(createBlankArtifactBytes("pptx"));
+  const part = "ppt/slides/slide1.xml";
+  const box = (text: string, i: number, y: number, height: number, size: number, color: string) =>
+    '<p:sp><p:nvSpPr><p:cNvPr id="' + (i+2) + '" name="Decision ' + i + '"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>' +
+    '<p:spPr><a:xfrm><a:off x="500000" y="' + y + '"/><a:ext cx="11100000" cy="' + height + '"/></a:xfrm>' +
+    '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>' +
+    '<p:txBody><a:bodyPr wrap="square" anchor="ctr"/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="' + size +
+    '" b="' + (i <= 1 ? 1 : 0) + '"><a:solidFill><a:srgbClr val="' + color + '"/></a:solidFill>' +
+    '<a:latin typeface="Liberation Sans"/></a:rPr><a:t>' + xmlEscape(text) + '</a:t></a:r></a:p></p:txBody></p:sp>';
+  const shapes = box("INVESTMENT COMMITTEE    /    PRIVATE    /    DECISION REQUEST",0,160000,400000,1450,"116662") +
+    rows.map((row,i) => box(row,i+1,610000 + i*1280000,1240000,i ? 2050 : 2850,i===2 ? "116662" : "153654")).join("") +
+    box(footer,6,5890000,810000,1280,"425C70");
+  const slide = pkg.text(part).replace("</p:spTree>", shapes + "</p:spTree>");
+  return pkg.patch(new Map([[part,Buffer.from(slide)]]),[part]);
+}
+
+export function retentionDelivery(cut: RetentionCut, paper: Paper, medium: string) {
+  if (medium === "workbook") return { title:"Site retention review.xlsx",bytes:paper.bytes,sha256:paper.sha256 };
+  const period = cut.current.from + " to " + cut.current.through;
+  const unit = new Intl.NumberFormat("en-US", { style:"currency", currency:cut.currency, currencyDisplay:"code" });
+  const scale = 10 ** (unit.resolvedOptions().maximumFractionDigits ?? 2);
+  const money = (n: string) => unit.format(Number(n) / scale);
+  const coverage = paper.renewed + "/" + paper.accounts + " accounts renewed. Of " + cut.opening.rows.length +
+    " opening sites, " + paper.direct + " match directly, " + paper.remapped + " by ID only and " + paper.unresolved + " remain unresolved.";
+  const economics = paper.contribution !== null && paper.priorContribution !== null
+    ? "Matched contribution: " + money(paper.priorContribution) + " to " + money(paper.contribution) + ". Excludes ID-only sites."
+    : "Matched contribution cannot be compared. Obtain full route costs in both periods.";
+  const terms = cut.terms;
+  const termsText = terms ? "Illustrative EV: " + money(terms.enterprise) + ". Reduced fixed EV: " +
+    money(String(BigInt(terms.enterprise)-BigInt(terms.contingent))) + ". Deferred alternative puts up to " +
+    money(terms.contingent) + " at risk. These are proposed terms, not an appraisal."
+    : "No authorized price assumptions. Defer a bid pending proposed terms.";
+  const source = "Retention | " + period + " vs " + cut.opening.from + " to " + cut.opening.through +
+    " | A3:J8" + (paper.schedule ? ", A" + paper.schedule + ":G" + (paper.schedule+5) : "") +
+    " | Cut " + paper.dependencyDigest;
+  let bytes: Buffer;
+  if (medium === "deck") {
+    bytes = committeeSlide(["Defer the bid until site economics are verified",coverage,economics,
+      paper.valuation], source);
+  } else if (medium === "memo") {
+    bytes = decisionPage("Do not underwrite parent renewals as site revenue", [
+      ["Recommendation", paper.valuation + " " + termsText],
+      ["What challenges the thesis", coverage + " " + economics + " Total billing moved from " +
+        money(paper.billing.opening.net) + " to " + money(paper.billing.current.net) + ". Test removal rights before assuming contracted volume."],
+      ["Downside and alternative", "A buyer could inherit route costs without minimum spend. Observe another billing cycle or walk if the seller cannot verify service. For deferred consideration, freeze cohort and cost allocation at signing, exclude acquisitions, require independent dispute review and test liquidity at maximum payout."],
+      ["IC decision", "Will we defer the bid until finance ties invoices to both ledgers and dispatch confirms the disputed cohort? " + paper.question],
+    ], source);
+  } else if (medium === "meeting") {
+    bytes = decisionPage("Management meeting | separate churn from migration", [
+      ["Open with the contradiction",coverage + " " + paper.question],
+      ["Test the contract", "Can a central buyer remove a location without cancelling? Show the signed minimum-volume clause and one removal notice."],
+      ["Test margin", economics + " Which routes lost density? Reconcile one full-period matched invoice to labor, travel and credits."],
+      ["If the answer is anecdotal", "Ask dispatch for the dated ID mapping and service log for the first disputed site, plus a direct match as a control. Have finance trace both to credit notes and the ledger before returning to price."],
+    ],source);
+  } else {
+    ensure(medium === "seller","INVALID_RETENTION_REQUEST");
+    bytes = decisionPage("Draft to the seller’s finance director", [
+      ["Subject: Site service reconciliation | " + period,"Please help us distinguish changes in dispatch identifiers from changes in service. Gaps in the current extract do not establish cancellations."],
+      ["Request","For " + period + ", please provide a dated old-to-new site register, service dates, any signed removal notices and the related invoice and credit references. Please separate acquired locations."],
+      ["Next step","Please confirm the finance and dispatch contacts for a joint reconciliation before our next diligence meeting. Use the agreed data room and omit personal details."],
+    ],"Internal review only. Confirm recipient, prior correspondence, channel and permission before sending. No transmission authorized.");
+  }
+  return {title:"Retention " + medium + (medium === "deck" ? ".pptx" : ".docx"), bytes, sha256:sha256(bytes)};
 }
 
 // The owner must independently reread and authorize the cut and destination.
