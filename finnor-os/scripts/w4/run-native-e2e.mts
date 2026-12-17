@@ -372,7 +372,8 @@ try {
   if (frontendOrigin) {
     const { prepareMountedFrontend } = await import("../postz-w2/mounted-fixture.mjs");
     const identity = auth.additionalIdentities.find(a => a.actor === observer);
-    assert(identity);
+    const buyerIdentity = auth.additionalIdentities.find(a => a.actor === buyer);
+    assert(identity && buyerIdentity);
     const frontend = await prepareMountedFrontend({ repo, frontendOrigin, service: auth, evidence: output,
       privateDirectory: join(output, "private-diagnostics"), startupWallMs: 900000 });
     try {
@@ -385,17 +386,22 @@ try {
           "e2e/centropy-invitation-draft.spec.ts", "--project=desktop-chromium", "--workers=1", "--retries=0", "--reporter=line"],
         { cwd: repo, stdio: "inherit", env: { PATH: process.env.PATH, HOME: process.env.HOME,
           CENTROPY_DISPOSABLE_E2E: "1", PLAYWRIGHT_BASE_URL: frontendOrigin, PLAYWRIGHT_OUTPUT_DIR: join(output, "editor"),
-          CENTROPY_W4_WORK_ID: work.workId, TEST_PARTICIPANT_EMAIL: identity.email, TEST_PARTICIPANT_PASSWORD: identity.password } });
+          CENTROPY_W4_WORK_ID: work.workId, TEST_PARTICIPANT_EMAIL: identity.email, TEST_PARTICIPANT_PASSWORD: identity.password,
+          TEST_W4_BUYER_EMAIL: buyerIdentity.email, TEST_W4_BUYER_PASSWORD: buyerIdentity.password } });
         child.once("error", reject); child.once("exit", resolve);
       });
       const browser = traffic.slice(browserStart) as { path?: string; status?: number }[];
       const statuses = (operation: string) => browser.filter(r => r.path === "/api/demand-to-business/" + operation).map(r => r.status);
-      assert.deepEqual(statuses("report"), [400]);
+      const refundRequestedMinor = (await journey.read()).request.projection.accounting.refundRequestedMinor;
+      assert.equal(refundRequestedMinor, "1", "W4_BUYER_EDITOR_MUST_RECORD_ONE_REFUND_LIABILITY");
+      assert.equal(statuses("report").length, 2);
+      assert.equal(statuses("report")[0], 400);
+      assert(statuses("report")[1]! >= 200 && statuses("report")[1]! < 300);
       assert.deepEqual(statuses("consent"), [200]);
-      assert.equal(await reports(), before);
+      assert.equal(await reports(), before + 1);
       assert.equal(recipient.requests.length, requests);
       await artifact("invitation-editor.json", { status: exit === 0 ? "PASS" : "FAIL", report: statuses("report"),
-        consent: statuses("consent"), progress: statuses("protocol-progress"), additionalReports: 0, additionalRecipientRequests: 0 });
+        consent: statuses("consent"), progress: statuses("protocol-progress"), additionalReports: 1, refundRequestedMinor, additionalRecipientRequests: 0 });
       assert.equal(exit, 0, "W4_INVITATION_EDITOR_REGRESSION");
     } finally { await frontend.stop(); }
     checkBound();

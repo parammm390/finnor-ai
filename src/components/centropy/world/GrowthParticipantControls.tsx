@@ -86,6 +86,9 @@ export function GrowthParticipantControls({ protocol, progress, busy, mutate, ev
   }
   const submit = () => mutate(async current => {
     const at = new Date().toISOString(), nonce = crypto.randomUUID()
+    const clearSubmittedDraft = () => {
+      if (current()) setDraft(value => value === draft ? initial : value)
+    }
     const common = () => {
       if (!offer || !disclosure.buyerId) throw Error("Exact original buyer and offer required")
       return { scope: disclosure.scope, buyerId: disclosure.buyerId, offerId: offer.id, termsDigest: offer.termsDigest, at }
@@ -95,6 +98,7 @@ export function GrowthParticipantControls({ protocol, progress, busy, mutate, ev
       case "invoice":
         await writeEvidence("INVOICE", { buyerId: disclosure.buyerId, offerId: offer!.id,
           termsDigest: offer!.termsDigest, amount: money(draft.amount) }, at, nonce, current)
+        clearSubmittedDraft()
         return
       case "response":
         event = { ...common(), kind: "RESPONSE", response: draft.response, quantity: quantity() }; break
@@ -137,6 +141,7 @@ export function GrowthParticipantControls({ protocol, progress, busy, mutate, ev
     if (!current()) throw Error("Private context changed")
     await centropyPost("demand-to-business/report", { protocolId: protocol.id,
       idempotencyKey: "w4-ui-event:" + nonce, event })
+    clearSubmittedDraft()
   })
   return <form onSubmit={event => { event.preventDefault(); if (!unavailable) void submit() }}
     aria-label="Record exact business evidence" aria-busy={busy}>
