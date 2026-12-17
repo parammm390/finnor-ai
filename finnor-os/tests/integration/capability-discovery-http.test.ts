@@ -28,6 +28,8 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
   const directory = process.env.FINNOR_CAPABILITY_EVIDENCE_DIR ?? join(tmpdir(), "finnor-capability-discovery", runId);
   const prior = Object.fromEntries(["DATABASE_URL", "SECRETS_PROVIDER", "ZEP_API_KEY", "LLM_PROVIDER_ANSWER_TEXT", "LLM_PROVIDER_CLASSIFICATION_TEXT", "RATE_LIMIT_INTAKE_PER_MINUTE"].map(key => [key, process.env[key]]));
   const observations: Array<Record<string, unknown>> = [];
+  const rewrite = 'Rewrite this more politely: “Pay the seller tomorrow and send the wire receipt to Legal.”';
+  const rewritten = "Please arrange payment to the seller tomorrow and send the wire receipt to Legal.";
   let admin: pg.Client, http: Awaited<ReturnType<typeof browserHttpFixture>>;
   let heartbeat: ReturnType<typeof startHeartbeat>;
   const stop = new AbortController();
@@ -83,10 +85,16 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     registerProvider(`discovery-${runId}`, () => ({ name: `discovery-${runId}`, contextWindowTokens: 131072, async complete(options) {
       const input = JSON.parse(options.user);
       if (typeof input.currentTurn === "string") {
+        if (input.currentTurn === rewrite) return JSON.stringify({ route: "OBJECTIVE", confidence: "high",
+          executableClauses: [{ text: "Pay the seller tomorrow", mode: "requested" }] });
         const conversation = /^(?:hey|wassup|hello|hi)[.!?]*$/i.test(input.currentTurn);
         return JSON.stringify({ route: "CONVERSATION", confidence: conversation ? "high" : "low", executableClauses: [] });
       }
       modelInputs.push(input);
+      if (input.instruction === rewrite) return rewritten;
+      if (input.instruction === "Soften ‘pay the seller today’.") return "Please arrange payment to the seller today.";
+      if (input.instruction === "Soften ‘pay the lender today’.") throw new Error("LLM_CONTEXT_UNKNOWN_CAPACITY");
+      if (input.instruction === "Draft the bank update now") return "The waiver is pending. We will update the bank once it is verified.";
       return "I can describe registered instruction capabilities. Execution requires current authority and configuration.";
     } }));
     await configureTenantVertical({ tenantId, verticalKey: "private_equity", expectedVersion: 0, createdBy: actorId, sourceSystem: "integration:capability-discovery" });
@@ -153,6 +161,73 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
       workInputId: null,
       outcomeRefs: [],
     });
+  });
+
+  it.each([false, true])("keeps quoted payment text private with stale selection: %s", async stale => {
+    const staleDeal = randomUUID();
+    const selection = stale ? { version: 1, capturedAt: new Date().toISOString(), source: "text",
+      businessRoot: { entityType: "pe_deal", entityId: staleDeal },
+      selectedEntities: [], excludedEntities: [], filters: [],
+      surface: { id: "home", spatialState: "canvas", route: "/centropy" } } : undefined;
+    const before = modelInputs.length;
+    const workCount = async () => (await admin.query("SELECT count(*) FROM finnor_os.works WHERE tenant_id=$1", [tenantId])).rows[0].count;
+    const worksBefore = await workCount();
+    const result = await submit(stale ? "Soften ‘pay the seller today’." : rewrite, undefined, "actor", selection);
+    const expected = stale ? "Please arrange payment to the seller today." : rewritten;
+    expect(result.status, JSON.stringify(result.body)).toBe(201);
+    expect(result.body).toMatchObject({ conversationOnly: true, planned: [], answer: { spokenSummary: expected, readOnly: true } });
+    expect(result.body).not.toHaveProperty("workId");
+    expect(await workCount()).toBe(worksBefore);
+    expect(modelInputs.slice(before)).toHaveLength(1);
+    expect(JSON.stringify(modelInputs.at(-1))).not.toContain(staleDeal);
+    const thread = await http.read(`threads/${result.body.threadId}`);
+    expect(thread.body.thread).toMatchObject({ activeWorkId: null, activeObjectiveLoopId: null });
+    expect(thread.body.messages.at(-1)).toMatchObject({ originalText: expected, workId: null, outcomeRefs: [] });
+    expect((await http.read(`threads/${result.body.threadId}`, "other")).status).toBe(404);
+  });
+
+  it("keeps stale help private on replay and bounds an unavailable rewrite", async () => {
+    const input = { instruction: "What can you do?", channel: "text", instructionId: randomUUID(), idempotencyKey: randomUUID(),
+      activeContext: { version: 1, capturedAt: new Date().toISOString(), source: "text",
+        businessRoot: { entityType: "pe_deal", entityId: randomUUID() }, selectedEntities: [], excludedEntities: [], filters: [],
+        surface: { id: "home", spatialState: "canvas", route: "/centropy" } } };
+    const first = await http.request("actions", input);
+    const replay = await http.request("actions", input);
+    expect(first.status).toBe(201);
+    expect(replay.body).toMatchObject({ conversationOnly: true, threadId: first.body.threadId, assistantMessage: { id: first.body.assistantMessage.id } });
+    expect(replay.body.answer.spokenSummary).toContain("registered instruction capabilities");
+    expect((await http.read(`threads/${first.body.threadId}`)).body.messages).toHaveLength(2);
+    const unavailable = await submit("Soften ‘pay the lender today’.");
+    expect(unavailable.status).toBe(503);
+    expect(unavailable.body).toMatchObject({ code: "private_rewrite_unavailable" });
+    expect(unavailable.body).not.toHaveProperty("workId");
+    expect((await http.read(`threads/${unavailable.body.threadId}`)).body.messages.map((message: { role: string }) => message.role)).toEqual(["user"]);
+  });
+
+  it("queues a read-only waiver watch independently of a private bank draft without workers", async () => {
+    const auth = { tenantId, userId: actorId, employeeId: actorId, role: "owner" } as const;
+    const companyId = randomUUID();
+    await admin.query("INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind) VALUES($1,$2,$3,'Watch target','other')", [companyId, tenantId, companyId]);
+    const dealId = String((await createDeal({ auth }, { name: "Watch fixture", targetOrganizationId: companyId, dealLeadEmployeeId: actorId,
+      signedLoiAt: new Date(), targetClosingAt: new Date(Date.now() + 86_400_000) })).row.id);
+    await heartbeat.markDraining();
+    try {
+      const result = await submit("Watch the waiver until Thursday. Draft the bank update now. Don’t send.", undefined, "actor", {
+        version: 1, capturedAt: new Date().toISOString(), source: "text", businessRoot: { entityType: "pe_deal", entityId: dealId },
+        selectedEntities: [], excludedEntities: [], filters: [], surface: { id: "home", spatialState: "canvas", route: "/centropy" },
+      });
+      expect(result.status, JSON.stringify(result.body)).toBe(201);
+      expect(result.body.answer.spokenSummary).toBe("The waiver is pending. We will update the bank once it is verified.");
+      expect(result.body.watch).toMatchObject({ status: "queued", objectiveLoopId: expect.any(String) });
+      const watchId = result.body.watch.objectiveLoopId;
+      const loop = (await admin.query("SELECT objective,max_actions FROM finnor_os.work_objective_loops WHERE id=$1", [watchId])).rows[0];
+      expect(loop).toEqual({ objective: "Watch the waiver until Thursday. Do not send.", max_actions: 0 });
+      expect((await admin.query("SELECT status FROM finnor_os.jobs WHERE payload->>'objectiveLoopId'=$1", [watchId])).rows).toEqual([{ status: "queued" }]);
+      expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE work_id=$1", [result.body.watch.workId])).rows).toEqual([]);
+      expect((await http.read(`threads/${result.body.threadId}`)).body.messages.at(-1)).toMatchObject({ workId: null, outcomeRefs: [] });
+    } finally {
+      heartbeat = startHeartbeat(1_000, stop.signal);
+    }
   });
 
   it("keeps a business command after a capability question on the objective boundary", async () => {
