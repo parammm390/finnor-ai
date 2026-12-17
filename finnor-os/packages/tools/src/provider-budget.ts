@@ -57,38 +57,50 @@ type ReservationDecision = { result: BudgetReservation; fact: Parameters<typeof 
  * surrounding transaction publishes positive receipt facts only after commit. */
 async function reserveOnClient(client: ReturnType<typeof transactionClient>,
   { provider, metric, cap, amount, date, key, markerKey, windowStartedAt }: ReturnType<typeof prepareReservation>,
+  allowPartial = true,
 ): Promise<ReservationDecision> {
   // A transaction-scoped lock avoids two reservations both reading the same prior
   // count. hashtextextended keeps the key stable without exposing tenant data.
-  await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [key]);
-  const priorRows = await client.query<{ bucket_key: string; count: number }>(
-    "SELECT bucket_key,count FROM api_rate_limits WHERE bucket_key=ANY($1::text[]) AND window_started_at=$2 FOR UPDATE",
-    [markerKey ? [key, markerKey] : [key], windowStartedAt],
-  );
-  const existing = priorRows.rows.find(row => row.bucket_key === key);
-  const marker = priorRows.rows.find(row => row.bucket_key === markerKey);
-  const prior = existing?.count ?? 0;
-  if (marker) {
-    const granted = marker.count;
-    if (!existing || prior < granted) throw new Error("Inconsistent provider reservation ledger");
-    return { result: { allowed: granted === amount, requested: amount, granted, used: prior, cap, date },
-      fact: { kind: "reservation_replay", provider, metric, date, requested: amount, granted } };
-  }
-  const granted = Math.max(0, Math.min(amount, cap - prior));
-  const used = prior + granted;
-  // Keep the aggregate and any replay marker in the caller's transaction.
-  // An unexpected insert conflict must abort, never overwrite another grant.
-  await client.query(`
-    WITH changed AS (
-      UPDATE api_rate_limits SET count=$3
-       WHERE bucket_key=$1 AND window_started_at=$2 RETURNING bucket_key
-    )
-    INSERT INTO api_rate_limits (bucket_key,window_started_at,count)
-    SELECT $1,$2,$3 WHERE NOT EXISTS (SELECT 1 FROM changed)
-    UNION ALL SELECT $4::text,$2,$5::int WHERE $4::text IS NOT NULL`,
-  [key, windowStartedAt, used, markerKey, granted]);
+  await client.query({ name: "provider-budget-lock-v1", text: "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", values: [key] });
+  // Use a fresh snapshot after the advisory lock. The aggregate and replay
+  // marker change together. A zero marker is final, including after a refund.
+  const { rows: [decision] } = await client.query<{
+    prior: number | null; marker: number | null; granted: number;
+  }>({
+    name: "provider-budget-decision-v2", text: `
+      WITH locked AS MATERIALIZED (
+        SELECT bucket_key,count FROM api_rate_limits
+         WHERE bucket_key IN ($1,$3) AND window_started_at=$2 FOR UPDATE
+      ), balance AS (
+        SELECT max(count) FILTER (WHERE bucket_key=$1) AS prior,
+               max(count) FILTER (WHERE bucket_key=$3) AS marker
+        FROM locked
+      ), room AS (
+        SELECT *,greatest(0,$4::int-coalesce(prior,0)) AS remaining FROM balance
+      ), decision AS MATERIALIZED (
+        SELECT prior,marker,coalesce(marker,
+          CASE WHEN NOT $6::boolean AND remaining<$5::bigint THEN 0
+               ELSE least(remaining,$5::bigint)::int END) AS granted
+        FROM room
+      ), changed AS (
+        UPDATE api_rate_limits b SET count=d.prior+d.granted FROM decision d
+         WHERE b.bucket_key=$1 AND b.window_started_at=$2 AND d.marker IS NULL
+           AND d.prior IS NOT NULL AND d.granted>0
+      ), added AS (
+        INSERT INTO api_rate_limits(bucket_key,window_started_at,count)
+        SELECT $1,$2,granted FROM decision WHERE marker IS NULL AND prior IS NULL
+        UNION ALL
+        SELECT $3,$2,granted FROM decision WHERE $3 IS NOT NULL AND marker IS NULL
+      )
+      SELECT prior,marker,granted FROM decision`,
+    values: [key, windowStartedAt, markerKey, cap, amount, allowPartial],
+  });
+  if (!decision) throw new Error("Missing provider reservation decision");
+  const { prior, marker, granted } = decision;
+  if (marker !== null && (prior === null || prior < marker)) throw new Error("Inconsistent provider reservation ledger");
+  const used = (prior ?? 0) + (marker === null ? granted : 0);
   return { result: { allowed: granted === amount, requested: amount, granted, used, cap, date },
-    fact: { kind: "reserve", provider, metric, date, requested: amount, granted } };
+    fact: { kind: marker === null ? "reserve" : "reservation_replay", provider, metric, date, requested: amount, granted } };
 }
 
 /** Exactly one operational submission, on the already-fenced dispatch transaction.
@@ -113,13 +125,14 @@ export async function reserveBudget(
   bucketDate?: string | Date,
   reservationKey?: string,
 ): Promise<BudgetReservation> {
-  const request = prepareReservation(tenantId, provider, metric, cap, amount, bucketDate, reservationKey);
+  return commitReservation(prepareReservation(tenantId, provider, metric, cap, amount, bucketDate, reservationKey), true);
+}
+
+async function commitReservation(request: ReturnType<typeof prepareReservation>, allowPartial: boolean): Promise<BudgetReservation> {
   const client = await getPool().connect();
   try {
-    await client.query("BEGIN");
-    await client.query("SET LOCAL search_path = finnor_os, public");
-    await client.query("SET LOCAL statement_timeout = 10000");
-    const { result, fact } = await reserveOnClient(client, request);
+    await client.query("BEGIN; SET LOCAL search_path = finnor_os, public; SET LOCAL statement_timeout = 10000");
+    const { result, fact } = await reserveOnClient(client, request, allowPartial);
     await client.query("COMMIT");
     recordProviderBudget(fact);
     return result;
@@ -145,10 +158,8 @@ export async function releaseBudget(
     tenantId, provider, metric, 0, amount, bucketDate, reservationKey);
   const client = await getPool().connect();
   try {
-    await client.query("BEGIN");
-    await client.query("SET LOCAL search_path = finnor_os, public");
-    await client.query("SET LOCAL statement_timeout = 10000");
-    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [key]);
+    await client.query("BEGIN; SET LOCAL search_path = finnor_os, public; SET LOCAL statement_timeout = 10000");
+    await client.query({ name: "provider-budget-lock-v1", text: "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", values: [key] });
     const aggregate = await client.query<{ count: number }>(
       "SELECT count FROM api_rate_limits WHERE bucket_key=$1 AND window_started_at=$2 FOR UPDATE",
       [key, windowStartedAt]);
@@ -195,7 +206,7 @@ export async function releaseBudget(
  *  proceed with the real provider call. metric distinguishes e.g. "sms" vs "call" vs
  *  "spend_usd" caps on the same provider. */
 export async function claimBudget(tenantId: string, provider: string, metric: string, cap: number, amount = 1): Promise<BudgetCheck> {
-  const reservation = await reserveBudget(tenantId, provider, metric, cap, amount);
+  const reservation = await commitReservation(prepareReservation(tenantId, provider, metric, cap, amount), false);
   return { allowed: reservation.allowed, used: reservation.used, cap: reservation.cap };
 }
 
