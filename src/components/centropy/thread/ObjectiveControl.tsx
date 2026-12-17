@@ -2,10 +2,10 @@
 
 import { useState } from "react"
 import { Pause, Play, RotateCcw } from "lucide-react"
-import { centropyPost } from "@/components/centropy/lib/api"
+import { centropyGet, centropyPost } from "@/components/centropy/lib/api"
 import type { WorkAggregateView } from "../product/contracts"
 import { userMessage } from "../lib/user-message"
-import { objectiveReasonForDisplay } from "../canvas/investigation-progress"
+import { assignmentBlock, objectiveReasonForDisplay } from "../canvas/investigation-progress"
 
 export function ObjectiveControl({ workId, source, compact = false, redirecting, onRedirectToggle, onChanged }: {
   workId: string
@@ -17,6 +17,10 @@ export function ObjectiveControl({ workId, source, compact = false, redirecting,
 }) {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+
+  // Canvas polling temporarily replaces controls with a loading indicator.
+  // Keep the review tied to this Work and step across those reads.
+  const verifierSetup = useVerifierSetup(source.data?.objectiveSteps.at(-1)?.id)
 
   async function control(command: "interrupt" | "continue") {
     if (busy) return
@@ -41,11 +45,15 @@ export function ObjectiveControl({ workId, source, compact = false, redirecting,
   const blocked = objective.state === "blocked" || objective.state === "failed"
   const workTerminal = workStatus === "completed" || workStatus === "failed" || workStatus === "cancelled"
   const needsWorkRecovery = workStatus === "failed" || workStatus === "recovery"
-  const reason = objectiveReasonForDisplay(objective.reason, work.objectiveSteps.at(-1)?.failure)
+  const step = work.objectiveSteps.at(-1)
+  const reason = objectiveReasonForDisplay(objective.reason, step?.failure, step?.observation)
   return <section className="ct-objective" aria-label="Durable Objective controls">
     <div className="ct-objective__top"><span>{compact ? "WORK" : `OBJECTIVE · REVISION ${objective.revision}`}</span><strong>{objective.state.replaceAll("_", " ")}</strong></div>
     {!compact ? <p>{objective.objective}</p> : null}
     {reason ? <small>{reason}</small> : null}
+    {workStatus === "blocked" && objective.state === "blocked" && work.read?.complete === true &&
+      assignmentBlock(objective.reason, step?.observation)?.canReviewVerifier ?
+      verifierSetup : null}
     {workTerminal && !terminal && !blocked ? <p className="ct-objective__mismatch" role="status">Work is {workStatus}, while this Objective still reports {objective.state}. These are separate persisted states; inspect Work and recovery before proceeding.</p> : null}
     {needsWorkRecovery ? <p className="ct-objective__mismatch" role="status">Recover this Work through its recorded retry control before continuing the Objective.</p> : null}
     {!terminal && !needsWorkRecovery ? <div className="ct-objective__actions">
@@ -54,4 +62,45 @@ export function ObjectiveControl({ workId, source, compact = false, redirecting,
     </div> : null}
     {error ? <p className="ct-objective__error" role="alert">{error}</p> : null}
   </section>
+}
+
+function useVerifierSetup(stepId: string | undefined) {
+  type Phase = "idle" | "reading" | "review" | "saving" | "ready" | "configured"
+  const [state, setState] = useState<{ stepId?: string; phase: Phase; error?: string }>({ phase: "idle" })
+  const { phase, error } = state.stepId === stepId ? state : { phase: "idle" }
+  function setPhase(next: Phase, message?: string) {
+    setState({ stepId, phase: next, error: message })
+  }
+  async function review(create: boolean) {
+    setPhase(create ? "saving" : "reading")
+    try {
+      const { data } = await centropyGet<{ data: { configurationState: string; page: { totalCount: number } } }>("workforce/profiles")
+      if (data.configurationState !== "unconfigured" || data.page.totalCount !== 0) {
+        setPhase("configured")
+        return
+      }
+      if (!create) { setPhase("review"); return }
+      const result = await centropyPost<{ profile: { status: string }; revision: { status: string; capabilityGrants: { kind: string; capability: string }[] } }>("workforce/profiles", {
+        key: "objective-verifier", name: "Objective verifier",
+        capabilityGrants: [{ kind: "check", capability: "check:objective_success" }],
+      })
+      const grants = result.revision.capabilityGrants
+      if (result.profile.status !== "enabled" || result.revision.status !== "active" || grants.length !== 1 ||
+        grants[0].kind !== "check" || grants[0].capability !== "check:objective_success") throw new Error("Unexpected profile")
+      setPhase("ready")
+    } catch {
+      setPhase("idle", create ? "Couldn’t confirm setup. Check specialist access and your configuration permissions." : "Couldn’t read current specialist access.")
+    }
+  }
+  if (phase === "ready") return <p role="status">Completion checks are enabled. Select Continue to resume this Work.</p>
+  if (phase === "configured") return <p role="status">Profiles already exist. Review specialist access for completion checks before continuing.</p>
+  if (phase === "reading" || phase === "saving") return <p role="status">{phase === "reading" ? "Checking profiles…" : "Saving verifier…"}</p>
+  return <div className="ct-objective__actions">
+    {phase === "review" ? <>
+      <p>Enable a verifier for the whole workspace? It can check whether an objective is complete. It gets no action or query permissions. Work stays paused until you continue.</p>
+      <button type="button" onClick={() => void review(true)}>Enable completion checks</button>
+      <button type="button" onClick={() => setPhase("idle")}>Cancel</button>
+    </> : <button type="button" onClick={() => void review(false)}>Review verifier setup</button>}
+    {error ? <p role="alert">{error}</p> : null}
+  </div>
 }

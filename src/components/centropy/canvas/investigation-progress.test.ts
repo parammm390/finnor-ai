@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { InstructionEvent } from "../product/instruction-event-model"
-import { canReadCanvas, completedInstructionForWork, failedModelReply, investigationProgress, objectiveReasonForDisplay, watchAdmission } from "./investigation-progress"
+import { assignmentBlock, canReadCanvas, completedInstructionForWork, failedModelReply, investigationProgress, objectiveReasonForDisplay, watchAdmission } from "./investigation-progress"
 import { readAnswerResult } from "./answer-result"
 import { inFlightAtomicStopId, readExecution } from "../thread/ExecutionObject"
 
@@ -75,8 +75,24 @@ describe("Investigation Canvas progress", () => {
     expect(readAnswerResult(saved)).toBeNull()
   })
 
+  it("separates missing verification profiles from denied grants, limits and provider failures", () => {
+    const reason = "No enabled AgentProfileRevision is eligible for check:objective_success."
+    const observation = { workforceStatus: "unassigned", capability: "check", ineligibility: {} }
+    expect(assignmentBlock(reason, observation)?.canReviewVerifier).toBe(true)
+    expect(assignmentBlock(reason, { ...observation, capability: "query:closing_readiness" })?.canReviewVerifier).toBe(false)
+    expect(assignmentBlock(reason, { ...observation, workforceStatus: "human_required" })).toBeNull()
+    expect(assignmentBlock(reason, { ...observation, ineligibility: { bad: "missing" } })).toBeNull()
+    for (const [code, detail] of [["CAPABILITY_NOT_GRANTED", "permission"], ["MODEL_ROUTE_UNAVAILABLE", "model route"],
+      ["REPEATED_WORKER_FAILURE", "failed repeatedly"], ["AUTONOMY_BUDGET_EXHAUSTED", "work limit"], ["POLICY_PROHIBITED", "policy"]]) {
+      const record = { ...observation, ineligibility: { unrelated: ["CAPABILITY_NOT_GRANTED"], privateId: [code] } }
+      expect(assignmentBlock(reason, record)?.canReviewVerifier).toBe(false)
+      expect(objectiveReasonForDisplay(reason, null, record)).toContain(detail)
+      expect(objectiveReasonForDisplay(reason, null, record)).not.toContain("privateId")
+    }
+  })
+
   it("explains a workforce blocker without exposing internal profile configuration", () => {
-    const detail = "No available AI worker can take the next step. Ask your workspace admin to check worker availability and limits."
+    const detail = "The step could not be assigned. Open the Work to review its specialist permissions and limits."
     expect(objectiveReasonForDisplay(null, { code: "WORKFORCE_ASSIGNMENT_UNAVAILABLE" })).toBe(detail)
     expect(objectiveReasonForDisplay("No configured, enabled AgentProfileRevision is eligible for the selected PlanNode.")).toBe(detail)
     expect(investigationProgress({ ...idle, workStatus: "blocked", blockedReason:

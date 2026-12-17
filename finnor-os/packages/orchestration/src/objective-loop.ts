@@ -147,6 +147,7 @@ import {
   privateEquityWorldObjectiveSuccessCondition,
 } from "./objective-success";
 import {
+  capabilityForPlanNode,
   claimWorkforceAssignment,
   completePriorWaitingAssignments,
   enqueueAssignmentRecovery,
@@ -3733,7 +3734,7 @@ export class ObjectiveLoopRuntime {
             phase: requested.status === "human_required" ? "observing" : "finished",
             executionState: requested.status === "human_required" ? "waiting" : "failed",
             iterationOutcome: requested.status === "human_required" ? "waiting" : "blocked",
-            observation: { workforceStatus: requested.status, ineligibility: requested.ineligibility },
+            observation: { workforceStatus: requested.status, capability: capabilityForPlanNode(item.unit.node), ineligibility: requested.ineligibility },
             failure: requested.status === "human_required" ? null : { code: "WORKFORCE_ASSIGNMENT_UNAVAILABLE", reason: requested.reason },
             decisionReason: requested.reason,
             completedAt: requested.status === "human_required" ? null : new Date(),
@@ -3846,7 +3847,7 @@ export class ObjectiveLoopRuntime {
             ? "An authenticated human must act through the existing human-only boundary."
             : "Configure or restore an eligible governed AI worker, then explicitly continue this Work.",
           decision,
-          observation: { workforceStatus: requested.status, capability: planNode.kind === "action" ? planNode.actionType : planNode.kind, ineligibility: requested.ineligibility },
+          observation: { workforceStatus: requested.status, capability: capabilityForPlanNode(planNode), ineligibility: requested.ineligibility },
           progressMade: false,
         })).outcome;
       }
