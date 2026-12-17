@@ -6,7 +6,10 @@ import { canReadEmployeeWork, readableEmployeeWorkIds, withTenantTransaction } f
 import type { EconomicRef } from '../../shared-types/src/economic-attribution';
 import type { FieldTestReconciliationResult } from '../../shared-types/src/field-test-attribution';
 import { economicHash } from '../../epistemic-runtime/src/economic-attribution';
-import { parseFieldTestIntendedAction, parseFieldTestMandate } from '../../epistemic-runtime/src/field-test-attribution';
+import { parseFieldTestAccountingLine, parseFieldTestIntendedAction, parseFieldTestMandate } from '../../epistemic-runtime/src/field-test-attribution';
+import { priceLeakagePostingClaim } from '../../epistemic-runtime/src/price-leakage';
+import { readStandingSettlement } from '../../db/standing-settlement';
+import { discoverEconomicOwnerReference } from '../../governed-execution/src/owner-transport';
 import { programmeRoles, programmePlan, programmeEndorsements, programmeSources, programmeIntent, programmeFundingClaims, closeKey,
   validProgramme, bankClose, financeClose, armTreasuryClose, sourceRef, comparisonClose, controlTrace, controlPoint, controlTraceAtClosedCut, controlTraceKey, exactUsdMinor, evaluateCash, economicHeadroom, compareRealized, fail,
   type ProgrammeRole } from '../../epistemic-runtime/src/field-programme';
@@ -14,10 +17,11 @@ import { fieldAllocationClose, fieldCloseKey, fieldDestinationClose, fieldEnroll
   checkFieldCosts, checkFieldOutcomes, type AssessedFieldEvidence } from '../../epistemic-runtime/src/field-programme-evidence';
 import {
   assignmentRoster, ceilingEvidence, completeAssignment, checkEconomicCeiling, studyBasis, studySlot, economicsSources,
-  qualifiedControl, independentFinding, realizedLedger, realizationCustody, reconcileRealizations,
+  qualifiedControl, independentFinding, realizedLedger, realizationCustody, reconcileRealizations, reviewExit, exitPlan,
 } from '../../epistemic-runtime/src/realized-economics';
 import { LedgerFault } from '../../governed-execution/src/protocol';
-import { readProtectedFieldSupplierPosting } from './enterprise-supplier-credit-posting';
+import { bindSupplierCreditPosting, readProtectedFieldSupplierPosting, readSupplierEconomicHistoryForReceipt,
+  supplierJournalKey } from './enterprise-supplier-credit-posting';
 import { economicActor,listStoredEconomicHistory,persistEconomicRecord,readEconomicReplay,readStoredEconomicRecord } from './economic-store';
 import { economicSourceContent,resolveEconomicSourceCut } from './enterprise-economic-attribution';
 import type { PeMutationContext } from './types';
@@ -523,6 +527,175 @@ const purchase = z.object({
   switchOn:z.string().date(), exclusions:fieldId, projectedUnits:fieldMoney,
   priorUnitMinor:fieldMoney, contractedUnitMinor:fieldMoney,
 }).strict();
+
+// A supplier close is not a programme measurement. Only the original posting
+// and its single, fully witnessed unwind can enter this sensitivity.
+const closeBinding={
+  mandate:sourceRef,posting:sourceRef,correction:sourceRef.nullable(),workId:fieldId,effectId:fieldId,
+  receiptDigest:fieldId,entityId:fieldId,currency:z.literal('USD'),
+};
+const financeStatement=z.object({
+  ...closeBinding,viewer:z.string().uuid(),validUntil:z.string().datetime(),vehicles:z.array(fieldId).min(1).max(128),
+  plan:sourceRef,volume:sourceRef,treasury:sourceRef,terms:purchase,journalMinor:fieldMoney,
+  bookedCashMinor:fieldMoney,openLiabilityMinor:z.literal('0'),correctionRoute:z.enum(['WORKING_CAPITAL','NORMALIZED_DEBT']),
+}).strict();
+const movement=z.object({id:fieldId,at:z.string().datetime(),amountMinor:fieldMoney}).strict();
+const bankStatement=z.object({...closeBinding,collection:movement,refund:movement.nullable()}).strict();
+type SupplierHistory=Awaited<ReturnType<typeof readSupplierEconomicHistoryForReceipt>>;
+
+export async function readSupplierFinanceReview(ctx:PeMutationContext,h:SupplierHistory) {
+  try {
+    return await resolveSupplierReview(ctx,h);
+  } catch (error) {
+    if (error instanceof z.ZodError || error instanceof LedgerFault) return unavailable();
+    throw error;
+  }
+}
+
+async function resolveSupplierReview(ctx:PeMutationContext,h:SupplierHistory) {
+  await assertCurrentOwner(ctx);
+  const viewer=economicActor(ctx), tenantId=ctx.auth.tenantId;
+  const {originalWorkId:workId,effectId,receiptDigest,mandateRef:mandate,postingRecordRef:posting}=h;
+  const correction=h.corrections[0]??null;
+  if(h.corrections.length>1 || (correction ? h.reason!=='SUPPLIER_POSTING_RECONCILIATION_REQUIRED' :
+      !h.gross?.settledOnTime || h.gross.fundingStatus!=='SETTLED_RETAINED'))return unavailable();
+  const cut=await listStoredEconomicHistory(ctx,mandate.id);
+  const find=(ref:EconomicRef)=>cut.records.find(row=>same(row.ref,ref))??unavailable();
+  const registration=find(mandate), original=find(posting);
+  if(!cut.complete || registration.kind!=='PREREGISTRATION'||registration.payload.mode!=='PROSPECTIVE'||
+      original.estimandId!==mandate.id||original.payload.entryKind!=='ACCOUNTING_LINE')return unavailable();
+  const m=parseFieldTestMandate(registration.payload.mandate),pilot=m.priceLeakagePilot;
+  if(!pilot||m.currency!=='USD'||!registration.event.rightsRef||m.independentFinanceReviewerRef.owner!=='FINANCIAL_SOURCE')
+    return unavailable();
+  const issuers=new Map(pilot.sourceIssuers.map(v=>[v.owner,v.principalId]));
+  const roles=['FINANCIAL_SOURCE','TREASURY_SOURCE','INDEPENDENT_VALUER','DESTINATION_SOURCE'];
+  const parties=roles.map(role=>issuers.get(role));
+  if(!parties.every(Boolean)||issuers.size!==pilot.sourceIssuers.length||
+      new Set([...parties,viewer]).size!==roles.length+1)return unavailable();
+  const scope={issuers,rightsRef:String(registration.event.rightsRef)};
+  const identity={semanticOwner:'S7',tenantId,principalId:viewer};
+  const locate=(ref:EconomicRef|null)=>discoverEconomicOwnerReference(identity,posting.contentDigest,
+    ref?.contentDigest??null,issuers.get('FINANCIAL_SOURCE')!,scope.rightsRef);
+  const current=await locate(correction);
+  if(!current)return unavailable();
+  const baseline=correction?await locate(null):current;
+  if(!baseline)return unavailable();
+  const statements=await resolveEconomicSourceCut(ctx,correction?[baseline,current]:[current],undefined,scope);
+  const statement=(ref:EconomicRef,adjustment:EconomicRef|null)=>{
+    const data=source(statements,ref,'FINANCIAL_SOURCE',issuers)??unavailable();
+    const book=financeStatement.parse(data.claim);
+    const binding={mandate,posting,workId,effectId,receiptDigest,correction:adjustment,entityId:m.reportingEntityId,currency:m.currency};
+    if(!same(book,{...book,...binding})||book.viewer!==viewer||
+        signedMicros(data.knowledgeAt)<signedMicros(find(adjustment??posting).knowledgeAt))return unavailable();
+    return {book,binding,...data};
+  };
+  const first=statement(baseline,null),latest=statement(current,correction);
+  const {book}=latest, terms=book.terms;
+  if(!same(first.book.plan,book.plan)||!same(first.book.volume,book.volume)||!same(first.book.terms,terms)||
+      first.book.correctionRoute!==book.correctionRoute||first.field!==latest.field||
+      (correction && signedMicros(first.knowledgeAt)>=signedMicros(find(correction).knowledgeAt)))return unavailable();
+  const line=parseFieldTestAccountingLine(original.payload.entry);
+  const settlement=async()=>{
+    const commitments:Record<string,unknown>[]=await readStandingSettlement(tenantId,workId,viewer);
+    const rows=commitments.filter(row=>row.effectId===effectId);
+    if(rows.length!==1||rows[0]!.currentOwnerId!==viewer||rows[0]!.disputedMinor!=='0')return unavailable();
+    const match=bindSupplierCreditPosting(m,line,rows[0]!.verifiedReceipt,{tenantId,workId,effectId});
+    if(!match.receipt.allocation||signedMicros(match.receipt.settledAt)>signedMicros(h.originalDeadlineAt))return unavailable();
+    return match;
+  };
+  const {receipt,cohort}=await settlement(),contract=cohort.supplierCredit!;
+  const amount=BigInt(receipt.postedCreditMinor);
+  const reversal=correction?parseFieldTestAccountingLine(find(correction).payload.entry):null;
+  if(reversal && (find(correction!).payload.entryKind!=='ACCOUNTING_LINE'||
+      reversal.priceLeakageBasis?.kind!=='REVERSAL'||reversal.priceLeakageBasis.reversesLineId!==line.lineId||
+      !same(reversal.priceLeakageBasis.destinationRef,pilot.ledgerDestinationRef)||
+      reversal.reportingEntityId!==line.reportingEntityId||reversal.currency!==line.currency||
+      reversal.interventionId!==line.interventionId||reversal.recognitionClass!==line.recognitionClass||
+      reversal.canonicalObjectId===line.canonicalObjectId||reversal.lineId===line.lineId||
+      reversal.supersedesLineId||reversal.costCategory||reversal.priceLeakageBasis.supplierCredit||
+      signedMicros(reversal.accrualAt)<signedMicros(first.knowledgeAt)||
+      signedMicros(reversal.periodCloseAt)<signedMicros(reversal.accrualAt)||
+      exactUsdMinor(reversal.amount.lower)!==-amount||exactUsdMinor(reversal.amount.upper)!==-amount))return unavailable();
+  for(const row of cut.records){
+    if(row.ref.id===posting.id||row.ref.id===correction?.id||
+        !['ACCOUNTING_LINE','INCREMENTAL_COST'].includes(String(row.payload.entryKind)))continue;
+    const other=parseFieldTestAccountingLine(row.payload.entry);
+    if(other.priceLeakageBasis?.supplierCredit?.effectId===effectId||[line,reversal].some(item=>item&&
+        (other.lineId===item.lineId||other.canonicalObjectId===item.canonicalObjectId||
+         other.priceLeakageBasis?.reversesLineId===item.lineId||other.supersedesLineId===item.lineId||
+         (other.interventionId===item.interventionId&&other.priceLeakageBasis?.kind==='POSTING'))))return unavailable();
+  }
+  const refs=[book.volume,book.plan,first.book.treasury,line.sourceRef,...(reversal?[book.treasury,reversal.sourceRef]:[])];
+  const evidence=await resolveEconomicSourceCut(ctx,refs,undefined,scope);
+  const witness=(ref:EconomicRef,role:SourceRole,through=first.knowledgeAt)=>{
+    const read=source(evidence,ref,role,issuers)??unavailable();
+    if(read.field!==latest.field||signedMicros(read.knowledgeAt)>signedMicros(through))return unavailable();
+    return read;
+  };
+  for(const item of [line,reversal]){
+    if(!item)continue;
+    const read=witness(item.sourceRef,'FINANCIAL_SOURCE',item===line?first.knowledgeAt:latest.knowledgeAt);
+    if(item.sourceRef.id!==supplierJournalKey(pilot.ledgerDestinationRef,item.canonicalObjectId)||
+        signedMicros(read.knowledgeAt)<signedMicros(item.periodCloseAt)||
+        !same(read.claim,priceLeakagePostingClaim(mandate,item)))return unavailable();
+  }
+  const q=quantity.parse(witness(book.volume,'DESTINATION_SOURCE').claim);
+  const units=BigInt(q.receivedUnits)-BigInt(q.excludedUnits);
+  const delta=BigInt(terms.priorUnitMinor)-BigInt(terms.contractedUnitMinor);
+  if(book.volume.id!=='volume:'+posting.contentDigest||book.plan.id!=='decision:'+posting.contentDigest||
+      terms.unitId!==h.unitId||terms.unitId!==q.unitId||terms.contractId!==contract.contractId||
+      q.contractId!==terms.contractId||terms.switchOn>contract.servicePeriodStart||q.termsDigest!==economicHash(terms)||
+      q.entityId!==m.reportingEntityId||q.workId!==workId||q.effectId!==effectId||q.from!==contract.servicePeriodStart||
+      q.untilExclusive!==contract.servicePeriodEndExclusive||units<=0n||delta<=0n||units*delta!==amount)return unavailable();
+  const valuation=witness(book.plan,'INDEPENDENT_VALUER');
+  const plan=exitPlan.parse(valuation.claim);
+  if(signedMicros(plan.asOf)>signedMicros(valuation.knowledgeAt)||signedMicros(plan.asOf)<signedMicros(original.knowledgeAt))
+    return unavailable();
+  const cash=(close:typeof latest)=>{
+    const read=witness(close.book.treasury,'TREASURY_SOURCE',close.knowledgeAt);
+    const bank=bankStatement.parse(read.claim);
+    const {collection,refund}=bank;
+    const expected=close.binding.correction?'0':String(amount);
+    // One immutable Treasury slot per bank entry, not per claimant. A refund
+    // occupies a new slot and must carry the same original collection.
+    if(close.book.treasury.id!=='cash:'+economicHash((refund??collection).id)||
+        !same(bank,{...bank,...close.binding})||!same(close.book.vehicles,plan.interests.map(i=>i.vehicleId))||
+        close.book.journalMinor!==expected||close.book.bookedCashMinor!==expected||
+        collection.amountMinor!==String(amount)||signedMicros(collection.at)<signedMicros(receipt.settledAt)||
+        signedMicros(collection.at)>signedMicros(read.knowledgeAt)||!!refund!==!!close.binding.correction||
+        (refund&&(!reversal||refund.id===collection.id||refund.amountMinor!==collection.amountMinor||
+          signedMicros(refund.at)<signedMicros(reversal.periodCloseAt)||signedMicros(refund.at)<signedMicros(collection.at)||
+          signedMicros(refund.at)>signedMicros(read.knowledgeAt))))return unavailable();
+    return bank;
+  };
+  const bank=cash(latest);
+  if(correction&&!same(bank.collection,cash(first).collection))return unavailable();
+  const origin={entityId:m.reportingEntityId,opportunityId:posting.id,tailEndExclusiveAt:line.periodCloseAt,
+    history:{delivery:{posting:{canonicalId:line.canonicalObjectId,reversal:null}}}};
+  const prior=reviewExit(origin,plan,[],plan.asOf);
+  const adjustments=correction&&reversal?[{decisionId:plan.decisionId,entityId:m.reportingEntityId,
+    obligationId:correction.id,knownAt:reversal.periodCloseAt,amountMinor:String(amount),route:book.correctionRoute}]:[];
+  const refreshed=await readSupplierEconomicHistoryForReceipt(ctx,{workId,effectId,receiptDigest});
+  if(!same(refreshed.postingRecordRef,posting)||!same(refreshed.corrections,h.corrections)||
+      refreshed.status!==h.status||refreshed.reason!==h.reason)return unavailable();
+  await settlement();
+  const finalCut=await listStoredEconomicHistory(ctx,mandate.id);
+  if(!finalCut.complete||!same(finalCut.records.map(r=>r.ref),cut.records.map(r=>r.ref))||
+      !same(await locate(correction),current))return unavailable();
+  await assertCurrentOwner(ctx);
+  const asOf=new Date().toISOString();
+  const revised=reviewExit(origin,plan,adjustments,asOf);
+  if(!prior||!revised||signedMicros(book.validUntil)<=signedMicros(asOf))return unavailable();
+  return {asOf,postingId:posting.id,correctionId:correction?.id??null,entityId:m.reportingEntityId,
+    qualification:latest.field?'PROTECTED_READBACK_ONLY':'GENERATED_CHALLENGE',
+    matchedUnits:String(units),projectedMinor:String(delta*BigInt(terms.projectedUnits)),journalMinor:book.journalMinor,
+    bankMinor:String(BigInt(bank.collection.amountMinor)-BigInt(bank.refund?.amountMinor??'0')),
+    originalChoice:prior.choice,choice:revised.choice,originalHoldMinor:prior.holdMinor,holdMinor:revised.holdMinor,
+    holdPresentMinor:revised.holdPresentMinor,sellMinor:revised.sellMinor,requiredProceedsMinor:revised.requiredProceedsMinor,
+    interests:revised.interests,collections:revised.collections,service:null,recognizedProfitMinor:null,
+    additionalOperatingCreditMinor:revised.additionalOperatingCreditMinor,executionAuthorityGranted:false};
+}
+
 const purchaseVolumeKey=(registration:EconomicRef,assessment:EconomicRef,unitId:string)=>
   'purchase-volume:'+economicHash([registration,assessment,unitId]);
 const quantity=z.object({

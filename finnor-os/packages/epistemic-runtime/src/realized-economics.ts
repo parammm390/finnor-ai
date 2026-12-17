@@ -388,7 +388,7 @@ export function reconcileRealizations(input:StudyClose, exactMinor:(dollars:stri
 // A one-year, common-equity sensitivity, not an update to the mark, the LP
 // statement or the operating book. Dates and nominal cash remain separate.
 const sale = z.object({enterpriseMinor:positive,debtMinor:money,saleCostsMinor:money}).strict();
-const exitPlan = z.object({
+export const exitPlan = z.object({
   decisionId:id,entityId:id,currency:z.literal('USD'),embeddedOrigin:id,asOf:at,expiresAt:at,
   nextCloseAt:at,tailEndExclusiveAt:at,approvedMarkRef:id,lpStatementRef:id,
   executableBid:z.boolean(),conflictCleared:z.boolean(),sell:sale,hold:sale,
@@ -416,7 +416,8 @@ const ceilRatio=(n:bigint,d:bigint)=>(n+d-1n)/d;
 
 // Inputs to this private projection are separate owner cuts. Matching them
 // does not attest to their authenticity or entitle a viewer to another vehicle.
-export function reviewExit(origin:{entityId:string;opportunityId:string;tailEndExclusiveAt:string;history:{delivery:Unit['delivery']}}, decision:unknown,
+type ExitDelivery={posting:Pick<NonNullable<NonNullable<Unit['delivery']>['posting']>,'canonicalId'|'reversal'>|null};
+export function reviewExit(origin:{entityId:string;opportunityId:string;tailEndExclusiveAt:string;history:{delivery:ExitDelivery|null}}, decision:unknown,
     corrections:unknown, asOf:string, controller:unknown=null, treasury:unknown=null) {
   const p=exitPlan.parse(decision), adjustment=z.array(deficiency).max(1).parse(corrections)[0];
   const anniversary=new Date(p.asOf);

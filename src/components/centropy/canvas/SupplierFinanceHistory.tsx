@@ -101,10 +101,59 @@ export function FinanceReadback({ value }: { value: History }) {
   </>
 }
 
+const cents = z.string().regex(/^(0|[1-9]\d{0,52})$/)
+const choice = z.enum(["REOPEN", "SELL", "HOLD", "REINVEST", "TIE"])
+const exitReview = z.object({
+  asOf: instant, postingId: text, correctionId: text.nullable(), entityId: text,
+  qualification: z.enum(["GENERATED_CHALLENGE", "PROTECTED_READBACK_ONLY"]),
+  projectedMinor: cents, matchedUnits: cents, journalMinor: cents, bankMinor: cents,
+  originalChoice: choice, choice, originalHoldMinor: cents, holdMinor: cents, sellMinor: cents,
+  requiredProceedsMinor: cents, interests: z.array(z.object({
+    kind: z.enum(["FUND", "CO_INVEST"]), vehicleId: text, holdMinor: cents, feeMinor: cents, sellMinor: cents,
+  })).min(1).max(128),
+  recognizedProfitMinor: z.null(), service: z.null(), collections: z.null(),
+  executionAuthorityGranted: z.literal(false), additionalOperatingCreditMinor: z.literal("0"),
+})
+type ExitReview = z.infer<typeof exitReview>
+
+export function bindExitReview(value: unknown, h: History, entity: string, posted: string) {
+  const data = z.object({ financeReview: exitReview }).safeParse(value)
+  if (!data.success || !cents.safeParse(posted).success) return null
+  const r = data.data.financeReview
+  if (r.entityId !== entity || r.postingId !== h.postingRecordRef.id || h.corrections.length > 1 ||
+      r.correctionId !== (h.corrections[0]?.id ?? null) || Date.parse(r.asOf) < Date.parse(h.asOf) ||
+      new Set([entity, ...r.interests.map(i => i.vehicleId)]).size !== r.interests.length + 1 ||
+      r.matchedUnits === "0" || r.journalMinor !== r.bankMinor ||
+      r.interests.reduce((sum, i) => sum + BigInt(i.holdMinor) + BigInt(i.feeMinor), BigInt(0)) !== BigInt(r.holdMinor) ||
+      r.interests.reduce((sum, i) => sum + BigInt(i.sellMinor), BigInt(0)) !== BigInt(r.sellMinor)) return null
+  if (r.correctionId) {
+    if (h.gross || h.reason !== "SUPPLIER_POSTING_RECONCILIATION_REQUIRED" || r.journalMinor !== "0" ||
+        BigInt(r.holdMinor) + BigInt(posted) !== BigInt(r.originalHoldMinor)) return null
+  } else if (!h.gross || r.journalMinor !== posted || r.originalHoldMinor !== r.holdMinor) return null
+  return r
+}
+
+const usd = (value: string) => exactCapitalAmount(value, 2, "USD")
+export function ExitReadback({ review: r }: { review: ExitReview }) {
+  return <>
+    <h5>{r.qualification === "GENERATED_CHALLENGE" ? "Synthetic exit scenario" : "Exit scenario"} · {r.entityId}</h5>
+    <p>As of <time dateTime={r.asOf}>{r.asOf}</time>: {r.originalChoice === r.choice ? r.choice :
+      <>changed from {r.originalChoice} to {r.choice}</>}. {r.correctionId && "The reversal reduces hold proceeds once."}</p>
+    <p>Purchase forecast {usd(r.projectedMinor)} · {r.matchedUnits} matched units.
+      Net journal credit {usd(r.journalMinor)} · net bank movement {usd(r.bankMinor)}.</p>
+    <p>Sell now {usd(r.sellMinor)} or hold one year for {usd(r.holdMinor)} before vehicle fees
+      {r.correctionId && <> (previously {usd(r.originalHoldMinor)})</>}. Required proceeds: {usd(r.requiredProceedsMinor)}.</p>
+    <ul>{r.interests.map(i => <li key={i.vehicleId}>{i.kind === "FUND" ? "Fund" : "Co-investor"} {i.vehicleId}:
+      sell {usd(i.sellMinor)} · hold {usd(i.holdMinor)} after {usd(i.feeMinor)} fee.</li>)}</ul>
+    <p>Neither the forecast nor the bank movement proves incremental profit or cash. Exit collections and the service comparison remain open. No authority to act.</p>
+  </>
+}
+
 export function SupplierFinanceHistory({ commitment, isCurrent, onWorkUnavailable }: {
   commitment: StandingSettlementView; isCurrent: () => boolean; onWorkUnavailable: () => void
 }) {
-  const [read, setRead] = useState<History | null | undefined>(undefined)
+  const [review, setReview] = useState(false)
+  const [read, setRead] = useState<History | ExitReview | null | undefined>(undefined)
   const witness = commitment.verifiedReceipt
   useLayoutEffect(() => {
     const controller = new AbortController()
@@ -118,8 +167,12 @@ export function SupplierFinanceHistory({ commitment, isCurrent, onWorkUnavailabl
       if (!current() || receipt.tenantId !== viewer.tenantId) return null
       const { workId, effectId, receiptDigest } = receipt
       try {
-        const result = await centropyGet(`works/${workId}`, { view: "supplier-economic-history", effectId, receiptDigest }, signal)
-        return current() ? bindFinanceHistory(result, receipt, viewer.tenantId) : null
+        const result = await centropyGet(`works/${workId}`, {
+          view: "supplier-economic-history", effectId, receiptDigest, ...(review ? { review: "exit" } : {}),
+        }, signal)
+        if (!current() || session !== getCurrentSessionKey()) return null
+        const h = bindFinanceHistory(result, receipt, viewer.tenantId)
+        return h && review ? bindExitReview(result, h, receipt.operatingEntityId, receipt.postedCreditMinor) : h
       } catch (error) {
         // The optional ledger can be absent even while the original Work
         // remains visible. A Work denial must still remove the whole record.
@@ -139,9 +192,14 @@ export function SupplierFinanceHistory({ commitment, isCurrent, onWorkUnavailabl
     }
     void load().catch(() => null).then(value => { if (current()) setRead(value) })
     return () => controller.abort()
-  }, [isCurrent, onWorkUnavailable, witness])
+  }, [isCurrent, onWorkUnavailable, witness, review])
   return <section aria-label="Finance history" aria-live="polite" className="ct-standing-settlement__proof">
-    {read === undefined ? <p>Checking the finance record…</p> : read ? <FinanceReadback value={read} /> :
+    {read === undefined ? <p>Checking the finance record…</p> : read ?
+      "choice" in read ? <ExitReadback review={read} /> : <FinanceReadback value={read} /> :
+      review ? <p>Exit review unavailable. No decision or cash balance can be confirmed.</p> :
       <p>Finance history is unavailable. No current amount can be confirmed.</p>}
+    {(read || review) && <button type="button" onClick={() => setReview(!review)}>
+      {review ? "Back to finance history" : "Review the exit scenario"}
+    </button>}
   </section>
 }
