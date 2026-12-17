@@ -42,6 +42,8 @@ import {
 } from "@finnor/private-equity";
 import { migrate } from "../../packages/db/migrate";
 import { executeAttentionQueueQuery } from "@finnor/read-models";
+import { recordIcCaseRecusal, requireCurrentFinalizedIcPacketTx } from "../../packages/private-equity/src/ic-repository";
+import { peTransaction } from "../../packages/private-equity/src/repository";
 
 const SUPER_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
 const APP_URL = SUPER_URL.replace(/\/\/[^@]+@/, "//finnor_app:finnor_app@");
@@ -380,6 +382,116 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
       voteSetVersion: Number(workspace.case.voteSetVersion),
     };
   }
+
+  it("blocks a rendered vote after case recusal and does not revive it after lifting recusal", async () => {
+    const fixture = await buildRaceFixture({ stage: "VOTING" });
+    const other = await buildRaceFixture({ stage: "VOTING" });
+    const voter = members[1]!;
+    const request = async (f: RaceFixture) => {
+      const basis = await votingBasis(f);
+      return { icCaseId: f.icCaseId, recommendationId: f.recommendationId, memoId: f.memoId,
+        underwritingRunId: f.runId, expectedVotingBasisVersion: basis.votingBasisVersion,
+        expectedPacketRevision: basis.workspace.packetRevision!.id, choice: "APPROVE" as const, idempotencyKey: randomUUID() };
+    };
+    const original = await request(fixture);
+    const unrelated = await request(other);
+    const recusal = { icCaseId: fixture.icCaseId, employeeId: voter };
+    await expect(recordIcCaseRecusal(ctxB, { ...recusal, recused: true })).rejects.toMatchObject({ code: "IC_CASE_NOT_FOUND" });
+    await recordIcCaseRecusal(ctxA, { ...recusal, recused: true });
+    await expect(recordIcVoteExact(context(tenantA, voter), original)).rejects.toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
+    await expect(recordIcVoteExact(context(tenantA, voter), unrelated)).resolves.toMatchObject({ idempotent: false });
+    await recordIcCaseRecusal(ctxA, { ...recusal, recused: false });
+    await expect(recordIcVoteExact(context(tenantA, voter), original)).rejects.toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
+  }, 120_000);
+
+  it.each(["recusal", "disabled", "grant denied"] as const)("invalidates approval before finalization and downstream reuse: %s", async fault => {
+    const open = await buildRaceFixture({ stage: "CONDITIONS_PENDING" });
+    const decided = await buildRaceFixture({ stage: "CONDITIONS_PENDING" });
+    const before = await votingBasis(decided);
+    const proof = await finalizeIcDecisionExact(ctxA, {
+      icCaseId: decided.icCaseId, decisionProposalId: decided.proposalId!,
+      expectedCaseVersion: before.caseVersion, expectedPacketRevision: before.workspace.packetRevision!.id,
+      title: "Decided current IC basis", rationale: "Exact current evidence and votes.", idempotencyKey: randomUUID(),
+    });
+    const stale = await votingBasis(open);
+    const pinned = (fixture: RaceFixture, decisionId: string, packet: string) => peTransaction(ctxA,
+      (_db, tx) => requireCurrentFinalizedIcPacketTx(tx, tenantA, fixture.icCaseId, decisionId, packet));
+    const check = () => pinned(decided, idOf(proof.decision), before.workspace.packetRevision!.id);
+    await expect(check()).resolves.toBeUndefined();
+    const voter = members[1]!;
+    const denial = randomUUID();
+    const denyRole = randomUUID();
+    try {
+      if (fault === "recusal") {
+        for (const icCaseId of [open.icCaseId, decided.icCaseId])
+          await recordIcCaseRecusal(ctxA, { icCaseId, employeeId: voter, recused: true });
+      } else if (fault === "disabled") {
+        await admin.query("UPDATE finnor_os.users SET status='suspended' WHERE id=$1", [voter]);
+      } else {
+        await admin.query("INSERT INTO finnor_os.employee_roles(id,tenant_id,key,name) VALUES($1,$2,$3,'IC adverse')", [denyRole,tenantA,denyRole]);
+        await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,'{\"kind\":\"tenant\"}')", [tenantA,voter,denyRole]);
+        await admin.query("INSERT INTO finnor_os.role_authority_grants(id,tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required) VALUES($1,$2,$3,'ic:record_vote','pe_ic_case','deny','high',false)", [denial,tenantA,denyRole]);
+      }
+      const rejection = fault === "grant denied" ? "IC_AUTHORITY_DENIED" : "IC_PACKET_REVISION_CONFLICT";
+      await expect(check()).rejects.toMatchObject({ code: rejection });
+      await expect(finalizeIcDecisionExact(ctxA, {
+        icCaseId: open.icCaseId, decisionProposalId: open.proposalId!, expectedCaseVersion: (await votingBasis(open)).caseVersion,
+        expectedPacketRevision: stale.workspace.packetRevision!.id, title: "Cannot finalize old vote",
+        rationale: "This must not authorize a decision.", idempotencyKey: randomUUID(),
+      })).rejects.toMatchObject({ code: rejection });
+      const { rows } = await admin.query("SELECT final_decision_id FROM finnor_os.pe_ic_cases WHERE id=$1", [open.icCaseId]);
+      expect(rows[0].final_decision_id).toBeNull();
+    } finally {
+      if (fault === "disabled") await admin.query("UPDATE finnor_os.users SET status='active' WHERE id=$1", [voter]);
+      if (fault === "grant denied") await admin.query("DELETE FROM finnor_os.role_authority_grants WHERE id=$1", [denial]);
+    }
+  }, 120_000);
+
+  it("rechecks the entered packet after waiting behind a committing case recusal", async () => {
+    const fixture = await buildRaceFixture({ stage: "CONDITIONS_PENDING" });
+    const before = await votingBasis(fixture);
+    const packet = before.workspace.packetRevision!.id;
+    const finalized = await finalizeIcDecisionExact(ctxA, {
+      icCaseId: fixture.icCaseId, decisionProposalId: fixture.proposalId!,
+      expectedCaseVersion: before.caseVersion, expectedPacketRevision: packet,
+      title: "Concurrent review", rationale: "Exact packet for downstream use.", idempotencyKey: randomUUID(),
+    });
+    const decisionId = idOf(finalized.decision);
+    const writer = new pg.Client({ connectionString: SUPER_URL });
+    await writer.connect();
+    try {
+      await writer.query("BEGIN");
+      const authorityId = randomUUID();
+      await writer.query(`INSERT INTO finnor_os.authority_decisions(id,tenant_id,employee_id,authority_revision,operation,capability,
+        resource_type,resource_id,risk,outcome,reason_code)
+        SELECT $1,$2,$3,revision,'action','ic:record_recusal','pe_ic_case',$4,'high','allowed','grant_allows'
+        FROM finnor_os.authority_states WHERE tenant_id=$2`, [authorityId,tenantA,ownerA,fixture.icCaseId]);
+      await writer.query(`INSERT INTO finnor_os.pe_ic_case_recusals(tenant_id,ic_case_id,employee_id,recused,recorded_by,authority_decision_id)
+        VALUES($1,$2,$3,true,$4,$5)`, [tenantA,fixture.icCaseId,members[1],ownerA,authorityId]);
+      let reachedUse = false;
+      let readerPid!: number;
+      let started!: () => void;
+      const entering = new Promise<void>(resolve => { started = resolve; });
+      const pending = peTransaction(ctxA, async (_db, tx) => {
+        readerPid = (await tx.query("SELECT pg_backend_pid() pid")).rows[0].pid;
+        started();
+        await requireCurrentFinalizedIcPacketTx(tx, tenantA, fixture.icCaseId, decisionId, packet);
+        reachedUse = true;
+      });
+      const rejected = expect(pending).rejects.toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
+      await entering;
+      try {
+        await expect.poll(async () => (await admin.query("SELECT cardinality(pg_blocking_pids($1)) n", [readerPid])).rows[0].n).toBe(1);
+      } finally {
+        await writer.query("COMMIT");
+      }
+      await rejected;
+      expect(reachedUse).toBe(false);
+    } finally {
+      await writer.query("ROLLBACK");
+      await writer.end();
+    }
+  }, 120_000);
 
   type CrashTable = "pe_ic_cases" | "pe_ic_questions" | "pe_ic_recommendations" | "pe_ic_votes"
     | "pe_ic_conditions" | "decision_receipts" | "pe_decisions";

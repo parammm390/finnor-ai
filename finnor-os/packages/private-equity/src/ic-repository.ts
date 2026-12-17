@@ -1,6 +1,6 @@
 import {assertEvidenceRunTransactionCurrent} from './evidence-execution/consumer';
 import { randomUUID } from "node:crypto";
-import { canExerciseAuthority, evaluateAuthority, evaluateAuthorityTx } from "@finnor/authority";
+import { canExerciseAuthority, canExerciseAuthorityTx, evaluateAuthority, evaluateAuthorityTx } from "@finnor/authority";
 import { attachWorkEntityTx, canReadEmployeeWork, type Db } from "@finnor/db";
 import type { AuthorityDecision, TenantContext } from "@finnor/shared-types";
 import { finalizeReceiptTx, openReceiptTx } from "@finnor/workflow-runtime/receipts";
@@ -310,6 +310,65 @@ async function authority(ctx: PeMutationContext, capability: string, caseId: str
   return decision;
 }
 
+export async function recordIcCaseRecusal(ctx: PeMutationContext, input: {
+  icCaseId: string; employeeId: string; recused: boolean;
+}) {
+  const bound = actorBoundContext(ctx);
+  const actorId = canonicalActor(bound);
+  assertPeUuid(input.employeeId, "Recused employee");
+  return peTransaction(bound, async (_db, client) => {
+    const process = await loadCaseForUpdate(client, bound.auth.tenantId, input.icCaseId);
+    const decision = await authority(bound, "ic:record_recusal", process.id, "high", client);
+    const existing = (await client.query<SqlRow>(
+      `SELECT * FROM finnor_os.pe_ic_case_recusals WHERE tenant_id=$1 AND ic_case_id=$2 AND employee_id=$3
+       ORDER BY revision DESC LIMIT 1`, [process.tenant_id, process.id, input.employeeId],
+    )).rows[0];
+    if ((existing?.recused ?? false) === input.recused) return existing ? shapePeRow(existing) : null;
+    const row = (await client.query<SqlRow>(
+      `INSERT INTO finnor_os.pe_ic_case_recusals(tenant_id,ic_case_id,employee_id,recused,recorded_by,authority_decision_id)
+       SELECT $1,$2,$3,$4,$5,$6 FROM finnor_os.pe_ic_committee_membership_versions
+       WHERE tenant_id=$1 AND committee_config_version_id=$7 AND employee_id=$3 RETURNING *`,
+      [process.tenant_id, process.id, input.employeeId, input.recused, actorId, decision.id, process.committee_config_version_id],
+    )).rows[0];
+    if (!row) throw new PeDomainError("IC_VOTER_INELIGIBLE", "The employee is not a member of this case's pinned committee");
+    return shapePeRow(row);
+  });
+}
+
+async function requireCurrentVoterTx(client: PeClient, process: IcCaseRow, employeeId: string) {
+  const eligible = await client.query(
+    `SELECT 1 FROM finnor_os.pe_ic_committee_membership_versions m
+      JOIN finnor_os.users u ON u.tenant_id=m.tenant_id AND u.id=m.employee_id
+     WHERE m.tenant_id=$1 AND m.committee_config_version_id=$2 AND m.employee_id=$3
+       AND m.voting_eligible AND u.status='active' AND u.role='owner'
+       AND m.effective_from<=clock_timestamp() AND (m.effective_until IS NULL OR m.effective_until>clock_timestamp())
+       AND NOT COALESCE((SELECT r.recused FROM finnor_os.pe_ic_case_recusals r
+         WHERE r.tenant_id=$1 AND r.ic_case_id=$4 AND r.employee_id=$3 ORDER BY r.revision DESC LIMIT 1), false)`,
+    [process.tenant_id, process.committee_config_version_id, employeeId, process.id],
+  );
+  if (eligible.rowCount !== 1) throw new PeDomainError("IC_VOTER_INELIGIBLE", "The employee is not an effective eligible member of this case's pinned committee");
+  await requireCurrentIcGrantTx(client, process, employeeId, "ic:record_vote");
+}
+
+async function requireCurrentIcGrantTx(client: PeClient, process: IcCaseRow, employeeId: string, capability: string) {
+  const allowed = await canExerciseAuthorityTx({ tenantId: process.tenant_id, userId: employeeId, employeeId, role: "owner" },
+    { operation: "action", capability, resource: { type: "pe_ic_case", id: process.id }, risk: "high" }, client)
+    .catch(error => {
+      if (error instanceof Error && error.message === "CURRENT_CANONICAL_AUTHORITY_UNAVAILABLE") return false;
+      throw error;
+    });
+  if (!allowed) throw new PeDomainError("IC_AUTHORITY_DENIED", `Current authority denied ${capability}`);
+}
+
+async function requireCurrentPacketVotersTx(client: PeClient, process: IcCaseRow, packetRevision: string) {
+  const voters = await client.query<{ employee_id: string }>(
+    `SELECT employee_id FROM finnor_os.pe_ic_votes WHERE tenant_id=$1 AND ic_case_id=$2
+      AND recommendation_id=$3 AND voting_basis_version=$4 AND packet_revision_id=$5 ORDER BY employee_id`,
+    [process.tenant_id, process.id, process.current_recommendation_id, process.voting_basis_version, packetRevision],
+  );
+  for (const voter of voters.rows) await requireCurrentVoterTx(client, process, voter.employee_id);
+}
+
 async function policyForCase(client: PeClient, tenantId: string, caseId: string): Promise<{
   id: string;
   version: number;
@@ -420,7 +479,12 @@ async function readPacketRevisionTx(
            JOIN finnor_os.users employee ON employee.tenant_id=member.tenant_id AND employee.id=member.employee_id
           WHERE member.tenant_id=p.tenant_id AND member.committee_config_version_id=config.id AND member.voting_eligible
             AND member.effective_from<=$3 AND (member.effective_until IS NULL OR member.effective_until>$3)
-            AND employee.status='active') signers,
+            AND employee.status='active'
+            AND NOT COALESCE((SELECT r.recused FROM finnor_os.pe_ic_case_recusals r
+              WHERE r.tenant_id=p.tenant_id AND r.ic_case_id=p.id AND r.employee_id=member.employee_id
+              ORDER BY r.revision DESC LIMIT 1), false)) signers,
+        (SELECT max(revision)::text FROM finnor_os.pe_ic_case_recusals r
+          WHERE r.tenant_id=p.tenant_id AND r.ic_case_id=p.id) recusal_revision,
         (SELECT COALESCE(jsonb_agg(to_jsonb(selection)||jsonb_build_object(
             'byteSha256', version.byte_sha256, 'head', head.version_id,
             'citations', (SELECT COALESCE(jsonb_agg(to_jsonb(binding) ORDER BY binding.id),'[]')
@@ -517,7 +581,7 @@ async function readPacketRevisionTx(
   const sectionHashes = Object.fromEntries(Object.entries({
     scope: packet.scope,
     policy: packet.policy,
-    eligibleSigners: packet.signers,
+    eligibleSigners: packet.recusal_revision ? [packet.signers, packet.recusal_revision] : packet.signers,
     artifacts: packet.artifacts,
     recommendation: packet.recommendation,
     claims: packet.questions,
@@ -592,6 +656,16 @@ export async function requireCurrentFinalizedIcPacketTx(client: PeClient, tenant
     throw new PeDomainError("IC_PACKET_REVISION_CONFLICT", "The reviewed committee decision is no longer current");
   }
   await requirePacketRevisionTx(client, current, { expectedPacketRevision }, { ready: true });
+  await requireCurrentPacketVotersTx(client, current, expectedPacketRevision);
+  const finalizer = (await client.query<{ finalized_by: string }>(
+    `SELECT link.finalized_by FROM finnor_os.pe_ic_decision_links link
+      JOIN finnor_os.pe_ic_decision_proposals proposal ON proposal.tenant_id=link.tenant_id AND proposal.id=link.decision_proposal_id
+     WHERE link.tenant_id=$1 AND link.ic_case_id=$2 AND link.decision_id=$3
+       AND proposal.proposed_decision->>'packetRevisionId'=$4`,
+    [tenantId, icCaseId, decisionId, expectedPacketRevision],
+  )).rows[0];
+  if (!finalizer) throw new PeDomainError("IC_PACKET_REVISION_CONFLICT", "The reviewed committee decision lacks finalization proof");
+  await requireCurrentIcGrantTx(client, current, finalizer.finalized_by, "ic:finalize_decision");
 }
 
 async function requireEligibleUnderwritingBasisTx(
@@ -1592,6 +1666,8 @@ export async function recordIcVote(ctx: PeMutationContext, input: {
         || (existing.rationale ?? null) !== (input.rationale?.trim() || null)) {
         throw new PeDomainError("IC_IDEMPOTENCY_CONFLICT", "Vote idempotency key has different immutable input");
       }
+      await requireCurrentVoterTx(client, process, actorId);
+      await requirePacketRevisionTx(client, process, input, { ready: true });
       return { vote: shapePeRow(existing), case: shapePeRow(process), idempotent: true };
     }
     if (process.state !== "VOTING") throw new PeDomainError("IC_VOTING_NOT_OPEN", "Official Vote may be recorded only while voting is open");
@@ -1621,18 +1697,7 @@ export async function recordIcVote(ctx: PeMutationContext, input: {
     }
     const recordedAt = new Date();
     const packet = await requirePacketRevisionTx(client, process, input, { ready: true, at: recordedAt });
-    const member = (await client.query<{ voting_eligible: boolean; effective_from: Date; effective_until: Date | null }>(
-      `SELECT membership.voting_eligible,membership.effective_from,membership.effective_until
-         FROM finnor_os.pe_ic_committee_membership_versions membership
-         JOIN finnor_os.users employee ON employee.tenant_id=membership.tenant_id AND employee.id=membership.employee_id
-        WHERE membership.tenant_id=$1 AND membership.committee_config_version_id=$2 AND membership.employee_id=$3
-          AND employee.status='active'`,
-      [bound.auth.tenantId, process.committee_config_version_id, actorId],
-    )).rows[0];
-    if (!member || !member.voting_eligible || member.effective_from > recordedAt
-      || (member.effective_until !== null && member.effective_until <= recordedAt)) {
-      throw new PeDomainError("IC_VOTER_INELIGIBLE", "Authenticated employee is not an effective eligible member of the pinned committee configuration");
-    }
+    await requireCurrentVoterTx(client, process, actorId);
     const competing = (await client.query<SqlRow>(
       "SELECT * FROM finnor_os.pe_ic_votes WHERE tenant_id=$1 AND recommendation_id=$2 AND employee_id=$3",
       [bound.auth.tenantId, input.recommendationId, actorId],
@@ -1997,6 +2062,7 @@ async function buildProposalMaterialTx(client: PeClient, process: IcCaseRow, at:
   if (!process.current_recommendation_id || !process.current_memo_id || !process.primary_underwriting_run_id || !process.voting_basis_version) {
     throw new PeDomainError("IC_PREREQUISITE_MISSING", "Decision proposal requires an exact open voting basis");
   }
+  await requireCurrentPacketVotersTx(client, process, packetRevisionId);
   const policy = await policyForCase(client, process.tenant_id, process.id);
   await requireEligibleUnderwritingBasisTx(client, process.tenant_id, process.investment_case_id, process.primary_underwriting_run_id, policy.snapshot);
   const recommendation = (await client.query<SqlRow>(
@@ -2264,6 +2330,8 @@ export async function closeIcVoting(ctx: PeMutationContext, input: {
         || proposed.expectedPacketRevision !== input.expectedPacketRevision) {
         throw new PeDomainError("IC_IDEMPOTENCY_CONFLICT", "Voting was closed by a different immutable request");
       }
+      await requirePacketRevisionTx(client, process, input, { ready: true });
+      await requireCurrentPacketVotersTx(client, process, input.expectedPacketRevision);
       return {
         case: shapePeRow(process), proposal: shapePeRow(proposal), receiptId: String(process.voting_close_receipt_id),
         aggregation: proposal.aggregation as IcAggregationResult, idempotent: true,
@@ -2400,6 +2468,7 @@ export async function finalizeIcDecision(ctx: PeMutationContext, input: {
         || existing.decision_rationale !== input.rationale.trim()) {
         throw new PeDomainError("IC_IDEMPOTENCY_CONFLICT", "ICCase was finalized by a different immutable request");
       }
+      await requireCurrentFinalizedIcPacketTx(client, process.tenant_id, process.id, String(existing.decision_id), input.expectedPacketRevision);
       const proposal = (await client.query<SqlRow>("SELECT * FROM finnor_os.pe_ic_decision_proposals WHERE tenant_id=$1 AND id=$2", [bound.auth.tenantId, input.decisionProposalId])).rows[0]!;
       const decision = (await client.query<SqlRow>("SELECT * FROM finnor_os.pe_decisions WHERE tenant_id=$1 AND id=$2", [bound.auth.tenantId, existing.decision_id])).rows[0]!;
       return {
