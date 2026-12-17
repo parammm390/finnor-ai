@@ -15,7 +15,17 @@ const RevertActionSchema = z.object({ note: z.string().optional() });
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   try {
     const { id } = await params;
-    const ctx = await requireContext(req);
+    const ctx = await requireContext(req, { ownerDenied: async (actor) => {
+      const body = RevertActionSchema.safeParse(await req.json().catch(() => ({})));
+      if (!body.success) return Response.json({ error: "Invalid body" }, { status: 400 });
+      const action = await withTenant(actor.tenantId, async (db) => {
+        const [row] = await db.select({ actionType: domainActions.actionType, workId: domainActions.workId })
+          .from(domainActions).where(and(eq(domainActions.id, id), eq(domainActions.tenantId, actor.tenantId)));
+        return row;
+      });
+      if (!action || !(await canReadWorkScopedAction(actor, action))) return Response.json({ error: "Action not found" }, { status: 404 });
+      return Response.json({ error: `Your role (${actor.role}) cannot undo a decision on ${action.actionType}` }, { status: 403 });
+    } });
     const body = RevertActionSchema.safeParse(await req.json().catch(() => ({})));
     if (!body.success) return Response.json({ error: "Invalid body" }, { status: 400 });
 

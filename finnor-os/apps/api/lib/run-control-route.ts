@@ -20,7 +20,7 @@ export function makeRunControlRoute(fn: RunControlFn) {
   return async function POST(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
     try {
       const { id } = await params;
-      const ctx = await requireContext(req);
+      const ctx = await requireContext(req, { ownerDenied: ({ role }) => Response.json({ error: `Your role (${role}) cannot control workflow runs` }, { status: 403 }) });
       // Run controls are an owner-level operational lever over a live business
       // process — same canApprove(ctx, "*") gate as the DLQ routes, not a per-action
       // RBAC check (a run isn't a single action_type).

@@ -13,7 +13,10 @@ import { getOrchestrator } from "../../../../../lib/orchestrator";
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   try {
     const { id } = await params;
-    const ctx = await requireContext(req);
+    const ctx = await requireContext(req, { ownerDenied: async (actor) => {
+      await requireVisibleInstruction(actor, id);
+      return Response.json({ error: `Your role (${actor.role}) cannot cancel business instructions` }, { status: 403 });
+    } });
     const actorId = ctx.employeeId ?? ctx.userId;
     await requireVisibleInstruction(ctx, id);
     if (!(await canApprove(ctx, "*"))) {
