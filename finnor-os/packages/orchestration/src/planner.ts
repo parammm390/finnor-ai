@@ -597,9 +597,12 @@ function citedEntryUnderwritingCandidate(goal: GoalSpec, planningContext: unknow
   const models = Array.isArray(basis.modelVersions) ? basis.modelVersions.map(record) : [];
   const candidates = models.filter(model => model.modelKey === CITED_ENTRY_MODEL
     && cases.some(candidate => candidate.id === model.investmentCaseId && candidate.state === "active"));
-  if (candidates.length !== 1) return null;
+  const current = candidates.filter(model => !candidates.some(child => typeof model.modelId === "string"
+    && child.modelId === model.modelId && child.investmentCaseId === model.investmentCaseId
+    && child.parentVersionId === model.id));
+  if (current.length !== 1) return null;
   return boundedIcActionCandidate(goal, "create_underwriting_run", {
-    dealId: basis.dealId, investmentCaseId: candidates[0]!.investmentCaseId, modelVersionId: candidates[0]!.id,
+    dealId: basis.dealId, investmentCaseId: current[0]!.investmentCaseId, modelVersionId: current[0]!.id,
   }, "grounded-cited-entry-underwriting");
 }
 

@@ -252,6 +252,7 @@ async function inspectPrivateEquityIcBasis(tenantId: string, dealId: string, wor
     `;
     const versions = sql`
       SELECT version.id::text,version.investment_case_id::text,version.version_key,
+             version.model_id::text,version.parent_version_id::text,
              version.model_definition->'nodes' nodes, version.model_definition->'modelKey' model_key,
              jsonb_typeof(version.model_definition)='object' AND version.model_definition ? 'modelKey' has_model_key
       FROM finnor_os.underwriting_model_versions version
@@ -350,6 +351,7 @@ async function inspectPrivateEquityIcBasis(tenantId: string, dealId: string, wor
         const nodes = Array.isArray(row.nodes) ? row.nodes : [];
         return {
           id: row.id, investmentCaseId: row.investment_case_id, versionKey: row.version_key,
+          modelId: row.model_id, parentVersionId: row.parent_version_id,
           modelKey: row.has_model_key === true ? row.model_key : undefined,
           // The objective planner can only construct or validate these scenario
           // inputs. Carrying every model node for every historical version can

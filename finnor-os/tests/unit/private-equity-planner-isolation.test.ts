@@ -89,6 +89,31 @@ function privateEquityContext(): OperatingContext {
 }
 
 describe("Private Equity planner isolation", () => {
+  it("uses the current cited model after an upgrade without merging unrelated models", async () => {
+    const dealId = "33333333-3333-4333-8333-333333333333";
+    const investmentCaseId = "44444444-4444-4444-8444-444444444444";
+    const model = { investmentCaseId, modelKey: "cited-entry-economics", modelId: "model" };
+    const older = { ...model, id: "55555555-5555-4555-8555-555555555555" };
+    const current = { ...model, id: "66666666-6666-4666-8666-666666666666", parentVersionId: older.id };
+    const operatingContext = privateEquityContext();
+    const objective = "Prepare the Investment Committee memo.";
+    const plan = (modelVersions: unknown[]) => new LLMPlanner(createDefaultPluginRegistry(), {
+      name: "empty-fallback", async complete() { return '{"candidates":[]}'; },
+    }).plan(objective, { tenantId: operatingContext.tenant.id, userId: operatingContext.employee.userId, role: "owner" }, memory, {
+      operatingContext,
+      successCondition: privateEquityObjectiveSuccessCondition({ objective, dealId }),
+      planningContext: {
+        queryExecutions: [{ intent: "pe_world_state", status: "succeeded" }],
+        privateEquityIcBasis: { dealId, investmentCases: [{ id: investmentCaseId, state: "active" }], modelVersions },
+      },
+    });
+    const run = (modelVersionId: string) => expect.objectContaining({ nodes: expect.arrayContaining([
+      expect.objectContaining({ actionType: "create_underwriting_run", payload: expect.objectContaining({ modelVersionId }) }),
+    ]) });
+    expect((await plan([older, current])).candidates).toContainEqual(run(current.id));
+    expect((await plan([older, { ...current, modelId: "other" }])).candidates).not.toContainEqual(run(current.id));
+  });
+
   it("selects the requested revenue downside rather than a cited-entry baseline", async () => {
     const dealId = "33333333-3333-4333-8333-333333333333";
     const investmentCaseId = "44444444-4444-4444-8444-444444444444";
