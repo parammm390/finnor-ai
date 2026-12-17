@@ -93,8 +93,8 @@ describe("Private Equity planner isolation", () => {
     const dealId = "33333333-3333-4333-8333-333333333333";
     const investmentCaseId = "44444444-4444-4444-8444-444444444444";
     const model = { investmentCaseId, modelKey: "cited-entry-economics", modelId: "model" };
-    const older = { ...model, id: "55555555-5555-4555-8555-555555555555" };
-    const current = { ...model, id: "66666666-6666-4666-8666-666666666666", parentVersionId: older.id };
+    const older = { ...model, id: "55555555-5555-4555-8555-555555555555", citedEntryRevision: "1", citedEntryCurrentHash: "same" };
+    const current = { ...model, id: "66666666-6666-4666-8666-666666666666", parentVersionId: older.id, citedEntryRevision: "2", citedEntryCurrentHash: "same" };
     const operatingContext = privateEquityContext();
     const objective = "Prepare the Investment Committee memo.";
     const plan = (modelVersions: unknown[]) => new LLMPlanner(createDefaultPluginRegistry(), {
@@ -112,6 +112,8 @@ describe("Private Equity planner isolation", () => {
     ]) });
     expect((await plan([older, current])).candidates).toContainEqual(run(current.id));
     expect((await plan([older, { ...current, modelId: "other" }])).candidates).not.toContainEqual(run(current.id));
+    const custom = { ...model, id: "77777777-7777-4777-8777-777777777777", parentVersionId: current.id };
+    expect((await plan([older, current, custom])).candidates).toContainEqual(run(current.id));
   });
 
   it("selects the requested revenue downside rather than a cited-entry baseline", async () => {

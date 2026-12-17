@@ -172,6 +172,16 @@ export function citedEntryModelUpgrade(definition: UnderwritingModelIR, hash: st
     ? citedEntryModel(currency, period) : null;
 }
 
+export function citedEntryModelIdentity(definition: UnderwritingModelIR, hash: string) {
+  if (definition.modelKey !== CITED_ENTRY_MODEL) return null;
+  const upgrade = citedEntryModelUpgrade(definition, hash);
+  if (upgrade) return { revision: "1", currentHash: compileUnderwritingModel(upgrade).semanticHash, upgrade };
+  const currency = definition.nodes.find(node => node.id === nodeId("sellerEbitda"))?.currency;
+  if (definition.modelVersion !== "2" || !currency
+    || compileUnderwritingModel(citedEntryModel(currency, definition.periodDefinition.forecastStart)).semanticHash !== hash) return null;
+  return { revision: "2", currentHash: hash, upgrade: null };
+}
+
 function entryModel(currency: string, periodStart: string, capacityCheck: boolean): UnderwritingModelIR {
   const metadata = (key: EntryKey, unit: "money" | "ratio") => ({
     id: nodeId(key), unit, valueType: "decimal" as const, shape: "scalar" as const,
@@ -300,8 +310,8 @@ export async function runCitedEntryUnderwriting(ctx: PeMutationContext, input: {
     return { model, sources };
   }, { readOnly: true });
   const currency = context.model?.definition.nodes.find(node => node.id === nodeId("sellerEbitda"))?.currency;
-  const upgrade = context.model && citedEntryModelUpgrade(context.model.definition, context.model.hash);
-  if (!context.model || !currency || (!upgrade && compileUnderwritingModel(citedEntryModel(currency, context.model.definition.periodDefinition.forecastStart)).semanticHash !== context.model.hash)) {
+  const identity = context.model && citedEntryModelIdentity(context.model.definition, context.model.hash);
+  if (!context.model || !currency || !identity) {
     refuse("ENTRY_MODEL_UNAVAILABLE", "The Work must use the exact cited-entry model version on its active Investment Case.");
   }
   const facts = await readCitedEntryInputs(ctx, {
@@ -319,8 +329,8 @@ export async function runCitedEntryUnderwriting(ctx: PeMutationContext, input: {
     || cmp(facts.qoeStartingEbitda.value, add(facts.unsupportedAddbacks.value, facts.nonrecurringIncome.value)) <= 0) {
     refuse("ENTRY_DEFINITION_UNSUPPORTED", "Entry multiples require positive limits and recurring EBITDA.");
   }
-  const modelVersionId = upgrade ? String((await createUnderwritingModelVersion(ctx, {
-    modelId: context.model.modelId, definition: upgrade, parentVersionId: input.modelVersionId,
+  const modelVersionId = identity.upgrade ? String((await createUnderwritingModelVersion(ctx, {
+    modelId: context.model.modelId, definition: identity.upgrade, parentVersionId: input.modelVersionId,
   })).id) : input.modelVersionId;
   const run = { ...await createUnderwritingRun(ctx, { ...input, modelVersionId, explicitInputs }), modelVersionId };
   if (run.result.status === "SUCCEEDED" && run.result.validity === "INVALID"

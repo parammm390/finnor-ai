@@ -596,8 +596,11 @@ function citedEntryUnderwritingCandidate(goal: GoalSpec, planningContext: unknow
   const cases = Array.isArray(basis.investmentCases) ? basis.investmentCases.map(record) : [];
   const models = Array.isArray(basis.modelVersions) ? basis.modelVersions.map(record) : [];
   const candidates = models.filter(model => model.modelKey === CITED_ENTRY_MODEL
+    && (model.citedEntryRevision === "1" || model.citedEntryRevision === "2")
     && cases.some(candidate => candidate.id === model.investmentCaseId && candidate.state === "active"));
-  const current = candidates.filter(model => !candidates.some(child => typeof model.modelId === "string"
+  const current = candidates.filter(model => !candidates.some(child => model.citedEntryRevision === "1"
+    && child.citedEntryRevision === "2" && typeof model.citedEntryCurrentHash === "string"
+    && child.citedEntryCurrentHash === model.citedEntryCurrentHash && typeof model.modelId === "string"
     && child.modelId === model.modelId && child.investmentCaseId === model.investmentCaseId
     && child.parentVersionId === model.id));
   if (current.length !== 1) return null;

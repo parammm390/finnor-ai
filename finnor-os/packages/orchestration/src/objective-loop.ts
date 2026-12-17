@@ -103,6 +103,7 @@ import { evaluateSourcingWake } from "@finnor/private-equity/src/economic-orches
 import { evaluateAcquisitionWake } from "@finnor/private-equity/src/economic-orchestration/acquisition-wake";
 import { evaluateDiligenceWake } from "@finnor/private-equity/src/economic-orchestration/diligence-wake";
 import { resolvePrivateEquityDealReference } from "@finnor/private-equity/src/operational-queries";
+import { CITED_ENTRY_MODEL, citedEntryModelIdentity } from "@finnor/private-equity/src/cited-entry-underwriting";
 import { canExerciseAuthority, employeeAuthoritySnapshot, evaluateAuthority } from "@finnor/authority";
 import { listAvailableIdentityAccess } from "@finnor/security";
 import { LLMProviderContextCapacityError } from "@finnor/tools/llm";
@@ -253,6 +254,8 @@ async function inspectPrivateEquityIcBasis(tenantId: string, dealId: string, wor
     const versions = sql`
       SELECT version.id::text,version.investment_case_id::text,version.version_key,
              version.model_id::text,version.parent_version_id::text,
+             CASE WHEN version.model_definition->>'modelKey'=${CITED_ENTRY_MODEL} THEN version.model_definition END cited_definition,
+             version.semantic_hash,
              version.model_definition->'nodes' nodes, version.model_definition->'modelKey' model_key,
              jsonb_typeof(version.model_definition)='object' AND version.model_definition ? 'modelKey' has_model_key
       FROM finnor_os.underwriting_model_versions version
@@ -349,9 +352,12 @@ async function inspectPrivateEquityIcBasis(tenantId: string, dealId: string, wor
       investmentCases: basis.investments,
       modelVersions: basis.versions.map((row) => {
         const nodes = Array.isArray(row.nodes) ? row.nodes : [];
+        const cited = row.cited_definition && typeof row.semantic_hash === "string"
+          ? citedEntryModelIdentity(row.cited_definition as Parameters<typeof citedEntryModelIdentity>[0], row.semantic_hash) : null;
         return {
           id: row.id, investmentCaseId: row.investment_case_id, versionKey: row.version_key,
           modelId: row.model_id, parentVersionId: row.parent_version_id,
+          ...(cited ? { citedEntryRevision: cited.revision, citedEntryCurrentHash: cited.currentHash } : {}),
           modelKey: row.has_model_key === true ? row.model_key : undefined,
           // The objective planner can only construct or validate these scenario
           // inputs. Carrying every model node for every historical version can
