@@ -16,7 +16,13 @@ import {census} from "./independent/census.mjs";
 import {readDispatchLedger,verifyDispatch} from "./independent/dispatch.mjs";
 import {verifyJoined,verifyCustody,verifyConflict,verifyFinanceRegistration,verifyCorrelated,verifyReversal} from "./verify-supplier-journey.mjs";
 
-const [mode, outputArg, browserFlag] = process.argv.slice(2);
+const [mode, outputArg, ...flags] = process.argv.slice(2);
+const physicalWorker = flags.includes("--physical-worker");
+const [browserFlag] = flags.filter(flag => flag !== "--physical-worker");
+if (physicalWorker) {
+  assert(["conditional","withdrawn"].includes(mode), "Physical sender needs a signed supplier right");
+  assert.equal(flags.length, browserFlag ? 2 : 1, "Unexpected extra worker flags");
+}
 const conditional = ["conditional","withdrawn"].includes(mode) || process.env.FINNOR_V5_CONDITIONAL_SUPPLIER === "1";
 const deliveredConditional = conditional && mode !== "withdrawn";
 if (deliveredConditional) assert(browserFlag==="--mounted","Conditional cases require the original employee screen");
@@ -41,6 +47,7 @@ assert.equal(execFileSync("git",["status","--porcelain"],{encoding:"utf8"}),"","
 await mkdir(output,{recursive:false,mode:0o700});
 const profile=JSON.parse(await readFile(new URL("../../tests/integration/fixtures/standing-settlement/offered-cases.json", import.meta.url)));
 const profileBytes=JSON.stringify({baseline,revision:rev,mode,original:profile,extraCommits:mode.endsWith("-100")?100:1,
+  ...(physicalWorker ? {physicalWorker:true} : {}),
   ...(conditional ? {conditionalSupplier:true} : {}),
   ...(sourcing ? {distinctPath:"Disposable non-binding CRM indication, with separate signed approval and destination owner",fixtureDeadline:"Original native sourcing objective and latest-safe date"} : {}),
   ...(correlated ? {correlated,r2CasesSha256:createHash("sha256").update(r2Bytes).digest("hex"),correlatedCasesSha256:createHash("sha256").update(correlatedBytes).digest("hex")} : {}),
@@ -56,6 +63,7 @@ const env=Object.fromEntries(["PATH","HOME","TMPDIR","LD_LIBRARY_PATH","LANG","L
 Object.assign(env,{NODE_ENV:"test",AUTH_DEV_BYPASS:"0",SECRETS_PROVIDER:"env",FINNOR_TEST_MANAGED_EXTENSIONS:"omit",
   LOG_LEVEL:"silent",VITE_CONFIG_NATIVE_IGNORE_WARNING:"true",FINNOR_DB_POOL_MAX:String(profile.dbPoolMax),FINNOR_PE_OBJECTIVE_EVIDENCE_DIR:output});
 if (conditional) env.FINNOR_V5_CONDITIONAL_SUPPLIER = "1";
+if (physicalWorker) env.FINNOR_SUPPLIER_PHYSICAL_WORKER = "1";
 if(browserFlag) Object.assign(env,{FINNOR_V5_MOUNTED_RECEIPT:browserFlag==="--mounted-remote"?"remote":"1",...(process.env.FINNOR_TEST_CHROMIUM ? {FINNOR_TEST_CHROMIUM:process.env.FINNOR_TEST_CHROMIUM}:{})});
 Object.assign(process.env,{NODE_ENV:"test",FINNOR_TEST_MANAGED_EXTENSIONS:"omit"});
 const socket=createServer();socket.listen(0,"127.0.0.1");await once(socket,"listening");const port=socket.address().port;
