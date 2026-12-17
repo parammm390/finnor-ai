@@ -234,6 +234,7 @@ export async function stageCanvasCut(raw: unknown, selection: CanvasSelection, v
  * visible links. A Work revision alone does not move the IC packet. */
 export function decisionVersion(cut: CanvasCut) {
   const { work, projection, underwriting, ic } = cut.manifest.versions
+  const exploration = cut.work?.canvasChoices?.exploration
   return JSON.stringify([
     cut.manifest.selection, cut.manifest.unavailable,
     work && [work.id, work.eventSequence, work.planRevision, work.committeeCaseId, work.reviewDocuments],
@@ -242,7 +243,8 @@ export function decisionVersion(cut: CanvasCut) {
     ic && [ic.caseId, ic.caseVersion, ic.caseRecordVersion, ic.caseRecordHash, ic.voteSetVersion, ic.votingBasisVersion,
       ic.configId, ic.packetRevisionId, ic.memoId, ic.recommendationId, ic.pinnedRun, ic.decisionId, ic.evidence?.revision],
     cut.ic?.viewer.employeeId, cut.ic?.controls.recordVote, Boolean(cut.ic?.reviewedWork),
-    cut.work?.canvasChoices?.decisionDigest, cut.work?.canvasChoices?.exploration,
+    cut.work?.canvasChoices?.decisionDigest,
+    exploration && { ...exploration, result: { ...exploration.result, asOf: undefined } },
     cut.work?.canvasChoices?.remaining, cut.work?.canvasChoices?.latestExclusive, cut.work?.canvasChoices?.deadlineAt,
   ])
 }

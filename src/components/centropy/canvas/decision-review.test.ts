@@ -110,6 +110,16 @@ describe("Rechecking a reviewed decision", () => {
       expect(moved).not.toBe(version())
   })
 
+  it("keeps a vote confirmable when only the comparison observation time advances", () => {
+    const version = (asOf: number, dueNow = "39") => decisionVersion({
+      manifest: { selection: { workId: id(1) }, unavailable: [], versions: { ic: { packetRevisionId: id(2) } } },
+      work: { canvasChoices: { decisionDigest: "decision", exploration: { conditionalOnly: true,
+        result: { asOf, proposal: "shared", alternatives: [{ key: "shared", dueNow }] } } } },
+    } as unknown as CanvasCut)
+    expect(version(Date.parse(time) + 1000)).toBe(version(Date.parse(time)))
+    expect(version(Date.parse(time) + 1000, "40")).not.toBe(version(Date.parse(time)))
+  })
+
   it("admits a conditional comparison only on its exact active decision, viewer, bytes and time", () => {
     const end = "2026-04-01T00:01:00.000Z"
     const digest = "sha256:" + "1".repeat(64)

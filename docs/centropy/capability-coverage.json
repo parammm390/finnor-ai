@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-17T04:15:11.030Z",
-  "sourceBaseCommit": "b5615fdd9438dcc0e5ec776de72c57287e6be807",
+  "generatedAt": "2026-12-17T04:15:42.628Z",
+  "sourceBaseCommit": "0c3defaba4f215e9ec0b405347a90d01d276c822",
   "manifestSha256": "1d67a2f8904f5d907a960879531b34a1a995f7f85af2418782a55cfe91a0ba17",
   "formsSha256": "729a97f3e453520866309e2f2233f8f2470ccc47896dea6906f73bada2d88a64",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1349,7 +1349,7 @@
       },
       {
         "file": "src/components/centropy/canvas/canvas-read-cut.ts",
-        "sha256": "9800ba90e4c3b00e315011a2ce8c8b0a37b0fddefe4b474685ab09202c9ff02c"
+        "sha256": "b88081d2d70765e01b715a5be1a587c10dab463af20724e2c3cff1479e7cc4cc"
       },
       {
         "file": "finnor-os/apps/api/lib/canvas-choices.ts",
