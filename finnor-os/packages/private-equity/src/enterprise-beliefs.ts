@@ -18,7 +18,7 @@ import { PeDomainError, type PeMutationContext, type PeWorldRootRef, type PeWorl
 import {enqueueNativeBelief,enqueueNativeReferences,enqueueNativePreparedEvents,nativeReference} from './native-experience-transport';
 import {sharedWithinResolution} from './resolution-memo';
 
-export type WorldReadAuthorization = { revision: number; evaluatedAt: string };
+export type WorldReadAuthorization = { revision: number; evaluatedAt: string; validUntil?: string };
 export async function authorizeBeliefResources(ctx: PeMutationContext, resources: Array<{ type: string; id: string }>, client?: PoolClient): Promise<WorldReadAuthorization> {
   // The authenticated runtime supplies ctx. A service-name prefix or claimed
   // role is insufficient; the existing authority owner must resolve the actor.
@@ -63,7 +63,8 @@ export async function authorizeBeliefResources(ctx: PeMutationContext, resources
         "SELECT clock_timestamp() < $1::timestamptz AS current", [borrowed.validUntil]);
       if (!validity.rows[0]?.current) throw new Error("Role assignment changed during the read");
     }
-    return { revision: after.revision, evaluatedAt: new Date().toISOString() };
+    return { revision: after.revision, evaluatedAt: new Date().toISOString(),
+      ...(borrowed?.validUntil ? { validUntil: borrowed.validUntil } : {}) };
   } catch {
     // Denied, foreign, absent and revoked resources have one policy-safe result.
     throw new PeDomainError("PE_ENTITY_NOT_FOUND", "PE world root was not found in the authenticated tenant");

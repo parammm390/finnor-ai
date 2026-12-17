@@ -2,11 +2,11 @@ import { createHash } from "node:crypto";
 import { loadArtifactIRSnapshot } from "@finnor/artifacts";
 import { loadDocumentVersion } from "@finnor/data-platform";
 import { readableEmployeeWorkIds, withTenantTransaction, type Db } from "@finnor/db";
-import type { SemanticIR } from "@finnor/ooxml";
+import { semanticHash, type SemanticIR } from "@finnor/ooxml";
 import type { DocumentForecastSelection, FinancialDocumentReviewRoot, ReviewedFinancialDocuments } from "@finnor/shared-types";
 import type { PoolClient } from "pg";
 import { authorize, principal, unavailable } from "./owner-context";
-import { parseRegisteredFinancialDocument } from "./evidence-execution/documents-parser";
+import { parseRegisteredFinancialDocument, type RegisteredRange } from "./evidence-execution/documents-parser";
 import { exactBinary, exactCompare } from "./evidence-execution/exact";
 import { readPdfForecast } from "./evidence-execution/pdf-forecast";
 import type { PeMutationContext } from "./types";
@@ -79,10 +79,11 @@ function currentDocumentCut(ctx: PeMutationContext, root: FinancialDocumentRevie
       id: string; title: string; versionId: string; sha256: string; format: "xlsx" | "pdf"; bytes: Buffer; ir?: SemanticIR; knownAt: string; supersedes: string | null;
     }> = [];
     const gaps = new Set<string>();
+    const ranges: Array<RegisteredRange & { documentId: string; versionId: string }> = [];
     let remainingBytes = MAX_TOTAL_BYTES;
     if (!catalog.length) gaps.add("No current financial source documents were found for this scope.");
     if (catalog.length > MAX_DOCUMENTS) gaps.add("The review could not inspect the full set of bound documents within its limit.");
-    if (!includeBytes) return { subject, scopeName, catalog, files, gaps, rights };
+    if (!includeBytes) return { subject, scopeName, catalog, files, gaps, rights, ranges };
     for (const source of entries.slice(0, MAX_DOCUMENTS)) {
       if (forecastTitle !== undefined && (source.title !== forecastTitle || source.format !== "pdf")) continue;
       if (!source.versionId || !source.knownAt || !source.currentVersionBound) {
@@ -109,7 +110,7 @@ function currentDocumentCut(ctx: PeMutationContext, root: FinancialDocumentRevie
         format: source.format, bytes: loaded.bytes, knownAt: source.knownAt,
         supersedes: loaded.version.parent_version_id, ...(snapshot ? { ir: snapshot.ir } : {}) });
     }
-    return { subject, scopeName, catalog, files, gaps, rights };
+    return { subject, scopeName, catalog, files, gaps, rights, ranges };
   };
   return snapshot ? read(snapshot.db, snapshot.client)
     : withTenantTransaction(tenant, { userId: principal(ctx), isolation: "repeatable read", readOnly: true }, read);
@@ -201,15 +202,25 @@ async function reviewRegisteredFinancialTables(cut: DocumentCut, signal?: AbortS
       cut.gaps.add("Some documents do not have a readable registered financial table.");
       continue;
     }
-    if (extraction.reasons.length || extraction.rows.length > MAX_ROWS_PER_DOCUMENT
-      || extraction.rows.some(row => row.value.length > 128 || row.metricKey.length > 120
-        || (row.semantics.unit === "currency" && !row.semantics.currencyCode))) {
-      cut.gaps.add("Some financial tables are incomplete, exceed the review limit, or contain unverified values.");
-      continue;
+    if (extraction.registeredRange) {
+      cut.ranges.push({ documentId: file.id, versionId: file.versionId, ...extraction.registeredRange });
+      if (extraction.registeredRange.missing.length) cut.gaps.add("The registered workbook has missing rows.");
     }
-    documentsReviewed++;
+    const usable = (row: typeof extraction.rows[number]) => row.value.length <= 128 &&
+      row.metricKey.trim().length > 0 && row.metricKey.length <= 120 &&
+      (row.semantics.unit !== "currency" || !!row.semantics.currencyCode);
+    const overLimit = extraction.rows.length > MAX_ROWS_PER_DOCUMENT ||
+      extraction.sourceCounts.some(count => count.expected > MAX_ROWS_PER_DOCUMENT);
+    const partial = overLimit || extraction.reasons.length > 0 || !extraction.rows.every(usable);
+    if (partial) {
+      cut.gaps.add("Some financial tables are incomplete, exceed the review limit, or contain unverified values.");
+      // Only literal, individually validated workbook records survive a local
+      // gap. Do not promote them to a complete comparison or trust a formula cache.
+      if (overLimit || file.format !== "xlsx" || !reported) continue;
+    } else documentsReviewed++;
     const witnesses = new Map(extraction.witnesses.map(witness => [witness.id, witness]));
     for (const row of extraction.rows) {
+      if (!usable(row)) continue;
       const witness = witnesses.get(row.witnessIds[0] ?? "");
       const anchor = witness?.anchor;
       const location = anchor?.sheet && anchor.cell ? { sheet: anchor.sheet, cell: anchor.cell }
@@ -217,6 +228,7 @@ async function reviewRegisteredFinancialTables(cut: DocumentCut, signal?: AbortS
       if (!location || !witness || witness.contentDigest !== file.sha256 || witness.version !== file.versionId ||
         witness.recordId !== file.id) throw new Error("Financial source anchor unavailable");
       reported?.push({ metric: row.metricKey.trim(), value: row.value, witness, knownAt: file.knownAt, supersedes: file.supersedes });
+      if (partial) continue;
       const { periodStart, periodEnd, currencyCode, unit, frequency, calendar, consolidation, instrument } = row.semantics;
       const key = { metric: row.metricKey.trim(), periodStart, periodEnd, currency: currencyCode, unit, frequency, calendar, consolidation, instrument };
       const index = JSON.stringify({ ...key, metric: key.metric.toLowerCase() });
@@ -256,7 +268,7 @@ async function reviewRegisteredFinancialTables(cut: DocumentCut, signal?: AbortS
 // This internal handoff is read-only and must not become a grant or a vote.
 export async function readWorkFinancialEvidence(ctx: PeMutationContext, workId: string, query: FinancialQuestion,
   owners?: CoverageReaders, signal?: AbortSignal) {
-  ctx = { ...ctx, auth: { ...ctx.auth } };
+  ctx = { ...ctx, auth: { ...ctx.auth, deliverySession: ctx.auth.deliverySession && { ...ctx.auth.deliverySession } } };
   const tenantId = ctx.auth.tenantId, principalId = principal(ctx);
   const question = { metric: query.metric.trim(), deadline: query.deadline, basis: FinancialSemanticsSchema.parse(query.basis) };
   const alive = () => {
@@ -279,21 +291,38 @@ export async function readWorkFinancialEvidence(ctx: PeMutationContext, workId: 
       const cut = await currentDocumentCut(ctx, receipt.root, includeBytes, null, undefined, { db, client });
       if (!question.metric || question.metric.length > 120 || question.basis.entityId !== cut.subject.entityId ||
         question.basis.entityType !== cut.subject.entityType) throw unavailable();
+      if (ctx.auth.authorityRevision !== undefined && ctx.auth.authorityRevision !== cut.rights.revision) throw unavailable();
+      const session = ctx.auth.deliverySession;
+      // First-use sessions need not have a delivery row. A persisted shorter
+      // lifetime or sign-out must still limit a previously issued token.
+      let validUntil = Math.min(question.deadline, cut.rights.validUntil ? Date.parse(cut.rights.validUntil) : Infinity);
+      if (session) {
+        const delivery = await client.query<{ active: boolean; expires_at: Date }>(`
+          SELECT principal_id=$3 AND subject=$4 AND revoked_at IS NULL AND expires_at>clock_timestamp() AS active, expires_at
+          FROM finnor_os.auth_delivery_sessions WHERE tenant_id=$1 AND session_id=$2`,
+          [tenantId, session.sessionId, principalId, session.subject]);
+        const row = delivery.rows[0];
+        if (row && !row.active) throw unavailable();
+        validUntil = Math.min(validUntil, Date.parse(session.expiresAt), row?.expires_at.getTime() ?? Infinity);
+      }
+      if (!Number.isSafeInteger(validUntil) || validUntil <= Date.now()) throw unavailable();
       const membership = JSON.stringify({ subject: cut.subject, catalog: cut.catalog });
-      return { receipt, cut, membership };
+      return { receipt, cut, membership, validUntil };
     });
-  const { receipt, cut, membership } = await load(true);
+  const { receipt, cut, membership, validUntil } = await load(true);
   const rows: ReportedAmount[] = [];
   const review = await reviewRegisteredFinancialTables(cut, signal, rows);
   const digest = createHash("sha256").update(membership).update(JSON.stringify(review)).digest("hex");
   const sources = cut.catalog.map(({id, versionId, sha256}) => ({ documentId: id, versionId, sha256 }));
   alive();
-  const remaining = question.deadline - Date.now();
+  const remaining = validUntil - Date.now();
   if (remaining <= 0 || remaining > 2_147_483_647) throw new Error("EVIDENCE_DEADLINE");
   const limit = AbortSignal.timeout(remaining);
   const stop = signal ? AbortSignal.any([limit, signal]) : limit;
   const lookup = resolveFinancialQuestion({ tenantId, principalId, workId, rightsRevision: cut.rights.revision,
-    root: receipt.root, use: "diligence", question }, sources, rows, review.gaps, owners);
+    root: receipt.root, use: "diligence", question }, sources, rows, review.gaps, owners, Date.now, {
+    ranges: cut.ranges, validUntil,
+  });
   let cancel: () => void;
   const timeout = new Promise<never>((_, reject) => {
     cancel = () => reject(signal?.aborted ? signal.reason : new Error("EVIDENCE_DEADLINE"));
@@ -305,7 +334,9 @@ export async function readWorkFinancialEvidence(ctx: PeMutationContext, workId: 
   const latest = await load(false);
   alive();
   if (Date.now() >= result.expires || membership !== latest.membership || latest.cut.rights.revision !== cut.rights.revision ||
+    latest.validUntil !== validUntil || latest.cut.rights.validUntil !== cut.rights.validUntil ||
     JSON.stringify(receipt) !== JSON.stringify(latest.receipt)) throw unavailable();
-  return { ...result, reviewedDigest: receipt.digest, currentDigest: digest,
+  const reviewBinding = { dependencyDigest: result.dependencyDigest, reviewedDigest: receipt.digest, currentDigest: digest,
     reviewState: digest === receipt.digest ? "as_reviewed" as const : "superseded" as const };
+  return { ...result, ...reviewBinding, reviewBindingDigest: semanticHash(reviewBinding) };
 }
