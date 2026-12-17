@@ -16,6 +16,13 @@ describe("private watch weekday deadlines", () => {
       .toEqual(new Date("2026-04-02T18:30Z"));
   });
 
+  it.each(["Watch the waiver until  Thursday", "Watch  the waiver   until Thursday",
+    " \tWatch the waiver until Thursday  \t",
+  ])("resolves a weekday with extra whitespace: %j", watch => {
+    expect(privateWatchDeadline(watch, "UTC", new Date("2026-04-01T18:00Z")))
+      .toEqual(new Date("2026-04-03T00:00Z"));
+  });
+
   it("uses the offset at the end of the named day across DST", () => {
     expect(privateWatchDeadline("Watch the waiver until Sunday", "America/New_York", new Date("2026-03-08T06:00Z")))
       .toEqual(new Date("2026-03-09T04:00Z"));
@@ -23,6 +30,7 @@ describe("private watch weekday deadlines", () => {
 
   it.each(["Watch the waiver", "Watch the waiver until next Thursday", "Watch the waiver until Thursday or Friday",
     "Watch the waiver until Wednesday until Thursday", "Watch the waiver not until Thursday",
+    "Watch the waiver until\tThursday",
   ])("leaves the existing default for %s", watch => {
     expect(privateWatchDeadline(watch, "UTC", new Date("2026-04-01T18:00Z"))).toBeUndefined();
   });

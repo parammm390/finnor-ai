@@ -2,7 +2,7 @@ const weekdays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "frida
 const day = 86_400_000;
 
 export function privateWatchDeadline(watch: string, timeZone: string | undefined, acceptedAt: Date): Date | undefined {
-  const cutoff = /^watch (.+) until (sunday|monday|tuesday|wednesday|thursday|friday|saturday)$/i.exec(watch);
+  const cutoff = /^watch (.+) until (sunday|monday|tuesday|wednesday|thursday|friday|saturday)$/i.exec(watch.trim().replace(/ +/g, " "));
   if (!cutoff || /\buntil\b|\bnot$/i.test(cutoff[1]!) || !timeZone || !Number.isFinite(+acceptedAt)) return;
 
   let format: Intl.DateTimeFormat;

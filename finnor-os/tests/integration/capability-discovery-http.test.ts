@@ -218,7 +218,7 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
         timeContext: { timezone: "Asia/Kolkata" },
         selectedEntities: [], excludedEntities: [], filters: [], surface: { id: "home", spatialState: "canvas", route: "/centropy" },
       };
-      const input = { instruction: "Watch the waiver until Thursday. Draft the bank update now. Don’t send.",
+      const input = { instruction: " \tWatch the waiver until  Thursday  .\tDraft the bank update now. Don’t send. \t",
         channel: "text", idempotencyKey: randomUUID(), activeContext };
       const result = await http.request("actions", input);
       expect(result.status, JSON.stringify(result.body)).toBe(201);
@@ -226,7 +226,7 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
       expect(result.body.watch).toMatchObject({ status: "queued", objectiveLoopId: expect.any(String) });
       const watchId = result.body.watch.objectiveLoopId;
       const loop = (await admin.query("SELECT objective,max_actions,deadline_at FROM finnor_os.work_objective_loops WHERE id=$1", [watchId])).rows[0];
-      expect(loop).toMatchObject({ objective: "Watch the waiver until Thursday. Do not send.", max_actions: 0 });
+      expect(loop).toMatchObject({ objective: "Watch the waiver until  Thursday  . Do not send.", max_actions: 0 });
       const accepted = (await admin.query("SELECT created_at FROM finnor_os.employee_conversation_messages WHERE thread_id=$1 AND role='user'",
         [result.body.threadId])).rows[0];
       const offset = 330 * 60_000, local = new Date(accepted.created_at.getTime() + offset);
