@@ -1049,24 +1049,36 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
       icCaseId: legacyBlocked.candidateId, expectedCaseVersion: Number(blockedWorkspace.case.version),
       expectedPacketRevision: blockedWorkspace.packetRevision!.id, underwritingRunId: duplicate.id,
     })).rejects.toMatchObject({ code: "IC_RUN_POLICY_BLOCKED" });
-    const correctedCapacityVersion = await createUnderwritingModelVersion(ctxA, {
-      modelId: idOf(model), parentVersionId: idOf(version),
-      definition: {
+    const correctedDefinition = {
         ...definition, modelVersion: "corrected-capacity",
         nodes: definition.nodes.map(node => node.kind === "expression" && node.id === "entry.debt_capacity" ? {
           ...node,
           dependencies: ["entry.seller_ebitda", "entry.maximum_leverage"],
-          expression: { op: "multiply", args: [
-            { op: "ref", nodeId: "entry.seller_ebitda" }, { op: "ref", nodeId: "entry.maximum_leverage" },
+          expression: { op: "multiply" as const, args: [
+            { op: "ref" as const, nodeId: "entry.seller_ebitda" }, { op: "ref" as const, nodeId: "entry.maximum_leverage" },
           ] },
         } : node),
-      },
+    };
+    const correctedCapacityVersion = await createUnderwritingModelVersion(ctxA, {
+      modelId: idOf(model), parentVersionId: idOf(version), definition: correctedDefinition,
     });
     const correctedCapacityRun = await uncheckedRun(idOf(correctedCapacityVersion));
     expect(correctedCapacityRun.result).toMatchObject({
       validity: "VALID", checks: [{ code: "DEBT_CAPACITY_EXCEEDED", passed: true }],
     });
     expect(correctedCapacityRun.inputSnapshot.values).toEqual(duplicate.inputSnapshot.values);
+    const uncheckedReplacementVersion = await createUnderwritingModelVersion(ctxA, {
+      modelId: idOf(model), parentVersionId: idOf(version),
+      definition: { ...correctedDefinition, modelVersion: "unchecked-replacement",
+        nodes: correctedDefinition.nodes.filter(node => node.id !== "check.entry.debt_capacity") },
+    });
+    const uncheckedReplacement = await uncheckedRun(idOf(uncheckedReplacementVersion));
+    expect(uncheckedReplacement.result).toMatchObject({ validity: "VALID", checks: [] });
+    expect(uncheckedReplacement.inputSnapshot.values).toEqual(duplicate.inputSnapshot.values);
+    await expect(selectPrimaryIcUnderwritingRun(ctxA, {
+      icCaseId: legacyBlocked.candidateId, expectedCaseVersion: Number(blockedWorkspace.case.version),
+      expectedPacketRevision: blockedWorkspace.packetRevision!.id, underwritingRunId: uncheckedReplacement.id,
+    })).rejects.toMatchObject({ code: "IC_RUN_POLICY_BLOCKED" });
     await expect.soft(selectPrimaryIcUnderwritingRun(ctxA, {
       icCaseId: legacyBlocked.candidateId, expectedCaseVersion: Number(blockedWorkspace.case.version),
       expectedPacketRevision: blockedWorkspace.packetRevision!.id, underwritingRunId: correctedCapacityRun.id,

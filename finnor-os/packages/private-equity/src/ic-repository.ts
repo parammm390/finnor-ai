@@ -835,9 +835,12 @@ async function requireEligibleUnderwritingBasisTx(
 }
 
 async function requireDebtCapacityForSelectionTx(client: PeClient, process: IcCaseRow, runId: string) {
-  const failed = (await client.query<{ definition: UnderwritingModelIR; selected_hash: string; failed_hashes: string[] }>(`
+  const failed = (await client.query<{
+    definition: UnderwritingModelIR; selected_hash: string; failed_hashes: string[]; selected_passed: boolean | null;
+  }>(`
     SELECT selected_model.model_definition AS definition, selected.model_semantic_hash AS selected_hash,
-      array_agg(DISTINCT checked.model_semantic_hash) AS failed_hashes
+      array_agg(DISTINCT checked.model_semantic_hash) AS failed_hashes,
+      bool_or(selected.result->'checks' @> '[{"code":"DEBT_CAPACITY_EXCEEDED","passed":true}]'::jsonb) AS selected_passed
     FROM finnor_os.underwriting_runs selected
     JOIN finnor_os.underwriting_model_versions selected_model ON selected_model.tenant_id=selected.tenant_id
       AND selected_model.id=selected.model_version_id AND selected_model.model_definition->>'modelKey'='cited-entry-economics'
@@ -853,8 +856,11 @@ async function requireDebtCapacityForSelectionTx(client: PeClient, process: IcCa
     GROUP BY selected_model.model_definition,selected.model_semantic_hash`, [process.tenant_id, process.investment_case_id, runId])).rows[0];
   if (!failed) return;
   const currentHash = citedEntryModelIdentity(failed.definition, failed.selected_hash)?.currentHash ?? failed.selected_hash;
-  if (failed.failed_hashes.includes(failed.selected_hash) || failed.failed_hashes.includes(currentHash)) {
-    throw new PeDomainError("IC_RUN_POLICY_BLOCKED", "The current cited underwriting basis exceeds debt capacity", {
+  const knownFailure = failed.failed_hashes.includes(failed.selected_hash) || failed.failed_hashes.includes(currentHash);
+  if (knownFailure || !failed.selected_passed) {
+    throw new PeDomainError("IC_RUN_POLICY_BLOCKED", knownFailure
+      ? "The current cited underwriting basis exceeds debt capacity"
+      : "A replacement on the current cited underwriting basis requires a passing debt-capacity check", {
       runId, blockers: ["DEBT_CAPACITY_EXCEEDED"],
     });
   }
