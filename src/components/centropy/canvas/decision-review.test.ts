@@ -19,6 +19,16 @@ const committee = {
 } as unknown as IcWorkspace
 
 describe("Signed reviewer dependencies", () => {
+  it("labels the deadline of a waiting IC preparation approval from its Work event", () => {
+    const work = {
+      eventWaits: [{ id: id(10), status: "waiting", expectedEventType: "action.state_changed",
+        deadlineAt: "2026-04-02T00:00:00.000Z", matchedEventId: null }],
+    } as unknown as CanvasCut["work"]
+    expect(reviewFacts(committee, undefined, work).boundaries).toContainEqual({
+      label: "action.state changed", at: "2026-04-02T00:00:00.000Z",
+    })
+  })
+
   it("does not follow the latest version, infer a new anchor or transfer a vote", () => {
     const facts = reviewFacts(committee)
     expect(facts.previous).toBe(true)

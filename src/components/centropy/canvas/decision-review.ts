@@ -76,7 +76,7 @@ export function reviewFacts(ic: IcWorkspace, underwriting?: (UnderwritingWorkspa
     deadline("Binding commitment", work.canvasChoices.exploration.result.assumptions.terms.commitBy)
     deadline("Original Work deadline", work.canvasChoices.deadlineAt)
   }
-  for (const wait of work?.eventWaits ?? []) if (wait.status === "waiting") deadline(words(wait.eventType), wait.deadlineAt)
+  for (const wait of work?.eventWaits ?? []) if (wait.status === "waiting") deadline(words(wait.expectedEventType), wait.deadlineAt)
   for (const member of ic.committee.members) if (member.employeeId === ic.viewer.employeeId && member.votingEligible
     && Date.parse(String(member.effectiveFrom)) <= Date.parse(ic.asOf)
     && Date.parse(String(member.effectiveUntil)) > Date.parse(ic.asOf)) deadline("Voting membership ends", member.effectiveUntil)
