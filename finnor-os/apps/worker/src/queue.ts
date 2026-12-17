@@ -189,6 +189,10 @@ export class JobQueue {
   private readonly idle = new Set<() => void>();
   readonly tenantInflightLimit: number;
   readonly priorityAgingSeconds: number;
+  private readonly supplier = process.env.FINNOR_DISPOSABLE_SUPPLIER_CLAIM === undefined ? null :
+    import("./handlers/standing-supplier-claim").then(gate=>({
+      gate, scope:gate.supplierScope(process.env.FINNOR_DISPOSABLE_SUPPLIER_CLAIM!),
+    }));
 
   constructor(
     readonly instanceId = process.env.FINNOR_WORKER_INSTANCE_ID?.trim()
@@ -198,6 +202,7 @@ export class JobQueue {
       ? parseWorkloadClass(process.env.FINNOR_WORKLOAD_CLASS) : null,
     readonly claimScope?: Readonly<{tenantId:string;jobId:string}>,
   ) {
+    if (this.supplier && (claimScope || workloadClass !== "INTERACTIVE")) throw Error("Invalid supplier sender scope");
     if(claimScope&&(process.env.FINNOR_ENVIRONMENT!=="staging"||workloadClass===null||
       ![claimScope.tenantId,claimScope.jobId].every(id=>/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(id))))
       throw new Error("SCOPED_REPLAY_REQUIRES_EXACT_STAGING_TENANT_JOB_AND_CLASS");
@@ -475,12 +480,20 @@ export class JobQueue {
         // The pool uses session connections. Cache only fixed SQL plans on
         // that physical connection. Eligibility, capability and epoch are
         // evaluated anew. Never reuse a selected id or grant across ticks.
+        const supplier = this.supplier && await this.supplier;
+        const started = supplier ? performance.now() : 0;
+        const scope = supplier ? await supplier.gate.supplierCandidate(client,supplier.scope) : this.claimScope;
+        if (supplier && !scope) {
+          this.emptyProbe++;
+          await client.query("COMMIT");
+          return false;
+        }
         const { rows } = this.workloadClass
           ? await client.query({
-            name: this.claimScope ? "worker-scoped-ready-v2" : "worker-class-ready-v2",
-            text: this.claimScope ? SCOPED_CLASS_CLAIM_SQL : CLASS_CLAIM_SQL,
+            name: scope ? "worker-scoped-ready-v2" : "worker-class-ready-v2",
+            text: scope ? SCOPED_CLASS_CLAIM_SQL : CLASS_CLAIM_SQL,
             values: [compatibilityJson, this.workloadClass, this.priorityAgingSeconds, this.tenantInflightLimit,
-              ...(this.claimScope ? [this.claimScope.tenantId, this.claimScope.jobId] : [])],
+              ...(scope ? [scope.tenantId, scope.jobId] : [])],
           })
           : await client.query(
             `SELECT id,tenant_id AS "tenantId",type,protocol_version AS "protocolVersion",
@@ -511,9 +524,18 @@ export class JobQueue {
           // Global queue authority does not confer visibility of tenant objectives.
           await client.query("SELECT set_config('app.tenant_id',$1,true)", [candidate.tenantId]);
         }
+        const window = supplier && candidate.type==="run_workflow_step_v2"
+          ? await supplier.gate.liveSupplierClaim(client,candidate.id,supplier.scope) : null;
+        if (supplier) {
+          logWithTrace({jobId:candidate.id}).info({event:"supplier_claim_checked",eligible:Boolean(window),elapsedMs:performance.now()-started},"Supplier admission");
+          if (!window) {
+            await client.query("ROLLBACK");
+            return false;
+          }
+        }
         const claimToken = randomUUID();
         const claimed = await client.query({
-          name: objective ? "worker-objective-delivery-v2" : "worker-claim-delivery-v1",
+          name: window ? "worker-supplier-delivery-v1" : objective ? "worker-objective-delivery-v2" : "worker-claim-delivery-v1",
           text: `WITH claimant AS MATERIALIZED (
              SELECT set_config('finnor.compute_epoch',$12,true),
                     set_config('finnor.workload_class',coalesce($8::text,''),true)
@@ -534,7 +556,7 @@ export class JobQueue {
               FROM claimant
               WHERE id=$1 AND status='queued' AND protocol_version=$7 AND run_at<=clock_timestamp()
                 AND tenant_id IS NOT DISTINCT FROM $6::uuid AND type=$9
-                ${objective ? "AND NOT EXISTS (SELECT FROM retired)" : ""}
+                ${objective ? "AND NOT EXISTS (SELECT FROM retired)" : window ? "AND clock_timestamp()<least($13::timestamptz,$14::timestamptz)" : ""}
                 AND ($8::text IS NULL OR (workload_class=$8 AND tenant_key=$10 AND
                   (SELECT count(*) FROM jobs active WHERE active.workload_class=$8
                      AND active.tenant_key=$10 AND active.status='running')<$11::int))
@@ -564,7 +586,7 @@ export class JobQueue {
           values: [candidate.id, this.instanceId, this.leaseSeconds, claimToken,
             registration.contract.retrySafety, candidate.tenantId, candidate.protocolVersion, this.workloadClass,
             candidate.type, candidate.tenantKey, this.tenantInflightLimit, String(COMPUTE_CUTOVER_EPOCH),
-            ...(objective ? [new Date()] : [])],
+            ...(objective ? [new Date()] : window ? [window.deadline,window.acceptBefore] : [])],
         });
         if (claimed.rows[0]?.retired) {
           await client.query("COMMIT");
