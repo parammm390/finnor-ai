@@ -658,11 +658,21 @@ export async function recordCitedDebtCapacityHandoff(ctx: PeMutationContext, inp
        AND amended.investment_case_id=old.investment_case_id AND amended.id=$3
       CROSS JOIN LATERAL jsonb_array_elements(old.input_snapshot->'values'->'entry.proposed_debt'->'provenance') previous(ref)
       CROSS JOIN LATERAL jsonb_array_elements(amended.input_snapshot->'values'->'entry.proposed_debt'->'provenance') current(ref)
-      JOIN finnor_os.document_versions version ON version.tenant_id=amended.tenant_id
-       AND version.id=(current.ref->>'versionId')::uuid AND version.parent_version_id=(previous.ref->>'versionId')::uuid
       WHERE old.tenant_id=$1 AND old.id=$2 AND old.scenario_id IS NULL AND old.validity='VALID'
        AND previous.ref->>'kind'='cited_entry_exhibit' AND current.ref->>'kind'='cited_entry_exhibit'
        AND previous.ref->>'id'=current.ref->>'id'
+       AND EXISTS (
+         WITH RECURSIVE lineage AS (
+           SELECT id, parent_version_id FROM finnor_os.document_versions
+           WHERE tenant_id=amended.tenant_id AND document_id=(current.ref->>'id')::uuid
+             AND id=(current.ref->>'versionId')::uuid
+           UNION
+           SELECT version.id, version.parent_version_id FROM finnor_os.document_versions version
+           JOIN lineage ON lineage.parent_version_id=version.id
+           WHERE version.tenant_id=amended.tenant_id AND version.document_id=(current.ref->>'id')::uuid
+         )
+         SELECT 1 FROM lineage WHERE id=(previous.ref->>'versionId')::uuid AND id<>(current.ref->>'versionId')::uuid
+       )
        AND old.input_snapshot->'values'->'entry.proposed_debt'->>'value'
         IS DISTINCT FROM amended.input_snapshot->'values'->'entry.proposed_debt'->>'value'`,
     [tenantId, process.primary_underwriting_run_id, input.runId]);
