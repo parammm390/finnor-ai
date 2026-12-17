@@ -22,13 +22,22 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     if (searchParams.get("view") === "supplier-economic-history") {
       const gate = await readWorkResponseVersion(ctx, id, "supplier-economic-history");
       const effectId = searchParams.get("effectId"), receiptDigest = searchParams.get("receiptDigest");
-      const missing = () => Response.json({ error: "History unavailable" }, { status: 404, headers: privateHeaders });
-      if (searchParams.size !== 3 || !effectId || !receiptDigest) return missing();
+      const review = searchParams.get("review");
+      const missing = () => Response.json({ error: review === "exit" ? "Work not found" : "History unavailable" }, { status: 404, headers: privateHeaders });
+      if ((review !== null && review !== "exit") || searchParams.size !== (review ? 4 : 3) || !effectId || !receiptDigest) return missing();
       const { readSupplierEconomicHistoryForReceipt } = await import(
         "../../../../../../packages/private-equity/src/enterprise-supplier-credit-posting");
       const { LedgerFault } = await import("../../../../../../packages/governed-execution/src/protocol");
       try {
         const history = await readSupplierEconomicHistoryForReceipt({ auth: ctx }, { workId: id, effectId, receiptDigest });
+        if (review === "exit") {
+          const { readSupplierFinanceReview } = await import(
+            "../../../../../../packages/private-equity/src/enterprise-field-programme");
+          const financeReview = await readSupplierFinanceReview({ auth: ctx }, history);
+          await assertCurrentWorkResponse(ctx, gate, "supplier-economic-history");
+          req.signal.throwIfAborted();
+          return Response.json({ history, receiptDigest: history.receiptDigest, financeReview }, { headers: privateHeaders });
+        }
         await assertCurrentWorkResponse(ctx, gate, "supplier-economic-history");
         req.signal.throwIfAborted();
         return Response.json({ history, receiptDigest: history.receiptDigest }, { headers: privateHeaders });
