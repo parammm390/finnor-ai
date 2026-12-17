@@ -8,6 +8,7 @@ import {
 } from "@finnor/orchestration/workforce-runtime";
 import type { FinnorOrchestrator } from "@finnor/orchestration";
 import type { JobHandler } from "../queue";
+import { preparePublication } from "./standing-publication";
 
 let orchestrator: FinnorOrchestrator | null = null;
 
@@ -39,6 +40,8 @@ export const runWorkforceAssignment: JobHandler = async (payload, execution) => 
       workforceAssignmentId,
       workforceLeaseOwner: leaseOwner,
       finishStandingDelivery: execution?.finishStandingDelivery,
+      prepareStandingDelivery: execution && ((step, revision, effectId, proof) =>
+        preparePublication({ tenantId, workId }, execution, workforceAssignmentId, leaseOwner, step, revision, effectId, proof)),
       ...(Number.isInteger(payload.expectedRevision) ? { expectedRevision: Number(payload.expectedRevision) } : {}),
       ...(Number.isInteger(payload.expectedStepNumber) ? { expectedStepNumber: Number(payload.expectedStepNumber) } : {}),
     });

@@ -361,6 +361,7 @@ export class FinnorOrchestrator implements Orchestrator {
     deferToWorkforceJob?: boolean;
     workforceLeaseOwner?: string;
     finishStandingDelivery?: Parameters<ObjectiveLoopRuntime["runIteration"]>[0]["finishStandingDelivery"];
+    prepareStandingDelivery?: Parameters<ObjectiveLoopRuntime["runIteration"]>[0]["prepareStandingDelivery"];
     signal?: AbortSignal;
   }) {
     return this.objectiveLoopRuntime.runIteration(params);

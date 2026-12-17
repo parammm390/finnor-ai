@@ -2010,6 +2010,32 @@ async function deriveVerificationResultTx(db: Db, params: {
 
 type FinishStandingDelivery = (client: ReturnType<typeof transactionClient>, assignmentId: string) => Promise<() => void>;
 
+export async function publishStandingResult(
+  tenantId: string, loopId: string, stepId: string, proof: CompletionProof,
+  authorize: (db: Db) => Promise<boolean>, finishStandingDelivery: FinishStandingDelivery,
+) {
+  const context = await withTenant(tenantId, async db => {
+    const [row] = await db.select({ loop: workObjectiveLoops, step: workObjectiveSteps }).from(workObjectiveLoops)
+      .innerJoin(workObjectiveSteps, eq(workObjectiveSteps.objectiveLoopId, workObjectiveLoops.id))
+      .where(and(eq(workObjectiveLoops.tenantId, tenantId), eq(workObjectiveLoops.id, loopId),
+        eq(workObjectiveSteps.tenantId, tenantId), eq(workObjectiveSteps.id, stepId))).limit(1);
+    return row;
+  });
+  if (!context?.step.claimOwner) return;
+  const { loop, step } = context;
+  const parsed = DecisionSchema.safeParse(step.decision);
+  if (!parsed.success || parsed.data.kind !== "complete") return;
+  const decision = parsed.data;
+  const successVerification = proof.verification as unknown as ObjectiveSuccessVerification;
+  await finishIteration({
+    tenantId, loop: { ...loop, leaseOwner: step.claimOwner }, step, outcome: "completed",
+    reason: decision.reason, decision, observation: { ...decision.outcome, successVerification, completionProof: proof },
+    successVerification, spokenSummary: verifiedCanonicalReadSummary(loop.successCondition, successVerification),
+    portfolioCompletionProof: proof, authorize, finishStandingDelivery,
+    progressMade: true, queryIncrement: successVerification.queryExecutionIds.length,
+  });
+}
+
 async function finishIteration(params: {
   tenantId: string;
   loop: typeof workObjectiveLoops.$inferSelect;
@@ -2033,6 +2059,7 @@ async function finishIteration(params: {
   spokenSummary?: string;
   criterionVerification?: ObjectiveSuccessCriterionResult;
   portfolioCompletionProof?: CompletionProof;
+  authorize?: (db: Db) => Promise<boolean>;
   finishStandingDelivery?: FinishStandingDelivery;
   economicReadBoundary?: boolean;
   underwritingVerification?: NonNullable<Awaited<ReturnType<typeof verifyRecurringUnderwritingCut>>>;
@@ -2125,6 +2152,8 @@ async function finishIteration(params: {
       }
     }
     if (params.portfolioCompletionProof) {
+      if (params.authorize && !await params.authorize(db))
+        return { outcome: current.state, loop: current, superseded: true as const };
       const proof = params.portfolioCompletionProof;
       if (params.outcome !== "completed" || params.successVerification?.state !== "verified"
           || boundPlan?.id !== proof.planRevisionId || boundPlan.status !== "active"
@@ -3044,6 +3073,7 @@ export class ObjectiveLoopRuntime {
     deferToWorkforceJob?: boolean;
     workforceLeaseOwner?: string;
     finishStandingDelivery?: FinishStandingDelivery;
+    prepareStandingDelivery?: (stepId: string, revision: number, effectId: string, proof: CompletionProof) => Promise<void>;
     signal?: AbortSignal;
   }): Promise<ObjectiveIterationOutcome> {
     const expired = await withTenant(params.tenantId, async db => {
@@ -3917,6 +3947,13 @@ export class ObjectiveLoopRuntime {
           verification: successVerification as unknown as Record<string, unknown>,
           evidenceRefs: completionEvidenceRefs(successVerification),
         };
+        if (isPortfolioRebate && params.finishStandingDelivery && params.prepareStandingDelivery) {
+          const verified = successVerification.results.find(result => isRecord(result.observed)
+            && result.observed.code === "portfolio_rebate_readback_verified")?.observed;
+          const effect = completionInspection.businessEffects.find(row => isRecord(verified) && row.id === verified.effectId);
+          if (effect?.effect.delta.values.supplierRight)
+            await params.prepareStandingDelivery(step.id, loop.revision, effect.id, completionProof);
+        }
         if (!isPortfolioRebate) {
           const planCompleted = await completeWorkPlanRevision({ tenantId: params.tenantId, planRevisionId, completionProof: completionProof as unknown as Record<string, unknown> });
           if (!planCompleted) throw new Error("CompletionProof could not complete the active PlanRevision");

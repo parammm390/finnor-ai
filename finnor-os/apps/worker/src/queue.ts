@@ -36,6 +36,30 @@ export interface JobExecutionContext {
   registerHeartbeat(callback: () => Promise<boolean>, lease?: HeartbeatLease): () => void;
 }
 
+export class StandingPublicationRefusal extends Error {
+  constructor(readonly disposition: "unknown" | "late", reason: string) {
+    super(reason);
+  }
+}
+
+export async function finishClaimedDelivery(client: PoolClient | ReturnType<typeof getPool>,
+  claim: Pick<JobExecutionContext, "jobId" | "workerId" | "claimToken" | "claimFence" | "deliveryAttemptId">) {
+  const completed = await client.query({
+    name: "worker-finish-delivery-v1",
+    text: `WITH finished AS (
+       UPDATE jobs SET status='completed',completed_at=now(),started_at=NULL,
+                       lease_owner=NULL,lease_expires_at=NULL,lease_heartbeat_at=NULL,claim_token=NULL
+        WHERE id=$1 AND status='running' AND lease_owner=$2 AND claim_token=$3 AND claim_fence=$4
+          AND lease_expires_at>clock_timestamp()
+        RETURNING id
+     )
+     UPDATE job_delivery_attempts SET outcome='completed',finished_at=clock_timestamp(),heartbeat_at=clock_timestamp()
+      WHERE id=$5 AND claim_token=$3 AND EXISTS (SELECT 1 FROM finished)`,
+    values: [claim.jobId, claim.workerId, claim.claimToken, claim.claimFence, claim.deliveryAttemptId],
+  });
+  if (completed.rowCount !== 1) throw new Error("Worker no longer owns the durable job lease");
+}
+
 export type JobHandler = (payload: Record<string, unknown>, context?: Readonly<JobExecutionContext>) => Promise<void>;
 export type JobLane = "interactive" | "batch";
 
@@ -684,20 +708,8 @@ export class JobQueue {
     let deliveryCommitted = false;
     const finishDelivery = async (client: PoolClient | ReturnType<typeof getPool>) => {
       if (heartbeat.lost) throw new Error("Worker lost the durable job lease before completion could be committed");
-      const completed = await client.query({
-        name: "worker-finish-delivery-v1",
-        text: `WITH finished AS (
-           UPDATE jobs SET status='completed',completed_at=now(),started_at=NULL,
-                           lease_owner=NULL,lease_expires_at=NULL,lease_heartbeat_at=NULL,claim_token=NULL
-            WHERE id=$1 AND status='running' AND lease_owner=$2 AND claim_token=$3 AND claim_fence=$4
-              AND lease_expires_at>clock_timestamp()
-            RETURNING id
-         )
-         UPDATE job_delivery_attempts SET outcome='completed',finished_at=clock_timestamp(),heartbeat_at=clock_timestamp()
-          WHERE id=$5 AND claim_token=$3 AND EXISTS (SELECT 1 FROM finished)`,
-        values: [job!.id, this.instanceId, job!.claimToken, job!.claimFence, job!.deliveryAttemptId],
-      });
-      if (completed.rowCount !== 1) throw new Error("Worker no longer owns the durable job lease");
+      await finishClaimedDelivery(client, { jobId: job!.id, workerId: this.instanceId, claimToken: job!.claimToken,
+        claimFence: job!.claimFence, deliveryAttemptId: job!.deliveryAttemptId });
     };
     try {
       await Sentry.withScope(async (scope) => {
@@ -931,7 +943,8 @@ export class JobQueue {
           WHERE id=$11 AND claim_token=$3 AND EXISTS (SELECT 1 FROM finished)`,
         [job.id, this.instanceId, job.claimToken, job.claimFence, nextStatus, errDetail,
           String(retryDelayMs), deliveryOutcome,
-          err instanceof RetryableJobError ? "retryable" : "handler_error",
+          err instanceof StandingPublicationRefusal ? `standing_publication_${err.disposition}` :
+            err instanceof RetryableJobError ? "retryable" : "handler_error",
           err instanceof Error ? err.message : String(err), job.deliveryAttemptId],
       );
       if (recoveryReservation) await finishRecoveryDispatch(recoveryReservation,

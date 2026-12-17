@@ -4,21 +4,28 @@ import { advanceWorkflow, enqueueStep, recoverStaleSteps } from "@finnor/workflo
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import type { JobHandler } from "../queue";
+import { recoverPublication } from "./standing-publication";
 
 const delivery = z.object({ tenantId: z.uuid(), effectId: z.uuid(), workId: z.uuid(), generation: z.number().int().nonnegative() });
 
 /** The commitment is the repair frontier. The workflow runtime owns sends and
  * the existing observer owns GETs. Recovery cannot mint approval or a new effect. */
-export const recoverStandingSettlement: JobHandler = async (payload) => {
+export const recoverStandingSettlement: JobHandler = async (payload, execution) => {
   const { tenantId, effectId, workId, generation } = delivery.parse(payload);
+  if (payload.publication !== undefined) {
+    if (execution) await recoverPublication({ tenantId, workId }, effectId, execution);
+    return;
+  }
   const load = async () => withTenant(tenantId, async db => {
     const { rows } = await db.execute<{
       action_id: string; objective_id: string | null; objective_state: string | null;
       step_id: string; step_status: string; step_key: string; run_id: string; run_status: string;
-      lease_expired: boolean; expired: boolean; settled: boolean;
+      lease_expired: boolean; expired: boolean; settled: boolean; conditional: boolean;
       operation_key: string | null; possible_egress: boolean; observation_in_progress: boolean;
     }>(sql`
       SELECT c.action_id,p.objective_loop_id AS objective_id,l.state AS objective_state,
+        EXISTS (SELECT FROM finnor_os.business_effects e WHERE e.tenant_id=c.tenant_id AND e.id=c.effect_id
+          AND e.effect #> '{delta,values,supplierRight}' IS NOT NULL) AS conditional,
         s.id AS step_id,s.status AS step_status,s.idempotency_key AS step_key,r.id AS run_id,r.status AS run_status,
         coalesce(s.lease_expires_at<=statement_timestamp(),false) AS lease_expired,
         c.original_deadline_at<=statement_timestamp() AS expired,c.settled_at IS NOT NULL AS settled,
@@ -96,6 +103,7 @@ export const recoverStandingSettlement: JobHandler = async (payload) => {
       await stopChecking();
       return;
     }
+    if (commitment.conditional && execution && await recoverPublication({ tenantId, workId }, effectId, execution)) return;
     await resumeObjectiveForAction(tenantId, commitment.action_id);
     await ensureObjectiveIterationDelivery(tenantId, commitment.objective_id);
     return;
