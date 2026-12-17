@@ -15,9 +15,9 @@ export function physicalWorkers(admin: Client, tenantId: string, workId: string,
       if (child.exitCode !== null || child.signalCode) throw Error(`Worker ${boot.workerId} exited`);
     }
   };
-  const interrupt = async () => {
+  const interrupt = async (ordinary = false) => {
     const committed = channel("finnor.test.supplier.committed");
-    const writer = boundSender(workId);
+    const writer = ordinary ? startWorker(workId,"sender") : boundSender(workId);
     start("scheduler");
     let killed = false;
     const onCommit = (id: unknown) => {
@@ -43,9 +43,10 @@ export function physicalWorkers(admin: Client, tenantId: string, workId: string,
       JOIN finnor_os.standing_settlement_commitments b ON b.tenant_id=c.tenant_id AND b.effect_id=s.business_effect_id
       JOIN finnor_os.business_effects e ON e.id=b.effect_id AND e.tenant_id=b.tenant_id
       WHERE b.work_id=$5 AND b.approved_at<=a.started_at AND c.claimed_at<b.original_deadline_at
-        AND c.claimed_at<(e.effect #>> '{delta,values,supplierRight,acceptBefore}')::timestamptz
+        AND CASE WHEN $6 THEN e.effect #> '{delta,values,supplierRight}' IS NULL
+          ELSE c.claimed_at<(e.effect #>> '{delta,values,supplierRight,acceptBefore}')::timestamptz END
         AND c.tenant_id=$1 AND c.workflow_step_id=$2 AND c.worker_id=$3 AND s.business_effect_id=$4
-        AND j.type='run_workflow_step_v2' AND j.status='running' AND s.status='leased'`,[tenantId,stepId,sender,effectId,workId]);
+        AND j.type='run_workflow_step_v2' AND j.status='running' AND s.status='leased'`,[tenantId,stepId,sender,effectId,workId,ordinary]);
     expect(claims.rowCount).toBe(1);
     const claim = claims.rows[0];
     const fence = stepFence({claimToken:claim.claim_token,claimFence:Number(claim.claim_fence),dispatchGeneration:claim.dispatch_generation});

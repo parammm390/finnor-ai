@@ -178,8 +178,9 @@ export async function replayStandingSettlement(input: Journal) {
     if (physical && row.id === "withdrawn") {
       attest("physical_worker_killed", await physical.interrupt());
     }
-    if (input.joined && (input.joined.mode !== "ordinary" || row.id === "conditional")) {
-      if (physical) attest("physical_worker_killed", await physical.interrupt());
+    const ordinary = physical && row.id === "healthy";
+    if (input.joined && (input.joined.mode !== "ordinary" || row.id === "conditional" || ordinary)) {
+      if (physical) attest("physical_worker_killed", await physical.interrupt(ordinary));
       else if (!afterAcceptance) await dispatchOnce();
       // The destination committed, the original acknowledgement was lost, and
       // there is not yet a valid independent observation. Never issue another POST.
@@ -196,7 +197,7 @@ export async function replayStandingSettlement(input: Journal) {
         [tenantId, input.originalOwnerId, input.joined.authorityRoleId]);
       expect(revoked.rowCount).toBe(1);
       attest("post_acceptance_role_assignment_withdrawn", revoked.rows[0]);
-      if (physical) attest("specialist_occupied",await physical.saturate());
+      if (physical && !ordinary) attest("specialist_occupied",await physical.saturate());
       if (input.joined.custodyDemotion) {
         const held = await readCustody();
         expect(held).toHaveLength(1);
