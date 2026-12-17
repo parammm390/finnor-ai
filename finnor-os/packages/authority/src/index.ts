@@ -797,6 +797,34 @@ export async function icParticipantAssignmentsTx(ctx: TenantContext, client: Poo
   return result;
 }
 
+// A ballot grant covers the decision identifiers only. Reading its evidence
+// additionally requires an explicit grant on each resource. Wildcard allows
+// do not confer access. A matching deny always wins.
+export async function canReviewIcResourcesTx(ctx: TenantContext, type: "document" | "underwriting_run", ids: readonly string[], client: PoolClient) {
+  if (!ids.length || ctx.role !== "participant" || !ctx.employeeId || ctx.userId !== ctx.employeeId) return false;
+  const revision = await lockCanonicalAuthorityTx(ctx, client, true, true);
+  if (ctx.authorityRevision !== undefined && ctx.authorityRevision !== revision) return false;
+  const db = transactionDb(client);
+  const auth = await loadAuthority(db, ctx.tenantId, ctx.employeeId, true);
+  if (auth.revision !== revision || auth.employee?.role !== "participant" || auth.employee.status !== "active") return false;
+  for (const id of new Set(ids)) {
+    let allowed = false;
+    for (const grant of auth.grants) {
+      if (!resourceTypeMatches(grant.resourceType, type)) continue;
+      for (const assignment of auth.assignments.filter(a => a.roleId === grant.roleId)) {
+        if (!await scopeAllows(db, ctx.tenantId, ctx.employeeId, assignment, { type, id })) continue;
+        if (grant.effect === "deny" && (capabilityMatches(grant.capability, "ic:review_packet")
+          || capabilityMatches(grant.capability, "query:pe_world_state"))) return false;
+        if (grant.effect === "allow" && grant.capability === "ic:review_packet" && grant.resourceType === type
+          && assignment.scope.kind === "resources" && assignment.scope.resourceType === type
+          && grant.maxRisk === "high" && grant.maxAmountUsd === null && !grant.approvalRequired && !grant.approvalChainId) allowed = true;
+      }
+    }
+    if (!allowed) return false;
+  }
+  return true;
+}
+
 export async function canExerciseWorkforceAuthorityTx(ctx: TenantContext, request: AuthorityRequest, client: PoolClient) {
   await lockCanonicalAuthorityTx(ctx, client, true, true);
   return canExerciseAuthorityOnDb(ctx, request, transactionDb(client), true);

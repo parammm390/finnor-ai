@@ -246,6 +246,8 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
       engineVersion: "test-engine.v1",
       status: "SUCCEEDED",
       validity: "VALID",
+      outputs: { revenue:{nodeId:"revenue",value:"127500",valueType:"decimal",unit:"money",currency:"USD",
+        shape:"scalar",truthClass:"assumption",directDependencies:[],calculation:"fixture"} },
       checks: [],
     };
     await admin.query(
@@ -552,11 +554,20 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
           effectiveFrom: new Date(Date.now() - 60000).toISOString(),
         })), idempotencyKey: randomUUID(),
       });
+      const { createBlankArtifactBytes } = await import("@finnor/artifacts");
+      const { OfficePackage, sha256 } = await import("@finnor/ooxml");
       async function publish(ordinal: number) {
         const id = randomUUID();
+        const pkg = new OfficePackage(createBlankArtifactBytes("docx"));
+        const main = pkg.mainPart;
+        const bytes = pkg.patch(new Map([[main,Buffer.from(pkg.text(main).replace("<w:t></w:t>",
+          "<w:t>Review the revised funding terms in memo " + ordinal + "</w:t>"))]]),[main]);
         await admin.query(`INSERT INTO finnor_os.document_versions(id,tenant_id,document_id,version_ordinal,origin,format,media_type,byte_sha256,size_bytes,created_by)
-          VALUES($1,$2,$3,$4,'finnor_generated','docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document',$5,100,$6)`,
-          [id, tenantA, memoDocumentId, ordinal, ordinal.toString(16).repeat(32), ownerA]);
+          VALUES($1,$2,$3,$4,'finnor_generated','docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document',$5,$7,$6)`,
+          [id, tenantA, memoDocumentId, ordinal, sha256(bytes), ownerA, bytes.length]);
+        await admin.query(`INSERT INTO finnor_os.document_version_contents
+          (tenant_id,version_id,storage_backend,bytes,media_type,size_bytes,sha256)
+          SELECT tenant_id,id,'postgres',$2,media_type,size_bytes,byte_sha256 FROM finnor_os.document_versions WHERE id=$1`,[id,bytes]);
         await admin.query(`INSERT INTO finnor_os.document_version_heads(tenant_id,document_id,kind,head_key,version_id)
           VALUES($1,$2,'current','default',$3) ON CONFLICT (tenant_id,document_id,kind,head_key) DO UPDATE SET version_id=EXCLUDED.version_id`,
           [tenantA, memoDocumentId, id]);
@@ -595,11 +606,31 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
         return { ...basis, choice: "APPROVE", idempotencyKey: randomUUID() };
       };
       const old = await ballot();
+      const packet = inbox + "?caseId=" + icCaseId + "&revision=" + encodeURIComponent(old.expectedPacketRevision);
+      expect(await api(voter, packet)).toEqual(denial);
+      expect(await api(voter, path + "/votes", old)).toEqual(denial);
+      for (const [resourceType,resourceId] of [["document",memoDocumentId], ["underwriting_run",runId]]) {
+        const docs = randomUUID();
+        await admin.query("INSERT INTO finnor_os.employee_roles(id,tenant_id,key,name) VALUES($1,$2,$3,'Assigned evidence')", [docs,tenantA,docs]);
+        await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,$4)",
+          [tenantA, partner, docs, {kind:"resources",resourceType,resourceIds:[resourceId]}]);
+        await admin.query("INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required) VALUES($1,$2,'ic:review_packet',$3,'allow','high',false)",
+          [tenantA,docs,resourceType]);
+        if (resourceType === "document") expect(await api(voter, packet)).toEqual(denial);
+      }
+      expect(await api(ceo, packet)).toEqual(denial);
+      expect(await api(analyst, packet)).toEqual(denial);
+      expect(await api(voter, packet)).toMatchObject({status:200, cache:"no-store", data:{
+        employeeId:partner, caseId:icCaseId, revision:old.expectedPacketRevision,
+        documents:[{kind:"MEMO",versionId:original,lines:["Review the revised funding terms in memo 17"]},
+          {kind:"UNDERWRITING_RUN",versionId:runId,lines:["revenue = 127500 · USD · money · assumption"]}]}});
+      expect(await api(voter, packet + "&caseId=" + icCaseId)).toEqual(denial);
       expect(await api(analyst, path + "/votes", old)).toEqual(denial);
       expect(await api(ceo, path + "/votes", old)).toEqual(denial);
       expect(await api(ceo, "private-equity/ic/cases/" + randomUUID() + "/votes", old)).toEqual(denial);
       expect(await api(voter, path + "/votes", old)).toMatchObject({ status: 201, data: { employeeId: partner, choice: "APPROVE" } });
       const revised = await publish(18);
+      expect(await api(voter, packet)).toEqual(denial);
       expect(await api(voter, inbox)).toMatchObject(empty);
       expect(await api(voter, path + "/votes", old)).toEqual(denial);
       const changed = await votingBasis(fixture);

@@ -18,3 +18,8 @@
 .ct-participant textarea { min-height:11rem; width:100%; font:13px/1.5 monospace; }
 .ct-participant pre { overflow:auto; }
 .ct-participant button:disabled { opacity:.5; cursor:default; }
+
+.ct-participant__packet { margin:20px 0 28px; padding:0 clamp(16px,4vw,32px) 24px; border:1px solid #434745; border-radius:12px; overflow-wrap:anywhere; }
+.ct-participant__packet h3 { font-size:19px; margin:26px 0 12px; }
+.ct-participant__packet p { color:#e5e6e2; white-space:pre-wrap; font-variant-numeric:tabular-nums; }
+.ct-participant__packet details { color:#afbbb6; font-size:13px; }

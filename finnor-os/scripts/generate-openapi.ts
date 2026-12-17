@@ -559,7 +559,11 @@ const paths = {
     get: { security: secured, responses: { "200": { description: "Bounded tenant-scoped IC Case list with exact P1, P3, P4, Recommendation, and Decision references" } } },
   },
   "/api/private-equity/ic/assignments": {
-    get: { security: secured, responses: { "200": { description: "Current IC assignments for the signed participant" }, "404": { description: "Assignments unavailable" } } },
+    get: { security: secured, parameters: [
+      { name: "caseId", in: "query", required: false, schema: { type: "string", format: "uuid" }, description: "Together with revision, read only the assigned voting packet." },
+      { name: "revision", in: "query", required: false, schema: { type: "string", pattern: "^sha256:[a-f0-9]{64}$" }, description: "Exact open revision from the signed assignment." },
+    ], responses: { "200": { description: "Participant assignments or the individually authorized memo, exhibits and underwriting outputs for the current ballot" },
+      "404": { description: "Assignment, revision or evidence unavailable" } } },
   },
   "/api/private-equity/ic/cases/{id}": {
     get: { security: secured, parameters: [icCaseIdParameter, { name: "asOf", in: "query", required: false, schema: { type: "string", format: "date-time" } }], responses: { "200": { description: "One deterministic no-hindsight IC aggregate read model" }, "404": { description: "ICCase absent in this tenant or at the requested time" } } },

@@ -1,7 +1,7 @@
 import {assertEvidenceRunTransactionCurrent} from './evidence-execution/consumer';
 import { randomUUID } from "node:crypto";
 import { assertDeliverySessionTx } from "@finnor/security";
-import { canExerciseAuthority, canExerciseAuthorityTx, evaluateAuthority, evaluateAuthorityTx, icParticipantAssignmentsTx } from "@finnor/authority";
+import { canReviewIcResourcesTx, canExerciseAuthority, canExerciseAuthorityTx, evaluateAuthority, evaluateAuthorityTx, icParticipantAssignmentsTx } from "@finnor/authority";
 import { attachWorkEntityTx, canReadEmployeeWork, type Db } from "@finnor/db";
 import type { AuthorityDecision, TenantContext } from "@finnor/shared-types";
 import type { UnderwritingModelIR } from "@finnor/underwriting";
@@ -9,6 +9,7 @@ import { finalizeReceiptTx, openReceiptTx } from "@finnor/workflow-runtime/recei
 import { citedEntryModelIdentity } from "./cited-entry-underwriting";
 import { aggregateIcDecision, icSemanticHash } from "./ic-aggregation";
 import { recordIcMetric, type IcMetric } from "./ic-telemetry";
+import { readBallotDocuments } from "./ic-ballot-documents";
 import { canReadGeneratedCommitteeMemo } from "./ic-memo-access";
 import {
   IC_CASE_TRANSITIONS,
@@ -1329,6 +1330,36 @@ export async function selectPrimaryIcUnderwritingRun(ctx: PeMutationContext, inp
     if (!updated) throw new PeDomainError("IC_STALE_PRECONDITION", "ICCase changed while selecting UnderwritingRun");
     return mutation(updated);
   });
+}
+
+export async function reviewParticipantPacket(ctx: PeMutationContext, caseId: string, expectedPacketRevision: string,
+  canDeliver: (documentId: string) => Promise<boolean>) {
+  const employeeId = canonicalActor(ctx), tenant = ctx.auth.tenantId;
+  return peTransaction(ctx, async (db, client) => {
+    const deny = () => new PeDomainError("IC_AUTHORITY_DENIED", "Committee assignment unavailable");
+    const current = async () => {
+      await assertDeliverySessionTx(ctx.auth, client, true);
+      if (!(await icParticipantAssignmentsTx(ctx.auth, client)).get(caseId)?.vote) throw deny();
+      const row = (await client.query<IcCaseRow>(
+        "SELECT * FROM finnor_os.pe_ic_cases WHERE tenant_id=$1 AND id=$2 AND state='VOTING'", [tenant,caseId])).rows[0];
+      if (!row) throw deny();
+      await requireCurrentVoterTx(client, row, employeeId, ctx.auth);
+      const packet = await requirePacketRevisionTx(client, row, { expectedPacketRevision }, { ready:true });
+      if (packet.openedRevisionId !== packet.id) throw deny();
+      return row;
+    };
+    const process = await current();
+    const documents = await readBallotDocuments(db, client, { tenant, caseId, memo:process.current_memo_id,
+      deck:process.current_deck_id, recommendation:process.current_recommendation_id, run:process.primary_underwriting_run_id },
+      async ids => {
+        if (!await canReviewIcResourcesTx(ctx.auth, "document", ids, client)) throw deny();
+        if (!process.primary_underwriting_run_id || !await canReviewIcResourcesTx(ctx.auth, "underwriting_run",
+          [process.primary_underwriting_run_id], client)) throw deny();
+        for (const id of new Set(ids)) if (!await canDeliver(id)) throw deny();
+      });
+    await current();
+    return { employeeId, caseId, revision:expectedPacketRevision, documents };
+  }, { isolation:"read committed" });
 }
 
 /** No case enumeration, source locators, free text, other voters or packet

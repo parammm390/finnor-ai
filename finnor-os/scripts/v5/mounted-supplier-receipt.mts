@@ -117,7 +117,7 @@ export async function checkMountedSupplierReceipt(f:BrowserInput) {
     await expect(button).toBeVisible();
     await expect(button).toBeEnabled();
     await button.click({trial:true});
-    const identity = calls.findLast(c => c.path === "/api/centropy/me")?.identity;
+    const identity = calls.slice().reverse().find(c => c.path === "/api/centropy/me")?.identity;
     assert(identity && calls.some(c => c.path === work + "?view=desk" && c.status === 200));
     const at = new Date().toISOString();
     assert(Date.parse(at) <= Date.parse(f.deadline), "Actionable receipt missed the original deadline");

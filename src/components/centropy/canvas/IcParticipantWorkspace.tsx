@@ -27,6 +27,15 @@ const task = z.discriminatedUnion("kind", [
 ])
 const inbox = z.object({ employeeId: z.uuid(), tasks: z.array(task).max(100) }).strict()
 
+const packetEvidence = z.object({
+  employeeId:z.uuid(), caseId:z.uuid(), revision:z.string().regex(/^sha256:[a-f0-9]{64}$/),
+  documents:z.array(z.object({
+    kind:z.enum(["MEMO","DECK","ARTIFACT_ANCHOR","UNDERWRITING_RUN"]), versionId:z.uuid(),
+    sha256:z.string().regex(/^[a-f0-9]{64}$/), lines:z.array(z.string().min(1)).min(1),
+  }).strict()).min(2).max(65),
+}).strict()
+const evidenceTitle = { MEMO:"Investment memo", DECK:"Committee presentation", ARTIFACT_ANCHOR:"Cited evidence", UNDERWRITING_RUN:"Underwriting outputs" }
+
 export function IcParticipantWorkspace() {
   const auth = useCentropyAuth()
   const { key, isCurrent, allowed, invalidate } = usePrivateRequestScope("committee", "IC_PARTICIPANT")
@@ -43,7 +52,7 @@ export function IcParticipantWorkspace() {
       if (isCurrent(key)) setRead({ key, data })
     }).catch(() => { if (isCurrent(key)) setRead({ key, data: null }) })
     const release = onBusinessInvalidation(event => {
-      if (event.source === "resync" || event.tags.includes("authority")) invalidate()
+      if (event.source === "resync" || event.tags.some(tag => ["authority","ic","artifact","underwriting","canvas"].includes(tag))) invalidate()
     })
     return () => { controller.abort(); release() }
   }, [allowed, key, isCurrent, invalidate])
@@ -59,7 +68,7 @@ export function IcParticipantWorkspace() {
         !data.tasks.length ? <p>No current committee tasks.</p> :
         data.tasks.map(item => item.kind === "BLOCKED_REVIEW"
           ? <BlockedReview key={key + item.id + item.kind} item={item} />
-          : <Assignment key={key + item.id + item.kind} item={item} employee={data.employeeId}
+          : <Assignment key={key + item.id + (item.kind === "BALLOT" ? item.expectedPacketRevision : item.expectedCaseVersion)} item={item} employee={data.employeeId}
             current={() => isCurrent(key)} />)}
     </div>
   </main>
@@ -78,8 +87,34 @@ function Assignment({ item, employee, current }: { item: Exclude<CommitteeTask, 
   const [confirmed, confirm] = useState(false)
   const [notice, setNotice] = useState("")
   const sent = useRef(false)
+  const request = useRef<AbortController | null>(null)
+  const [review, setReview] = useState<z.infer<typeof packetEvidence> | "loading" | "blocked" | null>(null)
+  const reviewable = item.kind === "CORRECTION" || (!!review && typeof review === "object"
+    && review.employeeId === employee && review.caseId === item.id && review.revision === item.expectedPacketRevision)
+  useEffect(() => () => { request.current?.abort() }, [])
+  async function openPacket() {
+    if (item.kind !== "BALLOT" || !current()) return
+    request.current?.abort()
+    const controller = new AbortController()
+    request.current = controller
+    setReview("loading")
+    confirm(false)
+    setValue("")
+    try {
+      const response = await centropyGet("private-equity/ic/assignments",
+        { caseId:item.id, revision:item.expectedPacketRevision }, controller.signal)
+      const packet = packetEvidence.parse(response)
+      if (packet.caseId !== item.id || packet.revision !== item.expectedPacketRevision || packet.employeeId !== employee
+          || !packet.documents.some(d => d.kind === "MEMO")
+          || !packet.documents.some(d => d.kind === "UNDERWRITING_RUN" && d.versionId === item.underwritingRunId))
+        throw Error("The packet changed")
+      if (current() && !controller.signal.aborted) setReview(packet)
+    } catch {
+      if (current() && !controller.signal.aborted) setReview("blocked")
+    }
+  }
   async function submit() {
-    if (!current() || sent.current || !confirmed || !value.trim()) return
+    if (!current() || sent.current || !reviewable || !confirmed || !value.trim()) return
     sent.current = true
     setNotice("Submitting…")
     const idempotencyKey = crypto.randomUUID()
@@ -101,7 +136,11 @@ function Assignment({ item, employee, current }: { item: Exclude<CommitteeTask, 
         if (current()) setNotice("Your official vote was recorded: " + value)
       }
     } catch {
-      if (current()) setNotice("Not confirmed. Check the record with the case owner before retrying.")
+      if (current()) {
+        setReview(null)
+        confirm(false)
+        setNotice("Not confirmed. Refresh assignments to check the record before retrying.")
+      }
     }
   }
   const recorded = item.kind === "BALLOT" && item.recordedChoice
@@ -114,12 +153,25 @@ function Assignment({ item, employee, current }: { item: Exclude<CommitteeTask, 
       <p>Recommendation: {item.outcome.replaceAll("_", " ")} · voting basis {item.expectedVotingBasisVersion}</p>
       <details><summary>Check exact packet references</summary><p>Packet {item.expectedPacketRevision}</p>
         <p>Memo {item.memoId} · Recommendation {item.recommendationId} · Underwriting {item.underwritingRunId}</p></details>
-      {recorded ? <p>Your recorded vote: {recorded}</p> : <label>Your vote
+      {review && typeof review === "object" && reviewable ? <section aria-label="Current voting packet" className="ct-participant__packet">
+        {review.documents.map((document, index) => <section key={document.versionId + "-" + index}>
+          <h3>{evidenceTitle[document.kind]}</h3>
+          {document.lines.map((line,i) => <p key={i}>{line}</p>)}
+          <details><summary>Source version and fingerprint</summary>
+            <p>{document.versionId}</p><code>{document.sha256}</code></details>
+        </section>)}
+        <button type="button" onClick={() => { setReview(null); confirm(false); setValue("") }}>Close packet</button>
+      </section> : <>
+        <button type="button" disabled={review === "loading" || !!notice} onClick={() => void openPacket()}>
+          {review === "loading" ? "Checking evidence…" : "Open voting packet"}</button>
+        {review === "blocked" && <p role="alert">The full packet couldn’t be verified. Refresh assignments or ask the case owner to confirm your access to the memo, supporting documents and underwriting.</p>}
+      </>}
+      {recorded ? <p>Your recorded vote: {recorded}</p> : reviewable && <label>Your vote
         <select value={value} disabled={!!notice} onChange={e => { setValue(e.target.value); confirm(false) }}>
           <option value="">Choose a vote</option>{IC_VOTE_CHOICES.map(choice => <option key={choice}>{choice}</option>)}
         </select></label>}
     </>}
-    {!recorded && <><label><input type="checkbox" checked={confirmed} disabled={!!notice || !value.trim()}
+    {!recorded && reviewable && <><label><input type="checkbox" checked={confirmed} disabled={!!notice || !value.trim()}
       onChange={e => confirm(e.target.checked)} />
       {item.kind === "BALLOT" ? "I reviewed this exact packet and confirm my vote." :
         "This correction must be resolved before voting. It does not edit the source."}</label>
