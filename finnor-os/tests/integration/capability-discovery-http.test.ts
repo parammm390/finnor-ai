@@ -310,19 +310,24 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     expect((await http.read(`threads/${unavailable.body.threadId}`)).body.messages.map((message: { role: string }) => message.role)).toEqual(["user"]);
   });
 
-  it("queues a read-only waiver watch independently of a private bank draft without ready workers, fencing late delivery", async () => {
+  async function watchContext() {
     const auth = { tenantId, userId: actorId, employeeId: actorId, role: "owner" } as const;
     const companyId = randomUUID();
     await admin.query("INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind) VALUES($1,$2,$3,'Watch target','other')", [companyId, tenantId, companyId]);
     const dealId = String((await createDeal({ auth }, { name: "Watch fixture", targetOrganizationId: companyId, dealLeadEmployeeId: actorId,
       signedLoiAt: new Date(), targetClosingAt: new Date(Date.now() + 86_400_000) })).row.id);
+    return {
+      version: 1, capturedAt: new Date().toISOString(), source: "text", businessRoot: { entityType: "pe_deal", entityId: dealId },
+      timeContext: { timezone: "Asia/Kolkata" },
+      selectedEntities: [], excludedEntities: [], filters: [], surface: { id: "home", spatialState: "canvas", route: "/centropy" },
+    };
+  }
+
+  it("queues a read-only waiver watch independently of a private bank draft without ready workers, fencing late delivery", async () => {
+    const activeContext = await watchContext();
+    const dealId = activeContext.businessRoot.entityId;
     await heartbeat.markDraining();
     try {
-      const activeContext = {
-        version: 1, capturedAt: new Date().toISOString(), source: "text", businessRoot: { entityType: "pe_deal", entityId: dealId },
-        timeContext: { timezone: "Asia/Kolkata" },
-        selectedEntities: [], excludedEntities: [], filters: [], surface: { id: "home", spatialState: "canvas", route: "/centropy" },
-      };
       const privateEdit = await submit(edits[1][0], undefined, "actor", activeContext);
       expect(privateEdit.body).toMatchObject({ conversationOnly: true, answer: { spokenSummary: edits[1][1] } });
       expect(JSON.stringify(modelInputs.at(-1))).not.toContain(dealId);
@@ -463,6 +468,51 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     } finally {
       heartbeat = startHeartbeat(1_000, stop.signal);
     }
+  });
+
+  describe("numeric watch subjects", () => {
+    let activeContext: Awaited<ReturnType<typeof watchContext>>;
+    beforeAll(async () => { activeContext = await watchContext(); });
+    const request = (subject: string) => ({
+      instruction: `Watch ${subject}. Draft the bank update now. Don’t send.`,
+      channel: "text", idempotencyKey: randomUUID(), activeContext,
+    });
+
+    it.each([
+      "invoice 123", "the work order 007", "procurement order 456", "order 42",
+    ])("keeps %s intact and watches through Friday in the user's timezone", async subject => {
+      const input = request(subject + " until Friday");
+      const result = await http.request("actions", input);
+      expect(result.status).toBe(201);
+      expect(result.body.watch.status).toBe("queued");
+      expect(result.body.answer.spokenSummary).toBe("The waiver is pending. We will update the bank once it is verified.");
+      expect((await http.request("actions", input)).body.watch).toEqual(result.body.watch);
+      const { rows } = await admin.query(`
+        SELECT l.objective, l.max_actions, l.deadline_at AT TIME ZONE 'Asia/Kolkata' =
+          date_trunc('week', (m.created_at AT TIME ZONE 'Asia/Kolkata') + interval '2 days') + interval '5 days' AS saturday
+        FROM finnor_os.work_objective_loops l
+        JOIN finnor_os.employee_conversation_messages m ON m.tenant_id=l.tenant_id
+        WHERE l.id=$1 AND m.thread_id=$2 AND m.role='user'`, [result.body.watch.objectiveLoopId, result.body.threadId]);
+      expect(rows).toEqual([{ objective: `Watch ${subject} until Friday. Do not send.`, max_actions: 0, saturday: true }]);
+    });
+
+    it.each([
+      "invoice 123 until 5pm", "invoice 123 until Friday at 5", "invoice 123 by Friday",
+      "invoice 123 until Thursday until Friday", "invoice 123 until Friday or Saturday",
+      "invoice 123 tomorrow until Friday", "invoice 123 12/18 until Friday",
+      "invoice 123 until tomorrow", "invoice 5pm until Friday", "invoice 123 until 2026-12-18",
+      "invoice 123 until Friday 5pm", "invoice 123 Dec 18 until Friday",
+      "invoice 123", "waiver 123 until Friday", "invoice 123 456 until Friday",
+    ])("returns only the draft for %s", async subject => {
+      const input = request(subject);
+      const result = await http.request("actions", input);
+      expect(result.status).toBe(201);
+      expect(result.body.answer.spokenSummary).toBe("The waiver is pending. We will update the bank once it is verified.");
+      expect(result.body.watch).toEqual({ status: "not_started" });
+      expect((await http.read("threads/" + result.body.threadId)).body.messages.at(-1).originalText).toMatch(/cutoff/i);
+      expect((await admin.query("SELECT id FROM finnor_os.works WHERE tenant_id=$1 AND idempotency_key=$2",
+        [tenantId, "private-watch:" + result.body.instructionId])).rows).toEqual([]);
+    });
   });
 
   it("keeps a business command after a capability question on the objective boundary", async () => {

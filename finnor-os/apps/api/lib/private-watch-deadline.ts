@@ -10,7 +10,11 @@ export function isUnboundedWatch(watch: string) {
 
 export function privateWatchDeadline(watch: string, timeZone: string | undefined, acceptedAt: Date): Date | undefined {
   const cutoff = /^watch (.+) until (sunday|monday|tuesday|wednesday|thursday|friday|saturday)$/i.exec(watch.trim().replace(/ +/g, " "));
-  if (!cutoff || !isUnboundedWatch("Watch " + cutoff[1]) || /\bnot$/i.test(cutoff[1]!) || !timeZone || !Number.isFinite(+acceptedAt)) return;
+  if (!cutoff || !timeZone || !Number.isFinite(+acceptedAt)) return;
+  const subject = cutoff[1]!;
+  // An ID is only unambiguous with a record label and an explicit cutoff.
+  const record = /^(?:the )?(?:invoice|(?:work |procurement )?order) [0-9]+$/i.test(subject);
+  if (!record && (!isUnboundedWatch("Watch " + subject) || /\bnot$/i.test(subject))) return;
 
   let format: Intl.DateTimeFormat;
   try {
