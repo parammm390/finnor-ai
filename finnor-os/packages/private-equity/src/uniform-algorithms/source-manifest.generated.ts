@@ -6332,7 +6332,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/api/lib/work-access.ts",
-      "sha256": "8154ed1cbe51798484957d0b9ea319f3a4d7c440042b3412c62e73ee9ee6e461"
+      "sha256": "3e8948f0fb730cdf947cb2b3ff1cb8418d049aaac24af10660b36ecde2bbcb5a"
     },
     {
       "path": "finnor-os/apps/api/lib/work-presentation.ts",
@@ -6543,5 +6543,5 @@ export default {
       "sha256": "3ba65171de0e4b295ebecec70583c21eeb5c4393f10535ec88c27ead3b0bc43c"
     }
   ],
-  "sourceDigest": "e1cb4911479d57aabb03c55411f8a99fb4ed0620ec753a18a52c796be974b399"
+  "sourceDigest": "eac861f88719903decfe4aa25a6c00d134386999faf3e3c90b56d259f444d48b"
 } as const;
