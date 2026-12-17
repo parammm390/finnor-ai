@@ -1777,6 +1777,34 @@
       "source": "finnor-os/apps/api/app/api/policies/[operation]/[actionType]/route.ts"
     },
     {
+      "capabilityId": "http.get.private-equity.ic.assignments",
+      "family": "ic",
+      "owner": "@finnor/private-equity",
+      "transport": "http",
+      "method": "GET",
+      "routePattern": "private-equity/ic/assignments",
+      "routeDepth": 3,
+      "classification": "READ",
+      "kind": "read",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "query",
+      "effectClass": null,
+      "verificationClass": "canonical_read",
+      "presentationTargets": [
+        "CANVAS"
+      ],
+      "invalidationTags": [],
+      "timeoutClass": "READ",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/private-equity/ic/assignments/route.ts"
+    },
+    {
       "capabilityId": "http.get.private-equity.ic.cases",
       "family": "ic",
       "owner": "@finnor/private-equity",
@@ -19125,6 +19153,40 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/private-equity/ic/cases/[id]/recommendations/route.ts"
+    },
+    {
+      "capabilityId": "http.post.private-equity.ic.cases.$id.recusals",
+      "family": "ic",
+      "owner": "@finnor/private-equity",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "private-equity/ic/cases/:id/recusals",
+      "routeDepth": 5,
+      "classification": "MUTATION",
+      "kind": "mutation",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": true,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [
+        "path_reference"
+      ],
+      "authorityClass": "human_attestation",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [
+        "CANVAS"
+      ],
+      "invalidationTags": [
+        "ic",
+        "company-brain",
+        "semantic-activity"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/private-equity/ic/cases/[id]/recusals/route.ts"
     },
     {
       "capabilityId": "http.post.private-equity.ic.cases.$id.reviewed-deck-link",

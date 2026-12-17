@@ -313,7 +313,7 @@ const humanOnlyPatterns = [
   /^elicitation-protocols\/(?:report|event|review|close|use)$/,
   /^closing\/(submit|stop|resume|observe)$/,
   /^private-equity\/ic\/committee-configurations$/,
-  /^private-equity\/ic\/cases\/:id\/(votes|dissents|finalize)$/,
+  /^private-equity\/ic\/cases\/:id\/(votes|dissents|finalize|recusals)$/,
   /^private-equity\/ic\/cases\/:id\/reviewed-deck-link$/,
   /^private-equity\/ic\/cases\/:id\/voting\/(open|close)$/,
   /^private-equity\/ic\/cases\/:id\/questions\/:questionId\/waive$/,
