@@ -963,6 +963,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   const disposableProviderIntegration = randomUUID();
   const disposableSourcingIntegration = randomUUID();
   it.each([
+    "sourcing-commercial-ineligible", "sourcing-commercial-custody",
     "sourcing", "sourcing-commercial", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-crash-absent", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint", "sourcing-replaced-by-rebate", "sourcing-mixed-loses-tab",
     "pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-adds-rebate-tab", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown",
     "xlsx-crash-before-marker", "xlsx-expired-capacity-at-marker",
@@ -1016,7 +1017,11 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const incumbentDeadline = opensWindow ? `${rebateScope.servicePeriodEndExclusive}T00:30:00.000Z` : exerciseDeadline;
     // Synthetic test-only sourcing cuts: the revision cites a signed LOI and a counterparty
     // exclusivity assertion, neither of which may become exclusivity proof.
-    const sourcingIncumbent = sourcingIndicationWorkbook(["synthetic-target-a", "USD", "4500000", "5000000", "no", "none", exerciseDeadline, "30"]);
+    const initiallyIneligible = format === "sourcing-commercial-ineligible";
+    const partialCustody = format === "sourcing-commercial-custody";
+    const commercial = initiallyIneligible || partialCustody || format === "sourcing-commercial";
+    const sourcingIncumbent = sourcingIndicationWorkbook(["synthetic-target-a", "USD", initiallyIneligible ? "5300000" : "4500000",
+      "5000000", "no", "none", exerciseDeadline, "30"]);
     const incumbentValues = [contractId, "USD", "11", "300", "2500", "900", incumbentDeadline, "30"];
     const revisedValues = [contractId, "USD", "15", "300", "3200", "1000", exerciseDeadline, "45"];
     const rebateIncumbent = () => portfolioServiceRebateWorkbook(["vendor-service-rebate", ...incumbentValues.slice(1),
@@ -1040,7 +1045,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       ? rebateRevision()
       : eligibilityAddsRebate
       ? withTermsWorksheet(workbook(revisedValues), rebateRevision(), "Portfolio Service Rebate v1")
-      : format === "sourcing-commercial"
+      : commercial
       ? withTermsWorksheet(
           sourcingIndicationWorkbook(["synthetic-target-a", "USD", "4800000", "5000000", "yes", "asserted_by_counterparty", exerciseDeadline, "45"]),
           (await import("../helpers/commercial-choices")).commercialAnnexWorkbook(), "Commercial alternatives TEST v1")
@@ -1888,7 +1893,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           unsuppliedEvidence: ["canonical_v1_verification_plan", "canonical_v1_functional_allocation", "governing_exclusivity_terms", "issuer_scope"],
           recommendation: "submit_indication",
           screen: {
-            incumbent: { withinTestScreen: true, terms: { signed_loi: "no", exclusivity_assertion: "none" },
+            incumbent: { withinTestScreen: !initiallyIneligible, terms: { signed_loi: "no", exclusivity_assertion: "none",
+              indicated_enterprise_value_minor: initiallyIneligible ? "5300000" : "4500000" },
               citations: { indicated_enterprise_value_minor: { versionId: original.version.id, anchorId: "cell:1!B4" } } },
             revised: { withinTestScreen: true, terms: { indicated_enterprise_value_minor: "4800000", signed_loi: "yes", exclusivity_assertion: "asserted_by_counterparty" },
               citations: { signed_loi: { documentId: original.documentId, versionId: revision.version.id,
@@ -1907,7 +1913,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           sourceRef: "objective.sourcing_indication", versionHash: decision.digest,
         });
         expect(plan.planning_snapshot.eligibilityDecision).toBeUndefined();
-        if (format === "sourcing-commercial") {
+        if (commercial) {
           await withSignedOwner(async signed => {
             const path = `works/${workId}`, query = { view: "commercial-review" };
             const result = await signed.readResponse(path, query);
@@ -1923,6 +1929,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                 conditionalOnly: true, result: { status: "proposal", authorityGranted: false } },
             });
             const choices = projection.exploration.result;
+            expect(projection.economics.revisitForReview).toBe(initiallyIneligible);
             expect(Date.parse(choices.assumptions.terms.commitBy)).toBeLessThan(Date.parse(choices.deadline));
             const { bindCanvasChoices } = await import("../../apps/api/lib/canvas-choices");
             const checkedAt = new Date(Math.max(Date.now(), choices.asOf)).toISOString();
@@ -1944,8 +1951,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             }));
             expect((await signed.readResponse(path, query, "other")).status).toBe(404);
             const { exerciseCommercialFinancing } = await import("../helpers/commercial-financing");
-            await record("signed-commercial-financing", await exerciseCommercialFinancing(
-              admin, signed, projection, companyId, foreignTenantId, foreignActorId));
+            await record(partialCustody ? "signed-commercial-partial-custody" : "signed-commercial-financing",
+              await exerciseCommercialFinancing(admin, signed, projection, foreignTenantId, foreignActorId, partialCustody));
             expect({ submitted, readbacks }).toEqual({ submitted: 0, readbacks: 0 });
             await record("signed-commercial-conditional-only", { workId, objectiveLoopId, employeeId,
               versionId: projection.versionId, decisionDigest: projection.decisionDigest,

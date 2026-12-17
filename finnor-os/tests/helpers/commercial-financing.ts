@@ -10,9 +10,12 @@ type Signed = Awaited<ReturnType<typeof browserHttpFixture>>;
 type Active = NonNullable<Awaited<ReturnType<typeof readCommercialReview>>>;
 
 export async function exerciseCommercialFinancing(admin: pg.Client, signed: Signed, active: Active,
-    company: string, foreignTenant: string, foreignActor: string) {
+    foreignTenant: string, foreignActor: string, partialCustody: boolean) {
   const { tenantId, employeeId: principalId, workId, authorityRevision: rightsRevision } = active;
   const actor = { tenantId, userId: principalId, role: "owner" as const, correlationId: randomUUID() };
+  const company = randomUUID();
+  await admin.query(`INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind)
+    VALUES($1,$2,$3,'Synthetic financing target','other')`, [company, tenantId, randomUUID()]);
   const root = { entityType: "external_organization", entityId: company } as const;
   const path = "works/" + workId;
   const steps: unknown[] = [];
@@ -56,6 +59,15 @@ export async function exerciseCommercialFinancing(admin: pg.Client, signed: Sign
   const anchor = source.ir.nodes.find(n => n.id === "cell:1!C2")!;
   await bindArtifact(actor, source.documentId, { versionId: source.version.id, anchorId: anchor.id, anchorHash: anchor.hash,
     targetKind: "canonical_entity", targetId: company, targetEntityType: root.entityType });
+  let second;
+  if (partialCustody) {
+    const copy = new OfficePackage(bytes);
+    second = await ingestArtifact(actor, { origin: "manual_upload", title: "Supplement.xlsx",
+      bytes: copy.patch(new Map([[sheet, Buffer.from(copy.text(sheet).replace(amounts[0]!, "455000000"))]]), [sheet]) });
+    const cell = second.ir.nodes.find(n => n.id === "cell:1!C2")!;
+    await bindArtifact(actor, second.documentId, { versionId: second.version.id, anchorId: cell.id, anchorHash: cell.hash,
+      targetKind: "canonical_entity", targetId: company, targetEntityType: root.entityType });
+  }
   const intake = await signed.request("actions", {
     instruction: "Identify conflicting financial figures across this company's documents. Show both values and their sources.",
     channel: "text", idempotencyKey: randomUUID(), activeContext: {
@@ -91,9 +103,8 @@ export async function exerciseCommercialFinancing(admin: pg.Client, signed: Sign
       [foreign ? foreignTenant : tenantId,keyId,foreign ? foreignActor : principalId,a,b,organization,kind,owner,Buffer.from(x,"base64url")]);
     return { keyId, privateKey };
   };
-  const [custodian, register, issuer, seller, lender, other] = await Promise.all([
-    provision("custodian"),provision("register"),provision("mandate"),provision("seller"),provision("lender"),provision("seller",true),
-  ]);
+  const custodian = await provision("custodian"), register = await provision("register"), issuer = await provision("mandate");
+  const seller = await provision("seller"), lender = await provision("lender"), other = await provision("seller",true);
   const expires = Date.now() + 300_000;
   const seal = (key: typeof issuer, revision: number, source: object) => {
     const statement = { schema:"commercial-financing.v1", keyId: key.keyId, tenantId, principalId, workId,
@@ -111,6 +122,20 @@ export async function exerciseCommercialFinancing(admin: pg.Client, signed: Sign
   expect((await signed.request(evidencePath, authentication, "other")).status).toBe(404);
   await post(evidencePath, { ...authentication, statement:{...authentication.statement, expires:expires+1} }, 404);
   await post(evidencePath, authentication);
+  if (second) {
+    const denied = await evidence();
+    const all = [...documents, {documentId:second.documentId, versionId:second.version.id, sha256:second.version.byte_sha256}];
+    expect(denied.boundary.sources).toHaveLength(2);
+    expect(denied.boundary.sources).toEqual(expect.arrayContaining(all));
+    expect(denied).toMatchObject({ authenticated:false, authentication:null, status:"disputed",
+      singleOccurrence:"refuted", boundary:{complete:false}, executable:false });
+    const corrected = seal(custodian, 2, {kind:"custodian", use:"diligence", documents:all});
+    await post(evidencePath, corrected);
+    expect(await evidence()).toMatchObject({authenticated:true, boundary:{complete:false},status:"disputed",executable:false});
+    expect(await reopen()).toBeNull();
+    return {workId,evidenceWorkId, claimed:documents.length, actual:all.length, authenticated:denied.authenticated,
+      custody:semanticHash(authentication.statement), corrected:semanticHash(corrected.statement), status:denied.status};
+  }
   expect(await evidence()).toMatchObject({ authenticated:true, boundary:{ complete:false } });
   const questions = metrics.map((metric,i) => ({ metric, basis, complete:true, occurrences:["xlsx:"+source.version.id+":"+(i+2)+":value"] }));
   const enumeration = seal(register,1,{ kind:"register", use:"diligence", documents, asOf:Date.now(), questions });
