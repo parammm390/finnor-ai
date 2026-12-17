@@ -421,6 +421,8 @@ export async function replayStandingSettlement(input: Journal) {
         },
       } : {}),
       signedRead: { at: signedObservedAt, httpStatus: response.status, apiRequests: session.observed.apiRequests,
+        authorityRevision: Number((await admin.query("SELECT coalesce((SELECT revision FROM finnor_os.authority_states WHERE tenant_id=$1),1) AS revision",
+          [tenantId])).rows[0].revision),
         work: signed.work, effect, commitment, workflowSteps: signed.workflowSteps,
         events: signed.events.filter((event: { eventType: string }) => event.eventType.includes("handoff")) },
     };

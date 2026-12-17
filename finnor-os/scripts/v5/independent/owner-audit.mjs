@@ -15,6 +15,27 @@ function micros(iso) {
 
 export function verifyMount(d, ui, remote) {
   const s = d.settlement;
+  const visible = ui.actionable;
+  assert(visible && Number.isSafeInteger(visible.callsObserved) && visible.callsObserved > 0 && visible.callsObserved <= ui.calls.length,
+    "Missing actionable receipt");
+  const identity = { tenantId:s.tenantId, employeeId:s.currentOwnerId, authorityRevision:s.signedRead.authorityRevision };
+  assert(Number.isSafeInteger(identity.authorityRevision) && identity.authorityRevision > 0);
+  assert.deepEqual(visible, {at:visible.at, ...identity, workId:s.workId, effectId:s.effectId, receiptDigest:d.receipt.receiptDigest,
+    sourceVersionId:s.sourceVersionId, sourceSha256:d.source.sha256, callsObserved:visible.callsObserved});
+  const observed = ui.calls.slice(0, visible.callsObserved);
+  const me = observed.filter(c => c.path === "/api/centropy/me");
+  assert(me.length > 0, "No identity read preceded the displayed receipt");
+  for (const call of me) {
+    assert.equal(call.status, 200);
+    assert.equal(call.corrupted, false);
+    assert.deepEqual(call.identity, identity);
+  }
+  const desk = observed.filter(c => c.path === "/api/centropy/works/" + s.workId + "?view=desk");
+  assert(desk.length && desk.every(c => c.status === 200 && !c.corrupted));
+  assert(!observed.some(c => c.path.startsWith("/api/centropy/documents/")));
+  assert(micros(d.clocks.finalSignedWorkAt) <= micros(visible.at) && micros(visible.at) <= micros(s.originalDeadlineAt),
+    "Actionable receipt outside the original window");
+  if (ui.financeHistory) assert(micros(visible.at) <= micros(ui.financeHistory.observedAt));
   const url = "/api/centropy/documents/" + d.source.documentId + "?versionId=" + s.sourceVersionId;
   const doc = ui.calls.filter((c) => c.path.startsWith("/api/centropy/documents/"));
   const work = ui.calls.filter((c) => c.path.startsWith("/api/centropy/works/"));
@@ -67,7 +88,7 @@ export function verifyMount(d, ui, remote) {
     ui.transitions.map((r) => [r.event, r.session, r.visible, r.controls, r.docCalls]),
     transitions,
   );
-  let previous = micros(d.clocks.finalSignedWorkAt);
+  let previous = micros(visible.at);
   for (const event of ui.transitions) {
     assert(micros(event.at) >= previous);
     previous = micros(event.at);

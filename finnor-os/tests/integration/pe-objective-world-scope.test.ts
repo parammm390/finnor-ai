@@ -2528,7 +2528,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                 const {checkMountedSupplierReceipt}=await import("../../scripts/v5/mounted-supplier-receipt.mts");
                 await withSignedOwner(signed=>checkMountedSupplierReceipt({origin:signed.origin,authOrigin:signed.authOrigin,loginEmail:signed.loginEmail,
                   workId,effectId:effect.id,receiptDigest:completed.receipt.receiptDigest,documentId:original.documentId,versionId:revision.version.id,
-                  ...(supplier ? {correctionIds,deadline:standingDeadline} : {}),
+                  tenantId,employeeId:fullHandoff ? actorId : employeeId,deadline:completed.receipt.originalDeadlineAt,
+                  ...(supplier ? {correctionIds} : {}),
                   sourceHash:completed.source.sha256,grossText:"32.00 USD",directory:evidenceDirectory,revision:String(sourceCut.revision),
                   ...(mount === "remote" ? { withdrawAccess: async () => {
                     // Only the disposable signed successor, after independent

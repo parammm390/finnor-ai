@@ -112,6 +112,13 @@ if (book) {
       ui = read("successor", "mounted-supplier-receipt");
     verifyMount(d, ui, true);
     for (const edit of [
+      (r) => { for (const c of r.calls) if (c.path === "/api/centropy/me") c.status = 503; },
+      (r) => { r.calls = r.calls.filter(c => c.path !== "/api/centropy/me"); },
+      (r) => { r.actionable.at = new Date(Date.parse(d.settlement.originalDeadlineAt) + 1).toISOString(); },
+      (r) => { r.actionable.employeeId = d.settlement.originalOwnerId; },
+      (r) => { r.actionable.authorityRevision++; },
+      (r) => { r.actionable.receiptDigest = "different"; },
+      (r) => { delete r.actionable; },
       (r) => r.transitions.pop(),
       (r) => (r.transitions.at(-1).session = false),
       (r) => (r.transitions[2].visible = 1),
