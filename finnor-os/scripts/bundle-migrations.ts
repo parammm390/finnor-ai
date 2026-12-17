@@ -48,6 +48,7 @@ const workOrdinals = new Map([
   ["postz_zzzzzzzzzzzzz_0225_action_state_wake.sql", "0225"],
   ["postz_zzzzzzzzzzzzzz_0226_operational_watch_proof.sql", "0226"],
   ["postz_zzzzzzzzzzzzzzz_0227_combined_work_wakes.sql", "0227"],
+  ["postz_zzzzzzzzzzzzzzzz_0228_ic_case_recusal.sql", "0228"],
 ]);
 for (const name of files) {
   // Exact separately owned migration identities from the integrated sources.
