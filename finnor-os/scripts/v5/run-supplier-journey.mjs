@@ -20,7 +20,8 @@ const [mode, outputArg, ...flags] = process.argv.slice(2);
 const physicalWorker = flags.includes("--physical-worker");
 const [browserFlag] = flags.filter(flag => flag !== "--physical-worker");
 if (physicalWorker) {
-  assert(["conditional","withdrawn"].includes(mode), "Physical sender needs a signed supplier right");
+  assert(["ordinary","conditional","withdrawn"].includes(mode), "Unsupported physical worker case");
+  if (mode==="ordinary") assert.notEqual(process.env.FINNOR_V5_CONDITIONAL_SUPPLIER,"1","Use conditional for a signed supplier sender");
   assert.equal(flags.length, browserFlag ? 2 : 1, "Unexpected extra worker flags");
 }
 const conditional = ["conditional","withdrawn"].includes(mode) || process.env.FINNOR_V5_CONDITIONAL_SUPPLIER === "1";
