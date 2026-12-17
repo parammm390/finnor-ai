@@ -704,7 +704,7 @@ function amountExposure(payload: Record<string, unknown>): { amount: number; cur
 
 function expectedState(actionType: string, payload: Record<string, unknown>, before: BusinessEffectStateSnapshot[]): Record<string, unknown> | null {
   if (["create_task", "schedule_internal_event", "delegate_objective",
-    "open_ic_case", "select_ic_memo_version", "create_ic_question", "prepare_ic_decision_proposal",
+    "open_ic_case", "select_ic_memo_version", "create_ic_question", "prepare_ic_recommendation", "prepare_ic_decision_proposal",
     "open_workstream", "create_deal_request", "record_finding", "raise_deal_risk", "link_deal_dependency", "create_closing_condition", "submit_condition_evidence"].includes(actionType)) return { exists: true };
   if (actionType === "update_task") return Object.fromEntries(["title", "dueAt", "status", "priority"].filter((key) => key in payload).map((key) => [key, payload[key]]));
   if (actionType === "assign_task" && payload.assigneeRef && typeof payload.assigneeRef === "object") {
@@ -1087,6 +1087,39 @@ function valuesMatch(expected: Record<string, unknown>, current: Record<string, 
  * Executor-returned IDs are hints only and cannot select an unrelated record. */
 async function observeCreatedCanonicalEffect(tenantId: string, effect: BusinessEffectSet): Promise<Record<string, unknown> | null> {
   const payload = effect.delta.values;
+  if (effect.operation.name === "prepare_ic_recommendation") {
+    const { expectedCaseVersion, dealId, icCaseId, memoId, underwritingRunId } = payload;
+    if (typeof expectedCaseVersion !== "number" || !Number.isSafeInteger(expectedCaseVersion) || expectedCaseVersion < 1) return null;
+    return withTenant(tenantId, async db => {
+      const { rows } = await db.execute<{
+        id: string; dealId: string; icCaseId: string; caseVersion: number; revision: number;
+        memoId: string; underwritingRunId: string; outcome: string; sourceCount: number; exactRunSource: boolean;
+      }>(sql`
+        SELECT r.id::text id, r.deal_id::text "dealId", c.id::text "icCaseId", c.version "caseVersion",
+               r.revision, r.memo_id::text "memoId", r.underwriting_run_id::text "underwritingRunId", r.outcome,
+               (SELECT count(*)::int FROM finnor_os.pe_ic_source_links s
+                 WHERE s.tenant_id=r.tenant_id AND s.ic_case_id=c.id AND s.owner_kind='RECOMMENDATION'
+                   AND s.owner_id=r.id AND s.truth_status='ATTACHED') "sourceCount",
+               EXISTS (SELECT 1 FROM finnor_os.pe_ic_source_links s
+                 WHERE s.tenant_id=r.tenant_id AND s.ic_case_id=c.id AND s.owner_kind='RECOMMENDATION'
+                   AND s.owner_id=r.id AND s.truth_status='ATTACHED' AND s.source_kind='UNDERWRITING_RUN'
+                   AND s.relationship='REFERENCES' AND s.underwriting_run_id=r.underwriting_run_id
+                   AND s.idempotency_key=r.idempotency_key || ':run') "exactRunSource"
+          FROM finnor_os.pe_ic_recommendations r
+          JOIN finnor_os.pe_ic_cases c ON c.tenant_id=r.tenant_id AND c.id=r.ic_case_id
+            AND c.current_recommendation_id=r.id AND c.current_memo_id=r.memo_id
+            AND c.primary_underwriting_run_id=r.underwriting_run_id
+         WHERE r.tenant_id=${tenantId}::uuid AND r.idempotency_key=${effect.source.domainActionId}
+      `);
+      if (rows.length !== 1) return null;
+      const observed = rows[0]!;
+      // The recommendation and each attached source advance the case version once.
+      return observed.sourceCount >= 2 && observed.exactRunSource && valuesMatch({
+        dealId, icCaseId, memoId, underwritingRunId, outcome: "CONTINUE_DILIGENCE",
+        caseVersion: expectedCaseVersion + 1 + observed.sourceCount,
+      }, observed) ? observed : null;
+    });
+  }
   if (effect.operation.name === "create_underwriting_run") {
     return withTenant(tenantId, async db => {
       const rows = await db.execute<Record<string, any>>(sql`
