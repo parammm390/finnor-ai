@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "987871f6e277bb60b786d95b70bd1cc8666e0f324fa576d95e81ce7d11307a27"
+      "sha256": "c7764c5d8cd4768348ea5716ba0010827c721f8a39603a3acfdafd9b90243622"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -4176,7 +4176,7 @@ export default {
     },
     {
       "path": "src/components/centropy/product/contracts.ts",
-      "sha256": "583d1b5578935555232d3e4dac1b920bad4c178439fbab81df2cf058300c8149"
+      "sha256": "9e762341699964e71567d69560b7a2e6ce168c71bef97f479f4b7bc0aad3852e"
     },
     {
       "path": "src/components/centropy/product/scenario-branch-model.ts",
@@ -4668,7 +4668,7 @@ export default {
     },
     {
       "path": "src/components/centropy/shell/CentropyWorkspace.tsx",
-      "sha256": "1a6e1b5d5bc2e17168d04fe2139b64cda86b0f402871adb184a5016811187a46"
+      "sha256": "6ca6a1193f59d306cd15d9f2e57c3ee9b5783557af3b317fed595e6cea4c0d71"
     },
     {
       "path": "src/components/centropy/shell/HomeCanvas.tsx",
@@ -6543,5 +6543,5 @@ export default {
       "sha256": "3ba65171de0e4b295ebecec70583c21eeb5c4393f10535ec88c27ead3b0bc43c"
     }
   ],
-  "sourceDigest": "34e608d5d06e469f698b46d0ab95600347667b02b0b82f6e6454e3e58ebaf859"
+  "sourceDigest": "59a19364ddd381daa1988a7bb80162ddba54e0c262142c3765f51a8558e100c6"
 } as const;

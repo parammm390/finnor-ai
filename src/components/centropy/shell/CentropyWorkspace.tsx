@@ -251,7 +251,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin, sent }: {
     writeStoredModelSelection(next)
   }
   const [assignmentsOpen, setAssignmentsOpen] = useState(false)
-  const [workDetailsKey, setWorkDetailsKey] = useState<string | null>(null)
+  const [workDetails, setWorkDetails] = useState<{ key: string; open: boolean } | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsArea, setSettingsArea] = useState("preferences")
   const [dealPickerKey, setDealPickerKey] = useState<string | null>(null)
@@ -452,7 +452,11 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin, sent }: {
       blockedReason: objectiveReasonForDisplay(canvasWork?.objectiveLoop?.reason ?? null, canvasWork?.objectiveSteps.at(-1)?.failure),
     }) : null
   const detailsKey = `${auth.session?.user.id ?? "signed-out"}:${threadId ?? "home"}:${visiblePending?.instructionId ?? latestInstructionId ?? "none"}:${activeWorkId ?? "none"}`
-  const workDetailsOpen = workDetailsKey === detailsKey
+  const pendingCommitteePreparation = !basisRequested && !canvasSources.gap && canvasIc &&
+    canvasDocument?.blocks.some(block => block.type === "ic_governance") &&
+    canvasWork?.actions.some(({ actionType, status, payload }) => actionType === "begin_ic_preparation" &&
+      status === "pending" && payload && typeof payload === "object" && "icCaseId" in payload && payload.icCaseId === canvasIc.case.id)
+  const workDetailsOpen = workDetails?.key === detailsKey ? workDetails.open : Boolean(pendingCommitteePreparation)
   const compactWork = Boolean(progress && !answerResult && !workDetailsOpen)
   const objectiveNeedsInput = ["awaiting_approval", "blocked", "failed"].includes(canvasWork?.objectiveLoop?.state ?? "")
   const presenceState = presenceFromRuntime({ voiceListening, submitting: busy || Boolean(visiblePending), trace: threadId ? visibleTrace : null, workStatus: threadId ? traceCanonicalWorkStatus : null })
@@ -1066,7 +1070,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin, sent }: {
         {answerResult && answerWorkDetails === activeWorkId && !worldMode ? <button type="button" className="ct-answer__work-link" onClick={() => setAnswerWorkDetails(null)}>Back to answer</button> : null}
         {progress && !answerResult ? <section className="ct-investigation-progress">
           <div role="status"><span className="ct-eyebrow">INVESTIGATION</span><h2>{progress.title}</h2><p>{progress.detail}</p></div>
-          {threadId && canvasDocument ? <button type="button" className="ct-answer__work-link" aria-expanded={workDetailsOpen} onClick={() => setWorkDetailsKey(workDetailsOpen ? null : detailsKey)}>{workDetailsOpen ? "Hide details" : "Details"}</button> : null}
+          {threadId && canvasDocument ? <button type="button" className="ct-answer__work-link" aria-expanded={workDetailsOpen} onClick={() => setWorkDetails({ key: detailsKey, open: !workDetailsOpen })}>{workDetailsOpen ? "Hide details" : "Details"}</button> : null}
           {canvasWork?.work.status === "blocked" && isAssignmentBlock(canvasWork.objectiveLoop?.reason ?? null, canvasWork.objectiveSteps.at(-1)?.failure) ?
             <button type="button" className="ct-answer__work-link" onClick={() => showSettings("workforce")}>Review specialist access</button> : null}
         </section> : null}
