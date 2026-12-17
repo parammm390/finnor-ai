@@ -968,7 +968,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     "xlsx-crash-before-marker", "xlsx-expired-capacity-at-marker",
     "rebate-execute", "rebate-completion-interrupted", "rebate-business-evidence", "rebate-readback-before-wait", "rebate-opens-window", "rebate-removes-sourcing-tab", "rebate-zero-actions", "rebate-amend", "rebate-crash-present", "rebate-crash-unknown", "rebate-wrong-credit", "rebate-other-entity",
     ...(process.env.FINNOR_V5_SUPPLIER_JOURNEY === "1" ? ["rebate-v5-ordinary", "rebate-v5-adverse", "rebate-v5-adverse-100","rebate-v5-custody","rebate-v5-successor","rebate-v5-successor-100",...Object.keys(correlatedCases).map(id=>"rebate-v5-"+id)] : []),
-    "rebate-v5-recusal",
+    "rebate-v5-recusal", "rebate-v5-recusal-before-reservation", "rebate-v5-recusal-unknown-outcome",
     ...(process.env.FINNOR_STANDING_SETTLEMENT_ARM ? offeredCases.cases.map(row => `rebate-standing-${row.id}`) : []),
     "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named",
   ])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
@@ -980,7 +980,13 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const acknowledgements: Array<{at:string;delivered:boolean}> = [];
     const fullHandoff = afterAcceptance || format === "rebate-v5-successor" || format === "rebate-v5-successor-100";
     const custodyDemotion = format === "rebate-v5-custody" || fullHandoff;
-    const recusalFixture = format === "rebate-v5-recusal";
+    const recusalFixture = format.startsWith("rebate-v5-recusal");
+    const recusalBeforeReservation = format === "rebate-v5-recusal-before-reservation";
+    const recusalUnknownOutcome = format === "rebate-v5-recusal-unknown-outcome";
+    const reviewedDealId = recusalBeforeReservation || recusalUnknownOutcome ? String((await createDeal(ctx, {
+      targetOrganizationId: companyId, name: format, dealLeadEmployeeId: actorId,
+      signedLoiAt: new Date("2026-09-01"), targetClosingAt: new Date("2026-12-01"),
+    })).row.id) : incidentalDealId;
     const joined = recusalFixture ? "ordinary" : correlated ? (afterAcceptance100 ? "successor-100" : afterAcceptance ? "successor" : "ordinary")
       : journeyMode(format === "rebate-v5-custody" ? "rebate-v5-adverse" : format);
     const standingCase = correlated ?? offeredCases.cases.find(row => joined ? row.id === (joined === "ordinary" ? "healthy" : "acknowledgement-lost")
@@ -1023,14 +1029,14 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       return conditionalRebateWorkbook(workbook(values), {entityId: rebateScope.operatingEntityId, contractId,
         currency:"USD", amount, deadline: standingDeadline});
     };
-    const bytes = conditional ? await conditionalBook(incumbentValues,"0") : mixedSourcing || removesSourcingTab
+    const bytes = conditional || recusalBeforeReservation ? await conditionalBook(incumbentValues,"0") : mixedSourcing || removesSourcingTab
       ? withTermsWorksheet(rebateIncumbent(), sourcingIncumbent, "Sourcing Indication TEST v1")
       : isSourcing
       ? sourcingIncumbent
       : isEligibility
       ? workbook(incumbentValues)
       : await readFile(new URL("../artifact-corpus/text-evidence.pdf", import.meta.url));
-    const revisedBytes = conditional ? await conditionalBook(revisedValues,"3") : sourcingReplacedByRebate || mixedSourcing
+    const revisedBytes = conditional || recusalBeforeReservation ? await conditionalBook(revisedValues,"3") : sourcingReplacedByRebate || mixedSourcing
       ? rebateRevision()
       : eligibilityAddsRebate
       ? withTermsWorksheet(workbook(revisedValues), rebateRevision(), "Portfolio Service Rebate v1")
@@ -1113,7 +1119,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           postedCreditMinor: format === "rebate-wrong-credit" ? "3100" : "3200", creditPostedOn: new Date().toISOString().slice(0, 10),
         } : { ...input, status: isSourcing ? "received" : "exercised" });
         submitted++;
-        const dropAcknowledgement = conditionalOrdinary || withdrawn || afterAcceptance || correlated?.id === "late-ack" || standingCase?.id === "acknowledgement-lost" || standingCase?.id === "restored";
+        const dropAcknowledgement = conditionalOrdinary || withdrawn || afterAcceptance || recusalUnknownOutcome || correlated?.id === "late-ack" || standingCase?.id === "acknowledgement-lost" || standingCase?.id === "restored";
         if (standingCase) providerCalls.push({ at: new Date().toISOString(), method: "POST", effectId: String(input.effectId),
           status: dropAcknowledgement ? "lost" : 200, body: input });
         if (afterAcceptance) { executor?.kill("SIGKILL"); return; }
@@ -1136,7 +1142,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         readbacks++;
         const effectId = req.url.slice(endpoint.length+1);
         const award = supplier ? supplier.read(effectId) : awards.get(effectId);
-        const temporarilyUnavailable = correlated?.id === "unknown-destination" || afterAcceptance && readbacks === 2
+        const temporarilyUnavailable = recusalUnknownOutcome || correlated?.id === "unknown-destination" || afterAcceptance && readbacks === 2
           || (conditionalOrdinary || standingCase?.id === "acknowledgement-lost") && readbacks === 1;
         const conflicting = correlated?.id === "held-contradiction" || afterAcceptance && readbacks === 1 || standingCase?.id === "still-divergent" || standingCase?.id === "divergent-readback" && readbacks === 1;
         res.statusCode = readbackUnavailable || temporarilyUnavailable ? 503 : award ? 200 : 404;
@@ -1316,7 +1322,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       applicationRef: "current:default",
     };
     await configureAgentProfile(tenantId, createDefaultPluginRegistry(), {
-      key: standingCase ? `settlement-${offeredCases.cases.indexOf(standingCase)}-${runId}` : `source-wait-${format}-${runId}`,
+      key: recusalFixture ? `recusal-${recusalBeforeReservation ? "fresh" : recusalUnknownOutcome ? "unknown" : "replay"}-${runId}`
+        : standingCase ? `settlement-${offeredCases.cases.indexOf(standingCase)}-${runId}` : `source-wait-${format}-${runId}`,
       name: "Source wait worker", actor: ctx.auth,
       capabilityGrants: [{ kind: "wait", capability: "wait:event" }, { kind: "check", capability: "check:objective_success" }],
       autonomyLimits: { maxActions: 1, maxQueries: 1, maxReplans: 2, maxPlannerCalls: 3, maxWallClockMs: 60_000 },
@@ -1340,7 +1347,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           : "Decide whether to proceed with the scheduled rollout under the operating terms for this investment.",
         channel: "text", idempotencyKey: `source-wake:${format}:${runId}`,
         ...(format === "diligence-named" ? {} : {
-          activeContext: context(acquisition || diligence || joined ? { entityType: "pe_deal", entityId: acquisition?.dealId ?? incidentalDealId } : fund),
+          activeContext: context(acquisition || diligence || joined ? { entityType: "pe_deal", entityId: acquisition?.dealId ?? reviewedDealId } : fund),
         }),
         budgets: { maxSteps: 8, maxActions: zeroActionsFixture ? 0 : 1, deadlineAt: standingDeadline || new Date(Date.now() + 60_000).toISOString() },
         successCondition: {
@@ -1551,10 +1558,56 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       else if (diligence) await diligence.append(diligence.amended, revision.version.id, original.version.id);
       else await ingest(revisedBytes, original.documentId, original.version.id, revision.version.id);
       const bound = {admin,tenantId,actorId:employeeId,reviewerId:actorId,legalEntityId:companyId,workId,objectiveLoopId,
-        dealId:incidentalDealId,documentId:original.documentId,priorVersionId:original.version.id,versionId:revision.version.id,
+        dealId:reviewedDealId,documentId:original.documentId,priorVersionId:original.version.id,versionId:revision.version.id,
         priorBytes:bytes,currentBytes:revisedBytes,sourceAnchor:"cell:1!B5",originalDeadlineAt:standingDeadline ?? ""};
       if (joined && standingDeadline && eligibilityIntegrationId) {
         const { prepareReviewedRebateCapacity } = await import("../../scripts/v5/reviewed-rebate-capacity");
+        if (recusalBeforeReservation) {
+          const { recordIcCaseRecusal } = await import("../../packages/private-equity/src/ic-repository");
+          const { reserveReviewedRebateCapacity } = await import("../../packages/private-equity/src/allocation-store");
+          const auth = { tenantId, userId: employeeId, employeeId, role: "owner" as const };
+          const finished = new Error("Unreserved recusal witnessed");
+          const previous = process.env.FINNOR_V5_CONDITIONAL_SUPPLIER;
+          process.env.FINNOR_V5_CONDITIONAL_SUPPLIER = "1";
+          try {
+            await expect(withSignedOwner(signed => prepareReviewedRebateCapacity({
+              ...bound, signed, beforeReservation: async basis => {
+                const snapshot = async () => (await admin.query(`SELECT
+                  (SELECT count(*)::int FROM finnor_os.s5_reservations WHERE tenant_id=$1) AS reservations,
+                  (SELECT count(*)::int FROM finnor_os.s5_requests WHERE tenant_id=$1 AND principal_id=$2 AND idempotency_key=$3) AS requests,
+                  (SELECT count(*)::int FROM finnor_os.s5_consumptions WHERE tenant_id=$1) AS consumptions`,
+                [tenantId, employeeId, `reviewed-rebate-slot:${basis.icCaseId}:${basis.decisionId}`])).rows[0];
+                const before = await snapshot();
+                expect(before.requests).toBe(0);
+                const lock = await getPool().connect();
+                let pending: Promise<unknown> | undefined;
+                try {
+                  await lock.query("BEGIN");
+                  await lock.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`s5-portfolio:${tenantId}`]);
+                  const pid = (await lock.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+                  pending = reserveReviewedRebateCapacity({ auth }, basis).catch(error => error);
+                  await expect.poll(async () => (await admin.query(
+                    "SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))", [pid],
+                  )).rows[0].n).toBe(1);
+                  await recordIcCaseRecusal({ auth }, { icCaseId: basis.icCaseId, employeeId: actorId, recused: true });
+                } finally {
+                  await lock.query("ROLLBACK");
+                  lock.release();
+                }
+                expect(await pending).toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
+                const preview = await signed.request("allocations/reviewed-portfolio", basis);
+                expect(preview).toMatchObject({ status: 422, body: { code: "IC_PACKET_REVISION_CONFLICT" } });
+                expect(preview.body).not.toHaveProperty("plan");
+                expect(await snapshot()).toEqual(before);
+                throw finished;
+              },
+            }))).rejects.toBe(finished);
+          } finally {
+            if (previous === undefined) delete process.env.FINNOR_V5_CONDITIONAL_SUPPLIER;
+            else process.env.FINNOR_V5_CONDITIONAL_SUPPLIER = previous;
+          }
+          return;
+        }
         certified = await withSignedOwner(signed => prepareReviewedRebateCapacity({...bound,signed,...(contender?{competitorWorkId:contender.workId}:{})}));
         await admin.query(`UPDATE finnor_os.tenant_integrations SET config=jsonb_set(config,'{testCapacityByWork}',
           coalesce(config->'testCapacityByWork','{}'::jsonb)||jsonb_build_object($3::text,$4::jsonb)) WHERE tenant_id=$1 AND id=$2`,
@@ -1580,7 +1633,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             coalesce(config->'supplierRightByWork','{}'::jsonb)||jsonb_build_object($3::text,$4::jsonb)) WHERE tenant_id=$1 AND id=$2`,
             [tenantId,eligibilityIntegrationId,workId,JSON.stringify(right)]);
         }
-        await record("joined-reviewed-allocation-before-effect-staging", {workId,dealId:incidentalDealId,certified});
+        await record("joined-reviewed-allocation-before-effect-staging", {workId,dealId:reviewedDealId,certified});
       }
       const [satisfied] = await waits();
       expect(satisfied).toMatchObject({ id: waiting.id, status: "satisfied" });
@@ -1692,7 +1745,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         const recordDecision = plan.planning_snapshot.diligenceDecision;
         expect(recordDecision).toMatchObject({
           workId, objectiveLoopId, incumbentPlanRevisionId: incumbent?.id, eventId: satisfied.matched_event_id,
-          root: { entityType: "pe_deal", entityId: incidentalDealId },
+          root: { entityType: "pe_deal", entityId: reviewedDealId },
           versionId: revision.version.id, sourceByteSha256: revision.version.byte_sha256,
           digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
         });
@@ -2312,6 +2365,26 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                 AND u.reservation_id=r.reservation_id) AS consumptions
               FROM finnor_os.s5_reservations r WHERE r.tenant_id=$1 AND r.reservation_id=$2`,
             [tenantId,reservationRef.id])).rows[0];
+            const bind = () => bindEligibilityTestCapacity({ auth }, {
+              reservationRef, workId, effectRef: { owner: "S6", id: effect.id, version: "finnor.business-effect.v1", contentDigest: effect.semantic_hash },
+              decisionDigest: effect.effect.delta.values.decisionDigest,
+            });
+            if (recusalUnknownOutcome) {
+              const step = await claimStep(tenantId, String(approval.output.workflowStepId));
+              expect(step).not.toBeNull();
+              await executeAuthorizedEffectStep(tenantId, step!.id, {}, stepFence(step!));
+              expect(providerCalls.filter(call => call.method === "POST")).toEqual([
+                expect.objectContaining({ effectId: effect.id, status: "lost" }),
+              ]);
+              const unknown = await snapshot();
+              expect(unknown).toMatchObject({ status: "UNKNOWN_OUTCOME", consumptions: 1 });
+              await expect(bind()).resolves.toBeUndefined();
+              await recordIcCaseRecusal({ auth }, { icCaseId: basis.icCaseId, employeeId: actorId, recused: true });
+              await expect(bind()).rejects.toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
+              expect(await snapshot()).toEqual(unknown);
+              expect(providerCalls.filter(call => call.method === "POST")).toHaveLength(1);
+              return;
+            }
             const before = await snapshot();
             expect(before).toMatchObject({ status: "RESERVED", consumptions: 0 });
             const recusal = { icCaseId: basis.icCaseId, employeeId: actorId };
@@ -2335,10 +2408,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             expect(await pending!).toMatchObject(stale);
             await expect(readReviewedPortfolio({ auth }, basis)).rejects.toMatchObject(stale);
             await expect(replay()).rejects.toMatchObject(stale);
-            await expect(bindEligibilityTestCapacity({ auth }, {
-              reservationRef, workId, effectRef: { owner: "S6", id: effect.id, version: "finnor.business-effect.v1", contentDigest: effect.semantic_hash },
-              decisionDigest: effect.effect.delta.values.decisionDigest,
-            })).rejects.toMatchObject(stale);
+            await expect(bind()).rejects.toMatchObject(stale);
             expect(await snapshot()).toEqual(before);
             expect(providerCalls).toEqual([]);
             await recordIcCaseRecusal({ auth }, { ...recusal, recused: false });

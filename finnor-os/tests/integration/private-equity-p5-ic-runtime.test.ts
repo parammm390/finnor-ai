@@ -1109,6 +1109,15 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     };
     const first = await recordIcVoteExact(context(tenantA, members[0]!), { ...voteInput, idempotencyKey: randomUUID() });
     expect(first.vote.packetRevisionId).toBe(expectedPacketRevision);
+    const dissent = await recordIcDissent(context(tenantA, members[0]!), {
+      icCaseId: fixture.icCaseId, voteId: idOf(first.vote),
+      rationale: "The old memo understates the downside despite my approval.",
+      sources: [{
+        source: { kind: "UNDERWRITING_RUN", underwritingRunId: fixture.runId },
+        relationship: "SUPPORTS", idempotencyKey: randomUUID(),
+      }],
+      idempotencyKey: randomUUID(),
+    });
 
     const revised = randomUUID();
     await admin.query(
@@ -1124,7 +1133,7 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     );
     try {
       const after = await votingBasis(fixture);
-      expect(after.caseVersion).toBe(Number(first.case.version));
+      expect(after.caseVersion).toBe(Number(dissent.case.version));
       expect(after.workspace.packetRevision?.blockedReasons).toContain(`ARTIFACT_VERSION_CHANGED:${fixture.memoId}`);
       expect(after.workspace.packetRevision?.changedSections).toEqual(["artifacts", "eligibility"]);
       expect(after.workspace.artifacts.memo?.currentHeadVersionId).toBe(revised);
@@ -1175,6 +1184,12 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
         expect.objectContaining({ id: first.vote.id, packetRevisionId: expectedPacketRevision }),
         expect.objectContaining({ id: second.vote.id, packetRevisionId: newRound.workspace.packetRevision!.id }),
       ]));
+      expect(voted.workspace.dissents).toEqual([expect.objectContaining({
+        id: dissent.dissent.id, voteId: first.vote.id,
+        memoId: fixture.memoId, recommendationId: fixture.recommendationId,
+        sources: [expect.objectContaining({ id: dissent.sourceLinks[0]!.id })],
+      })]);
+      expect(voted.workspace.currentRecommendation?.id).toBe(recommendation.recommendation.id);
       expect(voted.workspace.readiness.aggregation?.effectiveVotes.map((vote) => vote.id)).toEqual([second.vote.id]);
     } finally {
       await admin.query("UPDATE finnor_os.document_version_heads SET version_id=$3 WHERE tenant_id=$1 AND document_id=$2 AND kind='current' AND head_key='default'",
