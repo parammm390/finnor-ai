@@ -53,7 +53,7 @@ function decodeCursor(value: string | null, filter: PendingFilter): KeysetPositi
 
 export async function GET(req: Request): Promise<Response> {
   try {
-    const ctx = await requireContext(req);
+    const ctx = await requireContext(req, "recipient");
     const url = new URL(req.url);
     const filter = url.searchParams.get("filter") === "blocked" ? "blocked" : "pending";
     const limit = parseLimit(url.searchParams.get("limit"));

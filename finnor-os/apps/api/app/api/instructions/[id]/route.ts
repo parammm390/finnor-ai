@@ -10,7 +10,7 @@ import { requireVisibleInstruction } from "../../../../lib/work-access";
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   try {
     const { id } = await params;
-    const ctx = await requireContext(req);
+    const ctx = await requireContext(req, "recipient");
     await requireVisibleInstruction(ctx, id);
     const [row] = await withTenant(ctx.tenantId, (db) =>
       db.select().from(instructionSessions).where(and(eq(instructionSessions.id, id), eq(instructionSessions.tenantId, ctx.tenantId))),

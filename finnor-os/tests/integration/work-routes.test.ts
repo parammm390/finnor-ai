@@ -65,7 +65,7 @@ describe.skipIf(!available)("durable Work APIs", () => {
     await withTenant(OTHER_TENANT_ID, (db) => db.insert(tenants).values({ id: OTHER_TENANT_ID, name: "Other Work Route Dealer" }).onConflictDoNothing());
     await withTenant(TENANT_ID, db => db.insert(users).values([
       { id: RECOVERY_OWNER_ID, tenantId: TENANT_ID, role: "owner", email: `work-route-owner-${RECOVERY_OWNER_ID}@example.test` },
-      { id: RECOVERY_PEER_ID, tenantId: TENANT_ID, role: "dispatcher", email: `work-route-peer-${RECOVERY_PEER_ID}@example.test` },
+      { id: RECOVERY_PEER_ID, tenantId: TENANT_ID, role: "participant", email: `work-route-peer-${RECOVERY_PEER_ID}@example.test` },
     ]));
   });
 
@@ -320,7 +320,7 @@ describe.skipIf(!available)("durable Work APIs", () => {
       tenantId: TENANT_ID, instruction: "Peer's own Work", channel: "text",
       userId: RECOVERY_PEER_ID, sessionId,
     });
-    const actorHeaders = { "x-user-id": RECOVERY_PEER_ID, "x-user-role": "dispatcher" };
+    const actorHeaders = { "x-user-id": RECOVERY_PEER_ID, "x-user-role": "participant" };
     const peerList = await listWorks(request(`/api/works?sessionId=${sessionId}`, TENANT_ID, { headers: actorHeaders }));
     expect(peerList.status).toBe(200);
     expect(peerList.headers.get("cache-control")).toBe("private, no-store");

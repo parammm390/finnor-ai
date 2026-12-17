@@ -403,10 +403,18 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
 
   it("keeps signed recipients on exact recipient ports and denies neighboring operations and views", async () => {
     const id = randomUUID(), recipient = randomUUID();
+    const peerWork = randomUUID(), peerInstruction = "Private peer task " + randomUUID();
+    const privateWorkValue = "Private author context " + randomUUID();
     await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role,status) VALUES($1,$2,$3,'participant','active')",
       [recipient, tenantA, recipient + "@test.invalid"]);
+    await admin.query(`INSERT INTO finnor_os.works(id,tenant_id,status,initial_channel,initial_instruction,assigned_to,created_by,
+      authority_context,active_context,session_id,idempotency_key,failure,recovery)
+      VALUES($1,$2,'received','text','Private assigned task',$3,$4,
+        jsonb_build_object('private',$5::text),jsonb_build_object('private',$5::text),$5,$5,
+        jsonb_build_object('private',$5::text),jsonb_build_object('private',$5::text))`,
+    [id, tenantA, recipient, ownerA, privateWorkValue]);
     await admin.query(`INSERT INTO finnor_os.works(id,tenant_id,status,initial_channel,initial_instruction,assigned_to,created_by)
-      VALUES($1,$2,'received','text','Private assigned task',$3,$4)`, [id, tenantA, recipient, ownerA]);
+      VALUES($1,$2,'received','text',$3,$4,$4)`, [peerWork, tenantA, peerInstruction, ownerA]);
     const issuer = await signedIssuer();
     try {
       const token = await issuer.issue(recipient), owner = await issuer.issue(ownerA);
@@ -428,6 +436,7 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
         }
         if (expected === 400) expect.soft(JSON.stringify(data), label).toMatch(/INVALID|Invalid|invalid/);
         if (route === "works/[id]" && expected === 200) expect(asOwner ? data.work.work.id : data.work.id).toBe(id);
+        return data;
       };
       await check("GET", "me/desk", 200);
       await check("GET", "works/[id]", 200, "?view=desk");
@@ -447,7 +456,13 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
       await check("PUT", "operating-profile", "denied", "", false, { employee: { title: null, profileFacts: {} } });
       for (const query of ["", "?view=", "?export=valuation-brief", "?view=financial-evidence", "?view=commercial-review", "?view=supplier-economic-history",
         "?view=desk&view=desk", "?view=desk&view=other", "?view=desk&extra=1"]) await check("GET", "works/[id]", "denied", query);
-      for (const route of ["works", "works/[id]/execution", "works/[id]/objective", "works/[id]/replay",
+      const list = await check("GET", "works", 200);
+      expect(list.works).toContainEqual({ id, initialInstruction: "Private assigned task", status: "received",
+        executionModel: null, updatedAt: expect.any(String) });
+      expect(list.works.map((work: { id: string }) => work.id)).not.toContain(peerWork);
+      expect(JSON.stringify(list)).not.toContain(peerInstruction);
+      expect(JSON.stringify(list)).not.toContain(privateWorkValue);
+      for (const route of ["works/[id]/execution", "works/[id]/objective", "works/[id]/replay",
         "workforce/profiles", "documents/[id]", "documents/[id]/artifact"]) await check("GET", route, "denied");
       for (const route of ["works/[id]/retry", "works/[id]/handoff", "works/[id]/objective",
         "workforce/participants", "workforce/execution-programs", "workforce/execution-programs/intake",
