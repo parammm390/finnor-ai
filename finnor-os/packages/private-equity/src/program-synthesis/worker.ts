@@ -14,7 +14,7 @@ import type {JobExecutionContext} from '../../../../apps/worker/src/queue';
 import type {PeMutationContext} from '../types';
 import {handleEvidenceOperation,readEvidence} from '../evidence-execution/api';
 import {submitEvidenceContinuation} from '../evidence-execution/continuation';
-import {assertDependencies,authorize,codeIdentity,principal,revisions,sha,stable,tx,currentDerivation} from '../evidence-execution/store';
+import {assertDependencies,assertUnexpiredSources,authorize,codeIdentity,principal,revisions,sha,stable,tx} from '../evidence-execution/store';
 import {isInstitutionRequest,parseHarnessRequest,type HarnessProgram,type HarnessRequest,type HarnessValue,type NativeModule} from './contracts';
 import {runInstitutionHarnessJob} from './institution';
 import {constructModules,evidenceSourceProgram} from './compiler';
@@ -61,7 +61,9 @@ export async function runHarnessProgramJob(payload:Record<string,unknown>,execut
   if(['QUEUED','RUNNING'].includes(evidence.status)){
    if(q.poll_count>=60)throw Error('P4_CONTINUATION_WAIT_BOUND');await tx(ctx,async c=>{const current=await requestRow(ctx,q.id,c,true);if(current.generation!==q.generation||current.claim_token!==execution.claimToken)throw Error('POLL_CLAIM_FENCED');await c.query("UPDATE finnor_os.p1_requests SET status='WAITING_EVIDENCE',poll_count=poll_count+1 WHERE tenant_id=$1 AND principal_id=$2 AND id=$3",[q.tenant_id,q.principal_id,q.id]);await enqueueProgram(ctx,q,'evidence-'+(q.poll_count+1),c,250);});return;
   }
-  if(evidence.status!=='TESTED'||!evidence.derivation?.result)throw Error('P4_CURRENT_COMPLETE_TESTED_DERIVATION_REQUIRED');const d=await currentDerivation(ctx,evidence.derivation.id);
+  if(evidence.status!=='TESTED'||!evidence.derivation?.result)throw Error('P4_CURRENT_COMPLETE_TESTED_DERIVATION_REQUIRED');
+  const d=evidence.derivation;
+  assertUnexpiredSources(d);
   if(d.work.id!==q.work_id||d.work.revision!==q.work_input_id||d.work.inputDigest!==q.work_input_digest||d.coverage.status!=='COMPLETE_SELECTED_UNIVERSE'||d.principalId!==q.principal_id)throw Error('P4_EXACT_PROGRAM_BINDING_MISMATCH');
   const solveNode=q.proposed.graph.find(n=>n.op==='solve')!;
   const saved=await tx(ctx,async c=>(await c.query<{body:any;digest:string}>('SELECT body,digest FROM finnor_os.p1_node_results WHERE tenant_id=$1 AND principal_id=$2 AND request_id=$3 AND generation=$4 AND node_id=$5',[q.tenant_id,q.principal_id,q.id,q.generation,solveNode.id])).rows[0],true);
