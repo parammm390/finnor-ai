@@ -1134,9 +1134,10 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         readbacks++;
         const effectId = req.url.slice(endpoint.length+1);
         const award = supplier ? supplier.read(effectId) : awards.get(effectId);
-        const temporarilyUnavailable = correlated?.id === "unknown-destination" || afterAcceptance && readbacks === 2
-          || (conditionalOrdinary || standingCase?.id === "acknowledgement-lost") && readbacks === 1;
-        const conflicting = correlated?.id === "held-contradiction" || afterAcceptance && readbacks === 1 || standingCase?.id === "still-divergent" || standingCase?.id === "divergent-readback" && readbacks === 1;
+        const legacyKill = correlated?.id === "post-acceptance-kill";
+        const temporarilyUnavailable = correlated?.id === "unknown-destination" || legacyKill && readbacks === 2
+          || (afterAcceptance100 || conditionalOrdinary || standingCase?.id === "acknowledgement-lost") && readbacks === 1;
+        const conflicting = correlated?.id === "held-contradiction" || legacyKill && readbacks === 1 || standingCase?.id === "still-divergent" || standingCase?.id === "divergent-readback" && readbacks === 1;
         res.statusCode = readbackUnavailable || temporarilyUnavailable ? 503 : award ? 200 : 404;
         const body = res.statusCode === 200 ? conflicting
           ? supplier ? supplier.conflictingRead(effectId) : { ...award, postedCreditMinor: "3100" }

@@ -299,7 +299,7 @@ export function verifyCustody(s) {
   assert.notEqual(s.currentOwnerId,s.originalOwnerId);exact(seen.authorizedReader,s.currentOwnerId);exact(w.httpStatus,200);
   exact(w.commitment.originalOwnerId,s.originalOwnerId);exact(w.commitment.currentOwnerId,s.currentOwnerId);exact(w.commitment.disposition,'settled_on_time');
   const post=calls.filter(i=>i.method==='POST');exact(post.length,1);exact(post[0].status,'lost');exact(post[0].effectId,s.effectId);
-  exact(calls.filter(i=>i.method==='GET').map(i=>i.status),s.caseId?.startsWith("post-acceptance-kill")?[200,503,200]:[503,200]);exact(calls.at(-1).body.effectId,s.effectId);exact(calls.at(-1).body.postedCreditMinor,'3200');
+  exact(calls.filter(i=>i.method==='GET').map(i=>i.status),s.caseId==="post-acceptance-kill"?[200,503,200]:[503,200]);exact(calls.at(-1).body.effectId,s.effectId);exact(calls.at(-1).body.postedCreditMinor,'3200');
   const r=w.commitment.verifiedReceipt;exact(r.workId,s.workId);exact(r.effectId,s.effectId);exact(r.effectHash,s.effectHash);exact(r.sourceVersionId,s.sourceVersionId);
   const {receiptDigest,...preimage}=r;exact(receiptDigest,'sha256:'+h(canonical(preimage)));exact(r.requestDigest,'sha256:'+h(canonical(post[0].body)));
   verifyOneAttempt(s,r,post[0]);
@@ -362,10 +362,16 @@ export function verifyCorrelated(d, registered, pin) {
     exact(amendment.detail.originalVersionId, s.sourceVersionId);
     assert.notEqual(amendment.detail.newVersionId, s.sourceVersionId);
     assert(us(amendment.at) <= us(d.receipt.observedAt));
-    exact(reads[0].body.postedCreditMinor, "3100");
-    exact(reads[1].status, 503);
-    exact(reads[2].body.postedCreditMinor, "3200");
-    assert(c.readbacks.some(read => read.classification === "divergent"));
+    if (caseId === "post-acceptance-kill-100") {
+      exact(reads.map(read => read.status), [503, 200]);
+      exact(reads[1].body.postedCreditMinor, "3200");
+      assert(!c.readbacks.some(read => read.classification === "divergent"));
+    } else {
+      exact(reads[0].body.postedCreditMinor, "3100");
+      exact(reads[1].status, 503);
+      exact(reads[2].body.postedCreditMinor, "3200");
+      assert(c.readbacks.some(read => read.classification === "divergent"));
+    }
     assert(c.readbacks.some(read => read.classification === "unknown"));
   }
   if (caseId === "late-ack") {
