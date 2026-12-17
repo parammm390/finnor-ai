@@ -1364,7 +1364,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/compiler.ts",
-      "sha256": "2de79b828c94597df4fa1bf30864aea36844a0798d447133c4cdd0760e5478d8"
+      "sha256": "18c1f823014447bbbab3bbc2e33cfee7cd9dfcf2bde067e31a3226a9acdb7279"
     },
     {
       "path": "finnor-os/packages/orchestration/src/conversation-intent.ts",
@@ -2416,7 +2416,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/ic-repository.ts",
-      "sha256": "93fb92bc537483f4e2f4430fac54744fcbcc59fbcecf9cec4d55b898e8fb79ca"
+      "sha256": "625f0f7804e1617c7fb7775f2123e78487910ac35fc26a1bf6af899de30c91d3"
     },
     {
       "path": "finnor-os/packages/private-equity/src/ic-telemetry.ts",
@@ -6551,5 +6551,5 @@ export default {
       "sha256": "074e503a5953adf95684acf4340b81d2d52fa22ac9a18847e7e01c176dab347c"
     }
   ],
-  "sourceDigest": "e0b79a8c5b03e632b2a807eaad1164486dca1d599d20d45014933c2d6afb4b7c"
+  "sourceDigest": "5ea4fedf76d2cd51f31086cd41ec13a051ae1f3b63dd6b064fab1b6bba8e8983"
 } as const;

@@ -1115,6 +1115,11 @@ export async function observeCreatedCanonicalEffect(tenantId: string, effect: Bu
          WHERE r.tenant_id=${tenantId}::uuid AND r.idempotency_key=${effect.source.domainActionId}
            AND NOT EXISTS (
              SELECT 1 FROM finnor_os.business_events event
+             JOIN finnor_os.underwriting_runs failed ON failed.tenant_id=event.tenant_id AND failed.id=event.entity_id
+             JOIN finnor_os.underwriting_model_versions checked_model ON checked_model.tenant_id=failed.tenant_id
+               AND checked_model.id=failed.model_version_id
+             JOIN finnor_os.underwriting_model_versions selected_model ON selected_model.tenant_id=run.tenant_id
+               AND selected_model.id=run.model_version_id AND selected_model.model_id=checked_model.model_id
              WHERE c.state='BLOCKED' AND event.tenant_id=c.tenant_id
                AND event.entity_type='underwriting_run' AND event.event_type='ENTRY_SOURCE_SUPERSEDED'
                AND event.source='cited-entry-underwriting' AND event.payload->>'icCaseId'=c.id::text

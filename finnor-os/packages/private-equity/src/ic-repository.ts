@@ -661,6 +661,10 @@ export async function recordCitedDebtCapacityHandoff(ctx: PeMutationContext, inp
       FROM finnor_os.underwriting_runs old
       JOIN finnor_os.underwriting_runs amended ON amended.tenant_id=old.tenant_id
         AND amended.investment_case_id=old.investment_case_id AND amended.id=$3
+      JOIN finnor_os.underwriting_model_versions selected_model ON selected_model.tenant_id=old.tenant_id
+        AND selected_model.id=old.model_version_id
+      JOIN finnor_os.underwriting_model_versions checked_model ON checked_model.tenant_id=amended.tenant_id
+        AND checked_model.id=amended.model_version_id AND checked_model.model_id=selected_model.model_id
       CROSS JOIN LATERAL (
         SELECT jsonb_agg(jsonb_build_object('documentId',document_id,'versionId',id) ORDER BY created_at DESC,id) AS exhibits
         FROM (
@@ -712,9 +716,14 @@ async function readCitedDebtCapacityHandoffTx(client: PeClient, process: IcCaseR
         payload->>'headroom' AS headroom, payload->>'currency' AS currency
       FROM finnor_os.business_events event
       JOIN finnor_os.underwriting_runs amended ON amended.tenant_id=event.tenant_id AND amended.id=event.entity_id
+      JOIN finnor_os.underwriting_runs selected ON selected.tenant_id=event.tenant_id AND selected.id=$3
+      JOIN finnor_os.underwriting_model_versions selected_model ON selected_model.tenant_id=selected.tenant_id
+        AND selected_model.id=selected.model_version_id
+      JOIN finnor_os.underwriting_model_versions checked_model ON checked_model.tenant_id=amended.tenant_id
+        AND checked_model.id=amended.model_version_id AND checked_model.model_id=selected_model.model_id
       WHERE event.tenant_id=$1 AND event.entity_type='underwriting_run' AND event.payload->>'icCaseId'=$2
        AND event.event_type='ENTRY_SOURCE_SUPERSEDED' AND event.source='cited-entry-underwriting'
-       AND event.payload->>'supersededRunId'=$3 AND event.occurred_at<=$4
+       AND event.payload->>'supersededRunId'=selected.id::text AND event.occurred_at<=$4
        AND NOT EXISTS (
          SELECT 1 FROM (${citedExhibitRefs}) refs
          WHERE NOT EXISTS (
@@ -821,6 +830,28 @@ async function requireEligibleUnderwritingBasisTx(
     });
   }
   return basis;
+}
+
+async function requireDebtCapacityForSelectionTx(client: PeClient, process: IcCaseRow, runId: string) {
+  const failed = await client.query(`SELECT 1
+    FROM finnor_os.underwriting_runs selected
+    JOIN finnor_os.underwriting_model_versions selected_model ON selected_model.tenant_id=selected.tenant_id
+      AND selected_model.id=selected.model_version_id AND selected_model.model_definition->>'modelKey'='cited-entry-economics'
+    JOIN finnor_os.underwriting_model_versions checked_model ON checked_model.tenant_id=selected_model.tenant_id
+      AND checked_model.model_id=selected_model.model_id
+    JOIN finnor_os.underwriting_runs checked ON checked.tenant_id=checked_model.tenant_id
+      AND checked.model_version_id=checked_model.id AND checked.investment_case_id=selected.investment_case_id
+    WHERE selected.tenant_id=$1 AND selected.investment_case_id=$2 AND selected.id=$3
+      AND checked.scenario_id IS NULL AND checked.status='SUCCEEDED' AND checked.validity='INVALID'
+      AND checked.result->'checks' @> '[{"code":"DEBT_CAPACITY_EXCEEDED","passed":false}]'::jsonb
+      AND (SELECT jsonb_object_agg(key,value - 'reason') FROM jsonb_each(checked.input_snapshot->'values'))
+        = (SELECT jsonb_object_agg(key,value - 'reason') FROM jsonb_each(selected.input_snapshot->'values'))
+    LIMIT 1`, [process.tenant_id, process.investment_case_id, runId]);
+  if (failed.rowCount) {
+    throw new PeDomainError("IC_RUN_POLICY_BLOCKED", "The current cited underwriting basis exceeds debt capacity", {
+      runId, blockers: ["DEBT_CAPACITY_EXCEEDED"],
+    });
+  }
 }
 
 async function requireVotingBasisTx(
@@ -1274,6 +1305,7 @@ export async function selectPrimaryIcUnderwritingRun(ctx: PeMutationContext, inp
     }
     const policy = await policyForCase(client, bound.auth.tenantId, process.id);
     await requireEligibleUnderwritingBasisTx(client, bound.auth.tenantId, process.investment_case_id, input.underwritingRunId, policy.snapshot);
+    await requireDebtCapacityForSelectionTx(client, process, input.underwritingRunId);
     if (sameRun) return mutation(process, false, true);
     const invalidate = ["READY_FOR_VOTE", "VOTING", "CONDITIONS_PENDING"].includes(process.state);
     const updated = (await client.query<SqlRow>(

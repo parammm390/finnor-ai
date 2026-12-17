@@ -1025,13 +1025,14 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
     const replaced = await getIcWorkspace(ctxA, { icCaseId: controlled.candidateId, allowSupersededExhibit: true });
     await withdrawIcCase(ctxA, { icCaseId: controlled.candidateId, expectedVersion: Number(replaced.case.version) });
     const overCapacity = await rerun();
-    const unchecked = await createUnderwritingRun(ctxA, {
-      investmentCaseId, modelVersionId: idOf(legacyVersion), workId: work.workId,
+    const uncheckedRun = (modelVersionId: string) => createUnderwritingRun(ctxA, {
+      investmentCaseId, modelVersionId, workId: work.workId,
       worldAt: new Date().toISOString(), idempotencyKey: randomUUID(),
       explicitInputs: Object.fromEntries(Object.entries(overCapacity.inputSnapshot.values).map(([key, input]) => [
         key, { value: input.value, truthClass: input.truthClass, provenance: input.provenance, reason: input.reason },
       ])) as Record<string, ExplicitUnderwritingInput>,
     });
+    const unchecked = await uncheckedRun(idOf(legacyVersion));
     const legacyBlocked = await recommend(unchecked.id, true);
     await expect(observeCreatedCanonicalEffect(tenantA, legacyBlocked.effect)).resolves.toMatchObject({ outcome: "CONTINUE_DILIGENCE" });
     const checked = await rerun();
@@ -1042,6 +1043,29 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
         headroom: "-20000000", amendmentVersionId: expect.not.stringMatching(currentSeller.versionId) },
       readiness: { votingEligible: false, decisionEligible: false },
     });
+    const blockedWorkspace = await getIcWorkspace(ctxA, { icCaseId: legacyBlocked.candidateId });
+    const duplicate = await uncheckedRun(idOf(legacyVersion));
+    await expect.soft(selectPrimaryIcUnderwritingRun(ctxA, {
+      icCaseId: legacyBlocked.candidateId, expectedCaseVersion: Number(blockedWorkspace.case.version),
+      expectedPacketRevision: blockedWorkspace.packetRevision!.id, underwritingRunId: duplicate.id,
+    })).rejects.toMatchObject({ code: "IC_RUN_POLICY_BLOCKED" });
+    const latestLegacy = await getIcWorkspace(ctxA, { icCaseId: legacyBlocked.candidateId });
+    await withdrawIcCase(ctxA, { icCaseId: legacyBlocked.candidateId, expectedVersion: Number(latestLegacy.case.version) });
+
+    const independentDefinition = { ...definition, modelKey: "independent-entry-analysis",
+      nodes: definition.nodes.filter(node => node.id !== "check.entry.debt_capacity") };
+    const independentModel = await createUnderwritingModel(ctxA, {
+      investmentCaseId, modelKey: independentDefinition.modelKey, name: "Independent entry analysis",
+    });
+    const independentVersion = await createUnderwritingModelVersion(ctxA, {
+      modelId: idOf(independentModel), definition: independentDefinition,
+    });
+    const independent = await uncheckedRun(idOf(independentVersion));
+    const independentReview = await recommend(independent.id, true);
+    await rerun();
+    const review = await getIcWorkspace(ctxA, { icCaseId: independentReview.candidateId });
+    expect.soft(review.case).toMatchObject({ state: "PREPARING", primaryUnderwritingRunId: independent.id });
+    expect.soft(review.debtCapacityHandoff).toBeUndefined();
     const conflict = await put("Conflict", "Starting from seller adjusted EBITDA of 18, remove 2 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.");
     await expect(readCitedEntryInputs(ctxA, { ...input, sources: [currentSeller, conflict, currentDebt, mandate] })).rejects.toMatchObject({ code: "ENTRY_SOURCE_CONFLICT" });
   });
