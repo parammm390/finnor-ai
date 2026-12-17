@@ -1049,6 +1049,28 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
       icCaseId: legacyBlocked.candidateId, expectedCaseVersion: Number(blockedWorkspace.case.version),
       expectedPacketRevision: blockedWorkspace.packetRevision!.id, underwritingRunId: duplicate.id,
     })).rejects.toMatchObject({ code: "IC_RUN_POLICY_BLOCKED" });
+    const correctedCapacityVersion = await createUnderwritingModelVersion(ctxA, {
+      modelId: idOf(model), parentVersionId: idOf(version),
+      definition: {
+        ...definition, modelVersion: "corrected-capacity",
+        nodes: definition.nodes.map(node => node.kind === "expression" && node.id === "entry.debt_capacity" ? {
+          ...node,
+          dependencies: ["entry.seller_ebitda", "entry.maximum_leverage"],
+          expression: { op: "multiply", args: [
+            { op: "ref", nodeId: "entry.seller_ebitda" }, { op: "ref", nodeId: "entry.maximum_leverage" },
+          ] },
+        } : node),
+      },
+    });
+    const correctedCapacityRun = await uncheckedRun(idOf(correctedCapacityVersion));
+    expect(correctedCapacityRun.result).toMatchObject({
+      validity: "VALID", checks: [{ code: "DEBT_CAPACITY_EXCEEDED", passed: true }],
+    });
+    expect(correctedCapacityRun.inputSnapshot.values).toEqual(duplicate.inputSnapshot.values);
+    await expect.soft(selectPrimaryIcUnderwritingRun(ctxA, {
+      icCaseId: legacyBlocked.candidateId, expectedCaseVersion: Number(blockedWorkspace.case.version),
+      expectedPacketRevision: blockedWorkspace.packetRevision!.id, underwritingRunId: correctedCapacityRun.id,
+    })).resolves.toMatchObject({ changed: true });
     const latestLegacy = await getIcWorkspace(ctxA, { icCaseId: legacyBlocked.candidateId });
     await withdrawIcCase(ctxA, { icCaseId: legacyBlocked.candidateId, expectedVersion: Number(latestLegacy.case.version) });
 

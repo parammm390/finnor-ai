@@ -4,7 +4,9 @@ import { assertDeliverySessionTx } from "@finnor/security";
 import { canExerciseAuthority, canExerciseAuthorityTx, evaluateAuthority, evaluateAuthorityTx, icParticipantAssignmentsTx } from "@finnor/authority";
 import { attachWorkEntityTx, canReadEmployeeWork, type Db } from "@finnor/db";
 import type { AuthorityDecision, TenantContext } from "@finnor/shared-types";
+import type { UnderwritingModelIR } from "@finnor/underwriting";
 import { finalizeReceiptTx, openReceiptTx } from "@finnor/workflow-runtime/receipts";
+import { citedEntryModelIdentity } from "./cited-entry-underwriting";
 import { aggregateIcDecision, icSemanticHash } from "./ic-aggregation";
 import { recordIcMetric, type IcMetric } from "./ic-telemetry";
 import { canReadGeneratedCommitteeMemo } from "./ic-memo-access";
@@ -833,7 +835,9 @@ async function requireEligibleUnderwritingBasisTx(
 }
 
 async function requireDebtCapacityForSelectionTx(client: PeClient, process: IcCaseRow, runId: string) {
-  const failed = await client.query(`SELECT 1
+  const failed = (await client.query<{ definition: UnderwritingModelIR; selected_hash: string; failed_hashes: string[] }>(`
+    SELECT selected_model.model_definition AS definition, selected.model_semantic_hash AS selected_hash,
+      array_agg(DISTINCT checked.model_semantic_hash) AS failed_hashes
     FROM finnor_os.underwriting_runs selected
     JOIN finnor_os.underwriting_model_versions selected_model ON selected_model.tenant_id=selected.tenant_id
       AND selected_model.id=selected.model_version_id AND selected_model.model_definition->>'modelKey'='cited-entry-economics'
@@ -846,8 +850,10 @@ async function requireDebtCapacityForSelectionTx(client: PeClient, process: IcCa
       AND checked.result->'checks' @> '[{"code":"DEBT_CAPACITY_EXCEEDED","passed":false}]'::jsonb
       AND (SELECT jsonb_object_agg(key,value - 'reason') FROM jsonb_each(checked.input_snapshot->'values'))
         = (SELECT jsonb_object_agg(key,value - 'reason') FROM jsonb_each(selected.input_snapshot->'values'))
-    LIMIT 1`, [process.tenant_id, process.investment_case_id, runId]);
-  if (failed.rowCount) {
+    GROUP BY selected_model.model_definition,selected.model_semantic_hash`, [process.tenant_id, process.investment_case_id, runId])).rows[0];
+  if (!failed) return;
+  const currentHash = citedEntryModelIdentity(failed.definition, failed.selected_hash)?.currentHash ?? failed.selected_hash;
+  if (failed.failed_hashes.includes(failed.selected_hash) || failed.failed_hashes.includes(currentHash)) {
     throw new PeDomainError("IC_RUN_POLICY_BLOCKED", "The current cited underwriting basis exceeds debt capacity", {
       runId, blockers: ["DEBT_CAPACITY_EXCEEDED"],
     });
