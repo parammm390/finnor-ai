@@ -153,6 +153,24 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     ]) expectDiscovery(await submit(instruction, first.body.threadId));
   });
 
+  it("answers exact arithmetic inline and reopens it without Work or a provider", async () => {
+    const works = async () => (await admin.query("SELECT count(*) FROM finnor_os.works WHERE tenant_id=$1", [tenantId])).rows[0].count;
+    const before = await works();
+    const providerCalls = modelInputs.length + classifications.length;
+    const instruction = "Please calculate 17 × 3. Reply with the number only.";
+    const result = await submit(instruction);
+    expect(result.status, JSON.stringify(result.body)).toBe(201);
+    expect(result.body).toMatchObject({ conversationOnly: true, answer: { spokenSummary: "51", readOnly: true } });
+    expect(result.body).not.toHaveProperty("workId");
+    expect(await works()).toBe(before);
+    expect(modelInputs.length + classifications.length).toBe(providerCalls);
+    const thread = await http.read("threads/" + result.body.threadId);
+    expect(thread.status).toBe(200);
+    expect(thread.body.thread.activeWorkId).toBeNull();
+    expect(thread.body.messages.at(-1)).toMatchObject({ originalText: "51", workId: null, workInputId: null, outcomeRefs: [] });
+    expect((await http.read("threads/" + result.body.threadId, "other")).status).toBe(404);
+  });
+
   it("exposes exact registered reads and human decisions without claiming runtime access", async () => {
     for (const instruction of ["What all do you handle?", "Hey what are your capabilities!", "Hey list all your capabilities!", "Show me all your capabilities", "Show me everything you can do"]) {
       const result = await submit(instruction);

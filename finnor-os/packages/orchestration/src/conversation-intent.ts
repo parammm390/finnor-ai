@@ -5,6 +5,16 @@ export const REQUESTED_WORK = /^(?:please\s+)?(?:can|could|would|will)\s+you\s+(
 
 const QUOTED_TEXT = /"(?:\\.|[^"\\])*"|“[^”]*”|‘[^’]*’|```[\s\S]*?```|`[^`]*`|(?<!\w)'(?:\\.|[^'\\])*'(?!\w)/g;
 
+export function exactIntegerArithmeticAnswer(instruction: string): string | undefined {
+  const match = /^(?:please\s+)?(?:calculate\s+|what\s+is\s+)([+−-]?\d{1,18})\s*([+−×*\-])\s*([+−-]?\d{1,18})[.?!]?(?:\s+reply with the number only[.!]?)?$/i.exec(instruction.trim());
+  if (!match) return undefined;
+  const left = BigInt(match[1]!.replace("−", "-"));
+  const right = BigInt(match[3]!.replace("−", "-"));
+  if (match[2] === "+") return String(left + right);
+  if (match[2] === "-" || match[2] === "−") return String(left - right);
+  return String(left * right);
+}
+
 function unquotedInstruction(instruction: string): string {
   return instruction.replace(QUOTED_TEXT, " ");
 }

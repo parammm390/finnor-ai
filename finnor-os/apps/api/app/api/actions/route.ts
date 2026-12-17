@@ -15,7 +15,7 @@ import { LLMConversationResponder, resolveCanonicalHumanPrincipal, startWorkObje
 import { isPrivateWatch, privateWatchText, readPrivateWatches } from "../../../lib/private-watch";
 import { isUnboundedWatch, privateWatchDeadline } from "../../../lib/private-watch-deadline";
 import { workspaceHelp, dealQuestion } from "@finnor/shared-types/src/workspace-questions";
-import { isSuppliedEdit } from "../../../../../packages/orchestration/src/conversation-intent";
+import { exactIntegerArithmeticAnswer, isSuppliedEdit } from "../../../../../packages/orchestration/src/conversation-intent";
 import { createHash, randomUUID } from "node:crypto";
 import { assertEconomicReadReplyAccess, storedEconomicQuery, answerEconomicQuery, economicReadForInput } from "@finnor/orchestration";
 import { PeDomainError } from "@finnor/private-equity/src/types";
@@ -146,7 +146,8 @@ const routeToComputeLane = (route: keyof typeof computeLanes) => computeLanes[ro
 
 const privateDraftAndWatch = /^\s*(watch\s+.+?)[.!;]\s*(draft\s+.+?)[.!;]\s*(?:do not|don['’]t) send[.!]?\s*$/isu;
 
-async function submitPrivateTurn(body: SubmitInstruction, ctx: Awaited<ReturnType<typeof requireContext>>, instructionId: string, signal: AbortSignal, needsModel: boolean, combined?: { draft: string; watch: string } | null) {
+async function submitPrivateTurn(body: SubmitInstruction, ctx: Awaited<ReturnType<typeof requireContext>>, instructionId: string, signal: AbortSignal,
+  { needsModel, combined, exactAnswer }: { needsModel?: boolean; combined?: { draft: string; watch: string } | null; exactAnswer?: string }) {
   await enforceRouteRateLimit(`intake:${ctx.tenantId}`, Number(process.env.RATE_LIMIT_INTAKE_PER_MINUTE ?? 20));
   if (needsModel && modelSelectionUnavailable(body.modelSelection)) return unavailableModelResponse();
   if (needsModel && productionAiCapacityDisabled()) {
@@ -180,7 +181,7 @@ async function submitPrivateTurn(body: SubmitInstruction, ctx: Awaited<ReturnTyp
         freshness: { status: "unknown", observedAt: previous.createdAt } };
     } else if (!needsModel) {
       answer = { kind: "answer", intent: "conversation", readOnly: true,
-        spokenSummary: workspaceHelp(body.instruction) ?? "I can explain or rewrite text you share. To review a deal or check its evidence, select a deal you can access and tell me what to look at.",
+        spokenSummary: exactAnswer ?? workspaceHelp(body.instruction) ?? "I can explain or rewrite text you share. To review a deal or check its evidence, select a deal you can access and tell me what to look at.",
         display: { title: "CENTROPY", facts: [] }, evidence: [] };
     } else {
       answer = await new LLMConversationResponder().answer(combined?.draft ?? body.instruction, ctx, {
@@ -255,6 +256,12 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
       );
     }
     const instructionId = body.data.instructionId ?? randomUUID();
+    const exactAnswer = !body.data.workId ? exactIntegerArithmeticAnswer(body.data.instruction) : undefined;
+    if (exactAnswer !== undefined) {
+      compute.selectedLane = "deterministic_read";
+      recordComputeLane("deterministic_read");
+      return await runDeterministicRead(() => submitPrivateTurn(body.data, ctx, instructionId, req.signal, { exactAnswer }));
+    }
     const rewrite = isSuppliedEdit(body.data.instruction);
     const draftAndWatch = privateDraftAndWatch.exec(body.data.instruction);
     const help = !rewrite && !draftAndWatch && body.data.activeContext && (classifyConversationTurn(body.data.instruction) === "capability_discovery"
@@ -263,8 +270,10 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
     if (rewrite || (!body.data.workId && (help || draftAndWatch))) {
       compute.selectedLane = "conversation";
       recordComputeLane("conversation");
-      return await submitPrivateTurn(body.data, ctx, instructionId, req.signal, rewrite || Boolean(draftAndWatch),
-        draftAndWatch && { draft: draftAndWatch[2]!, watch: draftAndWatch[1]! });
+      return await submitPrivateTurn(body.data, ctx, instructionId, req.signal, {
+        needsModel: rewrite || Boolean(draftAndWatch),
+        combined: draftAndWatch && { draft: draftAndWatch[2]!, watch: draftAndWatch[1]! },
+      });
     }
     const resolveContext = (context: unknown, workId?: string) => resolveOperatingInteractionContext({
       tenantId: ctx.tenantId, context, channel: body.data.channel, workId,

@@ -1495,8 +1495,8 @@
     },
     {
       "file": "packages/orchestration/src/conversation-intent.ts",
-      "bytes": 14856,
-      "sha256": "1f0891a2cd51285ffdbf940ff630c420f7eb8a66f60312ea5852d4ce4e9dcb64"
+      "bytes": 15438,
+      "sha256": "c35f2a5572e32ef051c614bd07fb9f08c380c55f33d9ba72c4468c8bab44103c"
     },
     {
       "file": "packages/orchestration/src/conversation-kernel.ts",
@@ -3791,7 +3791,7 @@
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
       "bytes": 286239,
-      "sha256": "57b560b83d64baeda22cef15f1b7407ccfeffa20efc8f85fd046af022782bd6e"
+      "sha256": "14ca3f189e9705658491be81b4628d4bf5fa810f9a7a2ed09924ae2cba07c808"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
@@ -4435,8 +4435,8 @@
     },
     {
       "file": "packages/tools/src/llm.ts",
-      "bytes": 75131,
-      "sha256": "234e3e6c8e8a7a8a278ff146129bb0fc4019f0cc8b5a3492db2f62b2706aee19"
+      "bytes": 75274,
+      "sha256": "9290626271566291e4cd77993d093db0f3b91dfd01cb4176056d8fa5a69123d0"
     },
     {
       "file": "packages/tools/src/logger.ts",

@@ -45,8 +45,19 @@ describe("Centropy model routing", () => {
     expect(describeLLMRoute("planning", "voice").providerNames).toEqual([]);
     const provider = resolveProviderForPurpose("planning", "voice");
     expect(provider.name).toBe("route:planning:voice");
+    await expect(resolveLLMContextBudget(provider)).rejects.toThrow(/no configured provider matched the safe route/);
     await expect(provider.complete({ system: "s", user: "u", purpose: "planning", channel: "voice" }))
       .rejects.toBeInstanceOf(LLMProviderSelectionError);
+  });
+
+  it.each(["answer", "planning"] as const)("budgets the configured %s route against its bound model identity", async purpose => {
+    vi.stubEnv("AWS_BEDROCK_API_KEY", "unit-test-only");
+    vi.stubEnv("AWS_BEDROCK_DEEPSEEK_MODEL_ID", "deepseek.v3.2");
+    vi.stubEnv(`LLM_PROVIDER_${purpose.toUpperCase()}_TEXT`, "bedrock-deepseek");
+    vi.stubEnv("FINNOR_LLM_CONTEXT_WINDOWS", '{"bedrock:deepseek.v3.2":48000}');
+    await expect(resolveLLMContextBudget(resolveProviderForPurpose(purpose, "text"))).resolves.toMatchObject({
+      contextWindowTokens: 48_000, inputTokens: 46_600,
+    });
   });
 
   it("resolves Mistral from runtime configuration and preserves structured JSON mode", async () => {
