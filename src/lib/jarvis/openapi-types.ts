@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 2ff3da7acc822cb5b9a4aa4209c75d12f6c02fef362e8cc18b6fd7503d2f65d9.
+// Generated from finnor-os/openapi.json, SHA-256 a1c85247a00cad5e93b3c4797390ef095ab5b5a2e5b21965161a2206d09f2fba.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -5104,21 +5104,26 @@ export interface paths {
         };
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Together with revision, read only the assigned voting packet. */
+                    caseId?: string;
+                    /** @description Exact open revision from the signed assignment. */
+                    revision?: string;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description Current IC assignments for the signed participant */
+                /** @description Participant assignments or the individually authorized memo, exhibits and underwriting outputs for the current ballot */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
                 };
-                /** @description Assignments unavailable */
+                /** @description Assignment, revision or evidence unavailable */
                 404: {
                     headers: {
                         [name: string]: unknown;

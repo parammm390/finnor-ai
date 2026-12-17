@@ -72,7 +72,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/authority/src/index.ts",
-      "sha256": "7d7a1fce77b0dcf23240fd20f506f57b1846320a52285a9ec7ab8e61e1a5332a"
+      "sha256": "d99d3c1100a15b72fea44ea02b97932a9ffd6a31f4feffaf1622ae3b0ddf5e1d"
     },
     {
       "path": "finnor-os/packages/private-equity/src/owner-context.ts",
@@ -152,7 +152,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/index.ts",
-      "sha256": "7aafd67320e0f2cf8a48a880c10c6f91062f8f513847d0b27cf56cdf9507324d"
+      "sha256": "80220a457cfe69f722cbf026feeee701e25de5b607bd2e0cb44460609774ca38"
     },
     {
       "path": "finnor-os/packages/security/src/auth.ts",

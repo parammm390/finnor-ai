@@ -13,6 +13,24 @@ const query = {
 } as const;
 
 describe("semantic instruction intake", () => {
+  it.each(["write abcd till z", "List letters C through H", "count from 2 to 6", "Write a haiku about rain"])(
+    "keeps self-contained writing out of business planning despite a selected deal: %s", async instruction => {
+      const complete = vi.fn(async () => JSON.stringify({ route: "OBJECTIVE", confidence: "high",
+        executableClauses: [{ text: instruction, mode: "requested" }] }));
+      const input = { instruction, fastReadDecision: interpretOperationalQuery(instruction),
+        activeContext: { businessRoot: { entityType: "pe_deal", entityId: query.request.dealId } }, ctx: { tenantId: "tenant" } };
+      expect(await resolveInstructionRoute(input, complete)).toMatchObject({ route: "CONVERSATION", reasonCodes: ["standalone_text"] });
+      expect(complete).not.toHaveBeenCalled();
+    });
+
+  it.each(["Write A to Z, then send it to Sam", "Write a story about a deal and email it to the team",
+    "List numbers 1 through 5 and create a task", "Write a poem about rain. Schedule a review."])(
+    "keeps the action in a mixed writing request: %s", async instruction => {
+      const result = await resolveInstructionRoute({ instruction, fastReadDecision: interpretOperationalQuery(instruction),
+        ctx: { tenantId: "tenant" } }, async () => { throw Error("offline"); });
+      expect(result.route).toBe("OBJECTIVE");
+    });
+
   it("keeps passive evidence qualifications and exact greetings off the intent provider", async () => {
     const complete = vi.fn(async () => { throw new Error("unexpected intent call"); });
     const note = "What is your understanding of this note: The amounts are client-supplied and have not been independently audited.";

@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { dealQuestion, musicSearchTerm, workspaceHelp } from "../../../../finnor-os/packages/shared-types/src/workspace-questions"
+import { asksForDeals, dealQuestion, musicSearchTerm, workspaceHelp } from "../../../../finnor-os/packages/shared-types/src/workspace-questions"
 import { DealPicker } from "../bots/DealPicker"
 import { IcParticipantWorkspace } from "../canvas/IcParticipantWorkspace"
 import { useBrowserPreferences } from "../controls/browser-preferences"
@@ -22,7 +22,7 @@ import { AnswerCanvas } from "../canvas/AnswerCanvas"
 import { readAnswerResult } from "../canvas/answer-result"
 import { CausalReplayPanel } from "../canvas/CausalReplayPanel"
 import { composeCanvasDocument, matchesCommitteeBasis } from "../canvas/canvas-compose"
-import { canReadCanvas, completedInstructionForWork, failedModelReply, investigationProgress, isAssignmentBlock, objectiveReasonForDisplay, watchAdmission } from "../canvas/investigation-progress"
+import { canReadCanvas, completedInstructionForWork, failedModelReply, investigationProgress, isAssignmentBlock, objectiveBlockForDisplay, watchAdmission } from "../canvas/investigation-progress"
 import { useCanvasSources } from "../canvas/use-canvas-sources"
 import { WorldExplorer } from "../world/WorldExplorer"
 import { LiveInstitutionalControl } from "../controls/LiveInstitutionalControl"
@@ -449,7 +449,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin, sent }: {
       trace: visibleTrace?.lifecycle?.workId && activeWorkId && visibleTrace.lifecycle.workId !== activeWorkId ? null : visibleTrace,
       workStatus: visiblePending && !visiblePending.failed && visiblePending.instructionId !== latestInstructionId && !responseWork ? null : canvasWork?.work.status ?? null,
       hasPendingReview: Boolean(pendingActionSignature),
-      blockedReason: objectiveReasonForDisplay(canvasWork?.objectiveLoop?.reason ?? null, canvasWork?.objectiveSteps.at(-1)?.failure, canvasWork?.objectiveSteps.at(-1)?.observation),
+      blockedReason: objectiveBlockForDisplay(canvasWork?.objectiveLoop?.reason ?? null, canvasWork?.objectiveSteps ?? []).detail,
     }) : null
   const detailsKey = `${auth.session?.user.id ?? "signed-out"}:${threadId ?? "home"}:${visiblePending?.instructionId ?? latestInstructionId ?? "none"}:${activeWorkId ?? "none"}`
   const pendingCommitteePreparation = !basisRequested && !canvasSources.gap && canvasIc &&
@@ -1024,6 +1024,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin, sent }: {
                       <time dateTime={message.createdAt}>{new Date(message.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>
                     </div>
                     {message.role === "assistant" ? <AssistantReplyText text={text} arriving={arrivingReply === message.id} /> : <p>{text}</p>}
+                    {question && asksForDeals(question) ? <button type="button" className="ct-turn__link" onClick={() => setDealPickerKey(selectionKey)}>Show available deals <ArrowRight size={13} /></button> : null}
                     {wrongDirectory && <p>This earlier search only checked the workspace directory. It did not find a recording.</p>}
                     {blockedRead && prompt && <button className="ct-turn__link" type="button" onClick={() => insertPrompt(prompt)}>
                       Ask again as a deal question <ArrowRight size={13} /></button>}

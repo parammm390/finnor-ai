@@ -4,6 +4,12 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 
+export function supplierPublicationBlock(component, result) {
+  if (!["supplierCanaryApp", "supplierCanaryAuth"].includes(component) || result.status === 0) return null
+  if (!/team exceeded (?:our |the )?fair[- ]use limits and has been blocked/i.test(`${result.stderr}\n${result.stdout}`)) return null
+  return `Vercel blocked ${component} because the team exceeded fair-use limits. Resolve the restriction with Vercel before rerunning the certified release. EC2 staging and activation require both verified supplier canaries.`
+}
+
 // Vercel 50.15.1 checks its auth file before consuming VERCEL_TOKEN. Use its
 // supported global-config boundary, never a token-valued OS argument. This
 // directory is separate from pulled configuration and gone before any build.

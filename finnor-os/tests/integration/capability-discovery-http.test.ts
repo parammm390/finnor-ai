@@ -143,6 +143,36 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     console.log(`CAPABILITY_DISCOVERY_EVIDENCE ${join(directory, `capability-${runId}.json`)}`);
   });
 
+  it("answers a writing request after deal discovery without starting a business operation", async () => {
+    const deals = await submit("What deals do you have?");
+    expectDiscovery(deals);
+    expect(deals.body.answer.spokenSummary).toContain("deal list");
+    const help = await submit("What all can you do?", deals.body.threadId);
+    expectDiscovery(help);
+    expect(help.body.answer.spokenSummary).toContain("closing");
+    expect(help.body.answer.spokenSummary).not.toMatch(/query:|human_attestation|authority=|agent-proposable/);
+    expect(help.body.answer.spokenSummary.length).toBeLessThan(500);
+    const staleSelection = { version: 1, capturedAt: new Date().toISOString(), source: "console",
+      focusedEntity: { entityType: "pe_deal", entityId: randomUUID() }, selectedEntities: [], excludedEntities: [],
+      surface: { id: "deals", route: "/centropy" }, filters: [] };
+    const sequence = await submit("write abcde until z", deals.body.threadId, "actor", staleSelection);
+    expectDiscovery(sequence);
+    expect(sequence.body.conversationOnly).toBe(true);
+    expect(sequence.body.answer.spokenSummary).toBe("abcdefghijklmnopqrstuvwxyz");
+    const saved = await http.read(`threads/${deals.body.threadId}`);
+    expect(saved.body.thread).toMatchObject({ activeWorkId: null, activeObjectiveLoopId: null });
+    expect(saved.body.messages.at(-1)).toMatchObject({ originalText: "abcdefghijklmnopqrstuvwxyz", workId: null });
+    const before = modelInputs.length;
+    const creative = await submit("Write a haiku about snow", deals.body.threadId, "actor", staleSelection);
+    expectDiscovery(creative);
+    expect(modelInputs.slice(before)).toHaveLength(1);
+    expect(modelInputs.at(-1)).toMatchObject({ instruction: "Write a haiku about snow" });
+    expect(JSON.stringify(modelInputs.at(-1))).not.toMatch(/what deals|closing|capabilit|abcdefghijklmnopqrstuvwxyz|pe_deal/i);
+    const details = await submit("Show me the full capability list", deals.body.threadId);
+    expectDiscovery(details);
+    expect(details.body.answer.spokenSummary).toContain("query:closing_readiness");
+  });
+
   it("answers the observed repeated capability followup without starting business work", async () => {
     const first = await submit("tell me what all can you do?");
     expectDiscovery(first);
@@ -943,6 +973,12 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     const selectedDeal = String((await createDeal({ auth }, { name: `${dealName} Alternate`, targetOrganizationId: companyId,
       dealLeadEmployeeId: actorId, signedLoiAt: new Date(), targetClosingAt: new Date(Date.now() + 86_400_000) })).row.id);
     const selected = { entityType: "pe_deal", entityId: selectedDeal };
+    const standalone = await submit("Write A through Z", undefined, "actor", {
+      version: 1, capturedAt: new Date().toISOString(), source: "text", selectedEntities: [selected], businessRoot: selected,
+      excludedEntities: [], filters: [], surface: { id: "home", spatialState: "canvas", route: "/centropy" },
+    });
+    expectDiscovery(standalone);
+    expect(standalone.body.answer.spokenSummary).toBe("ABCDEFGHIJKLMNOPQRSTUVWXYZ");
     const historical = await submit(`Prepare a short summary of ${subject} for ${dealName} as of yesterday`, undefined, "actor", {
       version: 1, capturedAt: new Date().toISOString(), source: "text", selectedEntities: [selected], businessRoot: selected,
       excludedEntities: [], filters: [], surface: { id: "home", spatialState: "canvas", route: "/centropy" },

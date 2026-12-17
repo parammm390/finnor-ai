@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { InstructionEvent } from "../product/instruction-event-model"
-import { assignmentBlock, canReadCanvas, completedInstructionForWork, failedModelReply, investigationProgress, objectiveReasonForDisplay, watchAdmission } from "./investigation-progress"
+import { assignmentBlock, canReadCanvas, completedInstructionForWork, failedModelReply, investigationProgress, objectiveBlockForDisplay, objectiveReasonForDisplay, watchAdmission } from "./investigation-progress"
 import { readAnswerResult } from "./answer-result"
 import { inFlightAtomicStopId, readExecution } from "../thread/ExecutionObject"
 
@@ -151,4 +151,20 @@ describe("Investigation Canvas progress", () => {
     expect(investigationProgress({ ...idle, workStatus: "executing", trace: failedTrace })?.title).toBe("Working on your request")
     expect(investigationProgress({ ...idle, workStatus: "completed", trace: failedTrace })).toBeNull()
   })
+})
+
+it("shows every current denial without disclosing candidate IDs or suggesting a verifier-only fix", () => {
+  const denied = (capability: string, planRevisionId = "current") => ({
+    planRevisionId,
+    failure: { code: "WORKFORCE_ASSIGNMENT_UNAVAILABLE", reason: `No enabled AgentProfileRevision is eligible for ${capability}.` },
+    observation: { workforceStatus: "unassigned", capability: capability.split(":")[0], ineligibility: { privateId: ["CAPABILITY_NOT_GRANTED"] } },
+  })
+  const last = denied("check:objective_success")
+  const steps = [denied("query:open_requests", "old"), denied("query:deal_context"), last]
+  const block = objectiveBlockForDisplay(last.failure.reason, steps)
+  expect(block.detail).toContain("read deal context")
+  expect(block.detail).toContain("verify completion")
+  expect(block.detail).not.toMatch(/open requests|privateId|AgentProfile|query:/)
+  expect(block.canReviewVerifier).toBe(false)
+  expect(objectiveBlockForDisplay(last.failure.reason, [...steps, { ...last, failure: null }, last]).detail).not.toContain("deal context")
 })

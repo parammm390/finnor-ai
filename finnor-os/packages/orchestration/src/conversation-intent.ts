@@ -1,5 +1,42 @@
 import { DocumentValuationAssumptionsSchema, type DocumentValuationAssumptions } from "@finnor/shared-types";
 
+// Accept only a complete, self-contained request. A trailing instruction or an
+// ambiguous range must go through normal routing with its original context.
+export function sequenceReply(instruction: string): string | null {
+  const text = instruction.trim().replace(/\s+/g, " ").replace(/[.!?]+$/, "");
+  const request = /^(?:please )?(?:(?:can|could|would) you (?:please )?)?(?:write(?: out)?|list|print|show(?: me)?|recite|type|count)(?: the)? (.+)$/i.exec(text);
+  if (!request) return null;
+  const subject = request[1]!;
+  if (/^(?:english )?alphabet$/i.test(subject)) return "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const range = /^(?:(?:letters|numbers) )?(?:from )?([a-z]{1,26}|[0-9]{1,4}) *(?:to|through|till|until|[-–]) *([a-z]|[0-9]{1,4})$/i.exec(subject);
+  if (!range) return null;
+  const [, start, end] = range;
+  if (!start || !end) return null;
+  if (/^\d+$/.test(start) && /^\d+$/.test(end)) {
+    if (/^letters /i.test(subject)) return null;
+    const count = Number(end) - Number(start) + 1;
+    return count > 0 && count <= 100 ? Array.from({ length: count }, (_, i) => Number(start) + i).join(", ") : null;
+  }
+  if (/^numbers /i.test(subject) || !/^[a-z]+$/i.test(start) || !/^[a-z]$/i.test(end)) return null;
+  const alphabet = /^[A-Z]/.test(start) ? "ABCDEFGHIJKLMNOPQRSTUVWXYZ" : "abcdefghijklmnopqrstuvwxyz";
+  const from = alphabet.indexOf(start[0]!);
+  const through = alphabet.toLowerCase().indexOf(end.toLowerCase());
+  const result = alphabet.slice(from, through + 1);
+  return result.startsWith(start) ? result : null;
+}
+
+export function standaloneWritingRequest(instruction: string): boolean {
+  const text = instruction.trim().replace(/\s+/g, " ");
+  if (text.length > 500 || hasRequestedBusinessEffect(text)) return false;
+  // Unquoted continuations, business references and destinations retain their own routing.
+  return /^(?:please )?(?:(?:can|could|would) you (?:please )?)?(?:write|compose|tell me) (?:a |an )?(?:short |funny |brief )?(?:poem|haiku|joke|story|limerick|riddle)(?: (?:about|on) [\p{L}0-9 '’-]+)?[.!?]*$/iu.test(text)
+    && !/\b(?:then|also|and|send|share|publish|post|email|upload|save|schedule|run|execute|using|from|our|my|this|that|deal|deals|client|portfolio|company|memo|report|records|document|diligence|closing|revenue|ebitda)\b/i.test(text);
+}
+
+export function isStandaloneText(instruction: string): boolean {
+  return sequenceReply(instruction) !== null || standaloneWritingRequest(instruction);
+}
+
 export const INFORMATIONAL_QUESTION = /^(?:(?:please\s+)?(?:how|what|which|where|when|who|is|are|do|does|did|can|could|would)\b|(?:please\s+)?(?:tell me|show(?:\s+me)?|pull\s+up|find|get|give me|list|summarize|explain)\b)|\?\s*$/i;
 export const REQUESTED_WORK = /^(?:please\s+)?(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:finish|complete|draft|share|assign|schedule|reschedule|continue|resume|prepare|build|analyze|review|calculate|reconcile|compare|create|update|delete|remove|send|email|call|approve|pay|execute|run|start)\b/i;
 

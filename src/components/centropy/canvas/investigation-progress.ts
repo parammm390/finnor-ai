@@ -1,3 +1,4 @@
+import type { WorkAggregateView } from "../product/contracts"
 import { modelConfigurationMessage } from "../lib/user-message"
 import { instructionEventDisplay, instructionTerminalPhase } from "../product/instruction-event-model"
 import type { InstructionTraceSnapshot } from "../runtime/instruction-events"
@@ -73,6 +74,33 @@ export function objectiveReasonForDisplay(reason: string | null, failure?: unkno
     return assignmentBlock(reason, observation)?.detail ?? "The step could not be assigned. Open the Work to review its specialist permissions and limits."
   }
   return reason
+}
+
+type AssignmentStep = Pick<WorkAggregateView["objectiveSteps"][number], "failure" | "observation" | "planRevisionId">
+
+export function objectiveBlockForDisplay(reason: string | null, steps: readonly AssignmentStep[]) {
+  const last = steps.at(-1)
+  const fallback = {
+    detail: objectiveReasonForDisplay(reason, last?.failure, last?.observation),
+    canReviewVerifier: assignmentBlock(reason, last?.observation)?.canReviewVerifier === true,
+  }
+  if (!last?.planRevisionId || !isAssignmentBlock(reason, last.failure)) return fallback
+
+  // Only collect consecutive assignment failures on this revision. A successful
+  // retry or a replan ends the evidence for the previous attempt.
+  const details = new Set<string>()
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const step = steps[i]
+    if (step?.planRevisionId !== last.planRevisionId || !isAssignmentBlock(null, step.failure)) break
+    const failure = step.failure
+    const recorded = failure && typeof failure === "object" && "reason" in failure && typeof failure.reason === "string"
+      ? failure.reason : null
+    const block = assignmentBlock(recorded, step.observation)
+    if (!block) return { ...fallback, canReviewVerifier: false }
+    details.add(block.detail)
+  }
+  if (details.size < 2) return fallback
+  return { detail: Array.from(details).reverse().join(" "), canReviewVerifier: false }
 }
 
 export function investigationProgress({ submitting, trace, workStatus, hasPendingReview, blockedReason }: {

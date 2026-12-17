@@ -7,14 +7,14 @@ import type { AnswerEnvelope } from "./fast-read-lane";
 import { plannerShortTermContext } from "./planner-memory";
 import { buildConversationModelInput } from "./conversation-prompt";
 import type { PlanningCapabilityManifestEntry } from "./plugin-registry";
-import { parseDocumentReviewRequest, isSuppliedFinancialCalculation, isSuppliedAnalysisQuestion } from "./conversation-intent";
+import { sequenceReply, standaloneWritingRequest, parseDocumentReviewRequest, isSuppliedFinancialCalculation, isSuppliedAnalysisQuestion } from "./conversation-intent";
 import { answerSuppliedFinancialQuestion } from "./financial-explanation";
 
 import { legacyGreetingReply, standaloneGreetingLocale } from "./standalone-greeting";
 
 const SOCIAL_TURN = /^(?:thanks?|thank\s+you|how\s+are\s+you|who\s+are\s+you|are\s+you\s+there|help)[!.?,\s]*$/i;
 const CAPABILITY_TURN = /^(?:what(?: all)? can you (?:do|handle)(?: for me)?|what(?: all)? can you help me accomplish|what(?: all)? do you (?:do|handle|support)|how can you help(?: me)?|what can i ask(?: you)?|what are you able to do|help me accomplish)(?: across my business| for private equity| in detail)?$/i;
-const CAPABILITY_LIST = /^(?:(?:list|show|explain)(?: me)? (?:all (?:of )?)?(?:your|finnor'?s|centropy'?s) (?:capabilities|features)|what are your (?:capabilities|features)|(?:tell|show) me everything you can do)$/i;
+const CAPABILITY_LIST = /^(?:(?:(?:show|give)(?: me)? )?(?:the )?full capability list|(?:list|show|explain)(?: me)? (?:all (?:of )?)?(?:your|finnor'?s|centropy'?s) (?:capabilities|features)|what are your (?:capabilities|features)|(?:tell|show) me everything you can do)$/i;
 const REFINEMENT_WORDS = new Set("no actually please tell show give me like all the things precise thing be more specific list of them detail details in exactly everything each one and explain elaborate further every capability capabilities".split(" "));
 const REFINEMENT_SUBJECT = /\b(?:all|everything|every|precise|specific|detail|details|elaborate|capability|capabilities)\b/i;
 
@@ -122,18 +122,26 @@ async function answerDocumentFinancialReview(request: NonNullable<ReturnType<typ
   }
 }
 
-function capabilityAnswer(manifest: readonly PlanningCapabilityManifestEntry[], asOf: string): AnswerEnvelope {
+function capabilityAnswer(manifest: readonly PlanningCapabilityManifestEntry[], asOf: string, detailed: boolean): AnswerEnvelope {
   const facts = manifest.map(entry => ({
     label: entry.capability,
     value: `${entry.kind}; ${entry.modelProposable ? "agent-proposable" : "human-only"}; ${entry.available ? "registered" : "not registered for agent execution"}; authority=${entry.authorityRequirement}; references=${entry.requiredReferences.join(", ") || "none"}; ${entry.externalSideEffect ? "external side effect" : entry.reversibility}`,
   }));
+  const examples = [
+    ["query:open_requests", "Show which diligence requests still need evidence."],
+    ["query:closing_readiness", "Check what could delay closing on a deal."],
+    ["query:work_list", "List the work waiting for you."],
+    ["query:deal_context", "Summarize a deal you choose."],
+  ].flatMap(([id, example]) => example && manifest.some(entry => entry.available && entry.capability === id) ? [example] : []);
+  const summary = [
+    "I can explain or rewrite text you share here.",
+    ...examples.slice(0, 3).map(example => "• " + example),
+    "These are registered options. Your access and approval authority determine what I can do.",
+    detailed ? "" : "Ask for the full capability list to see the technical details.",
+  ].filter(Boolean).join("\n");
   return {
     kind: "answer", intent: "conversation", readOnly: true,
-    spokenSummary: [
-      "These are the registered instruction capabilities for this workspace, including canonical reads, actions, event waits and outcome checks.",
-      "Registration describes supported operations. Execution still requires current authority, valid references, applicable approvals and configured providers. Human-only decisions stay with the authorized human. This inventory does not establish live integration health or business results, and does not enumerate separate WORLD controls or native APIs.",
-      ...facts.map(fact => `• ${fact.label}: ${fact.value}`),
-    ].join("\n\n"),
+    spokenSummary: detailed ? [summary, ...facts.map(fact => `• ${fact.label}: ${fact.value}`)].join("\n\n") : summary,
     display: { title: "Registered instruction capabilities", facts },
     evidence: [{ source: "planning_capability_manifest", ref: "planningCapabilitiesForVertical", timestamp: asOf, kind: "CANONICAL" }],
     asOf, freshness: { status: "fresh", observedAt: asOf },
@@ -169,6 +177,11 @@ export class LLMConversationResponder implements ConversationResponder {
         freshness: { status: "unknown", observedAt: asOf },
       };
     };
+    const sequence = sequenceReply(instruction);
+    if (sequence) return direct(sequence);
+    if (standaloneWritingRequest(instruction)) {
+      return this.generateAnswer(instruction, ctx, { ...memory, shortTerm: null }, { ...opts, conversationContext: undefined, businessRoot: undefined });
+    }
     if (guidance) return direct(guidance);
     if (greeting) {
       // A greeting needs no earlier messages. Never send a populated thread to a
@@ -185,7 +198,10 @@ export class LLMConversationResponder implements ConversationResponder {
       }
     }
     if (classifyConversationTurn(instruction, opts) === "capability_discovery") {
-      return capabilityAnswer(opts.capabilityManifest, this.now().toISOString());
+      const value = capabilityText(normalizedTurn(instruction));
+      const detailed = /\b(?:full capability list|in detail|(?:list|show)(?: me)? all (?:of )?your capabilities)\b/i.test(value)
+        || isCapabilityRefinement(value);
+      return capabilityAnswer(opts.capabilityManifest, this.now().toISOString(), detailed);
     }
     const documentReview = parseDocumentReviewRequest(instruction);
     if (documentReview) return answerDocumentFinancialReview(documentReview, ctx, opts, this.now().toISOString());

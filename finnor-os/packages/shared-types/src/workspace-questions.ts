@@ -32,7 +32,12 @@ export function musicSearchTerm(text: string) {
   return match[1]!.trim();
 }
 
+export function asksForDeals(text: string) {
+  return /^(?:(?:which|what) deals (?:do (?:i|we|you) have|can i (?:see|access)|are (?:available|in (?:this|my|our) workspace))|(?:show|list)(?: me)? (?:all )?(?:(?:my|our|the|available) )?deals)$/.test(normalize(text));
+}
+
 export function workspaceHelp(text: string) {
+  if (asksForDeals(text)) return "Open the deal list to see the deals available to you. Choose one to ask about its open requests or closing conditions.";
   if (dealQuestion(text)) return "Choose a deal first so I can check its records. Your question is still here.";
   if (normalize(text) === normalize(workspaceExamples.objective_help)) {
     return "What needs to change, for which deal, and by when? Name the record that would prove it. For example, ask the deal lead to resolve open requests by Friday and verify each required deliverable against the accepted version. You can review the objective and permissions before starting a mission.";

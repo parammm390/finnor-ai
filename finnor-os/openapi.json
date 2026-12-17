@@ -38082,12 +38082,34 @@
             "bearerAuth": []
           }
         ],
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Together with revision, read only the assigned voting packet."
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^sha256:[a-f0-9]{64}$"
+            },
+            "description": "Exact open revision from the signed assignment."
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Current IC assignments for the signed participant"
+            "description": "Participant assignments or the individually authorized memo, exhibits and underwriting outputs for the current ballot"
           },
           "404": {
-            "description": "Assignments unavailable"
+            "description": "Assignment, revision or evidence unavailable"
           }
         }
       }

@@ -34,7 +34,19 @@ export async function verifySupplierCanaryPrerequisites(commitSha) {
   }).catch(() => { throw new Error("Supplier canary team lookup could not reach Vercel") })
   if (!response.ok) throw new Error(`Supplier canary team lookup returned HTTP ${response.status}`)
   const team = await response.json().catch(() => null)
-  if (team?.id !== teamId || team.blocked || team.billing?.plan !== "hobby" || team.billing?.status !== "active") {
+  // A team can have active billing and a null blocked flag during a usage suspension.
+  if (team?.id === teamId && team.softBlock) {
+    const { reason, blockedDueToOverageType, unpauseAt } = team.softBlock
+    const limit = reason === "FAIR_USE_LIMITS_EXCEEDED"
+      ? blockedDueToOverageType === "fluidCpuDuration" ? "the fair-use CPU limit" : "a fair-use limit"
+      : "a team restriction"
+    const date = Number.isSafeInteger(unpauseAt) && unpauseAt > 0 ? new Date(unpauseAt) : null
+    const recovery = date && Number.isFinite(date.getTime())
+      ? ` Vercel lists ${date.toISOString()} for automatic unpausing.` : ""
+    throw new Error(`Vercel paused supplier publication due to ${limit}.${recovery} Verify the restriction has cleared before rerunning the release.`)
+  }
+  if (team?.id === teamId && team.blocked) throw new Error("Vercel has blocked the supplier team. Resolve the team restriction before rerunning the release.")
+  if (team?.id !== teamId || team.billing?.plan !== "hobby" || team.billing?.status !== "active") {
     throw new Error("Supplier canary publication requires the verified active Hobby team under the no-new-charge release constraint")
   }
   return { provider: "vercel", plan: "hobby", active: true }
