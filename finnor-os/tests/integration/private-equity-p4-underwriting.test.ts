@@ -10,6 +10,7 @@ import { appendEvidenceVersion, createEvidenceSource } from "@finnor/memory";
 import {
   applyArtifactPatch,
   bindArtifact,
+  createBlankArtifactBytes,
   createDraft,
   ingestArtifact,
   type ArtifactActor,
@@ -19,11 +20,13 @@ import {
   attachCanonicalDocument,
   attachCanonicalEvidence,
   attachWorkToDealGraph,
+  beginIcPreparation,
   compareUnderwritingModelVersions,
   compareUnderwritingRunToArtifact,
   compareUnderwritingRuns,
   createAssumption,
   createDeal,
+  createDealRisk,
   createInvestmentCase,
   createIcCase,
   createIcCommitteeConfiguration,
@@ -33,16 +36,20 @@ import {
   createUnderwritingRun,
   createUnderwritingScenario,
   createUnderwritingSensitivity,
+  createWorkstream,
   explainUnderwritingOutput,
   getUnderwritingRun,
   getIcWorkspace,
   getUnderwritingSensitivity,
   listUnderwritingWorkspace,
+  markIcReadyForReview,
   persistPreparedUnderwritingRun,
   prepareUnderwritingRun,
   projectUnderwritingOutputs,
   reviseAssumption,
+  selectIcMemoVersion,
   selectPrimaryIcUnderwritingRun,
+  withdrawIcCase,
   type ExplicitUnderwritingInput,
   type PeMutationContext,
 } from "@finnor/private-equity";
@@ -751,8 +758,6 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
     expect(await manageUnderwritingResponsibility(ctxA.auth, command)).toMatchObject({
       status: "accepted", receipt: { verification: { baselineRunId: run.id, sourceRunId: fresh.id } },
     });
-    const conflict = await put("Conflict", "Starting from seller adjusted EBITDA of 18, remove 2 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.");
-    await expect(readCitedEntryInputs(ctxA, { ...input, sources: [seller, conflict, debt, mandate] })).rejects.toMatchObject({ code: "ENTRY_SOURCE_CONFLICT" });
     await expect(readCitedEntryInputs(ctxA, { ...input, sources: [seller, qoe, debt] })).rejects.toMatchObject({ code: "ENTRY_SOURCE_MISSING" });
     const checkFreshIcBasis = () => peTransaction(ctxA, (_db, client) => assertEvidenceRunTransactionCurrent(client, tenantA, fresh.id));
     await expect(checkFreshIcBasis()).resolves.toBe(true);
@@ -773,18 +778,124 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
     await expect(selectPrimaryIcUnderwritingRun(ctxA, reselect)).resolves.toMatchObject({
       changed: false, idempotent: true, row: { version: 1, primaryUnderwritingRunId: fresh.id },
     });
-    await put("Earnings", "Starting from seller adjusted EBITDA of 16, remove 4 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.", qoe2);
+    await beginIcPreparation(ctxA, { icCaseId, expectedVersion: 1, expectedPacketRevision: initialWorkspace.packetRevision!.id });
+    const preparing = await getIcWorkspace(ctxA, { icCaseId });
+    const memo = await ingestArtifact(actorA, {
+      title: "Cited entry review.docx", origin: "manual_upload", bytes: createBlankArtifactBytes("docx"),
+    });
+    await attachCanonicalDocument(ctxA, {
+      dealId: sourceDealId, entity: { entityType: "pe_deal", entityId: sourceDealId }, documentId: memo.documentId, linkRole: "governing",
+    });
+    const memoCut = await getIcWorkspace(ctxA, { icCaseId });
+    await selectIcMemoVersion(ctxA, {
+      icCaseId, expectedCaseVersion: Number(preparing.case.version), expectedPacketRevision: memoCut.packetRevision!.id,
+      artifactRole: "MEMO", documentId: memo.documentId, documentVersionId: memo.version.id,
+      underwritingRunId: fresh.id, evidenceCutoffAt: new Date().toISOString(), sourceCompleteness: "COMPLETE", idempotencyKey: randomUUID(),
+    });
+    const selected = await getIcWorkspace(ctxA, { icCaseId });
+    await markIcReadyForReview(ctxA, {
+      icCaseId, expectedVersion: Number(selected.case.version), expectedPacketRevision: selected.packetRevision!.id,
+    });
+    const reviewed = await getIcWorkspace(ctxA, { icCaseId });
+    expect(reviewed.case.state).toBe("READY_FOR_REVIEW");
+    const priorReview = { icCaseId, expectedVersion: Number(reviewed.case.version), expectedPacketRevision: reviewed.packetRevision!.id };
+    const inconsistentQoe = await put("Earnings", "Starting from seller adjusted EBITDA of 16, remove 4 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.", qoe2);
     await expect(checkFreshIcBasis()).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
-    await expect(selectPrimaryIcUnderwritingRun(ctxA, reselect)).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
+    await expect(selectPrimaryIcUnderwritingRun(ctxA, {
+      ...reselect, expectedCaseVersion: priorReview.expectedVersion, expectedPacketRevision: priorReview.expectedPacketRevision,
+    })).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
     await expect(getIcWorkspace(ctxA, { icCaseId })).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
     await expect(createIcCase(ctxA, { ...opening, idempotencyKey: randomUUID() })).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
+    await expect(markIcReadyForReview(ctxA, priorReview)).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
     const stale = await getIcWorkspace(ctxA, { icCaseId, allowSupersededExhibit: true });
     expect(stale).toMatchObject({
-      case: { id: icCaseId, version: 1, primaryUnderwritingRunId: fresh.id },
+      case: { id: icCaseId, version: priorReview.expectedVersion, primaryUnderwritingRunId: fresh.id },
       underwriting: { run: { id: fresh.id }, checks: [], eligibleUnderPinnedPolicy: false, eligibilityBlockers: ["ENTRY_SOURCE_SUPERSEDED"] },
       readiness: { votingEligible: false, decisionEligible: false, aggregation: null, blockers: expect.arrayContaining(["ENTRY_SOURCE_SUPERSEDED"]) },
     });
     expect(Object.values(stale.controls)).not.toContain(true);
+    expect(stale.packetRevision!.id).not.toBe(priorReview.expectedPacketRevision);
+
+    await put("Earnings", "Starting from seller adjusted EBITDA of 17, remove 3 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.", inconsistentQoe);
+    const rerun = () => runCitedEntryUnderwriting(ctxA, {
+      dealId: sourceDealId, investmentCaseId, modelVersionId: idOf(version), workId: work.workId,
+      worldAt: new Date().toISOString(), idempotencyKey: randomUUID(),
+    });
+    const beforeAmendment = await rerun();
+    const readHeadroom = (observed: typeof beforeAmendment) => observed.result.outputs["output.entry.headroom"]?.value;
+    const lenderCapacity = (17n - 3n - 1n) * 5n;
+    expect(lenderCapacity).toBe(65n);
+    expect(readHeadroom(beforeAmendment)).toBe(String((lenderCapacity - 60n) * 1_000_000n));
+
+    await withdrawIcCase(ctxA, { icCaseId, expectedVersion: priorReview.expectedVersion });
+    const owner = { partyType: "employee" as const, partyId: ownerA };
+    const financing = await createWorkstream(ctxA, { dealId: sourceDealId, kind: "financing", name: "Financing diligence", owner });
+    await createDealRisk(ctxA, {
+      dealId: sourceDealId, workstreamId: idOf(financing.row), owner,
+      severity: "high", statement: "The proposed financing is not committed.",
+    });
+    const orchestrator = new FinnorOrchestrator();
+    const recommend = async (underwritingRunId: string) => {
+      const recommendationWork = await receiveWork({
+        tenantId: tenantA, userId: ownerA, channel: "console", instruction: "Prepare a committee diligence recommendation.",
+        idempotencyKey: randomUUID(),
+      });
+      await attachWorkToDealGraph(ctxA, {
+        dealId: sourceDealId, workId: recommendationWork.workId,
+        entities: [{ entityType: "pe_deal", entityId: sourceDealId, relationship: "about" }],
+      });
+      const candidateId = idOf((await createIcCase(ctxA, {
+        ...opening, workId: recommendationWork.workId, primaryUnderwritingRunId: underwritingRunId, idempotencyKey: randomUUID(),
+      })).row);
+      const opened = await getIcWorkspace(ctxA, { icCaseId: candidateId });
+      await beginIcPreparation(ctxA, { icCaseId: candidateId, expectedVersion: 1, expectedPacketRevision: opened.packetRevision!.id });
+      const prep = await getIcWorkspace(ctxA, { icCaseId: candidateId });
+      const selection = await selectIcMemoVersion(ctxA, {
+        icCaseId: candidateId, expectedCaseVersion: Number(prep.case.version), expectedPacketRevision: prep.packetRevision!.id,
+        artifactRole: "MEMO", documentId: memo.documentId, documentVersionId: memo.version.id,
+        underwritingRunId, evidenceCutoffAt: new Date().toISOString(), sourceCompleteness: "COMPLETE", idempotencyKey: randomUUID(),
+      });
+      const drafted = await orchestrator.draftKnownAction("prepare_ic_recommendation", {
+        dealId: sourceDealId, icCaseId: candidateId, expectedCaseVersion: selection.case.version,
+        memoId: selection.memo.id, underwritingRunId,
+      }, tenantA, { workId: recommendationWork.workId, initiatedBy: ownerA, source: "p4-governed-integration" });
+      expect(drafted.result).toMatchObject({ status: "success", output: { pendingConfirmation: true } });
+      const { rows: [effect] } = await admin.query<{ semantic_hash: string }>(
+        "SELECT semantic_hash FROM finnor_os.business_effects WHERE tenant_id=$1 AND domain_action_id=$2", [tenantA, drafted.action.id],
+      );
+      const approved = await orchestrator.decide(drafted.action.id, tenantA, "approve", ownerA, {
+        role: "owner", typedConfirmation: true, expectedEffectHash: effect!.semantic_hash,
+      });
+      expect(approved).toMatchObject({ status: "success", output: { queued: true } });
+      const execution = await driveDurableAction(tenantA, drafted.action.id);
+      expect(execution).toMatchObject({ status: "success", output: { verified: true } });
+      const current = await getIcWorkspace(ctxA, { icCaseId: candidateId });
+      expect(current.currentRecommendation).toMatchObject({
+        outcome: "CONTINUE_DILIGENCE", underwritingRunId, memoId: selection.memo.id,
+      });
+      expect(current.decision).toBeNull();
+      await withdrawIcCase(ctxA, { icCaseId: candidateId, expectedVersion: Number(current.case.version) });
+      return current.currentRecommendation!.outcome;
+    };
+    const originalRecommendation = await recommend(beforeAmendment.id);
+    const amendedSeller = await put("Seller", "USD millions. LTM revenue: 86. Adjusted EBITDA: 17. Asking EV: 140.", seller);
+    const control = await rerun();
+    expect(control.result.outputs).toEqual(beforeAmendment.result.outputs);
+    expect(control.result.validity).toEqual(beforeAmendment.result.validity);
+    expect(await recommend(control.id)).toBe(originalRecommendation);
+
+    const amendedDebt = await put("Debt", "Proposed debt is 75. Illustrative entry covenant: debt divided by lender EBITDA must not exceed 5x. Lender EBITDA for this exercise equals signed quality of earnings EBITDA. This is a draft, not a commitment.", debt);
+    await expect(peTransaction(ctxA, (_db, client) => assertEvidenceRunTransactionCurrent(client, tenantA, control.id)))
+      .rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
+    const amended = await rerun();
+    expect(amended.inputSnapshot.values["entry.proposed_debt"]?.provenance).toEqual([
+      expect.objectContaining({ kind: "cited_entry_exhibit", id: debt.documentId, versionId: amendedDebt.versionId }),
+    ]);
+    expect(readHeadroom(amended)).toBe(String((lenderCapacity - 75n) * 1_000_000n));
+    expect(amended.result).toMatchObject({ status: "SUCCEEDED", validity: "VALID", checks: [] });
+    expect(await recommend(amended.id)).toBe(originalRecommendation);
+    const conflict = await put("Conflict", "Starting from seller adjusted EBITDA of 18, remove 2 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.");
+    await expect(readCitedEntryInputs(ctxA, { ...input, sources: [amendedSeller, conflict, amendedDebt, mandate] })).rejects.toMatchObject({ code: "ENTRY_SOURCE_CONFLICT" });
   });
 
   afterAll(async () => {
