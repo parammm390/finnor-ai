@@ -46,19 +46,22 @@ export function verifySupport(read, commit, integrated, inspect = (_, fn) => fn(
       assert.deepEqual(r.recovery, [null, null, r.mapped]);
       const missing = ["actor", "not_configured", "missing", true, ["SOURCE_NOT_CONFIGURED"]];
       const ready = ["actor", "preview_ready", "ready", true, []];
+      const deniedRead = who => [who, 404, { error: "Not found" }, "private, no-store"];
       assert.deepEqual(observations, [
         missing,
         missing,
         missing,
         ready,
-        ["other", "preview_ready", "ready", !i, []],
+        i ? deniedRead("other") : ["other", "preview_ready", "ready", true, []],
         ["actor", "preflight_blocked", "blocked", true, ["CONNECTION_SCOPE_MISSING"]],
         ["actor", "preflight_blocked", "blocked", true, ["SOURCE_STALE"]],
         ready,
         ["actor", "preflight_blocked", "ready", true, []],
         missing,
         ...(i ? [
-          ["actor", "preflight_blocked", "ready", false, []],
+          deniedRead("actor"),
+          deniedRead("other"),
+          ["other", "preflight_blocked", "ready", true, []],
           ["other", "preview_ready", "ready", true, []],
         ] : [ready]),
       ]);

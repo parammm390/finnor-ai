@@ -61,6 +61,15 @@ if (process.argv.length === 2) {
       try {
         assert.equal(process.env.AUTH_DEV_BYPASS, "0");
         const observations: unknown[] = [];
+        const deniedRead = async (who: "actor" | "other") => {
+          const response = await http.readResponse("outcome-packs", { dealId }, who);
+          const body = await response.json();
+          const cache = response.headers.get("cache-control");
+          assert.equal(response.status, 404);
+          assert.deepEqual(body, { error: "Not found" });
+          assert.equal(cache, "private, no-store");
+          observations.push([who, response.status, body, cache]);
+        };
         const read = async (who: "actor" | "other" = "actor") => {
           const response = await http.readResponse("outcome-packs", { dealId }, who);
           assert.equal(response.status, 200);
@@ -126,7 +135,8 @@ if (process.argv.length === 2) {
         const active = await read();
         assert.equal(active.sourceChecks[0].status, "ready");
         assert.equal(active.stage, "preview_ready");
-        assert.equal((await read("other")).permissionCheck.canReview, !offset);
+        if (offset) await deniedRead("other");
+        else assert.equal((await read("other")).permissionCheck.canReview, true);
         const source = {
           tenant,
           account: site.account,
@@ -239,9 +249,11 @@ if (process.argv.length === 2) {
           await changeRole(reviewer, "owner", "participant");
           await control(true, "actor", true);
           await control(true, "other", true);
-          assert.equal((await read()).stage, "preflight_blocked");
+          await deniedRead("actor");
+          await deniedRead("other");
           await changeRole(requester, "participant", "owner");
           await control(true, "actor", true);
+          assert.equal((await read("other")).stage, "preflight_blocked");
           await control(true, "other");
         } else {
           await control(true, "actor");

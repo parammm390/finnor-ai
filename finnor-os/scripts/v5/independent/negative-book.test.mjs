@@ -63,7 +63,11 @@ if (book) {
       r => { r.controls[4].status = 200; },
       r => { r.controls.at(-1).updated_by = r.reviewer; },
       r => { r.recovery[0] = r.mapped; },
-      r => { r.observations.at(-2)[3] = true; },
+      r => { r.observations[4][1] = 200; },
+      r => { r.observations.at(-4)[2].packs = []; },
+      r => { r.observations.at(-3)[3] = "public"; },
+      r => { r.observations.at(-2)[1] = "preview_ready"; },
+      r => { r.observations.at(-2)[3] = false; },
     ]) {
       const copy = structuredClone(sites);
       alter(copy.sites[1]);
