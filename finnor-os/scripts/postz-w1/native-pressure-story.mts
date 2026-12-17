@@ -200,7 +200,10 @@ export async function nativePressureStory(e: any) {
     // queue lease can span D's deadline. Slow source setup may finish inside
     // that window. The observations below still require a real pre-deadline
     // claim, contention, cancellation and a subsequent expired delivery.
-    const targetStart = Math.max(deadline - 20_000, youngestAged);
+    const leaseRetentionMarginMs = 5_000;
+    const targetStart = Math.max(
+      deadline - executionQueue.identity.scheduler.leaseSeconds * 1000 + leaseRetentionMarginMs, youngestAged,
+    );
     assert(Math.max(targetStart, Date.now()) < deadline, "Original source setup exhausted the pressure window");
     watch = await observer.arm(executionQueue, { tenantId: f.f.tenant, searchId: aSearch,
       kind: "W1_BOUNDARY_CURRENTNESS_CHECKED", boundary: "USE", unitKind: "EXECUTE_P1" });
