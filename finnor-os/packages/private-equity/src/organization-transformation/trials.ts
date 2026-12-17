@@ -469,6 +469,8 @@ export async function readOrganizationTrial(ctx: TenantContext, value: unknown) 
     await orgLock(ctx, c);
     const row = (await c.query<TrialRow>("SELECT * FROM finnor_os.w5_trials WHERE tenant_id=$1 AND request_id=$2",
       [ctx.tenantId, input.requestId])).rows[0];
+    if (ctx.role === "participant" && input.audience !== "SELF" && row?.evaluator_id !== principal(ctx))
+      orgFail("W5_CONTEXT_UNAVAILABLE", 404);
     if (input.audience !== "SELF" && row && (row.principal_id === principal(ctx) && actor.role === "owner" && ctx.role === "owner" ||
         row.evaluator_id === principal(ctx))) {
       const trial = trialRecord(row);

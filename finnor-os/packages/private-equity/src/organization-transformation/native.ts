@@ -147,7 +147,8 @@ export async function readOrganizationTransformation(ctx: TenantContext, value: 
       const rows = (await c.query<OrganizationSelfOffer>(`SELECT * FROM finnor_os.w5_role_offers
         WHERE tenant_id=$1 AND request_id=$2 AND participant_id=$3 LIMIT 129`,
         [ctx.tenantId, input.requestId, principal(ctx)])).rows;
-      if (!rows.length) orgFail("W5_CONTEXT_UNAVAILABLE", 404);
+      if (!rows.length || (ctx.role === "participant" && (!input.workId ||
+          rows.some(offer => offer.disclosure.workId !== input.workId)))) orgFail("W5_CONTEXT_UNAVAILABLE", 404);
       const offers = await projectOrganizationSelfOffersTx(ctx, rows, c);
       const decisions = (await c.query(`SELECT role_id,decision,terms_digest,created_at FROM finnor_os.w5_adoption_decisions
         WHERE tenant_id=$1 AND request_id=$2 AND participant_id=$3 ORDER BY created_at,id LIMIT 1025`,
