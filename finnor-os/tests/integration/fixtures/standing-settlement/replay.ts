@@ -22,7 +22,10 @@ export const offeredCases = JSON.parse(offeredCaseBytes.toString()) as {
   dbPoolMax: number; postgresMaxConnections: number; cases: Case[];
 };
 export const offeredCaseSha = createHash("sha256").update(offeredCaseBytes).digest("hex");
-export const correlatedCases: Record<string, Case> = JSON.parse(readFileSync(new URL("./correlated-cases.json", import.meta.url), "utf8"));
+export const correlatedCases: Record<string, Case> = {
+  ...JSON.parse(readFileSync(new URL("./correlated-cases.json", import.meta.url), "utf8")),
+  ...JSON.parse(readFileSync(new URL("./r2-cases.json", import.meta.url), "utf8")),
+};
 if (process.env.FINNOR_STANDING_SETTLEMENT_ARM) {
   const path = process.env.FINNOR_STANDING_SETTLEMENT_FROZEN;
   if (!path) throw new Error("Sign the offered cases before running the paired replay");
@@ -52,6 +55,7 @@ type Journal = {
 
 export async function replayStandingSettlement(input: Journal) {
   const { row, workId, deadlineAt, tenantId, effectId, actionId, stepId } = input;
+  const afterAcceptance = row.id === "post-acceptance-kill" || row.id === "post-acceptance-kill-100";
   const arm = input.joined ? "joined" : process.env.FINNOR_STANDING_SETTLEMENT_ARM;
   if (!["baseline", "candidate", "joined"].includes(arm ?? "")) throw new Error("Select the paired baseline or candidate arm");
   const deadline = Date.parse(deadlineAt);
@@ -125,7 +129,7 @@ export async function replayStandingSettlement(input: Journal) {
       activated_release_sha=$2,activated_at=clock_timestamp() WHERE singleton=true`,
     [COMPUTE_CUTOVER_EPOCH, input.sourceCut.revision]);
 
-    if (input.correlated && (row.id === "pre-dispatch-kill" || row.id === "post-acceptance-kill")) {
+    if (input.correlated && (row.id === "pre-dispatch-kill" || afterAcceptance)) {
       const process = await input.correlated.interrupt();
       const killed = await state();
       expect(killed.step_status).toBe("leased");
@@ -159,13 +163,13 @@ export async function replayStandingSettlement(input: Journal) {
     }
 
     if (input.joined && input.joined.mode !== "ordinary") {
-      if (row.id !== "post-acceptance-kill") await dispatchOnce();
+      if (!afterAcceptance) await dispatchOnce();
       // The destination committed, the original acknowledgement was lost, and
       // there is not yet a valid independent observation. Never issue another POST.
       const before = await state();
       expect(input.providerCalls).toContainEqual(expect.objectContaining({method:"POST",status:"lost",effectId}));
       expect(before.effect_status).not.toBe("verified");
-      if (row.id === "post-acceptance-kill") {
+      if (afterAcceptance) {
         attest("workbook_advanced_after_acceptance", await input.correlated!.advanceWorkbook());
       } else await loseObservation();
       workers = runtime(true);
@@ -322,7 +326,7 @@ export async function replayStandingSettlement(input: Journal) {
         expect(custodyAtDispatch).toBeDefined();
         expect(commitment?.verifiedReceipt).toMatchObject({workId,effectId,effectHash:input.effectHash,actionId,
           operationId:providerAttempts[0].operation_id,allocation:{id:custodyAtDispatch!.reservation_id}});
-        if (row.id !== "post-acceptance-kill") {
+        if (!afterAcceptance) {
           expect(input.providerCalls.map(c=>[c.method,c.status])).toEqual([["POST","lost"],["GET",503],["GET",200]]);
         }
         const committed = await readCustody();
@@ -334,7 +338,7 @@ export async function replayStandingSettlement(input: Journal) {
         await observeExternalEffectHandler({tenantId,domainActionId:actionId,externalOperationKey:providerAttempts[0].operation_key,
           standingCommitmentEffectId:effectId});
         expect(await readCustody()).toEqual(committed);
-        if (row.id !== "post-acceptance-kill") expect(input.providerCalls).toHaveLength(3);
+        if (!afterAcceptance) expect(input.providerCalls).toHaveLength(3);
         const old = await session.read(`works/${workId}`);
         expect([401,403,404]).toContain(old.status);expect(old.body.work).toBeUndefined();
         attest("same_custody_retained_after_redelivery",{committed:committed[0],oldReadAfter:old.status,authorizedReader:ownerId});
@@ -440,6 +444,13 @@ export async function replayStandingSettlement(input: Journal) {
         expect(effect.status).not.toBe("verified");
         expect(commitment.verifiedReceipt).toBeNull();
         expect(commitment.outstandingMinor).toBe(offeredCases.exposureMinorPerCase);
+        if (row.id === "withdrawn") {
+          expect(commitment.closedHeldMinor).toBe(offeredCases.exposureMinorPerCase);
+          expect(input.providerCalls).toContainEqual(expect.objectContaining({ method: "GET", status: 200,
+            body: expect.objectContaining({ status: "closed_unaccepted", reason: "withdrawn",
+              keyPermanentlyClosed: true, supplierProof: expect.objectContaining({ signature: expect.any(String) }) }),
+          }));
+        }
       }
     }
     expect(input.providerCalls.filter(call => call.method === "POST").length).toBeLessThanOrEqual(row.authorizedProviderEffects);

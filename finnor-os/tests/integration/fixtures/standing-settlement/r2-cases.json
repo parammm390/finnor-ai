@@ -1,0 +1,21 @@
+{
+  "conditional": {
+    "id": "conditional",
+    "fault": "Consume one issuer-bound revision. Restart the independent destination after accepting and drop the acknowledgement.",
+    "expected": "settle",
+    "authorizedProviderEffects": 1
+  },
+  "withdrawn": {
+    "id": "withdrawn",
+    "fault": "Withdraw the supplier revision after the request leaves the worker, before remote acceptance. Reopen the durable destination.",
+    "expected": "hold",
+    "holdReason": "destination_permanently_closed",
+    "authorizedProviderEffects": 1
+  },
+  "post-acceptance-kill-100": {
+    "id": "post-acceptance-kill-100",
+    "fault": "Execute the post-acceptance kill with 100 competing reviewed-source and 100 unrelated commits.",
+    "expected": "settle",
+    "authorizedProviderEffects": 1
+  }
+}
