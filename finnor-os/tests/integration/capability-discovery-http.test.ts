@@ -195,7 +195,8 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     const replay = await http.request("actions", input);
     expect(first.status).toBe(201);
     expect(replay.body).toMatchObject({ conversationOnly: true, threadId: first.body.threadId, assistantMessage: { id: first.body.assistantMessage.id } });
-    expect(replay.body.answer.spokenSummary).toContain("registered instruction capabilities");
+    expect(replay.body.answer.spokenSummary).toContain("select a deal you can access");
+    expect(replay.body.answer.spokenSummary.length).toBeLessThan(250);
     expect((await http.read(`threads/${first.body.threadId}`)).body.messages).toHaveLength(2);
     const unavailable = await submit("Soften ‘pay the lender today’.");
     expect(unavailable.status).toBe(503);
@@ -212,10 +213,13 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
       signedLoiAt: new Date(), targetClosingAt: new Date(Date.now() + 86_400_000) })).row.id);
     await heartbeat.markDraining();
     try {
-      const result = await submit("Watch the waiver until Thursday. Draft the bank update now. Don’t send.", undefined, "actor", {
+      const activeContext = {
         version: 1, capturedAt: new Date().toISOString(), source: "text", businessRoot: { entityType: "pe_deal", entityId: dealId },
         selectedEntities: [], excludedEntities: [], filters: [], surface: { id: "home", spatialState: "canvas", route: "/centropy" },
-      });
+      };
+      const input = { instruction: "Watch the waiver until Thursday. Draft the bank update now. Don’t send.",
+        channel: "text", idempotencyKey: randomUUID(), activeContext };
+      const result = await http.request("actions", input);
       expect(result.status, JSON.stringify(result.body)).toBe(201);
       expect(result.body.answer.spokenSummary).toBe("The waiver is pending. We will update the bank once it is verified.");
       expect(result.body.watch).toMatchObject({ status: "queued", objectiveLoopId: expect.any(String) });
@@ -225,6 +229,16 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
       expect((await admin.query("SELECT status FROM finnor_os.jobs WHERE payload->>'objectiveLoopId'=$1", [watchId])).rows).toEqual([{ status: "queued" }]);
       expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE work_id=$1", [result.body.watch.workId])).rows).toEqual([]);
       expect((await http.read(`threads/${result.body.threadId}`)).body.messages.at(-1)).toMatchObject({ workId: null, outcomeRefs: [] });
+      const history = async (threadId: string) => (await http.read(`threads/${threadId}`)).body.messages.at(-1);
+      expect(await history(result.body.threadId)).toMatchObject({ watch: { status: "queued" } });
+      await admin.query("UPDATE finnor_os.work_objective_loops SET state='waiting', step_count=1 WHERE id=$1", [watchId]);
+      const replay = await http.request("actions", input);
+      expect(replay.body.watch).toMatchObject({ status: "changed", objectiveLoopId: watchId });
+      expect(await history(result.body.threadId)).toMatchObject({ watch: { status: "changed" }, workId: null });
+      expect(await history(result.body.threadId)).not.toHaveProperty("watch.objectiveLoopId");
+      const unscoped = await http.request("actions", { ...input, idempotencyKey: randomUUID(), activeContext: undefined });
+      expect(unscoped.body.watch).toEqual({ status: "not_started" });
+      expect(await history(unscoped.body.threadId)).toMatchObject({ watch: { status: "not_started" }, workId: null });
     } finally {
       heartbeat = startHeartbeat(1_000, stop.signal);
     }

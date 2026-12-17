@@ -2,6 +2,7 @@ import { loadEmployeeConversationThread } from "@finnor/db";
 import { resolveCanonicalHumanPrincipal } from "../../../../../../packages/orchestration/src/conversation-kernel";
 import { hydrateEmployeeConversationAnswers } from "../../../../../../packages/orchestration/src/conversation-answer-read";
 import { errorResponse, requireContext } from "../../../../lib/auth";
+import { isPrivateWatch, privateWatchText, readPrivateWatches } from "../../../../lib/private-watch";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   try {
@@ -19,7 +20,15 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       beforeSequence: before,
     });
     if (!loaded) return Response.json({ error: "conversation_thread_not_found" }, { status: 404 });
-    return Response.json(await hydrateEmployeeConversationAnswers(ctx, loaded, req.signal),
+    const watchTurns = loaded.messages.filter(isPrivateWatch);
+    const watches = await readPrivateWatches(ctx.tenantId, employeeId, watchTurns.map(message => message.instructionId!));
+    const result = await hydrateEmployeeConversationAnswers(ctx, loaded, req.signal);
+    const messages = result.messages.map(message => {
+      if (!isPrivateWatch(message)) return message;
+      const status = watches.get(message.instructionId!)?.status ?? "not_started";
+      return { ...message, originalText: privateWatchText(status), watch: { status } };
+    });
+    return Response.json({ ...result, messages },
       { headers: { "cache-control": "private, no-store" } });
   } catch (error) {
     if (error instanceof Error && error.message.startsWith("canonical_human_principal")) return Response.json({ error: error.message }, { status: 403 });
