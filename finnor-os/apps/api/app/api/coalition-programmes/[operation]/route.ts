@@ -16,8 +16,7 @@ function response(body:unknown,status=200){
 }
 export async function POST(request:Request,{params}:{params:Promise<{operation:string}>}){
  try{return await inM3Episode(30000,async()=>{
-  const [auth,route]=await Promise.all([requireContext(request),params]);
-  if(auth.role!=="owner")return response({code:"OWNER_REQUIRED"},403);
+  const [auth,route]=await Promise.all([requireContext(request,{ownerDenied:()=>response({code:"OWNER_REQUIRED"},403)}),params]);
   const parsed=input.parse(await readM3Body(request)),ctx={auth};
   if(route.operation==="read")return response(await readCoalitionOwnerProgramme(ctx,parsed.programmeRef));
   if(route.operation==="run")return response(await runCoalitionOwnerProgramme(ctx,parsed.programmeRef));

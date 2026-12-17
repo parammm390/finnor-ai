@@ -69,12 +69,11 @@ export async function PUT(req: Request, { params }: Params): Promise<Response> {
   try {
     const { operation: tenantId, actionType } = await params;
     if (isRetiredWaterAction(actionType)) return Response.json({ error: "RETIRED_VERTICAL" }, { status: 410 });
-    const ctx = await requireContext(req);
+    const ctx = await requireContext(req, { ownerDenied: (ctx) =>
+      Response.json({ error: ctx.tenantId === tenantId ? "Only owners can edit policies" : "Forbidden" }, { status: 403 }),
+    });
     if (ctx.tenantId !== tenantId) {
       return Response.json({ error: "Forbidden" }, { status: 403 });
-    }
-    if (ctx.role !== "owner") {
-      return Response.json({ error: "Only owners can edit policies" }, { status: 403 });
     }
     const body = UpsertPolicySchema.safeParse(await req.json().catch(() => null));
     if (!body.success) {

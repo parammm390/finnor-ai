@@ -18,8 +18,7 @@ export async function GET(req: Request): Promise<Response> {
 
 export async function PUT(req: Request): Promise<Response> {
   try {
-    const ctx = await requireContext(req);
-    if (ctx.role !== "owner") return Response.json({ error: "Only owners can edit the tenant workspace" }, { status: 403 });
+    const ctx = await requireContext(req, { ownerDenied: () => Response.json({ error: "Only owners can edit the tenant workspace" }, { status: 403 }) });
     const parsed = WorkspaceConfigSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return Response.json({ error: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ") }, { status: 400 });
     const [saved] = await withTenant(ctx.tenantId, (db) => db.insert(tenantSettings)

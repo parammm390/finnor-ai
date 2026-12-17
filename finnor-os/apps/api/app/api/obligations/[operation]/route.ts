@@ -36,7 +36,7 @@ async function boundedJson(req:Request):Promise<unknown>{
  try{while(true){const chunk=await reader.read();if(chunk.done)break;if(chunk.value.length>limit-size){await reader.cancel().catch(()=>undefined);throw new AllocationContractError('LIMIT_EXCEEDED','S6 input exceeds 2 MiB');}bytes.set(chunk.value,size);size+=chunk.value.length;}return JSON.parse(bytes.subarray(0,size).toString());}catch(e){if(e instanceof AllocationContractError)throw e;throw new AllocationContractError('INVALID_REQUEST','Bounded JSON required');}finally{reader.releaseLock();}
 }
 export async function POST(req:Request,{params}:{params:Promise<{operation:string}>}):Promise<Response>{
- try{const [auth,route]=await Promise.all([requireContext(req),params]);if(auth.role!=='owner')return response({code:'OWNER_REQUIRED'},403);const body=await boundedJson(req),ctx={auth};
+ try{const [auth,route]=await Promise.all([requireContext(req,{ownerDenied:()=>response({code:'OWNER_REQUIRED'},403)}),params]);const body=await boundedJson(req),ctx={auth};
   if(route.operation==='coalition-prepare')return response(await prepareEnterpriseCoalitionSchedule(ctx,coalitionPrepare.parse(body)));
   if(route.operation==='coalition-read')return response(await readEnterpriseCoalitionSchedule(ctx,coalitionReference.parse(body).scheduleRef));
   if(route.operation==='coalition-consent')return response(await recordEnterpriseCoalitionConsent(ctx,coalitionConsent.parse(body)));

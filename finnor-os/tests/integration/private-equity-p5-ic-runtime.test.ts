@@ -410,10 +410,10 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     const issuer = await signedIssuer();
     try {
       const token = await issuer.issue(recipient), owner = await issuer.issue(ownerA);
-      const check = async (method: string, route: string, expected: number | "denied", query = "", asOwner = false) => {
+      const check = async (method: string, route: string, expected: number | "denied", query = "", asOwner = false, input = {}) => {
         const response = await fetch(issuer.origin + "/api/" + route.replace(/\[\w+\]/g, id) + query, {
           method, headers: { authorization: "Bearer " + (asOwner ? owner : token), "content-type": "application/json" },
-          body: method === "POST" ? "{}" : undefined,
+          body: method === "POST" || method === "PUT" ? JSON.stringify(input) : undefined,
         });
         const data = await response.json();
         const label = method + " " + route + query;
@@ -432,6 +432,19 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
       await check("GET", "me/desk", 200);
       await check("GET", "works/[id]", 200, "?view=desk");
       await check("GET", "works/[id]", 200, "", true);
+      for (const [method, path] of [
+        ["POST", "coalition-programmes/read"], ["POST", "interventions/model"],
+        ["POST", "obligations/read"], ["POST", "outcome-packs/control"],
+        ["GET", "outcome-packs/grants"], ["POST", "outcome-packs/grants"],
+        ["DELETE", "outcome-packs/grants/[id]"], ["PUT", `policies/${tenantA}/create_task`],
+        ["POST", `policies/${tenantA}/create_task/simulate`], ["PUT", "workspace-config"],
+      ] as const) await check(method, path, 403);
+      await check("GET", `policies/${tenantA}/create_task`, "denied");
+      await check("PUT", "operating-profile", 403, "", false, { company: {
+        industry: null, niche: null, description: null, primaryGeographies: [], foundedYear: null,
+        idealCustomerProfile: {}, businessFacts: {}, comparisonDefaults: {},
+      } });
+      await check("PUT", "operating-profile", "denied", "", false, { employee: { title: null, profileFacts: {} } });
       for (const query of ["", "?view=", "?export=valuation-brief", "?view=financial-evidence", "?view=commercial-review", "?view=supplier-economic-history",
         "?view=desk&view=desk", "?view=desk&view=other", "?view=desk&extra=1"]) await check("GET", "works/[id]", "denied", query);
       for (const route of ["works", "works/[id]/execution", "works/[id]/objective", "works/[id]/replay",

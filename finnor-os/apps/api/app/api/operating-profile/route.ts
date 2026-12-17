@@ -25,6 +25,10 @@ function employeeResponse(row: typeof userOperatingProfiles.$inferSelect | undef
   };
 }
 
+const parseUpdate = async (req: Request) => OperatingProfileUpdateSchema.safeParse(await req.json().catch(() => null));
+const invalidUpdate = (issues: { path: PropertyKey[]; message: string }[]) =>
+  Response.json({ error: issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ") }, { status: 400 });
+
 export async function GET(req: Request): Promise<Response> {
   try {
     const ctx = await requireContext(req);
@@ -41,10 +45,14 @@ export async function GET(req: Request): Promise<Response> {
 
 export async function PUT(req: Request): Promise<Response> {
   try {
-    const ctx = await requireContext(req);
-    const parsed = OperatingProfileUpdateSchema.safeParse(await req.json().catch(() => null));
-    if (!parsed.success) return Response.json({ error: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ") }, { status: 400 });
-    if (parsed.data.company && ctx.role !== "owner") return Response.json({ error: "Only owners can edit the company operating profile" }, { status: 403 });
+    const ctx = await requireContext(req, { ownerDenied: async () => {
+      const parsed = await parseUpdate(req);
+      if (!parsed.success) return invalidUpdate(parsed.error.issues);
+      if (parsed.data.company) return Response.json({ error: "Only owners can edit the company operating profile" }, { status: 403 });
+      return Response.json({ error: "Not found" }, { status: 404, headers: { "cache-control": "private, no-store" } });
+    } });
+    const parsed = await parseUpdate(req);
+    if (!parsed.success) return invalidUpdate(parsed.error.issues);
     const result = await withTenant(ctx.tenantId, async (db) => {
       let company: typeof tenantOperatingProfiles.$inferSelect | undefined;
       let employee: typeof userOperatingProfiles.$inferSelect | undefined;
