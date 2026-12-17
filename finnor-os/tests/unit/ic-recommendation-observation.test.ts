@@ -18,15 +18,24 @@ vi.mock("@finnor/db", async importOriginal => {
   };
 });
 
-const effect = {
+const effect: BusinessEffectSet = {
   id: "00000000-0000-4000-8000-000000000010",
-  source: { domainActionId: "00000000-0000-4000-8000-000000000011" },
+  schemaVersion: 1,
+  mode: "consequential",
+  source: { domainActionId: "00000000-0000-4000-8000-000000000011", actionType: "prepare_ic_recommendation", workId: null, objectiveStepId: null },
   semanticHash: "semantic",
   scopeHash: "scope",
-  operation: { name: "prepare_ic_recommendation", external: false },
-  delta: { values: { expectedCaseVersion: 17, dealId: "deal", icCaseId: "case", memoId: "memo", underwritingRunId: "run" } },
+  operation: { name: "prepare_ic_recommendation", class: "internal_write", external: false },
+  targets: [], bindings: [], before: [], preconditions: [],
+  delta: { operation: "prepare_ic_recommendation", values: { expectedCaseVersion: 17, dealId: "deal", icCaseId: "case", memoId: "memo", underwritingRunId: "run" } },
   expected: { observation: "canonical_state", state: { exists: true } },
-} as BusinessEffectSet;
+  exposure: null,
+  authority: { capability: "prepare_ic_recommendation", risk: "medium", policyId: null, policyVersion: null },
+  approval: { required: true, typedConfirmation: false, summary: "Prepare a diligence recommendation" },
+  reversibility: { classification: "unknown_provider_dependent", compensationCapability: null },
+  uncertainty: { unknownOutcome: "reconcile_before_retry", stalePrecondition: "block_and_recompile" },
+  provenance: { compiler: "finnor_effect_compiler", compilerVersion: 1, compiledAt: "2026-01-01T00:00:00.000Z", replacementForEffectId: null, compensationForEffectId: null },
+};
 const observed = {
   id: "canonical-recommendation", dealId: "deal", icCaseId: "case", memoId: "memo", underwritingRunId: "run",
   caseVersion: 20, revision: 2, outcome: "CONTINUE_DILIGENCE", sourceCount: 2, exactRunSource: true,
