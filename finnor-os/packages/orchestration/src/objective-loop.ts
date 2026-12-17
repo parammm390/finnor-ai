@@ -2003,6 +2003,8 @@ async function deriveVerificationResultTx(db: Db, params: {
   };
 }
 
+type FinishStandingDelivery = (client: ReturnType<typeof transactionClient>, assignmentId: string) => Promise<() => void>;
+
 async function finishIteration(params: {
   tenantId: string;
   loop: typeof workObjectiveLoops.$inferSelect;
@@ -2026,6 +2028,7 @@ async function finishIteration(params: {
   spokenSummary?: string;
   criterionVerification?: ObjectiveSuccessCriterionResult;
   portfolioCompletionProof?: CompletionProof;
+  finishStandingDelivery?: FinishStandingDelivery;
   economicReadBoundary?: boolean;
   underwritingVerification?: NonNullable<Awaited<ReturnType<typeof verifyRecurringUnderwritingCut>>>;
   // A native private read can finish only as the checked discriminated
@@ -2370,10 +2373,26 @@ async function finishIteration(params: {
       if (!live) throw new EconomicReadCompletionSuperseded();
     }
     if (reinspectAction && outcome === "continue") await scheduleIterationTx(db, finalLoop, new Date(), current.workId);
+    // The Work, its operational delta and the queue receipt must become visible together.
+    let deliveryCommitted: (() => void) | undefined;
+    if (params.finishStandingDelivery && params.portfolioCompletionProof && outcome === "completed") {
+      const client = transactionClient(db);
+      const { rows: [standing] } = await client.query<{ assignment_id: string | null }>(`
+        SELECT a.id AS assignment_id FROM finnor_os.standing_settlement_commitments c
+        LEFT JOIN finnor_os.workforce_assignments a ON a.tenant_id=c.tenant_id AND a.work_id=c.work_id
+          AND a.plan_revision_id=c.plan_revision_id AND a.id=$4 AND a.state='completed'
+        WHERE c.tenant_id=$1 AND c.work_id=$2 AND c.plan_revision_id=$3 LIMIT 1`,
+        [params.tenantId, current.workId, params.portfolioCompletionProof.planRevisionId, activeAssignment?.id ?? null]);
+      if (standing) {
+        if (!standing.assignment_id) throw new Error("Standing completion lost its assignment");
+        deliveryCommitted = await params.finishStandingDelivery(client, standing.assignment_id);
+      }
+    }
     return { outcome, loop: finalLoop, superseded: false as const, wakeClaimedDuringWaitCreation, reinspectAction,
-      finalizedAssignmentId: activeAssignment?.id ?? null };
+      finalizedAssignmentId: activeAssignment?.id ?? null, deliveryCommitted };
   });
   if (result.superseded) return result;
+  result.deliveryCommitted?.();
   if (result.wakeClaimedDuringWaitCreation) return result;
   if (result.outcome === "continue" && !result.reinspectAction && !economicReadAcceptanceRequests(params.loop.successCondition)) await scheduleIteration(result.loop, new Date(), params.loop.workId);
   if (result.finalizedAssignmentId) await recordLearningObservationForAssignment(params.tenantId, result.finalizedAssignmentId);
@@ -3019,6 +3038,7 @@ export class ObjectiveLoopRuntime {
      * same governed assignment inline without bypassing assignment/lease checks. */
     deferToWorkforceJob?: boolean;
     workforceLeaseOwner?: string;
+    finishStandingDelivery?: FinishStandingDelivery;
     signal?: AbortSignal;
   }): Promise<ObjectiveIterationOutcome> {
     const expired = await withTenant(params.tenantId, async db => {
@@ -3899,7 +3919,7 @@ export class ObjectiveLoopRuntime {
         return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "completed", reason: decision.reason,
           decision: completionDecision, observation: { ...decision.outcome, successVerification, completionProof }, successVerification,
           spokenSummary: verifiedCanonicalReadSummary(condition, successVerification),
-          ...(isPortfolioRebate ? { portfolioCompletionProof: completionProof } : {}),
+          ...(isPortfolioRebate ? { portfolioCompletionProof: completionProof, finishStandingDelivery: params.finishStandingDelivery } : {}),
           progressMade: true, queryIncrement: successVerification.queryExecutionIds.length })).outcome;
       }
       const failedKinds = successVerification.results.filter((result) => !result.satisfied).map((result) => result.kind);

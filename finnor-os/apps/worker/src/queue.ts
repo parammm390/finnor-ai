@@ -32,6 +32,7 @@ export interface JobExecutionContext {
   leaseSeconds: number;
   /** Aborts on observed job or registered-claim renewal loss, not normal completion. */
   readonly leaseLossSignal?: AbortSignal;
+  finishStandingDelivery?: (client: PoolClient, assignmentId: string) => Promise<() => void>;
   registerHeartbeat(callback: () => Promise<boolean>, lease?: HeartbeatLease): () => void;
 }
 
@@ -680,6 +681,24 @@ export class JobQueue {
         log.error({ err: error instanceof Error ? error.message : String(error) }, "job lease renewal failed");
       },
     });
+    let deliveryCommitted = false;
+    const finishDelivery = async (client: PoolClient | ReturnType<typeof getPool>) => {
+      if (heartbeat.lost) throw new Error("Worker lost the durable job lease before completion could be committed");
+      const completed = await client.query({
+        name: "worker-finish-delivery-v1",
+        text: `WITH finished AS (
+           UPDATE jobs SET status='completed',completed_at=now(),started_at=NULL,
+                           lease_owner=NULL,lease_expires_at=NULL,lease_heartbeat_at=NULL,claim_token=NULL
+            WHERE id=$1 AND status='running' AND lease_owner=$2 AND claim_token=$3 AND claim_fence=$4
+              AND lease_expires_at>clock_timestamp()
+            RETURNING id
+         )
+         UPDATE job_delivery_attempts SET outcome='completed',finished_at=clock_timestamp(),heartbeat_at=clock_timestamp()
+          WHERE id=$5 AND claim_token=$3 AND EXISTS (SELECT 1 FROM finished)`,
+        values: [job!.id, this.instanceId, job!.claimToken, job!.claimFence, job!.deliveryAttemptId],
+      });
+      if (completed.rowCount !== 1) throw new Error("Worker no longer owns the durable job lease");
+    };
     try {
       await Sentry.withScope(async (scope) => {
         scope.setTag("correlation_id", correlationId);
@@ -697,6 +716,15 @@ export class JobQueue {
           retrySafety: job!.retrySafety,
           leaseSeconds: this.leaseSeconds,
           leaseLossSignal: heartbeat.leaseLossSignal,
+          ...(job!.type === "run_workforce_assignment" ? {
+            finishStandingDelivery: async (client: PoolClient, assignmentId: string) => {
+              if (assignmentId !== payload.workforceAssignmentId || payload.tenantId !== job!.tenantId)
+                throw new Error("Standing assignment does not match its delivery");
+              await heartbeat.stop();
+              await finishDelivery(client);
+              return () => { deliveryCommitted = true; };
+            },
+          } : {}),
           registerHeartbeat: heartbeat.register,
         });
         captureActualJobOrigin(originalExecution, heartbeat, job!);
@@ -713,25 +741,16 @@ export class JobQueue {
         if (signal?.aborted) throw new WorkerDrainBeforeDispatchError();
         if (heartbeat.lost) throw new Error("Worker lost the durable job lease before handler dispatch");
         handlerStarted = true;
-        await handler(payload, originalExecution);
+        try {
+          await handler(payload, originalExecution);
+        } catch (error) {
+          if (!deliveryCommitted) throw error;
+          log.error({ err: error }, "Standing delivery committed but post-commit processing failed");
+        }
       });
       await heartbeat.stop();
       const ms = Date.now() - start;
-      if (heartbeat.lost) throw new Error("Worker lost the durable job lease before completion could be committed");
-      const completed = await getPool().query({
-        name: "worker-finish-delivery-v1",
-        text: `WITH finished AS (
-           UPDATE jobs SET status='completed',completed_at=now(),started_at=NULL,
-                           lease_owner=NULL,lease_expires_at=NULL,lease_heartbeat_at=NULL,claim_token=NULL
-            WHERE id=$1 AND status='running' AND lease_owner=$2 AND claim_token=$3 AND claim_fence=$4
-              AND lease_expires_at>clock_timestamp()
-            RETURNING id
-         )
-         UPDATE job_delivery_attempts SET outcome='completed',finished_at=clock_timestamp(),heartbeat_at=clock_timestamp()
-          WHERE id=$5 AND claim_token=$3 AND EXISTS (SELECT 1 FROM finished)`,
-        values: [job.id, this.instanceId, job.claimToken, job.claimFence, job.deliveryAttemptId],
-      });
-      if (completed.rowCount !== 1) throw new Error("Worker no longer owns the durable job lease");
+      if (!deliveryCommitted) await finishDelivery(getPool());
       Sentry.addBreadcrumb({ category: "job", message: job.type, data: { ok: true, ms, correlationId } });
       log.info({ ok: true, ms }, `job ${job.type} completed`);
       if (recoveryReservation) await finishRecoveryDispatch(recoveryReservation, "completed");
