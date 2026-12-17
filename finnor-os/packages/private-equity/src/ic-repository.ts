@@ -625,6 +625,12 @@ async function readPacketRevisionTx(
   return { id, openedRevisionId, sectionHashes, changedSections, blockedReasons };
 }
 
+const citedExhibitRefs = (run: "old" | "amended" | "prior") => `
+  SELECT DISTINCT (ref->>'id')::uuid AS document_id, (ref->>'versionId')::uuid AS version_id
+  FROM jsonb_each(${run}.input_snapshot->'values') input
+  CROSS JOIN LATERAL jsonb_array_elements(input.value->'provenance') refs(ref)
+  WHERE ref->>'kind'='cited_entry_exhibit'`;
+
 export async function recordCitedDebtCapacityHandoff(ctx: PeMutationContext, input: {
   investmentCaseId: string;
   runId: string;
@@ -646,45 +652,52 @@ export async function recordCitedDebtCapacityHandoff(ctx: PeMutationContext, inp
     const { rows: [basis] } = await client.query<{
       documentId: string; supersededVersionId: string; amendedVersionId: string;
       priorProposedDebt: string; proposedDebt: string; debtCapacity: string; headroom: string; currency: string;
-    }>(`SELECT current.ref->>'id' AS "documentId", previous.ref->>'versionId' AS "supersededVersionId",
-        current.ref->>'versionId' AS "amendedVersionId",
+    }>(`WITH RECURSIVE
+      old AS (SELECT * FROM finnor_os.underwriting_runs WHERE tenant_id=$1 AND id=$2 AND validity='VALID' AND scenario_id IS NULL),
+      amended AS (SELECT * FROM finnor_os.underwriting_runs WHERE tenant_id=$1 AND id=$3),
+      prior AS (
+        SELECT run.input_snapshot FROM finnor_os.business_events event
+        JOIN finnor_os.underwriting_runs run ON run.tenant_id=event.tenant_id AND run.id=event.entity_id
+        WHERE event.tenant_id=$1 AND event.entity_type='underwriting_run' AND event.payload->>'icCaseId'=$4
+          AND event.event_type='ENTRY_SOURCE_SUPERSEDED' AND event.source='cited-entry-underwriting'
+          AND event.payload->>'supersededRunId'=$2::uuid::text
+        ORDER BY event.occurred_at DESC, event.id DESC LIMIT 1
+      ),
+      original_refs AS (SELECT refs.* FROM old CROSS JOIN LATERAL (${citedExhibitRefs("old")}) refs),
+      amended_refs AS (SELECT refs.* FROM amended CROSS JOIN LATERAL (${citedExhibitRefs("amended")}) refs),
+      prior_refs AS (SELECT refs.* FROM prior CROSS JOIN LATERAL (${citedExhibitRefs("prior")}) refs),
+      lineage AS (
+        SELECT version.document_id, version.id, version.parent_version_id
+        FROM amended_refs refs JOIN finnor_os.document_versions version ON version.tenant_id=$1
+          AND version.document_id=refs.document_id AND version.id=refs.version_id
+        UNION
+        SELECT version.document_id, version.id, version.parent_version_id FROM finnor_os.document_versions version
+        JOIN lineage ON lineage.document_id=version.document_id AND lineage.parent_version_id=version.id
+        WHERE version.tenant_id=$1
+      )
+      SELECT current.document_id::text AS "documentId", previous.version_id::text AS "supersededVersionId",
+        current.version_id::text AS "amendedVersionId",
         old.input_snapshot->'values'->'entry.proposed_debt'->>'value' AS "priorProposedDebt",
         amended.input_snapshot->'values'->'entry.proposed_debt'->>'value' AS "proposedDebt",
         amended.result->'outputs'->'output.entry.debt_capacity'->>'value' AS "debtCapacity",
         amended.result->'outputs'->'output.entry.headroom'->>'value' AS headroom,
         amended.result->'outputs'->'output.entry.headroom'->>'currency' AS currency
-      FROM finnor_os.underwriting_runs old
-      JOIN finnor_os.underwriting_runs amended ON amended.tenant_id=old.tenant_id
-       AND amended.investment_case_id=old.investment_case_id AND amended.id=$3
-      CROSS JOIN LATERAL jsonb_array_elements(old.input_snapshot->'values'->'entry.proposed_debt'->'provenance') previous(ref)
-      CROSS JOIN LATERAL jsonb_array_elements(amended.input_snapshot->'values'->'entry.proposed_debt'->'provenance') current(ref)
-      WHERE old.tenant_id=$1 AND old.id=$2 AND old.scenario_id IS NULL AND old.validity='VALID'
-       AND previous.ref->>'kind'='cited_entry_exhibit' AND current.ref->>'kind'='cited_entry_exhibit'
-       AND previous.ref->>'id'=current.ref->>'id'
-       AND EXISTS (
-         WITH RECURSIVE lineage AS (
-           SELECT id, parent_version_id FROM finnor_os.document_versions
-           WHERE tenant_id=amended.tenant_id AND document_id=(current.ref->>'id')::uuid
-             AND id=(current.ref->>'versionId')::uuid
-           UNION
-           SELECT version.id, version.parent_version_id FROM finnor_os.document_versions version
-           JOIN lineage ON lineage.parent_version_id=version.id
-           WHERE version.tenant_id=amended.tenant_id AND version.document_id=(current.ref->>'id')::uuid
-         )
-         SELECT 1 FROM lineage WHERE id=(previous.ref->>'versionId')::uuid AND id<>(current.ref->>'versionId')::uuid
+      FROM old JOIN amended ON amended.investment_case_id=old.investment_case_id
+      CROSS JOIN amended_refs current
+      JOIN original_refs previous USING (document_id)
+      LEFT JOIN prior_refs last USING (document_id)
+      JOIN finnor_os.document_versions version ON version.tenant_id=$1 AND version.document_id=current.document_id AND version.id=current.version_id
+      WHERE current.version_id<>COALESCE(last.version_id,previous.version_id)
+       AND NOT EXISTS (
+         SELECT 1 FROM original_refs original
+         WHERE NOT EXISTS (SELECT 1 FROM lineage WHERE document_id=original.document_id AND id=original.version_id)
        )
-       AND old.input_snapshot->'values'->'entry.proposed_debt'->>'value'
-        IS DISTINCT FROM amended.input_snapshot->'values'->'entry.proposed_debt'->>'value'`,
-    [tenantId, process.primary_underwriting_run_id, input.runId]);
+      ORDER BY version.created_at DESC,version.id LIMIT 1`,
+    [tenantId, process.primary_underwriting_run_id, input.runId, process.id]);
     if (!basis) return;
     const packet = await readPacketRevisionTx(client, process, new Date(), superseded);
     const handoff = { ...basis, icCaseId: process.id, packetRevisionId: packet.id,
       supersededRunId: process.primary_underwriting_run_id, reason: "DEBT_CAPACITY_EXCEEDED" };
-    const prior = await client.query(`SELECT 1 FROM finnor_os.business_events
-      WHERE tenant_id=$1 AND entity_type='underwriting_run' AND payload->>'icCaseId'=$2 AND event_type='ENTRY_SOURCE_SUPERSEDED'
-       AND payload->>'supersededRunId'=$3 AND payload->>'amendedVersionId'=$4`,
-    [tenantId, process.id, process.primary_underwriting_run_id, basis.amendedVersionId]);
-    if (prior.rowCount) return;
     await client.query(`INSERT INTO finnor_os.business_events(tenant_id,entity_type,entity_id,event_type,payload,source)
       VALUES($1,'underwriting_run',$2,'ENTRY_SOURCE_SUPERSEDED',$3::jsonb,'cited-entry-underwriting')`,
     [tenantId, input.runId, JSON.stringify(handoff)]);
@@ -703,14 +716,25 @@ async function readCitedDebtCapacityHandoffTx(client: PeClient, process: IcCaseR
         payload->>'proposedDebt' AS "proposedDebt", payload->>'debtCapacity' AS "debtCapacity",
         payload->>'headroom' AS headroom, payload->>'currency' AS currency
       FROM finnor_os.business_events event
-      JOIN finnor_os.document_version_heads head ON head.tenant_id=event.tenant_id
-       AND head.document_id=(event.payload->>'documentId')::uuid
-       AND head.version_id=(event.payload->>'amendedVersionId')::uuid
-       AND head.kind='current' AND head.head_key='default'
+      JOIN finnor_os.underwriting_runs amended ON amended.tenant_id=event.tenant_id AND amended.id=event.entity_id
       WHERE event.tenant_id=$1 AND event.entity_type='underwriting_run' AND event.payload->>'icCaseId'=$2
        AND event.event_type='ENTRY_SOURCE_SUPERSEDED' AND event.source='cited-entry-underwriting'
        AND event.payload->>'supersededRunId'=$3 AND event.occurred_at<=$4
-      ORDER BY event.occurred_at DESC LIMIT 1`, [process.tenant_id, process.id, process.primary_underwriting_run_id, asOf])).rows[0] ?? null;
+       AND NOT EXISTS (
+         SELECT 1 FROM (${citedExhibitRefs("amended")}) refs
+         WHERE NOT EXISTS (
+           SELECT 1 FROM finnor_os.document_version_heads head
+           JOIN finnor_os.documents document ON document.tenant_id=head.tenant_id AND document.id=head.document_id
+             AND document.archived_at IS NULL
+           JOIN finnor_os.pe_document_links link ON link.tenant_id=head.tenant_id AND link.document_id=head.document_id
+             AND link.deal_id=$5 AND link.entity_type='pe_deal' AND link.entity_id=$5 AND link.link_role='source' AND link.archived_at IS NULL
+           WHERE head.tenant_id=amended.tenant_id AND head.document_id=refs.document_id AND head.version_id=refs.version_id
+             AND head.kind='current' AND head.head_key='default'
+         )
+       )
+      ORDER BY event.occurred_at DESC,event.id DESC LIMIT 1`, [
+    process.tenant_id, process.id, process.primary_underwriting_run_id, asOf, process.deal_id,
+  ])).rows[0] ?? null;
 }
 
 /** Recompute this read's dependencies in the final authority snapshot. A
@@ -728,7 +752,11 @@ export async function recheckCanvasPacketTx(client: PeClient, tenantId: string, 
       current.primary_underwriting_run_id, parseIcPolicySnapshot(ic.committee.config.policySnapshot), true, true)
     : null;
   const packet = await readPacketRevisionTx(client, current, current.checked_at as Date, basis);
-  if (packet.id !== ic.packetRevision.id || packet.openedRevisionId !== ic.packetRevision.openedRevisionId) {
+  const handoff = current.state === "BLOCKED" ? await readCitedDebtCapacityHandoffTx(
+    client, current, (current.checked_at as Date).toISOString(),
+  ) : null;
+  if (packet.id !== ic.packetRevision.id || packet.openedRevisionId !== ic.packetRevision.openedRevisionId
+    || handoff?.amendedRunId !== ic.debtCapacityHandoff?.amendedRunId) {
     throw new PeDomainError("IC_PACKET_REVISION_CONFLICT", "The committee packet changed during review");
   }
 }

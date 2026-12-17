@@ -830,7 +830,7 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
     expect(Object.values(stale.controls)).not.toContain(true);
     expect(stale.packetRevision!.id).not.toBe(priorReview.expectedPacketRevision);
 
-    await put("Earnings", "Starting from seller adjusted EBITDA of 17, remove 3 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.", inconsistentQoe);
+    const correctedEarnings = await put("Earnings", "Starting from seller adjusted EBITDA of 17, remove 3 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.", inconsistentQoe);
     const rerun = () => runCitedEntryUnderwriting(ctxA, {
       dealId: sourceDealId, investmentCaseId, modelVersionId: idOf(version), workId: work.workId,
       worldAt: new Date().toISOString(), idempotencyKey: randomUUID(),
@@ -992,6 +992,13 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
       expect(await (await read(participantId, "assignments")).json()).toEqual({ employeeId: participantId, tasks: [
         expect.objectContaining({ kind: "BLOCKED_REVIEW", supersededRunId: legacy.id, amendedRunId: latestRun.id,
           amendmentVersionId: latestDebt.versionId, headroom: "-15000000" }),
+      ] });
+      const latestEarnings = await put("Earnings", "Starting from seller adjusted EBITDA of 17, remove 4 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.", correctedEarnings);
+      expect(await (await read(participantId, "assignments")).json()).toEqual({ employeeId: participantId, tasks: [] });
+      const rebasedRun = await rerun();
+      expect(await (await read(participantId, "assignments")).json()).toEqual({ employeeId: participantId, tasks: [
+        expect.objectContaining({ kind: "BLOCKED_REVIEW", supersededRunId: legacy.id, amendedRunId: rebasedRun.id,
+          amendmentVersionId: latestEarnings.versionId, proposedDebt: "80000000", debtCapacity: "60000000", headroom: "-20000000" }),
       ] });
     } finally { await issuer.close(); vi.unstubAllEnvs(); }
     const conflict = await put("Conflict", "Starting from seller adjusted EBITDA of 18, remove 2 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.");
