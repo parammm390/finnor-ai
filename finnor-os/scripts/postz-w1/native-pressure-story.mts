@@ -222,17 +222,28 @@ export async function nativePressureStory(e: any) {
     const deferred = contended.job_delivery_attempts.filter((row: any) => row.outcome === "capacity_deferred" &&
       contended.jobs.some((job: any) => job.id === row.job_id && job.payload.searchId === cSearch));
     assert.equal(deferred.length, 1, "The genuinely aged lower-priority C must encounter actual native capacity pressure");
-    assert(Date.now() < deadline, "Actual contention must precede the original C deadline");
+    const beforeCancellationMs = Date.now();
+    assert(beforeCancellationMs < deadline, "Actual contention must precede the original C deadline");
     const cancelled = await http.call("economic-orchestration-cancel", { searchId: aSearch });
+    const afterCancellationMs = Date.now();
     assert.equal(cancelled.status, 200, JSON.stringify(cancelled));
     const cancellationCut = await internalOwnerCut(e, f.f.tenant);
     assert.equal(cancellationCut.p2_requests.find((row: any) => row.id === aSearch).status, "CANCELLED");
     assert.equal(cancellationCut.p2_attempts.length, 1);
     assert.equal(cancellationCut.p2_attempts[0].status, "SUBMITTED");
     assert.deepEqual(cancellationCut.p2_grant_usage, held.p2_grant_usage);
-    const wait = deadline + 50 - Date.now();
+    const finalClockMs = Date.now();
+    const wait = deadline + 50 - finalClockMs;
     const originalClaim = held.jobs.find((row: any) => row.id === aJob.id);
     const originalPermit = held.leases.find((row: any) => row.resource_key === "native:p2" && row.released_at === null);
+    report.pressureTiming = {
+      targetStartMs: targetStart, youngestAgedMs: youngestAged,
+      heldMs: Date.parse(held.observedAt), contendedMs: Date.parse(contended.observedAt),
+      cancellationCutMs: Date.parse(cancellationCut.observedAt), beforeCancellationMs, afterCancellationMs,
+      finalClockMs, deadlineMs: deadline, waitMs: wait,
+      queueLeaseExpiresMs: Date.parse(originalClaim.lease_expires_at),
+      physicalPermitExpiresMs: Date.parse(originalPermit.expires_at),
+    };
     assert(wait >= 0 && Date.parse(originalClaim.lease_expires_at) > deadline + 50
       && Date.parse(originalPermit.expires_at) > deadline + 50,
       "Retain the original configured physical/queue lease during pressure");
