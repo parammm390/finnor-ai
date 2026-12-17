@@ -276,7 +276,7 @@ export default {
     },
     {
       "path": "finnor-os/docs/authz-matrix.md",
-      "sha256": "b6065771160b63fa5ba63a6ca858e1c6f267487aab7f79e6d12d0f1e3dd62987"
+      "sha256": "a75c1146d2220d3dc0943b5b655126e7f7d065cb84d78a5109f2c8b5e9d504fe"
     },
     {
       "path": "scripts/centropy/generate-capability-manifest.mjs",
@@ -412,7 +412,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/api/lib/run-control-route.ts",
-      "sha256": "63bee7f36851c66de0b06925ca7c39583f44bd8dd672b5d709ca0505ab4d02a1"
+      "sha256": "135dcaa6ea5f84010558b9d5adf5ca76559c3f85546485220e2e94899f642e29"
     },
     {
       "path": "finnor-os/apps/api/lib/underwriting.ts",
@@ -6543,5 +6543,5 @@ export default {
       "sha256": "3ba65171de0e4b295ebecec70583c21eeb5c4393f10535ec88c27ead3b0bc43c"
     }
   ],
-  "sourceDigest": "59a19364ddd381daa1988a7bb80162ddba54e0c262142c3765f51a8558e100c6"
+  "sourceDigest": "2a78841193ab2726d947656d184f0285f6792d6bba9c8fb68fd637fdacdd30ea"
 } as const;
