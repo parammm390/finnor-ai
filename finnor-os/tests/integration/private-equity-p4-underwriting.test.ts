@@ -1264,6 +1264,50 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
     const readback = await getUnderwritingRun(ctxA, String(result.id));
     expect(readback).toMatchObject({ workId: work.workId, scenarioId: result.scenarioId,
       resultHash: result.resultHash });
+    const period = Object.keys(values.operating.revenue!)[0]!;
+    const liquidityTrial = async (minimum: string, revenue: string) => {
+      const trialWork = await receiveWork({
+        tenantId: tenantA, userId: ownerA, channel: "console",
+        instruction: "Evaluate the minimum cash requirement for the same deal.", idempotencyKey: randomUUID(),
+      });
+      await attachWorkToDealGraph(ctxA, {
+        dealId: dealA, workId: trialWork.workId,
+        entities: [{ entityType: "pe_deal", entityId: dealA, relationship: "about" }],
+      });
+      const candidate = await orchestrator.draftKnownAction("create_underwriting_run", {
+        dealId: dealA, investmentCaseId: investmentCaseA, modelVersionId, baseRunId: baseRun.id,
+        scenario: { name: "Committee liquidity check", overrides: [
+          { nodeId: "cash.minimum", value: minimum, reason: "Test the stated cash floor." },
+          { nodeId: "operating.revenue_explicit", value: { [period]: revenue }, reason: "Keep the comparison on the same revenue input." },
+        ] },
+      }, tenantA, { workId: trialWork.workId, initiatedBy: ownerA, source: "p4-governed-integration" });
+      expect(candidate.result).toMatchObject({ status: "success", output: { queued: true } });
+      const execution = await driveDurableAction(tenantA, candidate.action.id);
+      const { rows } = await admin.query<{ id: string; status: string; validity: string; failure_code: string | null }>(
+        `SELECT id, status, validity, failure_code FROM finnor_os.underwriting_runs
+          WHERE tenant_id=$1 AND work_id=$2 AND idempotency_key=$3`, [tenantA, trialWork.workId, candidate.action.id],
+      );
+      expect(rows).toHaveLength(1);
+      const { id, ...outcome } = rows[0]!;
+      return { id, outcome: { execution: execution.status, ...outcome } };
+    };
+    const debt = values.debt.term!;
+    expect([values.entry.minimumCashFunding, values.operating.capex![period], values.operating.openingNwc,
+      values.operating.nwc![period], values.operating.cashTaxRates[period], debt.fixedRate, debt.mandatoryAmortizationRate,
+      values.operating.otherCashAdjustments[period], values.interimDistributions[period]])
+      .toEqual(Array(9).fill("0"));
+    expect(config.debtTranches.map(tranche => tranche.kind)).toEqual(["term"]);
+    const cashBeforeSweep = BigInt(values.operating.ebitda![period]!);
+    expect(cashBeforeSweep).toBe(20n);
+    expect(19n <= cashBeforeSweep).toBe(true);
+    expect(21n <= cashBeforeSweep).toBe(false);
+    const eligibleTrial = await liquidityTrial("19", "100");
+    expect(eligibleTrial.outcome).toMatchObject({ execution: "success", status: "SUCCEEDED", validity: "VALID" });
+    expect((await liquidityTrial("19", "101")).outcome).toEqual(eligibleTrial.outcome);
+    const blockedTrial = await liquidityTrial("21", "100");
+    expect(blockedTrial.outcome).toMatchObject({
+      execution: "failure", status: "FAILED", validity: "INCOMPLETE", failure_code: "LIQUIDITY_SHORTFALL",
+    });
     const receipt = await admin.query<{ finalized: boolean; verified: boolean; failed: boolean }>(
       `SELECT finalized_at IS NOT NULL finalized,
               verification->>'state'='verified' verified,
@@ -1310,6 +1354,17 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
       const casePath = `private-equity/ic/cases/${icCaseId}`;
       const draftCase = await http.read(casePath);
       expect(draftCase.status, JSON.stringify(draftCase.body)).toBe(200);
+      const refusedRun = await http.request(`${casePath}/underwriting-run`, {
+        expectedCaseVersion: draftCase.body.case.version, expectedPacketRevision: draftCase.body.packetRevision.id,
+        underwritingRunId: blockedTrial.id,
+      });
+      expect(refusedRun.status, JSON.stringify(refusedRun.body)).toBe(422);
+      expect(refusedRun.body.code).toBe("IC_RUN_POLICY_BLOCKED");
+      const afterRefusal = await http.read(casePath);
+      expect(afterRefusal.body).toMatchObject({
+        case: { version: draftCase.body.case.version, primaryUnderwritingRunId: draftCase.body.case.primaryUnderwritingRunId },
+        packetRevision: { id: draftCase.body.packetRevision.id },
+      });
       const preparing = await http.request(`${casePath}/begin-preparation`, {
         expectedVersion: draftCase.body.case.version, expectedPacketRevision: draftCase.body.packetRevision.id,
       });
