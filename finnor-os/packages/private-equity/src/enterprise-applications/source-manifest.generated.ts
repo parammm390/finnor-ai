@@ -80,7 +80,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-beliefs.ts",
-      "sha256": "0295b8e0c9c2d82c59c713f019f8d4efe832533bd470b55573ccf37485acad33"
+      "sha256": "c46b3701ff8314e4d063009c97de787b2b483fcdcbc5247457b1d9f8d0878585"
     },
     {
       "path": "finnor-os/packages/db/compute-contract.ts",
@@ -88,7 +88,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/compute-governor.ts",
-      "sha256": "88826f2293cac6a1221533c93f3e53da9e8e20da1e1eed70343be2fc3e0b4e3d"
+      "sha256": "82f4d5445bf8b6a7492aa8fe5f63c918907aebdeeca5a1dcb3562af4f9c4ddae"
     },
     {
       "path": "finnor-os/packages/db/execution-deadline.ts",
@@ -96,7 +96,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/migration-head.ts",
-      "sha256": "cfcf923e9edf9c8c6db78c830d3c99b8fb056a9eefde781ca2c00dcb2be237a7"
+      "sha256": "5bddafa031b86f699dfb63022d1c274fd26df14cd716f9fabd9391a0e2232a31"
     },
     {
       "path": "finnor-os/packages/db/migrations/0189_x3_enterprise_applications.sql",
@@ -116,7 +116,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/queue.ts",
-      "sha256": "46c8f45e5c2d2e08ca6a8aa047c17b3a64d1f09e2d1fff4d6c9547096cac36fa"
+      "sha256": "49d3cb00ec7ee4c863da452c7a4092e31b0446711dcf90a956b6035b49272f7a"
     },
     {
       "path": "finnor-os/packages/private-equity/src/live-recompilation/contracts.ts",
