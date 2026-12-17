@@ -656,7 +656,7 @@ export async function recordCitedDebtCapacityHandoff(ctx: PeMutationContext, inp
       old AS (SELECT * FROM finnor_os.underwriting_runs WHERE tenant_id=$1 AND id=$2 AND validity='VALID' AND scenario_id IS NULL),
       amended AS (SELECT * FROM finnor_os.underwriting_runs WHERE tenant_id=$1 AND id=$3),
       prior AS (
-        SELECT run.input_snapshot FROM finnor_os.business_events event
+        SELECT run.input_snapshot, event.payload FROM finnor_os.business_events event
         JOIN finnor_os.underwriting_runs run ON run.tenant_id=event.tenant_id AND run.id=event.entity_id
         WHERE event.tenant_id=$1 AND event.entity_type='underwriting_run' AND event.payload->>'icCaseId'=$4
           AND event.event_type='ENTRY_SOURCE_SUPERSEDED' AND event.source='cited-entry-underwriting'
@@ -666,6 +666,22 @@ export async function recordCitedDebtCapacityHandoff(ctx: PeMutationContext, inp
       original_refs AS (SELECT refs.* FROM old CROSS JOIN LATERAL (${citedExhibitRefs("old")}) refs),
       amended_refs AS (SELECT refs.* FROM amended CROSS JOIN LATERAL (${citedExhibitRefs("amended")}) refs),
       prior_refs AS (SELECT refs.* FROM prior CROSS JOIN LATERAL (${citedExhibitRefs("prior")}) refs),
+      changed_capacity_sources AS (
+        SELECT DISTINCT (ref->>'id')::uuid document_id, (ref->>'versionId')::uuid version_id
+        FROM old CROSS JOIN amended LEFT JOIN prior ON true
+        CROSS JOIN LATERAL jsonb_each(amended.input_snapshot->'values') input
+        CROSS JOIN LATERAL jsonb_array_elements(input.value->'provenance') refs(ref)
+        WHERE input.key IN ('entry.proposed_debt','entry.maximum_leverage','entry.qoe_starting_ebitda',
+          'entry.unsupported_addbacks','entry.nonrecurring_income')
+          AND ref->>'kind'='cited_entry_exhibit'
+          AND input.value->'value' IS DISTINCT FROM COALESCE(prior.input_snapshot,old.input_snapshot)->'values'->input.key->'value'
+      ),
+      cause AS (
+        SELECT changed.document_id, changed.version_id FROM changed_capacity_sources changed
+        JOIN finnor_os.document_versions version ON version.tenant_id=$1
+          AND version.document_id=changed.document_id AND version.id=changed.version_id
+        ORDER BY version.created_at DESC,version.id LIMIT 1
+      ),
       lineage AS (
         SELECT version.document_id, version.id, version.parent_version_id
         FROM amended_refs refs JOIN finnor_os.document_versions version ON version.tenant_id=$1
@@ -675,24 +691,29 @@ export async function recordCitedDebtCapacityHandoff(ctx: PeMutationContext, inp
         JOIN lineage ON lineage.document_id=version.document_id AND lineage.parent_version_id=version.id
         WHERE version.tenant_id=$1
       )
-      SELECT current.document_id::text AS "documentId", previous.version_id::text AS "supersededVersionId",
-        current.version_id::text AS "amendedVersionId",
+      SELECT COALESCE(cause.document_id::text,prior.payload->>'documentId') AS "documentId",
+        COALESCE(previous.version_id::text,prior.payload->>'supersededVersionId') AS "supersededVersionId",
+        COALESCE(cause.version_id::text,prior.payload->>'amendedVersionId') AS "amendedVersionId",
         old.input_snapshot->'values'->'entry.proposed_debt'->>'value' AS "priorProposedDebt",
         amended.input_snapshot->'values'->'entry.proposed_debt'->>'value' AS "proposedDebt",
         amended.result->'outputs'->'output.entry.debt_capacity'->>'value' AS "debtCapacity",
         amended.result->'outputs'->'output.entry.headroom'->>'value' AS headroom,
         amended.result->'outputs'->'output.entry.headroom'->>'currency' AS currency
       FROM old JOIN amended ON amended.investment_case_id=old.investment_case_id
-      CROSS JOIN amended_refs current
-      JOIN original_refs previous USING (document_id)
-      LEFT JOIN prior_refs last USING (document_id)
-      JOIN finnor_os.document_versions version ON version.tenant_id=$1 AND version.document_id=current.document_id AND version.id=current.version_id
-      WHERE current.version_id<>COALESCE(last.version_id,previous.version_id)
+      LEFT JOIN prior ON true
+      LEFT JOIN cause ON true
+      LEFT JOIN original_refs previous ON previous.document_id=cause.document_id
+      WHERE (previous.version_id IS NOT NULL OR (cause.version_id IS NULL AND prior.payload IS NOT NULL))
+       AND EXISTS (
+         SELECT 1 FROM amended_refs current
+         JOIN original_refs original USING (document_id)
+         LEFT JOIN prior_refs last USING (document_id)
+         WHERE current.version_id<>COALESCE(last.version_id,original.version_id)
+       )
        AND NOT EXISTS (
          SELECT 1 FROM original_refs original
          WHERE NOT EXISTS (SELECT 1 FROM lineage WHERE document_id=original.document_id AND id=original.version_id)
-       )
-      ORDER BY version.created_at DESC,version.id LIMIT 1`,
+       )`,
     [tenantId, process.primary_underwriting_run_id, input.runId, process.id]);
     if (!basis) return;
     const packet = await readPacketRevisionTx(client, process, new Date(), superseded);

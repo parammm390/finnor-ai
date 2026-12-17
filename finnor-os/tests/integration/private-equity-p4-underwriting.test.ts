@@ -970,6 +970,7 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
     vi.stubEnv("FINNOR_ENVIRONMENT", "staging");
     const issuer = await ownedHttp(resolve(import.meta.dirname, "../../.."), admin);
     let currentDebt = amendedDebt;
+    let currentSeller = amendedSeller;
     try {
       const read = async (employeeId: string, path: string) => await fetch(issuer.origin + "/api/private-equity/ic/" + path, {
         headers: { authorization: "Bearer " + await issuer.issue(employeeId) },
@@ -988,6 +989,7 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
       expect((await read(participantId, "cases/" + controlled.candidateId)).status).toBe(404);
       const latestDebt = await put("Debt", "Proposed debt is 80. Illustrative entry covenant: debt divided by lender EBITDA must not exceed 5x. Lender EBITDA for this exercise equals signed quality of earnings EBITDA. This is a draft, not a commitment.", amendedDebt);
       currentDebt = latestDebt;
+      const latestSeller = await put("Seller", "USD millions. LTM revenue: 87. Adjusted EBITDA: 17. Asking EV: 140.", amendedSeller);
       const latestRun = await rerun();
       expect(await (await read(participantId, "assignments")).json()).toEqual({ employeeId: participantId, tasks: [
         expect.objectContaining({ kind: "BLOCKED_REVIEW", supersededRunId: legacy.id, amendedRunId: latestRun.id,
@@ -1000,9 +1002,16 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
         expect.objectContaining({ kind: "BLOCKED_REVIEW", supersededRunId: legacy.id, amendedRunId: rebasedRun.id,
           amendmentVersionId: latestEarnings.versionId, proposedDebt: "80000000", debtCapacity: "60000000", headroom: "-20000000" }),
       ] });
+      currentSeller = await put("Seller", "USD millions. LTM revenue: 88. Adjusted EBITDA: 17. Asking EV: 140.", latestSeller);
+      expect(await (await read(participantId, "assignments")).json()).toEqual({ employeeId: participantId, tasks: [] });
+      const refreshedRun = await rerun();
+      expect(await (await read(participantId, "assignments")).json()).toEqual({ employeeId: participantId, tasks: [
+        expect.objectContaining({ kind: "BLOCKED_REVIEW", amendedRunId: refreshedRun.id,
+          amendmentVersionId: latestEarnings.versionId, headroom: "-20000000" }),
+      ] });
     } finally { await issuer.close(); vi.unstubAllEnvs(); }
     const conflict = await put("Conflict", "Starting from seller adjusted EBITDA of 18, remove 2 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.");
-    await expect(readCitedEntryInputs(ctxA, { ...input, sources: [amendedSeller, conflict, currentDebt, mandate] })).rejects.toMatchObject({ code: "ENTRY_SOURCE_CONFLICT" });
+    await expect(readCitedEntryInputs(ctxA, { ...input, sources: [currentSeller, conflict, currentDebt, mandate] })).rejects.toMatchObject({ code: "ENTRY_SOURCE_CONFLICT" });
   });
 
   afterAll(async () => {
