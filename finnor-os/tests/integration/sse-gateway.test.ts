@@ -169,6 +169,36 @@ describe.skipIf(!available)("B1.T2 — SSE gateway", () => {
     });
   });
 
+  it("refuses signed participants before registering a stream or checking a cursor", async () => {
+    const admin = new pg.Client({ connectionString: DB_URL });
+    await admin.connect();
+    const original = { ...process.env };
+    let issuer: Awaited<ReturnType<typeof ownedHttp>> | undefined;
+    try {
+      const id = randomUUID();
+      await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role) VALUES ($1,$2,$3,'participant')",
+        [id, tenantId, id + "@example.test"]);
+      process.env.FINNOR_AUTH_PROVIDER = "supabase";
+      issuer = await ownedHttp(resolve(import.meta.dirname, "../../.."), admin);
+      const token = await issuer.issue(id);
+      for (const cursor of ["", "invalid"]) {
+        const response = await fetch("http://127.0.0.1:" + port + "/events", {
+          headers: { authorization: "Bearer " + token, "last-event-id": cursor }, signal: AbortSignal.timeout(5000),
+        });
+        try {
+          expect(response.status).toBe(403);
+          expect(await response.json()).toEqual({ error: "Workspace unavailable" });
+        } finally { if (!response.bodyUsed) await response.body?.cancel(); }
+      }
+      expect((await admin.query("SELECT 1 FROM finnor_os.auth_delivery_sessions WHERE principal_id=$1", [id])).rowCount).toBe(0);
+    } finally {
+      await issuer?.close();
+      await admin.end();
+      for (const key of Object.keys(process.env)) if (!(key in original)) delete process.env[key];
+      Object.assign(process.env, original);
+    }
+  });
+
   it("fences suspension and the exact ended session while authorized signed streams keep their sockets", async () => {
     const admin = new pg.Client({ connectionString: DB_URL });
     await admin.connect();
@@ -181,7 +211,7 @@ describe.skipIf(!available)("B1.T2 — SSE gateway", () => {
       process.env.FINNOR_AUTH_PROVIDER = "supabase";
       const [suspended, active, foreign] = [randomUUID(), randomUUID(), randomUUID()];
       await admin.query(`INSERT INTO finnor_os.users(id,tenant_id,email,role)
-        VALUES ($1,$3,$4,'participant'),($2,$3,$5,'owner'),($6,$7,$8,'owner')`,
+        VALUES ($1,$3,$4,'owner'),($2,$3,$5,'owner'),($6,$7,$8,'owner')`,
         [suspended, active, tenantId, suspended + "@example.test", active + "@example.test",
           foreign, otherTenantId, foreign + "@example.test"]);
       issuer = await ownedHttp(resolve(import.meta.dirname, "../../.."), admin);
