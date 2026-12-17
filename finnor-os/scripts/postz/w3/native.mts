@@ -1157,6 +1157,15 @@ try {
         basis: "QUOTE", evidence: [trigger], reason: "Controlled quote, not actual billing." }], unresolvedTerms: [] },
     evidenceValidUntil: deadline, claimsNotIndependentPhysicalTruth: true };
   const providerRef = (await source(intake.workId, providerBody, "provider-own-availability", provider, discover.protocolId)).source;
+  if (integratedCompany) {
+    const refused = await http("real-world-services", "source", {
+      workId: intake.workId, body: { ...providerBody, providerId: unrelated, reportingPrincipalId: unrelated },
+      idempotencyKey: "unrelated-provider-availability", purpose: "Controlled W3 service verification",
+      protocolId: discover.protocolId,
+    }, unrelated);
+    assert.equal(refused.status, 404);
+    assert.equal(refused.body.code, "PE_ENTITY_NOT_FOUND");
+  }
   let backupProviderRef: any = null, backupProviderBody: any = null;
   if (cancellationChallenge) {
     const backupQualification = await qualification(backup, "backup-controlled-qualification");

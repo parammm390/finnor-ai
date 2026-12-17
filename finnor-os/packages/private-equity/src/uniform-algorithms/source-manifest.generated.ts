@@ -5412,7 +5412,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/real-world-service/store.ts",
-      "sha256": "e5f74750d420d2427bee1ae935877728e6d9906132eb1d814735a9174d39fca4"
+      "sha256": "3a1d4076925ede3867923c67854e40e6f7b30c0bf210f257ee1798be63f1f913"
     },
     {
       "path": "finnor-os/packages/private-equity/src/real-world-service/worker.ts",
@@ -6543,5 +6543,5 @@ export default {
       "sha256": "3ba65171de0e4b295ebecec70583c21eeb5c4393f10535ec88c27ead3b0bc43c"
     }
   ],
-  "sourceDigest": "2a78841193ab2726d947656d184f0285f6792d6bba9c8fb68fd637fdacdd30ea"
+  "sourceDigest": "e1cb4911479d57aabb03c55411f8a99fb4ed0620ec753a18a52c796be974b399"
 } as const;

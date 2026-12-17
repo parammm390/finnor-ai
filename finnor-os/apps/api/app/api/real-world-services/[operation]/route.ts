@@ -35,8 +35,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ operati
     return await Promise.race([
       withDatabaseExecutionDeadline(deadline, async () => {
         const route = await params;
-        const auth = await requireContext(req, ["inbox", "consent", "report"].includes(route.operation) ? "recipient" : undefined);
-        return response(await realWorldServiceOperation({ auth }, route.operation, await bounded(req, deadline)));
+        const auth = await requireContext(req, ["inbox", "consent", "report", "source"].includes(route.operation) ? "recipient" : undefined);
+        const input = await bounded(req, deadline).catch(error => {
+          if (route.operation === "source" && auth.role === "participant" && error instanceof SyntaxError)
+            throw new AuthError("Not found", 404);
+          throw error;
+        });
+        return response(await realWorldServiceOperation({ auth }, route.operation, input));
       }),
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(Error("W3_INITIAL_RESPONSE_DEADLINE_EXHAUSTED")), 29000) }),
     ]);
