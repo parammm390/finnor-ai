@@ -108,16 +108,15 @@ async function readCurrentDestination(principalId: string, receipt: z.infer<type
         head.classification, head.evidence, original.evidence->>'observedAt' AS "originalWitnessTime",
         EXISTS (
           SELECT 1 FROM finnor_os.standing_settlement_readbacks challenged
-          WHERE (challenged.tenant_id,challenged.effect_id,challenged.operation_id)
-              =(original.tenant_id,original.effect_id,original.operation_id)
-            AND challenged.checked_at>=original.checked_at
-            AND (challenged.classification='divergent' OR (challenged.classification='present'
+          WHERE (challenged.tenant_id,challenged.effect_id)=(original.tenant_id,original.effect_id)
+            AND (challenged.operation_id<>original.operation_id OR challenged.classification='divergent' OR (challenged.classification='present'
               AND challenged.evidence->'observed' IS DISTINCT FROM original.evidence->'observed'))
         ) AS disputed,
         c.original_owner_id AS "originalOwnerId", c.material_event_id AS "materialEventId",
         sent.attempt_id AS "attemptId", to_char(sent.sent_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "sentAt",
         slot.reservation,slot.budget_unit AS "budgetUnit",slot.vote_id AS "voteId",slot.packet
       FROM finnor_os.standing_settlement_commitments c
+      JOIN finnor_os.business_effects e ON (e.tenant_id,e.id)=(c.tenant_id,c.effect_id)
       JOIN finnor_os.standing_settlement_readbacks original
         ON original.tenant_id=c.tenant_id AND original.effect_id=c.effect_id AND original.operation_id=$4::uuid
         AND original.checked_at=$5::timestamptz AND original.classification='present'
@@ -146,7 +145,9 @@ async function readCurrentDestination(principalId: string, receipt: z.infer<type
         JOIN finnor_os.s5_consumptions u ON u.tenant_id=r.tenant_id AND u.reservation_id=r.reservation_id
         JOIN finnor_os.s5_consumption_states s ON s.tenant_id=u.tenant_id AND s.consumption_id=u.consumption_id
         WHERE o.tenant_id=c.tenant_id AND o.reservation_id=$9 AND r.status='SETTLED_RETAINED'
+          AND u.node_id=c.work_id::text AND u.principal_id=c.original_owner_id
           AND s.status='RECONCILED' AND s.effect_ref->>'id'=c.effect_id::text
+          AND s.effect_ref->>'contentDigest'=e.semantic_hash
           AND u.body->'reservationRef'=o.body->'ref' AND r.revocation_reason IS NULL
           AND (p.problem #>> '{limits,activityClass}' IS DISTINCT FROM 'DISPOSABLE_ELIGIBILITY_CAPACITY' OR (
             p.problem #>> '{limits,workId}'=c.work_id::text
@@ -154,6 +155,12 @@ async function readCurrentDestination(principalId: string, receipt: z.infer<type
             AND (p.problem #>> '{limits,reviewedBasis,originalDeadlineAt}')::timestamptz=c.original_deadline_at))
       ) slot ON true
       WHERE c.tenant_id=$1::uuid AND c.work_id=$2::uuid AND c.effect_id=$3::uuid
+        AND NOT EXISTS (
+          SELECT FROM finnor_os.s7_economic_records rival
+          WHERE rival.tenant_id=c.tenant_id AND rival.principal_id=$6::uuid AND rival.kind='MEASUREMENT'
+            AND rival.estimand_id<>$7 AND rival.body #>> '{payload,entryKind}'='ACCOUNTING_LINE'
+            AND rival.body #>> '{payload,entry,priceLeakageBasis,kind}'='POSTING'
+            AND rival.body #>> '{payload,entry,priceLeakageBasis,supplierCredit,effectId}'=c.effect_id::text)
         AND NOT EXISTS (
           SELECT FROM finnor_os.s7_economic_records r
           WHERE r.tenant_id=c.tenant_id AND r.principal_id=$6::uuid AND r.estimand_id=$7
@@ -194,7 +201,9 @@ export async function readEnterpriseSupplierCreditPosting(ctx: PeMutationContext
     readStandingSettlement(tenantId, query.workId, principalId),
     listStoredEconomicHistory(ctx, mandateRecord.ref.id),
   ]);
-  const row = rows.find((v: Record<string, unknown>) => v.effectId === query.effectId);
+  const matches = rows.filter((v: Record<string, unknown>) => v.effectId === query.effectId);
+  if (matches.length !== 1) return hold('SUPPLIER_SETTLEMENT_NOT_VERIFIED');
+  const row = matches[0];
   const {receipt, cohort} = bindSupplierCreditPosting(mandate, line, row?.verifiedReceipt, {tenantId, ...query});
   if (us(receipt.approvedAt) >= us(receipt.originalDeadlineAt) || us(receipt.observedAt) > us(receipt.settledAt) ||
       us(receipt.settledAt) > us(history.knowledgeAt) || us(stored.validAt) !== us(line.accrualAt)) return hold('SUPPLIER_FINANCE_POSTING_MISMATCH');

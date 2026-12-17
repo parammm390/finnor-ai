@@ -273,6 +273,9 @@ export function reconcileRealizations(input:StudyClose, exactMinor:(dollars:stri
     let collectedAt:string|null=null, refundedAt:string|null=null;
     if (d) {
       claim('effect',d.effectId); claim('reservation',d.reservationId); claim('attempt',d.attemptId);
+      if (!plan.funding || d.reservedAt<plan.funding.validFromAt || d.committedAt>=plan.funding.validUntilAt ||
+          BigInt(d.budgetRemainingMinor)>BigInt(plan.funding.fundedExposureMinor))
+        reasons.add('DELIVERY_OUTSIDE_TREASURY_BACKING');
       if (d.reservedAt>d.committedAt || d.committedAt>d.deliveredAt || d.deliveredAt>d.deadline ||
           Date.parse(d.committedAt)<Date.parse(mandate.periodStartAt) || d.deliveredAt>=plan.tailEndExclusiveAt ||
           (unit.arm==='CANDIDATE' && (!original || !outcome || !reservation ||
@@ -291,7 +294,16 @@ export function reconcileRealizations(input:StudyClose, exactMinor:(dollars:stri
         const checkLine=(lineId:string,canonical:string,value:bigint,when:string,reverses:string|null)=>{
           if (unit.arm!=='CANDIDATE') return;
           const line=lines.get(lineId);
+          const pilot=mandate.priceLeakagePilot!, supplier=eligible.get(intervention!)?.supplierCredit;
+          const credit=line?.priceLeakageBasis?.supplierCredit;
           if (!line || line.canonicalObjectId!==canonical || line.interventionId!==intervention ||
+              (reverses===null && (Boolean(supplier)!==Boolean(credit) || (credit && credit.effectId!==d.effectId))) ||
+              line.recognitionClass!==(supplier?'REALIZED_EXPENSE_REDUCTION':'REALIZED_OPERATING_REVENUE') ||
+              line.sourceRef.owner!=='FINANCIAL_SOURCE' || line.costCategory!==null ||
+              line.priceLeakageBasis?.kind!==(reverses===null?'POSTING':'REVERSAL') ||
+              economicHash(line.priceLeakageBasis.destinationRef)!==economicHash(pilot.ledgerDestinationRef) ||
+              Date.parse(line.periodCloseAt)<Date.parse(line.accrualAt) ||
+              Date.parse(line.periodCloseAt)>=Date.parse(plan.tailEndExclusiveAt) ||
               (reverses===null ? line.accrualAt!==when :
                 (line.accrualAt<post.earnedAt || Date.parse(line.accrualAt)>=Date.parse(mandate.periodEndAt) ||
                  line.accrualAt>when || line.periodCloseAt<when)) || line.reportingEntityId!==unit.entityId || line.currency!==unit.currency ||
@@ -371,4 +383,161 @@ export function reconcileRealizations(input:StudyClose, exactMinor:(dollars:stri
       candidateCashLowerMinor:String(cashLower),v5CashUpperMinor:String(cashUpper),
       profitRequiredMinor:String(required),cashRequiredMinor:String(100n*cashUpper),
       losers,history,uncertainty:finding}};
+}
+
+// A one-year, common-equity sensitivity, not an update to the mark, the LP
+// statement or the operating book. Dates and nominal cash remain separate.
+const sale = z.object({enterpriseMinor:positive,debtMinor:money,saleCostsMinor:money}).strict();
+const exitPlan = z.object({
+  decisionId:id,entityId:id,currency:z.literal('USD'),embeddedOrigin:id,asOf:at,expiresAt:at,
+  nextCloseAt:at,tailEndExclusiveAt:at,approvedMarkRef:id,lpStatementRef:id,
+  executableBid:z.boolean(),conflictCleared:z.boolean(),sell:sale,hold:sale,
+  newCapitalMinor:money,hurdleBps:positive,
+  alternative:z.object({assetId:id,capitalMinor:positive,yearEndNetMinor:money,available:z.boolean()}).strict(),
+  interests:z.array(z.object({vehicleId:id,kind:z.enum(['FUND','CO_INVEST']),
+    shareBps:positive,capitalMinor:money,feeMinor:money}).strict()).min(1).max(128),
+}).strict();
+const deficiency = z.object({decisionId:id,entityId:id,obligationId:id,knownAt:at,
+  amountMinor:positive,route:z.enum(['NORMALIZED_DEBT','WORKING_CAPITAL'])}).strict();
+const closingBook = z.object({
+  decisionId:id,entityId:id,currency:z.literal('USD'),saleId:id,bookedAt:at,throughExclusive:at,
+  actual:sale,adjustmentId:id.nullable(),workingCapitalMinor:money,
+  entries:z.array(z.object({vehicleId:id,journalId:id,netMinor:money,openLiabilityMinor:money}).strict()).max(128),
+}).strict();
+const depositBook = z.object({
+  saleId:id,currency:z.literal('USD'),throughExclusive:at,
+  contributions:z.array(z.object({vehicleId:id,bankEntryId:id,at,amountMinor:positive}).strict()).max(128),
+  deposits:z.array(z.object({vehicleId:id,journalId:id,bankEntryId:id,at,amountMinor:positive}).strict()).max(128),
+}).strict();
+
+const proceeds=(s:z.infer<typeof sale>)=>BigInt(s.enterpriseMinor)-BigInt(s.debtMinor)-BigInt(s.saleCostsMinor);
+const bps=10_000n;
+const ceilRatio=(n:bigint,d:bigint)=>(n+d-1n)/d;
+
+// Inputs to this private projection are separate owner cuts. Matching them
+// does not attest to their authenticity or entitle a viewer to another vehicle.
+export function reviewExit(origin:{entityId:string;opportunityId:string;tailEndExclusiveAt:string;history:{delivery:Unit['delivery']}}, decision:unknown,
+    corrections:unknown, asOf:string, controller:unknown=null, treasury:unknown=null) {
+  const p=exitPlan.parse(decision), adjustment=z.array(deficiency).max(1).parse(corrections)[0];
+  const anniversary=new Date(p.asOf);
+  anniversary.setUTCFullYear(anniversary.getUTCFullYear()+1);
+  const now=proceeds(p.sell), later=proceeds(p.hold), newCapital=BigInt(p.newCapitalMinor);
+  const invested=now+newCapital, rate=bps+BigInt(p.hurdleBps);
+  const posting=origin.history.delivery?.posting;
+  const alt=p.alternative;
+  if (!at.safeParse(asOf).success || asOf<p.asOf || p.expiresAt<=p.asOf || p.expiresAt>p.nextCloseAt ||
+      p.nextCloseAt!==anniversary.toISOString() || p.tailEndExclusiveAt<=p.nextCloseAt ||
+      !posting || posting.reversal || origin.tailEndExclusiveAt>p.asOf ||
+      p.entityId!==origin.entityId || p.embeddedOrigin!==origin.opportunityId ||
+      alt.assetId===p.entityId || BigInt(alt.capitalMinor)!==invested || now<0n ||
+      !unique([p.entityId,...p.interests.map(i=>i.vehicleId)]) ||
+      p.interests.reduce((s,i)=>s+BigInt(i.shareBps),0n)!==bps ||
+      p.interests.reduce((s,i)=>s+BigInt(i.capitalMinor),0n)!==newCapital ||
+      (adjustment && (adjustment.entityId!==p.entityId || adjustment.decisionId!==p.decisionId ||
+        adjustment.knownAt>asOf || adjustment.knownAt<p.asOf || adjustment.obligationId===p.embeddedOrigin))) return null;
+  const deficiencyMinor=BigInt(adjustment?.amountMinor ?? '0');
+  const corrected=later-deficiencyMinor;
+  const fees=p.interests.reduce((s,i)=>s+BigInt(i.feeMinor),0n);
+  const net=corrected-fees;
+  if (net<0n) return null;
+  const required=ceilRatio(invested*rate,bps)+fees;
+  const holdPV=(net*bps+rate/2n)/rate-newCapital;
+  const reopen=!p.executableBid || !p.conflictCleared || asOf>=p.expiresAt;
+  const alternative=BigInt(alt.yearEndNetMinor);
+  const hurdle=invested*rate;
+  const best=alt.available && alternative>net && alternative*bps>hurdle ? 'REINVEST' :
+    net*bps===hurdle || (alt.available && alternative*bps===max(hurdle,net*bps)) ? 'TIE' :
+    net*bps>hurdle ? 'HOLD' : 'SELL';
+  const interests=[];
+  for (const interest of p.interests) {
+    const share=BigInt(interest.shareBps);
+    const sell=now*share/bps, hold=corrected*share/bps-BigInt(interest.feeMinor);
+    if (hold<0n || now*share%bps || corrected*share%bps) return null;
+    interests.push({...interest,sellMinor:String(sell),holdMinor:String(hold),
+      holdClearsHurdle:hold*bps>=(sell+BigInt(interest.capitalMinor))*rate});
+  }
+  const divergent=new Set(interests.map(i=>i.holdClearsHurdle)).size>1;
+  const comparison={decisionId:p.decisionId,asOf,originalAsOf:p.asOf,expiresAt:p.expiresAt,
+    interests,choice:reopen || divergent?'REOPEN':best,originalHoldMinor:String(later),sellMinor:String(now),
+    holdMinor:String(corrected),holdPresentMinor:String(holdPV),sellAdvantageMinor:String(now-holdPV),
+    requiredProceedsMinor:String(required),requiredEnterpriseMinor:String(required+BigInt(p.hold.debtMinor)+
+      BigInt(p.hold.saleCostsMinor)+deficiencyMinor),correction:adjustment ?? null,
+    alternativeId:alt.assetId,alternativeAvailable:alt.available,alternativeNetMinor:alt.yearEndNetMinor,
+    markReviewRef:p.approvedMarkRef,lpReviewRef:p.lpStatementRef,executionAuthorityGranted:false,
+    additionalOperatingCreditMinor:'0',recognizedProfit:null};
+  const pending={...comparison,collections:null};
+  if (!controller || !treasury || asOf<p.tailEndExclusiveAt) return pending;
+  const book=closingBook.parse(controller), bank=depositBook.parse(treasury);
+  const workingCapital=adjustment?.route==='WORKING_CAPITAL'?deficiencyMinor:0n;
+  const total=proceeds(book.actual)-workingCapital;
+  if (book.decisionId!==p.decisionId || book.entityId!==p.entityId || book.saleId!==bank.saleId ||
+      book.bookedAt!==p.nextCloseAt || book.throughExclusive!==p.tailEndExclusiveAt ||
+      bank.throughExclusive!==book.throughExclusive || book.adjustmentId!==(adjustment?.obligationId ?? null) ||
+      BigInt(book.workingCapitalMinor)!==workingCapital || total<0n ||
+      BigInt(book.actual.debtMinor)!==BigInt(p.hold.debtMinor)+deficiencyMinor-workingCapital ||
+      book.entries.length!==p.interests.length || bank.deposits.length!==p.interests.length ||
+      bank.contributions.length!==p.interests.filter(i=>i.capitalMinor!=='0').length ||
+      !unique([posting.canonicalId,...book.entries.map(e=>e.journalId)]) ||
+      !unique([...bank.contributions,...bank.deposits].map(e=>e.bankEntryId))) return pending;
+  const collections=[];
+  for (const interest of p.interests) {
+    const ledger=book.entries.find(e=>e.vehicleId===interest.vehicleId);
+    const capital=bank.contributions.find(e=>e.vehicleId===interest.vehicleId);
+    if (interest.capitalMinor!=='0' && (!capital || capital.at!==p.asOf ||
+        capital.amountMinor!==interest.capitalMinor)) return pending;
+    const cash=bank.deposits.find(e=>e.vehicleId===interest.vehicleId);
+    const allocation=total*BigInt(interest.shareBps);
+    if (!ledger || !cash || ledger.journalId!==cash.journalId || ledger.openLiabilityMinor!=='0' ||
+        cash.at<book.bookedAt || cash.at>=book.throughExclusive || allocation%bps!==0n ||
+        allocation/bps-BigInt(interest.feeMinor)!==BigInt(ledger.netMinor) || ledger.netMinor!==cash.amountMinor)
+      return pending;
+    collections.push({...interest,...cash,bookedAt:book.bookedAt,saleId:book.saleId,capital,
+      netOfNewCapitalMinor:String(BigInt(cash.amountMinor)-BigInt(interest.capitalMinor))});
+  }
+  return {...comparison,collections};
+}
+
+// Diagnostic only. The capacity campaign is independent of the economics
+// screen; its absence must never be treated as zero latency or a win.
+const serviceCut=z.object({
+  ledgerDigest:hash,reviewPolicyDigest:hash,capacityMinutes:positive,untilExclusive:at,
+  records:z.array(z.object({receiptDigest:hash,verifiedAt:at,readyAt:at.nullable(),
+    journalId:id.nullable(),reviewRef:id.nullable()}).strict()).max(2048),
+}).strict();
+export function compareFinanceService(measurement:ReturnType<typeof reconcileRealizations>['measurement'],
+    candidate:unknown,control:unknown) {
+  const c=serviceCut.safeParse(candidate), x=serviceCut.safeParse(control);
+  if (!measurement || !c.success || !x.success || c.data.capacityMinutes!==x.data.capacityMinutes ||
+      c.data.reviewPolicyDigest!==x.data.reviewPolicyDigest || c.data.untilExclusive!==x.data.untilExclusive ||
+      !unique([...c.data.records,...x.data.records].flatMap(r=>r.reviewRef?[r.reviewRef]:[]))) return null;
+  const history=measurement.history;
+  function profile(cut:z.infer<typeof serviceCut>,arm:'V5'|'CANDIDATE') {
+    const eligible=history.filter(h=>h.arm===arm && h.delivery);
+    const observed=new Map(cut.records.map(r=>[r.receiptDigest,r]));
+    if (!eligible.length || eligible.length!==cut.records.length || observed.size!==eligible.length ||
+        cut.ledgerDigest!==measurement!.uncertainty.ledgerDigest) return null;
+    const elapsed:number[]=[];
+    let reconciled=0;
+    for (const h of eligible) {
+      const r=observed.get(h.receiptDigest), d=h.delivery!, posting=d.posting;
+      if (!r || r.verifiedAt!==d.deliveredAt || r.verifiedAt>=cut.untilExclusive) return null;
+      if (!r.readyAt) {
+        if (r.journalId || r.reviewRef) return null;
+        continue;
+      }
+      if (!posting || r.journalId!==posting.canonicalId || !r.reviewRef ||
+          r.readyAt<(posting.reversal?.correctedAt ?? posting.earnedAt) || r.readyAt>=cut.untilExclusive) return null;
+      elapsed.push(Date.parse(r.readyAt)-Date.parse(r.verifiedAt));
+      reconciled++;
+    }
+    elapsed.sort((a,b)=>a-b);
+    return {eligible:eligible.length,reconciled,pending:eligible.length-reconciled,
+      p95Ms:elapsed[Math.ceil(eligible.length*0.95)-1] ?? null};
+  }
+  const trial=profile(c.data,'CANDIDATE'), baseline=profile(x.data,'V5');
+  if (!trial || !baseline) return null;
+  return {trial,baseline,capacityMinutes:c.data.capacityMinutes,
+    receipts100x:baseline.reconciled>0 && trial.reconciled>=100*baseline.reconciled,
+    latency100x:!!baseline.p95Ms && trial.p95Ms!==null && BigInt(trial.p95Ms)*100n<=BigInt(baseline.p95Ms),
+    qualification:'DIAGNOSTIC_ONLY_REQUIRES_INDEPENDENT_CAMPAIGN'};
 }

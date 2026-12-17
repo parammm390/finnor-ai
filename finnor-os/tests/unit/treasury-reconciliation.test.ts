@@ -30,7 +30,12 @@ describe('Independent supplier finance reconstruction',()=>{
               if (i===3) balance-=6;
             }
             expect(Number(point.balance)).toBe(balance-held);
+            expect(Number(point.headroom)).toBe(balance-held-100);
+            expect(Number(point.unconditionalDue)).toBe(i===2 && point.date<30?6:0);
+            const collected=scenario.event==='early'?20:scenario.event==='late'?40:Infinity;
+            expect(Number(point.contingentOutstanding)).toBe(i===3 && point.date<collected?6:0);
           }
+          expect(Number(scenario.loss)).toBe(180-delta-balance);
         }
       }
       expect(cut.alternatives[2]!.scenarios[1]!.firstBreach).toBe(30);

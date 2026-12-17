@@ -130,6 +130,21 @@ describe('S7 price-leakage pilot', () => {
     expect(result.fieldAttributionLedger.attributableNetProfitAfterCosts).toEqual({lower: '-53', upper: '-47'});
   });
 
+  it.each(['second', 'short', 'over'] as const)('withholds the book for a %s reversal of the same posting', kind => {
+    const input = fixture(), posting = input.accountingLines[0]!;
+    for (const id of kind === 'second' ? ['reversal','late-cost'] : ['reversal']) {
+      input.accountingLines.push({
+        ...posting, lineId:id, canonicalObjectId:'journal-'+id, sourceRef:ref(id),
+        amount:money(kind==='short' ? '-99.99' : kind==='over' ? '-100.01' : '-100'), accrualAt:date(11),
+        priceLeakageBasis:{kind:'REVERSAL',destinationRef,reversesLineId:posting.lineId},
+      });
+    }
+    input.executionOutcomes[0]!.status = 'REVERSED';
+    const result = reconcileFieldTestAttribution(input);
+    expect(result.priceLeakage?.financeRecognized).toBe(false);
+    expect(result.fieldAttributionLedger.attributableNetProfitAfterCosts).toBeNull();
+  });
+
   it('nets signed operating costs on a refused offer without a change', () => {
     const input = fixture();
     input.accountingLines.find((line) => line.lineId === 'effort')!.interventionId = 'refused';

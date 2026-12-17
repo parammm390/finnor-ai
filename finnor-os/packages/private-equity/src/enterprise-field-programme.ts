@@ -10,7 +10,7 @@ import { parseFieldTestIntendedAction, parseFieldTestMandate } from '../../epist
 import { programmeRoles, programmePlan, programmeEndorsements, programmeSources, programmeIntent, programmeFundingClaims, closeKey,
   validProgramme, bankClose, financeClose, armTreasuryClose, sourceRef, comparisonClose, controlTrace, controlPoint, controlTraceAtClosedCut, controlTraceKey, exactUsdMinor, evaluateCash, economicHeadroom, compareRealized, fail,
   type ProgrammeRole } from '../../epistemic-runtime/src/field-programme';
-import { fieldAllocationClose, fieldCloseKey, fieldDestinationClose, fieldEnrollmentClaim, fieldUnitClaim,
+import { fieldAllocationClose, fieldCloseKey, fieldDestinationClose, fieldEnrollmentClaim, fieldUnitClaim, fieldMoney, fieldId,
   checkFieldCosts, checkFieldOutcomes, type AssessedFieldEvidence } from '../../epistemic-runtime/src/field-programme-evidence';
 import {
   assignmentRoster, ceilingEvidence, completeAssignment, checkEconomicCeiling, studyBasis, studySlot, economicsSources,
@@ -27,6 +27,12 @@ export const fieldProgrammeRegistration = z.object({mandateRecordId:z.string().m
 export const fieldProgrammeRead = z.object({registrationId:z.string().min(1).max(4096),
   assessmentId:z.string().min(1).max(4096).optional(),sources:programmeSources.optional()}).strict();
 const same = (a:unknown,b:unknown)=>economicHash(a)===economicHash(b);
+// S6 receipts and PostgreSQL commits can share a millisecond but not a cut.
+function signedMicros(at:string) {
+  const digits = /\.(\d+)(?:Z|[+-]\d\d:\d\d)$/.exec(at)?.[1] ?? '';
+  if (digits.length>6 || !Number.isFinite(Date.parse(at))) return fail('FIELD_PROGRAMME_SOURCE_TIME_INVALID');
+  return BigInt(Date.parse(at))*1000n + BigInt(digits.padEnd(6,'0').slice(3));
+}
 const unavailable=():never=>{throw new LedgerFault(404,'ECONOMIC_CONTEXT_UNAVAILABLE');};
 async function assertCurrentOwner(ctx:PeMutationContext) {
   if(ctx.auth.role!=='owner'||economicActor(ctx)!==ctx.auth.userId)return unavailable();
@@ -122,9 +128,10 @@ async function resolveProtocol(ctx:PeMutationContext, record:RecordValue, plan:z
     const reserve = source(cut, funding.reservationRef, 'TREASURY_SOURCE', scope.issuers);
     const endorsed = checks[programmeRoles.indexOf('TREASURY_SOURCE')]!;
     if (!approval || !reserve || !same(approval.claim, expected.approval) || !same(reserve.claim, expected.reservation) ||
-        Date.parse(approval.knowledgeAt) < Math.max(Date.parse(record.knowledgeAt), Date.parse(funding.source.asOf)) ||
-        Date.parse(approval.knowledgeAt) > Date.parse(reserve.knowledgeAt) ||
-        Date.parse(reserve.knowledgeAt) > Date.parse(endorsed.knowledgeAt)) {
+        signedMicros(approval.knowledgeAt) < signedMicros(record.knowledgeAt) ||
+        signedMicros(approval.knowledgeAt) < signedMicros(funding.source.asOf) ||
+        signedMicros(approval.knowledgeAt) > signedMicros(reserve.knowledgeAt) ||
+        signedMicros(reserve.knowledgeAt) > signedMicros(endorsed.knowledgeAt)) {
       return fail('FIELD_PROGRAMME_TREASURY_FUNDING_UNVERIFIED');
     }
     protectedFunding = approval.field && reserve.field;
@@ -181,12 +188,17 @@ export async function registerFieldProgramme(ctx:PeMutationContext, v:z.infer<ty
   return {...saved.record,semanticReplay:saved.semanticReplay};
 }
 export async function readFieldProgramme(ctx:PeMutationContext,v:z.infer<typeof fieldProgrammeRead>) {
+  return (await resolveFieldProgramme(ctx,v)).gate;
+}
+async function resolveFieldProgramme(ctx:PeMutationContext,v:z.infer<typeof fieldProgrammeRead>,
+    volume?:{unitId:string;ref:EconomicRef}) {
   await assertCurrentOwner(ctx);
   const trial=await readStoredEconomicRecord(ctx,v.registrationId);
   if(trial.kind!=='BENCHMARK_REGISTRATION'||!trial.estimandId||trial.payload.schema!=='finnor.field-programme-registration.v1')return unavailable();
   const mand=await readStoredEconomicRecord(ctx,trial.estimandId), plan=programmePlan.parse(trial.payload.plan);
   await checkFieldWorkAccess(ctx, plan);
   const {m,scope,field,protectedFunding,study}=await resolveProtocol(ctx,mand,plan,programmeEndorsements.parse(trial.payload.endorsements));
+  let physical:ReturnType<typeof source>=null;
   const reasons=new Set<string>();
   const comparisonReasons = new Set<string>();
   const economicReasons = new Set<string>();
@@ -234,6 +246,14 @@ export async function readFieldProgramme(ctx:PeMutationContext,v:z.infer<typeof 
     comparisonReasons.add('POSITIVE_MATCHED_EQUIPPED_STACK_COMPARISON_MISSING');
   } else {
     const outputs = v.sources;
+    if (volume && field && volume.ref.owner==='DESTINATION_SOURCE' &&
+        volume.ref.id===purchaseVolumeKey(trial.ref,assessment.ref,volume.unitId) &&
+        plan.field?.cases.some(c=>c.canonicalUnitId===volume.unitId)) {
+      const volumeCut=await resolveEconomicSourceCut(ctx,[volume.ref],undefined,scope);
+      physical=source(volumeCut,volume.ref,'DESTINATION_SOURCE',scope.issuers);
+      if (physical && (!physical.field || signedMicros(physical.knowledgeAt)<signedMicros(plan.tailEndExclusiveAt) ||
+          signedMicros(physical.knowledgeAt)<signedMicros(assessment.knowledgeAt))) physical=null;
+    }
     if (outputs.bank.id !== closeKey(trial.ref, assessment.ref, 'bank') ||
         outputs.finance.id !== closeKey(trial.ref, assessment.ref, 'finance')) {
       fail('FIELD_PROGRAMME_CLOSE_SLOT_CONFLICT');
@@ -290,18 +310,32 @@ export async function readFieldProgramme(ctx:PeMutationContext,v:z.infer<typeof 
           reasons.add('FIELD_OUTCOME_CLOSE_PREDATES_FINAL_OBSERVATION');
         }
         for (const issue of checkFieldOutcomes(m, enrolled, assessed, landed, reserved)) reasons.add(issue);
+        if (plan.funding && reserved.reservations.some(r =>
+            r.reservedAt < plan.funding!.validFromAt || r.consumedAt >= plan.funding!.validUntilAt))
+          reasons.add('FIELD_RESERVATION_OUTSIDE_TREASURY_BACKING');
         const postings = new Map((assessed.supplierPostings ?? []).map(posting => [posting.workId, posting]));
+        if (postings.size !== (assessed.supplierPostings?.length ?? 0)) reasons.add('FIELD_CURRENT_SUPPLIER_POSTING_UNPROVEN');
         const unitByWork = new Map(enrolled.cases.map(entry=>[entry.workId,entry.canonicalUnitId]));
         const supplierWorks = new Set(m.priceLeakagePilot!.eligibleLines.flatMap(row => row.supplierCredit ? [row.supplierCredit.workId] : []));
         for (const row of landed.cases) {
           if (!row.performed || !supplierWorks.has(row.workId)) continue;
           const posted = postings.get(row.workId);
+          postings.delete(row.workId);
           try {
             if (!posted) {
               reasons.add('FIELD_CURRENT_SUPPLIER_POSTING_UNPROVEN');
               continue;
             }
             const current = await readProtectedFieldSupplierPosting(ctx, posted);
+            const book = assessed.realizedLines?.find(line => line.interventionId===row.interventionId &&
+              line.priceLeakageBasis?.kind==='POSTING');
+            const credit = book?.priceLeakageBasis?.supplierCredit;
+            if (!credit || credit.receiptDigest!==current.settlementReceiptDigest || credit.effectId!==current.effectId ||
+                book?.canonicalObjectId!==current.journalLineId || book?.accrualAt!==current.accrualAt ||
+                book?.periodCloseAt!==current.periodCloseAt || !same(book?.sourceRef,current.financeSourceRef) ||
+                !same(credit.claimBindingRef,current.claimBindingRef) ||
+                current.entityId!==m.reportingEntityId || current.currency!==m.currency)
+              reasons.add('FIELD_CURRENT_SUPPLIER_POSTING_UNPROVEN');
             const originalUnit=unitByWork.get(row.workId);
             if (originalUnit) supplierProofs.set(originalUnit,current);
             const financeUnit=posted.workId===row.workId && current.originalWorkId===posted.workId &&
@@ -313,6 +347,7 @@ export async function readFieldProgramme(ctx:PeMutationContext,v:z.infer<typeof 
             reasons.add('FIELD_CURRENT_SUPPLIER_POSTING_UNPROVEN');
           }
         }
+        if (postings.size) reasons.add('FIELD_CURRENT_SUPPLIER_POSTING_UNPROVEN');
         const costs = checkFieldCosts(enrolled, readFinance.fieldCosts, assessed, readFinance.events,
           m.periodStartAt, m.periodEndAt, plan.tailEndExclusiveAt, exactUsdMinor);
         for (const issue of costs.issues) reasons.add(issue);
@@ -461,7 +496,7 @@ export async function readFieldProgramme(ctx:PeMutationContext,v:z.infer<typeof 
     ceiling:certified, measurement:accepted, releaseAuthorityGranted:false,
     qualification:'ECONOMICS_ONLY_REQUIRES_INDEPENDENT_CAPACITY_AND_LATENCY_CAMPAIGN',
   };
-  return {schema:'finnor.field-programme-gate.v1',realizedEconomics,status:success?'PASSED_SINGLE_PERIMETER_SCREEN':'OPEN',
+  const gate = {schema:'finnor.field-programme-gate.v1',realizedEconomics,status:success?'PASSED_SINGLE_PERIMETER_SCREEN':'OPEN',
     scope:'ONE_PROSPECTIVELY_REGISTERED_USD_SITE',siteId:plan.siteId,currency:m.currency,
     sourceClass:field?'FIELD_ENDORSEMENTS':'NON_FIELD_SHADOW',registrationRef:trial.ref,mandateRef:mand.ref,
     treasury: plan.funding && protectedFunding ? {
@@ -478,6 +513,47 @@ export async function readFieldProgramme(ctx:PeMutationContext,v:z.infer<typeof 
     fieldEvidence:success?fieldEvidence:null, fieldMeasurement:measured,
     strongestControlUpperMinor:success?comparison!.strongestUpperMinor:null,lifecycleCash:success?cash:null,
     executionAuthorityGranted:false,aggregateCreditGranted:false,releaseAuthorityGranted:false};
+  return {gate,plan,mandate:m,physical,evidence:assessment?.payload.assessmentEvidence as AssessedFieldEvidence|undefined};
+}
+
+// Private drill-down only. A unit price, a credit and a lower invoice are
+// evidence about one origin, not additional entries in the attribution book.
+const purchase = z.object({
+  unitId:fieldId, contractId:fieldId, category:fieldId, termsRevision:fieldId,
+  switchOn:z.string().date(), exclusions:fieldId, projectedUnits:fieldMoney,
+  priorUnitMinor:fieldMoney, contractedUnitMinor:fieldMoney,
+}).strict();
+const purchaseVolumeKey=(registration:EconomicRef,assessment:EconomicRef,unitId:string)=>
+  'purchase-volume:'+economicHash([registration,assessment,unitId]);
+const quantity=z.object({
+  workId:fieldId,effectId:fieldId,entityId:fieldId,contractId:fieldId,unitId:fieldId,termsDigest:fieldId,
+  from:z.string().date(),untilExclusive:z.string().date(),receivedUnits:fieldMoney,excludedUnits:fieldMoney,
+}).strict();
+export async function readPurchasingTrace(ctx:PeMutationContext,v:z.infer<typeof fieldProgrammeRead>,
+    terms:unknown,volumeRef:EconomicRef) {
+  const basis=purchase.parse(terms);
+  const {gate,plan,mandate,physical,evidence}=await resolveFieldProgramme(ctx,v,{unitId:basis.unitId,ref:volumeRef});
+  const parsed=quantity.safeParse(physical?.claim);
+  if (!parsed.success) return null;
+  const q=parsed.data, matched=BigInt(q.receivedUnits)-BigInt(q.excludedUnits);
+  const row=gate.realizedEconomics.measurement?.history.find(h=>h.arm==='CANDIDATE' && h.unitId===basis.unitId);
+  const origin=plan.field?.cases.find(c=>c.canonicalUnitId===basis.unitId);
+  const contract=mandate.priceLeakagePilot?.eligibleLines.find(c=>c.invoiceLineId===basis.unitId)?.supplierCredit;
+  const post=row?.delivery?.posting;
+  const book=evidence?.realizedLines?.find(line=>line.lineId===post?.lineId);
+  const delta=BigInt(basis.priorUnitMinor)-BigInt(basis.contractedUnitMinor);
+  if (!row || !post || !origin || !contract || !book || !gate.fieldMeasurement ||
+      origin.opportunityDigest!==economicHash(basis) || contract.contractId!==basis.contractId ||
+      basis.switchOn>contract.servicePeriodStart || row.workId!==contract.workId ||
+      q.entityId!==mandate.reportingEntityId || q.workId!==row.workId || q.effectId!==row.delivery?.effectId ||
+      q.contractId!==contract.contractId || q.unitId!==row.unitId || q.termsDigest!==origin.opportunityDigest ||
+      q.from!==contract.servicePeriodStart || q.untilExclusive!==contract.servicePeriodEndExclusive ||
+      matched<=0n || delta<=0n || matched*delta!==BigInt(post.amountMinor)) return null;
+  return {entityId:mandate.reportingEntityId,currency:mandate.currency,opportunityId:origin.opportunityId,
+    terms:basis,projectedMinor:String(delta*BigInt(basis.projectedUnits)),
+    volumeRef,receivedUnits:q.receivedUnits,excludedUnits:q.excludedUnits,matchedUnits:String(matched),grossMinor:post.amountMinor,
+    bookCloseAt:book.periodCloseAt,financeRef:gate.fieldMeasurement.financeRef,bankRef:gate.fieldMeasurement.bankRef,
+    tailEndExclusiveAt:plan.tailEndExclusiveAt,history:row,additionalAttributionMinor:'0',executionAuthorityGranted:false};
 }
 
 const matchedBooks = z.object({

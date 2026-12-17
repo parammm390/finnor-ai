@@ -9,16 +9,17 @@ import {
 } from '../../packages/epistemic-runtime/src/field-programme-evidence';
 import {
   ceilingDigests, ceilingEvidence, studyBasis, studySlot, realizationCustody, realizedLedger,
-  checkEconomicCeiling, completeAssignment, assignmentRoster,
+  checkEconomicCeiling, completeAssignment, assignmentRoster, reviewExit, compareFinanceService,
 } from '../../packages/epistemic-runtime/src/realized-economics';
 import type { EconomicRef } from '../../packages/shared-types/src/economic-attribution';
 import type { FieldTestMandate } from '../../packages/shared-types/src/field-test-attribution';
-import { fieldProgrammeRead, readFieldProgramme } from '../../packages/private-equity/src/enterprise-field-programme';
+import { fieldProgrammeRead, readFieldProgramme, readPurchasingTrace } from '../../packages/private-equity/src/enterprise-field-programme';
 import type { PeMutationContext } from '../../packages/private-equity/src/types';
 
-const { findRecord, history, signedSources } = vi.hoisted(() => ({
-  findRecord: vi.fn(), history: vi.fn(), signedSources: vi.fn(),
+const { findRecord, history, signedSources, supplier } = vi.hoisted(() => ({
+  findRecord: vi.fn(), history: vi.fn(), signedSources: vi.fn(), supplier:vi.fn(),
 }));
+vi.mock('../../packages/private-equity/src/enterprise-supplier-credit-posting',()=>({readProtectedFieldSupplierPosting:supplier}));
 vi.mock('../../packages/db', () => ({
   withTenantTransaction: async (_tenant: string, _options: unknown, query: Function) =>
     query({}, { query: async () => ({ rowCount: 1 }) }),
@@ -42,7 +43,9 @@ const digest = (label: string) => economicHash({ fixture: label });
 const ref = (owner: string, recordId: string): EconomicRef => ({ owner, id: recordId, version: 'fixture', contentDigest: digest(recordId) });
 
 /** Exercise application routing after an authenticated owner read. Both money and transport here are test data. */
-function scenario() {
+const terms={unitId:'unit-a',contractId:'supply',category:'cartons',termsRevision:'signed-17',
+  switchOn:'2024-01-01',exclusions:'rush orders',projectedUnits:'1000000',priorUnitMinor:'1000',contractedUnitMinor:'400'};
+function scenario(buying=false) {
   vi.clearAllMocks();
   const roles = [...programmeRoles, 'CONTROL_SOURCE', 'ALLOCATION_SOURCE', 'DESTINATION_SOURCE'];
   const issuers = new Map(roles.map((owner, i) => [owner, id(i + 10)]));
@@ -98,6 +101,12 @@ function scenario() {
     validFromAt:from,validUntilAt:untilExclusive,fundedExposureMinor:'10',
     source:{accountId:'account',revision:'17',asOf:registeredAt,unrestrictedMinor:'150',heldMinor:'36',dueNowMinor:'3'},
   };
+  if (buying) {
+    cases[0]!.opportunityDigest=economicHash(terms);
+    mandate.priceLeakagePilot!.eligibleLines[0]!.supplierCredit={workId:cases[0]!.workId,contractId:'supply',
+      servicePeriodStart:'2024-01-01',servicePeriodEndExclusive:'2024-01-02'};
+    plan.grossDeploymentLimitMinor='50000000';
+  }
   const treasury = programmeFundingClaims(ctx.auth.tenantId,mandate,mandateRef,plan);
   put(plan.funding.treasuryApprovalRef,treasury.approval);
   put(plan.funding.reservationRef,treasury.reservation);
@@ -256,11 +265,11 @@ it.each(['account','revision','hold','due','dates','amount','issuer','other mand
 
 // Fabricated owner records, including the positive branch, for contract tests
 // only. The signed S7 runner independently checks the disposable authority.
-function matched(change?:(ledger:ReturnType<typeof realizedLedger.parse>)=>void, refund=false) {
-  const seed=scenario();
+function matched(change?:(ledger:ReturnType<typeof realizedLedger.parse>)=>void, refund=false, buying=false) {
+  const seed=scenario(buying);
   const {ctx,input,comparison,reconciliation,evidence,sources,plan,mandate,registrationRef,assessmentRef,
     put,mandateRef,registeredAt,from,untilExclusive,knowledgeAt,effectAt,scopeRef}=seed;
-  const candidate='10000000000000000', v5='100000000000000';
+  const candidate=buying?'480000000':'10000000000000000', v5='100000000000000';
   const ceiling=ceilingEvidence.parse({
     schema:'finnor.economic-ceiling.v1',basisDigest:digest('placeholder'),coverage:'COMPLETE',
     interactionScopeDigest:digest('interactions'),allLegalCombinationsCovered:true,droppedConstraints:['integrality'],
@@ -337,6 +346,41 @@ function matched(change?:(ledger:ReturnType<typeof realizedLedger.parse>)=>void,
     c.primary.checkpoints.splice(-1,0,{...balance,eventId:'refund',at:refundAt,
       movement:{kind:'OPERATING',actualMinor:'-'+candidate,bankEntryId:'refund-proof'}});
   }
+  const receiptDigest='sha256:'+digest('signed'), workId=plan.field!.cases[0]!.workId;
+  const volumeRef=ref('DESTINATION_SOURCE','purchase-volume:'+economicHash([registrationRef,assessmentRef,'unit-a']));
+  const volume={workId,effectId:id(81),entityId:'test-entity',contractId:'supply',unitId:'unit-a',
+    termsDigest:economicHash(terms),from:'2024-01-01',untilExclusive:'2024-01-02',receivedUnits:'850000',excludedUnits:'50000'};
+  if (buying) {
+    put(volumeRef,volume,knowledgeAt);
+    const target=ledger.units[0]!, d=target.delivery!;
+    evidence.outcomes[0]!.providerKey=destination.cases[0]!.performed!.effectId=
+      allocation.reservations[0]!.effectId=d.effectId=id(81);
+    destination.cases[0]!.outcomeDigest=target.receiptDigest=economicHash(evidence.outcomes[0]);
+    evidence.supplierPostings=[{id:'signed-credit',workId,effectId:d.effectId,receiptDigest}];
+    supplier.mockResolvedValue({originalWorkId:workId,mandateRef,interventionId:'treated',effectId:d.effectId,
+      reservationId:'reserve',settlementReceiptDigest:receiptDigest,sourceVersionId:'version',decisionDigest:'decision',
+      entityId:'test-entity',currency:'USD',journalLineId:'entry',accrualAt:effectAt,periodCloseAt:mandate.periodEndAt,
+      financeSourceRef:finance,claimBindingRef:finance,grossCreditMinor:candidate,currentDestination:{
+        attemptId:'attempt',historicalVoteId:'vote',packetRevision:'packet',materialEventId:'event',readbackDigest:'proof'}});
+    d.evidenceDigest=economicHash(['version','decision',receiptDigest,'event','proof']);
+    d.historicalVoteDigest=economicHash(['vote','packet']);
+    const charges=[['IMPLEMENTATION','30000000'],['HARM','20000000'],['OPPORTUNITY','10000000']] as const;
+    for (const [i,[kind,amountMinor]] of charges.entries()) {
+      const incurredAt=instant(start+10+i), paid=kind!=='OPPORTUNITY';
+      target.costs.push({kind,canonicalId:kind,amountMinor,incurredAt,paymentId:paid?kind:null,
+        displacedUnitId:paid?null:'displaced-order'});
+      c.ledger.fieldCosts!.entries.push({canonicalId:kind,caseId:'treated',phase:'OPERATING',incurredAt,
+        chargeMinor:amountMinor,recognizedLineId:null,payableAtTailMinor:'0',displacedUnitId:paid?undefined:'displaced-order',
+        payments:paid?[{eventId:kind,amountMinor}]:[]});
+      if (!paid) continue;
+      c.ledger.events.splice(i+1,0,{...c.ledger.events[0]!,id:kind,at:incurredAt,amountMinor:'-'+amountMinor,
+        capitalDeployedMinor:amountMinor});
+      c.primary.checkpoints.splice(i+1,0,{...c.primary.checkpoints[i]!,eventId:kind,at:incurredAt,
+        movement:{kind:'OPERATING',actualMinor:'-'+amountMinor,bankEntryId:'bank-'+kind}});
+    }
+    c.primary.checkpoints[1]!.unrestrictedMinor='450000100';
+    for(const b of c.primary.checkpoints.slice(2)) b.unrestrictedMinor='430000100';
+  }
   change?.(ledger);
   const ledgerDigest=economicHash(ledger), custody=realizationCustody(ledger.units);
   put(field.destination,{...destination,realizationCustodyDigest:custody},knowledgeAt);
@@ -348,6 +392,11 @@ function matched(change?:(ledger:ReturnType<typeof realizedLedger.parse>)=>void,
     recognitionClass:'REALIZED_OPERATING_REVENUE',amount:{lower:dollars,upper:dollars},costCategory:null,sourceRef:finance,
     controllerSignoffRef:finance,supersedesLineId:null,
     priceLeakageBasis:{kind:'POSTING',destinationRef:mandate.priceLeakagePilot!.ledgerDestinationRef,reversesLineId:null}}];
+  if (buying) {
+    const line=evidence.realizedLines[0]!;
+    line.recognitionClass='REALIZED_EXPENSE_REDUCTION';
+    line.priceLeakageBasis!.supplierCredit={effectId:id(81),receiptDigest,claimBindingRef:finance};
+  }
   if (refund) {
     reconciliation.fieldAttributionLedger.attributableNetProfitAfterCosts.lower='0';
     evidence.realizedLines.push({...evidence.realizedLines[0]!,lineId:'reverse',canonicalObjectId:'negative',
@@ -367,9 +416,119 @@ function matched(change?:(ledger:ReturnType<typeof realizedLedger.parse>)=>void,
       sameTechniquesAvailable:true,inheritedGatesPassed:true,allocationAndDestinationReceiptsDigest:custody},knowledgeAt),
     evaluator:put(evaluatorRef,finding,knowledgeAt),
   };
-  const read=()=>readFieldProgramme(ctx,fieldProgrammeRead.parse({...input,sources:{...input.sources,economics,comparison}}));
-  return {...seed,read,economics,roster,ceiling,finding,ledger,x,n};
+  const query=()=>fieldProgrammeRead.parse({...input,sources:{...input.sources,economics,comparison}});
+  const read=()=>readFieldProgramme(ctx,query());
+  return {...seed,read,query,economics,roster,ceiling,finding,ledger,x,n,volumeRef,volume};
 }
+
+it('traces a $6m proposal to one credit, book, service loss, displaced order and separate cash',async()=>{
+  const f=matched(undefined,false,true);
+  const trace=()=>readPurchasingTrace(f.ctx,f.query(),terms,f.volumeRef);
+  expect((await f.read()).realizedEconomics.status).toBe('BELOW_THRESHOLD');
+  expect(await trace()).toMatchObject({projectedMinor:'600000000',matchedUnits:'800000',grossMinor:'480000000',
+    bookCloseAt:instant(end),additionalAttributionMinor:'0',history:{recognizedMinor:'480000000',netMinor:'420000000',
+      cashMinor:'430000000',collectedAt:f.effectAt,liabilityMinor:'0'}});
+  expect(await readPurchasingTrace(f.ctx,f.query(),{...terms,termsRevision:'amended'},f.volumeRef)).toBeNull();
+  f.sources.delete(f.volumeRef.id);
+  expect(await trace()).toBeNull();
+  for(const delta of [{effectId:id(82)},{entityId:'fund'},{excludedUnits:'0'},{untilExclusive:'2024-01-03'}]) {
+    f.put(f.volumeRef,{...f.volume,...delta},f.knowledgeAt);
+    expect(await trace()).toBeNull();
+  }
+  f.put(f.volumeRef,f.volume,f.registeredAt);
+  expect(await trace()).toBeNull();
+  f.put(f.volumeRef,f.volume,f.knowledgeAt);
+  f.evidence.supplierPostings.push({...f.evidence.supplierPostings[0]!});
+  expect(await trace()).toBeNull();
+  f.evidence.supplierPostings.pop();
+  f.evidence.realizedLines![0]!.canonicalObjectId='second-invoice';
+  expect(await trace()).toBeNull();
+});
+
+const decision={
+  decisionId:'ic',entityId:'test-entity',currency:'USD',embeddedOrigin:'opportunity',
+  asOf:instant(end+day),expiresAt:instant(end+4*day),nextCloseAt:instant(end+366*day),
+  tailEndExclusiveAt:instant(end+370*day),approvedMarkRef:'approved',lpStatementRef:'published',
+  executableBid:true,conflictCleared:true,newCapitalMinor:'1200000000',hurdleBps:'1500',
+  sell:{enterpriseMinor:'30000000000',debtMinor:'8000000000',saleCostsMinor:'500000000'},
+  hold:{enterpriseMinor:'31500000000',debtMinor:'5400000000',saleCostsMinor:'600000000'},
+  interests:[{vehicleId:'fund',kind:'FUND',shareBps:'10000',capitalMinor:'1200000000',feeMinor:'0'}],
+  alternative:{assetId:'different-company',capitalMinor:'22700000000',yearEndNetMinor:'26000000000',available:true},
+};
+const correction={decisionId:'ic',entityId:'test-entity',obligationId:'payables',amountMinor:'600000000',
+  knownAt:instant(end+2*day),route:'WORKING_CAPITAL'};
+async function purchased() {
+  const f=matched(undefined,false,true);
+  return (await readPurchasingTrace(f.ctx,f.query(),terms,f.volumeRef))!;
+}
+it('preserves the single-owner decision cut and challenges capital, bid and the AP correction once',async()=>{
+  const trace=await purchased();
+  const compare=(plan=decision)=>reviewExit(trace,plan,[],decision.asOf);
+  expect(compare()).toMatchObject({choice:'SELL',sellMinor:'21500000000',holdMinor:'25500000000',
+    holdPresentMinor:'20973913043',requiredProceedsMinor:'26105000000',requiredEnterpriseMinor:'32105000000',
+    collections:null,recognizedProfit:null});
+  expect(compare({...decision,hold:{...decision.hold,enterpriseMinor:'32200000000'}})?.choice).toBe('HOLD');
+  expect(compare({...decision,alternative:{...decision.alternative,yearEndNetMinor:'27000000000'}})?.choice).toBe('REINVEST');
+  expect(compare({...decision,executableBid:false})?.choice).toBe('REOPEN');
+  expect(compare({...decision,conflictCleared:false})?.choice).toBe('REOPEN');
+  expect(compare({...decision,alternative:{...decision.alternative,assetId:'test-entity'}})).toBeNull();
+  expect(reviewExit(trace,decision,[correction],decision.asOf)).toBeNull();
+  for(const route of ['WORKING_CAPITAL','NORMALIZED_DEBT']) {
+    expect(reviewExit(trace,decision,[{...correction,route}],correction.knownAt)).toMatchObject({
+      holdMinor:'24900000000',holdPresentMinor:'20452173913',requiredEnterpriseMinor:'32705000000',
+      markReviewRef:'approved',lpReviewRef:'published',additionalOperatingCreditMinor:'0'});
+  }
+  expect(()=>reviewExit(trace,decision,[correction,correction],correction.knownAt)).toThrow();
+});
+
+it('reconciles a later sale to separate owner books, contributions and bank deposits without rescoring the choice',async()=>{
+  const trace=await purchased(), throughExclusive=decision.tailEndExclusiveAt;
+  const plan={...decision,interests:[{...decision.interests[0],shareBps:'7500',feeMinor:'100000000'},
+    {vehicleId:'side',kind:'CO_INVEST',shareBps:'2500',capitalMinor:'0',feeMinor:'0'}]};
+  const book={saleId:'close',decisionId:'ic',entityId:'test-entity',currency:'USD',bookedAt:decision.nextCloseAt,
+    throughExclusive,actual:{...decision.hold,enterpriseMinor:'33600000000'},adjustmentId:'payables',
+    workingCapitalMinor:'600000000',entries:[
+      {vehicleId:'side',journalId:'side-book',netMinor:'6750000000',openLiabilityMinor:'0'},
+      {vehicleId:'fund',journalId:'fund-book',netMinor:'20150000000',openLiabilityMinor:'0'}]};
+  const bank={saleId:'close',currency:'USD',throughExclusive,
+    contributions:[{vehicleId:'fund',at:decision.asOf,bankEntryId:'out',amountMinor:'1200000000'}],deposits:[
+      {vehicleId:'fund',journalId:'fund-book',bankEntryId:'in',at:instant(end+367*day),amountMinor:'20150000000'},
+      {vehicleId:'side',journalId:'side-book',bankEntryId:'other',at:instant(end+369*day),amountMinor:'6750000000'}]};
+  const read=()=>reviewExit(trace,plan,[correction],throughExclusive,book,bank);
+  expect(reviewExit(trace,plan,[correction],correction.knownAt)?.choice).toBe('REOPEN');
+  expect(read()).toMatchObject({choice:'REOPEN',holdMinor:'24900000000',collections:[
+    {vehicleId:'fund',netOfNewCapitalMinor:'18950000000'},{vehicleId:'side',netOfNewCapitalMinor:'6750000000'}]});
+  for (const mismatch of [
+    {...book,entityId:'fund'}, {...book,actual:{...book.actual,debtMinor:'6000000000'}},
+    {...book,entries:book.entries.map(e=>({...e,openLiabilityMinor:'1'}))},
+    {...book,entries:book.entries.map(e=>({...e,journalId:'entry'}))},
+  ]) expect(reviewExit(trace,plan,[correction],throughExclusive,mismatch,bank)?.collections).toBeNull();
+  for(const mismatch of [
+    {...bank,contributions:[]},{...bank,deposits:bank.deposits.slice(1)},
+    {...bank,deposits:bank.deposits.map(d=>({...d,vehicleId:'fund'}))},
+    {...bank,deposits:bank.deposits.map(d=>({...d,at:throughExclusive}))},
+    {...bank,deposits:bank.deposits.map(d=>({...d,bankEntryId:'in'}))},
+  ]) expect(reviewExit(trace,plan,[correction],throughExclusive,book,mismatch)?.collections).toBeNull();
+});
+
+it('keeps the fixed finance denominator and the unready tail separate from economics',async()=>{
+  const f=matched(), m=(await f.read()).realizedEconomics.measurement!;
+  const service=(unit:number,lag:number)=>{
+    const row=f.ledger.units[unit]!;
+    return {ledgerDigest:f.finding.ledgerDigest,reviewPolicyDigest:digest('obligations'),capacityMinutes:'60',
+      untilExclusive:f.untilExclusive,records:[{receiptDigest:row.receiptDigest,verifiedAt:f.effectAt,
+        readyAt:instant(Date.parse(f.effectAt)+lag),journalId:row.delivery!.posting!.canonicalId,reviewRef:'review-'+unit}]};
+  };
+  const c=service(0,10),x=service(2,1000);
+  expect(compareFinanceService(m,c,x)).toMatchObject({trial:{eligible:1,reconciled:1,p95Ms:10},
+    baseline:{eligible:1,reconciled:1,p95Ms:1000},receipts100x:false,latency100x:true});
+  expect(compareFinanceService(m,service(0,11),x)?.latency100x).toBe(false);
+  for(const bad of [null,{...x,records:[]},{...x,records:x.records.concat(x.records)},
+    {...x,capacityMinutes:'61'},{...x,reviewPolicyDigest:digest('less review')}])
+    expect(compareFinanceService(m,c,bad)).toBeNull();
+  const late={...c,records:[{...c.records[0],readyAt:null,reviewRef:null,journalId:null}]};
+  expect(compareFinanceService(m,late,x)).toMatchObject({trial:{eligible:1,pending:1,p95Ms:null},latency100x:false});
+});
 
 it('retains the V5 screen but refuses to score incomplete or unqualified arms',async()=>{
   const base=scenario();
@@ -413,6 +572,30 @@ it.each(['other entity','copy','same amount','unearned','missing cash','tail rev
       }
     });
     expect((await fixture.read()).realizedEconomics).toMatchObject({status:'UNSCORED',measurement:null});
+  });
+
+it('rejects a Treasury approval signed one microsecond after the earmark',async()=>{
+  const {plan,ctx,input,sources,registeredAt}=scenario();
+  sources.get(plan.funding!.treasuryApprovalRef.id)!.at=registeredAt.replace('.000Z','.000001Z');
+  await expect(readFieldProgramme(ctx,input)).rejects.toThrow('FIELD_PROGRAMME_TREASURY_FUNDING_UNVERIFIED');
+});
+
+it.each(['forecast','exit','destination','book date','late book','foreign issuer','budget'] as const)(
+  'holds the matched read on contradictory %s evidence',async kind=>{
+    const fixture=matched(({units})=>{
+      if (kind==='budget') units[0]!.delivery!.budgetRemainingMinor='11';
+    });
+    const line=fixture.evidence.realizedLines![0]!;
+    switch (kind) {
+      case 'forecast': line.recognitionClass='PROJECTED_MARGIN'; break;
+      case 'exit': line.recognitionClass='REALIZED_EXIT_EFFECT'; break;
+      case 'destination': line.priceLeakageBasis!.destinationRef=ref('FINANCIAL_SOURCE','different'); break;
+      case 'book date': line.periodCloseAt=instant(start); break;
+      case 'late book': line.periodCloseAt=instant(tail); break;
+      case 'foreign issuer': line.sourceRef=ref('CONTROL_SOURCE','book'); break;
+    }
+    const result=await fixture.read();
+    expect(result.realizedEconomics.measurement).toBeNull();
   });
 
 it('uses independent ownership, capacities and roster, keeping missing interactions or coverage unknown',async()=>{
