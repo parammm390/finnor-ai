@@ -968,6 +968,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     "xlsx-crash-before-marker", "xlsx-expired-capacity-at-marker",
     "rebate-execute", "rebate-completion-interrupted", "rebate-business-evidence", "rebate-readback-before-wait", "rebate-opens-window", "rebate-removes-sourcing-tab", "rebate-zero-actions", "rebate-amend", "rebate-crash-present", "rebate-crash-unknown", "rebate-wrong-credit", "rebate-other-entity",
     ...(process.env.FINNOR_V5_SUPPLIER_JOURNEY === "1" ? ["rebate-v5-ordinary", "rebate-v5-adverse", "rebate-v5-adverse-100","rebate-v5-custody","rebate-v5-successor","rebate-v5-successor-100",...Object.keys(correlatedCases).map(id=>"rebate-v5-"+id)] : []),
+    "rebate-v5-recusal",
     ...(process.env.FINNOR_STANDING_SETTLEMENT_ARM ? offeredCases.cases.map(row => `rebate-standing-${row.id}`) : []),
     "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named",
   ])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
@@ -979,7 +980,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const acknowledgements: Array<{at:string;delivered:boolean}> = [];
     const fullHandoff = afterAcceptance || format === "rebate-v5-successor" || format === "rebate-v5-successor-100";
     const custodyDemotion = format === "rebate-v5-custody" || fullHandoff;
-    const joined = correlated ? (afterAcceptance100 ? "successor-100" : afterAcceptance ? "successor" : "ordinary")
+    const recusalFixture = format === "rebate-v5-recusal";
+    const joined = recusalFixture ? "ordinary" : correlated ? (afterAcceptance100 ? "successor-100" : afterAcceptance ? "successor" : "ordinary")
       : journeyMode(format === "rebate-v5-custody" ? "rebate-v5-adverse" : format);
     const standingCase = correlated ?? offeredCases.cases.find(row => joined ? row.id === (joined === "ordinary" ? "healthy" : "acknowledgement-lost")
       : format === `rebate-standing-${row.id}`);
@@ -2298,6 +2300,52 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             }
           })() : await approve(effect.semantic_hash);
           expect(approval).toMatchObject({ status: "success", output: { authorized: true, queued: true } });
+          if (recusalFixture) {
+            expect(certified).toBeDefined();
+            const { basis, reservationRef } = certified!;
+            const { recordIcCaseRecusal } = await import("../../packages/private-equity/src/ic-repository");
+            const { bindEligibilityTestCapacity, reserveReviewedRebateCapacity, readReviewedPortfolio } =
+              await import("../../packages/private-equity/src/allocation-store");
+            const auth = { tenantId, userId: employeeId, employeeId, role: "owner" as const };
+            const snapshot = async () => (await admin.query(`SELECT r.status,r.revision,r.envelopes,
+              (SELECT count(*)::int FROM finnor_os.s5_consumptions u WHERE u.tenant_id=r.tenant_id
+                AND u.reservation_id=r.reservation_id) AS consumptions
+              FROM finnor_os.s5_reservations r WHERE r.tenant_id=$1 AND r.reservation_id=$2`,
+            [tenantId,reservationRef.id])).rows[0];
+            const before = await snapshot();
+            expect(before).toMatchObject({ status: "RESERVED", consumptions: 0 });
+            const recusal = { icCaseId: basis.icCaseId, employeeId: actorId };
+            const replay = () => reserveReviewedRebateCapacity({ auth }, basis);
+            const lock = await getPool().connect();
+            let pending: Promise<unknown>;
+            try {
+              await lock.query("BEGIN");
+              await lock.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`s5-portfolio:${tenantId}`]);
+              const pid = (await lock.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+              pending = replay().catch(error => error);
+              await expect.poll(async () => (await admin.query(
+                "SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))", [pid],
+              )).rows[0].n).toBe(1);
+              await recordIcCaseRecusal({ auth }, { ...recusal, recused: true });
+            } finally {
+              await lock.query("ROLLBACK");
+              lock.release();
+            }
+            const stale = { code: "IC_PACKET_REVISION_CONFLICT" };
+            expect(await pending!).toMatchObject(stale);
+            await expect(readReviewedPortfolio({ auth }, basis)).rejects.toMatchObject(stale);
+            await expect(replay()).rejects.toMatchObject(stale);
+            await expect(bindEligibilityTestCapacity({ auth }, {
+              reservationRef, workId, effectRef: { owner: "S6", id: effect.id, version: "finnor.business-effect.v1", contentDigest: effect.semantic_hash },
+              decisionDigest: effect.effect.delta.values.decisionDigest,
+            })).rejects.toMatchObject(stale);
+            expect(await snapshot()).toEqual(before);
+            expect(providerCalls).toEqual([]);
+            await recordIcCaseRecusal({ auth }, { ...recusal, recused: false });
+            await expect(replay()).rejects.toMatchObject(stale);
+            expect(await snapshot()).toEqual(before);
+            return;
+          }
           if (standingCase && stagedWorkRead && standingDeadline) {
             const step = String(approval.output.workflowStepId);
             const interrupt = async () => {
