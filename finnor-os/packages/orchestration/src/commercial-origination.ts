@@ -146,7 +146,7 @@ export function screenFinancing(input: Financing) {
 const ref = z.string().trim().min(1).max(256);
 const tick = z.int().positive();
 const minutes = z.int().min(0).max(1440);
-const mandate = z.object({
+export const mandate = z.object({
   tenantId: ref, principalId: ref, workId: ref, workInputId: ref, decisionId: ref, rightsRevision: z.int().positive(),
   evidenceWorkId: ref, entityId: ref, currency: z.string().regex(/^[A-Z]{3}$/),
   constraintsRef: ref, expires: tick, originalDeadline: tick, optionDeadline: tick,

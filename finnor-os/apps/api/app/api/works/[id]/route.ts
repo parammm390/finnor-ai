@@ -1,4 +1,6 @@
 import { readWorkFinancialEvidence } from "@finnor/private-equity/src/document-financial-review";
+import { coverageForWork } from "@finnor/private-equity/src/capital-formation/commercial-records";
+import { artifactErrorResponse, boundedJson } from "../../../../lib/artifacts";
 import { FinancialSemanticsSchema } from "@finnor/shared-types";
 import { readStandingSettlement } from "../../../../../../packages/db/standing-settlement";
 import { reconcileWorkStatus, withTenant, workAggregate } from "@finnor/db";
@@ -39,8 +41,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       const gate = await readWorkResponseVersion(ctx, id, "commercial-review");
       const missing = () => Response.json({ error: "Review unavailable" }, { status: 404, headers: privateHeaders });
       if (searchParams.size !== 1) return missing();
-      const { readCommercialReview } = await import("../../../../../../packages/orchestration/src/commercial-review");
-      const review = await readCommercialReview(ctx, id, req.signal);
+      const { readSignedCommercialReview } = await import("../../../../../../packages/orchestration/src/commercial-financing-review");
+      const review = await readSignedCommercialReview(ctx, id, req.signal);
       if (!review) return missing();
       await assertCurrentWorkResponse(ctx, gate, "commercial-review");
       req.signal.throwIfAborted();
@@ -60,7 +62,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       if (!basis.success || Date.parse(basis.data.periodStart) > Date.parse(basis.data.periodEnd)) return invalid();
       const deadline = started + 20_000;
       const evidence = await readWorkFinancialEvidence({ auth: ctx }, id,
-        { metric, basis: basis.data, deadline }, undefined, req.signal);
+        { metric, basis: basis.data, deadline }, coverageForWork(ctx), req.signal);
       await assertCurrentWorkResponse(ctx, gate, "financial-evidence");
       req.signal.throwIfAborted();
       if (Date.now() >= evidence.expires) return Response.json({ error: "Review expired" }, { status: 408, headers: privateHeaders });
@@ -112,6 +114,29 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       return Response.json({ error: "Work not found" }, { status: 404, headers: { "cache-control": "private, no-store" } });
     const response = errorResponse(err);
     response.headers.set("cache-control", privateHeaders["cache-control"]);
+    return response;
+  }
+}
+
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
+  const headers = { "cache-control": "private, no-store" };
+  const unavailable = () => Response.json({ error: "Financing record unavailable" }, { status: 404, headers });
+  try {
+    const { id } = await params;
+    const ctx = await requireContext(req);
+    if (!ctx.deliverySession || new URL(req.url).search) return unavailable();
+    const gate = await readWorkResponseVersion(ctx, id, "commercial-review");
+    const body = await boundedJson(req, 65536);
+    const { recordCommercialFinancing } = await import("../../../../../../packages/orchestration/src/commercial-financing-review");
+    const receipt = await recordCommercialFinancing(ctx, id, body, req.signal);
+    if (!receipt) return unavailable();
+    await assertCurrentWorkResponse(ctx, gate, "commercial-review");
+    req.signal.throwIfAborted();
+    return Response.json(receipt, { headers });
+  } catch (error) {
+    if (error instanceof PeDomainError && error.code === "PE_ENTITY_NOT_FOUND") return unavailable();
+    const response = artifactErrorResponse(error);
+    response.headers.set("cache-control", headers["cache-control"]);
     return response;
   }
 }
