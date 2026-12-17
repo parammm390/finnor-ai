@@ -171,6 +171,38 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     expect((await http.read("threads/" + result.body.threadId, "other")).status).toBe(404);
   });
 
+  it("blocks committee preparation without spending retries when the planning route is not configured", async () => {
+    const priorRoute = process.env.LLM_PROVIDER_PLANNING_TEXT;
+    process.env.LLM_PROVIDER_PLANNING_TEXT = "unconfigured-committee-planner";
+    try {
+      const auth = { tenantId, userId: actorId, employeeId: actorId, role: "owner" } as const;
+      const companyId = randomUUID();
+      await admin.query("INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind) VALUES($1,$2,$3,'Financing revision target','other')", [companyId, tenantId, companyId]);
+      const dealId = String((await createDeal({ auth }, { name: "Financing revision fixture", targetOrganizationId: companyId,
+        dealLeadEmployeeId: actorId, signedLoiAt: new Date(), targetClosingAt: new Date(Date.now() + 86_400_000) })).row.id);
+      const selected = { entityType: "pe_deal", entityId: dealId };
+      const result = await submit("For this deal, prepare an updated committee decision draft reflecting a financing amendment that changes proposed debt to USD 85 million. Do not approve or commit the financing.", undefined, "actor", {
+        version: 1, capturedAt: new Date().toISOString(), source: "text", selectedEntities: [selected], businessRoot: selected,
+        excludedEntities: [], filters: [], surface: { id: "home", spatialState: "canvas", route: "/centropy" },
+      });
+      expect(result.status, JSON.stringify(result.body)).toBe(202);
+      const { workId, objective: { objectiveLoopId } } = result.body;
+      const runtime = new FinnorOrchestrator();
+      expect(await runtime.runObjectiveIteration({ tenantId, workId, objectiveLoopId })).toBe("blocked");
+      expect(await runtime.runObjectiveIteration({ tenantId, workId, objectiveLoopId })).toBe("blocked");
+      const { rows: [loop] } = await admin.query(
+        "SELECT l.state,l.reason,l.planner_failure_count,w.status FROM finnor_os.work_objective_loops l JOIN finnor_os.works w ON w.id=l.work_id WHERE l.id=$1",
+        [objectiveLoopId],
+      );
+      expect(loop).toMatchObject({ state: "blocked", status: "blocked", reason: expect.stringContaining("no configured model is available for this route"), planner_failure_count: 0 });
+      const { rows: attempts } = await admin.query("SELECT status,failure FROM finnor_os.work_planner_attempts WHERE work_id=$1", [workId]);
+      expect(attempts).toMatchObject([{ status: "failed", failure: { name: "LLMProviderSelectionError" } }]);
+    } finally {
+      if (priorRoute === undefined) delete process.env.LLM_PROVIDER_PLANNING_TEXT;
+      else process.env.LLM_PROVIDER_PLANNING_TEXT = priorRoute;
+    }
+  });
+
   it("exposes exact registered reads and human decisions without claiming runtime access", async () => {
     for (const instruction of ["What all do you handle?", "Hey what are your capabilities!", "Hey list all your capabilities!", "Show me all your capabilities", "Show me everything you can do"]) {
       const result = await submit(instruction);

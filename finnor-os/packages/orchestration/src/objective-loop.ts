@@ -106,7 +106,7 @@ import { resolvePrivateEquityDealReference } from "@finnor/private-equity/src/op
 import { CITED_ENTRY_MODEL, citedEntryModelIdentity } from "@finnor/private-equity/src/cited-entry-underwriting";
 import { canExerciseAuthority, employeeAuthoritySnapshot, evaluateAuthority } from "@finnor/authority";
 import { listAvailableIdentityAccess } from "@finnor/security";
-import { LLMProviderContextCapacityError } from "@finnor/tools/llm";
+import { LLMProviderContextCapacityError, LLMProviderSelectionError } from "@finnor/tools/llm";
 import { LLMContextBudgetError } from "@finnor/tools/model-context";
 import { ConversationContextCapacityError } from "./conversation-prompt";
 import { resolveProviderForPurpose, type LLMChannel, type LLMProvider } from "./llm";
@@ -3661,6 +3661,10 @@ export class ObjectiveLoopRuntime {
         await finishPlannerAttempt(params.tenantId, attempt.id, failure.timeout ? "timed_out" : "failed", this.compatibilityPlanner?.providerName ?? "canonical_candidate_planner", undefined, failure);
         if (error instanceof LLMProviderContextCapacityError || error instanceof ConversationContextCapacityError || error instanceof LLMContextBudgetError) {
           const reason = "Planning stopped because no available model can use the required context. Try a shorter request in a new Investigation, or ask your workspace admin to check the model configuration.";
+          return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked", reason, progressMade: false, failure })).outcome;
+        }
+        if (error instanceof LLMProviderSelectionError) {
+          const reason = "Planning stopped because no configured model is available for this route. Ask your workspace admin to check the planning model configuration.";
           return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked", reason, progressMade: false, failure })).outcome;
         }
         if (error instanceof InvalidPlannerOutputError) {
