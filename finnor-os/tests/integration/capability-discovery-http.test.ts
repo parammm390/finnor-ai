@@ -4,6 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
+import { resolveProvider, isProviderConfigured } from "@finnor/tools";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { closePool, configureTenantVertical, receiveWork, recordWorkInputRoute, recordWorkResponse, transitionWork, WorkControlAuthorizationError } from "@finnor/db";
 import { observeOriginalWork } from "../../packages/orchestration/src/project-z/z0-convergence/original-work-observation";
@@ -376,18 +377,36 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
   it("queues a read-only waiver watch independently of a private bank draft without ready workers, fencing late delivery", async () => {
     const activeContext = await watchContext();
     const dealId = activeContext.businessRoot.entityId;
+    const configured = isProviderConfigured("sonnet"), original = resolveProvider("sonnet");
+    registerProvider("sonnet", () => resolveProvider(`discovery-${runId}`));
     await heartbeat.markDraining();
     try {
       const privateEdit = await submit(edits[1][0], undefined, "actor", activeContext);
       expect(privateEdit.body).toMatchObject({ conversationOnly: true, answer: { spokenSummary: edits[1][1] } });
       expect(JSON.stringify(modelInputs.at(-1))).not.toContain(dealId);
       const input = { instruction: " \tWatch the waiver until  Thursday  .\tDraft the bank update now. Don’t send. \t",
-        channel: "text", idempotencyKey: randomUUID(), activeContext };
+        channel: "text", idempotencyKey: randomUUID(), activeContext, modelSelection: "sonnet" };
       const result = await http.request("actions", input);
       expect(result.status, JSON.stringify(result.body)).toBe(201);
       expect(result.body.answer.spokenSummary).toBe("The waiver is pending. We will update the bank once it is verified.");
       expect(result.body.watch).toMatchObject({ status: "queued", objectiveLoopId: expect.any(String) });
       const watchId = result.body.watch.objectiveLoopId;
+      const transport = process.env.FINNOR_LLM_TRANSPORT, calls = modelInputs.length;
+      try {
+        process.env.FINNOR_LLM_TRANSPORT = "bedrock-mantle";
+        const retry = await http.request("actions", input);
+        expect(retry.status).toBe(201);
+        expect(retry.body).toMatchObject({ instructionId:result.body.instructionId, threadId:result.body.threadId,
+          watch:{objectiveLoopId:watchId}, answer:{spokenSummary:result.body.answer.spokenSummary} });
+        expect((await http.request("actions", {...input, instruction:input.instruction.replace("bank","lender")})).status).toBe(409);
+        expect((await http.request("actions", {...input, idempotencyKey:randomUUID()})).status).toBe(422);
+        expect(modelInputs.length).toBe(calls);
+        expect((await admin.query("SELECT count(*)::int n FROM finnor_os.employee_conversation_messages WHERE thread_id=$1",
+          [result.body.threadId])).rows[0].n).toBe(3);
+      } finally {
+        if (transport === undefined) delete process.env.FINNOR_LLM_TRANSPORT;
+        else process.env.FINNOR_LLM_TRANSPORT = transport;
+      }
       const loop = (await admin.query("SELECT objective,max_actions,deadline_at FROM finnor_os.work_objective_loops WHERE id=$1", [watchId])).rows[0];
       expect(loop).toMatchObject({ objective: "Watch the waiver until  Thursday  . Do not send.", max_actions: 0 });
       const accepted = (await admin.query("SELECT created_at FROM finnor_os.employee_conversation_messages WHERE thread_id=$1 AND role='user'",
@@ -516,6 +535,7 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
       expect(unscoped.body.watch).toEqual({ status: "not_started" });
       expect(await history(unscoped.body.threadId)).toMatchObject({ watch: { status: "not_started" }, workId: null });
     } finally {
+      registerProvider("sonnet", () => original, () => configured);
       heartbeat = startHeartbeat(1_000, stop.signal);
     }
   });

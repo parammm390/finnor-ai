@@ -3293,6 +3293,34 @@ export interface LoadedEmployeeConversationThread {
   messages: EmployeeConversationMessage[];
 }
 
+/** Look up one private submission without creating a thread or truncating long histories. */
+export async function readPrivateSubmission(params: {
+  tenantId: string; ownerEmployeeId: string; threadId?: string | null; key: string;
+}) {
+  requireEmployeeOwner(params.ownerEmployeeId);
+  const threads = schema.employeeConversationThreads, messages = schema.employeeConversationMessages;
+  return withTenant(params.tenantId, async db => {
+    const [user] = await db.select({ row: messages }).from(threads).innerJoin(messages,
+      eq(messages.threadId, threads.id)).where(and(
+      eq(threads.tenantId, params.tenantId), eq(threads.ownerEmployeeId, params.ownerEmployeeId),
+      params.threadId ? eq(threads.id, params.threadId) : eq(threads.originTransportKey, `private-turn:${params.key}`),
+      eq(messages.tenantId, params.tenantId), eq(messages.ownerEmployeeId, params.ownerEmployeeId),
+      eq(messages.role, "user"), eq(messages.idempotencyKey, `user:${params.key}`),
+    )).limit(1);
+    if (!user?.row.instructionId || user.row.workId) return null;
+    const { threadId, instructionId } = user.row;
+    const replies = await db.select().from(messages).where(and(
+      eq(messages.tenantId, params.tenantId), eq(messages.ownerEmployeeId, params.ownerEmployeeId),
+      eq(messages.threadId, threadId), eq(messages.instructionId, instructionId),
+      eq(messages.role, "assistant"), isNull(messages.workId),
+      inArray(messages.idempotencyKey, [`assistant:${instructionId}`, `watch:${instructionId}`]),
+    ));
+    const reply = replies.find(row => row.idempotencyKey === `assistant:${instructionId}`);
+    return { threadId, user: conversationMessage(user.row), reply: reply && conversationMessage(reply),
+      hasWatch: replies.some(row => row.idempotencyKey === `watch:${instructionId}`) };
+  }, params.ownerEmployeeId);
+}
+
 export async function loadEmployeeConversationThread(params: {
   tenantId: string;
   ownerEmployeeId: string;

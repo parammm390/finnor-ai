@@ -6,13 +6,13 @@ import { getOrchestrator } from "../../../lib/orchestrator";
 import { enforceBatchBackpressure } from "../../../lib/backpressure";
 import { requireInteractiveWorkerReady } from "../../../lib/worker-readiness";
 import { aiCapacityUnavailable, modelSelectionUnavailable, productionAiCapacityDisabled, unavailableModelResponse } from "../../../lib/ai-capacity";
-import { appendEmployeeConversationMessage, createEmployeeConversationThread, loadEmployeeConversationThread, assertCurrentEmployeeWorkOwner, receiveWork, attachValidatedWorkInputContext, recordWorkInputRoute, recordWorkResponse, readWorkInputResponse, transitionWork, workAggregate, withTenant, workEvents, domainActions, businessEffects, WorkQueryInProgressError, WorkControlAuthorizationError } from "@finnor/db";
+import { appendEmployeeConversationMessage, createEmployeeConversationThread, readPrivateSubmission, assertCurrentEmployeeWorkOwner, receiveWork, attachValidatedWorkInputContext, recordWorkInputRoute, recordWorkResponse, readWorkInputResponse, transitionWork, workAggregate, withTenant, workEvents, domainActions, businessEffects, WorkQueryInProgressError, WorkControlAuthorizationError } from "@finnor/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { EconomicReadReplySchema, type EmployeeConversationContext } from "@finnor/shared-types";
 import { acceptedInstructionRoute, classifyConversationTurn, classifyInstructionRoute, deterministicQueryHash, resolveInstructionRoute, interactionAwareOperationalDecision, interpretOperationalQuery, OperatingInteractionContextError, resolveOperatingInteractionContext } from "@finnor/orchestration";
 import { linkEmployeeConversationTurnToWork, persistEmployeeAssistantTurn, prepareEmployeeConversationTurn, previewEmployeeConversationTurn } from "@finnor/orchestration";
 import { LLMConversationResponder, resolveCanonicalHumanPrincipal, startWorkObjective } from "@finnor/orchestration";
-import { isPrivateWatch, privateWatchText, readPrivateWatches } from "../../../lib/private-watch";
+import { privateWatchText, readPrivateWatches } from "../../../lib/private-watch";
 import { isUnboundedWatch, privateWatchDeadline } from "../../../lib/private-watch-deadline";
 import { workspaceHelp, dealQuestion } from "@finnor/shared-types/src/workspace-questions";
 import { exactIntegerArithmeticAnswer, isSuppliedEdit } from "../../../../../packages/orchestration/src/conversation-intent";
@@ -149,30 +149,36 @@ const privateDraftAndWatch = /^\s*(watch\s+.+?)[.!;]\s*(draft\s+.+?)[.!;]\s*(?:d
 async function submitPrivateTurn(body: SubmitInstruction, ctx: Awaited<ReturnType<typeof requireContext>>, instructionId: string, signal: AbortSignal,
   { needsModel, combined, exactAnswer }: { needsModel?: boolean; combined?: { draft: string; watch: string } | null; exactAnswer?: string }) {
   await enforceRouteRateLimit(`intake:${ctx.tenantId}`, Number(process.env.RATE_LIMIT_INTAKE_PER_MINUTE ?? 20));
-  if (needsModel && modelSelectionUnavailable(body.modelSelection)) return unavailableModelResponse();
-  if (needsModel && productionAiCapacityDisabled()) {
-    return Response.json({ error: aiCapacityUnavailable.error, ...aiCapacityUnavailable.detail }, { status: aiCapacityUnavailable.status });
-  }
   const ownerEmployeeId = await resolveCanonicalHumanPrincipal(ctx);
   const key = body.idempotencyKey ?? instructionId;
-  const threadId = body.threadId ?? (await createEmployeeConversationThread({
+  const denied = !needsModel ? null : modelSelectionUnavailable(body.modelSelection) ? unavailableModelResponse()
+    : productionAiCapacityDisabled() ? Response.json({ error: aiCapacityUnavailable.error, ...aiCapacityUnavailable.detail },
+      { status: aiCapacityUnavailable.status }) : null;
+  const lookup = () => readPrivateSubmission({ tenantId: ctx.tenantId, ownerEmployeeId, threadId: body.threadId, key });
+  // A fresh rejected request must leave no orphan thread. On the normal path
+  // the unique user-message insert already detects duplicates.
+  const existing = denied ? await lookup() : null;
+  if (denied && !existing) return denied;
+  const threadId = existing?.threadId ?? body.threadId ?? (await createEmployeeConversationThread({
     tenantId: ctx.tenantId, ownerEmployeeId, originTransportKey: `private-turn:${key}`,
   })).id;
   const turn = { tenantId: ctx.tenantId, ownerEmployeeId, threadId, channel: body.channel };
   const watchBinding = combined && createHash("sha256").update(JSON.stringify([
     body.activeContext?.businessRoot, body.activeContext?.timeContext?.timezone,
   ])).digest("hex");
-  const user = await appendEmployeeConversationMessage({
+  const user = existing ? { message: existing.user, duplicate: true } : await appendEmployeeConversationMessage({
     ...(watchBinding ? { resolutionSnapshot: { watchBinding } } : {}),
     ...turn, role: "user", originalText: body.instruction, instructionId,
     idempotencyKey: `user:${key}`, transportSessionId: body.sessionId,
   });
-  if (user.message.originalText !== body.instruction || user.message.workId) {
+  if (user.message.originalText !== body.instruction || user.message.workId || user.message.channel !== body.channel
+      || (combined && user.message.resolutionSnapshot?.watchBinding !== watchBinding)) {
     return Response.json({ error: "This submission key is already in use." }, { status: 409 });
   }
   const acceptedId = user.message.instructionId ?? instructionId;
-  const history = user.duplicate ? await loadEmployeeConversationThread({ ...turn, messageLimit: 200 }) : null;
-  const previous = history?.messages.find(message => message.role === "assistant" && message.instructionId === acceptedId && !isPrivateWatch(message));
+  const history = existing ?? (user.duplicate ? await lookup() : null);
+  const previous = history?.reply;
+  if (denied && !previous) return denied;
   let answer;
   try {
     if (previous) {
@@ -193,7 +199,7 @@ async function submitPrivateTurn(body: SubmitInstruction, ctx: Awaited<ReturnTyp
     return Response.json({ error: "The text model is unavailable. Retry this private turn.",
       code: "private_rewrite_unavailable", instructionId: acceptedId, threadId }, { status: 503 });
   }
-  const assistant = await appendEmployeeConversationMessage({
+  const assistant = previous ? { message: previous, duplicate: true } : await appendEmployeeConversationMessage({
     ...turn, role: "assistant", originalText: answer.spokenSummary, instructionId: acceptedId,
     idempotencyKey: `assistant:${acceptedId}`, transportProvenance: { kind: "assistant_response", canonical: true },
   });
@@ -203,14 +209,12 @@ async function submitPrivateTurn(body: SubmitInstruction, ctx: Awaited<ReturnTyp
   };
   if (combined) {
     const deadlineAt = privateWatchDeadline(combined.watch, body.activeContext?.timeContext?.timezone, new Date(user.message.createdAt));
-    const sameScope = !user.duplicate || user.message.resolutionSnapshot?.watchBinding === watchBinding;
     const inTime = deadlineAt
       ? deadlineAt.getTime() > (assistant.duplicate ? Date.now() : Date.parse(assistant.message.createdAt))
       : isUnboundedWatch(combined.watch);
     const current = async () => (await readPrivateWatches(ctx.tenantId, ownerEmployeeId, [acceptedId])).get(acceptedId);
     let watch = await current();
-    if (!watch && sameScope && inTime
-        && !history?.messages.some(message => message.instructionId === acceptedId && isPrivateWatch(message))) {
+    if (!watch && !denied && inTime && !history?.hasWatch) {
       try {
         const activeContext = await resolveOperatingInteractionContext({ tenantId: ctx.tenantId, context: body.activeContext, channel: body.channel });
         if (activeContext?.businessRoot) {
@@ -225,7 +229,7 @@ async function submitPrivateTurn(body: SubmitInstruction, ctx: Awaited<ReturnTyp
       watch = await current();
     }
     const status = watch?.status ?? "not_started";
-    await appendEmployeeConversationMessage({
+    if (!history?.hasWatch && !denied) await appendEmployeeConversationMessage({
       ...turn, role: "assistant", originalText: privateWatchText(status), instructionId: acceptedId,
       idempotencyKey: `watch:${acceptedId}`, resolutionSnapshot: { kind: "private_watch" },
     });
