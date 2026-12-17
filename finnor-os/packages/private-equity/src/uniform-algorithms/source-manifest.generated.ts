@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "aa2d9b02e66cd30a3fcd8ba4c5454c3e219a5ff60b22443e94bb602260dcd963"
+      "sha256": "749003d6a17efda08f81289e141014ee33fd0e85fb503397cead35b45a2d0894"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -2416,7 +2416,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/ic-repository.ts",
-      "sha256": "0b8816ae97992eba6218de7d1b7b4ccd95765f0583fd3311d11c7041cd253445"
+      "sha256": "e5e8173b1a79e3f2039b785b2f1176133c30b8b1e88c19776c7d436a0da6fc4c"
     },
     {
       "path": "finnor-os/packages/private-equity/src/ic-telemetry.ts",
@@ -6527,5 +6527,5 @@ export default {
       "sha256": "467aa6e3175bfa8b44d4f397194ecb844e76ce3a10bf362fc2f8e7bc656d0413"
     }
   ],
-  "sourceDigest": "85d4661890bc010bdaa17aca1c24d0d38b045c8367587360e9b19bbe55e3b5a1"
+  "sourceDigest": "c3f7693a43e6691829d0b6be356dcdf37f739256468141d5ecac023e15842a68"
 } as const;

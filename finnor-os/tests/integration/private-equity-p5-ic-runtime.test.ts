@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closePool, configureTenantVertical } from "@finnor/db";
+import { FinnorOrchestrator } from "@finnor/orchestration";
 import {
   activateIcCondition,
   activateInvestmentCase,
@@ -42,8 +43,10 @@ import {
 } from "@finnor/private-equity";
 import { migrate } from "../../packages/db/migrate";
 import { executeAttentionQueueQuery } from "@finnor/read-models";
+import { runWorkflowStep } from "../../apps/worker/src/handlers/run-workflow-step";
+import { reviewedEffectHash } from "../reviewed-effect";
 import { recordIcCaseRecusal, requireCurrentFinalizedIcPacketTx } from "../../packages/private-equity/src/ic-repository";
-import { peTransaction } from "../../packages/private-equity/src/repository";
+import { attachWorkToDealGraph, peTransaction } from "../../packages/private-equity/src/repository";
 
 const SUPER_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
 const APP_URL = SUPER_URL.replace(/\/\/[^@]+@/, "//finnor_app:finnor_app@");
@@ -493,7 +496,7 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     }
   }, 120_000);
 
-  type CrashTable = "pe_ic_cases" | "pe_ic_questions" | "pe_ic_recommendations" | "pe_ic_votes"
+  type CrashTable = "pe_ic_cases" | "work_entity_links" | "pe_ic_questions" | "pe_ic_recommendations" | "pe_ic_votes"
     | "pe_ic_conditions" | "decision_receipts" | "pe_decisions";
 
   async function installCrashTrigger(input: {
@@ -675,6 +678,67 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     await admin?.end();
     process.env.DATABASE_URL = SUPER_URL;
   });
+
+  it.each(["fresh", "refused result", "legacy partial case"])("dispatches an authorized IC case opening: %s", async (scenario) => {
+    const deal = idOf((await createDeal(ctxA, {
+      targetOrganizationId: targetA, name: "Governed opening", dealLeadEmployeeId: ownerA,
+      signedLoiAt: new Date(Date.now() - 86_400_000), targetClosingAt: new Date(Date.now() + 30 * 86_400_000),
+    })).row);
+    const investment = idOf((await createInvestmentCase(ctxA, { dealId: deal, title: "Governed opening" })).row);
+    await activateInvestmentCase(ctxA, { investmentCaseId: investment, expectedVersion: 1 });
+    const openingWork = randomUUID();
+    await admin.query(`INSERT INTO finnor_os.works(id,tenant_id,status,initial_channel,initial_instruction,created_by,idempotency_key)
+      VALUES($1::uuid,$2,'received','console','Open an IC case',$3,$1::uuid::text)`, [openingWork, tenantA, ownerA]);
+    await attachWorkToDealGraph(ctxA, { dealId: deal, workId: openingWork, entities: [{ entityType: "pe_deal", entityId: deal }] });
+    const opening = randomUUID();
+    const orchestrator = new FinnorOrchestrator();
+    const { action, result } = await orchestrator.draftKnownAction("open_ic_case", {
+      dealId: deal, investmentCaseId: investment, committeeConfigVersionId: configId, icCaseId: opening,
+    }, tenantA, { actionId: opening, initiatedBy: ownerA, workId: openingWork });
+    expect(result).toMatchObject({ status: "success" });
+    expect(await orchestrator.decide(action.id, tenantA, "approve", ownerA, {
+      role: "owner", expectedEffectHash: await reviewedEffectHash(tenantA, action.id),
+    })).toMatchObject({ status: "success", output: { queued: true } });
+    const readOpening = async () => (await admin.query(`SELECT
+      (SELECT status FROM finnor_os.domain_actions WHERE tenant_id=$1 AND id=$2) AS status,
+      (SELECT deal_id FROM finnor_os.pe_ic_cases WHERE tenant_id=$1 AND id=$2) AS deal,
+      (SELECT idempotency_key FROM finnor_os.pe_ic_cases WHERE tenant_id=$1 AND id=$2) AS "idempotencyKey",
+      ARRAY(SELECT relationship FROM finnor_os.work_entity_links WHERE tenant_id=$1 AND entity_id=$2
+        AND entity_type='pe_ic_case' AND work_id=$3 ORDER BY relationship) AS links`, [tenantA, opening, openingWork])).rows[0];
+    if (scenario === "legacy partial case") {
+      await createIcCase(ctxA, {
+        id: opening, dealId: deal, investmentCaseId: investment, committeeConfigVersionId: configId,
+        workId: openingWork, idempotencyKey: opening,
+      });
+      expect(await readOpening()).toEqual({ status: "executing", deal, idempotencyKey: opening, links: ["about"] });
+    }
+    const { rows: [step] } = await admin.query(
+      "SELECT id FROM finnor_os.workflow_steps WHERE tenant_id=$1 AND domain_action_id=$2", [tenantA, action.id]);
+    const cleanup = scenario === "refused result" ? await installCrashTrigger({
+      table: "work_entity_links", event: "INSERT",
+      predicates: [{ path: ["entity_id"], value: opening }, { path: ["relationship"], value: "result" }],
+      label: "refused_ic_result_link",
+    }) : undefined;
+    try {
+      await runWorkflowStep({ tenantId: tenantA, workflowStepId: step!.id });
+    } finally {
+      await cleanup?.();
+    }
+    expect(await readOpening()).toEqual(scenario === "refused result" ? { status: "failed", deal: null, idempotencyKey: null, links: [] }
+      : { status: "completed", deal, idempotencyKey: opening, links: ["about", "result"] });
+    if (scenario === "refused result") {
+      const { rows: [receipt] } = await admin.query(
+        "SELECT failure FROM finnor_os.decision_receipts WHERE tenant_id=$1 AND workflow_step_id=$2", [tenantA, step!.id]);
+      expect(receipt?.failure).toMatchObject({
+        message: expect.stringMatching(/insert into "finnor_os"\."work_entity_links"[\s\S]+,pe_ic_case,[^,]+,result,/),
+      });
+    }
+    if (scenario === "fresh") {
+      await expect(attachWorkToDealGraph(ctxA, {
+        dealId: wrongDealId, workId: openingWork, entities: [{ entityType: "pe_ic_case", entityId: opening, relationship: "target" }],
+      })).rejects.toMatchObject({ code: "PE_WORK_CROSS_DEAL" });
+    }
+  }, 120_000);
 
   it("keeps the exact underwriting basis of a finalized IC case", async () => {
     const fixture = await buildRaceFixture({ stage: "CONDITIONS_PENDING" });
