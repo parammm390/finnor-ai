@@ -115,6 +115,7 @@ interface SubmittedDraft {
   threadId: string
   instructionId: string
   capturedAt: string
+  timezone: string
   text: string
   channel: "text" | "voice"
   selection: string
@@ -593,7 +594,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin, sent }: {
       setPending({ instructionId, threadId: currentThreadId, text: instruction, failed: false })
       startTrace(instructionId, true)
       const contextRoot = canvasRoot
-      const submission = retry ? { ...retry, submitted } : { submitted, threadId: currentThreadId, instructionId, origin, capturedAt: new Date().toISOString(), text: instruction, channel, selection: target, model: selectedModel }
+      const submission = retry ? { ...retry, submitted } : { submitted, threadId: currentThreadId, instructionId, origin, capturedAt: new Date().toISOString(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, text: instruction, channel, selection: target, model: selectedModel }
       sent.current.set(draftKey, submission)
       const response = await centropyPost<SubmissionResponse>("actions", {
         instruction, instructionId, idempotencyKey: instructionId, threadId: currentThreadId, channel,
@@ -601,6 +602,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin, sent }: {
         activeContext: {
           version: 1, capturedAt: submission.capturedAt, source: channel,
           ...selection,
+          timeContext: { timezone: submission.timezone },
           // Preserve an explicit empty selection for unscoped questions so the
           // validated context can be frozen on the Work input before planning.
           // The configured upstream currently accepts the legacy surface enum.

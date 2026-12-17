@@ -215,6 +215,7 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     try {
       const activeContext = {
         version: 1, capturedAt: new Date().toISOString(), source: "text", businessRoot: { entityType: "pe_deal", entityId: dealId },
+        timeContext: { timezone: "Asia/Kolkata" },
         selectedEntities: [], excludedEntities: [], filters: [], surface: { id: "home", spatialState: "canvas", route: "/centropy" },
       };
       const input = { instruction: "Watch the waiver until Thursday. Draft the bank update now. Don’t send.",
@@ -224,8 +225,13 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
       expect(result.body.answer.spokenSummary).toBe("The waiver is pending. We will update the bank once it is verified.");
       expect(result.body.watch).toMatchObject({ status: "queued", objectiveLoopId: expect.any(String) });
       const watchId = result.body.watch.objectiveLoopId;
-      const loop = (await admin.query("SELECT objective,max_actions FROM finnor_os.work_objective_loops WHERE id=$1", [watchId])).rows[0];
-      expect(loop).toEqual({ objective: "Watch the waiver until Thursday. Do not send.", max_actions: 0 });
+      const loop = (await admin.query("SELECT objective,max_actions,deadline_at FROM finnor_os.work_objective_loops WHERE id=$1", [watchId])).rows[0];
+      expect(loop).toMatchObject({ objective: "Watch the waiver until Thursday. Do not send.", max_actions: 0 });
+      const accepted = (await admin.query("SELECT created_at FROM finnor_os.employee_conversation_messages WHERE thread_id=$1 AND role='user'",
+        [result.body.threadId])).rows[0];
+      const offset = 330 * 60_000, local = new Date(accepted.created_at.getTime() + offset);
+      const toFriday = (4 - local.getUTCDay() + 7) % 7 + 1;
+      expect(loop.deadline_at).toEqual(new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + toFriday) - offset));
       expect((await admin.query("SELECT status FROM finnor_os.jobs WHERE payload->>'objectiveLoopId'=$1", [watchId])).rows).toEqual([{ status: "queued" }]);
       expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE work_id=$1", [result.body.watch.workId])).rows).toEqual([]);
       expect((await http.read(`threads/${result.body.threadId}`)).body.messages.at(-1)).toMatchObject({ workId: null, outcomeRefs: [] });
@@ -236,6 +242,12 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
       expect(replay.body.watch).toMatchObject({ status: "changed", objectiveLoopId: watchId });
       expect(await history(result.body.threadId)).toMatchObject({ watch: { status: "changed" }, workId: null });
       expect(await history(result.body.threadId)).not.toHaveProperty("watch.objectiveLoopId");
+      const defaultWatch = await http.request("actions", { ...input, idempotencyKey: randomUUID(),
+        instruction: "Watch the waiver. Draft the bank update now. Don’t send." });
+      expect(defaultWatch.body.watch).toMatchObject({ status: "queued" });
+      const defaultLoop = (await admin.query("SELECT deadline_at,created_at FROM finnor_os.work_objective_loops WHERE id=$1",
+        [defaultWatch.body.watch.objectiveLoopId])).rows[0];
+      expect(defaultLoop.deadline_at.getTime() - defaultLoop.created_at.getTime()).toBeCloseTo(7 * 86_400_000, -4);
       const unscoped = await http.request("actions", { ...input, idempotencyKey: randomUUID(), activeContext: undefined });
       expect(unscoped.body.watch).toEqual({ status: "not_started" });
       expect(await history(unscoped.body.threadId)).toMatchObject({ watch: { status: "not_started" }, workId: null });

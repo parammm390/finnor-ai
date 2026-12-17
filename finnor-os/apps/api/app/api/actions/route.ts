@@ -13,6 +13,7 @@ import { acceptedInstructionRoute, classifyConversationTurn, classifyInstruction
 import { linkEmployeeConversationTurnToWork, persistEmployeeAssistantTurn, prepareEmployeeConversationTurn, previewEmployeeConversationTurn } from "@finnor/orchestration";
 import { LLMConversationResponder, resolveCanonicalHumanPrincipal, startWorkObjective } from "@finnor/orchestration";
 import { isPrivateWatch, privateWatchText, readPrivateWatches } from "../../../lib/private-watch";
+import { privateWatchDeadline } from "../../../lib/private-watch-deadline";
 import { workspaceHelp, dealQuestion } from "@finnor/shared-types/src/workspace-questions";
 import { randomUUID } from "node:crypto";
 import { assertEconomicReadReplyAccess, storedEconomicQuery, answerEconomicQuery, economicReadForInput } from "@finnor/orchestration";
@@ -204,6 +205,7 @@ async function submitPrivateTurn(body: SubmitInstruction, ctx: Awaited<ReturnTyp
         if (activeContext?.businessRoot) {
           await startWorkObjective(combined.watch + ". Do not send.", ctx, {
             activeContext, channel: body.channel, maxActions: 0, idempotencyKey: `private-watch:${acceptedId}`,
+            deadlineAt: privateWatchDeadline(combined.watch, activeContext.timeContext?.timezone, new Date(user.message.createdAt)),
           });
         }
       } catch {
