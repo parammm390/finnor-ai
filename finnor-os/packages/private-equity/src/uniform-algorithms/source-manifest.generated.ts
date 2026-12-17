@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "9eb0ee67a31e09ec369dfc2c6ebbe92f76f13afb18522efd76801459a4728063"
+      "sha256": "ecd04f66a53f234e3bf75f809c063513679c725dfab55a9bce9244e6ddc950e4"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -1472,7 +1472,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-loop.ts",
-      "sha256": "18f4fe003f422cc4a48c65d6c384a65df8963b7e86b4143e0e33a8777d0676ab"
+      "sha256": "1a4d4f1b0b97c77d8de7a29137d2c2866b556aa964ebad53e3dbe65b2b6cc5c0"
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-success.ts",
@@ -1516,7 +1516,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/planner.ts",
-      "sha256": "02d48474bf0ecc9fceb14053545c192fc6e4f364b58543782323361a1f827698"
+      "sha256": "602039e77ef872e9afb3df65d7cbdd6f9d53b78a7adfe9dafc267ad23110ccce"
     },
     {
       "path": "finnor-os/packages/orchestration/src/planning-health.ts",
@@ -2416,7 +2416,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/ic-repository.ts",
-      "sha256": "fb7f3c717220e02935d8e12ab8984c097fd72cf1b9ddd9dc2d40be544c1e8f59"
+      "sha256": "c40673ae566d50f90aaa672f2c6f92090ac5167f4f0f5c336f68ccd35da02714"
     },
     {
       "path": "finnor-os/packages/private-equity/src/ic-telemetry.ts",
@@ -6548,8 +6548,8 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/IcDebtCapacityHandoff.tsx",
-      "sha256": "2e689066d900455e5ebdcabcbe50d9fc3cef7d073ea886105f0dd984e902f234"
+      "sha256": "d2198d97973f8c57bc725be4a3360eaa3e9c507eb53758c65dcefcdb13962a76"
     }
   ],
-  "sourceDigest": "0b22e5e6a95b37d975434e9e5d60bc01ce2293238e595cbdd2825113a855fb9f"
+  "sourceDigest": "8ecff2ad5842ec7acf409b6a16050f88c170d3ce1d2e8e416e4cdd76f9202527"
 } as const;
