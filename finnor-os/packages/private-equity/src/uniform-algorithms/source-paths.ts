@@ -1630,5 +1630,9 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/controls/CalendarSources.tsx",
   "src/components/centropy/controls/browser-preferences.ts",
   "src/components/centropy/shell/investigation.css",
-  "finnor-os/packages/epistemic-runtime/src/commercial-service.ts"
+  "finnor-os/packages/epistemic-runtime/src/commercial-service.ts",
+  "finnor-os/apps/worker/src/handlers/standing-supplier-claim.ts",
+  "src/components/centropy/canvas/IcParticipantWorkspace.tsx",
+  "src/components/centropy/canvas/IcRecusalControl.tsx",
+  "src/components/centropy/canvas/participants.css"
 ] as const;

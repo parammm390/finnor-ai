@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 9099b1a273209b403dc3141b9c52d5527882b627b070ecbd452a1a1b872f7075.
+// Generated from finnor-os/openapi.json, SHA-256 2ff3da7acc822cb5b9a4aa4209c75d12f6c02fef362e8cc18b6fd7503d2f65d9.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -5095,6 +5095,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/private-equity/ic/assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Current IC assignments for the signed participant */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Assignments unavailable */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/private-equity/ic/cases/{id}": {
         parameters: {
             query?: never;
@@ -5411,6 +5451,79 @@ export interface paths {
             };
             responses: {
                 /** @description ICCase entered READY_FOR_VOTE after deterministic prerequisites */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Strict request schema rejected unknown or invalid input */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Authenticated employee lacks the required Core Authority capability */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Version, identity, or idempotency precondition conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Pinned IC policy or lifecycle prerequisite blocks the transition */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/private-equity/ic/cases/{id}/recusals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        employeeId: string;
+                        recused: boolean;
+                        expectedCaseVersion: number;
+                        expectedRecusalRevision: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Committee recusal recorded against the current IC case and voting packet */
                 200: {
                     headers: {
                         [name: string]: unknown;

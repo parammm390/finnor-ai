@@ -38075,6 +38075,23 @@
         }
       }
     },
+    "/api/private-equity/ic/assignments": {
+      "get": {
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current IC assignments for the signed participant"
+          },
+          "404": {
+            "description": "Assignments unavailable"
+          }
+        }
+      }
+    },
     "/api/private-equity/ic/cases/{id}": {
       "get": {
         "security": [
@@ -38364,6 +38381,85 @@
         "responses": {
           "200": {
             "description": "ICCase entered READY_FOR_VOTE after deterministic prerequisites"
+          },
+          "400": {
+            "description": "Strict request schema rejected unknown or invalid input"
+          },
+          "403": {
+            "description": "Authenticated employee lacks the required Core Authority capability"
+          },
+          "409": {
+            "description": "Version, identity, or idempotency precondition conflict"
+          },
+          "422": {
+            "description": "Pinned IC policy or lifecycle prerequisite blocks the transition"
+          }
+        }
+      }
+    },
+    "/api/private-equity/ic/cases/{id}/recusals": {
+      "post": {
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "employeeId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "recused": {
+                    "type": "boolean"
+                  },
+                  "expectedCaseVersion": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "expectedRecusalRevision": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[1-9][0-9]{0,18}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "employeeId",
+                  "recused",
+                  "expectedCaseVersion",
+                  "expectedRecusalRevision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Committee recusal recorded against the current IC case and voting packet"
           },
           "400": {
             "description": "Strict request schema rejected unknown or invalid input"

@@ -55,6 +55,7 @@ import {
   IcFinalizeDecisionSchema,
   IcOpenVotingSchema,
   IcQuestionSourceSchema,
+  IcRecusalSchema,
   IcRecommendationSchema,
   IcReviewedDeckLinkSchema,
   IcResolveQuestionSchema,
@@ -557,6 +558,9 @@ const paths = {
     post: icMutation(IcCreateCaseSchema, "ICCase opened against one exact P1 InvestmentCase and committee configuration", []),
     get: { security: secured, responses: { "200": { description: "Bounded tenant-scoped IC Case list with exact P1, P3, P4, Recommendation, and Decision references" } } },
   },
+  "/api/private-equity/ic/assignments": {
+    get: { security: secured, responses: { "200": { description: "Current IC assignments for the signed participant" }, "404": { description: "Assignments unavailable" } } },
+  },
   "/api/private-equity/ic/cases/{id}": {
     get: { security: secured, parameters: [icCaseIdParameter, { name: "asOf", in: "query", required: false, schema: { type: "string", format: "date-time" } }], responses: { "200": { description: "One deterministic no-hindsight IC aggregate read model" }, "404": { description: "ICCase absent in this tenant or at the requested time" } } },
   },
@@ -567,6 +571,7 @@ const paths = {
   "/api/private-equity/ic/cases/{id}/ready-for-review": { post: icMutation(IcPacketTransitionSchema, "Enter review or renew a changed voting packet under Core Authority") },
   "/api/private-equity/ic/cases/{id}/open-questions": { post: icMutation(IcCaseTransitionSchema, "ICCase entered QUESTIONS_OPEN") },
   "/api/private-equity/ic/cases/{id}/ready-for-vote": { post: icMutation(IcPacketTransitionSchema, "ICCase entered READY_FOR_VOTE after deterministic prerequisites") },
+  "/api/private-equity/ic/cases/{id}/recusals": { post: icMutation(IcRecusalSchema, "Committee recusal recorded against the current IC case and voting packet") },
   "/api/private-equity/ic/cases/{id}/withdraw": { post: icMutation(IcCaseTransitionSchema, "ICCase entered terminal WITHDRAWN") },
   "/api/private-equity/ic/cases/{id}/memos": { post: icMutation(IcSelectMemoSchema, "Exact P3 Memo or Deck DocumentVersion revision selected") },
   "/api/private-equity/ic/cases/{id}/underwriting-run": { post: icMutation(IcSelectUnderwritingRunSchema, "Exact immutable P4 UnderwritingRun selected as the primary run") },

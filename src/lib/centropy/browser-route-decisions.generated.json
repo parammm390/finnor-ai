@@ -47,8 +47,8 @@
     {"classification":"CONTROL","invalidationTags":["agents","work"]},
     {"classification":"MUTATION","invalidationTags":["workforce","agents","work","authority"]},
     {"classification":"MUTATION","invalidationTags":["agents","work"]},
-    {"classification":"CONTROL","invalidationTags":["work","objective","company-brain"]},
     {"classification":"MUTATION","invalidationTags":["work","objective","company-brain"]},
+    {"classification":"CONTROL","invalidationTags":["work","objective","company-brain"]},
     {"classification":"MUTATION","invalidationTags":["canvas"]}
   ],
   "buckets": {
@@ -205,9 +205,9 @@
       ["workforce/execution-programs/intake",45],
       ["workforce/participants/:id",46],
       ["workforce/proposals/:id",46],
-      ["works/:id/handoff",47],
-      ["works/:id/objective",48],
-      ["works/:id/retry",47]
+      ["works/:id/handoff",48],
+      ["works/:id/objective",47],
+      ["works/:id/retry",48]
     ],
     "POST 2": [
       ["actions/human",6],
@@ -663,7 +663,8 @@
       ["uniform-algorithms/submit-total",22],
       ["workforce/execution-programs",45],
       ["workforce/participants",46],
-      ["workforce/profiles",46]
+      ["workforce/profiles",46],
+      ["works/:id",47]
     ],
     "POST 4": [
       ["computer/runs/:id/cancel",24],

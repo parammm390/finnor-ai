@@ -21267,6 +21267,41 @@
       "source": "finnor-os/apps/api/app/api/workforce/proposals/[id]/route.ts"
     },
     {
+      "capabilityId": "http.post.works.$id",
+      "family": "work",
+      "owner": "@finnor/db",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "works/:id",
+      "routeDepth": 2,
+      "classification": "MUTATION",
+      "kind": "mutation",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [
+        "path_reference"
+      ],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [
+        "THREAD",
+        "CANVAS"
+      ],
+      "invalidationTags": [
+        "work",
+        "objective",
+        "company-brain"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/works/[id]/route.ts"
+    },
+    {
       "capabilityId": "http.post.works.$id.handoff",
       "family": "work",
       "owner": "@finnor/db",

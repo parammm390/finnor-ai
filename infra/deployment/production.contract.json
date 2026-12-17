@@ -10,7 +10,7 @@
     "requireCleanWorktree": true
   },
   "release": {
-    "requiredMigrationHead": "postz_zzzzzzzzzzzzzzzz_0228_ic_case_recusal.sql",
+    "requiredMigrationHead": "postz_zzzzzzzzzzzzzzzzz_0229_commercial_financing.sql",
     "deliveryProfiles": {
       "ec2": {
         "accountId": "147192460071",
