@@ -11,7 +11,7 @@ import { authorizedDocumentWake, wakeDocumentReadable } from "@finnor/private-eq
 import { compareSourcingIndications } from "@finnor/private-equity/src/economic-orchestration/sourcing-indication";
 import { compareEligibilityDistributions } from "@finnor/private-equity/src/economic-orchestration/eligibility-distribution";
 import { conditionalAnnex } from "./commercial-annex";
-import { proposeCommercialChoices } from "./commercial-choices";
+import { compareCommercialRevision, proposeCommercialChoices } from "./commercial-choices";
 
 const wake = z.object({
   workId: z.uuid(), objectiveLoopId: z.uuid(), workInputId: z.uuid(), tenantId: z.uuid(), principalId: z.uuid(),
@@ -82,11 +82,14 @@ export async function readCommercialReview(ctx: TenantContext, workId: string, s
     const latest = Math.min(Date.parse(deadlineAt), Date.parse(decision.latestSafeDate ?? ""));
     if (!(Date.now() < latest)) return null;
 
-    const sourcing = "screen" in decision ? decision.screen?.revised.terms : null;
+    const screen = "screen" in decision ? decision.screen : null;
+    const sourcing = screen?.revised.terms;
     const calculation = "calculation" in decision ? decision.calculation : null;
     const economics = (() => {
       if (sourcing) return { currency: sourcing.currency, indication: sourcing.indicated_enterprise_value_minor,
-        screenOnlyCeiling: sourcing.test_screen_ceiling_minor, exclusivity: "unproven" };
+        screenOnlyCeiling: sourcing.test_screen_ceiling_minor, exclusivity: "unproven",
+        revisitForReview: !screen?.incumbent.withinTestScreen && screen?.revised.withinTestScreen === true,
+        changed: "affectedConditions" in decision ? decision.affectedConditions : [] };
       if (!calculation) return null;
       const { incumbent, revised } = calculation;
       const displaced = BigInt(incumbent.netMinor) > 0n ? BigInt(incumbent.netMinor) : 0n;
@@ -115,6 +118,14 @@ export async function readCommercialReview(ctx: TenantContext, workId: string, s
         usage: { actions: 0, userInterruptions: 0, latencyMs: 0, costUnits: 0, selectedActionFingerprints: [] },
       }),
     } : annex;
+    const incumbent = screen?.incumbent.terms;
+    const prior = incumbent && exploration && "result" in exploration
+      ? conditionalAnnex(before.bytes, incumbent.opportunity_id, incumbent.currency, incumbent.test_screen_ceiling_minor) : null;
+    const historical = prior && "terms" in prior && prior.terms && exploration && "result" in exploration && exploration.result
+      ? compareCommercialRevision(prior.terms, sha256({ previousVersionId, anchor: prior.anchor }), exploration.result,
+          Date.parse(decisionAt)) : null;
+    const latestExclusive = exploration && "result" in exploration && exploration.result?.status === "proposal"
+      ? exploration.result.comparison.untilExclusive : latest;
     const settlements = plan.kind === "portfolio_rebate"
       ? await readStandingSettlement(tenantId, workId, employeeId, db) : [];
     const live = await activePlan(db, tenantId, employeeId, workId);
@@ -123,13 +134,17 @@ export async function readCommercialReview(ctx: TenantContext, workId: string, s
         || live.actions !== plan.actions || live.steps !== plan.steps || live.queries !== plan.queries || live.micros !== plan.micros
         || live.planner_attempt_id !== plan.planner_attempt_id || live.kind !== plan.kind
         || sha256(live.decision) !== sha256(plan.decision) || live.deadline_at !== deadlineAt
-        || !await canReadEmployeeWork(tenantId, workId, employeeId, db) || !await readable() || Date.now() >= latest) return null;
+        || !await canReadEmployeeWork(tenantId, workId, employeeId, db) || !await readable()) return null;
+    const [revision] = (await db.execute(sql`SELECT coalesce((SELECT revision FROM finnor_os.authority_states
+        WHERE tenant_id=${tenantId}::uuid),1) AS current_revision`)).rows;
+    signal?.throwIfAborted();
+    if (revision?.current_revision !== authority.authorityRevision || Date.now() >= latestExclusive) return null;
     return {
       workId, workInputId, objectiveLoopId, planRevisionId: plan.id, plannerAttemptId: plan.planner_attempt_id,
       tenantId, employeeId, authorityRevision: authority.authorityRevision, accessDecisionId: authority.id,
       documentId, versionId, previousVersionId, previousByteSha256: binding.previousByteSha256, sourceByteSha256,
-      decisionDigest: digest, decisionAt, deadlineAt, latestExclusive: new Date(latest).toISOString(), remaining,
-      economics, exploration, originalDecision: decision, authorityGranted: false, priorVoteAppliesToProposal: false,
+      decisionDigest: digest, decisionAt, deadlineAt, latestExclusive: new Date(latestExclusive).toISOString(), remaining,
+      economics, exploration, historical, originalDecision: decision, authorityGranted: false, priorVoteAppliesToProposal: false,
       settlements: settlements.filter(s => "decisionDigest" in s && s.decisionDigest === digest),
     };
   });

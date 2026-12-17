@@ -155,5 +155,61 @@ export function examineObservation(context: InquiryScope, action: InformationAct
         && Date.parse(evidence.ingestedAt) <= now)
       || (evidence.validAt !== undefined && !(Date.parse(evidence.validAt) <= now))
       || (evidence.validTo !== undefined && !(now < Date.parse(evidence.validTo)))) return denied;
-  return { state: "observed", answer: evidence.value, evidenceId: evidence.id, observedAt: result.observedAt } as const;
+  const validUntil = Math.min(until, evidence.validTo === undefined ? until : Date.parse(evidence.validTo),
+    evidence.freshness.maxAgeMs === undefined ? until : Date.parse(evidence.observedAt) + evidence.freshness.maxAgeMs + 1);
+  return { state: "observed", answer: evidence.value, evidenceId: evidence.id, observedAt: result.observedAt, validUntil } as const;
+}
+
+/** L3. The admitted roster, not a supplied pattern or answer, is the input.
+ * For n >= 7 two vectors from the same radius-one ball differ in at most
+ * two positions. Vectors from opposite balls differ in at least n-2. The
+ * column majority of either complete ball recovers its centre. Require set
+ * equality even when the omitted neighbour would not affect the decision. */
+export function completeNominationPolicies(input: readonly string[], sites: readonly number[]) {
+  const width = input[0]?.length ?? 0;
+  if (width < 7 || width > 255 || input.length !== 2 * (width + 1)
+      || sites.some(i => !Number.isInteger(i) || i < 0 || i >= width)
+      || input.some(x => x.length !== width || !/^[01]+$/.test(x))) {
+    throw new RangeError("Unsupported nomination roster");
+  }
+  const histories = [...input].sort();
+  const complement = (x: string) => x.replace(/[01]/g, bit => bit === "0" ? "1" : "0");
+  function differences(x: string, y: string) {
+    let n = 0;
+    for (let i = 0; i < width; i++) if (x[i] !== y[i]) n++;
+    return n;
+  }
+  const group = histories.filter(h => differences(histories[0]!, h) <= 2);
+  const positions = Array.from({ length: width }, (_, i) => i);
+  const centre = positions.map(i => group.filter(h => h[i] === "1").length * 2 > group.length ? "1" : "0").join("");
+  const remaining = new Set(histories);
+  const balls = [centre, complement(centre)].map(free => {
+    const members = [free, ...positions.map(i => free.slice(0, i) + complement(free[i]!) + free.slice(i + 1))];
+    for (const h of members) if (!remaining.delete(h)) throw new RangeError("Incomplete nomination roster");
+    return members.sort();
+  });
+  if (remaining.size) throw new RangeError("Uncovered history");
+
+  function branch(members: string[], free: string, answer: number) {
+    let relief = -1, worst = "";
+    for (const h of members) {
+      const d = differences(h, free);
+      if (d > relief) { relief = d; worst = h; }
+    }
+    return { members, free, answer, relief, worst, assignEarly: complement(free) };
+  }
+  // Leave m positions opposite the matching centre. Unobserved cost is
+  // max(min(n,m+1),min(n,n-m+1)). For one known site the other ball must
+  // spend its inversion there, so the second term becomes n-1-m.
+  function balanced(pattern: string, site?: number) {
+    let left = Math.floor((width - Number(site !== undefined)) / 2);
+    return positions.map(i => i !== site && left-- > 0 ? complement(pattern[i]!) : pattern[i]!).join("");
+  }
+  const raw: ReturnType<typeof branch>[][] = [];
+  for (const i of new Set(sites)) {
+    raw[i] = [0, 1].map(a => branch(histories.filter(h => Number(h[i]) === a),
+      balanced(Number(centre[i]) === a ? centre : complement(centre), i), a));
+  }
+  return { none: [branch(histories, balanced(centre), 0)], raw,
+    binary: balls.map((members, i) => branch(members, i ? complement(centre) : centre, i)) };
 }

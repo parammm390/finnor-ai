@@ -29,12 +29,12 @@ export function commercialFixture(now = Date.parse("2026-09-01T12:00:00.000Z")) 
 }
 
 /** A literal worksheet on a disposable sourcing fixture, with no grants. */
-export function commercialAnnexWorkbook() {
-  const { terms } = commercialFixture(Date.now() + 20_000);
+export function commercialAnnexWorkbook(dueNow = "3", reference = Date.now() + 20_000) {
+  const { terms } = commercialFixture(reference);
   const book = new OfficePackage(sourcingIndicationWorkbook([]));
   const parts = new Map([...book.parts].map(([name, part]) => [name, part.bytes]));
   const sheet = "xl/worksheets/sheet1.xml";
-  const value = xmlEscape(JSON.stringify({ ...terms, dueNow: "3" }));
+  const value = xmlEscape(JSON.stringify({ ...terms, dueNow }));
   parts.set(sheet, Buffer.from(book.text(sheet).replace(/<sheetData>.*<\/sheetData>/,
     `<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>${value}</t></is></c></row></sheetData>`)));
   return writeZip(parts);

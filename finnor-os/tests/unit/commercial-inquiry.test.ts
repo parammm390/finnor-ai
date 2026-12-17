@@ -74,3 +74,49 @@ it("checks histories beyond the first machine word and never drops the last cont
     expect(branch.members.every(h => mismatch(branch.free, h) <= 3)).toBe(true);
   }
 });
+
+it("derives the approach independently at every programme and lifts every permitted message to real sites", async () => {
+  const {completeNominationPolicies} = await import("../../packages/epistemic-runtime/src/commercial-inquiry");
+  let replayed = 0;
+  for (let i = 0; i < 128; i++) {
+    const a = Array.from({length:255}, (_, j) => String((((i + 17) * (j + 3)) % 263) & 1)).join("");
+    const b = a.replace(/[01]/g, v => v === "1" ? "0" : "1");
+    const roster = [a,b].flatMap((x,k) => [x, ...Array.from(x, (_, j) => x.slice(0,j) + (k ? a : b)[j] + x.slice(j+1))]);
+    const plans = completeNominationPolicies(roster.reverse(), [i]);
+    const coverage = [];
+    for (const groups of [plans.none, plans.raw[i]!, plans.binary]) {
+      const lifted = new Set<string>();
+      let maximum = 0;
+      for (const branch of groups) {
+        let worst = 0;
+        for (const h of branch.members) {
+          let same = 0;
+          for (let j=0;j<h.length;j++) if (branch.assignEarly[j] === h[j]) same++;
+          worst = Math.max(worst, same);
+          lifted.add(h);
+        }
+        expect(branch.relief).toBe(worst);
+        maximum = Math.max(maximum,worst);
+      }
+      expect(lifted.size).toBe(512);
+      coverage.push(maximum);
+    }
+    expect(coverage).toEqual([129,128,1]);
+    replayed += roster.length;
+    if (i === 0) {
+      expect(() => completeNominationPolicies(roster.slice(1), [0])).toThrow();
+      expect(() => completeNominationPolicies([...roster.slice(1),roster[1]!], [0])).toThrow();
+    }
+  }
+  expect(replayed).toBe(65536);
+}, 20000);
+
+it("withdraws the old guarantee on every extra correlated second exception", () => {
+  const pattern = "1010011";
+  const old = domain(1, pattern), current = domain(2, pattern);
+  const added = current.filter(h => !old.includes(h));
+  const initial = nominationPolicies(old);
+  expect([old.length, current.length, added.length]).toEqual([16, 58, 42]);
+  expect(added.every(h => initial.binary.every(b => mismatch(h, b.free) > 1))).toBe(true);
+  expect(Math.max(...nominationPolicies(current).binary.map(b => b.relief))).toBe(2);
+});
