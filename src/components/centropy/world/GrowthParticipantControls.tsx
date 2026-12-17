@@ -139,7 +139,7 @@ export function GrowthParticipantControls({ protocol, progress, busy, mutate, ev
       idempotencyKey: "w4-ui-event:" + nonce, event })
   })
   return <form onSubmit={event => { event.preventDefault(); if (!unavailable) void submit() }}
-    aria-label="Record exact business evidence">
+    aria-label="Record exact business evidence" aria-busy={busy}>
     <label>What do you want to record?<select value={selected} disabled={busy} onChange={event => {
       setMode(event.target.value as Mode); setDraft(initial)
     }}>{options.map(option => <option key={option} value={option}>{titles[option]}</option>)}</select></label>
@@ -194,6 +194,7 @@ export function GrowthParticipantControls({ protocol, progress, busy, mutate, ev
         onChange={e => set("revision", e.target.value)} /></label>
       <label>What changed?<textarea required maxLength={2000} value={draft.reason} onChange={e => set("reason", e.target.value)} /></label>
     </> : null}
+    <p>Private draft. Editing does not submit or queue a report.</p>
     <p>Records establish authenticated authorship, not physical delivery, payment, causal increment or profit.
       Blank cost amounts remain unknown. Native identity and accounting conditions are checked independently.</p>
     {!progress.complete ? <p role="status">This bounded evidence read is incomplete. Recording is paused.</p> : null}

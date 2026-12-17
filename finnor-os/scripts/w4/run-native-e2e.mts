@@ -1,5 +1,6 @@
 /** Owning-boundary acceptance driver. Not a unit suite or a field claim. */
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { channel } from "node:diagnostics_channel";
 import { mkdir, writeFile, appendFile, statfs, open } from "node:fs/promises";
@@ -109,8 +110,9 @@ Object.assign(process.env, { NODE_ENV: "test", CI: "1", LOG_LEVEL: "error", AUTH
   WORKER_JOB_LEASE_SECONDS: "10", FINNOR_STEP_LEASE_SECONDS: "10" });
 delete process.env.FINNOR_S6_OWNER_TRANSPORT_CONFIG; delete process.env.FINNOR_S6_OWNER_TRANSPORT_ROOT;
 delete process.env.FINNOR_W4_CONTROLLED_NOW;
-const port = await new Promise<number>((yes, no) => { const s = createServer(); s.once("error", no);
+const localPort = () => new Promise<number>((yes, no) => { const s = createServer(); s.once("error", no);
   s.listen(0, "127.0.0.1", () => { const value = (s.address() as { port: number }).port; s.close(() => yes(value)) }) });
+const port = await localPort();
 const pgDirectory = join(output, "disposable-postgres"), adminPassword = randomUUID(), appPassword = randomUUID(), workerPassword = randomUUID();
 let postgresStartLog = "";
 const postgres = new EmbeddedPostgres({ databaseDir: pgDirectory, user: "w4_admin", password: adminPassword,
@@ -165,7 +167,8 @@ try {
     createdBy: owner, sourceSystem: "w4:controlled-original" });
   await admin.query(`INSERT INTO finnor_os.external_organizations(tenant_id,id,organization_key,name,kind)
    VALUES($1,$2,$3,'W4 unseen controlled company','other')`, [tenant, companyId, "w4-original-" + randomUUID()]);
-  auth = await authenticatedApiFixture(repo, owner, row => traffic.push(row), { additionalActors: actors.slice(1), maximumActors: 8 });
+  const frontendOrigin = process.env.FINNOR_W4_EDITOR === "1" ? "http://127.0.0.1:" + await localPort() : undefined;
+  auth = await authenticatedApiFixture(repo, owner, row => traffic.push(row), { additionalActors: actors.slice(1), maximumActors: 8, frontendOrigin });
   assert.equal(auth.compiledPid, undefined, "W4_DIAGNOSTIC_REQUIRES_IN_PROCESS_SOURCE_API");
   await privateDiagnostic("api-hosting.json", { schema: "finnor.w4.api-hosting-observation.v1",
     observerPid: process.pid, compiledApiPid: auth.compiledPid ?? null,
@@ -366,6 +369,37 @@ try {
   const readback = await journey.read(); assert.equal(readback.request.nativeEffects.every((e: any) => e.state === "VERIFIED"), true);
   numericalDiagnostics.assertComplete();
   checkBound();
+  if (frontendOrigin) {
+    const { prepareMountedFrontend } = await import("../postz-w2/mounted-fixture.mjs");
+    const identity = auth.additionalIdentities.find(a => a.actor === observer);
+    assert(identity);
+    const frontend = await prepareMountedFrontend({ repo, frontendOrigin, service: auth, evidence: output,
+      privateDirectory: join(output, "private-diagnostics"), startupWallMs: 900000 });
+    try {
+      assert.equal((await frontend.ready).status, "PASS", "W4_EDITOR_FRONTEND_UNAVAILABLE");
+      const requests = recipient.requests.length, browserStart = traffic.length;
+      const reports = async () => (await admin!.query("SELECT count(*)::int n FROM finnor_os.w4_event_links WHERE tenant_id=$1", [tenant])).rows[0].n;
+      const before = await reports();
+      const exit = await new Promise<number | null>((resolve, reject) => {
+        const child = spawn(process.execPath, ["node_modules/@playwright/test/cli.js", "test",
+          "e2e/centropy-invitation-draft.spec.ts", "--project=desktop-chromium", "--workers=1", "--retries=0", "--reporter=line"],
+        { cwd: repo, stdio: "inherit", env: { PATH: process.env.PATH, HOME: process.env.HOME,
+          CENTROPY_DISPOSABLE_E2E: "1", PLAYWRIGHT_BASE_URL: frontendOrigin, PLAYWRIGHT_OUTPUT_DIR: join(output, "editor"),
+          CENTROPY_W4_WORK_ID: work.workId, TEST_PARTICIPANT_EMAIL: identity.email, TEST_PARTICIPANT_PASSWORD: identity.password } });
+        child.once("error", reject); child.once("exit", resolve);
+      });
+      const browser = traffic.slice(browserStart) as { path?: string; status?: number }[];
+      const statuses = (operation: string) => browser.filter(r => r.path === "/api/demand-to-business/" + operation).map(r => r.status);
+      assert.deepEqual(statuses("report"), [400]);
+      assert.deepEqual(statuses("consent"), [200]);
+      assert.equal(await reports(), before);
+      assert.equal(recipient.requests.length, requests);
+      await artifact("invitation-editor.json", { status: exit === 0 ? "PASS" : "FAIL", report: statuses("report"),
+        consent: statuses("consent"), progress: statuses("protocol-progress"), additionalReports: 0, additionalRecipientRequests: 0 });
+      assert.equal(exit, 0, "W4_INVITATION_EDITOR_REGRESSION");
+    } finally { await frontend.stop(); }
+    checkBound();
+  }
   await artifact("native-owner-evidence.json", { status: "PASS_NATIVE_SMOKE", startedAt, generatedAt: new Date().toISOString(),
     result, migrations, measurements, physical, restart, workCount: after.n, actualRecipientRequests: recipient.requests,
     elapsedMs: performance.now() - started, dependencySource: "EXISTING_LOCAL_DEVELOPMENT_DEPENDENCIES_NOT_RECONSTRUCTION_EVIDENCE",
