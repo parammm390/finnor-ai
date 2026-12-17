@@ -1429,6 +1429,11 @@ async function expireObjectiveTx(db: Db, tenantId: string, loopId: string, workI
   if (!expired) return;
   await db.update(outcomePackRuns).set({ status: "failed", completedAt: now, updatedAt: now })
     .where(and(eq(outcomePackRuns.tenantId, tenantId), eq(outcomePackRuns.objectiveLoopId, loopId)));
+  await db.update(workforceAssignments).set({
+    state: "cancelled", completedAt: now, leaseOwner: null, leaseUntil: null,
+    failure: { code: "OBJECTIVE_TERMINAL", objectiveState: "failed" }, updatedAt: now,
+  }).where(and(eq(workforceAssignments.tenantId, tenantId), eq(workforceAssignments.workId, workId),
+    eq(workforceAssignments.objectiveLoopId, loopId), eq(workforceAssignments.state, "queued")));
   await transitionWorkTx(db, tenantId, workId, "failed", "objective_iteration_finished",
     { objectiveLoopId: loopId, outcome: "failed", reason: deadlineReason },
     { failure: { kind: "objective", objectiveLoopId: loopId, reason: deadlineReason, detail: { deadlineAt: expired.deadlineAt.toISOString() } } });
