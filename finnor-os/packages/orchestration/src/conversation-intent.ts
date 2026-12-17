@@ -16,6 +16,21 @@ const PARAMETER_CHANGE = new RegExp(
   "i",
 );
 
+// Route supplied wording before consulting business context or a semantic classifier.
+// A pasted block belongs to the edit. A new command outside a quote does not.
+export function isSuppliedEdit(instruction: string): boolean {
+  const text = instruction.trim();
+  const quote = text.matchAll(QUOTED_TEXT).next().value;
+  const boundary = text.search(/[:\r\n]|\s[–—-]\s/u);
+  const quoted = quote && (boundary < 0 || quote.index < boundary || !text.slice(boundary + 1, quote.index).trim());
+  if (!quoted && (boundary < 0 || !text.slice(boundary + 1).trim())) return false;
+  const outside = quoted ? text.replace(QUOTED_TEXT, " this ") : text.slice(0, boundary);
+  const request = outside.trim().replace(/^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:help me\s+)?/i, "");
+  const edit = /^(?:re-?write|rephrase|reword|polish|edit|proofread|soften|shorten|simplify|translate|tighten|clean up|improve)\b/i;
+  const style = /^(?:make|turn)\s+(?:this|that|the following|my|the)\b.*\b(?:sound|read|tone|polite|professional|formal|concise|clearer|shorter|friendly|warmer|softer|abrupt|direct|courteous|diplomatic|wording|language|email|note|message)\b/i;
+  return (edit.test(request) || style.test(request)) && !hasRequestedBusinessEffect(request);
+}
+
 export function textInterpretationInstruction(instruction: string): string | undefined {
   const unquoted = instruction.replace(QUOTED_TEXT, quote => " ".repeat(quote.length));
   const prefix = /^\s*(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:summari[sz]e|rephrase|translate|explain)\b[^:.!?;\r\n]*:/i.exec(unquoted);

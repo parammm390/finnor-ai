@@ -9,7 +9,8 @@ const idle = { submitting: false, trace: null, workStatus: null, hasPendingRevie
 it("reports separate watch admission without implying delivery or active monitoring", () => {
   expect(watchAdmission()).toBeNull()
   expect(watchAdmission({ status: "queued" })).not.toContain("queued")
-  expect(watchAdmission({ status: "not_started" })).toContain("Watch not started")
+  expect(watchAdmission({ status: "not_started" })).toBe("Watch not started. Check the deal and cutoff. The draft was not sent.")
+  expect(watchAdmission({ status: "expired" })).toBe("Watch expired. The draft was not sent.")
   expect(watchAdmission({ status: "queued", objectiveLoopId: "loop", workId: "work" }))
     .toBe("Watch queued at submission, not confirmed running. The draft was not sent.")
 })

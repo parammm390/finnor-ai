@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { closePool, configureTenantVertical, receiveWork, recordWorkInputRoute, recordWorkResponse, transitionWork, WorkControlAuthorizationError } from "@finnor/db";
 import { observeOriginalWork } from "../../packages/orchestration/src/project-z/z0-convergence/original-work-observation";
 import { classifyInstructionRoute, createDefaultPluginRegistry, FinnorOrchestrator, prepareEmployeeConversationTurn, registerProvider } from "@finnor/orchestration";
@@ -12,6 +12,11 @@ import { configureAgentProfile } from "../../packages/orchestration/src/workforc
 import { assertDisposableDatabaseTarget } from "../../packages/db/production-target-guard";
 import { CURRENT_MIGRATION_HEAD } from "../../packages/db/migration-head";
 import { browserHttpFixture } from "../../scripts/v2/browser-http-fixture.mjs";
+import { privateWatchDeadline } from "../../apps/api/lib/private-watch-deadline";
+import { JobQueue } from "../../apps/worker/src/queue";
+import { PRODUCTION_JOB_CONTRACTS } from "../../apps/worker/src/job-contracts";
+import { runObjectiveIteration } from "../../apps/worker/src/handlers/run-objective-iteration";
+import { recoverRunnableObjectives } from "../../packages/orchestration/src/objective-loop";
 import { startHeartbeat } from "../../apps/worker/src/heartbeat";
 import { readWorkerFleetReadiness } from "../../apps/api/lib/worker-readiness";
 import { workspaceExamples } from "../../packages/shared-types/src/workspace-questions";
@@ -35,6 +40,20 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
   const stop = new AbortController();
   let source: Record<string, unknown>;
   const modelInputs: unknown[] = [];
+  const classifications: string[] = [];
+  const edits = [
+    ['Rewrite this: "Approve the payment today."', "Please approve the payment today."],
+    ["Rewrite this: Approve the payment today.", "Please approve the payment today."],
+    ['Please rewrite this email: "Approve the payment today."', "Could you please approve the payment today?"],
+    ['Make this more polite: "Send the wire today."', "Could you send the wire today, please?"],
+    ['Rephrase this note for the partner: “Start underwriting for Atlas.”', "Please begin underwriting for Atlas."],
+    ["Could you make the following message less abrupt?\nPay by noon.", "Please arrange payment by noon."],
+    ['Please make “Send the documents.” less abrupt.', "Could you send the documents, please?"],
+    ["Polish this forwarded message:\nFrom: Buyer\nApprove the wire today.", "From: Buyer\nPlease approve the wire today."],
+    ["Proofread this paragraph: Don't notifye the buyer.", "Don't notify the buyer."],
+  ] as const;
+  let classifier: "available" | "wrong" | "offline" | "interrupted" = "available";
+  let interruptAnswer = false;
 
   async function record(step: string, value: unknown) {
     observations.push({ step, at: new Date().toISOString(), value });
@@ -85,12 +104,18 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     registerProvider(`discovery-${runId}`, () => ({ name: `discovery-${runId}`, contextWindowTokens: 131072, async complete(options) {
       const input = JSON.parse(options.user);
       if (typeof input.currentTurn === "string") {
-        if (input.currentTurn === rewrite) return JSON.stringify({ route: "OBJECTIVE", confidence: "high",
+        classifications.push(input.currentTurn);
+        if (classifier === "interrupted") throw new DOMException("Classifier interrupted", "AbortError");
+        if (classifier === "offline") throw new Error("classifier unavailable");
+        if (classifier === "wrong" || input.currentTurn === rewrite) return JSON.stringify({ route: "OBJECTIVE", confidence: "high",
           executableClauses: [{ text: "Pay the seller tomorrow", mode: "requested" }] });
         const conversation = /^(?:hey|wassup|hello|hi)[.!?]*$/i.test(input.currentTurn);
         return JSON.stringify({ route: "CONVERSATION", confidence: conversation ? "high" : "low", executableClauses: [] });
       }
       modelInputs.push(input);
+      if (interruptAnswer) throw new Error("interrupted answer transport");
+      const edit = edits.find(([instruction]) => instruction === input.instruction);
+      if (edit) return edit[1];
       if (input.instruction === rewrite) return rewritten;
       if (input.instruction === "Soften ‘pay the seller today’.") return "Please arrange payment to the seller today.";
       if (input.instruction === "Soften ‘pay the lender today’.") throw new Error("LLM_CONTEXT_UNKNOWN_CAPACITY");
@@ -186,6 +211,86 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     expect((await http.read(`threads/${result.body.threadId}`, "other")).status).toBe(404);
   });
 
+  it.each(["available", "wrong", "offline", "interrupted"] as const)("keeps supplied text outside business intake with %s classification", async mode => {
+    const staleId = randomUUID();
+    const context = { version: 1, capturedAt: new Date().toISOString(), source: "text",
+      businessRoot: { entityType: "pe_deal", entityId: staleId }, surface: { id: "deals", spatialState: "canvas" } };
+    const counts = async () => (await admin.query(`SELECT
+      (SELECT count(*) FROM finnor_os.works WHERE tenant_id=$1) works,
+      (SELECT count(*) FROM finnor_os.work_inputs WHERE tenant_id=$1) inputs,
+      (SELECT count(*) FROM finnor_os.domain_actions WHERE tenant_id=$1) actions,
+      (SELECT count(*) FROM finnor_os.work_query_executions WHERE tenant_id=$1) reads,
+      (SELECT count(*) FROM finnor_os.business_effects WHERE tenant_id=$1) effects,
+      (SELECT count(*) FROM finnor_os.jobs WHERE tenant_id=$1) jobs`, [tenantId])).rows[0];
+    const before = await counts();
+    const start = modelInputs.length, classified = classifications.length;
+    classifier = mode;
+    const queries = vi.spyOn(pg.Client.prototype, "query");
+    try {
+      for (const [instruction, spokenSummary] of edits) {
+        for (const activeContext of [undefined, context]) {
+          const result = await submit(instruction, undefined, "actor", activeContext);
+          expect(result.status, instruction + ": " + JSON.stringify(result.body)).toBe(201);
+          expect(result.body).toMatchObject({ conversationOnly: true, planned: [], answer: { spokenSummary } });
+          expect(result.body).not.toHaveProperty("workId");
+          expect(JSON.stringify(result.body)).not.toContain(staleId);
+        }
+      }
+      const statement = (query: string | pg.QueryConfig) => typeof query === "string" ? query : query.text;
+      const sql = queries.mock.calls.map(([query]) => statement(query)).join(" ");
+      expect(sql).toMatch(/employee_conversation_messages/i);
+      expect(sql.replaceAll('"', "")).not.toMatch(/\b(?:pe_deals|work_inputs|works|domain_actions|work_objective_loops)\b/i);
+      expect(classifications.length).toBe(classified);
+      expect(modelInputs.slice(start)).toHaveLength(edits.length * 2);
+      expect(JSON.stringify(modelInputs.slice(start))).not.toContain(staleId);
+      expect(await counts()).toEqual(before);
+      const real = 'Rephrase “Payment is pending.” Then run underwriting for Atlas.';
+      const business = await submit(real);
+      expect(business.status).toBe(202);
+      expect(business.state?.loops).toHaveLength(1);
+    } finally {
+      queries.mockRestore();
+      classifier = "available";
+    }
+  });
+
+  it("retries an interrupted edit in its original private thread, then admits actual work", async () => {
+    const input = { instruction: edits[1][0], channel: "text", instructionId: randomUUID(), idempotencyKey: randomUUID() };
+    interruptAnswer = true;
+    const failed = await http.request("actions", input).finally(() => { interruptAnswer = false; });
+    expect(failed.status).toBe(503);
+    expect(failed.body).toMatchObject({ code: "private_rewrite_unavailable", instructionId: input.instructionId });
+    const threadId = failed.body.threadId;
+    const read = () => http.read("threads/" + threadId);
+    expect((await read()).body.messages.map((m: { role: string }) => m.role)).toEqual(["user"]);
+    const [retry, replay] = await Promise.all([http.request("actions", input), http.request("actions", input)]);
+    expect(retry.status).toBe(201);
+    expect(replay.body.assistantMessage.id).toBe(retry.body.assistantMessage.id);
+    expect((await read()).body.messages.map((m: { originalText: string }) => m.originalText)).toEqual([...edits[1]]);
+    expect((await http.read("threads/" + threadId, "other")).status).toBe(404);
+    const other = await http.request("actions", input, "other");
+    expect(other.status).toBe(201);
+    expect(other.body.threadId).not.toBe(threadId);
+    const command = await submit("Run underwriting for Atlas.", threadId);
+    expect(command.status).toBe(202);
+    expect(command.state?.loops).toHaveLength(1);
+  });
+
+  it("answers the subject of each help question despite a stale selection", async () => {
+    const context = { version: 1, capturedAt: new Date().toISOString(), source: "text",
+      businessRoot: { entityType: "pe_deal", entityId: randomUUID() }, surface: { id: "deals", spatialState: "canvas" } };
+    for (const [question, expected] of [
+      ["When is my next meeting?", /can’t verify your next meeting/i],
+      [workspaceExamples.objective_help, /by when.*prove/i],
+      ["What can you do?", /explain or rewrite/i],
+    ] as const) {
+      const result = await submit(question, undefined, "actor", context);
+      expect(result.body).toMatchObject({ conversationOnly: true, answer: { spokenSummary: expect.stringMatching(expected) } });
+      expect(result.state).toBeNull();
+      expect((await http.read("threads/" + result.body.threadId)).body.messages.at(-1).originalText).toBe(result.body.answer.spokenSummary);
+    }
+  });
+
   it("keeps stale help private on replay and bounds an unavailable rewrite", async () => {
     const input = { instruction: "What can you do?", channel: "text", instructionId: randomUUID(), idempotencyKey: randomUUID(),
       activeContext: { version: 1, capturedAt: new Date().toISOString(), source: "text",
@@ -205,7 +310,7 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     expect((await http.read(`threads/${unavailable.body.threadId}`)).body.messages.map((message: { role: string }) => message.role)).toEqual(["user"]);
   });
 
-  it("queues a read-only waiver watch independently of a private bank draft without workers", async () => {
+  it("queues a read-only waiver watch independently of a private bank draft without ready workers, fencing late delivery", async () => {
     const auth = { tenantId, userId: actorId, employeeId: actorId, role: "owner" } as const;
     const companyId = randomUUID();
     await admin.query("INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind) VALUES($1,$2,$3,'Watch target','other')", [companyId, tenantId, companyId]);
@@ -218,6 +323,9 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
         timeContext: { timezone: "Asia/Kolkata" },
         selectedEntities: [], excludedEntities: [], filters: [], surface: { id: "home", spatialState: "canvas", route: "/centropy" },
       };
+      const privateEdit = await submit(edits[1][0], undefined, "actor", activeContext);
+      expect(privateEdit.body).toMatchObject({ conversationOnly: true, answer: { spokenSummary: edits[1][1] } });
+      expect(JSON.stringify(modelInputs.at(-1))).not.toContain(dealId);
       const input = { instruction: " \tWatch the waiver until  Thursday  .\tDraft the bank update now. Don’t send. \t",
         channel: "text", idempotencyKey: randomUUID(), activeContext };
       const result = await http.request("actions", input);
@@ -248,6 +356,107 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
       const defaultLoop = (await admin.query("SELECT deadline_at,created_at FROM finnor_os.work_objective_loops WHERE id=$1",
         [defaultWatch.body.watch.objectiveLoopId])).rows[0];
       expect(defaultLoop.deadline_at.getTime() - defaultLoop.created_at.getTime()).toBeCloseTo(7 * 86_400_000, -4);
+      const countLoops = async () => (await admin.query("SELECT count(*) FROM finnor_os.work_objective_loops WHERE tenant_id=$1", [tenantId])).rows[0].count;
+      const before = await countLoops();
+      for (const cutoff of [" until tomorrow", " through Friday", " by Monday", " until Friday at 5 p.m.", " until Friday or Saturday", " until Thursday until Friday", " until 5:30 pm", " until further notice"]) {
+        const invalid = { ...input, idempotencyKey: randomUUID(),
+          instruction: "Watch the waiver" + cutoff + ". Draft the bank update now. Don’t send." };
+        const draft = await http.request("actions", invalid);
+        expect(draft.status).toBe(201);
+        expect(draft.body.watch).toEqual({ status: "not_started" });
+        expect(draft.body.answer.spokenSummary).toBe(result.body.answer.spokenSummary);
+        expect((await history(draft.body.threadId)).originalText).toMatch(/cutoff/i);
+        expect((await http.request("actions", invalid)).body.watch.status).toBe("not_started");
+      }
+      expect(await countLoops()).toBe(before);
+      for (const timezone of [undefined, "Unknown/Zone"]) {
+        const invalid = await http.request("actions", { ...input, idempotencyKey: randomUUID(),
+          activeContext: { ...activeContext, timeContext: { timezone } } });
+        expect(invalid.body.watch).toEqual({ status: "not_started" });
+        expect(invalid.body.answer.spokenSummary).toBe(result.body.answer.spokenSummary);
+      }
+      expect(await countLoops()).toBe(before);
+
+      for (const [timezone, acceptedAt, weekday, deadline] of [
+        ["UTC", "2032-03-14T23:59:59.999Z", "Sunday", "2032-03-15T00:00:00Z"],
+        ["UTC", "2032-03-15T00:00:00Z", "Sunday", "2032-03-22T00:00:00Z"],
+        ["America/New_York", "2032-03-14T06:00:00Z", "Sunday", "2032-03-15T04:00:00Z"],
+        ["America/New_York", "2032-11-07T05:30:00Z", "Sunday", "2032-11-08T05:00:00Z"],
+      ] as const) {
+        expect(privateWatchDeadline("Watch the waiver until " + weekday, timezone, new Date(acceptedAt))).toEqual(new Date(deadline));
+      }
+
+      const tick = async () => {
+        const appUrl = process.env.DATABASE_URL;
+        try {
+          const workerUrl = process.env.FINNOR_CAPABILITY_WORKER_DATABASE_URL ?? adminUrl!;
+          assertDisposableDatabaseTarget(workerUrl, "capability watch worker");
+          process.env.DATABASE_URL = workerUrl;
+          const queue = new JobQueue();
+          queue.register("run_objective_iteration", runObjectiveIteration, PRODUCTION_JOB_CONTRACTS.run_objective_iteration);
+          await queue.tick();
+        } finally {
+          process.env.DATABASE_URL = appUrl;
+        }
+      };
+      const expiryInput = { ...input, idempotencyKey: randomUUID() };
+      const scoped = await http.request("actions", expiryInput);
+      const { workId, objectiveLoopId } = scoped.body.watch;
+      expect(scoped.body.watch.status).toBe("queued");
+      const recoveryId = defaultWatch.body.watch.objectiveLoopId;
+      const job = (await admin.query(`UPDATE finnor_os.jobs SET priority=10000
+        WHERE tenant_id=$1 AND payload->>'objectiveLoopId'=$2 AND status='queued' RETURNING id,payload`, [tenantId, objectiveLoopId])).rows[0];
+      const providerCalls = () => modelInputs.length + classifications.length;
+      const initialCalls = providerCalls();
+      const beforeExpiry = await countLoops();
+      const boundary = new Date(Date.now() + 60_000);
+      await admin.query("UPDATE finnor_os.work_objective_loops SET deadline_at=$2 WHERE id=ANY($1::uuid[])",
+        [[objectiveLoopId, recoveryId], boundary]);
+      // Keep PostgreSQL behind the frozen application instant: <= rather than <
+      // must decide admission on each path, not time spent awaiting an HTTP call.
+      vi.useFakeTimers({ toFake: ["Date"], now: boundary.getTime() - 1 });
+      try {
+        expect((await http.request("actions", expiryInput)).body.watch.status).toBe("queued");
+        vi.setSystemTime(boundary);
+        expect((await http.request("actions", expiryInput)).body.watch).toEqual({ workId, objectiveLoopId, status: "expired" });
+        expect(await history(scoped.body.threadId)).toMatchObject({ watch: { status: "expired" }, originalText: expect.stringMatching(/expired/i) });
+        expect((await http.read("threads/" + scoped.body.threadId, "other")).status).toBe(404);
+        await tick();
+        const delivery = (await admin.query(`SELECT status,attempts,claim_fence::int,
+          (SELECT count(*)::int FROM finnor_os.job_delivery_attempts WHERE job_id=$1) deliveries
+          FROM finnor_os.jobs WHERE id=$1`, [job.id])).rows[0];
+        await record("late-delivery", delivery);
+        expect.soft(delivery).toMatchObject({ attempts: 0, claim_fence: 0, deliveries: 0 });
+        expect.soft(delivery.status).not.toBe("queued");
+        await runObjectiveIteration(job.payload);
+        const expired = (await admin.query(`SELECT state,step_count,query_count,action_count,reason FROM finnor_os.work_objective_loops
+          WHERE id=$1`, [objectiveLoopId])).rows[0];
+        await record("late-wake", expired);
+        expect.soft(expired).toEqual({ state: "failed", step_count: 0, query_count: 0, action_count: 0, reason: expect.stringMatching(/deadline expired/i) });
+        expect((await http.request("actions", expiryInput)).body.watch.status).toBe("expired");
+        expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE work_id=$1", [workId])).rows).toEqual([]);
+        expect((await admin.query("SELECT id FROM finnor_os.business_effects WHERE tenant_id=$1", [tenantId])).rows).toEqual([]);
+        expect((await admin.query("SELECT id FROM finnor_os.jobs WHERE payload->>'objectiveLoopId'=$1", [objectiveLoopId])).rows).toHaveLength(1);
+        expect(await countLoops()).toBe(beforeExpiry);
+        expect(providerCalls()).toBe(initialCalls);
+
+        await recoverRunnableObjectives(tenantId);
+        expect((await admin.query("SELECT state,step_count FROM finnor_os.work_objective_loops WHERE id=$1", [recoveryId])).rows)
+          .toEqual([{ state: "failed", step_count: 0 }]);
+        expect((await admin.query("SELECT clock_timestamp() < $1 AS earlier", [boundary])).rows[0].earlier).toBe(true);
+        expect(providerCalls()).toBe(initialCalls);
+      } finally {
+        vi.useRealTimers();
+      }
+
+      // A genuinely late worker sees the same result even without a prior poll.
+      const late = await http.request("actions", { ...expiryInput, idempotencyKey: randomUUID() });
+      const lateId = late.body.watch.objectiveLoopId;
+      await admin.query("UPDATE finnor_os.work_objective_loops SET deadline_at=clock_timestamp() WHERE id=$1", [lateId]);
+      const payload = (await admin.query("SELECT payload FROM finnor_os.jobs WHERE payload->>'objectiveLoopId'=$1", [lateId])).rows[0].payload;
+      await runObjectiveIteration(payload);
+      expect((await admin.query("SELECT state,step_count FROM finnor_os.work_objective_loops WHERE id=$1", [lateId])).rows)
+        .toEqual([{ state: "failed", step_count: 0 }]);
       const unscoped = await http.request("actions", { ...input, idempotencyKey: randomUUID(), activeContext: undefined });
       expect(unscoped.body.watch).toEqual({ status: "not_started" });
       expect(await history(unscoped.body.threadId)).toMatchObject({ watch: { status: "not_started" }, workId: null });

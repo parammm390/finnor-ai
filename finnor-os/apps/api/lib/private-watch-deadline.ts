@@ -1,9 +1,16 @@
 const weekdays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const day = 86_400_000;
 
+// Only a plain watch subject may inherit the ordinary objective budget.
+// An unrecognised time expression is not permission to use seven days.
+export function isUnboundedWatch(watch: string) {
+  return /^watch +[\p{L}][\p{L} ’'-]*$/iu.test(watch.trim())
+    && !/\b(?:until|till|through|thru|by|before|after|from|between|to|for|within|on|at|ending|expires?|today|tomorrow|tonight|next|this week|later|weekend|eod|cob|midnight|noon|hours?|minutes?|days?|weeks?|months?|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b/i.test(watch);
+}
+
 export function privateWatchDeadline(watch: string, timeZone: string | undefined, acceptedAt: Date): Date | undefined {
   const cutoff = /^watch (.+) until (sunday|monday|tuesday|wednesday|thursday|friday|saturday)$/i.exec(watch.trim().replace(/ +/g, " "));
-  if (!cutoff || /\buntil\b|\bnot$/i.test(cutoff[1]!) || !timeZone || !Number.isFinite(+acceptedAt)) return;
+  if (!cutoff || !isUnboundedWatch("Watch " + cutoff[1]) || /\bnot$/i.test(cutoff[1]!) || !timeZone || !Number.isFinite(+acceptedAt)) return;
 
   let format: Intl.DateTimeFormat;
   try {

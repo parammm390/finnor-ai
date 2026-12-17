@@ -6,7 +6,8 @@ const preparing = ["received", "understanding", "planning", "ready", "actionable
 
 export function watchAdmission(watch?: { status: string; objectiveLoopId?: string; workId?: string }) {
   if (!watch) return null
-  if (watch.status === "not_started") return "Watch not started. Check the selected scope. The draft was not sent."
+  if (watch.status === "not_started") return "Watch not started. Check the deal and cutoff. The draft was not sent."
+  if (watch.status === "expired") return "Watch expired. The draft was not sent."
   if (watch.status === "queued" && watch.objectiveLoopId && watch.workId) {
     return "Watch queued at submission, not confirmed running. The draft was not sent."
   }

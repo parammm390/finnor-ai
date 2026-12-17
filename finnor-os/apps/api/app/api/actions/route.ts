@@ -13,9 +13,10 @@ import { acceptedInstructionRoute, classifyConversationTurn, classifyInstruction
 import { linkEmployeeConversationTurnToWork, persistEmployeeAssistantTurn, prepareEmployeeConversationTurn, previewEmployeeConversationTurn } from "@finnor/orchestration";
 import { LLMConversationResponder, resolveCanonicalHumanPrincipal, startWorkObjective } from "@finnor/orchestration";
 import { isPrivateWatch, privateWatchText, readPrivateWatches } from "../../../lib/private-watch";
-import { privateWatchDeadline } from "../../../lib/private-watch-deadline";
+import { isUnboundedWatch, privateWatchDeadline } from "../../../lib/private-watch-deadline";
 import { workspaceHelp, dealQuestion } from "@finnor/shared-types/src/workspace-questions";
-import { randomUUID } from "node:crypto";
+import { isSuppliedEdit } from "../../../../../packages/orchestration/src/conversation-intent";
+import { createHash, randomUUID } from "node:crypto";
 import { assertEconomicReadReplyAccess, storedEconomicQuery, answerEconomicQuery, economicReadForInput } from "@finnor/orchestration";
 import { PeDomainError } from "@finnor/private-equity/src/types";
 import { captureComputeReceipt, DeterministicComputeViolation, recordComputeLane, rejectLaneChange, runDeterministicRead, type ComputeReceipt } from "@finnor/tools/provider-budget";
@@ -143,8 +144,7 @@ function assistantText(result: Awaited<ReturnType<ReturnType<typeof getOrchestra
 const computeLanes = { QUERY: "deterministic_read", CONVERSATION: "conversation", ATOMIC_EFFECT: "atomic_effect", OBJECTIVE: "objective" } as const;
 const routeToComputeLane = (route: keyof typeof computeLanes) => computeLanes[route];
 
-const quotedRewrite = /^\s*(?:please\s+)?(?:rewrite|rephrase|soften)(?:\s+this)?(?:\s+(?:more\s+)?(?:politely|clearly|concisely|formally))?\s*:?\s*(?:"(?:\\.|[^"\\])+"|“[^”]+”|‘[^’]+’|'(?:\\.|[^'\\])+')\s*[.!?]?\s*$/iu;
-const privateDraftAndWatch = /^\s*(watch [\p{L}\p{N} '’-]+)[.!;]\s*(draft [\p{L}\p{N} '’-]+)[.!;]\s*(?:do not|don['’]t) send[.!]?\s*$/iu;
+const privateDraftAndWatch = /^\s*(watch\s+.+?)[.!;]\s*(draft\s+.+?)[.!;]\s*(?:do not|don['’]t) send[.!]?\s*$/isu;
 
 async function submitPrivateTurn(body: SubmitInstruction, ctx: Awaited<ReturnType<typeof requireContext>>, instructionId: string, signal: AbortSignal, needsModel: boolean, combined?: { draft: string; watch: string } | null) {
   await enforceRouteRateLimit(`intake:${ctx.tenantId}`, Number(process.env.RATE_LIMIT_INTAKE_PER_MINUTE ?? 20));
@@ -158,7 +158,11 @@ async function submitPrivateTurn(body: SubmitInstruction, ctx: Awaited<ReturnTyp
     tenantId: ctx.tenantId, ownerEmployeeId, originTransportKey: `private-turn:${key}`,
   })).id;
   const turn = { tenantId: ctx.tenantId, ownerEmployeeId, threadId, channel: body.channel };
+  const watchBinding = combined && createHash("sha256").update(JSON.stringify([
+    body.activeContext?.businessRoot, body.activeContext?.timeContext?.timezone,
+  ])).digest("hex");
   const user = await appendEmployeeConversationMessage({
+    ...(watchBinding ? { resolutionSnapshot: { watchBinding } } : {}),
     ...turn, role: "user", originalText: body.instruction, instructionId,
     idempotencyKey: `user:${key}`, transportSessionId: body.sessionId,
   });
@@ -167,7 +171,7 @@ async function submitPrivateTurn(body: SubmitInstruction, ctx: Awaited<ReturnTyp
   }
   const acceptedId = user.message.instructionId ?? instructionId;
   const history = user.duplicate ? await loadEmployeeConversationThread({ ...turn, messageLimit: 200 }) : null;
-  const previous = history?.messages.find(message => message.role === "assistant" && message.instructionId === acceptedId);
+  const previous = history?.messages.find(message => message.role === "assistant" && message.instructionId === acceptedId && !isPrivateWatch(message));
   let answer;
   try {
     if (previous) {
@@ -176,12 +180,12 @@ async function submitPrivateTurn(body: SubmitInstruction, ctx: Awaited<ReturnTyp
         freshness: { status: "unknown", observedAt: previous.createdAt } };
     } else if (!needsModel) {
       answer = { kind: "answer", intent: "conversation", readOnly: true,
-        spokenSummary: "I can explain or rewrite text you share. To review a deal or check its evidence, select a deal you can access and tell me what to look at.",
+        spokenSummary: workspaceHelp(body.instruction) ?? "I can explain or rewrite text you share. To review a deal or check its evidence, select a deal you can access and tell me what to look at.",
         display: { title: "CENTROPY", facts: [] }, evidence: [] };
     } else {
       answer = await new LLMConversationResponder().answer(combined?.draft ?? body.instruction, ctx, {
         shortTerm: null, longTerm: null, semantic: [], episodic: [], patterns: null,
-      }, { channel: body.channel, modelSelection: body.modelSelection, signal, capabilityManifest: [] });
+      }, { channel: body.channel, modelSelection: body.modelSelection, signal, capabilityManifest: [], privateWriting: true });
     }
   } catch (error) {
     if (!needsModel || signal.aborted) throw error;
@@ -197,15 +201,21 @@ async function submitPrivateTurn(body: SubmitInstruction, ctx: Awaited<ReturnTyp
     answer: { ...answer, spokenSummary: assistant.message.originalText }, projectionWarnings: [],
   };
   if (combined) {
+    const deadlineAt = privateWatchDeadline(combined.watch, body.activeContext?.timeContext?.timezone, new Date(user.message.createdAt));
+    const sameScope = !user.duplicate || user.message.resolutionSnapshot?.watchBinding === watchBinding;
+    const inTime = deadlineAt
+      ? deadlineAt.getTime() > (assistant.duplicate ? Date.now() : Date.parse(assistant.message.createdAt))
+      : isUnboundedWatch(combined.watch);
     const current = async () => (await readPrivateWatches(ctx.tenantId, ownerEmployeeId, [acceptedId])).get(acceptedId);
     let watch = await current();
-    if (!watch && !history?.messages.some(message => message.instructionId === acceptedId && isPrivateWatch(message))) {
+    if (!watch && sameScope && inTime
+        && !history?.messages.some(message => message.instructionId === acceptedId && isPrivateWatch(message))) {
       try {
         const activeContext = await resolveOperatingInteractionContext({ tenantId: ctx.tenantId, context: body.activeContext, channel: body.channel });
         if (activeContext?.businessRoot) {
           await startWorkObjective(combined.watch + ". Do not send.", ctx, {
             activeContext, channel: body.channel, maxActions: 0, idempotencyKey: `private-watch:${acceptedId}`,
-            deadlineAt: privateWatchDeadline(combined.watch, activeContext.timeContext?.timezone, new Date(user.message.createdAt)),
+            deadlineAt,
           });
         }
       } catch {
@@ -245,15 +255,15 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
       );
     }
     const instructionId = body.data.instructionId ?? randomUUID();
-    const rewrite = quotedRewrite.test(body.data.instruction);
+    const rewrite = isSuppliedEdit(body.data.instruction);
     const draftAndWatch = privateDraftAndWatch.exec(body.data.instruction);
-    const help = body.data.activeContext && (classifyConversationTurn(body.data.instruction) === "capability_discovery"
+    const help = !rewrite && !draftAndWatch && body.data.activeContext && (classifyConversationTurn(body.data.instruction) === "capability_discovery"
       || /^\s*help[.!?]?\s*$/i.test(body.data.instruction)
       || (workspaceHelp(body.data.instruction) && !dealQuestion(body.data.instruction)));
-    if (!body.data.workId && (rewrite || help || draftAndWatch)) {
+    if (rewrite || (!body.data.workId && (help || draftAndWatch))) {
       compute.selectedLane = "conversation";
       recordComputeLane("conversation");
-      return submitPrivateTurn(body.data, ctx, instructionId, req.signal, rewrite || Boolean(draftAndWatch),
+      return await submitPrivateTurn(body.data, ctx, instructionId, req.signal, rewrite || Boolean(draftAndWatch),
         draftAndWatch && { draft: draftAndWatch[2]!, watch: draftAndWatch[1]! });
     }
     const resolveContext = (context: unknown, workId?: string) => resolveOperatingInteractionContext({
