@@ -65,6 +65,10 @@ export const IcCreateCaseSchema = z.object({
 }).strict();
 
 export const IcCaseTransitionSchema = z.object({ expectedVersion: caseVersion }).strict();
+export const IcRecusalSchema = z.object({
+  employeeId: IcUuidSchema, recused: z.boolean(), expectedCaseVersion: caseVersion,
+  expectedRecusalRevision: z.string().regex(/^[1-9][0-9]{0,18}$/).nullable(),
+}).strict();
 export const IcPacketTransitionSchema = IcCaseTransitionSchema.extend({ expectedPacketRevision });
 
 export const IcSelectMemoSchema = z.object({
@@ -236,13 +240,22 @@ export async function handleIcPost<T extends z.ZodTypeAny>(
   schema: T,
   operation: (ctx: PeMutationContext, body: z.infer<T>) => Promise<unknown>,
   successStatus = 200,
+  audience?: "recipient",
 ): Promise<Response> {
+  let recipient = false;
   try {
-    const [ctx, body] = await Promise.all([requireIcContext(req), parseIcBody(req, schema)]);
+    const ctx = audience ? icContext(await requireContext(req, audience)) : await requireIcContext(req);
+    recipient = ctx.auth.role === "participant";
+    const body = await parseIcBody(req, schema);
     return icJson(await operation(ctx, body), successStatus);
   } catch (error) {
+    if (recipient || (schema as z.ZodTypeAny) === IcRecusalSchema && error instanceof PeDomainError) return icUnavailable();
     return icErrorResponse(error);
   }
+}
+
+export function icUnavailable() {
+  return icJson({ error: "Committee assignment unavailable" }, 404);
 }
 
 export async function handleIcGet(

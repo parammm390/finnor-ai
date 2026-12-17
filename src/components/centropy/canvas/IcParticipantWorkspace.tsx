@@ -1,0 +1,114 @@
+"use client"
+
+import Link from "next/link"
+import { useEffect, useRef, useState } from "react"
+import { z } from "zod"
+import { centropyGet, centropyPost } from "../lib/api"
+import { getCurrentSessionKey, getVerifiedWorkspaceIdentity, useCentropyAuth } from "../lib/centropy-auth"
+import { usePrivateRequestScope } from "../lib/use-private-request-scope"
+import { onBusinessInvalidation } from "../lib/business-invalidation"
+import { IC_VOTE_CHOICES } from "./ic-vote-model"
+import "./participants.css"
+
+const version = z.number().int().positive()
+const task = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("CORRECTION"), id: z.uuid(), expectedCaseVersion: version }).strict(),
+  z.object({ kind: z.literal("BALLOT"), id: z.uuid(), recommendationId: z.uuid(), memoId: z.uuid(),
+    underwritingRunId: z.uuid(), expectedVotingBasisVersion: version,
+    expectedPacketRevision: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+    outcome: z.enum(["INVEST", "DECLINE", "DEFER", "INVEST_WITH_CONDITIONS", "CONTINUE_DILIGENCE"]),
+    recordedChoice: z.enum(IC_VOTE_CHOICES).nullable() }).strict(),
+])
+const inbox = z.object({ employeeId: z.uuid(), tasks: z.array(task).max(100) }).strict()
+
+export function IcParticipantWorkspace() {
+  const auth = useCentropyAuth()
+  const { key, isCurrent, allowed, invalidate } = usePrivateRequestScope("committee", "IC_PARTICIPANT")
+  const [read, setRead] = useState<{ key: string; data: z.infer<typeof inbox> | null }>()
+  useEffect(() => {
+    if (!allowed) return
+    const controller = new AbortController()
+    const session = getCurrentSessionKey()
+    const identity = z.object({ employeeId: z.uuid(), role: z.literal("participant") })
+      .safeParse(session && getVerifiedWorkspaceIdentity(session))
+    void centropyGet("private-equity/ic/assignments", undefined, controller.signal).then(value => {
+      const data = inbox.parse(value)
+      if (!identity.success || identity.data.employeeId !== data.employeeId) throw Error("Assignment unavailable")
+      if (isCurrent(key)) setRead({ key, data })
+    }).catch(() => { if (isCurrent(key)) setRead({ key, data: null }) })
+    const release = onBusinessInvalidation(event => {
+      if (event.source === "resync" || event.tags.includes("authority")) invalidate()
+    })
+    return () => { controller.abort(); release() }
+  }, [allowed, key, isCurrent, invalidate])
+  const data = allowed && read?.key === key ? read.data : undefined
+  return <main className="ct-participant">
+    <nav><Link href="/centropy/desk">Employee desk</Link><Link href="/centropy/workforce">Open your workforce contracts</Link>
+      <button type="button" onClick={() => void auth.signOut()}>Sign out</button></nav>
+    <div className="ct-participant__body"><small>PARTICIPANT WORKSPACE</small><h1>Committee assignments</h1>
+      <p>Only your current assignments appear here. A vote does not authorize spending or execution.</p>
+      <button type="button" onClick={invalidate}>Refresh assignments</button>
+      {!allowed || data === null ? <p role="alert">Assignments unavailable.</p> :
+        !data ? <p role="status">Checking assignments…</p> :
+        !data.tasks.length ? <p>No current committee tasks.</p> :
+        data.tasks.map(item => <Assignment key={key + item.id + item.kind} item={item} employee={data.employeeId}
+          current={() => isCurrent(key)} />)}
+    </div>
+  </main>
+}
+
+function Assignment({ item, employee, current }: { item: z.infer<typeof task>; employee: string; current: () => boolean }) {
+  const [value, setValue] = useState("")
+  const [confirmed, confirm] = useState(false)
+  const [notice, setNotice] = useState("")
+  const sent = useRef(false)
+  async function submit() {
+    if (!current() || sent.current || !confirmed || !value.trim()) return
+    sent.current = true
+    setNotice("Submitting…")
+    const idempotencyKey = crypto.randomUUID()
+    const receipt = z.object({ icCaseId: z.literal(item.id), employeeId: z.literal(employee) })
+    try {
+      if (item.kind === "CORRECTION") {
+        receipt.extend({ correctionId: z.uuid() }).parse(await centropyPost(`private-equity/ic/cases/${item.id}/questions`, {
+          expectedCaseVersion: item.expectedCaseVersion, question: value.trim(), requiredBeforeVote: true,
+          requiredBeforeDecision: true, idempotencyKey,
+        }))
+        if (current()) setNotice("Correction submitted for resolution before voting.")
+      } else {
+        receipt.extend({ packetRevisionId: z.literal(item.expectedPacketRevision), choice: z.literal(value) })
+          .parse(await centropyPost(`private-equity/ic/cases/${item.id}/votes`, {
+            recommendationId: item.recommendationId, memoId: item.memoId, underwritingRunId: item.underwritingRunId,
+            expectedPacketRevision: item.expectedPacketRevision, expectedVotingBasisVersion: item.expectedVotingBasisVersion,
+            choice: value, idempotencyKey,
+          }))
+        if (current()) setNotice("Your official vote was recorded: " + value)
+      }
+    } catch {
+      if (current()) setNotice("Not confirmed. Check the record with the case owner before retrying.")
+    }
+  }
+  const recorded = item.kind === "BALLOT" && item.recordedChoice
+  return <article><h2>{item.kind === "CORRECTION" ? "Submit a correction" : "Review a recommendation"}</h2>
+    <p>Case {item.id}</p>
+    {item.kind === "CORRECTION" ?
+      <label>Correction for the case owner · revision {item.expectedCaseVersion}
+        <textarea maxLength={10000} disabled={!!notice} value={value} onChange={e => { setValue(e.target.value); confirm(false) }} />
+      </label> : <>
+      <p>Recommendation: {item.outcome.replaceAll("_", " ")} · voting basis {item.expectedVotingBasisVersion}</p>
+      <details><summary>Check exact packet references</summary><p>Packet {item.expectedPacketRevision}</p>
+        <p>Memo {item.memoId} · Recommendation {item.recommendationId} · Underwriting {item.underwritingRunId}</p></details>
+      {recorded ? <p>Your recorded vote: {recorded}</p> : <label>Your vote
+        <select value={value} disabled={!!notice} onChange={e => { setValue(e.target.value); confirm(false) }}>
+          <option value="">Choose a vote</option>{IC_VOTE_CHOICES.map(choice => <option key={choice}>{choice}</option>)}
+        </select></label>}
+    </>}
+    {!recorded && <><label><input type="checkbox" checked={confirmed} disabled={!!notice || !value.trim()}
+      onChange={e => confirm(e.target.checked)} />
+      {item.kind === "BALLOT" ? "I reviewed this exact packet and confirm my vote." :
+        "This correction must be resolved before voting. It does not edit the source."}</label>
+      <button type="button" disabled={!!notice || !confirmed} onClick={() => void submit()}>
+        {item.kind === "BALLOT" ? "Record my vote" : "Send correction"}</button></>}
+    {notice && <p role="status">{notice}</p>}
+  </article>
+}

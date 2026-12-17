@@ -6,6 +6,7 @@ import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react"
 import type { IcWorkspace, UnderwritingWorkspace } from "../product/contracts"
 import { reviewFacts, words, type Citation } from "./decision-review"
 import { IcVoteControl } from "./IcVoteControl"
+import { IcRecusalControl } from "./IcRecusalControl"
 import "./decision-review.css"
 
 const CitationReader = lazy(() => import("./CitationReader").then(module => ({ default: module.CitationReader })))
@@ -115,6 +116,9 @@ export function DecisionReview({ ic, underwriting, work, review, ready, onRefres
       <button type="button" onClick={onGovernance}>{canRenew ? "Open review controls" : "Committee record"}</button>
     </div>
     {visible && current && <SourceDialog citation={inspection.ref} live={review.isLive} close={() => inspect(null)} />}
+    {ready && !review.historical && !review.gap && <IcRecusalControl
+      key={JSON.stringify([ic.case.id, ic.case.version, ic.viewer.employeeId, review.generation])}
+      workspace={ic} isLive={review.isLive} onRefresh={onRefresh} />}
     {/* Retain local notes through the actual renewal transitions. The
         enclosing scope unmounts on withdrawal, tenant or case change. */}
     {!review.historical && ["VOTING", "READY_FOR_REVIEW", "QUESTIONS_OPEN", "READY_FOR_VOTE", "CONDITIONS_PENDING"].includes(ic.case.state)

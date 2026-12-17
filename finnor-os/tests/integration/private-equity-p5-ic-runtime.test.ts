@@ -1,6 +1,7 @@
+import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { closePool, configureTenantVertical } from "@finnor/db";
 import { FinnorOrchestrator } from "@finnor/orchestration";
 import {
@@ -42,6 +43,8 @@ import {
   selectPrimaryIcUnderwritingRun as selectPrimaryIcUnderwritingRunExact,
 } from "@finnor/private-equity";
 import { migrate } from "../../packages/db/migrate";
+import { ownedHttp } from "../../scripts/v5/owned-http.mts";
+import { LIVE_CONTROL_OPERATIONS } from "../../packages/private-equity/src/live-controls/contracts";
 import { executeAttentionQueueQuery } from "@finnor/read-models";
 import { runWorkflowStep } from "../../apps/worker/src/handlers/run-workflow-step";
 import { reviewedEffectHash } from "../reviewed-effect";
@@ -272,6 +275,7 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     stage: "READY_FOR_VOTE" | "VOTING" | "CONDITIONS_PENDING";
     outcome?: "INVEST" | "DECLINE";
     answeredOptionalQuestion?: boolean;
+    memoVersion?: string;
     committeeConfigVersionId?: string;
     existingRoot?: { dealId: string; investmentCaseId: string; runId: string; reconsidersDecisionId?: string };
   }): Promise<RaceFixture> {
@@ -310,7 +314,7 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     const preparing = await beginIcPreparation(ctxA, { icCaseId: fixtureCaseId, expectedVersion: 1 });
     const selected = await selectIcMemoVersion(ctxA, {
       id: randomUUID(), icCaseId: fixtureCaseId, expectedCaseVersion: Number(preparing.row.version),
-      artifactRole: "MEMO", documentId: memoDocumentId, documentVersionId: memoVersionId,
+      artifactRole: "MEMO", documentId: memoDocumentId, documentVersionId: input.memoVersion ?? memoVersionId,
       underwritingRunId: fixtureRunId, evidenceCutoffAt: new Date(Date.now() - 1_000).toISOString(),
       sourceCompleteness: "COMPLETE", idempotencyKey: `p5-race-memo-${randomUUID()}`,
     });
@@ -385,6 +389,285 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
       voteSetVersion: Number(workspace.case.voteSetVersion),
     };
   }
+
+  async function signedIssuer() {
+    for (const key of ["AUTH_DEV_BYPASS", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "RATE_LIMIT_PER_MINUTE", "RATE_LIMIT_IP_PER_MINUTE"])
+      vi.stubEnv(key, process.env[key]);
+    vi.stubEnv("FINNOR_AUTH_PROVIDER", "supabase");
+    vi.stubEnv("FINNOR_ENVIRONMENT", "staging");
+    vi.stubEnv("FINNOR_W3_PROFILE", "ordinary_disposable");
+    vi.stubEnv("FINNOR_W4_PROFILE", "ordinary_disposable");
+    const issuer = await ownedHttp(resolve(import.meta.dirname, "../../.."), admin);
+    return { ...issuer, close: async () => { vi.unstubAllEnvs(); await issuer.close(); } };
+  }
+
+  it("keeps signed recipients on exact recipient ports and denies neighboring operations and views", async () => {
+    const id = randomUUID(), recipient = randomUUID();
+    await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role,status) VALUES($1,$2,$3,'participant','active')",
+      [recipient, tenantA, recipient + "@test.invalid"]);
+    await admin.query(`INSERT INTO finnor_os.works(id,tenant_id,status,initial_channel,initial_instruction,assigned_to,created_by)
+      VALUES($1,$2,'received','text','Private assigned task',$3,$4)`, [id, tenantA, recipient, ownerA]);
+    const issuer = await signedIssuer();
+    try {
+      const token = await issuer.issue(recipient), owner = await issuer.issue(ownerA);
+      const check = async (method: string, route: string, expected: number | "denied", query = "", asOwner = false) => {
+        const response = await fetch(issuer.origin + "/api/" + route.replace(/\[\w+\]/g, id) + query, {
+          method, headers: { authorization: "Bearer " + (asOwner ? owner : token), "content-type": "application/json" },
+          body: method === "POST" ? "{}" : undefined,
+        });
+        const data = await response.json();
+        const label = method + " " + route + query;
+        expect.soft(response.status, label).toBe(expected === "denied" ? 404 : expected);
+        if (expected === "denied") {
+          const absent = route === "works/[id]" ? { error: "Work not found" }
+            : route.startsWith("real-world-services/") ? { code: "PE_ENTITY_NOT_FOUND", error: "Permitted service context is unavailable" }
+            : route.startsWith("demand-to-business/") ? { code: "PE_ENTITY_NOT_FOUND", error: "Permitted business context is unavailable" }
+            : { error: "Not found" };
+          expect.soft(data, label).toEqual(absent);
+          expect.soft(response.headers.get("cache-control"), label).toContain("no-store");
+        }
+        if (expected === 400) expect.soft(JSON.stringify(data), label).toMatch(/INVALID|Invalid|invalid/);
+        if (route === "works/[id]" && expected === 200) expect(asOwner ? data.work.work.id : data.work.id).toBe(id);
+      };
+      await check("GET", "me/desk", 200);
+      await check("GET", "works/[id]", 200, "?view=desk");
+      await check("GET", "works/[id]", 200, "", true);
+      for (const query of ["", "?view=", "?export=valuation-brief", "?view=financial-evidence", "?view=commercial-review", "?view=supplier-economic-history",
+        "?view=desk&view=desk", "?view=desk&view=other", "?view=desk&extra=1"]) await check("GET", "works/[id]", "denied", query);
+      for (const route of ["works", "works/[id]/execution", "works/[id]/objective", "works/[id]/replay",
+        "workforce/profiles", "documents/[id]", "documents/[id]/artifact"]) await check("GET", route, "denied");
+      for (const route of ["works/[id]/retry", "works/[id]/handoff", "works/[id]/objective",
+        "workforce/participants", "workforce/execution-programs", "workforce/execution-programs/intake",
+        "workforce/execution-programs/[id]/reconcile", "workforce/assignments/[id]/reassign",
+        "workforce/proposals/[id]", "workforce/profiles"]) await check("POST", route, "denied");
+      await check("GET", "workforce/participants", 200);
+      await check("GET", "workforce/execution-programs", 200, "?workId=" + id);
+      await check("GET", "workforce/execution-programs/[id]", 404);
+      // Invalid commands must reach the existing domain validator, never execute or become workspace denials.
+      await check("POST", "workforce/participants/[id]", 400);
+      await check("POST", "workforce/execution-programs/[id]/actions", 400);
+      for (const base of ["real-world-services/", "demand-to-business/"]) {
+        await check("POST", base + "inbox", 200);
+        for (const operation of ["consent", "report"]) await check("POST", base + operation, 400);
+        for (const operation of ["intake", "prepare-native", "submit", "read", "advance", "invite", "unknown"])
+          await check("POST", base + operation, "denied");
+        await check("POST", base + "intake", 400, "", true);
+      }
+      await check("POST", "real-world-services/source", "denied");
+      await check("POST", "demand-to-business/source", 400);
+      await check("POST", "demand-to-business/protocol-progress", 400);
+      for (const op of ["inbox", "protocol-progress", "consent", "source", "report"])
+        await check("POST", "demand-to-business/" + op, "denied", "?audience=OWNER");
+      const org = "organization/transformation-programs/";
+      for (const op of ["adoption", "process-use", "packet-read"]) await check("POST", org + op, 400);
+      for (const op of ["source", "intake", "submit", "action", "compose-obligation", "compose-resource-constraint",
+        "continuation", "evaluation", "trial", "trial-observation", "unknown"]) await check("POST", org + op, "denied");
+      for (const op of ["input", "continuation", "evaluation", "unknown"]) await check("GET", org + op, "denied");
+      const work = "?workId=" + id, request = "?requestId=" + id;
+      for (const op of ["offers", "packets"]) {
+        await check("GET", org + op, 200, work);
+        for (const query of ["", "?workId=invalid", request, work + "&extra=1", work + "&workId=" + id])
+          await check("GET", org + op, "denied", query);
+      }
+      await check("GET", org + "read", 404, request + "&workId=" + id);
+      await check("GET", org + "trial", 404, request + "&audience=SELF");
+      for (const query of ["", work, request, work + "&requestId=invalid", request + "&workId=invalid",
+        request + "&workId=" + id + "&audience=SELF", request + "&requestId=" + id])
+        await check("GET", org + "read", "denied", query);
+      for (const query of ["", request, "?audience=SELF", "?requestId=invalid&audience=SELF", request + "&audience=OWNER",
+        request + "&audience=self", request + "&audience=SELF&audience=SELF",
+        request + "&audience=SELF&extra=1"]) await check("GET", org + "trial", "denied", query);
+      await check("GET", org + "trial", 404, request + "&audience=EVALUATOR");
+      await check("GET", org + "read", 404, request + "&workId=" + id + "&audience=EVALUATOR");
+      for (const op of ["source", "trial-observation"]) {
+        await check("POST", org + op, 400, "?audience=EVALUATOR");
+        for (const query of ["?audience=SELF", "?audience=OWNER", "?audience=EVALUATOR&extra=1"])
+          await check("POST", org + op, "denied", query);
+      }
+      const ic = "private-equity/ic/";
+      for (const route of ["cases", "cases/[id]", "cases/[id]/decision-proof"]) await check("GET", ic + route, "denied");
+      for (const route of ["cases", "committee-configurations"]) await check("POST", ic + route, "denied");
+      for (const op of ["begin-preparation", "conditions", "decision-proposals", "dissents", "finalize", "memos", "open-questions",
+        "ready-for-review", "ready-for-vote", "recusals", "reviewed-deck-link", "recommendations", "underwriting-run",
+        "voting/open", "voting/close", "withdraw", ...["activate","fail","satisfy","supersede","waive"].map(s => "conditions/[conditionId]/" + s),
+        ...["answer","resolve","sources","supersede","waive"].map(s => "questions/[questionId]/" + s)])
+        await check("POST", ic + "cases/[id]/" + op, "denied");
+    } finally { await issuer.close(); }
+  }, 60000);
+
+  it("binds signed participant corrections, votes and owner recusals to the current memo and grant", async () => {
+    const junior = randomUUID(), partner = randomUUID(), executive = randomUUID();
+    for (const id of [junior, partner, executive]) {
+      await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role,status) VALUES($1,$2,$3,'participant','active')",
+        [id, tenantA, id + "@test.invalid"]);
+    }
+    const issuer = await signedIssuer();
+    try {
+      const [chair, analyst, voter, ceo] = await Promise.all([issuer.issue(ownerA), issuer.issue(junior),
+        issuer.issue(partner), issuer.issue(executive)]);
+      const api = async (token: string, path: string, body?: unknown) => {
+        const response = await fetch(issuer.origin + "/api/" + path, {
+          method: body === undefined ? "GET" : "POST",
+          headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body: JSON.stringify(body),
+        });
+        return { status: response.status, data: await response.json(), cache: response.headers.get("cache-control") };
+      };
+      for (const [i, token] of [chair, analyst, voter, ceo].entries()) {
+        expect(await api(token!, "me")).toMatchObject({ status: 200, data: {
+          employeeId: [ownerA, junior, partner, executive][i], role: i ? "participant" : "owner",
+        } });
+      }
+      const config = await createIcCommitteeConfiguration(ctxA, {
+        id: randomUUID(), committeeOrgUnitId: orgUnitA, policyRevisionId,
+        members: [...members.slice(0, 19), partner].map((employeeId, i) => ({
+          employeeId, memberRole: i ? "MEMBER" : "CHAIR", chair: !i, votingEligible: true,
+          effectiveFrom: new Date(Date.now() - 60000).toISOString(),
+        })), idempotencyKey: randomUUID(),
+      });
+      async function publish(ordinal: number) {
+        const id = randomUUID();
+        await admin.query(`INSERT INTO finnor_os.document_versions(id,tenant_id,document_id,version_ordinal,origin,format,media_type,byte_sha256,size_bytes,created_by)
+          VALUES($1,$2,$3,$4,'finnor_generated','docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document',$5,100,$6)`,
+          [id, tenantA, memoDocumentId, ordinal, ordinal.toString(16).repeat(32), ownerA]);
+        await admin.query(`INSERT INTO finnor_os.document_version_heads(tenant_id,document_id,kind,head_key,version_id)
+          VALUES($1,$2,'current','default',$3) ON CONFLICT (tenant_id,document_id,kind,head_key) DO UPDATE SET version_id=EXCLUDED.version_id`,
+          [tenantA, memoDocumentId, id]);
+        return id;
+      }
+      const original = await publish(17);
+      const fixture = await buildRaceFixture({ stage: "VOTING", committeeConfigVersionId: idOf(config.config), memoVersion: original });
+      const { icCaseId, runId } = fixture;
+      const path = "private-equity/ic/cases/" + icCaseId;
+      const inbox = "private-equity/ic/assignments";
+      const grant = async (employee: string, capabilities: string[], effect = "allow", broad = false) => {
+        const role = randomUUID();
+        await admin.query("INSERT INTO finnor_os.employee_roles(id,tenant_id,key,name) VALUES($1,$2,$3,'Case duty')", [role,tenantA,role]);
+        await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,$4)",
+          [tenantA, employee, role, broad ? { kind: "tenant" } : { kind: "resources", resourceType: "pe_ic_case", resourceIds: [icCaseId] }]);
+        for (const capability of capabilities) {
+          await admin.query(`INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required)
+            VALUES($1,$2,$3,'pe_ic_case',$4,'high',false)`, [tenantA,role,capability,effect]);
+        }
+        return role;
+      };
+      const voting = ["ic:review_packet", "ic:record_vote"];
+      await grant(executive, [...voting, "ic:submit_correction"], "allow", true);
+      await grant(junior, ["ic:submit_correction"]);
+      await grant(partner, ["ic:record_vote"]);
+      const empty = { status: 200, data: { tasks: [] } };
+      expect(await api(voter, inbox)).toMatchObject(empty);
+      expect(await api(ceo, inbox)).toMatchObject(empty);
+      const reviewRole = await grant(partner, ["ic:review_packet"]);
+      const denial = { status: 404, data: { error: "Committee assignment unavailable" }, cache: "no-store" };
+      const ballot = async () => {
+        const read = await api(voter, inbox);
+        expect(read).toMatchObject({ status: 200, data: { employeeId: partner, tasks: [{ kind: "BALLOT", id: icCaseId }] } });
+        const { id, kind, recordedChoice, outcome, ...basis } = read.data.tasks[0];
+        expect(Object.keys(basis).sort()).toEqual(["expectedPacketRevision","expectedVotingBasisVersion","memoId","recommendationId","underwritingRunId"]);
+        return { ...basis, choice: "APPROVE", idempotencyKey: randomUUID() };
+      };
+      const old = await ballot();
+      expect(await api(analyst, path + "/votes", old)).toEqual(denial);
+      expect(await api(ceo, path + "/votes", old)).toEqual(denial);
+      expect(await api(ceo, "private-equity/ic/cases/" + randomUUID() + "/votes", old)).toEqual(denial);
+      expect(await api(voter, path + "/votes", old)).toMatchObject({ status: 201, data: { employeeId: partner, choice: "APPROVE" } });
+      const revised = await publish(18);
+      expect(await api(voter, inbox)).toMatchObject(empty);
+      expect(await api(voter, path + "/votes", old)).toEqual(denial);
+      const changed = await votingBasis(fixture);
+      expect(changed.workspace.readiness.aggregation?.counts.approve).toBe(0);
+      const renew = await markIcReadyForReview(ctxA, { icCaseId, expectedVersion: changed.caseVersion });
+      const selected = await selectIcMemoVersion(ctxA, {
+        icCaseId, expectedCaseVersion: Number(renew.row.version), artifactRole: "MEMO", documentId: memoDocumentId,
+        documentVersionId: revised, evidenceCutoffAt: new Date(Date.now() - 1000).toISOString(),
+        sourceCompleteness: "COMPLETE", idempotencyKey: randomUUID(),
+      });
+      const expectedCaseVersion = Number(selected.case.version);
+      expect((await api(analyst, inbox)).data).toEqual({ employeeId: junior, tasks: [{ id: icCaseId, kind: "CORRECTION", expectedCaseVersion }] });
+      const correction = { question: "Version 18: correct the duplicated cost before voting", expectedCaseVersion,
+        requiredBeforeDecision: true, requiredBeforeVote: true, idempotencyKey: randomUUID() };
+      expect(await api(ceo, path + "/questions", correction)).toEqual(denial);
+      expect(await api(analyst, path + "/questions", { ...correction, workId })).toEqual(denial);
+      const sent = await api(analyst, path + "/questions", correction);
+      expect(sent).toMatchObject({ status: 201, data: { employeeId: junior, icCaseId } });
+      expect(await api(analyst, path + "/questions", correction)).toEqual(sent);
+      const questionId = sent.data.correctionId;
+      const linked = await attachIcQuestionSource(ctxA, { icCaseId, questionId, expectedQuestionVersion: 1,
+        link: { source: { kind: "UNDERWRITING_RUN", underwritingRunId: runId }, relationship: "ANSWERS", idempotencyKey: randomUUID() } });
+      const answer = await answerIcQuestion(ctxA, { icCaseId, questionId, expectedQuestionVersion: Number(linked.question.version),
+        answer: "The revised cost is included once in the pinned run." });
+      await resolveIcQuestion(ctxA, { icCaseId, questionId, expectedQuestionVersion: Number(answer.row.version) });
+      const recommendation = await createIcRecommendation(ctxA, {
+        icCaseId, expectedCaseVersion: (await votingBasis(fixture)).caseVersion, outcome: "INVEST",
+        rationale: "Restricted partner analysis", idempotencyKey: randomUUID(),
+      });
+      const ready = await markIcReadyForVote(ctxA, { icCaseId, expectedVersion: Number(recommendation.case.version) });
+      await openIcVoting(ctxA, { icCaseId, expectedCaseVersion: Number(ready.row.version), memoId: idOf(selected.memo),
+        recommendationId: idOf(recommendation.recommendation), underwritingRunId: runId, idempotencyKey: randomUUID() });
+      expect(await api(voter, path + "/votes", old)).toEqual(denial);
+      const fresh = await ballot();
+      expect(fresh.expectedPacketRevision).not.toBe(old.expectedPacketRevision);
+      const deny = await grant(partner, ["ic:record_vote"], "deny", true);
+      expect(await api(voter, inbox)).toMatchObject(empty);
+      expect(await api(voter, path + "/votes", fresh)).toEqual(denial);
+      await admin.query("DELETE FROM finnor_os.role_authority_grants WHERE role_id=$1", [deny]);
+      const writer = new pg.Client({ connectionString: SUPER_URL });
+      await writer.connect();
+      try {
+        await writer.query("BEGIN");
+        await writer.query("SELECT 1 FROM finnor_os.pe_ic_cases WHERE id=$1 FOR UPDATE", [icCaseId]);
+        const waiting = api(voter, path + "/votes", fresh);
+        let blocked = false;
+        for (let i = 0; i < 200 && !blocked; i++) {
+          blocked = (await writer.query("SELECT EXISTS(SELECT FROM pg_stat_activity WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid))) blocked")).rows[0].blocked;
+          if (!blocked) await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        await writer.query("UPDATE finnor_os.employee_role_assignments SET active=false WHERE role_id=$1", [reviewRole]);
+        await writer.query("COMMIT");
+        expect(await waiting).toEqual(denial);
+        expect(blocked).toBe(true);
+      } finally { await writer.query("ROLLBACK"); await writer.end(); }
+      expect((await votingBasis(fixture)).workspace.votes).toHaveLength(1);
+      await grant(partner, ["ic:review_packet"]);
+      expect(await api(voter, path + "/votes", { ...fresh, choice: "REJECT" })).toMatchObject({ status: 201, data: { choice: "REJECT" } });
+      const view = await api(chair, path);
+      expect(view.data.votes).toEqual(expect.arrayContaining([
+        expect.objectContaining({ employeeId: partner, packetRevisionId: old.expectedPacketRevision, choice: "APPROVE" }),
+        expect.objectContaining({ employeeId: partner, packetRevisionId: fresh.expectedPacketRevision, choice: "REJECT" }),
+      ]));
+      const change = { employeeId: partner, recused: true, expectedCaseVersion: view.data.case.version, expectedRecusalRevision: null };
+      expect(await api(voter, path + "/recusals", change)).toMatchObject({ status: 404 });
+      const receipt = await api(chair, path + "/recusals", change);
+      expect(receipt).toMatchObject({ status: 200, data: { employeeId: partner, recused: true } });
+      expect(await api(voter, inbox)).toMatchObject(empty);
+      expect(await api(voter, path + "/votes", fresh)).toEqual(denial);
+      expect(await api(chair, path + "/recusals", { ...change, recused: false })).toEqual(denial);
+      const after = await api(chair, path);
+      expect(after.data.committee.members).toContainEqual(expect.objectContaining({ employeeId: partner, recused: true,
+        recusalRevision: receipt.data.revision }));
+      expect(after.data.votes).toHaveLength(2);
+      expect(await api(chair, path + "/recusals", { ...change, recused: false, expectedCaseVersion: after.data.case.version,
+        expectedRecusalRevision: receipt.data.revision })).toMatchObject({ status: 200 });
+      expect(await api(voter, inbox)).toMatchObject(empty);
+      const end = { operation: "end-delivery", input: {} };
+      const sessionId = issuer.sessions.get(ownerA);
+      for (const body of [...[...LIVE_CONTROL_OPERATIONS, "begin", "unknown"].map(operation => ({ operation, input: {} })),
+        { ...end, target: sessionId }, { ...end, input: { sessionId } }]) {
+        expect(await api(ceo, "live-controls", body)).toMatchObject({ status: 404, data: { error: "Not found" } });
+      }
+      expect(await api(ceo, "live-controls?sessionId=" + sessionId, end)).toMatchObject({ status: 404 });
+      expect(await api(ceo, "live-controls", end)).toMatchObject({ status: 200, data: { deliveryEnded: true } });
+      expect((await admin.query(`SELECT session_id FROM finnor_os.auth_delivery_sessions
+        WHERE tenant_id=$1 AND session_id IN ($2,$3) AND revoked_at IS NOT NULL`,
+        [tenantA, sessionId, issuer.sessions.get(executive)])).rows).toEqual([{ session_id: issuer.sessions.get(executive) }]);
+      expect(await api(ceo, inbox)).toMatchObject({ status: 404 });
+      expect(await api(chair, "live-controls", end)).toMatchObject({ status: 200, data: { deliveryEnded: true } });
+    } finally {
+      await admin.query("UPDATE finnor_os.document_version_heads SET version_id=$3 WHERE tenant_id=$1 AND document_id=$2 AND kind='current' AND head_key='default'",
+        [tenantA, memoDocumentId, memoVersionId]);
+      await issuer.close();
+    }
+  }, 60_000);
 
   it("blocks a rendered vote after case recusal and does not revive it after lifting recusal", async () => {
     const fixture = await buildRaceFixture({ stage: "VOTING" });
