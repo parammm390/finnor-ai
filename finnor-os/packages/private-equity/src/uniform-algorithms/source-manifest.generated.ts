@@ -596,7 +596,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/artifacts/src/service.ts",
-      "sha256": "fb907aa98e412e1b15531fb4deda2ee0455826d4ff6797599bf20e6abee0c9ab"
+      "sha256": "2c16f063d82f110dec86974c5a575e82b6cf3951b3fd466920d26bf02b7ff82e"
     },
     {
       "path": "finnor-os/packages/artifacts/src/telemetry.ts",
@@ -2416,7 +2416,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/ic-repository.ts",
-      "sha256": "ae2ff8cec61dddc6fa7e3fb08db7e357e0899b14c514545b8806d9c53cbe48fb"
+      "sha256": "7cba5bec0769442f913d014074609041e5e6c9e922686eb0b5da8ac14cd4bba2"
     },
     {
       "path": "finnor-os/packages/private-equity/src/ic-telemetry.ts",
@@ -6552,8 +6552,8 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/ic-ballot-documents.ts",
-      "sha256": "c1d043fe1ad1dd62dcfb66e65610596791977bd82c82708e7910aff59875bd16"
+      "sha256": "78bca2a8f9461bde5b41433540e598cda30caacf7632a9d7c3e9c629dee3fb72"
     }
   ],
-  "sourceDigest": "4b018b2e68cef484814f9182c1125e1bccc35e8c25d5df3b63e98c308bc9a543"
+  "sourceDigest": "1c432fc563d54a8923653bb397786775f84fc9f01d6a99b0d580a0ac1f9e99c1"
 } as const;

@@ -9,7 +9,7 @@ import { finalizeReceiptTx, openReceiptTx } from "@finnor/workflow-runtime/recei
 import { citedEntryModelIdentity } from "./cited-entry-underwriting";
 import { aggregateIcDecision, icSemanticHash } from "./ic-aggregation";
 import { recordIcMetric, type IcMetric } from "./ic-telemetry";
-import { readBallotDocuments } from "./ic-ballot-documents";
+import { ballotDocumentPins, readBallotDocuments } from "./ic-ballot-documents";
 import { canReadGeneratedCommitteeMemo } from "./ic-memo-access";
 import {
   IC_CASE_TRANSITIONS,
@@ -1332,6 +1332,20 @@ export async function selectPrimaryIcUnderwritingRun(ctx: PeMutationContext, inp
   });
 }
 
+function ballotSelection(process: IcCaseRow) {
+  return { tenant: process.tenant_id, caseId: process.id, memo: process.current_memo_id,
+    deck: process.current_deck_id, recommendation: process.current_recommendation_id, run: process.primary_underwriting_run_id };
+}
+
+async function requireBallotAccessTx(client: PeClient, auth: TenantContext, process: IcCaseRow, ids?: string[]) {
+  if (auth.role !== "participant") return;
+  const documents = ids ?? (await ballotDocumentPins(client, ballotSelection(process))).ids;
+  if (!process.primary_underwriting_run_id || !await canReviewIcResourcesTx(auth, "document", documents, client)
+    || !await canReviewIcResourcesTx(auth, "underwriting_run", [process.primary_underwriting_run_id], client)) {
+    throw new PeDomainError("IC_AUTHORITY_DENIED", "Committee assignment unavailable");
+  }
+}
+
 export async function reviewParticipantPacket(ctx: PeMutationContext, caseId: string, expectedPacketRevision: string,
   canDeliver: (documentId: string) => Promise<boolean>) {
   const employeeId = canonicalActor(ctx), tenant = ctx.auth.tenantId;
@@ -1349,12 +1363,9 @@ export async function reviewParticipantPacket(ctx: PeMutationContext, caseId: st
       return row;
     };
     const process = await current();
-    const documents = await readBallotDocuments(db, client, { tenant, caseId, memo:process.current_memo_id,
-      deck:process.current_deck_id, recommendation:process.current_recommendation_id, run:process.primary_underwriting_run_id },
+    const documents = await readBallotDocuments(db, client, ballotSelection(process),
       async ids => {
-        if (!await canReviewIcResourcesTx(ctx.auth, "document", ids, client)) throw deny();
-        if (!process.primary_underwriting_run_id || !await canReviewIcResourcesTx(ctx.auth, "underwriting_run",
-          [process.primary_underwriting_run_id], client)) throw deny();
+        await requireBallotAccessTx(client, ctx.auth, process, ids);
         for (const id of new Set(ids)) if (!await canDeliver(id)) throw deny();
       });
     await current();
@@ -1947,6 +1958,7 @@ export async function recordIcVote(ctx: PeMutationContext, input: {
       }
       await requireCurrentVoterTx(client, process, actorId, bound.auth);
       await requirePacketRevisionTx(client, process, input, { ready: true });
+      await requireBallotAccessTx(client, bound.auth, process);
       return { vote: shapePeRow(existing), case: shapePeRow(process), idempotent: true };
     }
     if (process.state !== "VOTING") throw new PeDomainError("IC_VOTING_NOT_OPEN", "Official Vote may be recorded only while voting is open");
@@ -1983,6 +1995,7 @@ export async function recordIcVote(ctx: PeMutationContext, input: {
     )).rows[0];
     if (competing) throw new PeDomainError("IC_VOTE_ALREADY_RECORDED", "Member already has one immutable effective Vote for this Recommendation revision", { voteId: competing.id });
     await requireVotingBasisTx(client, process, input);
+    await requireBallotAccessTx(client, bound.auth, process);
     const row = (await client.query<SqlRow>(
       `INSERT INTO finnor_os.pe_ic_votes(
         id,tenant_id,deal_id,investment_case_id,ic_case_id,recommendation_id,memo_id,underwriting_run_id,

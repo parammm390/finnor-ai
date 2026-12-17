@@ -19,8 +19,7 @@ function unavailable(): never {
 
 // Only the current selection and its attached citations can name files.
 // A browser cannot request arbitrary document IDs or neighboring worksheet cells.
-export async function readBallotDocuments(db: Db, client: PeClient, p: Packet,
-  authorize: (ids:string[]) => Promise<void>) {
+export async function ballotDocumentPins(client: PeClient, p: Packet) {
   if (!p.memo || !p.recommendation || !p.run) unavailable();
   const { rows } = await client.query<DocumentPin>(`
     WITH refs AS (
@@ -44,7 +43,13 @@ export async function readBallotDocuments(db: Db, client: PeClient, p: Packet,
       || rows.length > 64 || rows.some(r => !r.document_id || !r.byte_sha256 || !["MEMO","DECK","ARTIFACT_ANCHOR"].includes(r.kind))) unavailable();
   const versions = new Map(rows.map(r => [r.document_version_id, r]));
   if ([...versions.values()].reduce((n,r) => n + Number(r.size_bytes), 0) > 8_000_000) unavailable();
-  const ids = [...new Set(rows.map(r => r.document_id))];
+  return { rows, versions, ids: [...new Set(rows.map(r => r.document_id))] };
+}
+
+export async function readBallotDocuments(db: Db, client: PeClient, p: Packet,
+  authorize: (ids:string[]) => Promise<void>) {
+  if (!p.run) unavailable();
+  const { rows, versions, ids } = await ballotDocumentPins(client, p);
   await authorize(ids);
   const result: Array<{kind:string; versionId:string; sha256:string; lines:string[]}> = [];
   for (const [versionId,pin] of versions) {
