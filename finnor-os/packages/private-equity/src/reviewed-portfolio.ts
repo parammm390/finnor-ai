@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { AllocationOutstandingCommitment, AllocationResource } from "@finnor/shared-types";
 import { AllocationContractError, allocationDerivedQuantity, sameAllocationRef } from "../../epistemic-runtime/src/allocation-contracts";
 import { allocationSchedule, verifyCanonicalResourceSchedules } from "../../epistemic-runtime/src/allocation-resource-check";
+import { originalPortfolioPopulation } from "../../epistemic-runtime/src/project-z/z1-shared-work/portfolio-population";
 import { canonicalJson, epistemicHash } from "../../epistemic-runtime/src/source-precedence";
 import { originalReliefBook, proposeReliefPolicy } from "../../epistemic-runtime/src/project-z/z3-viability/relief-policy";
 import { liftReliefWitness, verifyReliefPolicy } from "../../epistemic-runtime/src/project-z/z3-viability/relief-verification";
@@ -74,9 +75,11 @@ export function verifyReviewedPortfolio(inputs: Inputs, vote: ReviewedRebateBasi
       b.workId !== vote.workId || b.tenantId !== identity.tenantId || b.principalId !== identity.principalId ||
       b.entityId !== identity.entityId || b.originalDeadline !== Date.parse(vote.originalDeadlineAt) ||
       !sameAllocationRef(cut.slotRef,vote.resourceRef) || book.revision !== b.revision || book.decideAt !== b.dates[0] ||
-      b.dates[0] > inputs.memoAt || book.deadline !== b.originalDeadline || book.deliverAt !== book.deadline ||
+      !(b.dates[0] <= inputs.memoAt && inputs.memoAt <= now) ||
+      book.deadline !== b.originalDeadline || book.deliverAt !== book.deadline ||
       cut.exclusiveUntil <= Math.max(book.deadline,b.dates[4]) || b.dates[1] <= book.deadline ||
-      book.programmes.some(p => p.earlyActor !== b.principalId || p.release.expiresAt <= now))
+      book.programmes.length !== 1 || book.programmes[0]!.id !== b.workId ||
+      book.programmes[0]!.earlyActor !== b.principalId || book.programmes[0]!.release.expiresAt <= now)
     throw unavailable();
   // IC memo history has a fixed 32 KiB limit. Expand the test-only envelope
   // only after authenticating the signed cut. The digest and underwriting
@@ -97,7 +100,9 @@ export function verifyReviewedPortfolio(inputs: Inputs, vote: ReviewedRebateBasi
       || !b.answer || pins.askedAt > b.answer.availableAt || pins.inputId !== inputs.workInputId
       : proposal !== undefined) throw unavailable();
   const assessment = pins
-    ? verifyCommercialProposal(b, proposal, now, pins)
+    ? verifyCommercialProposal(b, proposal, now, pins, {
+        runId: inputs.runId, memoAt: inputs.memoAt, collectionRight: cut.collectionRight,
+      })
     : evaluateSupplierScenarios(b, selected, now);
   if (assessment.status !== "CHECKED") throw unavailable();
   const policy = proposeReliefPolicy(book);
@@ -113,7 +118,7 @@ export function verifyReviewedPortfolio(inputs: Inputs, vote: ReviewedRebateBasi
       route: b.answer.route, answerRef: b.answer.ref, answerBy: b.answer.expiresAt,
       originalDeadlineAt: vote.originalDeadlineAt,
     } : null;
-  if (pins && (!portfolio || book.programmes.length !== 1 || book.programmes[0]!.id !== b.workId ||
+  if (pins && (!portfolio || book.programmes[0]!.release.recipient !== b.principalId ||
       book.programmes[0]!.release.kind !== "pattern" || book.programmes[0]!.release.availableAt !== b.answer?.availableAt ||
       book.programmes[0]!.release.expiresAt !== b.answer?.expiresAt || book.programmes[0]!.release.disposition !== "guaranteed"))
     throw unavailable();
@@ -130,6 +135,16 @@ export function verifyReviewedPortfolio(inputs: Inputs, vote: ReviewedRebateBasi
 
 export type ReviewedPortfolio = ReturnType<typeof verifyReviewedPortfolio>;
 
+// Do not turn an unknown duty into spare capacity by filtering its missing
+// envelope out of both calendars.
+export function reviewedExposure(outstanding: AllocationOutstandingCommitment[], resourceId: string) {
+  if (!originalPortfolioPopulation(outstanding).valid || outstanding.some(o =>
+    !o.envelopes.length || new Set(o.envelopes.map(e => e.resourceId)).size !== o.envelopes.length))
+    throw unavailable();
+  return outstanding.map(o => ({ ...o, envelopes: o.envelopes.filter(e => e.resourceId === resourceId) }))
+    .filter(o => o.envelopes.length);
+}
+
 /** Rebuild the independent funding schedule under the current portfolio
  * lock. Cash and the award use distinct calendars and cannot share a
  * covenant. The fixed owner rejects any crossing term before projecting. */
@@ -138,7 +153,7 @@ export function checkReviewedCash(portfolio: ReviewedPortfolio, cash: Allocation
   const { basis: b } = portfolio.cut;
   const due = BigInt(b.prior) + BigInt(b.amendment);
   if (!sameAllocationRef(cash.ref,portfolio.cut.cashRef) || cash.tenantId !== b.tenantId ||
-      cash.ownerRef.id !== b.principalId || cash.legalEntityRef.id !== b.entityId ||
+      cash.ownerRef.id !== b.principalId || cash.legalEntityRef.id !== b.entityId || cash.scopeRef.id !== b.entityId ||
       cash.rightsRef !== b.rights || cash.unit !== b.currency || cash.currency !== b.currency ||
       cash.resourceClass !== "CASH" || cash.kind !== "STOCK" || cash.beliefPins.length ||
       cash.covenants.length || !cash.permittedRoots.some(r => r.entityType === "pe_deal" && r.entityId === portfolio.cut.dealId) ||
@@ -150,12 +165,18 @@ export function checkReviewedCash(portfolio: ReviewedPortfolio, cash: Allocation
         cash.availability[i]?.amount === b.opening && cash.existingUse[i] === (i ? "0" : String(due)))) throw unavailable();
   // The restatement and prior exposure are already in the owner ledger.
   // They survive cancellation. Reserve only incremental unconditional cost.
-  const funding = portfolio.plan.assessment.selected.funding.slice();
-  funding[0] = String(BigInt(funding[0]!) - BigInt(b.amendment));
+  const selected = portfolio.plan.assessment.selected;
+  const offer = b.offers.find(o => o.id === selected.id);
+  if (!offer || offer.termRef !== selected.termRef || now >= b.originalDeadline ||
+      (offer.routes === "one" && (!b.answer || now >= b.answer.expiresAt))) throw unavailable();
+  const entry = BigInt(offer.upfront) + (offer.routes === "one" ? BigInt(b.answer!.fee) : 0n);
+  const fixed = offer.obligation === "FIXED" ? offer.deferred : "0";
+  const funding = [String(entry), "0", fixed, "0", "0"];
+  if (!sameAllocationRef(selected.funding, [String(entry + BigInt(b.amendment)), "0", fixed, "0", "0"]))
+    throw unavailable();
   const increment = allocationSchedule([cash],4);
   increment.set(cash.resourceId,funding.map(allocationDerivedQuantity));
-  const prior = outstanding.map(o => ({ ...o, envelopes: o.envelopes.filter(e => e.resourceId === cash.resourceId) }))
-    .filter(o => o.envelopes.length);
+  const prior = reviewedExposure(outstanding,cash.resourceId);
   const check = verifyCanonicalResourceSchedules({ horizon: cash.horizon, resources: [cash],
     knowledgeAt: new Date(now).toISOString(), outstanding: prior, paths: [{ id: "unconditional-cash", increment }] });
   const envelope = check.envelopes[0]!;

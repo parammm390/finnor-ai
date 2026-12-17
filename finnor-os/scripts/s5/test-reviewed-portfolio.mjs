@@ -28,11 +28,22 @@ assert.equal(admitted.plan.executionAuthorityGranted,false);
 const cash={...resource,ref:cashRef,unit:"USD",currency:"USD",resourceClass:"CASH",kind:"STOCK",safetyMargin:"100",
   rightsRef:"cash",existingUse:["39","0","0","0","0"],availability:Array.from({length:5},()=>({basis:"REPORTED_AVAILABLE",amount:"180"})),
   ownerRef:{...resource.ownerRef,id:principalId},legalEntityRef:{...resource.legalEntityRef,id:entityId},
+  scopeRef:{...resource.scopeRef,id:entityId},
   horizon:{...resource.horizon,periodMs:60000},permittedRoots:[{entityType:"pe_deal",entityId:vote.dealId}]};
 const funding=checkReviewedCash(admitted,cash,[],start+1000);
 assert.equal(funding.amount,"39");assert.equal(funding.witnesses[4].margin,"2");
 const unknown={...outstanding[0],envelopes:[funding.envelope],status:"UNKNOWN_OUTCOME"};
 assert.throws(()=>checkReviewedCash(admitted,cash,[unknown],start+1000));
+assert.throws(()=>checkReviewedCash(admitted,cash,[{...unknown,envelopes:[]}],start+1000));
+for(const field of ["ownerRef","legalEntityRef","scopeRef"]) {
+  const other={...cash,[field]:{...cash[field],id:randomUUID()}};
+  assert.throws(()=>checkReviewedCash(admitted,other,[],start+1000),field);
+}
+const reduced=structuredClone(admitted);
+reduced.plan.assessment.selected.funding[0]="3";
+assert.throws(()=>checkReviewedCash(reduced,cash,[],start+1000));
+assert.throws(()=>review({...inputs,memoAt:start+1001}));
+assert.throws(()=>review(inputs,{...vote,versionId:randomUUID()}));
 for (const edit of [i=>i.inputHash="changed",i=>i.portfolio.cut.basis.lossLimit="500",
   i=>i.portfolio.cut.book.programmes[0].nominations.pop(),i=>i.portfolio.selected="fixed",
   i=>i.portfolio.signatures.demand=i.portfolio.signatures.supplier]) {

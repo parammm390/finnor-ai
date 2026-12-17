@@ -14,7 +14,7 @@ import {lockInstitutionSourceAuthority} from './institution-program/source-locks
 import {originalPortfolioPopulation,Z1_PORTFOLIO} from '../../epistemic-runtime/src/project-z/z1-shared-work/portfolio-population';
 import {workforceAccountingFrontierTx} from './workforce-compensation-closing';
 import { verifyCanonicalResourceSchedules, allocationSchedule } from '../../epistemic-runtime/src/allocation-resource-check';
-import { checkReviewedCash, verifyReviewedPortfolio, type ReviewedPortfolio } from './reviewed-portfolio';
+import { checkReviewedCash, reviewedExposure, verifyReviewedPortfolio, type ReviewedPortfolio } from './reviewed-portfolio';
 import { reviewedSupplierInputsTx } from './underwriting-repository';
 import { assertReviewedRebateBasisTx, reviewedRebateBasisSchema, type ReviewedRebateBasis } from './reviewed-rebate-basis';
 
@@ -210,10 +210,13 @@ async function authorizeReviewedSlotTx(ctx:PeMutationContext,c:pg.PoolClient,b:R
  if(!resource || resource.revoked || !sameAllocationRef(resource.ref,b.resourceRef) || resource.ownerRef.id!==actor(ctx))throw denied();
  // Never expose the validity of a different employee's committee evidence.
  const company=await assertReviewedRebateBasisTx(ctx,c,b);
- if(resource.legalEntityRef.id!==company || resource.unit!=='test-award-slot' || resource.currency!==null
+ const start=Date.parse(resource.horizon.startAt);
+ if(resource.tenantId!==ctx.auth.tenantId || resource.legalEntityRef.id!==company || resource.scopeRef.id!==company ||
+   resource.unit!=='test-award-slot' || resource.currency!==null || resource.beliefPins.length
    || resource.resourceClass!=='OPERATIONAL_CAPACITY' || resource.kind!=='CUMULATIVE_EXPENDITURE'
    || !resource.permittedRoots.some(root=>root.entityType==='pe_deal'&&root.entityId===b.dealId)
-   || !(Date.parse(resource.asOf)<=Date.now() && Date.parse(resource.knowledgeAt)<=Date.now() &&
+   || !(start<=Date.now() && start+resource.horizon.periodMs*resource.horizon.periods>=Date.parse(b.originalDeadlineAt) &&
+     Date.parse(resource.asOf)<=Date.now() && Date.parse(resource.knowledgeAt)<=Date.now() &&
      Date.now()<Date.parse(resource.validUntil) && Date.now()<Date.parse(b.originalDeadlineAt)))throw denied();
  await authorizeResources(ctx,c,[resource]);
  if(!await canExerciseAuthorityTx(ctx.auth,{operation:'action',capability:'action:allocate_resource',risk:'high',
@@ -224,27 +227,37 @@ async function authorizeReviewedSlotTx(ctx:PeMutationContext,c:pg.PoolClient,b:R
  return verifyReviewedPortfolio(inputs,b,{tenantId:ctx.auth.tenantId,principalId:actor(ctx),entityId:company},Date.now());
 }
 
+function checkReviewedSlot(slot:AllocationResource,outstanding:AllocationOutstandingCommitment[]){
+ const increment=allocationSchedule([slot],slot.horizon.periods);
+ increment.get(slot.resourceId)![0]=allocationQuantity('1');
+ const check=verifyCanonicalResourceSchedules({resources:[slot],horizon:slot.horizon,knowledgeAt:new Date().toISOString(),
+   outstanding:reviewedExposure(outstanding,slot.resourceId),paths:[{id:'reviewed-rebate-slot',increment}]});
+ if(!check.feasible)throw new LedgerFault(409,'REVIEWED_CAPACITY_CHECK_FAILED');
+ return check;
+}
+
 // Same S5 transaction for the physical slot, the dated cash and the single
 // senior claim against collections. A replay excludes only its own exact hold.
 async function reviewedBackingTx(ctx:PeMutationContext,c:pg.PoolClient,review:ReviewedPortfolio,
- current:AllocationSnapshot,ownId?:string){
+ current:AllocationSnapshot,ownRef?:ExperimentRef){
  const cash=current.resources.find(r=>sameAllocationRef(r.ref,review.cut.cashRef));
  const slot=current.resources.find(r=>sameAllocationRef(r.ref,review.cut.slotRef));
  if(!cash||!slot||cash.resourceId===slot.resourceId||current.resources.some(r=>r.covenants.some(cv=>
     cv.terms.some(t=>t.resourceId===cash.resourceId||t.resourceId===slot.resourceId))))throw denied();
  await authorizeResources(ctx,c,[cash]);
- const outstanding=current.outstanding.filter(o=>o.reservationRef.id!==ownId);
+ const outstanding=current.outstanding.filter(o=>!ownRef||!sameAllocationRef(o.reservationRef,ownRef));
+ if(ownRef && outstanding.length!==current.outstanding.length-1)throw denied();
  const sites=review.cut.book.programmes.flatMap(p=>p.sites);
  const collision=await c.query(`SELECT 1 FROM finnor_os.s5_reservations r
    JOIN finnor_os.s5_proposals p ON p.tenant_id=r.tenant_id AND p.content_digest=r.allocation_digest
    WHERE r.tenant_id=$1 AND r.status<>'RELEASED' AND r.reservation_id IS DISTINCT FROM $2
      AND (p.problem->'portfolio'->>'collectionRight'=$3 OR (p.problem->'portfolio'->'sites') ?| $4::text[]) LIMIT 1`,
-   [ctx.auth.tenantId,ownId??null,review.cut.collectionRight,sites]);
+   [ctx.auth.tenantId,ownRef?.id??null,review.cut.collectionRight,sites]);
  if(collision.rowCount)throw new AllocationContractError('STALE_INPUT','Prior portfolio holds an exclusive right');
  const funding=checkReviewedCash(review,cash,outstanding,Date.now());
  if(!await canExerciseAuthorityTx(ctx.auth,{operation:'action',capability:'action:allocate_resource',risk:'high',
     exactAmountUsd:funding.amount,resources:allocationPermissionResources([slot,cash])},c))throw denied();
- return {cash,funding,sites};
+ return {cash,funding,sites,slot,outstanding};
 }
 
 async function recheckPortfolioTx(ctx:PeMutationContext,c:pg.PoolClient,review:ReviewedPortfolio|undefined,
@@ -254,8 +267,10 @@ async function recheckPortfolioTx(ctx:PeMutationContext,c:pg.PoolClient,review:R
  if(!review && !stored)return;
  if(!review||!stored||!sameAllocationRef(stored.plan,review.plan))throw denied();
  const current=await snapshot(c,ctx.auth.tenantId);
- const {funding}=await reviewedBackingTx(ctx,c,review,current,ref.id);
- if(envelopes.length!==2||!sameAllocationRef(envelopes[1],funding.envelope)||
+ const {funding,slot,outstanding}=await reviewedBackingTx(ctx,c,review,current,ref);
+ const checked=checkReviewedSlot(slot,outstanding);
+ if(envelopes.length!==2||!sameAllocationRef(envelopes[0],checked.envelopes[0])||
+    !sameAllocationRef(envelopes[1],funding.envelope)||
     !sameAllocationRef(envelopes,certificate.check.envelopes))throw denied();
  return {plan:review.plan,funding,remaining:review.remaining};
 }
@@ -275,16 +290,9 @@ export async function readReviewedPortfolio(ctx:PeMutationContext,basis:Reviewed
    const review=await authorizeReviewedSlotTx(ctx,c,b);
    if(!review)throw denied();
    const current=await snapshot(c,ctx.auth.tenantId);
-   const {funding}=await reviewedBackingTx(ctx,c,review,current);
-   const slot=current.resources.find(r=>sameAllocationRef(r.ref,review.cut.slotRef));
-   if(!slot||slot.beliefPins.length||originalPortfolioPopulation(current.outstanding).other>=Z1_PORTFOLIO.other)
-     throw denied();
-   const increment=allocationSchedule([slot],slot.horizon.periods);
-   increment.get(slot.resourceId)![0]=allocationQuantity('1');
-   const check=verifyCanonicalResourceSchedules({resources:[slot],horizon:slot.horizon,knowledgeAt:new Date().toISOString(),
-     outstanding:current.outstanding.map(held=>({...held,envelopes:held.envelopes.filter(e=>e.resourceId===slot.resourceId)}))
-       .filter(held=>held.envelopes.length),paths:[{id:'reviewed-rebate-slot',increment}]});
-   if(!check.feasible)throw new LedgerFault(409,'REVIEWED_CAPACITY_CHECK_FAILED');
+   const {funding,slot}=await reviewedBackingTx(ctx,c,review,current);
+   if(originalPortfolioPopulation(current.outstanding).other>=Z1_PORTFOLIO.other)throw denied();
+   const check=checkReviewedSlot(slot,current.outstanding);
    if(Date.now()>=Math.min(Date.parse(b.originalDeadlineAt),review.cut.basis.answer?.expiresAt??Infinity,
      ...review.cut.book.programmes.map(p=>p.release.expiresAt)))throw denied();
    return {plan:review.plan,funding,remaining:review.remaining,workId:b.workId,slotWitnesses:check.witnesses,
@@ -312,7 +320,7 @@ export async function bindEligibilityTestCapacity(ctx:PeMutationContext,input:{
  eligibilityCapacityTestOnly();
  return locked(ctx,async c=>{
   const tenantId=ctx.auth.tenantId;
-  const held=(await c.query(`SELECT o.body,r.status,r.revocation_reason,p.problem,p.certificate
+  const held=(await c.query(`SELECT o.body,r.status,r.revocation_reason,r.envelopes,p.problem,p.certificate
     FROM finnor_os.s5_reservation_origins o JOIN finnor_os.s5_reservations r USING(tenant_id,reservation_id)
     JOIN finnor_os.s5_proposals p ON p.tenant_id=r.tenant_id AND p.content_digest=r.allocation_digest
     WHERE o.tenant_id=$1 AND o.principal_id=$2 AND o.reservation_id=$3`,
@@ -324,7 +332,7 @@ export async function bindEligibilityTestCapacity(ctx:PeMutationContext,input:{
   if(held.problem.limits.reviewedBasis) {
    const b=reviewedRebateBasisSchema.parse(held.problem.limits.reviewedBasis);
    const review=await authorizeReviewedSlotTx(ctx,c,b);
-   await recheckPortfolioTx(ctx,c,review,input.reservationRef,held.certificate,held.body.envelopes);
+   await recheckPortfolioTx(ctx,c,review,input.reservationRef,held.certificate,held.envelopes);
    const current=(await c.query(`SELECT e.semantic_hash, e.effect->'delta'->'values' v
      FROM finnor_os.business_effects e JOIN finnor_os.domain_actions a ON a.tenant_id=e.tenant_id AND a.id=e.domain_action_id
      JOIN finnor_os.work_plan_revisions p ON p.tenant_id=a.tenant_id AND p.work_id=a.work_id
@@ -529,14 +537,9 @@ async function reserveFixedBudget(ctx:PeMutationContext,input:FixedPrimaryInput|
   // This is a disjoint one-resource specialization: the fixed owner above
   // refuses all covenants touching it. Reconstruct a one-unit request rather
   // than passing the producer's quantities to the independent S5 checker.
-  const checkedAt=new Date().toISOString();
   const independent = reviewed && testResource ? (() => {
-    const r=testResource,increment=allocationSchedule([r],r.horizon.periods);
-    increment.get(r.resourceId)![0]=allocationQuantity('1');
-    const checked=verifyCanonicalResourceSchedules({resources:[r],horizon:r.horizon,knowledgeAt:checkedAt,
-      outstanding:current.outstanding.map(held=>({...held,envelopes:held.envelopes.filter(env=>env.resourceId===r.resourceId)}))
-        .filter(held=>held.envelopes.length),paths:[{id:'reviewed-rebate-slot',increment}]});
-    if(!checked.feasible || !sameAllocationRef(checked.envelopes,envelopes))
+    const checked=checkReviewedSlot(testResource,current.outstanding);
+    if(!sameAllocationRef(checked.envelopes,envelopes))
       throw new LedgerFault(409,'REVIEWED_CAPACITY_CHECK_FAILED');
     return {method:'S5_CANONICAL_RESOURCE_SCHEDULE_V1',witnesses:checked.witnesses,
       envelopeDigest:epistemicHash(checked.envelopes),snapshotDigest:current.snapshotDigest};
