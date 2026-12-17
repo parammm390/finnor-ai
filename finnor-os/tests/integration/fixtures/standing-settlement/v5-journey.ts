@@ -247,7 +247,7 @@ export async function finishJourney(input:{
   // journal. Each denial therefore has exactly one expected reason.
   await input.afterDelivery?.(signed,posting.projection);
   await verifyDispute?.();
-  if ((mode === 'adverse' || input.afterDelivery) && !input.caseId) {
+  if ((mode === 'adverse' || input.afterDelivery) && (!input.caseId || input.caseId === "conditional")) {
     const reversal = await finance.reverse();
     const rows = (await b.admin.query(`
       SELECT record_id,body->'payload'->'entry' AS entry,
@@ -264,6 +264,7 @@ export async function finishJourney(input:{
       JSON.stringify({workId:b.workId,tenantId:b.tenantId,effectId,rows,reversal,receipt:after.verifiedReceipt})+'\n',
       {flag:'wx',mode:0o600});
   }
+  await writeFile(join(input.evidenceDirectory,'protected.json'),JSON.stringify(await finance.readProtected()),{flag:'wx',mode:0o600});
   return evidence;
 }
 
@@ -274,6 +275,7 @@ export async function finishHeldJourney(input: {
   const { signed, b, capacity, finance, settlement, review, caseId } = input;
   const { workId, tenantId, actorId } = b;
   const { effectId } = settlement;
+  await writeFile(join(input.evidenceDirectory,'protected.json'),JSON.stringify(await finance.readProtected()),{flag:'wx',mode:0o600});
   const projection = { id: finance.intendedRef.id, workId, effectId, projection: "supplier-credit-posting" };
   const [reviewed, historical, denied, history] = await Promise.all([
     exactDownload(signed, b.documentId, b.versionId, b.currentBytes),

@@ -12,16 +12,20 @@ import EmbeddedPostgres from "embedded-postgres";
 import pg from "pg";
 import {verifyHistory,verifyPortfolio} from "./independent/portfolio.mjs";
 import {supplierPin} from "./independent/conditional.mjs";
+import {census} from "./independent/census.mjs";
 import {readDispatchLedger,verifyDispatch} from "./independent/dispatch.mjs";
 import {verifyJoined,verifyCustody,verifyConflict,verifyFinanceRegistration,verifyCorrelated,verifyReversal} from "./verify-supplier-journey.mjs";
 
 const [mode, outputArg, browserFlag] = process.argv.slice(2);
-const conditional = process.env.FINNOR_V5_CONDITIONAL_SUPPLIER === "1";
-if (conditional) assert(browserFlag==="--mounted","Conditional cases require the original employee screen");
-if (conditional) assert(["ordinary","adverse","adverse-100"].includes(mode), "Unknown conditional case");
+const conditional = ["conditional","withdrawn"].includes(mode) || process.env.FINNOR_V5_CONDITIONAL_SUPPLIER === "1";
+const deliveredConditional = conditional && mode !== "withdrawn";
+if (deliveredConditional) assert(browserFlag==="--mounted","Conditional cases require the original employee screen");
+if (conditional) assert(["ordinary","adverse","adverse-100","conditional","withdrawn"].includes(mode), "Unknown conditional case");
+if (mode==="withdrawn") assert(!browserFlag, "No accepted receipt after withdrawal");
 const sourcing = mode === "sourcing-execute" || mode === "sourcing-crash-absent";
 const correlatedBytes = await readFile(new URL("../../tests/integration/fixtures/standing-settlement/correlated-cases.json", import.meta.url));
-const roster = JSON.parse(correlatedBytes);
+const r2Bytes = await readFile(new URL("./independent/r2-expected.json", import.meta.url));
+const roster = {...JSON.parse(correlatedBytes),...JSON.parse(r2Bytes)};
 const correlated = Object.hasOwn(roster,mode) ? roster[mode] : undefined;
 assert(!browserFlag || (browserFlag==="--mounted" && (mode==="ordinary" || mode.startsWith("successor") || conditional))
   || (browserFlag==="--mounted-remote" && mode.startsWith("successor")), "Mounted receipt needs a registered ordinary or successor mode");
@@ -39,7 +43,7 @@ const profile=JSON.parse(await readFile(new URL("../../tests/integration/fixture
 const profileBytes=JSON.stringify({baseline,revision:rev,mode,original:profile,extraCommits:mode.endsWith("-100")?100:1,
   ...(conditional ? {conditionalSupplier:true} : {}),
   ...(sourcing ? {distinctPath:"Disposable non-binding CRM indication, with separate signed approval and destination owner",fixtureDeadline:"Original native sourcing objective and latest-safe date"} : {}),
-  ...(correlated ? {correlated,correlatedCasesSha256:createHash("sha256").update(correlatedBytes).digest("hex")} : {}),
+  ...(correlated ? {correlated,r2CasesSha256:createHash("sha256").update(r2Bytes).digest("hex"),correlatedCasesSha256:createHash("sha256").update(correlatedBytes).digest("hex")} : {}),
   ...(mode.startsWith("successor") ? {custodyContract:"Pre-enrolled finance principal is distinct from the original approving employee. After confirmed destination acceptance, hand off the same Work, suspend the original, retain historical custody, await canonical Work completion and signed gross posting under the unchanged original 28s cutoff."}:{}),
   joinedCutoff:{from:"original standing Work admission",offsetMillis:28000,
     appliesTo:["durable original Work completion","signed Work with matching receipt","committed signed S7 gross posting","employee read of both confirmed facts"],
@@ -92,6 +96,21 @@ try{
     : sourcing ? `delivers the ${mode} ` : "delivers the rebate-v5-"+mode+" ";
   await command(["node_modules/vitest/vitest.mjs","run","tests/integration/pe-objective-world-scope.test.ts",
     "--maxWorkers=1","--no-file-parallelism","-t",filter]);
+  if(!sourcing && mode!=="control") {
+    const owners=await census(admin);
+    if (conditional) {
+      const {DatabaseSync}=await import("node:sqlite");
+      const files=(await readdir(output,{withFileTypes:true})).filter(f=>f.isFile() && /^supplier-[a-f0-9-]{36}\.sqlite$/.test(f.name));
+      assert.equal(files.length,1);
+      const destination=new DatabaseSync(join(output,files[0].name),{readOnly:true});
+      try {
+        owners.decisions=destination.prepare("SELECT effect,revision,receipt FROM results ORDER BY effect").all();
+        owners.withdrawals=destination.prepare("SELECT revision FROM withdrawn ORDER BY revision").all();
+        owners.corrections=destination.prepare("SELECT effect,receipt FROM corrections ORDER BY effect").all();
+      } finally {destination.close();}
+    }
+    await writeFile(join(output,"owners.json"),JSON.stringify(owners),{flag:"wx",mode:0o600});
+  }
   const receipts=[];
   if (conditional) {
     const trust=questionOwner.trust();
@@ -112,7 +131,7 @@ try{
       if (mode !== "custody") assert.equal(correlated ? record.caseId : record.mode, mode);
     }
     receipts.push({name,sha256:sha(bytes),workId:record.workId,...(mode==="control"?{}:{
-      verified:correlated ? verifyCorrelated(record,correlated) : mode==="custody" ? verifyCustody(record) : verifyJoined(record,pin),
+      verified:correlated ? verifyCorrelated(record,correlated,pin) : mode==="custody" ? verifyCustody(record) : verifyJoined(record,pin),
     })});
   }
   if(mode!=="control" && mode!=="custody") {
@@ -144,7 +163,7 @@ try{
         assert(d.finalReadbackEvidence && d.financePrincipalId && d.posting.financeSourceIssuer,"Require current signed finance witnesses on this run");
       }
       let corrected;
-      if(conditional) {
+      if(deliveredConditional) {
         const journal=JSON.parse(await readFile(join(output,"later-reversal.json"),"utf8"));
         const ui=JSON.parse(await readFile(join(output,"mounted-supplier-receipt.json"),"utf8"));
         verifyReversal(d,journal);
@@ -153,7 +172,7 @@ try{
       receipts.push({name:names[0],sha256:sha(bytes),
         ...(corrected ? {corrected} : {}),
         ...(correlated?.expected === "hold" ? {} : {registeredFinance:verifyFinanceRegistration(d,world)}),
-        ...(conditional || mode==="ordinary" ? {verifiedConflict:verifyConflict(d,world)} : {})});
+        ...(deliveredConditional || mode==="ordinary" ? {verifiedConflict:verifyConflict(d,world)} : {})});
     }
   }
   if(browserFlag){

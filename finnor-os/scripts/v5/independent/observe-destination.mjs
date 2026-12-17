@@ -19,9 +19,9 @@ subscribe("http.server.request.start", ({ request }) => {
       /^\/(conditional-)?operations(?:\/([0-9a-f-]{36}))?$/.exec(request.url.split("?")[0]) ?? [];
     const profile = conditional ? { conditional: true } : {};
     if (request.method === "POST" && /^\/(conditional-)?operations$/.test(request.url.split("?")[0])) {
-      note({ kind: "submission", at: new Date().toISOString(), ...profile });
+      note({ kind: "submission", endpoint: request.url.split("?")[0], at: new Date().toISOString(), ...profile });
     } else if (request.method === "GET" && effect) {
-      note({ kind: "observation", effect, ...profile });
+      note({ kind: "observation", endpoint: request.url.split("/")[1], effect, ...profile });
     }
   }
 });

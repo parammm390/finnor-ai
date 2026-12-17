@@ -4,8 +4,11 @@
 import {z} from 'zod';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createEconomicLedger } from '../../../../scripts/s7/ledger-fixture.mjs';
+import { resolveEconomicOwnerReference } from '../../../../packages/governed-execution/src/owner-transport';
 import { economicHash } from '../../../../packages/epistemic-runtime/src/economic-attribution';
 import { priceLeakagePostingClaim } from '../../../../packages/epistemic-runtime/src/price-leakage';
 import { supplierCreditDestinationClaim, supplierUnitKey, supplierJournalKey, supplierUnitClaim } from '../../../../packages/private-equity/src/enterprise-supplier-credit-posting';
@@ -47,13 +50,37 @@ export async function startSupplierFinanceFixture(p: {
       for (const [k, value] of Object.entries(prior)) if (value === undefined) delete process.env[k]; else process.env[k] = value;
     }
   }
+  const published: Array<{ref: EconomicRef; receipt: unknown}> = [];
+  async function readProtected() {
+    const scope = {semanticOwner: 'S7', tenantId: p.tenantId, principalId: p.principalId};
+    const reads = [];
+    for (const entry of published) {
+      const {reference, receipt} = await resolveEconomicOwnerReference(scope, entry.ref, {
+        purpose: 'CONSUMER',
+        rightsRef: ledger.rights,
+        principalId: entry.ref.owner === 'FINANCIAL_SOURCE' ? financial : p.principalId,
+      });
+      assert.equal(receipt.kind, 'REFERENCE');
+      assert.equal(receipt.identity, entry.ref.id);
+      assert.deepEqual(receipt, entry.receipt);
+      reads.push({reference, receipt});
+    }
+    return {key: ledger.publicKey, reads};
+  }
   async function publish(owner: string, id: string, claim: unknown): Promise<EconomicRef> {
     const content = {sourceOrigin: 'GENERATED_CHALLENGE', independent: owner === 'FINANCIAL_SOURCE', claim};
     const ref = {owner, id, version: 'supplier-finance-fixture-v1', contentDigest: economicHash(content)};
-    await ledger.publish({...ref, content});
+    const accepted = await ledger.publish({...ref, content});
+    published.push({ref, receipt: accepted.body.receipt});
     return ref;
   }
   try {
+    const directory = process.env.FINNOR_PE_OBJECTIVE_EVIDENCE_DIR;
+    if (directory && process.env.FINNOR_V5_SUPPLIER_JOURNEY === "1" && !p.shared) {
+      await writeFile(join(directory, "finance-owner.json"), JSON.stringify({
+        tenant: p.tenantId, work: p.workId, principal: p.principalId, key: ledger.publicKey, at: iso(),
+      }), { flag: "wx", mode: 0o600 });
+    }
     const dest = await publish('FINANCIAL_SOURCE', gl.journalId, supplierCreditDestinationClaim(gl.journalId, gl.entity));
     const operating = await publish('BUSINESS_OWNER', 'basis-' + p.workId, {
       schema: 'finnor.generated-supplier-operating-basis.v1', tenantId: p.tenantId, workId: p.workId,
@@ -204,11 +231,11 @@ export async function startSupplierFinanceFixture(p: {
         return {correction:reversal.ref,original:record.ref,line:correction,refusal:current.body.code,
           oldAssessment:old.status,foreign:foreign.status};
       };
-      return {mandateRef: ref, intendedRef: intended.ref, approvalWitnessId:authority.id, postedHistoricalAuthorization:auth, financeSourceIssuer:financial, postingRef: record.ref, assessmentRef: assessment.ref,
+      return {ledgerKey:ledger.publicKey, mandateRef: ref, intendedRef: intended.ref, approvalWitnessId:authority.id, postedHistoricalAuthorization:auth, financeSourceIssuer:financial, postingRef: record.ref, assessmentRef: assessment.ref,
         projection: matched, observedCohortCounts:counts, fieldValue, singleSemanticPosting: true, competingUnitAndJournalClaimsRejected: true, foreignPrincipalStatus: denied.status,
         sourceOrigin: 'GENERATED_CHALLENGE', qualification: 'LOCAL_SIGNED_OWNER_AND_GENERATED_AP_JOURNAL; NO_FIELD_RECOGNITION_OR_CASH'};
     };
-    return {mandateRef: ref, intendedRef: intended.ref, finish, close, reverse: async () => {
+    return {ledgerKey:ledger.publicKey, mandateRef: ref, intendedRef: intended.ref, finish, close, readProtected, reverse: async () => {
       assert(reversePosting, 'Original signed posting required');
       return reversePosting();
     }};

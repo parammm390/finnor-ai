@@ -30,7 +30,12 @@ export function decision(original, records) {
   for (const k of ["tenant", "work", "unit", "principal", "purpose", "rights", "reservation", "attempt"])
     assert(typeof identity[k] === "string" && identity[k].length > 0);
   for (const k of ["workbook", "clause", "mandate", "resource", "voteBasis"]) assert(dependencies[k]);
-  assert.equal(original.historyComplete, true);
+  // Compare each branch with the admitted event book, even if the submitted
+  // history claims completeness. Neither producer field authorizes omission.
+  const required = Object.keys(plans).flatMap((plan) =>
+    Object.keys(collection).map((t) => [dependencies.version, plan, t]),
+  );
+  assert.deepEqual(original.nominations, required, "Original nomination set");
   assert.deepEqual(records.historicalVote, oldVote);
   const { plan, answer, term, vote, dispatch } = records;
   const worst = Math.min(
@@ -66,8 +71,14 @@ export function decision(original, records) {
     vote.answer !== answer.id ||
     vote.term !== term.id ||
     vote.route !== answer.route ||
-    Math.max(answer.learned, term.learned, term.committed, answer.committed, answer.effective, term.effective) >
-      vote.committed
+    Math.max(
+      answer.learned,
+      term.learned,
+      term.committed,
+      answer.committed,
+      answer.effective,
+      term.effective,
+    ) > vote.committed
   )
     return hold("VOTE");
   if (!observed(dispatch, decisionAt)) return hold("DISPATCH");

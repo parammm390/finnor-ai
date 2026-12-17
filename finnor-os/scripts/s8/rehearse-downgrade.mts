@@ -1,5 +1,7 @@
 // L9. Read-only version transition at the supervised unknown-outcome boundary.
 // Keep the complete tenant roster. Do not select only the effect under test.
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
@@ -77,6 +79,22 @@ export async function rehearseDowngrade(
   assert.throws(() => qualifyDowngrade(original, original, site, 3));
   assert.throws(() => qualifyDowngrade(original, original, predecessor, 2));
   const restored = restore(JSON.parse(await readFile(file, "utf8")));
+  // A new JS process gets only the immutable archive, hash and downgraded
+  // configuration. It cannot inherit the reader, database or a dispatch grant.
+  const cold = JSON.parse(
+    execFileSync(
+      process.execPath,
+      [
+        "--import=tsx",
+        fileURLToPath(new URL("./recover-unknown.mts", import.meta.url)),
+        file,
+        hash(JSON.stringify(original)),
+        JSON.stringify(predecessor),
+      ],
+      { encoding: "utf8", timeout: 5000, env: { PATH: process.env.PATH, NODE_ENV: "test" } },
+    ),
+  );
+  assert.deepEqual(cold, restored);
   assert.equal(restored.admission, "FENCED");
   assert(restored.changed);
   assert.deepEqual(await capture(), first);

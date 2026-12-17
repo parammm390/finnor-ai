@@ -26,6 +26,7 @@ export async function checkMountedSupplierReceipt(f:BrowserInput) {
     'const sdk=await getSupabaseBrowser();',
     'const login=await sdk.auth.signInWithPassword({email:'+JSON.stringify(f.loginEmail)+',password:"local-disposable-no-authority"});',
     'if(login.error)throw login.error;',
+    'window.__signedIn=!!login.data.session;sdk.auth.onAuthStateChange((_,s)=>{window.__signedIn=!!s});',
     'window.__fixtureSignOut=()=>sdk.auth.signOut();',
     'window.__fixtureHasSession=async()=>!!(await sdk.auth.getSession()).data.session;',
     'createRoot(document.getElementById("root")).render(<CentropyAuthProvider><EmployeeDeskWork workId={new URLSearchParams(location.search).get("workId")}/></CentropyAuthProvider>);'
@@ -74,6 +75,7 @@ export async function checkMountedSupplierReceipt(f:BrowserInput) {
     args:['--no-sandbox','--disable-dev-shm-usage']});
   const page=await browser.newPage({acceptDownloads:true});page.setDefaultTimeout(12000);
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+  const transitions:Array<{event:string;at:string;session:boolean;visible:number;controls:number;downloads:number;docCalls:number;digest?:string}>=[];
   let downloads=0;page.on('download',()=>{downloads++;});
   let failure:string|undefined;
   let financeHistory:Record<string,unknown>|undefined;
@@ -82,6 +84,12 @@ export async function checkMountedSupplierReceipt(f:BrowserInput) {
   try{
     await page.goto('http://127.0.0.1:'+address.port+desk+'?workId='+f.workId);
     const disclosure=page.locator('summary').filter({hasText:'Verified supplier credit receipt'});
+    const sample=async(event:string,digest?:string)=>{
+      const session=await page.evaluate(()=>(window as unknown as {__signedIn:boolean}).__signedIn);
+      transitions.push({event,at:new Date().toISOString(),session,visible:await disclosure.count(),
+        controls:await page.getByRole('button',{name:'Download cited workbook',exact:true}).count(),
+        downloads,docCalls:calls.filter(c=>c.path.startsWith(doc)).length,digest});
+    };
     await disclosure.waitFor({timeout:12000});
     assert.equal(byteCalls().length,0);
     await disclosure.focus();await page.keyboard.press('Enter');
@@ -107,16 +115,27 @@ export async function checkMountedSupplierReceipt(f:BrowserInput) {
     }
     const button=page.getByRole('button',{name:'Download cited workbook',exact:true});
     const [saved]=await Promise.all([page.waitForEvent('download'),button.click()]);
-    const path=await saved.path();assert(path);assert.equal(sha(await readFile(path)),f.sourceHash);
+    const path=await saved.path();assert(path);const downloadedHash=sha(await readFile(path));assert.equal(downloadedHash,f.sourceHash);
     await expect(page.getByText('Downloaded the exact cited version.')).toBeVisible();
     checks.push('Requested immutable version via signed document owner; independently hashed downloaded browser file.');
     const transfer=doc+"?versionId="+f.versionId, confirmation=transfer+"&view=version-access";
     const documentCalls=()=>calls.filter(c=>c.path.startsWith(doc));
     assert.deepEqual(documentCalls(),[transfer,confirmation,confirmation].map(path=>({path,status:200,corrupted:false})));
+    // Chromium may refresh the authenticated view on return from a download.
+    // Re-open only the same signed receipt. Never replay the byte request.
+    const openReceipt=async()=>{
+      await expect(disclosure).toBeVisible();
+      if (!await button.isVisible()) await disclosure.click();
+      await expect(page.getByText(f.receiptDigest,{exact:true})).toBeVisible();
+      await expect(button).toBeVisible();
+    };
+    await openReceipt();
+    await sample("saved",downloadedHash);
     corruptNext=true;await button.click();
     await expect(page.getByText('The cited version could not be verified or downloaded.',{exact:false})).toBeVisible();
     assert.equal(downloads,1);checks.push('A one-byte transport error yielded an explicit hold, no wrong workbook and no fallback.');
     assert.deepEqual(documentCalls().slice(3),[{path:transfer,status:200,corrupted:true}]);
+    await sample("corrupt-blocked");
     // Hold an already authorized, correct byte response in transit. Wait below
     // for the real fetch client's completion notification, not an arbitrary sleep.
     const captured=holdNextResponse();await button.click();
@@ -134,6 +153,7 @@ export async function checkMountedSupplierReceipt(f:BrowserInput) {
     assert.equal(documentCalls().length,expected);
     assert.equal(documentCalls().filter(c=>c.path===confirmation).length,2);
     checks.push('Already-authorized intact bytes delivered after sign-out finished the real client request without creating a second download.');
+    await sample("signed-out");
     if (f.withdrawAccess) {
       await page.reload();
       await disclosure.waitFor();
@@ -144,8 +164,9 @@ export async function checkMountedSupplierReceipt(f:BrowserInput) {
         const timer = setTimeout(() => reject(Error("The remotely withdrawn read did not reach the browser proxy")), 10000);
         timer.unref();
       })]);
-      const withdrawal = await f.withdrawAccess();
       heldWorkRefusal = new Promise<void>(done => { releaseWorkRefusal = done; });
+      await sample("pending");
+      const withdrawal = await f.withdrawAccess();
       const artifactRefusal = page.waitForResponse(response => response.url().includes(doc + "?")
         && response.url().includes("view=version-access") && [401,403,404].includes(response.status()));
       resume();
@@ -157,6 +178,7 @@ export async function checkMountedSupplierReceipt(f:BrowserInput) {
       // independent Work request has reached the server yet.
       await expect(disclosure).toHaveCount(0);
       await expect(page.getByText(f.receiptDigest,{exact:true})).toHaveCount(0);
+      await sample("document-denied");
       const workRefusal = page.waitForResponse(response =>
         new URL(response.url()).pathname===work && [401,403,404].includes(response.status()));
       releaseWorkRefusal();
@@ -175,6 +197,7 @@ export async function checkMountedSupplierReceipt(f:BrowserInput) {
         {path:transfer,status:200,corrupted:false},
         {path:confirmation,status:refused.status(),corrupted:false},
       ]);
+      await sample("work-denied");
       remoteRevocation = {...withdrawal,observedAt:new Date().toISOString(),status:newWork.status,
         artifactRefusalStatus:refused.status(),artifactRefusalAt,sessionStillPresent};
       checks.push('Remote suspension while still signed in removed the original Work and withheld its previously authorized bytes.');
@@ -185,7 +208,7 @@ export async function checkMountedSupplierReceipt(f:BrowserInput) {
     releaseWorkRefusal();
     try{await writeFile(join(f.directory,'mounted-supplier-receipt.json'),JSON.stringify({
       status:failure?'FAIL':'PASS',revision:f.revision,workId:f.workId,effectId:f.effectId,receiptDigest:f.receiptDigest,
-      sourceVersionId:f.versionId,sourceSha256:f.sourceHash,browser:browser.version(),checks,calls,downloads,errors,failure,remoteRevocation,financeHistory,
+      sourceVersionId:f.versionId,sourceSha256:f.sourceHash,browser:browser.version(),checks,calls,transitions,downloads,errors,failure,remoteRevocation,financeHistory,
       scope:'Real Chromium, production EmployeeDeskWork, CentropyAuthProvider, fetch and download; actual signed disposable owner routes. Standalone page host and pass-through proxy; not a full deployed Next install or measured product p95.'
     },null,2)+'\n');}finally{await browser.close();host.closeAllConnections();await new Promise<void>(ok=>host.close(()=>ok()));}
   }

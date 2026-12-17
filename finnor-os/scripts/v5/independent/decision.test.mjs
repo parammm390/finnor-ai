@@ -30,7 +30,9 @@ const original = {
   decisionAt: 12,
   retained: 36,
   remaining: 9,
-  historyComplete: true,
+  nominations: ["both", "immediate", "fixed", "contingent"].flatMap((plan) =>
+    ["early", "late", "absent"].map((t) => [18, plan, t]),
+  ),
 };
 function sample() {
   const fact = (id, time) => ({
@@ -134,4 +136,17 @@ test("later reversal retains the original and cannot create a second effect", ()
     d.corrections[0].identity = { ...d.identity };
     assert.throws(() => reconcile(original, d));
   }
+});
+
+test("an asserted complete roster cannot hide the no-collection paths", () => {
+  assert.throws(() =>
+    decision(
+      {
+        ...original,
+        historyComplete: true,
+        nominations: original.nominations.filter((x) => x[2] !== "absent"),
+      },
+      sample(),
+    ),
+  );
 });
