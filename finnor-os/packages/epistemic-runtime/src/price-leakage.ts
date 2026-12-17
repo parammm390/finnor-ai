@@ -2,18 +2,13 @@ import type { EconomicRef } from '../../shared-types/src/economic-attribution';
 import type {
   FieldTestAccountingLine,
   FieldTestOpportunityItem,
-  FieldTestReconciliationInput as BaseInput,
+  FieldTestReconciliationInput,
   PriceLeakageProof,
   PriceLeakageValidation,
 } from '../../shared-types/src/field-test-attribution';
 import { economicHash, sumEconomicIntervals } from './economic-attribution';
 
-import type { FieldProgrammeObservation } from './field-programme-evidence';
-
-// Preserve the installed contract while carrying the signed observation in S7.
-export type FieldTestReconciliationInput = BaseInput & {
-  priceLeakage?: NonNullable<BaseInput['priceLeakage']> & { observation?: FieldProgrammeObservation };
-};
+export type { FieldTestReconciliationInput } from '../../shared-types/src/field-test-attribution';
 
 const dayMs = 86_400_000;
 const time = Date.parse;
