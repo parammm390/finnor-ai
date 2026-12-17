@@ -88,6 +88,11 @@ export function currentDelivery(ctx: TenantContext) {
           OR d.expires_at<=statement_timestamp()))`;
 }
 
+function assertCurrentRevision(ctx: TenantContext, revision: number) {
+  if (ctx.authorityRevision !== undefined && Number(revision) !== ctx.authorityRevision)
+    throw new AuthError("Work changed. Refresh before continuing.", 409, { "cache-control": "private, no-store" });
+}
+
 async function currentWork(ctx: TenantContext, workId: string, purpose: WorkReadPurpose, db?: Db): Promise<WorkAccessVersion | null> {
   const id = requestEmployee(ctx);
   if (!z.uuid().safeParse(id).success || !z.uuid().safeParse(workId).success) return null;
@@ -101,6 +106,9 @@ async function currentWork(ctx: TenantContext, workId: string, purpose: WorkRead
         (SELECT e.id FROM finnor_os.work_events e WHERE e.tenant_id=u.tenant_id AND e.work_id=${works.id}
           ORDER BY e.seq DESC LIMIT 1) AS last_event,
         to_char(least(${ctx.deliverySession?.expiresAt ?? null}::timestamptz,
+          (SELECT min(w.deadline_at) FROM finnor_os.work_event_waits w
+           WHERE w.tenant_id=u.tenant_id AND w.work_id=${works.id} AND w.status='waiting'
+             AND w.deadline_at>statement_timestamp()),
           (SELECT min(t) FROM finnor_os.employee_role_assignments r
            CROSS JOIN LATERAL (VALUES (r.effective_from),(r.expires_at)) edge(t)
            WHERE r.tenant_id=u.tenant_id AND r.employee_id=u.id AND r.active AND t>statement_timestamp()),
@@ -131,6 +139,7 @@ async function currentWork(ctx: TenantContext, workId: string, purpose: WorkRead
         AND ${employeeVisibleWork(id)} AND ${currentDelivery(ctx)}
     `)).rows[0];
     if (!row || (row.boundary && Date.parse(row.boundary) <= Date.now())) return null;
+    assertCurrentRevision(ctx, row.revision);
     const version = createHash("sha256").update(JSON.stringify([
       ctx.tenantId, id, ctx.deliverySession?.sessionId, ctx.deliverySession?.subject, purpose, workId, row,
     ])).digest("hex");
@@ -198,19 +207,21 @@ export async function readEmployeeOperationalDeltas(ctx: TenantContext, cursor?:
   const decoded = decodeOperationalCursor(page.cursor);
   const ids = [...new Set(page.deltas.flatMap(operationalWorkIds))];
   const proof = await withTenant(ctx.tenantId, async db => (await db.execute<{
-    scope: string; seq: string; visible: string[]; retained: boolean;
+    scope: string; seq: string; visible: string[]; retained: boolean; revision: number;
   }>(sql`
-    SELECT c.scope,c.last_seq::text AS seq,
+    SELECT c.scope,c.last_seq::text AS seq,coalesce(a.revision,1) AS revision,
       ARRAY(SELECT ${works.id} FROM ${works} WHERE ${works.tenantId}=c.tenant_id
         AND ${works.id}=ANY(${sql.param(ids)}::uuid[]) AND ${employeeVisibleWork(id)}) AS visible,
       (SELECT count(*) FROM finnor_os.operational_deltas d WHERE d.tenant_id=c.tenant_id
         AND d.seq=ANY(${sql.param(page.deltas.map(d => decodeOperationalCursor(d.cursor).seq.toString()))}::bigint[]))
         =${page.deltas.length} AS retained
     FROM finnor_os.tenant_operational_delta_cursors c JOIN finnor_os.users u ON u.tenant_id=c.tenant_id
+    LEFT JOIN finnor_os.authority_states a ON a.tenant_id=u.tenant_id
     WHERE c.tenant_id=${ctx.tenantId} AND u.id=${id} AND u.status='active' AND u.role=${ctx.role}
       AND ${currentDelivery(ctx)}
   `)).rows[0], id);
   if (!proof) throw new AuthError("Realtime access is unavailable", 403);
+  assertCurrentRevision(ctx, proof.revision);
   if (proof.scope !== decoded.scope) throw new OperationalCursorError("scope_mismatch");
   if (!proof.retained || BigInt(proof.seq) < decoded.seq) {
     return { ...page, cursor: proof.scope + ":" + proof.seq, status: "resync_required" as const, deltas: [], hasMore: false };
@@ -242,7 +253,6 @@ export async function visibleResponseWorkIds(
       AND u.role=${ctx.role} AND ${currentDelivery(ctx)}
   `)).rows[0], actor);
   if (!row || (ctx.deliverySession && Date.parse(ctx.deliverySession.expiresAt) <= Date.now())) throw unavailable();
-  if (ctx.authorityRevision !== undefined && Number(row.revision) !== ctx.authorityRevision)
-    throw new AuthError("Work changed. Refresh before continuing.", 409, { "cache-control": "private, no-store" });
+  assertCurrentRevision(ctx, row.revision);
   return new Set(row.visible);
 }

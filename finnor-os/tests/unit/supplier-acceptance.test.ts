@@ -211,6 +211,17 @@ it("rejects a different decision, invitation, authority window or invocation bef
   expect(supplier.read(request.effectId)).toBeUndefined();
 });
 
+it("rejects an unapproved field or a pre-right dispatch even if the request digest or header is updated", () => {
+  const {subject,supplier,right,request,headers,grant} = confirmed();
+  const changed = {...request, destination:"another-account"};
+  expect(() => supplier.accept(subject,right,changed,{...headers,"x-request-digest":sha256(changed)},()=>clock(4),grant)).toThrow();
+  for (const dispatchedAt of [clock(1).replace("Z","999Z"),"not-a-time"]) {
+    expect(() => supplier.accept(subject,right,request,{...headers,"x-dispatched-at":dispatchedAt},
+      ()=>clock(4),{...grant,dispatchedAt})).toThrow();
+  }
+  expect(supplier.read(request.effectId)).toBeUndefined();
+});
+
 it.each(["accepted","withdrawn","expired"])("retains a single %s outcome over restart, key rotation and delayed reads", status => {
   const {subject,supplier,right,request,headers,grant} = confirmed();
   if(status==="withdrawn") supplier.withdraw(right.revision);
@@ -226,11 +237,19 @@ it.each(["accepted","withdrawn","expired"])("retains a single %s outcome over re
   expect(verifySupplierResult(right,request,{...grant,deadline:clock(20)},retained,clock(32))).toBe(false);
   supplier.accept(subject,right,request,headers,()=>clock(7),grant);
   expect(supplier.read(request.effectId)).toEqual(retained);
+  const replacement = randomUUID();
+  expect(() => supplier.accept(subject,right,request,{...headers,"x-invocation-id":replacement},
+    ()=>clock(7),{...grant,invocationId:replacement})).toThrow();
+  expect(supplier.readOriginal(request.effectId)).toEqual(retained);
   if (status==="accepted") {
     const dispute = supplier.conflictingRead(request.effectId);
     expect(verifySupplierResult(right,request,grant,dispute,clock(32))).toBe(true);
     expect(dispute.postedCreditMinor).not.toBe(request.grossMinor);
     expect(supplier.read(request.effectId)).toEqual(retained);
+    supplier.correct(request.effectId,"3100");
+    supplier.restart();
+    expect(supplier.read(request.effectId)).toEqual(dispute);
+    expect(supplier.readOriginal(request.effectId)).toEqual(retained);
   }
 });
 

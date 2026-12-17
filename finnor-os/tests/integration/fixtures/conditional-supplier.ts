@@ -117,26 +117,33 @@ export function conditionalSupplier(path: string) {
         || !z.uuid().safeParse(effectId).success || !z.uuid().safeParse(headers["x-invocation-id"]).success
         || !z.uuid().safeParse(headers["x-attempt-id"]).success
         || !z.iso.datetime({ precision: 6 }).safeParse(headers["x-accept-before"]).success) throw Error("Untrusted commitment");
+    const rightDigest = sha256(right), requestDigest = sha256(request);
     if (right.schema === "finnor.conditional-rebate.v2" &&
         (!grant || grant.effectId !== effectId || grant.effectHash !== effectHash || grant.decisionDigest !== request.decisionDigest
-          || grant.rightDigest !== sha256(right) || headers["x-dispatched-at"] !== grant.dispatchedAt
+          || grant.rightDigest !== rightDigest || headers["x-dispatched-at"] !== grant.dispatchedAt
+          || !z.iso.datetime({ precision: 6 }).safeParse(grant.dispatchedAt).success
+          || grant.dispatchedAt < right.receivedAt.slice(0, -1) + "000Z"
           || headers["x-accept-before"] !== grant.deadline || headers["x-invocation-id"] !== grant.invocationId
           || headers["x-attempt-id"] !== grant.attemptId || grant.dispatchedAt >= grant.deadline
           || grant.deadline > right.acceptBefore.slice(0, -1) + "000Z")) throw Error("Dispatch authority mismatch");
-    if (typeof effectId !== "string" || headers["idempotency-key"] !== effectId || headers["x-request-digest"] !== sha256(request)
-        || headers["if-match"] !== '"' + sha256(right) + '"' || sha256(subject) !== right.subject
-        || !z.uuid().safeParse(effectId).success || !z.string().regex(/^[0-9a-f]{64}$/).safeParse(effectHash).success
+    if (typeof effectId !== "string" || headers["idempotency-key"] !== effectId || headers["x-request-digest"] !== requestDigest
+        || headers["if-match"] !== '"' + rightDigest + '"' || sha256(subject) !== right.subject
+        || !z.string().regex(/^[0-9a-f]{64}$/).safeParse(effectHash).success
         || !z.string().regex(/^sha256:[0-9a-f]{64}$/).safeParse(request.decisionDigest).success
-        || typeof headers["x-accept-before"] !== "string" || !z.iso.datetime({precision:6}).safeParse(headers["x-accept-before"]).success
-        || !z.uuid().safeParse(headers["x-attempt-id"]).success || !z.uuid().safeParse(headers["x-invocation-id"]).success
-        || request.contractId !== subject.contractId || request.currency !== subject.currency || request.grossMinor !== subject.grossMinor
-        || request.costMinor !== subject.costMinor || sha256(request.rebateScope) !== sha256(subject.rebateScope)) throw new Error("Wrong target");
+        || typeof headers["x-accept-before"] !== "string"
+        || requestDigest !== sha256({ effectId, effectHash, decisionDigest: request.decisionDigest,
+          contractId: subject.contractId, currency: subject.currency, grossMinor: subject.grossMinor,
+          costMinor: subject.costMinor, rebateScope: subject.rebateScope })) throw new Error("Wrong target");
     db.exec("BEGIN IMMEDIATE");
     try {
       const prior = readOriginal(effectId);
       if (prior) {
         const previous = prior.supplierProof as Record<string,unknown>;
-        if (previous.rightDigest !== sha256(right) || previous.requestDigest !== sha256(request)) throw new Error("Conflicting replay");
+        if (previous.rightDigest !== rightDigest || previous.requestDigest !== requestDigest
+            || (right.schema === "finnor.conditional-rebate.v2" &&
+              (previous.attemptId !== grant!.attemptId || previous.invocationId !== grant!.invocationId
+                || previous.dispatchedAt !== grant!.dispatchedAt || previous.acceptBefore !== grant!.deadline)))
+          throw new Error("Conflicting replay");
       } else {
         const decidedAt = now();
         if (!z.iso.datetime({precision:3}).safeParse(decidedAt).success || decidedAt < right.receivedAt)
@@ -151,7 +158,7 @@ export function conditionalSupplier(path: string) {
         const window = right.schema === "finnor.conditional-rebate.v2" ? {
           schema: "finnor.conditional-result.v2", dispatchedAt: grant!.dispatchedAt, acceptBefore: grant!.deadline,
         } : { schema: "finnor.conditional-result.v1" };
-        const cut = { ...window, rightDigest: sha256(right), requestDigest: sha256(request),
+        const cut = { ...window, rightDigest, requestDigest,
           attemptId: headers["x-attempt-id"], invocationId: headers["x-invocation-id"], decidedAt };
         const receipt = { ...state, supplierProof: { ...cut, signature: signed(witness.privateKey, { ...cut, state }) } };
         db.prepare("INSERT INTO results VALUES (?,?,?)").run(effectId, right.revision, JSON.stringify(receipt));
