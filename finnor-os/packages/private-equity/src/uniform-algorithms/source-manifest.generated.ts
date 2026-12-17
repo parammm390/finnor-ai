@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "8bdb3b71647951fbb10ec0a66e076fa8c30b5df6e5870dfa5f555a8b3586c84f"
+      "sha256": "69b94aeb2960e6ebc99c1357814b85a12ace5a28f3e7a940cbaebe9269a9e6d3"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -5504,7 +5504,7 @@ export default {
     },
     {
       "path": "src/components/centropy/world/GrowthParticipantControls.tsx",
-      "sha256": "399e73cbfc4cf0ab23c51b9e06eaee76678850c6d41716e7b01f7e53312f0a2d"
+      "sha256": "517f62177f0f5733ac14b7cf81dd8874e4f43e90b3c7e9e10ad35092858d7f1c"
     },
     {
       "path": "src/components/centropy/world/RealWorldServicePanel.tsx",
@@ -6547,5 +6547,5 @@ export default {
       "sha256": "b9dceb9714943bed4070daa6e6c76267a62de9ea3ea76c43e96e24fcd2695144"
     }
   ],
-  "sourceDigest": "951a35138aafaa4b1c769543d911f2504c99925220aed3c5e35b5c1fe32f6402"
+  "sourceDigest": "36bda59b8d6eb235a76cd52cebc409b4e072f3d3e6857c9886d9e28d4b55773a"
 } as const;
