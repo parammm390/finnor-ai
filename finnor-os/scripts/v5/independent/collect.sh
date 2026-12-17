@@ -41,6 +41,7 @@ run history.json node --import=tsx scripts/v5/independent/check-histories.mts
 run upgrade.log env FINNOR_S8_EVIDENCE_DIR="$out/upgrade" FINNOR_S8_ORIGINAL_OS_ROOT="$control" node --import=tsx scripts/s8/run-upgrade-frontier.mts
 if [[ "$profile" == integrated ]]; then
   run authority.log node --import=tsx scripts/v5/run-authority-transitions.mts "$out/authority" 100
+  run watch.json node --import=tsx scripts/v5/independent/capture-watch.mjs
   export FINNOR_REQUIRE_FIELD=1
 fi
 run regressions.log env FINNOR_READBACK_BOOK="$out" node --test scripts/v5/independent/*.test.mjs

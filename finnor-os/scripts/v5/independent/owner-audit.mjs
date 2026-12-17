@@ -96,6 +96,7 @@ export function verifyOwners(mode, d, world, owners, dispatch, protectedReads, c
     "held-contradiction",
     "unknown-destination",
   ].includes(mode);
+  if (mode === "conditional") assert(d.competingWork, "missing competing Work");
   const competing = /^(adverse|successor|post-acceptance-kill)(-100)?$/.test(mode) || !!d.competingWork;
   const reversed = settled && (mode === "adverse" || conditional);
   for (const k of ["commitments", "actions", "readings", "entries", "sources", "markers", "custody"])
@@ -388,10 +389,10 @@ function reviewWindow(d, owners, dispatch, count, primary, killed) {
     assert.equal(rows.length, count);
     assert.equal(new Set(rows.map((r) => r.id)).size, count);
     assert.equal(new Set(rows.map((r) => r.byte_sha256)).size, count);
-    let at = micros(s.enteredAt);
+    let at = start;
     for (const row of rows) {
       const next = micros(row.committed);
-      assert(next > at && next <= micros(primary.approved));
+      assert(next > at && next < end, "edit not strictly between signed reads");
       at = next;
     }
   }

@@ -2,15 +2,20 @@
 // A different revision or an administratively bypassed role cannot qualify.
 import assert from "node:assert/strict";
 import { checkPopulation } from "./history-oracle.mjs";
+import { verifyWatch } from "./watch-oracle.mjs";
 import { createHash } from "node:crypto";
 const original = "6a72308aafe7aba7a08cdc62be5830dfaf23c48e";
 const retained = "e032602e4e234377589f714c4a434968f0efb4234380049b26862b46b09980da";
 export function verifySupport(read, commit, integrated, inspect = (_, fn) => fn()) {
+  if (integrated) inspect("privateWatch", () => verifyWatch(read("watch.json"), commit));
   inspect("sites", () => {
     const sites = read("sites.json");
     assert.equal(sites.revision, commit);
     assert.equal(new Set(sites.sites.map((r) => r.systemId)).size, 2);
     assert.equal(new Set(sites.sites.map((r) => r.site.tenant)).size, 2);
+    const operators = sites.sites.flatMap((r) => [r.reviewer, r.requester]);
+    assert.equal(new Set(operators).size, 4);
+    for (const operator of operators) assert.match(operator, /^[0-9a-f-]{36}$/);
     for (const [i, r] of sites.sites.entries()) {
       assert.match(r.systemId, /^[0-9]+$/);
       const { site, source, observations } = r;
@@ -52,7 +57,10 @@ export function verifySupport(read, commit, integrated, inspect = (_, fn) => fn(
         ready,
         ["actor", "preflight_blocked", "ready", true, []],
         missing,
-        ready,
+        ...(i ? [
+          ["actor", "preflight_blocked", "ready", false, []],
+          ["other", "preview_ready", "ready", true, []],
+        ] : [ready]),
       ]);
       assert(r.setupMs > 0);
       assert(r.firstActionMs > 0 && r.firstActionMs <= r.provisionMs);
@@ -61,11 +69,15 @@ export function verifySupport(read, commit, integrated, inspect = (_, fn) => fn(
         who, requested: enabled, status: 200, enabled, revision,
         updated_by: who === "actor" ? r.reviewer : r.requester,
       });
+      const refusedRestore = who => ({
+        ...accepted("actor", false, 2), who, requested: true, status: 403,
+      });
       assert.deepEqual(r.controls, [
         accepted("actor", true, 1),
         ...(i ? [{...accepted("actor", true, 1), who: "other", requested: false, status: 403}] : []),
         accepted(i ? "actor" : "other", false, 2),
-        accepted("actor", true, 3),
+        ...(i ? ["actor", "other", "actor"].map(refusedRestore) : []),
+        accepted(i ? "other" : "actor", true, 3),
       ]);
     }
     assert.equal(sites.qualification, "DISPOSABLE_ONLY");

@@ -157,11 +157,10 @@ if (process.argv.length === 2) {
         const mapped = await observe(source);
         assert.deepEqual(mapped, { reference: offset ? "s-2" : "l-1", minor: "3200", period });
         const controls: unknown[] = [];
-        const control = async (enabled: boolean, who: "actor" | "other") => {
+        const control = async (enabled: boolean, who: "actor" | "other", denied = false) => {
           const response = await http.request("outcome-packs/control", {
             packId, enabled, reason: "Disposable closing installation rehearsal",
           }, who);
-          const denied = offset && who === "other";
           assert.equal(response.status, denied ? 403 : 200);
           const { rows } = await admin.query(
             "SELECT enabled,revision,updated_by FROM finnor_os.tenant_outcome_pack_settings WHERE tenant_id=$1 AND pack_id=$2",
@@ -214,7 +213,7 @@ if (process.argv.length === 2) {
           expectedTemplateFingerprint: first.templateFingerprint,
         });
         assert([403, 404].includes(result.status), JSON.stringify(result.body));
-        await control(false, "other");
+        await control(false, "other", !!offset);
         if (offset) await control(false, "actor");
         assert.equal((await read()).stage, "preflight_blocked");
         await admin.query("DELETE FROM finnor_os.tenant_integrations WHERE tenant_id=$1", [tenant]);
@@ -228,8 +227,26 @@ if (process.argv.length === 2) {
           await observe({ ...source, grantRevision: restored.grantRevision }),
         ];
         assert.deepEqual(recovery, [null, null, mapped]);
-        await control(true, "actor");
-        assert.equal((await read()).stage, "preview_ready");
+        if (offset) {
+          // Keep both signed sessions open across a change of operator.
+          const changeRole = async (id: string, from: string, to: string) => {
+            const result = await admin.query(
+              "UPDATE finnor_os.users SET role=$4 WHERE tenant_id=$1 AND id=$2 AND role=$3 AND status='active'",
+              [tenant, id, from, to],
+            );
+            assert.equal(result.rowCount, 1);
+          };
+          await changeRole(reviewer, "owner", "participant");
+          await control(true, "actor", true);
+          await control(true, "other", true);
+          assert.equal((await read()).stage, "preflight_blocked");
+          await changeRole(requester, "participant", "owner");
+          await control(true, "actor", true);
+          await control(true, "other");
+        } else {
+          await control(true, "actor");
+        }
+        assert.equal((await read(offset ? "other" : "actor")).stage, "preview_ready");
         console.log(
           JSON.stringify({
             systemId,

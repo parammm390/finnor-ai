@@ -354,7 +354,7 @@ function main([repo, commit, tree, out, profile, trustFile, ...extra]) {
     "canvas.json",
     "history.json",
     "upgrade.log",
-    ...(integrated ? ["authority.log"] : []),
+    ...(integrated ? ["authority.log", "watch.json"] : []),
     "regressions.log",
   ];
   inspect("attempts", () => {

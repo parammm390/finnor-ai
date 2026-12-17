@@ -51,7 +51,15 @@ Pin populationsDigest from the independent registration, using SHA-256 over UTF-
 
 The independent trust file must pin comparisonArmsDigest: SHA-256 of the UTF-8 JSON.stringify encoding of the complete comparison release body, not the recovery manifest. Bind candidate source commit and tree to the exact merge, and every arm's image, schema, configuration, policy, runtime and dataCut. Rebuilds or changed policies invalidate the pin. Never obtain it from candidate output.
 
-The two site probes use distinct signed operators to enable, pause and restore the disposable pack, read each committed revision, and test participant refusal. First action means the accepted operator change, not recurring execution, deployment, sustained adoption or a C15 score. After an incompatible rollback keep admission fenced; use only the archived original identity and separately authorized finality reader to reconcile each exposed obligation. Missing, stale, ambiguous or contradictory evidence never permits a retry or release.
+The two site probes use distinct signed operators to enable, pause and restore the disposable pack, read each committed revision, and test participant refusal. On the second site a revoked operator and an unauthorized replacement cannot reopen revision 2. Only the newly authorized replacement can restore revision 3. First action means the accepted operator change, not recurring execution, deployment, sustained adoption or a C15 score. After an incompatible rollback keep admission fenced; use only the archived original identity and separately authorized finality reader to reconcile each exposed obligation. Missing, stale, ambiguous or contradictory evidence never permits a retry or release.
+
+Integrated collection includes the authenticated private-watch probe. Only the draft text provider is a fixture. The offline reader requires one default seven-day watch and two explicit weekday watches, including their original local date boundaries. Three unresolved explicit cutoffs must stay inactive through retry and reopen. No business effect or posting is permitted. No worker executes here: this probes admission, not eventual completion.
+
+Recollect into a new directory whenever a release input changes. After the separate commercial capture, run the extended mutation suite from the verifier checkout:
+
+```sh
+FINNOR_EXTENDED=1 FINNOR_REQUIRE_FIELD=1 FINNOR_TREE="$TREE" FINNOR_READBACK_BOOK="$OUT" node --test finnor-os/scripts/v5/independent/*.test.mjs
+```
 
 The signed source contains the complete ordered roster including refusals, intervals, severity, weights, scopes, clocks, economic IDs and arm-independent resources. The registrar commits to the digest of study.split. It names disjoint trainingSites and sites, trainingThrough, plus ordered nonoverlapping blocks with id, start and end. The evaluator must independently establish custody, source completeness, interference clusters and prior exclusion from training. All arms use the exact same roster. Every unit has a condition, site, block, cluster, original scheduled start and deadline. Every protected book, load and stratum spans the registered blocks. One site cannot be split over independent clusters. Repeated offers remain dependent. Use an equal-sized cluster design or provide another independently validated statistical procedure.
 

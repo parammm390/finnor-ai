@@ -7,6 +7,8 @@ import { verifyMount, verifyOwners } from "./owner-audit.mjs";
 import { verifyJoined } from "../verify-supplier-journey.mjs";
 import { verifyCommercial } from "./commercial-oracle.mjs";
 import { checkPopulation } from "./history-oracle.mjs";
+import { verifySupport } from "./supporting.mjs";
+import { verifyWatch } from "./watch-oracle.mjs";
 const book = process.env.FINNOR_READBACK_BOOK;
 const read = (mode, file) => JSON.parse(readFileSync(join(book, mode, file + ".json")));
 function original(mode) {
@@ -28,6 +30,46 @@ function original(mode) {
   ];
 }
 if (book) {
+  if (process.env.FINNOR_REQUIRE_FIELD === "1") test("private watches bind the turn, owner, cutoff and read-only queue", () => {
+    const packet = read("", "watch");
+    const revision = read("ordinary", "run-input").revision;
+    verifyWatch(packet, revision);
+    for (const alter of [
+      p => { p.revision = "stale"; },
+      p => { p.cases[3].first.watch.status = "queued"; },
+      p => { p.cases[4].reopened.watch.status = "queued"; },
+      p => { p.cases[5].retry.watch.status = "queued"; },
+      p => { p.cases[2].denied = 200; },
+      p => { p.messages[0].owner_employee_id = p.peer; },
+      p => { p.works[0].max_actions++; },
+      p => { p.works[1].deadline_at = new Date(Date.parse(p.works[1].deadline_at) + 1).toISOString(); },
+      p => { p.jobs.push(p.jobs[0]); },
+      p => { p.counts.effects++; },
+      p => { p.counts.postings++; },
+    ]) {
+      const copy = structuredClone(packet);
+      alter(copy);
+      assert.throws(() => verifyWatch(copy, revision), assert.AssertionError);
+    }
+  });
+  test("second-firm recovery requires unchanged state through revocation and a new operator", () => {
+    const sites = read("", "sites");
+    const verify = packet => verifySupport(() => packet, read("ordinary", "run-input").revision,
+      false, (key, run) => { if (key === "sites") run(); });
+    verify(sites);
+    for (const alter of [
+      r => r.controls.splice(3, 1),
+      r => { r.controls[3].revision++; },
+      r => { r.controls[4].status = 200; },
+      r => { r.controls.at(-1).updated_by = r.reviewer; },
+      r => { r.recovery[0] = r.mapped; },
+      r => { r.observations.at(-2)[3] = true; },
+    ]) {
+      const copy = structuredClone(sites);
+      alter(copy.sites[1]);
+      assert.throws(() => verify(copy), assert.AssertionError);
+    }
+  });
   test("producer and local checker both omit a real later event, complete independent journal catches it", () => {
     const parts = original("adverse");
     const audit = verifyOwners(...parts);
@@ -151,6 +193,17 @@ if (book && process.env.FINNOR_EXTENDED === "1") {
       const parts = original(mode);
       const window = verifyOwners(...parts).compoundWindow;
       assert.equal(window.selected, mode.endsWith("-100") ? 100 : 1);
+      assert.equal(window.selectedBetweenReads, window.selected);
+      assert.equal(window.unrelatedBetweenReads, window.selected);
+      for (const id of [parts[1].competingWork.documentId, parts[1].review.burst.documentId]) {
+        for (const cut of ["first", "after"]) {
+          const changed = structuredClone(parts);
+          const rows = changed[3].sources.filter(s => s.document_id === id);
+          const index = cut === "after" ? -1 : rows.length - window.selected;
+          rows.at(index).committed = changed[1].review[cut].manifest.checkedAt;
+          assert.throws(() => verifyOwners(...changed), /edit not strictly between signed reads/);
+        }
+      }
       assert.equal(window.secondCapacityReference, false);
       for (const edit of [
         ([, d, , ,]) => (d.review.first.manifest.checkedAt = d.review.after.manifest.checkedAt),
