@@ -1142,9 +1142,13 @@ async function executeMutation(actionType: PrivateEquityActionType, payload: Pay
       const persisted = citedEntry
         ? await runCitedEntryUnderwriting(ctx, { ...runInput, dealId: String(payload.dealId) })
         : await createUnderwritingRun(ctx, runInput);
+      if (citedEntry && persisted.result.checks.some(check => check.code === "DEBT_CAPACITY_EXCEEDED" && !check.passed)) {
+        throw new PeDomainError("DEBT_CAPACITY_EXCEEDED", "Proposed debt exceeds computed capacity; the amended underwriting cannot support a recommendation.");
+      }
       const observed = await getUnderwritingRun(ctx, persisted.id);
+      const modelVersionId = "modelVersionId" in persisted ? persisted.modelVersionId : runInput.modelVersionId;
       if (observed.workId !== payload.workId || observed.investmentCaseId !== payload.investmentCaseId
-          || observed.modelVersionId !== payload.modelVersionId || (scenarioId && observed.scenarioId !== scenarioId)) {
+          || observed.modelVersionId !== modelVersionId || (scenarioId && observed.scenarioId !== scenarioId)) {
         throw new PeDomainError("PE_RUN_READBACK_MISMATCH", "Persisted Underwriting Run does not match the exact Work and model scope");
       }
       return {

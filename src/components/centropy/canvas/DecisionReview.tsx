@@ -7,6 +7,7 @@ import type { IcWorkspace, UnderwritingWorkspace } from "../product/contracts"
 import { reviewFacts, words, type Citation } from "./decision-review"
 import { IcVoteControl } from "./IcVoteControl"
 import { IcRecusalControl } from "./IcRecusalControl"
+import { IcDebtCapacityHandoff } from "./IcDebtCapacityHandoff"
 import "./decision-review.css"
 
 const CitationReader = lazy(() => import("./CitationReader").then(module => ({ default: module.CitationReader })))
@@ -67,7 +68,8 @@ export function DecisionReview({ ic, underwriting, work, review, ready, onRefres
       <p className="ct-eyebrow">{review.historical ? "HISTORICAL REVIEW" : previous ? "PACKET CHANGED" : "COMMITTEE REVIEW"} · <At time={ic.asOf} /></p>
       <h3 aria-live="polite">{next}</h3>
       {review.gap ? <p role="status">{review.gap}</p> : null}
-      {recommendation && <p><strong>{ic.canvasEvidence?.historical || review.historical ? "Earlier recommendation" : "Recommendation"} · {words(recommendation.outcome ?? "unavailable")}</strong> — {recommendation.rationale}</p>}
+      {recommendation && <p><strong>{superseded || ic.canvasEvidence?.historical || review.historical ? "Earlier recommendation" : "Recommendation"} · {words(recommendation.outcome ?? "unavailable")}</strong> — {recommendation.rationale}</p>}
+      {!review.gap && !review.historical && ic.debtCapacityHandoff && <IcDebtCapacityHandoff item={ic.debtCapacityHandoff} caseId={ic.case.id} />}
     </div>
     <dl className="ct-review__facts">
       <div><dt>Binding checks</dt><dd>{constraints.length ? constraints.map(words).join(" · ")

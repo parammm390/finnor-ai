@@ -28,6 +28,7 @@ import {
   type IcVoteChoice,
   type IcVoteSnapshot,
   type IcWorkspaceReadModel,
+  type IcDebtCapacityHandoff,
 } from "./ic-types";
 import {
   assertPeText,
@@ -468,6 +469,9 @@ async function inspectUnderwritingBasisTx(
     throw new PeDomainError("IC_CORRUPT_TRUTH", "P4 UnderwritingRun is missing required immutable identity or hash proof");
   }
   if (row.status !== "SUCCEEDED") blockers.push(`UNDERWRITING_STATUS:${String(row.status)}`);
+  if (checks.some(check => check.code === "DEBT_CAPACITY_EXCEEDED" && check.passed === false)) {
+    blockers.push("DEBT_CAPACITY_EXCEEDED");
+  }
   if (!policy.allowedPrimaryRunValidities.includes(row.validity as "VALID" | "INVALID" | "INCOMPLETE" | "NON_CONVERGENT")) {
     blockers.push(`UNDERWRITING_VALIDITY:${String(row.validity)}`);
   }
@@ -619,6 +623,84 @@ async function readPacketRevisionTx(
     blockedReasons.push("VOTING_PACKET_CHANGED_RENEW_REVIEW");
   }
   return { id, openedRevisionId, sectionHashes, changedSections, blockedReasons };
+}
+
+export async function recordCitedDebtCapacityHandoff(ctx: PeMutationContext, input: {
+  investmentCaseId: string;
+  runId: string;
+}) {
+  await peTransaction(ctx, async (_db, client) => {
+    const tenantId = ctx.auth.tenantId;
+    const { rows: [process] } = await client.query<IcCaseRow>(
+      `SELECT * FROM finnor_os.pe_ic_cases WHERE tenant_id=$1 AND investment_case_id=$2
+        AND state NOT IN ('DRAFT','DECIDED','WITHDRAWN','SUPERSEDED') AND primary_underwriting_run_id IS NOT NULL
+        FOR UPDATE`, [tenantId, input.investmentCaseId]);
+    if (!process || !process.primary_underwriting_run_id) return;
+    const policy = (await policyForCase(client, tenantId, process.id)).snapshot;
+    const superseded = await inspectUnderwritingBasisTx(client, tenantId, input.investmentCaseId,
+      process.primary_underwriting_run_id, policy, true, true);
+    if (!superseded.blockers.includes("ENTRY_SOURCE_SUPERSEDED")) return;
+    const amended = await inspectUnderwritingBasisTx(client, tenantId, input.investmentCaseId, input.runId, policy);
+    if (amended.row.scenario_id || amended.row.validity !== "INVALID"
+      || !amended.blockers.includes("DEBT_CAPACITY_EXCEEDED")) return;
+    const { rows: [basis] } = await client.query<{
+      documentId: string; supersededVersionId: string; amendedVersionId: string;
+      priorProposedDebt: string; proposedDebt: string; debtCapacity: string; headroom: string; currency: string;
+    }>(`SELECT current.ref->>'id' AS "documentId", previous.ref->>'versionId' AS "supersededVersionId",
+        current.ref->>'versionId' AS "amendedVersionId",
+        old.input_snapshot->'values'->'entry.proposed_debt'->>'value' AS "priorProposedDebt",
+        amended.input_snapshot->'values'->'entry.proposed_debt'->>'value' AS "proposedDebt",
+        amended.result->'outputs'->'output.entry.debt_capacity'->>'value' AS "debtCapacity",
+        amended.result->'outputs'->'output.entry.headroom'->>'value' AS headroom,
+        amended.result->'outputs'->'output.entry.headroom'->>'currency' AS currency
+      FROM finnor_os.underwriting_runs old
+      JOIN finnor_os.underwriting_runs amended ON amended.tenant_id=old.tenant_id
+       AND amended.investment_case_id=old.investment_case_id AND amended.id=$3
+      CROSS JOIN LATERAL jsonb_array_elements(old.input_snapshot->'values'->'entry.proposed_debt'->'provenance') previous(ref)
+      CROSS JOIN LATERAL jsonb_array_elements(amended.input_snapshot->'values'->'entry.proposed_debt'->'provenance') current(ref)
+      JOIN finnor_os.document_versions version ON version.tenant_id=amended.tenant_id
+       AND version.id=(current.ref->>'versionId')::uuid AND version.parent_version_id=(previous.ref->>'versionId')::uuid
+      WHERE old.tenant_id=$1 AND old.id=$2 AND old.scenario_id IS NULL AND old.validity='VALID'
+       AND previous.ref->>'kind'='cited_entry_exhibit' AND current.ref->>'kind'='cited_entry_exhibit'
+       AND previous.ref->>'id'=current.ref->>'id'
+       AND old.input_snapshot->'values'->'entry.proposed_debt'->>'value'
+        IS DISTINCT FROM amended.input_snapshot->'values'->'entry.proposed_debt'->>'value'`,
+    [tenantId, process.primary_underwriting_run_id, input.runId]);
+    if (!basis) return;
+    const packet = await readPacketRevisionTx(client, process, new Date(), superseded);
+    const handoff = { ...basis, icCaseId: process.id, packetRevisionId: packet.id,
+      supersededRunId: process.primary_underwriting_run_id, reason: "DEBT_CAPACITY_EXCEEDED" };
+    const prior = await client.query(`SELECT 1 FROM finnor_os.business_events
+      WHERE tenant_id=$1 AND entity_type='underwriting_run' AND payload->>'icCaseId'=$2 AND event_type='ENTRY_SOURCE_SUPERSEDED'
+       AND payload->>'supersededRunId'=$3 AND payload->>'amendedVersionId'=$4`,
+    [tenantId, process.id, process.primary_underwriting_run_id, basis.amendedVersionId]);
+    if (prior.rowCount) return;
+    await client.query(`INSERT INTO finnor_os.business_events(tenant_id,entity_type,entity_id,event_type,payload,source)
+      VALUES($1,'underwriting_run',$2,'ENTRY_SOURCE_SUPERSEDED',$3::jsonb,'cited-entry-underwriting')`,
+    [tenantId, input.runId, JSON.stringify(handoff)]);
+    if (process.state !== "BLOCKED") {
+      await client.query(`UPDATE finnor_os.pe_ic_cases SET state='BLOCKED',version=version+1,updated_at=clock_timestamp()
+        WHERE tenant_id=$1 AND id=$2`, [tenantId, process.id]);
+    }
+  });
+}
+
+async function readCitedDebtCapacityHandoffTx(client: PeClient, process: IcCaseRow, asOf: string) {
+  if (process.state !== "BLOCKED") return null;
+  return (await client.query<IcDebtCapacityHandoff>(`SELECT payload->>'packetRevisionId' AS "packetRevisionId",
+        payload->>'supersededRunId' AS "supersededRunId", event.entity_id::text AS "amendedRunId",
+        payload->>'amendedVersionId' AS "amendmentVersionId", payload->>'priorProposedDebt' AS "priorProposedDebt",
+        payload->>'proposedDebt' AS "proposedDebt", payload->>'debtCapacity' AS "debtCapacity",
+        payload->>'headroom' AS headroom, payload->>'currency' AS currency
+      FROM finnor_os.business_events event
+      JOIN finnor_os.document_version_heads head ON head.tenant_id=event.tenant_id
+       AND head.document_id=(event.payload->>'documentId')::uuid
+       AND head.version_id=(event.payload->>'amendedVersionId')::uuid
+       AND head.kind='current' AND head.head_key='default'
+      WHERE event.tenant_id=$1 AND event.entity_type='underwriting_run' AND event.payload->>'icCaseId'=$2
+       AND event.event_type='ENTRY_SOURCE_SUPERSEDED' AND event.source='cited-entry-underwriting'
+       AND event.payload->>'supersededRunId'=$3 AND event.occurred_at<=$4
+      ORDER BY event.occurred_at DESC LIMIT 1`, [process.tenant_id, process.id, process.primary_underwriting_run_id, asOf])).rows[0] ?? null;
 }
 
 /** Recompute this read's dependencies in the final authority snapshot. A
@@ -1182,6 +1264,15 @@ export async function listIcAssignments(ctx: PeMutationContext) {
         "SELECT * FROM finnor_os.pe_ic_cases WHERE tenant_id=$1 AND id=$2", [ctx.auth.tenantId, id],
       )).rows[0];
       if (!process) continue;
+      if (grant.vote && process.state === "BLOCKED") {
+        try {
+          await requireCurrentVoterTx(client, process, employeeId, ctx.auth);
+          const handoff = await readCitedDebtCapacityHandoffTx(client, process, new Date().toISOString());
+          if (handoff) tasks.push({ kind: "BLOCKED_REVIEW", id, reason: "DEBT_CAPACITY_EXCEEDED", ...handoff });
+        } catch (error) {
+          if (!(error instanceof PeDomainError)) throw error;
+        }
+      }
       if (grant.correct && ["PREPARING", "READY_FOR_REVIEW", "QUESTIONS_OPEN"].includes(process.state)) {
         tasks.push({ kind: "CORRECTION", id, expectedCaseVersion: Number(process.version) });
       }
@@ -1212,7 +1303,7 @@ export async function listIcAssignments(ctx: PeMutationContext) {
     const current = await icParticipantAssignmentsTx(ctx.auth, client);
     return { employeeId, tasks: tasks.filter(task => {
       const grant = current.get(task.id);
-      return task.kind === "BALLOT" ? grant?.vote : grant?.correct;
+      return task.kind === "CORRECTION" ? grant?.correct : grant?.vote;
     }) };
   }, { isolation: "read committed" });
 }
@@ -3224,8 +3315,12 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
     const readinessBlockers = state === "CONDITIONS_PENDING" && !staleExhibit
       ? (aggregation?.process.blockers ?? ["AGGREGATION_UNAVAILABLE"])
       : commonBasisBlockers;
+    const debtCapacityHandoff = !requestedAt && state === "BLOCKED"
+      ? await readCitedDebtCapacityHandoffTx(client, processRaw as IcCaseRow, new Date().toISOString())
+      : null;
     return {
       packetRevision,
+      ...(debtCapacityHandoff ? { debtCapacityHandoff } : {}),
       ...(input.includeCanvasRevision ? { canvasRevision: { entityVersion: Number(caseHistory.entity_version), snapshotHash: String(caseHistory.snapshot_hash) } } : {}),
       viewer: { employeeId: actorId ?? null },
       case: process,

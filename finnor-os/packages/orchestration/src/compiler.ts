@@ -44,6 +44,8 @@ import { and, asc, desc, eq, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
 import { inputSnapshotHash, scenarioHash } from "../../underwriting/src/snapshot";
 import { runResultHash } from "../../underwriting/src/result";
+import { compileUnderwritingModel } from "../../underwriting/src/compiler";
+import { citedEntryModelUpgrade } from "../../private-equity/src/cited-entry-underwriting";
 import {
   BUSINESS_EFFECT_SCHEMA_VERSION,
   isClosingProviderAction,
@@ -1085,7 +1087,7 @@ function valuesMatch(expected: Record<string, unknown>, current: Record<string, 
 
 /** Resolve created identity from the native owner or the preallocated intent.
  * Executor-returned IDs are hints only and cannot select an unrelated record. */
-async function observeCreatedCanonicalEffect(tenantId: string, effect: BusinessEffectSet): Promise<Record<string, unknown> | null> {
+export async function observeCreatedCanonicalEffect(tenantId: string, effect: BusinessEffectSet): Promise<Record<string, unknown> | null> {
   const payload = effect.delta.values;
   if (effect.operation.name === "prepare_ic_recommendation") {
     const { expectedCaseVersion, dealId, icCaseId, memoId, underwritingRunId } = payload;
@@ -1109,7 +1111,19 @@ async function observeCreatedCanonicalEffect(tenantId: string, effect: BusinessE
           JOIN finnor_os.pe_ic_cases c ON c.tenant_id=r.tenant_id AND c.id=r.ic_case_id
             AND c.current_recommendation_id=r.id AND c.current_memo_id=r.memo_id
             AND c.primary_underwriting_run_id=r.underwriting_run_id
+          JOIN finnor_os.underwriting_runs run ON run.tenant_id=r.tenant_id AND run.id=r.underwriting_run_id
          WHERE r.tenant_id=${tenantId}::uuid AND r.idempotency_key=${effect.source.domainActionId}
+           AND NOT EXISTS (
+             SELECT 1 FROM jsonb_each(run.input_snapshot->'values') input
+             CROSS JOIN LATERAL jsonb_array_elements(input.value->'provenance') citation
+             WHERE citation->>'kind'='cited_entry_exhibit' AND NOT EXISTS (
+               SELECT 1 FROM finnor_os.document_version_heads head
+               JOIN finnor_os.documents doc ON doc.tenant_id=head.tenant_id AND doc.id=head.document_id
+                AND doc.archived_at IS NULL
+               WHERE head.tenant_id=run.tenant_id AND head.document_id::text=citation->>'id'
+                 AND head.version_id::text=citation->>'versionId' AND head.kind='current' AND head.head_key='default'
+             )
+           )
       `);
       if (rows.length !== 1) return null;
       const observed = rows[0]!;
@@ -1123,9 +1137,15 @@ async function observeCreatedCanonicalEffect(tenantId: string, effect: BusinessE
   if (effect.operation.name === "create_underwriting_run") {
     return withTenant(tenantId, async db => {
       const rows = await db.execute<Record<string, any>>(sql`
-        SELECT r.*,s.definition AS scenario_definition
+        SELECT r.*,s.definition AS scenario_definition,
+          origin.model_definition AS requested_model,origin.semantic_hash AS requested_hash,
+          actual.parent_version_id,actual.model_id=origin.model_id AS same_model,
+          actual.semantic_hash AS actual_model_hash
         FROM finnor_os.underwriting_runs r LEFT JOIN finnor_os.underwriting_scenarios s
           ON s.tenant_id=r.tenant_id AND s.id=r.scenario_id
+        JOIN finnor_os.underwriting_model_versions actual ON actual.tenant_id=r.tenant_id AND actual.id=r.model_version_id
+        JOIN finnor_os.underwriting_model_versions origin ON origin.tenant_id=r.tenant_id
+          AND origin.investment_case_id=r.investment_case_id AND origin.id=${payload.modelVersionId}::uuid
         WHERE r.tenant_id=${tenantId}::uuid AND r.idempotency_key=${effect.source.domainActionId} LIMIT 2
       `);
       if (rows.rows.length !== 1) return null;
@@ -1134,8 +1154,14 @@ async function observeCreatedCanonicalEffect(tenantId: string, effect: BusinessE
         : typeof row.world_at === "string" ? new Date(row.world_at) : null;
       if (!worldAt || !Number.isFinite(worldAt.valueOf())) return null;
       const observedWorldAt = worldAt.toISOString();
+      const upgraded = row.model_version_id !== payload.modelVersionId && row.same_model
+        && row.parent_version_id === payload.modelVersionId && row.scenario_id === null
+        && citedEntryModelUpgrade(row.requested_model, row.requested_hash);
+      const modelMatches = row.model_version_id === payload.modelVersionId || (upgraded
+        && compileUnderwritingModel(upgraded).semanticHash === row.actual_model_hash
+        && row.actual_model_hash === row.model_semantic_hash);
       if (row.work_id !== effect.source.workId || row.work_id !== payload.workId
-          || row.investment_case_id !== payload.investmentCaseId || row.model_version_id !== payload.modelVersionId
+          || row.investment_case_id !== payload.investmentCaseId || !modelMatches
           || observedWorldAt !== payload.worldAt || row.status !== "SUCCEEDED" || row.validity !== "VALID"
           || row.input_hash !== row.input_snapshot?.semanticHash || row.input_hash !== inputSnapshotHash(row.input_snapshot)
           || row.result_hash !== row.result?.resultSemanticHash || row.result_hash !== runResultHash(row.result)) return null;

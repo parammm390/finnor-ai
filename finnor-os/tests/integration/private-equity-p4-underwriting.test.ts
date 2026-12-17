@@ -55,6 +55,8 @@ import {
 } from "@finnor/private-equity";
 import { createDefaultPluginRegistry, FinnorOrchestrator, manageUnderwritingResponsibility } from "@finnor/orchestration";
 import { configureAgentProfile } from "../../packages/orchestration/src/workforce-runtime";
+import { observeCreatedCanonicalEffect } from "../../packages/orchestration/src/compiler";
+import type { BusinessEffectSet } from "@finnor/shared-types";
 import {
   createStandardLboInputSnapshot,
   createStandardLboModel,
@@ -72,6 +74,7 @@ import {
 } from "../underwriting-corpus/golden-cases";
 import { driveDurableAction } from "./helpers/durable-action";
 import { browserHttpFixture } from "../../scripts/v2/browser-http-fixture.mts";
+import { ownedHttp } from "../../scripts/v5/owned-http.mts";
 import { canReadCitedEntryCalculationDocument, citedEntryModel, readCitedEntryCalculation, readCitedEntryInputs, runCitedEntryUnderwriting } from "../../packages/private-equity/src/cited-entry-underwriting";
 import { assertEvidenceRunTransactionCurrent } from "../../packages/private-equity/src/evidence-execution/consumer";
 import { peTransaction } from "../../packages/private-equity/src/repository";
@@ -706,7 +709,9 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
     await activateInvestmentCase(ctxA, { investmentCaseId, expectedVersion: 1 });
     const definition = citedEntryModel("USD", "2025-01-01");
     const model = await createUnderwritingModel(ctxA, { investmentCaseId, modelKey: definition.modelKey, name: "Cited entry" });
-    const version = await createUnderwritingModelVersion(ctxA, { modelId: idOf(model), definition });
+    const legacyVersion = await createUnderwritingModelVersion(ctxA, { modelId: idOf(model), definition: {
+      ...definition, modelVersion: "1", nodes: definition.nodes.filter(node => node.id !== "check.entry.debt_capacity"),
+    } });
     const idempotencyKey = randomUUID();
     const work = await receiveWork({ tenantId: tenantA, userId: ownerA, channel: "console", instruction: "Calculate cited entry economics", idempotencyKey });
     await attachWorkToDealGraph(ctxA, {
@@ -714,9 +719,15 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
       entities: [{ entityType: "pe_deal", entityId: sourceDealId, relationship: "about" }],
     });
     const run = await runCitedEntryUnderwriting(ctxA, {
-      dealId: sourceDealId, investmentCaseId, modelVersionId: idOf(version), workId: work.workId,
+      dealId: sourceDealId, investmentCaseId, modelVersionId: idOf(legacyVersion), workId: work.workId,
       worldAt: new Date().toISOString(), idempotencyKey,
     });
+    const { rows: [version] } = await admin.query<{ id: string; parent_version_id: string; version_key: string }>(
+      "SELECT id,parent_version_id,version_key FROM finnor_os.underwriting_model_versions WHERE tenant_id=$1 AND id=$2",
+      [tenantA, run.modelVersionId],
+    );
+    if (!version) throw new Error("Cited model upgrade was not persisted");
+    expect(version).toMatchObject({ parent_version_id: idOf(legacyVersion), version_key: "2" });
     const sheet = await readCitedEntryCalculation(ctxA, run.id);
     expect((await getUnderwritingRun(ctxA, run.id)).scenarioId).toBeNull();
     expect(sheet?.figures).toEqual(expect.arrayContaining([
@@ -765,7 +776,10 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
     await admin.query("INSERT INTO finnor_os.org_units(id,tenant_id,unit_key,name,kind,active) VALUES($1,$2,$3,'Investment Committee','team',true)", [orgUnitId, tenantA, orgUnitId]);
     const { config } = await createIcCommitteeConfiguration(ctxA, {
       committeeOrgUnitId: orgUnitId, policyRevisionId,
-      members: [{ employeeId: ownerA, memberRole: "CHAIR", chair: true, votingEligible: true, effectiveFrom: new Date(Date.now() - 60_000).toISOString() }],
+      members: [
+        { employeeId: ownerA, memberRole: "CHAIR", chair: true, votingEligible: true, effectiveFrom: new Date(Date.now() - 60_000).toISOString() },
+        { employeeId: participantId, memberRole: "MEMBER", votingEligible: true, effectiveFrom: new Date(Date.now() - 60_000).toISOString() },
+      ],
       idempotencyKey: randomUUID(),
     });
     const opening = { dealId: sourceDealId, investmentCaseId, committeeConfigVersionId: idOf(config), primaryUnderwritingRunId: fresh.id };
@@ -822,7 +836,7 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
       worldAt: new Date().toISOString(), idempotencyKey: randomUUID(),
     });
     const beforeAmendment = await rerun();
-    const readHeadroom = (observed: typeof beforeAmendment) => observed.result.outputs["output.entry.headroom"]?.value;
+    const readHeadroom = (observed: Pick<typeof beforeAmendment, "result">) => observed.result.outputs["output.entry.headroom"]?.value;
     const lenderCapacity = (17n - 3n - 1n) * 5n;
     expect(lenderCapacity).toBe(65n);
     expect(readHeadroom(beforeAmendment)).toBe(String((lenderCapacity - 60n) * 1_000_000n));
@@ -835,7 +849,7 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
       severity: "high", statement: "The proposed financing is not committed.",
     });
     const orchestrator = new FinnorOrchestrator();
-    const recommend = async (underwritingRunId: string) => {
+    const recommend = async (underwritingRunId: string, keepOpen = false) => {
       const recommendationWork = await receiveWork({
         tenantId: tenantA, userId: ownerA, channel: "console", instruction: "Prepare a committee diligence recommendation.",
         idempotencyKey: randomUUID(),
@@ -860,8 +874,8 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
         memoId: selection.memo.id, underwritingRunId,
       }, tenantA, { workId: recommendationWork.workId, initiatedBy: ownerA, source: "p4-governed-integration" });
       expect(drafted.result).toMatchObject({ status: "success", output: { pendingConfirmation: true } });
-      const { rows: [effect] } = await admin.query<{ semantic_hash: string }>(
-        "SELECT semantic_hash FROM finnor_os.business_effects WHERE tenant_id=$1 AND domain_action_id=$2", [tenantA, drafted.action.id],
+      const { rows: [effect] } = await admin.query<{ semantic_hash: string; effect: BusinessEffectSet }>(
+        "SELECT semantic_hash,effect FROM finnor_os.business_effects WHERE tenant_id=$1 AND domain_action_id=$2", [tenantA, drafted.action.id],
       );
       const approved = await orchestrator.decide(drafted.action.id, tenantA, "approve", ownerA, {
         role: "owner", typedConfirmation: true, expectedEffectHash: effect!.semantic_hash,
@@ -874,26 +888,104 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
         outcome: "CONTINUE_DILIGENCE", underwritingRunId, memoId: selection.memo.id,
       });
       expect(current.decision).toBeNull();
-      await withdrawIcCase(ctxA, { icCaseId: candidateId, expectedVersion: Number(current.case.version) });
-      return current.currentRecommendation!.outcome;
+      if (!keepOpen) await withdrawIcCase(ctxA, { icCaseId: candidateId, expectedVersion: Number(current.case.version) });
+      return { candidateId, current, effect: effect!.effect, workId: recommendationWork.workId, outcome: current.currentRecommendation!.outcome };
     };
     const originalRecommendation = await recommend(beforeAmendment.id);
     const amendedSeller = await put("Seller", "USD millions. LTM revenue: 86. Adjusted EBITDA: 17. Asking EV: 140.", seller);
     const control = await rerun();
     expect(control.result.outputs).toEqual(beforeAmendment.result.outputs);
     expect(control.result.validity).toEqual(beforeAmendment.result.validity);
-    expect(await recommend(control.id)).toBe(originalRecommendation);
+    const legacy = await createUnderwritingRun(ctxA, {
+      investmentCaseId, modelVersionId: idOf(legacyVersion), workId: work.workId,
+      worldAt: new Date().toISOString(), idempotencyKey: randomUUID(),
+      explicitInputs: Object.fromEntries(Object.entries(control.inputSnapshot.values).map(([key, input]) => [
+        key, { value: input.value, truthClass: input.truthClass, provenance: input.provenance, reason: input.reason },
+      ])) as Record<string, ExplicitUnderwritingInput>,
+    });
+    const controlled = await recommend(legacy.id, true);
+    expect(controlled.current.underwriting?.run).toMatchObject({ id: legacy.id, modelVersionId: idOf(legacyVersion) });
+    expect(controlled.current.underwriting?.eligibleUnderPinnedPolicy).toBe(true);
+    expect(controlled.outcome).toBe(originalRecommendation.outcome);
+    await expect(observeCreatedCanonicalEffect(tenantA, controlled.effect)).resolves.toMatchObject({ outcome: "CONTINUE_DILIGENCE" });
 
     const amendedDebt = await put("Debt", "Proposed debt is 75. Illustrative entry covenant: debt divided by lender EBITDA must not exceed 5x. Lender EBITDA for this exercise equals signed quality of earnings EBITDA. This is a draft, not a commitment.", debt);
-    await expect(peTransaction(ctxA, (_db, client) => assertEvidenceRunTransactionCurrent(client, tenantA, control.id)))
+    await expect(peTransaction(ctxA, (_db, client) => assertEvidenceRunTransactionCurrent(client, tenantA, legacy.id)))
       .rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
-    const amended = await rerun();
+    const amendedAction = await orchestrator.draftKnownAction("create_underwriting_run", {
+      dealId: sourceDealId, investmentCaseId, modelVersionId: idOf(legacyVersion),
+    }, tenantA, { workId: work.workId, initiatedBy: ownerA, source: "p4-governed-integration" });
+    if (amendedAction.result.output?.pendingConfirmation) {
+      const effect = (await admin.query<{ semantic_hash: string }>(
+        "SELECT semantic_hash FROM finnor_os.business_effects WHERE tenant_id=$1 AND domain_action_id=$2",
+        [tenantA, amendedAction.action.id])).rows[0]!;
+      expect(await orchestrator.decide(amendedAction.action.id, tenantA, "approve", ownerA, {
+        role: "owner", typedConfirmation: true, expectedEffectHash: effect.semantic_hash,
+      })).toMatchObject({ status: "success", output: { queued: true } });
+    } else {
+      expect(amendedAction.result).toMatchObject({ status: "success", output: { queued: true } });
+    }
+    expect(await driveDurableAction(tenantA, amendedAction.action.id)).toMatchObject({ status: "failure" });
+    const { rows: [amended] } = await admin.query<Pick<typeof beforeAmendment, "id" | "result" | "inputSnapshot" | "modelVersionId">>(
+      'SELECT id,result,input_snapshot AS "inputSnapshot",model_version_id AS "modelVersionId" FROM finnor_os.underwriting_runs WHERE tenant_id=$1 AND idempotency_key=$2',
+      [tenantA, amendedAction.action.id]);
+    if (!amended) throw new Error("Amended underwriting run was not persisted");
+    expect(amended.modelVersionId).toBe(idOf(version));
     expect(amended.inputSnapshot.values["entry.proposed_debt"]?.provenance).toEqual([
       expect.objectContaining({ kind: "cited_entry_exhibit", id: debt.documentId, versionId: amendedDebt.versionId }),
     ]);
     expect(readHeadroom(amended)).toBe(String((lenderCapacity - 75n) * 1_000_000n));
-    expect(amended.result).toMatchObject({ status: "SUCCEEDED", validity: "VALID", checks: [] });
-    expect(await recommend(amended.id)).toBe(originalRecommendation);
+    expect(amended.result).toMatchObject({ status: "SUCCEEDED", validity: "INVALID", checks: [
+      { code: "DEBT_CAPACITY_EXCEEDED", passed: false, severity: "error" },
+    ] });
+    await expect(observeCreatedCanonicalEffect(tenantA, controlled.effect)).resolves.toBeNull();
+    const blocked = await getIcWorkspace(ctxA, { icCaseId: controlled.candidateId, allowSupersededExhibit: true });
+    expect(blocked).toMatchObject({ case: { state: "BLOCKED", primaryUnderwritingRunId: legacy.id },
+      readiness: { votingEligible: false, decisionEligible: false } });
+    expect(blocked.packetRevision!.id).not.toBe(controlled.current.packetRevision!.id);
+    expect(blocked.debtCapacityHandoff).toMatchObject({
+      packetRevisionId: blocked.packetRevision!.id, supersededRunId: legacy.id, amendedRunId: amended.id,
+      amendmentVersionId: amendedDebt.versionId, headroom: "-10000000",
+    });
+    expect(blocked.recommendations).toHaveLength(1);
+    const refused = await orchestrator.draftKnownAction("prepare_ic_recommendation", {
+      dealId: sourceDealId, icCaseId: controlled.candidateId, expectedCaseVersion: blocked.case.version,
+      memoId: blocked.case.currentMemoId, underwritingRunId: amended.id,
+    }, tenantA, { workId: controlled.workId, initiatedBy: ownerA, source: "p4-governed-integration" });
+    expect(refused.result.status).not.toBe("success");
+
+    const participantRole = randomUUID();
+    await admin.query("INSERT INTO finnor_os.employee_roles(id,tenant_id,key,name) VALUES($1,$2,$1::uuid::text,'Case duty')", [participantRole, tenantA]);
+    await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,$4)",
+      [tenantA, participantId, participantRole, { kind: "resources", resourceType: "pe_ic_case", resourceIds: [controlled.candidateId] }]);
+    await admin.query(`INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required)
+      SELECT $1,$2,capability,'pe_ic_case','allow','high',false FROM unnest(ARRAY['ic:review_packet','ic:record_vote']) capability`,
+    [tenantA, participantRole]);
+    const unassigned = randomUUID();
+    await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role,status) VALUES($1,$2,$3,'participant','active')",
+      [unassigned, tenantA, unassigned + "@test.invalid"]);
+    for (const key of ["AUTH_DEV_BYPASS", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "RATE_LIMIT_PER_MINUTE", "RATE_LIMIT_IP_PER_MINUTE",
+      "FINNOR_AUTH_PROVIDER", "FINNOR_ENVIRONMENT"]) vi.stubEnv(key, process.env[key]);
+    vi.stubEnv("FINNOR_AUTH_PROVIDER", "supabase");
+    vi.stubEnv("FINNOR_ENVIRONMENT", "staging");
+    const issuer = await ownedHttp(resolve(import.meta.dirname, "../../.."), admin);
+    try {
+      const read = async (employeeId: string, path: string) => await fetch(issuer.origin + "/api/private-equity/ic/" + path, {
+        headers: { authorization: "Bearer " + await issuer.issue(employeeId) },
+      });
+      const assigned = await read(participantId, "assignments");
+      expect(assigned.status).toBe(200);
+      expect(await assigned.json()).toEqual({ employeeId: participantId, tasks: [{
+        kind: "BLOCKED_REVIEW", id: controlled.candidateId, reason: "DEBT_CAPACITY_EXCEEDED",
+        packetRevisionId: blocked.packetRevision!.id, supersededRunId: legacy.id, amendedRunId: amended.id,
+        amendmentVersionId: amendedDebt.versionId, currency: "USD", priorProposedDebt: "60000000",
+        proposedDebt: "75000000", debtCapacity: "65000000", headroom: "-10000000",
+      }] });
+      const denied = await read(unassigned, "assignments");
+      expect(denied.status).toBe(200);
+      expect(await denied.json()).toEqual({ employeeId: unassigned, tasks: [] });
+      expect((await read(participantId, "cases/" + controlled.candidateId)).status).toBe(404);
+    } finally { await issuer.close(); vi.unstubAllEnvs(); }
     const conflict = await put("Conflict", "Starting from seller adjusted EBITDA of 18, remove 2 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.");
     await expect(readCitedEntryInputs(ctxA, { ...input, sources: [amendedSeller, conflict, amendedDebt, mandate] })).rejects.toMatchObject({ code: "ENTRY_SOURCE_CONFLICT" });
   });

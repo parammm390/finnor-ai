@@ -2,9 +2,10 @@ import { createBlankArtifactBytes, getArtifact, ingestArtifact } from "@finnor/a
 import { OfficePackage } from "@finnor/ooxml";
 import { add, cmp, compileUnderwritingModel, decimal, div, FINANCIAL_CONVENTION_VERSION, mul, UNDERWRITING_ENGINE_VERSION, type Expression, type ModelNode, type UnderwritingModelIR } from "@finnor/underwriting";
 import { authorizeBeliefResources } from "./enterprise-beliefs";
+import { recordCitedDebtCapacityHandoff } from "./ic-repository";
 import { peTransaction } from "./repository";
 import { PeDomainError, type PeMutationContext } from "./types";
-import { createUnderwritingRun, getUnderwritingRun, type ExplicitUnderwritingInput } from "./underwriting-repository";
+import { createUnderwritingModelVersion, createUnderwritingRun, getUnderwritingRun, type ExplicitUnderwritingInput } from "./underwriting-repository";
 
 export interface EntrySourceRef {
   documentId: string;
@@ -160,6 +161,18 @@ const nodeId = (key: string) => `entry.${key.replace(/[A-Z]/g, char => `_${char.
 const reference = (key: string): Expression => ({ op: "ref", nodeId: nodeId(key) });
 
 export function citedEntryModel(currency: string, periodStart: string): UnderwritingModelIR {
+  return entryModel(currency, periodStart, true);
+}
+
+export function citedEntryModelUpgrade(definition: UnderwritingModelIR, hash: string): UnderwritingModelIR | null {
+  if (definition.modelKey !== CITED_ENTRY_MODEL || definition.modelVersion !== "1") return null;
+  const currency = definition.nodes.find(node => node.id === nodeId("sellerEbitda"))?.currency;
+  const period = definition.periodDefinition.forecastStart;
+  return currency && compileUnderwritingModel(entryModel(currency, period, false)).semanticHash === hash
+    ? citedEntryModel(currency, period) : null;
+}
+
+function entryModel(currency: string, periodStart: string, capacityCheck: boolean): UnderwritingModelIR {
   const metadata = (key: EntryKey, unit: "money" | "ratio") => ({
     id: nodeId(key), unit, valueType: "decimal" as const, shape: "scalar" as const,
     ...(unit === "money" ? { currency } : {}),
@@ -175,8 +188,14 @@ export function citedEntryModel(currency: string, periodStart: string): Underwri
     nodes.push({ ...type, kind: "expression", expression, dependencies: [a, b, ...rest].map(nodeId) });
     nodes.push({ ...type, id: `output.${type.id}`, kind: "output", sourceNodeId: type.id, dependencies: [type.id] });
   }
+  if (capacityCheck) nodes.push({
+    id: "check.entry.debt_capacity", kind: "check", valueType: "boolean", unit: "boolean", shape: "scalar",
+    dependencies: [nodeId("proposedDebt"), nodeId("debtCapacity")],
+    assertion: { op: "compare", comparison: "lte", left: reference("proposedDebt"), right: reference("debtCapacity") },
+    failureCode: "DEBT_CAPACITY_EXCEEDED", severity: "error",
+  });
   return {
-    schemaVersion: "underwriting-model-ir.v1", modelKey: CITED_ENTRY_MODEL, modelVersion: "1",
+    schemaVersion: "underwriting-model-ir.v1", modelKey: CITED_ENTRY_MODEL, modelVersion: capacityCheck ? "2" : "1",
     financialConventionVersion: FINANCIAL_CONVENTION_VERSION, minimumEngineVersion: UNDERWRITING_ENGINE_VERSION,
     periodDefinition: { frequency: "annual", forecastStart: periodStart, count: 1 }, nodes, circularBlocks: [],
   };
@@ -218,7 +237,8 @@ export async function readCitedEntryCalculation(ctx: PeMutationContext, runId: s
   `, [ctx.auth.tenantId, run.modelVersionId, run.investmentCaseId])).rows[0], { readOnly: true });
   const currency = sources?.definition.nodes.find(node => node.id === nodeId("sellerEbitda"))?.currency;
   if (!sources || !currency || result.status !== "SUCCEEDED" || result.validity !== "VALID"
-    || result.modelSemanticHash !== compileUnderwritingModel(citedEntryModel(currency, sources.definition.periodDefinition.forecastStart)).semanticHash) {
+    || result.modelSemanticHash !== compileUnderwritingModel(entryModel(currency, sources.definition.periodDefinition.forecastStart,
+      sources.definition.modelVersion !== "1")).semanticHash) {
     refuse("ENTRY_CALCULATION_CONFLICT", "The calculation sheet must resolve to a valid run of the exact cited-entry model.");
   }
   const snapshot = run.inputSnapshot as Awaited<ReturnType<typeof createUnderwritingRun>>["inputSnapshot"];
@@ -262,8 +282,8 @@ export async function runCitedEntryUnderwriting(ctx: PeMutationContext, input: {
   worldAt: string; idempotencyKey: string;
 }) {
   const context = await peTransaction(ctx, async (_db, client) => {
-    const model = (await client.query<{ definition: UnderwritingModelIR; hash: string }>(`
-      SELECT v.model_definition definition,v.semantic_hash hash FROM finnor_os.underwriting_model_versions v
+    const model = (await client.query<{ definition: UnderwritingModelIR; hash: string; modelId: string }>(`
+      SELECT v.model_definition definition,v.semantic_hash hash,v.model_id::text "modelId" FROM finnor_os.underwriting_model_versions v
       JOIN finnor_os.pe_investment_cases i ON i.tenant_id=v.tenant_id AND i.id=v.investment_case_id
       WHERE v.tenant_id=$1 AND v.id=$2 AND i.id=$3 AND i.deal_id=$4 AND i.state='active'
     `, [ctx.auth.tenantId, input.modelVersionId, input.investmentCaseId, input.dealId])).rows[0];
@@ -280,7 +300,8 @@ export async function runCitedEntryUnderwriting(ctx: PeMutationContext, input: {
     return { model, sources };
   }, { readOnly: true });
   const currency = context.model?.definition.nodes.find(node => node.id === nodeId("sellerEbitda"))?.currency;
-  if (!context.model || !currency || compileUnderwritingModel(citedEntryModel(currency, context.model.definition.periodDefinition.forecastStart)).semanticHash !== context.model.hash) {
+  const upgrade = context.model && citedEntryModelUpgrade(context.model.definition, context.model.hash);
+  if (!context.model || !currency || (!upgrade && compileUnderwritingModel(citedEntryModel(currency, context.model.definition.periodDefinition.forecastStart)).semanticHash !== context.model.hash)) {
     refuse("ENTRY_MODEL_UNAVAILABLE", "The Work must use the exact cited-entry model version on its active Investment Case.");
   }
   const facts = await readCitedEntryInputs(ctx, {
@@ -298,7 +319,15 @@ export async function runCitedEntryUnderwriting(ctx: PeMutationContext, input: {
     || cmp(facts.qoeStartingEbitda.value, add(facts.unsupportedAddbacks.value, facts.nonrecurringIncome.value)) <= 0) {
     refuse("ENTRY_DEFINITION_UNSUPPORTED", "Entry multiples require positive limits and recurring EBITDA.");
   }
-  const run = await createUnderwritingRun(ctx, { ...input, explicitInputs });
+  const modelVersionId = upgrade ? String((await createUnderwritingModelVersion(ctx, {
+    modelId: context.model.modelId, definition: upgrade, parentVersionId: input.modelVersionId,
+  })).id) : input.modelVersionId;
+  const run = { ...await createUnderwritingRun(ctx, { ...input, modelVersionId, explicitInputs }), modelVersionId };
+  if (run.result.status === "SUCCEEDED" && run.result.validity === "INVALID"
+    && run.result.checks.some(check => check.code === "DEBT_CAPACITY_EXCEEDED" && !check.passed)) {
+    await recordCitedDebtCapacityHandoff(ctx, { investmentCaseId: input.investmentCaseId, runId: run.id });
+    return run;
+  }
   if (run.result.status !== "SUCCEEDED" || run.result.validity !== "VALID") {
     refuse("ENTRY_UNDERWRITING_FAILED", "The underwriting engine did not produce a valid entry calculation.");
   }

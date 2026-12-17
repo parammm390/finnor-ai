@@ -8,11 +8,17 @@ import { getCurrentSessionKey, getVerifiedWorkspaceIdentity, useCentropyAuth } f
 import { usePrivateRequestScope } from "../lib/use-private-request-scope"
 import { onBusinessInvalidation } from "../lib/business-invalidation"
 import { IC_VOTE_CHOICES } from "./ic-vote-model"
+import { IcDebtCapacityHandoff } from "./IcDebtCapacityHandoff"
 import "./participants.css"
 
 const version = z.number().int().positive()
 const task = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("CORRECTION"), id: z.uuid(), expectedCaseVersion: version }).strict(),
+  z.object({ kind: z.literal("BLOCKED_REVIEW"), id: z.uuid(), reason: z.literal("DEBT_CAPACITY_EXCEEDED"),
+    packetRevisionId: z.string().regex(/^sha256:[a-f0-9]{64}$/), supersededRunId: z.uuid(),
+    amendedRunId: z.uuid(), amendmentVersionId: z.uuid(), currency: z.string().regex(/^[A-Z]{3}$/),
+    priorProposedDebt: z.string().regex(/^-?\d+$/), proposedDebt: z.string().regex(/^-?\d+$/),
+    debtCapacity: z.string().regex(/^-?\d+(?:\.\d+)?$/), headroom: z.string().regex(/^-?\d+(?:\.\d+)?$/) }).strict(),
   z.object({ kind: z.literal("BALLOT"), id: z.uuid(), recommendationId: z.uuid(), memoId: z.uuid(),
     underwritingRunId: z.uuid(), expectedVotingBasisVersion: version,
     expectedPacketRevision: z.string().regex(/^sha256:[a-f0-9]{64}$/),
@@ -51,13 +57,23 @@ export function IcParticipantWorkspace() {
       {!allowed || data === null ? <p role="alert">Assignments unavailable.</p> :
         !data ? <p role="status">Checking assignments…</p> :
         !data.tasks.length ? <p>No current committee tasks.</p> :
-        data.tasks.map(item => <Assignment key={key + item.id + item.kind} item={item} employee={data.employeeId}
-          current={() => isCurrent(key)} />)}
+        data.tasks.map(item => item.kind === "BLOCKED_REVIEW"
+          ? <BlockedReview key={key + item.id + item.kind} item={item} />
+          : <Assignment key={key + item.id + item.kind} item={item} employee={data.employeeId}
+            current={() => isCurrent(key)} />)}
     </div>
   </main>
 }
 
-function Assignment({ item, employee, current }: { item: z.infer<typeof task>; employee: string; current: () => boolean }) {
+type CommitteeTask = z.infer<typeof task>
+
+function BlockedReview({ item }: { item: Extract<CommitteeTask, { kind: "BLOCKED_REVIEW" }> }) {
+  return <article aria-label="Decision review">
+    <IcDebtCapacityHandoff item={item} caseId={item.id} />
+  </article>
+}
+
+function Assignment({ item, employee, current }: { item: Exclude<CommitteeTask, { kind: "BLOCKED_REVIEW" }>; employee: string; current: () => boolean }) {
   const [value, setValue] = useState("")
   const [confirmed, confirm] = useState(false)
   const [notice, setNotice] = useState("")

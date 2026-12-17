@@ -1635,5 +1635,6 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/canvas/IcParticipantWorkspace.tsx",
   "src/components/centropy/canvas/IcRecusalControl.tsx",
   "src/components/centropy/canvas/participants.css",
-  "finnor-os/apps/worker/src/handlers/standing-publication.ts"
+  "finnor-os/apps/worker/src/handlers/standing-publication.ts",
+  "src/components/centropy/canvas/IcDebtCapacityHandoff.tsx"
 ] as const;

@@ -280,6 +280,7 @@ export interface UnderwritingLineage {
 
 export type IcRecord = Record<string, unknown> & { id?: string }
 export interface IcWorkspace {
+  debtCapacityHandoff?: import("../../../../finnor-os/packages/private-equity/src/ic-types").IcDebtCapacityHandoff
   canvasEvidence?: import("../../../../finnor-os/packages/shared-types/src/canvas-cut").CanvasIcEvidence | null
   packetRevision: { id: string; openedRevisionId: string | null; sectionHashes: Record<string, string>; changedSections: string[]; blockedReasons: string[] } | null
   viewer: { employeeId: string | null }
