@@ -3,7 +3,7 @@ import test from "node:test";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { adjudicate, digest, readers, unscored } from "./adjudicate.mjs";
-import { costCategories, floors, measures, reconstruct, estimate, decide } from "./measurements.mjs";
+import { costCategories, floors, measures, reconstruct, estimate, decide, firmYear, decideFirmYear } from "./measurements.mjs";
 
 const registry = JSON.parse(readFileSync(new URL("../challengers/registry.json", import.meta.url)));
 const identity = { commit: "a".repeat(40), tree: "b".repeat(40) };
@@ -236,6 +236,7 @@ function fixture() {
     adjudication: packet("evaluator", [key, digest(release), digest(arms)], proof),
   };
   trust.registrationDigest = key;
+  trust.offeredUnitIds = units.map(u => u.id);
   return { trust, bundle };
 }
 
@@ -320,4 +321,33 @@ test("one hundred fold point improvement is insufficient when bounds cross", () 
   assert.equal(decide(metric("C15-H1"), { estimate: 150, lower: 125, upper: 160 }, base), "MET");
   assert.equal(decide(metric("PROGRAMME-L1"), { estimate: 0.007, lower: 0.006, upper: 0.008 }, base), "MET");
   assert.equal(decide(metric("PROGRAMME-L1"), base, { ...base, lower: 0 }), "UNSCORED");
+});
+
+test("timing power is independent of exact consolidated firm-year money", () => {
+  const timing = metric("PROGRAMME-L2");
+  const upper = n => estimate(timing, Array.from({ length: n }, () => [{ elapsed: 10 }]), [], 7776).upper;
+  assert.equal(upper(2390), Infinity);
+  assert.equal(upper(2391), 10);
+  const m = metric("C14-H1");
+  const rows = Array.from({ length: 91 }, (_, i) => ({ id: String(i), settled: true, finance: { profit: "100000000000000" } }));
+  const ids = rows.map(r => r.id);
+  assert.equal(Number.isSafeInteger(90 * 1e14), true);
+  assert.equal(Number.isSafeInteger(91 * 1e14), false);
+  assert.equal(firmYear(m, rows, ids), "9100000000000000");
+  assert.equal(firmYear(m, rows.slice(1), ids), null);
+  assert.equal(firmYear(m, [{ ...rows[0], finance: { ...rows[0].finance, disputed: true } }, ...rows.slice(1)], ids), null);
+  const x = "1400000000000";
+  assert.equal(decideFirmYear(m, "140000000000000", x), "MET");
+  assert.equal(decideFirmYear(m, "140000000000001", x), "MET");
+  assert.equal(decideFirmYear(m, "139999999999999", x), "FAILED");
+  assert.equal(decideFirmYear(m, "0", "0"), "UNSCORED");
+  assert.equal(decideFirmYear(m, "0", x), "FAILED");
+  assert.equal(decideFirmYear(m, null, x), "UNSCORED");
+  assert.equal(decideFirmYear(metric("C14-H2"), "300", "3"), "MET");
+});
+
+test("agreement on the same source cannot replace the independent offer roster", () => {
+  const { trust, bundle } = fixture();
+  assert.equal(adjudicate(identity, { ...trust, offeredUnitIds: undefined }, bundle, registry).reason, "INDEPENDENT_OFFER_ROSTER_MISSING");
+  assert.throws(() => adjudicate(identity, { ...trust, offeredUnitIds: [...trust.offeredUnitIds, "omitted"] }, bundle, registry), /Incomplete population/);
 });

@@ -2,7 +2,7 @@
 // runner. This module has no signing keys, approval route or product imports.
 import assert from "node:assert/strict";
 import { createHash, createPublicKey, verify } from "node:crypto";
-import { measures, floors, estimate, reconstruct, decide } from "./measurements.mjs";
+import { measures, floors, estimate, reconstruct, decide, exactDollars, firmYear, decideFirmYear } from "./measurements.mjs";
 
 export const digest = (body) => createHash("sha256").update(JSON.stringify(body)).digest("hex");
 const roles = [
@@ -159,7 +159,8 @@ function readArm(arm, packet, study, key, read, release) {
       }
       observation.sustained = firstUse(unit, record, local, money, study.asOf);
     }
-    const finance = { ...money, cash: bank.cash, tailComplete: bank.complete === true };
+    const finance = { ...money, cash: bank.cash, tailComplete: bank.complete === true,
+      disputed: money.disputed === true || bank.disputed === true };
     if (unit.book === "C14") {
       // Controller and treasury retain independent, signed ledgers against
       // the same without-product policy. Negative adjustments remain charged.
@@ -168,7 +169,7 @@ function readArm(arm, packet, study, key, read, release) {
         assert.equal(source.policy, unit.policy);
         if (!source.lines?.length)
           throw new assert.AssertionError({ message: "Incomplete finance or cash tail" });
-        let sum = 0;
+        let sum = 0n;
         for (const entry of source.lines) {
           token(entry.id);
           const id = JSON.stringify([category, entry.id]);
@@ -177,13 +178,10 @@ function readArm(arm, packet, study, key, read, release) {
           assert.equal(entry.unit, unit.economicId);
           nonnegative(entry.at);
           assert(entry.at >= unit.start && entry.at <= study.asOf && entry.final === true);
-          assert(Number.isSafeInteger(entry.actual) && Number.isSafeInteger(entry.without));
-          const lift = entry.actual - entry.without;
-          assert(Number.isSafeInteger(lift) && Number.isSafeInteger(sum + lift));
-          sum += lift;
+          sum += exactDollars(entry.actual) - exactDollars(entry.without);
         }
-        assert.equal(source[category], sum);
-        return sum;
+        assert.equal(exactDollars(source[category]), sum);
+        return sum.toString();
       };
       finance.profit = incremental(money, "profit");
       finance.cash = incremental(bank, "cash");
@@ -218,6 +216,15 @@ function compare(study, arms, proof, challengers) {
   const results = measures.map((m) => {
     const groups = [];
     const refs = ["X", ...challengers[m.capability]];
+    if (["profit", "cash"].includes(m.metric)) {
+      const ids = study.units.filter(u => u.book === m.capability && u.measures.includes(m.id)).map(u => u.id);
+      const totals = Object.fromEntries(["candidate", ...refs].map(name => [
+        name, proof.firmYearComplete === true ? firmYear(m, ids.map(id => arms.get(name).get(id)), ids) : null,
+      ]));
+      for (const ref of refs) groups.push({ ref, status: decideFirmYear(m, totals.candidate, totals[ref]) });
+      if (proof.inherited[m.capability] !== true || !floors.every(f => proof.floors[f] === true)) groups.push({ status: "FAILED" });
+      return { id: m.id, status: verdict(groups.map(g => g.status)), totals, groups };
+    }
     const loads = m.metric === "capacity" ? grid : [0];
     for (const stratum of strata) {
       const byArm = new Map();
@@ -331,6 +338,8 @@ export function adjudicate(identity, trust, bundle, registry) {
   const study = read("source", bundle.source, key);
   assert.equal(digest(study), registration.workload);
   assert.equal(digest(study.resources), registration.resources);
+  if (!trust.offeredUnitIds) return unscored("INDEPENDENT_OFFER_ROSTER_MISSING");
+  sameSet(study.units.map(u => u.id), trust.offeredUnitIds);
   nonnegative(study.asOf);
   nonnegative(study.supportMs);
   assert(study.supportMs > 0 && study.asOf <= trust.asOf);
