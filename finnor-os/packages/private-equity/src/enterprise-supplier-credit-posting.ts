@@ -109,8 +109,10 @@ async function readCurrentDestination(principalId: string, receipt: z.infer<type
         EXISTS (
           SELECT 1 FROM finnor_os.standing_settlement_readbacks challenged
           WHERE (challenged.tenant_id,challenged.effect_id)=(original.tenant_id,original.effect_id)
-            AND (challenged.operation_id<>original.operation_id OR challenged.classification='divergent' OR (challenged.classification='present'
-              AND challenged.evidence->'observed' IS DISTINCT FROM original.evidence->'observed'))
+            AND (challenged.operation_id<>original.operation_id OR (
+              challenged.checked_at>=original.checked_at
+              AND (challenged.classification='divergent' OR (challenged.classification='present'
+                AND challenged.evidence->'observed' IS DISTINCT FROM original.evidence->'observed'))))
         ) AS disputed,
         c.original_owner_id AS "originalOwnerId", c.material_event_id AS "materialEventId",
         sent.attempt_id AS "attemptId", to_char(sent.sent_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "sentAt",
@@ -169,8 +171,8 @@ async function readCurrentDestination(principalId: string, receipt: z.infer<type
     const head = rows[0];
     // The PK permits competing classifications at the same microsecond. Neither
     // insertion order nor an older affirmative read resolves that disagreement.
-    // An unknown read may recover. Repeating an original credit cannot erase
-    // a proven contradiction. Reconciliation belongs to the finance owner.
+    // A challenge at or after the first verified receipt cannot be erased by
+    // repeating that credit. Reconciliation belongs to the finance owner.
     if (rows.length !== 1 || !head || head.disputed || head.classification !== 'present' || !head.evidence ||
         !dt.safeParse(head.evidence.observedAt).success || us(head.evidence.observedAt as string) !== us(head.checkedAt) ||
         sha256({...head.evidence, observedAt: head.originalWitnessTime}) !== receipt.readbackDigest) {
