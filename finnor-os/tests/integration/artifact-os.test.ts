@@ -440,7 +440,7 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
     expect((await getArtifact(actorA, workbook.documentId)).version.id).toBe(workbook.baseVersionId);
   });
 
-  it("delivers a private retention challenge from a signed review and retracts dependent drafts on source loss", async () => {
+  it.each(["comparable", "unequal"])("delivers a private retention challenge from a signed review and retracts dependent drafts on source loss (%s)", async (window) => {
     const { browserHttpFixture } = await import("../../scripts/v2/browser-http-fixture.mjs");
     const role = randomUUID(), peer = randomUUID();
     await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role,status,display_name) VALUES($1,$2,$3,'owner','active','Other analyst')",
@@ -449,13 +449,18 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
     await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,'{\"kind\":\"tenant\"}')", [tenantA,ownerA,role]);
     await admin.query("INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required) VALUES($1,$2,'*','*','allow','high',false)",[tenantA,role]);
     const signed = await browserHttpFixture(admin, tenantA, ownerA, peer);
-    const root = { entityType: "external_organization", entityId: targetA } as const;
+    const serviceCompany = randomUUID();
+    await admin.query(
+      "INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind) VALUES($1,$2,$3,'Service Company','other')",
+      [serviceCompany, tenantA, "service-" + serviceCompany]);
+    const root = { entityType: "external_organization", entityId: serviceCompany } as const;
     const table = async (name: string, header: string, rows: string[][]) => {
       const blank = new OfficePackage(createBlankArtifactBytes("xlsx"));
       const sheet = "xl/worksheets/sheet1.xml";
       const body = [header.split(" "), ...rows].map((fields,i) => '<row r="' + (i+1) + '">' +
         fields.map((v,j) => '<c r="' + String.fromCharCode(65+j) + (i+1) +
-          '" t="inlineStr"><is><t>' + v + '</t></is></c>').join("") + '</row>').join("");
+          (i && header.split(" ")[j]?.endsWith("Minor") ? '"><v>' + v + '</v></c>'
+            : '" t="inlineStr"><is><t>' + v + '</t></is></c>')).join("") + '</row>').join("");
       const bytes = blank.patch(new Map([
         [blank.mainPart, Buffer.from(blank.text(blank.mainPart).replace('name="Sheet1"', 'name="' + name + '"'))],
         [sheet, Buffer.from('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' + body + '</sheetData></worksheet>')],
@@ -463,7 +468,7 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
       const input = await ingestArtifact(actorA, { bytes, origin: "manual_upload", title: name + ".xlsx" });
       const cell = input.ir.nodes.find(n => n.id === "cell:1!A1")!;
       await bindArtifact(actorA, input.documentId, { versionId: input.version.id, anchorId: cell.id, anchorHash: cell.hash,
-        targetKind: "canonical_entity", targetId: targetA, targetEntityType: root.entityType });
+        targetKind: "canonical_entity", targetId: serviceCompany, targetEntityType: root.entityType });
       return input.documentId;
     };
     const review = async () => {
@@ -492,15 +497,31 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
       const years = [["2023-01-01","2023-12-31"], ["2024-01-01","2024-12-31"]];
       const ids = Array.from({ length: 1000 }, (_,i) => ["A" + i%100,"C" + i%100]);
       const service = "account contract site invoice from through netMinor routeCostMinor";
+      if (window === "unequal") {
+        const month = ["2024-01-01", "2024-01-31"];
+        await table("Opening", service, [["A","C","site","annual",...years[0]!,"120000","60000"]]);
+        await table("Current", service + " origin", [["A","C","site","monthly",...month,"10000","5000","existing"]]);
+        await table("Ledger", "entityId currency from through netMinor", [
+          [serviceCompany,"USD",...years[0]!,"120000"], [serviceCompany,"USD",...month,"10000"],
+        ]);
+        const response = await create(await review());
+        expect(response.status, JSON.stringify(response.body)).toBe(201);
+        expect(response.body).toMatchObject({ comparablePeriods:false, contribution:null, priorContribution:null,
+          billing: { opening:{variance:"0"}, current:{variance:"0"} } });
+        const xml = await download(response.body.documentId, response.body.versionId, "unequal-windows");
+        expect(xml).toContain("Incomparable service periods");
+        expect(xml).not.toMatch(/D7-H7|lower fixed price|contribution fell/i);
+        return;
+      }
       await table("Opening", service, ids.map((id,i) => [...id, "S"+i, "I"+i, ...years[0]!, "1000000","700000"]));
       const loadCurrent = (cost:string) => table("Current", service + " origin", ids.map((id,i) =>
         [...id, (i<760?"S":"X")+i, "J"+i, ...years[1]!, i<20 || i>=990 ? "2000000":"1000000",cost,i<760?"existing":"unknown"]));
       const current = await loadCurrent("900000");
       await table("Renewals", "account contract renewed", ids.slice(0,100).map((id,i) => [...id, i<93?"yes":"no"]));
       await table("Ledger","entityId currency from through netMinor",years.map((period,i) =>
-        [targetA,"USD",...period,i?"1030000000":"1000000000"]));
+        [serviceCompany,"USD",...period,i?"1030000000":"1000000000"]));
       await table("Terms","entityId currency enterpriseMinor debtMinor cashMinor feesMinor contingentMinor",
-        [[targetA,"USD","4000000000","1000000000","200000000","50000000","500000000"]]);
+        [[serviceCompany,"USD","4000000000","1000000000","200000000","50000000","500000000"]]);
       const first = await review();
       const before = await create(first);
       expect(before.status, JSON.stringify(before.body)).toBe(201);
@@ -648,6 +669,26 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
       renewals: sites.slice(0, 100).map((r, i) => ({ account: r.account, contract: r.contract, source: "renewals",
         row: i + 2, renewed: i < 93 })), mappings: [],
     };
+    const single: Cut = { ...cut, renewals: [],
+      opening: { ...cut.opening, rows:[sites[0]!], ledger:{ ...cut.opening.ledger, net:"1000000" } },
+      current: { ...cut.current, rows:[cut.current.rows[0]!], ledger:{ ...cut.current.ledger, net:"2000000" } } };
+    const current = single.current.rows[0]!;
+    const paper = (rows: Cut["current"]["rows"]) => prepareRetentionWorkpaper({ ...single, current:{...single.current, rows} });
+    for (const origin of ["unknown","acquired","new"] as const)
+      expect(paper([{...current,origin}])).toMatchObject({direct:0, unresolved:1, contribution:null});
+    const first = { ...current, through:"2024-06-30", net:"1200000", routeCost:"500000" };
+    const second = { ...current, from:"2024-07-01", row:3, invoice:"next", net:"800000", routeCost:"400000" };
+    const whole = paper([second,first]);
+    expect(whole).toMatchObject({direct:1, comparableNet:"2000000", contribution:"1100000", headline:"Matched contribution rose"});
+    expect(new OfficePackage(whole.bytes).text("xl/worksheets/sheet1.xml")).toContain("next");
+    for (const changed of [{from:"2024-06-30"},{from:"2024-07-02"},{contract:"another"},{origin:"unknown" as const}])
+      expect(paper([first,{...second,...changed}])).toMatchObject({direct:0, contribution:null});
+    const winter = { from:"2023-01-01", through:"2023-01-31" };
+    const summer = { from:"2024-07-01", through:"2024-07-31" };
+    expect(prepareRetentionWorkpaper({ ...single,
+      opening:{ ...single.opening, ...winter, rows:[{...sites[0]!,...winter}] },
+      current:{ ...single.current, ...summer, rows:[{...current,...summer}] },
+    })).toMatchObject({ comparablePeriods:false, contribution:null });
     const original = prepareRetentionWorkpaper(cut);
     expect(original).toMatchObject({ accounts: 100, renewed: 93, direct: 760, remapped: 0, unresolved: 240,
       comparableNet: "780000000", contribution: "96000000", priorContribution: "228000000", executable: false,

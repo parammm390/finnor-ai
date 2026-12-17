@@ -154,6 +154,27 @@ function indexRows<T>(rows: T[], key: (row: T) => string) {
   return groups;
 }
 
+// Compare whole calendar years (including leap days) or the same seasonal
+// window. Equal day counts alone do not make two different seasons comparable.
+function comparableWindows(a: SalesPeriod, b: SalesPeriod) {
+  const endExclusive = (d: string) => new Date(Date.parse(d) + 86_400_000).toISOString().slice(0, 10);
+  const year = (d: string) => Number(d.slice(0, 4));
+  const endA = endExclusive(a.through), endB = endExclusive(b.through);
+  return a.from.slice(5) === b.from.slice(5) && endA.slice(5) === endB.slice(5)
+    && year(endA) - year(a.from) === year(endB) - year(b.from);
+}
+
+function serviceCoverage<T extends ServiceRow>(lines: T[], period: SalesPeriod, knownAt: (line: T) => number) {
+  const sorted = [...lines].sort((a,b) => a.from.localeCompare(b.from));
+  const first = sorted[0]!;
+  const complete = first.from === period.from && sorted[sorted.length - 1]!.through === period.through
+    && sorted.every((r,i) => r.contract === first.contract && r.account === first.account
+      && Date.parse(r.through) <= knownAt(r)
+      && (i === 0 || Date.parse(r.from) === Date.parse(sorted[i-1]!.through) + 86_400_000));
+  return { account:first.account, contract:first.contract, site:first.site, complete, lines: sorted, net: sorted.reduce((sum,r) => sum + BigInt(r.net), 0n),
+    routeCost: sorted.some(r => r.routeCost === null) ? null : sorted.reduce((sum,r) => sum + BigInt(r.routeCost!), 0n) };
+}
+
 type Cell = string | bigint | number | { formula: string };
 
 function retentionWorkbook(rows: Cell[][], header: number, last: number, sources: number, schedule?: number) {
@@ -257,7 +278,10 @@ export function prepareRetentionWorkpaper(cut: RetentionCut) {
   }
   const billing = { opening: ledger(opening), current: ledger(current) };
   const byOpening = indexRows(opening.rows, r => r.site);
-  ensure(byOpening.size === opening.rows.length, "AMBIGUOUS_OPENING_COHORT");
+  const comparablePeriods = comparableWindows(opening, current);
+  const knownAt = (line: ServiceRow) => keys.get(line.source)!.knownAt;
+  const invoice = (r: { lines: ServiceRow[] }) => r.lines.length === 1 ? r.lines[0]!.invoice : r.lines.length + " invoices";
+  const reference = (r: { lines: ServiceRow[] }) => r.lines.length === 1 ? ref(r.lines[0]!) : "See invoice detail";
   const byCurrent = indexRows(current.rows, r => r.site);
   const byAccount = indexRows(opening.rows, r => r.account);
   const byRenewal = indexRows(renewals, r => r.account);
@@ -277,69 +301,74 @@ export function prepareRetentionWorkpaper(cut: RetentionCut) {
   const used = new Set<string>();
   let direct = 0, remapped = 0, comparable = 0n, contribution = 0n, costGaps = 0;
   let baseNet = 0n, baseContribution = 0n, baseGaps = 0;
-  const bridge = opening.rows.map(old => {
+  const bridge = Array.from(byOpening.values(), lines => {
+    const old = serviceCoverage(lines, opening, knownAt);
     const links = byOld.get(old.site);
     const link = links?.[0];
     const candidate = link?.after ?? old.site;
     const candidates = byCurrent.get(candidate);
-    const now = candidates?.[0];
+    const now = candidates && serviceCoverage(candidates, current, knownAt);
     const unique = link ? links?.length === 1 && byNew.get(candidate)?.length === 1 &&
       !byCurrent.has(old.site) && !byOpening.has(candidate) && !byNew.has(old.site) &&
       link.effective >= current.from && link.effective <= current.through &&
       Date.parse(link.effective) <= keys.get(link.source)!.knownAt : !byNew.has(old.site);
-    const valid = unique && candidates?.length === 1 && now && now.origin !== "acquired" && now.origin !== "new" &&
-      old.from === opening.from && old.through === opening.through &&
-      now.from === current.from && now.through === current.through &&
-      Date.parse(now.through) <= keys.get(now.source)!.knownAt && Date.parse(old.through) <= keys.get(old.source)!.knownAt;
+    const valid = unique && old.complete && now?.complete &&
+      now.lines.every(r => r.origin === "existing" || (link && r.origin === "unknown"));
     const status = !valid ? (!link && !now ? "Untraced" : "Disputed")
       : link ? "ID only" : now.account === old.account && now.contract === old.contract ? "Direct" : "Disputed";
-    const economic = status === "Direct";
+    const economic = status === "Direct" && comparablePeriods;
     if (status === "Direct") direct++;
     if (status === "ID only") remapped++;
-    if (status === "Direct" || status === "ID only") used.add(candidate);
+    if (economic || status === "ID only") used.add(candidate);
     if (economic) {
-      baseNet += amount(old.net);
+      baseNet += old.net;
       if (old.routeCost === null) baseGaps++;
-      else baseContribution += amount(old.net) - amount(old.routeCost);
-      comparable += amount(now!.net);
+      else baseContribution += old.net - old.routeCost;
+      comparable += now!.net;
       if (now!.routeCost === null) costGaps++;
-      else contribution += amount(now!.net) - amount(now!.routeCost);
+      else contribution += now!.net - now!.routeCost;
     }
     const renewal = renewed.get(old.account);
     const reason = !unique ? "Crosswalk conflict or date" : !now ? "No service row; check coverage"
-      : candidates?.length !== 1 ? "Multiple service records"
-      : now.origin === "acquired" || now.origin === "new" ? "Origin: " + now.origin
-      : !valid ? "Period or evidence cutoff" : link ? "Reconcile account and contract"
+      : !now.complete || !old.complete ? "Coverage gap, overlap, different account or contract, or evidence cutoff"
+      : !valid ? "Unverified origin: " + [...new Set(now.lines.map(r => r.origin))].join(", ")
+      : link ? "Reconcile account and contract" : !comparablePeriods ? "Incomparable service periods"
       : !economic ? "Account or contract changed" : now.routeCost === null || old.routeCost === null ? "Missing route cost" : "";
-    const fields: Cell[] = [status, old.account, old.contract, old.site, old.invoice, amount(old.net), ref(old),
-      candidate, candidates?.length === 1 ? now!.invoice : "", candidates?.length === 1 ? ref(now!) : "",
+    const fields: Cell[] = [status, old.account, old.contract, old.site, invoice(old), old.net, reference(old),
+      candidate, now ? invoice(now) : "", now ? reference(now) : "",
       links?.length === 1 ? ref(link!) : "",
-      economic ? amount(now!.net) : "", economic && now!.routeCost !== null ? amount(now!.routeCost) : "",
-      renewal ? ref(renewal) : "", "", reason, economic && old.routeCost !== null ? amount(old.routeCost) : "",
-      status === "ID only" ? amount(now!.net) : ""];
-    return { fields, priority: economic ? 2 : status === "ID only" ? 1 : 0, exposure: amount(old.net) };
+      economic ? now!.net : "", economic && now!.routeCost !== null ? now!.routeCost : "",
+      renewal ? ref(renewal) : "", "", reason, economic && old.routeCost !== null ? old.routeCost : "",
+      status === "ID only" ? now!.net : ""];
+    return { fields, priority: economic ? 2 : status === "ID only" ? 1 : 0, exposure: old.net };
   });
   bridge.sort((a, b) => a.priority - b.priority || (a.exposure > b.exposure ? -1 : a.exposure < b.exposure ? 1 : 0));
-  const unresolved = opening.rows.length - direct - remapped;
-  const knownContribution = !costGaps && direct > 0;
-  const priorContribution = !baseGaps && direct > 0 ? baseContribution : null;
+  const unresolved = byOpening.size - direct - remapped;
+  const knownContribution = comparablePeriods && !costGaps && direct > 0;
+  const priorContribution = comparablePeriods && !baseGaps && direct > 0 ? baseContribution : null;
   const variance = billing.opening.variance !== "0" || billing.current.variance !== "0";
   const change = knownContribution && priorContribution !== null ? contribution - priorContribution : null;
   const question = variance ? "Which credits or missing invoice lines explain the gap to the ledger? Show both period tie-outs before we discuss retention."
+    : !comparablePeriods ? "Can finance supply the same seasonal service window and invoice coverage for both periods?"
     : unresolved ? "Of the " + unresolved + " untraced or disputed sites, which changed ID versus stopped service, and what did each cohort earn after route costs?"
     : remapped ? "Can you prove the billing owner and full-period route cost for each of the " + remapped + " renamed sites?"
     : "Which renewed accounts may remove sites without a minimum spend, and how does that change contribution next quarter?";
-  const valuation = variance ? "Stop. Reconcile both periods before relying on the bridge or revising price."
-    : change === null ? "Hold price. Obtain matched route costs before underwriting any contribution."
-    : change < 0n ? "Matched contribution fell. Compare a lower fixed price with seller risk-sharing on independently verified contribution. ID changes alone do not reprice."
-    : "Matched contribution did not fall. Test removal rights and coverage before assuming the result persists. No price increase from an ID correction.";
+  const reconcile = "Stop. Reconcile both periods before relying on the bridge or revising price.";
+  const incomparable = "Hold price. Incomparable service periods. Obtain the same seasonal window and duration.";
+  const unverified = "Hold price. Obtain matched service and route costs before underwriting contribution.";
+  const decline = "Matched contribution fell. Compare a lower fixed price with seller risk-sharing on independently verified contribution. ID changes alone do not reprice.";
+  const stable = "Matched contribution did not fall. Test removal rights and coverage before assuming the result persists. No price increase from an ID correction.";
+  const valuation = variance ? reconcile : !comparablePeriods ? incomparable : change === null ? unverified : change < 0n ? decline : stable;
+  const headline = variance ? "Reconcile the ledgers before repricing" : !comparablePeriods ? "Obtain comparable service periods before repricing"
+    : change === null ? "Verify matched service and costs before repricing" : change < 0n ? "Matched contribution fell"
+    : change > 0n ? "Matched contribution rose" : "Matched contribution held steady";
   const other = current.rows.filter(r => !used.has(r.site));
   const cohorts = indexRows(other, r => r.origin);
   const rows: Cell[][] = [
     ["Retention | private draft", cut.entityId, cut.currency + " minor units", "Not approval"],
     ["Service periods", opening.from, opening.through, current.from, current.through],
     ["Renewals evidenced", renewed.size, "Opening accounts", byAccount.size, "Not site retention"],
-    ["Opening sites", opening.rows.length, "Direct", direct, "ID only", remapped, "Unresolved", unresolved, "Traced", { formula: "D4+F4" }],
+    ["Opening sites", byOpening.size, "Direct", direct, "ID only", remapped, "Unresolved", unresolved, "Traced", { formula: "D4+F4" }],
     ["Billed net | opening", BigInt(billing.opening.net), "Ledger variance", { formula:"B5-F5" }, ref(opening.ledger), BigInt(opening.ledger.net)],
     ["Billed net | current", BigInt(billing.current.net), "Ledger variance", { formula:"B6-F6" }, ref(current.ledger), BigInt(current.ledger.net)],
     ["Comparable net", comparable, "Contribution", "Unverified", "Opening same-site net", baseNet,
@@ -363,12 +392,22 @@ export function prepareRetentionWorkpaper(cut: RetentionCut) {
   rows[3]![5] = { formula: 'COUNTIF(' + statusRange + ',"ID only")' };
   rows[3]![7] = { formula: "B4-J4" };
   rows[4]![1] = { formula: "SUM(F" + (header+1) + ":F" + last + ")" };
-  rows[6]![5] = { formula: 'SUMIF(' + statusRange + ',"Direct",F' + (header+1) + ':F' + last + ')' };
+  if (!comparablePeriods) {
+    rows[6]![5] = "Incomparable";
+  }
+  else rows[6]![5] = { formula: 'SUMIF(' + statusRange + ',"Direct",F' + (header+1) + ':F' + last + ')' };
   if (priorContribution !== null) rows[6]![7] = { formula: "F7-SUM(Q" + (header+1) + ":Q" + last + ")" };
   rows[6]![1] = { formula: "SUM(L" + (header + 1) + ":L" + last + ")" };
   if (knownContribution) rows[6]![3] = { formula: "B7-SUM(M" + (header + 1) + ":M" + last + ")" };
+  if (change !== null) {
+    const count = (col: string) => "COUNT(" + col + (header+1) + ":" + col + last + ")";
+    const missing = ["L","M","Q"].map(col => count(col) + "<>D4").join(",");
+    rows[10]![1] = { formula: 'IF(OR(D5<>0,D6<>0),"' + reconcile +
+      '",IF(OR(D4=0,' + missing + ',COUNT(D8)<>1),"' + unverified + '",IF(D8<0,"' + decline + '","' + stable + '")))' };
+  }
+  if (!comparablePeriods) rows[6]![1] = "Incomparable";
   rows.push([], ["Current bridge", "Records", "Billed net", "Treatment"],
-    ["Direct", { formula:"D4" }, { formula:"B7" }, "Same account, contract and site; verify route invoices."],
+    ["Direct", { formula:"D4" }, comparablePeriods ? { formula:"B7" } : 0, "Same account, contract and site; verify route invoices."],
     ["ID only", { formula:"F4" }, { formula:"SUM(R" + (header+1) + ":R" + last + ")" }, "Excluded; confirm customer and contract."]);
   for (const [origin, records] of cohorts) {
     rows.push([origin, records.length, records.reduce((sum, r) => sum + amount(r.net), 0n), "Excluded; inspect service dates and credits below."]);
@@ -376,6 +415,12 @@ export function prepareRetentionWorkpaper(cut: RetentionCut) {
   rows.push(["Unallocated net", "", { formula: "B6-SUM(C" + (last + 3) + ":C" + rows.length + ")" }, "Expected zero; separate from ledger variance."]);
   rows.push([], ["Other current rows", "Site", "Account", "Contract", "Invoice", "Net", "Source", "From", "Through"]);
   for (const r of other) rows.push([r.origin, r.site, r.account, r.contract, r.invoice, amount(r.net), ref(r), r.from, r.through]);
+  const details = [...byOpening.values(), ...byCurrent.values()].filter(group => group.length > 1);
+  if (details.length) {
+    rows.push([], ["Invoice detail", "Site", "Account", "Contract", "Invoice", "Net", "Source", "From", "Through", "Route cost"]);
+    for (const group of details) for (const r of group) rows.push(["origin" in r ? "Current" : "Opening",
+      r.site, r.account, r.contract, r.invoice, amount(r.net), ref(r), r.from, r.through, r.routeCost === null ? "" : amount(r.routeCost)]);
+  }
   rows.push([], ["Renewal evidence", "Account", "Contract", "Claim", "Source"]);
   for (const r of renewals) rows.push([renewed.has(r.account) ? "Counted" : "Not counted", r.account, r.contract, r.renewed ? "Yes" : "No", ref(r)]);
   rows.push([], ["Crosswalk", "Before", "After", "Effective", "Source"]);
@@ -413,7 +458,7 @@ export function prepareRetentionWorkpaper(cut: RetentionCut) {
   const bytes = retentionWorkbook(rows, header, last, register, terms ? schedule : undefined);
   ensure(Date.now() < expires, "RETENTION_EXPIRED");
   return { bytes, sha256: sha256(bytes), dependencyDigest, expires, executable: false as const,
-    accounts: byAccount.size, renewed: renewed.size, direct, remapped, unresolved, billing, question, valuation,
+    comparablePeriods, headline, sites: byOpening.size, accounts: byAccount.size, renewed: renewed.size, direct, remapped, unresolved, billing, question, valuation,
     comparableNet: String(comparable), contribution: knownContribution ? String(contribution) : null,
     priorContribution: priorContribution?.toString() ?? null, schedule: terms ? schedule : null };
 }
@@ -458,13 +503,14 @@ export function retentionDelivery(cut: RetentionCut, paper: Paper, medium: strin
   const unit = new Intl.NumberFormat("en-US", { style:"currency", currency:cut.currency, currencyDisplay:"code" });
   const scale = 10 ** (unit.resolvedOptions().maximumFractionDigits ?? 2);
   const money = (n: string) => unit.format(Number(n) / scale);
-  const coverage = paper.renewed + "/" + paper.accounts + " accounts renewed. Of " + cut.opening.rows.length +
+  const coverage = paper.renewed + "/" + paper.accounts + " accounts renewed. Of " + paper.sites +
     " opening sites, " + paper.direct + " match directly, " + paper.remapped + " by ID only and " + paper.unresolved + " remain unresolved.";
-  const economics = paper.contribution !== null && paper.priorContribution !== null
+  const economics = !paper.comparablePeriods ? "The service windows differ. Raw totals cannot establish a change in contribution."
+    : paper.contribution !== null && paper.priorContribution !== null
     ? "Matched contribution: " + money(paper.priorContribution) + " to " + money(paper.contribution) + ". Excludes ID-only sites."
     : "Matched contribution cannot be compared. Obtain full route costs in both periods.";
   const terms = cut.terms;
-  const termsText = terms ? "Illustrative EV: " + money(terms.enterprise) + ". Reduced fixed EV: " +
+  const termsText = !paper.comparablePeriods ? "Do not reprice on these totals." : terms ? "Illustrative EV: " + money(terms.enterprise) + ". Reduced fixed EV: " +
     money(String(BigInt(terms.enterprise)-BigInt(terms.contingent))) + ". Deferred alternative puts up to " +
     money(terms.contingent) + " at risk. These are proposed terms, not an appraisal."
     : "No authorized price assumptions. Defer a bid pending proposed terms.";
@@ -473,7 +519,7 @@ export function retentionDelivery(cut: RetentionCut, paper: Paper, medium: strin
     " | Cut " + paper.dependencyDigest;
   let bytes: Buffer;
   if (medium === "deck") {
-    bytes = committeeSlide(["Defer the bid until site economics are verified",coverage,economics,
+    bytes = committeeSlide([paper.headline,coverage,economics,
       paper.valuation], source);
   } else if (medium === "memo") {
     bytes = decisionPage("Do not underwrite parent renewals as site revenue", [
@@ -481,7 +527,7 @@ export function retentionDelivery(cut: RetentionCut, paper: Paper, medium: strin
       ["What challenges the thesis", coverage + " " + economics + " Total billing moved from " +
         money(paper.billing.opening.net) + " to " + money(paper.billing.current.net) + ". Test removal rights before assuming contracted volume."],
       ["Downside and alternative", "A buyer could inherit route costs without minimum spend. Observe another billing cycle or walk if the seller cannot verify service. For deferred consideration, freeze cohort and cost allocation at signing, exclude acquisitions, require independent dispute review and test liquidity at maximum payout."],
-      ["IC decision", "Will we defer the bid until finance ties invoices to both ledgers and dispatch confirms the disputed cohort? " + paper.question],
+      ["IC decision", paper.headline + ". " + paper.question],
     ], source);
   } else if (medium === "meeting") {
     bytes = decisionPage("Management meeting | separate churn from migration", [

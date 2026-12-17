@@ -381,7 +381,7 @@ async function retentionScope(ctx: PeMutationContext, workId: string, includeByt
       (includeBytes && cut.files.length !== cut.catalog.length)) throw unavailable();
     const [allowed] = await canExerciseAuthorityBatchTx(ctx.auth, [retentionPermission(workId, cut)], client);
     if (!allowed) throw unavailable();
-    const binding = semanticHash([ctx.auth.tenantId, principal(ctx), ctx.auth.role, session.sessionId, session.subject,
+    const binding = semanticHash(["comparable-service-periods-v2", ctx.auth.tenantId, principal(ctx), ctx.auth.role, session.sessionId, session.subject,
       workId, input, receipt, membership, cut.rights.revision, validUntil]);
     return { ...review, input, binding };
   };
@@ -396,7 +396,7 @@ async function retentionRows(review: ReviewCut, signal: AbortSignal) {
   const sources: RetentionCut["sources"] = [];
   for (const file of review.cut.files) {
     signal.throwIfAborted();
-    const book = parseWorkbook(await OfficePackage.open(file.bytes, Math.min(review.validUntil, Date.now()+20_000)));
+    const book = parseWorkbook(await OfficePackage.open(file.bytes, Math.min(review.validUntil, Date.now()+20_000)), { literalNumbers: true });
     for (const sheet of book.sheets) {
       const layout = layouts.get(sheet.name);
       if (!layout) continue;
@@ -407,8 +407,10 @@ async function retentionRows(review: ReviewCut, signal: AbortSignal) {
         if (node.kind !== "cell" || node.data.sheetId !== sheet.id) continue;
         const { row, column } = parseA1(String(node.data.address));
         const { value, formula, type } = node.data;
-        ensure(row <= 1251 && column <= columns.length && formula === null &&
-          (type === "s" || type === "inlineStr") && typeof value === "string", "RETENTION_LITERAL_TEXT_REQUIRED");
+        const minor = row > 1 && columns[column-1]?.endsWith("Minor") && type === "n";
+        ensure(row <= 1251 && column <= columns.length && formula === null && typeof value === "string"
+          && (type === "s" || type === "inlineStr" || (minor && /^-?(0|[1-9]\d*)$/.test(value))),
+          "RETENTION_LITERAL_TEXT_REQUIRED");
         const fields = rows.get(row) ?? Array<string>(columns.length).fill("");
         fields[column-1] = value;
         rows.set(row, fields);
