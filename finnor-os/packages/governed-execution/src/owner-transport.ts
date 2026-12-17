@@ -400,6 +400,30 @@ function canonicalReference(reference:PreparedReference){
  return CanonicalPreimageV1.encode(reference.canonicalFields).text;
 }
 
+/** Locate only a specific supplier close, never list or return its contents.
+ * The caller must resolve the returned descriptor again in its mandate cut. */
+export async function discoverEconomicOwnerReference(identity:OwnerTransportScope,
+    postingDigest:string,correctionDigest:string|null,principalId:string,rightsRef:string){
+ try {
+  if(identity.semanticOwner!=='S7'||!principalId||principalId===identity.principalId||!rightsRef)return null;
+  const route=await ownerTransportRoute(identity,'CONSUMER');
+  if(!route||!route.rightsRefs.includes(rightsRef))return null;
+  const id='finance:'+ownerTransportHash([hex(postingDigest),correctionDigest===null?null:hex(correctionDigest)]);
+  const deadline=Date.now()+route.requestTimeoutMs;
+  const answer=await request(route,'/references/'+encodeURIComponent(id),undefined,deadline);
+  const {reference,receipt}=verifiedReferenceReadback(route,id,answer);
+  const expected={owner:'FINANCIAL_SOURCE',id,version:'supplier-exit-v1',contentDigest:hex(reference.contentDigest)};
+  const {content,...descriptor}=reference;
+  if(!same(descriptor,expected)||receipt.kind!=='REFERENCE'||receipt.semanticOwner!==expected.owner||
+     receipt.principalId!==principalId||!receipt.rightsRefs.includes(rightsRef))return null;
+  await checkCurrentSnapshotRoute(identity,route,deadline,'CONSUMER');
+  return expected;
+ } catch(error) {
+  if(error instanceof LedgerFault)return null;
+  throw error;
+ }
+}
+
 export async function readOwnerTransportReference(identity:OwnerTransportScope,id:string){
  const route=await ownerTransportRoute(identity)??fail('OWNER_TRANSPORT_ROUTE_UNAVAILABLE');text(id);
  const answer=await request(route,'/references/'+encodeURIComponent(id));
@@ -444,8 +468,8 @@ function checkReceiptAtSnapshotHead(body:Record<string,any>,receipt:Record<strin
  if(receipt.sequence>body.sequence||receipt.sequence===body.sequence&&receipt.checkpointDigest!==body.checkpointDigest)
   fail('OWNER_REFERENCE_SNAPSHOT_RECEIPT_HEAD_INVALID');
 }
-async function checkCurrentSnapshotRoute(identity:OwnerTransportScope,route:OwnerTransportRoute,deadlineAt:number){
- const current=await ownerTransportRoute(identity)??fail('OWNER_TRANSPORT_ROUTE_UNAVAILABLE');
+async function checkCurrentSnapshotRoute(identity:OwnerTransportScope,route:OwnerTransportRoute,deadlineAt:number,purpose:'OWNER'|'CONSUMER'='OWNER'){
+ const current=await ownerTransportRoute(identity,purpose)??fail('OWNER_TRANSPORT_ROUTE_UNAVAILABLE');
  if(!same(current,route))fail('OWNER_REFERENCE_SNAPSHOT_ROUTE_CHANGED');
  if(bytesHash(await privateFile(current.tokenPath))!==current.tokenSha256)fail('OWNER_TRANSPORT_TOKEN_CHANGED');
  if(Date.now()>=deadlineAt)fail('OWNER_TRANSPORT_LEASE_DEADLINE_EXCEEDED');
