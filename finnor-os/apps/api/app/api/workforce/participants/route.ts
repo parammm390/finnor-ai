@@ -3,7 +3,7 @@ import { proposeWorkforceParticipant, readWorkforceParticipants } from "@finnor/
 import { boundedJson, privateHeaders, workforceError } from "../execution-programs/http";
 export const runtime = "nodejs";
 export async function GET(req: Request) {
-  try { return Response.json(await readWorkforceParticipants(await requireContext(req)), { headers: privateHeaders }); }
+  try { return Response.json(await readWorkforceParticipants(await requireContext(req, "recipient")), { headers: privateHeaders }); }
   catch (error) { return workforceError(error); }
 }
 export async function POST(req: Request) {

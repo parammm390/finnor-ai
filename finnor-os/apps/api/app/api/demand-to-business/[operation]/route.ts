@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { withDatabaseExecutionDeadline } from "@finnor/db";
 import { PeDomainError, demandToBusinessOperation } from "@finnor/private-equity";
-import { requireContext, errorResponse } from "../../../../lib/auth";
+import { AuthError, requireContext, errorResponse } from "../../../../lib/auth";
 export const runtime = "nodejs";
 const limit = 8 * 1024 * 1024;
 async function bounded(req: Request, deadline: number) {
@@ -33,13 +33,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ operati
   try {
     return await Promise.race([
       withDatabaseExecutionDeadline(deadline, async () => {
-        const [auth, route] = await Promise.all([requireContext(req), params]);
+        const route = await params;
+        const recipient = !new URL(req.url).search && ["inbox", "protocol-progress", "consent", "source", "report"].includes(route.operation);
+        const auth = await requireContext(req, recipient ? "recipient" : undefined);
         return response(await demandToBusinessOperation({ auth }, route.operation, await bounded(req, deadline)));
       }),
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(Error("W4_INITIAL_RESPONSE_DEADLINE_EXHAUSTED")), 29000) }),
     ]);
   } catch (error) {
     if (error instanceof z.ZodError || error instanceof SyntaxError) return response({ code: "W4_INVALID_REQUEST" }, 400);
+    if (error instanceof AuthError && error.status === 404) return response({ code: "PE_ENTITY_NOT_FOUND", error: "Permitted business context is unavailable" }, 404);
     if (error instanceof PeDomainError) return response({ code: error.code, error: "Permitted business context is unavailable" }, 404);
     if (error instanceof Error && /^W4_[A-Z0-9_:]+$/.test(error.message)) {
       const code = error.message;

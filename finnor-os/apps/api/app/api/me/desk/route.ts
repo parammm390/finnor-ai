@@ -7,7 +7,7 @@ const headers = { "cache-control": "private, no-store" };
 
 export async function GET(req: Request): Promise<Response> {
   try {
-    const ctx = await requireContext(req);
+    const ctx = await requireContext(req, "recipient");
     if (!EMPLOYEE_UUID.test(requestEmployee(ctx))) {
       return Response.json({ error: "Canonical employee required" }, { status: 403, headers });
     }

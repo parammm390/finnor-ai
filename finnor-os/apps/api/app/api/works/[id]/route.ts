@@ -6,7 +6,7 @@ import { readStandingSettlement } from "../../../../../../packages/db/standing-s
 import { reconcileWorkStatus, withTenant, workAggregate } from "@finnor/db";
 import { authorizeWorkAnswer, readWorkDocumentReview, readWorkOutcomePack } from "../../../../lib/work-presentation";
 import { PeDomainError } from "@finnor/private-equity/src/types";
-import { errorResponse, requireContext } from "../../../../lib/auth";
+import { AuthError, errorResponse, requireContext } from "../../../../lib/auth";
 import { readEmployeeDesk } from "../../../../lib/employee-desk";
 import { assertCurrentWorkResponse, readWorkResponseVersion, requestEmployee, requireVisibleWork } from "../../../../lib/work-access";
 
@@ -18,7 +18,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const privateHeaders = { "cache-control": "private, no-store" };
   try {
     const { id } = await params;
-    const ctx = await requireContext(req);
+    const ctx = await requireContext(req, deskView && searchParams.size === 1 ? "recipient" : undefined);
     if (searchParams.get("view") === "supplier-economic-history") {
       const gate = await readWorkResponseVersion(ctx, id, "supplier-economic-history");
       const effectId = searchParams.get("effectId"), receiptDigest = searchParams.get("receiptDigest");
@@ -119,7 +119,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     return Response.json({ work: { ...work, outcomePack, standingSettlement, ...(documentReview ? { documentReview } : {}) } },
       { headers: privateHeaders });
   } catch (err) {
-    if (err instanceof PeDomainError && err.code === "PE_ENTITY_NOT_FOUND")
+    if (err instanceof PeDomainError && err.code === "PE_ENTITY_NOT_FOUND" || err instanceof AuthError && err.status === 404)
       return Response.json({ error: "Work not found" }, { status: 404, headers: { "cache-control": "private, no-store" } });
     const response = errorResponse(err);
     response.headers.set("cache-control", privateHeaders["cache-control"]);

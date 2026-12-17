@@ -9,7 +9,7 @@ import { employeeAuthoritySnapshot } from "@finnor/authority";
 
 export async function GET(req: Request): Promise<Response> {
   try {
-    const ctx = await requireContext(req);
+    const ctx = await requireContext(req, "recipient");
     // Identity discovery is not owner-workspace admission. Non-owners receive
     // their own configured role names; business routes still re-authorize.
     const authority = ctx.employeeId ? await employeeAuthoritySnapshot(ctx, true) : null;

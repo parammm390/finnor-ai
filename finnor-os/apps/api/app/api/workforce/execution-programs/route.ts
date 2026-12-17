@@ -11,7 +11,7 @@ export async function POST(req: Request) {
 }
 export async function GET(req: Request) {
   try {
-    const ctx = await requireContext(req), workId = z.string().uuid().parse(new URL(req.url).searchParams.get("workId"));
+    const ctx = await requireContext(req, "recipient"), workId = z.string().uuid().parse(new URL(req.url).searchParams.get("workId"));
     return Response.json(await listWorkforceExecutions(ctx, workId), { headers: privateHeaders });
   } catch (error) { return workforceError(error); }
 }

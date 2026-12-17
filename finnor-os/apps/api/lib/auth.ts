@@ -40,7 +40,16 @@ function resolveCorrelationId(req: Request): string {
   return correlationId;
 }
 
-export async function requireContext(req: Request): Promise<TenantContext> {
+// Opt in at the handler, never by matching a client-controlled URL or header.
+export async function requireContext(req: Request, audience?: "recipient"): Promise<TenantContext> {
+  const ctx = await authenticate(req);
+  if (ctx.role !== "owner" && !(audience === "recipient" && ctx.role === "participant")) {
+    throw new AuthError("Not found", 404, { "cache-control": "private, no-store" });
+  }
+  return ctx;
+}
+
+async function authenticate(req: Request): Promise<TenantContext> {
   await ensureSecretsLoaded();
   const correlationId = resolveCorrelationId(req);
   // Dev-bypass never applies in production, REGARDLESS of the env var's value — a
