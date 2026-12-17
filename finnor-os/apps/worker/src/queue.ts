@@ -506,13 +506,26 @@ export class JobQueue {
           await client.query("ROLLBACK");
           return false;
         }
+        const objective = candidate.type === "run_objective_iteration" || candidate.type === "run_workforce_assignment";
+        if (objective && candidate.tenantId) {
+          // Global queue authority does not confer visibility of tenant objectives.
+          await client.query("SELECT set_config('app.tenant_id',$1,true)", [candidate.tenantId]);
+        }
         const claimToken = randomUUID();
         const claimed = await client.query({
-          name: "worker-claim-delivery-v1",
+          name: objective ? "worker-objective-delivery-v2" : "worker-claim-delivery-v1",
           text: `WITH claimant AS MATERIALIZED (
              SELECT set_config('finnor.compute_epoch',$12,true),
                     set_config('finnor.workload_class',coalesce($8::text,''),true)
-           ), claimed AS (
+           ), ${objective ? `retired AS (
+             UPDATE jobs j SET status='failed',completed_at=statement_timestamp(),last_error='Objective deadline expired'
+               FROM work_objective_loops l
+              WHERE j.id=$1 AND j.status='queued' AND j.tenant_id=$6 AND l.tenant_id=j.tenant_id
+                AND l.id=CASE WHEN j.payload->>'objectiveLoopId' ~* '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$'
+                              THEN (j.payload->>'objectiveLoopId')::uuid END
+                AND l.deadline_at<=greatest(statement_timestamp(),$13::timestamptz)
+             RETURNING j.id
+           ),` : ""} claimed AS (
              UPDATE jobs
                 SET status='running',attempts=attempts+1,started_at=statement_timestamp(),
                     lease_owner=$2,lease_expires_at=statement_timestamp()+make_interval(secs=>$3::int),
@@ -521,6 +534,7 @@ export class JobQueue {
               FROM claimant
               WHERE id=$1 AND status='queued' AND protocol_version=$7 AND run_at<=clock_timestamp()
                 AND tenant_id IS NOT DISTINCT FROM $6::uuid AND type=$9
+                ${objective ? "AND NOT EXISTS (SELECT FROM retired)" : ""}
                 AND ($8::text IS NULL OR (workload_class=$8 AND tenant_key=$10 AND
                   (SELECT count(*) FROM jobs active WHERE active.workload_class=$8
                      AND active.tenant_key=$10 AND active.status='running')<$11::int))
@@ -539,18 +553,24 @@ export class JobQueue {
                FROM claimed WHERE $8 IS NULL OR EXISTS (SELECT FROM advanced)
              RETURNING id
            )
-           SELECT c.id,tenant_id AS "tenantId",type,payload,payload::text AS "exactPayloadJson",attempts,
+           SELECT ${objective ? "fence.retired," : ""} c.id,tenant_id AS "tenantId",type,payload,payload::text AS "exactPayloadJson",attempts,
                   max_attempts AS "maxAttempts",protocol_version AS "protocolVersion",
                   retry_safety AS "retrySafety",claim_token AS "claimToken",claim_fence AS "claimFence",
                   workload_class AS "workloadClass",delivery.id AS "deliveryAttemptId",
                   (extract(epoch FROM started_at)*1000000)::bigint::text AS "originalClaimAcquiredUtcMicros",
                   (extract(epoch FROM lease_expires_at)*1000000)::bigint::text AS "originalClaimExpiresUtcMicros"
-             FROM claimed c CROSS JOIN delivery`,
+             FROM claimed c CROSS JOIN delivery
+             ${objective ? "RIGHT JOIN (SELECT EXISTS(SELECT FROM retired) AS retired) fence ON true" : ""}`,
           values: [candidate.id, this.instanceId, this.leaseSeconds, claimToken,
             registration.contract.retrySafety, candidate.tenantId, candidate.protocolVersion, this.workloadClass,
-            candidate.type, candidate.tenantKey, this.tenantInflightLimit, String(COMPUTE_CUTOVER_EPOCH)],
+            candidate.type, candidate.tenantKey, this.tenantInflightLimit, String(COMPUTE_CUTOVER_EPOCH),
+            ...(objective ? [new Date()] : [])],
         });
-        if (claimed.rows.length !== 1) {
+        if (claimed.rows[0]?.retired) {
+          await client.query("COMMIT");
+          return false;
+        }
+        if (claimed.rows.length !== 1 || !claimed.rows[0].id) {
           await client.query("ROLLBACK");
           return false;
         }

@@ -1409,6 +1409,32 @@ async function workerContext(tenantId: string, workId: string): Promise<{ ctx: T
   });
 }
 
+const deadlineReason = "Objective deadline expired before another safe step could begin.";
+
+function objectiveClock() {
+  return sql`greatest(clock_timestamp(), ${new Date().toISOString()}::timestamptz)`;
+}
+
+async function expireObjectiveTx(db: Db, tenantId: string, loopId: string, workId: string) {
+  await lockTenantMaterialCutTx(db, tenantId);
+  const now = new Date();
+  const [expired] = await db.update(workObjectiveLoops).set({
+    state: "failed", reason: deadlineReason, nextRunAt: null, nextStep: null,
+    leaseOwner: null, leaseUntil: null, completedAt: now, updatedAt: now,
+  }).where(and(
+    eq(workObjectiveLoops.tenantId, tenantId), eq(workObjectiveLoops.id, loopId), eq(workObjectiveLoops.workId, workId),
+    inArray(workObjectiveLoops.state, ["continue", "waiting", "awaiting_approval"]),
+    sql`${workObjectiveLoops.deadlineAt} <= ${objectiveClock()}`,
+  )).returning();
+  if (!expired) return;
+  await db.update(outcomePackRuns).set({ status: "failed", completedAt: now, updatedAt: now })
+    .where(and(eq(outcomePackRuns.tenantId, tenantId), eq(outcomePackRuns.objectiveLoopId, loopId)));
+  await transitionWorkTx(db, tenantId, workId, "failed", "objective_iteration_finished",
+    { objectiveLoopId: loopId, outcome: "failed", reason: deadlineReason },
+    { failure: { kind: "objective", objectiveLoopId: loopId, reason: deadlineReason, detail: { deadlineAt: expired.deadlineAt.toISOString() } } });
+  return expired;
+}
+
 async function claimStep(tenantId: string, loopId: string, leaseOwner: string, expectedRevision?: number, expectedStepNumber?: number, controllerOnly = false, workforceRecoveryAssignmentId?: string) {
   return withTenant(tenantId, async (db) => {
     await lockTenantMaterialCutTx(db, tenantId);
@@ -1416,6 +1442,11 @@ async function claimStep(tenantId: string, loopId: string, leaseOwner: string, e
     const [loop] = await db.select().from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, tenantId), eq(workObjectiveLoops.id, loopId))).limit(1);
     if (!loop) throw new Error("Objective loop not found");
     if (["blocked", "completed", "failed", "cancelled"].includes(loop.state)) return { loop, step: null, terminal: true } as const;
+    // Recheck after lock contention, including nested financial node claims.
+    if (new Date() >= loop.deadlineAt) {
+      const expired = await expireObjectiveTx(db, tenantId, loop.id, loop.workId);
+      return { loop: expired ?? loop, step: null, terminal: true } as const;
+    }
     // A duplicate completed-node wake cannot create a controller that steals
     // the persisted lease from another inline financial node still in flight.
     if (economicReadAcceptanceRequests(loop.successCondition) && loop.leaseUntil && loop.leaseUntil > new Date()
@@ -2990,6 +3021,14 @@ export class ObjectiveLoopRuntime {
     workforceLeaseOwner?: string;
     signal?: AbortSignal;
   }): Promise<ObjectiveIterationOutcome> {
+    const expired = await withTenant(params.tenantId, async db => {
+      const [due] = await db.select({ id: workObjectiveLoops.id }).from(workObjectiveLoops).where(and(
+        eq(workObjectiveLoops.tenantId, params.tenantId), eq(workObjectiveLoops.workId, params.workId),
+        eq(workObjectiveLoops.id, params.objectiveLoopId), sql`${workObjectiveLoops.deadlineAt} <= ${objectiveClock()}`,
+      )).limit(1);
+      if (due) return expireObjectiveTx(db, params.tenantId, params.objectiveLoopId, params.workId);
+    });
+    if (expired) return expired.state;
     const leaseOwner = params.workforceLeaseOwner ?? randomUUID();
     const economicPlan = await activeWorkPlanRevision(params.tenantId, params.workId);
     const financialPlan = economicPlan && graphFromPersistence(economicPlan.planGraph).nodes.some(node =>
@@ -3096,7 +3135,7 @@ export class ObjectiveLoopRuntime {
           maxReady: loop.maxParallelNodes,
         });
       }
-      return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "failed", reason: "Objective deadline expired before another safe step could begin.", progressMade: false,
+      return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "failed", reason: deadlineReason, progressMade: false,
         economicReadBoundary: Boolean(economicReadAcceptanceRequests(loop.successCondition)), failure: { deadlineAt: loop.deadlineAt.toISOString() } })).outcome;
     }
     const hasFinancialCondition = parseObjectiveSuccessCondition(loop.successCondition).criteria.some(criterion =>
@@ -4347,6 +4386,14 @@ export async function controlWorkObjective(params: {
 /** Periodic restart/operation recovery. It only enqueues due work; the iteration job
  * performs the tenant-scoped inspection and all authority checks. */
 export async function recoverRunnableObjectives(tenantId: string): Promise<number> {
+  // Close elapsed loops before a due event wait can wake them.
+  const due = await withTenant(tenantId, db => db.select({ id: workObjectiveLoops.id, workId: workObjectiveLoops.workId })
+    .from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, tenantId),
+      inArray(workObjectiveLoops.state, ["continue", "waiting", "awaiting_approval"]),
+      sql`${workObjectiveLoops.deadlineAt} <= ${objectiveClock()}`)));
+  for (const loop of due) {
+    await withTenant(tenantId, db => expireObjectiveTx(db, tenantId, loop.id, loop.workId));
+  }
   let enqueued = await recoverDueWorkEventWaits(tenantId);
   const loops = await withTenant(tenantId, db => db.select({
     id: workObjectiveLoops.id, tenantId: workObjectiveLoops.tenantId, workId: workObjectiveLoops.workId,
@@ -4355,6 +4402,7 @@ export async function recoverRunnableObjectives(tenantId: string): Promise<numbe
   }).from(workObjectiveLoops).where(and(
     eq(workObjectiveLoops.tenantId, tenantId),
     sql`${workObjectiveLoops.state} IN ('continue','waiting','awaiting_approval')`,
+    sql`${workObjectiveLoops.deadlineAt} > ${objectiveClock()}`,
     // Open node waits leave independent ready branches runnable. Loop waits
     // and approval holds keep waiting for the exact event or approval owner.
     sql`(${workObjectiveLoops.state} = 'continue' OR NOT EXISTS (
