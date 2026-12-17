@@ -11,7 +11,7 @@ export function IcDebtCapacityHandoff({ item, caseId }: { item: Handoff; caseId:
     <p>{item.priorProposedDebt === item.proposedDebt
       ? <>Proposed debt remains {money(item.proposedDebt)}.</>
       : <>Proposed debt changed from {money(item.priorProposedDebt)} to {money(item.proposedDebt)}.</>}
-      Computed debt capacity is {money(item.debtCapacity)}; remaining headroom is {money(item.headroom)}.</p>
+      {" "}Computed debt capacity is {money(item.debtCapacity)}; remaining headroom is {money(item.headroom)}.</p>
     <p>Proposed debt exceeds capacity on the amended basis. The earlier recommendation cannot be reused.
       There is no automatic recommendation or vote.</p>
     <details><summary>Check exact packet references</summary>

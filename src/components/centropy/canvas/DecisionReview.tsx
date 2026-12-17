@@ -43,7 +43,7 @@ export function DecisionReview({ ic, underwriting, work, review, ready, onRefres
   const { previous, pin, constraints, boundaries, citations, failure } = reviewFacts(ic,
     review.historical ? null : underwriting, review.gap || review.historical ? null : work)
   const visible = !review.gap || review.historical
-  const superseded = ic.underwriting?.eligibilityBlockers.includes("ENTRY_SOURCE_SUPERSEDED")
+  const superseded = Boolean(ic.debtCapacityHandoff) || ic.underwriting?.eligibilityBlockers.includes("ENTRY_SOURCE_SUPERSEDED")
   const canVote = ready && !review.gap && !review.historical && !previous && !superseded && review.canVote && ic.controls.recordVote
   const canRenew = ["VOTING", "CONDITIONS_PENDING"].includes(ic.case.state) && ready && !review.gap && previous && ic.controls.readyForReview && !review.historical
   const next = !ready || review.gap || review.historical ? "Inspection only" : canVote ? "Review your vote"

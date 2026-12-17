@@ -1114,6 +1114,13 @@ export async function observeCreatedCanonicalEffect(tenantId: string, effect: Bu
           JOIN finnor_os.underwriting_runs run ON run.tenant_id=r.tenant_id AND run.id=r.underwriting_run_id
          WHERE r.tenant_id=${tenantId}::uuid AND r.idempotency_key=${effect.source.domainActionId}
            AND NOT EXISTS (
+             SELECT 1 FROM finnor_os.business_events event
+             WHERE c.state='BLOCKED' AND event.tenant_id=c.tenant_id
+               AND event.entity_type='underwriting_run' AND event.event_type='ENTRY_SOURCE_SUPERSEDED'
+               AND event.source='cited-entry-underwriting' AND event.payload->>'icCaseId'=c.id::text
+               AND event.payload->>'supersededRunId'=run.id::text
+           )
+           AND NOT EXISTS (
              SELECT 1 FROM jsonb_each(run.input_snapshot->'values') input
              CROSS JOIN LATERAL jsonb_array_elements(input.value->'provenance') citation
              WHERE citation->>'kind'='cited_entry_exhibit' AND NOT EXISTS (

@@ -1009,7 +1009,39 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
         expect.objectContaining({ kind: "BLOCKED_REVIEW", amendedRunId: refreshedRun.id,
           amendmentVersionId: latestEarnings.versionId, headroom: "-20000000" }),
       ] });
+      await rerun();
+      expect(await (await read(participantId, "assignments")).json()).toEqual({ employeeId: participantId, tasks: [
+        expect.objectContaining({ amendedRunId: refreshedRun.id, amendmentVersionId: latestEarnings.versionId }),
+      ] });
+      const { rows: [handoffEvent] } = await admin.query(
+        "SELECT payload FROM finnor_os.business_events WHERE tenant_id=$1 AND entity_id=$2 AND event_type='ENTRY_SOURCE_SUPERSEDED'",
+        [tenantA, refreshedRun.id],
+      );
+      expect(handoffEvent.payload).toMatchObject({ capacityExhibits: [
+        { documentId: latestEarnings.documentId, versionId: latestEarnings.versionId },
+        { documentId: latestDebt.documentId, versionId: latestDebt.versionId },
+      ] });
     } finally { await issuer.close(); vi.unstubAllEnvs(); }
+    const replaced = await getIcWorkspace(ctxA, { icCaseId: controlled.candidateId, allowSupersededExhibit: true });
+    await withdrawIcCase(ctxA, { icCaseId: controlled.candidateId, expectedVersion: Number(replaced.case.version) });
+    const overCapacity = await rerun();
+    const unchecked = await createUnderwritingRun(ctxA, {
+      investmentCaseId, modelVersionId: idOf(legacyVersion), workId: work.workId,
+      worldAt: new Date().toISOString(), idempotencyKey: randomUUID(),
+      explicitInputs: Object.fromEntries(Object.entries(overCapacity.inputSnapshot.values).map(([key, input]) => [
+        key, { value: input.value, truthClass: input.truthClass, provenance: input.provenance, reason: input.reason },
+      ])) as Record<string, ExplicitUnderwritingInput>,
+    });
+    const legacyBlocked = await recommend(unchecked.id, true);
+    await expect(observeCreatedCanonicalEffect(tenantA, legacyBlocked.effect)).resolves.toMatchObject({ outcome: "CONTINUE_DILIGENCE" });
+    const checked = await rerun();
+    await expect(observeCreatedCanonicalEffect(tenantA, legacyBlocked.effect)).resolves.toBeNull();
+    expect(await getIcWorkspace(ctxA, { icCaseId: legacyBlocked.candidateId })).toMatchObject({
+      case: { state: "BLOCKED" },
+      debtCapacityHandoff: { supersededRunId: unchecked.id, amendedRunId: checked.id,
+        headroom: "-20000000", amendmentVersionId: expect.not.stringMatching(currentSeller.versionId) },
+      readiness: { votingEligible: false, decisionEligible: false },
+    });
     const conflict = await put("Conflict", "Starting from seller adjusted EBITDA of 18, remove 2 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.");
     await expect(readCitedEntryInputs(ctxA, { ...input, sources: [currentSeller, conflict, currentDebt, mandate] })).rejects.toMatchObject({ code: "ENTRY_SOURCE_CONFLICT" });
   });
