@@ -400,8 +400,8 @@
     },
     {
       "file": "packages/computer/src/contracts.ts",
-      "bytes": 5037,
-      "sha256": "966817b5348dfaa1816a52e6bf284b4e629f9508d260561fd3248e0607a03fb0"
+      "bytes": 5084,
+      "sha256": "0add702cb6e8054b382f0ab9df4d524b2ef47b209c811d40e151a0969b9d3518"
     },
     {
       "file": "packages/computer/src/effects.ts",
@@ -420,8 +420,8 @@
     },
     {
       "file": "packages/computer/src/read-proof.ts",
-      "bytes": 3439,
-      "sha256": "89216af72610763e10e5b48f3186fb1d32ab7c5eed3b1e60430c58c8a62c5d60"
+      "bytes": 4820,
+      "sha256": "9ba1191ee36effac0dd6a8eabd07977e102e94a3e2580643ea6ab717457000df"
     },
     {
       "file": "packages/computer/src/redaction.ts",
@@ -435,18 +435,18 @@
     },
     {
       "file": "packages/computer/src/runner.ts",
-      "bytes": 27784,
-      "sha256": "4e7a7639b1b794b9cdccb195b333f70c5e1abb1b68da251697c0cf3ab1d57a10"
+      "bytes": 28061,
+      "sha256": "59347a0fccd12c1648a3f219e340aa13e2f4bfa5c2f200e234f36f37e8322b77"
     },
     {
       "file": "packages/computer/src/steel-provider.ts",
-      "bytes": 17060,
-      "sha256": "216136e9b4d7885f4958838dadcda483a32df256df6fa37d13d2bac33dde2524"
+      "bytes": 17116,
+      "sha256": "81d1f62fe90c3b830798cb34ca5fa3fd5bf10e067cb080b43470f656b83be4fe"
     },
     {
       "file": "packages/computer/src/visible-records.ts",
-      "bytes": 6706,
-      "sha256": "463001f72fa635bd8ff5c1ecacd19ed000f44ddef3ec93ad71f70693b56b4e9b"
+      "bytes": 7358,
+      "sha256": "7a075ad0bdb73cbf740f7cdb3f46870e10dfff2b0effde6e23a67f7984c8bbf0"
     },
     {
       "file": "packages/data-platform/package.json",
@@ -1520,13 +1520,18 @@
     },
     {
       "file": "packages/orchestration/src/capabilities/repository.ts",
-      "bytes": 16708,
-      "sha256": "e0319573ea05f42618e716191466b9244f0cf34326c9185c6e1d0c6b0c686989"
+      "bytes": 17255,
+      "sha256": "3a8fd780737f754922489b294233f02554a37d3e1c98ac7f34a8e6f2208a9975"
     },
     {
       "file": "packages/orchestration/src/compiler.ts",
       "bytes": 103997,
       "sha256": "754ed65e58d1b127ca163f0464794addf157979c7eae36a5bfdc707b04f3a482"
+    },
+    {
+      "file": "packages/orchestration/src/configured-tools.ts",
+      "bytes": 855,
+      "sha256": "c544b93cc7008dc26857865ff8602135fb9969fe569ebce362528f7a95b8d451"
     },
     {
       "file": "packages/orchestration/src/conversation-answer-read.ts",
@@ -1725,13 +1730,13 @@
     },
     {
       "file": "packages/orchestration/src/objective-success.ts",
-      "bytes": 79825,
-      "sha256": "54eaf5b594ec65e0ece1d8301091e9a69d6185740fe6987e0d510fa3e1530307"
+      "bytes": 80033,
+      "sha256": "326f062fbe076d098e9a49d0ba3e31cd3e64e52950850c5645eaf3f4f90db3b4"
     },
     {
       "file": "packages/orchestration/src/operating-context.ts",
-      "bytes": 29945,
-      "sha256": "8f191e7ef8a8a033e3549324b8c5ea5b5d7c8cf1a226c174886b0d54096b1866"
+      "bytes": 30025,
+      "sha256": "d3cb604ef81b0c29c947500b3cf30f783d09aaa8e9c52dcbb8a6db658b94a9c0"
     },
     {
       "file": "packages/orchestration/src/operational-query-runtime.ts",
@@ -1775,8 +1780,8 @@
     },
     {
       "file": "packages/orchestration/src/planner.ts",
-      "bytes": 99662,
-      "sha256": "96ed9ebded163023b7cef5b8a93e838a451b110ed74971323ede1a1d8c00d960"
+      "bytes": 99891,
+      "sha256": "2e9ec0aa07e3fb10ccbcb0de13fcefb2368666165af51cd522b2f377168caf6c"
     },
     {
       "file": "packages/orchestration/src/planning-health.ts",
@@ -1785,8 +1790,8 @@
     },
     {
       "file": "packages/orchestration/src/plugin-registry.ts",
-      "bytes": 15219,
-      "sha256": "2b3e6b3ff7ede44dac53744aa252449fec804d3a49511c6a08bcce1621a2b313"
+      "bytes": 15322,
+      "sha256": "5da3981bcadfa3f84dd25c3f7186ba6feefd77a7ab7b1b9eeeaf1fad3288611a"
     },
     {
       "file": "packages/orchestration/src/policy-simulation.ts",
@@ -3845,13 +3850,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 292233,
-      "sha256": "0860755b364d2b6fb4a4fafbebd19284233e2cba797b679cbf4f42cd4924b6cf"
+      "bytes": 292403,
+      "sha256": "0b4a642fc8665e383405f455aeada3e6f6c6711bf22e0f4492599ba4dbc67977"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 111445,
-      "sha256": "afe24d3dea079e0864ecdb8daef0fec8e3e65cb5e22b33c0c17261aadee2ad4f"
+      "bytes": 111507,
+      "sha256": "dc1a91e6c497c9a6963da515767ea1133e1b271e31879cdf8b4493f03be53afa"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
@@ -3915,8 +3920,8 @@
     },
     {
       "file": "packages/provider-microsoft365/src/artifact-transport.ts",
-      "bytes": 16714,
-      "sha256": "17ea7d457feae7853a1d4b25ea2c532ac202eb62c6009e1bec00e2b9fbfa8a34"
+      "bytes": 17919,
+      "sha256": "cf59fc7adb45277d4b456555893a424d0559b8f84d04245e411dfbf475863e66"
     },
     {
       "file": "packages/provider-microsoft365/src/auth.ts",
@@ -3925,8 +3930,8 @@
     },
     {
       "file": "packages/provider-microsoft365/src/client.ts",
-      "bytes": 28440,
-      "sha256": "3a44f59ee7e904cdecc026c1a4c7796a3d1220900e3250035c60927543bc5158"
+      "bytes": 28459,
+      "sha256": "ab5b7831528a6d105f397f19cc121d8ae3a80bef7ec7f9a020ba7e0db7b9a285"
     },
     {
       "file": "packages/provider-microsoft365/src/errors.ts",
@@ -3940,8 +3945,8 @@
     },
     {
       "file": "packages/provider-microsoft365/src/normalization.ts",
-      "bytes": 26267,
-      "sha256": "1776742e62f28f0e3672ccaf13f429336054b38cb0aa9f54f084bdf9667793f1"
+      "bytes": 26386,
+      "sha256": "1c56982226b4c015af9a1103f1ead41b2bb0866e776b545b8cce31ffc537737e"
     },
     {
       "file": "packages/provider-microsoft365/src/source-capabilities.ts",
@@ -3950,8 +3955,8 @@
     },
     {
       "file": "packages/provider-microsoft365/src/sources.ts",
-      "bytes": 26958,
-      "sha256": "9b1e7caefc10d6893e583df49ac13bc9daf319d6d10680b81607f0a3103ea497"
+      "bytes": 27425,
+      "sha256": "a6f883a8b70778730c1c47ac1f08eebd0b292e1a298601478374201743d3f41e"
     },
     {
       "file": "packages/provider-microsoft365/src/subscriptions.ts",
@@ -4070,8 +4075,8 @@
     },
     {
       "file": "packages/security/src/secrets.ts",
-      "bytes": 12654,
-      "sha256": "54115812dbf231974a72e92a1b26d0deea8f672e2e092aade4692244450af1e7"
+      "bytes": 12689,
+      "sha256": "46c1cfdd6bf45942aa19e91838f5ad63d8286a19b100489800de1f9cc079b7fd"
     },
     {
       "file": "packages/security/src/tenant-credentials.ts",
@@ -4530,8 +4535,8 @@
     },
     {
       "file": "packages/tools/src/provider-budget.ts",
-      "bytes": 11151,
-      "sha256": "f5a00d3bcef7c69c07a2f4fb35a486b07be247cf803ed0a74739941445f523c7"
+      "bytes": 11273,
+      "sha256": "b56f18964a2a837a9a52bd95f87b634397de79885909ee145b2884069a14011f"
     },
     {
       "file": "packages/tools/src/provider-circuit-breaker.ts",

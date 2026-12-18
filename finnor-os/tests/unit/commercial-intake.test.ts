@@ -51,3 +51,29 @@ it.each([
   const condition = resolveCommercialIntake(text, privateEquityWorldObjectiveSuccessCondition(text), false);
   expect(condition.criteria.some(c => c.kind === "manual_verification")).toBe(true);
 });
+
+it.each([
+  ["Could you please compare the revised supplier rebate and verify the posted credit?", "portfolio_rebate"],
+  ["Can you assess the amended vendor rebate and verify the credit?", "portfolio_rebate"],
+  ["Would you decide whether to submit a non-binding IOI when the seller revises its terms?", "sourcing"],
+  ["Should we submit an indication of interest if the seller revises the terms?", "sourcing"],
+  ["Decide whether to submit an indication for this sourcing opportunity when its terms change.", "sourcing"],
+  ["Compare the revised sourcing quotes against our cash floor when the workbook changes.", "sourcing"],
+])("routes a single decision without rewriting the original request: %s", (text, kind) => {
+  const condition = resolveCommercialIntake(text, privateEquityWorldObjectiveSuccessCondition(text), false);
+  expect(condition.documentDecisionKind).toBe(kind);
+  expect(condition.statement).toBe(text);
+  expect(condition.criteria.some(c => c.kind === "manual_verification")).toBe(!text.includes("posted credit"));
+});
+
+it.each([
+  "Compare the revised vendor rebate and verify the posted credit and pay the vendor.",
+  "Compare the revised vendor rebate and verify the credit. Send it.",
+  "Compare the revised vendor rebate and verify the credit for another company.",
+  "Compare the revised vendor rebate and verify the posted credit then email the supplier.",
+  "Should we submit a revised IOI? Send the letter.",
+  "Should we submit a revised IOI and verify the credit?",
+])("does not infer a commercial decision for an additional obligation: %s", text => {
+  const condition = privateEquityWorldObjectiveSuccessCondition(text);
+  expect(resolveCommercialIntake(text, condition, false)).toBe(condition);
+});

@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-18T12:51:17.754Z",
-  "sourceBaseCommit": "0e1107fb72c834614c2bb587c28730dd6e42dae9",
+  "generatedAt": "2026-12-18T21:57:43.355Z",
+  "sourceBaseCommit": "f4d5245b9b1476615de8725e01bca85669edc796",
   "manifestSha256": "687127f15acc09c47c0f0a99203e98a22925a38e25be3e0e5445a29f7d9d363c",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -7513,6 +7513,7 @@
         "finnor-os/tests/integration/private-equity-p4-underwriting.test.ts",
         "finnor-os/tests/integration/private-equity-p5-ic-runtime.test.ts",
         "finnor-os/tests/integration/private-equity-phase2.test.ts",
+        "finnor-os/tests/integration/provider-circuit-breaker-budget.test.ts",
         "finnor-os/tests/integration/receipts-route.test.ts",
         "finnor-os/tests/integration/recovery-manifest.test.ts",
         "finnor-os/tests/integration/recovery-receipts.test.ts",

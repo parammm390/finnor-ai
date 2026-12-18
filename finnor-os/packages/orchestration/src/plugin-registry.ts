@@ -1,3 +1,4 @@
+import { actionConfigured } from "./configured-tools";
 // Explicit plugin registration at startup (§13). Each domain engine registers its
 // action_types here; the orchestrator routes by action_type, nothing else.
 
@@ -238,12 +239,13 @@ export function planningCapabilitiesForVertical(registry: PluginRegistry, vertic
     : [...CORE_OPERATIONAL_QUERY_INTENTS];
   const actions = [...new Set([...actionUniverse, ...HUMAN_ONLY_PLANNING_CAPABILITIES])].map((capability) => {
     const isRegistered = registered.has(capability);
+    const available = isRegistered && actionConfigured(capability);
     return {
       capability,
       kind: "action" as const,
-      modelProposable: isRegistered && !humanOnly.has(capability) && capability !== "financing_draw",
-      available: isRegistered,
-      health: isRegistered ? "available" as const : "unavailable" as const,
+      modelProposable: available && !humanOnly.has(capability) && capability !== "financing_draw",
+      available,
+      health: available ? "available" as const : "unavailable" as const,
       ...actionRisk(capability),
       ...actionPlanningMetadata(registry, capability),
       ...(!isRegistered && humanOnly.has(capability) ? {

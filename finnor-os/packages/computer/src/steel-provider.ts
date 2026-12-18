@@ -148,7 +148,7 @@ export class SteelProvider implements ComputerProvider {
     }
   }
 
-  async observe(session: ComputerProviderSession, origins: ComputerOriginPolicy, target?: string, crop = false): Promise<StructuredPageObservation> {
+  async observe(session: ComputerProviderSession, origins: ComputerOriginPolicy, target?: string, crop = false, invoice?: import("./read-proof").InvoiceField): Promise<StructuredPageObservation> {
     const runtime = await this.runtime(session, origins);
     this.assertRuntimeGuards(runtime);
     const pages = runtime.context.pages();
@@ -172,7 +172,7 @@ export class SteelProvider implements ComputerProvider {
         bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
       };
     }));
-    const visible = await visibleRecords(page, target);
+    const visible = await visibleRecords(page, target, invoice);
     const origin = new URL(page.url()).origin;
     const targetPng = crop && target && !visible.truncated && origins.allowedOrigins.includes(origin)
         && !origins.authOrigins.includes(origin) && page.frames().length === 1
