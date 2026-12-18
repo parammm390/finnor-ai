@@ -108,7 +108,7 @@ async function main(): Promise<void> {
     password: "finnor",
     port,
     persistent: false,
-    postgresFlags: ["-c", "max_connections=240"],
+    postgresFlags: ["-c", "max_connections=240", "-c", "unix_socket_directories=", "-c", "listen_addresses=127.0.0.1"],
     onLog: () => undefined,
   });
   try {
