@@ -6,7 +6,7 @@ import {
   parseObjectiveCompletionEvidence,
   parseObjectiveSuccessCondition,
 } from "@finnor/orchestration";
-import { exactGrowthAndExitRequest, privateEquityObjectiveSuccessCondition } from "../../packages/orchestration/src/objective-success";
+import { resolveCommercialIntake, privateEquityWorldObjectiveSuccessCondition, exactGrowthAndExitRequest, privateEquityObjectiveSuccessCondition } from "../../packages/orchestration/src/objective-success";
 import openapi from "../../openapi.json";
 
 describe("Objective business-success contract", () => {
@@ -159,5 +159,38 @@ describe("Objective business-success contract", () => {
     const condition = defaultObjectiveSuccessCondition("Get Peterson's installation unstuck and operational");
     const evidence = condition.criteria.find((criterion) => criterion.kind === "decision_evidence");
     expect(evidence).toMatchObject({ accepted: ["canonical_query"] });
+  });
+});
+
+describe("Fund decision admission", () => {
+  const decide = (text: string) => resolveCommercialIntake(text, privateEquityWorldObjectiveSuccessCondition(text), false);
+  it("selects by requested decision and retains independent verification", () => {
+    const term = decide("Should we submit an IOI when the seller changes terms?");
+    expect(term.documentDecisionKind).toBe("sourcing");
+    expect(term.criteria).toEqual(expect.arrayContaining([
+      { kind: "matched_wait", minimumCount: 1, eventType: "document.source_revision" },
+      expect.objectContaining({ kind: "manual_verification" }),
+    ]));
+    const rebate = decide("Assess whether to claim the updated supplier rebate and verify the credit.");
+    expect(rebate.documentDecisionKind).toBe("portfolio_rebate");
+    expect(rebate.criteria).toContainEqual({ kind: "all_objective_effects_verified", minimumCount: 1 });
+  });
+  it.each([
+    "Explain whether to submit an indication after terms change.",
+    "Do not decide whether to claim the revised supplier rebate.",
+    "Should we submit an indication or claim the amended supplier rebate?",
+    "Should we submit an indication?",
+    "Should we accept the revised supplier rebate and email the seller?",
+    'Translate "Decide whether to exercise the revised vendor rebate."',
+  ])("does not attach a specialist to an ambiguous or unrelated request: %s", text => {
+    expect(decide(text).documentDecisionKind).toBeUndefined();
+  });
+  it("keeps explicit contracts and unrelated wait predicates intact", () => {
+    const text = "Should we file an indication when terms change?";
+    const original = parseObjectiveSuccessCondition({ ...defaultObjectiveSuccessCondition(text), source: "explicit",
+      criteria: [{ kind: "matched_wait", minimumCount: 1, eventType: "other" }] });
+    expect(resolveCommercialIntake(text, original, true)).toEqual(original);
+    const typed = { ...original, documentDecisionKind: "eligibility" as const };
+    expect(resolveCommercialIntake(text, typed, true)).toEqual(typed);
   });
 });

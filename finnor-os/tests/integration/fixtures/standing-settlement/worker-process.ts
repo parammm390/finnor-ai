@@ -21,7 +21,7 @@ export function startWorker(workId: string, role: Role, pins?: Pins) {
     FINNOR_DISPOSABLE_SUPPLIER_ANSWER:pins.authority,FINNOR_DISPOSABLE_SUPPLIER_WITNESS:pins.witness,
     FINNOR_DISPOSABLE_SUPPLIER_CLAIM:JSON.stringify({tenantId:pins.tenantId,workId,rightDigest:pins.rightDigest})});
   const launchedAt = new Date().toISOString();
-  const child = spawn("node_modules/.bin/tsx", ["apps/worker/src/index.ts"], {
+  const child = spawn(process.execPath, ["--import=tsx", "apps/worker/src/index.ts"], {
     env: { ...env, NODE_ENV:"test", SECRETS_PROVIDER:"env", AUTH_DEV_BYPASS:"0", WORKER_CONCURRENCY:"1",
       FINNOR_WORKLOAD_CLASS:role === "scheduler" ? "BACKGROUND" : "INTERACTIVE", FINNOR_WORKER_INSTANCE_ID:workerId },
     detached:true, stdio:["ignore","pipe","inherit"],
@@ -31,7 +31,7 @@ export function startWorker(workId: string, role: Role, pins?: Pins) {
     for (const line of String(chunk).split("\n")) if (line.includes("supplier_claim_checked")) console.log(line);
     if (!boot.readyAt && String(chunk).includes("worker_started")) boot.readyAt = new Date().toISOString();
   });
-  // The deployed CLI spawns Node. Stopping just the wrapper leaves the actual worker running.
+  // Stop the detached process group, including any children the job started.
   const kill = (signal: NodeJS.Signals) => {
     if (!child.pid || child.exitCode !== null || child.signalCode) return false;
     try { return process.kill(-child.pid,signal); }

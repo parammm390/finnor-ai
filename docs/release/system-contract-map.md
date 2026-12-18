@@ -33,7 +33,7 @@ Worker runtime and separate SSE start command; the shared image also packages th
 
 - Owner: [`finnor-os/apps/worker/src/index.ts`](/finnor-os/apps/worker/src/index.ts)
 - Acceptance: [`scripts/release/smoke-worker-image.sh`](/scripts/release/smoke-worker-image.sh)
-- Entry points: [`finnor-os/apps/worker`](/finnor-os/apps/worker), [`finnor-os/apps/worker/src/index.ts`](/finnor-os/apps/worker/src/index.ts), [`finnor-os/apps/worker/src/sse-server.ts`](/finnor-os/apps/worker/src/sse-server.ts), [`finnor-os/Dockerfile.worker`](/finnor-os/Dockerfile.worker), [`finnor-os/Dockerfile.worker.dockerignore`](/finnor-os/Dockerfile.worker.dockerignore), [`finnor-os/docker-compose.yml`](/finnor-os/docker-compose.yml)
+- Entry points: [`finnor-os/apps/worker`](/finnor-os/apps/worker), [`finnor-os/apps/worker/src/index.ts`](/finnor-os/apps/worker/src/index.ts), [`finnor-os/apps/worker/src/sse-server.ts`](/finnor-os/apps/worker/src/sse-server.ts), [`finnor-os/Dockerfile.worker`](/finnor-os/Dockerfile.worker), [`finnor-os/Dockerfile.worker.dockerignore`](/finnor-os/Dockerfile.worker.dockerignore), [`finnor-os/scripts/release/build-bounded-worker.mjs`](/finnor-os/scripts/release/build-bounded-worker.mjs), [`finnor-os/docker-compose.yml`](/finnor-os/docker-compose.yml)
 
 ### orchestration
 

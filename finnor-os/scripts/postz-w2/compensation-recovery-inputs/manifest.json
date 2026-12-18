@@ -28,9 +28,9 @@
     "introducingCommit": "68f17825381eac740ee739f54c23cb38558c43ed",
     "hunkSource": "3.atomic-publication.source.txt",
     "hunkSha256": "e9def588415afd3ce2d61f997027b542ab54a9f2b92b8d4d0b3eaa0d9c6c5f42",
-    "fixedSha256": "ce834edeae5a710614e228cb1a4804955de761b86cac5b204e2c389cb85a9add",
-    "beforeSha256": "87a6d372b02910de3518dfa9864b8f6fb98c2c06e648537b512813eb6d57d141",
-    "receivingRevision": "e1735b04048b6ccdd18ffcac6937ed49595db8bd"
+    "fixedSha256": "68c9e5a583c469f396a88cd79eac8180e7ff60123c6356e01f511f232022ca0b",
+    "beforeSha256": "68e80b149e0266fc39003e0e2fc4a13270c628d7c68fb5e05b67f1f7b5656b28",
+    "receivingRevision": "be0eb00abac73c4d58ba1b881169b2f47d265d41"
   },
   "receivingPreimages": {
     "historicalSourceRevision": "df81c1dbc073de7e28fd7e02e628c6b218d3e02c",

@@ -29,12 +29,17 @@ import { assertDisposableDatabaseTarget } from "../../packages/db/production-tar
 import { CURRENT_MIGRATION_HEAD } from "../../packages/db/migration-head";
 import { startHeartbeat } from "../../apps/worker/src/heartbeat";
 import { createWorker } from "../../apps/worker/src/index";
+import { JobQueue } from "../../apps/worker/src/queue";
+import { PRODUCTION_JOB_CONTRACTS } from "../../apps/worker/src/job-contracts";
+import { runObjectiveIteration } from "../../apps/worker/src/handlers/run-objective-iteration";
+import { runWorkforceAssignment } from "../../apps/worker/src/handlers/run-workforce-assignment";
 import { readWorkerFleetReadiness } from "../../apps/api/lib/worker-readiness";
 import { browserHttpFixture } from "../../scripts/v2/browser-http-fixture.mjs";
 import { operatingSelection } from "../../../src/components/centropy/world/world-context";
 import { buildConstraintSet, sha256, type PlanningConstraint } from "@finnor/planning";
 import { registerProvider } from "../../packages/orchestration/src/llm";
 import { eligibilityDistributionWorkbook, portfolioServiceRebateWorkbook, withTermsWorksheet } from "../artifact-corpus/eligibility-distribution";
+import { quoteWorkbook } from "../artifact-corpus/quote-workbook";
 import { sourcingIndicationWorkbook } from "../artifact-corpus/sourcing-indication";
 import { claimStep, recoverStaleSteps, stepFence } from "@finnor/workflow-runtime/steps";
 import { resolveReconciliationCase } from "@finnor/workflow-runtime/reconciliation";
@@ -964,7 +969,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   const disposableSourcingIntegration = randomUUID();
   const sourceWaitTestMs = 120_000;
   it.each([
-    "sourcing-commercial-ineligible", "sourcing-commercial-custody",
+    "sourcing-archived-selected", "sourcing-selected", "rebate-selected",
+    "sourcing-quotes-message", "sourcing-commercial-ineligible", "sourcing-commercial-custody",
     "sourcing-commercial-message", "rebate-execute-message", "rebate-wrong-credit-message", "sourcing-commercial-infer", "rebate-execute-infer", "sourcing", "sourcing-commercial", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-crash-absent", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint", "sourcing-replaced-by-rebate", "sourcing-mixed-loses-tab",
     "pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-adds-rebate-tab", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown",
     "xlsx-crash-before-marker", "xlsx-expired-capacity-at-marker",
@@ -975,8 +981,10 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named",
   ])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (scenario) => {
     const inferKind = scenario.endsWith("-infer");
-    const ordinaryMessage = scenario.endsWith("-message");
-    const format = scenario.replace(/-(?:infer|message)$/, "");
+    const selectedDocument = scenario.endsWith("-selected");
+    const ordinaryMessage = selectedDocument || scenario.endsWith("-message");
+    const format = selectedDocument ? (scenario.startsWith("rebate-") ? "rebate-execute" : "sourcing-commercial")
+      : scenario.replace(/-(?:infer|message)$/, "");
     const correlated = format.startsWith("rebate-v5-") ? correlatedCases[format.slice("rebate-v5-".length)] : undefined;
     const afterAcceptance100 = correlated?.id === "post-acceptance-kill-100";
     const afterAcceptance = correlated?.id === "post-acceptance-kill" || afterAcceptance100;
@@ -1021,6 +1029,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const incumbentDeadline = opensWindow ? `${rebateScope.servicePeriodEndExclusive}T00:30:00.000Z` : exerciseDeadline;
     // Synthetic test-only sourcing cuts: the revision cites a signed LOI and a counterparty
     // exclusivity assertion, neither of which may become exclusivity proof.
+    const ordinaryQuotes = format === "sourcing-quotes";
     const initiallyIneligible = format === "sourcing-commercial-ineligible";
     const partialCustody = format === "sourcing-commercial-custody";
     const commercial = initiallyIneligible || partialCustody || format === "sourcing-commercial";
@@ -1042,14 +1051,14 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       return conditionalRebateWorkbook(workbook(values), {entityId: rebateScope.operatingEntityId, contractId,
         currency:"USD", amount, deadline: standingDeadline});
     };
-    const bytes = conditional || recusalBeforeReservation ? await conditionalBook(incumbentValues,"0") : mixedSourcing || removesSourcingTab
+    const bytes = ordinaryQuotes ? quoteWorkbook(exerciseDeadline, "0") : conditional || recusalBeforeReservation ? await conditionalBook(incumbentValues,"0") : mixedSourcing || removesSourcingTab
       ? withTermsWorksheet(rebateIncumbent(), sourcingIncumbent, "Sourcing Indication TEST v1")
       : isSourcing
       ? sourcingIncumbent
       : isEligibility
       ? workbook(incumbentValues)
       : await readFile(new URL("../artifact-corpus/text-evidence.pdf", import.meta.url));
-    const revisedBytes = conditional || recusalBeforeReservation ? await conditionalBook(revisedValues,"3") : sourcingReplacedByRebate || mixedSourcing
+    const revisedBytes = ordinaryQuotes ? quoteWorkbook(exerciseDeadline, "3") : conditional || recusalBeforeReservation ? await conditionalBook(revisedValues,"3") : sourcingReplacedByRebate || mixedSourcing
       ? rebateRevision()
       : eligibilityAddsRebate
       ? withTermsWorksheet(workbook(revisedValues), rebateRevision(), "Portfolio Service Rebate v1")
@@ -1200,7 +1209,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       [eligibilityIntegrationId, tenantId, JSON.stringify({ origin })]);
     }
     const actor = { tenantId, userId: sharepointFixture ? "system:microsoft-graph-worker" : isEligibility || isAcquisition || isSourcing ? employeeId : actorId, role: "owner" as const };
-    const title = isSourcing ? "TEST sourcing indication.xlsx" : isEligibility ? "Operating terms.xlsx" : "Operating terms.pdf";
+    const title = ordinaryQuotes ? "Operating quotes.xlsx" : isSourcing ? "TEST sourcing indication.xlsx" : isEligibility ? "Operating terms.xlsx" : "Operating terms.pdf";
     const provider = sharepointFixture ? await (async () => {
       const externalId = `${isSourcing ? "sourcing" : "eligibility"}-drive/${randomUUID()}`;
       const integrationId = (await admin.query(`INSERT INTO finnor_os.tenant_integrations(id,tenant_id,capability,binding,mode,credential_provider)
@@ -1363,12 +1372,15 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         objective: isAcquisition ? "Decide whether to accelerate acquisition closing under the amended agreement and funding authority."
           : format === "diligence-named" ? `Compare the reported earnings for ${incidentalDealName} under the same reporting definition.`
           : diligence ? "Compare the reported earnings for this investment under the same reporting definition."
+          : ordinaryQuotes ? "Compare the revised sourcing quotes against our cash floor when the workbook changes."
           : isSourcing ? "Decide whether to submit an indication for this sourcing opportunity when its terms change."
           : rebate ? "Decide whether to exercise the revised vendor service rebate against our incumbent terms for this portfolio company, and verify the posted credit."
           : "Decide whether to proceed with the scheduled rollout under the operating terms for this investment.",
         channel: "text", idempotencyKey: `source-wake:${scenario}:${runId}`,
         ...(format === "diligence-named" ? {} : {
-          activeContext: context(acquisition || diligence || joined ? { entityType: "pe_deal", entityId: acquisition?.dealId ?? reviewedDealId } : fund),
+          activeContext: selectedDocument
+            ? { ...context(fund, "businessRoot"), selectedEntities: [{ entityType: "document", entityId: original.documentId }] }
+            : context(acquisition || diligence || joined ? { entityType: "pe_deal", entityId: acquisition?.dealId ?? reviewedDealId } : fund),
         }),
         budgets: { maxSteps: 8, maxActions: zeroActionsFixture ? 0 : 1, deadlineAt: standingDeadline || new Date(Date.now() + workBudgetMs).toISOString() },
         successCondition: {
@@ -1459,7 +1471,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         WHERE r.tenant_id=$1 AND r.reservation_id=$2`, [tenantId, reservationRef.id])).rows[0];
       return { resource, reservationRef, validUntil, read, compete, original: await read() };
     })() : null;
-    sourceWaits.set(workId, waitFor);
+    // A planner call without a fixture binding throws. The signed explicit selection must suffice.
+    if (!selectedDocument) sourceWaits.set(workId, waitFor);
     try {
       await closePool();
       process.env.DATABASE_URL = workerUrl.toString();
@@ -1525,7 +1538,33 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       const waits = async () => (await admin.query(`SELECT id,status,matched_event_id FROM finnor_os.work_event_waits
         WHERE tenant_id=$1 AND work_id=$2 AND objective_loop_id=$3 AND expected_event_type=$4`,
       [tenantId, workId, objectiveLoopId, DOCUMENT_SOURCE_REVISION_EVENT])).rows;
-      for (let attempt = 0; attempt < 12 && !(await waits()).some(wait => wait.status === "waiting"); attempt++) {
+      // No manual tick or priority changes on ordinary admission. Stop the
+      // first consumer before revising the document, then start a fresh one.
+      const runUntil = async (done: () => Promise<boolean>) => {
+        const stop = new AbortController();
+        const consumer = new JobQueue();
+        consumer.register("run_objective_iteration", runObjectiveIteration, PRODUCTION_JOB_CONTRACTS.run_objective_iteration);
+        consumer.register("run_workforce_assignment", runWorkforceAssignment, PRODUCTION_JOB_CONTRACTS.run_workforce_assignment);
+        const loop = consumer.runLoop(100, stop.signal, 1);
+        try {
+          await vi.waitFor(async () => expect(await done()).toBe(true), { timeout: 30_000, interval: 50 });
+        } finally {
+          stop.abort();
+          await loop;
+        }
+      };
+      if (scenario === "sourcing-archived-selected") {
+        // The source ceased to be readable after admission, before the worker started.
+        const result = await admin.query("UPDATE finnor_os.documents SET archived_at=now() WHERE tenant_id=$1 AND id=$2",
+          [tenantId, original.documentId]);
+        expect(result.rowCount).toBe(1);
+        await runUntil(async () => (await state(workId)).loop.state === "blocked");
+        expect(await waits()).toHaveLength(0);
+        expect((await state(workId)).plans).toHaveLength(0);
+        return;
+      }
+      if (selectedDocument) await runUntil(async () => (await waits()).some(w => w.status === "waiting"));
+      else for (let attempt = 0; attempt < 12 && !(await waits()).some(wait => wait.status === "waiting"); attempt++) {
         if (!await tick()) break;
       }
       const [waiting] = await waits();
@@ -1716,7 +1755,9 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           });
         });
       }
-      try {
+      if (selectedDocument) {
+        await runUntil(async () => (await wake())[0]?.status === "completed" && (await state(workId)).plans.length >= 2);
+      } else try {
         for (let attempt = 0; attempt < 12 && (await wake())[0]?.status !== "completed"; attempt++) {
           if (!await tick()) break;
         }
@@ -1741,6 +1782,15 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       expect(current.plans.map(plan => plan.status)).toEqual(["superseded", "active"]);
       expect(current.plans[0].id).toBe(incumbent?.id);
       expect(current.plans.every(plan => plan.completion_proof == null)).toBe(true);
+      if (selectedDocument) {
+        await withSignedOwner(async signed => {
+          const response = await signed.readResponse("works/" + workId, { view: "commercial-review" });
+          expect(response.status).toBe(200);
+          expect(await response.json()).toMatchObject({ workId, economics: expect.any(Object), authorityGranted: false });
+        });
+        if (rebate) expect(current.loop.state).toBe("awaiting_approval");
+        return;
+      }
       if (format === "rebate-readback-before-wait") {
         expect(earlyReadbackEffectId).toBeDefined();
         const { rows: reinspection } = await admin.query(`SELECT j.id, j.payload, s.observation,
@@ -1892,6 +1942,60 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       }
       if (isSourcing) {
         expect(plan.revision).toBe(2);
+        if (ordinaryQuotes) {
+          expect(decision).toMatchObject({ method: "sourcing_quote_review_v1", inputClass: "internal_review_only",
+            recommendation: "hold", screen: null, evidenceGap: { kind: "binding_quote_and_approval_required" } });
+          expect(JSON.stringify(decision)).not.toContain("pine");
+          await withSignedOwner(async signed => {
+            const path = `works/${workId}`, view = { view: "commercial-review" };
+            const response = await signed.readResponse(path, view);
+            expect(response.status).toBe(200);
+            const review = await response.json();
+            const choices = review.exploration.result;
+            expect(choices.alternatives).toContainEqual(expect.objectContaining({
+              offer: "pine", dueNow: "41", deferred: "7", trigger: "on-collection", key: choices.proposal,
+              termRef: null, worst: expect.objectContaining({ balance: "100" }),
+              missingRights: expect.arrayContaining(["binding-supplier-term", "fresh-vote"]),
+            }));
+            expect(choices.alternatives).toContainEqual(expect.objectContaining({
+              offer: "pine", dueNow: "42", trigger: "on-collection", reasons: expect.arrayContaining(["liquidity"]),
+            }));
+            expect(review).toMatchObject({ authorityGranted: false, priorVoteAppliesToProposal: false,
+              quotes: { previousPayable: "0", currentPayable: "3" },
+              historical: { previousVoteApplies: false, originalDue: "0", currentDue: "3" } });
+            const detail = { view: "desk", history: "decision" };
+            const desk = await signed.readResponse(path, detail);
+            expect(desk.status).toBe(200);
+            const brief = (await desk.json()).work;
+            expect(brief.review?.commercial).toMatchObject({ workId, decisionDigest: decision.digest,
+              exploration: { result: { proposal: choices.proposal }, anchor: { sheet: "Operations", address: "B11" } },
+              quotes: { offers: expect.arrayContaining([expect.objectContaining({ id: "pine", price: "46",
+                priceCell: expect.objectContaining({ sheet: "Vendor bids", address: "E3" }) })]) } });
+            for (const [cell, amount] of [[review.exploration.anchor, 3], [review.quotes.offers[1].priceCell, 46]] as const) {
+              const cited = await signed.readResponse(`documents/${original.documentId}/artifact`, {
+                view: "citation", versionId: revision.version.id, anchorId: cell.id,
+              });
+              expect(cited.status).toBe(200);
+              expect(await cited.json()).toMatchObject({ versionId: revision.version.id, byteSha256: review.sourceByteSha256,
+                node: { id: cell.id, hash: cell.hash, data: { value: amount, address: cell.address } } });
+            }
+            expect((await signed.readResponse(path, detail, "other")).status).toBe(404);
+            expect((await signed.readResponse(path, view, "other")).status).toBe(404);
+            const { bindCanvasChoices } = await import("../../apps/api/lib/canvas-choices");
+            const binding = { tenantId, employeeId, workId, checkedAt: new Date().toISOString(), authorityRevision: review.authorityRevision,
+              plans: [{ id: current.plans[1].id, status: "active", planningSnapshot: plan.planning_snapshot }],
+              documents: [{ documentId: original.documentId, versionId: revision.version.id, contentHash: review.sourceByteSha256 }] };
+            expect(bindCanvasChoices(review, binding)?.exploration.result.proposal).toBe(choices.proposal);
+            expect(bindCanvasChoices(review, { ...binding, checkedAt: review.latestExclusive })).toBeNull();
+            expect(bindCanvasChoices({ ...review, quotes: { ...review.quotes, currentPayable: "0" } }, binding)).toBeNull();
+            expect(bindCanvasChoices(review, { ...binding, authorityRevision: binding.authorityRevision + 1 })).toBeNull();
+            expect(bindCanvasChoices(review, { ...binding, documents: [] })).toBeNull();
+          });
+          expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2",
+            [tenantId, workId])).rowCount).toBe(0);
+          expect({ submitted, readbacks }).toEqual({ submitted: 0, readbacks: 0 });
+          return;
+        }
         if (sourcingReplacedByRebate || mixedSourcing) {
           expect(plan.planning_snapshot.eligibilityDecision).toBeUndefined();
           expect(decision).toMatchObject({

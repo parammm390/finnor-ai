@@ -31,10 +31,12 @@ export function CommercialComparison({ view, live }: { view: CanvasChoices; live
   const { alternatives, assumptions } = result
   const { floor, held, dueNow, collection } = assumptions.terms
   const nominated = alternatives.find(row => row.key === result.proposal)
-  const [showSource, openSource] = useState(false)
+  const [source, openSource] = useState<"terms" | "price" | null>(null)
   const [exploring, choose] = useState<string | null>(null)
   const row = alternatives.find(candidate => candidate.key === exploring) ?? nominated ?? alternatives[0]
   if (!row) return null
+  const quote = view.quotes?.offers.find(item => item.id === row.offer)
+  const citation = source === "price" ? quote?.priceCell : view.exploration.anchor
   const failure = closestFailedChoice(nominated ?? row, alternatives.filter(other => other !== (nominated ?? row)))
   const latest = Math.min(row.latest, Date.parse(view.latestExclusive), Date.parse(assumptions.terms.commitBy))
   const gaps = [...new Set([...row.missingRights, "fresh-vote", "funding-reservation", "destination-acceptance"])]
@@ -65,14 +67,25 @@ export function CommercialComparison({ view, live }: { view: CanvasChoices; live
     </div>
     <div className="ct-choices__select">
       <label>Compare terms
-        <select value={row.key} onChange={e => choose(e.target.value)}>
+        <select value={row.key} onChange={e => { openSource(null); choose(e.target.value) }}>
           {alternatives.map((option, index) => <option key={option.key} value={option.key}>
             {index + 1}. {description(option)}{option.reasons.length ? " · fails" : " · conditional"}
           </option>)}
         </select>
       </label>
-      <button type="button" disabled={!exploring} onClick={() => choose(null)}>Reset comparison</button>
+      <button type="button" disabled={!exploring} onClick={() => { openSource(null); choose(null) }}>Reset comparison</button>
     </div>
+    {quote && view.quotes && <section aria-label="Workbook changes">
+      <h4>What changed</h4>
+      <p>{view.quotes.previousPayable === view.quotes.currentPayable
+        ? "Payable now remains " + view.quotes.currentPayable
+        : "Payable now changed from " + view.quotes.previousPayable + " to " + view.quotes.currentPayable}.</p>
+      <p>{quote.id} · {quote.withdrawn ? "Withdrawn" : "Quoted"} · {quote.priorPrice === null
+        ? "New offer" : "Previous price " + quote.priorPrice} · Current price {quote.price} ·
+        Minimum upfront {quote.minimum} · Deferral fee {quote.premium}</p>
+      <p>Cash limits and quotes come from the workbook. The supplier must confirm the terms before any commitment.</p>
+      <button type="button" onClick={() => { if (live()) openSource("price") }}>Open quoted price · {quote.priceCell.sheet} {quote.priceCell.address}</button>
+    </section>}
     <p role="status">{row.reasons.length ? "Fails on " + row.reasons.map(label).join(", ") : "Conditional only"} ·
       Lowest balance {row.worst.balance} against a floor of {floor} · {row.worst.collection} collection, {date(row.worst.at)}</p>
     <dl className="ct-review__facts">
@@ -106,11 +119,11 @@ export function CommercialComparison({ view, live }: { view: CanvasChoices; live
       <p>Work <code>{view.workId}</code> · plan <code>{view.planRevisionId}</code> · attempt <code>{view.plannerAttemptId ?? "Unavailable"}</code></p>
       <p>Decision <code>{view.decisionDigest}</code></p>
     </details>
-    <div className="ct-review__actions"><button type="button" onClick={() => { if (live()) openSource(true) }}>Open cited terms · {view.exploration.anchor.sheet} A1</button></div>
-    {showSource && <SourceDialog citation={{
+    <div className="ct-review__actions"><button type="button" onClick={() => { if (live()) openSource("terms") }}>Open cited terms · {view.exploration.anchor.sheet} {view.exploration.anchor.address}</button></div>
+    {source && citation && <SourceDialog citation={{
       documentId: view.documentId, documentVersionId: view.versionId, byteSha256: view.sourceByteSha256,
-      anchorId: view.exploration.anchor.id, anchorHash: view.exploration.anchor.hash, historical: false,
-      context: "Conditional terms",
-    }} live={live} close={() => openSource(false)} />}
+      anchorId: citation.id, anchorHash: citation.hash, historical: false,
+      context: source === "price" ? "Quoted price" : "Conditional terms",
+    }} live={live} close={() => openSource(null)} />}
   </section>
 }

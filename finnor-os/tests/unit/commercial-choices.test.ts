@@ -1,4 +1,8 @@
-import { expect, it } from "vitest";
+import { createHash } from "node:crypto";
+import { inspectSourcingRevision } from "../../packages/private-equity/src/economic-orchestration/sourcing-indication";
+import { quotedAlternatives } from "../../packages/orchestration/src/quoted-alternatives";
+import { quoteWorkbook } from "../artifact-corpus/quote-workbook";
+import { describe, expect, it } from "vitest";
 import { commercialAnnexWorkbook, commercialFixture } from "../helpers/commercial-choices";
 import { compareCommercialRevision, proposeCommercialChoices, type CommercialOwners } from "../../packages/orchestration/src/commercial-choices";
 import { conditionalAnnex } from "../../packages/orchestration/src/commercial-annex";
@@ -551,4 +555,50 @@ it("reopens a passed literal annex without reviving its rights or extending Work
     reopened: true, incumbent: null, historicalOnly: true,
   });
   expect(compareCommercialRevision(next, "repeated", current, scope.now)?.reopened).toBe(false);
+});
+
+describe("ordinary quote and cash schedules", () => {
+  const { scope, terms } = commercialFixture();
+  const source = (bytes: Buffer, versionId: string) => ({ bytes, versionId, documentId: "quotes",
+    byteSha256: createHash("sha256").update(bytes).digest("hex") });
+  const previous = source(quoteWorkbook(terms.commitBy, "0"), "first");
+  function compare(payable: string, edit: Parameters<typeof quoteWorkbook>[2] = {}) {
+    const current = source(quoteWorkbook(terms.commitBy, payable, edit), "next");
+    return inspectSourcingRevision(previous, current, new Date(scope.now).toISOString());
+  }
+  function select(payable: string, edit: Parameters<typeof quoteWorkbook>[2] = {}) {
+    const { decision, quotes } = compare(payable, edit);
+    expect(decision).toMatchObject({ inputClass: "internal_review_only", recommendation: "hold", screen: null });
+    expect(JSON.stringify(decision)).not.toContain("pine");
+    const result = propose(quotedAlternatives(quotes!.current).terms, scope);
+    expect(result.authorityGranted).toBe(false);
+    return result.alternatives.find(row => row.key === result.proposal);
+  }
+  it("finds the whole-unit threshold without supplied reductions and remains invariant to row order", () => {
+    expect(select("0")).toMatchObject({ offer: "lake", dueNow: "44", deferred: "0" });
+    for (let due = 1; due <= 14; due++) {
+      const expected = { offer: "pine", dueNow: String(44 - due), deferred: String(due + 4),
+        trigger: "on-collection", worst: { balance: "100" } };
+      expect(select(String(due))).toMatchObject(expected);
+      expect(select(String(due), { reversed: true })).toMatchObject(expected);
+    }
+    expect(select("15")).toBeUndefined();
+  });
+  it("withholds withdrawn terms, revocable receipts, reserved cash and expired offers", () => {
+    expect(select("3", { offer: { Status: "withdrawn" } })).toBeUndefined();
+    expect(select("3", { cash: { "Irrevocable receipt": "no" } })).toBeUndefined();
+    expect(select("3", { offer: { "Reserve deferred": "yes" } })).toBeUndefined();
+    expect(select("3", { offer: { "Valid until": new Date(scope.now - 1).toISOString() } })).toBeUndefined();
+  });
+  it("binds both source versions and rejects merged scopes, duplicate labels, unknown columns and cached formulas", () => {
+    const edits: Parameters<typeof quoteWorkbook>[2][] = [{ duplicate: true }, { hidden: true }, { formula: true }, { extra: true },
+      { cash: { Opportunity: "elsewhere" } }, { offer: { Currency: "EUR" } }, { cash: { "cash floor minor": "0" } },
+      { offer: { "Price minor": "1e2" } }];
+    for (const edit of edits) expect(compare("3", edit).quotes).toBeNull();
+    const current = source(quoteWorkbook(terms.commitBy, "3"), "next");
+    for (const patch of [{ documentId: "other" }, { byteSha256: previous.byteSha256 }, { versionId: "first" }]) {
+      expect(inspectSourcingRevision(previous, { ...current, ...patch }, new Date(scope.now).toISOString()).quotes).toBeNull();
+    }
+    expect(inspectSourcingRevision(previous, current, terms.commitBy).quotes).toBeNull();
+  });
 });

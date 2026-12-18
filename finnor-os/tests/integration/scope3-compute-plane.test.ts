@@ -28,7 +28,8 @@ import { CLASS_CLAIM_SQL, JobQueue } from "../../apps/worker/src/queue";
 import { scanApprovalExpiry } from "../../apps/worker/src/handlers/scan-approval-expiry";
 import { startHeartbeat, WORKER_HEARTBEAT_ID } from "../../apps/worker/src/heartbeat";
 import { migrate } from "../../packages/db/migrate";
-import { DatabaseExecutionDeadlineError, withDatabaseExecutionDeadline } from "../../packages/db/execution-deadline";
+import { DatabaseExecutionDeadlineError, executionDeadlineMilliseconds, outsideRequestRead, requestReadSignal,
+  withDatabaseExecutionDeadline } from "../../packages/db/execution-deadline";
 import { assertDisposableDatabaseTarget } from "../../packages/db/production-target-guard";
 import { seed, SEED_TENANT_ID } from "../../packages/db/seed";
 import { releaseBudget, reserveBudget } from "../../packages/tools/src/provider-budget";
@@ -287,6 +288,26 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
       }));
       expect(other).toEqual([{ id: actions.other, status: "pending" }]);
     });
+  });
+
+  it("detaches a durable operation from the cancelled reader while retaining its own deadline", async () => {
+    const reader = new AbortController();
+    const started = performance.now();
+    await withDatabaseExecutionDeadline(started + 20_000, () =>
+      withDatabaseExecutionDeadline(started + 1_000, async () => {
+        reader.abort();
+        await outsideRequestRead(async () => {
+          expect(requestReadSignal()).toBeUndefined();
+          expect(executionDeadlineMilliseconds()).toBeGreaterThan(1_000);
+          expect(executionDeadlineMilliseconds()).toBeLessThanOrEqual(20_000);
+        });
+        expect(requestReadSignal()?.aborted).toBe(true);
+      }, reader.signal));
+    await withDatabaseExecutionDeadline(started + 20_000, () =>
+      withDatabaseExecutionDeadline(started - 1, () =>
+        outsideRequestRead(async () => {
+          expect(() => executionDeadlineMilliseconds()).toThrow(DatabaseExecutionDeadlineError);
+        })), new AbortController().signal);
   });
 
   it("keeps the original execution deadline armed after grouped tenant transaction setup", async () => {
@@ -1486,6 +1507,42 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
       else process.env.AWS_BEDROCK_AUTH_MODE = previousAuthMode;
     }
   }, 15_000);
+
+  it("refuses to revive a scheduler lease when renewal waits past expiry", async () => {
+    const name = `scope3:scheduler:${randomUUID()}`;
+    const lease = await acquireComputeControlLease(name, `scope3:${randomUUID()}`, 15);
+    if (!lease) throw new Error("Missing initial scheduler lease");
+    const holder = await getPool().connect();
+    let renewal: Promise<boolean> | undefined;
+    try {
+      // Commit a short expiry before taking the lock. Rewriting the locked tuple
+      // would cause PostgreSQL to recheck the old UPDATE and hide this race.
+      await holder.query("UPDATE compute_control_leases SET expires_at=clock_timestamp()+interval '2 seconds' WHERE lease_name=$1", [name]);
+      await holder.query("BEGIN");
+      const blocker = await holder.query<{ pid: number }>(
+        "SELECT pg_backend_pid() AS pid FROM compute_control_leases WHERE lease_name=$1 FOR UPDATE", [name],
+      );
+      renewal = renewComputeControlLease(lease, 15);
+      await vi.waitFor(async () => {
+        const blocked = await holder.query("SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))", [blocker.rows[0]!.pid]);
+        expect(blocked.rowCount).toBe(1);
+      }, { timeout: 3_000, interval: 20 });
+      const remaining = await holder.query<{ live: boolean }>(
+        "SELECT expires_at>clock_timestamp() AS live FROM compute_control_leases WHERE lease_name=$1", [name],
+      );
+      expect(remaining.rows[0]!.live).toBe(true);
+      await holder.query(
+        "SELECT pg_sleep(GREATEST(0,extract(epoch FROM expires_at-clock_timestamp()))) FROM compute_control_leases WHERE lease_name=$1", [name],
+      );
+    } finally {
+      await holder.query("ROLLBACK");
+      holder.release();
+    }
+    expect(await renewal).toBe(false);
+    const successor = await acquireComputeControlLease(name, `scope3:${randomUUID()}`, 15);
+    expect(successor?.fence).toBeGreaterThan(lease.fence);
+    if (successor) await releaseComputeControlLease(successor);
+  }, 10_000);
 
   it("elects one fenced scheduler owner and transfers only after expiry", async () => {
     const name = `scope3:scheduler:${randomUUID()}`;

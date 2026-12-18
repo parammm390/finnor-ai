@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
-import { spawnSync } from "node:child_process"
+import { once } from "node:events"
+import { spawn, spawnSync } from "node:child_process"
 import { tmpdir } from "node:os"
 import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -12,6 +13,31 @@ const backend = join(root, "finnor-os")
 const workerImportSpecifiers = [...readFileSync(join(backend, "apps/worker/src/index.ts"), "utf8")
   .matchAll(/^\s*import\b(?:[\s\S]*?\bfrom\s*)?["']([^"']+)["'];?/gm)]
   .map((match) => match[1])
+
+test("the image command lets a busy worker drain on SIGTERM", { timeout: 15000 }, async (t) => {
+  const dockerfile = readFileSync(join(backend, "Dockerfile.worker"), "utf8")
+  const [program, ...args] = JSON.parse(dockerfile.match(/^CMD (\[.+\])$/m)[1])
+  assert.equal(args.pop(), "apps/worker/src/index.ts")
+  const dir = mkdtempSync(join(tmpdir(), "worker-signal-"))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const fixture = join(dir, "busy.ts")
+  writeFileSync(fixture, `
+    process.on("SIGTERM", () => { console.log("drained"); process.exit(0) })
+    console.log("ready")
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300)
+    setTimeout(() => process.exit(2), 5000)
+  `)
+  const child = spawn(program, [...args, fixture], { cwd: backend, stdio: ["ignore", "pipe", "inherit"] })
+  t.after(() => { if (child.exitCode === null && !child.signalCode) child.kill("SIGKILL") })
+  let output = ""
+  child.stdout.setEncoding("utf8")
+  child.stdout.on("data", chunk => { output += chunk })
+  child.stdout.once("data", () => child.kill("SIGTERM"))
+  const [code, signal] = await once(child, "close")
+  assert.equal(signal, null)
+  assert.equal(code, 0)
+  assert.equal(output.trim(), "ready\ndrained")
+})
 
 test("the changing application layer follows the independent runtime copies and precedes sealing", () => {
   const runtime = readFileSync(join(backend, "Dockerfile.worker"), "utf8").split("FROM scientific-runtime AS runtime\n")[1]

@@ -1,5 +1,5 @@
 import { launchTestChromium } from "../launch-test-chromium";
-import { expect, it, vi, describe, afterEach } from "vitest";
+import { expect, it, vi, describe, afterEach, beforeAll, afterAll } from "vitest";
 import { visibleRecords, targetImage } from "../../packages/computer/src/visible-records";
 import { verifiedRead } from "../../packages/computer/src/read-proof";
 import { LLMComputerDecisionEngine } from "../../apps/worker/src/handlers/run-computer-task";
@@ -39,9 +39,11 @@ describe("evidence-bound computer read", () => {
     expect(decision).toMatchObject({kind:"complete",result:{eta:"15 July"},evidenceText:"ETA 15 July"});
     expect(JSON.stringify(decision)).not.toContain("WS-51");
   });
-  it("seeks past 4k, separates visible rows, and sends one bounded target image outside prompt text", async () => {
-    const browser = await launchTestChromium();
-    try {
+  describe("Chromium record capture", () => {
+    let browser: Awaited<ReturnType<typeof launchTestChromium>>;
+    beforeAll(async () => { browser = await launchTestChromium(); }, 30000);
+    afterAll(async () => { await browser?.close(); });
+    it("seeks past 4k, separates visible rows, and sends one bounded target image outside prompt text", async () => {
       const page = await browser.newPage({viewport:{width:700,height:500}});
       await page.setContent('<div style="height:22px;overflow:hidden">'+"long ".repeat(2000)+'</div><input value="private"><p hidden>WS-48 ETA yesterday</p><table><tr><td>WS-99</td><td>ETA 17 July</td></tr><tr><td>WS-48</td><td>ETA 15 July</td></tr></table>');
       const visible = await visibleRecords(page,"WS-48");
@@ -59,6 +61,6 @@ describe("evidence-bound computer read", () => {
       expect(complete.mock.calls[0]![0].user).not.toMatch(/targetPng|private|WS-99/);
       await page.setContent("<p>WS-48 ETA 15 July<input></p>");
       expect(await targetImage(page,"WS-48",visible.text)).toBeUndefined();
-    } finally { await browser.close(); }
-  },20000);
+    },20000);
+  });
 });

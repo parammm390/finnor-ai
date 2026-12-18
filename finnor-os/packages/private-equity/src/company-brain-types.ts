@@ -1,5 +1,5 @@
 import type { AttentionQueueResult, WorkforceStatusResult, BeliefView } from "@finnor/shared-types";
-import type { WorkAggregate } from "@finnor/db";
+import type { WorkAggregate, WorkGraphRead } from "@finnor/db";
 import type { IcWorkspaceReadModel } from "./ic-types";
 import type { PeEntityType, PeWorldRootRef, PeWorldState } from "./types";
 
@@ -312,11 +312,11 @@ export interface PeOperatingContext {
   workId: string | null;
 }
 
-export interface CompanyBrainSourceBundle {
+export interface CompanyBrainSourceBundle<Work extends WorkGraphRead = WorkAggregate> {
   world: PeWorldState;
   underwriting: Array<{ investmentCaseId: string; workspace: Record<string, unknown> }>;
   ic: IcWorkspaceReadModel[];
-  works: WorkAggregate[];
+  works: Work[];
   workforce: WorkforceStatusResult | null;
   attention: AttentionQueueResult | null;
   sourceStatus?: Array<{ owner: string; status: "complete" | "partial" | "unsupported"; reason?: string }>;

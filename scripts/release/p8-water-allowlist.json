@@ -82,6 +82,11 @@
       "reason": "Orders immutable historical migration identities, including the completed vertical retirement, without registering runtime capabilities."
     },
     {
+      "path": "finnor-os/packages/db/product-runtime-authority.ts",
+      "category": "deny_guard",
+      "reason": "Readiness reports the persisted retirement state and executable runtimes require private equity authority."
+    },
+    {
       "path": "finnor-os/packages/db/schema.ts",
       "category": "history",
       "reason": "Typed mappings retain historical canonical rows required for immutable reads and retirement blockers."

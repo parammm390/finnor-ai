@@ -1656,5 +1656,21 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/shell/workspace-drafts.tsx",
   "src/components/centropy/shell/workspace-interaction.tsx",
   "src/components/centropy/shell/workspace-selection.ts",
-  "src/components/centropy/shell/workspace-voice.ts"
+  "src/components/centropy/shell/workspace-voice.ts",
+  "finnor-os/apps/api/lib/request-owned-read.ts",
+  "finnor-os/packages/db/request-query-cancel.ts",
+  "finnor-os/packages/shared-types/src/request-read.ts",
+  "finnor-os/apps/worker/src/bounded-entry.ts",
+  "finnor-os/apps/worker/src/heavy-drain.ts",
+  "finnor-os/apps/worker/src/heavy-job-handlers.ts",
+  "finnor-os/apps/worker/src/persistent-worker.ts",
+  "finnor-os/apps/worker/src/scheduled-scans.ts",
+  "finnor-os/apps/worker/src/startup.ts",
+  "finnor-os/apps/worker/src/task-identity.ts",
+  "finnor-os/packages/db/compute-capacity-error.ts",
+  "finnor-os/packages/db/pool.ts",
+  "finnor-os/packages/db/product-runtime-authority.ts",
+  "finnor-os/scripts/release/build-bounded-worker.mjs",
+  "finnor-os/packages/orchestration/src/quoted-alternatives.ts",
+  "finnor-os/packages/private-equity/src/economic-orchestration/quote-workbook.ts"
 ] as const;

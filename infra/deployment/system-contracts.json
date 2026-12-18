@@ -73,6 +73,7 @@
         "finnor-os/apps/worker/src/sse-server.ts",
         "finnor-os/Dockerfile.worker",
         "finnor-os/Dockerfile.worker.dockerignore",
+        "finnor-os/scripts/release/build-bounded-worker.mjs",
         "finnor-os/docker-compose.yml"
       ],
       "summary": "Worker runtime and separate SSE start command; the shared image also packages the API. Local compose is not production topology."

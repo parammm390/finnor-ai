@@ -8,7 +8,7 @@ const mocked = vi.hoisted(() => {
   return { query, release, connect };
 });
 
-vi.mock("../../packages/db/index", () => ({ getPool: () => ({ connect: mocked.connect, query: mocked.query }) }));
+vi.mock("../../packages/db/pool", () => ({ getPool: () => ({ connect: mocked.connect, query: mocked.query }) }));
 
 import { withGovernedModelInvocation, withGovernedProviderInvocation } from "../../packages/db/compute-governor";
 

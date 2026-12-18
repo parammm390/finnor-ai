@@ -114,7 +114,7 @@ with tarfile.open(destination, "a") as archive:
         cfg["WorkingDir"] = "/app/finnor-os"
         cfg["Env"] = [v for v in cfg["Env"] if not v.startswith("PORT=")] + ["PORT=" + ("3100" if role == "api" else "8090")]
         cfg["Cmd"] = (["node", "--import=tsx", "node_modules/next/dist/bin/next", "start", "apps/api", "--hostname", "0.0.0.0", "--port", "3100"]
-                      if role == "api" else ["node_modules/.bin/tsx", "apps/worker/src/index.ts"])
+                      if role == "api" else ["node", "--import=tsx", "apps/worker/src/index.ts"])
         cfg["ExposedPorts"] = {("3100" if role == "api" else "8090") + "/tcp": {}}
         if role == "worker":
             cfg["Healthcheck"] = {"Test": ["CMD", "node", "-e", "fetch('http://127.0.0.1:8090/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"],
