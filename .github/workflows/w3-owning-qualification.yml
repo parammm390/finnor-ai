@@ -41,12 +41,9 @@ jobs:
         timeout-minutes: 5
         with:
           node-version: 22.22.3
-      - name: Acquire the exact root lock population and package cache
+      - name: Install both locked workspaces
+        run: bash scripts/release/ci-install-workspaces.sh
         timeout-minutes: 5
-        run: npm ci --no-audit --no-fund
-      - name: Acquire the exact backend lock population and native packages
-        timeout-minutes: 5
-        run: npm ci --prefix finnor-os --no-audit --no-fund
       - name: Acquire both exact scientific populations for offline reconstruction
         timeout-minutes: 5
         run: |

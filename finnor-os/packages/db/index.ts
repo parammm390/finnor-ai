@@ -79,6 +79,15 @@ function isUnpooledLocal(url: string): boolean {
   return url.includes("localhost") || url.includes("127.0.0.1");
 }
 
+/** Only disposable, direct PostgreSQL connections can rely on a stable
+ * session here. Reuse the plan of a fixed read, never its parameters or rows.
+ * A fresh config per invocation keeps pg's values and deadline call-local. */
+export function disposableReadPlan(client: pg.PoolClient, text: string): string | pg.QueryConfig {
+  if (process.env.NODE_ENV !== "test" || process.env.FINNOR_TEST_MANAGED_EXTENSIONS !== "omit" ||
+      !["127.0.0.1", "localhost", "::1"].includes(client.host)) return text;
+  return { name: "finnor_read_" + createHash("sha256").update(text).digest("base64url"), text };
+}
+
 let pool: pg.Pool | null = null;
 let poolConnectionString: string | null = null;
 

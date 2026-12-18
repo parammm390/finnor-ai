@@ -31,8 +31,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          npm ci --no-audit --no-fund
-          npm ci --prefix finnor-os --no-audit --no-fund
+          bash scripts/release/ci-install-workspaces.sh
       - name: Verify W4 compiler, checker and projection
         working-directory: finnor-os
         env:

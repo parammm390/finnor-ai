@@ -394,11 +394,12 @@
         ".github/workflows/w3-owning-qualification.yml",
         ".github/workflows/project-z0-native.yml",
         ".github/workflows/w2-atomic-settlement-verification.yml",
-        ".github/workflows/ci-completion.yml"
+        "scripts/release/ci-install-workspaces.sh",
+        "scripts/release/ci-image-space.sh"
       ],
       "classification": "READ_ONLY",
       "state": "ACTIVE",
-      "reason": "Verification uses disposable fixtures and retained receipts. CI completion may write a source-bound PR comment only; it grants no production, product-authority, or business-effect mutation."
+      "reason": "Verification uses disposable fixtures and retained receipts. Workspace installation and hosted runner disk preparation grant no production or business-effect authority."
     },
     {
       "id": "phase-w-controlled-ci-and-release-selection",
@@ -470,7 +471,6 @@
         "finnor-os/scripts/release/check-secret-refresh.mts",
         "finnor-os/scripts/release/check-signed-review.mts",
         "finnor-os/scripts/release/check-work-wake-upgrade.mts",
-        "finnor-os/scripts/release/first-diagnostics.mjs",
         "scripts/release/generate-release-inputs.mjs"
       ],
       "classification": "READ_ONLY",
@@ -478,14 +478,11 @@
       "reason": "Generates and checks repository build inputs and intended release metadata; no external target, deployment, production database or independent production mutation entry point."
     },
     {
-      "id": "ci-completion-protocol-verification",
-      "path": "scripts/release/ci-completion.e2e.test.mjs",
+      "id": "ci-verdict-transport-verification",
+      "path": "scripts/release/pr-verdict-transport.e2e.test.mjs",
       "classification": "READ_ONLY",
-      "state": "ACTIVE",
-      "reason": "Exercises the actual completion reporting program against a disposable local HTTP protocol fixture; no hosted writes.",
-      "supportingPaths": [
-        "scripts/release/pr-verdict-transport.e2e.test.mjs"
-      ]
+      "state": "TEST_ONLY",
+      "reason": "Checks SHA-bound changed-file transport across a local process boundary."
     },
     {
       "id": "synthetic-canary-http-verification",

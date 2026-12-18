@@ -8,6 +8,7 @@ import {
   oauthConnectionRequests,
   withTenant,
   withTenantTransaction,
+  disposableReadPlan,
 } from "@finnor/db";
 import { and, eq, sql } from "drizzle-orm";
 import type { PoolClient } from "pg";
@@ -405,7 +406,7 @@ export async function connectedEvidenceAvailable(input: {
   versionIds?: string[];
 }, client?: PoolClient): Promise<boolean> {
   const read = async (c: PoolClient) => (await c.query<{ available: boolean }>(
-    `WITH versions AS (
+    disposableReadPlan(c, `WITH versions AS (
        SELECT id, source_id FROM finnor_os.evidence_source_versions
         WHERE id=ANY($5::uuid[]) AND (tenant_id=$1 OR (tenant_id IS NULL AND scope='public'))
      ), relevant AS (
@@ -427,7 +428,7 @@ export async function connectedEvidenceAvailable(input: {
             OR (s.effective_permissions @> s.required_permissions) IS DISTINCT FROM true))
           OR (i.auth_profile_id IS NOT NULL AND (p.status IS DISTINCT FROM 'active'
             OR (p.connection_status=ANY($6::text[])) IS DISTINCT FROM true))
-     ) AS available`,
+     ) AS available`),
     [input.tenantId, input.root.entityType, input.root.entityId, input.sourceIds,
       [...new Set(input.versionIds ?? [])], [...CONNECTION_OK]],
   )).rows[0]?.available === true;

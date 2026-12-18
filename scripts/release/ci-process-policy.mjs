@@ -152,6 +152,20 @@ function verifyWorkflowSet(workflows, workflowJob, productionConcurrencyGroup) {
   require(certificates.split("\n").map(line => line.trim()).join("\n").includes(installBoth),
     "readiness must install and await both locked workspaces before checking shared contracts")
   const sourceWorkflow = workflows["source-checks.yml"] ?? ""
+  const earlyAssets = workflowJob(sourceWorkflow, "pr-native-assets")
+  require(earlyAssets.includes("needs: validate") && earlyAssets.includes("if: ${{ github.event_name == 'pull_request' && inputs.backend && inputs.prepare_pr_assets }}")
+    && earlyAssets.includes("ref: ${{ github.event.pull_request.head.sha || github.sha }}")
+    && earlyAssets.includes('ci-native.py prepare --repository "$GITHUB_WORKSPACE" --expected-sha "$SOURCE_SHA"')
+    && earlyAssets.includes("if-no-files-found: error") && earlyAssets.includes("persist-credentials: false")
+    && sourceWorkflow.includes("value: ${{ jobs.pr-native-assets.outputs.artifact_name }}"),
+    "Early native preparation requires validated PR source and strict artifact output")
+  require(workflowJob(pr, "source").includes("prepare_pr_assets: true")
+    && workflowJob(pr, "backend").includes("pr_native_artifact: ${{ needs.source.outputs.pr_native_artifact }}")
+    && projectZAssets.split("if: ${{ inputs.pr_native_artifact == '' }}").length === 4
+    && projectZAssets.includes('test "$GITHUB_EVENT_NAME" = pull_request')
+    && projectZAssets.includes('"${BASH_REMATCH[1]}" == "$GITHUB_RUN_ID"')
+    && projectZAssets.includes('"${BASH_REMATCH[2]}" -le "$GITHUB_RUN_ATTEMPT"'),
+    "PR native reuse must be scoped to the producer run with an independent release build")
   for (const name of ["source", "governance"]) {
     require(/needs: validate\b/.test(workflowJob(sourceWorkflow, name)), `${name}: workflow validation must precede parallel source/governance work`)
   }
@@ -159,8 +173,13 @@ function verifyWorkflowSet(workflows, workflowJob, productionConcurrencyGroup) {
   const source = workflowJob(sourceWorkflow, "source")
   require(source.includes('import { sourceCheckFailures } from "./scripts/release/ci-process-policy.mjs"') && source.includes("const failures = sourceCheckFailures(") && source.includes("id: aggregate") && source.includes("if: ${{ always() }}"), "independent source diagnostics must end in a fail-closed aggregate")
   require(source.includes("if ! npm run release:generated:check; then")
-    && source.includes("node --import=tsx scripts/y1/build-constructor.mts --check || status=1"),
+    && source.includes("node --import=tsx scripts/y1/build-constructor.mts --check || report_failure constructor"),
     "source gate must require the full generated chain and the economic constructor check before image work")
+  require(["scripts/r1/run-owners.mts runtime-migrations", "scripts/r4/run-integrated.mts --migration-only",
+    "check-signed-review.mts", "check-secret-refresh.mts", "check-work-wake-upgrade.mts", "run_migrations &",
+    'wait "$signed_read" || report_failure check-signed-review.mts', "npm run typecheck || report_failure typecheck"].every(step => source.includes(step))
+    && source.split('wait "$migrations" || status=1').length === 3,
+    "Every backend migration and full typecheck must complete before image work")
   require(source.includes('npm run lint > "$lint_log" 2>&1')
     && source.includes('wait "$lint_pid" || lint_status=$?')
     && source.includes("LINT_EXIT_CODE: ${{ steps.inventory.outputs.lint_exit_code }}")
@@ -337,7 +356,7 @@ function verifyWorkflowSet(workflows, workflowJob, productionConcurrencyGroup) {
 
   // Display names explain purpose; stable protection and receipt identities remain.
   const stableNames = new Set(["required-pr-verdict", "w2-pair-verdict",
-    "notify-ci-completion", "post-merge-certification",
+    "post-merge-certification",
     "original-owner (${{ matrix.mode }})"])
   for (const [file, text] of Object.entries(workflows)) {
     const title = text.match(/^name:\s*(.+)$/m)?.[1] ?? ""
@@ -382,15 +401,88 @@ function verifyWorkflowSet(workflows, workflowJob, productionConcurrencyGroup) {
     require(terminal.includes(required) && terminal.includes("if: ${{ always() }}")
       && terminal.includes('Object.values(results).every(result => result === "success")'),
       file + ": all original owner and adverse checks require a fail-closed terminal result")
-    const report = workflowJob(text, "completion-receipt")
-    require(report.includes("needs: verdict")
-      && report.includes("uses: ./.github/workflows/ci-completion.yml")
-      && report.includes('gate: "' + label + '"')
-      && report.includes("result: ${{ needs.verdict.result }}"),
-      file + ": completed results must use the existing source-bound receipt")
-    require((workflows["ci-completion.yml"] ?? "").includes('"' + label + '"'),
-      file + ": reporter must accept the declared result identity")
+    require(terminal.includes(label), file + ": retain the original result identity")
   }
+
+  for (const [file, text] of Object.entries(workflows)) {
+    require(!/ci-completion\.yml|^ +pr_number: 187$|^ +completion-receipt:$/m.test(text),
+      file + ": retired PR 187 reporting must not return")
+  }
+  require(armBuilder.includes("cache-from: type=gha,scope=finnor-worker-ARM64")
+    && armBuilder.includes("cache-to: ${{ inputs.publish && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=finnor-worker-ARM64' || '' }}"),
+    "ARM64 cache export requires main publication")
+  for (const build of [imageCheck, armBuilder]) {
+    const setup = build.split(/^      - /m).find(step => step.includes("uses: docker/setup-buildx-action@"))
+    require(setup?.includes("keep-state: ${{ github.event_name == 'pull_request' && runner.environment == 'github-hosted' }}")
+      && !setup.includes("cleanup:"), "BuildKit state may only remain on disposable PR runners with builder cleanup")
+  }
+  const z0 = workflowJob(workflows["project-z0-native.yml"] ?? "", "original-owner")
+  require(z0.split("\n").some(line => line.includes("name: native-lifecycle-") && line.includes("format('-{0}', matrix.mode)")),
+    "Z0 lifecycle artifacts must distinguish recovery modes")
+
+  for (const [file, prefix, verdict] of [
+    ["phase-w-verification.yml", "w1-", "native-controlled-dev"],
+    ["w1-owning-verification.yml", "", "verdict"],
+  ]) {
+    const text = workflows[file] ?? ""
+    const positive = workflowJob(text, prefix + "native-positive")
+    const controls = workflowJob(text, prefix + "owning-regressions")
+    const terminal = workflowJob(text, verdict)
+    const episode = "uses: ./.github/workflows/w1-owning-episode.yml"
+    require(positive.includes(episode) && positive.split("\n").includes("      mode: native")
+      && controls.includes(episode) && controls.includes("mode: ${{ matrix.mode }}")
+      && controls.includes("mode: [abc, internal-read-standing, internal-pressure, internal-revocation, internal-sequential, internal-drift]")
+      && controls.includes("fail-fast: false") && !/^    (?:if|continue-on-error|needs):/m.test(positive + controls)
+      && terminal.includes("needs." + prefix + "native-positive.result")
+      && terminal.includes("needs." + prefix + "owning-regressions.result"),
+      file + ": require independent W1 native and all six adverse modes before qualification")
+  }
+
+  const w3Compile = w3Episode.split(/^      - /m).find(step => step.includes("typescript/bin/tsc"))
+  require(w3Compile?.includes("if: ${{ inputs.episode == 'fast' }}") && !w3Compile.includes("continue-on-error:"),
+    "W3 fast journey must own complete compilation")
+  const w3Call = "uses: ./.github/workflows/w3-owning-episode.yml"
+  for (const [file, text] of Object.entries(workflows)) {
+    const pair = file === "phase-w-verification.yml" ? ["w3-fast-owner", "w3-native-and-publication"]
+      : file === "w3-owning-verification.yml" ? ["fast-owner", "full-positive-and-publication"] : null
+    require(text.split(w3Call).length - 1 === (pair ? 2 : 0), file + ": unpaired W3 episode")
+    if (!pair) continue
+    const fast = workflowJob(text, pair[0]), full = workflowJob(text, pair[1])
+    require(fast.includes(w3Call) && fast.includes("episode: fast") && full.includes(w3Call)
+      && full.split("\n").includes("    needs: " + pair[0]) && full.includes("episode: [native, publication]")
+      && full.includes("episode: ${{ matrix.episode }}") && full.includes("fail-fast: false")
+      && !/^    (?:if|continue-on-error):/m.test(fast + full),
+      file + ": W3 native and publication require successful fast compilation")
+  }
+
+  const episode = "uses: ./.github/workflows/w2-compensation-episode.yml"
+  const pairs = new Map([
+    ["phase-w-verification.yml", ["w2-compensation-positive", "w2-compensation-controls"]],
+    ["w2-atomic-settlement-verification.yml", ["exact", "controls"]],
+    ["w123-native-verification.yml", ["workforce-compensation-positive", "workforce-compensation"]],
+  ])
+  for (const [file, text] of Object.entries(workflows)) {
+    const calls = text.split(episode).length - 1
+    require(calls === (pairs.has(file) ? 2 : 0), file + ": unpaired W2 comparison")
+  }
+  for (const [file, [first, rest]] of pairs) {
+    const text = workflows[file] ?? ""
+    const exact = workflowJob(text, first), controls = workflowJob(text, rest)
+    require(exact.includes(episode) && exact.includes("episode: after-exact")
+      && controls.includes(episode) && controls.includes("episode: ${{ matrix.episode }}")
+      && controls.split("\n").includes("    needs: " + first) && controls.includes("fail-fast: false")
+      && !/^    (?:if|continue-on-error):/m.test(controls) && !/^    continue-on-error:/m.test(exact)
+      && ["before-exact", "after-wrong-amount", "after-wrong-payee", "after-wrong-receipt"].every(name => controls.includes(name)),
+      file + ": W2 controls require the same run's successful exact comparison")
+  }
+  const w2 = workflowJob(workflows["w2-compensation-episode.yml"] ?? "", "run")
+  const steps = w2.split(/^      - /m)
+  for (const command of ["tsconfig.native.json", "verify-reader-policy-plans.mts", "verify-workforce-completion.mjs"]) {
+    require(steps.some(step => step.includes(command) && step.includes("if: ${{ inputs.episode == 'after-exact' }}")
+      && !step.includes("continue-on-error:")), "W2 positive run must require " + command)
+  }
+  require(steps.some(step => step.includes("run-compensation-pair.py --episode") && !/^        (?:if|continue-on-error):/m.test(step)),
+    "W2 must execute the original comparison in every episode")
 
   return { workflows: Object.keys(workflows).sort(), failures }
 }

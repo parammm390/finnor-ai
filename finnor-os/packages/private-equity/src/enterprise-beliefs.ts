@@ -4,7 +4,7 @@ import type { AuthorityRequest } from "@finnor/shared-types";
 import pg, { type PoolClient } from "pg";
 import { channel } from "node:diagnostics_channel";
 import { LedgerFault } from "../../governed-execution/src/protocol";
-import { withTenantTransaction } from "@finnor/db";
+import { disposableReadPlan, withTenantTransaction } from "@finnor/db";
 import { connectedEvidenceAvailable } from "../../security/src/connections";
 import {
   beliefOwnerRef,
@@ -76,12 +76,12 @@ export async function authorizeBeliefResources(ctx: PeMutationContext, resources
  * This is conservative S1 query eligibility, not a replacement authorizer. */
 export async function authorizeBeliefCandidateCut(ctx: PeMutationContext, client?: PoolClient): Promise<void> {
   const read = (c: PoolClient) => c.query<{ restricted: boolean }>(
-    `SELECT EXISTS (SELECT 1 FROM finnor_os.employee_role_assignments a
+    disposableReadPlan(c, `SELECT EXISTS (SELECT 1 FROM finnor_os.employee_role_assignments a
        JOIN finnor_os.employee_roles r ON r.tenant_id=a.tenant_id AND r.id=a.role_id AND r.active
        JOIN finnor_os.role_authority_grants g ON g.tenant_id=a.tenant_id AND g.role_id=a.role_id
        WHERE a.tenant_id=$1 AND a.employee_id=$2 AND a.active AND a.effective_from<=clock_timestamp()
          AND (a.expires_at IS NULL OR a.expires_at>clock_timestamp())
-         AND g.effect='deny' AND (g.capability='*' OR g.capability LIKE 'query:%')) AS restricted`,
+         AND g.effect='deny' AND (g.capability='*' OR g.capability LIKE 'query:%')) AS restricted`),
     [ctx.auth.tenantId, ctx.auth.employeeId ?? ctx.auth.userId]);
   const result = client ? await read(client) : await withTenantTransaction(ctx.auth.tenantId, { userId: ctx.auth.userId, readOnly: true }, (_db, c) => read(c));
   if (result.rows[0]?.restricted) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "PE world root was not found in the authenticated tenant");

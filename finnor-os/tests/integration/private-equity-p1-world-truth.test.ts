@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { closePool, configureTenantVertical } from "@finnor/db";
+import { closePool, configureTenantVertical, disposableReadPlan, withTenantClientTransaction } from "@finnor/db";
 import {
   PE_ENTITY_TYPES,
   PeDomainError,
@@ -33,6 +33,8 @@ import {
   type PeMutationContext,
   type PeWorldRootRef,
 } from "@finnor/private-equity";
+import { withDatabaseExecutionDeadline } from "../../packages/db/execution-deadline";
+import { employeeAuthoritySnapshot, employeeAuthoritySnapshotTx } from "@finnor/authority";
 import { migrate } from "../../packages/db/migrate";
 
 const SUPER_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
@@ -211,6 +213,37 @@ describe.skipIf(!databaseAvailable)("P1 canonical PE world and temporal truth", 
     await closePool();
     await admin?.end();
     process.env.DATABASE_URL = SUPER_URL;
+  });
+
+  it("reuses only the SQL plan across fresh bindings, tenant cuts and read-committed updates", async () => {
+    const sql = "SELECT id, display_name FROM finnor_os.users WHERE id=$1";
+    const check = (ctx: PeMutationContext, foreign: string, expected: string) =>
+      withDatabaseExecutionDeadline(performance.now() + 10_000, () =>
+        withTenantClientTransaction(ctx.auth.tenantId, { userId: ctx.auth.userId, readOnly: true }, async client => {
+          const read = (id: string) => client.query(disposableReadPlan(client, sql), [id]);
+          for (let i = 0; i < 7; i++) {
+            expect((await read(ctx.auth.userId)).rows).toEqual([{ id: ctx.auth.userId, display_name: expected }]);
+            expect((await read(foreign)).rows).toEqual([]);
+            expect((await employeeAuthoritySnapshotTx(ctx.auth, client, false)).employeeId).toBe(ctx.auth.userId);
+          }
+          if (process.env.FINNOR_TEST_MANAGED_EXTENSIONS === "omit" && ["127.0.0.1", "localhost", "::1"].includes(client.host)) {
+            const plans = await client.query("SELECT name FROM pg_prepared_statements WHERE statement=$1", [sql]);
+            expect(plans.rows).toEqual([{ name: expect.stringMatching(/^finnor_read_/) }]);
+          }
+          if (ctx === ctxA) {
+            await admin.query("UPDATE finnor_os.users SET display_name=$1 WHERE id=$2", ["Updated owner", ownerA]);
+            expect((await read(ownerA)).rows[0]?.display_name).toBe("Updated owner");
+          }
+        }));
+    try {
+      await check(ctxA, ownerB, "P1 Owner A");
+      await check(ctxB, ownerA, "P1 Owner B");
+      expect((await employeeAuthoritySnapshot(ctxA.auth)).employeeId).toBe(ownerA);
+      await admin.query("UPDATE finnor_os.users SET status='suspended' WHERE id=$1", [ownerA]);
+      await expect(employeeAuthoritySnapshot(ctxA.auth)).rejects.toThrow("Employee identity is not active");
+    } finally {
+      await admin.query("UPDATE finnor_os.users SET display_name=$1, status='active' WHERE id=$2", ["P1 Owner A", ownerA]);
+    }
   });
 
   it("registers exactly the six P1 owners while retaining all existing PE owners", async () => {

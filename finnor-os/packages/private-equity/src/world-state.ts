@@ -1,3 +1,4 @@
+import { disposableReadPlan } from "@finnor/db";
 import {
   buildPrivateEquityWorldEpistemicSnapshot,
   type PrivateEquityAssertion,
@@ -358,7 +359,7 @@ async function loadProviderWorldContext(
   evidenceSourceIds: string[],
 ): Promise<ProviderWorldContext> {
   const observations = evidenceVersionIds.length ? await client.query<ProviderEvidenceRow>(
-    `SELECT id::text observation_id,integration_id::text,source_scope_id::text,provider,resource_kind,
+    disposableReadPlan(client, `SELECT id::text observation_id,integration_id::text,source_scope_id::text,provider,resource_kind,
             external_object_type,external_id,source_version,source_sequence::text,observed_at,retrieved_at,
             received_at,ingestion_mode,trace_id,evidence_source_id::text,evidence_version_id::text,
             materialization_status,mapping_status,conflict_state,provider_deleted,
@@ -366,7 +367,7 @@ async function loadProviderWorldContext(
        FROM finnor_os.external_ref_observations
       WHERE tenant_id=$1 AND evidence_version_id=ANY($2::uuid[])
         AND retrieved_at<=$3 AND received_at<=$3 AND ${commitCutPredicate("$3")}
-      ORDER BY retrieved_at,id LIMIT $4`,
+      ORDER BY retrieved_at,id LIMIT $4`),
     [tenantId, evidenceVersionIds, clock, MAX_WORLD_ROWS + 1],
   ) : { rows: [] as ProviderEvidenceRow[] };
   const observedEvidence = observations.rows.slice(0, MAX_WORLD_ROWS).map((row) => ({
@@ -397,7 +398,7 @@ async function loadProviderWorldContext(
   }));
 
   const coverage = rootRefs.length ? await client.query<ProviderCoverageRow>(
-    `WITH roots AS (
+    disposableReadPlan(client, `WITH roots AS (
        SELECT entity_type,entity_id
          FROM jsonb_to_recordset($3::jsonb) AS root(entity_type text,entity_id text)
      ), linked_scopes AS (
@@ -444,7 +445,7 @@ async function loadProviderWorldContext(
                                              CASE WHEN s.updated_at<=$2 AND ${commitCutPredicate("$2", "s")} THEN s.root_binding_id::text END)
           )
         )
-      ORDER BY s.id LIMIT $5`,
+      ORDER BY s.id LIMIT $5`),
     [
       tenantId,
       clock,
@@ -604,7 +605,7 @@ async function latestTenantHistory(
   // Use one transaction cut and one PostgreSQL rendering for the bound,
   // stored hash verification, and exact evidence sent to the application.
   const result = await client.query<ExactCandidate>(
-    `WITH permitted_cut AS MATERIALIZED (
+    disposableReadPlan(client, `WITH permitted_cut AS MATERIALIZED (
        SELECT entity_type,entity_id,entity_version,snapshot,snapshot::text AS snapshot_json,snapshot_hash,recorded_at,origin,
           CASE WHEN current_setting('track_commit_timestamp')='on' THEN pg_xact_commit_timestamp(xmin) END AS committed_at
        FROM finnor_os.canonical_entity_versions
@@ -621,7 +622,7 @@ async function latestTenantHistory(
        snapshot_hash=encode(public.digest(convert_to(snapshot_json,'UTF8'),'sha256'),'hex') AS hash_valid,
        (SELECT jsonb_object_agg(key,value::text) FROM jsonb_each(snapshot) WHERE jsonb_typeof(value)='number' AND key NOT IN ('version','revision','entity_version')) AS decimal_fields
      FROM budget LEFT JOIN permitted_cut ON candidate_bytes<=$5::bigint
-     ORDER BY permitted_cut.entity_type,permitted_cut.entity_id,permitted_cut.recorded_at DESC,permitted_cut.entity_version DESC`,
+     ORDER BY permitted_cut.entity_type,permitted_cut.entity_id,permitted_cut.recorded_at DESC,permitted_cut.entity_version DESC`),
     [tenantId, knowledgeAt, types, MAX_WORLD_CANDIDATES + 1, MAX_PERMITTED_SNAPSHOT_BYTES],
   );
   if (BigInt(result.rows[0]?.candidate_bytes ?? "0") > BigInt(MAX_PERMITTED_SNAPSHOT_BYTES)) {
@@ -1104,11 +1105,11 @@ async function reconstructPrivateEquityWorldState(
     const evidenceSourceIds = collectUuid(evidenceBindings, "evidenceSourceId");
     if (evidenceSourceIds.length) {
       const payload = await client.query<{ bytes: string }>(
-        `SELECT coalesce(sum(octet_length(snapshot::text)),0)::text AS bytes FROM (
+        disposableReadPlan(client, `SELECT coalesce(sum(octet_length(snapshot::text)),0)::text AS bytes FROM (
           SELECT v.snapshot FROM finnor_os.evidence_source_versions v
           WHERE v.tenant_id=$1 AND v.source_id=ANY($2::uuid[]) AND v.as_of<=$3 AND v.retrieved_at<=$4 AND v.created_at<=$4 AND ${commitCutPredicate("$4", "v")}
           ORDER BY v.source_id,v.version_number DESC,v.id DESC LIMIT $5
-        ) permitted_evidence`, [ctx.auth.tenantId, evidenceSourceIds, validCut, knowledgeCut, MAX_WORLD_ROWS + 1]);
+        ) permitted_evidence`), [ctx.auth.tenantId, evidenceSourceIds, validCut, knowledgeCut, MAX_WORLD_ROWS + 1]);
       if (BigInt(payload.rows[0]?.bytes ?? "0") > BigInt(MAX_PERMITTED_SNAPSHOT_BYTES)) {
         const world = emptyWorld(root, validAt, stateAt, { status: "partial", baselineAt: fullBaselineAt, unavailableEntityTypes: [], reasons: ["PERMITTED_EVIDENCE_BYTE_BUDGET_EXCEEDED"] });
         if (buildBelief) world.beliefView = worldBeliefView(ctx, world, [], authorization);
@@ -1116,7 +1117,7 @@ async function reconstructPrivateEquityWorldState(
       }
     }
     const evidenceVersionsRaw = evidenceSourceIds.length ? await client.query<PrivateEquityAssertionSourceRow & SqlRow>(
-      `SELECT s.id::text source_id,v.id::text version_id,s.source_type,v.as_of,v.retrieved_at,v.snapshot,
+      disposableReadPlan(client, `SELECT s.id::text source_id,v.id::text version_id,s.source_type,v.as_of,v.retrieved_at,v.snapshot,
               v.version_number,v.content_hash,v.created_at,v.snapshot::text AS exact_snapshot_json,
               (SELECT coalesce(jsonb_agg(jsonb_build_object('propositionId',assertion->>'propositionId','valueJson',(assertion->'value')::text)),'[]'::jsonb)
                 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v.snapshot->'claims')='array' THEN v.snapshot->'claims' ELSE '[]'::jsonb END) AS claims(assertion)
@@ -1127,7 +1128,7 @@ async function reconstructPrivateEquityWorldState(
          JOIN finnor_os.evidence_source_versions v ON v.tenant_id=s.tenant_id AND v.source_id=s.id
         WHERE s.tenant_id=$1 AND s.id=ANY($2::uuid[])
           AND v.as_of<=$3 AND v.retrieved_at<=$4 AND v.created_at<=$4 AND ${commitCutPredicate("$4", "v")}
-        ORDER BY s.id,v.version_number DESC,v.id DESC LIMIT $5`,
+        ORDER BY s.id,v.version_number DESC,v.id DESC LIMIT $5`),
       [ctx.auth.tenantId, evidenceSourceIds, validCut, knowledgeCut, MAX_WORLD_ROWS + 1],
     ) : { rows: [] as Array<PrivateEquityAssertionSourceRow & SqlRow> };
     if (evidenceVersionsRaw.rows.length > MAX_WORLD_ROWS) reasons.push(`Evidence exceeded the ${MAX_WORLD_ROWS}-row deterministic bound`);
@@ -1179,14 +1180,14 @@ async function reconstructPrivateEquityWorldState(
       eligibleEvidenceRows.map((row) => row.source_id),
     );
     const revokedProvider = await client.query<{ revoked: boolean }>(
-      `SELECT EXISTS (
+      disposableReadPlan(client, `SELECT EXISTS (
         SELECT 1 FROM finnor_os.integration_source_scopes s
         WHERE s.tenant_id=$1 AND (NOT s.enabled OR NOT s.effective_permissions @> s.required_permissions)
           AND ((s.root_binding_type=$2 AND s.root_binding_id=$3::uuid) OR EXISTS (
             SELECT 1 FROM finnor_os.external_ref_observations o WHERE o.tenant_id=s.tenant_id
               AND o.source_scope_id=s.id AND o.evidence_source_id=ANY($4::uuid[])
           ))
-      ) AS revoked`, [ctx.auth.tenantId, root.entityType, root.entityId, evidenceSourceIds]);
+      ) AS revoked`), [ctx.auth.tenantId, root.entityType, root.entityId, evidenceSourceIds]);
     if (revokedProvider.rows[0]?.revoked) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "PE world root was not found in the authenticated tenant");
 
     // Pinned S1 source witnesses must not depend on unversioned Task projections.
@@ -1297,7 +1298,7 @@ async function reconstructPrivateEquityWorldState(
     });
 
     const conflictsRaw = entityRefs.length ? await client.query<SqlRow>(
-      `SELECT id::text,integration_id::text,source_link_id::text,provider,external_object_type,external_id,
+      disposableReadPlan(client, `SELECT id::text,integration_id::text,source_link_id::text,provider,external_object_type,external_id,
               canonical_entity_type,canonical_entity_id::text,source_version,source_sequence::text,
               observed_at,received_at,observed_hash,materialization_status,mapping_status,conflict_state,
               provider_deleted,reason
@@ -1307,7 +1308,7 @@ async function reconstructPrivateEquityWorldState(
            WHERE scoped.entity_type=canonical_entity_type AND scoped.entity_id=canonical_entity_id
         )
           AND materialization_status IN ('conflict','ambiguous','unresolved','out_of_order')
-        ORDER BY received_at,id LIMIT $4`,
+        ORDER BY received_at,id LIMIT $4`),
       [ctx.auth.tenantId, encodedEntityRefs, clock, MAX_WORLD_ROWS + 1],
     ) : { rows: [] as SqlRow[] };
 

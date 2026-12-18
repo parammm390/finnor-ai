@@ -23,8 +23,8 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             finnor-os/package-lock.json
-      - run: npm ci --no-audit --no-fund
-      - run: npm ci --prefix finnor-os --no-audit --no-fund
+      - name: Install both locked workspaces
+        run: bash scripts/release/ci-install-workspaces.sh
       - name: Prepare both exact scientific populations
         run: |
           set -euo pipefail
@@ -37,7 +37,10 @@ jobs:
           "$RUNNER_TEMP/w3-uv" venv --python 3.12.13 "$RUNNER_TEMP/w3-s5"
           "$RUNNER_TEMP/w3-uv" pip sync --only-binary :all: --python "$RUNNER_TEMP/w3-s3/bin/python" finnor-os/scripts/postz/w3/requirements-s3.lock
           "$RUNNER_TEMP/w3-uv" pip sync --only-binary :all: --python "$RUNNER_TEMP/w3-s5/bin/python" finnor-os/packages/epistemic-runtime/src/requirements-s5.txt
+      # Both callers gate the remaining episodes on this exact source check.
+      # The installed and combined lanes still compile their own complete graphs.
       - name: Check the complete W3 owner and driver types
+        if: ${{ inputs.episode == 'fast' }}
         run: node --max-old-space-size=3072 finnor-os/node_modules/typescript/bin/tsc -p finnor-os/scripts/postz/w3/tsconfig.json
       - name: Exercise the actual original owner journey
         working-directory: finnor-os

@@ -92,13 +92,12 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
-          cache: npm
-          cache-dependency-path: finnor-os/package-lock.json
-      - run: npm ci
+          package-manager-cache: false
+      # This comparator uses only node:fs and erasable types on the pinned Node.
       - name: Compare normalized Dealer Zero receipts
         env:
           # Repository secrets take precedence. Repository variables are permitted
           # only for Dealer Zero's synthetic receipt fixtures, never customer data.
           DEALER_ZERO_REPLAY_BASELINE: ${{ secrets.DEALER_ZERO_REPLAY_BASELINE || vars.DEALER_ZERO_REPLAY_BASELINE }}
           DEALER_ZERO_REPLAY_CANDIDATE: ${{ secrets.DEALER_ZERO_REPLAY_CANDIDATE || vars.DEALER_ZERO_REPLAY_CANDIDATE }}
-        run: npx tsx scripts/replay-dealer-zero.ts
+        run: node --experimental-strip-types scripts/replay-dealer-zero.ts

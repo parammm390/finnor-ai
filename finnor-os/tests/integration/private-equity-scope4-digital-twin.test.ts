@@ -6,6 +6,7 @@ import { closePool, configureTenantVertical } from "@finnor/db";
 import {
   PE_ENTITY_TYPES,
   closedWorldClaimPermitted,
+  createBenchmark,
   createDeal,
   createDebtFacility,
   createFund,
@@ -25,6 +26,7 @@ import {
   recordOwnershipInterest,
   recordExit,
   resolveIdentityAsKnown,
+  restateBenchmarkObservation,
   restateMetricObservation,
   reviseFactCoverage,
   type PeMutationContext,
@@ -362,15 +364,36 @@ describe.skipIf(!databaseAvailable)("Scope 4 institutional PE Digital Twin", () 
     expect(currentWorld.debtFacilityLenders.some((row) => row.lenderPartyId === lenderA)).toBe(true);
 
     const raceObservation = await recordMetricObservation(ctxA, {
-      metricSeriesId: seriesId, periodStart: new Date("2024-01-01T00:00:00.000Z"), periodEnd: new Date("2024-12-31T23:59:59.000Z"),
+      metricSeriesId: seriesId, periodStart: new Date("2024-01-01T00:00:00.123Z"), periodEnd: new Date("2024-12-31T23:59:59.987Z"),
       value: { type: "number", value: "90000000" }, evidence,
     });
+    // The correction must keep both endpoints exactly, including subsecond precision.
     const metricRace = await Promise.allSettled(["91000000", "92000000"].map((value) => restateMetricObservation(ctxA, {
       priorObservationId: String(raceObservation.row.id), expectedVersion: 1,
       replacement: { value: { type: "number", value }, evidence },
     })));
     expect(metricRace.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     expect(metricRace.filter((result) => result.status === "rejected")).toHaveLength(1);
+
+    // PostgreSQL also accepts observations finer than a JavaScript Date.
+    const benchmark = await createBenchmark(ctxA, {
+      benchmarkKey: "annual-peer-sales", name: "Annual peer sales", metricKey: "revenue", unit: "currency", currencyCode: "USD",
+    });
+    const priorId = randomUUID();
+    await admin.query(
+      `INSERT INTO finnor_os.pe_benchmark_observations
+        (id,tenant_id,benchmark_id,period_start,period_end,value,evidence_source_id,evidence_version_id,source_system,created_by)
+       VALUES ($1,$2,$3,'2024-01-01 00:00:00.123456+00','2024-12-31 23:59:59.987654+00',10,$4,$5,'integration:scope4',$6)`,
+      [priorId, tenantA, benchmark.row.id, evidenceSource, evidenceVersion, actorA],
+    );
+    const correction = await restateBenchmarkObservation(ctxA, { priorObservationId: priorId, expectedVersion: 1, value: "12", evidence });
+    const periods = await admin.query(
+      `SELECT a.period_start=b.period_start AND a.period_end=b.period_end AS identical
+         FROM finnor_os.pe_benchmark_observations a JOIN finnor_os.pe_benchmark_observations b
+           ON b.supersedes_observation_id=a.id WHERE a.id=$1 AND b.id=$2`,
+      [priorId, correction.row.id],
+    );
+    expect(periods.rows).toEqual([{ identical: true }]);
 
     await recordIdentityResolution(ctxA, {
       decisionId: "scope4-correction-1", sourceLinkId: sourceLink, expectedObservedHash: "b".repeat(64), kind: "correction",
