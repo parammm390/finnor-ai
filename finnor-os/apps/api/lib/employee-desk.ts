@@ -1,3 +1,4 @@
+import { readSupplierExceptions } from "./desk-supplier-exceptions";
 import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import { canExerciseAuthorityBatchTx } from "@finnor/authority";
@@ -209,7 +210,7 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string, sele
   const employeeId = requestEmployee(ctx);
   const visibility = and(eq(works.tenantId, tenantId), employeeVisibleWork(employeeId),
     workId ? eq(works.id, workId) : or(eq(works.currentOwnerId, employeeId), eq(works.assignedTo, employeeId)));
-  const { rows, eventRows, evidenceRows, approvals, investigationId, exhibit, drafts } = await withTenantTransaction(
+  const { rows, eventRows, evidenceRows, approvals, exceptions, investigationId, exhibit, drafts } = await withTenantTransaction(
     tenantId, { userId: employeeId, readOnly: true, isolation: "repeatable read" }, async (db, client) => {
       const rows = await db.select({
         id: works.id, instruction: works.initialInstruction, status: works.status, updatedAt: works.updatedAt,
@@ -223,7 +224,7 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string, sele
         )` : sql<boolean>`false`,
         evidenceIndexInstalled: sql<boolean>`to_regclass('finnor_os.work_event_evidence_upgrade') IS NOT NULL`,
       }).from(works).where(visibility).orderBy(desc(works.updatedAt), desc(works.id)).limit(workId ? 1 : 20);
-      if (!rows.length) return { rows, eventRows: [], evidenceRows: [], approvals: [], investigationId: null, exhibit: null, drafts: [] };
+      if (!rows.length) return { rows, eventRows: [], evidenceRows: [], approvals: [], exceptions: undefined, investigationId: null, exhibit: null, drafts: [] };
       const selectedWorks = inArray(works.id, rows.map(row => row.id));
 
       const recentEvents = db.select({
@@ -307,6 +308,8 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string, sele
       const approvals = pending.map(({ workId, approval, bound }, index) => ({
         workId, approval: { ...approval, actorCanReview: bound && eligible[index] === true },
       }));
+      const exceptions = !workId && ctx.role === "owner"
+        ? await readSupplierExceptions(db, tenantId, employeeId, { ids: workIds }) : undefined;
       const threads = employeeConversationThreads;
       const messages = employeeConversationMessages;
       const [investigation] = workId && ctx.role === "owner" ? await db.select({ id: threads.id }).from(threads)
@@ -330,7 +333,7 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string, sele
           AND d.created_by=$3 AND split_part(h.head_key, ':', 1)=$3
         GROUP BY d.id,v.id,v.version_ordinal ORDER BY max(h.updated_at) DESC,v.id DESC LIMIT 10
       `, [tenantId, workId, employeeId]).then(result => result.rows) : [];
-      return { rows, eventRows, evidenceRows, approvals, investigationId: investigation?.id ?? null, exhibit, drafts };
+      return { rows, eventRows, evidenceRows, approvals, exceptions, investigationId: investigation?.id ?? null, exhibit, drafts };
     });
   const readableDrafts: typeof drafts = [];
   if (drafts.length) {
@@ -349,6 +352,7 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string, sele
   return rows.map(({ id, instruction, status, updatedAt, hasDecision }) => {
     const evidence = evidenceRows.filter(item => item.workId === id);
     return {
+      ...(exceptions?.has(id) ? { supplierExceptions: exceptions.get(id) } : {}),
       ...(hasDecision ? { hasDecision: true } : {}),
       id, instruction, status, updatedAt, href: `/centropy/desk/work?workId=${id}`,
       events: eventRows.filter(item => item.workId === id).map(item => item.event),

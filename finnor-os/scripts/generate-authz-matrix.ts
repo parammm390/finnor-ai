@@ -32,6 +32,10 @@ function guard(source: string, path: string): string {
   if (path.includes("/admin/")) return "ADMIN_SECRET";
   if (/\brequireCapability(?:Actor|Owner)\s*\(/.test(source)) return "JWT + tenant context + owner";
   if (/(?:requireContext|requireIcContext|handleIcPost|handleIcGet)\s*\(/.test(source)) {
+    // The default Desk stays open to assigned participants. Its optional
+    // supplier queue has a narrower role requirement on the same GET route.
+    if (path.replaceAll("\\", "/").endsWith("/api/me/desk/route.ts") && source.includes("readSupplierQueue(") && source.includes('ctx.role !== "owner"'))
+      return "JWT + tenant context + current assignments. Supplier queue also requires owner";
     if (/ctx\.role\s*!==\s*["']owner["']|role\s*!==\s*["']owner["']|requireOwner\s*\(|requireContext\s*\(\s*\w+\s*,\s*\{\s*ownerDenied\s*:/.test(source)) return "JWT + tenant context + owner";
     if (/\/api\/(?:actions|operations|queries)(?:\/|$)/.test(path)) return "JWT + tenant context + employee authority runtime";
     return "JWT + tenant context";

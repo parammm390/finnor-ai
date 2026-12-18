@@ -320,12 +320,13 @@ export async function transitionComputerRun(
   const [row] = await withTenant(tenantId, (db) => db.update(computerRuns).set({
     status,
     ...patch,
-    ...(status === "authorizing" ? { startedAt: new Date() } : {}),
+    ...(status === "authorizing" ? { startedAt: sql`coalesce(${computerRuns.startedAt},now())` } : {}),
     ...(terminal ? { finishedAt: new Date() } : {}),
     ...(!terminal ? { lastHeartbeatAt: new Date() } : {}),
     updatedAt: new Date(),
-  }).where(and(eq(computerRuns.tenantId, tenantId), eq(computerRuns.id, runId))).returning());
-  if (!row) throw new Error("Computer run not found");
+  }).where(and(eq(computerRuns.tenantId, tenantId), eq(computerRuns.id, runId),
+    sql`${computerRuns.status} NOT IN ('succeeded','blocked','failed','timed_out','cancelled')`)).returning());
+  if (!row) throw new Error("Computer run missing or already terminal");
   // successCriteria live in the immutable DomainAction payload. Always reload the
   // complete task envelope after a transition instead of silently dropping them.
   const reloaded = await getComputerRunInternal(tenantId, runId);
@@ -471,13 +472,22 @@ export async function finalizeComputerRun(tenantId: string, runId: string, termi
   const current = await getComputerRunInternal(tenantId, runId);
   if (!current) return;
   if (TERMINAL.includes(current.status as ComputerRunStatus)) { await settleComputerParents(tenantId, runId); return; }
-  const safeResult = terminal.status === "succeeded" ? redactComputerValue(terminal.result) as Record<string, unknown> : null;
+  let safeResult = terminal.status === "succeeded" ? redactComputerValue(terminal.result) as Record<string, unknown> : null;
   if (safeResult) assertNoComputerSecrets(safeResult);
   const finalized = await withTenant(tenantId, async (db) => {
     await lockTenantWorkEventFabricTx(db, tenantId);
     await db.execute(sql`SELECT id FROM ${computerRuns} WHERE ${computerRuns.tenantId}=${tenantId} AND ${computerRuns.id}=${runId} FOR UPDATE`);
     const [locked] = await db.select().from(computerRuns).where(and(eq(computerRuns.tenantId, tenantId), eq(computerRuns.id, runId))).limit(1);
     if (!locked || TERMINAL.includes(locked.status as ComputerRunStatus)) return null;
+    if (terminal.status === "succeeded") {
+      const [expired] = await db.select({ id: computerRuns.id }).from(computerRuns).where(and(
+        eq(computerRuns.tenantId, tenantId), eq(computerRuns.id, runId),
+        sql`coalesce(${computerRuns.deadlineAt},${computerRuns.createdAt}+(coalesce((${computerRuns.limits}->>'timeoutMs')::integer,300000)||' milliseconds')::interval)<=clock_timestamp()`));
+      if (expired) {
+        terminal = { status: "timed_out", code: "wall_clock_timeout", reason: "The original deadline expired before settlement" };
+        safeResult = null;
+      }
+    }
     const unknown = ["dispatching", "unknown"].includes(locked.effectStatus) || terminal.status === "timed_out";
     await db.update(computerRuns).set({
       status: terminal.status,

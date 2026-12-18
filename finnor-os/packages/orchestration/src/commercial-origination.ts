@@ -115,21 +115,30 @@ export function screenFinancing(input: Financing) {
   const additions = supported * denominator < base * cap ? supported * denominator : base * cap;
   const earnings = base * denominator + additions;
   if (repaid > cash || debt < 0n || !earnings || !charges) return null;
+  // Floor the net margin, not its two operands. A fractional surplus
+  // affords no whole unit, while a fractional deficit needs one more.
+  function earningsRoom(requiredNumerator: bigint, requiredDenominator: bigint) {
+    const margin = earnings * requiredDenominator - requiredNumerator * denominator;
+    const units = denominator * requiredDenominator;
+    return margin < 0n ? -ceil(-margin, units) : margin / units;
+  }
   function screen(rule: Financing["lender"]) {
     const leverage = BigInt(rule.leverageBps), coverage = BigInt(rule.coverageBps);
     const maximumDebt = earnings * leverage / (scale * denominator);
     const maximumCharges = earnings * scale / (coverage * denominator);
     const reduction = aboveZero(gross - cash + fees - maximumDebt);
     const priceGap = aboveZero(reduction - aboveZero(available));
-    const required = [ceil(aboveZero(net) * scale, leverage), ceil(charges * coverage, scale)];
+    const leverageRoom = earningsRoom(aboveZero(net) * scale, leverage);
+    const coverageRoom = earningsRoom(charges * coverage, scale);
+    const bindingRoom = leverageRoom < coverageRoom ? leverageRoom : coverageRoom;
     const step = BigInt(t.priceStep);
     return {
       leveragePass: net <= maximumDebt, coveragePass: charges <= maximumCharges,
       debtRoom: String(maximumDebt - net), maximumDebtFundedFees: maximumDebt < net - fees ? null : String(maximumDebt - net + fees),
-      coverageRoom: String(earnings / denominator - ceil(charges * coverage, scale)),
+      coverageRoom: String(coverageRoom),
       maximumCharges: String(maximumCharges), minimumReduction: String(reduction),
       concessionAtFullCapacity: String(priceGap), roundedConcession: String(ceil(priceGap, step) * step),
-      earningsShortfall: String(aboveZero(required.reduce((a,b) => a > b ? a : b) - earnings / denominator)),
+      earningsShortfall: String(aboveZero(-bindingRoom)),
     };
   }
   const lender = screen(t.lender), committee = screen(t.committee);

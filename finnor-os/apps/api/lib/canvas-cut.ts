@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { createHash } from "node:crypto";
 import { bindCanvasChoices, type CanvasChoices } from "./canvas-choices";
 import { channel } from "node:diagnostics_channel";
@@ -48,10 +49,10 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
     } catch (error) { withheld("work", error); }
   }
   signal.throwIfAborted();
-  // A conditional comparison is useful only on a current, selected deal.
+  // Read only for current deal and fund selections. The Work, document and owner must agree.
   // Do the independent owner's work outside the snapshot. Read its exact
   // bindings back in both transactions before including it in Work's digest.
-  const proposed = workId && !past && root?.entityType === "pe_deal" && !unavailable.has("work") && owners.commercialReview
+  const proposed = workId && !past && (root?.entityType === "pe_deal" || root?.entityType === "pe_fund") && !unavailable.has("work") && owners.commercialReview
     ? await owners.commercialReview(auth, workId, signal).catch(() => null) : null;
   signal.throwIfAborted();
   const snapshot = await withTenantTransaction(tenantId,
@@ -226,13 +227,30 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
       }
       if (proposed && work?.read.complete && graph && graph.projection.beliefView && !past) {
         const plan = work.planRevisions.at(-1);
+        const documents = graph.bundle.world.documents.map(doc => ({
+          documentId: string(doc.id) ?? "", versionId: string(doc.currentVersionId), contentHash: string(doc.currentContentHash),
+        }));
+        // A privately uploaded Work document need not be a fund-wide graph node.
+        // Pin that document separately without expanding the graph's visibility.
+        if (root?.entityType === "pe_fund") {
+          const wake = z.object({sourcingDecision:z.object({documentId:z.uuid()})})
+            .safeParse(plan?.planningSnapshot).data?.sourcingDecision;
+          if (wake && !documents.some(doc => doc.documentId === wake.documentId)) {
+            const current = await withReadSavepoint(client, async () => client.query<{
+              documentId:string;versionId:string;contentHash:string;
+            }>(`SELECT d.id AS "documentId",h.version_id AS "versionId",v.byte_sha256 AS "contentHash"
+              FROM finnor_os.documents d JOIN finnor_os.document_version_heads h
+                ON h.tenant_id=d.tenant_id AND h.document_id=d.id AND h.kind='current' AND h.head_key='default'
+              JOIN finnor_os.document_versions v ON v.tenant_id=h.tenant_id AND v.document_id=d.id AND v.id=h.version_id
+              WHERE d.tenant_id=$1 AND d.id=$2 AND d.created_by=$3 AND d.archived_at IS NULL LIMIT 2`,
+              [tenantId,wake.documentId,requestEmployee(auth)])).catch(() => null);
+            if (current?.rows.length === 1) documents.push(current.rows[0]!);
+          }
+        }
         const choices = bindCanvasChoices(proposed, {
           tenantId, employeeId: requestEmployee(auth) ?? "", workId: work.work.id, checkedAt: snapshot.checkedAt,
           authorityRevision: graph.projection.beliefView.rights.revision,
-          plans: work.planRevisions,
-          documents: graph.bundle.world.documents.map(doc => ({
-            documentId: string(doc.id) ?? '', versionId: string(doc.currentVersionId), contentHash: string(doc.currentContentHash),
-          })),
+          plans: work.planRevisions, documents,
         });
         if (choices && plan && plan.plannerAttemptId === choices.plannerAttemptId && plan.workInputId === choices.workInputId
           && plan.objectiveLoopId === choices.objectiveLoopId) {
@@ -259,7 +277,14 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
                 choices.decisionDigest, latestExclusive, documentId, versionId]);
             return row.rowCount === 1;
           }).catch(() => false);
-          if (valid) work = { ...work, canvasChoices: choices };
+          if (valid && root?.entityType === "pe_fund") {
+            const context = z.object({ businessRoot:z.unknown().optional(), selectedEntities:z.array(z.unknown()).optional(),
+              focusedEntity:z.unknown().optional() }).safeParse(work.work.activeContext).data;
+            const selected = context?.businessRoot ?? context?.focusedEntity ??
+              (context?.selectedEntities?.length === 1 ? context.selectedEntities[0] : null);
+            if (z.object({entityType:z.literal("pe_fund"),entityId:z.literal(root.entityId)}).safeParse(selected).success)
+              work = { ...work, canvasChoices: choices };
+          } else if (valid) work = { ...work, canvasChoices: choices };
         }
       }
       return { work, workReview, graph, underwriting, committee };
@@ -280,6 +305,9 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
       work: work ? {
         payloadHash: hash(work), id: work.work.id, eventSequence: snapshot.workHead,
         planRevision: work.planRevisions.at(-1)?.revision ?? null, committeeCaseId: graph ? snapshot.decision?.workCase ?? null : null,
+        ...(work.canvasChoices && root?.entityType === "pe_fund" ? { commercialDocument: {
+          documentId:work.canvasChoices.documentId, versionId:work.canvasChoices.versionId, contentHash:work.canvasChoices.sourceByteSha256,
+        } } : {}),
         ...(workReview?.documents ? { reviewDocuments: workReview.documents } : {}),
       } : null,
       projection: graph ? {

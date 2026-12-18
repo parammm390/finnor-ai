@@ -30,6 +30,8 @@
 .ct-employee-desk .ed-back { margin: -8px 0 18px -9px; color: var(--ct-accent); }
 
 .ed-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 16px; min-height: 50px; padding: 10px 15px; border: 1px solid #62d8ff33; border-radius: 10px; background: var(--ct-panel); }
+.ed-summary .ed-actions { flex-wrap: wrap; max-width: 100%; }
+.ed-summary button[aria-pressed="true"] { color: var(--ct-text); background: var(--ct-raised); border-color: var(--ct-accent); }
 .ed-summary-mark { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--ct-accent); box-shadow: 0 0 12px #62d8ff66; }
 .ed-summary h2 { font-size: 13px; font-weight: 650; }
 .ed-summary p { color: var(--ct-muted); font-size: 13px; }

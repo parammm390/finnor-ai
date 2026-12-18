@@ -51,6 +51,22 @@ describe("Private Equity outcome-pack contracts", () => {
     })).toThrow(/retired/i);
   });
 
+  it("binds the simple check to the named outcome, exact deal and assertion", () => {
+    const bind = (objective:string, dealId = DEAL_ID, expected=true, extra = {}) => bindOutcomePack("general_operator_objective",{
+      objective, mode:"shadow", subjectRefs:[{entityType:"pe_deal",entityId:DEAL_ID}], successCondition:{
+        version:1, mode:"all", source:"explicit",statement:objective,
+        criteria:[{kind:"canonical_query",request:{intent:"closing_readiness",dealId,...extra},assertion:{path:["eligible"],operator:"eq",expected}}],
+      },
+    });
+    const subject = "Confirm closing readiness for this deal.";
+    expect(bind(subject).objective).toBe(subject);
+    expect(() => bind("Collect an invoice")).toThrow();
+    expect(() => bind("Secure the renewal")).toThrow();
+    expect(() => bind(subject,crypto.randomUUID())).toThrow();
+    expect(() => bind(subject,DEAL_ID,false)).toThrow();
+    expect(() => bind(subject, DEAL_ID, true, { page: { limit: 1 } })).toThrow();
+  });
+
   it("uses distinct, content-addressed pack fingerprints", () => {
     const fingerprints = OUTCOME_PACK_IDS.map(outcomePackFingerprint);
     expect(new Set(fingerprints).size).toBe(fingerprints.length);

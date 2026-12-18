@@ -1,6 +1,7 @@
 import type { InstallationReadinessStage, OutcomePackId } from "../../../../finnor-os/packages/shared-types/src/outcome-packs"
 
-export type DealMissionCheck = "closing_readiness" | "open_requests" | "critical_dependencies"
+import { dealChecks, dealMissionGap, type DealMissionCheck } from "../../../../finnor-os/packages/shared-types/src/deal-mission"
+export { dealChecks, dealMissionGap, type DealMissionCheck }
 
 export const INSTALLATION_STAGE_LABELS: Record<InstallationReadinessStage, string> = {
   not_configured: "Not configured",
@@ -43,6 +44,8 @@ export function buildReviewerReceiptPayload(params: {
 export function buildGeneralDealMissionInput(params: { dealId: string; mode: "shadow" | "approval" | "autopilot"; objective: string; check: DealMissionCheck }) {
   const objective = params.objective.trim()
   if (!objective || objective.length > 10_000) throw new Error("State a bounded objective of at most 10,000 characters")
+  const gap = dealMissionGap(objective,params.check)
+  if (gap) throw Error(gap)
   const assertion = params.check === "closing_readiness"
     ? { path: ["eligible"], operator: "eq" as const, expected: true }
     : { path: ["rows", 0], operator: "not_exists" as const }

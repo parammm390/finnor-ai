@@ -1,6 +1,6 @@
 import { generateKeyPairSync, randomInt, randomUUID, sign } from "node:crypto";
 import type pg from "pg";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 import { bindArtifact, createBlankArtifactBytes, ingestArtifact } from "@finnor/artifacts";
 import { OfficePackage, semanticHash } from "@finnor/ooxml";
 import type { browserHttpFixture } from "../../scripts/v2/browser-http-fixture.mjs";
@@ -10,7 +10,7 @@ type Signed = Awaited<ReturnType<typeof browserHttpFixture>>;
 type Active = NonNullable<Awaited<ReturnType<typeof readCommercialReview>>>;
 
 export async function exerciseCommercialFinancing(admin: pg.Client, signed: Signed, active: Active,
-    foreignTenant: string, foreignActor: string, partialCustody: boolean) {
+    foreignTenant: string, foreignActor: string, partialCustody: boolean, fund: { entityId:string; entityType:string }) {
   const { tenantId, employeeId: principalId, workId, authorityRevision: rightsRevision } = active;
   const actor = { tenantId, userId: principalId, role: "owner" as const, correlationId: randomUUID() };
   const company = randomUUID();
@@ -34,6 +34,23 @@ export async function exerciseCommercialFinancing(admin: pg.Client, signed: Sign
           ({ field, reviewBindingDigest })) });
     }
     return body.financing;
+  };
+  const verifyDelivery = async (recommendation: "pursue" | "negotiate", seller: "binding" | "withdrawn") => {
+    const expected = { workId, workInputId:active.workInputId, decisionId:active.decisionDigest, recommendation,
+      authorityGranted:false, priorVoteApplies:false, permittedAction:"internal-review-only",
+      dispositions:expect.arrayContaining([expect.objectContaining({ kind:"seller", status:seller })]) };
+    const desk = await signed.readResponse(path, {view:"desk",history:"decision"});
+    expect(desk.status).toBe(200);
+    const brief = (await desk.json()).work.review;
+    expect(brief?.commercial?.financing).toMatchObject(expected);
+    expect(brief.commercial.financing).not.toHaveProperty("terms");
+    const canvas = await signed.request("company-brain/canvas-cut",{root:fund,workId,icCaseId:null,icAsOf:false});
+    expect(canvas.status).toBe(200);
+    const view = canvas.body.sources?.work?.canvasChoices?.financing;
+    expect(view, JSON.stringify({missing:canvas.body.manifest?.unavailable,graph:!!canvas.body.sources?.projection,
+      work:!!canvas.body.sources?.work, complete:canvas.body.sources?.work?.read?.complete, docs:canvas.body.manifest?.versions?.projection?.documents?.length,
+      active:canvas.body.sources?.work?.work?.activeContext})).toMatchObject(expected);
+    expect(view.cut).toBe(brief.commercial.financing.cut);
   };
   expect(await reopen()).toBeNull();
 
@@ -179,12 +196,33 @@ export async function exerciseCommercialFinancing(admin: pg.Client, signed: Sign
   await post(path,seal(seller,1,{...bind("seller"),cut:"sha256:"+"0".repeat(64)}),404);
   await post(path,seal(seller,1,bind("seller")));
   await post(path,seal(lender,1,bind("lender")));
-  const positive = await reopen();
+  const meterReview = async () => {
+    const pg = (await import("pg")).default;
+    const parser = await import("../../packages/private-equity/src/evidence-execution/documents-parser");
+    const queries = vi.spyOn(pg.Client.prototype, "query");
+    const parses = vi.spyOn(parser, "parseRegisteredFinancialDocument");
+    const start = performance.now();
+    try {
+      const answer = await reopen();
+      const measurements = { ms: Math.round(performance.now() - start), calls: queries.mock.calls.length,
+        begins: queries.mock.calls.filter(([q]) => /^BEGIN\b/i.test(typeof q === "string" ? q : (q as {text?:string})?.text ?? "")).length,
+        parses: parses.mock.calls.length };
+      expect(measurements.parses).toBe(1);
+      console.info("SIGNED_FINANCING_MEASUREMENT", JSON.stringify(measurements));
+      return answer;
+    } finally {
+      parses.mockRestore();
+      queries.mockRestore();
+    }
+  };
+  const positive = await meterReview();
   expect(positive).toMatchObject({recommendation:"pursue",result:{committee:{debtRoom:"60000",coverageRoom:"260000"},remaining:"0"},
     latestExclusive:mandate.optionDeadline-1000, authorityGranted:false,priorVoteApplies:false,
     missing:["funding-reservation","fresh-vote","destination-acceptance"]});
+  await verifyDelivery("pursue", "binding");
   await post(path,seal(seller,2,bind("seller","withdrawn")));
   expect(await reopen()).toMatchObject({recommendation:"negotiate",terms:{seller:null}});
+  await verifyDelivery("negotiate", "withdrawn");
   await post(path,initial,404);
   await post(path,issue(3,{otherwiseDue:"0"}),404);
   await post(path,issue(3,{debtFundedFees:"100000"}));

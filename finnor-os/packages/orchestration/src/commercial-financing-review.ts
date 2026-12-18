@@ -1,9 +1,9 @@
 import { sha256 } from "@finnor/planning";
 import { FinancialSemanticsSchema, type TenantContext } from "@finnor/shared-types";
 import { z } from "zod";
-import { commercialEnvelope, appendCommercialRecord, commercialHead, coverageForWork, entitledToRecord,
+import { commercialEnvelope, appendCommercialRecord, commercialHead, coverageForBatch, entitledToRecord,
   metrics } from "@finnor/private-equity/src/capital-formation/commercial-records";
-import { readWorkFinancialEvidence } from "@finnor/private-equity/src/document-financial-review";
+import { createFinancialEvidenceBatch } from "@finnor/private-equity/src/document-financial-review";
 import type { CoverageReaders } from "@finnor/private-equity/src/financial-evidence";
 import { financingBasisGap, mandate, reviewFinancingChange } from "./commercial-origination";
 import { readCommercialReview } from "./commercial-review";
@@ -11,7 +11,7 @@ import { readCommercialReview } from "./commercial-review";
 type Link = Parameters<typeof reviewFinancingChange>[0] & { reviewedDigest?: string };
 type Owners = Pick<Parameters<typeof reviewFinancingChange>[2], "term"> & {
   readPinnedLink(ctx: TenantContext, workId: string): Promise<Link | null>;
-  coverage: CoverageReaders;
+  coverage: CoverageReaders | (() => CoverageReaders);
 };
 
 export async function readCommercialFinancingReview(ctx: TenantContext, workId: string, owners: Owners, signal?: AbortSignal) {
@@ -31,23 +31,24 @@ export async function readCommercialFinancingReview(ctx: TenantContext, workId: 
         || Date.now() >= deadline) return null;
     return active;
   };
+  const active = await readActive();
+  if (!active) return null;
+  const batch = createFinancialEvidenceBatch({auth:ctx}, mandate.evidenceWorkId, signal);
   const readEvidence = async () => {
-    const result = await Promise.all(metrics.map(async metric => {
-      const pin = pins[metric];
-      if (!pin || pin.metric !== metric) return null;
-      const read = await readWorkFinancialEvidence({ auth: ctx }, mandate.evidenceWorkId,
-        { metric, basis: pin.basis, deadline }, owners.coverage, signal);
+    if (metrics.some(metric => pins[metric]?.metric !== metric)) return null;
+    const observations = await batch(metrics.map(metric => ({metric, basis:pins[metric].basis, deadline})),
+      typeof owners.coverage === "function" ? owners.coverage() : owners.coverage);
+    const result = metrics.map((metric, index) => {
+      const pin = pins[metric], read = observations[index]!;
       if (read.scope.workId !== mandate.evidenceWorkId || read.scope.rightsRevision !== mandate.rightsRevision
           || (link.reviewedDigest !== undefined && read.reviewedDigest !== link.reviewedDigest)
           || sha256({ metric: read.scope.question.metric, basis: read.scope.question.basis,
             reviewBindingDigest: read.reviewBindingDigest }) !== sha256(pin)) return null;
       return [metric, read] as const;
-    }));
+    });
     if (result.some(item => !item)) return null;
     return Object.fromEntries(result.filter(item => item !== null)) as Parameters<typeof reviewFinancingChange>[1];
   };
-  const active = await readActive();
-  if (!active) return null;
   const reads = await readEvidence();
   if (!reads) return null;
   const result = reviewFinancingChange(link, reads, { term: owners.term, now: Date.now,
@@ -108,7 +109,7 @@ export async function readSignedCommercialReview(ctx: TenantContext, workId: str
   if (!link) return { ...active, financing: null };
   const terms = await termsFor(ctx, workId, link.mandate);
   const financing = await readCommercialFinancingReview(ctx, workId, {
-    readPinnedLink, coverage: coverageForWork(ctx, workId),
+    readPinnedLink, coverage: () => coverageForBatch(ctx, workId),
     term: kind => terms[kind]?.mandateRevision === link.revision ? terms[kind] : null,
   }, signal);
   const current = await readPinnedLink(ctx, workId);
@@ -121,7 +122,7 @@ export async function readSignedCommercialReview(ctx: TenantContext, workId: str
       : t.expires <= financing.deadline ? "expires-before-completion" : t.disposition };
   });
   const latestExclusive = new Date(Math.min(Date.parse(active.latestExclusive), financing.latestExclusive)).toISOString();
-  return { ...active, latestExclusive, financing: { ...financing, dispositions, revision: link.revision,
+  return { ...active, latestExclusive, financing: { ...financing, currency: link.mandate.currency, dispositions, revision: link.revision,
     mandateDigest: link.mandateDigest } };
 }
 
@@ -131,13 +132,13 @@ async function issuePins(ctx: TenantContext, s: SignedStatement, signal: AbortSi
   const { bases, reviewedDigest } = s.source;
   const deadline = Math.min(m.originalDeadline, m.optionDeadline, m.expires);
   if (Date.now() >= deadline || deadline - Date.now() > 2147483647) return null;
-  const coverage = coverageForWork(ctx, m.workId);
-  const rows = await Promise.all(metrics.map(async metric => {
-    const basis = bases[metric];
-    const read = await readWorkFinancialEvidence({ auth: ctx }, m.evidenceWorkId, { metric, basis, deadline }, coverage, signal);
+  const observations = await createFinancialEvidenceBatch({auth:ctx}, m.evidenceWorkId, signal)(
+    metrics.map(metric => ({ metric, basis:bases[metric], deadline })), coverageForBatch(ctx, m.workId));
+  const rows = metrics.map((metric,index) => {
+    const basis = bases[metric], read = observations[index]!;
     if (read.currentDigest !== reviewedDigest || read.reviewedDigest !== reviewedDigest) return null;
     return { metric, pin: { metric, basis, reviewBindingDigest: read.reviewBindingDigest }, read };
-  }));
+  });
   const verified = rows.filter(r => r !== null);
   const pins = pinsSchema.safeParse(Object.fromEntries(verified.map(r => [r.metric, r.pin])));
   if (!pins.success) return null;

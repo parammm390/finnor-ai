@@ -110,7 +110,7 @@ class Fixture:
                             printed = json.dumps({"solutions": [{"taskId": task["taskId"], "selectedPolicyIds": [policy["ref"]["id"] for policy in (task["problem"]["policies"] if all_policies else task["problem"]["policies"][:1])]} for task in problems]})
                         text = json.dumps({"schema": "finnor.modal-program-result.v1", "exitCode": 0, "failure": None,
                             "stdoutBase64": base64.b64encode(printed.encode()).decode(), "stderrBase64": "", "codeSha256": program["codeSha256"],
-                            "sources": [{"path": "/fixture/input/" + str(index), "sha256": source["sha256"], "source": source["source"]} for index, source in enumerate(program["sources"])], "candidateUid": 65534}, separators=(",", ":")) + "\n"
+                            "sources": [{"path": "/tmp/finnor-execution/input/" + str(index).zfill(4) + ".bin", "sha256": source["sha256"], "source": source["source"]} for index, source in enumerate(program["sources"])], "candidateUid": 65534}, separators=(",", ":")) + "\n"
                     if name == "SandboxStdioReadV2":
                         if text.encode()[request.offset:]:
                             await stream.send_message(response_type(data=text.encode()[request.offset:], starting_offset=request.offset))

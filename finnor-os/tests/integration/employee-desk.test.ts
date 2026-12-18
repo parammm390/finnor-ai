@@ -260,6 +260,15 @@ describe("read-only employee desk pilot", () => {
     else console.info(artifact);
   });
 
+  it("refuses non-owner queues, partial cursors and ambiguous page requests", async () => {
+    expect((await desk(associate, "?queue=supplier")).status).toBe(403);
+    for (const query of ["?queue=supplier&afterId=" + diligence, "?queue=supplier&queue=supplier",
+      "?queue=supplier&afterDeadline=2026-02-29T00:00:00.000000Z&afterId=" + diligence,
+      "?queue=supplier&employeeId=" + associate]) {
+      expect((await desk(approver, query)).status).toBe(400);
+    }
+  });
+
   it("shows direct approval without a chain step only when the Work has a recorded pending review gate", verifyDirectApproval);
 
   it("marks the admitted 51-source history incomplete while retaining both versions for a selected source", async () => {

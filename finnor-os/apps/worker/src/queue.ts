@@ -123,7 +123,7 @@ export function workerConcurrency(value = process.env.WORKER_CONCURRENCY): numbe
 }
 
 const DEFAULT_TENANT_INFLIGHT: Record<WorkloadClass, number> = {
-  REALTIME: 1, INTERACTIVE: 2, BACKGROUND: 2, HEAVY: 1,
+  REALTIME: 1, INTERACTIVE: 2, BACKGROUND: 2, HEAVY: 2,
 };
 
 const DEFAULT_PRIORITY_AGING_SECONDS: Record<WorkloadClass, number> = {
@@ -133,10 +133,24 @@ const DEFAULT_PRIORITY_AGING_SECONDS: Record<WorkloadClass, number> = {
 // Do not rank or transfer payloads when choosing a tenant. The claimed row
 // supplies the exact payload, and the durable tenant cursor serializes admission.
 // The compatibility relation is independent of each tenant's backlog.
+// The second default HEAVY slot admits the complementary resource only.
+// Both candidate selection and the fresh, locked claim must check this rule.
+// Larger, explicitly configured limits preserve their existing scheduling policy.
+function heavySlot(workload: string, tenant: string, type: string, limit: string): string {
+  return `(${workload}<>'HEAVY' OR ${limit}::int>2 OR NOT EXISTS (
+    SELECT FROM jobs busy WHERE busy.workload_class='HEAVY' AND busy.tenant_key=${tenant}
+      AND busy.status='running' AND NOT (
+        (busy.type='run_computer_task' AND ${type}='materialize_artifact_version')
+        OR (busy.type='materialize_artifact_version' AND ${type}='run_computer_task')
+      )
+  ))`;
+}
+
 function classClaimSql(scoped: boolean): string {
   const eligible = `
        WHERE eligible.workload_class=$2 AND eligible.tenant_key=s.tenant_key
          AND eligible.status='queued' AND eligible.run_at<=now()
+         AND ${heavySlot("$2", "s.tenant_key", "eligible.type", "$4")}
          ${scoped ? "AND eligible.tenant_id=$5::uuid AND eligible.id=$6::uuid" : ""}
          AND ((eligible.type,eligible.protocol_version) IN (SELECT type,version FROM supported)) IS TRUE`;
   const protectedTypes = `('observe_external_effect','reconciliation','process_work_event_wait_deadline',
@@ -583,6 +597,7 @@ export class JobQueue {
                 AND tenant_id IS NOT DISTINCT FROM $6::uuid AND type=$9
                 ${objective ? "AND NOT EXISTS (SELECT FROM retired)" : window ? "AND clock_timestamp()<least($13::timestamptz,$14::timestamptz)" : ""}
                 AND ($8::text IS NULL OR (workload_class=$8 AND tenant_key=$10 AND
+                  ${heavySlot("$8", "$10", "$9", "$11")} AND
                   (SELECT count(*) FROM jobs active WHERE active.workload_class=$8
                      AND active.tenant_key=$10 AND active.status='running')<$11::int))
               RETURNING id,tenant_id,type,payload,attempts,max_attempts,protocol_version,retry_safety,

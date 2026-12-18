@@ -16,6 +16,7 @@ import type {
   CanonicalOperationalQueryRequest,
 } from "@finnor/shared-types";
 import {
+  DOCUMENT_SOURCE_REVISION_EVENT,
   MAX_HIGH_EGRESS_ROWS,
   PE_PREREQUISITE_SOURCE,
   currentWorkInputMatch,
@@ -177,6 +178,53 @@ export function defaultObjectiveSuccessCondition(objective: string): ObjectiveSu
     accepted,
   });
   return { version: 1, statement: objective.trim(), mode: "all", source: "objective_first_policy", criteria };
+}
+
+// The installed verifier proves one posted rebate. Routing can be broader
+// than automatic completion. Preserve manual review for any unparsed clause,
+// constraint, additional deliverable or ambiguous credit.
+function singleRebateOutcome(text: string) {
+  const verification = /(?:,? (?:and |then )?|[.;?] )(?:verify|confirm|check|track) (?:that )?(?:(?:the |its |our )?(?:posted (?:rebate )?credit|(?:rebate )?credit (?:has been |was |is )?posted)|(?:the )?rebate (?:was |has been |is )credited)[.!?]?$/.exec(text);
+  if (!verification) return false;
+  const decision = text.slice(0, verification.index);
+  const prefix = /^(?:please )?(?:decide|assess|evaluate|determine|review|compare|recommend|should we|tell me whether) (?:whether (?:we should |to )?)?(?:(?:claim|exercise|take|accept|pursue) )?/;
+  if (!prefix.test(decision)) return false;
+  const parts = decision.replace(prefix, "").split(" rebate");
+  if (parts.length !== 2) return false;
+  const terms = parts[0]!.split(" ");
+  if (!terms.some(word => ["supplier", "vendor", "service", "portfolio"].includes(word))
+    || !terms.every(word => /^(?:a|an|the|our|this|new|updated|revised|amended|supplier|vendor|service|portfolio|company)$/.test(word))) return false;
+  return /^(?: (?:against|versus|with|to) (?:the |our )?(?:incumbent|existing|current|original|prior) (?:terms|contract|agreement))?(?: for (?:the|this|our) (?:portfolio company|investment|company))?$/.test(parts[1]!);
+}
+
+/** Called only after validating a PE business root. A routed comparison
+ * requests analysis. It cannot create a mandate or authorize an effect. */
+export function resolveCommercialIntake(objective: string, condition: ObjectiveSuccessCondition, supplied: boolean): ObjectiveSuccessCondition {
+  if (condition.documentDecisionKind) return condition;
+  const text = objective.toLowerCase().replace(/\s+/g, " ").trim();
+  if (!/^(?:please )?(?:decide|assess|evaluate|determine|review|compare|recommend|should we|tell me whether)\b/.test(text)
+    || /\b(?:not|never|without|don['’]t|ignore|instead|example|sample|translate|rewrite|summari[sz]e|draft|hypothetical)\b|["“”]/.test(text)) return condition;
+  const sourcing = /\b(?:sourcing|indication of interest|ioi)\b/.test(text);
+  const rebate = /\b(?:rebate|rebates)\b/.test(text);
+  if (sourcing === rebate) return condition;
+  if (sourcing && !/\b(?:indication|ioi|bid)\b/.test(text)) return condition;
+  if (rebate && !/\b(?:supplier|vendor|service|portfolio)\b/.test(text)) return condition;
+  const revision = condition.criteria.some(c => c.kind === "matched_wait" && c.eventType === DOCUMENT_SOURCE_REVISION_EVENT);
+  if (supplied ? !revision : !/\b(?:revised|revisions?|amended|updated|change[ds]?|new terms)\b/.test(text)) return condition;
+  const documentDecisionKind = sourcing ? "sourcing" : "portfolio_rebate";
+  if (supplied) return { ...condition, documentDecisionKind };
+  const postedCredit = rebate && singleRebateOutcome(text);
+  // Replace only the generated catch-all with the installed credit verifier.
+  // Explicit criteria, independent prerequisites and the no-open-work gate survive.
+  const criteria: ObjectiveSuccessCriterion[] = condition.criteria
+    .filter(c => !postedCredit || c.kind !== "manual_verification" || c.reason !== WORLD_OUTCOME_VERIFICATION)
+    .map(c => {
+      if (postedCredit && c.kind === "decision_evidence") return { ...c, accepted: ["business_effect"] };
+      if (postedCredit && c.kind === "all_objective_effects_verified") return { ...c, minimumCount: Math.max(1, c.minimumCount) };
+      return c;
+    });
+  if (!revision) criteria.push({ kind: "matched_wait", minimumCount: 1, eventType: DOCUMENT_SOURCE_REVISION_EVENT });
+  return { ...condition, documentDecisionKind, criteria };
 }
 
 const WORLD_OUTCOME_VERIFICATION = "The PE business outcome requires an accepted outcome-specific verification contract; inspecting its records cannot establish success.";
@@ -371,7 +419,7 @@ export function redirectedObjectiveSuccessCondition(current: ObjectiveSuccessCon
   const read = standaloneCanonicalRead(current)?.request;
   if (read && "dealId" in read) return privateEquityObjectiveSuccessCondition({ objective, dealId: read.dealId });
   const scoped = current.criteria.find((criterion) => criterion.kind === "private_equity_ic_preparation" || criterion.kind === "private_equity_ic_deck_draft" || criterion.kind === "private_equity_underwriting_scenario" || criterion.kind === "private_equity_truth");
-  if (!scoped) return current.criteria.some(criterion => criterion.kind === "manual_verification" && criterion.reason === WORLD_OUTCOME_VERIFICATION)
+  if (!scoped) return current.documentDecisionKind || current.criteria.some(criterion => criterion.kind === "manual_verification" && criterion.reason === WORLD_OUTCOME_VERIFICATION)
     ? privateEquityWorldObjectiveSuccessCondition(objective) : defaultObjectiveSuccessCondition(objective);
   const truthSubject = scoped.kind === "private_equity_truth" && scoped.entityType !== "pe_deal"
     ? { entityType: scoped.entityType, entityId: scoped.entityId } : undefined;

@@ -18,7 +18,13 @@ const version = z.object({
   id: z.string().uuid(), versionNumber: z.number().int(), contentHash: z.string(), asOf: z.string().datetime(),
 })
 const evidence = z.object({ sourceId: z.string().uuid(), changed: z.boolean(), cited: version, current: version })
+const count = z.number().int().nonnegative()
+const supplierExceptions = z.object({
+  waiting: count, disputed: count, superseded: count, transferred: count,
+  approval: count, overdue: count, deadline: z.iso.datetime(),
+}).strict()
 const workRecord = z.object({
+  supplierExceptions: supplierExceptions.optional(),
   id: z.string().uuid(), instruction: z.string(), status: z.string(), updatedAt: z.string().datetime(),
   href: z.string().regex(/^\/centropy\/desk\/work\?workId=[0-9a-f-]{36}$/i),
   investigationId: z.string().uuid().optional(),
@@ -304,9 +310,26 @@ function WorkHeading({ work }: { work: WorkItem }) {
   </header>
 }
 
+function SupplierExceptions({ item }: { item: z.infer<typeof supplierExceptions> }) {
+  const deadline = new Date(item.deadline)
+  return <section className="ed-detail" aria-label="Supplier credits to review">
+    <span className="ed-detail-icon" aria-hidden="true"><ListChecks size={17} /></span>
+    <div>
+      <h3>Supplier credits to review</h3>
+      {item.disputed > 0 && <p><strong>{item.disputed} disputed</strong> · Compare the destination posting with the approved claim before recognizing a credit.</p>}
+      {item.superseded > 0 && <p>{item.superseded} with changed or unavailable terms · Recheck the source before approval.</p>}
+      {item.transferred > 0 && <p>{item.transferred} reassigned · Check the new owner’s authority.</p>}
+      {item.approval > 0 && <p>{item.approval} awaiting approval</p>}
+      {item.waiting > 0 && <p>{item.waiting} awaiting confirmation · Check the original operation before retrying.</p>}
+      <p>{item.overdue > 0 && <strong>{item.overdue} past due · </strong>}Earliest cutoff <time dateTime={item.deadline}>{utcTime.format(deadline)} UTC</time></p>
+    </div>
+  </section>
+}
+
 function WorkCard({ work }: { work: WorkItem }) {
   return <article className="ed-card" aria-label={work.instruction}>
     <WorkHeading work={work} />
+    {work.supplierExceptions && <SupplierExceptions item={work.supplierExceptions} />}
     <div className="ed-detail-grid">
       <Change items={work.evidence} complete={work.evidenceComplete} />
       <AffectedReview reviews={work.approvals} />
@@ -318,14 +341,78 @@ function WorkCard({ work }: { work: WorkItem }) {
   </article>
 }
 
+const queueCursor = z.object({ deadline: z.iso.datetime({ precision: 6 }), id: z.uuid() }).strict()
+const supplierPage = z.object({
+  items: z.array(z.object({ id: z.uuid(), instruction: z.string(), supplierExceptions }).strict()).max(20),
+  next: queueCursor.nullable(),
+}).strict()
+type QueueCursor = z.infer<typeof queueCursor>
+
+function DeskOverview({ works, owner, scope, revision }: {
+  works: WorkItem[]
+  owner: boolean
+  scope: ReturnType<typeof usePrivateRequestScope>
+  revision: number
+}) {
+  const { key, isCurrent } = scope
+  const [pages, setPages] = useState<QueueCursor[] | null>(null)
+  const [response, setResponse] = useState<{ pages: QueueCursor[]; data: z.infer<typeof supplierPage> | null }>()
+  useEffect(() => {
+    if (!owner || !pages) return
+    const controller = new AbortController()
+    const after = pages.at(-1)
+    const params = { queue: "supplier", ...(after && { afterDeadline: after.deadline, afterId: after.id }) }
+    const accept = (data: z.infer<typeof supplierPage> | null) => {
+      if (!controller.signal.aborted && isCurrent(key)) setResponse({ pages, data })
+    }
+    void centropyGet("me/desk", params, controller.signal)
+      .then(value => accept(supplierPage.parse(value))).catch(() => accept(null))
+    return () => controller.abort()
+  }, [key, isCurrent, revision, owner, pages])
+  if (!owner) return <DeskItems works={works} />
+  const page = response?.pages === pages ? response?.data : undefined
+  return <>
+    <nav className="ed-summary" aria-label="Work lists">
+      <div className="ed-actions">
+        <button type="button" aria-pressed={!pages} onClick={() => setPages(null)}>Recent Work</button>
+        <button type="button" aria-pressed={!!pages} onClick={() => setPages([])}>Supplier follow-up</button>
+      </div>
+      {pages && <p>All assigned credits in cutoff order</p>}
+    </nav>
+    {!pages ? <DeskItems works={works} /> :
+      page === undefined ? <Skeleton message="Loading supplier credits…" /> :
+      !page ? <p role="alert" className="ed-message">Supplier follow-up is unavailable. Refresh to try again.</p> :
+      <section className="ed-items" aria-label="Assigned supplier credits">
+        <p role="status" className="ed-muted">{page.items.length ? "Page " + (pages.length + 1)
+          : pages.length ? "No more credits on this page." : "No supplier credits need follow-up."}</p>
+        {page.items.map(item => <article className="ed-card" key={item.id}>
+          <header className="ed-card-head"><h2>{item.instruction}</h2></header>
+          <SupplierExceptions item={item.supplierExceptions} />
+          <div className="ed-card-actions">
+            <Link className="ed-primary" href={"/centropy/desk/work?workId=" + item.id}>Open decision brief <ArrowRight size={16} aria-hidden="true" /></Link>
+          </div>
+        </article>)}
+        {(pages.length > 0 || page.next) && <nav aria-label="Credit pages" className="ed-actions">
+          {pages.length > 0 && <button type="button" onClick={() => setPages(pages.slice(0, -1))}>Previous</button>}
+          {page.next && <button type="button" onClick={() => page.next && setPages([...pages, page.next])}>Next</button>}
+        </nav>}
+      </section>}
+  </>
+}
+
 function DeskItems({ works }: { works: WorkItem[] }) {
   const changed = works.filter(work => work.evidence.some(item => item.changed)).length
   const reviews = works.flatMap(work => work.approvals)
   const actionable = reviews.filter(review => review.actorCanReview).length
+  const exceptions = works.filter(work => work.supplierExceptions).sort((a, b) =>
+    Number(Boolean(b.supplierExceptions?.disputed)) - Number(Boolean(a.supplierExceptions?.disputed))
+    || a.supplierExceptions!.deadline.localeCompare(b.supplierExceptions!.deadline))
+  const routine = works.filter(work => !work.supplierExceptions)
   const groups = [
-    { title: "You can act", works: works.filter(work => work.approvals.some(review => review.actorCanReview)) },
-    { title: "Waiting on someone else", works: works.filter(work => work.approvals.length > 0 && !work.approvals.some(review => review.actorCanReview)) },
-    { title: "No pending review", works: works.filter(work => !work.approvals.length) },
+    { title: "Supplier credits needing follow-up", works: exceptions },
+    { title: "You can act", works: routine.filter(work => work.approvals.some(review => review.actorCanReview)) },
+    { title: "Waiting on someone else", works: routine.filter(work => work.approvals.length > 0 && !work.approvals.some(review => review.actorCanReview)) },
+    { title: "No pending review", works: routine.filter(work => !work.approvals.length) },
   ]
   return <>
     <section className="ed-summary" aria-label="Review status"><span className="ed-summary-mark" aria-hidden="true" />
@@ -474,7 +561,7 @@ export function EmployeeDesk() {
     {loading || (allowed && !current) ? <Skeleton message="Loading your employee desk…" /> :
       !allowed ? <p className="ed-card ed-message" role="status">{auth.roleError ?? auth.authError ??
         (!scope.available ? "Your desk is unavailable while offline or in the background." : auth.session ? "Your desk is unavailable." : "Sign in to see your desk.")}</p> :
-      current?.data ? <DeskItems key={key} works={current.data.works} /> :
+      current?.data ? <DeskOverview key={key} works={current.data.works} owner={auth.role === "owner"} scope={scope} revision={revision} /> :
       <p className="ed-card ed-message" role="alert">Your desk is unavailable. Try refreshing.</p>}
   </DeskFrame>
 }

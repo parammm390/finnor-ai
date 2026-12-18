@@ -27,6 +27,7 @@ export function closestFailedChoice(pin: CanvasAlternative, rows: CanvasAlternat
 
 export function CommercialComparison({ view, live }: { view: CanvasChoices; live: () => boolean }) {
   const { result } = view.exploration
+  const funding = view.financing
   const { alternatives, assumptions } = result
   const { floor, held, dueNow, collection } = assumptions.terms
   const nominated = alternatives.find(row => row.key === result.proposal)
@@ -38,6 +39,24 @@ export function CommercialComparison({ view, live }: { view: CanvasChoices; live
   const latest = Math.min(row.latest, Date.parse(view.latestExclusive), Date.parse(assumptions.terms.commitBy))
   const gaps = [...new Set([...row.missingRights, "fresh-vote", "funding-reservation", "destination-acceptance"])]
   return <section className="ct-review ct-choices" aria-label="Commercial alternatives">
+    {funding && live() && <section aria-label="Financing decision">
+      <p className="ct-eyebrow">FINANCING REVIEW · {funding.currency} MINOR UNITS · REVISION {funding.revision}</p>
+      <h3>{label(funding.recommendation)}</h3>
+      <p>{funding.dispositions.map(term => label(term.kind) + " " + label(term.status)).join(" · ")}. {label(funding.winningFact)}.</p>
+      <dl>
+        <div><dt>Proposed terms</dt><dd>{funding.assumptions.freshEquity} new equity with a {funding.assumptions.concession} seller concession</dd></div>
+        <div><dt>Remaining room</dt><dd>Cash {funding.result.remaining} · Committee debt {funding.result.committee.debtRoom} · Coverage {funding.result.committee.coverageRoom}</dd></div>
+        <div><dt>Closest failing change</dt><dd>{label(funding.nearestFailure.test)} fails with {funding.nearestFailure.failsWith} {label(funding.nearestFailure.change)}</dd></div>
+        <div><dt>Displaced commitment</dt><dd>{funding.displaced.unit} · net {funding.displaced.net}</dd></div>
+        <div><dt>Still required</dt><dd>{funding.missing.map(label).join(", ")}</dd></div>
+        <div><dt>Review again before</dt><dd>{date(view.latestExclusive)}</dd></div>
+      </dl>
+      <p>For internal review only. No authority granted. A fresh vote is required.</p>
+      <details><summary>Evidence and mandate</summary>
+        <p>Evidence Work {funding.evidenceWorkId} · mandate {funding.mandateDigest} · checked {date(funding.asOf)}</p>
+        {funding.evidence.map(row => <p key={row.field}>{row.field} · {row.reviewBindingDigest}</p>)}
+      </details>
+    </section>}
     <div className="ct-review__lead">
       <p className="ct-eyebrow">CONDITIONAL COMPARISON · {result.unit} · {result.currency} MINOR UNITS</p>
       <h3>{nominated ? "Terms worth reviewing" : "No available structure passes the checks"}</h3>

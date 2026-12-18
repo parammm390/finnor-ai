@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { configureAgentProfile } from "@finnor/orchestration/workforce-runtime";
+import { configureAgentProfile, completionCheckReady } from "@finnor/orchestration/workforce-runtime";
 import { createDefaultPluginRegistry } from "../../../../../../packages/orchestration/src/plugin-registry";
 import { workforceStatus } from "@finnor/read-models";
 import { AuthError, errorResponse, requireContext } from "../../../../lib/auth";
@@ -51,7 +51,8 @@ export async function GET(req: Request): Promise<Response> {
     const cursor = searchParams.get("cursor") ?? undefined;
     const limit = rawLimit === null ? undefined : Number(rawLimit);
     const data = await workforceStatus(ctx.tenantId, { page: limit === undefined && cursor === undefined ? undefined : { ...(limit === undefined ? {} : { limit }), ...(cursor === undefined ? {} : { cursor }) } });
-    return Response.json({ data }, { headers: { "cache-control": "no-store" } });
+    const verifierReady = await completionCheckReady(ctx.tenantId);
+    return Response.json({ data, verifierReady }, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     return errorResponse(error);
   }

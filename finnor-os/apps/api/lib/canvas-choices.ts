@@ -21,7 +21,24 @@ const alternative = z.object({
   histories: z.array(history).length(3),
   onRefusalOrSilence: z.object({ move: z.literal("decline"), cost: minor, retainPriorHold: minor }),
 });
+// Compact review only. Keep raw financial records and owner signatures behind their own reads.
+const financing = z.object({
+  tenantId: z.uuid(), principalId: z.uuid(), workId: z.uuid(), workInputId: z.uuid(), decisionId: key,
+  evidenceWorkId: z.uuid(), cut: digest, mandateDigest: key, revision: z.int().positive(),
+  asOf: z.int().positive(), latestExclusive: z.int().positive(), startBy: z.int().positive(),
+  recommendation: z.enum(["walk", "restructure", "negotiate", "wait", "pursue"]),
+  winningFact: key, missing: z.array(key).max(12), currency: z.string().regex(/^[A-Z]{3}$/),
+  permittedAction: z.literal("internal-review-only"), authorityGranted: z.literal(false), priorVoteApplies: z.literal(false),
+  dispositions: z.array(z.object({ kind: z.enum(["seller","lender"]),
+    status: z.enum(["binding","refused","withdrawn","unavailable","superseded","expires-before-completion"]) })).length(2),
+  nearestFailure: z.object({test: key, change: key, room: minor, failsWith: minor}),
+  displaced: z.object({unit: key, net: minor}),
+  assumptions: z.object({freshEquity: minor, concession: minor}),
+  result: z.object({remaining: minor, committee:z.object({ debtRoom:minor, coverageRoom:minor })}),
+  evidence: z.array(z.object({field:key, reviewBindingDigest:key, expires:z.int().positive()})).length(5),
+});
 export const canvasChoices = z.object({
+  financing: financing.nullish(),
   workId: z.uuid(), tenantId: z.uuid(), employeeId: z.uuid(), workInputId: z.uuid(),
   objectiveLoopId: z.uuid(), planRevisionId: z.uuid(), plannerAttemptId: z.uuid().nullable(),
   authorityRevision: z.int().nonnegative(), accessDecisionId: z.uuid(),
@@ -82,6 +99,15 @@ export function bindCanvasChoices(input: unknown, binding: Binding): CanvasChoic
     if (v[field] !== wake[field]) return null;
   }
   if (wake.principalId !== v.employeeId || new Set(alternatives.map(a => a.key)).size !== alternatives.length) return null;
+  const f = v.financing;
+  if (f && (f.tenantId !== v.tenantId || f.principalId !== v.employeeId || f.workId !== v.workId ||
+    f.workInputId !== v.workInputId || f.evidenceWorkId === v.workId || f.decisionId !== v.decisionDigest ||
+    f.asOf > t || latest > f.latestExclusive || t >= f.latestExclusive ||
+    new Set(f.dispositions.map(item => item.kind)).size !== 2 ||
+    new Set(f.evidence.map(item => item.reviewBindingDigest)).size !== 5 ||
+    f.evidence.some(item => item.expires < latest) ||
+    (f.recommendation === "pursue" && f.dispositions.some(item =>
+      (item.kind === "lender" || f.assumptions.concession !== "0") && item.status !== "binding")))) return null;
   const selected = alternatives.find(a => a.key === proposal);
   if (proposal ? !selected || selected.reasons.length > 0 || selected.latest <= t : alternatives.some(a => !a.reasons.length)) return null;
   for (const a of alternatives) {
