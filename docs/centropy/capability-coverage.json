@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-18T02:57:05.758Z",
-  "sourceBaseCommit": "764bff7301a0233909d944cf72076cef716ec849",
+  "generatedAt": "2026-12-18T03:13:03.743Z",
+  "sourceBaseCommit": "a2c80b0b718493c060800f7a75982b584aedc13c",
   "manifestSha256": "4b23c3538e8d332e8aac0cc1de0607d2caa750be4b5a0b2649475cb6a77c0b5a",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -54072,6 +54072,7 @@
         "finnor-os/tests/integration/keyset-pagination.test.ts",
         "finnor-os/tests/integration/learning-digest.test.ts",
         "finnor-os/tests/integration/private-equity-phase4.test.ts",
+        "finnor-os/tests/integration/scope3-compute-plane.test.ts",
         "finnor-os/tests/integration/tenant-isolation.test.ts",
         "finnor-os/tests/integration/workflow-runs-route.test.ts"
       ],
