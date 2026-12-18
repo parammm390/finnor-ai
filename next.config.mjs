@@ -63,6 +63,9 @@ while (relative(dependencyRoot, nextPackageRoot) === ".." || relative(dependency
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Diagnostic production builds retain maps so the route boundary guard can
+  // prove module membership in the emitted chunks. Release defaults stay off.
+  productionBrowserSourceMaps: process.env.CENTROPY_ROUTE_CHUNK_PROOF === "1",
   // Keep cache in memory so local and release builds do not consume a second
   // artifact-sized disk tree beside their actual server/client output.
   webpack(config) {
