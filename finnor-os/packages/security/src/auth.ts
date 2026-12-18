@@ -11,6 +11,9 @@
 // apps/api/lib/auth.ts's requireContext(). Moved here rather than duplicated, which is
 // what "Read: packages/security (JWT verify)" implied should already be true.
 
+import { get as httpGet, type IncomingMessage } from "node:http";
+import { get as httpsGet } from "node:https";
+import { Readable } from "node:stream";
 import { AuthUnknownError, createClient, isAuthRetryableFetchError, type SupabaseClient } from "@supabase/supabase-js";
 import { checkRequestRead, executionDeadlineMilliseconds, getPool, queryWithExecutionDeadline, requestReadBudget } from "@finnor/db";
 import { REQUEST_READ_TIMEOUT_MS, type TenantContext } from "@finnor/shared-types";
@@ -31,6 +34,30 @@ export type IdentityContext = Omit<TenantContext, "correlationId">;
 let authClient: SupabaseClient | null = null;
 let authClientConfig = "";
 
+// Node's native HTTP parser avoids a background Wasm compilation on the
+// first abandoned read. Keep per-token verification on the configured origin.
+// The Supabase client still owns JWT verification and response interpretation.
+async function readAuthUser(endpoint: URL, request: Request, origin: string): Promise<Response> {
+  if (endpoint.origin !== origin || request.method !== "GET") throw new Error("Unexpected identity request");
+  const get = endpoint.protocol === "https:" ? httpsGet : httpGet;
+  const requestHeaders: Record<string, string> = Object.create(null);
+  request.headers.forEach((value, key) => { requestHeaders[key] = value; });
+  requestHeaders["accept-encoding"] = "identity";
+  const response = await new Promise<IncomingMessage>((resolve, reject) => {
+    get(endpoint, { signal: request.signal, headers: requestHeaders }, resolve).once("error", reject);
+  });
+  const status = response.statusCode;
+  if (status !== 200 && (!status || status < 400 || status > 599)) {
+    response.destroy();
+    throw new Error("Unexpected identity response");
+  }
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(response.headers)) {
+    if (value !== undefined) headers.set(name, Array.isArray(value) ? value.join(", ") : value);
+  }
+  return new Response(Readable.toWeb(response), { status, headers });
+}
+
 function supabaseAuthClient(url: string, key: string): SupabaseClient {
   // Reuse one client so auth-js can reuse its cached JWKS. Creating a client for
   // every API read forced a remote /user verification for every Home poll and
@@ -49,10 +76,11 @@ function supabaseAuthClient(url: string, key: string): SupabaseClient {
         // Per-token verification belongs to this caller. A cached JWKS refresh
         // can also supply a different caller's identity verification.
         const owned = requestReadBudget();
-        const signal = owned && endpoint.pathname.endsWith("/user") ? owned.signal
-          : AbortSignal.timeout(owned ? REQUEST_READ_TIMEOUT_MS : milliseconds);
-        const signals = [signal, ...(parent ? [parent] : [])];
-        return fetch(input, { ...init, signal: AbortSignal.any(signals) });
+        const user = owned && endpoint.pathname.endsWith("/auth/v1/user");
+        const deadline = user ? owned.signal : AbortSignal.timeout(owned ? REQUEST_READ_TIMEOUT_MS : milliseconds);
+        const signal = parent ? AbortSignal.any([deadline, parent]) : deadline;
+        if (user) return readAuthUser(endpoint, new Request(input, { ...init, signal }), new URL(url).origin);
+        return fetch(input, { ...init, signal });
       } },
     });
     authClientConfig = config;
