@@ -1,4 +1,4 @@
-import { readableEmployeeWorkIds, withReadSavepoint, workAggregate, type Db, type WorkAggregate } from "@finnor/db";
+import { checkRequestRead, readWorkGraph, type WorkGraphRead, readableEmployeeWorkIds, withReadSavepoint, workAggregate, type Db, type WorkAggregate } from "@finnor/db";
 import { executeAttentionQueueQuery, workforceStatus } from "@finnor/read-models";
 import type { AttentionItem, AttentionQueueResult, WorkforceStatusResult } from "@finnor/shared-types";
 import { getIcWorkspace, listIcCases } from "./ic-repository";
@@ -527,7 +527,7 @@ function createNode(input: NodeInput): CompanyBrainNode {
   };
 }
 
-function sourceStatusFor(bundle: CompanyBrainSourceBundle): CompanyBrainProjection["sourceStatus"] {
+function sourceStatusFor(bundle: CompanyBrainSourceBundle<WorkGraphRead>): CompanyBrainProjection["sourceStatus"] {
   if (bundle.sourceStatus) return bundle.sourceStatus;
   return [
     { owner: "P1 Private Equity world", status: "complete" },
@@ -539,7 +539,7 @@ function sourceStatusFor(bundle: CompanyBrainSourceBundle): CompanyBrainProjecti
 }
 
 export function projectCompanyBrain(
-  bundle: CompanyBrainSourceBundle,
+  bundle: CompanyBrainSourceBundle<WorkGraphRead>,
   options: { maxNodes?: number; maxEdges?: number; authorizeNodes?: (nodes: CompanyBrainNode[]) => void } = {},
 ): CompanyBrainProjection {
   const world = bundle.world;
@@ -1066,11 +1066,12 @@ async function settledMany<T>(
 
 type CompanyBrainReadSnapshot = { db: Db; client: PeClient; work?: WorkAggregate | null };
 
-async function assembleCompanyBrainSourceBundle(
+async function assembleCompanyBrainSourceBundle<Work extends WorkGraphRead>(
   ctx: PeMutationContext,
   input: { root: PeWorldRootRef; asOf?: string; validAt?: string; knowledgeAt?: string },
-  snapshot?: CompanyBrainReadSnapshot,
-): Promise<CompanyBrainSourceBundle & { sourceStatus: NonNullable<CompanyBrainSourceBundle["sourceStatus"]> }> {
+  readWork: (tenantId: string, workId: string, db?: Db) => Promise<Work | null>,
+  snapshot?: CompanyBrainReadSnapshot & { work?: Work | null },
+): Promise<CompanyBrainSourceBundle<Work> & { sourceStatus: NonNullable<CompanyBrainSourceBundle["sourceStatus"]> }> {
   const { client, db } = snapshot ?? {};
   const world = await loadPrivateEquityWorldState(ctx, input.root, snapshot
     ? { includeCurrentDocumentHeads: true }
@@ -1081,7 +1082,7 @@ async function assembleCompanyBrainSourceBundle(
   const investmentCaseIds = [...new Set(world.investmentCases.map((row) => text(row.id)).filter((id): id is string => Boolean(id)))].slice(0, 50);
   const historical = input.asOf !== undefined || input.validAt !== undefined || input.knowledgeAt !== undefined;
   let underwriting: CompanyBrainSourceBundle["underwriting"] = [];
-  let works: WorkAggregate[] = [];
+  let works: Work[] = [];
   let workforce: WorkforceStatusResult | null = null;
   let attention: AttentionQueueResult | null = null;
 
@@ -1108,8 +1109,8 @@ async function assembleCompanyBrainSourceBundle(
       ? await readableEmployeeWorkIds(ctx.auth.tenantId, workIds, actorId, db)
       : workIds;
     works = (await settledMany("P6 Work", visibleWorkIds.map((workId) => () =>
-      snapshot?.work?.work.id === workId ? Promise.resolve(snapshot.work) : workAggregate(ctx.auth.tenantId, workId, db)), statuses, client))
-      .filter((value): value is WorkAggregate => value !== null);
+      snapshot?.work?.work.id === workId ? Promise.resolve(snapshot.work) : readWork(ctx.auth.tenantId, workId, db)), statuses, client))
+      .filter((value): value is Work => value !== null);
     const readWorkforce = () => workforceStatus(ctx.auth.tenantId, { page: { limit: 100 } }, new Date(world.stateAt), db);
     const readAttention = () => executeAttentionQueueQuery(ctx.auth.tenantId, { intent: "attention_queue", page: { limit: 100 } },
       { employeeId: ctx.auth.employeeId, userId: ctx.auth.userId, verticalKey: "private_equity", maxRows: 100 }, new Date(world.stateAt), db);
@@ -1138,7 +1139,7 @@ async function assembleCompanyBrainSourceBundle(
 }
 
 async function authorizeCompanyBrainSources(
-  ctx: PeMutationContext, root: PeWorldRootRef, bundle: CompanyBrainSourceBundle,
+  ctx: PeMutationContext, root: PeWorldRootRef, bundle: CompanyBrainSourceBundle<WorkGraphRead>,
   resourceProjection: CompanyBrainProjection,
 ) {
   const current = await authorizeBeliefResources(ctx, [
@@ -1153,7 +1154,7 @@ export async function loadCompanyBrainSourceBundle(
   ctx: PeMutationContext,
   input: { root: PeWorldRootRef; asOf?: string; validAt?: string; knowledgeAt?: string },
 ): Promise<CompanyBrainSourceBundle> {
-  const bundle = await assembleCompanyBrainSourceBundle(ctx, input);
+  const bundle = await assembleCompanyBrainSourceBundle(ctx, input, workAggregate);
   await authorizeCompanyBrainSources(ctx, input.root, bundle, projectCompanyBrain(bundle));
   await authorizeBeliefCandidateCut(ctx);
   await authorizeBeliefSourceScopes(ctx, input.root, bundle.world.evidence.map(row => String(row.sourceId)));
@@ -1163,7 +1164,7 @@ export async function loadCompanyBrainSourceBundle(
 /** Company Brain owns the graph and its dependency links. Canvas consumes
  * the same owner reads used to build the graph inside the shared snapshot. */
 export async function readCompanyBrainCanvasCut(ctx: PeMutationContext, root: PeWorldRootRef, snapshot: CompanyBrainReadSnapshot) {
-  const bundle = await assembleCompanyBrainSourceBundle(ctx, { root }, snapshot);
+  const bundle = await assembleCompanyBrainSourceBundle(ctx, { root }, workAggregate, snapshot);
   // A graph can contain several committee cases, not just the separately selected one.
   // Capture their own dependency pins before computing their derived graph nodes.
   const committees = new Map<string, IcCanvasEvidence>();
@@ -1224,7 +1225,8 @@ export async function loadCompanyBrainProjection(
   ctx: PeMutationContext,
   input: { root: PeWorldRootRef; asOf?: string; validAt?: string; knowledgeAt?: string; maxNodes?: number; maxEdges?: number },
 ): Promise<CompanyBrainProjection> {
-  const bundle = await assembleCompanyBrainSourceBundle(ctx, input);
+  const bundle = await assembleCompanyBrainSourceBundle(ctx, input, readWorkGraph);
+  checkRequestRead();
   const fullProjection = projectCompanyBrain(bundle);
   const projection = input.maxNodes === undefined && input.maxEdges === undefined ? fullProjection
     : projectCompanyBrain(bundle, { maxNodes: input.maxNodes, maxEdges: input.maxEdges });

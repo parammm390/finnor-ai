@@ -1,3 +1,4 @@
+import { withRequestOwnedRead } from "../../../../lib/request-owned-read";
 import { readWorkFinancialEvidence } from "@finnor/private-equity/src/document-financial-review";
 import { coverageForWork } from "@finnor/private-equity/src/capital-formation/commercial-records";
 import { artifactErrorResponse, boundedJson } from "../../../../lib/artifacts";
@@ -12,6 +13,10 @@ import { assertCurrentWorkResponse, readWorkResponseVersion, requestEmployee, re
 
 /** Canonical Work read: one tenant-scoped aggregate with every durable causal edge. */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
+  return withRequestOwnedRead(req, signal => readWork(req, params, signal));
+}
+
+async function readWork(req: Request, params: Promise<{ id: string }>, signal: AbortSignal): Promise<Response> {
   const started = Date.now();
   const searchParams = new URL(req.url).searchParams;
   const deskView = searchParams.get("view") === "desk";
@@ -35,11 +40,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
             "../../../../../../packages/private-equity/src/enterprise-field-programme");
           const financeReview = await readSupplierFinanceReview({ auth: ctx }, history);
           await assertCurrentWorkResponse(ctx, gate, "supplier-economic-history");
-          req.signal.throwIfAborted();
+          signal.throwIfAborted();
           return Response.json({ history, receiptDigest: history.receiptDigest, financeReview }, { headers: privateHeaders });
         }
         await assertCurrentWorkResponse(ctx, gate, "supplier-economic-history");
-        req.signal.throwIfAborted();
+        signal.throwIfAborted();
         return Response.json({ history, receiptDigest: history.receiptDigest }, { headers: privateHeaders });
       } catch (error) {
         if (error instanceof LedgerFault && [403, 404].includes(error.status)) return missing();
@@ -51,10 +56,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       const missing = () => Response.json({ error: "Review unavailable" }, { status: 404, headers: privateHeaders });
       if (searchParams.size !== 1) return missing();
       const { readSignedCommercialReview } = await import("../../../../../../packages/orchestration/src/commercial-financing-review");
-      const review = await readSignedCommercialReview(ctx, id, req.signal);
+      const review = await readSignedCommercialReview(ctx, id, signal);
       if (!review) return missing();
       await assertCurrentWorkResponse(ctx, gate, "commercial-review");
-      req.signal.throwIfAborted();
+      signal.throwIfAborted();
       if (Date.now() >= Date.parse(review.latestExclusive)) return missing();
       return Response.json(review, { headers: privateHeaders });
     }
@@ -71,9 +76,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       if (!basis.success || Date.parse(basis.data.periodStart) > Date.parse(basis.data.periodEnd)) return invalid();
       const deadline = started + 20_000;
       const evidence = await readWorkFinancialEvidence({ auth: ctx }, id,
-        { metric, basis: basis.data, deadline }, coverageForWork(ctx), req.signal);
+        { metric, basis: basis.data, deadline }, coverageForWork(ctx), signal);
       await assertCurrentWorkResponse(ctx, gate, "financial-evidence");
-      req.signal.throwIfAborted();
+      signal.throwIfAborted();
       if (Date.now() >= evidence.expires) return Response.json({ error: "Review expired" }, { status: 408, headers: privateHeaders });
       return Response.json({ evidence }, { headers: privateHeaders });
     }
@@ -98,15 +103,15 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         const review = await readDeskDecision(ctx, id, standingSettlement, {
           commercial: async () => {
             const { readSignedCommercialReview } = await import("../../../../../../packages/orchestration/src/commercial-financing-review");
-            return readSignedCommercialReview(ctx, id, req.signal);
+            return readSignedCommercialReview(ctx, id, signal);
           },
           finance: async selection => {
             const { readSupplierEconomicHistory } = await import("../../../../../../packages/private-equity/src/enterprise-supplier-credit-posting");
             return readSupplierEconomicHistory({ auth: ctx }, selection);
           },
-        }, req.signal);
+        }, signal);
         await assertCurrentWorkResponse(ctx, gate, "desk");
-        req.signal.throwIfAborted();
+        signal.throwIfAborted();
         return Response.json({ work: { ...work, standingSettlement, review } }, { headers: privateHeaders });
       }
       // Authenticated delivery has a principal revision or session. Preserve
@@ -123,7 +128,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const work = await workAggregate(ctx.tenantId, id);
     if (!work) return Response.json({ error: "Work not found" }, { status: 404 });
     await authorizeWorkAnswer(ctx, id, work);
-    const { documentReview, brief } = await readWorkDocumentReview(ctx, work, req.signal, exportBrief);
+    const { documentReview, brief } = await readWorkDocumentReview(ctx, work, signal, exportBrief);
     if (exportBrief) {
       await authorizeWorkAnswer(ctx, id, work);
       await assertCurrentWorkResponse(ctx, gate, purpose);

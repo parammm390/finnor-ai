@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { EventEmitter, once } from "node:events";
+import { createServer } from "node:http";
 
 const state = vi.hoisted(() => ({
   ledgerRows: [] as Array<Record<string, unknown>>,
   breadcrumbs: [] as Array<{ category?: string; message?: string }>,
 }));
 
-vi.mock("@finnor/db", () => {
+vi.mock("@finnor/db", async () => {
+  const { outsideRequestRead, requestReadBudget } = await import("../../packages/db/execution-deadline");
   const db = {
     select: () => ({ from: () => ({ where: async () => [] }) }),
     insert: () => ({ values: async (values: Record<string, unknown>) => { state.ledgerRows.push(values); } }),
@@ -16,6 +19,9 @@ vi.mock("@finnor/db", () => {
     llmCalls: {},
     tenantLlmBudgets: {},
     ComputeCapacityUnavailableError: class extends Error {},
+    outsideRequestRead,
+    requestReadBudget,
+    withGovernedModelInvocation: (_input: unknown, invoke: () => Promise<unknown>) => invoke(),
   };
 });
 
@@ -34,6 +40,7 @@ vi.mock("@sentry/node", () => ({
 
 import { CompositeProvider, registerProvider, resolveProvider, type LLMProvider } from "../../packages/tools/src/llm";
 import { healthSnapshot, resetProviderHealth } from "../../packages/tools/src/provider-health";
+import { withDatabaseExecutionDeadline } from "../../packages/db/execution-deadline";
 
 describe("LLM composite provenance", () => {
   beforeEach(() => {
@@ -70,5 +77,43 @@ describe("LLM composite provenance", () => {
     expect(healthSnapshot("provenance-first").window).toBe(1);
     expect(healthSnapshot("provenance-second").window).toBe(1);
     expect(healthSnapshot("composite").window).toBe(0);
+  });
+
+  it("closes an abandoned read's model socket and records the attempted usage", async () => {
+    const transport = new EventEmitter();
+    const entered = once(transport, "entered");
+    const closed = once(transport, "closed");
+    let requests = 0;
+    const server = createServer((req, res) => {
+      requests += 1;
+      res.once("close", () => transport.emit("closed", res.writableFinished));
+      req.once("end", () => transport.emit("entered"));
+      req.resume();
+    });
+    await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Provider fixture failed to listen");
+    vi.stubEnv("GROQ_BASE_URL", `http://127.0.0.1:${address.port}`);
+    vi.stubEnv("GROQ_API_KEY", "read-cancellation-fixture");
+    const caller = new AbortController();
+    const deadline = AbortSignal.timeout(2_000);
+    const read = withDatabaseExecutionDeadline(performance.now() + 2_000, () => resolveProvider("groq").complete({
+      system: "system", user: "request-owned read", tenantId: "tenant-for-routing-test", traceId: "abandoned-model-read",
+    }), AbortSignal.any([caller.signal, deadline]));
+    const rejected = expect(read).rejects.toThrow();
+    try {
+      await Promise.race([entered, read.then(() => { throw new Error("Provider returned before cancellation"); })]);
+      caller.abort();
+      await rejected;
+      expect(await closed).toEqual([false]);
+      expect(requests).toBe(1);
+      expect(healthSnapshot("groq").window).toBe(0);
+      expect(state.ledgerRows).toMatchObject([{ status: "failed", inputTokens: null, outputTokens: null, traceId: "abandoned-model-read" }]);
+    } finally {
+      caller.abort();
+      vi.unstubAllEnvs();
+      server.closeAllConnections();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
   });
 });

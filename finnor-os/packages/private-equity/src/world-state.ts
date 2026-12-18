@@ -3,6 +3,7 @@ import {
   buildPrivateEquityWorldEpistemicSnapshot,
   type PrivateEquityAssertion,
 } from "./epistemic";
+import { requestCanRetryReadLock } from "@finnor/db";
 import {
   peClientTransaction,
   shapePeRow,
@@ -874,6 +875,9 @@ async function reconstructPrivateEquityWorldState(
   }
 
   const execute = async (client: PeClient): Promise<PeWorldState> => {
+    if (!scopedClient && root.entityType === "pe_deal" && requestCanRetryReadLock()) {
+      await client.query("LOCK TABLE ONLY finnor_os.pe_deals IN ACCESS SHARE MODE NOWAIT");
+    }
     const { at: transactionAt, exact } = (await client.query<{ at: Date; exact: string }>(
       "SELECT at, at::text AS exact FROM (SELECT clock_timestamp() AS at) instant",
     )).rows[0]!;
@@ -1442,5 +1446,5 @@ async function reconstructPrivateEquityWorldState(
       recordedAt: new Date(Math.max(row.recorded_at.getTime(), row.committed_at?.getTime() ?? clock.getTime())).toISOString(), snapshot: shaped(row), snapshotJson: row.snapshot_json })), authorization, ownerByType.get("evidence_source_version"));
     return world;
   };
-  return scopedClient ? execute(scopedClient) : peClientTransaction(ctx, execute, { readOnly: true });
+  return scopedClient ? execute(scopedClient) : peClientTransaction(ctx, execute, { readOnly: true, retryReadLock: "snapshot" });
 }

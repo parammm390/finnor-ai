@@ -28,7 +28,8 @@ import { CLASS_CLAIM_SQL, JobQueue } from "../../apps/worker/src/queue";
 import { scanApprovalExpiry } from "../../apps/worker/src/handlers/scan-approval-expiry";
 import { startHeartbeat, WORKER_HEARTBEAT_ID } from "../../apps/worker/src/heartbeat";
 import { migrate } from "../../packages/db/migrate";
-import { DatabaseExecutionDeadlineError, withDatabaseExecutionDeadline } from "../../packages/db/execution-deadline";
+import { DatabaseExecutionDeadlineError, executionDeadlineMilliseconds, outsideRequestRead, requestReadSignal,
+  withDatabaseExecutionDeadline } from "../../packages/db/execution-deadline";
 import { assertDisposableDatabaseTarget } from "../../packages/db/production-target-guard";
 import { seed, SEED_TENANT_ID } from "../../packages/db/seed";
 import { releaseBudget, reserveBudget } from "../../packages/tools/src/provider-budget";
@@ -252,6 +253,26 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
       }));
       expect(other).toEqual([{ id: actions.other, status: "pending" }]);
     });
+  });
+
+  it("detaches a durable operation from the cancelled reader while retaining its own deadline", async () => {
+    const reader = new AbortController();
+    const started = performance.now();
+    await withDatabaseExecutionDeadline(started + 20_000, () =>
+      withDatabaseExecutionDeadline(started + 1_000, async () => {
+        reader.abort();
+        await outsideRequestRead(async () => {
+          expect(requestReadSignal()).toBeUndefined();
+          expect(executionDeadlineMilliseconds()).toBeGreaterThan(1_000);
+          expect(executionDeadlineMilliseconds()).toBeLessThanOrEqual(20_000);
+        });
+        expect(requestReadSignal()?.aborted).toBe(true);
+      }, reader.signal));
+    await withDatabaseExecutionDeadline(started + 20_000, () =>
+      withDatabaseExecutionDeadline(started - 1, () =>
+        outsideRequestRead(async () => {
+          expect(() => executionDeadlineMilliseconds()).toThrow(DatabaseExecutionDeadlineError);
+        })), new AbortController().signal);
   });
 
   it("keeps the original execution deadline armed after grouped tenant transaction setup", async () => {

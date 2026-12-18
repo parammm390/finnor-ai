@@ -10,7 +10,7 @@ import * as schema from "./schema";
 import { and, asc, desc, eq, getTableColumns, gt, inArray, isNull, lt, ne, notInArray, or, sql, type GetColumnData, type SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { createHash, randomUUID } from "node:crypto";
-import {connectWithExecutionDeadline,queryWithExecutionDeadline} from "./execution-deadline";
+import {checkRequestRead,connectWithExecutionDeadline,outsideRequestRead,queryWithExecutionDeadline,requestCanRetryReadLock,requestReadLockBusy} from "./execution-deadline";
 import { CURRENT_MIGRATION_HEAD } from "./migration-head";
 import { PRODUCTION_JOB_CONTRACTS, classifyTrustedJobInstance, isProductionJobType } from "./compute-contract";
 import { pgConnectionConfig } from "./postgres-connection.mjs";
@@ -195,6 +195,7 @@ export interface TenantTransactionOptions {
   userId?: string;
   isolation?: TenantTransactionIsolation;
   readOnly?: boolean;
+  retryReadLock?: "work-events" | "snapshot";
 }
 
 /**
@@ -265,6 +266,7 @@ export async function withTenantClientTransaction<T>(
   const client = await connectWithExecutionDeadline(getPool());
   const isolation = options.isolation ?? "read committed";
   const begin = `BEGIN ISOLATION LEVEL ${isolation.toUpperCase()}${options.readOnly ? " READ ONLY" : ""}`;
+  const retryLock = options.readOnly && options.retryReadLock && requestCanRetryReadLock();
   try {
     await client.query(begin);
     const userId = options.userId || null;
@@ -278,15 +280,27 @@ export async function withTenantClientTransaction<T>(
     if (context?.tenant_id !== tenantId || context.user_id !== userId) {
       throw new Error("Tenant RLS context was not established on the query connection");
     }
+    if (retryLock) {
+      await client.query(options.retryReadLock === "work-events"
+        ? "LOCK TABLE ONLY finnor_os.work_events IN ACCESS SHARE MODE NOWAIT"
+        : "SET LOCAL lock_timeout = 2");
+    }
     const result = await fn(client);
     await client.query("COMMIT");
     return result;
   } catch (err) {
     await client.query("ROLLBACK").catch(() => undefined);
+    if (retryLock && (isLockUnavailable(err) || err instanceof Error && isLockUnavailable(err.cause))) {
+      throw requestReadLockBusy;
+    }
     throw err;
   } finally {
     client.release();
   }
+}
+
+function isLockUnavailable(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "55P03";
 }
 
 /** Isolate one optional owner on a shared read snapshot. Callers serialize
@@ -2290,7 +2304,8 @@ function workJsonRows(query: SQL, order: SQL = sql.empty()) {
  * executor/workflow transition, so Work never claims completion while a real run is
  * active or an approval is still outstanding. */
 export async function reconcileWorkStatus(tenantId: string, workId: string): Promise<WorkStatus> {
-  const snapshot = await withTenantTransaction(tenantId, { isolation: "repeatable read", readOnly: true }, async (db) => {
+  const snapshot = await withTenantTransaction(tenantId, { isolation: "repeatable read", readOnly: true,
+    retryReadLock: "work-events" }, async (db) => {
     // PostgreSQL takes relation locks before evaluating CASE. Check the parent
     // first so terminal reads never wait on a plan before the aggregate starts
     // its own snapshot. The active query still shares this repeatable-read cut.
@@ -2384,10 +2399,11 @@ export async function reconcileWorkStatus(tenantId: string, workId: string): Pro
     patch: TransitionWorkPatch = {},
   ) => {
     if (status === work.status) return status;
+    checkRequestRead();
     try {
-      await transitionWork(tenantId, workId, status, eventType, payload, {
+      await outsideRequestRead(() => transitionWork(tenantId, workId, status, eventType, payload, {
         ...patch, expectedStatus: work.status, expectedEventSequence: work.eventSequence,
-      });
+      }));
       return status;
     } catch (cause) {
       if (!(cause instanceof WorkTransitionConflictError)) throw cause;
@@ -2447,13 +2463,16 @@ export async function reconcileWorkStatus(tenantId: string, workId: string): Pro
     status === "completed" || status === "cancelled" ? { finalOutcome: counts } : status === "failed" ? { failure: counts } : {});
 }
 
-export type WorkAggregate = Record<string, unknown> & {
+export type WorkGraphRead = {
   work: typeof schema.works.$inferSelect;
-  events: Array<typeof schema.workEvents.$inferSelect>;
-  actions: Array<typeof schema.domainActions.$inferSelect>;
-  receipts: Array<typeof schema.decisionReceipts.$inferSelect>;
   planRevisions: Array<typeof schema.workPlanRevisions.$inferSelect>;
+  actions: Array<typeof schema.domainActions.$inferSelect>;
   businessEffects: Array<typeof schema.businessEffects.$inferSelect>;
+  receipts: Array<typeof schema.decisionReceipts.$inferSelect>;
+};
+
+export type WorkAggregate = Record<string, unknown> & WorkGraphRead & {
+  events: Array<typeof schema.workEvents.$inferSelect>;
   entityLinks: Array<typeof schema.workEntityLinks.$inferSelect>;
   queryExecutions: Array<typeof schema.workQueryExecutions.$inferSelect>;
   operations: Array<typeof schema.businessOperations.$inferSelect>;
@@ -2474,9 +2493,41 @@ export type WorkAggregate = Record<string, unknown> & {
   };
 };
 
+function workGraphQueries(db: Pick<Db, "select">, tenantId: string, workId: string) {
+  const limit = MAX_WORK_AGGREGATE_ROWS + 1;
+  return {
+    work: () => db.select().from(schema.works).where(and(eq(schema.works.tenantId, tenantId), eq(schema.works.id, workId))).limit(1),
+    plans: () => db.select().from(schema.workPlanRevisions).where(and(eq(schema.workPlanRevisions.tenantId, tenantId), eq(schema.workPlanRevisions.workId, workId)))
+      .orderBy(asc(schema.workPlanRevisions.revision), asc(schema.workPlanRevisions.id)).limit(limit),
+    actions: () => db.select().from(schema.domainActions).where(eq(schema.domainActions.workId, workId))
+      .orderBy(asc(schema.domainActions.createdAt), asc(schema.domainActions.id)).limit(limit),
+    effects: (actionIds: string[]) => db.select().from(schema.businessEffects).where(and(
+      eq(schema.businessEffects.tenantId, tenantId), inArray(schema.businessEffects.domainActionId, actionIds),
+    )).orderBy(asc(schema.businessEffects.createdAt), asc(schema.businessEffects.id)).limit(limit),
+    receipts: () => db.select().from(schema.decisionReceipts).where(eq(schema.decisionReceipts.workId, workId))
+      .orderBy(asc(schema.decisionReceipts.createdAt), asc(schema.decisionReceipts.id)).limit(limit),
+  };
+}
+
+/** The relationship graph uses the same cuts and limits as Work detail. */
+export async function readWorkGraph(tenantId: string, workId: string): Promise<WorkGraphRead | null> {
+  return withTenantClientTransaction(tenantId, { isolation: "repeatable read", readOnly: true }, async client => {
+    const queries = workGraphQueries(transactionDb(client), tenantId, workId);
+    const [work] = await queries.work();
+    if (!work) return null;
+    const planRevisions = (await queries.plans()).slice(0, MAX_WORK_AGGREGATE_ROWS);
+    const actions = (await queries.actions()).slice(0, MAX_WORK_AGGREGATE_ROWS);
+    const actionIds = actions.map(row => row.id);
+    const businessEffects = actionIds.length ? (await queries.effects(actionIds)).slice(0, MAX_WORK_AGGREGATE_ROWS) : [];
+    return { work: { ...work, finalOutcome: workLifecycleOutcome(work.finalOutcome) }, planRevisions, actions, businessEffects,
+      receipts: (await queries.receipts()).slice(0, MAX_WORK_AGGREGATE_ROWS) };
+  });
+}
+
 export async function workAggregate(tenantId: string, workId: string, db?: Db): Promise<WorkAggregate | null> {
   const read = async (db: Db): Promise<WorkAggregate | null> => {
-    const [work] = await db.select().from(schema.works).where(and(eq(schema.works.tenantId, tenantId), eq(schema.works.id, workId))).limit(1);
+    const graph = workGraphQueries(db, tenantId, workId);
+    const [work] = await graph.work();
     if (!work) return null;
     const truncatedTables: string[] = [];
     const bounded = <T>(table: string, rows: T[]): T[] => {
@@ -2488,19 +2539,16 @@ export async function workAggregate(tenantId: string, workId: string, db?: Db): 
       .orderBy(asc(currentWorkInputMatch(tenantId, workId)), asc(schema.workInputs.createdAt), asc(schema.workInputs.id))
       .limit(MAX_WORK_AGGREGATE_ROWS + 1));
     const plannerAttempts = bounded("work_planner_attempts", await db.select().from(schema.workPlannerAttempts).where(eq(schema.workPlannerAttempts.workId, workId)).orderBy(asc(schema.workPlannerAttempts.attempt), asc(schema.workPlannerAttempts.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
-    const planRevisions = bounded("work_plan_revisions", await db.select().from(schema.workPlanRevisions).where(and(eq(schema.workPlanRevisions.tenantId, tenantId), eq(schema.workPlanRevisions.workId, workId))).orderBy(asc(schema.workPlanRevisions.revision), asc(schema.workPlanRevisions.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
+    const planRevisions = bounded("work_plan_revisions", await graph.plans());
     const events = bounded("work_events", await db.select().from(schema.workEvents).where(eq(schema.workEvents.workId, workId)).orderBy(asc(schema.workEvents.seq), asc(schema.workEvents.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
-    const actions = bounded("domain_actions", await db.select().from(schema.domainActions).where(eq(schema.domainActions.workId, workId)).orderBy(asc(schema.domainActions.createdAt), asc(schema.domainActions.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
+    const actions = bounded("domain_actions", await graph.actions());
     const actionIds = actions.map((row) => row.id);
-    const businessEffects = actionIds.length === 0 ? [] : bounded("business_effects", await db.select().from(schema.businessEffects).where(and(
-      eq(schema.businessEffects.tenantId, tenantId),
-      inArray(schema.businessEffects.domainActionId, actionIds),
-    )).orderBy(asc(schema.businessEffects.createdAt), asc(schema.businessEffects.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
+    const businessEffects = actionIds.length === 0 ? [] : bounded("business_effects", await graph.effects(actionIds));
     const approvals = actionIds.length === 0 ? [] : bounded("action_log", await db.select().from(schema.actionLog).where(and(inArray(schema.actionLog.domainActionId, actionIds), inArray(schema.actionLog.step, ["gate", "confirmed", "rejected", "escalated", "policy_ungated_authorized"])) ).orderBy(asc(schema.actionLog.timestamp), asc(schema.actionLog.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
     const workflowRuns = bounded("workflow_runs", await db.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.workId, workId)).orderBy(asc(schema.workflowRuns.createdAt), asc(schema.workflowRuns.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
     const runIds = workflowRuns.map((row) => row.id);
     const workflowSteps = runIds.length === 0 ? [] : bounded("workflow_steps", await db.select().from(schema.workflowSteps).where(inArray(schema.workflowSteps.workflowRunId, runIds)).orderBy(asc(schema.workflowSteps.sequence), asc(schema.workflowSteps.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
-    const receipts = bounded("decision_receipts", await db.select().from(schema.decisionReceipts).where(eq(schema.decisionReceipts.workId, workId)).orderBy(asc(schema.decisionReceipts.createdAt), asc(schema.decisionReceipts.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
+    const receipts = bounded("decision_receipts", await graph.receipts());
     const repairs = bounded("plan_repairs", await db.select().from(schema.planRepairs).where(eq(schema.planRepairs.workId, workId)).orderBy(asc(schema.planRepairs.createdAt), asc(schema.planRepairs.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
     const queryExecutions = bounded("work_query_executions", await db.select().from(schema.workQueryExecutions).where(and(
       eq(schema.workQueryExecutions.tenantId, tenantId),
