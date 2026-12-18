@@ -962,6 +962,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   } }));
   const disposableProviderIntegration = randomUUID();
   const disposableSourcingIntegration = randomUUID();
+  const sourceWaitTestMs = 120_000;
   it.each([
     "sourcing-commercial-ineligible", "sourcing-commercial-custody",
     "sourcing-commercial-message", "rebate-execute-message", "rebate-wrong-credit-message", "sourcing-commercial-infer", "rebate-execute-infer", "sourcing", "sourcing-commercial", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-crash-absent", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint", "sourcing-replaced-by-rebate", "sourcing-mixed-loses-tab",
@@ -1023,6 +1024,10 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const initiallyIneligible = format === "sourcing-commercial-ineligible";
     const partialCustody = format === "sourcing-commercial-custody";
     const commercial = initiallyIneligible || partialCustody || format === "sourcing-commercial";
+    // Keep the signed terms live for the whole scenario. Expiry is exercised
+    // below at the exact exclusive instant, independent of runner speed.
+    const commercialReference = Date.parse(enteredAt) + sourceWaitTestMs;
+    const workBudgetMs = commercial ? sourceWaitTestMs + 60_000 : 60_000;
     const sourcingIncumbent = sourcingIndicationWorkbook(["synthetic-target-a", "USD", initiallyIneligible ? "5300000" : "4500000",
       "5000000", "no", "none", exerciseDeadline, "30"]);
     const incumbentValues = [contractId, "USD", "11", "300", "2500", "900", incumbentDeadline, "30"];
@@ -1051,7 +1056,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       : commercial
       ? withTermsWorksheet(
           sourcingIndicationWorkbook(["synthetic-target-a", "USD", "4800000", "5000000", "yes", "asserted_by_counterparty", exerciseDeadline, "45"]),
-          (await import("../helpers/commercial-choices")).commercialAnnexWorkbook(), "Commercial alternatives TEST v1")
+          (await import("../helpers/commercial-choices")).commercialAnnexWorkbook("3", commercialReference), "Commercial alternatives TEST v1")
       : isSourcing
       ? sourcingIndicationWorkbook(["synthetic-target-a", "USD", "4800000", "5000000", "yes", "asserted_by_counterparty", exerciseDeadline, "45"])
       : isEligibility
@@ -1342,7 +1347,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         : standingCase ? `settlement-${offeredCases.cases.indexOf(standingCase)}-${runId}` : `source-wait-${scenario}-${runId}`,
       name: "Source wait worker", actor: ctx.auth,
       capabilityGrants: [{ kind: "wait", capability: "wait:event" }, { kind: "check", capability: "check:objective_success" }],
-      autonomyLimits: { maxActions: 1, maxQueries: 1, maxReplans: 2, maxPlannerCalls: 3, maxWallClockMs: 60_000 },
+      autonomyLimits: { maxActions: 1, maxQueries: 1, maxReplans: 2, maxPlannerCalls: 3, maxWallClockMs: workBudgetMs },
     });
     const sqlRole = "finnor_worker";
     const priorUrl = process.env.DATABASE_URL;
@@ -1365,7 +1370,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         ...(format === "diligence-named" ? {} : {
           activeContext: context(acquisition || diligence || joined ? { entityType: "pe_deal", entityId: acquisition?.dealId ?? reviewedDealId } : fund),
         }),
-        budgets: { maxSteps: 8, maxActions: zeroActionsFixture ? 0 : 1, deadlineAt: standingDeadline || new Date(Date.now() + 60_000).toISOString() },
+        budgets: { maxSteps: 8, maxActions: zeroActionsFixture ? 0 : 1, deadlineAt: standingDeadline || new Date(Date.now() + workBudgetMs).toISOString() },
         successCondition: {
           version: 1, source: "explicit", mode: "all", statement: rebate
             ? "A terms revision is necessary but not sufficient to verify that the vendor posted the credit."
@@ -2993,7 +2998,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       if (priorUrl === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = priorUrl;
       if (priorRoute === undefined) delete process.env.LLM_PROVIDER_PLANNING_TEXT; else process.env.LLM_PROVIDER_PLANNING_TEXT = priorRoute;
     }
-  }, 120_000);
+  }, sourceWaitTestMs);
 
   it("asks for a source scope when the document comparison names no exact selected Deal or company", async () => {
     const instruction = "Identify conflicting financial figures across this deal's documents. Show both values and their sources.";
