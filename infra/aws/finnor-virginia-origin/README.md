@@ -87,3 +87,18 @@ The December 8 image cannot write revision-bound votes after migration 0213. Its
 The host verifies the standby tree, image and live dependency checks before it changes any routes. It runs only one set of workers at a time. Both standby and candidate must independently reach HTTP 200 with the required schema. The Caddy transaction records the displaced listeners separately, switches both routes together and targets the qualified standby if public verification fails. The next ordinary release uses the standard two-slot path.
 
 If a rehearsal stops before traffic changes, check the active Caddy destinations and worker identities before retrying. An existing standby record blocks a fresh rehearsal. Retain the registered standby and its frontend until a subsequent release has a verified replacement. Never edit the migration ledger or a readiness receipt to force a promotion.
+
+### Restoring external tools after an account migration
+
+The EC2 release profile starts with an empty `enabledTools` list. Run
+`python3 -B infra/aws/finnor-virginia-origin/check-tools.py` with the project's AWS profile.
+It compares the pinned account and Virginia secret version metadata. It never requests values.
+The command fails if a selected reference lacks a current version. Metadata alone cannot prove access.
+
+1. Rotate lost credentials at each provider. Revoke old credentials even if the old AWS account is inaccessible. Store each replacement under the exact Virginia name printed by the check. Give the origin role read access only to the approved secret ARNs. The shared instance role is a host boundary. Process-specific mappings limit routine exposure but do not isolate a compromised host.
+2. Select only approved names under `release.deliveryProfiles.ec2.enabledTools` in the production contract. Use `exa` for discovery, `firecrawl` for snapshots, `embeddings` for semantic retrieval and `steel` for governed browser reads. Review data sharing separately for each service. Tenant browser access still needs an authorized profile.
+3. For heavy jobs choose `pageindex`, `parallel`, `modal`, `gepa`, `shinka` or `nango`. Verify the Modal app and image in the replacement account. Shinka requires Modal. Recurring monitoring requires both `parallel` and `parallel_monitors`. Candidate activation requires both `gepa` and `gepa_candidates`. Tracing requires a separate `langfuse` opt-in. Keep Nango's public catalog read-only. Never enroll a private source through a public test connection.
+4. Check metadata again, deploy through the normal release workflow, then verify worker readiness and one authorized sandbox receipt per tool. PageIndex has separate daily tenant limits for indexing and per-document questions. One question across three documents needs three available chats before the first dispatch. Submission caps do not limit total invoices.
+5. Before removal, stop new work and reconcile remote jobs, subscriptions and open sessions while their credentials still work. Remove the opt-in, verify the new worker fleet, then revoke access. Retain credentials for a required rollback until it is retired.
+
+A Microsoft 365 connection needs its own approved tenant, consent and scoped sources. A supplier credit or seller submission also requires an identified business system, approval and independent confirmation. A browser read, CRM note or test receipt cannot establish payment or delivery.

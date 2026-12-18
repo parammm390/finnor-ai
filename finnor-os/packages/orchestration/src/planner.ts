@@ -1,3 +1,4 @@
+import { actionConfigured } from "./configured-tools";
 import { buildConversationModelInput } from "./conversation-prompt";
 // P6 canonical planner: Work/Input -> GoalSpec -> ConstraintSet -> immutable
 // PlanningWorldSnapshot -> CandidatePlan[] -> deterministic PlanCompiler result.
@@ -960,7 +961,7 @@ export class LLMPlanner implements Planner {
       tenantId: tenantContext.tenantId,
       verticalKey,
       allowedCapabilities: manifest.filter((item) => item.modelProposable).map((item) => item.capability),
-      humanOnlyCapabilities: manifest.filter((item) => !item.modelProposable).map((item) => item.capability),
+      humanOnlyCapabilities: manifest.filter((item) => !item.modelProposable && actionConfigured(item.capability)).map((item) => item.capability),
       prohibitedCapabilities: prohibited,
       authorityRevision: opts.operatingContext?.authority.revision ?? tenantContext.authorityRevision ?? null,
       budgets: { ...DEFAULT_PLAN_BUDGETS, ...opts.planBudgets },
@@ -1441,7 +1442,8 @@ export class LLMPlanner implements Planner {
     const constraints = await this.constraints(instruction, tenantContext, verticalKey, opts);
     const snapshot = await this.snapshot(tenantContext, verticalKey, opts);
     const { plannerActionTypesForVertical } = await import("./plugin-registry");
-    const allActionTypes = plannerActionTypesForVertical(this.plugins, verticalKey);
+    const allActionTypes = plannerActionTypesForVertical(this.plugins, verticalKey).filter(action =>
+      action !== "computer_task" || opts.operatingContext?.universalActions?.capabilities.computerExecutable !== false);
     // An IC objective has a typed capability path. Keep the proposer focused on
     // that path so a long unrelated action catalog cannot crowd out its exact
     // payload fields or completion checks. The compiler still enforces the

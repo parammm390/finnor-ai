@@ -96,7 +96,7 @@ export interface ComputerProvider {
   readonly name: string;
   readonly capabilities: ReadonlySet<ComputerProviderCapability>;
   createSession(request: ComputerSessionRequest): Promise<ComputerProviderSession>;
-  observe(session: ComputerProviderSession, origins: ComputerOriginPolicy, target?: string, crop?: boolean): Promise<StructuredPageObservation>;
+  observe(session: ComputerProviderSession, origins: ComputerOriginPolicy, target?: string, crop?: boolean, invoice?: import("./read-proof").InvoiceField): Promise<StructuredPageObservation>;
   perform(session: ComputerProviderSession, primitive: ComputerPrimitive, origins: ComputerOriginPolicy): Promise<ComputerPrimitiveResult>;
   cost(session: ComputerProviderSession): Promise<ComputerProviderCost>;
   release(session: ComputerProviderSession): Promise<void>;

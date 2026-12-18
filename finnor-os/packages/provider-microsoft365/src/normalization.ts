@@ -509,7 +509,8 @@ export function normalizeDriveItem(
   const id = boundedId(item.id, "drive item identity");
   const parent = object(item.parentReference);
   const parentId = text(parent.id);
-  const deleted = removed(item) || Object.keys(object(item.deleted)).length > 0;
+  // Graph represents a removed drive item with an empty deleted facet.
+  const deleted = removed(item) || (item.deleted !== null && typeof item.deleted === "object" && !Array.isArray(item.deleted));
   return observation(scope, context, {
     resourceKind: "sharepoint_drive",
     externalObjectType: "microsoft_drive_item",

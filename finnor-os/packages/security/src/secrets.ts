@@ -41,7 +41,7 @@ function mappings(): Record<string, string> {
 const runtimeControlKeys = new Set([
   "AUTH_DEV_BYPASS", "ALLOW_PLAINTEXT_ENV_SECRETS", "NODE_ENV", "NODE_OPTIONS",
   "SECRETS_PROVIDER", "SECRET_REFRESH_MS", "FINNOR_SECRET_IDS", "FINNOR_RUNTIME_SECRETS_DIR",
-  "FINNOR_ENVIRONMENT", "FINNOR_COMMIT_SHA", "FINNOR_BUILD_ID", "FINNOR_VERSION", "FINNOR_RELEASE_SOURCE",
+  "FINNOR_CONFIGURED_TOOLS", "FINNOR_ENVIRONMENT", "FINNOR_COMMIT_SHA", "FINNOR_BUILD_ID", "FINNOR_VERSION", "FINNOR_RELEASE_SOURCE",
 ]);
 
 async function readMountedRuntimeSecrets(map: Record<string, string>): Promise<Record<string, string>> {
@@ -218,7 +218,7 @@ export async function ensureSecretsLoaded(): Promise<void> {
           const secret = bundles.get(secretId) ?? await readAwsSecret(client, secretId);
           bundles.set(secretId, secret);
           const value = secret[envName] ?? secret.value;
-          if (!value || value.includes("\0")) throw new Error(`Managed runtime secret unavailable for ${envName}`);
+          if (!value?.trim() || value.includes("\0")) throw new Error(`Managed runtime secret unavailable for ${envName}`);
           staged[envName] = value;
         }
       } finally { client.destroy?.(); }

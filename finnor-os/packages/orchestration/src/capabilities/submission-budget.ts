@@ -5,6 +5,7 @@ import { CAPABILITY_PROVIDERS, type CapabilityKind } from "./contracts";
 
 const counters: Record<string, string> = {
   parallel: "FINNOR_PARALLEL_MAX_RUNS_PER_TENANT_DAY",
+  document_chats: "FINNOR_PAGEINDEX_MAX_DOCUMENT_CHATS_PER_TENANT_DAY",
   pageindex: "FINNOR_PAGEINDEX_MAX_RUNS_PER_TENANT_DAY",
   modal: "FINNOR_MODAL_MAX_RUNS_PER_TENANT_DAY",
   shinka: "FINNOR_SHINKA_MAX_RUNS_PER_TENANT_DAY",
@@ -20,7 +21,7 @@ function dailyCap(provider: string) {
   return limit;
 }
 
-type Submission = { tenantId: string; id: string; kind: CapabilityKind; acceptedDay: Date };
+type Submission = { tenantId: string; id: string; kind: CapabilityKind; documentChats?: number; acceptedDay: Date };
 type Fact = Parameters<typeof recordProviderBudget>[0];
 
 // Acquire capacity before locking the job. The caller owns the transaction
@@ -34,7 +35,14 @@ export async function reserveDispatchTx(db: Db, input: Submission, state: Record
     "modal_execute", "gepa_optimize", "shinka_evolve"].includes(kind)) return facts;
 
   const reserve = async (provider: string, marker: string, refused: string) => {
-    const decision = await reserveSubmissionForCheckpoint(db, tenantId, provider, dailyCap(provider), acceptedDay, marker);
+    // Reserve the whole fan-out once, before the first outbound chat. Replays of
+    // later checkpoints share this marker. Unmigrated deployments retain their single cap.
+    const split = kind === "pageindex_retrieve" && process.env.FINNOR_PAGEINDEX_MAX_DOCUMENT_CHATS_PER_TENANT_DAY !== undefined;
+    const chats = split ? input.documentChats : undefined;
+    if (split && (!chats || !Number.isSafeInteger(chats) || chats < 1 || chats > 8))
+      throw new CapabilityEngineError("PAGEINDEX_BATCH_SIZE_INVALID");
+    const decision = await reserveSubmissionForCheckpoint(db, tenantId, provider,
+      dailyCap(split ? "document_chats" : provider), acceptedDay, marker, chats);
     if (!decision.result.allowed) {
       recordProviderBudget(decision.fact);
       throw new CapabilityEngineError(refused);

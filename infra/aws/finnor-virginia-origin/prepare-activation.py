@@ -35,6 +35,77 @@ FRONTEND_ENV = (
 )
 
 
+# Environment names are fixed here. A release may select providers, never
+# assign an arbitrary secret to a process or reuse a previous slot's opt-ins.
+PLANNERS = ("INTERACTIVE", "BACKGROUND")
+TOOL_ROUTES = {
+    "exa": (PLANNERS, ("EXA_API_KEY",), ()),
+    "firecrawl": (PLANNERS, ("FIRECRAWL_API_KEY",), ()),
+    "embeddings": ((*PLANNERS, "HEAVY"), ("EMBEDDINGS_API_KEY",), ()),
+    "steel": (("HEAVY",), ("STEEL_API_KEY",), ()),
+    "nango": (("API", "HEAVY"), ("NANGO_API_KEY",), ("FINNOR_NANGO_ENABLED", "FINNOR_NANGO_PROVIDER_CATALOG")),
+    "langfuse": ((*PLANNERS, "HEAVY"), ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"),
+                 ("LANGFUSE_ENABLED", "LANGFUSE_BASE_URL")),
+    "modal": (("HEAVY",), ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET"),
+              ("FINNOR_MODAL_ENABLED", "FINNOR_MODAL_APP_NAME", "FINNOR_MODAL_IMAGE_ID", "FINNOR_MODAL_MAX_RUNS_PER_TENANT_DAY")),
+    "parallel": (("HEAVY",), ("PARALLEL_API_KEY",), ("FINNOR_PARALLEL_ENABLED", "FINNOR_PARALLEL_MAX_RUNS_PER_TENANT_DAY")),
+    "parallel_monitors": (("HEAVY",), (), ("FINNOR_PARALLEL_MONITORS_ENABLED",)),
+    "pageindex": (("HEAVY",), ("PAGEINDEX_API_KEY",), ("FINNOR_PAGEINDEX_ENABLED", "FINNOR_PAGEINDEX_MAX_RUNS_PER_TENANT_DAY")),
+    "gepa": (("HEAVY",), (), ("FINNOR_GEPA_ENABLED", "FINNOR_GEPA_MAX_RUNS_PER_TENANT_DAY")),
+    "gepa_candidates": (("API", "BACKGROUND", "HEAVY"), (), ("FINNOR_GEPA_PLANNER_CANDIDATES_ENABLED",)),
+    "shinka": (("HEAVY",), (), ("FINNOR_SHINKA_ENABLED", "FINNOR_SHINKA_MAX_RUNS_PER_TENANT_DAY")),
+}
+TOOL_KEYS = {key for _, keys, _ in TOOL_ROUTES.values() for key in keys} | {"NANGO_WEBHOOK_SIGNING_KEY"}
+
+
+def tool_environments(contract, disabled):
+    profile = contract["release"]["deliveryProfiles"]["ec2"]
+    selected = [] if disabled else profile.get("enabledTools", [])
+    capabilities = contract["topology"]["capabilityUpgrades"]
+    if (not isinstance(selected, list) or any(not isinstance(name, str) or name not in TOOL_ROUTES for name in selected)
+            or len(set(selected)) != len(selected) or (selected and capabilities["rolloutEnabled"] is not True)):
+        raise RuntimeError("Invalid EC2 tool selection")
+    for tool, dependency in (("shinka", "modal"), ("parallel_monitors", "parallel"), ("gepa_candidates", "gepa")):
+        if tool in selected and dependency not in selected:
+            raise RuntimeError(f"{tool} requires {dependency}")
+    refs = {**contract["topology"]["computePlane"]["providerRuntime"]["workerSecrets"],
+            **capabilities["secrets"], **profile.get("toolSecrets", {})}
+    result = {}
+    for role in ("API", *CLASSES):
+        settings, secrets = {}, {}
+        if role != "REALTIME":
+            settings["FINNOR_CONFIGURED_TOOLS"] = json.dumps(sorted(selected))
+        for name in selected:
+            roles, keys, variables = TOOL_ROUTES[name]
+            if role not in roles:
+                continue
+            if name == "nango" and role == "API":
+                keys = (*keys, "NANGO_WEBHOOK_SIGNING_KEY")
+            for key in keys:
+                if refs.get(key) != "finnor/prod/" + key.lower().replace("_", "-"):
+                    raise RuntimeError(f"Missing or invalid managed reference for {key}")
+                secrets[key] = refs[key]
+            for key in variables:
+                value = capabilities["environment"].get(key)
+                if (not isinstance(value, str) or not value.strip() or (key.endswith("_ENABLED") and value != "1")
+                        or (key.endswith("_PER_TENANT_DAY") and not re.fullmatch(r"[1-9][0-9]{0,2}|1000", value))):
+                    raise RuntimeError(f"Invalid tool setting for {key}")
+                settings[key] = value
+            if name == "pageindex":
+                cap = profile.get("pageIndexMaxDocumentChatsPerTenantDay")
+                if type(cap) is not int or not 1 <= cap <= 1000:
+                    raise RuntimeError("Invalid PageIndex document chat cap")
+                settings["FINNOR_PAGEINDEX_MAX_DOCUMENT_CHATS_PER_TENANT_DAY"] = str(cap)
+        result[role] = (settings, secrets)
+    return result
+
+
+def with_tools(env, binding):
+    settings, secrets = binding
+    base = {k: v for k, v in json.loads(env["FINNOR_SECRET_IDS"]).items() if k not in TOOL_KEYS}
+    return {**env, **settings, "FINNOR_SECRET_IDS": json.dumps({**base, **secrets})}
+
+
 def docker(*args, env=None, timeout=15):
     result = subprocess.run(["docker", *args], env=env, timeout=timeout, capture_output=True, text=True)
     if result.returncode:
@@ -438,6 +509,8 @@ def prepare_release(args, *, standby=False, replacement=None):
     previous_slot_spec = control.slot(previous_slot_file)
     api, web = (inspect(previous["containers"][role]) for role in ("api", "frontend"))
     api_env, web_env = selected_env(api, API_ENV), selected_env(web, FRONTEND_ENV)
+    bindings = tool_environments(contract, disabled)
+    api_env = with_tools(api_env, bindings["API"])
     frontend_identity = frontend_deployment_id(web)
     if api_env.get("SECRETS_PROVIDER") != "aws-secrets-manager" or "FINNOR_API_INSTANCE_ID" not in api_env:
         raise RuntimeError("Previous slot does not have the expected managed API configuration")
@@ -524,7 +597,7 @@ def prepare_release(args, *, standby=False, replacement=None):
             wait_release(candidate["slot"]["realtime"], "/healthz", 200, full_sha)
             for workload, name in zip(CLASSES, workers):
                 profile = profiles[workload]
-                start(name, image, {**worker_env, "FINNOR_WORKLOAD_CLASS": workload,
+                start(name, image, {**with_tools(worker_env, bindings[workload]), "FINNOR_WORKLOAD_CLASS": workload,
                       "FINNOR_DEPLOYMENT_ID": name, "FINNOR_WORKER_DEPLOYMENT_ID": name,
                       "WORKER_CONCURRENCY": str(profile["workerConcurrency"])},
                       ("node", "--import=tsx", "apps/worker/src/index.ts"),

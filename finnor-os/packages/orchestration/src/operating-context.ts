@@ -1,3 +1,4 @@
+import { toolConfigured } from "./configured-tools";
 import {
   CANONICAL_ENTITY_TYPES,
   PARTY_TYPES,
@@ -297,7 +298,7 @@ export async function assembleOperatingContext(
         externalDocumentSharing: sharing.allowExternal === true,
         externalCalendarMode: scheduling.externalCalendarMode === "when_available" ? "when_available" : "internal_only",
         browserExecutable: false,
-        computerExecutable: computer.enabled === true && computer.provider === "steel",
+        computerExecutable: computer.enabled === true && computer.provider === "steel" && toolConfigured("steel"),
       },
       activeDelegations: loaded.delegationRows.filter((row) => PARTY_TYPES.includes(row.targetType as PartyRef["partyType"])).map((row) => ({ delegationRef: { delegationId: row.id }, target: { partyType: row.targetType as PartyRef["partyType"], partyId: row.targetId }, objective: row.objective.slice(0, 500), status: row.status, workRef: row.workId ? { workId: row.workId } : null, taskRef: row.taskId ? { taskId: row.taskId } : null, acknowledgementDeadline: iso(row.acknowledgementDeadline), completionDeadline: iso(row.completionDeadline) })),
       pendingAcknowledgements: loaded.acknowledgementRows.filter((row) => PARTY_TYPES.includes(row.recipientType as PartyRef["partyType"])).map((row) => ({ acknowledgementRequestId: row.id, recipient: { partyType: row.recipientType as PartyRef["partyType"], partyId: row.recipientId }, status: row.status, deadline: iso(row.deadline), delegationRef: row.delegationId ? { delegationId: row.delegationId } : null })),

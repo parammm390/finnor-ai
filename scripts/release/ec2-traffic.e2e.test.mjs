@@ -621,6 +621,28 @@ head, old, fallback = g["RECOVERY_HEAD"], g["DISPLACED_SHA"], g["FALLBACK"]
 assert (head, old, fallback[0]) == ("${recoveryHead}", "${displacedSha}", "${fallbackSha}")
 contract_path = Path("infra/deployment/production.contract.json")
 contract = json.loads((g["ROOT"]/contract_path).read_text())
+profile = contract["release"]["deliveryProfiles"]["ec2"]
+caps = contract["topology"]["capabilityUpgrades"]
+profile["enabledTools"] = []
+off = g["tool_environments"](contract, False)
+stale = {"FINNOR_SECRET_IDS":json.dumps({"WORKOS_API_KEY":"keep","NANGO_API_KEY":"stale"})}
+clean = g["with_tools"](stale, off["API"])
+assert json.loads(clean["FINNOR_SECRET_IDS"]) == {"WORKOS_API_KEY":"keep"}
+assert json.loads(clean["FINNOR_CONFIGURED_TOOLS"]) == []
+for selection in (["modal","modal"],["unknown"],["shinka"],["parallel_monitors"]):
+    profile["enabledTools"] = selection
+    try: g["tool_environments"](contract, False)
+    except RuntimeError: pass
+    else: raise AssertionError(selection)
+profile["enabledTools"] = list(g["TOOL_ROUTES"])
+for field in ("MODAL_TOKEN_SECRET","NANGO_WEBHOOK_SIGNING_KEY"):
+    ref = caps["secrets"].pop(field)
+    try: g["tool_environments"](contract, False)
+    except RuntimeError as error: assert field in str(error)
+    else: raise AssertionError(field)
+    caps["secrets"][field] = ref
+assert g["tool_environments"](contract, True) == off
+launched = {}
 args = ("a"*40, "b"*64, "sha256:"+"c"*64, "sha256:"+"d"*64, "e"*64, "f"*64)
 record = g["slot_record"](old, "postz_zzzzzzzzzzzzzzz_0227_combined_work_wakes.sql", (9100,9101,9102), ("api","web","sse"))
 record["workers"] = ["old-"+key for key in g["CLASSES"]]
@@ -633,6 +655,10 @@ def docker(*cmd, **kwargs):
     if cmd[0] == "start": running.add(cmd[-1])
     if cmd[0] == "rm": running.discard(cmd[-1])
 def start(name, *a):
+    env = a[1]
+    if args[0][:12] in name:
+        role = env.get("FINNOR_WORKLOAD_CLASS","SSE" if "SSE_PORT" in env else name.rsplit("-",1)[-1].upper())
+        launched[role] = env
     running.add(name)
     assert sum("-worker-" in n or n.startswith("old-") for n in running) <= 4
 def inspect(name):
@@ -665,6 +691,14 @@ def activate(values):
     assert len(data["previousWorkers"])==len(data["candidateWorkers"])==4
     assert all(n in running for n in data["candidateWorkers"])
     assert not any(n in running for n in data["previousWorkers"])
+    def keys(role): return set(json.loads(launched[role]["FINNOR_SECRET_IDS"])) & g["TOOL_KEYS"]
+    assert keys("API") == {"NANGO_API_KEY","NANGO_WEBHOOK_SIGNING_KEY"}
+    assert not keys("REALTIME") and not keys("SSE") and not keys("FRONTEND")
+    assert keys("INTERACTIVE") == keys("BACKGROUND") == {"EXA_API_KEY","FIRECRAWL_API_KEY","EMBEDDINGS_API_KEY","LANGFUSE_PUBLIC_KEY","LANGFUSE_SECRET_KEY"}
+    assert keys("HEAVY") == (set(caps["secrets"]) - {"NANGO_WEBHOOK_SIGNING_KEY"}) | {"STEEL_API_KEY","EMBEDDINGS_API_KEY"}
+    assert all(launched["HEAVY"].get(k) == v for k,v in caps["environment"].items())
+    assert launched["HEAVY"]["FINNOR_PAGEINDEX_MAX_DOCUMENT_CHATS_PER_TENANT_DAY"] == "1"
+    assert all(not (set(env) & g["TOOL_KEYS"]) for env in launched.values())
     if fail: raise RuntimeError("rejected candidate")
 control.capture_readiness=capture
 g.update(docker=docker,inspect=inspect,start=start,activate=activate,read=read,wait_release=lambda *a:None,

@@ -272,6 +272,29 @@ describe("Microsoft 365 observation adapter", () => {
     expect(result.observations.every((entry) => entry.providerSequence === null && entry.provider === "microsoft_graph")).toBe(true);
   });
 
+  it("retains an empty drive deletion facet and follows an opaque token within the same drive", async () => {
+    const base = "https://graph.microsoft.com/v1.0/drives/drive-a/root/delta";
+    const next = base + "(token='opaque-123')";
+    const graphFetch = vi.fn(async (url: string | URL | Request) => Response.json(String(url) === next
+      ? { value: [], "@odata.deltaLink": base + "(token=terminal)" }
+      : { value: [{ id: "gone", deleted: {} }, { id: "live", deleted: null }], "@odata.nextLink": next }));
+    const permissions = ["Files.Read.All", "Sites.Read.All"];
+    const adapter = new Microsoft365ObservationAdapter(auth({ requiredPermissions: permissions, consentedPermissions: permissions }), { fetch: graphFetch as typeof fetch });
+    const drive = scope("sharepoint_drive", { siteId: "site-a", driveId: "drive-a" }, { permissionMode: "BROAD" });
+    const page = await adapter.readPage(drive, { version: 1 }, { traceId: "drive" });
+    expect(page.observations.map(o => [o.externalObjectId, o.deleted])).toEqual([["drive-a/gone", true], ["drive-a/live", false]]);
+    const terminal = await adapter.readPage(drive, page.nextCursor!, { traceId: "drive" });
+    expect(terminal.nextCursor?.token).toBe(base + "(token=terminal)");
+  });
+
+  it.each(["https://example.com/v1.0/drives/drive-a/root/delta", "https://graph.microsoft.com/v1.0/drives/other/root/delta(token=x)"])("rejects a foreign continuation before saving it %s", async link => {
+    const permissions = ["Files.Read.All", "Sites.Read.All"];
+    const adapter = new Microsoft365ObservationAdapter(auth({ requiredPermissions: permissions, consentedPermissions: permissions }),
+      { fetch: async () => Response.json({ value: [], "@odata.nextLink": link }) });
+    const drive = scope("sharepoint_drive", { siteId: "site-a", driveId: "drive-a" }, { permissionMode: "BROAD" });
+    await expect(adapter.readPage(drive, { version: 1 }, { traceId: "drive" })).rejects.toThrow(/scope|allowed host/i);
+  });
+
   it("uses organizer transcript delta and falls back only for speaker-attribution denial", async () => {
     const joinWebUrl = "https://teams.microsoft.com/l/meetup-join/exact-provider-identity";
     const graphFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {

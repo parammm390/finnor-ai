@@ -1,11 +1,11 @@
 import type { Page } from "playwright-core";
-import { etaLabel, targetRows } from "./read-proof";
+import { etaLabel, targetRows, type InvoiceField } from "./read-proof";
 import { redactComputerValue } from "./redaction";
 
 /** Preserve visible record boundaries before redacting or applying the model
  * window. If the scan ceiling or one target row exceeds budget, refuse proof. */
-export async function visibleRecords(page: Page, identifier?: string) {
-  const scan = await page.locator("body").evaluate((body, { target, label }) => {
+export async function visibleRecords(page: Page, identifier?: string, invoice?: InvoiceField) {
+  const scan = await page.locator("body").evaluate((body, { target, label, invoice }) => {
     const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
     const records: string[] = [];
     const cells = new Map<HTMLTableCellElement, string[]>();
@@ -37,7 +37,7 @@ export async function visibleRecords(page: Page, identifier?: string) {
       last = block;
     }
     // With column headings, a date next to the identifier could be an
-    // invoice, dispatch or delivery date. Only project a named ETA column
+    // invoice, dispatch or delivery date. Only project a named column
     // from a rectangular table. Keep unbound matches in the ambiguity set.
     const eta = new RegExp("^" + label + "$", "i");
     const checked = new Map<HTMLTableElement, boolean>();
@@ -54,6 +54,15 @@ export async function visibleRecords(page: Page, identifier?: string) {
       if ([...headers, ...data].some(cell => !cell.checkVisibility({checkOpacity:true, checkVisibilityCSS:true})
           || !cell.getClientRects().length || cell.innerText.trim().replace(/\s+/g, " ") !== (cells.get(cell) ?? []).join(" ").replace(/\s+/g, " "))) continue;
       const names = headers.map(cell => cell.innerText.trim().replace(/\s+/g, " "));
+      if (invoice) {
+        const identifiers = names.flatMap((name, i) => /^invoice(?: (?:id|number|no\.?|#))?$/i.test(name) ? [i] : []);
+        const fields = names.flatMap((name, i) => name.toLowerCase() === invoice ? [i] : []);
+        if (identifiers.length !== 1 || fields.length !== 1 || data[identifiers[0]!]!.innerText.trim() !== target) continue;
+        const value = data[fields[0]!]!.innerText.trim();
+        if (!value || /[\r\n]/.test(value) || value.length > 64) continue;
+        records[index] = "Invoice " + target + " " + invoice + ": " + value;
+        continue;
+      }
       const ids = names.flatMap((name, i) => /^(?:order|shipment|record)(?: (?:id|number|no\.?|#))?$/i.test(name) ? [i] : []);
       const dates = names.flatMap((name, i) => eta.test(name) ? [i] : []);
       if (ids.length !== 1 || dates.length !== 1 || data[ids[0]!]!.innerText.trim() !== target) continue;
@@ -61,7 +70,7 @@ export async function visibleRecords(page: Page, identifier?: string) {
       records[index] = target + " " + names[dates[0]!] + " " + value;
     }
     return { records, truncated:false };
-  }, {target:identifier, label:etaLabel});
+  }, {target:identifier, label:etaLabel, invoice});
   const body = scan.records.join("\n");
   const matches = identifier ? targetRows(body, identifier) : [];
   const excerpt = matches.length ? matches.join("\n") : body;

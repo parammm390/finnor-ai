@@ -78,6 +78,7 @@ function remoteCheckpoint(actor: CapabilityActor, run: CapabilityRun, claim: Cap
       // checks: a worker's lease can expire while its request is waiting.
       const facts = event === "PROVIDER_DISPATCH" ? await reserveDispatchTx(db, {
         tenantId: actor.tenantId, id: run.id, kind: run.kind,
+        documentChats: run.request.kind === "pageindex_retrieve" ? run.request.indexRunIds.length : undefined,
         acceptedDay: new Date(Date.parse(run.deadlineAt) - run.request.timeoutMs),
       }, state) : [];
       await assertCurrentClaim(db, claim, actor.tenantId);

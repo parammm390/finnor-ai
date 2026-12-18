@@ -33,7 +33,7 @@ export async function capabilityRawBody(request: Request): Promise<Buffer> {
 export function capabilityError(error: unknown): Response {
   if (error instanceof z.ZodError) return Response.json({ code: "CAPABILITY_INVALID_REQUEST", fields: error.issues.map(i => ({ path: i.path, code: i.code })) }, { status: 400 });
   if (error instanceof CapabilityEngineError) {
-    const status = /DENIED/.test(error.code) ? 403 : /NOT_FOUND/.test(error.code) ? 404 : /CONFLICT|MISMATCH/.test(error.code) ? 409 : /TOO_LARGE/.test(error.code) ? 413 : 400;
+    const status = error.code.endsWith("_NOT_CONFIGURED") ? 503 : /DENIED/.test(error.code) ? 403 : /NOT_FOUND/.test(error.code) ? 404 : /CONFLICT|MISMATCH/.test(error.code) ? 409 : /TOO_LARGE/.test(error.code) ? 413 : 400;
     return Response.json({ code: error.code }, { status, headers: { "cache-control": "no-store" } });
   }
   return errorResponse(error);
