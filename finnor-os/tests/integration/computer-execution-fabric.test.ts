@@ -1,3 +1,4 @@
+import { launchTestChromium } from "../launch-test-chromium";
 import { reviewedEffectHash } from "../reviewed-effect";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
@@ -234,7 +235,7 @@ describe.skipIf(!available)("Phase 3 Computer Execution Fabric", () => {
       <tr role="row"><td>WS-48</td>${fields}</tr></tbody></table>`;
   }
 
-  it.skipIf(!process.env.FINNOR_TEST_CHROMIUM).each([
+  it.each([
     ["named columns", orderTable(), true, false],
     ["changed column", orderTable(), false, false],
     ["conflicting columns", orderTable("<th>ETA</th><th>ETA</th>"), false, false],
@@ -250,7 +251,6 @@ describe.skipIf(!available)("Phase 3 Computer Execution Fabric", () => {
     ["scoped image", "<table><tr><td>WS-48</td><td>ETA 15 July</td></tr><tr><td>WS-99</td><td>ETA 16 July</td></tr></table>", true, true],
     ["changed while planning", "<p>WS-48 ETA 15 July</p>", false, false],
   ] satisfies [string, string, boolean, boolean][])("connected Chromium replay %s", async (scenario, html, succeeds, image) => {
-    const {chromium} = await import("playwright-core");
     const {SteelProvider} = await import("../../packages/computer/src/steel-provider");
     const {LLMComputerDecisionEngine} = await import("../../apps/worker/src/handlers/run-computer-task");
     await admin.query("UPDATE finnor_os.auth_profiles SET restrictions=$1::jsonb WHERE id=$2",
@@ -259,7 +259,7 @@ describe.skipIf(!available)("Phase 3 Computer Execution Fabric", () => {
     const queued = await queueComputerRun({ application: "supplier_portal", authProfileRef: "supplier-west",
       task: "Find ETA for WS-48", target: {kind:"supplier_order",identifier:"WS-48"},mode:"READ_ONLY",
       successCriteria:["ETA observed"] }, {tenantId,actorId,domainActionId:actionId});
-    const browser = await chromium.launch({executablePath:process.env.FINNOR_TEST_CHROMIUM,args:["--no-sandbox","--disable-dev-shm-usage"]});
+    const browser = await launchTestChromium();
     try {
       const page = await browser.newPage({viewport:{width:700,height:500}});
       await page.route("**/*",route => route.fulfill({contentType:"text/html",body:"<title>Orders</title>" + html}));

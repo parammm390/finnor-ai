@@ -1,5 +1,5 @@
+import { launchTestChromium } from "../launch-test-chromium";
 import { expect, it, vi, describe, afterEach } from "vitest";
-import { chromium } from "playwright-core";
 import { visibleRecords, targetImage } from "../../packages/computer/src/visible-records";
 import { verifiedRead } from "../../packages/computer/src/read-proof";
 import { LLMComputerDecisionEngine } from "../../apps/worker/src/handlers/run-computer-task";
@@ -39,8 +39,8 @@ describe("evidence-bound computer read", () => {
     expect(decision).toMatchObject({kind:"complete",result:{eta:"15 July"},evidenceText:"ETA 15 July"});
     expect(JSON.stringify(decision)).not.toContain("WS-51");
   });
-  it.skipIf(!process.env.FINNOR_TEST_CHROMIUM)("seeks past 4k, separates visible rows, and sends one bounded target image outside prompt text", async () => {
-    const browser = await chromium.launch({executablePath:process.env.FINNOR_TEST_CHROMIUM,args:["--no-sandbox","--disable-dev-shm-usage"]});
+  it("seeks past 4k, separates visible rows, and sends one bounded target image outside prompt text", async () => {
+    const browser = await launchTestChromium();
     try {
       const page = await browser.newPage({viewport:{width:700,height:500}});
       await page.setContent('<div style="height:22px;overflow:hidden">'+"long ".repeat(2000)+'</div><input value="private"><p hidden>WS-48 ETA yesterday</p><table><tr><td>WS-99</td><td>ETA 17 July</td></tr><tr><td>WS-48</td><td>ETA 15 July</td></tr></table>');
