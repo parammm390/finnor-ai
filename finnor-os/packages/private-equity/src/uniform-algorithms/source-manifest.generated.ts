@@ -4568,7 +4568,7 @@ export default {
     },
     {
       "path": "infra/deployment/production.contract.json",
-      "sha256": "5b726a61d2bbfcbca4410ef86fa2c24d43bc84df782c924037bd381dfb711c4f"
+      "sha256": "00035c021ed124552c5e77270664765cd8ec594aab4150714ff10941e4dec519"
     },
     {
       "path": "next.config.mjs",
@@ -6631,5 +6631,5 @@ export default {
       "sha256": "7953cd447289ff98a09746da350ab3a018924f2f4086490f28aae03e27c8630a"
     }
   ],
-  "sourceDigest": "09b33268243949f77ad445da5c09ad47316d2477c106e32224af1d9c1fe66b21"
+  "sourceDigest": "2c899c445ccdbd21fcb6fae7929623e2bb31ff0135a975bc19ae3e00c6f66e33"
 } as const;
