@@ -6452,7 +6452,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/field-programme.ts",
-      "sha256": "ec1e5f262255ba2c2784e50326fd6d44e5a05a9e6446df94827ae606709fa042"
+      "sha256": "e7bebafc814736692aa6dab4de3c503c1f5015204728d1e8f586dc2b0ad9f51f"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/project-z/z3-viability/relief-policy.ts",
@@ -6555,5 +6555,5 @@ export default {
       "sha256": "78bca2a8f9461bde5b41433540e598cda30caacf7632a9d7c3e9c629dee3fb72"
     }
   ],
-  "sourceDigest": "3ef4302b66209f66ba24ba148299a397aac1e7b508bb78d02615534554fd97e4"
+  "sourceDigest": "5c3a140ee119b48c809644c0cfe2e3d4f54072fb50f3e45c04e3336956ff5232"
 } as const;

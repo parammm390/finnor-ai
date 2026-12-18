@@ -133,7 +133,7 @@ function scenario(buying=false) {
     currency:'USD', asOf:instant(end), programmeOpportunityLedger:{elapsedMonths:12},
     fieldGate:{blockingReasons:[] as string[], independentFieldEvidenceEstablished:true},
     priceLeakage:{completeEligibleCohort:true,financeRecognized:true},
-    fieldAttributionLedger:{claimCurrent:true,completeCosts:true,attributableNetProfitAfterCosts:{lower:'1000000000000'}} };
+    fieldAttributionLedger:{claimCurrent:true,completeCosts:true,attributableNetProfitAfterCosts:{lower:'1000000000000',upper:'1000000000000'}} };
   const registration = {ref:registrationRef,estimandId:mandateRef.id,kind:'BENCHMARK_REGISTRATION',
     payload:{schema:'finnor.field-programme-registration.v1',plan,endorsements,scope:'PROTECTED_FIELD_ENDORSEMENTS'}};
   const assessment = {ref:assessmentRef,kind:'ASSESSMENT',estimandId:mandateRef.id,knowledgeAt,
@@ -203,8 +203,20 @@ function scenario(buying=false) {
     controls:[{id:'incumbent',stackAndTermsDigest:digest('incumbent'),matchedEnvelopeDigest:plan.matchedEnvelopeDigest,
       realizedNetProfit:{lowerMinor:'10',upperMinor:'10'},traceDigest:economicHash(primaryTrace),traceRef,allCostsAndFailedCasesIncluded:true}],
   },knowledgeAt);
-  const input = { registrationId:registrationRef.id,assessmentId:assessmentRef.id,sources:{bank,finance,field:{destination,allocation}} };
-  return {ctx,input,comparison,reconciliation,currentHistory,evidence,sources,plan,treasury,mandate,registrationRef,assessmentRef,
+  const controlRows = [{eventId:'collected', at:effectAt, kind:'OPERATING', amountMinor:'0'}];
+  const comparisonBasis = { ...binding, entityId:mandate.reportingEntityId, currency:'USD',
+    eligiblePopulationRef:mandate.eligiblePopulationRef, inferencePolicyDigest:plan.inferencePolicyDigest };
+  const cashBaseline = put(ref('CONTROL_SOURCE',closeKey(registrationRef,assessmentRef,'cashBaseline')), {
+    ...comparisonBasis, schema:'finnor.field-programme-cash-baseline.v1', controlCashRecordsDigest:digest('counterfactual'),
+    completeMaterialCashCoverage:true, events:controlRows,
+  },knowledgeAt);
+  const cashAttribution = put(ref('INDEPENDENT_VALUER',closeKey(registrationRef,assessmentRef,'cashAttribution')), {
+    ...comparisonBasis, schema:'finnor.field-programme-cash-attribution.v1', financeRef:finance, baselineRef:cashBaseline,
+    independentlyAcceptedFixedCounterfactual:true,
+  },knowledgeAt);
+  const input = { registrationId:registrationRef.id,assessmentId:assessmentRef.id,
+    sources:{bank,finance,cashBaseline,cashAttribution,field:{destination,allocation}} };
+  return {ctx,input,comparison,reconciliation,currentHistory,controlRows,evidence,sources,plan,treasury,mandate,registrationRef,assessmentRef,
     put,mandateRef,registeredAt,from,untilExclusive,knowledgeAt,effectAt,scopeRef};
 }
 
@@ -330,6 +342,7 @@ function matched(change?:(ledger:ReturnType<typeof realizedLedger.parse>)=>void,
     ]});
   if (refund) {
     const correctedAt=instant(end+1), refundAt=instant(end+2);
+    seed.controlRows.push({eventId:'refund', at:refundAt, kind:'OPERATING', amountMinor:'0'});
     const target=ledger.units[0]!, original=target.delivery!.posting!;
     original.reversal={lineId:'reverse',canonicalId:'negative',correctedAt,refundId:'refund'};
     target.disposition='REVERSED';
@@ -373,6 +386,7 @@ function matched(change?:(ledger:ReturnType<typeof realizedLedger.parse>)=>void,
         chargeMinor:amountMinor,recognizedLineId:null,payableAtTailMinor:'0',displacedUnitId:paid?undefined:'displaced-order',
         payments:paid?[{eventId:kind,amountMinor}]:[]});
       if (!paid) continue;
+      seed.controlRows.push({eventId:kind, at:incurredAt, kind:'OPERATING', amountMinor:'0'});
       c.ledger.events.splice(i+1,0,{...c.ledger.events[0]!,id:kind,at:incurredAt,amountMinor:'-'+amountMinor,
         capitalDeployedMinor:amountMinor});
       c.primary.checkpoints.splice(i+1,0,{...c.primary.checkpoints[i]!,eventId:kind,at:incurredAt,
@@ -387,6 +401,7 @@ function matched(change?:(ledger:ReturnType<typeof realizedLedger.parse>)=>void,
   put(field.allocation,{...allocation,realizationCustodyDigest:custody},knowledgeAt);
   reconciliation.fieldAttributionLedger.attributableNetProfitAfterCosts.lower=String(BigInt(candidate)/100n);
   const dollars=reconciliation.fieldAttributionLedger.attributableNetProfitAfterCosts.lower;
+  reconciliation.fieldAttributionLedger.attributableNetProfitAfterCosts.upper=dollars;
   evidence.realizedLines=[{lineId:'posted',canonicalObjectId:'entry',interventionId:'treated',
     reportingEntityId:mandate.reportingEntityId,currency:'USD',accrualAt:effectAt,periodCloseAt:mandate.periodEndAt,
     recognitionClass:'REALIZED_OPERATING_REVENUE',amount:{lower:dollars,upper:dollars},costCategory:null,sourceRef:finance,
@@ -398,7 +413,7 @@ function matched(change?:(ledger:ReturnType<typeof realizedLedger.parse>)=>void,
     line.priceLeakageBasis!.supplierCredit={effectId:id(81),receiptDigest,claimBindingRef:finance};
   }
   if (refund) {
-    reconciliation.fieldAttributionLedger.attributableNetProfitAfterCosts.lower='0';
+    reconciliation.fieldAttributionLedger.attributableNetProfitAfterCosts={ lower:'0', upper:'0' };
     evidence.realizedLines.push({...evidence.realizedLines[0]!,lineId:'reverse',canonicalObjectId:'negative',
       periodCloseAt:instant(end+1),amount:{lower:'-'+dollars,upper:'-'+dollars},
       priceLeakageBasis:{kind:'REVERSAL',destinationRef:mandate.priceLeakagePilot!.ledgerDestinationRef,reversesLineId:'posted'}});
@@ -626,4 +641,18 @@ it('refuses a false no-product comparison when the bank contradicts the controll
   fixture.n.primary.checkpoints[70]!.unrestrictedMinor='101';
   expect((await fixture.read()).realizedEconomics).toMatchObject({
     status:'UNSCORED',reasons:expect.arrayContaining(['NO_PRODUCT_CASH_BANK_READBACK_MISMATCH'])});
+});
+
+it('withholds even an otherwise qualifying measurement without an independent cash comparison',async()=>{
+  const {ctx,input,comparison,controlRows} = scenario();
+  const {bank,finance,field} = input.sources;
+  const absent = await readFieldProgramme(ctx,fieldProgrammeRead.parse({...input,sources:{bank,finance,field,comparison}}));
+  expect(absent.reasons).toContain('FIELD_INDEPENDENT_CASH_BASELINE_REQUIRED');
+  expect(absent.fieldMeasurement).toBeNull();
+  expect(absent.lifecycleCash).toBeNull();
+  controlRows[0]!.amountMinor='-1';
+  const misleading = await readFieldProgramme(ctx,fieldProgrammeRead.parse({...input,sources:{...input.sources,comparison}}));
+  expect(misleading.reasons).toContain('FIELD_CASH_BASELINE_DOES_NOT_MATCH_FINANCE');
+  expect(misleading.fieldMeasurement).toBeNull();
+  expect(misleading.lifecycleCash).toBeNull();
 });

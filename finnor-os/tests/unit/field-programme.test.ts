@@ -1,5 +1,6 @@
 import {describe,it,expect} from 'vitest';
-import {evaluateCash,compareRealized,economicHeadroom,exactUsdMinor,type ProgrammePlan,type FinanceClose,type BankClose,
+import {cashBaselineClose, cashBaselineReconciles, conservativeUsdMinorBounds, programmeSources,
+  evaluateCash,compareRealized,economicHeadroom,exactUsdMinor,type ProgrammePlan,type FinanceClose,type BankClose,
   type ComparisonClose,type HeadroomModel,controlPoint,type ControlTrace,controlTraceAtClosedCut} from '../../packages/epistemic-runtime/src/field-programme';
 
 const day=86400000, time=Date.parse('2027-01-01T00:00:00.000Z'), ts=(offset:number)=>new Date(time+offset).toISOString();
@@ -184,5 +185,39 @@ describe('Stage 4 funded cash perimeter', () => {
     expect(evaluateCash(fieldPlan,f,b).reasons).toEqual(expect.arrayContaining([
       'FIELD_PRIMARY_BANK_MOVEMENT_UNPROVEN','CASH_CAPITAL_DEPLOYMENT_UNDERCOUNTED',
     ]));
+  });
+});
+
+describe('Cash comparisons require an independent matched baseline', () => {
+  const { f } = make([
+    e('op',1,'OPERATING','12',{withoutPolicyNetMinor:'1'}),
+    e('asset',2,'INVESTING','-7',{withoutPolicyNetMinor:'-3'}),
+    e('financing',3,'DEBT_PRINCIPAL','-2',{withoutPolicyNetMinor:'-2'}),close1,close2,
+  ],[]);
+  const baseline = cashBaselineClose.parse({
+    schema:'finnor.field-programme-cash-baseline.v1',...binding,entityId:f.entityId,currency:'USD',
+    eligiblePopulationRef:ref,inferencePolicyDigest:h(4),controlCashRecordsDigest:h(5),completeMaterialCashCoverage:true,
+    events:f.events.slice(0,3).map(v=>({eventId:v.id,kind:v.kind,at:v.at,amountMinor:v.withoutPolicyNetMinor})),
+  });
+  it('reconciles the exact population by identity and rejects substitutions, omissions and duplicated claims',()=>{
+    expect(cashBaselineReconciles(f,{...baseline,events:[...baseline.events].reverse()})).toBe(true);
+    const [first, second, third] = baseline.events;
+    for (const events of [[first!,second!],[first!,second!,second!],
+      [first!,second!,{...third!,amountMinor:'-3'}],[{...first!,at:ts(4)},second!,third!],
+      [first!,{...second!,eventId:'other'},third!]]) {
+      expect(cashBaselineReconciles(f,{...baseline,events})).toBe(false);
+    }
+    expect(cashBaselineReconciles(f,{...baseline,entityId:'different'})).toBe(false);
+    expect(cashBaselineReconciles(f,{...baseline,assessmentRef:{...ref,id:'different'}})).toBe(false);
+    expect(programmeSources.safeParse({bank:ref,finance:ref,cashBaseline:ref}).success).toBe(false);
+    expect(programmeSources.safeParse({bank:ref,finance:ref,cashAttribution:ref}).success).toBe(false);
+  });
+  it('rounds uncertainty outwards only after checking the unrounded interval',()=>{
+    expect(conservativeUsdMinorBounds({lower:'-0.0001',upper:'0.00001'})).toEqual({lower:-1n,upper:1n});
+    expect(conservativeUsdMinorBounds({lower:'90071992547409.939',upper:'90071992547409.939'}))
+      .toEqual({lower:9007199254740993n,upper:9007199254740994n});
+    expect(conservativeUsdMinorBounds({lower:'1.009',upper:'1.001'})).toBeNull();
+    expect(conservativeUsdMinorBounds({lower:'-.2',upper:'0'})).toBeNull();
+    expect(exactUsdMinor('0.0001')).toBeNull();
   });
 });

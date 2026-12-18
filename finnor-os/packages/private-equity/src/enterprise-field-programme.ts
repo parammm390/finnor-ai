@@ -11,6 +11,7 @@ import { priceLeakagePostingClaim } from '../../epistemic-runtime/src/price-leak
 import { readStandingSettlement } from '../../db/standing-settlement';
 import { discoverEconomicOwnerReference } from '../../governed-execution/src/owner-transport';
 import { programmeRoles, programmePlan, programmeEndorsements, programmeSources, programmeIntent, programmeFundingClaims, closeKey,
+  conservativeUsdMinorBounds, cashBaselineClose, cashAttributionClaim, cashBaselineReconciles,
   validProgramme, bankClose, financeClose, armTreasuryClose, sourceRef, comparisonClose, controlTrace, controlPoint, controlTraceAtClosedCut, controlTraceKey, exactUsdMinor, evaluateCash, economicHeadroom, compareRealized, fail,
   type ProgrammeRole } from '../../epistemic-runtime/src/field-programme';
 import { fieldAllocationClose, fieldCloseKey, fieldDestinationClose, fieldEnrollmentClaim, fieldUnitClaim, fieldMoney, fieldId,
@@ -227,8 +228,8 @@ async function resolveFieldProgramme(ctx:PeMutationContext,v:z.infer<typeof fiel
   if(assessment&&(assessment.kind!=='ASSESSMENT'||assessment.estimandId!==mand.ref.id||
       (assessment.payload.reconciliation as FieldTestReconciliationResult|undefined)?.schema!=='finnor.field-test-reconciliation.v1'))return unavailable();
   const result=assessment?.payload.reconciliation as FieldTestReconciliationResult|undefined;
-  const lower=result?.fieldAttributionLedger.attributableNetProfitAfterCosts?.lower;
-  const candidate=typeof lower==='string'?exactUsdMinor(lower):null;
+  const interval = result?.fieldAttributionLedger.attributableNetProfitAfterCosts;
+  const candidate = interval ? conservativeUsdMinorBounds(interval)?.lower ?? null : null;
   const targetNotMet = new Set(['ATTRIBUTABLE_LOWER_BOUND_BELOW_REGISTERED_TARGET',
     'ATTRIBUTABLE_LOWER_BOUND_BELOW_200M_TARGET']);
   if(m.priceLeakagePilot!.eligibleLines.some(l=>l.supplierCredit)&&(!result?.priceLeakage?.financeRecognized||candidate===null))
@@ -262,7 +263,14 @@ async function resolveFieldProgramme(ctx:PeMutationContext,v:z.infer<typeof fiel
         outputs.finance.id !== closeKey(trial.ref, assessment.ref, 'finance')) {
       fail('FIELD_PROGRAMME_CLOSE_SLOT_CONFLICT');
     }
-    const cut = await resolveEconomicSourceCut(ctx, [outputs.bank, outputs.finance], undefined, scope);
+    const cashRefs = outputs.cashBaseline && outputs.cashAttribution
+      ? { baseline: outputs.cashBaseline, attribution: outputs.cashAttribution } : null;
+    if (cashRefs && (cashRefs.baseline.id !== closeKey(trial.ref, assessment.ref, 'cashBaseline') ||
+        cashRefs.attribution.id !== closeKey(trial.ref, assessment.ref, 'cashAttribution'))) {
+      fail('FIELD_PROGRAMME_CLOSE_SLOT_CONFLICT');
+    }
+    const cut = await resolveEconomicSourceCut(ctx, [outputs.bank, outputs.finance,
+      ...(cashRefs ? [cashRefs.baseline, cashRefs.attribution] : [])], undefined, scope);
     const bank = source(cut, outputs.bank, 'TREASURY_SOURCE', scope.issuers);
     const finance = source(cut, outputs.finance, 'FINANCIAL_SOURCE', scope.issuers);
     if (!bank || !finance) return fail('FIELD_PROGRAMME_CLOSE_OWNER_UNVERIFIED');
@@ -280,6 +288,28 @@ async function resolveFieldProgramme(ctx:PeMutationContext,v:z.infer<typeof fiel
     if (Date.parse(bank.knowledgeAt) < Math.max(Date.parse(plan.tailEndExclusiveAt), Date.parse(assessment.knowledgeAt)) ||
         Date.parse(finance.knowledgeAt) < Date.parse(bank.knowledgeAt)) {
       reasons.add('CLOSE_PREDATES_FINAL_OBSERVATION');
+    }
+    // Bank movements prove actual cash only. Even an explicit zero in the
+    // without-policy series needs an independent, matched record.
+    if (!cashRefs) {
+      reasons.add('FIELD_INDEPENDENT_CASH_BASELINE_REQUIRED');
+    } else {
+      const baseline = source(cut, cashRefs.baseline, 'CONTROL_SOURCE', scope.issuers);
+      const valuer = source(cut, cashRefs.attribution, 'INDEPENDENT_VALUER', scope.issuers);
+      if (!baseline || !valuer) return fail('FIELD_CASH_COUNTERFACTUAL_OWNER_UNVERIFIED');
+      const body = cashBaselineClose.parse(baseline.claim);
+      if (!same(body.eligiblePopulationRef, m.eligiblePopulationRef) ||
+          body.inferencePolicyDigest !== plan.inferencePolicyDigest ||
+          !same(valuer.claim, cashAttributionClaim(body, { financeRef: outputs.finance, baselineRef: cashRefs.baseline }))) {
+        fail('FIELD_CASH_COUNTERFACTUAL_CUT_CONFLICT');
+      }
+      if (!cashBaselineReconciles(readFinance, body)) reasons.add('FIELD_CASH_BASELINE_DOES_NOT_MATCH_FINANCE');
+      if (!baseline.field || !valuer.field) reasons.add('FIELD_CASH_COUNTERFACTUAL_NOT_PROTECTED_FIELD_EVIDENCE');
+      const observed = signedMicros(baseline.knowledgeAt), verified = signedMicros(valuer.knowledgeAt);
+      if (observed < signedMicros(plan.tailEndExclusiveAt) || observed < signedMicros(assessment.knowledgeAt) ||
+          verified < observed || verified < signedMicros(finance.knowledgeAt)) {
+        reasons.add('FIELD_CASH_COUNTERFACTUAL_BEFORE_FINAL_CUT');
+      }
     }
     cash=evaluateCash(plan,readFinance,readBank);for(const code of cash.reasons)reasons.add(code);
     if (plan.field) {
@@ -488,6 +518,7 @@ async function resolveFieldProgramme(ctx:PeMutationContext,v:z.infer<typeof fiel
       label:'INDEPENDENT_FIELD_MEASUREMENT', attributableProfitLowerMinor:adjustedCandidate.toString(),
       s7FirstYearAttributableLowerMinor:candidate!.toString(), lifecycleCash:cash, fieldEvidence,
       assessmentRef:assessment!.ref, bankRef:v.sources!.bank, financeRef:v.sources!.finance,
+      cashBaselineRef:v.sources!.cashBaseline, cashAttributionRef:v.sources!.cashAttribution,
     } : null;
   if (!realized) economicReasons.add('RECONCILED_THREE_ARM_TAIL_MISSING');
   for (const issue of realized?.reasons ?? []) economicReasons.add(issue);
