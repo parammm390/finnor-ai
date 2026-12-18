@@ -14,7 +14,7 @@ Choose the entry point for the person doing the work.
 | Workforce participant inspecting their contracts | `/centropy/workforce` | The participant workspace under that person's current authority. |
 | Person signing in | `/centropy/login` | The sign-in flow for the configured identity provider. |
 
-The [host](src/components/centropy/shell/CentropyHost.tsx) selects these surfaces. The [product guide](AGENTS.md) explains which employee problems to solve, when to use durable AI work and how Finnor intends to measure additional profit.
+The route pages own these renderers. The shared [host](src/components/centropy/shell/CentropyHost.tsx) keeps drafts and focus across [workspace routes](docs/centropy/route-renderer-boundaries.md). The [product guide](AGENTS.md) explains which employee problems to solve, when to use durable AI work and how Finnor intends to measure additional profit.
 
 The former `/centropy/deals`, `/centropy/work` and `/centropy/agents` URLs redirect into the workspace. They are retained entry links, not separate primary surfaces.
 

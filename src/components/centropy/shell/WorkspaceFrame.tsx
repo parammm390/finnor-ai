@@ -2,7 +2,8 @@
 
 import Link from "next/link"
 import { ArrowDown, ArrowRight, ArrowUp, Bot, BriefcaseBusiness, ChevronDown, CornerDownLeft, Globe2, History, House, LogOut, PanelLeft, PanelsTopLeft, Plus, Search, Settings, X } from "lucide-react"
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"
+import { useWorkspaceInteraction } from "./workspace-interaction"
 import { botTint, type BotAppearanceControls } from "../bots/BotDirectory"
 import { botProfiles } from "../bots/bot-profiles"
 import type { ConversationDraft } from "../thread/Composer"
@@ -71,6 +72,13 @@ export function WorkspaceFrame({
   onSignOut: () => void
   children: ReactNode
 }) {
+  const interaction = useWorkspaceInteraction()
+  const workspace = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const element = workspace.current
+    return () => interaction.captureFocus(element)
+  }, [interaction])
+  useEffect(() => { interaction.restoreFocus(workspace.current) }, [interaction, view, threadId])
   const [sidebar, setSidebar] = useState(true)
   const [filter, setFilter] = useState("")
   const search = useRef<HTMLDialogElement>(null)
@@ -126,7 +134,7 @@ export function WorkspaceFrame({
     }
   }
 
-  return <div className="ct-app ct-workspace" data-view={view} data-mobile-pane={mobilePane} data-density={density} data-text={preferences?.text} data-reading={preferences?.width} data-motion={preferences?.motion} data-sidebar={sidebar ? "open" : "closed"}>
+  return <div ref={workspace} className="ct-app ct-workspace" data-view={view} data-mobile-pane={mobilePane} data-density={density} data-text={preferences?.text} data-reading={preferences?.width} data-motion={preferences?.motion} data-sidebar={sidebar ? "open" : "closed"}>
     <header className="ct-topbar">
       <button type="button" className="ct-side-toggle" aria-label={sidebar ? "Hide sidebar" : "Show sidebar"} aria-expanded={sidebar} aria-controls="ct-workspace-sidebar" onClick={() => setSidebar(value => !value)}><PanelLeft size={17} aria-hidden /></button>
       <Link className="ct-brand" href="/centropy" aria-label="CENTROPY new Investigation"><span className="ct-brand__mark" aria-hidden /><strong>Centropy</strong></Link>

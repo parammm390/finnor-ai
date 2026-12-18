@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "75aea35aa201a37a0381ab2fb70912a4e7b125c370f7f0257de8b0196d52e9a4"
+      "sha256": "ed515475f91e3f447a40b097df2193cd01c335d4bdf9b6f5ac27a50c7e58a7ca"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "c35df85ed0175719531c7f0379d8a679d8b4179da3f13dacb3a982ca1550fba5"
+      "sha256": "ec3527f3e286670d10ee16db4ec734fc72e27c8f70cd4e3fd617e6d866335719"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -4152,11 +4152,11 @@ export default {
     },
     {
       "path": "src/components/centropy/controls/CanonicalRecordForm.tsx",
-      "sha256": "ef640d1a65446079fdfd0ab95078a3b802889152adc352f032ff4dab9ba00f9e"
+      "sha256": "69f84cc22390a8b9af69e5984416cbe9cc949497ec4dc04146b4db14f2945239"
     },
     {
       "path": "src/components/centropy/controls/HumanControlDesk.tsx",
-      "sha256": "96557d2281e25dca35bdd3bca8cc94778cb71134b2b29e493c79accfb74044f7"
+      "sha256": "1efc660d3ec0640b65b345b8cb38cbb81a751aee08f7535d8cfd42a4be99ec20"
     },
     {
       "path": "src/components/centropy/controls/IcHumanControls.tsx",
@@ -4164,7 +4164,7 @@ export default {
     },
     {
       "path": "src/components/centropy/controls/StructuredFields.tsx",
-      "sha256": "9b04bb4e690359e8a87f0ca15eeb02d0771c94c25b11a83a4da4b2b9990bd527"
+      "sha256": "7790e42d080c1f05e24c1511487a0c5522e431c3fb7a942b0c410ada18a3b870"
     },
     {
       "path": "src/components/centropy/lib/business-invalidation.ts",
@@ -4572,11 +4572,11 @@ export default {
     },
     {
       "path": "next.config.mjs",
-      "sha256": "4d943e0daea760519f64cbab3621b0c539169c5cfec4f3f5d546a02d7011467e"
+      "sha256": "eabe51327802db9905b4721736db635169b2e42468f36ecf7f54fce518930335"
     },
     {
       "path": "package.json",
-      "sha256": "9beb42a0e975ce8209fc878fbea30a302eafd3042bf6ca27974912eac6b12ee6"
+      "sha256": "a007f9d86f9ea9ef4b708ee20ae0179de9125ce822be9d4e340ca09cb01f7df2"
     },
     {
       "path": "scope-frontier5/x1-institutional-programme-compiler/profile.json",
@@ -4624,7 +4624,7 @@ export default {
     },
     {
       "path": "src/components/centropy/controls/SettingsDialog.tsx",
-      "sha256": "db0c4fc41add0eb5226ab39325980a6af466fd9d799f82636dc1e436be5e19c2"
+      "sha256": "f8562b500b5442fae5a0cf7549aa55657398674626cc9d9ef96aafe16abad7db"
     },
     {
       "path": "src/components/centropy/controls/SupportingReadDesk.tsx",
@@ -4668,7 +4668,7 @@ export default {
     },
     {
       "path": "src/components/centropy/shell/CentropyWorkspace.tsx",
-      "sha256": "4101b65577cc7283501211f1b917da12abffc668585cd2b2a446527395f69aef"
+      "sha256": "5f4218b4153939b560d19f0c14abe207fce43feaa95c355c567373b9d1f42533"
     },
     {
       "path": "src/components/centropy/shell/HomeCanvas.tsx",
@@ -4676,11 +4676,11 @@ export default {
     },
     {
       "path": "src/components/centropy/shell/centropy.css",
-      "sha256": "978c9a2f392c8849d5c6c381781d91a9b679ca5ff0f3a69f87d828c2e5bace56"
+      "sha256": "b7c854793eb4ab93d32d4c3ac6e2cdbe6d21bf0c29b6109d236c5258f2d732da"
     },
     {
       "path": "src/components/centropy/thread/Composer.tsx",
-      "sha256": "d95c3a17d88d6c2cb083f542a4cfcd00ee1c91d760e3a81d258eb3868fb21013"
+      "sha256": "bc7bee28f997e7c2da600b14c38772dc05062a6fecb661d6b39f56db3cc2c023"
     },
     {
       "path": "src/components/centropy/thread/ExecutionObject.tsx",
@@ -4688,7 +4688,7 @@ export default {
     },
     {
       "path": "src/components/centropy/thread/ObjectiveControl.tsx",
-      "sha256": "46ccd3afa3a1a31ae20767bf91ec9118a64f84b0cabe67ecc1110f53795d03a4"
+      "sha256": "e60023a4d105c08cd9cfd15d7e33f8dfe0f49e92ff9938f837ad17256942d669"
     },
     {
       "path": "src/components/centropy/thread/OutcomePacks.tsx",
@@ -4696,7 +4696,7 @@ export default {
     },
     {
       "path": "src/components/centropy/thread/PendingEffects.tsx",
-      "sha256": "ba5ed0962d4888ffe9fd93d67f528e8391c274c5de8f96cf49ba3227cafbe016"
+      "sha256": "d822dcd0ec7a782dcbdef4394455c31236f9a917d1b5d8a0f1d7b5f292f481ec"
     },
     {
       "path": "src/components/centropy/thread/RecordedValue.tsx",
@@ -4704,19 +4704,19 @@ export default {
     },
     {
       "path": "src/components/centropy/thread/VerifiedIcOutcome.tsx",
-      "sha256": "387b09ba04f12bea013e1d87516fbae748ca935ad52035abe19eaaa9cfc860f7"
+      "sha256": "bd8764f29d3e5c7131de2cd1df8539091f6502500d3d03889a3290dedea83a49"
     },
     {
       "path": "src/components/centropy/thread/VerifiedUnderwritingOutcome.tsx",
-      "sha256": "e03958fc9ebbf77d46adb23978c3f31223ae837ca11c5b31b9abc93c034a75ab"
+      "sha256": "adade5c706a7dc0e2106b78159720acdf02406e6c78b16df784fef1e29800ab9"
     },
     {
       "path": "src/components/centropy/thread/WorkRecovery.tsx",
-      "sha256": "dc68d643b07ae27b089198e2da8cd07b5298511ba716e3a36b8dbe94711baabb"
+      "sha256": "86107441a6102c5e4c8eecb017c816e42dbde9f532145100986d91ccd28b3960"
     },
     {
       "path": "src/components/centropy/thread/WorkforceAssignments.tsx",
-      "sha256": "57dda7c57867889ad2910c7b17e5ce9507a900e64d2b927c5a5964d3e8ada4c7"
+      "sha256": "3b6e831999fe3737498431a85caccf3bbf931b74910bf51e47d4886cafd6a715"
     },
     {
       "path": "src/components/centropy/thread/outcome-pack-model.ts",
@@ -4744,7 +4744,7 @@ export default {
     },
     {
       "path": "src/components/centropy/world/WorldExplorer.tsx",
-      "sha256": "beca000ec6189081895312b3248f4a51be423c37eeacea866f7e2db33b712134"
+      "sha256": "81b54b2004ec3f44e7b20f47e42c5c3f55bf9b266149e158d23aaaffc5f952bb"
     },
     {
       "path": "src/components/centropy/world/WorldRelationships.tsx",
@@ -4752,7 +4752,7 @@ export default {
     },
     {
       "path": "src/components/centropy/world/WorldWorkRecord.tsx",
-      "sha256": "e48eff906ffd1c1fc272de25f44c832ecad67db23da67ac62d06a8a4d3b40d7c"
+      "sha256": "861ae584e4df4fe2e42490bf58ebec23d16dc8bcb0046f4a4c22d568221316ae"
     },
     {
       "path": "src/components/centropy/world/world-context.ts",
@@ -6192,7 +6192,7 @@ export default {
     },
     {
       "path": "src/components/centropy/shell/WorkspaceFrame.tsx",
-      "sha256": "f10ff9f601698aa909226329dbffc24aa2172cfc7112fe89337bdedd6da015a6"
+      "sha256": "83359d525d0cb4f5e2e3a3ce2813a06fc3ef87f7ddbaa7dfd0cee09ed3bc81e2"
     },
     {
       "path": "src/components/centropy/shell/workspace-attention.ts",
@@ -6581,7 +6581,27 @@ export default {
     {
       "path": "src/components/centropy/canvas/ArtifactPacketPrep.tsx",
       "sha256": "13ef3880cdc849da47a0e8051acd17c92d22c8b2988725a39022b9fa29fd78c7"
+    },
+    {
+      "path": "src/components/centropy/shell/workspace-canvas-contract.ts",
+      "sha256": "a78c3b31d8fb495de2f74af857836f683cbcf41ce62103ced997b57b6109cda8"
+    },
+    {
+      "path": "src/components/centropy/shell/workspace-drafts.tsx",
+      "sha256": "ec3b4b0fb04d2a73742d2721f66e3088b90af40df9d6c9533e123cfa8e46ca03"
+    },
+    {
+      "path": "src/components/centropy/shell/workspace-interaction.tsx",
+      "sha256": "7a9a716d3a3a7e9d2f9074463a122ac348758a6a647f257804cebc327c0a21e4"
+    },
+    {
+      "path": "src/components/centropy/shell/workspace-selection.ts",
+      "sha256": "377cba46b9210162c16096d74af611d1a6f2dd16c35433c3477deb324125ac14"
+    },
+    {
+      "path": "src/components/centropy/shell/workspace-voice.ts",
+      "sha256": "7953cd447289ff98a09746da350ab3a018924f2f4086490f28aae03e27c8630a"
     }
   ],
-  "sourceDigest": "48a16d39b16b66b068850256e16ebb1bad1cbd67bc23b6b6356a277b29d96ad2"
+  "sourceDigest": "d6040004a3afe84f0d07bfbdc68725052644ac2305e1a8fa335d3e62660f72a2"
 } as const;
