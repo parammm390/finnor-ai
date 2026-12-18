@@ -20,7 +20,7 @@ export function conditionalAnnex(bytes: Buffer, unit: string, currency: string, 
   const terms = commercialTerms.safeParse(value);
   // Only the literal, compact representation is supported. Duplicate keys,
   // coerced numbers or other ambiguous encodings require source correction.
-  if (JSON.stringify(value) !== cell.data.value || !terms.success || terms.data.unit !== unit || terms.data.currency !== currency
+  if (JSON.stringify(value) !== cell.data.value || !terms.success || terms.data.fullDelivery || terms.data.unit !== unit || terms.data.currency !== currency
       || BigInt(terms.data.spendingLimit) > BigInt(ceiling)) return { error: "incompatible-annex" } as const;
   return { terms: terms.data, anchor: { sheet: name, address: "A1", id: cell.id, hash: cell.hash } };
 }

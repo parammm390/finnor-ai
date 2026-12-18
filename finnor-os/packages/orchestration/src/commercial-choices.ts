@@ -34,7 +34,8 @@ export const commercialTerms = z.object({
   // This is a supported shape, never an assertion that a roster is complete.
   roster: z.literal("complementary-one-inversion").optional(),
   service: serviceMarket.optional(),
-  histories: z.array(z.string().regex(/^[01]{1,255}$/)).min(1).max(512),
+  fullDelivery: z.literal(true).optional(),
+  histories: z.array(z.string().regex(/^[01]{1,255}$/)).max(512),
   reliefAvailable: z.int().min(0).max(255), reliefUnitCost: money,
   methods: z.array(method).max(12),
   offers: z.array(z.object({
@@ -49,9 +50,12 @@ export const commercialTerms = z.object({
   }).strict()).min(1).max(8),
 }).strict().superRefine((t, ctx) => {
   const ids = [...t.methods, ...t.offers].map(x => x.id);
-  if (new Set(ids).size !== ids.length || new Set(t.histories).size !== t.histories.length
+  const whole = t.fullDelivery === true;
+  if ((whole && (t.methods.length || t.roster || t.service || t.reliefAvailable || t.histories.length
+        || t.offers.some(o => o.delivery !== "all"))) || (!whole && !t.histories.length)
+    || new Set(ids).size !== ids.length || new Set(t.histories).size !== t.histories.length
     || t.histories.some(x => x.length !== t.histories[0]!.length)
-    || (!t.roster && (t.reliefAvailable > 8 || t.histories.length > 128 || t.histories[0]!.length > 8))
+    || (!t.roster && (t.reliefAvailable > 8 || t.histories.length > 128 || (t.histories[0]?.length ?? 0) > 8))
     || (t.service && (t.roster || t.methods.some(m => m.kind === "site")
       || t.offers.some(o => o.delivery !== "select") || t.reliefAvailable !== 0))
     || t.methods.some(m => m.kind === "site" && m.position >= t.histories[0]!.length)
@@ -157,6 +161,7 @@ type Nomination = ReturnType<typeof nominationPolicies>["none"][number];
 type Service = ReturnType<typeof servicePolicies>["none"][number];
 type Branch = Service | Nomination;
 function derivePolicies(t: Terms) {
+  if (t.fullDelivery) return { none: [], raw: [], full: [], binary: [], rows: null };
   if (t.service) return { ...servicePolicies(t.service, t.histories, t.commitBy,
     new Set(t.methods.flatMap(m => m.kind === "substitute" && m.capacityId ? [m.capacityId] : []))), raw: [] };
   const sites = t.methods.flatMap(m => m.kind === "site" ? [m.position] : []);
@@ -174,7 +179,7 @@ function delivery(t: Terms, context: Scope, plans: ReturnType<typeof derivePolic
   const cutoff = Math.min(Date.parse(t.commitBy), Date.parse(context.budget.deadline));
   const common = { method: channel?.id ?? null, mechanism: channel?.kind ?? "none",
     fee: channel?.feeMinor ?? "0", disclosure: channel?.disclosureMinor ?? "0", delayLoss: channel?.delayLoss ?? "0" };
-  const fallback = { branches: plans.none as Branch[], reserve: plans.none[0]!.relief };
+  const fallback = { branches: plans.none as Branch[], reserve: t.fullDelivery ? 0 : plans.none[0]!.relief };
   const base = { ...common, ...fallback, cutoff, state: "unobserved", gaps: [] as string[],
     action: null as InformationAction | null, evidence: [] as string[], observedAt: null as string | null,
     selectedAnswer: null as number | null };

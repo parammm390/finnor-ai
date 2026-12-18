@@ -207,7 +207,7 @@ export function resolveCommercialIntake(objective: string, condition: ObjectiveS
   const sourcing = /\b(?:sourcing|indication of interest|ioi)\b/.test(text);
   const rebate = /\b(?:rebate|rebates)\b/.test(text);
   if (sourcing === rebate) return condition;
-  if (sourcing && !/\b(?:indication|ioi|bid)\b/.test(text)) return condition;
+  if (sourcing && !/\b(?:indication|ioi|bids?|quotes?)\b/.test(text)) return condition;
   if (rebate && !/\b(?:supplier|vendor|service|portfolio)\b/.test(text)) return condition;
   const revision = condition.criteria.some(c => c.kind === "matched_wait" && c.eventType === DOCUMENT_SOURCE_REVISION_EVENT);
   if (supplied ? !revision : !/\b(?:revised|revisions?|amended|updated|change[ds]?|new terms)\b/.test(text)) return condition;

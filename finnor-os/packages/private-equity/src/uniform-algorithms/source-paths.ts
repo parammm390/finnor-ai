@@ -1656,5 +1656,7 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/shell/workspace-drafts.tsx",
   "src/components/centropy/shell/workspace-interaction.tsx",
   "src/components/centropy/shell/workspace-selection.ts",
-  "src/components/centropy/shell/workspace-voice.ts"
+  "src/components/centropy/shell/workspace-voice.ts",
+  "finnor-os/packages/orchestration/src/quoted-alternatives.ts",
+  "finnor-os/packages/private-equity/src/economic-orchestration/quote-workbook.ts"
 ] as const;

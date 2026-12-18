@@ -1705,8 +1705,8 @@
     },
     {
       "file": "packages/orchestration/src/objective-success.ts",
-      "bytes": 79328,
-      "sha256": "21adf0a6a4c3ff3ee720d51bdafdb6f68730c69b9ed398b1418d9fa6782ada5a"
+      "bytes": 79338,
+      "sha256": "01fd0b83fc4e73ac93694a340780a6eadfb04fbb92cd7062e6868c39daeb7810"
     },
     {
       "file": "packages/orchestration/src/operating-context.ts",
@@ -2649,6 +2649,11 @@
       "sha256": "ea890081033431ff12485e5f4a597004e07d47397980f4be0c00f4bbedcbac34"
     },
     {
+      "file": "packages/private-equity/src/economic-orchestration/quote-workbook.ts",
+      "bytes": 6025,
+      "sha256": "8f4ba67fef6ca16834dee7f387e66816dacd32170e9939ef009ce3a582e0af2d"
+    },
+    {
       "file": "packages/private-equity/src/economic-orchestration/single-path-floor.ts",
       "bytes": 8254,
       "sha256": "3448443df5bd425126ffef98aa7e8c7876e63a4fd767df00f9ac0b21a6a8250f"
@@ -2660,8 +2665,8 @@
     },
     {
       "file": "packages/private-equity/src/economic-orchestration/sourcing-indication.ts",
-      "bytes": 9930,
-      "sha256": "b7561b3958d1b632665d3b7c123150543b32c3e40f72ea0bc8970dcb43b8766a"
+      "bytes": 12040,
+      "sha256": "aa184dadd4b0eef01ef53868ff98a74a68d620713a9f78677e8a9c693ce5f241"
     },
     {
       "file": "packages/private-equity/src/economic-reads/operational-query.ts",
@@ -3820,13 +3825,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 289659,
-      "sha256": "33bd2a84eb4b9f3bcdf7e6bf6a1a18e82c1b4488c24526a20649648542c49496"
+      "bytes": 290024,
+      "sha256": "a343a37b6bea2f8345afd34309149bdc02e5c5ed01fea247447ecd08fe3d2264"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 110599,
-      "sha256": "c451b7d961ef74cd73e4f08752fd830c490a2ff1bc3bce89d2d74f251cb06dab"
+      "bytes": 110748,
+      "sha256": "1f9095c8f8e99bc0c2e204a3a67839e413af6ab7b7262afbc478ba6e64abb8cf"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
