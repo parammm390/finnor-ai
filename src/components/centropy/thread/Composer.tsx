@@ -160,7 +160,7 @@ export function Composer({ modifiedEnter = false, onSubmit, draft, onDraftChange
     }
   }
 
-  return <form className="ct-composer" onSubmit={(event) => void submit(event)} aria-busy={busy || !available}
+  return <form className="ct-composer" data-workspace-control="composer" onSubmit={(event) => void submit(event)} aria-busy={busy || !available}
     data-compose={busy ? "sending" : !available ? "restoring" : recording ? "recording" : hasDraft ? "draft" : "empty"}>
     <div className="ct-composer__well">
     {redirecting ? <p className="ct-composer__mode">Redirecting the current Objective through its durable control route.</p> : null}
@@ -180,7 +180,7 @@ export function Composer({ modifiedEnter = false, onSubmit, draft, onDraftChange
           <Sparkles size={13} aria-hidden />
           <span className="ct-visually-hidden">Intelligence model</span>
           <select
-            aria-label="Intelligence model"
+            data-workspace-field="model" aria-label="Intelligence model"
             value={selectedModel ? modelSelection : ""}
             disabled={busy || !available}
             onChange={(event) => {

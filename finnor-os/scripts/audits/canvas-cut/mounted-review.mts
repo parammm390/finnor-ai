@@ -445,10 +445,19 @@ try {
         await page.reload();await ready();
         await choice.selectOption('APPROVE');await rationale.fill('Review supplier terms');
       }
-      const old=await page.locator('[data-canvas-cut]').getAttribute('data-canvas-cut');
-      await page.evaluate(()=>{(window as any).gate.armed=true;});
+      // Arm on the real click. A periodic read can otherwise capture the digest
+      // gate while Playwright is still waiting for the refresh button to enable.
+      await page.getByRole('button',{name:'Refresh Canvas sources',exact:true}).evaluate(button=>{
+        button.addEventListener('click',()=>{
+          const gate=(window as any).gate;
+          gate.previous=document.querySelector('[data-canvas-cut]')?.getAttribute('data-canvas-cut');
+          gate.armed=true;
+        },{capture:true,once:true});
+      });
       const start=performance.now();
       await refresh();
+      const old=await page.evaluate(()=>(window as any).gate.previous);
+      assert(old,'Refresh requires a previously admitted Canvas cut');
       await page.waitForFunction(()=>(window as any).gate.pending.size===4);
       for(const [index,key] of order.entries()){
         await page.evaluate(async name=>{

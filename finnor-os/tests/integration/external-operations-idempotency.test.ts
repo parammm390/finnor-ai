@@ -9,11 +9,13 @@
 // under real concurrency, not just app-level sequencing — tested against real
 // Postgres, not mocked.
 
+import fc from "fast-check";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import pg from "pg";
 import { z } from "zod";
 import { migrate } from "../../packages/db/migrate";
@@ -168,6 +170,50 @@ describe.skipIf(!available)("ScopedToolRegistry — external_operations idempote
     expect(calls).toBe(1);
     expect(second).toMatchObject({ ok: false, errorKind: "unknown_outcome" });
   });
+
+  // Regression: 3be2333b
+  it("after a lost effect response, replays preserve the outcome and other operation keys still execute", async () => {
+    const seed = 3_827;
+    const root = process.env.FINNOR_HISTORICAL_PROPERTY_EVIDENCE_DIR ?? tmpdir();
+    await mkdir(root, { recursive: true });
+    const directory = await mkdtemp(join(root, "finnor-operation-replay-"));
+    const results: Array<Record<string, unknown>> = [];
+    const entries = fc.array(fc.record({ value: fc.integer(), loseResponse: fc.boolean() }), { minLength: 1, maxLength: 4 });
+    try {
+      await fc.assert(fc.asyncProperty(entries, fc.integer({ min: 2, max: 5 }), async (input, retries) => {
+        const actionId = await makeAction();
+        const registry = new ToolRegistry();
+        const executed: number[] = [];
+        registry.register({
+          name: "generated_effect", description: "Local test effect", integration: "test", execution: consequential,
+          inputSchema: z.object({ item: z.number().int(), value: z.number().int(), loseResponse: z.boolean() }),
+          retryPolicy: { attempts: 1, baseDelayMs: 1, timeoutMs: 1_000 },
+          async run(data) {
+            executed.push(Number(data.item));
+            if (data.loseResponse) throw new Error("The response was lost after the effect");
+            return { item: data.item, value: data.value };
+          },
+        });
+        const observed = [];
+        for (const [item, entry] of input.entries()) {
+          const run = () => new ScopedToolRegistry(registry, { tenantId: SEED_TENANT_ID, domainActionId: actionId })
+            .callIdempotent("generated_effect", { item, ...entry }, "fixture:" + item);
+          const first = await run();
+          const replayed = await Promise.all(Array.from({ length: retries }, run));
+          for (const result of [first, ...replayed]) {
+            if (entry.loseResponse) expect(result).toMatchObject({ ok: false, errorKind: "unknown_outcome" });
+            else expect(result).toMatchObject({ ok: true, output: { item, value: entry.value } });
+          }
+          observed.push({ item, first, replayed });
+        }
+        results.push({ input, retries, observed, executed });
+        expect(executed).toEqual(input.map((_, index) => index));
+      }), { seed, numRuns: 12, examples: [[[{ value: 1, loseResponse: true }, { value: 2, loseResponse: false }], 3]] });
+    } finally {
+      await writeFile(join(directory, "results.json"), JSON.stringify({ seed, results,
+        rerun: "cd finnor-os && npx vitest run tests/integration/external-operations-idempotency.test.ts" }, null, 2) + "\n");
+    }
+  }, 60_000);
 
   it.each(['retry_refusal','retry_expiry_at_dispatch'] as const)("preserves earlier delivery across provider-key expiry with %s", async (fault) => {
     const requests: unknown[]=[];

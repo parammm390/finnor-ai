@@ -360,6 +360,8 @@ export type StandingSettlementView = z.infer<typeof standingSettlementView>
 
 export interface WorkAggregateView {
   standingSettlement?: StandingSettlementView[]
+  entityLinks?: Array<{ tenantId: string; workId: string; entityType: string; entityId: string; relationship: "about" | "target" | "result" }>
+
   documentReview?: unknown
   read?: { limit: number; complete: boolean; truncatedTables: string[] }
   work: { id: string; status: string; initialInstruction: string; executionModel: string | null; currentOwnerId: string | null; assignedTo: string | null; createdAt: string; updatedAt: string; failure: unknown; recovery: unknown; finalOutcome: unknown }
