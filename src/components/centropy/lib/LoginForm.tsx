@@ -13,7 +13,8 @@ import { waitForCentropySignOut } from "./centropy-auth"
 import { userMessage } from "./user-message"
 import "../shell/centropy.css"
 
-export function LoginForm() {
+export function LoginForm({ desk = false }: { desk?: boolean }) {
+  const destination = desk ? "/centropy/desk" : "/centropy"
   const router = useRouter()
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -49,7 +50,7 @@ export function LoginForm() {
       const supabaseBrowser = await getSupabaseBrowser()
       const { error: signInError } = await supabaseBrowser.auth.signInWithPassword({ email: submittedEmail, password: submittedPassword })
       if (signInError) throw signInError
-      router.push("/centropy")
+      router.push(destination)
     } catch (cause) {
       setError(userMessage(cause, "CENTROPY sign-in is unavailable."))
     } finally {
@@ -64,7 +65,7 @@ export function LoginForm() {
           <Lock size={20} aria-hidden />
           <h1>Sign in to Centropy</h1>
           <p>Continue to your private workspace.</p>
-          <a className="ct-sign-in__primary" href="/api/auth/sign-in?returnTo=/centropy">Continue to sign in</a>
+          <a className="ct-sign-in__primary" href={`/api/auth/sign-in?returnTo=${encodeURIComponent(destination)}`}>Continue to sign in</a>
         </div>
       </main>
     )

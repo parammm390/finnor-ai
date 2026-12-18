@@ -2,7 +2,7 @@
 
 import { RecordedValue } from "./RecordedValue"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { ArrowRight, ShieldCheck } from "lucide-react"
 import { centropyGet, centropyPost } from "@/components/centropy/lib/api"
 import type { WorkAggregateView } from "@/components/centropy/product/contracts"
@@ -40,7 +40,7 @@ async function readQueue(filter: "pending" | "blocked"): Promise<{ actions: Pend
   return { actions, complete: false }
 }
 
-export function PendingEffects({ aggregate, current, refreshKey, onChanged }: { aggregate: WorkAggregateView; current: boolean; refreshKey: string; onChanged: () => void }) {
+export function PendingEffects({ aggregate, current, refreshKey, onChanged, initialReviewId }: { initialReviewId?: string | null; aggregate: WorkAggregateView; current: boolean; refreshKey: string; onChanged: () => void }) {
   const workId = aggregate.work.id
   const [draft, setDraft, completion] = useWorkspaceRecord("pending-effects:review", workId, { kind: "work", target: workId }, emptyReview)
   const settledWrites = useWorkspaceSettlements("pending-effects:decision", onChanged)
@@ -86,6 +86,17 @@ export function PendingEffects({ aggregate, current, refreshKey, onChanged }: { 
       && (selectedAction || queue.complete) && aggregate.read?.complete !== false) setDraft(emptyReview())
   }, [queueReady, queue.complete, selectedAction, aggregate.read?.complete, draft.reviewId, exactReview, setDraft])
 
+  const openedFromDesk = useRef<string | null>(null)
+  const reviewHeading = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (!initialReviewId || !current || queue.status !== "ready" || openedFromDesk.current === initialReviewId) return
+    const action = queue.actions.find(item => item.id === initialReviewId)
+    if (!action) return
+    openedFromDesk.current = initialReviewId
+    if (!draft.reviewId) setDraft({ ...emptyReview(), reviewId: action.id, identity: reviewIdentity(action, aggregate) })
+    reviewHeading.current?.focus()
+  }, [initialReviewId, current, queue, draft.reviewId, aggregate, setDraft])
+
   function choose(action: PendingEffect, nextDecision: Decision | null) {
     setDraft({ ...emptyReview(), reviewId: action.id, identity: reviewIdentity(action, aggregate), decision: nextDecision })
   }
@@ -127,7 +138,7 @@ export function PendingEffects({ aggregate, current, refreshKey, onChanged }: { 
       const open = reviewId === action.id
       const settled = settledIds.has(action.id)
       return <article key={action.id} className="ct-effects__card" data-workspace-control={`pending-effect:${workId}:${reviewIdentity(action, aggregate)}`}>
-        <div className="ct-effects__card-head"><span>{humanize(action.actionType)}</span><strong>{action.summary || review.effect?.operation || "Governed action"}</strong><small>{humanize(action.status)} · {action.id.slice(0, 8)}</small></div>
+        <div className="ct-effects__card-head"><span>{humanize(action.actionType)}</span><strong ref={action.id === initialReviewId ? reviewHeading : undefined} tabIndex={-1}>{action.summary || review.effect?.operation || "Governed action"}</strong><small>{humanize(action.status)} · {action.id.slice(0, 8)}</small></div>
         {!open ? <button type="button" data-workspace-field="review" onClick={() => choose(action, null)}>Review exact effect <ArrowRight size={14} /></button> : <>
           <EffectReviewReveal className="ct-effects__proof">
             {review.effect ? <><dl><div><dt>Operation</dt><dd>{review.effect.operation}</dd></div><div><dt>Change</dt><dd>{humanize(review.effect.change)}</dd></div><div><dt>Authority</dt><dd>{review.effect.authority ? humanize(review.effect.authority) : "Not recorded"}</dd></div><div><dt>Risk</dt><dd>{review.effect.risk ? humanize(review.effect.risk) : "Not recorded"}</dd></div><div><dt>Approval basis</dt><dd>{review.effect.approvalSummary ?? "Not recorded"}</dd></div><div><dt>Reversibility</dt><dd>{review.effect.reversibility ? humanize(review.effect.reversibility) : "Not recorded"}</dd></div><div><dt>Expected observation</dt><dd>{review.effect.expectedObservation ? humanize(review.effect.expectedObservation) : "Not recorded"}</dd></div></dl>
