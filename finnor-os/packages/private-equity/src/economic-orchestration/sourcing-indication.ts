@@ -5,10 +5,11 @@ import { exactInstant, parseExactInstant, withTenant } from "@finnor/db";
 import { ArtifactError, OfficePackage } from "@finnor/ooxml";
 import { sha256 } from "@finnor/planning";
 import type { TenantContext } from "@finnor/shared-types";
+import { readQuoteBook } from "./quote-workbook";
 import { parseWorkbook } from "@finnor/spreadsheet-ir";
 import { authorizedDocumentWake, wakeDocumentReadable, type DocumentWakeBinding } from "./document-wake";
 
-/** Only synthetic, self-labelled test workbooks are read. The canonical V1
+/** Only the self-labelled test screen can propose a test indication. The canonical V1
  * verification plan, functional allocation, governing exclusivity terms and
  * issuer scope have not been supplied, so none of them is modelled here. */
 export const SOURCING_TEST_SHEET = "Sourcing Indication TEST v1";
@@ -31,6 +32,7 @@ type Gap =
   | { kind: "source_terms_required"; documentId: string; versionId: string }
   | { kind: "comparable_terms_required"; documentId: string; versionId: string }
   | { kind: "deadline_elapsed" }
+  | { kind: "binding_quote_and_approval_required" }
   | { kind: "exclusivity_terms_required"; opportunityId: string; currency: string };
 export type ExclusivityHold = {
   status: "evidence_hold";
@@ -50,16 +52,16 @@ function canonicalTime(value: string): number {
 function workbookOf(bytes: Buffer) {
   try {
     const original = new OfficePackage(bytes);
-    return original.format === "xlsx" ? parseWorkbook(original) : null;
+    if (original.format !== "xlsx") return null;
+    const book = parseWorkbook(original, { literalNumbers: true });
+    return { book, quotes: readQuoteBook(original, book) };
   } catch (error) {
     if (error instanceof ArtifactError) return null;
     throw error;
   }
 }
 
-function screen(source: WorkbookSource): (Screen & { latestSafe: number }) | null {
-  if (createHash("sha256").update(source.bytes).digest("hex") !== source.byteSha256) return null;
-  const workbook = workbookOf(source.bytes);
+function screen(source: WorkbookSource, workbook: ReturnType<typeof parseWorkbook> | undefined): (Screen & { latestSafe: number }) | null {
   if (!workbook || workbook.sheets.filter(sheet => sheet.name === SOURCING_TEST_SHEET).length !== 1) return null;
   const cells = new Map<string, { id: string; hash: string; value: string }>();
   for (const node of workbook.nodes) {
@@ -95,8 +97,8 @@ function screen(source: WorkbookSource): (Screen & { latestSafe: number }) | nul
 }
 
 export interface SourcingDecision {
-  method: "sourcing_indication_test_screen_v1";
-  inputClass: "synthetic_test_only";
+  method: "sourcing_indication_test_screen_v1" | "sourcing_quote_review_v1";
+  inputClass: "synthetic_test_only" | "internal_review_only";
   unsuppliedEvidence: typeof SOURCING_UNSUPPLIED_EVIDENCE;
   recommendation: "submit_indication" | "do_not_submit" | "hold";
   screen: { incumbent: Screen; revised: Screen } | null;
@@ -108,13 +110,12 @@ export interface SourcingDecision {
 
 /** Compare two retained cuts of the same synthetic opportunity. A positive screen
  * only permits a non-binding test indication; exclusivity always stays a typed hold. */
-export function compareSourcingIndications(incumbent: WorkbookSource, revised: WorkbookSource, checkedAt: string): SourcingDecision {
+function compareTestScreen(incumbent: WorkbookSource, revised: WorkbookSource, checkedAt: string,
+  previous: ReturnType<typeof screen>, current: ReturnType<typeof screen>): SourcingDecision {
   const base = { method: "sourcing_indication_test_screen_v1", inputClass: "synthetic_test_only", unsuppliedEvidence: SOURCING_UNSUPPLIED_EVIDENCE } as const;
   const hold = (evidenceGap: Gap): SourcingDecision => ({
     ...base, recommendation: "hold", screen: null, affectedConditions: [], latestSafeDate: null, exclusivity: null, evidenceGap,
   });
-  const previous = screen(incumbent);
-  const current = screen(revised);
   if (!previous || !current) {
     const { documentId, versionId } = previous ? revised : incumbent;
     return hold({ kind: "source_terms_required", documentId, versionId });
@@ -144,6 +145,37 @@ export function compareSourcingIndications(incumbent: WorkbookSource, revised: W
       kind: "exclusivity_terms_required", opportunityId: current.terms.opportunity_id, currency: current.terms.currency,
     },
   };
+}
+
+// Preserve only a hold in shared planning state. Quote amounts and the
+// private cash schedule are reconstructed inside the authorized review.
+export function inspectSourcingRevision(incumbent: WorkbookSource, revised: WorkbookSource, checkedAt: string) {
+  const load = (s: WorkbookSource) => createHash("sha256").update(s.bytes).digest("hex") === s.byteSha256
+    ? workbookOf(s.bytes) : null;
+  const before = load(incumbent), after = load(revised);
+  const previous = before?.quotes, current = after?.quotes;
+  if (!previous && !current) {
+    return { decision: compareTestScreen(incumbent, revised, checkedAt, screen(incumbent, before?.book),
+      screen(revised, after?.book)), quotes: null };
+  }
+  const hold = (evidenceGap: Gap, latestSafeDate: string | null = null): SourcingDecision => ({
+    method: "sourcing_quote_review_v1", inputClass: "internal_review_only", recommendation: "hold",
+    unsuppliedEvidence: SOURCING_UNSUPPLIED_EVIDENCE, screen: null, exclusivity: null, affectedConditions: [],
+    latestSafeDate, evidenceGap,
+  });
+  if (!previous || !current || incumbent.documentId !== revised.documentId || incumbent.versionId === revised.versionId
+      || previous.terms.opportunity !== current.terms.opportunity || previous.terms.currency !== current.terms.currency) {
+    return { decision: hold({ kind: "comparable_terms_required", documentId: revised.documentId, versionId: revised.versionId }), quotes: null };
+  }
+  const cutoff = current.terms["commit by"];
+  if (!(Date.parse(checkedAt) < Date.parse(cutoff))) {
+    return { decision: hold({ kind: "deadline_elapsed" }), quotes: null };
+  }
+  return { decision: hold({ kind: "binding_quote_and_approval_required" }, cutoff), quotes: { previous, current } };
+}
+
+export function compareSourcingIndications(incumbent: WorkbookSource, revised: WorkbookSource, checkedAt: string) {
+  return inspectSourcingRevision(incumbent, revised, checkedAt).decision;
 }
 
 export async function evaluateSourcingWake(ctx: TenantContext, binding: DocumentWakeBinding) {

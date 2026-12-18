@@ -8,7 +8,8 @@ import { readStandingSettlement } from "../../db/standing-settlement";
 import { sha256 } from "@finnor/planning";
 import type { TenantContext } from "@finnor/shared-types";
 import { authorizedDocumentWake, wakeDocumentReadable } from "@finnor/private-equity/src/economic-orchestration/document-wake";
-import { compareSourcingIndications } from "@finnor/private-equity/src/economic-orchestration/sourcing-indication";
+import { quotedAlternatives } from "./quoted-alternatives";
+import { inspectSourcingRevision } from "@finnor/private-equity/src/economic-orchestration/sourcing-indication";
 import { compareEligibilityDistributions } from "@finnor/private-equity/src/economic-orchestration/eligibility-distribution";
 import { conditionalAnnex } from "./commercial-annex";
 import { compareCommercialRevision, proposeCommercialChoices } from "./commercial-choices";
@@ -76,8 +77,9 @@ export async function readCommercialReview(ctx: TenantContext, workId: string, s
     if (!await readable()) return null;
     const previous = { documentId, versionId: previousVersionId, byteSha256: binding.previousByteSha256, bytes: before.bytes };
     const current = { documentId, versionId, byteSha256: sourceByteSha256, bytes: after.bytes };
-    const decision = plan.kind === "sourcing" ? compareSourcingIndications(previous, current, decisionAt)
-      : compareEligibilityDistributions(previous, current, decisionAt, plan.kind === "portfolio_rebate" ? "portfolio_rebate" : "eligibility");
+    const sourceReview = plan.kind === "sourcing" ? inspectSourcingRevision(previous, current, decisionAt) : null;
+    const quotes = sourceReview?.quotes;
+    const decision = sourceReview?.decision ?? compareEligibilityDistributions(previous, current, decisionAt, plan.kind === "portfolio_rebate" ? "portfolio_rebate" : "eligibility");
     if (sha256({ ...binding, ...decision }) !== digest) return null;
     const latest = Math.min(Date.parse(deadlineAt), Date.parse(decision.latestSafeDate ?? ""));
     if (!(Date.now() < latest)) return null;
@@ -100,7 +102,7 @@ export async function readCommercialReview(ctx: TenantContext, workId: string, s
         defeatingTotalCostMinor: String(ceiling + 1n), incumbentNetMinor: incumbent.netMinor, revisedNetMinor: revised.netMinor };
     })();
     const rebate = plan.kind === "portfolio_rebate" ? calculation?.revised.terms : null;
-    const annex = sourcing ? conditionalAnnex(after.bytes, sourcing.opportunity_id, sourcing.currency, sourcing.test_screen_ceiling_minor)
+    const annex = quotes ? quotedAlternatives(quotes.current) : sourcing ? conditionalAnnex(after.bytes, sourcing.opportunity_id, sourcing.currency, sourcing.test_screen_ceiling_minor)
       : rebate ? conditionalAnnex(after.bytes, rebate.contract_id, rebate.currency, rebate.cap_minor_units) : null;
     const authority = await evaluateAuthorityTx(ctx, { operation: "query", capability: "query:pe_world_state", risk: "low",
       workId, resources: [{ type: "work", id: workId }, { type: "document", id: documentId }] }, client);
@@ -110,7 +112,7 @@ export async function readCommercialReview(ctx: TenantContext, workId: string, s
     const exploration = annex && "terms" in annex && annex.terms ? {
       anchor: annex.anchor, conditionalOnly: true,
       result: proposeCommercialChoices(annex.terms, {
-        scope: { tenantId, principalId: employeeId, workId, decisionId: digest }, purpose: sourcing ? "sourcing" : "portfolio_rebate",
+        scope: { tenantId, principalId: employeeId, workId, decisionId: digest }, purpose: sourcing || quotes ? "sourcing" : "portfolio_rebate",
         rightsRevision: String(authority.authorityRevision), basis: sha256({ digest, anchor: annex.anchor }),
         now: Date.now(),
         // This path has no delegated inquiry grant. Quote the gap without dispatching.
@@ -119,7 +121,7 @@ export async function readCommercialReview(ctx: TenantContext, workId: string, s
       }),
     } : annex;
     const incumbent = screen?.incumbent.terms;
-    const prior = incumbent && exploration && "result" in exploration
+    const prior = quotes ? quotedAlternatives(quotes.previous) : incumbent && exploration && "result" in exploration
       ? conditionalAnnex(before.bytes, incumbent.opportunity_id, incumbent.currency, incumbent.test_screen_ceiling_minor) : null;
     const historical = prior && "terms" in prior && prior.terms && exploration && "result" in exploration && exploration.result
       ? compareCommercialRevision(prior.terms, sha256({ previousVersionId, anchor: prior.anchor }), exploration.result,
@@ -144,7 +146,16 @@ export async function readCommercialReview(ctx: TenantContext, workId: string, s
       tenantId, employeeId, authorityRevision: authority.authorityRevision, accessDecisionId: authority.id,
       documentId, versionId, previousVersionId, previousByteSha256: binding.previousByteSha256, sourceByteSha256,
       decisionDigest: digest, decisionAt, deadlineAt, latestExclusive: new Date(latestExclusive).toISOString(), remaining,
-      economics, exploration, historical, originalDecision: decision, authorityGranted: false, priorVoteAppliesToProposal: false,
+      economics, exploration, historical,
+      ...(quotes && { quotes: {
+        previousPayable: quotes.previous.terms["payable now minor"], currentPayable: quotes.current.terms["payable now minor"],
+        offers: quotes.current.quotes.map(row => ({
+          id: row.offer, price: row["price minor"], priceCell: row.priceCell, minimum: row["minimum upfront minor"],
+          premium: row["deferral fee minor"], withdrawn: row.status === "withdrawn",
+          priorPrice: quotes.previous.quotes.find(old => old.offer === row.offer && old.structure === row.structure)?.["price minor"] ?? null,
+        })),
+      } }),
+      originalDecision: decision, authorityGranted: false, priorVoteAppliesToProposal: false,
       settlements: settlements.filter(s => "decisionDigest" in s && s.decisionDigest === digest),
     };
   });

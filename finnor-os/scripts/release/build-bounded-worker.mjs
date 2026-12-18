@@ -1,11 +1,11 @@
-import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, relative, resolve, sep } from "node:path";
 import { build, transform } from "esbuild";
 import ts from "typescript";
 
 const root = resolve(import.meta.dirname, "../..");
 const entry = "apps/worker/src/bounded-entry.ts";
-const output = resolve(root, "apps/worker/bounded-runtime");
+const output = resolve(root, "apps/worker/dist/bounded-runtime");
 const bundledPackages = new Set(["dotenv", "pg", "pino", "pino-pretty"]);
 
 function rewrite(source, file, replacement) {
@@ -73,6 +73,7 @@ const compiled = await build({
 });
 
 const files = new Set(compiled.outputFiles.map(file => file.path));
+await mkdir(dirname(output), { recursive: true });
 const temporary = await mkdtemp(output + "-");
 try {
   for (const file of compiled.outputFiles) {

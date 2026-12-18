@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-18T12:34:16.364Z",
-  "sourceBaseCommit": "2e0b2348f14f1bec01776272c01425704689f640",
+  "generatedAt": "2026-12-18T12:51:17.754Z",
+  "sourceBaseCommit": "0e1107fb72c834614c2bb587c28730dd6e42dae9",
   "manifestSha256": "687127f15acc09c47c0f0a99203e98a22925a38e25be3e0e5445a29f7d9d363c",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1378,11 +1378,11 @@
       },
       {
         "file": "src/components/centropy/canvas/canvas-read-cut.ts",
-        "sha256": "d00f5d874d178dfee000e0d96587864abb765ce953bd0b0a5517993bc9092fb0"
+        "sha256": "2735cf0d4d7b4f5365300ddbb0d31de66e267cd81029be5d0929b1e11c9f37e0"
       },
       {
         "file": "finnor-os/apps/api/lib/canvas-choices.ts",
-        "sha256": "597d6c630850c92f2b83932125dcbbdc348607bb08c71e7e4dd3538bf8c7784f"
+        "sha256": "44a2b93df9b46769384640c0d3ab572ad7158707b81c54c731f89d645f873e40"
       },
       {
         "file": "finnor-os/packages/shared-types/src/enterprise-beliefs.ts",
@@ -1454,7 +1454,7 @@
       },
       {
         "file": "src/components/centropy/canvas/CommercialComparison.tsx",
-        "sha256": "13dab39d65c52b43f1fe76868414a01fb54e2029de23935ccc3ad843ae244b11"
+        "sha256": "20293abfdbd2600a0520af811872f9ea4cc68de24744c12a11f42c0bb36a22dc"
       },
       {
         "file": "src/components/centropy/canvas/ComputeSearchPanel.tsx",

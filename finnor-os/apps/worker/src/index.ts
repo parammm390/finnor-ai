@@ -18,7 +18,7 @@ export function createWorker() {
 
 if (isMain) {
   try {
-    const compiled = new URL("worker.js", new URL("../bounded-runtime/", import.meta.url));
+    const compiled = new URL("worker.js", new URL("../dist/bounded-runtime/", import.meta.url));
     if (drainHeavy && existsSync(compiled)) {
       const entry = createRequire(import.meta.url)(fileURLToPath(compiled)) as typeof import("./bounded-entry");
       await entry.runBoundedEntry();

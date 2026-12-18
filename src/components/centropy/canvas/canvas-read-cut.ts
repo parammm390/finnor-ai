@@ -248,7 +248,7 @@ export function decisionVersion(cut: CanvasCut) {
     ic && [ic.caseId, ic.caseVersion, ic.caseRecordVersion, ic.caseRecordHash, ic.voteSetVersion, ic.votingBasisVersion,
       ic.configId, ic.packetRevisionId, ic.memoId, ic.recommendationId, ic.pinnedRun, ic.decisionId, ic.evidence?.revision],
     cut.ic?.viewer.employeeId, cut.ic?.controls.recordVote, Boolean(cut.ic?.reviewedWork),
-    cut.work?.canvasChoices?.decisionDigest, cut.work?.canvasChoices?.financing && { ...cut.work.canvasChoices.financing, asOf:undefined },
+    cut.work?.canvasChoices?.quotes, cut.work?.canvasChoices?.decisionDigest, cut.work?.canvasChoices?.financing && { ...cut.work.canvasChoices.financing, asOf:undefined },
     exploration && { ...exploration, result: { ...exploration.result, asOf: undefined } },
     cut.work?.canvasChoices?.remaining, cut.work?.canvasChoices?.latestExclusive, cut.work?.canvasChoices?.deadlineAt,
   ])

@@ -1670,5 +1670,7 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/db/compute-capacity-error.ts",
   "finnor-os/packages/db/pool.ts",
   "finnor-os/packages/db/product-runtime-authority.ts",
-  "finnor-os/scripts/release/build-bounded-worker.mjs"
+  "finnor-os/scripts/release/build-bounded-worker.mjs",
+  "finnor-os/packages/orchestration/src/quoted-alternatives.ts",
+  "finnor-os/packages/private-equity/src/economic-orchestration/quote-workbook.ts"
 ] as const;

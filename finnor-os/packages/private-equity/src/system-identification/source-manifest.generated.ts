@@ -140,7 +140,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "22084a7975d0709f9e13fb941efc375f1fbf0df55834ebf84223dcc3cefb4e8a"
+      "sha256": "ee43902a69a654adbd3c8ecdc8cba33b9600ae23ec08fceb20ec0edb68bda0db"
     },
     {
       "path": "finnor-os/packages/authority/src/index.ts",
@@ -152,7 +152,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/index.ts",
-      "sha256": "812dc0b3c17311e7db028bd796b92c13d7dddf2fcd9fa68cfe861c36ca52da7d"
+      "sha256": "b1ba4a87001747f5b9d94827a173eba29e05d6892189ba47f209b9ea692bbdf7"
     },
     {
       "path": "finnor-os/apps/worker/src/queue.ts",
@@ -288,7 +288,7 @@ export default {
     },
     {
       "path": "finnor-os/scripts/release/build-bounded-worker.mjs",
-      "sha256": "7e04f52a3424eb4707ef493f17e198637d925e3aa2137e184f62f351cebaf574"
+      "sha256": "3ae5402980ee85f83e3320dc05aeb169acc000620382af1c251fe9d1e28eb4a1"
     },
     {
       "path": "finnor-os/packages/db/pool.ts",
@@ -416,7 +416,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "f8ebacec72edfa4851e91b041534204147da3b1bc93f3e4c17a55d2f4ffd9e88"
+      "sha256": "181ff1fae62551fd1afac5753b5eba107049c0b19a955f67bda47a4632f14a70"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/identification.ts",

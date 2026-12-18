@@ -37,7 +37,14 @@ const financing = z.object({
   result: z.object({remaining: minor, committee:z.object({ debtRoom:minor, coverageRoom:minor })}),
   evidence: z.array(z.object({field:key, reviewBindingDigest:key, expires:z.int().positive()})).length(5),
 });
+const citedCell = z.object({ sheet: key, address: z.string().regex(/^[A-L](?:[1-9]|1[0-8])$/), id: key, hash: bytes });
+const amount = z.string().regex(/^(0|[1-9][0-9]{0,29})$/);
 export const canvasChoices = z.object({
+  quotes: z.object({
+    previousPayable: amount, currentPayable: amount,
+    offers: z.array(z.object({ id: key, price: amount, priorPrice: amount.nullable(), minimum: amount,
+      premium: amount, withdrawn: z.boolean(), priceCell: citedCell })).min(1).max(8),
+  }).optional(),
   financing: financing.nullish(),
   workId: z.uuid(), tenantId: z.uuid(), employeeId: z.uuid(), workInputId: z.uuid(),
   objectiveLoopId: z.uuid(), planRevisionId: z.uuid(), plannerAttemptId: z.uuid().nullable(),
@@ -49,7 +56,7 @@ export const canvasChoices = z.object({
   remaining: z.object({ actions: z.int().nonnegative(), steps: z.int().nonnegative(),
     queries: z.int().nonnegative(), estimatedCostMicros: z.string().regex(/^\d+$/) }),
   exploration: z.object({
-    conditionalOnly: z.literal(true), anchor: z.object({ sheet: key, address: z.literal("A1"), id: key, hash: bytes }),
+    conditionalOnly: z.literal(true), anchor: citedCell,
     result: z.object({
       status: z.literal("proposal"), authorityGranted: z.literal(false), basis: digest, deadline: iso,
       currency: z.string().regex(/^[A-Z]{3}$/), unit: key, asOf: z.int().positive(),
@@ -99,6 +106,20 @@ export function bindCanvasChoices(input: unknown, binding: Binding): CanvasChoic
     if (v[field] !== wake[field]) return null;
   }
   if (wake.principalId !== v.employeeId || new Set(alternatives.map(a => a.key)).size !== alternatives.length) return null;
+  if (v.quotes) {
+    const offers = new Map(v.quotes.offers.map(o => [o.id, o]));
+    if (wake.inputClass !== "internal_review_only" || wake.method !== "sourcing_quote_review_v1"
+      || wake.recommendation !== "hold" || v.quotes.currentPayable !== terms.dueNow
+      || offers.size !== v.quotes.offers.length || v.exploration.anchor.address[0] !== "B"
+      || new Set(v.quotes.offers.map(o => o.priceCell.id)).size !== offers.size
+      || v.quotes.offers.some(o => !alternatives.some(a => a.offer === o.id && a.trigger === "at-entry"))) return null;
+    for (const a of alternatives) {
+      const q = offers.get(a.offer);
+      if (!q || a.method !== null || q.withdrawn !== a.reasons.includes("seller-withdrawn")
+        || BigInt(a.dueNow) < BigInt(q.minimum) || BigInt(a.dueNow) + BigInt(a.deferred) !==
+          BigInt(q.price) + (a.trigger === "at-entry" ? BigInt(0) : BigInt(q.premium))) return null;
+    }
+  } else if (wake.method === "sourcing_quote_review_v1" || v.exploration.anchor.address !== "A1") return null;
   const f = v.financing;
   if (f && (f.tenantId !== v.tenantId || f.principalId !== v.employeeId || f.workId !== v.workId ||
     f.workInputId !== v.workInputId || f.evidenceWorkId === v.workId || f.decisionId !== v.decisionDigest ||

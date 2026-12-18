@@ -41,7 +41,7 @@ function worker(label: string, args: string[], workload = "HEAVY", preload?: str
   const begin = performance.now();
   const child = spawn(process.execPath, [
     ...(compiled ? [] : ["--import=tsx"]), ...(preload ? ["--import", preload] : []),
-    compiled ? "apps/worker/bounded-runtime/worker.js" : "apps/worker/src/index.ts", ...args,
+    compiled ? "apps/worker/dist/bounded-runtime/worker.js" : "apps/worker/src/index.ts", ...args,
   ], {
     cwd: backend,
     stdio: ["ignore", "pipe", "pipe"],
@@ -165,7 +165,7 @@ try {
       .map(([type]) => type).sort(), "Bounded registration must cover every HEAVY job");
   if (compiled) {
     const bindings = execFileSync(process.execPath, ["-e", `
-      const { heavyJobLoaders } = require("./apps/worker/bounded-runtime/worker.js");
+      const { heavyJobLoaders } = require("./apps/worker/dist/bounded-runtime/worker.js");
       Promise.all(heavyJobLoaders.map(async ([type, load]) => [type, typeof await load()]))
         .then(values => console.log(JSON.stringify(values)))
         .catch(error => { console.error(error); process.exitCode = 1; });
@@ -322,7 +322,7 @@ try {
   await database.stop();
   await writeFile(resolve(output, "result.json"), JSON.stringify({
     status: failure ? "FAIL" : "PASS", release, hashes, results, failure,
-    entry: compiled ? "apps/worker/bounded-runtime/worker.js" : "apps/worker/src/index.ts",
+    entry: compiled ? "apps/worker/dist/bounded-runtime/worker.js" : "apps/worker/src/index.ts",
     rerun: "From finnor-os: node --import=tsx scripts/audits/verify-heavy-worker-drain.mts --out <external directory>",
     scope: "Production HEAVY worker entrypoint, restricted worker role, disposable PostgreSQL and synthetic retention inputs.",
   }, null, 2) + "\n");

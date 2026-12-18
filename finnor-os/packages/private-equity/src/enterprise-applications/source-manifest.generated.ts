@@ -112,7 +112,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/index.ts",
-      "sha256": "812dc0b3c17311e7db028bd796b92c13d7dddf2fcd9fa68cfe861c36ca52da7d"
+      "sha256": "b1ba4a87001747f5b9d94827a173eba29e05d6892189ba47f209b9ea692bbdf7"
     },
     {
       "path": "finnor-os/apps/worker/src/queue.ts",
@@ -148,7 +148,7 @@ export default {
     },
     {
       "path": "finnor-os/scripts/release/build-bounded-worker.mjs",
-      "sha256": "7e04f52a3424eb4707ef493f17e198637d925e3aa2137e184f62f351cebaf574"
+      "sha256": "3ae5402980ee85f83e3320dc05aeb169acc000620382af1c251fe9d1e28eb4a1"
     },
     {
       "path": "finnor-os/packages/db/pool.ts",
