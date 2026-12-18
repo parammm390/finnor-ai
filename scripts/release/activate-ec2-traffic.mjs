@@ -20,10 +20,10 @@ function validatePlan(plan, adminSocket, journalPath) {
   }
   const slots = [plan.previous, plan.candidate]
   if (plan.displaced !== undefined) {
-    if (plan.displaced?.commitSha !== "df83594d4b7378d3d81be51482084386b398ad65" ||
-        plan.displaced.migrationHead !== "postz_zzzzzzz_migration_ledger_runtime_acl.sql" ||
-        plan.previous.commitSha !== "88f9d8a1132000542d6d768992ba3c1aff77913f" ||
-        plan.migrationHead !== "postz_zzzzzzzzzzzzzzz_0227_combined_work_wakes.sql" ||
+    if (plan.displaced?.commitSha !== "08678b0a06c48fe648da22c3266d69b890ff6be9" ||
+        plan.displaced.migrationHead !== "postz_zzzzzzzzzzzzzzz_0227_combined_work_wakes.sql" ||
+        plan.previous.commitSha !== "4de9a533f4e5862dd869fcbd980b234996915df5" ||
+        plan.migrationHead !== "postz_zzzzzzzzzzzzzzzzzz_0230_ic_artifact_packets.sql" ||
         [plan.displaced.commitSha, plan.previous.commitSha].includes(plan.candidate.commitSha)) {
       throw new Error("Unrecognized schema recovery plan")
     }

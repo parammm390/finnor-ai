@@ -57,7 +57,8 @@ export const migrationDependencies: Readonly<Record<string, readonly string[]>> 
   "postz_zzzzzzzzzzzzz_0225_action_state_wake.sql": ["postz_zzzzzzzzzzzz_0224_document_source_wake.sql"],
   "postz_zzzzzzzzzzzzzz_0226_operational_watch_proof.sql": ["postz_zzzzzzzzzzzzz_0225_action_state_wake.sql"],
   "postz_zzzzzzzzzzzzzzz_0227_combined_work_wakes.sql": ["postz_zzzzzzzzzzz_0223_reviewed_rebate_slot.sql", "postz_zzzzzzzzzzz_0224_ready_workflow_jobs.sql", "postz_zzzzzzzzzzzzzz_0226_operational_watch_proof.sql"],
-  "postz_zzzzzzzzzzzzzzzz_0228_ic_case_recusal.sql": ["postz_zzzzzzzzzzzzzzz_0227_combined_work_wakes.sql"],
+  "postz_zzzzzzzzzzzzzzzz_0227a_specialist_creator_membership.sql": ["postz_zzzzzzzzzzzzzzz_0227_combined_work_wakes.sql"],
+  "postz_zzzzzzzzzzzzzzzz_0228_ic_case_recusal.sql": ["postz_zzzzzzzzzzzzzzzz_0227a_specialist_creator_membership.sql"],
   "postz_zzzzzzzzzzzzzzzzz_0229_commercial_financing.sql": ["postz_zzzzzzzzzzzzzzzz_0228_ic_case_recusal.sql"],
   "postz_zzzzzzzzzzzzzzzzzz_0230_ic_artifact_packets.sql": ["postz_zzzzzzzzzzzzzzzzz_0229_commercial_financing.sql"],
 };

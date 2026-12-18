@@ -289,17 +289,17 @@ def restore_on_failure(previous, started, stopped):
     return True
 
 
-# From the protected stage and ARM64 publication for the last certified
-# main before this recovery. The live build cannot write revision-bound votes.
-DISPLACED_SHA = "df83594d4b7378d3d81be51482084386b398ad65"
-RECOVERY_HEAD = "postz_zzzzzzzzzzzzzzz_0227_combined_work_wakes.sql"
+# Protected stage and ARM64 publication from run 50313567169, attempt 1.
+# The live build requires 0227. Rehearse the certified 0230 standby before switching.
+DISPLACED_SHA = "08678b0a06c48fe648da22c3266d69b890ff6be9"
+RECOVERY_HEAD = "postz_zzzzzzzzzzzzzzzzzz_0230_ic_artifact_packets.sql"
 FALLBACK = (
-    "88f9d8a1132000542d6d768992ba3c1aff77913f",
-    "36632de004b7dcdb2ca2c54a39f0e419b279d97ef74cbfa5f67d8a2e6b1c1271",
-    "sha256:1d9e0655b5d17f087d98b01896d730685a21ee196c020e041a6c442ef542e71c",
-    "sha256:5325ddafa5f8845f997d4e832b2af058545cd788c4f1f5792b7637cf3796218d",
-    "61c365f454af62ceda4a5b36e687e385e9682dfc0cf74be78fe128969d881e62",
-    "98ac663ce2b5f30239ed0e45460ed9d4406f52d78746f214aa318e2b14e4a8db",
+    "4de9a533f4e5862dd869fcbd980b234996915df5",
+    "a38afda2aac9a84a3c3934e7fc62802f05363a68cf694fee15569668791a002a",
+    "sha256:582d5c63357dca0979786118341aa06641da74da185011f1af6b6c1965825cb7",
+    "sha256:ae4cfc4c726c6e381a245e0c74d4d2e427ad9151effd4778fecb5c3db5ed1583",
+    "bd0f3a97ae8ae3b82bebcf52e8b374202e8334f01df9d6629914a5d336939556",
+    "2be8860c126737f3dd68f519d38caad3db0b521422e25d678d942ef18f643537",
 )
 
 
@@ -329,7 +329,7 @@ def verify_tree(directory, expected):
 
 def check_displaced(record, migration):
     slot = record["slot"]
-    if (slot["migrationHead"] != "postz_zzzzzzz_migration_ledger_runtime_acl.sql"
+    if (slot["migrationHead"] != "postz_zzzzzzzzzzzzzzz_0227_combined_work_wakes.sql"
             or slot["commitSha"] != DISPLACED_SHA or migration != RECOVERY_HEAD
             or len(record.get("workers", [])) != len(CLASSES)):
         raise RuntimeError("Unrecognized displaced release")

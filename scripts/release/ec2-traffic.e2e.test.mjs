@@ -534,9 +534,9 @@ test("a schema head mismatch refuses traffic activation before touching Caddy", 
   await fixtureState.verifyPublic(oldSha)
 })
 
-const displacedSha = "df83594d4b7378d3d81be51482084386b398ad65"
-const fallbackSha = "88f9d8a1132000542d6d768992ba3c1aff77913f"
-const recoveryHead = "postz_zzzzzzzzzzzzzzz_0227_combined_work_wakes.sql"
+const displacedSha = "08678b0a06c48fe648da22c3266d69b890ff6be9"
+const fallbackSha = "4de9a533f4e5862dd869fcbd980b234996915df5"
+const recoveryHead = "postz_zzzzzzzzzzzzzzzzzz_0230_ic_artifact_packets.sql"
 
 function fallbackEvidence() {
   const body = readiness(fallbackSha, recoveryHead)
@@ -580,7 +580,7 @@ for (const outcome of ["active", "reverted", "bad fallback", "candidate 503", "u
     if (outcome === "candidate 503") candidateReady.ok = false
     const f = await fixture(t, { previousSha: displacedSha, candidateReady, migrationHead: recoveryHead })
     const api = await listen(t, (_req, res) => res.end(JSON.stringify(capture.body)))
-    f.plan.displaced = { ...f.plan.previous, migrationHead: "postz_zzzzzzz_migration_ledger_runtime_acl.sql" }
+    f.plan.displaced = { ...f.plan.previous, migrationHead: "postz_zzzzzzzzzzzzzzz_0227_combined_work_wakes.sql" }
     f.plan.previous = { ...capture.slot, api: "127.0.0.1:" + api.address().port,
       frontend: await backend(t, fallbackSha, "frontend"), realtime: await backend(t, fallbackSha, "realtime") }
     if (outcome === "unknown source") f.plan.displaced.commitSha = oldSha
@@ -618,10 +618,11 @@ prepare = runpy.run_path(sys.argv[1])["prepare_release"]
 g = prepare.__globals__
 control = g["control"]
 head, old, fallback = g["RECOVERY_HEAD"], g["DISPLACED_SHA"], g["FALLBACK"]
+assert (head, old, fallback[0]) == ("${recoveryHead}", "${displacedSha}", "${fallbackSha}")
 contract_path = Path("infra/deployment/production.contract.json")
 contract = json.loads((g["ROOT"]/contract_path).read_text())
 args = ("a"*40, "b"*64, "sha256:"+"c"*64, "sha256:"+"d"*64, "e"*64, "f"*64)
-record = g["slot_record"](old, "postz_zzzzzzz_migration_ledger_runtime_acl.sql", (9100,9101,9102), ("api","web","sse"))
+record = g["slot_record"](old, "postz_zzzzzzzzzzzzzzz_0227_combined_work_wakes.sql", (9100,9101,9102), ("api","web","sse"))
 record["workers"] = ["old-"+key for key in g["CLASSES"]]
 routes = {"main":{"routes":[{"match":[{"host":[host]}],"handle":[{"@id":control.IDS[role],
     "handler":"reverse_proxy","upstreams":[{"dial":record["slot"][role]}]}]} for role,host in control.HOSTS.items()]}}
