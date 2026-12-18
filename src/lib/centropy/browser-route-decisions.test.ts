@@ -7,21 +7,20 @@ const methods: ProductMethod[] = ["GET", "POST", "PUT", "PATCH", "DELETE"]
 const uuid = "aaaa0000-bbbb-4ccc-8ddd-000000000001"
 
 describe("browser catalogue decision projection", () => {
-  it("preserves the first full-catalogue decision for every registered HTTP pattern, including non-product and wrong-method witnesses", () => {
-    const witnesses = new Set<string>()
-    for (const row of PRODUCT_CAPABILITIES) {
-      if (row.transport !== "http" || !row.routePattern) continue
-      for (const value of [uuid, "ordinary_ref", "k".repeat(160), "k".repeat(161), "invalid.ref", ""]) {
-        witnesses.add(row.routePattern.split("/").map(p => p.startsWith(":") ? value : p).join("/"))
-      }
+  const witnesses = new Set<string>()
+  for (const row of PRODUCT_CAPABILITIES) {
+    if (row.transport !== "http" || !row.routePattern) continue
+    for (const value of [uuid, "ordinary_ref", "k".repeat(160), "k".repeat(161), "invalid.ref", ""]) {
+      witnesses.add(row.routePattern.split("/").map(p => p.startsWith(":") ? value : p).join("/"))
     }
+  }
+
+  it.each(methods)("preserves the first full-catalogue decision for %s across all registered paths, including non-product and wrong-method witnesses", method => {
     for (const path of witnesses) {
       const parts = path.split("/")
-      for (const method of methods) {
-        const owner = resolveProductRoute(method, parts)
-        const expected = owner && { classification: owner.classification, invalidationTags: owner.invalidationTags }
-        expect(resolveBrowserRouteDecision(method, parts), `${method} ${path}`).toEqual(expected)
-      }
+      const owner = resolveProductRoute(method, parts)
+      const expected = owner && { classification: owner.classification, invalidationTags: owner.invalidationTags }
+      expect(resolveBrowserRouteDecision(method, parts), `${method} ${path}`).toEqual(expected)
     }
   })
   it("does not broaden the permitted UUID and reference shapes or turn unknown operations into reads", () => {

@@ -8,6 +8,7 @@ import { defaults, type BrowserSettings } from "./browser-preferences"
 import { GROUP_NAMES, HumanControlDesk } from "./HumanControlDesk"
 import { RecordedFields } from "./StructuredFields"
 import { userMessage } from "../lib/user-message"
+import { useWorkspaceInteraction, useWorkspaceRecord, useWorkspaceSettlements } from "../shell/workspace-interaction"
 
 const sections: Record<string, string> = {
   preferences: "Change how you read and send messages on this browser.",
@@ -42,28 +43,32 @@ function ReadingPreferences({ browser }: { browser: BrowserSettings }) {
 export function SettingsDialog({ browser, initialArea, onClose, onChanged }: {
   browser: BrowserSettings; initialArea: string; onClose: () => void; onChanged: () => void
 }) {
-  const [area, setArea] = useState(initialArea)
+  const [area, setArea] = useWorkspaceRecord("settings:area", initialArea, { kind: "session" }, () => initialArea)
   const dialog = useRef<HTMLDialogElement>(null)
   const [preferences, setPreferences] = useState<Record<string, unknown> | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [revision, setRevision] = useState(0)
+  const interaction = useWorkspaceInteraction()
+  const settledWrites = useWorkspaceSettlements("settings:record", onChanged)
+  const [view, setView] = useWorkspaceRecord("settings:view", "settings", { kind: "session" }, () => ({ preferencesOpen: false }))
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
     const current = dialog.current
     current?.showModal()
+    interaction.restoreFocus(current)
     return () => { current?.close(); previous?.focus() }
-  }, [])
+  }, [interaction])
   useEffect(() => {
     let active = true
     void centropyGet<{ prefs: Record<string, unknown> }>("user-prefs").then((result) => { if (active) { setPreferences(result.prefs); setError(null) } }).catch((cause) => { if (active) setError(userMessage(cause, "Preferences are unavailable")) })
     return () => { active = false }
-  }, [revision])
-  return <dialog ref={dialog} className="ct-settings" aria-labelledby="ct-settings-title" onCancel={(e) => { e.preventDefault(); onClose() }}>
-    <header><div><span className="ct-eyebrow">YOUR WORKSPACE</span><h2 id="ct-settings-title">Settings</h2></div><button type="button" aria-label="Close Settings" onClick={onClose}>×</button></header>
+  }, [revision, settledWrites])
+  return <dialog ref={dialog} className="ct-settings" data-workspace-control="settings-dialog" aria-labelledby="ct-settings-title" onCancel={(e) => { e.preventDefault(); onClose() }}>
+    <header><div><span className="ct-eyebrow">YOUR WORKSPACE</span><h2 id="ct-settings-title">Settings</h2></div><button data-workspace-field="close" type="button" aria-label="Close Settings" onClick={onClose}>×</button></header>
     <div className="ct-settings__layout">
       <nav aria-label="Settings sections">{Object.keys(sections).map(key => <button key={key} type="button" aria-current={key === area ? "page" : undefined} onClick={() => setArea(key)}>{GROUP_NAMES[key]}</button>)}</nav>
       <section className="ct-settings__body">
-        <select aria-label="Record area" value={area} onChange={e => setArea(e.target.value)}>
+        <select data-workspace-field="group" aria-label="Record area" value={area} onChange={e => setArea(e.target.value)}>
           {Object.keys(sections).map(key => <option key={key} value={key}>{GROUP_NAMES[key]}</option>)}
         </select>
         <p>{sections[area]}</p>
@@ -71,7 +76,7 @@ export function SettingsDialog({ browser, initialArea, onClose, onChanged }: {
         {area === "connections" && <><CalendarSources /><NangoConnectionDesk /></>}
         <h3>{area === "preferences" ? "Account preferences" : "Review a change"}</h3>
         {area === "preferences" && error ? <p role="alert">{error}</p> : null}
-    <HumanControlDesk key={area} groups={[area]} verificationRoutes={["user-prefs", "outcome-packs/control"]} verify={async (form, _result, body) => {
+    <HumanControlDesk key={area} draftScope="settings" groups={[area]} verificationRoutes={["user-prefs", "outcome-packs/control"]} verify={async (form, _result, body) => {
       if (form.routePattern === "outcome-packs/control") {
         const catalog = await centropyGet<{ packs: Array<{ definition: { id: string }; setting: { enabled: boolean; reason?: string } }> }>("outcome-packs")
         const pack = catalog.packs.find((entry) => entry.definition.id === body.packId)
@@ -81,8 +86,8 @@ export function SettingsDialog({ browser, initialArea, onClose, onChanged }: {
       const read = await centropyGet<{ prefs: Record<string, unknown> }>("user-prefs")
       if (form.method === "PUT" && Object.entries(body).some(([key, value]) => JSON.stringify(read.prefs[key]) !== JSON.stringify(value))) throw new Error("The saved preferences differ from the reviewed change.")
       return read
-    }} onRecorded={() => { setRevision((value) => value + 1); onChanged() }} />
-    {area === "preferences" && preferences ? <details className="ct-settings-current"><summary>Inspect my recorded preferences</summary><RecordedFields value={preferences} /></details> : null}
+    }} onRecorded={() => { setRevision((value) => value + 1) }} />
+    {area === "preferences" && preferences ? <details className="ct-settings-current" open={view.preferencesOpen} onToggle={event => { const open = event.currentTarget.open; if (open !== view.preferencesOpen) setView({ preferencesOpen: open }) }}><summary data-workspace-field="preferences">Inspect my recorded preferences</summary><RecordedFields value={preferences} /></details> : null}
       </section>
     </div>
   </dialog>

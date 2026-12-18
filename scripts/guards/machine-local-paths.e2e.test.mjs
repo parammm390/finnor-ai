@@ -60,3 +60,27 @@ test("honours an unexpired, approved exception and rejects an expired one", () =
     rmSync(expired.repo, { recursive: true, force: true })
   }
 })
+
+// Regression: e0751c92 3572187a 4058f5ce
+test("checks every generated home-path spelling in a real diff while permitting relative evidence paths", () => {
+  const additions = []
+  const rejected = []
+  for (const user of ["alice", "build-agent", "Foo.Bar", "planner_17"]) {
+    for (const tail of ["src/file.ts", "Proof Folder/run.json", "archives/2026/replay"]) {
+      const windows = (separator) => ["C:", "Users", user, ...tail.split("/")].join(separator)
+      const machine = [abs("Users", user, tail), abs("home", user, tail), abs("private", "var", "folders", user, tail),
+        abs("var", "folders", user, tail), windows("\\"), windows("\\\\")]
+      for (const path of machine) {
+        additions.push("evidence=" + path)
+        rejected.push(additions.length)
+      }
+      additions.push("evidence=" + tail)
+    }
+  }
+  const { repo, result } = commitFile(additions.join("\n") + "\n")
+  try {
+    assert.equal(result.status, 1, result.stderr)
+    const lines = [...result.stderr.matchAll(/^added\.json:(\d+): machine-local path /gm)].map(match => Number(match[1]))
+    assert.deepEqual(lines, rejected)
+  } finally { rmSync(repo, { recursive: true, force: true }) }
+})

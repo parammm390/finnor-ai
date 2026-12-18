@@ -40,9 +40,10 @@ export function olderThan(column: AnyColumn | SQL, id: AnyColumn | SQL, position
   return sql`(${column}, ${id}) < (${position.at}::timestamptz, ${position.id}::uuid)`;
 }
 
-/** The rows after `position` when the page is ordered by `column ASC, id ASC`. */
-export function newerThan(column: AnyColumn | SQL, id: AnyColumn | SQL, position: KeysetPosition): SQL {
-  return sql`(${column}, ${id}) > (${position.at}::timestamptz, ${position.id}::uuid)`;
+/** Ascending scan. A later source in a merged feed can still own a row at the same position. */
+export function newerThan(column: AnyColumn | SQL, id: AnyColumn | SQL, position: KeysetPosition, includeBoundary = false): SQL {
+  const operator = includeBoundary ? sql`>=` : sql`>`;
+  return sql`(${column}, ${id}) ${operator} (${position.at}::timestamptz, ${position.id}::uuid)`;
 }
 
 /** Orders two selected positions the way `newerThan` pages them. */

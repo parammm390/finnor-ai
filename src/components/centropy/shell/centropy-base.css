@@ -1,0 +1,62 @@
+@font-face {
+  font-family: Inter;
+  src: url("/fonts/Inter-4.1.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+.ct-app, .ct-auth-state, .ct-sign-in {
+  --taste-ground: #141414;
+  --taste-panel: #252525;
+  --taste-raised: #303030;
+  --taste-ink: rgb(255 255 255 / .9);
+  --taste-ink-soft: rgb(255 255 255 / .52);
+  --taste-line: rgb(255 255 255 / .08);
+  --taste-accent: #49b0ff;
+  --taste-action: #f9f9f9;
+  --taste-sans: Inter, ui-sans-serif, system-ui, sans-serif;
+  --taste-radius: 20px;
+  --taste-ease: cubic-bezier(.425,0,.375,1);
+  --taste-duration: 200ms;
+  --ct-bg: var(--taste-ground);
+  --ct-thread: #191919;
+  --ct-panel: var(--taste-panel);
+  --ct-raised: var(--taste-raised);
+  --ct-text: var(--taste-ink);
+  --ct-muted: #a4a4a4;
+  --ct-faint: #9b9b9b;
+  --ct-line: var(--taste-line);
+  --ct-accent: var(--taste-accent);
+  --ct-amber: #eabd6d;
+  --ct-red: #f18888;
+  color-scheme: dark;
+}
+
+.ct-app {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-rows: 58px minmax(0, 1fr);
+  background: var(--ct-bg);
+  color: var(--ct-text);
+  font: 400 14px/20px var(--taste-sans);
+  letter-spacing: -.005em;
+}
+
+.ct-app *, .ct-app *::before, .ct-app *::after { box-sizing: border-box; }
+.ct-app button, .ct-app textarea { font: inherit; }
+.ct-app button { cursor: pointer; }
+.ct-app button:disabled { cursor: not-allowed; opacity: .48; }
+.ct-app :focus-visible { outline: 2px solid var(--ct-accent); outline-offset: 3px; }
+.ct-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+.ct-eyebrow { display: block; color: var(--ct-accent); font-size: 11px; font-weight: 700; line-height: 1.4; letter-spacing: .14em; }
+.ct-auth-state { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; background: var(--ct-bg); color: var(--ct-text); text-align: center; font: 400 14px/20px var(--taste-sans); }
+.ct-auth-state svg { color: var(--ct-accent); }
+.ct-auth-state h1 { font-size: 26px; line-height: 1.2; font-weight: 500; letter-spacing: -.03em; margin: 0; }
+.ct-auth-state p { max-width: 420px; color: var(--ct-muted); margin: 0; }
+.ct-auth-state a, .ct-auth-state button { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; padding: 10px 15px; border: 1px solid var(--ct-line); border-radius: 8px; color: var(--ct-text); background: var(--ct-panel); text-decoration: none; }
+
+@media (prefers-reduced-motion: reduce) { .ct-app *, .ct-app *::before, .ct-app *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }

@@ -7,7 +7,7 @@ import { reconcileWorkStatus, withTenant, workAggregate } from "@finnor/db";
 import { authorizeWorkAnswer, readWorkDocumentReview, readWorkOutcomePack } from "../../../../lib/work-presentation";
 import { PeDomainError } from "@finnor/private-equity/src/types";
 import { AuthError, errorResponse, requireContext } from "../../../../lib/auth";
-import { readEmployeeDesk } from "../../../../lib/employee-desk";
+import { deskExhibitSelection, readEmployeeDesk } from "../../../../lib/employee-desk";
 import { assertCurrentWorkResponse, readWorkResponseVersion, requestEmployee, requireVisibleWork } from "../../../../lib/work-access";
 
 /** Canonical Work read: one tenant-scoped aggregate with every durable causal edge. */
@@ -81,11 +81,16 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       // Extra financial detail uses the same owner-only boundary as the
       // signed commercial review. The ordinary Desk still admits participants.
       const history = searchParams.size === 2 && searchParams.get("history") === "decision";
-      if (searchParams.size !== 1 && !history) {
+      const selected = deskExhibitSelection.safeParse({
+        sourceId: searchParams.get("sourceId"), versionId: searchParams.get("versionId"),
+        compare: searchParams.get("compare") ?? undefined,
+      });
+      const exhibit = selected.success && ctx.role === "owner" && searchParams.size === (selected.data.compare ? 4 : 3);
+      if (searchParams.size !== 1 && !history && !exhibit) {
         return Response.json({ error: "Work not found" }, { status: 404, headers: privateHeaders });
       }
       const gate = await readWorkResponseVersion(ctx, id, "desk");
-      const [work] = await readEmployeeDesk(ctx, id);
+      const [work] = await readEmployeeDesk(ctx, id, exhibit ? selected.data : undefined);
       if (!work) return Response.json({ error: "Work not found" }, { status: 404, headers: privateHeaders });
       const standingSettlement = await readStandingSettlement(ctx.tenantId, id, requestEmployee(ctx));
       if (history) {

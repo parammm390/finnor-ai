@@ -104,6 +104,10 @@ export async function stageCanvasCut(raw: unknown, selection: CanvasSelection, v
     work.canvasChoices = choices
   }
   if (workRow?.tenantId) check(workRow.tenantId === tenant)
+  if (work?.entityLinks !== undefined) {
+    check(Array.isArray(work.entityLinks) && work.entityLinks.every(link =>
+      link.workId === work.work.id && typeof tenant === "string" && link.tenantId === tenant))
+  }
   if (work) {
     if (work.standingSettlement !== undefined) {
       check(Array.isArray(work.standingSettlement) && work.standingSettlement.every(item => standingSettlementView.safeParse(item).success))
@@ -261,9 +265,7 @@ export function decisionGap(cut: CanvasCut): string | null {
   if (work && !versions.projection.visibleWorkIds.includes(work.work.id) && versions.work?.committeeCaseId !== ic.case.id)
     return "The selected Work is not linked to this decision."
   if (work && !versions.work?.committeeCaseId && ic.underwriting?.run.workId !== work.work.id) {
-    const links = (work as WorkAggregateView & { entityLinks?: Array<{
-      tenantId: string; workId: string; entityType: string; entityId: string
-    }> }).entityLinks ?? []
+    const links = work.entityLinks ?? []
     if (!links.some(link => link.workId === work.work.id && link.tenantId === ic.case.tenantId
       && (link.entityType === "pe_ic_case" && link.entityId === ic.case.id
         || link.entityType === "pe_investment_case" && link.entityId === ic.case.investmentCaseId)))
