@@ -2,10 +2,8 @@
 
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react"
-import { decodeJwt } from "jose"
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ArrowDown, ArrowRight, LockKeyhole, Plus } from "lucide-react"
-import type { BrowserSession } from "@/lib/auth/browser-session"
 import { useCentropyAuth } from "@/components/centropy/lib/centropy-auth"
 import { usePrivateRequestScope } from "@/components/centropy/lib/use-private-request-scope"
 import { centropyDownload, centropyGet, centropyPost, CentropyApiError } from "@/components/centropy/lib/api"
@@ -13,15 +11,11 @@ import { readPeOperatingContext } from "@/components/centropy/pe/context-routing
 import { isPeWorldRootRef, type CompanyBrainNode, type CompanyBrainObjectRef, type PeWorldRootRef } from "@/components/centropy/pe/contracts"
 import { InstructionTraceRuntime, type InstructionTraceSnapshot } from "../runtime/instruction-events"
 import { presenceFromRuntime } from "../runtime/presence-state"
-import { CanvasDocument, type CanvasSourceError } from "../canvas/CanvasDocument"
-import { AnswerCanvas } from "../canvas/AnswerCanvas"
+import type { CanvasSourceError } from "../canvas/CanvasDocument"
 import { readAnswerResult } from "../canvas/answer-result"
-import { CausalReplayPanel } from "../canvas/CausalReplayPanel"
 import { composeCanvasDocument, matchesCommitteeBasis } from "../canvas/canvas-compose"
 import { completedInstructionForWork, investigationProgress, objectiveReasonForDisplay } from "../canvas/investigation-progress"
 import { useCanvasSources } from "../canvas/use-canvas-sources"
-import { WorldExplorer } from "../world/WorldExplorer"
-import { LiveInstitutionalControl } from "../controls/LiveInstitutionalControl"
 import { canonicalWorldFocus, operatingSelection } from "../world/world-context"
 import { createInvestigation } from "../thread/thread-api"
 import { useInvestigation } from "../thread/use-investigation"
@@ -36,7 +30,6 @@ import type { PromptRunStatus } from "../thread/PromptBoxMotion"
 import { ObjectiveControl } from "../thread/ObjectiveControl"
 import { VerifiedIcOutcome } from "../thread/VerifiedIcOutcome"
 import { VerifiedUnderwritingOutcome } from "../thread/VerifiedUnderwritingOutcome"
-import { HomeCanvas } from "./HomeCanvas"
 import { CentropyPresence } from "./CentropyPresence"
 import { BotDirectory, BotShelf, botTint, useBotAppearance } from "../bots/BotDirectory"
 import { BotConversationSwitcher } from "../bots/BotConversationSwitcher"
@@ -44,6 +37,8 @@ import { ThreadCanvasDivider } from "./ThreadCanvasDivider"
 import { botHref, botProfiles, bots, type BotProfile } from "../bots/bot-profiles"
 import { WorkspaceFrame, type WorkspaceView } from "./WorkspaceFrame"
 import { userMessage } from "../lib/user-message"
+import type { WorkspaceRenderers } from "./workspace-canvas-contract"
+import { useWorkspaceDrafts } from "./workspace-drafts"
 import "./centropy.css"
 import "./workspace.css"
 
@@ -52,6 +47,7 @@ const PendingEffects = lazy(() => import("../thread/PendingEffects").then((modul
 const WorkforceAssignments = lazy(() => import("../thread/WorkforceAssignments").then((module) => ({ default: module.WorkforceAssignments })))
 const OrganizationTransformationPanel = lazy(() => import("../canvas/OrganizationTransformationPanel").then((module) => ({ default: module.OrganizationTransformationPanel })))
 const OutcomePacks = lazy(() => import("../thread/OutcomePacks").then((module) => ({ default: module.OutcomePacks })))
+const LiveInstitutionalControl = lazy(() => import("../controls/LiveInstitutionalControl").then(module => ({ default: module.LiveInstitutionalControl })))
 const SettingsDialog = lazy(() => import("../controls/SettingsDialog").then((module) => ({ default: module.SettingsDialog })))
 const StandaloneArtifactCanvas = lazy(() => import("../canvas/ArtifactCanvas").then((module) => ({ default: module.ArtifactCanvas })))
 
@@ -73,41 +69,17 @@ function routeThreadId(pathname: string): string | null {
   return match?.[1] && UUID.test(match[1]) ? match[1] : null
 }
 
-function draftSessionKey(session: BrowserSession | null) {
-  if (!session) return null
-  try {
-    const claims = decodeJwt(session.access_token)
-    const id = process.env.NEXT_PUBLIC_FINNOR_AUTH_PROVIDER === "workos" ? claims.sid : claims.session_id
-    return typeof claims.iss === "string" && claims.iss && typeof id === "string" && id
-      ? JSON.stringify([session.user.id, claims.iss, id]) : null
-  } catch {
-    return null
-  }
-}
-
-export function CentropyWorkspace() {
+export function CentropyWorkspace({ renderers }: { renderers: WorkspaceRenderers }) {
   const scope = usePrivateRequestScope("centropy-workspace")
   const auth = useCentropyAuth()
-  const login = useMemo(() => draftSessionKey(auth.session), [auth.session])
   if (auth.session && auth.role === "owner" && !scope.available)
     return <div className="ct-auth-state" data-private-workspace-state="unavailable" role="status">Offline or hidden view. Private workspace content is cleared. Reconnecting requires fresh authorized reads.</div>
-  // Keep local drafts through rotation of the same login. Private reads and
-  // mutations still remount at the credential boundary and recheck authority.
-  const keepDrafts = scope.available && auth.role === "owner" && !auth.authError && !auth.roleError
-  return <WorkspaceDrafts key={keepDrafts && login ? login : scope.key} readScope={scope.key} />
+  return <CentropyWorkspaceContent key={scope.key} renderers={renderers} />
 }
 
-function WorkspaceDrafts({ readScope }: { readScope: string }) {
-  const [drafts, setDrafts] = useState<Map<string, ConversationDraft>>(() => new Map())
-  const draftOrigin = useRef(new Map<string, string>())
-  return <CentropyWorkspaceContent key={readScope} drafts={drafts} setDrafts={setDrafts} draftOrigin={draftOrigin} />
-}
-
-function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
-  drafts: Map<string, ConversationDraft>
-  setDrafts: Dispatch<SetStateAction<Map<string, ConversationDraft>>>
-  draftOrigin: RefObject<Map<string, string>>
-}) {
+function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers }) {
+  const { drafts, setDrafts, draftOrigin } = useWorkspaceDrafts()
+  const { AnswerCanvas, CanvasDocument, CausalReplayPanel, HomeCanvas, WorldExplorer } = renderers
   const pathname = usePathname()
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -826,7 +798,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
       <main className="ct-canvas" id="ct-workspace-canvas" aria-label={worldMode ? "WORLD explorer" : view === "work" ? "Work and review" : "Investigation Canvas"}>
         {worldMode && requestedBot && canvasRoot?.entityType === "pe_deal"
           ? <Link className="ct-workspace-action ct-world__bot-return" href={botHrefWithRoot(requestedBot)}>Use this deal with {requestedBot.name} <ArrowRight size={15} aria-hidden /></Link> : null}
-        {answerResult && !basisRequested && !worldMode && !replayWorkId && answerWorkDetails !== activeWorkId ? <AnswerCanvas key={activeWorkId} result={answerResult}
+        {answerResult && !basisRequested && !worldMode && !replayWorkId && answerWorkDetails !== activeWorkId && AnswerCanvas ? <AnswerCanvas key={activeWorkId} result={answerResult}
           onInspectWork={() => setAnswerWorkDetails(activeWorkId)}
           onDownloadBrief={activeWorkId ? () => centropyDownload(`works/${activeWorkId}`, "finnor-valuation-diligence-brief.md", { export: "valuation-brief" }) : undefined} /> : <>
         {answerResult && answerWorkDetails === activeWorkId && !worldMode ? <button type="button" className="ct-answer__work-link" onClick={() => setAnswerWorkDetails(null)}>Back to answer</button> : null}
@@ -843,11 +815,11 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
               onChanged={() => { setRefreshToken(value => value + 1); setCanvasRefresh(value => value + 1) }} />
           </Suspense> : null}
         {!worldMode && canvasRoot && focusedObject && canvasSources.projection.data && canvasSources.projection.status !== "error"
-          ? <LiveInstitutionalControl root={canvasRoot} focus={focusedObject} workId={activeWorkId} onChanged={() => setCanvasRefresh(value => value + 1)} /> : null}
-        {worldMode ? <WorldExplorer key={`${auth.session.user.id}:${auth.session.access_token}`} root={canvasRoot} projection={canvasSources.projection.data} projectionStatus={canvasSources.projection.status} projectionError={canvasSources.projection.error} initialObject={routeSelectedObject} workId={activeWorkId} onSelectRoot={selectWorldRoot} onSelectObject={selectWorldObject} onAsk={askAboutWorldNode} onRefresh={() => setCanvasRefresh((value) => value + 1)} />
-          : threadId ? replayWorkId ? <CausalReplayPanel workId={replayWorkId} onClose={() => selectReplayWorkId(null)} /> : canvasDocument ? <CanvasDocument key={basisIntent ? JSON.stringify([threadId, basisIntent]) : threadId} basisReview={{ href: basisRequested ? null : basisHref, historical: basisRequested, canVote: canvasSources.underwriting.status === "ready" && canvasDocument.blocks.some(block => block.type === "decision_basis" && block.payload.nextAction === "review_vote") }} onFocusThread={focusCurrentComposer} onChooseSource={openWorld} onSelectProgramWork={(workId) => {invalidateSelection();setResponseWork({threadId,workId});setRefreshToken(value=>value+1);setCanvasRefresh(value=>value+1)}} document={canvasDocument} root={canvasRoot} sourceErrors={canvasErrors} refreshing={canvasLoading} onRefresh={() => setCanvasRefresh((value) => value + 1)} onRefreshUnderwriting={() => setUnderwritingRefresh((value) => value + 1)} work={canvasWork} underwriting={canvasSources.underwriting.data} underwritingReady={canvasSources.underwriting.status === "ready"} ic={canvasIc} icReady={canvasSources.ic.status === "ready"} onSelectIcCase={selectIcCase} onOpenReplay={selectReplayWorkId} onInspectEntity={(id) => { const node = canvasSources.projection.data?.nodes.find((item) => `${item.ref.type}:${item.ref.id}` === id); if (node && canvasRoot) { invalidateSelection(); setFocusedObject(node.ref); router.push(worldHref(canvasRoot, node.ref)) } }} /> : investigation.status === "loading" || canvasLoading ? <p className="ct-canvas__loading" role="status">Assembling Canvas from persisted records…</p> : <div className="ct-canvas__invalid" role="alert"><h2>Canvas unavailable</h2><p>The typed document could not be composed from the current source records.</p><button type="button" onClick={() => setCanvasRefresh((value) => value + 1)}>Retry from sources</button></div>
+          ? <Suspense fallback={null}><LiveInstitutionalControl root={canvasRoot} focus={focusedObject} workId={activeWorkId} onChanged={() => setCanvasRefresh(value => value + 1)} /></Suspense> : null}
+        {worldMode ? WorldExplorer ? <WorldExplorer key={`${auth.session.user.id}:${auth.session.access_token}`} root={canvasRoot} projection={canvasSources.projection.data} projectionStatus={canvasSources.projection.status} projectionError={canvasSources.projection.error} initialObject={routeSelectedObject} workId={activeWorkId} onSelectRoot={selectWorldRoot} onSelectObject={selectWorldObject} onAsk={askAboutWorldNode} onRefresh={() => setCanvasRefresh((value) => value + 1)} /> : null
+          : threadId ? replayWorkId && CausalReplayPanel ? <Suspense fallback={<p role="status">Reading the durable causal projection…</p>}><CausalReplayPanel workId={replayWorkId} onClose={() => selectReplayWorkId(null)} /></Suspense> : canvasDocument && CanvasDocument ? <CanvasDocument key={basisIntent ? JSON.stringify([threadId, basisIntent]) : threadId} basisReview={{ href: basisRequested ? null : basisHref, historical: basisRequested, canVote: canvasSources.underwriting.status === "ready" && canvasDocument.blocks.some(block => block.type === "decision_basis" && block.payload.nextAction === "review_vote") }} onFocusThread={focusCurrentComposer} onChooseSource={openWorld} onSelectProgramWork={(workId) => {invalidateSelection();setResponseWork({threadId,workId});setRefreshToken(value=>value+1);setCanvasRefresh(value=>value+1)}} document={canvasDocument} root={canvasRoot} sourceErrors={canvasErrors} refreshing={canvasLoading} onRefresh={() => setCanvasRefresh((value) => value + 1)} onRefreshUnderwriting={() => setUnderwritingRefresh((value) => value + 1)} work={canvasWork} underwriting={canvasSources.underwriting.data} underwritingReady={canvasSources.underwriting.status === "ready"} ic={canvasIc} icReady={canvasSources.ic.status === "ready"} onSelectIcCase={selectIcCase} onOpenReplay={selectReplayWorkId} onInspectEntity={(id) => { const node = canvasSources.projection.data?.nodes.find((item) => `${item.ref.type}:${item.ref.id}` === id); if (node && canvasRoot) { invalidateSelection(); setFocusedObject(node.ref); router.push(worldHref(canvasRoot, node.ref)) } }} /> : investigation.status === "loading" || canvasLoading ? <p className="ct-canvas__loading" role="status">Assembling Canvas from persisted records…</p> : <div className="ct-canvas__invalid" role="alert"><h2>Canvas unavailable</h2><p>The typed document could not be composed from the current source records.</p><button type="button" onClick={() => setCanvasRefresh((value) => value + 1)}>Retry from sources</button></div>
           : draftArtifactInUrl ? <Suspense fallback={<p role="status">Reading the exact artifact draft…</p>}><StandaloneArtifactCanvas key={`${searchParams.get("artifactDocumentId")}:${searchParams.get("artifactVersionId")}`} documentId={searchParams.get("artifactDocumentId")!} initialVersionId={searchParams.get("artifactVersionId")!} onClose={() => { invalidateSelection(); const query = new URLSearchParams(routeQuery); for (const key of ["artifactMode", "artifactDocumentId", "artifactVersionId"]) query.delete(key); router.replace(`${pathname}${query.size ? `?${query}` : ""}`, { scroll: false }) }} onVersionChange={(id) => { if (!UUID.test(id)) return; invalidateSelection(); const query = new URLSearchParams(routeQuery); query.set("artifactVersionId", id); router.replace(`${pathname}?${query}`, { scroll: false }) }} /></Suspense>
-          : <HomeCanvas onOpenInvestigation={openInvestigation} />}
+          : HomeCanvas ? <HomeCanvas onOpenInvestigation={openInvestigation} /> : null}
         </> : null}
         </>}
       </main>

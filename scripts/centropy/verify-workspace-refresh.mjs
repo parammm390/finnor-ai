@@ -13,11 +13,12 @@ assert(output?.startsWith('/')&&(!baseline||/^[a-f0-9]{40}$/.test(baseline)))
 await mkdir(output,{recursive:false})
 const directory=await mkdtemp(join(tmpdir(),'finnor-workspace-refresh-'))
 const workspace='src/components/centropy/shell/CentropyWorkspace.tsx'
+const authSource='src/components/centropy/lib/centropy-auth.tsx'
 const override=baseline?execFileSync('git',['show',baseline+':'+workspace],{cwd:root,encoding:'utf8',maxBuffer:1024*1024}):null
 const navigation=join(directory,'navigation.mjs')
 await writeFile(navigation,`import {useSyncExternalStore} from 'react';
 const subscribe=fn=>{window.addEventListener('popstate',fn);return()=>window.removeEventListener('popstate',fn)};
-const current=()=>useSyncExternalStore(subscribe,()=>location.pathname+location.search);
+const current=()=>useSyncExternalStore(subscribe,()=>location.pathname+location.search,()=>location.pathname+location.search);
 window.__navigate=url=>{history.pushState({},'',url);window.dispatchEvent(new PopStateEvent('popstate'))};
 export const usePathname=()=>{current();return location.pathname};
 export const useSearchParams=()=>{current();return new URLSearchParams(location.search)};
@@ -28,28 +29,55 @@ await require('esbuild').build({entryPoints:[join(root,'scripts/centropy/workspa
  nodePaths:[join(root,'node_modules')],
  define:{'process.env':JSON.stringify({NODE_ENV:'production',NEXT_PUBLIC_FINNOR_AUTH_PROVIDER:'workos'})},
  logLevel:'error',plugins:[{name:'pinned-workspace-baseline',setup(build){build.onLoad({filter:/CentropyWorkspace\.tsx$/},
-  args=>override&&args.path===join(root,workspace)?{contents:override,loader:'tsx'}:undefined)}}]})
+  args=>override&&args.path===join(root,workspace)?{contents:override,loader:'tsx'}:undefined)}},
+ {name:'isolated-resolved-auth-context-bridge',setup(build){build.onLoad({filter:/centropy-auth\.tsx$/},async args=>args.path===join(root,authSource)
+  ?{contents:await readFile(args.path,'utf8')+'\nexport {CentropyAuthContext as __FixtureAuthContext}\n',loader:'tsx'}:undefined)}}]})
 const id=n=>`10000000-0000-4000-8000-${String(n).padStart(12,'0')}`
 const rootRef={entityType:'pe_fund',entityId:id(30)},at='2026-11-15T00:00:00.000Z'
-let principal=1,mode='ok',held=[];const calls=[],rows=[]
+let principal=1,mode='ok',held=[],pendingHash='a'.repeat(64),holdDecision=false,heldDecisions=[],extraPending=false;const calls=[],rows=[],submissions=[],settledActions=new Set()
 const thread=n=>({id:id(n),title:`Authored Investigation ${n}`,summary:null,revision:1,activeWorkId:id(n+10),
  activeObjectiveLoopId:null,lastActivityAt:at,createdAt:at,summaryThroughSequence:0,activeReferences:[],unresolvedReferences:[],outcomeRefs:[]})
-const work=workId=>({work:{id:workId,status:mode==='failed'?'failed':'completed',initialInstruction:'Authored refresh regression Work',executionModel:'objective',
+const pendingEffect=(workId,extra=false)=>({id:id((workId===id(50)?70:71)+(extra?2:0)),workId,actionType:'update_record',status:'pending',summary:'Authored exact effect',createdAt:at,
+ groundedPayload:{},predicted:null,businessEffect:{semanticHash:pendingHash,operation:{name:'update_record'},targets:[{type:'pe_fund',id:rootRef.entityId}],
+  delta:{operation:'update',values:{status:'reviewed'}},before:[],expected:{observation:'Exact recorded status'},authority:{capability:'update_record',risk:'bounded'},approval:{summary:'Human decision'},reversibility:{classification:'reversible'}},
+ businessEffectStatus:'pending',canCurrentEmployeeApprove:true,critic:null,receipt:null})
+const workActions=workId=>[pendingEffect(workId),...(extraPending?[pendingEffect(workId,true)]:[])].map(action=>settledActions.has(action.id)?{...action,status:'completed'}:action)
+const work=workId=>({work:{id:workId,status:mode==='failed'?'failed':mode==='pending'?'running':'completed',initialInstruction:'Authored refresh regression Work',executionModel:'objective',
  currentOwnerId:null,assignedTo:null,createdAt:at,updatedAt:at,failure:mode==='failed'?{reason:'Independent Work update'}:null,recovery:null,finalOutcome:null},
- read:{limit:100,complete:true,truncatedTables:[]},planRevisions:[],receipts:[],actions:[],businessEffects:[],objectiveSteps:[],queryExecutions:[],eventWaits:[]})
+ read:{limit:100,complete:true,truncatedTables:[]},planRevisions:[],receipts:[],actions:mode==='pending'?workActions(workId):[],
+ businessEffects:mode==='pending'?workActions(workId).map(action=>({domainActionId:action.id,semanticHash:pendingHash,status:settledActions.has(action.id)?'verified':'pending'})):[],objectiveSteps:[],queryExecutions:[],eventWaits:[]})
 const send=(response,status,body)=>{response.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});response.end(JSON.stringify(body))}
 const server=createServer(async(request,response)=>{
  const url=new URL(request.url,'http://localhost'),path=url.pathname
  if(path==='/__control'){
   const chunks=[];for await(const chunk of request)chunks.push(chunk)
   const input=JSON.parse(Buffer.concat(chunks).toString());if(input.mode)mode=input.mode;if(input.principal)principal=input.principal
+  if(input.pendingHash)pendingHash=input.pendingHash
+  if(typeof input.holdDecision==='boolean')holdDecision=input.holdDecision
+  if(typeof input.extraPending==='boolean')extraPending=input.extraPending
+  if(input.releaseDecision){for(const entry of heldDecisions)if(!entry.response.destroyed){
+   if(input.rejectDecision)send(entry.response,403,{error:'AUTHORED_OLD_DECISION_REFUSED'})
+   else{settledActions.add(entry.actionId);send(entry.response,200,{result:{status:'success'}})}
+  };heldDecisions=[]}
   if(input.release){for(const entry of held)if(!entry.response.destroyed)send(entry.response,200,{work:work(entry.workId)});held=[]}
-  return send(response,200,{mode,principal,held:held.length})
+  return send(response,200,{mode,principal,held:held.length,heldDecisions:heldDecisions.length})
  }
  if(path.startsWith('/api/')){
   calls.push({path,method:request.method})
   if(path==='/api/auth/session')return send(response,200,{session:{user:{id:id(principal)},access_token:'authored-renderer-'+principal,expires_at:Math.floor(Date.now()/1000)+3600}})
   if(path==='/api/centropy/me')return send(response,200,{userId:id(principal),employeeId:null,tenantId:id(90),role:'owner',authority:null})
+  if(path==='/api/centropy/actions'&&request.method==='POST'){
+   const chunks=[];for await(const chunk of request)chunks.push(chunk)
+   submissions.push(JSON.parse(Buffer.concat(chunks).toString()))
+   return send(response,422,{error:'AUTHORED_PAYLOAD_CAPTURE_ONLY_NO_EFFECT'})
+  }
+  if(path==='/api/centropy/actions/pending')return send(response,200,{actions:[...workActions(id(50)),...workActions(id(51))].filter(action=>action.status==='pending'),page:{limit:100,hasMore:false,complete:true,nextCursor:null}})
+  if(/^\/api\/centropy\/actions\/[^/]+\/confirm$/.test(path)){
+   const actionId=path.split('/').at(-2)
+   if(holdDecision){heldDecisions.push({response,actionId});return}
+   settledActions.add(actionId)
+   return send(response,200,{result:{status:'success'}})
+  }
   if(path==='/api/centropy/threads')return send(response,200,{threads:[thread(40),thread(41)],nextCursor:null})
   if(/^\/api\/centropy\/threads\/[^/]+\/canvas$/.test(path))return send(response,200,{state:null})
   const selectedThread=path.match(/^\/api\/centropy\/threads\/([^/]+)$/)
@@ -69,7 +97,9 @@ const server=createServer(async(request,response)=>{
   }
   return send(response,404,{error:'AUTHORED_RENDERER_HAS_NO_OTHER_BUSINESS_API'})
  }
- if(path.startsWith('/centropy')){response.writeHead(200,{'content-type':'text/html'});return response.end('<!doctype html><html><link rel="stylesheet" href="/assets/workspace-refresh.fixture.css"><div id="root"></div><script type="module" src="/assets/workspace-refresh.fixture.js"></script></html>')}
+ if(path.startsWith('/centropy')){response.writeHead(200,{'content-type':'text/html'});return response.end('<!doctype html><html><link rel="stylesheet" href="/assets/workspace-refresh.fixture.css">'
+  +(url.searchParams.has('blockedStorage')?'<script>Object.defineProperty(window,"localStorage",{configurable:true,get(){throw new DOMException("Authored storage denial","SecurityError")}})</script>':'')
+  +'<div id="root"></div><script type="module" src="/assets/workspace-refresh.fixture.js"></script></html>')}
  const file=resolve(directory,path.slice(1));if(!file.startsWith(directory+'/'))return send(response,403,{})
  try{const bytes=await readFile(file);response.writeHead(200,{'content-type':path.endsWith('.css')?'text/css':'text/javascript'});response.end(bytes)}catch{return send(response,404,{})}
 })
@@ -124,17 +154,135 @@ try{
  await panel.waitFor({state:'detached'})
  assert(!calls.some(c=>/application-(?:acquire|execute|cancel)$|\/actions$/.test(c.path)))
  rows.push({id:'principal-replacement-clears-private-scope-without-effects',status:'PASS'})
+ stage='PENDING_EFFECT_SAME_TARGET_REMOUNT'
+ await control({mode:'pending'})
+ const pendingRoute=(workId,revision)=>`/centropy/__pending-fixture?workId=${workId}&revision=${revision}`
+ const navigatePending=async(workId,revision)=>{await page.evaluate(url=>window.__navigate(url),pendingRoute(workId,revision));await page.locator(`[data-pending-revision="${revision}"]`).getByRole('region',{name:'Pending governed effects'}).waitFor()}
+ const note=page.getByPlaceholder('Decision note (optional)'),ack=page.getByLabel('I reviewed the exact effect, authority, and expected observation.'),confirm=page.getByRole('button',{name:'Confirm effect',exact:true})
+ const card=actionId=>page.locator(`.ct-effects__card[data-workspace-control*="${actionId}:"]`)
+ const choose=async(actionId=id(70))=>{await card(actionId).getByRole('button',{name:'Review exact effect',exact:true}).click();await card(actionId).getByRole('button',{name:'Confirm',exact:true}).click()}
+ await navigatePending(id(50),'a');await choose();await note.fill('Exact note survives same-Work route ownership');await ack.check();await note.focus();await note.evaluate(input=>input.setSelectionRange(6,15))
+ await navigatePending(id(50),'b');await note.waitFor();assert.equal(await note.inputValue(),'Exact note survives same-Work route ownership');assert(await ack.isChecked())
+ await page.waitForFunction(()=>{const input=document.querySelector('[data-workspace-field="note"]');return document.activeElement===input&&input.selectionStart===6&&input.selectionEnd===15})
+ rows.push({id:'actual-pending-effect-remount-retains-exact-note-ack-focus',status:'PASS'})
+ stage='PENDING_EFFECT_CHANGED_HASH'
+ await control({pendingHash:'b'.repeat(64)});await navigatePending(id(50),'c');await page.getByRole('button',{name:'Review exact effect',exact:true}).waitFor();assert.equal(await note.count(),0)
+ await choose();assert.equal(await note.inputValue(),'');assert(!await ack.isChecked())
+ rows.push({id:'changed-frozen-effect-invalidates-old-review-and-ack',status:'PASS'})
+ stage='PENDING_EFFECT_IN_FLIGHT_REMOUNT'
+ await note.fill('Submitted exact effect');await ack.check();await control({holdDecision:true});await confirm.click();await page.getByRole('button',{name:'Recording…',exact:true}).waitFor()
+ const decisionCalls=()=>calls.filter(call=>/\/actions\/[^/]+\/confirm$/.test(call.path)).length
+ assert.equal(decisionCalls(),1)
+ await navigatePending(id(50),'d');await page.getByRole('button',{name:'Recording…',exact:true}).waitFor();assert(await page.getByRole('button',{name:'Recording…',exact:true}).isDisabled())
+ rows.push({id:'in-flight-exact-effect-retains-lock-across-route-remount',status:'PASS'})
+ stage='PENDING_EFFECT_THREAD_ROUNDTRIP_AND_LATE_SETTLEMENT'
+ await control({extraPending:true})
+ await navigatePending(id(51),'e');await page.getByRole('button',{name:'Review exact effect',exact:true}).first().waitFor()
+ await navigatePending(id(50),'f');await choose(id(72));await note.fill('Newer unsent review after another Work');await ack.check()
+ assert(await page.getByRole('button',{name:'Recording…',exact:true}).isDisabled());assert.equal(decisionCalls(),1)
+ const workReadsBeforeSettlement=calls.filter(call=>call.path==='/api/centropy/works/'+id(50)).length
+ const queueReadsBeforeSettlement=calls.filter(call=>call.path==='/api/centropy/actions/pending').length
+ await control({holdDecision:false,releaseDecision:true});await card(id(70)).waitFor({state:'detached'});await confirm.waitFor()
+ await page.waitForFunction(()=>!document.querySelector('[data-workspace-field="record"]')?.disabled)
+ assert.equal(await note.inputValue(),'Newer unsent review after another Work');assert(await ack.isChecked())
+ assert.equal(calls.filter(call=>call.path==='/api/centropy/works/'+id(50)).length,workReadsBeforeSettlement+1)
+ assert.equal(calls.filter(call=>call.path==='/api/centropy/actions/pending').length,queueReadsBeforeSettlement+1)
+ rows.push({id:'work-roundtrip-keeps-lock-canonical-settlement-retires-old-admission-keeps-newer-note',status:'PASS',canonicalWorkRereads:1,canonicalQueueRereads:1})
+ stage='PENDING_EFFECT_SESSION_REVOCATION'
+ await control({holdDecision:true});await confirm.click();await page.getByRole('button',{name:'Recording…',exact:true}).waitFor();await control({principal:3})
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+ await page.getByRole('button',{name:'Review exact effect',exact:true}).waitFor();assert.equal(await note.count(),0)
+ await choose(id(72));await note.fill('Current principal draft');assert(!await ack.isChecked())
+ await control({holdDecision:false,releaseDecision:true,rejectDecision:true});assert.equal(await note.inputValue(),'Current principal draft');assert(!await ack.isChecked())
+ rows.push({id:'principal-replacement-clears-effect-draft-lock-and-late-response',status:'PASS'})
+ stage='SETTINGS_REVIEW_AND_FIELD_FOCUS_REMOUNT'
+ await page.evaluate(()=>window.__navigate('/centropy/__settings-fixture?revision=a'))
+ const settings=page.getByRole('dialog',{name:'Settings',exact:true});await settings.waitFor()
+ await settings.getByLabel('Record area',{exact:false}).selectOption('operating-profile')
+ await settings.getByRole('checkbox',{name:'Include employee',exact:true}).check()
+ const title=settings.getByRole('group',{name:'title *',exact:true})
+ await title.getByLabel('Value format',{exact:true}).selectOption('0')
+ await title.getByRole('textbox').fill('Unsubmitted exact profile draft')
+ await settings.getByRole('button',{name:'Review record change',exact:true}).click()
+ const reviewed=settings.getByRole('checkbox',{name:'I reviewed this exact record change.',exact:true})
+ await reviewed.check();await title.getByRole('textbox').focus();await title.getByRole('textbox').evaluate(input=>input.setSelectionRange(4,14))
+ await page.evaluate(()=>window.__navigate('/centropy/__settings-fixture?revision=b'))
+ await page.locator('[data-settings-revision="b"]').getByRole('dialog',{name:'Settings',exact:true}).waitFor()
+ assert.equal(await settings.getByLabel('Record area',{exact:false}).inputValue(),'operating-profile')
+ assert.equal(await title.getByRole('textbox').inputValue(),'Unsubmitted exact profile draft');assert(await reviewed.isChecked())
+ assert((await settings.locator('.ct-record-review').innerText()).includes('Unsubmitted exact profile draft'))
+ await page.waitForFunction(()=>{const input=document.querySelector('[data-workspace-field="employee.title.value"]');return document.activeElement===input&&input.selectionStart===4&&input.selectionEnd===14})
+ rows.push({id:'actual-settings-remount-retains-operation-input-review-ack-and-caret',status:'PASS'})
+ stage='MODEL_SELECTION_ROUTE_BACK_AND_FOCUS'
+ await control({mode:'ok'});await page.goto(origin+route(40))
+ const model=page.getByRole('combobox',{name:'Intelligence model',exact:true}),composer=page.getByRole('textbox',{name:'Message CENTROPY',exact:true})
+ await model.waitFor();await model.selectOption('ergo');await composer.fill('Model selection retains the unsubmitted Investigation draft')
+ assert.equal(await page.evaluate(()=>localStorage.getItem('centropy.modelSelection')),'ergo')
+ const world=async()=>{await page.getByRole('button',{name:'Open WORLD',exact:true}).click();await page.getByRole('button',{name:'Open Canvas',exact:true}).waitFor()}
+ const canvas=async()=>{await page.getByRole('button',{name:'Open Canvas',exact:true}).click();await page.getByRole('button',{name:'Open WORLD',exact:true}).waitFor()}
+ await world();assert.equal(await model.inputValue(),'ergo');await canvas();assert.equal(await model.inputValue(),'ergo')
+ await model.focus();await page.goBack();await page.getByRole('button',{name:'Open Canvas',exact:true}).waitFor()
+ await page.waitForFunction(()=>document.activeElement===document.querySelector('[data-workspace-field="model"]'))
+ assert.equal(await model.inputValue(),'ergo');assert.equal(await composer.inputValue(),'Model selection retains the unsubmitted Investigation draft')
+ await page.goForward();await page.getByRole('button',{name:'Open WORLD',exact:true}).waitFor();assert.equal(await model.inputValue(),'ergo')
+ rows.push({id:'model-selection-route-back-retains-value-draft-and-picker-focus',status:'PASS',selection:'ergo'})
+ stage='MODEL_SELECTION_BLOCKED_STORAGE'
+ await page.goto(origin+route(40)+'&blockedStorage=1');await model.waitFor();assert.equal(await model.inputValue(),'auto')
+ assert(await page.evaluate(()=>{try{void localStorage;return false}catch{return true}}))
+ await model.selectOption('sonnet');await world();assert.equal(await model.inputValue(),'sonnet');await canvas();assert.equal(await model.inputValue(),'sonnet')
+ await model.focus();await page.goBack();await page.getByRole('button',{name:'Open Canvas',exact:true}).waitFor()
+ await page.waitForFunction(()=>document.activeElement===document.querySelector('[data-workspace-field="model"]'))
+ assert.equal(await model.inputValue(),'sonnet');await page.goForward();await page.getByRole('button',{name:'Open WORLD',exact:true}).waitFor()
+ rows.push({id:'model-selection-survives-route-remount-when-storage-is-unavailable',status:'PASS',selection:'sonnet',storageDenied:true})
+ stage='MODEL_SELECTION_EXACT_ACTION_PAYLOAD'
+ const capture=async(selection,instruction)=>{
+  await model.selectOption(selection);await composer.fill(instruction)
+  const response=page.waitForResponse(value=>new URL(value.url()).pathname==='/api/centropy/actions')
+  await page.getByRole('button',{name:'Send instruction',exact:true}).click();assert.equal((await response).status(),422)
+  await page.waitForFunction(()=>!document.querySelector('[data-workspace-field="model"]').disabled)
+  assert.equal(await composer.inputValue(),instruction);assert.equal(await model.inputValue(),selection)
+  return submissions.at(-1)
+ }
+ const automatic=await capture('auto','Authored automatic model payload capture')
+ assert.equal(Object.hasOwn(automatic,'modelSelection'),false)
+ const explicit=await capture('sonnet','Authored explicit model payload capture')
+ assert.equal(explicit.modelSelection,'sonnet');assert.equal(explicit.threadId,id(40));assert.equal(explicit.channel,'text')
+ rows.push({id:'model-action-payload-omits-auto-and-captures-explicit-selection',status:'PASS',submissions:2,syntheticRefusalStatus:422,recordedBusinessEffects:0})
+ stage='RESOLVED_OWNER_CLOSED_SHELL_HYDRATION'
+ await page.goto(origin+route(40)+'&hydrateClosedShell=1');await open()
+ const hydrated=await page.evaluate(()=>window.__workspaceHydration)
+ assert.equal(hydrated.ownerResolvedBeforeHydration,true)
+ assert(hydrated.serverMarkup.includes('Restoring your private workspace'))
+ assert(!hydrated.serverMarkup.includes('ct-app'))
+ assert.deepEqual(hydrated.recoverableErrors,[],'closed server shell mismatched already-resolved owner hydration')
+ const readsBeforeReconnect=calls.filter(call=>call.path==='/api/centropy/works/'+id(50)).length
+ await page.context().setOffline(true);await page.locator('[data-private-workspace-state="unavailable"]').waitFor()
+ assert.equal(await composer.count(),0);assert.equal(await page.locator('.ct-application-semantics').count(),0)
+ await page.context().setOffline(false);await open()
+ assert(calls.filter(call=>call.path==='/api/centropy/works/'+id(50)).length>readsBeforeReconnect)
+ assert.deepEqual(await page.evaluate(()=>window.__workspaceHydration.recoverableErrors),[])
+ rows.push({id:'resolved-owner-hydrates-closed-server-shell-and-offline-refuses-private-content',status:'PASS',
+  serverMarkupSha256:createHash('sha256').update(hydrated.serverMarkup).digest('hex'),recoverableErrors:[],offlineContentWithdrawn:true,reconnectCanonicalReread:true})
  assert.deepEqual(errors,[])
-}catch(error){rows.push({id:'workspace-refresh',status:'FAIL',stage,error:error.message.slice(0,300),browserErrors:errors});process.exitCode=1}
+}catch(error){rows.push({id:'workspace-refresh',status:'FAIL',stage,error:error.message.slice(0,300),browserErrors:errors});process.exitCode=1
+ await writeFile(join(output,'failure.html'),await page.content());await page.screenshot({path:join(output,'failure.png')}).catch(()=>undefined)
+}
 finally{
- const paths=[workspace,'src/components/centropy/canvas/use-canvas-sources.ts','src/components/centropy/lib/use-private-request-scope.ts',
+ const paths=[workspace,'src/components/centropy/shell/CentropyHost.tsx','src/components/centropy/shell/InvestigationWorkspace.tsx',
+  'src/components/centropy/shell/WorldWorkspace.tsx',authSource,'src/components/centropy/lib/private-workspace-availability.ts',
+  'src/components/centropy/thread/Composer.tsx','src/components/centropy/thread/model-catalog.ts',
+  'src/components/centropy/shell/workspace-interaction.tsx','src/components/centropy/shell/workspace-canvas-contract.ts',
+  'src/components/centropy/canvas/use-canvas-sources.ts','src/components/centropy/lib/use-private-request-scope.ts',
   'src/components/centropy/canvas/CanvasDocument.tsx','src/components/centropy/canvas/ApplicationSemanticsPanel.tsx',
+  'src/components/centropy/thread/PendingEffects.tsx','src/components/centropy/thread/pending-effect-model.ts',
+  'src/components/centropy/controls/SettingsDialog.tsx','src/components/centropy/controls/HumanControlDesk.tsx',
+  'src/components/centropy/controls/CanonicalRecordForm.tsx','src/components/centropy/controls/StructuredFields.tsx',
   'scripts/centropy/workspace-refresh.fixture.tsx','scripts/centropy/verify-workspace-refresh.mjs']
  const inputs=Object.fromEntries(await Promise.all(paths.map(async path=>[path,createHash('sha256').update(path===workspace&&override?override:await readFile(join(root,path))).digest('hex')])))
- await writeFile(join(output,'result.json'),JSON.stringify({schema:'finnor.workspace-refresh-e2e.v1',status:rows.length===7&&rows.every(r=>r.status==='PASS')?'PASS':'FAIL',
-  baseline:baseline??null,rows,inputs,browser:await browser.version(),calls,
-  qualification:'ACTUAL_PRODUCTION_WORKSPACE_AUTH_PRIVATE_HOOKS_CANVAS_AND_APPLICATION_PANEL_WITH_AUTHORED_READ_ONLY_HTTP_AND_NEXT_ROUTER_ADAPTER_NOT_NATIVE_Z0_ACCEPTANCE',
+ await writeFile(join(output,'result.json'),JSON.stringify({schema:'finnor.workspace-refresh-e2e.v1',status:rows.length===17&&rows.every(r=>r.status==='PASS')?'PASS':'FAIL',
+  baseline:baseline??null,rows,inputs,browser:await browser.version(),calls,submissions,
+  qualification:'ACTUAL_PRODUCTION_COMPONENTS_WITH_AUTHORED_HTTP_AND_NEXT_ROUTER_ADAPTER_NOT_SIGNED_PRODUCTION_ACCEPTANCE; PENDING_EFFECT_MUTATION_RESPONSES_ARE_SYNTHETIC_NO_LIVE_EFFECT; MODEL_PAYLOAD_REQUESTS_ARE_SYNTHETICALLY_REFUSED; HYDRATION_USES_ACTUAL_CLOSED_COMPONENT_SSR_AND_VERIFIED_FIXTURE_AUTH_CONTEXT_BRIDGE',
   rerun:'FINNOR_TEST_CHROMIUM=<matching local browser> node scripts/centropy/verify-workspace-refresh.mjs <new absolute evidence directory>'},null,2)+'\n')
- await browser.close();for(const entry of held)entry.response.destroy();server.closeAllConnections();await new Promise(resolve=>server.close(resolve))
+ await browser.close();for(const entry of held)entry.response.destroy();for(const entry of heldDecisions)entry.response.destroy();server.closeAllConnections();await new Promise(resolve=>server.close(resolve))
 }
-assert(rows.length===7&&rows.every(row=>row.status==='PASS'),'Workspace refresh E2E failed; inspect result.json')
+assert(rows.length===17&&rows.every(row=>row.status==='PASS'),'Workspace refresh E2E failed; inspect result.json')

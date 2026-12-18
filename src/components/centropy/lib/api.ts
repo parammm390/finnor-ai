@@ -9,7 +9,7 @@
 
 import { getCurrentAccessToken, getCurrentSessionKey, getCurrentAccessGeneration, rejectCurrentWorkspaceAccess } from "./centropy-auth"
 import { businessInvalidationRevision, mutationProjectionTags, publishBusinessInvalidation } from "./business-invalidation"
-import { resolveProductRoute } from "@/lib/centropy/capability-manifest"
+import { resolveBrowserProductRoute } from "@/lib/centropy/browser-capability-contract"
 import { advancePrivateReadGeneration, getPrivateReadGeneration } from "./private-read-generation"
 
 const TEST_KEY_STORAGE = "centropy_admin_key"
@@ -171,7 +171,7 @@ async function centropyRequest<T>(method: CentropyMethod, path: string, body?: u
     responseScope.assertCurrent()
     const value = parseJsonResponse<T>(res, text, method, path)
     if (method !== "GET" && invalidate) {
-      if (resolveProductRoute(method, path.replace(/^\/+/, "").split("/"))?.classification !== "READ")
+      if (resolveBrowserProductRoute(method, path.replace(/^\/+/, "").split("/"))?.classification !== "READ")
         advancePrivateReadGeneration()
       publishBusinessInvalidation({ tags: mutationProjectionTags(path, method), source: "mutation", path })
     }
@@ -218,7 +218,7 @@ export async function centropyGet<T>(path: string, params?: Record<string, strin
 }
 
 export async function centropyPost<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
-  const capability = resolveProductRoute("POST", path.replace(/^\/+/, "").split("/"))
+  const capability = resolveBrowserProductRoute("POST", path.replace(/^\/+/, "").split("/"))
   if (signal) return centropyRequest<T>("POST", path, body, undefined, capability?.classification !== "READ", signal)
   if (capability?.classification === "READ") return sharedRead<T>("POST", path, body)
   return centropyRequest<T>("POST", path, body)
@@ -227,7 +227,7 @@ export async function centropyPost<T>(path: string, body: unknown, signal?: Abor
 export async function centropyPostRead<T>(
   path: string, body: unknown, scope: { signal: AbortSignal; isCurrent: () => boolean },
 ): Promise<T> {
-  if (resolveProductRoute("POST", path.replace(/^\/+/, "").split("/"))?.classification !== "READ") {
+  if (resolveBrowserProductRoute("POST", path.replace(/^\/+/, "").split("/"))?.classification !== "READ") {
     throw new Error("Expected a registered read operation")
   }
   if (!scope.isCurrent()) throw new CentropyApiError("The authenticated Work scope changed.", 401, false)
