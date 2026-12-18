@@ -38,6 +38,8 @@ FRONTEND_ENV = (
 def docker(*args, env=None, timeout=15):
     result = subprocess.run(["docker", *args], env=env, timeout=timeout, capture_output=True, text=True)
     if result.returncode:
+        if "no space left on device" in result.stderr.lower():
+            raise RuntimeError("Docker exhausted host disk space")
         raise RuntimeError(f"Docker {args[0]} failed; inspect the release host for details")
     return result.stdout.strip()
 

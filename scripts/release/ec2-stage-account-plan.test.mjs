@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import test from "node:test"
-import { EXISTING_ORIGIN_ARTIFACT_LIMIT, requireArtifactSize, requireHealthyTarget, verifyStageAccountPlan } from "./stage-ec2-release.mjs"
+import { activationFailureReason, EXISTING_ORIGIN_ARTIFACT_LIMIT, requireArtifactSize, requireHealthyTarget, verifyStageAccountPlan } from "./stage-ec2-release.mjs"
 
 const account = "111122223333"
 const region = "us-east-1"
@@ -164,4 +164,15 @@ for missing, docker, caddy, expected in (
             raise AssertionError("stage did not exit")
 `], { input: python, encoding: "utf8" })
   assert.equal(result.status, 0, result.stderr || result.error?.message)
+})
+
+test("activation reports only fixed failure labels even if remote stderr includes credentials", () => {
+  const secret = "postgres://fixture:private@localhost/finnor"
+  assert.equal(activationFailureReason("Docker exhausted host disk space"), "host disk space")
+  assert.equal(activationFailureReason("Docker pull failed; inspect the release host for details\n" + secret), "runtime image pull")
+  assert.equal(activationFailureReason("Live failure is not confined to the obsolete schema\r\nTraceback"), "live readiness outside schema transition")
+  assert.equal(activationFailureReason("[Errno 28] No space left on device: " + secret), "host disk space")
+  for (const text of [undefined, secret, "Missing certified standalone slot " + secret, "::warning::" + secret]) {
+    assert.equal(activationFailureReason(text), "inspect Systems Manager command output")
+  }
 })
