@@ -154,15 +154,19 @@ export class SteelProvider implements ComputerProvider {
     const pages = runtime.context.pages();
     for (const candidate of pages) assertAllowedUrl(candidate.url(), origins);
     const page = activePage(runtime.context);
-    const raw = await page.locator("button,a,input,textarea,select,[role],[contenteditable='true']").evaluateAll((nodes) => nodes.slice(0, 200).map((node, index) => {
+    const raw = await page.locator("button,a,input,textarea,select,[role],[contenteditable='true']").evaluateAll((nodes) => nodes.slice(0, 200).flatMap((node, index) => {
       const element = node as HTMLElement;
       const input = element as HTMLInputElement;
       const rect = element.getBoundingClientRect();
+      if (!rect.width || !rect.height || !element.checkVisibility({checkOpacity:true, checkVisibilityCSS:true})
+        || element.closest("[hidden],[aria-hidden=true],[contenteditable],[role=row]:not(button,a,input,select,textarea)")
+        || element.querySelector("[hidden],[aria-hidden=true],[contenteditable],[role=row],tr")
+        || element.matches('input[type="password"],input[type="hidden"],[autocomplete="one-time-code"]')) return [];
       return {
         id: `e${index + 1}`,
         role: element.getAttribute("role") ?? element.tagName.toLowerCase(),
         name: element.getAttribute("aria-label") ?? element.getAttribute("name") ?? element.getAttribute("title"),
-        text: (element.innerText || element.getAttribute("placeholder") || "").trim().slice(0, 500) || null,
+        text: element.matches("input,textarea,select") ? null : element.innerText?.trim().slice(0, 500) || null,
         disabled: Boolean((input as { disabled?: boolean }).disabled) || element.getAttribute("aria-disabled") === "true",
         inputKind: element.tagName === "INPUT" ? (input.type || "text") : element.tagName === "TEXTAREA" ? "textarea" : null,
         bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },

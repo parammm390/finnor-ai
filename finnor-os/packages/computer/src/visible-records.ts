@@ -1,13 +1,15 @@
 import type { Page } from "playwright-core";
-import { targetRows } from "./read-proof";
+import { etaLabel, targetRows } from "./read-proof";
 import { redactComputerValue } from "./redaction";
 
 /** Preserve visible record boundaries before redacting or applying the model
  * window. If the scan ceiling or one target row exceeds budget, refuse proof. */
 export async function visibleRecords(page: Page, identifier?: string) {
-  const scan = await page.locator("body").evaluate((body) => {
+  const scan = await page.locator("body").evaluate((body, { target, label }) => {
     const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
     const records: string[] = [];
+    const cells = new Map<HTMLTableCellElement, string[]>();
+    const tableRows = new Map<number, HTMLTableRowElement>();
     let last: Element | null = null, visited = 0, chars = 0;
     while (walker.nextNode()) {
       const text = walker.currentNode;
@@ -24,10 +26,42 @@ export async function visibleRecords(page: Page, identifier?: string) {
       if (chars > 250000) return { records, truncated: true };
       if (last === block) records[records.length - 1] += " " + value;
       else records.push(value);
+      if (target && block instanceof HTMLTableRowElement) {
+        const cell = parent.closest("th,td");
+        if (cell instanceof HTMLTableCellElement && cell.parentElement === block) {
+          if (!cells.has(cell)) cells.set(cell, []);
+          cells.get(cell)!.push(value);
+        }
+        if (block.closest("table")?.tHead) tableRows.set(records.length - 1, block);
+      }
       last = block;
     }
+    // With column headings, a date next to the identifier could be an
+    // invoice, dispatch or delivery date. Only project a named ETA column
+    // from a rectangular table. Keep unbound matches in the ambiguity set.
+    const eta = new RegExp("^" + label + "$", "i");
+    const checked = new Map<HTMLTableElement, boolean>();
+    for (const [index, row] of tableRows) {
+      if (!target || !records[index]!.includes(target)) continue;
+      records[index] = "Unbound table row | " + records[index];
+      const table = row.closest("table")!;
+      const head = table.tHead!;
+      if (head.rows.length !== 1 || row.parentElement?.tagName !== "TBODY") continue;
+      if (!checked.has(table)) checked.set(table, !table.querySelector("table,[headers],[rowspan],[colspan],input,textarea,select,[contenteditable],[hidden],[aria-hidden=true]"));
+      if (!checked.get(table)) continue;
+      const headers = Array.from(head.rows[0]!.cells), data = Array.from(row.cells);
+      if (headers.length !== data.length || headers.length > 64 || headers.some(cell => cell.tagName !== "TH")) continue;
+      if ([...headers, ...data].some(cell => !cell.checkVisibility({checkOpacity:true, checkVisibilityCSS:true})
+          || !cell.getClientRects().length || cell.innerText.trim().replace(/\s+/g, " ") !== (cells.get(cell) ?? []).join(" ").replace(/\s+/g, " "))) continue;
+      const names = headers.map(cell => cell.innerText.trim().replace(/\s+/g, " "));
+      const ids = names.flatMap((name, i) => /^(?:order|shipment|record)(?: (?:id|number|no\.?|#))?$/i.test(name) ? [i] : []);
+      const dates = names.flatMap((name, i) => eta.test(name) ? [i] : []);
+      if (ids.length !== 1 || dates.length !== 1 || data[ids[0]!]!.innerText.trim() !== target) continue;
+      const value = data[dates[0]!]!.innerText.trim().replace(/\s+/g, " ");
+      records[index] = target + " " + names[dates[0]!] + " " + value;
+    }
     return { records, truncated:false };
-  });
+  }, {target:identifier, label:etaLabel});
   const body = scan.records.join("\n");
   const matches = identifier ? targetRows(body, identifier) : [];
   const excerpt = matches.length ? matches.join("\n") : body;
@@ -51,9 +85,16 @@ export async function targetImage(page: Page, target:string, expected:string): P
       (node as HTMLElement).innerText.trim().replace(/\s+/g," ") !== text) return false;
     for (const child of [node, ...Array.from(node.querySelectorAll("*"))]) {
       if (!child.matches("tr,td,th,p,li,span,strong,em,b,i,div") ||
-          getComputedStyle(child).backgroundImage !== "none" || !child.checkVisibility({checkOpacity:true, checkVisibilityCSS:true})) return false;
+          getComputedStyle(child).backgroundImage !== "none" ||
+          ["::before", "::after"].some(pseudo => !["none", "normal"].includes(getComputedStyle(child, pseudo).content)) ||
+          !child.checkVisibility({checkOpacity:true, checkVisibilityCSS:true})) return false;
     }
-    for (const other of Array.from(document.querySelectorAll("input,textarea,select,iframe,video,canvas,[contenteditable]"))) {
+    // A screenshot also captures overlapping siblings, even with pointer
+    // events disabled. Refuse the image if a different element covers it.
+    const all = document.getElementsByTagName("*");
+    if (all.length > 5000) return false;
+    for (const other of Array.from(all)) {
+      if (other.contains(node) || node.contains(other)) continue;
       const r = other.getBoundingClientRect();
       if (r.left < rect.right && r.right > rect.left && r.top < rect.bottom && r.bottom > rect.top) return false;
     }

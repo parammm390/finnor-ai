@@ -228,7 +228,20 @@ describe.skipIf(!available)("Phase 3 Computer Execution Fabric", () => {
     expect(provider.performed).toEqual([]);
   });
 
+  function orderTable(headings = "<th>Invoiced</th><th>ETA</th>", fields = "<td>4 July</td><td>15 July</td>") {
+    return `<table><thead><tr><th>Order ID</th>${headings}</tr></thead><tbody>
+      <tr role="row"><td>WS-99</td><td>1 July</td><td>17 July</td></tr>
+      <tr role="row"><td>WS-48</td>${fields}</tr></tbody></table>`;
+  }
+
   it.skipIf(!process.env.FINNOR_TEST_CHROMIUM).each([
+    ["named columns", orderTable(), true, false],
+    ["changed column", orderTable(), false, false],
+    ["conflicting columns", orderTable("<th>ETA</th><th>ETA</th>"), false, false],
+    ["unrelated date", orderTable("<th>ETA</th><th>Invoiced</th>"), false, false],
+    ["hidden date", orderTable(undefined, "<td>4 July</td><td hidden>15 July</td>"), false, false],
+    ["ambiguous span", orderTable(undefined, "<td colspan='2'>ETA 15 July</td>"), false, false],
+    ["private controls", "<p>WS-48 ETA 15 July</p><button hidden>private-button</button><div contenteditable role='textbox'>private-draft</div><textarea>private-input</textarea>", true, false],
     ["wrong-order", "<p>WS-48 pending</p><p>WS-99 ETA 15 July</p>", false, false],
     ["unavailable", "<p>WS-48 ETA unavailable</p>", false, false],
     ["unrelated field", "<p>WS-48 Invoice date 15 July</p>", false, false],
@@ -265,6 +278,7 @@ describe.skipIf(!available)("Phase 3 Computer Execution Fabric", () => {
         async complete(input:{user:string;computerTargetPng?:Uint8Array}) {
           calls.push({text:input.user,bytes:input.computerTargetPng?.length ?? 0});
           if (image && calls.length===1) return JSON.stringify({kind:"act",summary:"inspect",primitive:{kind:"screenshot"}});
+          if (scenario==="changed column") await page.locator("th").last().evaluate(n=>n.textContent="Ordered");
           if (scenario==="changed while planning") await page.locator("p").evaluate(n=>n.textContent="WS-48 ETA 16 July");
           return JSON.stringify({kind:"complete",result:{eta:"15 July",order:"WS-48"},evidenceText:"ETA 15 July",summary:"check date"});
         }}});
@@ -273,6 +287,8 @@ describe.skipIf(!available)("Phase 3 Computer Execution Fabric", () => {
       expect(released).toHaveBeenCalledTimes(1);
       expect(calls).toHaveLength(image ? 2 : 1);
       expect(calls[0]?.bytes).toBe(0);
+      if (scenario === "named columns" || scenario === "private controls")
+        expect(calls[0]?.text).not.toMatch(/WS-99|private-button|private-draft|private-input/);
       if(image) {
         expect(calls[1]?.bytes).toBeGreaterThan(50);
         expect(calls[1]?.text).not.toMatch(/targetPng|WS-99/);

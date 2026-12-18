@@ -3,7 +3,7 @@ import { z } from "zod";
 import { sql } from "drizzle-orm";
 import { withTenant } from "@finnor/db";
 import { CapabilityEngineError, runPythonEngine } from "@finnor/tools/capabilities/python-runner";
-import type { CapabilityActor, CapabilityRun } from "./contracts";
+import { FrozenDocumentSourceSchema, type CapabilityActor, type CapabilityRun } from "./contracts";
 import { appendCapabilityEvent, loadCapabilitySource, loadOwnedModalHandle } from "./repository";
 import { assertCurrentClaim, type CapabilityJobClaim } from "./job-claim";
 import type { ProviderCheckpoint, ProviderStep } from "./provider-step";
@@ -13,7 +13,9 @@ const stateSchema = z.object({ provider: z.literal("modal"), phase: z.literal("a
   stage: z.enum(["awaiting_input", "input_may_have_left", "executing", "terminated"]), bootstrapSha256: z.string().regex(/^[a-f0-9]{64}$/),
   imageId: z.string(), polls: z.number().int().min(0).max(120) }).passthrough();
 const outputSchema = z.object({ schema: z.literal("finnor.modal-program-result.v1"), exitCode: z.number().int(), failure: z.string().nullable(),
-  stdoutBase64: z.string().max(1_398_104), stderrBase64: z.string().max(174_764), codeSha256: z.string().regex(/^[a-f0-9]{64}$/), candidateUid: z.literal(65534), sources: z.array(z.unknown()).max(8) }).strict();
+  stdoutBase64: z.string().max(1_398_104), stderrBase64: z.string().max(174_764), codeSha256: z.string().regex(/^[a-f0-9]{64}$/), candidateUid: z.literal(65534), sources: z.array(z.object({
+    path: z.string().max(256), sha256: z.string().regex(/^[a-f0-9]{64}$/), source: FrozenDocumentSourceSchema,
+  }).strict()).max(8) }).strict();
 
 function config(cleanup = false) {
   const tokenId = process.env.MODAL_TOKEN_ID, tokenSecret = process.env.MODAL_TOKEN_SECRET, appName = process.env.FINNOR_MODAL_APP_NAME, imageId = process.env.FINNOR_MODAL_IMAGE_ID;
@@ -47,7 +49,7 @@ export async function cleanupFailedModalRun(actor: CapabilityActor, run: Capabil
   let acknowledged = false;
   try {
     const cleaned = await runPythonEngine("modal", { ...config(true), op: "terminate", sandboxId: target.sandboxId, deadlineAt: cleanupDeadline }, { deadlineAt: cleanupDeadline });
-    acknowledged = cleaned.result.terminationAcknowledged === true;
+    acknowledged = cleaned.result.sandboxId === target.sandboxId && cleaned.result.terminationAcknowledged === true;
   } catch { /* The provider TTL and bootstrap deadline remain independent bounds. */ }
   try {
     await withTenant(actor.tenantId, async db => {
@@ -83,6 +85,11 @@ export async function executeModalStep(actor: CapabilityActor, run: CapabilityRu
     const saved = stateSchema.safeParse(run.remoteState);
     if (!saved.success) return { status: "unknown", remoteState: run.remoteState, code: "MODAL_SANDBOX_REQUIRES_RECONCILIATION" };
     state = saved.data;
+    if (state.stage === "terminated") return {
+      status: "unknown", remoteState: state, code: "MODAL_TERMINATED_RESULT_REQUIRES_RECONCILIATION",
+    };
+    if (state.stage === "awaiting_input" && state.imageId !== credentials.imageId)
+      throw new CapabilityEngineError("MODAL_IMAGE_CHANGED_BEFORE_INPUT");
   }
   if (state.stage === "awaiting_input") {
     const sources = []; let size = 0;
@@ -97,7 +104,9 @@ export async function executeModalStep(actor: CapabilityActor, run: CapabilityRu
     await checkpoint(state, "PROVIDER_DISPATCH");
     let inputAcknowledged = false;
     try {
-      await invoke({ op: "supply", sandboxId: state.sandboxId, program: { code: request.code, codeSha256: createHash("sha256").update(request.code).digest("hex"), stdin: request.stdin, sources } });
+      const supplied = await invoke({ op: "supply", sandboxId: state.sandboxId, program: { code: request.code, codeSha256: createHash("sha256").update(request.code).digest("hex"), stdin: request.stdin, sources } });
+      if (supplied.result.sandboxId !== state.sandboxId || supplied.result.inputAcknowledged !== true)
+        throw new CapabilityEngineError("MODAL_INPUT_ACKNOWLEDGEMENT_MISMATCH");
       inputAcknowledged = true;
     } catch (error) { if (!(error instanceof CapabilityEngineError) || !["ENGINE_TIMEOUT", "ENGINE_PROCESS_FAILED", "MODAL_CONTROL_OUTCOME_UNKNOWN"].includes(error.code)) throw error; }
     if (inputAcknowledged) state = { ...state, stage: "executing" };
@@ -105,14 +114,34 @@ export async function executeModalStep(actor: CapabilityActor, run: CapabilityRu
   }
   try {
     const polled = await invoke({ op: "poll", sandboxId: state.sandboxId });
+    if (polled.result.sandboxId !== state.sandboxId)
+      throw new CapabilityEngineError("MODAL_OBSERVATION_IDENTITY_MISMATCH");
     const observed = z.object({ status: z.enum(["running", "completed"]), bootstrapExitCode: z.number().int().optional(), stdout: z.string().optional(), stderr: z.string().optional(), terminationAcknowledged: z.boolean().optional() }).passthrough().parse(polled.result);
     if (observed.status === "completed") {
-      let program: z.infer<typeof outputSchema> | null = null;
-      try { program = outputSchema.parse(JSON.parse(observed.stdout ?? "")); } catch { /* The bootstrap can exit before receiving valid input. */ }
-      if (program && program.codeSha256 !== createHash("sha256").update(request.code).digest("hex")) throw new CapabilityEngineError("MODAL_PROGRAM_IDENTITY_MISMATCH");
+      if (observed.terminationAcknowledged !== true)
+        throw new CapabilityEngineError("MODAL_TERMINATION_UNCONFIRMED");
+      if (observed.bootstrapExitCode !== 0) throw new CapabilityEngineError("MODAL_BOOTSTRAP_FAILED");
+      let program: z.infer<typeof outputSchema>;
+      try { program = outputSchema.parse(JSON.parse(observed.stdout ?? "")); }
+      catch { throw new CapabilityEngineError("MODAL_RESULT_INVALID"); }
+      if (program.codeSha256 !== createHash("sha256").update(request.code).digest("hex"))
+        throw new CapabilityEngineError("MODAL_PROGRAM_IDENTITY_MISMATCH");
+      // A task may have more than one version of a document, even with identical
+      // bytes. Match the original order and every immutable binding before return.
+      if (program.sources.length !== run.sources.length || program.sources.some(({source, sha256, path}, i) => {
+        const frozen = run.sources[i]!;
+        return path !== "/tmp/finnor-execution/input/" + String(i).padStart(4, "0") + ".bin"
+          || sha256 !== frozen.sha256 || source.sha256 !== frozen.sha256 || source.documentId !== frozen.documentId
+          || source.versionId !== frozen.versionId || source.sizeBytes !== frozen.sizeBytes || source.mediaType !== frozen.mediaType;
+      })) throw new CapabilityEngineError("MODAL_SOURCE_IDENTITY_MISMATCH");
+      for (const [value, limit] of [[program.stdoutBase64, 1_048_576], [program.stderrBase64, 131_072]] as const) {
+        const bytes = Buffer.from(value, "base64");
+        if (bytes.byteLength > limit || bytes.toString("base64") !== value)
+          throw new CapabilityEngineError("MODAL_OUTPUT_ENCODING_INVALID");
+      }
       await checkpoint({ ...state, stage: "terminated", terminationAcknowledged: observed.terminationAcknowledged === true }, "PROVIDER_ACCEPTED");
       return { status: "complete", result: { schema: "finnor.modal-execution.v1", sandboxId: state.sandboxId, imageId: state.imageId, bootstrapSha256: state.bootstrapSha256,
-        program, executionStatus: program && program.exitCode === 0 && program.failure === null ? "PROGRAM_COMPLETED" : "PROGRAM_FAILED", bootstrapExitCode: observed.bootstrapExitCode,
+        program, executionStatus: program.exitCode === 0 && program.failure === null ? "PROGRAM_COMPLETED" : "PROGRAM_FAILED", bootstrapExitCode: observed.bootstrapExitCode,
         terminationAcknowledged: observed.terminationAcknowledged === true, sources: run.sources, backend: { provider: "modal", sdkVersion: "1.6.2" },
         configuredPolicy: { networkBlocked: true, memoryMiB: 512, cpus: 1, secrets: 0, volumes: 0, candidateUid: 65534, absoluteDeadlineAt: run.deadlineAt },
         qualification: "UNTRUSTED_SANDBOX_PROGRAM_OUTPUT_NOT_BUSINESS_OR_EVALUATION_AUTHORITY", executionAuthorityGranted: false } };
@@ -134,6 +163,9 @@ export async function executeModalControlStep(actor: CapabilityActor, run: Capab
   const executed = await runPythonEngine("modal", { ...credentials, op: request.operation === "terminate" ? "terminate" : "status", sandboxId: state.data.sandboxId, deadlineAt }, { deadlineAt: Math.min(deadlineAt, Date.now() + 15_000) });
   // Status controls deliberately return no program output or original source data.
   const observed = z.object({ sandboxId, status: z.string().optional(), bootstrapExitCode: z.number().int().optional(), terminationAcknowledged: z.boolean().optional() }).strip().parse(executed.result);
+  if (observed.sandboxId !== state.data.sandboxId ||
+      (request.operation === "terminate" && observed.terminationAcknowledged !== true))
+    throw new CapabilityEngineError("MODAL_CONTROL_IDENTITY_MISMATCH");
   if (request.operation === "terminate") await checkpoint({ ...state.data, stage: "terminated", operation: "terminate", executionRunId: request.executionRunId }, "PROVIDER_ACCEPTED");
   return { status: "complete", result: { schema: "finnor.modal-control.v1", executionRunId: request.executionRunId, operation: request.operation, observed,
     qualification: "PROVIDER_CONTROL_ACKNOWLEDGEMENT_NOT_SOURCE_READ_AUTHORITY", executionAuthorityGranted: false } };
@@ -141,5 +173,5 @@ export async function executeModalControlStep(actor: CapabilityActor, run: Capab
 
 export async function terminateInternalModalSandbox(id: string, deadlineAt: number): Promise<boolean> {
   const result = await runPythonEngine("modal", { ...config(true), op: "terminate", sandboxId: sandboxId.parse(id), deadlineAt }, { deadlineAt });
-  return result.result.terminationAcknowledged === true;
+  return result.result.sandboxId === id && result.result.terminationAcknowledged === true;
 }

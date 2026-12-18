@@ -18,7 +18,13 @@ const version = z.object({
   id: z.string().uuid(), versionNumber: z.number().int(), contentHash: z.string(), asOf: z.string().datetime(),
 })
 const evidence = z.object({ sourceId: z.string().uuid(), changed: z.boolean(), cited: version, current: version })
+const count = z.number().int().nonnegative()
+const supplierExceptions = z.object({
+  waiting: count, disputed: count, superseded: count, transferred: count,
+  approval: count, overdue: count, deadline: z.iso.datetime(),
+}).strict()
 const workRecord = z.object({
+  supplierExceptions: supplierExceptions.optional(),
   id: z.string().uuid(), instruction: z.string(), status: z.string(), updatedAt: z.string().datetime(),
   href: z.string().regex(/^\/centropy\/desk\/work\?workId=[0-9a-f-]{36}$/i),
   evidence: z.array(evidence),
@@ -189,9 +195,26 @@ function WorkHeading({ work }: { work: WorkItem }) {
   </header>
 }
 
+function SupplierExceptions({ item }: { item: z.infer<typeof supplierExceptions> }) {
+  const deadline = new Date(item.deadline)
+  return <section className="ed-detail" aria-label="Supplier credits to review">
+    <span className="ed-detail-icon" aria-hidden="true"><ListChecks size={17} /></span>
+    <div>
+      <h3>Supplier credits to review</h3>
+      {item.disputed > 0 && <p><strong>{item.disputed} disputed</strong> · Compare the destination posting with the approved claim before recognizing a credit.</p>}
+      {item.superseded > 0 && <p>{item.superseded} with changed or unavailable terms · Recheck the source before approval.</p>}
+      {item.transferred > 0 && <p>{item.transferred} reassigned · Check the new owner’s authority.</p>}
+      {item.approval > 0 && <p>{item.approval} awaiting approval</p>}
+      {item.waiting > 0 && <p>{item.waiting} awaiting confirmation · Check the original operation before retrying.</p>}
+      <p>{item.overdue > 0 && <strong>{item.overdue} past due · </strong>}Earliest cutoff <time dateTime={item.deadline}>{utcDate.format(deadline)} at {utcTime.format(deadline)} UTC</time></p>
+    </div>
+  </section>
+}
+
 function WorkCard({ work }: { work: WorkItem }) {
   return <article className="ed-card">
     <WorkHeading work={work} />
+    {work.supplierExceptions && <SupplierExceptions item={work.supplierExceptions} />}
     <div className="ed-detail-grid">
       <Change items={work.evidence} complete={work.evidenceComplete} />
       <AffectedReview reviews={work.approvals} />
@@ -207,10 +230,15 @@ function DeskItems({ works }: { works: WorkItem[] }) {
   const changed = works.filter(work => work.evidence.some(item => item.changed)).length
   const reviews = works.flatMap(work => work.approvals)
   const actionable = reviews.filter(review => review.actorCanReview).length
+  const exceptions = works.filter(work => work.supplierExceptions).sort((a, b) =>
+    Number(Boolean(b.supplierExceptions?.disputed)) - Number(Boolean(a.supplierExceptions?.disputed))
+    || a.supplierExceptions!.deadline.localeCompare(b.supplierExceptions!.deadline))
+  const routine = works.filter(work => !work.supplierExceptions)
   const groups = [
-    { title: "You can act", works: works.filter(work => work.approvals.some(review => review.actorCanReview)) },
-    { title: "Waiting on someone else", works: works.filter(work => work.approvals.length > 0 && !work.approvals.some(review => review.actorCanReview)) },
-    { title: "No pending review", works: works.filter(work => !work.approvals.length) },
+    { title: "Supplier credits needing follow-up", works: exceptions },
+    { title: "You can act", works: routine.filter(work => work.approvals.some(review => review.actorCanReview)) },
+    { title: "Waiting on someone else", works: routine.filter(work => work.approvals.length > 0 && !work.approvals.some(review => review.actorCanReview)) },
+    { title: "No pending review", works: routine.filter(work => !work.approvals.length) },
   ]
   return <>
     <section className="ed-summary" aria-label="Review status"><span className="ed-summary-mark" aria-hidden="true" />

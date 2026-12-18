@@ -1650,5 +1650,6 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/orchestration/src/commercial-financing-review.ts",
   "finnor-os/packages/orchestration/src/commercial-origination.ts",
   "finnor-os/packages/private-equity/src/capital-formation/commercial-records.ts",
-  "finnor-os/packages/shared-types/src/deal-mission.ts"
+  "finnor-os/packages/shared-types/src/deal-mission.ts",
+  "finnor-os/packages/orchestration/src/capabilities/submission-budget.ts"
 ] as const;

@@ -1,6 +1,6 @@
 import type { StructuredPageObservation } from "./contracts";
 
-const etaLabel = String.raw`(?:ETA|expected delivery(?: date)?|estimated (?:delivery|arrival)(?: date)?|delivery date)`;
+export const etaLabel = String.raw`(?:ETA|expected delivery(?: date)?|estimated (?:delivery|arrival)(?: date)?|delivery date)`;
 const etaRequest = new RegExp("\\b" + etaLabel + "\\b", "i");
 const month = "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)";
 const date = new RegExp("^(?:\\d{4}-\\d{2}-\\d{2}|" + month + " \\d{1,2}(?:,? \\d{4})?|\\d{1,2} " + month + "(?: \\d{4})?)$", "i");

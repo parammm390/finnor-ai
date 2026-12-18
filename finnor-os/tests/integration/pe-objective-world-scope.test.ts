@@ -1076,7 +1076,13 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const executeFixture = Boolean(standingCase) || ["xlsx-execute", "xlsx-adds-rebate-tab", "sourcing-execute", "rebate-execute", "rebate-completion-interrupted", "rebate-business-evidence", "rebate-opens-window", "rebate-wrong-credit"].includes(format)
       || removesSourcingTab || crashFixture || timeoutFixture || earlyObservationFixture || expiredCapacity;
     const temporaryEligibilityIntegration = mixedSourcing || expiryFixture || cancelFixture;
-    const eligibilityIntegrationId = temporaryEligibilityIntegration ? randomUUID() : isSourcing ? null
+    // One tenant can have one payments binding. An earlier rebate may have
+    // retained it for a committed effect. Borrow only this suite's emulator
+    // and restore its configuration after the temporary case.
+    const priorPayments = temporaryEligibilityIntegration ? (await admin.query(
+      "SELECT config FROM finnor_os.tenant_integrations WHERE tenant_id=$1 AND id=$2 AND capability='payments' AND binding='eligibility_distribution_test' AND mode='emulator'",
+      [tenantId, disposableProviderIntegration])).rows[0] : undefined;
+    const eligibilityIntegrationId = temporaryEligibilityIntegration ? disposableProviderIntegration : isSourcing ? null
       : executeFixture || zeroActionsFixture || rebate ? disposableProviderIntegration : null;
     const sourcingIntegrationId = isSourcing && !mixedSourcing ? disposableSourcingIntegration : null;
     const priorProvider = process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN;
@@ -2819,6 +2825,23 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                 state: acknowledged.loop.state, hasCompletionProof: false });
             }
             expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 0 });
+            const checkSupplierDesk = async (phase: "waiting" | "disputed" | "settled") => {
+              if (!ordinaryMessage || !rebate) return;
+              const session = await browserHttpFixture(admin, tenantId, employeeId, actorId);
+              try {
+                const page = await session.read("me/desk");
+                expect(page.status).toBe(200);
+                const row = page.body.works.find((w: {id: string}) => w.id === workId);
+                expect(row).toBeDefined();
+                if (phase === "settled") expect(row).not.toHaveProperty("supplierExceptions");
+                else expect(row.supplierExceptions).toMatchObject({waiting: phase === "waiting" ? 1 : 0,
+                  disputed: phase === "disputed" ? 1 : 0, approval: 0, transferred: 0, superseded: 0});
+                const other = await session.read("me/desk","other");
+                expect(other.status).toBe(200);
+                expect(other.body.works.some((w: {id:string}) => w.id === workId)).toBe(false);
+              } finally { await session.close(); }
+            };
+            await checkSupplierDesk("waiting");
             const observationJob = await admin.query(`SELECT j.payload FROM finnor_os.jobs j
               JOIN finnor_os.integration_operations i ON j.payload->>'integrationOperationId'=i.id::text
               JOIN finnor_os.workflow_steps s ON s.tenant_id=i.tenant_id AND s.id=i.workflow_step_id
@@ -2830,6 +2853,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
               expect(readbacks).toBe(0);
             }
             await observeExternalEffectHandler(observationJob.rows[0].payload);
+            await checkSupplierDesk(format === "rebate-wrong-credit" ? "disputed" : "settled");
             if (format === "rebate-wrong-credit") {
               const state = await effectState();
               expect(state).toMatchObject({ status: "divergent", verification: { observed: { latestObservation: {
@@ -2938,7 +2962,10 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       else process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN = priorProvider;
       if (priorSourcingProvider === undefined) delete process.env.FINNOR_DISPOSABLE_SOURCING_PROVIDER_ORIGIN;
       else process.env.FINNOR_DISPOSABLE_SOURCING_PROVIDER_ORIGIN = priorSourcingProvider;
-      if (temporaryEligibilityIntegration) await admin.query("DELETE FROM finnor_os.tenant_integrations WHERE tenant_id=$1 AND id=$2", [tenantId, eligibilityIntegrationId]);
+      if (priorPayments) await admin.query(
+        "UPDATE finnor_os.tenant_integrations SET config=$3::jsonb WHERE tenant_id=$1 AND id=$2",
+        [tenantId, eligibilityIntegrationId, JSON.stringify(priorPayments.config)]);
+      else if (temporaryEligibilityIntegration) await admin.query("DELETE FROM finnor_os.tenant_integrations WHERE tenant_id=$1 AND id=$2", [tenantId, eligibilityIntegrationId]);
       await closePool();
       if (priorUrl === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = priorUrl;
       if (priorRoute === undefined) delete process.env.LLM_PROVIDER_PLANNING_TEXT; else process.env.LLM_PROVIDER_PLANNING_TEXT = priorRoute;

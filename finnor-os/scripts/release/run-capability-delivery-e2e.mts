@@ -28,7 +28,7 @@ const sourcePaths = ["scripts/s7/native-owner-database.mjs", "packages/db/migrat
   "packages/orchestration/src/capabilities/gepa-execution.ts", "packages/tools/src/capabilities/python/gepa_engine.py", "packages/orchestration/src/capabilities/document-evidence.ts", "packages/tools/src/capabilities/python/docling_engine.py", "scripts/release/create-scanned-pdf-fixture.py",
   "packages/orchestration/src/capabilities/nango-bindings.ts", "packages/orchestration/src/capabilities/nango-execution.ts", "packages/orchestration/src/capabilities/nango-webhook.ts",
   "packages/tools/src/nango.ts", "packages/db/migrations/postx_y5_capability_2_nango_readonly_sources.sql", "packages/db/migration-head.ts", "packages/db/schema.ts",
-  "apps/api/app/api/capabilities/nango/connect/route.ts", "apps/api/app/api/capabilities/nango/sources/route.ts", "apps/api/app/api/webhooks/nango/route.ts","packages/orchestration/src/capabilities/contracts.ts", "packages/orchestration/src/capabilities/repository.ts", "packages/orchestration/src/capabilities/execution.ts",
+  "apps/api/app/api/capabilities/nango/connect/route.ts", "apps/api/app/api/capabilities/nango/sources/route.ts", "apps/api/app/api/webhooks/nango/route.ts","packages/orchestration/src/capabilities/contracts.ts", "packages/orchestration/src/capabilities/repository.ts", "packages/orchestration/src/capabilities/execution.ts", "packages/orchestration/src/capabilities/submission-budget.ts",
   "packages/tools/src/capabilities/python-runner.ts", "packages/tools/src/capabilities/python/duckdb_engine.py", "packages/db/migrations/postx_y5_capability_1_capability_provider_runs.sql",
   "apps/worker/src/handlers/run-capability-provider.ts", "apps/api/lib/capabilities.ts", "apps/api/app/api/capabilities/runs/route.ts", "apps/api/app/api/capabilities/runs/[id]/route.ts",
   "packages/orchestration/src/capabilities/parallel-execution.ts", "packages/tools/src/parallel.ts", "packages/tools/src/capabilities/provider-json.ts",
@@ -167,7 +167,7 @@ const server = createServer(async (request, response) => {
       assert.equal(request.headers.authorization, "Bearer nango-disposable-fixture");
       const send = (value: unknown) => { response.writeHead(200, { "content-type": "application/json" }); response.end(JSON.stringify(value)); };
       if (request.url === "/connect/sessions") {
-        const body = z.object({ allowed_integrations: z.array(z.literal("fixture-crm")), tags: z.record(z.string()) }).parse(JSON.parse(Buffer.concat(chunks).toString()));
+        const body = z.object({ allowed_integrations: z.array(z.literal("fixture-crm")), tags: z.record(z.string(), z.string()) }).parse(JSON.parse(Buffer.concat(chunks).toString()));
         nangoSessionTags = body.tags; send({ data: { token: "short-lived-disposable-connect-token", expires_at: new Date(Date.now() + 1_800_000).toISOString() } }); return;
       }
       if (request.url?.startsWith("/connections/")) {
@@ -258,7 +258,9 @@ const server = createServer(async (request, response) => {
       : request.method === "POST" && request.url === "/api/capabilities/runs" ? await createRoute.POST(req)
       : request.method === "GET" && new URL(url).pathname === "/api/capabilities/runs" ? await createRoute.GET(req)
       : request.method === "GET" && match ? await readRoute.GET(req, { params: Promise.resolve({ id: match[1]! }) }) : new Response(null, { status: 404 });
-    response.writeHead(result.status, Object.fromEntries(result.headers.entries())); response.end(Buffer.from(await result.arrayBuffer()));
+    result.headers.forEach((value, name) => response.setHeader(name, value));
+    response.writeHead(result.status);
+    response.end(Buffer.from(await result.arrayBuffer()));
   } catch { response.writeHead(500); response.end("{}"); }
 });
 await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
@@ -282,8 +284,8 @@ const headers = (t = tenant, p = principal) => ({ "content-type": "application/j
 const request = { kind: "duckdb_query", idempotencyKey: "concentration", timeoutMs: 60_000, datasets: [{ documentId: source.documentId, versionId: source.versionId, name: "sales", format: "csv" }],
   query: "SELECT customer,revenue,revenue/sum(revenue) OVER() AS share FROM sales ORDER BY customer", maxRows: 10 };
 const acceptedSchema = z.object({ replayed: z.boolean(), run: z.object({ id: z.string().uuid(), status: z.string() }).passthrough() });
-const runSchema = z.object({ run: z.object({ id: z.string().uuid(), status: z.string(), failureCode: z.string().nullable(), result: z.record(z.unknown()).nullable() }).passthrough() });
-async function post(body: unknown, h = headers()) { return fetch(base, { method: "POST", headers: h, body: JSON.stringify(body) }); }
+const runSchema = z.object({ run: z.object({ id: z.string().uuid(), status: z.string(), failureCode: z.string().nullable(), result: z.record(z.string(), z.unknown()).nullable() }).passthrough() });
+async function post(body: unknown, h: Record<string, string> = headers()) { return fetch(base, { method: "POST", headers: h, body: JSON.stringify(body) }); }
 async function read(id: string, h = headers()) { return fetch(`${base}/${id}`, { headers: h }); }
 async function grant(effect: "allow" | "deny") { await admin.query("UPDATE finnor_os.role_authority_grants SET effect=$2 WHERE tenant_id=$1 AND capability='capability:*'", [tenant, effect]); }
 async function until<T>(fn: () => Promise<T | null>, timeoutMs = 10_000): Promise<T> {
@@ -540,7 +542,7 @@ try {
   await check("nango-session-tags-bind-prepared-tenant-intent", async () => {
     const response = await fetch(`${apiOrigin}/api/capabilities/nango/connect`, { method: "POST", headers: headers(nangoTenant, nangoPrincipal), body: JSON.stringify({ idempotencyKey: "nango-connect", providerConfigKey: "fixture-crm" }) });
     const raw = await response.json(); assert.equal(response.status, 201, JSON.stringify(raw));
-    const value = z.object({ intentId: z.string().uuid(), session: z.object({ token: z.string() }) }).parse(raw), tags = z.record(z.string()).parse(nangoSessionTags);
+    const value = z.object({ intentId: z.string().uuid(), session: z.object({ token: z.string() }) }).parse(raw), tags = z.record(z.string(), z.string()).parse(nangoSessionTags);
     assert.equal(tags.organization_id, nangoTenant); assert.equal(tags.end_user_id, nangoPrincipal); assert.equal(tags.finnor_binding_intent, value.intentId);
     const persisted = (await admin.query("SELECT row_to_json(i) AS intent FROM finnor_os.capability_nango_intents i WHERE id=$1", [value.intentId])).rows[0].intent;
     assert(!JSON.stringify(persisted).includes(value.session.token));
@@ -552,7 +554,7 @@ try {
     assert.equal((await admin.query("SELECT count(*)::int count FROM finnor_os.capability_nango_bindings")).rows[0].count, 0); return { status: response.status, sourceBindings: 0 };
   });
   await check("nango-signed-foreign-intent-tags-refused", async () => {
-    assert(nangoAuthPayload); const tags = z.record(z.string()).parse(nangoAuthPayload.tags);
+    assert(nangoAuthPayload); const tags = z.record(z.string(), z.string()).parse(nangoAuthPayload.tags);
     const response = await webhook({ ...nangoAuthPayload, tags: { ...tags, organization_id: otherTenant } }); assert.equal(response.status, 404);
     assert.equal((await admin.query("SELECT count(*)::int count FROM finnor_os.capability_nango_bindings")).rows[0].count, 0); return { status: response.status, sourceBindings: 0 };
   });
@@ -717,9 +719,13 @@ try {
     const response = await post({ kind: "modal_execute", idempotencyKey: "modal-official-protocol", code, sources: [{ documentId: pageSource.documentId, versionId: pageSource.versionId }], stdin: "synthetic-input", timeoutMs: 60_000 }, headers(pageTenant, pagePrincipal));
     assert.equal(response.status, 202); const value = acceptedSchema.parse(await response.json()); await freshWorkerTick();
     const observed = runSchema.parse(await (await read(value.run.id, headers(pageTenant, pagePrincipal))).json()); assert.equal(observed.run.status, "SUCCEEDED", JSON.stringify(observed));
-    const result = z.object({ sandboxId: z.string(), terminationAcknowledged: z.literal(true), program: z.object({ stdoutBase64: z.string(), codeSha256: z.string() }), configuredPolicy: z.object({ networkBlocked: z.literal(true), secrets: z.literal(0), volumes: z.literal(0), memoryMiB: z.literal(512) }) }).parse(observed.run.result);
+    const result = z.object({ sandboxId: z.string(), terminationAcknowledged: z.literal(true), program: z.object({ stdoutBase64: z.string(), codeSha256: z.string(), sources: z.array(z.unknown()) }), configuredPolicy: z.object({ networkBlocked: z.literal(true), secrets: z.literal(0), volumes: z.literal(0), memoryMiB: z.literal(512) }) }).parse(observed.run.result);
+    assert.deepEqual(result.program.sources, [{
+      path: "/tmp/finnor-execution/input/0000.bin", sha256: pageSource.sha256,
+      source: { ...pageSource, mediaType: "application/pdf", sizeBytes: pdf.length },
+    }]);
     assert.equal(Buffer.from(result.program.stdoutBase64, "base64").toString(), "MODAL_PROTOCOL_FIXTURE_ONLY\n"); assert.equal(result.program.codeSha256, createHash("sha256").update(code).digest("hex"));
-    const protocol = z.object({ requests: z.array(z.object({ method: z.string(), request: z.record(z.unknown()) })), sandboxes: z.record(z.object({ terminated: z.boolean(), inputSupplied: z.boolean() })) }).parse(JSON.parse(await readFile(join(output, "modal-protocol/modal-protocol-observed.json"), "utf8")));
+    const protocol = z.object({ requests: z.array(z.object({ method: z.string(), request: z.record(z.string(), z.unknown()) })), sandboxes: z.record(z.string(), z.object({ terminated: z.boolean(), inputSupplied: z.boolean() })) }).parse(JSON.parse(await readFile(join(output, "modal-protocol/modal-protocol-observed.json"), "utf8")));
     const created = protocol.requests.find(r => r.method === "SandboxCreateV2"); assert(created);
     const definition = z.object({ resources: z.object({ memory_mb: z.literal(512), memory_mb_max: z.literal(512), milli_cpu: z.literal(1000), milli_cpu_max: z.literal(1000) }), network_access: z.object({ network_access_type: z.literal("BLOCKED") }), runtime: z.literal("gvisor"), secret_ids: z.array(z.string()).optional(), volume_mounts: z.array(z.unknown()).optional(), entrypoint_args: z.array(z.string()) }).passthrough().parse(created.request.definition);
     assert.equal(definition.secret_ids?.length ?? 0, 0); assert.equal(definition.volume_mounts?.length ?? 0, 0); assert(!definition.entrypoint_args.join(" ").includes(code)); assert(!JSON.stringify(created.request).includes("as-disposable-fixture"));

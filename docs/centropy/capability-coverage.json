@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-18T04:06:57.170Z",
-  "sourceBaseCommit": "6cc34118b6ed2da80d347c1f4c7efbae60dccd6f",
+  "generatedAt": "2026-12-18T04:22:07.573Z",
+  "sourceBaseCommit": "8049d595a697c1c615a1298c21dfe82f282920ee",
   "manifestSha256": "687127f15acc09c47c0f0a99203e98a22925a38e25be3e0e5445a29f7d9d363c",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -160,14 +160,14 @@
       "file": "src/components/centropy/canvas/EmployeeDesk.tsx",
       "route": "works/:ref",
       "method": "GET",
-      "line": 242,
+      "line": 270,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/canvas/EmployeeDesk.tsx",
       "route": "works/:ref",
       "method": "GET",
-      "line": 365,
+      "line": 393,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -1243,7 +1243,7 @@
       },
       {
         "file": "src/components/centropy/canvas/EmployeeDesk.tsx",
-        "sha256": "f6bc9ae738a4f1db3486bf44653f093957fea6100148eea9d2033a2f6f07af8b"
+        "sha256": "b4cb74392c6fcc07767a0da847a5772bc072837a16c92f00c40e2a73222e5ca3"
       },
       {
         "file": "src/components/centropy/lib/business-invalidation.ts",
@@ -5546,6 +5546,7 @@
       "timeoutClass": "READ",
       "tests": [
         "finnor-os/tests/integration/employee-desk.test.ts",
+        "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/private-equity-p5-ic-runtime.test.ts",
         "finnor-os/tests/integration/standing-work-delivery.test.ts"
       ],
@@ -5557,7 +5558,7 @@
           "file": "src/components/centropy/canvas/EmployeeDesk.tsx",
           "route": "me/desk",
           "method": "GET",
-          "line": 332,
+          "line": 360,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -9152,14 +9153,14 @@
           "file": "src/components/centropy/canvas/EmployeeDesk.tsx",
           "route": "works/:ref",
           "method": "GET",
-          "line": 242,
+          "line": 270,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
           "file": "src/components/centropy/canvas/EmployeeDesk.tsx",
           "route": "works/:ref",
           "method": "GET",
-          "line": 365,
+          "line": 393,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {

@@ -180,6 +180,23 @@ export function defaultObjectiveSuccessCondition(objective: string): ObjectiveSu
   return { version: 1, statement: objective.trim(), mode: "all", source: "objective_first_policy", criteria };
 }
 
+// The installed verifier proves one posted rebate. Routing can be broader
+// than automatic completion. Preserve manual review for any unparsed clause,
+// constraint, additional deliverable or ambiguous credit.
+function singleRebateOutcome(text: string) {
+  const verification = /(?:,? (?:and |then )?|[.;?] )(?:verify|confirm|check|track) (?:that )?(?:(?:the |its |our )?(?:posted (?:rebate )?credit|(?:rebate )?credit (?:has been |was |is )?posted)|(?:the )?rebate (?:was |has been |is )credited)[.!?]?$/.exec(text);
+  if (!verification) return false;
+  const decision = text.slice(0, verification.index);
+  const prefix = /^(?:please )?(?:decide|assess|evaluate|determine|review|compare|recommend|should we|tell me whether) (?:whether (?:we should |to )?)?(?:(?:claim|exercise|take|accept|pursue) )?/;
+  if (!prefix.test(decision)) return false;
+  const parts = decision.replace(prefix, "").split(" rebate");
+  if (parts.length !== 2) return false;
+  const terms = parts[0]!.split(" ");
+  if (!terms.some(word => ["supplier", "vendor", "service", "portfolio"].includes(word))
+    || !terms.every(word => /^(?:a|an|the|our|this|new|updated|revised|amended|supplier|vendor|service|portfolio|company)$/.test(word))) return false;
+  return /^(?: (?:against|versus|with|to) (?:the |our )?(?:incumbent|existing|current|original|prior) (?:terms|contract|agreement))?(?: for (?:the|this|our) (?:portfolio company|investment|company))?$/.test(parts[1]!);
+}
+
 /** Called only after validating a PE business root. A routed comparison
  * requests analysis. It cannot create a mandate or authorize an effect. */
 export function resolveCommercialIntake(objective: string, condition: ObjectiveSuccessCondition, supplied: boolean): ObjectiveSuccessCondition {
@@ -196,7 +213,7 @@ export function resolveCommercialIntake(objective: string, condition: ObjectiveS
   if (supplied ? !revision : !/\b(?:revised|revisions?|amended|updated|change[ds]?|new terms)\b/.test(text)) return condition;
   const documentDecisionKind = sourcing ? "sourcing" : "portfolio_rebate";
   if (supplied) return { ...condition, documentDecisionKind };
-  const postedCredit = rebate && /\b(?:verify|confirm|check|track)\b.{0,60}\b(?:posted|credited|credit)\b/.test(text);
+  const postedCredit = rebate && singleRebateOutcome(text);
   // Replace only the generated catch-all with the installed credit verifier.
   // Explicit criteria, independent prerequisites and the no-open-work gate survive.
   const criteria: ObjectiveSuccessCriterion[] = condition.criteria
@@ -402,7 +419,7 @@ export function redirectedObjectiveSuccessCondition(current: ObjectiveSuccessCon
   const read = standaloneCanonicalRead(current)?.request;
   if (read && "dealId" in read) return privateEquityObjectiveSuccessCondition({ objective, dealId: read.dealId });
   const scoped = current.criteria.find((criterion) => criterion.kind === "private_equity_ic_preparation" || criterion.kind === "private_equity_ic_deck_draft" || criterion.kind === "private_equity_underwriting_scenario" || criterion.kind === "private_equity_truth");
-  if (!scoped) return current.criteria.some(criterion => criterion.kind === "manual_verification" && criterion.reason === WORLD_OUTCOME_VERIFICATION)
+  if (!scoped) return current.documentDecisionKind || current.criteria.some(criterion => criterion.kind === "manual_verification" && criterion.reason === WORLD_OUTCOME_VERIFICATION)
     ? privateEquityWorldObjectiveSuccessCondition(objective) : defaultObjectiveSuccessCondition(objective);
   const truthSubject = scoped.kind === "private_equity_truth" && scoped.entityType !== "pe_deal"
     ? { entityType: scoped.entityType, entityId: scoped.entityId } : undefined;

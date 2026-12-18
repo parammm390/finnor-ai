@@ -420,8 +420,8 @@
     },
     {
       "file": "packages/computer/src/read-proof.ts",
-      "bytes": 3432,
-      "sha256": "9fd6ad65f0a7597bc37ef5e167f9557d642d585bce7aadaff88dcf8f4d56cc08"
+      "bytes": 3439,
+      "sha256": "89216af72610763e10e5b48f3186fb1d32ab7c5eed3b1e60430c58c8a62c5d60"
     },
     {
       "file": "packages/computer/src/redaction.ts",
@@ -440,13 +440,13 @@
     },
     {
       "file": "packages/computer/src/steel-provider.ts",
-      "bytes": 16604,
-      "sha256": "a6e736e86b8f71175fb5c2d55b61a51a04aa7dab15535c911f2de1b044d71b5e"
+      "bytes": 17060,
+      "sha256": "216136e9b4d7885f4958838dadcda483a32df256df6fa37d13d2bac33dde2524"
     },
     {
       "file": "packages/computer/src/visible-records.ts",
-      "bytes": 3861,
-      "sha256": "b5b9263f98c6639416686b60ddd53d7e2e79ac8066fb2f56901d930cd25942ce"
+      "bytes": 6706,
+      "sha256": "463001f72fa635bd8ff5c1ecacd19ed000f44ddef3ec93ad71f70693b56b4e9b"
     },
     {
       "file": "packages/data-platform/package.json",
@@ -1705,8 +1705,8 @@
     },
     {
       "file": "packages/orchestration/src/objective-success.ts",
-      "bytes": 77902,
-      "sha256": "2a2fe6b0b4fc55abb1e59975d52c4b40a00a71b24b5b4475ee1e67ff7ee169af"
+      "bytes": 79328,
+      "sha256": "21adf0a6a4c3ff3ee720d51bdafdb6f68730c69b9ed398b1418d9fa6782ada5a"
     },
     {
       "file": "packages/orchestration/src/operating-context.ts",
@@ -3820,13 +3820,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 288642,
-      "sha256": "36b9c5225300ca8423c61bc38c49f2f7537b7ea2e331fd853cb967066551175d"
+      "bytes": 288826,
+      "sha256": "e2cc85afeec09dbfc8682e00999c7220f11440cc1e1f88020bef74bbdcc106a1"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 110230,
-      "sha256": "14e3784ec179ed6ce518ec224fd5bcc582880082803f4759dbb39f0b428c50e5"
+      "bytes": 110306,
+      "sha256": "1d7eb2e699078b40b69781fac2faeeb3629b44f0752fed5b4440cf9a4723795c"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",

@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "14e3784ec179ed6ce518ec224fd5bcc582880082803f4759dbb39f0b428c50e5"
+      "sha256": "1d7eb2e699078b40b69781fac2faeeb3629b44f0752fed5b4440cf9a4723795c"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "8690be8a350eb02cb6e79bef4abd7da2e4016d77e44a23ae7ad400776d398cd2"
+      "sha256": "439e3ed4f972adfe8614d7ac90296ba7473dc89c18c0d12315099b0df4c2c21b"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -772,7 +772,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/computer/src/steel-provider.ts",
-      "sha256": "a6e736e86b8f71175fb5c2d55b61a51a04aa7dab15535c911f2de1b044d71b5e"
+      "sha256": "216136e9b4d7885f4958838dadcda483a32df256df6fa37d13d2bac33dde2524"
     },
     {
       "path": "finnor-os/packages/data-platform/src/document-versions.ts",
@@ -1296,7 +1296,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/capabilities/execution.ts",
-      "sha256": "5e927427d84443470dd1fa0971a8d026df997fb8ad35adcd11a29ec946cc9dd8"
+      "sha256": "2d00a35b713361607b8acc5c001081b6cf3347aea85d1e3ee6762019d84ba05a"
     },
     {
       "path": "finnor-os/packages/orchestration/src/capabilities/gepa-execution.ts",
@@ -1308,7 +1308,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/capabilities/modal-execution.ts",
-      "sha256": "794d7b99fbe8b202e27174a9b276d46a507dbdc19bc823772cdac3f015f3f869"
+      "sha256": "0e7a715b18f33e382690a6981c935bbd3b0fc4aa9df09d35f03153299fba1d1b"
     },
     {
       "path": "finnor-os/packages/orchestration/src/capabilities/nango-bindings.ts",
@@ -1476,7 +1476,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-success.ts",
-      "sha256": "2a2fe6b0b4fc55abb1e59975d52c4b40a00a71b24b5b4475ee1e67ff7ee169af"
+      "sha256": "21adf0a6a4c3ff3ee720d51bdafdb6f68730c69b9ed398b1418d9fa6782ada5a"
     },
     {
       "path": "finnor-os/packages/orchestration/src/operating-context.ts",
@@ -6584,11 +6584,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/computer/src/read-proof.ts",
-      "sha256": "9fd6ad65f0a7597bc37ef5e167f9557d642d585bce7aadaff88dcf8f4d56cc08"
+      "sha256": "89216af72610763e10e5b48f3186fb1d32ab7c5eed3b1e60430c58c8a62c5d60"
     },
     {
       "path": "finnor-os/packages/computer/src/visible-records.ts",
-      "sha256": "b5b9263f98c6639416686b60ddd53d7e2e79ac8066fb2f56901d930cd25942ce"
+      "sha256": "463001f72fa635bd8ff5c1ecacd19ed000f44ddef3ec93ad71f70693b56b4e9b"
     },
     {
       "path": "finnor-os/packages/orchestration/src/commercial-financing-review.ts",
@@ -6605,7 +6605,11 @@ export default {
     {
       "path": "finnor-os/packages/shared-types/src/deal-mission.ts",
       "sha256": "207d5292580b7f9a579c9a26afd1292bc326822dfd8517f870df0ed28fe9e9df"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/capabilities/submission-budget.ts",
+      "sha256": "171999f897e5a977dc00bc5390f2bcfaf34e50126268b754c257f3b8dc05b396"
     }
   ],
-  "sourceDigest": "2cf4333bb8f696de7dcf3f3430feac0b76faeb7ff690add82d457a9b77200b40"
+  "sourceDigest": "13c912aa74fd8f6e5c29fe4de72353f3197ae257a90b38d283a6c45b948ea3c9"
 } as const;

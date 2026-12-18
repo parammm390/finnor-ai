@@ -2,13 +2,16 @@
 // budget — real behavior against real Postgres, not mocked. Distinct from the older
 // in-process provider-health.ts (Phase 13, LLM-fallback signal only).
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import pg from "pg";
 import { migrate } from "../../packages/db/migrate";
-import { adminDb, providerCircuitState, apiRateLimits, closePool } from "@finnor/db";
+import { withTenant, adminDb, providerCircuitState, apiRateLimits, closePool } from "@finnor/db";
 import { eq, like } from "drizzle-orm";
 import { isCircuitOpen, recordProviderFailure, recordProviderSuccess, circuitSnapshot, withCircuitBreaker } from "../../packages/tools/src/provider-circuit-breaker";
 import { claimBudget, budgetUsage } from "../../packages/tools/src/provider-budget";
+
+import { reserveDispatchTx } from "../../packages/orchestration/src/capabilities/submission-budget";
+import { assertCurrentClaim } from "../../packages/orchestration/src/capabilities/job-claim";
 
 const DB_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
 const TEST_PROVIDER = "test_provider_4_4";
@@ -38,6 +41,47 @@ describe.skipIf(!available)("Phase 4 §4.4: durable circuit breaker + per-tenant
   beforeEach(async () => {
     await adminDb().delete(providerCircuitState).where(eq(providerCircuitState.provider, TEST_PROVIDER_KEY));
     await adminDb().delete(apiRateLimits).where(like(apiRateLimits.bucketKey, `budget:${TEST_TENANT}:%`));
+  });
+
+  it("does not charge a sandbox when the job loses its claim before dispatch", async () => {
+    const tenantId = crypto.randomUUID();
+    const input = { tenantId, id: crypto.randomUUID(), kind: "modal_execute" as const, acceptedDay: new Date() };
+    await expect(withTenant(tenantId, async db => {
+      await reserveDispatchTx(db, input, {});
+      await assertCurrentClaim(db, { jobId: crypto.randomUUID(), claimToken: crypto.randomUUID(),
+        claimFence: 1, workerId: "departed" }, tenantId);
+    })).rejects.toThrow("CAPABILITY_STALE_JOB_CLAIM");
+    expect(await budgetUsage(tenantId, "modal", "capability_submissions")).toBe(0);
+    const replay = await withTenant(tenantId, db => reserveDispatchTx(db, input, {}));
+    expect(replay[0]?.kind).toBe("reserve");
+  });
+
+  it("charges the parent and physical sandbox together once under competing deliveries", async () => {
+    vi.stubEnv("FINNOR_MODAL_MAX_RUNS_PER_TENANT_DAY", "1");
+    vi.stubEnv("FINNOR_SHINKA_MAX_RUNS_PER_TENANT_DAY", "3");
+    try {
+      const tenantId = crypto.randomUUID();
+      const input = { tenantId, id: crypto.randomUUID(), kind: "shinka_evolve" as const, acceptedDay: new Date() };
+      const state = { sandboxes: [{ physicalId: crypto.randomUUID(), state: { phase: "dispatching" } }] };
+      const compete = () => withTenant(tenantId, db => reserveDispatchTx(db, input, state));
+      const granted = await Promise.all([compete(), compete(), compete()]);
+      expect(granted.flat().filter(f => f.kind === "reserve").map(f => f.provider)).toEqual(["shinka","modal"]);
+      expect(granted.flat().filter(f => f.kind === "reservation_replay")).toHaveLength(4);
+      await expect(withTenant(tenantId, db => reserveDispatchTx(db, { ...input, id: crypto.randomUUID() }, state)))
+        .rejects.toThrow("MODAL_DAILY_SANDBOX_LIMIT");
+      expect(await budgetUsage(tenantId, "shinka", "capability_submissions")).toBe(1);
+      expect(await budgetUsage(tenantId, "modal", "capability_submissions")).toBe(1);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it("never reserves an extra VM for stdin or an observation on the same run", async () => {
+    const tenantId = crypto.randomUUID();
+    const input = { tenantId, id: crypto.randomUUID(), kind: "shinka_evolve" as const, acceptedDay: new Date() };
+    const replay = await withTenant(tenantId, db => reserveDispatchTx(db, input, {
+      sandboxes: [{ physicalId: crypto.randomUUID(), state: { phase: "accepted", sandboxId: "sb1", stage: "input_may_have_left" } }],
+    }));
+    expect(replay.map(f => f.provider)).toEqual(["shinka"]);
+    expect(await budgetUsage(tenantId, "modal", "capability_submissions")).toBe(0);
   });
 
   it("closed by default; stays closed on success", async () => {

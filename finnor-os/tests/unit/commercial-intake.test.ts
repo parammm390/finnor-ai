@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { DOCUMENT_SOURCE_REVISION_EVENT } from "@finnor/db";
-import { privateEquityWorldObjectiveSuccessCondition, resolveCommercialIntake } from "../../packages/orchestration/src/objective-success";
+import { privateEquityWorldObjectiveSuccessCondition, redirectedObjectiveSuccessCondition, resolveCommercialIntake } from "../../packages/orchestration/src/objective-success";
 
 it.each([
   "Do not submit an indication for a sourcing opportunity when terms change.",
@@ -24,4 +24,30 @@ it("preserves explicit success criteria, category and unrelated waits", () => {
   expect(inferred.criteria).toEqual(condition.criteria);
   const explicit = {...condition, documentDecisionKind:"eligibility" as const};
   expect(resolveCommercialIntake(text,explicit,true)).toBe(explicit);
+});
+
+it.each([
+  "Compare the revised supplier rebate and verify the posted credit.",
+  "Please assess our updated service rebate against the existing agreement, then confirm that the credit has been posted.",
+  "Should we claim this amended vendor rebate? Check the posted credit.",
+])("requires an observed effect and restores world verification after redirect: %s", text => {
+  const condition = resolveCommercialIntake(text, privateEquityWorldObjectiveSuccessCondition(text), false);
+  expect(condition.criteria.some(c => c.kind === "manual_verification")).toBe(false);
+  expect(condition.criteria).toContainEqual({ kind: "all_objective_effects_verified", minimumCount: 1 });
+  expect(condition.criteria).toContainEqual({ kind: "decision_evidence", minimumCount: 1, accepted: ["business_effect"] });
+  const redirected = redirectedObjectiveSuccessCondition(condition, "Validate the cash distribution for this portfolio company.");
+  expect(redirected.criteria.some(c => c.kind === "manual_verification")).toBe(true);
+});
+
+it.each([
+  "Compare the revised supplier rebate and verify the posted credit and send the invoice.",
+  "Assess the amended service rebate, pay the vendor, then verify the posted credit.",
+  "Compare the revised vendor rebate if savings exceed $500 and confirm the posted credit.",
+  "Compare the revised vendor rebate and confirm the credit limit.",
+  "Review a revised service rebate and verify the posted charges.",
+  "Evaluate the revised supplier rebate and verify the posted credit for another company.",
+  "Compare the revised vendor rebate and the supplier rebate, then check the posted credit.",
+])("retains verification for every unsupported obligation: %s", text => {
+  const condition = resolveCommercialIntake(text, privateEquityWorldObjectiveSuccessCondition(text), false);
+  expect(condition.criteria.some(c => c.kind === "manual_verification")).toBe(true);
 });

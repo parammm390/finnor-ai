@@ -1,3 +1,4 @@
+import { readSupplierExceptions } from "./desk-supplier-exceptions";
 import { canExerciseAuthorityBatchTx } from "@finnor/authority";
 import {
   actionLog, authorityApprovalRequests, authorityApprovalRequestSteps, businessEffects, domainActions, employeeVisibleWork,
@@ -144,7 +145,7 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string) {
   const employeeId = requestEmployee(ctx);
   const visibility = and(eq(works.tenantId, tenantId), employeeVisibleWork(employeeId),
     workId ? eq(works.id, workId) : or(eq(works.currentOwnerId, employeeId), eq(works.assignedTo, employeeId)));
-  const { rows, eventRows, evidenceRows, approvals } = await withTenantTransaction(
+  const { rows, eventRows, evidenceRows, approvals, exceptions } = await withTenantTransaction(
     tenantId, { userId: employeeId, readOnly: true, isolation: "repeatable read" }, async (db, client) => {
       const rows = await db.select({
         id: works.id, instruction: works.initialInstruction, status: works.status, updatedAt: works.updatedAt,
@@ -158,7 +159,7 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string) {
         )` : sql<boolean>`false`,
         evidenceIndexInstalled: sql<boolean>`to_regclass('finnor_os.work_event_evidence_upgrade') IS NOT NULL`,
       }).from(works).where(visibility).orderBy(desc(works.updatedAt), desc(works.id)).limit(workId ? 1 : 20);
-      if (!rows.length) return { rows, eventRows: [], evidenceRows: [], approvals: [] };
+      if (!rows.length) return { rows, eventRows: [], evidenceRows: [], approvals: [], exceptions: undefined };
       const selected = inArray(works.id, rows.map(row => row.id));
 
       const recentEvents = db.select({
@@ -242,11 +243,14 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string) {
       const approvals = pending.map(({ workId, approval, bound }, index) => ({
         workId, approval: { ...approval, actorCanReview: bound && eligible[index] === true },
       }));
-      return { rows, eventRows, evidenceRows, approvals };
+      const exceptions = !workId && ctx.role === "owner"
+        ? await readSupplierExceptions(client, tenantId, employeeId, workIds) : undefined;
+      return { rows, eventRows, evidenceRows, approvals, exceptions };
     });
   return rows.map(({ id, instruction, status, updatedAt, hasDecision }) => {
     const evidence = evidenceRows.filter(item => item.workId === id);
     return {
+      ...(exceptions?.has(id) ? { supplierExceptions: exceptions.get(id) } : {}),
       ...(hasDecision ? { hasDecision: true } : {}),
       id, instruction, status, updatedAt, href: `/centropy/desk/work?workId=${id}`,
       events: eventRows.filter(item => item.workId === id).map(item => item.event),
