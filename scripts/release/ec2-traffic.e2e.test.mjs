@@ -618,6 +618,8 @@ prepare = runpy.run_path(sys.argv[1])["prepare_release"]
 g = prepare.__globals__
 control = g["control"]
 head, old, fallback = g["RECOVERY_HEAD"], g["DISPLACED_SHA"], g["FALLBACK"]
+contract_path = Path("infra/deployment/production.contract.json")
+contract = json.loads((g["ROOT"]/contract_path).read_text())
 args = ("a"*40, "b"*64, "sha256:"+"c"*64, "sha256:"+"d"*64, "e"*64, "f"*64)
 record = g["slot_record"](old, "postz_zzzzzzz_migration_ledger_runtime_acl.sql", (9100,9101,9102), ("api","web","sse"))
 record["workers"] = ["old-"+key for key in g["CLASSES"]]
@@ -647,6 +649,9 @@ def read(address,path,status,**kwargs):
     sha = fallback[0] if any(fallback[0][:12] in name and "-worker-" in name for name in running) or not any(args[0][:12] in name for name in running) else args[0]
     return {"ok":True,"provenance":{"commitSha":sha},"checks":checks}
 def capture(slot, **kwargs):
+    if newer_schema:
+        assert slot["commitSha"] == old
+        return {"slot":slot,"body":read(slot["api"],"",503),"status":503}
     assert slot["commitSha"] == fallback[0]
     data={"slot":slot,"body":read(slot["api"],"",200),"status":200}
     control.atomic_json(control.CONFIG/"previous-readiness.json",data)
@@ -663,9 +668,13 @@ def activate(values):
 control.capture_readiness=capture
 g.update(docker=docker,inspect=inspect,start=start,activate=activate,read=read,wait_release=lambda *a:None,
     verify_tree=lambda *a:None,caddy=lambda *a:(routes,"tag"),require_memory=lambda n:None)
-for fail in (False,True):
+for fail, newer_schema in ((False,False), (True,False), (False,True)):
     with tempfile.TemporaryDirectory() as temp, patch("shutil.which",return_value="psql"), patch("subprocess.run") as verify:
-        control.CONFIG=control.STATE=Path(temp)
+        control.CONFIG=control.STATE=g["ROOT"]=Path(temp)
+        # A certified fallback is valid only at its original migration head.
+        contract["release"]["requiredMigrationHead"] = "later_schema.sql" if newer_schema else head
+        (g["ROOT"]/contract_path).parent.mkdir(parents=True)
+        (g["ROOT"]/contract_path).write_text(json.dumps(contract))
         running=set(record["workers"])
         (control.CONFIG/"slots").mkdir()
         control.atomic_json(control.CONFIG/"slots"/"source.json",record)
@@ -678,11 +687,17 @@ for fail in (False,True):
                 "relativeDirectory":str(location/"standalone")})
         try:
             prepare(args)
-            assert not fail
+            assert not fail and not newer_schema
         except RuntimeError as error:
-            assert fail and str(error)=="rejected candidate", str(error)
+            if newer_schema:
+                assert "Previous slot did not prove the same production migration head" in str(error), str(error)
+            else:
+                assert fail and str(error)=="rejected candidate", str(error)
             assert running==set(record["workers"])
             assert list((control.CONFIG/"slots").iterdir())==[control.CONFIG/"slots"/"source.json"]
-        assert verify.call_count==1 and verify.call_args.args[0][-1]=="--verify-fallback"
+        if newer_schema:
+            verify.assert_not_called()
+        else:
+            assert verify.call_count==1 and verify.call_args.args[0][-1]=="--verify-fallback"
 `, script])
 })

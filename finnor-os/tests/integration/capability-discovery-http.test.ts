@@ -1002,6 +1002,31 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
       const original = { tenantId, workId: stalled.body.workId, objectiveLoopId: stalled.body.objective.objectiveLoopId };
       const worker = new FinnorOrchestrator();
       expect(await worker.runObjectiveIteration(original)).toBe("blocked");
+      const initial = await http.read(`works/${original.workId}`);
+      expect(stalled.body.objective).toMatchObject({ state: "blocked", readinessGap: expect.stringContaining("check:objective_success") });
+      expect(initial.body.work).toMatchObject({
+        read: { complete: true }, work: { status: "blocked" }, objectiveSteps: [], queryExecutions: [], actions: [],
+        objectiveLoop: { state: "blocked", reason: stalled.body.objective.readinessGap },
+      });
+      expect(initial.body.work.objectiveLoop.reason).toContain("enable completion checks, then continue this Work");
+      const profiles = await http.read("workforce/profiles");
+      expect(profiles.body.data).toMatchObject({ configurationState: "unconfigured", page: { totalCount: 0 } });
+      const verifier = {
+        key: "objective-verifier", name: "Objective verifier",
+        capabilityGrants: [{ kind: "check", capability: "check:objective_success" }],
+      };
+      const setup = await http.request("workforce/profiles", verifier);
+      expect(setup.status, JSON.stringify(setup.body)).toBe(201);
+      const control = `works/${original.workId}/objective`;
+      const continued = await http.request(control, { command: "continue" });
+      expect(continued.status, JSON.stringify(continued.body)).toBe(202);
+
+      // A successful readiness check cannot guarantee that the same verifier
+      // is still enabled when the queued iteration reaches assignment.
+      const profile = { ...verifier, profileId: setup.body.profile.id };
+      const revoked = await http.request("workforce/profiles", { ...profile, status: "disabled" });
+      expect(revoked.status, JSON.stringify(revoked.body)).toBe(200);
+      expect(await worker.runObjectiveIteration(original)).toBe("blocked");
       const blocked = await http.read(`works/${original.workId}`);
       expect(blocked.body.work).toMatchObject({ read: { complete: true }, work: { status: "blocked" }, objectiveLoop: {
         state: "blocked", reason: "No enabled AgentProfileRevision is eligible for check:objective_success.",
@@ -1009,15 +1034,10 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
       expect(blocked.body.work.objectiveSteps.at(-1).observation).toMatchObject({
         workforceStatus: "unassigned", capability: "check:objective_success", ineligibility: {},
       });
-      const profiles = await http.read("workforce/profiles");
-      expect(profiles.body.data).toMatchObject({ configurationState: "unconfigured", page: { totalCount: 0 } });
-      const setup = await http.request("workforce/profiles", {
-        key: "objective-verifier", name: "Objective verifier",
-        capabilityGrants: [{ kind: "check", capability: "check:objective_success" }],
-      });
-      expect(setup.status, JSON.stringify(setup.body)).toBe(201);
-      const continued = await http.request(`works/${original.workId}/objective`, { command: "continue" });
-      expect(continued.status, JSON.stringify(continued.body)).toBe(202);
+      expect(blocked.body.work.actions).toHaveLength(0);
+      const restored = await http.request("workforce/profiles", { ...profile, status: "enabled" });
+      expect(restored.status, JSON.stringify(restored.body)).toBe(200);
+      expect((await http.request(control, { command: "continue" })).status).toBe(202);
       expect(await worker.runObjectiveIteration(original)).toBe("completed");
       const saved = await http.read(`works/${original.workId}`);
       expect(saved.body.work.work.status).toBe("completed");

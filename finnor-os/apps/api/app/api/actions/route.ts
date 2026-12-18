@@ -135,6 +135,7 @@ function assistantText(result: Awaited<ReturnType<ReturnType<typeof getOrchestra
   if (result.answer?.spokenSummary) return result.answer.spokenSummary;
   const clarification = result.actions.find((action) => action.actionType === "clarification_request");
   if (clarification && typeof clarification.payload.question === "string") return clarification.payload.question;
+  if (result.objective?.readinessGap) return result.objective.readinessGap;
   if (result.objective) return "I started durable Work for this objective. I’ll report progress from verified outcomes and ask before any required approval.";
   if (result.query) return "I completed the current-data query. The structured result is linked to this thread.";
   if (result.actions.length > 0) return `I prepared ${result.actions.length} action${result.actions.length === 1 ? "" : "s"} in Work. Nothing is represented as completed unless its execution receipt verifies it.`;

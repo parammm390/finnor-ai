@@ -170,7 +170,46 @@ async function doForward(
     }
     const compressedAllocation = method === "POST" && capability?.routePattern === "allocations/clear" &&
       req.headers.get("content-encoding")?.toLowerCase() === "gzip";
-    if (compressedAllocation) {
+    const upload = method === "POST" && capability?.routePattern === "documents/:id/artifact/upload";
+    if (upload) {
+      const scope = url.searchParams;
+      const keys = ["workId","inputId","expectedHead","sha256"];
+      const length = req.headers.get("content-length");
+      if (!req.body || req.headers.get("content-type") !== "application/octet-stream" ||
+          req.headers.has("content-encoding") || !length || !/^[1-9][0-9]{0,9}$/.test(length) ||
+          scope.size !== keys.length || keys.some(key => scope.getAll(key).length !== 1) ||
+          !/^[0-9a-f]{64}$/.test(scope.get("sha256") ?? "")) return proxyError("Invalid upload", 400);
+      // Same ceiling as ARTIFACT_LIMITS.bytes. Never decode Office content as text.
+      if (Number(length) > 10_485_760) return proxyError("Upload too large", 413);
+      const stop = AbortSignal.any([req.signal, controller.signal]);
+      init.signal = stop;
+      init.redirect = "error";
+      const reader = req.body.getReader();
+      const cancel = () => { void reader.cancel().catch(() => undefined); };
+      stop.addEventListener("abort", cancel, { once: true });
+      try {
+        const bytes = new Uint8Array(Number(length));
+        let offset = 0;
+        for (;;) {
+          stop.throwIfAborted();
+          const part = await reader.read();
+          if (part.done) break;
+          if (offset + part.value.byteLength > bytes.byteLength) {
+            cancel();
+            return proxyError("Upload length mismatch", 400);
+          }
+          bytes.set(part.value, offset);
+          offset += part.value.byteLength;
+        }
+        stop.throwIfAborted();
+        if (offset !== bytes.byteLength) return proxyError("Upload length mismatch", 400);
+        init.headers = { ...init.headers, "content-type":"application/octet-stream", "content-length":length };
+        init.body = bytes.buffer;
+      } finally {
+        stop.removeEventListener("abort", cancel);
+        reader.releaseLock();
+      }
+    } else if (compressedAllocation) {
       init.headers = { ...init.headers, "content-encoding": "gzip" };
       init.body = await readByteBody(req, 2 * 1024 * 1024);
     } else if (method === "POST" || method === "PUT" || method === "DELETE") {
@@ -342,7 +381,7 @@ export async function POST(req: NextRequest, { params }: CentropyRouteContext): 
   const capability = resolveProductRoute("POST", segments);
   if (!capability) return proxyError("Not found", 404);
 
-  if (hasTestKey(req)) return forwardTest(req, segments, "POST", capability);
+  if (capability.routePattern !== "documents/:id/artifact/upload" && hasTestKey(req)) return forwardTest(req, segments, "POST", capability);
   const auth = hasBearer(req);
   if (!auth) return proxyError("Sign in required", 401);
   return doForward(req, segments, "POST", auth, capability);

@@ -150,18 +150,34 @@ export async function appendCommercialRecord(ctx: TenantContext, workId: string,
 }
 
 export function coverageForWork(ctx: TenantContext, workId?: string): CoverageReaders {
+  return coverageReader(ctx, workId, false);
+}
+
+// Used only for the simultaneous questions in one pass of a signed review.
+// Each pass revalidates both signers and each question still matches its own basis.
+export function coverageForBatch(ctx: TenantContext, workId: string): CoverageReaders {
+  return coverageReader(ctx, workId, true);
+}
+function coverageReader(ctx: TenantContext, workId: string | undefined, batch: boolean): CoverageReaders {
+  const pending = new Map<string, ReturnType<typeof commercialHead>>();
+  function lookup(kind:"custodian"|"register", evidenceId:string) {
+    const key = JSON.stringify([kind, evidenceId]);
+    const request = pending.get(key) ?? commercialHead(ctx, workId, kind, evidenceId);
+    if (batch) pending.set(key, request);
+    return request;
+  }
   const matches = (s: Statement, scope: Parameters<CoverageReaders["authenticate"]>[0]) =>
     scope.tenantId === s.tenantId && scope.principalId === s.principalId && scope.rightsRevision === s.rightsRevision
       && scope.root.entityType === "external_organization" && scope.root.entityId === s.entityId
       && scope.use === "diligence" && scope.workId === s.evidenceWorkId;
   return {
     async authenticate(scope) {
-      const row = await commercialHead(ctx, workId, "custodian", scope.workId);
+      const row = await lookup("custodian", scope.workId);
       if (!row || row.source.kind !== "custodian" || !matches(row, scope)) return null;
       return { issuer: row.owner, scope: semanticHash(scope), expires: row.expires, documents: row.source.documents };
     },
     async enumerate(scope) {
-      const row = await commercialHead(ctx, workId, "register", scope.workId);
+      const row = await lookup("register", scope.workId);
       if (!row || row.source.kind !== "register" || !matches(row, scope) || row.source.asOf > row.effectiveAt) return null;
       const entries = row.source.questions.filter(q => q.metric === scope.question.metric
         && semanticHash(q.basis) === semanticHash(scope.question.basis));

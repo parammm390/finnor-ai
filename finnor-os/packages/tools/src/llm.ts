@@ -75,6 +75,8 @@ export const LLM_MODEL_CATALOG: readonly LLMModelCatalogEntry[] = Object.freeze(
   },
 ]);
 export interface LLMCallOptions {
+  /** Optional single-record image. Admitted solely by the governed computer route. */
+  computerTargetPng?: Uint8Array;
   system: string;
   user: string;
   json?: boolean;
@@ -762,11 +764,16 @@ export class BedrockConverseProvider implements LLMProvider {
     opts = normalizeCallOptions(opts);
     let attemptUsage: LLMUsage | undefined;
     const planningCall = opts.purpose === "planning" && opts.channel !== "voice";
+    const image = opts.computerTargetPng;
+    if (image && (!iam || !planningCall || !opts.tenantId || !opts.actionId || !opts.traceId || boundedOptions(opts)
+      || process.env.FINNOR_COMPUTER_VISION_MODEL !== this.modelId || image.length > 196608 ||
+      Buffer.from(image.subarray(0,8)).toString("hex") !== "89504e470d0a1a0a")) throw Error("COMPUTER_IMAGE_ROUTE_UNAVAILABLE");
     return doModelAttempt({ provider: "bedrock", model: this.modelId, tenantId: opts.tenantId, channel: opts.channel,
       requireGovernance: opts.requireGovernance, deadlineAt: opts.deadlineAt }, async (capacitySignal, leases) => {
       const payload = {
         system: [{ text: opts.system }],
-        messages: [{ role: "user" as const, content: [{ text: opts.user }] }],
+        messages: [{ role: "user" as const, content: [{ text: opts.user },
+          ...(image ? [{ image:{format:"png" as const,source:{bytes:image}} }] : [])] }],
         inferenceConfig: { maxTokens: opts.maxOutputTokens ?? (planningCall ? 1400 : 700), temperature: 0.1 },
       };
       let data: { output?: { message?: { content?: Array<{ text?: string }> } }; usage?: {

@@ -164,6 +164,41 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
     await closePool();
   });
 
+  it.each([undefined, "1", "3"])("separates browser and artifact slots within the tenant ceiling %s", async limit => {
+    const previous = process.env.FINNOR_TENANT_INFLIGHT_LIMIT;
+    if (limit) process.env.FINNOR_TENANT_INFLIGHT_LIMIT = limit;
+    else delete process.env.FINNOR_TENANT_INFLIGHT_LIMIT;
+    let unblock!: () => void, entered!: () => void;
+    const held = new Promise<void>(resolve => { unblock = resolve; });
+    const ready = new Promise<void>(resolve => { entered = resolve; });
+    const seen: string[] = [];
+    const worker = () => {
+      const q = new JobQueue("scope3:HEAVY:" + randomUUID(), 3, "HEAVY");
+      q.register("run_computer_task", async () => { seen.push("browser"); if (seen.length === 1) { entered(); await held; } }, PRODUCTION_JOB_CONTRACTS.run_computer_task);
+      q.register("materialize_artifact_version", async () => { seen.push("file"); }, PRODUCTION_JOB_CONTRACTS.materialize_artifact_version);
+      return q;
+    };
+    let active: Promise<boolean> | undefined;
+    try {
+      const first = worker(), second = worker();
+      const enqueue = (type:string, priority:number) => first.enqueue(type, {tenantId:SEED_TENANT_ID}, "scope3:" + randomUUID(), "batch", priority);
+      await enqueue("run_computer_task", 100);
+      active = first.tick();
+      await Promise.race([ready, active.then(() => { throw Error("Browser ended before barrier"); })]);
+      await enqueue("run_computer_task", 90);
+      await enqueue("materialize_artifact_version", 10);
+      expect(await second.tick()).toBe(limit !== "1");
+      expect(seen).toEqual(limit === "1" ? ["browser"] : ["browser", limit === "3" ? "browser" : "file"]);
+      if (limit === "3") expect(await second.tick()).toBe(true);
+      expect(await second.tick()).toBe(false);
+    } finally {
+      unblock();
+      if (previous === undefined) delete process.env.FINNOR_TENANT_INFLIGHT_LIMIT;
+      else process.env.FINNOR_TENANT_INFLIGHT_LIMIT = previous;
+      if (active) await active;
+    }
+  });
+
   it.each(["direct", "frozen", "reflected"] as const)(
     "preserves restricted tenant and transaction identity through explicit-to-relational ORM use (%s)",
     async (mode) => withRestrictedTransactionFixture(async (actions) => {

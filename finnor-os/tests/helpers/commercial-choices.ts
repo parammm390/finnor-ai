@@ -29,7 +29,7 @@ export function commercialFixture(now = Date.parse("2026-09-01T12:00:00.000Z")) 
 }
 
 /** A literal worksheet on a disposable sourcing fixture, with no grants. */
-export function commercialAnnexWorkbook(dueNow = "3", reference = Date.now() + 20_000) {
+export function commercialAnnexWorkbook(dueNow: string, reference: number) {
   const { terms } = commercialFixture(reference);
   const book = new OfficePackage(sourcingIndicationWorkbook([]));
   const parts = new Map([...book.parts].map(([name, part]) => [name, part.bytes]));

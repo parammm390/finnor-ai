@@ -14,6 +14,11 @@
     "deliveryProfiles": {
       "ec2": {
         "accountId": "147192460071",
+        "missingPlanPushTarget": {
+          "region": "us-east-1",
+          "instanceId": "i-0174a84f94a12d703",
+          "bucket": "finnor-virginia-ec2-release-artifacts-eijhrfn7f0zm"
+        },
         "providerProfile": "bedrock-mantle",
         "maxObservationAgeSeconds": 90
       },

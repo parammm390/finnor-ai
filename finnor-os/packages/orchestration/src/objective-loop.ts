@@ -145,9 +145,12 @@ import {
   parseObjectiveSuccessCondition,
   privateEquityObjectiveSuccessCondition,
   privateEquityWorldObjectiveSuccessCondition,
+  resolveCommercialIntake,
 } from "./objective-success";
 import {
   capabilityForPlanNode,
+  completionCheckReady,
+  MISSING_COMPLETION_CHECK,
   claimWorkforceAssignment,
   completePriorWaitingAssignments,
   enqueueAssignmentRecovery,
@@ -466,6 +469,7 @@ export interface StartObjectiveResult {
   instructionId: string;
   objectiveLoopId: string;
   state: ObjectiveIterationOutcome;
+  readinessGap?: string;
   duplicate: boolean;
 }
 
@@ -816,6 +820,9 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
         })
       : businessRoot ? privateEquityWorldObjectiveSuccessCondition(objective) : defaultObjectiveSuccessCondition(objective);
   }
+  if (vertical.verticalKey === "private_equity" && businessRoot?.entityType === "pe_fund") {
+    successCondition = resolveCommercialIntake(objective, successCondition, Boolean(options.successCondition));
+  }
   const loopClaim = await withTenant(ctx.tenantId, async (db) => {
     await lockTenantMaterialCutTx(db, ctx.tenantId);
     await db.execute(sql`SELECT id FROM ${works} WHERE ${works.id}=${input.workId} AND ${works.tenantId}=${ctx.tenantId} FOR NO KEY UPDATE`);
@@ -896,13 +903,15 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
     // human approval waits. Each continuation materializes its own PlanRevision
     // and bounded node attempts, so the generic twelve-step budget expires
     // before the second approval can be exercised.
+    const missingVerifier = !options.deferInitialIteration && Boolean(standaloneCanonicalRead(successCondition)) &&
+      !await completionCheckReady(ctx.tenantId, db);
     const isIcPreparation = successCondition.criteria.some((criterion) => criterion.kind === "private_equity_ic_preparation");
     const [created] = await db.insert(workObjectiveLoops).values({
       tenantId: ctx.tenantId,
       workId: input.workId,
       objective,
       successCondition,
-      state: options.initialNativeWait && options.deferInitialIteration ? "waiting" : "continue",
+      state: missingVerifier ? "blocked" : options.initialNativeWait && options.deferInitialIteration ? "waiting" : "continue",
       createdBy: ctx.employeeId ?? (/^[0-9a-f-]{36}$/i.test(ctx.userId) ? ctx.userId : null),
       initialChannel: options.channel ?? "text",
       maxSteps: options.maxSteps ?? (isIcPreparation ? 72 : 12),
@@ -915,8 +924,8 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
       maxPlannerFailures: options.maxPlannerFailures ?? 3,
       maxConsecutiveNoProgress: options.maxConsecutiveNoProgress ?? 3,
       deadlineAt: options.deadlineAt ?? new Date(Date.now() + 7 * 86_400_000),
-      reason: "Objective accepted; canonical inspection is next.",
-      nextStep: "Inspect current canonical business state.",
+      reason: missingVerifier ? MISSING_COMPLETION_CHECK : "Objective accepted. Canonical inspection is next.",
+      nextStep: missingVerifier ? "Review verifier setup and continue the same Work." : "Inspect current canonical business state.",
     }).returning();
     if (!created) throw new Error("Unable to persist Work objective loop");
     if (options.outcomePack) {
@@ -938,7 +947,7 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
     const [latest] = await db.select({ maxSeq: sql<number>`coalesce(max(${workEvents.seq}), 0)::int` })
       .from(workEvents).where(eq(workEvents.workId, input.workId));
     await db.update(works).set({
-      status: "executing",
+      status: missingVerifier ? "blocked" : "executing",
       updatedAt: new Date(),
       activeContext: options.activeContext
         ? { ...(isRecord(currentWork.activeContext) ? currentWork.activeContext : {}), ...(options.activeContext as Record<string, unknown>) }
@@ -951,19 +960,21 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
       seq: (latest?.maxSeq ?? 0) + 1,
       eventType: "objective_accepted",
       fromStatus: currentWork.status,
-      toStatus: "executing",
+      toStatus: missingVerifier ? "blocked" : "executing",
       payload: {
         objectiveLoopId: created.id,
         objective,
+        ...(missingVerifier ? { readinessGap: "check:objective_success" } : {}),
         successCondition: created.successCondition,
         budgets: { maxSteps: created.maxSteps, maxActions: created.maxActions, maxQueries: created.maxQueries },
       },
     });
-    if (!options.deferInitialIteration && underwriting?.status !== "paused") await scheduleIterationTx(db, created, new Date(), ctx.correlationId);
+    if (!missingVerifier && !options.deferInitialIteration && underwriting?.status !== "paused") await scheduleIterationTx(db, created, new Date(), ctx.correlationId);
     return { loop: created, created: true } as const;
   });
   const loop = loopClaim.loop;
-  return { workId: input.workId, workInputId: input.workInputId, instructionId: input.instructionId, objectiveLoopId: loop.id, state: loop.state, duplicate: input.duplicate };
+  return { workId: input.workId, workInputId: input.workInputId, instructionId: input.instructionId, objectiveLoopId: loop.id, state: loop.state, duplicate: input.duplicate,
+    ...(loop.state === "blocked" && loop.reason === MISSING_COMPLETION_CHECK ? {readinessGap:loop.reason} : {}) };
 }
 
 /** P1 is a finite query implementation under the existing Objective controller.
@@ -4227,6 +4238,8 @@ export async function controlWorkObjective(params: {
     if (current.state === "completed" || current.state === "cancelled") {
       throw new Error(`${current.state === "completed" ? "Completed" : "Cancelled"} objective cannot be ${params.command === "cancel" ? "cancelled" : "continued or redirected"}`);
     }
+    if (params.command === "continue" && current.reason === MISSING_COMPLETION_CHECK &&
+        current.state === "blocked" && !await completionCheckReady(params.tenantId, db)) return current;
     // Serialize control with scheduler/claim/effect generation checks. If effect
     // commit won first, the subsequent effect read observes that fact; if control
     // wins, no stale command may cross the provider boundary.

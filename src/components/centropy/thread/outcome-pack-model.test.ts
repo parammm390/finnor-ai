@@ -45,6 +45,10 @@ describe("outcome-pack-model", () => {
     })).toThrow(/reviewer note/)
   })
 
+  it.each(["Collect the invoice", "Secure the renewal", "Confirm closing readiness and post the credit", "Verify no open requests remain"])("rejects a closing check for %s", objective => {
+    expect(() => buildGeneralDealMissionInput({dealId:crypto.randomUUID(), mode:"approval", objective, check:"closing_readiness"})).toThrow(/selected deal condition/)
+  })
+
   it("preserves general deal mission canonical condition builder", () => {
     const input = buildGeneralDealMissionInput({
       dealId: "11111111-1111-4111-8111-111111111111",

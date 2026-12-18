@@ -62,6 +62,9 @@ export interface StructuredPageObservation {
   text: string;
   elements: StructuredPageElement[];
   openPageUrls: string[];
+  truncated?: boolean;
+  /** Transient only, never serialized into prompt text or Work. */
+  targetPng?: Uint8Array;
 }
 
 /** Primitives are deliberately package-private to the Computer Runner. No business
@@ -93,7 +96,7 @@ export interface ComputerProvider {
   readonly name: string;
   readonly capabilities: ReadonlySet<ComputerProviderCapability>;
   createSession(request: ComputerSessionRequest): Promise<ComputerProviderSession>;
-  observe(session: ComputerProviderSession, origins: ComputerOriginPolicy): Promise<StructuredPageObservation>;
+  observe(session: ComputerProviderSession, origins: ComputerOriginPolicy, target?: string, crop?: boolean): Promise<StructuredPageObservation>;
   perform(session: ComputerProviderSession, primitive: ComputerPrimitive, origins: ComputerOriginPolicy): Promise<ComputerPrimitiveResult>;
   cost(session: ComputerProviderSession): Promise<ComputerProviderCost>;
   release(session: ComputerProviderSession): Promise<void>;
@@ -103,6 +106,7 @@ export interface ComputerDecisionContext {
   task: ComputerTaskInput;
   observation: StructuredPageObservation;
   stepNumber: number;
+  deadlineAt?: number;
   effectStatus: "none" | "pending" | "dispatching" | "succeeded" | "failed" | "unknown";
 }
 

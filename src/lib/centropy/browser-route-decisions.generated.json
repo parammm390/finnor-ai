@@ -678,6 +678,7 @@
       ["documents/:id/artifact/publish-new",11],
       ["documents/:id/artifact/recalculate",11],
       ["documents/:id/artifact/reviews",11],
+      ["documents/:id/artifact/upload",11],
       ["underwriting/models/:id/versions",43],
       ["workflows/runs/:id/cancel",41],
       ["workflows/runs/:id/escalate",41],

@@ -156,7 +156,7 @@ export interface InstructionResult {
   workId?: string;
   workInputId?: string;
   instructionId?: string;
-  objective?: { objectiveLoopId: string; state: string; route: "OBJECTIVE" };
+  objective?: { objectiveLoopId: string; state: string; route: "OBJECTIVE"; readinessGap?: string };
 }
 
 export interface InstructionOptions {
@@ -955,7 +955,7 @@ export class FinnorOrchestrator implements Orchestrator {
         conversationContext: opts.conversationContext,
       });
       await emitInstructionEvent(ctx.tenantId, instructionId, "plan_ready", { route: "objective", objectiveLoopId: started.objectiveLoopId, boundedIterations: true });
-      return { actions: [], workId, workInputId, instructionId, objective: { objectiveLoopId: started.objectiveLoopId, state: started.state, route: "OBJECTIVE" } };
+      return { actions: [], workId, workInputId, instructionId, objective: { objectiveLoopId: started.objectiveLoopId, state: started.state, route: "OBJECTIVE", ...(started.readinessGap ? {readinessGap:started.readinessGap} : {}) } };
     }
 
     // Greetings and capability turns are conversational by contract. Keep them
@@ -1106,7 +1106,7 @@ export class FinnorOrchestrator implements Orchestrator {
         conversationContext: opts.conversationContext,
       });
       await emitInstructionEvent(ctx.tenantId, instructionId, "plan_ready", { route: "objective", objectiveLoopId: started.objectiveLoopId, boundedIterations: true });
-      return { actions: [], workId, workInputId, instructionId, objective: { objectiveLoopId: started.objectiveLoopId, state: started.state, route: "OBJECTIVE" } };
+      return { actions: [], workId, workInputId, instructionId, objective: { objectiveLoopId: started.objectiveLoopId, state: started.state, route: "OBJECTIVE", ...(started.readinessGap ? {readinessGap:started.readinessGap} : {}) } };
     }
     let materialized: Awaited<ReturnType<typeof selectAndMaterializePlan>>;
     try {

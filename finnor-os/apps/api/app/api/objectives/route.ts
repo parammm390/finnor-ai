@@ -275,7 +275,7 @@ export async function POST(req: Request): Promise<Response> {
     try {
       // Persist only a neutral reference. Current permissions govern the
       // actual objective, its status and any decisions reached through Work.
-      const referenceText = "Open the original Work to review this objective and check its progress.";
+      const referenceText = result.readinessGap ?? "Open the original Work to review this objective and check its progress.";
       const assistantMessage = await persistEmployeeAssistantTurn({
         tenantId: ctx.tenantId, employeeId: prepared.employeeId, threadId: prepared.threadId,
         instructionId: received.instructionId, channel: parsed.data.channel,

@@ -404,8 +404,8 @@ async function dispatchPost(req:Request,route:{operation:string}, onPrepared?: (
         return Response.json(await readCanvasCut(ctx, input, req.signal, {
           workVoteFence: true,
           commercialReview: async (auth, workId, signal) => {
-            const { readCommercialReview } = await import("../../../../../../packages/orchestration/src/commercial-review");
-            return readCommercialReview(auth, workId, signal);
+            const { readSignedCommercialReview } = await import("../../../../../../packages/orchestration/src/commercial-financing-review");
+            return readSignedCommercialReview(auth, workId, signal);
           },
         }), { headers: { "cache-control": "private, no-store" } });
       }

@@ -110,6 +110,29 @@ function revisionShape(row: typeof agentProfileRevisions.$inferSelect): AgentPro
   };
 }
 
+// Standalone summaries compile exclusively to check nodes. Reject structural
+// gaps before reserving queries or planning work. Occupied slots may free up,
+// so load, assignment history and live authority stay with the scheduler.
+export async function completionCheckReady(tenantId: string, tx?: Db) {
+  const inspect = async (db: Db) => {
+    const rows = await db.select({revision:agentProfileRevisions}).from(agentProfiles)
+      .innerJoin(agentProfileRevisions, and(eq(agentProfileRevisions.agentProfileId,agentProfiles.id),
+        eq(agentProfileRevisions.tenantId,agentProfiles.tenantId)))
+      .where(and(eq(agentProfiles.tenantId,tenantId), eq(agentProfiles.status,"enabled"),eq(agentProfileRevisions.status,"active")));
+    return rows.some(({revision}) => {
+      const profile = revisionShape(revision);
+      const limits = profile.autonomyLimits;
+      return profile.capabilityGrants.some(grant => grant.kind === "check" && grant.capability === "check:objective_success")
+        && profile.maxConcurrentAssignments > 0 && limits.maxReplans > 0 && limits.maxPlannerCalls > 0
+        && limits.maxWallClockMs > 0 && (limits.maxKnownCostUsd == null || limits.maxKnownCostUsd > 0)
+        && (limits.maxKnownTokens == null || limits.maxKnownTokens > 0) && routeAvailable(profile.modelRoute);
+    });
+  };
+  return tx ? inspect(tx) : withTenant(tenantId, inspect);
+}
+
+export const MISSING_COMPLETION_CHECK = "This Work needs an active verifier with check:objective_success. Ask a workspace owner to enable completion checks, then continue this Work.";
+
 function observationShape(row: typeof learningObservations.$inferSelect): LearningObservation {
   return {
     id: row.id,

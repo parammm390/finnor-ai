@@ -38,6 +38,30 @@ afterEach(() => {
 })
 
 describe("Phase 9 CENTROPY proxy boundary", () => {
+  it("forwards the exact bytes and employee identity only for a scoped upload", async () => {
+    const id = "11111111-1111-4111-8111-111111111111"
+    const path = "documents/" + id + "/artifact/upload"
+    const query = "?workId=" + id + "&inputId=" + id + "&expectedHead=" + id + "&sha256=" + "a".repeat(64)
+    const bytes = Uint8Array.of(80, 75, 255, 0, 233, 144)
+    const headers = { ...AUTH, "content-type": "application/octet-stream", "content-length": String(bytes.length) }
+    const send = (q: string, h: Record<string,string>) => POST(new NextRequest("https://test.example/api/centropy/"+path+q,
+      { method:"POST", headers:h, body:bytes }), params(path))
+    expect((await send(query, headers)).status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(String(url)).toBe("https://os.example.test/api/" + path + query)
+    expect(new Uint8Array(init!.body as ArrayBuffer)).toEqual(bytes)
+    expect(init!.headers).toMatchObject(headers)
+    fetchMock.mockClear()
+    expect((await send(query, {})).status).toBe(401)
+    expect((await send(query+"&workId="+id, headers)).status).toBe(400)
+    expect((await send(query, {...headers,"content-length":"10"})).status).toBe(400)
+    expect((await send(query, {...headers,"content-encoding":"gzip"})).status).toBe(400)
+    expect((await send(query, {...headers,"content-length":"10485761"})).status).toBe(413)
+    expect((await send(query, {...headers,"content-type":"application/json"})).status).toBe(400)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it("allows only the active PE product read contracts", async () => {
     for (const path of ["me", "workspace-config", "activity", "read-models/workforce-status", "read-models/attention", "works", "works/11111111-1111-4111-8111-111111111111", "investment-cases/11111111-1111-4111-8111-111111111111/underwriting", "underwriting/runs/11111111-1111-4111-8111-111111111111/explain", "underwriting/runs/diff", "private-equity/ic/cases/11111111-1111-4111-8111-111111111111"]) {
       expect((await GET(request("GET", path, { headers: AUTH }), params(path))).status, path).toBe(200)

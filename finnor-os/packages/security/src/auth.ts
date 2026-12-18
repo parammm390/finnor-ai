@@ -13,7 +13,7 @@
 
 import { get as httpGet, type IncomingMessage } from "node:http";
 import { get as httpsGet } from "node:https";
-import { Readable } from "node:stream";
+import { text } from "node:stream/consumers";
 import { AuthUnknownError, createClient, isAuthRetryableFetchError, type SupabaseClient } from "@supabase/supabase-js";
 import { checkRequestRead, executionDeadlineMilliseconds, getPool, queryWithExecutionDeadline, requestReadBudget } from "@finnor/db";
 import { REQUEST_READ_TIMEOUT_MS, type TenantContext } from "@finnor/shared-types";
@@ -55,7 +55,7 @@ async function readAuthUser(endpoint: URL, request: Request, origin: string): Pr
   for (const [name, value] of Object.entries(response.headers)) {
     if (value !== undefined) headers.set(name, Array.isArray(value) ? value.join(", ") : value);
   }
-  return new Response(Readable.toWeb(response), { status, headers });
+  return new Response(await text(response), { status, headers });
 }
 
 function supabaseAuthClient(url: string, key: string): SupabaseClient {

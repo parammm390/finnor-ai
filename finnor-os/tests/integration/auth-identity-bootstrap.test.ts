@@ -56,7 +56,7 @@ it("rechecks each signed read, keeps the bearer on the auth origin and releases 
   const message = encode({ alg: "HS256", typ: "JWT" }) + "." + claims;
   const token = message + "." + createHmac("sha256", key).update(message).digest("base64url");
   const calls: string[] = [];
-  let mode: "valid" | "revoked" | "redirect" | "malformed" | "held" = "valid";
+  let mode: "valid" | "revoked" | "redirect" | "malformed" | "held" | "body" = "valid";
   const server = createServer((req, res) => {
     calls.push(req.url ?? "");
     if (req.url !== "/auth/v1/user" || req.method !== "GET" ||
@@ -72,7 +72,8 @@ it("rechecks each signed read, keeps the bearer on the auth origin and releases 
       res.writeHead(600).end();
       return;
     }
-    if (mode === "held") {
+    if (mode === "held" || mode === "body") {
+      if (mode === "body") res.writeHead(200, { "content-type": "application/json" }).write('{"id":');
       res.once("close", () => server.emit("lookupClosed"));
       server.emit("lookupStarted");
       return;
@@ -98,18 +99,20 @@ it("rechecks each signed read, keeps the bearer on the auth origin and releases 
     await expect(verify()).rejects.toBeInstanceOf(AuthVerificationError);
     mode = "malformed";
     await expect(verify()).rejects.toMatchObject({ status: 503 });
-    mode = "held";
-    const controller = new AbortController();
-    const started = once(server, "lookupStarted");
-    const closed = once(server, "lookupClosed");
-    const pending = verify(controller.signal);
-    await started;
-    controller.abort();
-    await expect(pending).rejects.toBeInstanceOf(RequestReadCancelledError);
-    await closed;
+    for (const phase of ["held", "body"] as const) {
+      mode = phase;
+      const controller = new AbortController();
+      const started = once(server, "lookupStarted");
+      const closed = once(server, "lookupClosed");
+      const pending = verify(controller.signal);
+      await started;
+      controller.abort();
+      await expect(pending).rejects.toBeInstanceOf(RequestReadCancelledError);
+      await closed;
+    }
     mode = "valid";
     await expect(verify()).resolves.toMatchObject({ provider: "supabase", email });
-    expect(calls).toEqual(Array(6).fill("/auth/v1/user"));
+    expect(calls).toEqual(Array(7).fill("/auth/v1/user"));
   } finally {
     vi.unstubAllEnvs();
     server.closeAllConnections();
