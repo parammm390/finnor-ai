@@ -42,7 +42,7 @@ function Intro({ product = false }: { product?: boolean }) {
         </div>
         <BotLink />
       </section>
-      <DealPreview />
+      <DealPreview disclosure="SYNTHETIC CONTRACT WALKTHROUGH · NOT LIVE ACTIVITY" />
     </>
   )
 }

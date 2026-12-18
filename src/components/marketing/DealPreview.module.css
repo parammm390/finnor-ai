@@ -501,8 +501,9 @@
   margin: 16px auto 0;
   max-width: 740px;
 }
-.caption span {
-  white-space: nowrap;
+.caption span:first-child {
+  font-weight: 500;
+  text-wrap: balance;
 }
 .fullReport,
 .tour,

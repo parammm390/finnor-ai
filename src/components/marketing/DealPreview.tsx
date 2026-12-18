@@ -374,7 +374,7 @@ function SourceDialog({ index, file, close }: { index: number; file: number | nu
   )
 }
 
-export function DealPreview() {
+export function DealPreview({ disclosure }: { disclosure: string }) {
   const [index, setIndex] = useState(0)
   const [source, setSource] = useState<number | null>(null)
   const [metric, choose] = useState(0)
@@ -541,8 +541,8 @@ export function DealPreview() {
           ))}
         </div>
         <p>
-          <span>Synthetic contract walkthrough</span> <span aria-hidden="true">· </span>Not live activity · No
-          production or investment-performance claim
+          <span>{disclosure}</span>
+          <span aria-hidden="true"> · </span>No production or investment-performance claim
         </p>
       </div>
     </section>
