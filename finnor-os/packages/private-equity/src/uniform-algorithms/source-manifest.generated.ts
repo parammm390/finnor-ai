@@ -6596,7 +6596,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/commercial-origination.ts",
-      "sha256": "7ac6070a5796c3562b3a2041064f0652dd7bae4bf15379f2be9c46956ec4441b"
+      "sha256": "cd0637a761b6ab05fd2c2f1d7d82696fb6489a49c21b527bdde4143f2ba7de94"
     },
     {
       "path": "finnor-os/packages/private-equity/src/capital-formation/commercial-records.ts",
@@ -6631,5 +6631,5 @@ export default {
       "sha256": "7953cd447289ff98a09746da350ab3a018924f2f4086490f28aae03e27c8630a"
     }
   ],
-  "sourceDigest": "a36319a60bb465d037b8cb989758de1bbdbd4670997c9be45e5a5bc80dbebbe1"
+  "sourceDigest": "09b33268243949f77ad445da5c09ad47316d2477c106e32224af1d9c1fe66b21"
 } as const;

@@ -53,6 +53,35 @@ it("separates netted cash, new capital, charge eligibility and both unrounded te
   }
 });
 
+it("rounds the exact earnings margin only once, including fractional add-back caps", () => {
+  // 100 / (1 - 30%) = 1000/7. Coverage of 50 at 2.855 requires
+  // 142.75. Both tests pass with less than one whole unit to spare.
+  const limits = { leverageBps: 10000, coverageBps: 28550 };
+  const input = { ...funding, grossDebt: "142", nettedCash: "0", baseEbitda: "100",
+    supportedAdditions: "50", eligibleCharges: "50", freshEquity: "0", concession: "0",
+    lender: limits, committee: limits };
+  expect(screenFinancing(input)).toMatchObject({ screensClear: true, committee: {
+    leveragePass: true, coveragePass: true, coverageRoom: "0", earningsShortfall: "0" } });
+  // Independently verify whole-unit changes against the exact 1000/7
+  // earnings. Test both binding constraints and both sides of the cutoff.
+  for (const coverageBps of [28000, 28550, 28571, 28572, 28600, 29000]) {
+    for (const leverageBps of [9999, 10000, 10010, 10100]) {
+      for (const debt of [140, 142, 143, 145]) {
+        const rule = { coverageBps, leverageBps };
+        const result = screenFinancing({ ...input, grossDebt: String(debt), lender: rule, committee: rule })!;
+        const covers = (delta: number) => (1000 + delta * 7) * 10000 >= 50 * coverageBps * 7;
+        const leverages = (delta: number) => (1000 + delta * 7) * leverageBps >= debt * 10000 * 7;
+        const margin = Number(result.committee.coverageRoom);
+        const needed = Number(result.committee.earningsShortfall);
+        expect(covers(-margin) && !covers(-margin - 1)).toBe(true);
+        expect(needed >= 0 && covers(needed) && leverages(needed)).toBe(true);
+        expect(needed === 0 || !(covers(needed - 1) && leverages(needed - 1))).toBe(true);
+        expect(result.screensClear).toBe(needed === 0);
+      }
+    }
+  }
+});
+
 it("joins source occurrences to a distinct current mandate and prices the lost confirmation window", () => {
   type Link = Parameters<typeof reviewFinancingChange>[0];
   const at = (hm: string) => Date.parse("2026-09-01T" + hm + ":00Z");
