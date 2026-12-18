@@ -379,10 +379,12 @@ async function inspectArchitecture(): Promise<Record<string, unknown>> {
   assert(!/(?:langchain|openai|bedrock|generateText|chatCompletion)/i.test(ooxml + spreadsheet + document + presentation),
     "deterministic Office IR contains an LLM dependency");
 
-  const worker = await readFile(resolve(ROOT, "apps/worker/src/index.ts"), "utf8");
+  const { heavyJobLoaders } = await import("../../apps/worker/src/heavy-job-handlers");
   const syncSource = await readFile(resolve(ROOT, "apps/worker/src/handlers/sync-source.ts"), "utf8");
   const materializer = await readFile(resolve(ROOT, "apps/worker/src/handlers/materialize-artifact-version.ts"), "utf8");
-  assert(worker.includes('queue.register("materialize_artifact_version", materializeArtifactVersion)'), "artifact materializer is not registered");
+  const materializerLoader = heavyJobLoaders.find(([type]) => type === "materialize_artifact_version")?.[1];
+  const { materializeArtifactVersion } = await import("../../apps/worker/src/handlers/materialize-artifact-version");
+  assert(await materializerLoader?.() === materializeArtifactVersion, "artifact materializer is not registered");
   assert(syncSource.includes('"materialize_artifact_version",') && syncSource.includes("artifact-materialize:"), "P2 file observations do not enqueue P3 materialization");
   assert(materializer.includes("d.archived_at IS NULL") && materializer.includes("provider_fetch_race"), "materialization commit/race guard is incomplete");
 
@@ -1365,7 +1367,7 @@ async function main(): Promise<void> {
       "packages/data-platform/src/document-versions.ts", "packages/data-platform/src/index.ts",
       "packages/memory/src/semantic.ts", "packages/provider-microsoft365/src/artifacts.ts",
       "packages/provider-microsoft365/src/index.ts", "packages/security/src/provider-auth.ts",
-      "packages/security/src/index.ts", "apps/worker/src/index.ts",
+      "packages/security/src/index.ts", "apps/worker/src/index.ts", "apps/worker/src/heavy-job-handlers.ts",
       "apps/worker/src/handlers/sync-source.ts", "apps/worker/src/handlers/materialize-artifact-version.ts",
       "apps/api/app/api/documents/[id]/route.ts", "scripts/generate-openapi.ts",
     ],

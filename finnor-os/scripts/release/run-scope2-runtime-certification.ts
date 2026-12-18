@@ -338,7 +338,8 @@ async function inspectArchitecture(): Promise<Record<string, unknown>> {
   const paths = {
     package: "package.json",
     queue: "apps/worker/src/queue.ts",
-    worker: "apps/worker/src/index.ts",
+    worker: "apps/worker/src/persistent-worker.ts",
+    heavyWorker: "apps/worker/src/heavy-job-handlers.ts",
     contracts: "apps/worker/src/job-contracts.ts",
     commands: "packages/workflow-runtime/src/commands.ts",
     steps: "packages/workflow-runtime/src/steps.ts",
@@ -432,9 +433,10 @@ async function inspectArchitecture(): Promise<Record<string, unknown>> {
     && source.terminalProviderDispositionMigration.includes("supplementary_backup_terminal")
     && source.terminalProviderDispositionMigration.includes("unsafe_rows"),
   "terminal provider-job bridge does not preserve evidence and fail closed on unproven rows");
-  assert(!source.worker.includes("relay_outbox_events"), "retired outbox relay remains registered");
+  const workerRegistrations = source.worker + source.heavyWorker;
+  assert(!workerRegistrations.includes("relay_outbox_events"), "retired outbox relay remains registered");
   for (const retired of ["voice_confirm_request", "voice_notify_failure", "send_push_notification", "send_resend_email", "backup_db"]) {
-    assert(!source.worker.includes(retired), `retired untracked provider job remains registered: ${retired}`);
+    assert(!workerRegistrations.includes(retired), `retired untracked provider job remains registered: ${retired}`);
   }
 
   const productionFiles = [

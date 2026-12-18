@@ -1,14 +1,18 @@
 // Postgres-backed job queue (§15–16): FOR UPDATE SKIP LOCKED polling, retry with
 // backoff, dead-letter after max attempts. Every handler idempotent.
 
-import { COMPUTE_CUTOVER_EPOCH, ComputeCapacityUnavailableError, classifyTrustedJobInstance, getPool, isProductionJobType, parseWorkloadClass, readProductRuntimeAuthority, resolveTenantVertical, withTenantTransaction, type WorkloadClass } from "@finnor/db";
-import { Sentry } from "../../../packages/tools/src/observability";
+import { COMPUTE_CUTOVER_EPOCH, classifyTrustedJobInstance, isProductionJobType, parseWorkloadClass, type WorkloadClass } from "../../../packages/db/compute-contract";
+import { ComputeCapacityUnavailableError } from "../../../packages/db/compute-capacity-error";
+import { getPool } from "../../../packages/db/pool";
+import { readProductRuntimeAuthority } from "../../../packages/db/product-runtime-authority";
+import type { Scope } from "@sentry/node";
+import { channel } from "node:diagnostics_channel";
 import { logWithTrace } from "../../../packages/tools/src/logger";
 import { createHash, randomUUID } from "node:crypto";
-import { captureActualInitialJobClaim, captureActualJobOrigin } from "../../../packages/governed-execution/src/specialist-origin-context";
 import { hostname } from "node:os";
 import type { PoolClient } from "pg";
-import { RETIRED_WATER_JOB_TYPES, RetiredVerticalError, isRetiredWaterJob } from "@finnor/shared-types";
+import { RETIRED_WATER_JOB_TYPES, isRetiredWaterJob } from "../../../packages/shared-types/src/retired-water";
+import { RetiredVerticalError } from "../../../packages/shared-types/src/vertical-runtime";
 import { startJobHeartbeat, type HeartbeatLease } from "./job-heartbeat";
 import { ensureSecretsLoaded } from "../../../packages/security/src/secrets";
 import {
@@ -61,6 +65,7 @@ export async function finishClaimedDelivery(client: PoolClient | ReturnType<type
 }
 
 export type JobHandler = (payload: Record<string, unknown>, context?: Readonly<JobExecutionContext>) => Promise<void>;
+export type JobHandlerLoader = () => Promise<JobHandler>;
 export type JobLane = "interactive" | "batch";
 
 export interface JobHandlerContract {
@@ -70,15 +75,14 @@ export interface JobHandlerContract {
   retrySafety: JobRetrySafety;
   /** Only exact registered nonconsequential handlers may opt in. */
   leaseRecovery?: "immediate_after_expiry";
+  captureOriginalSource?: true;
   /** Production handlers declare their exact class capability in the canonical
    * compute registry. Test-only handlers may omit this. */
   allowedClasses?: readonly WorkloadClass[];
 }
 
-interface RegisteredHandler {
-  handler: JobHandler;
-  contract: JobHandlerContract;
-}
+type HandlerImplementation = { handler: JobHandler } | { load: JobHandlerLoader };
+type RegisteredHandler = HandlerImplementation & { contract: JobHandlerContract };
 
 interface ClaimedJob {
   id: string;
@@ -125,6 +129,7 @@ export function workerConcurrency(value = process.env.WORKER_CONCURRENCY): numbe
 const DEFAULT_TENANT_INFLIGHT: Record<WorkloadClass, number> = {
   REALTIME: 1, INTERACTIVE: 2, BACKGROUND: 2, HEAVY: 2,
 };
+const startup = channel("finnor.worker.startup");
 
 const DEFAULT_PRIORITY_AGING_SECONDS: Record<WorkloadClass, number> = {
   REALTIME: 5, INTERACTIVE: 60, BACKGROUND: 900, HEAVY: 1800,
@@ -278,7 +283,7 @@ export class JobQueue {
       const value = job.payload[key];
       return typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value) ? [value] : [];
     });
-    const workIds = await withTenantTransaction(job.tenantId, { readOnly: true }, async (_db, client) => {
+    const workIds = await (await import("@finnor/db")).withTenantTransaction(job.tenantId, { readOnly: true }, async (_db, client) => {
       const found = await client.query<{work_id:string|null}>(`
         SELECT id AS work_id FROM finnor_os.works WHERE tenant_id=$1 AND id=ANY($2::uuid[])
         UNION SELECT work_id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND id=ANY($3::uuid[])
@@ -300,6 +305,14 @@ export class JobQueue {
     handler: JobHandler,
     contract: JobHandlerContract = { protocolVersions: [1], retrySafety: "unsafe_legacy" },
   ): void {
+    this.registerHandler(type, { handler }, contract);
+  }
+
+  registerLazy(type: string, load: JobHandlerLoader, contract: JobHandlerContract): void {
+    this.registerHandler(type, { load }, contract);
+  }
+
+  private registerHandler(type: string, implementation: HandlerImplementation, contract: JobHandlerContract): void {
     if (isRetiredWaterJob(type)) throw new RetiredVerticalError("water");
     if (contract.protocolVersions.length === 0
         || contract.protocolVersions.some((version) => !Number.isSafeInteger(version) || version < 1 || version > 1_000)) {
@@ -311,7 +324,7 @@ export class JobQueue {
     if (this.workloadClass && contract.allowedClasses && !contract.allowedClasses.includes(this.workloadClass)) return;
     this.compatibilityJson = undefined;
     this.handlers.set(type, {
-      handler,
+      ...implementation,
       contract: { ...contract, protocolVersions: [...new Set(contract.protocolVersions)].sort((a, b) => a - b) },
     });
   }
@@ -337,7 +350,7 @@ export class JobQueue {
     const classification = classifyTrustedJobInstance({ type, lane });
     if (classification.tenantScope === "tenant" && !tenantId) throw new Error(`${type} requires durable tenant identity`);
     if (isProductionJobType(type) && classification.tenantScope === "global" && tenantId) throw new Error(`${type} is global and cannot carry tenant identity`);
-    if (tenantId) await resolveTenantVertical(tenantId);
+    if (tenantId) await (await import("@finnor/db")).resolveTenantVertical(tenantId);
     await getPool().query(
       `INSERT INTO jobs (tenant_id,type,payload,idempotency_key,lane,priority,protocol_version,retry_safety)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
@@ -463,7 +476,7 @@ export class JobQueue {
   }
 
   /** Claim and run one due job. Returns false when the queue is empty. */
-  async tick(signal?: AbortSignal): Promise<boolean> {
+  async tick(signal?: AbortSignal, { bounded = false }: { bounded?: boolean } = {}): Promise<boolean> {
     if (signal?.aborted) return false;
     const recoveryOwner = await this.checkRecoveryAuthority();
     await this.checkProductAuthority();
@@ -477,6 +490,10 @@ export class JobQueue {
     ));
     const emptyAtEntry = this.emptyProbe;
     const versionAtEntry = this.readyVersion;
+    const sentry = !bounded || process.env.SENTRY_DSN
+      ? (await import("../../../packages/tools/src/observability")).Sentry : null;
+    const originalSource = !bounded || [...this.handlers.values()].some(({ contract }) => contract.captureOriginalSource)
+      ? await import("../../../packages/governed-execution/src/specialist-origin-context") : null;
     // One process-level idle probe, not N identical empty SELECTs per slot. Claim
     // transactions are short; only execution remains concurrent.
     const previousClaim = this.claimGate;
@@ -646,7 +663,7 @@ export class JobQueue {
           throw new Error("Durable job claim fence exceeds the supported integer range");
         }
         job = { ...rawClaim, claimFence };
-        captureActualInitialJobClaim(job, {
+        originalSource?.captureActualInitialJobClaim(job, {
           schema: "finnor.specialist.actual-initial-job-claim.v1", jobId: job.id,
           deliveryAttemptId: job.deliveryAttemptId, claimFence: job.claimFence, workerId: this.instanceId,
           claimTokenDigest: createHash("sha256").update(job.claimToken).digest("hex"),
@@ -676,8 +693,8 @@ export class JobQueue {
       releaseClaim();
     }
 
+    startup.publish("eligible-claim-committed");
     const registration = this.handlers.get(job.type);
-    const handler = registration?.handler;
     // Phase 16(e): correlation id rides inside payload as _correlationId (enqueueJob's
     // doing) — fall back to the job's own id so every dispatch is greppable even when
     // no caller had a ctx to thread one through (draftKnownAction/system scans).
@@ -727,11 +744,30 @@ export class JobQueue {
         claimFence: job!.claimFence, deliveryAttemptId: job!.deliveryAttemptId });
     };
     try {
-      await Sentry.withScope(async (scope) => {
-        scope.setTag("correlation_id", correlationId);
-        scope.setTag("job_type", job.type);
-        if (!handler) throw new Error(`No handler registered for job type ${job.type}`);
+      const dispatch = async (scope?: Scope) => {
+        scope?.setTag("correlation_id", correlationId);
+        scope?.setTag("job_type", job.type);
+        if (!registration) throw new Error(`No handler registered for job type ${job.type}`);
         if (signal?.aborted) throw new WorkerDrainBeforeDispatchError();
+        const handler = "handler" in registration ? registration.handler : await registration.load();
+        if ("load" in registration) {
+          // A cold module load can yield or block the heartbeat timer. Prove
+          // the original claim still owns the job before entering the handler.
+          const live = await getPool().query(
+            `SELECT 1 FROM jobs
+              WHERE id=$1 AND status='running' AND lease_owner=$2 AND claim_token=$3 AND claim_fence=$4
+                AND lease_expires_at>clock_timestamp()`,
+            [job.id, this.instanceId, job.claimToken, job.claimFence],
+          );
+          if (live.rowCount !== 1 || heartbeat.lost) {
+            log.warn("Job lease expired during handler loading");
+            return false;
+          }
+          if (signal?.aborted) throw new WorkerDrainBeforeDispatchError();
+          if (this.handlers.get(job.type) === registration) {
+            this.handlers.set(job.type, { handler, contract: registration.contract });
+          }
+        }
         const originalExecution = Object.freeze({
           jobId: job!.id,
           tenantId: job!.tenantId,
@@ -754,7 +790,7 @@ export class JobQueue {
           } : {}),
           registerHeartbeat: heartbeat.register,
         });
-        captureActualJobOrigin(originalExecution, heartbeat, job!);
+        originalSource?.captureActualJobOrigin(originalExecution, heartbeat, job!);
         if (recoveryOwner) {
           recoveryReservation = await reserveRecoveryDispatch(recoveryOwner, {
             jobId: job!.id, tenantId: job!.tenantId, jobType: job!.type,
@@ -774,11 +810,15 @@ export class JobQueue {
           if (!deliveryCommitted) throw error;
           log.error({ err: error }, "Standing delivery committed but post-commit processing failed");
         }
-      });
+        return true;
+      };
+      const dispatched = sentry ? await sentry.withScope(dispatch) : await dispatch();
+      if (!dispatched) return true;
       await heartbeat.stop();
       const ms = Date.now() - start;
       if (!deliveryCommitted) await finishDelivery(getPool());
-      Sentry.addBreadcrumb({ category: "job", message: job.type, data: { ok: true, ms, correlationId } });
+      startup.publish("job-durably-completed");
+      sentry?.addBreadcrumb({ category: "job", message: job.type, data: { ok: true, ms, correlationId } });
       log.info({ ok: true, ms }, `job ${job.type} completed`);
       if (recoveryReservation) await finishRecoveryDispatch(recoveryReservation, "completed");
     } catch (err) {
@@ -845,7 +885,7 @@ export class JobQueue {
       const p2Unsubmitted = capacityDeferred && job.type === "run_compute_search_unit_v1"
         && job.retrySafety === "reconcilable" && [1, 2, 3].includes(job.protocolVersion)
         && !!job.tenantId && typeof job.payload.principalId === "string"
-        && await withTenantTransaction(job.tenantId!, { userId: job.payload.principalId as string, readOnly: true }, async (_db, c) => {
+        && await (await import("@finnor/db")).withTenantTransaction(job.tenantId!, { userId: job.payload.principalId as string, readOnly: true }, async (_db, c) => {
           const proof = await c.query(`SELECT u.id FROM finnor_os.p2_units u
             JOIN finnor_os.p2_requests s ON s.id=u.search_id AND s.tenant_id=u.tenant_id AND s.principal_id=u.principal_id
             WHERE u.tenant_id=$1 AND u.principal_id=$2 AND u.id=$3 AND s.id=$4
@@ -863,7 +903,7 @@ export class JobQueue {
       const x2Undispatched = capacityDeferred && job.type === "run_application_semantics_v1"
         && job.retrySafety === "reconcilable" && job.protocolVersion === 1
         && !!job.tenantId && typeof job.payload.principalId === "string"
-        && await withTenantTransaction(job.tenantId!, { userId: job.payload.principalId as string, readOnly: true }, async (_db, c) => {
+        && await (await import("@finnor/db")).withTenantTransaction(job.tenantId!, { userId: job.payload.principalId as string, readOnly: true }, async (_db, c) => {
           const proof = await c.query(`SELECT s.id FROM finnor_os.application_semantics_sessions s
             JOIN finnor_os.job_delivery_attempts a ON a.tenant_id=s.tenant_id AND a.id=$6 AND a.job_id=$7
             WHERE s.tenant_id=$1 AND s.principal_id=$2 AND s.id=$3 AND s.generation=$4
@@ -883,7 +923,7 @@ export class JobQueue {
       const y4Undispatched = capacityDeferred && job.type === "run_confidential_economic_computation_v1"
         && job.retrySafety === "reconcilable" && job.protocolVersion === 1
         && !!job.tenantId && typeof job.payload.principalId === "string"
-        && await withTenantTransaction(job.tenantId!, { userId: job.payload.principalId as string, readOnly: true }, async (_db, c) => {
+        && await (await import("@finnor/db")).withTenantTransaction(job.tenantId!, { userId: job.payload.principalId as string, readOnly: true }, async (_db, c) => {
           const proof = await c.query(`SELECT q.id FROM finnor_os.y4_computations q
             JOIN finnor_os.job_delivery_attempts a ON a.tenant_id=q.tenant_id AND a.id=$5 AND a.job_id=$6
             WHERE q.tenant_id=$1 AND q.principal_id=$2 AND q.id=$3 AND q.generation=$4
@@ -930,8 +970,8 @@ export class JobQueue {
           deferred.rowCount === 1 ? "retryable" : "unknown");
         return true;
       }
-      Sentry.addBreadcrumb({ category: "job", message: job.type, data: { ok: false, ms, correlationId } });
-      Sentry.captureException(err);
+      sentry?.addBreadcrumb({ category: "job", message: job.type, data: { ok: false, ms, correlationId } });
+      sentry?.captureException(err);
       log.error({ ok: false, ms, err: err instanceof Error ? err.message : String(err) }, `job ${job.type} failed`);
       const attempts = Number(job.attempts);
       const max = Number(job.maxAttempts ?? 3);
