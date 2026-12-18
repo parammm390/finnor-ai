@@ -1,7 +1,7 @@
 import { appendFileSync, writeFileSync } from "node:fs"
 import { authorizeProductionMutation } from "./production-mutation-guard.mjs"
 import { CONTRACT_PATH, loadContract } from "./release-policy.mjs"
-import { aws, digest, pinnedDocument, requireFrontendSlot, requireHealthyTarget, requireMatch, stageDocument, waitForCommand } from "./stage-ec2-release.mjs"
+import { aws, digest, pinnedDocument, requireArtifactSize, requireFrontendSlot, requireHealthyTarget, requireMatch, stageDocument, waitForCommand } from "./stage-ec2-release.mjs"
 import { publicEc2Origins, readEc2OriginJson, verifyEc2Origins } from "./verify-ec2-origins.mjs"
 
 const operation = "ec2-activate-certified-release"
@@ -27,9 +27,7 @@ async function main() {
   }
   const imageDigest = requireMatch(env.FINNOR_RUNTIME_IMAGE_REF.slice(imageRepository.length), /^sha256:[0-9a-f]{64}$/, "certified runtime digest")
   const { commitSha } = await authorizeProductionMutation(operation)
-  requireHealthyTarget(region, account, instance, {
-    existingOriginOnly: env.FINNOR_EC2_RECOVER_EXISTING_ORIGIN === "true",
-  })
+  const plan = requireHealthyTarget(region, account, instance, { phase: "activate" })
 
   const contractSha256 = await digest(CONTRACT_PATH)
   const stage = await waitForCommand(region, instance, stageCommand, stageDocument.name, stageVersion)
@@ -38,6 +36,7 @@ async function main() {
       stage.artifactSha256 !== webSha256 || stage.contractSha256 !== contractSha256) {
     throw new Error("The host did not stage the certified web release from this run")
   }
+  requireArtifactSize(stage.artifactBytes, plan)
   const frontendSlot = requireFrontendSlot(stage, commitSha)
   const documentHash = pinnedDocument(region, version, activationDocument)
   const [mode, output, ...extra] = process.argv.slice(2)
