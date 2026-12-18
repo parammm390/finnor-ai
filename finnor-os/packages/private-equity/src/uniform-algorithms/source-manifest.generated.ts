@@ -816,7 +816,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/compute-control.ts",
-      "sha256": "3d432f712bceee0998a3619a897d426dfc6a8fdb6d09f1f4f2b2bdee3f837c83"
+      "sha256": "c9fe3a2ca1d7643ba06a07d8d0dceeb77bf4a64207f6dffd615842dc9b0482e8"
     },
     {
       "path": "finnor-os/packages/db/conversation-memory.ts",
@@ -6643,5 +6643,5 @@ export default {
       "sha256": "63610241e757fc274f692b4db23a02ae61bb997970ba23fa83da5db3d5a71164"
     }
   ],
-  "sourceDigest": "be114b0965712dc95efdf96f4b666ab7cd5495cafe53df545f38cdf67e4f7d72"
+  "sourceDigest": "4f97739966bb03e45f0de4e9618120dc61cc3f68af2b1389c28be8e3f683886d"
 } as const;
