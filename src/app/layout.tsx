@@ -3,9 +3,9 @@ import { IBM_Plex_Mono, Manrope, Outfit } from "next/font/google";
 import localFont from "next/font/local";
 import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
+import { publicMetadata } from "@/config/public-metadata";
+import { siteConfig } from "@/config/site";
 import "./globals.css";
-
-import GlobalChrome from "@/components/layout/GlobalChrome";
 
 const outfit = Outfit({
   subsets: ["latin"],
@@ -39,13 +39,12 @@ const satoshi = localFont({
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://finnorai.com"),
+  ...publicMetadata("/", "AI workspace for private equity teams", siteConfig.description),
   applicationName: "Centropy",
   title: {
-    default: "Centropy | Private Equity Decision + Execution Infrastructure",
+    default: "Centropy | AI workspace for private equity teams",
     template: "%s | Centropy",
   },
-  description:
-    "Centropy connects canonical deal truth, underwriting lineage, IC governance, Work and planning, governed execution, evidence and receipts, and a governed AI workforce.",
   keywords: [
     "private equity decision infrastructure",
     "private equity execution infrastructure",
@@ -61,32 +60,6 @@ export const metadata: Metadata = {
   creator: "FINNOR",
   publisher: "FINNOR",
   category: "Business software",
-  alternates: {
-    canonical: "https://finnorai.com/",
-  },
-  openGraph: {
-    title: "Centropy | Private Equity Decision + Execution Infrastructure",
-    description:
-      "Canonical deal truth, underwriting lineage, IC governance, governed execution, evidence, receipts, and governed AI workers in one inspectable operating surface.",
-    url: "https://finnorai.com/",
-    siteName: "Centropy",
-    images: [
-      {
-        url: "/og-image.svg",
-        width: 1200,
-        height: 630,
-        alt: "Centropy Private Equity decision and execution infrastructure",
-      },
-    ],
-    type: "website",
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Centropy | Private Equity Decision + Execution Infrastructure",
-    description:
-      "Connect deal truth, underwriting, IC decisions, governed Work, evidence, receipts, and AI workers without losing lineage or authority.",
-    images: ["/og-image.svg"],
-  },
   robots: {
     index: true,
     follow: true,
@@ -107,7 +80,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${manrope.variable} ${outfit.variable} ${satoshi.variable} ${plexMono.variable} ${GeistSans.variable} ${GeistMono.variable} ${manrope.className} antialiased`}>
+      <body
+        className={`${manrope.variable} ${outfit.variable} ${satoshi.variable} ${plexMono.variable} ${GeistSans.variable} ${GeistMono.variable} ${manrope.className} antialiased`}
+      >
         <script
           id="finnor-structured-data"
           type="application/ld+json"
@@ -122,8 +97,7 @@ export default function RootLayout({
                   alternateName: ["FINNOR"],
                   url: "https://finnorai.com",
                   email: "param@finnorai.com",
-                  description:
-                    "FINNOR builds Centropy, Private Equity decision and execution infrastructure around canonical deal truth, underwriting lineage, IC governance, Work, evidence, and governed AI workers.",
+                  description: "Finnor builds Centropy, the AI workspace for private equity teams.",
                   sameAs: ["https://www.linkedin.com/in/param-dave16"],
                 },
                 {
@@ -139,9 +113,8 @@ export default function RootLayout({
                   "@type": "WebPage",
                   "@id": "https://finnorai.com/#webpage",
                   url: "https://finnorai.com",
-                  name: "Centropy | Private Equity Decision + Execution Infrastructure",
-                  description:
-                    "Centropy connects source-backed PE objects, underwriting lineage, investment committee governance, Work and planning, authority, evidence, receipts, and governed agents.",
+                  name: "Centropy | AI workspace for private equity teams",
+                  description: siteConfig.description,
                   isPartOf: { "@id": "https://finnorai.com/#website" },
                   about: { "@id": "https://finnorai.com/#product" },
                   inLanguage: "en-US",
@@ -151,8 +124,7 @@ export default function RootLayout({
                   "@id": "https://finnorai.com/#product",
                   name: "Centropy",
                   category: "Private Equity decision + execution infrastructure",
-                  description:
-                    "Source-backed infrastructure joining canonical deal truth, underwriting lineage, IC governance, Work and planning, governed execution, evidence, receipts, and governed AI workers.",
+                  description: siteConfig.description,
                   brand: { "@type": "Brand", name: "Centropy" },
                   manufacturer: { "@id": "https://finnorai.com/#organization" },
                   audience: {
@@ -163,7 +135,8 @@ export default function RootLayout({
                     "@type": "Offer",
                     priceCurrency: "USD",
                     price: "30000",
-                    description: "Production deployments start around $30,000; final pricing depends on implementation scope and ongoing operating and support requirements.",
+                    description:
+                      "Production deployments start around $30,000; final pricing depends on implementation scope and ongoing operating and support requirements.",
                     url: "https://finnorai.com/pricing",
                     availability: "https://schema.org/InStock",
                   },
@@ -184,7 +157,7 @@ export default function RootLayout({
             }),
           }}
         />
-        <GlobalChrome>{children}</GlobalChrome>
+        {children}
       </body>
     </html>
   );
