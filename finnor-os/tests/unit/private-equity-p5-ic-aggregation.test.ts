@@ -170,6 +170,26 @@ describe("P5 deterministic Investment Committee aggregation", () => {
     ), { seed: 5_001, numRuns: 50 });
   });
 
+  // Regression: 6f0288fb
+  it("adding any later votes leaves the historical committee decision and its blockers unchanged", () => {
+    const upcoming = fc.array(fc.record({
+      employee: fc.integer({ min: 1, max: 6 }), delay: fc.integer({ min: 1, max: 3_600_000 }),
+      choice: fc.constantFrom<IcVoteSnapshot["choice"]>("APPROVE", "REJECT", "ABSTAIN", "DEFER"),
+    }), { minLength: 1, maxLength: 12 });
+    fc.assert(fc.property(upcoming, fc.subarray([1, 2, 3]), fc.boolean(), (future, present, reverse) => {
+      const base = input({ votes: present.map(i => vote(i, i === 3 ? "REJECT" : "APPROVE")) });
+      const later = future.map(({ employee, delay, choice }, index) => ({
+        ...vote(employee, choice), id: "later-" + index, recordedAt: new Date(Date.parse(AS_OF) + delay).toISOString(),
+      }));
+      const allVotes = [...later, ...base.votes];
+      const { inputHash: originalHash, ...before } = aggregateIcDecision(base);
+      const { inputHash: expandedHash, ...after } = aggregateIcDecision({ ...base, votes: reverse ? allVotes.reverse() : allVotes });
+      // The receipt hashes the entire supplied evidence. Only effective votes may affect the decision.
+      expect(expandedHash).not.toBe(originalHash);
+      expect(after).toEqual(before);
+    }), { numRuns: 120, examples: [[[{ employee: 6, delay: 1, choice: "REJECT" }, { employee: 1, delay: 1, choice: "REJECT" }], [1, 2, 3], true]] });
+  });
+
   it("computes percentage quorum with an exact ceiling", () => {
     fc.assert(fc.property(fc.integer({ min: 1, max: 50 }), fc.integer({ min: 1, max: 10_000 }), (count, basisPoints) => {
       const members = Array.from({ length: count }, (_, index) => member(index + 1));

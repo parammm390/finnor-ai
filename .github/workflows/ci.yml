@@ -476,6 +476,7 @@ jobs:
       - name: Run backend tests and account for each test result
         env:
           FINNOR_CI_PROCESS_EVIDENCE_DIR: ${{ runner.temp }}/finnor-backend-test-execution
+          FINNOR_HISTORICAL_PROPERTY_EVIDENCE_DIR: ${{ runner.temp }}/finnor-historical-property-evidence
           FINNOR_S7_CI_EVIDENCE_DIR: ${{ runner.temp }}/finnor-s7-evidence
           FINNOR_PRODUCTION_PREFLIGHT_EVIDENCE_DIR: ${{ runner.temp }}/finnor-production-query-evidence
           FINNOR_PE_OBJECTIVE_EVIDENCE_DIR: ${{ runner.temp }}/finnor-pe-objective-evidence
@@ -492,6 +493,7 @@ jobs:
         with:
           name: s7-native-owner-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
           path: |
+            ${{ runner.temp }}/finnor-historical-property-evidence/**/*.json
             ${{ runner.temp }}/finnor-s7-evidence/**/results.json
             ${{ runner.temp }}/finnor-s7-evidence/**/partial-results.json
             ${{ runner.temp }}/finnor-s7-evidence/**/runner.log

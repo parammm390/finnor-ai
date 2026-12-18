@@ -1,0 +1,32 @@
+{
+  "baseline": "dca4921324fe138b5f44bdf81a7ac208d624aef4",
+  "baselineTree": "0cf2b303f19d0cb2daf551be21030f0c88c0f43b",
+  "browser": {
+    "normal": "Chromium desktop, pointer, unthrottled",
+    "constrained": "Chromium at 375×812, keyboard, reduced motion, deterministic delayed private reads",
+    "entry": "/centropy/login",
+    "bounds": "One scripted run per cut and profile, up to 180 seconds per case. Rerun affected cases after a verified fixture or product repair and retain the original results.",
+    "cases": [
+      ["brief", "Read only the assigned Work. The required next actor and exact step match the seeded approval and role grant."],
+      ["citation", "Resolve the exact source and cited version, even when the newer version exists. Reject an unrelated version and a foreign Work."],
+      ["change", "Read both expected versions and exact values. Check the version at the source owner. Pending or changed basis stays pending. Opening a review records no decision."],
+      ["resume", "After reload, the same selected Work and previously persisted draft version are visible. A forged or stale selection does not silently open a different Work or draft."],
+      ["controls", "Verify keyboard focus after a direct jump, keyboard reachability, narrow layout and truthful loading/refusal states. Decisions stay behind their existing authorized review controls."]
+    ]
+  },
+  "failureModel": [
+    "A tenant-level read exposes another employee’s Work, a different source or a version absent from the brief.",
+    "The newest record on the Work differs from the newest immutable version at the source owner.",
+    "Metadata matches a version number but its ID, content hash, time or root differs.",
+    "A review is shown as available while its status or authority is unresolved.",
+    "A delayed or out-of-order read overwrites the newly selected Work, restores stale focus or serves another principal’s draft.",
+    "A reload drops the selected Work while retaining a draft for a different Work.",
+    "A successful load or fast refusal gets counted as a correct employee result."
+  ],
+  "humanStudy": {
+    "start": "Normal signed entry, with the assigned case card and no preselected destination.",
+    "stop": "A checker grades the submitted Work, source, review basis or draft identity against a sealed seed/readback key.",
+    "scoring": "Sum active employee seconds across attempts divided by independently correct completions and divided by 60. Sum avoidable interactions across attempts divided by independently correct completions. Record human decisions separately. A zero denominator gives no ratio.",
+    "qualification": "Treatment divided by baseline must be at most 0.01 for each requested target. Only observed operator sessions provide active employee seconds."
+  }
+}

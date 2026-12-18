@@ -270,6 +270,9 @@ export async function dumpAllTables(databaseUrl: string, options: BackupOptions 
 }
 
 function encodeLegacy(value: unknown, type: string): unknown {
+  // Version 1 stored the parsed JSON value. Even a string that looks like a
+  // number or a JSON document must round-trip as a string.
+  if (typeof value === "string" && (type === "json" || type === "jsonb")) return JSON.stringify(value);
   if (value !== null && typeof value === "object" && type === "bytea" && !Buffer.isBuffer(value)) {
     const serialized = value as { type?: string; data?: unknown };
     if (serialized.type === "Buffer" && Array.isArray(serialized.data) && serialized.data.every((byte) => Number.isInteger(byte) && byte >= 0 && byte <= 255)) {

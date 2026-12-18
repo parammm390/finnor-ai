@@ -1,0 +1,33 @@
+operator_slot	profile	cut	case	task	started_at	stopped_at	active_seconds	wrong_turns	repeated_input	avoidable_interactions	required_decisions	evidence	checker_disposition
+1	normal	baseline	Juniper	brief									NOT RUN
+1	normal	baseline	Juniper	exact citation									NOT RUN
+1	normal	baseline	Juniper	material change									NOT RUN
+1	normal	baseline	Juniper	resume									NOT RUN
+1	normal	candidate	Cedar	brief									NOT RUN
+1	normal	candidate	Cedar	exact citation									NOT RUN
+1	normal	candidate	Cedar	material change									NOT RUN
+1	normal	candidate	Cedar	resume									NOT RUN
+1	constrained	candidate	Maple	brief									NOT RUN
+1	constrained	candidate	Maple	exact citation									NOT RUN
+1	constrained	candidate	Maple	material change									NOT RUN
+1	constrained	candidate	Maple	resume									NOT RUN
+1	constrained	baseline	Alder	brief									NOT RUN
+1	constrained	baseline	Alder	exact citation									NOT RUN
+1	constrained	baseline	Alder	material change									NOT RUN
+1	constrained	baseline	Alder	resume									NOT RUN
+2	constrained	baseline	Maple	brief									NOT RUN
+2	constrained	baseline	Maple	exact citation									NOT RUN
+2	constrained	baseline	Maple	material change									NOT RUN
+2	constrained	baseline	Maple	resume									NOT RUN
+2	constrained	candidate	Alder	brief									NOT RUN
+2	constrained	candidate	Alder	exact citation									NOT RUN
+2	constrained	candidate	Alder	material change									NOT RUN
+2	constrained	candidate	Alder	resume									NOT RUN
+2	normal	candidate	Juniper	brief									NOT RUN
+2	normal	candidate	Juniper	exact citation									NOT RUN
+2	normal	candidate	Juniper	material change									NOT RUN
+2	normal	candidate	Juniper	resume									NOT RUN
+2	normal	baseline	Cedar	brief									NOT RUN
+2	normal	baseline	Cedar	exact citation									NOT RUN
+2	normal	baseline	Cedar	material change									NOT RUN
+2	normal	baseline	Cedar	resume									NOT RUN

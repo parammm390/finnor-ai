@@ -6,13 +6,13 @@
 // deliberately excludes these activity sources): this merges 5 raw tables that
 // have no shared event log of their own.
 //
-// Forward-only keyset cursor (occurredAt, id), opposite direction from /api/events'
+// Forward-only keyset cursor (occurredAt, id, source), opposite direction from /api/events'
 // backward `before` paging — "what's new since I last polled", not "load older
 // history". Each source is one indexed, tenant-scoped query; merged and re-limited in
 // app code, never a cross-table SQL UNION (five different row shapes).
 
 import { withTenant, actionLog, workflowSteps, computerSteps, calls, domainActions, workEvents, compareKeysetPositions, decodeKeysetCursor, encodeKeysetCursor, exactInstant, InvalidKeysetCursorError, newerThan, type KeysetPosition } from "@finnor/db";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, type AnyColumn } from "drizzle-orm";
 import { z } from "zod";
 import { requireContext, errorResponse, AuthError } from "../../../lib/auth";
 
@@ -21,9 +21,17 @@ const QuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(50),
 });
 
-function decodeCursor(raw: string): KeysetPosition {
+// Tie order is part of the cursor contract. IDs are unique within each table.
+const sourceOrder = { action_log: 0, workflow_step: 1, computer_step: 2, work_event: 3, call: 4 } as const;
+type ActivitySource = keyof typeof sourceOrder;
+type ActivityCursor = KeysetPosition & { source?: ActivitySource };
+
+function decodeCursor(raw: string): ActivityCursor {
   try {
-    return decodeKeysetCursor(raw);
+    const { at, id, source } = decodeKeysetCursor(raw);
+    if (source === undefined) return { at, id }; // Earlier cursors consumed the entire pair.
+    if (typeof source !== "string" || !Object.hasOwn(sourceOrder, source)) throw new InvalidKeysetCursorError();
+    return { at, id, source: source as ActivitySource };
   } catch (error) {
     if (error instanceof InvalidKeysetCursorError) throw new AuthError("Malformed since cursor", 400);
     throw error;
@@ -31,7 +39,7 @@ function decodeCursor(raw: string): KeysetPosition {
 }
 
 interface ActivityItem {
-  source: "action_log" | "workflow_step" | "computer_step" | "work_event" | "call";
+  source: ActivitySource;
   id: string;
   occurredAt: Date;
   position: KeysetPosition;
@@ -49,38 +57,41 @@ export async function GET(req: Request): Promise<Response> {
     if (!parsed.success) return Response.json({ error: "Invalid query" }, { status: 400 });
     const cursor = parsed.data.since ? decodeCursor(parsed.data.since) : null;
     const { limit } = parsed.data;
+    const after = (source: ActivitySource, time: AnyColumn, id: AnyColumn) => cursor
+      ? newerThan(time, id, cursor, cursor.source !== undefined && sourceOrder[source] > sourceOrder[cursor.source])
+      : undefined;
 
     const { actionLogRows, stepRows, computerStepRows, workEventRows, callRows } = await withTenant(ctx.tenantId, async (db) => {
       const actionLogRows = await db
           .select({ row: actionLog, at: exactInstant(actionLog.timestamp) })
           .from(actionLog)
-          .where(and(eq(actionLog.tenantId, ctx.tenantId), cursor ? newerThan(actionLog.timestamp, actionLog.id, cursor) : undefined))
+          .where(and(eq(actionLog.tenantId, ctx.tenantId), after("action_log", actionLog.timestamp, actionLog.id)))
           .orderBy(asc(actionLog.timestamp), asc(actionLog.id))
-          .limit(limit);
+          .limit(limit + 1);
       const stepRows = await db
           .select({ row: workflowSteps, at: exactInstant(workflowSteps.updatedAt) })
           .from(workflowSteps)
-          .where(and(eq(workflowSteps.tenantId, ctx.tenantId), cursor ? newerThan(workflowSteps.updatedAt, workflowSteps.id, cursor) : undefined))
+          .where(and(eq(workflowSteps.tenantId, ctx.tenantId), after("workflow_step", workflowSteps.updatedAt, workflowSteps.id)))
           .orderBy(asc(workflowSteps.updatedAt), asc(workflowSteps.id))
-          .limit(limit);
+          .limit(limit + 1);
       const callRows = await db
           .select({ row: calls, at: exactInstant(calls.createdAt) })
           .from(calls)
-          .where(and(eq(calls.tenantId, ctx.tenantId), cursor ? newerThan(calls.createdAt, calls.id, cursor) : undefined))
+          .where(and(eq(calls.tenantId, ctx.tenantId), after("call", calls.createdAt, calls.id)))
           .orderBy(asc(calls.createdAt), asc(calls.id))
-          .limit(limit);
+          .limit(limit + 1);
       const computerStepRows = await db
           .select({ row: computerSteps, at: exactInstant(computerSteps.createdAt) })
           .from(computerSteps)
-          .where(and(eq(computerSteps.tenantId, ctx.tenantId), cursor ? newerThan(computerSteps.createdAt, computerSteps.id, cursor) : undefined))
+          .where(and(eq(computerSteps.tenantId, ctx.tenantId), after("computer_step", computerSteps.createdAt, computerSteps.id)))
           .orderBy(asc(computerSteps.createdAt), asc(computerSteps.id))
-          .limit(limit);
+          .limit(limit + 1);
       const workEventRows = await db
           .select({ row: workEvents, at: exactInstant(workEvents.createdAt) })
           .from(workEvents)
-          .where(and(eq(workEvents.tenantId, ctx.tenantId), cursor ? newerThan(workEvents.createdAt, workEvents.id, cursor) : undefined))
+          .where(and(eq(workEvents.tenantId, ctx.tenantId), after("work_event", workEvents.createdAt, workEvents.id)))
           .orderBy(asc(workEvents.createdAt), asc(workEvents.id))
-          .limit(limit);
+          .limit(limit + 1);
       return { actionLogRows, stepRows, computerStepRows, workEventRows, callRows };
     });
 
@@ -97,7 +108,7 @@ export async function GET(req: Request): Promise<Response> {
       for (const a of actionRows) actionById.set(a.id, { actionType: a.actionType, payload: a.payload });
     }
 
-    const items: ActivityItem[] = [
+    const merged: ActivityItem[] = [
       ...actionLogRows.map(({ row: r, at }) => ({
         source: "action_log" as const,
         id: r.id,
@@ -141,14 +152,14 @@ export async function GET(req: Request): Promise<Response> {
         detail: { direction: r.direction, endedReason: r.endedReason, fromNumber: r.fromNumber, toNumber: r.toNumber },
       })),
     ]
-      .sort((a, b) => compareKeysetPositions(a.position, b.position))
-      .slice(0, limit);
+      .sort((a, b) => compareKeysetPositions(a.position, b.position) || sourceOrder[a.source] - sourceOrder[b.source]);
+    const items = merged.slice(0, limit);
 
     const last = items.at(-1);
-    const nextCursor = last ? encodeKeysetCursor(last.position) : (parsed.data.since ?? null);
+    const nextCursor = last ? encodeKeysetCursor(last.position, { source: last.source }) : (parsed.data.since ?? null);
 
     return Response.json(
-      { items: items.map(({ position: _position, ...item }) => item), nextCursor, hasMore: [actionLogRows, stepRows, computerStepRows, workEventRows, callRows].some((rows) => rows.length === limit) },
+      { items: items.map(({ position: _position, ...item }) => item), nextCursor, hasMore: merged.length > limit },
       { headers: { "cache-control": "no-store" } },
     );
   } catch (err) {

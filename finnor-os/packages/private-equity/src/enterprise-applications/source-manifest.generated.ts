@@ -184,7 +184,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/CanvasDocument.tsx",
-      "sha256": "b4cd0fc880c2b74853fa8aecb37cd2ba1248369925fed4ccd594dd429a9afc1e"
+      "sha256": "3d2cd795017990d354c77f21861d0437a017b9a585b12d8cc91d4b157528d142"
     },
     {
       "path": "src/components/centropy/canvas/canvas-compose.ts",

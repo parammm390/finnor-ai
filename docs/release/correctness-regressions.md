@@ -40,3 +40,23 @@ Provider live quality, real tenant JWT visibility and actual staging load result
 The retained legacy release aliases are documented in [legacy-command-aliases.md](legacy-command-aliases.md). They invoke actual canonical release checks. The mutation inventory still fails closed on unclassified release/governance paths and retains the same seven production writer mechanisms.
 
 Backend TypeScript checking now includes audit `.mts` drivers. Microsoft live-test source kinds are narrowed through the actual provider capability catalogue; unsupported Nango source kinds are refused rather than cast to Microsoft kinds. If an iCloud placeholder prevents a canonical check from reading a source file, record that limitation explicitly. An available-source compiler result cannot be presented as the unmodified full command.
+
+## Historical property tests
+
+Run `node scripts/audits/historical-regression-properties.mjs` from the repository root for coverage totals. Add `--json` for every commit reachable from HEAD, its linked tests and its changed test files. Add `--all-refs` to include locally fetched branches. Commit subjects are search clues. One commit can fix several defects, and older fixes can have uninformative subjects.
+
+| Behavior | Local command |
+|---|---|
+| Work intake, retry, employee visibility, cancellation, queue and cursor ordering | In `finnor-os`, run `npx vitest run tests/integration/historical-work.property.test.ts tests/unit/historical-values.property.test.ts`. The integration suite starts disposable PostgreSQL and records inputs, results and seeds. Set `FINNOR_PROPERTY_SEED` to replay a Work run. |
+| Backup JSON and PostgreSQL array fidelity | In `finnor-os`, run `npx vitest run tests/integration/backup-restore.test.ts` against the disposable integration database. The property restores generated records from current and older dumps and checks transaction rollback. |
+| Migration ordering and bundle parity | In `finnor-os`, run `npx vitest run tests/unit/historical-migrations.property.test.ts`. |
+| Financial returns and committee vote cutoffs | In `finnor-os`, run `npx vitest run tests/unit/underwriting-return-domain.test.ts tests/unit/private-equity-p5-ic-aggregation.test.ts`. |
+| Field-test accounting and historical ledger reads | In `finnor-os`, run `npx vitest run tests/integration/field-test-attribution-ledger.e2e.test.ts`. |
+| Instruction delivery, SSE and investigation refresh | From the root, run `npm run test:unit -- src/components/centropy/runtime/instruction-delivery.property.test.ts src/components/centropy/thread/use-investigation.test.ts`. |
+| Source manifests, path portability, CI verdicts and property retention | From the root, run `node --test scripts/guards/*.e2e.test.mjs scripts/release/pr-verdict-policy.test.mjs`. |
+
+Put `// Regression: <fix SHA>` above the named property for an existing fix. For a new fix in the same commit, put `// Regression property` above its test and include a `Regression-property: path/to/file.test.ts#exact test title` trailer in the commit message. CI checks declared code fixes against the merge base and reports removal of a previously linked fix's last property. For renamed trailer-linked tests, link the original fix SHA above the replacement test. The full inventory is attached to the history check.
+
+The inventory also records pre-fix Git blobs for identifiable source repairs. CI flags a change that restores all their old executable files together, including additions and deletions, when that exact state was absent at the merge base. This check catches byte-for-byte rollbacks. Reimplementing the same mistake in different code requires a behavioral property.
+
+For the GitHub-wide inventory, fetch PR heads with `git fetch --no-tags --filter=blob:none origin '+refs/pull/*/head:refs/finnor-audit/pull/*'` and run `node scripts/audits/historical-regression-properties.mjs --github-history --json`. The inventory includes branch-only and closed-PR commits. Add `--require-linked-fixes` to exit unsuccessfully while any detected possible fix has no behavioral property. Commit counts alone cannot establish that every defect in a multi-fix commit has a test.

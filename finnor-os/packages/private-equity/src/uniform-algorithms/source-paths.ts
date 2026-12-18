@@ -1651,5 +1651,10 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/orchestration/src/commercial-origination.ts",
   "finnor-os/packages/private-equity/src/capital-formation/commercial-records.ts",
   "finnor-os/packages/shared-types/src/deal-mission.ts",
-  "finnor-os/packages/orchestration/src/capabilities/submission-budget.ts"
+  "finnor-os/packages/orchestration/src/capabilities/submission-budget.ts",
+  "src/components/centropy/shell/workspace-canvas-contract.ts",
+  "src/components/centropy/shell/workspace-drafts.tsx",
+  "src/components/centropy/shell/workspace-interaction.tsx",
+  "src/components/centropy/shell/workspace-selection.ts",
+  "src/components/centropy/shell/workspace-voice.ts"
 ] as const;

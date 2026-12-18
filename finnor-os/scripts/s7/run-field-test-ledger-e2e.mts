@@ -23,6 +23,7 @@
  * 11. Cross-tenant / foreign principal access to stored ledger records fails closed.
  */
 import assert from 'node:assert/strict';
+import fc from 'fast-check';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -54,6 +55,7 @@ import type {
   FieldTestInterventionChange,
   FieldTestMandate,
   FieldTestOpportunityItem,
+  FieldTestReconciliationInput,
   FieldTestReconciliationResult,
   FieldTestRestatementNotice,
 } from '../../packages/shared-types/src/field-test-attribution';
@@ -1230,7 +1232,7 @@ async function main() {
           bigCost.controllerSignoffRef!,
           bigCf.independentCausalEvidenceRef!,
         ];
-        const fieldVerified = reconcileFieldTestAttribution({
+        const fieldInput: FieldTestReconciliationInput = {
           schema: 'finnor.field-test-reconciliation-request.v1',
           tenantId,
           principalId: ownerId,
@@ -1256,11 +1258,86 @@ async function main() {
           jointReconciliationRef: null,
           priorReconciliationRef: null,
           allIncrementalCostsBookedOnce: true,
-        });
+        };
+        const fieldVerified = reconcileFieldTestAttribution(fieldInput);
         assert.equal(fieldVerified.fieldGate.status, 'CLOSED');
         assert.equal(fieldVerified.fieldGate.independentFieldEvidenceEstablished, true);
         assert.equal(fieldVerified.fieldGate.targetMetAtLowerBound, true);
         assert.equal(fieldVerified.executionAuthorityGranted, false);
+
+        // The independent oracle uses exact integer amounts. Neither the ordering of
+        // submitted lines nor the date their supporting record was stored changes accrual.
+        const money = fc.integer({ min: 1, max: 100_000 });
+        const interval = (lower: number, upper = lower) => ({ lower: String(lower), upper: String(upper) });
+        const cutoff = '2027-12-15T00:00:00Z';
+        const nextInstant = '2027-12-15T00:00:00.001Z';
+        const accountingProperty = fc.property(money, money, money, fc.boolean(), fc.boolean(),
+          (loss, gain, cost, corrected, reversed) => {
+            const original = { ...bigLine, currency: corrected ? 'EUR' : 'USD', amount: interval(-loss, gain) };
+            const amendment = { ...bigLine, lineId: 'amendment', supersedesLineId: original.lineId,
+              accrualAt: corrected ? cutoff : nextInstant, amount: interval(-2 * loss, 2 * gain) };
+            const lines = [original, amendment, { ...bigCost, amount: interval(cost) }];
+            const input = { ...fieldInput, asOf: cutoff, accountingLines: reversed ? lines.reverse() : lines,
+              executionOutcomes: [{ ...execValid, status: 'FAILED' as const, providerReadbackRef: null }] };
+            const ledger = reconcileFieldTestAttribution(input).fieldAttributionLedger;
+            const factor = corrected ? 2 : 1;
+            assert.deepEqual(ledger.recognizedGrossBenefit, interval(-factor * loss, factor * gain));
+            assert.deepEqual(ledger.attributableNetProfitAfterCosts, interval(-factor * loss - cost, -cost));
+            assert.throws(() => reconcileFieldTestAttribution({ ...input, accountingLines: [...lines, original] }),
+              { code: 'DUPLICATE_ACCOUNTING_LINE' });
+          });
+        const accountingRun = { seed: 7_330, numRuns: 100 };
+        fc.assert(accountingProperty, accountingRun);
+        cases.push({ name: 'generated-failed-outcome-and-accrual-cuts', status: 'PASS', inputs: accountingRun,
+          steps: ['Vary losses, gains, costs, correction time, replaced currency and submission order',
+            'Compare recognized and attributable intervals against independent integer arithmetic'],
+          observed: { runs: accountingRun.numRuns } });
+
+        // Exercise the stored-history merge separately from the arithmetic evaluator.
+        let caseIndex = 0;
+        const storageRun = { seed: 7_331, numRuns: 8 };
+        await fc.assert(fc.asyncProperty(money, money, fc.boolean(), async (oldValue, newValue, reversed) => {
+          const key = 'ledger-property-' + caseIndex++;
+          const record = await registerEnterpriseFieldTestMandate(ctx, { mandate: { ...mandate, key }, rightsRef: 'property',
+            idempotencyKey: key, mode: 'RETROSPECTIVE' });
+          const first = { ...bigLine, accrualAt: cutoff, amount: interval(oldValue) };
+          const replacement = { ...bigLine, lineId: 'corrected-line', supersedesLineId: first.lineId,
+            accrualAt: nextInstant, amount: interval(newValue) };
+          const lines = reversed ? [replacement, first] : [first, replacement];
+          for (const line of lines) await appendEnterpriseFieldTestEntry(ctx, { mandateRecordId: record.ref.id,
+            entryKind: 'ACCOUNTING_LINE', entry: line, validAt: '2027-12-20T00:00:00Z', idempotencyKey: key + line.lineId });
+          const input = { mandateRecordId: record.ref.id, elapsedMonths: 12, intendedActions: [intendedValid],
+            interventionChanges: [changeValid], authorizations: [authValid], executionOutcomes: [execValid],
+            counterfactuals: [bigCf], accountingLines: [], opportunities: [], restatementNotices: [], allIncrementalCostsBookedOnce: true };
+          for (const [asOf, expected] of [[cutoff, oldValue], [nextInstant, newValue]] as const) {
+            const observed = await reconcileEnterpriseFieldTestLedger(ctx, { ...input, asOf, idempotencyKey: key + asOf });
+            const result = observed.payload.reconciliation as FieldTestReconciliationResult;
+            assert.deepEqual(result.fieldAttributionLedger.recognizedGrossBenefit, interval(expected));
+          }
+          const laterAction = { ...intendedValid, interventionId: 'later', unitId: 'later' };
+          await appendEnterpriseFieldTestEntry(ctx, { mandateRecordId: record.ref.id, entryKind: 'INTENDED_ACTION',
+            entry: laterAction, validAt: nextInstant, idempotencyKey: key + '-later-action' });
+          const notice: FieldTestRestatementNotice = {
+            noticeId: key + '-notice', kind: 'RECLASSIFICATION', affectedInterventionIds: [intendedValid.interventionId],
+            affectedLineIds: [first.lineId], effectiveAt: cutoff, recordedAt: cutoff, reason: 'Revised accrual',
+            sourceRef: first.sourceRef, resolvedByReconciliationRef: null,
+          };
+          await appendEnterpriseFieldTestEntry(ctx, { mandateRecordId: record.ref.id, entryKind: 'RESTATEMENT',
+            entry: notice, validAt: cutoff, idempotencyKey: key + '-open' });
+          await reconcileEnterpriseFieldTestLedger(ctx, { ...input, asOf: nextInstant, idempotencyKey: key + '-resolve',
+            restatementNotices: [{ ...notice, resolvedByReconciliationRef: first.controllerSignoffRef }] });
+          for (const [asOf, resolved] of [[nextInstant, true], [cutoff, false]] as const) {
+            const stored = await reconcileEnterpriseFieldTestLedger(ctx, { ...input, asOf, idempotencyKey: key + '-reread-' + asOf });
+            const ledger = (stored.payload.reconciliation as FieldTestReconciliationResult).fieldAttributionLedger;
+            assert.deepEqual(ledger.activeRestatementNoticeIds, resolved ? [] : [notice.noticeId]);
+            assert.equal(ledger.interventions.some(i => i.interventionId === laterAction.interventionId), resolved);
+          }
+          await assert.rejects(reconcileEnterpriseFieldTestLedger(ctx, { ...input, asOf: cutoff,
+            accountingLines: [first, first], idempotencyKey: key + '-duplicate' }), { code: 'DUPLICATE_ACCOUNTING_LINE' });
+        }), storageRun);
+        cases.push({ name: 'generated-durable-restatement-cuts', status: 'PASS', inputs: storageRun,
+          steps: ['Store an original amount and a later correction in either order', 'Read both historical cuts after durable storage',
+            'Reject duplicate submitted identity before merging history'], observed: { runs: storageRun.numRuns } });
 
         cases.push({
           name: 'field-gate-stays-open-on-local-test-data-and-closes-only-on-independent-field-evidence',
