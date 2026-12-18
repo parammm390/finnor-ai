@@ -20,7 +20,7 @@ export function ObjectiveControl({ workId, source, compact = false, redirecting,
 
   // Canvas polling temporarily replaces controls with a loading indicator.
   // Keep the review tied to this Work and step across those reads.
-  const verifierSetup = useVerifierSetup(source.data?.objectiveSteps.at(-1)?.id)
+  const verifierSetup = useVerifierSetup(source.data?.objectiveSteps.at(-1)?.id ?? source.data?.objectiveLoop?.id)
 
   async function control(command: "interrupt" | "continue") {
     if (busy) return
@@ -51,7 +51,7 @@ export function ObjectiveControl({ workId, source, compact = false, redirecting,
     {!compact ? <p>{objective.objective}</p> : null}
     {reason ? <small>{reason}</small> : null}
     {workStatus === "blocked" && objective.state === "blocked" && work.read?.complete === true &&
-      canReviewVerifier ?
+      (canReviewVerifier || objective.reason?.startsWith("This Work needs an active verifier with check:objective_success.")) ?
       verifierSetup : null}
     {workTerminal && !terminal && !blocked ? <p className="ct-objective__mismatch" role="status">Work is {workStatus}, while this Objective still reports {objective.state}. These are separate persisted states; inspect Work and recovery before proceeding.</p> : null}
     {needsWorkRecovery ? <p className="ct-objective__mismatch" role="status">Recover this Work through its recorded retry control before continuing the Objective.</p> : null}
@@ -73,14 +73,15 @@ function useVerifierSetup(stepId: string | undefined) {
   async function review(create: boolean) {
     setPhase(create ? "saving" : "reading")
     try {
-      const { data } = await centropyGet<{ data: { configurationState: string; page: { totalCount: number } } }>("workforce/profiles")
-      if (data.configurationState !== "unconfigured" || data.page.totalCount !== 0) {
+      const { data, verifierReady } = await centropyGet<{ verifierReady?:boolean; data: { configurationState: string; page: { totalCount: number } } }>("workforce/profiles")
+      if (verifierReady) { setPhase("ready"); return }
+      if (verifierReady === undefined && (data.configurationState !== "unconfigured" || data.page.totalCount !== 0)) {
         setPhase("configured")
         return
       }
       if (!create) { setPhase("review"); return }
       const result = await centropyPost<{ profile: { status: string }; revision: { status: string; capabilityGrants: { kind: string; capability: string }[] } }>("workforce/profiles", {
-        key: "objective-verifier", name: "Objective verifier",
+        key: data.page.totalCount ? "objective-verifier-" + stepId : "objective-verifier", name: "Objective verifier",
         capabilityGrants: [{ kind: "check", capability: "check:objective_success" }],
       })
       const grants = result.revision.capabilityGrants

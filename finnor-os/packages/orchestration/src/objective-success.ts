@@ -16,6 +16,7 @@ import type {
   CanonicalOperationalQueryRequest,
 } from "@finnor/shared-types";
 import {
+  DOCUMENT_SOURCE_REVISION_EVENT,
   MAX_HIGH_EGRESS_ROWS,
   PE_PREREQUISITE_SOURCE,
   currentWorkInputMatch,
@@ -177,6 +178,36 @@ export function defaultObjectiveSuccessCondition(objective: string): ObjectiveSu
     accepted,
   });
   return { version: 1, statement: objective.trim(), mode: "all", source: "objective_first_policy", criteria };
+}
+
+/** Called only after validating a PE business root. A routed comparison
+ * requests analysis. It cannot create a mandate or authorize an effect. */
+export function resolveCommercialIntake(objective: string, condition: ObjectiveSuccessCondition, supplied: boolean): ObjectiveSuccessCondition {
+  if (condition.documentDecisionKind) return condition;
+  const text = objective.toLowerCase().replace(/\s+/g, " ").trim();
+  if (!/^(?:please )?(?:decide|assess|evaluate|determine|review|compare|recommend|should we|tell me whether)\b/.test(text)
+    || /\b(?:not|never|without|don['’]t|ignore|instead|example|sample|translate|rewrite|summari[sz]e|draft|hypothetical)\b|["“”]/.test(text)) return condition;
+  const sourcing = /\b(?:sourcing|indication of interest|ioi)\b/.test(text);
+  const rebate = /\b(?:rebate|rebates)\b/.test(text);
+  if (sourcing === rebate) return condition;
+  if (sourcing && !/\b(?:indication|ioi|bid)\b/.test(text)) return condition;
+  if (rebate && !/\b(?:supplier|vendor|service|portfolio)\b/.test(text)) return condition;
+  const revision = condition.criteria.some(c => c.kind === "matched_wait" && c.eventType === DOCUMENT_SOURCE_REVISION_EVENT);
+  if (supplied ? !revision : !/\b(?:revised|revisions?|amended|updated|change[ds]?|new terms)\b/.test(text)) return condition;
+  const documentDecisionKind = sourcing ? "sourcing" : "portfolio_rebate";
+  if (supplied) return { ...condition, documentDecisionKind };
+  const postedCredit = rebate && /\b(?:verify|confirm|check|track)\b.{0,60}\b(?:posted|credited|credit)\b/.test(text);
+  // Replace only the generated catch-all with the installed credit verifier.
+  // Explicit criteria, independent prerequisites and the no-open-work gate survive.
+  const criteria: ObjectiveSuccessCriterion[] = condition.criteria
+    .filter(c => !postedCredit || c.kind !== "manual_verification" || c.reason !== WORLD_OUTCOME_VERIFICATION)
+    .map(c => {
+      if (postedCredit && c.kind === "decision_evidence") return { ...c, accepted: ["business_effect"] };
+      if (postedCredit && c.kind === "all_objective_effects_verified") return { ...c, minimumCount: Math.max(1, c.minimumCount) };
+      return c;
+    });
+  if (!revision) criteria.push({ kind: "matched_wait", minimumCount: 1, eventType: DOCUMENT_SOURCE_REVISION_EVENT });
+  return { ...condition, documentDecisionKind, criteria };
 }
 
 const WORLD_OUTCOME_VERIFICATION = "The PE business outcome requires an accepted outcome-specific verification contract; inspecting its records cannot establish success.";

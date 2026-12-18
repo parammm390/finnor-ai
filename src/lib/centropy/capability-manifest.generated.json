@@ -14909,6 +14909,40 @@
       "source": "finnor-os/apps/api/app/api/documents/[id]/artifact/[...action]/route.ts"
     },
     {
+      "capabilityId": "http.post.documents.$id.artifact.upload",
+      "family": "artifact",
+      "owner": "@finnor/artifacts",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "documents/:id/artifact/upload",
+      "routeDepth": 4,
+      "classification": "MUTATION",
+      "kind": "mutation",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [
+        "path_reference"
+      ],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [
+        "CANVAS"
+      ],
+      "invalidationTags": [
+        "artifact",
+        "source",
+        "company-brain"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/documents/[id]/artifact/[...action]/route.ts"
+    },
+    {
       "capabilityId": "http.post.economic-outcomes.append",
       "family": "economic-outcomes",
       "owner": "@finnor/api",

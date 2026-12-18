@@ -155,14 +155,15 @@ async function centropyRequest<T>(method: CentropyMethod, path: string, body?: u
       status = 401
       throw new CentropyApiError(auth ? "Sign in required" : "Test key or sign in required", 401, false)
     }
+    const binary = method === "POST" && /^documents\/[0-9a-f-]{36}\/artifact\/upload$/i.test(path) && body instanceof ArrayBuffer
     const res = await fetch(`/api/centropy/${path}${qs}`, {
       method,
       cache: "no-store",
       headers: {
         ...(auth ?? {}),
-        ...(method !== "GET" ? { "content-type": "application/json" } : {}),
+        ...(method !== "GET" ? { "content-type": binary ? "application/octet-stream" : "application/json" } : {}),
       },
-      ...(method !== "GET" ? { body: JSON.stringify(body ?? {}) } : {}),
+      ...(method !== "GET" ? { body: binary ? body : JSON.stringify(body ?? {}) } : {}),
       signal: controller.signal,
     })
     status = res.status
@@ -253,6 +254,24 @@ export async function centropyDelete<T>(path: string, body?: unknown): Promise<T
 }
 
 /** Download immutable bytes through the same authenticated, tenant-scoped proxy. */
+export async function uploadWorkFile(scope: {workId:string; inputId:string; documentId:string; expectedHead:string},
+  file: File, current: () => boolean) {
+  if (!getCurrentAccessToken() || !current()) throw Error("An active signed Work is required.")
+  if (file.size < 1 || file.size > 10_485_760) throw Error("Choose a nonempty Office file up to 10 MiB.")
+  const session = captureResponseScope(() => { if (!current()) throw Error("The selected Work changed.") })
+  const bytes = await file.arrayBuffer()
+  const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), b => b.toString(16).padStart(2, "0")).join("")
+  session.assertCurrent()
+  const {workId,inputId,documentId,expectedHead} = scope
+  const result = await centropyRequest<{documentId:string; workId:string; inputId:string; version:{id:string;byte_sha256:string}}>(
+    "POST", "documents/" + documentId + "/artifact/upload", bytes, {workId,inputId,expectedHead,sha256})
+  session.assertCurrent()
+  if (result?.documentId !== documentId || result.workId !== workId || result.inputId !== inputId ||
+      result.version?.byte_sha256 !== sha256 || !/^[a-f0-9-]{36}$/i.test(result.version.id) || result.version.id === expectedHead)
+    throw Error("Could not verify the new version. Refresh the Work before retrying.")
+  return result.version.id
+}
+
 export async function centropyDownload(path: string, fileName: string, params: Record<string, string>, scope?: {
   isCurrent: () => boolean
   expectedSha256?: string

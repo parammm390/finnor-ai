@@ -3,7 +3,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react"
 import { ArrowLeft, Download, FileText, GitCompareArrows, RefreshCw } from "lucide-react"
 import { z } from "zod"
-import { centropyDownload, centropyGet } from "@/components/centropy/lib/api"
+import { centropyDownload, centropyGet, uploadWorkFile } from "@/components/centropy/lib/api"
 import type { IcWorkspace } from "@/components/centropy/product/contracts"
 import { ArtifactGovernanceDesk } from "./ArtifactGovernanceDesk"
 import { ArtifactInspection, artifactPositionKey } from "./ArtifactInspection"
@@ -49,20 +49,20 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3
 function field(value: unknown, key: string): string | null { const data = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null; const raw = data?.[key] ?? data?.[key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)]; return typeof raw === "string" && raw.trim() ? raw : null }
 const label = (value: string) => value.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replaceAll("_", " ").toLowerCase()
 
-type ArtifactCanvasProps = { documentId: string; initialVersionId: string; pinnedVersionId?: string; readOnly?: boolean; pinnedProjection?: Record<string, unknown>; ic?: IcWorkspace | null; icReady?: boolean; isWorkDeck?: boolean; onIcRefresh?: () => void; onSelectIcCase?: (id: string) => void; onClose: () => void; onVersionChange?: (versionId: string) => void }
+type ArtifactCanvasProps = { uploadScope?: {workId:string;inputId:string}; documentId: string; initialVersionId: string; pinnedVersionId?: string; readOnly?: boolean; pinnedProjection?: Record<string, unknown>; ic?: IcWorkspace | null; icReady?: boolean; isWorkDeck?: boolean; onIcRefresh?: () => void; onSelectIcCase?: (id: string) => void; onClose: () => void; onVersionChange?: (versionId: string) => void }
 
 export function ArtifactCanvas(props: ArtifactCanvasProps) {
   const [selection, setSelection] = useState({ documentId: props.documentId, initialVersionId: props.initialVersionId, versionId: props.initialVersionId })
   const versionId = selection.documentId === props.documentId && selection.initialVersionId === props.initialVersionId ? selection.versionId : props.initialVersionId
   const { session } = useCentropyAuth()
-  const scope = usePrivateRequestScope(`artifact:${props.documentId}:${versionId}`)
+  const scope = usePrivateRequestScope(`artifact:${props.documentId}:${versionId}:${props.uploadScope?.workId ?? ""}:${props.uploadScope?.inputId ?? ""}`)
   return <ArtifactVersion key={scope.key} {...props} versionId={versionId} principalId={session?.user.id ?? ""} scope={scope} onSelectVersion={(nextVersionId) => {
     setSelection({ documentId: props.documentId, initialVersionId: props.initialVersionId, versionId: nextVersionId })
     props.onVersionChange?.(nextVersionId)
   }} />
 }
 
-function ArtifactVersion({ documentId, pinnedVersionId, pinnedProjection, readOnly = false, ic, icReady, isWorkDeck, onIcRefresh, onSelectIcCase, onClose, versionId, principalId, scope, onSelectVersion }: ArtifactCanvasProps & {
+function ArtifactVersion({ uploadScope, documentId, pinnedVersionId, pinnedProjection, readOnly = false, ic, icReady, isWorkDeck, onIcRefresh, onSelectIcCase, onClose, versionId, principalId, scope, onSelectVersion }: ArtifactCanvasProps & {
   versionId: string; principalId: string; scope: ReturnType<typeof usePrivateRequestScope>; onSelectVersion: (versionId: string) => void
 }) {
   const [state, setState] = useState<ArtifactState>({ meta: null, error: null, loading: true })
@@ -76,6 +76,19 @@ function ArtifactVersion({ documentId, pinnedVersionId, pinnedProjection, readOn
   const diffRequest = useRef(0)
   const { key: scopeKey, allowed: scopeAllowed, isCurrent: scopeIsCurrent } = scope
   const isCurrent = () => scopeIsCurrent(scopeKey)
+
+  const [uploading, setUploading] = useState(false)
+  async function upload(file: File) {
+    if (uploading || !isCurrent() || !uploadScope || readOnly || pinnedVersionId || !state.meta) return
+    setUploading(true)
+    setDownloadError(null)
+    try {
+      const next = await uploadWorkFile({...uploadScope,documentId,expectedHead:versionId},file,isCurrent)
+      if (isCurrent()) onSelectVersion(next)
+    } catch (error) {
+      if (isCurrent()) setDownloadError(userMessage(error,"Refresh this Work and verify the current document version before retrying."))
+    } finally { if (isCurrent()) setUploading(false) }
+  }
 
   async function download() {
     if (!isCurrent() || !state.meta || downloading) return
@@ -138,6 +151,14 @@ function ArtifactVersion({ documentId, pinnedVersionId, pinnedProjection, readOn
       <DocumentCapabilityDesk documentId={documentId} versionId={versionId} />
     </ArtifactDisclosure>}
     <header><button type="button" onClick={onClose}><ArrowLeft size={16} /> Back to Investigation Canvas</button><span>ARTIFACT / EXACT VERSION</span><button type="button" disabled={downloading || !selectedVersionReady} onClick={() => void download()}><Download size={16} /> {downloading ? "Downloading…" : "Download exact version"}</button><button type="button" onClick={() => scope.invalidate()} aria-label="Refresh artifact"><RefreshCw size={16} /></button></header>
+    {uploadScope && selectedVersionReady && !readOnly && !pinnedVersionId && meta && ["xlsx","pptx","docx"].includes(meta.semantic.kind) &&
+      <label>{uploading ? "Verifying file…" : "Upload the next version for this Work"}
+        <input type="file" accept={"." + meta.semantic.kind} disabled={uploading} onChange={event => {
+          const file = event.target.files?.[0]
+          event.target.value = ""
+          if (file) void upload(file)
+        }} />
+      </label>}
     {downloadError ? <p role="alert" className="ct-artifact__error-text">{downloadError}</p> : null}
     {state.loading ? <p role="status">Reading the persisted artifact and semantic content…</p> : null}
     {!state.loading && meta && !selectedVersionReady ? <p role="status">Loading the selected exact version…</p> : null}

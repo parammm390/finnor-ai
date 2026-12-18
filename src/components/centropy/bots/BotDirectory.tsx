@@ -124,6 +124,7 @@ export function BotDirectory({
               </div>
               <BotAvatar profile={selected} appearance={look} mode="stage" paused={appearance.paused} />
             </div>
+            <p>Messages can start individual tasks. To run this Bot’s mission, select a deal and use the mission controls below.</p>
             <div className="ct-bot-profile__draft">{composer}</div>
           </div>
           {hasDeal ? mission : <button type="button" className="ct-bot-profile__deal ct-workspace-action" onClick={onChooseDeal}><Globe2 size={16} aria-hidden /> Choose a deal for a mission <ArrowRight size={14} aria-hidden /></button>}

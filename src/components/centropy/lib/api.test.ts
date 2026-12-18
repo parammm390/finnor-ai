@@ -9,11 +9,32 @@ vi.mock("./centropy-auth", () => ({
   rejectCurrentWorkspaceAccess: rejectAccess,
 }))
 
-import { centropyPost, centropyPostRead } from "./api"
+import { centropyPost, centropyPostRead, uploadWorkFile } from "./api"
 import { onBusinessInvalidation, publishBusinessInvalidation } from "./business-invalidation"
 import { getPrivateReadGeneration } from "./private-read-generation"
 
 afterEach(() => { vi.unstubAllGlobals(); rejectAccess.mockClear() })
+
+it("binds Office bytes to the selected input, head, digest and returned version", async () => {
+  const id = crypto.randomUUID(), next = crypto.randomUUID()
+  const scope = {workId:crypto.randomUUID(),inputId:crypto.randomUUID(),documentId:id,expectedHead:crypto.randomUUID()}
+  const bytes = Uint8Array.of(0,128,255,80,75)
+  const file = new File([bytes], "test.xlsx")
+  const send = vi.fn<typeof fetch>().mockImplementation(async (url, opts) => {
+    const u = new URL(String(url), "https://test.invalid")
+    expect(u.pathname).toBe("/api/centropy/documents/"+id+"/artifact/upload")
+    expect(u.searchParams.get("expectedHead")).toBe(scope.expectedHead)
+    expect(new Uint8Array(opts!.body as ArrayBuffer)).toEqual(bytes)
+    expect(new Headers(opts?.headers).get("content-type")).toBe("application/octet-stream")
+    return Response.json({...scope,version:{id:next,byte_sha256:u.searchParams.get("sha256")}}, {status:201})
+  })
+  vi.stubGlobal("fetch",send)
+  expect(await uploadWorkFile(scope,file,()=>true)).toBe(next)
+  await expect(uploadWorkFile(scope,file,()=>false)).rejects.toThrow()
+  expect(send).toHaveBeenCalledTimes(1)
+  send.mockResolvedValueOnce(Response.json({...scope,version:{id:next,byte_sha256:"mismatch"}}))
+  await expect(uploadWorkFile(scope,file,()=>true)).rejects.toThrow(/verify/)
+})
 
 it.each([true, false, undefined])("publishes Work invalidation unless actions confirms conversationOnly=%s", async conversationOnly => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ conversationOnly }, { status: 201 })))

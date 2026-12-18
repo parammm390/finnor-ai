@@ -964,7 +964,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   const disposableSourcingIntegration = randomUUID();
   it.each([
     "sourcing-commercial-ineligible", "sourcing-commercial-custody",
-    "sourcing", "sourcing-commercial", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-crash-absent", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint", "sourcing-replaced-by-rebate", "sourcing-mixed-loses-tab",
+    "sourcing-commercial-message", "rebate-execute-message", "rebate-wrong-credit-message", "sourcing-commercial-infer", "rebate-execute-infer", "sourcing", "sourcing-commercial", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-crash-absent", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint", "sourcing-replaced-by-rebate", "sourcing-mixed-loses-tab",
     "pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-adds-rebate-tab", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown",
     "xlsx-crash-before-marker", "xlsx-expired-capacity-at-marker",
     "rebate-execute", "rebate-completion-interrupted", "rebate-business-evidence", "rebate-readback-before-wait", "rebate-opens-window", "rebate-removes-sourcing-tab", "rebate-zero-actions", "rebate-amend", "rebate-crash-present", "rebate-crash-unknown", "rebate-wrong-credit", "rebate-other-entity",
@@ -972,7 +972,10 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     "rebate-v5-recusal", "rebate-v5-recusal-before-reservation", "rebate-v5-recusal-unknown-outcome",
     ...(process.env.FINNOR_STANDING_SETTLEMENT_ARM ? offeredCases.cases.map(row => `rebate-standing-${row.id}`) : []),
     "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named",
-  ])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
+  ])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (scenario) => {
+    const inferKind = scenario.endsWith("-infer");
+    const ordinaryMessage = scenario.endsWith("-message");
+    const format = scenario.replace(/-(?:infer|message)$/, "");
     const correlated = format.startsWith("rebate-v5-") ? correlatedCases[format.slice("rebate-v5-".length)] : undefined;
     const afterAcceptance100 = correlated?.id === "post-acceptance-kill-100";
     const afterAcceptance = correlated?.id === "post-acceptance-kill" || afterAcceptance100;
@@ -1330,7 +1333,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     };
     await configureAgentProfile(tenantId, createDefaultPluginRegistry(), {
       key: recusalFixture ? `recusal-${recusalBeforeReservation ? "fresh" : recusalUnknownOutcome ? "unknown" : "replay"}-${runId}`
-        : standingCase ? `settlement-${offeredCases.cases.indexOf(standingCase)}-${runId}` : `source-wait-${format}-${runId}`,
+        : standingCase ? `settlement-${offeredCases.cases.indexOf(standingCase)}-${runId}` : `source-wait-${scenario}-${runId}`,
       name: "Source wait worker", actor: ctx.auth,
       capabilityGrants: [{ kind: "wait", capability: "wait:event" }, { kind: "check", capability: "check:objective_success" }],
       autonomyLimits: { maxActions: 1, maxQueries: 1, maxReplans: 2, maxPlannerCalls: 3, maxWallClockMs: 60_000 },
@@ -1345,14 +1348,14 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const delegationSession = await browserHttpFixture(admin, tenantId, fullHandoff ? actorId : employeeId, fullHandoff ? employeeId : actorId);
     let admitted: Awaited<ReturnType<typeof delegationSession.request>>;
     try {
-      admitted = await delegationSession.request("objectives", {
+      const submission = {
         objective: isAcquisition ? "Decide whether to accelerate acquisition closing under the amended agreement and funding authority."
           : format === "diligence-named" ? `Compare the reported earnings for ${incidentalDealName} under the same reporting definition.`
           : diligence ? "Compare the reported earnings for this investment under the same reporting definition."
           : isSourcing ? "Decide whether to submit an indication for this sourcing opportunity when its terms change."
           : rebate ? "Decide whether to exercise the revised vendor service rebate against our incumbent terms for this portfolio company, and verify the posted credit."
           : "Decide whether to proceed with the scheduled rollout under the operating terms for this investment.",
-        channel: "text", idempotencyKey: `source-wake:${format}:${runId}`,
+        channel: "text", idempotencyKey: `source-wake:${scenario}:${runId}`,
         ...(format === "diligence-named" ? {} : {
           activeContext: context(acquisition || diligence || joined ? { entityType: "pe_deal", entityId: acquisition?.dealId ?? reviewedDealId } : fund),
         }),
@@ -1361,7 +1364,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           version: 1, source: "explicit", mode: "all", statement: rebate
             ? "A terms revision is necessary but not sufficient to verify that the vendor posted the credit."
             : "A terms revision is necessary but not sufficient to verify the rollout decision.",
-          ...(documentDecisionKind ? { documentDecisionKind } : {}),
+          ...(documentDecisionKind && !inferKind ? { documentDecisionKind } : {}),
           criteria: [
             { kind: "matched_wait", minimumCount: 1, eventType: DOCUMENT_SOURCE_REVISION_EVENT },
             ...(format === "rebate-business-evidence"
@@ -1373,13 +1376,17 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
               : [{ kind: "manual_verification" as const, reason: "An independently verified rollout decision is required; source arrival alone is not a business result." }]),
           ],
         } satisfies ObjectiveSuccessCondition,
-      });
+      };
+      admitted = ordinaryMessage ? await delegationSession.request("actions", {
+        instruction: submission.objective, channel: "text", activeContext: submission.activeContext, idempotencyKey: submission.idempotencyKey,
+      }) : await delegationSession.request("objectives", submission);
 
     } finally {
       await delegationSession.close();
     }
     expect(admitted.status, JSON.stringify(admitted.body)).toBe(202);
-    const { workId, objectiveLoopId } = admitted.body.objective;
+    const workId = ordinaryMessage ? admitted.body.workId : admitted.body.objective.workId;
+    const { objectiveLoopId } = admitted.body.objective;
     if (joined) {
       // Admission can succeed even when the assistant turn was lost. Read it
       // back from the original thread under the original owner and input.
@@ -1967,7 +1974,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             expect((await signed.readResponse(path, query, "other")).status).toBe(404);
             const { exerciseCommercialFinancing } = await import("../helpers/commercial-financing");
             await record(partialCustody ? "signed-commercial-partial-custody" : "signed-commercial-financing",
-              await exerciseCommercialFinancing(admin, signed, projection, foreignTenantId, foreignActorId, partialCustody));
+              await exerciseCommercialFinancing(admin, signed, projection, foreignTenantId, foreignActorId, partialCustody, fund));
             expect({ submitted, readbacks }).toEqual({ submitted: 0, readbacks: 0 });
             await record("signed-commercial-conditional-only", { workId, objectiveLoopId, employeeId,
               versionId: projection.versionId, decisionDigest: projection.decisionDigest,
@@ -1999,7 +2006,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           return;
         }
         expect(effects).toHaveLength(1);
-        expect(await budget()).toEqual({ max_actions: 1, action_count: 1, reservations: 1, reserved_action: effect.domain_action_id });
+        expect(await budget()).toEqual({ max_actions: ordinaryMessage ? 5 : 1, action_count: 1, reservations: 1, reserved_action: effect.domain_action_id });
         expect(effect.effect.delta.values).toMatchObject({
           decisionDigest: decision.digest, planRevisionId: current.plans[1].id, versionId: revision.version.id,
           opportunityId: "synthetic-target-a", indicatedValueMinor: "4800000", exclusivity: "evidence_hold",
@@ -2075,7 +2082,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
               JOIN finnor_os.workflow_runs w ON w.tenant_id=s.tenant_id AND w.id=s.workflow_run_id
               WHERE e.tenant_id=$1 AND e.id=$2`, [tenantId, effect.id])).rows[0];
             const reconciled = await settled();
-            const ledger = { max_actions: 1, action_count: 1, reservations: 1, reserved_action: effect.domain_action_id };
+            const ledger = { max_actions: ordinaryMessage ? 5 : 1, action_count: 1, reservations: 1, reserved_action: effect.domain_action_id };
             if (lostRequestFixture) {
               expect(awards.has(effect.id)).toBe(false);
               expect(reconciled).toMatchObject({ effect_status: "reconciliation_required", action_status: "needs_human_review",
@@ -2158,7 +2165,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           expect(awards.get(effect.id)).toMatchObject(expectedReceipt);
           expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 1 });
           expect(await claimStep(tenantId, stepId)).toBeNull();
-          expect(await budget()).toEqual({ max_actions: 1, action_count: 1, reservations: 1, reserved_action: effect.domain_action_id });
+          expect(await budget()).toEqual({ max_actions: ordinaryMessage ? 5 : 1, action_count: 1, reservations: 1, reserved_action: effect.domain_action_id });
           await record("sourcing-provider-independent-readback", { format, workId, effectId: effect.id, observed,
             receipt: awards.get(effect.id), budget: await budget(), submitted, readbacks });
           return;
@@ -2269,7 +2276,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             return;
           }
           expect(effects).toHaveLength(1);
-          expect(await budget()).toEqual({ max_actions: 1, action_count: 1, reservations: 1, reserved_action: effect.domain_action_id });
+          expect(await budget()).toEqual({ max_actions: ordinaryMessage ? 5 : 1, action_count: 1, reservations: 1, reserved_action: effect.domain_action_id });
           expect(effect.effect.delta.values).toMatchObject({
             decisionDigest: decision.digest, planRevisionId: current.plans[1].id, versionId: revision.version.id,
             ...(rebate ? { rebateScope } : {}),
@@ -2581,7 +2588,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
               expect(observation.iteration_outcome).not.toBe("awaiting_approval");
               expect((await state(workId)).loop).toMatchObject({ id: objectiveLoopId });
               expect((await state(workId)).loop.state).not.toBe("awaiting_approval");
-              expect(await budget()).toEqual({ max_actions: 1, action_count: 1, reservations: 1, reserved_action: effect.domain_action_id });
+              expect(await budget()).toEqual({ max_actions: ordinaryMessage ? 5 : 1, action_count: 1, reservations: 1, reserved_action: effect.domain_action_id });
               return { objectiveLoopId, action, observation };
             };
             if (crashFixture) {
@@ -2841,7 +2848,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 1 });
             expect((await admin.query("SELECT status FROM finnor_os.workflow_steps WHERE tenant_id=$1 AND id=$2", [tenantId, stepId]))
               .rows[0]).toMatchObject({ status: "completed" });
-            expect(await budget()).toEqual({ max_actions: 1, action_count: 1, reservations: 1, reserved_action: effect.domain_action_id });
+            expect(await budget()).toEqual({ max_actions: ordinaryMessage ? 5 : 1, action_count: 1, reservations: 1, reserved_action: effect.domain_action_id });
             if (format === "rebate-completion-interrupted") {
               const pending = () => admin.query(`SELECT payload FROM finnor_os.jobs
                 WHERE tenant_id=$1 AND payload->>'workId'=$2 AND type='run_workforce_assignment' AND status='queued'
@@ -3125,6 +3132,51 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect(current.queries).toHaveLength(1);
     expect(current.queries[0].request).toEqual({ intent: "pe_world_state", root: fund });
   });
+
+  it("preflights missing completion checks and resumes the original closing summary without an action grant", async () => {
+    const disabled = await admin.query("UPDATE finnor_os.agent_profiles SET status='disabled' WHERE tenant_id=$1 AND status='enabled' RETURNING id",[tenantId]);
+    const key = "check-only-" + randomUUID();
+    const before = process.env.DATABASE_URL!;
+    try {
+      const body = {objective:"Summarize closing readiness for this deal.", channel:"text",idempotencyKey:randomUUID(),
+        activeContext:context({entityType:"pe_deal",entityId:incidentalDealId},"businessRoot")};
+      const admission = await http.request("objectives",body);
+      expect(admission.status,JSON.stringify(admission.body)).toBe(202);
+      const {workId,objectiveLoopId} = admission.body.objective;
+      expect(admission.body.objective).toMatchObject({state:"blocked",readinessGap:expect.stringContaining("check:objective_success")});
+      const blocked = await state(workId);
+      expect(blocked.plans).toEqual([]);
+      expect(blocked.queries).toEqual([]);
+      expect(blocked.work.status).toBe("blocked");
+      expect((await admin.query("SELECT id FROM finnor_os.jobs WHERE tenant_id=$1 AND payload->>'objectiveLoopId'=$2",[tenantId,objectiveLoopId])).rows).toEqual([]);
+      const control = "works/"+workId+"/objective";
+      await http.request(control,{command:"continue"});
+      expect((await state(workId)).loop.state).toBe("blocked");
+      const created = await http.request("workforce/profiles",{key,name:"Check only",capabilityGrants:[{kind:"check",capability:"check:objective_success"}]});
+      expect(created.status,JSON.stringify(created.body)).toBe(201);
+      expect(created.body.revision.capabilityGrants).toEqual([{kind:"check",capability:"check:objective_success"}]);
+      const resume = await http.request(control,{command:"continue"});
+      expect(resume.status, JSON.stringify(resume.body)).toBe(202);
+      await admin.query("ALTER ROLE finnor_worker LOGIN PASSWORD 'finnor_worker'");
+      const url = new URL(SOURCE_DATABASE_URL!);
+      url.username = url.password = "finnor_worker";
+      await closePool(); process.env.DATABASE_URL=url.toString();
+      const worker = createWorker();
+      for(let n=0;n<16 && (await state(workId)).loop.state!=="completed";n++){
+        await admin.query("UPDATE finnor_os.jobs SET priority=10000 WHERE tenant_id=$1 AND payload->>'workId'=$2 AND status='queued'",[tenantId,workId]);
+        if (!await worker.tick()) break;
+      }
+      const after = await state(workId);
+      expect(after.loop,JSON.stringify(after.loop)).toMatchObject({id:objectiveLoopId,state:"completed",deadline_at:blocked.loop.deadline_at});
+      expect(after.queries).toContainEqual(expect.objectContaining({intent:"closing_readiness"}));
+      expect(after.input.id).toBe(blocked.input.id);
+      expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2",[tenantId,workId])).rows).toEqual([]);
+    } finally {
+      await closePool(); process.env.DATABASE_URL=before;
+      await admin.query("UPDATE finnor_os.agent_profiles SET status='disabled' WHERE tenant_id=$1 AND key=$2",[tenantId,key]);
+      await admin.query("UPDATE finnor_os.agent_profiles SET status='enabled' WHERE tenant_id=$1 AND id=ANY($2::uuid[])",[tenantId,disabled.rows.map(row => row.id)]);
+    }
+  },60000);
 
   it("refuses an unrelated focused Deal before Centropy's fast-read lane executes it", async () => {
     // A same-tenant focus is not proof of membership in the accepted fund. The

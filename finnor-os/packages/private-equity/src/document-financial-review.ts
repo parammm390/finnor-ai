@@ -190,16 +190,21 @@ function reviewForecast(cut: DocumentCut, selection: DocumentForecastSelection):
   return review;
 }
 
-async function reviewRegisteredFinancialTables(cut: DocumentCut, signal?: AbortSignal, reported?: ReportedAmount[]): Promise<ReviewedFinancialDocuments> {
+type ExtractionCache = Map<string, Awaited<ReturnType<typeof parseRegisteredFinancialDocument>>>;
+async function reviewRegisteredFinancialTables(cut: DocumentCut, signal?: AbortSignal, reported?: ReportedAmount[], cache?: ExtractionCache): Promise<ReviewedFinancialDocuments> {
   const groups = new Map<string, { key: ComparisonKey; assertions: SourceAssertion[] }>();
   let documentsReviewed = 0;
   for (const file of cut.files) {
     signal?.throwIfAborted();
     let extraction: Awaited<ReturnType<typeof parseRegisteredFinancialDocument>>;
     try {
-      extraction = await parseRegisteredFinancialDocument({
+      // currentDocumentCut verifies these bytes against the version digest on
+      // every pass. No result, custody, membership or entitlement is cached.
+      const key = JSON.stringify([cut.subject, file.id, file.versionId, file.sha256, file.format]);
+      extraction = cache?.get(key) ?? await parseRegisteredFinancialDocument({
         bytes: file.bytes, digest: file.sha256, version: file.versionId, documentId: file.id, subject: cut.subject, format: file.format,
       });
+      cache?.set(key, extraction);
     } catch {
       cut.gaps.add("Some documents do not have a readable registered financial table.");
       continue;
@@ -270,50 +275,60 @@ async function reviewRegisteredFinancialTables(cut: DocumentCut, signal?: AbortS
 // This internal handoff is read-only and must not become a grant or a vote.
 export async function readWorkFinancialEvidence(ctx: PeMutationContext, workId: string, query: FinancialQuestion,
   owners?: CoverageReaders, signal?: AbortSignal) {
-  ctx = { ...ctx, auth: { ...ctx.auth, deliverySession: ctx.auth.deliverySession && { ...ctx.auth.deliverySession } } };
-  const tenantId = ctx.auth.tenantId, principalId = principal(ctx);
-  const question = { metric: query.metric.trim(), deadline: query.deadline, basis: FinancialSemanticsSchema.parse(query.basis) };
-  const alive = () => {
-    signal?.throwIfAborted();
-    if (!Number.isSafeInteger(question.deadline) || Date.now() >= question.deadline) throw new Error("EVIDENCE_DEADLINE");
-  };
-  const load = async (includeBytes: boolean) => {
+  return (await createFinancialEvidenceBatch(ctx, workId, signal)([query], owners))[0]!;
+}
+
+/** This closure belongs to one read request. Each invocation samples a new
+ * authorized population before and after all questions. Only byte extraction
+ * survives between the two passes of the same review. */
+export function createFinancialEvidenceBatch(context: PeMutationContext, workId: string, signal?: AbortSignal) {
+  const ctx = { ...context, auth: { ...context.auth, deliverySession: context.auth.deliverySession && { ...context.auth.deliverySession } } };
+  const cache: ExtractionCache = new Map();
+  return async (queries: readonly FinancialQuestion[], owners?: CoverageReaders) => {
+    const tenantId = ctx.auth.tenantId, principalId = principal(ctx);
+    const deadline = queries[0]?.deadline;
+    if (!deadline || queries.length > 64 || queries.some(q => q.deadline !== deadline)) throw unavailable();
+    const questions = queries.map(q => ({ metric: q.metric.trim(), deadline, basis: FinancialSemanticsSchema.parse(q.basis) }));
+    const alive = () => {
+      signal?.throwIfAborted();
+      if (!Number.isSafeInteger(deadline) || Date.now() >= deadline) throw new Error("EVIDENCE_DEADLINE");
+    };
     alive();
-    const result = await loadReviewedCut(ctx, workId, includeBytes, question.deadline);
-    if (!question.metric || question.metric.length > 120 || question.basis.entityId !== result.cut.subject.entityId ||
-      question.basis.entityType !== result.cut.subject.entityType) throw unavailable();
-    return result;
+    const { receipt, cut, membership, validUntil, input } = await loadReviewedCut(ctx, workId, true, deadline);
+    if (questions.some(q => !q.metric || q.metric.length > 120 || q.basis.entityId !== cut.subject.entityId ||
+      q.basis.entityType !== cut.subject.entityType)) throw unavailable();
+    const rows: ReportedAmount[] = [];
+    const review = await reviewRegisteredFinancialTables(cut, signal, rows, cache);
+    const digest = createHash("sha256").update(membership).update(JSON.stringify(review)).digest("hex");
+    const sources = cut.catalog.map(({id, versionId, sha256}) => ({ documentId: id, versionId, sha256 }));
+    alive();
+    const remaining = validUntil - Date.now();
+    if (remaining <= 0 || remaining > 2_147_483_647) throw new Error("EVIDENCE_DEADLINE");
+    const limit = AbortSignal.timeout(remaining);
+    const stop = signal ? AbortSignal.any([limit, signal]) : limit;
+    const lookup = Promise.all(questions.map(question => resolveFinancialQuestion({ tenantId, principalId, workId, rightsRevision: cut.rights.revision,
+      root: receipt.root, use: "diligence", question }, sources, rows, review.gaps, owners, Date.now, {
+      ranges: cut.ranges, validUntil,
+    })));
+    let cancel: () => void;
+    const timeout = new Promise<never>((_, reject) => {
+      cancel = () => reject(signal?.aborted ? signal.reason : new Error("EVIDENCE_DEADLINE"));
+      if (stop.aborted) cancel();
+      else stop.addEventListener("abort", cancel, { once: true });
+    });
+    const results = await Promise.race([lookup, timeout]).finally(() => stop.removeEventListener("abort", cancel));
+    // An amendment can add a source without modifying any matched record.
+    const latest = await loadReviewedCut(ctx, workId, false, deadline);
+    alive();
+    if (results.some(result => Date.now() >= result.expires) || input !== latest.input || membership !== latest.membership || latest.cut.rights.revision !== cut.rights.revision ||
+      latest.validUntil !== validUntil || latest.cut.rights.validUntil !== cut.rights.validUntil ||
+      JSON.stringify(receipt) !== JSON.stringify(latest.receipt)) throw unavailable();
+    return results.map(result => {
+      const reviewBinding = { dependencyDigest: result.dependencyDigest, reviewedDigest: receipt.digest, currentDigest: digest,
+        reviewState: digest === receipt.digest ? "as_reviewed" as const : "superseded" as const };
+      return { ...result, ...reviewBinding, reviewBindingDigest: semanticHash(reviewBinding) };
+    });
   };
-  const { receipt, cut, membership, validUntil } = await load(true);
-  const rows: ReportedAmount[] = [];
-  const review = await reviewRegisteredFinancialTables(cut, signal, rows);
-  const digest = createHash("sha256").update(membership).update(JSON.stringify(review)).digest("hex");
-  const sources = cut.catalog.map(({id, versionId, sha256}) => ({ documentId: id, versionId, sha256 }));
-  alive();
-  const remaining = validUntil - Date.now();
-  if (remaining <= 0 || remaining > 2_147_483_647) throw new Error("EVIDENCE_DEADLINE");
-  const limit = AbortSignal.timeout(remaining);
-  const stop = signal ? AbortSignal.any([limit, signal]) : limit;
-  const lookup = resolveFinancialQuestion({ tenantId, principalId, workId, rightsRevision: cut.rights.revision,
-    root: receipt.root, use: "diligence", question }, sources, rows, review.gaps, owners, Date.now, {
-    ranges: cut.ranges, validUntil,
-  });
-  let cancel: () => void;
-  const timeout = new Promise<never>((_, reject) => {
-    cancel = () => reject(signal?.aborted ? signal.reason : new Error("EVIDENCE_DEADLINE"));
-    if (stop.aborted) cancel();
-    else stop.addEventListener("abort", cancel, { once: true });
-  });
-  const result = await Promise.race([lookup, timeout]).finally(() => stop.removeEventListener("abort", cancel));
-  // An amendment can add a source without modifying any matched record.
-  const latest = await load(false);
-  alive();
-  if (Date.now() >= result.expires || membership !== latest.membership || latest.cut.rights.revision !== cut.rights.revision ||
-    latest.validUntil !== validUntil || latest.cut.rights.validUntil !== cut.rights.validUntil ||
-    JSON.stringify(receipt) !== JSON.stringify(latest.receipt)) throw unavailable();
-  const reviewBinding = { dependencyDigest: result.dependencyDigest, reviewedDigest: receipt.digest, currentDigest: digest,
-    reviewState: digest === receipt.digest ? "as_reviewed" as const : "superseded" as const };
-  return { ...result, ...reviewBinding, reviewBindingDigest: semanticHash(reviewBinding) };
 }
 
 async function loadReviewedCut(ctx: PeMutationContext, workId: string, includeBytes: boolean, deadline: number, snapshot?: ReviewSnapshot) {

@@ -70,25 +70,34 @@ export class LLMComputerDecisionEngine implements ComputerDecisionEngine {
 
   async decide(context: ComputerDecisionContext): Promise<ComputerRunnerDecision> {
     this.provider ??= resolveProviderForPurpose("planning", "text");
+    const { targetPng, ...observed } = context.observation;
+    const route = this.provider.qualificationIdentity;
+    if (targetPng && !(route?.transport === "bedrock-converse" &&
+      process.env.AWS_BEDROCK_AUTH_MODE === "iam" && route.model === process.env.FINNOR_COMPUTER_VISION_MODEL)) {
+      return { kind: "block", summary: "Vision route unavailable", code: "vision_route_unavailable",
+        reason: "A target image requires an approved in-region vision model." };
+    }
     const raw = await this.provider.complete({
+      ...(targetPng ? {computerTargetPng:targetPng} : {}),
+      deadlineAt: context.deadlineAt,
       system: [
         "You are FINNOR's bounded computer micro-runner. Choose only HOW to complete the already-authorized business task.",
         "You cannot change tenant, actor, application, auth profile, task, target, limits, mode, or authorized effect. You cannot create a new objective, message unrelated parties, change policy, or spend outside the task.",
-        "Interaction priority is: structured DOM locator, deterministic Playwright action, screenshot/visual understanding, visual input only when no reliable structured locator exists, then block/manual fallback.",
+        "Interaction priority is: structured DOM locator, deterministic Playwright action, target image for inspection, then block/manual fallback. Never treat a cropped image as a viewport or use visual input.",
         "Never return hidden reasoning. summary is a short operational activity label only.",
         "READ_ONLY cannot produce kind=effect. WRITE must use kind=effect only at the one consequential boundary and reproduce authorizedEffect exactly. A click/navigation is not proof of success.",
-        "kind=complete requires a literal evidenceText copied from the current observed page that proves the requested result. For WRITE, complete only after effectStatus=succeeded and the post-state visibly matches.",
+        "For a delivery date, result must contain only order and eta copied literally from one visible row. Other reads return only answer from a labelled field. kind=complete requires a literal evidenceText copied from the current observed page that proves the requested result. For WRITE, complete only after effectStatus=succeeded and the post-state visibly matches.",
         "MFA, CAPTCHA, unexpected verification, ambiguous destructive choices, missing controls, or uncertainty must return kind=block. Never bypass security controls.",
         "Approved login-page credentials are injected and submitted automatically by the trusted browser provider. Never type, request, infer, or expose credentials. If an approved login form is visible without MFA/CAPTCHA, use a short wait so provider injection can complete before deciding it is blocked.",
         "A sign-in link or button is navigation to the approved login page, not a login form: click it with a structured locator. Use wait for credential injection only after username/password controls are actually visible.",
         "Return one JSON decision matching one of: act{summary,primitive}; effect{summary,effect,primitive}; complete{summary,result,evidenceText}; block{summary,reason,code}.",
-        "Allowed primitive kinds are navigate, click, type, press, wait, screenshot, visual_click, visual_type, download. execute_js, cookies, browser storage, and credential primitives do not exist.",
+        "Allowed primitive kinds are navigate, click, type, press, wait, screenshot, download. execute_js, cookies, browser storage, and credential primitives do not exist.",
       ].join("\n"),
       user: JSON.stringify({
         task: context.task,
         stepNumber: context.stepNumber,
         effectStatus: context.effectStatus,
-        observation: context.observation,
+        observation: observed,
       }),
       json: true,
       purpose: "planning",
@@ -115,11 +124,10 @@ export class LLMComputerDecisionEngine implements ComputerDecisionEngine {
           const observedSelector = requestedSelector?.match(/^#?(e\d+)$/i)
             ? context.observation.elements.find((element) => element.id === requestedSelector.replace(/^#/, ""))
             : undefined;
-          const fallbackElement = context.observation.elements.find((element) => !element.disabled && (element.name || element.text));
           const selector = observedSelector?.name ?? observedSelector?.text
             ?? (requestedSelector?.match(/^#?e\d+$/i) ? undefined : requestedSelector)
-            ?? fallbackElement?.name ?? fallbackElement?.text ?? undefined;
-          const primitive = (primitiveKind === "click" || primitiveKind === "visual_click") && selector
+            ?? undefined;
+          const primitive = primitiveKind === "click" && selector
             ? { kind: "click", locator: { kind: "text", text: selector } }
             : primitiveKind === "navigate" && typeof record.url === "string"
               ? { kind: "navigate", url: record.url }
@@ -134,7 +142,7 @@ export class LLMComputerDecisionEngine implements ComputerDecisionEngine {
     const completed = typeof flattened === "object" && flattened
       && (flattened as Record<string, unknown>).kind === "complete"
       && typeof (flattened as Record<string, unknown>).result === "string"
-      ? { ...(flattened as Record<string, unknown>), result: { answer: typeof (flattened as Record<string, unknown>).evidenceText === "string" ? (flattened as Record<string, unknown>).evidenceText : (flattened as Record<string, unknown>).result } }
+      ? { ...(flattened as Record<string, unknown>), result: { answer: (flattened as Record<string, unknown>).result } }
       : flattened;
     const parsed = decisionSchema.safeParse(directPrimitive.success
       ? { kind: "act", summary: `Performing bounded ${directPrimitive.data.kind} step`, primitive: directPrimitive.data }
@@ -154,13 +162,13 @@ export class LLMComputerDecisionEngine implements ComputerDecisionEngine {
         && !/expected delivery|estimated delivery|\beta\b/.test(observedLower);
       if (missingEta) {
         const targetControl = context.observation.elements.find((element) => !element.disabled
-          && `${element.name ?? ""} ${element.text ?? ""}`.toLowerCase().includes(context.task.target.identifier.toLowerCase()));
+          && [element.name, element.text].some(value => value?.trim() === context.task.target.identifier));
         if (targetControl?.name || targetControl?.text) {
           return { kind: "act", summary: "Open the requested record details", primitive: { kind: "click", locator: { kind: "text", text: targetControl.name ?? targetControl.text! } } };
         }
         return { kind: "block", summary: "Requested delivery fact was not visible", reason: "The observed application state did not contain the requested ETA or expected-delivery field", code: "requested_fact_not_observed" };
       }
-      return { ...decision, result: { answer: observed }, evidenceText: observed };
+      return decision;
     }
     if ((decision.kind === "act" || decision.kind === "effect") && (decision.primitive.kind === "visual_click" || decision.primitive.kind === "visual_type")) {
       const structuredAvailable = context.observation.elements.some((element) => !element.disabled && Boolean(element.name || element.text));

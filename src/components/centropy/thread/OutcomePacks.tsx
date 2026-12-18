@@ -6,7 +6,7 @@ import { z } from "zod"
 import { centropyGet, centropyPost } from "@/components/centropy/lib/api"
 import type { PeWorldRootRef } from "@/components/centropy/pe/contracts"
 import type { WorkAggregateView } from "@/components/centropy/product/contracts"
-import { buildGeneralDealMissionInput, buildReviewerReceiptPayload, formatInstallationStage, isInstallationStageAccepted, type DealMissionCheck } from "./outcome-pack-model"
+import { dealChecks, dealMissionGap, buildGeneralDealMissionInput, buildReviewerReceiptPayload, formatInstallationStage, isInstallationStageAccepted, type DealMissionCheck } from "./outcome-pack-model"
 import { userMessage } from "../lib/user-message"
 import { INSTALLATION_READINESS_STAGES, OUTCOME_PACK_IDS, type OutcomePackId } from "../../../../finnor-os/packages/shared-types/src/outcome-packs"
 
@@ -134,6 +134,7 @@ export function OutcomePacks({ root, run, onStart, preferredPack }: {
   const [reload, setReload] = useState(0)
   const [generalObjective, setGeneralObjective] = useState("")
   const [generalCheck, setGeneralCheck] = useState<DealMissionCheck>("closing_readiness")
+  const checkGap = dealMissionGap(generalObjective, generalCheck)
   const dealId = root?.entityType === "pe_deal" ? root.entityId : null
   const canStart = Boolean(onStart)
 
@@ -275,13 +276,14 @@ export function OutcomePacks({ root, run, onStart, preferredPack }: {
           <p>Recorded runs: {pack.readiness.metrics.verifiedRuns} verified of {pack.readiness.metrics.totalRuns} terminal; coverage {Math.round(pack.readiness.metrics.verificationCoverage * 100)}%.</p>
           {pack.readiness.gates.some((gate) => !gate.passed) ? <p className="ct-missions__caveat"><CircleAlert size={13} aria-hidden /> Autopilot gates unmet: {pack.readiness.gates.filter((gate) => !gate.passed).map((gate) => words(gate.code)).join(", ")}.</p> : null}
           {pack.definition.id === "general_operator_objective" ? <>
-            <p>This builder binds the general mission to the selected Deal. State the exact objective and choose the canonical condition that must pass.</p>
+            <p>Choose the Deal condition to verify. Payments, renewals and other outcomes need separate evidence.</p>
+            {checkGap && <p role="status">{checkGap} <button type="button" disabled={busy} onClick={() => setGeneralObjective(dealChecks[generalCheck].sample)}>{generalObjective.trim() ? "Replace objective with this check" : "Use this check"}</button></p>}
             <label>Objective <textarea value={generalObjective} maxLength={10_000} onChange={(event) => setGeneralObjective(event.target.value)} placeholder="State the bounded outcome for this Deal" /></label>
             <label>Completion check <select value={generalCheck} onChange={(event) => setGeneralCheck(event.target.value as DealMissionCheck)}><option value="closing_readiness">Closing readiness is eligible</option><option value="open_requests">No open Deal requests</option><option value="critical_dependencies">No unresolved critical dependencies</option></select></label>
           </> : null}
           <>
             <label>Execution mode <select value={mode} onChange={(event) => setMode(Mode.parse(event.target.value))}><option value="shadow">Shadow: hypothetical effects</option><option value="approval" disabled={!(["APPROVAL_CERTIFIED", "AUTOPILOT_ELIGIBLE"].includes(pack.readiness.state))}>Approval: human gates</option><option value="autopilot" disabled={!pack.readiness.eligible}>Autopilot: eligible grant required</option></select></label>
-            <button type="button" className="ct-missions__start" disabled={busy || !pack.setting.enabled || !dealId || (pack.definition.id === "general_operator_objective" && !generalObjective.trim()) || (mode === "autopilot" && !pack.readiness.eligible)} onClick={() => void start(pack)}>{busy ? "Starting…" : `Start for Deal ${dealId?.slice(0, 8)}`} <ArrowRight size={14} aria-hidden /></button>
+            <button type="button" className="ct-missions__start" disabled={busy || !pack.setting.enabled || !dealId || (pack.definition.id === "general_operator_objective" && Boolean(checkGap)) || (mode === "autopilot" && !pack.readiness.eligible)} onClick={() => void start(pack)}>{busy ? "Starting…" : `Start for Deal ${dealId?.slice(0, 8)}`} <ArrowRight size={14} aria-hidden /></button>
           </>
           <small>Current readiness is a catalog evaluation. The runtime still checks policy and authority for each effect.</small>
         </div> : null}

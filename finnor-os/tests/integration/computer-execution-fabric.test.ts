@@ -178,6 +178,116 @@ describe.skipIf(!available)("Phase 3 Computer Execution Fabric", () => {
     expect(provider.performed).toEqual([]);
   });
 
+  it.each([
+    ["other record", "WS-48 pending\nWS-99 ETA July 15, 2026"],
+    ["unavailable", "WS-48 ETA unavailable"],
+    ["title only", "ETA July 15, 2026"],
+    ["prefix collision", "WS-480 ETA July 15, 2026"],
+    ["conflict", "WS-48 ETA July 14, 2026\nWS-48 ETA July 15, 2026"],
+    ["flat row", "WS-48 pending WS-99 ETA July 15, 2026"],
+  ])("does not settle from %s", async (kind, text) => {
+    const actionId = await executingAction();
+    const queued = await queueComputerRun({ application: "supplier_portal", authProfileRef: "supplier-west", task: "Find ETA for WS-48", target: { kind: "supplier_order", identifier: "WS-48" }, mode: "READ_ONLY", successCriteria: ["ETA observed"] }, { tenantId, actorId, domainActionId: actionId });
+    const provider = fakeProvider(text);
+    const broker = new ComputerBroker(); broker.register(provider);
+    const terminal = await new ComputerRunner({ broker, decisionEngine: { async decide() {
+      return { kind: "complete", summary: "claimed ETA", result: { answer: kind === "unavailable" ? text : "July 15, 2026" }, evidenceText: text };
+    } } }).run(tenantId, queued.run.id);
+    expect(terminal).toMatchObject({ status: "blocked", code: "result_not_observed" });
+  });
+
+  it.each(["late", "unbound"] as const)("intercepts a visual action after planning (%s)", async kind => {
+    const actionId = await executingAction();
+    const queued = await queueComputerRun({ application: "supplier_portal", authProfileRef: "supplier-west", task: "Find ETA for WS-48", target: { kind: "supplier_order", identifier: "WS-48" }, mode: "READ_ONLY", successCriteria: ["ETA observed"] }, { tenantId, actorId, domainActionId: actionId });
+    const provider = fakeProvider();
+    provider.observe = async () => ({ ...observation(), elements: [] });
+    const broker = new ComputerBroker(); broker.register(provider);
+    let clock = Date.now();
+    const terminal = await new ComputerRunner({ broker, now: () => clock, decisionEngine: { async decide() {
+      if (kind === "late") clock += 120_000;
+      return { kind: "act", summary: "Click on the screen", primitive: { kind: "visual_click", x: 20, y: 40 } };
+    } } }).run(tenantId, queued.run.id);
+    expect(terminal).toMatchObject(kind === "late"
+      ? { status: "timed_out", code: "wall_clock_timeout" }
+      : { status: "blocked", code: "visual_target_unbound" });
+    // The governed home page is opened before asking the planner.
+    expect(provider.performed).toEqual(["navigate"]);
+    expect(provider.released).toBe(true);
+  });
+
+  it("enforces the original deadline before provisioning after a queue delay", async () => {
+    const actionId = await executingAction();
+    const queued = await queueComputerRun({ application: "supplier_portal", authProfileRef: "supplier-west", task: "Find ETA for WS-48", target: { kind: "supplier_order", identifier: "WS-48" }, mode: "READ_ONLY", successCriteria: ["ETA observed"] }, { tenantId, actorId, domainActionId: actionId });
+    await admin.query("UPDATE finnor_os.computer_runs SET deadline_at=now()-interval '1 second' WHERE id=$1", [queued.run.id]);
+    const provider = fakeProvider();
+    const provision = vi.spyOn(provider, "createSession");
+    const broker = new ComputerBroker(); broker.register(provider);
+    const terminal = await new ComputerRunner({ broker, decisionEngine: { async decide() { throw new Error("expired"); } } }).run(tenantId, queued.run.id);
+    expect(terminal.status).toBe("timed_out");
+    expect(provision).not.toHaveBeenCalled();
+    expect(provider.performed).toEqual([]);
+  });
+
+  it.skipIf(!process.env.FINNOR_TEST_CHROMIUM).each([
+    ["wrong-order", "<p>WS-48 pending</p><p>WS-99 ETA 15 July</p>", false, false],
+    ["unavailable", "<p>WS-48 ETA unavailable</p>", false, false],
+    ["unrelated field", "<p>WS-48 Invoice date 15 July</p>", false, false],
+    ["correct", "<p>WS-48 ETA 15 July</p>", true, false],
+    ["below cutoff", "<div>" + "prefix ".repeat(800) + "</div><p>WS-48 ETA 15 July</p>", true, false],
+    ["scoped image", "<table><tr><td>WS-48</td><td>ETA 15 July</td></tr><tr><td>WS-99</td><td>ETA 16 July</td></tr></table>", true, true],
+    ["changed while planning", "<p>WS-48 ETA 15 July</p>", false, false],
+  ] satisfies [string, string, boolean, boolean][])("connected Chromium replay %s", async (scenario, html, succeeds, image) => {
+    const {chromium} = await import("playwright-core");
+    const {SteelProvider} = await import("../../packages/computer/src/steel-provider");
+    const {LLMComputerDecisionEngine} = await import("../../apps/worker/src/handlers/run-computer-task");
+    await admin.query("UPDATE finnor_os.auth_profiles SET restrictions=$1::jsonb WHERE id=$2",
+      [JSON.stringify({allowTargetVision:image}), profileId]);
+    const actionId = await executingAction();
+    const queued = await queueComputerRun({ application: "supplier_portal", authProfileRef: "supplier-west",
+      task: "Find ETA for WS-48", target: {kind:"supplier_order",identifier:"WS-48"},mode:"READ_ONLY",
+      successCriteria:["ETA observed"] }, {tenantId,actorId,domainActionId:actionId});
+    const browser = await chromium.launch({executablePath:process.env.FINNOR_TEST_CHROMIUM,args:["--no-sandbox","--disable-dev-shm-usage"]});
+    try {
+      const page = await browser.newPage({viewport:{width:700,height:500}});
+      await page.route("**/*",route => route.fulfill({contentType:"text/html",body:"<title>Orders</title>" + html}));
+      const session = {id:randomUUID(),creditsUsed:0,websocketUrl:"ws://test.invalid",sessionViewerUrl:"https://example.invalid"};
+      const released = vi.fn(async () => ({success:true}));
+      const unexpected = async (): Promise<never> => { throw Error("Unexpected Steel operation"); };
+      const provider = new SteelProvider({apiKey:"local",connectOverCDP:async()=>browser,
+        client:{sessions:{create:async()=>session,retrieve:async()=>session,release:released,
+          liveDetails:unexpected, computer:unexpected, files:{list:unexpected,download:unexpected}}}});
+      const broker = new ComputerBroker(); broker.register(provider);
+      vi.stubEnv("AWS_BEDROCK_AUTH_MODE","iam");
+      vi.stubEnv("FINNOR_COMPUTER_VISION_MODEL","local-fixture");
+      const engine = new LLMComputerDecisionEngine({tenantId,actionId,traceId:randomUUID()});
+      const calls:{text:string,bytes:number}[]=[];
+      Object.assign(engine,{provider:{qualificationIdentity:{transport:"bedrock-converse",model:"local-fixture",region:"test"},
+        async complete(input:{user:string;computerTargetPng?:Uint8Array}) {
+          calls.push({text:input.user,bytes:input.computerTargetPng?.length ?? 0});
+          if (image && calls.length===1) return JSON.stringify({kind:"act",summary:"inspect",primitive:{kind:"screenshot"}});
+          if (scenario==="changed while planning") await page.locator("p").evaluate(n=>n.textContent="WS-48 ETA 16 July");
+          return JSON.stringify({kind:"complete",result:{eta:"15 July",order:"WS-48"},evidenceText:"ETA 15 July",summary:"check date"});
+        }}});
+      const result = await new ComputerRunner({broker,decisionEngine:engine}).run(tenantId,queued.run.id);
+      console.log("CONNECTED", scenario, result.status, "code" in result ? result.code : result.result?.eta, calls.map(c=>c.bytes));
+      expect(released).toHaveBeenCalledTimes(1);
+      expect(calls).toHaveLength(image ? 2 : 1);
+      expect(calls[0]?.bytes).toBe(0);
+      if(image) {
+        expect(calls[1]?.bytes).toBeGreaterThan(50);
+        expect(calls[1]?.text).not.toMatch(/targetPng|WS-99/);
+      }
+      if(succeeds) expect(result).toMatchObject({status:"succeeded",result:{order:"WS-48",eta:"15 July",verified:true}});
+      else expect(result).toMatchObject({status:"blocked"});
+      const stored = await getComputerRunBundle(tenantId,queued.run.id);
+      expect(stored?.run.status).toBe(result.status);
+    } finally {
+      vi.unstubAllEnvs();
+      await browser.close();
+      await admin.query("UPDATE finnor_os.auth_profiles SET restrictions='{}' WHERE id=$1", [profileId]);
+    }
+  },30000);
+
   it("runs an isolated read, verifies literal evidence, reconstructs live steps, and releases the session", async () => {
     const actionId = await executingAction();
     const queued = await queueComputerRun({ application: "supplier_portal", authProfileRef: "supplier-west", task: "Find ETA for WS-48", target: { kind: "supplier_order", identifier: "WS-48" }, mode: "READ_ONLY", successCriteria: ["ETA observed"] }, { tenantId, actorId, domainActionId: actionId, purpose: "computer_task" });

@@ -1,3 +1,4 @@
+import { visibleRecords, targetImage } from "./visible-records";
 import Steel from "steel-sdk";
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from "playwright-core";
 import type { ComputerProviderCapability, ComputerTaskInput } from "@finnor/shared-types";
@@ -147,7 +148,7 @@ export class SteelProvider implements ComputerProvider {
     }
   }
 
-  async observe(session: ComputerProviderSession, origins: ComputerOriginPolicy): Promise<StructuredPageObservation> {
+  async observe(session: ComputerProviderSession, origins: ComputerOriginPolicy, target?: string, crop = false): Promise<StructuredPageObservation> {
     const runtime = await this.runtime(session, origins);
     this.assertRuntimeGuards(runtime);
     const pages = runtime.context.pages();
@@ -167,11 +168,11 @@ export class SteelProvider implements ComputerProvider {
         bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
       };
     }));
-    const safeBodyText = await page.locator("body").evaluate((body) => {
-      const clone = body.cloneNode(true) as HTMLElement;
-      clone.querySelectorAll("input,textarea,select,[contenteditable='true'],script,style").forEach((node) => node.remove());
-      return clone.innerText;
-    });
+    const visible = await visibleRecords(page, target);
+    const origin = new URL(page.url()).origin;
+    const targetPng = crop && target && !visible.truncated && origins.allowedOrigins.includes(origin)
+        && !origins.authOrigins.includes(origin) && page.frames().length === 1
+      ? await targetImage(page, target, visible.text).catch(() => undefined) : undefined;
     const safeElements = raw.map((element) => ({
       ...element,
       name: element.name ? String(redactComputerValue(element.name)) : null,
@@ -180,7 +181,7 @@ export class SteelProvider implements ComputerProvider {
     const observation = {
       url: safePageUrl(page.url()),
       title: String(redactComputerValue((await page.title()).slice(0, 500))),
-      text: String(redactComputerValue(safeBodyText.slice(0, 30_000))),
+      ...visible, ...(targetPng ? {targetPng} : {}),
       elements: safeElements,
       openPageUrls: pages.map((candidate) => safePageUrl(candidate.url())),
     };

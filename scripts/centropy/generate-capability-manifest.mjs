@@ -203,7 +203,7 @@ const artifactOperations = {
     "versions/:versionId", "ir/:versionId", "diff", "comments", "reviews", "bindings", "lineage",
     "publications/:publicationId", "provider-creations/:creationId", "context",
   ],
-  POST: ["drafts", "patches", "comments", "reviews", "bindings", "lineage", "publish", "publish-new", "recalculate"],
+  POST: ["upload", "drafts", "patches", "comments", "reviews", "bindings", "lineage", "publish", "publish-new", "recalculate"],
 }
 
 const atlasSource = readFileSync(join(project, "finnor-os/packages/private-equity/src/r7/contracts.ts"), "utf8")

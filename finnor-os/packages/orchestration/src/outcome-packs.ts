@@ -13,6 +13,7 @@ import {
 } from "@finnor/shared-types";
 import { and, eq } from "drizzle-orm";
 import { attachWorkEntity, lockTenantMaterialCutTx, outcomePackRuns, withTenant } from "@finnor/db";
+import { dealMissionGap } from "../../shared-types/src/deal-mission";
 import { parseObjectiveSuccessCondition } from "./objective-success";
 import {
   ensureObjectiveIterationDeliveryTx,
@@ -226,6 +227,27 @@ export function bindOutcomePack(packId: OutcomePackId, rawInput: unknown): Outco
     objective = String(input.objective);
     subjectRefs = input.subjectRefs as CanonicalEntityRef<string>[];
     successCondition = parseObjectiveSuccessCondition(input.successCondition);
+    // A generic Deal check cannot be used to prove an unrelated business outcome.
+    // Richer typed contracts retain their own verifiers.
+    const simple = successCondition.criteria.every(c =>
+      ["canonical_query","decision_evidence","no_open_execution","all_objective_effects_verified"].includes(c.kind));
+    if (simple) for (const c of successCondition.criteria) {
+      if (c.kind !== "canonical_query") continue;
+      const { intent } = c.request;
+      if (intent !== "closing_readiness" && intent !== "critical_dependencies" && intent !== "open_requests") continue;
+      if (Object.keys(c.request).some(key => key !== "intent" && key !== "dealId")) {
+        throw Error("A filtered or paged result cannot verify a condition across the entire Deal.");
+      }
+      const { dealId } = c.request;
+      if (subjectRefs.length !== 1 || subjectRefs[0]?.entityType !== "pe_deal" || subjectRefs[0].entityId !== dealId ||
+        successCondition.statement.trim() !== objective) throw Error("The check must refer to the exact selected Deal and objective.");
+      const gap = dealMissionGap(objective, intent);
+      if (gap) throw Error(gap);
+      const {path,operator,expected} = c.assertion;
+      if (intent === "closing_readiness" ? path.length !== 1 || path[0] !== "eligible" || operator !== "eq" || expected !== true
+        : path.length !== 2 || path[0] !== "rows" || path[1] !== 0 || operator !== "not_exists")
+        throw Error("The supplied assertion cannot verify the selected outcome.");
+    }
   } else {
     const dealId = String(input.dealId);
     subjectRefs = [{ entityType: "pe_deal", entityId: dealId }];
