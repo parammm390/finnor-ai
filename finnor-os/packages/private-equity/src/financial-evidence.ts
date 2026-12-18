@@ -345,9 +345,9 @@ export function prepareRetentionWorkpaper(cut: RetentionCut) {
   bridge.sort((a, b) => a.priority - b.priority || (a.exposure > b.exposure ? -1 : a.exposure < b.exposure ? 1 : 0));
   const unresolved = byOpening.size - direct - remapped;
   const knownContribution = comparablePeriods && !costGaps && direct > 0;
-  const priorContribution = comparablePeriods && !baseGaps && direct > 0 ? baseContribution : null;
+  const knownBaseContribution = comparablePeriods && !baseGaps && direct > 0;
   const variance = billing.opening.variance !== "0" || billing.current.variance !== "0";
-  const change = knownContribution && priorContribution !== null ? contribution - priorContribution : null;
+  const change = knownContribution && knownBaseContribution ? contribution - baseContribution : null;
   const question = variance ? "Which credits or missing invoice lines explain the gap to the ledger? Show both period tie-outs before we discuss retention."
     : !comparablePeriods ? "Can finance supply the same seasonal service window and invoice coverage for both periods?"
     : unresolved ? "Of the " + unresolved + " untraced or disputed sites, which changed ID versus stopped service, and what did each cohort earn after route costs?"
@@ -372,8 +372,8 @@ export function prepareRetentionWorkpaper(cut: RetentionCut) {
     ["Billed net | opening", BigInt(billing.opening.net), "Ledger variance", { formula:"B5-F5" }, ref(opening.ledger), BigInt(opening.ledger.net)],
     ["Billed net | current", BigInt(billing.current.net), "Ledger variance", { formula:"B6-F6" }, ref(current.ledger), BigInt(current.ledger.net)],
     ["Comparable net", comparable, "Contribution", "Unverified", "Opening same-site net", baseNet,
-      "Opening contribution", priorContribution ?? "Unverified"],
-    ["Valuation input", "On hold", "Contribution change", knownContribution && priorContribution !== null ?
+      "Opening contribution", knownBaseContribution ? baseContribution : "Unverified"],
+    ["Valuation input", "On hold", "Contribution change", knownContribution && knownBaseContribution ?
       { formula: "D7-H7" } : "Unverified", "Full periods only; reconcile gaps before relying on this change."],
     ["Ask management", question],
     ["If unclear", "Request dispatch crosswalk, termination dates, invoices and route cost detail for the highest-exposure rows below."],
@@ -396,7 +396,7 @@ export function prepareRetentionWorkpaper(cut: RetentionCut) {
     rows[6]![5] = "Incomparable";
   }
   else rows[6]![5] = { formula: 'SUMIF(' + statusRange + ',"Direct",F' + (header+1) + ':F' + last + ')' };
-  if (priorContribution !== null) rows[6]![7] = { formula: "F7-SUM(Q" + (header+1) + ":Q" + last + ")" };
+  if (knownBaseContribution) rows[6]![7] = { formula: "F7-SUM(Q" + (header+1) + ":Q" + last + ")" };
   rows[6]![1] = { formula: "SUM(L" + (header + 1) + ":L" + last + ")" };
   if (knownContribution) rows[6]![3] = { formula: "B7-SUM(M" + (header + 1) + ":M" + last + ")" };
   if (change !== null) {
@@ -460,7 +460,7 @@ export function prepareRetentionWorkpaper(cut: RetentionCut) {
   return { bytes, sha256: sha256(bytes), dependencyDigest, expires, executable: false as const,
     comparablePeriods, headline, sites: byOpening.size, accounts: byAccount.size, renewed: renewed.size, direct, remapped, unresolved, billing, question, valuation,
     comparableNet: String(comparable), contribution: knownContribution ? String(contribution) : null,
-    priorContribution: priorContribution?.toString() ?? null, schedule: terms ? schedule : null };
+    priorContribution: knownBaseContribution ? String(baseContribution) : null, schedule: terms ? schedule : null };
 }
 
 type Paper = ReturnType<typeof prepareRetentionWorkpaper>;

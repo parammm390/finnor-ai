@@ -140,7 +140,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "a503cac2a3cc79483178c98fdc5d0cabe0047666ea5e566854b49c9153c7de63"
+      "sha256": "832a4d909a8ff635a622f06d0fbeeb364b320c4e36ce31329cc5eb8d88710974"
     },
     {
       "path": "finnor-os/packages/authority/src/index.ts",
@@ -184,11 +184,11 @@ export default {
     },
     {
       "path": "finnor-os/package-lock.json",
-      "sha256": "463481fa2886cd3d5ce0dad1c8f477447df69966e6937adab3a1c56bfec593b8"
+      "sha256": "d3fd59629bd359a8ecd25473a7a1ff083d6aba63c94e550fc2d8d32b38fcb085"
     },
     {
       "path": "package-lock.json",
-      "sha256": "c016dd46d633f2a4cd12fc00914cb4da47ec686d09c1d34beb7a025ec504dcef"
+      "sha256": "a00afc4b6fe09955528a583471df42aec49096767b7875923375c4c408286de5"
     },
     {
       "path": "src/components/centropy/canvas/LearnedPolicyPanel.tsx",
@@ -372,7 +372,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "ebd3b846d739df5a0e336d1690f129cb33c2de6818bc7302c0f93db9ed099c59"
+      "sha256": "e595af9aae44298952aec0b2bcaba597f637eaaf8dedde942943b450b976ed8b"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/identification.ts",
