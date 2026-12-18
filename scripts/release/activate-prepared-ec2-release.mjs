@@ -75,8 +75,8 @@ function assertReady(result, slot) {
 }
 
 export function assertFallbackReadiness({ body, status, slot }, proof, migrationHead) {
-  if (slot?.commitSha !== "88f9d8a1132000542d6d768992ba3c1aff77913f" ||
-      slot.migrationHead !== migrationHead || migrationHead !== "postz_zzzzzzzzzzzzzzz_0227_combined_work_wakes.sql" ||
+  if (slot?.commitSha !== "4de9a533f4e5862dd869fcbd980b234996915df5" ||
+      slot.migrationHead !== migrationHead || migrationHead !== "postz_zzzzzzzzzzzzzzzzzz_0230_ic_artifact_packets.sql" ||
       proof?.head !== migrationHead || proof.restricted !== true || status !== 200) {
     throw new Error("Unverified fallback identity, readiness or ledger permissions")
   }
