@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const database = vi.hoisted(() => ({ acquire: vi.fn(), renew: vi.fn(), released: [] as string[] }));
-vi.mock("../../packages/db/index", () => ({ getPool: () => ({
+vi.mock("../../packages/db/pool", () => ({ getPool: () => ({
   query: async (input: string | { text: string; values?: unknown[] }, parameters?: unknown[]) => {
     const sql = typeof input === "string" ? input : input.text;
     const values = parameters ?? (typeof input === "string" ? [] : input.values ?? []);
