@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "ec3527f3e286670d10ee16db4ec734fc72e27c8f70cd4e3fd617e6d866335719"
+      "sha256": "366e865a29a06c4983626d0db47724ccb0119cb48a787d2244b0b411a0c6d549"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -6068,7 +6068,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/keyset.ts",
-      "sha256": "6c9e181eae2f7e8ac26d8e5d060c5cd9ec19ffd60982c343646ce2912d5761a8"
+      "sha256": "5b2721ba0e0ee073d4d01c2c3ecc470bd49644c40545be2ba63e13dfe2637e7b"
     },
     {
       "path": "finnor-os/packages/private-equity/src/cited-entry-underwriting.ts",
@@ -6268,7 +6268,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/backup.ts",
-      "sha256": "1fb25b1b6fc1ab9026335ac78752d9dd1d2aa19b54a1c7f13cebf82b53bc3253"
+      "sha256": "cb7f4e1fa5a19d9f28d98b437087f5416d73c334637026b0a1110cc4276a524a"
     },
     {
       "path": "finnor-os/packages/db/recovery-authority.ts",
@@ -6603,5 +6603,5 @@ export default {
       "sha256": "7953cd447289ff98a09746da350ab3a018924f2f4086490f28aae03e27c8630a"
     }
   ],
-  "sourceDigest": "d6040004a3afe84f0d07bfbdc68725052644ac2305e1a8fa335d3e62660f72a2"
+  "sourceDigest": "02df814d2faa2e9ad1bab5acdbd943ad4f95b492addec0ebf0602254e793e0b0"
 } as const;

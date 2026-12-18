@@ -124,3 +124,25 @@ describe("Investigation latest-page refresh recovery", () => {
     expect(after).toMatchObject({ status: "error", hasOlder: false })
   })
 })
+
+// Regression: 67381ab1 a2fe27df 1dac10c4
+it("retains the original Investigation through any pair of recoverable failures and clears it on definitive denial", () => {
+  const failures = [new Error("connection interrupted"), ...Array.from({ length: 200 }, (_, i) => ({ status: i + 400 }))]
+  for (const failure of failures) {
+    const revoked = "status" in failure && [401, 403, 404].includes(failure.status)
+    for (const update of [olderPageFailureState, refreshFailureState]) {
+      const original = state()
+      const after = update(original, THREAD, SCOPE, failure)
+      expect(after.loaded).toBe(revoked ? null : original.loaded)
+      expect(after.hasOlder).toBe(!revoked)
+      for (const subsequent of [olderPageFailureState, refreshFailureState]) {
+        const retried = subsequent(after, THREAD, SCOPE, new Error("still offline"))
+        expect(retried.loaded).toBe(after.loaded)
+      }
+      for (const [thread, scope] of [[OTHER_THREAD, SCOPE], [THREAD, "other-session"]]) {
+        expect(olderPageFailureState(original, thread!, scope!, failure)).toBe(original)
+        expect(refreshFailureState(original, thread!, scope!, failure).loaded).toBeNull()
+      }
+    }
+  }
+})
