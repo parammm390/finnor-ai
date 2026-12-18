@@ -92,7 +92,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/execution-deadline.ts",
-      "sha256": "eaf5a60528fed17dbfb7c06698ae19c3eb917a5a1855e4fe54621b75637a89f2"
+      "sha256": "8b8713959101e822b36fc584a61b66b391cc03fcec5fadafec99130c3bcfac58"
     },
     {
       "path": "finnor-os/packages/db/migration-head.ts",
