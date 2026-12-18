@@ -35,10 +35,18 @@ export async function acquireComputeControlLease(
 
 export async function renewComputeControlLease(lease: ComputeControlLease, ttlSeconds = 90): Promise<boolean> {
   const result = await getPool().query(
-    `UPDATE compute_control_leases
-        SET heartbeat_at=clock_timestamp(),expires_at=clock_timestamp()+($5::int || ' seconds')::interval
-      WHERE lease_name=$1 AND owner_id=$2 AND lease_token=$3 AND fence=$4
-        AND expires_at>clock_timestamp()`,
+    // Test the original expiry only after the matching owner row is locked.
+    `WITH owned AS MATERIALIZED (
+      SELECT lease_name,expires_at FROM compute_control_leases
+       WHERE lease_name=$1 AND owner_id=$2 AND lease_token=$3 AND fence=$4
+       FOR UPDATE
+    )
+    UPDATE compute_control_leases AS renewed
+       SET heartbeat_at=clock_timestamp(),expires_at=clock_timestamp()+($5::int || ' seconds')::interval
+      FROM owned
+     WHERE renewed.lease_name=owned.lease_name
+       AND renewed.lease_name=$1 AND renewed.owner_id=$2 AND renewed.lease_token=$3 AND renewed.fence=$4
+       AND owned.expires_at>clock_timestamp()`,
     [lease.leaseName, lease.ownerId, lease.token, lease.fence, ttlSeconds],
   );
   return result.rowCount === 1;
@@ -71,25 +79,41 @@ export function startComputeControlLeadership(
   ttlSeconds = 90,
 ): ComputeControlLeadership {
   let lease: ComputeControlLease | null = null;
+  let validUntil = 0;
   let active = true;
   let inTick = false;
+  const currentLease = (): ComputeControlLease | null => active && !signal?.aborted
+    && lease !== null && performance.now() < validUntil ? { ...lease } : null;
+  const discard = (owned: ComputeControlLease | null) => {
+    lease = null;
+    validUntil = 0;
+    if (owned) void releaseComputeControlLease(owned).catch(() => undefined);
+  };
   const tick = async () => {
     if (!active || signal?.aborted || inTick) return;
     inTick = true;
+    // Start the monotonic deadline before sending the request, so database and
+    // network latency never extend local authority beyond the database lease.
+    const deadline = performance.now() + ttlSeconds * 1_000;
     try {
       if (lease) {
-        if (!(await renewComputeControlLease(lease, ttlSeconds))) lease = null;
+        const owned = lease;
+        const renewed = await renewComputeControlLease(owned, ttlSeconds);
+        if (!renewed) { lease = null; validUntil = 0; }
+        else if (!active || signal?.aborted || performance.now() >= deadline) discard(owned);
+        else { lease = owned; validUntil = deadline; }
       } else {
         const acquired = await acquireComputeControlLease(leaseName, ownerId, ttlSeconds);
-        if (acquired && (!active || signal?.aborted)) {
-          await releaseComputeControlLease(acquired);
-        } else {
+        if (!active || signal?.aborted || performance.now() >= deadline) discard(acquired);
+        else {
           lease = acquired;
-          if (lease) onAcquire?.();
+          validUntil = acquired ? deadline : 0;
+          if (acquired) onAcquire?.();
         }
       }
     } catch (error) {
       lease = null;
+      validUntil = 0;
       console.error(`[compute-control] ${leaseName} lease unavailable:`, error);
     } finally {
       inTick = false;
@@ -101,10 +125,9 @@ export function startComputeControlLeadership(
     active = false;
     clearInterval(timer);
     const owned = lease;
-    lease = null;
-    if (owned) void releaseComputeControlLease(owned).catch(() => undefined);
+    discard(owned);
   };
-  signal?.addEventListener("abort", stop, { once: true });
-  const currentLease = () => active && !signal?.aborted ? lease : null;
+  if (signal?.aborted) stop();
+  else signal?.addEventListener("abort", stop, { once: true });
   return { isLeader: () => currentLease() !== null, currentLease, stop };
 }
