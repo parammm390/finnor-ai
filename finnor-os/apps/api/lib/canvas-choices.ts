@@ -21,7 +21,7 @@ const alternative = z.object({
   histories: z.array(history).length(3),
   onRefusalOrSilence: z.object({ move: z.literal("decline"), cost: minor, retainPriorHold: minor }),
 });
-const review = z.object({
+export const canvasChoices = z.object({
   workId: z.uuid(), tenantId: z.uuid(), employeeId: z.uuid(), workInputId: z.uuid(),
   objectiveLoopId: z.uuid(), planRevisionId: z.uuid(), plannerAttemptId: z.uuid().nullable(),
   authorityRevision: z.int().nonnegative(), accessDecisionId: z.uuid(),
@@ -47,7 +47,7 @@ const review = z.object({
   }),
 });
 
-export type CanvasChoices = z.infer<typeof review>;
+export type CanvasChoices = z.infer<typeof canvasChoices>;
 export type CanvasAlternative = z.infer<typeof alternative>;
 type Binding = {
   tenantId: string; employeeId: string; workId: string; authorityRevision: number; checkedAt: string;
@@ -58,7 +58,7 @@ type Binding = {
 /** Exact joins only. A different head, principal, revision, budget owner or
  * ambiguous selection withholds this comparison without hiding ordinary Work. */
 export function bindCanvasChoices(input: unknown, binding: Binding): CanvasChoices | null {
-  const parsed = review.safeParse(input);
+  const parsed = canvasChoices.safeParse(input);
   if (!parsed.success) return null;
   const v = parsed.data;
   const plan = binding.plans.at(-1);

@@ -78,10 +78,32 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       return Response.json({ evidence }, { headers: privateHeaders });
     }
     if (deskView) {
+      // Extra financial detail uses the same owner-only boundary as the
+      // signed commercial review. The ordinary Desk still admits participants.
+      const history = searchParams.size === 2 && searchParams.get("history") === "decision";
+      if (searchParams.size !== 1 && !history) {
+        return Response.json({ error: "Work not found" }, { status: 404, headers: privateHeaders });
+      }
       const gate = await readWorkResponseVersion(ctx, id, "desk");
       const [work] = await readEmployeeDesk(ctx, id);
       if (!work) return Response.json({ error: "Work not found" }, { status: 404, headers: privateHeaders });
       const standingSettlement = await readStandingSettlement(ctx.tenantId, id, requestEmployee(ctx));
+      if (history) {
+        const { readDeskDecision } = await import("../../../../lib/desk-decision");
+        const review = await readDeskDecision(ctx, id, standingSettlement, {
+          commercial: async () => {
+            const { readSignedCommercialReview } = await import("../../../../../../packages/orchestration/src/commercial-financing-review");
+            return readSignedCommercialReview(ctx, id, req.signal);
+          },
+          finance: async selection => {
+            const { readSupplierEconomicHistory } = await import("../../../../../../packages/private-equity/src/enterprise-supplier-credit-posting");
+            return readSupplierEconomicHistory({ auth: ctx }, selection);
+          },
+        }, req.signal);
+        await assertCurrentWorkResponse(ctx, gate, "desk");
+        req.signal.throwIfAborted();
+        return Response.json({ work: { ...work, standingSettlement, review } }, { headers: privateHeaders });
+      }
       // Authenticated delivery has a principal revision or session. Preserve
       // the local snapshot reader's visibility check when neither is supplied.
       if (ctx.deliverySession || ctx.authorityRevision !== undefined) await assertCurrentWorkResponse(ctx, gate, "desk");

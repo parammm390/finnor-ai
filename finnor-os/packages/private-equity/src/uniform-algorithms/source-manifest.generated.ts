@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "f8cd733dd28b8634ad9419b96599bc5fa383e9ad1fdc711e43905dfed4877324"
+      "sha256": "de4666e5761a03b6c60d32d6f061ce7f9ccc83588b4ea09d444cf81085d73441"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -6416,11 +6416,11 @@ export default {
     },
     {
       "path": "finnor-os/apps/api/lib/canvas-choices.ts",
-      "sha256": "2b67c0384fe5eb93b489a052d27ce2be3ce32261c5e149fe7946cc2685c98366"
+      "sha256": "76270defb37149aeb508da89857f016e4a655c4a6d0353fca2bbc1582a440042"
     },
     {
       "path": "src/components/centropy/canvas/CitationReader.tsx",
-      "sha256": "15dafdb82d61efdbc8c8a2d827765c0b18981f7391b89e3a6e8097b5d8e96b42"
+      "sha256": "1f102cc39ea4f2717e899f6ba0396c5ca04f9a2263b1f0ab862ad9286fb06d33"
     },
     {
       "path": "src/components/centropy/canvas/CommercialComparison.tsx",
@@ -6440,7 +6440,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/decision-review.ts",
-      "sha256": "5a448a390c41d38e5625249dd54d8cb2bfbb4986c82ddf7274ab584e0a611e0f"
+      "sha256": "810d4c128530dfea4bbc7e2cad281f524a3ed41353f21fe06c6c946475d1158b"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/commercial-inquiry.ts",
@@ -6555,5 +6555,5 @@ export default {
       "sha256": "78bca2a8f9461bde5b41433540e598cda30caacf7632a9d7c3e9c629dee3fb72"
     }
   ],
-  "sourceDigest": "a0885991b981b0ab1876661558463bcf50b918e6be267e9734f9b4542e7c268a"
+  "sourceDigest": "3ef4302b66209f66ba24ba148299a397aac1e7b508bb78d02615534554fd97e4"
 } as const;

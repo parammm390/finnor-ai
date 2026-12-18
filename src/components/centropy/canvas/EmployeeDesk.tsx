@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, Copy, FileText, History, Inbox, ListChecks, LockKeyhole, LogOut, RefreshCw } from "lucide-react"
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
+import { lazy, Suspense, useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import { z } from "zod"
 import { onBusinessInvalidation } from "../lib/business-invalidation"
 import { centropyGet } from "../lib/api"
@@ -11,6 +11,8 @@ import { usePrivateRequestScope } from "../lib/use-private-request-scope"
 import { standingSettlementView } from "../product/contracts"
 import { SettlementCommitments } from "./SettlementCommitments"
 import "./employee-desk.css"
+
+const DecisionHistory = lazy(() => import("./DecisionHistory").then(m => ({ default: m.DecisionHistory })))
 
 const version = z.object({
   id: z.string().uuid(), versionNumber: z.number().int(), contentHash: z.string(), asOf: z.string().datetime(),
@@ -29,8 +31,12 @@ const workRecord = z.object({
 })
 const desk = z.object({ works: z.array(workRecord) })
 const decisionBrief = workRecord.extend({
+  hasDecision: z.boolean().optional(),
+  review: z.unknown().optional(),
   standingSettlement: z.array(standingSettlementView.extend({
-    disputedMinor: z.string().regex(/^\d+$/).optional(),
+    planRevisionId: z.uuid().optional(), sourceVersionId: z.uuid().optional(),
+    decisionDigest: z.string().optional(), disputedMinor: z.string().regex(/^\d+$/).optional(),
+    preparedAction: z.unknown().optional(),
   })).default([]),
 })
 
@@ -225,13 +231,46 @@ function DeskItems({ works }: { works: WorkItem[] }) {
   </>
 }
 
-function DecisionBrief({ work, isCurrent, onWorkUnavailable }: { work: z.infer<typeof decisionBrief>; isCurrent: () => boolean; onWorkUnavailable: () => void }) {
+function DecisionDetail({ workId, isCurrent, revision }: { workId: string; isCurrent: () => boolean; revision: number }) {
+  const [open, setOpen] = useState(false)
+  const [result, setDetail] = useState<{ revision: number; started: number; work: z.infer<typeof decisionBrief> | null }>()
+  const detail = result?.revision === revision ? result : undefined
+  useEffect(() => {
+    if (!open) return
+    const controller = new AbortController()
+    const started = performance.now()
+    void centropyGet(`works/${workId}`, { view: "desk", history: "decision" }, controller.signal).then(value => {
+      const { work } = z.object({ work: decisionBrief }).parse(value)
+      if (controller.signal.aborted || !isCurrent()) return
+      setDetail({ revision, started, work: work.id === workId && work.review != null ? work : null })
+    }).catch(() => {
+      if (!controller.signal.aborted && isCurrent()) setDetail({ revision, started, work: null })
+    })
+    return () => controller.abort()
+  }, [open, workId, isCurrent, revision])
+  return <>
+    <button type="button" className="ed-back" aria-expanded={open} onClick={() => {
+      setDetail(undefined)
+      setOpen(!open)
+    }}>{open ? "Hide decision history" : "Inspect decision history"}</button>
+    {open && (detail === undefined ? <p role="status">Checking the original decision…</p>
+      : !detail.work ? <p role="status">The original decision could not be verified.</p>
+      : <Suspense fallback={<p role="status">Opening decision history…</p>}>
+        <DecisionHistory history={detail.work.review} workId={workId} commitments={detail.work.standingSettlement}
+          isCurrent={isCurrent} started={detail.started} />
+      </Suspense>)}
+  </>
+}
+
+function DecisionBrief({ work, mayInspect, revision, isCurrent, onWorkUnavailable }: { mayInspect: boolean; revision: number; work: z.infer<typeof decisionBrief>; isCurrent: () => boolean; onWorkUnavailable: () => void }) {
   return <article className="ed-card">
     <WorkHeading work={work} />
     <div className="ed-detail-grid">
       <Change items={work.evidence} complete={work.evidenceComplete} />
       <AffectedReview reviews={work.approvals} brief />
     </div>
+    {mayInspect && (work.hasDecision || work.standingSettlement.length > 0) &&
+      <DecisionDetail workId={work.id} isCurrent={isCurrent} revision={revision} />}
     <div className="ed-brief-sections">
       <section aria-label="Who acts next">
         <h3>Who acts next</h3>
@@ -318,6 +357,7 @@ export function EmployeeDeskWork({ workId }: { workId: string | null }) {
   const scope = usePrivateRequestScope("employee-desk-work:" + workId, "WORKFORCE_PARTICIPANT")
   const { allowed, key, isCurrent } = scope
   const revision = useDeskUpdates(scope, workId)
+  const isCurrentWork = useCallback(() => isCurrent(key), [key, isCurrent])
   const [read, setRead] = useState<{ key: string; work: z.infer<typeof decisionBrief> | null } | null>(null)
   useEffect(() => {
     if (!allowed || !workId) return
@@ -340,7 +380,7 @@ export function EmployeeDeskWork({ workId }: { workId: string | null }) {
         (auth.session ? "Your Work record is unavailable." : <Link href="/centropy/login">Sign in to view Work</Link>)}</p>
       : !current ? <Skeleton message="Loading your decision brief…" />
       : !current.work ? <p className="ed-card ed-message" role="alert">Work not found or unavailable.</p>
-      : <DecisionBrief key={key} work={current.work} isCurrent={() => isCurrent(key)}
+      : <DecisionBrief key={key} revision={revision} mayInspect={auth.role === "owner"} work={current.work} isCurrent={isCurrentWork}
           onWorkUnavailable={() => { if (isCurrent(key)) { scope.invalidate(); setRead({ key, work: null }) } }} />}
   </DeskFrame>
 }

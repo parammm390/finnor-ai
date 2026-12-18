@@ -50,6 +50,23 @@ describe.skipIf(!process.env.DATABASE_URL)("signed Work delivery at the last own
   afterEach(() => { vi.restoreAllMocks(); });
   afterAll(async () => { await http?.close(); await admin.end(); await closePool(); vi.unstubAllEnvs(); });
 
+  it("keeps a participant's own Desk readable without granting owner decision history", async () => {
+    const actor = randomUUID();
+    await user(actor);
+    const id = await offer(actor);
+    const basic = await get(actor, id);
+    expect(basic.status).toBe(200);
+    const { work } = await basic.json();
+    expect(work.id).toBe(id);
+    expect(work).not.toHaveProperty("review");
+    expect(work).not.toHaveProperty("hasDecision");
+    const denied = await readWork(await request(actor, "works/" + id + "?view=desk&history=decision"),
+      { params: Promise.resolve({ id }) });
+    expect(denied.status).toBe(404);
+    expect(denied.headers.get("cache-control")).toContain("no-store");
+    expect(await denied.text()).not.toContain("Restricted " + id);
+  });
+
   for (const change of ["reassigned", "ended", "reassigned and returned", "changed input"] as const) {
     it("discards the assembled Desk when " + change, async () => {
       const actor = randomUUID();

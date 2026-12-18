@@ -148,6 +148,14 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string) {
     tenantId, { userId: employeeId, readOnly: true, isolation: "repeatable read" }, async (db, client) => {
       const rows = await db.select({
         id: works.id, instruction: works.initialInstruction, status: works.status, updatedAt: works.updatedAt,
+        hasDecision: workId && ctx.role === "owner" ? sql<boolean>`EXISTS (
+          SELECT 1 FROM finnor_os.work_plan_revisions p
+          JOIN finnor_os.works w ON w.tenant_id=p.tenant_id AND w.id=p.work_id
+          WHERE p.tenant_id=${tenantId}::uuid AND p.work_id=${workId}::uuid AND p.status='active'
+            AND coalesce(w.current_owner_id,w.created_by)=${employeeId}::uuid
+            AND p.work_input_id=finnor_os.current_work_input_id(p.tenant_id,p.work_id)
+            AND (p.planning_snapshot ? 'sourcingDecision' OR p.planning_snapshot ? 'eligibilityDecision')
+        )` : sql<boolean>`false`,
         evidenceIndexInstalled: sql<boolean>`to_regclass('finnor_os.work_event_evidence_upgrade') IS NOT NULL`,
       }).from(works).where(visibility).orderBy(desc(works.updatedAt), desc(works.id)).limit(workId ? 1 : 20);
       if (!rows.length) return { rows, eventRows: [], evidenceRows: [], approvals: [] };
@@ -236,9 +244,10 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string) {
       }));
       return { rows, eventRows, evidenceRows, approvals };
     });
-  return rows.map(({ id, instruction, status, updatedAt }) => {
+  return rows.map(({ id, instruction, status, updatedAt, hasDecision }) => {
     const evidence = evidenceRows.filter(item => item.workId === id);
     return {
+      ...(hasDecision ? { hasDecision: true } : {}),
       id, instruction, status, updatedAt, href: `/centropy/desk/work?workId=${id}`,
       events: eventRows.filter(item => item.workId === id).map(item => item.event),
       evidence: evidenceFromWorkEvents(evidence),

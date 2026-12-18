@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { IcWorkspace, UnderwritingRun } from "../product/contracts"
 import { affectsCanvas, decisionGap, decisionVersion, type CanvasCut } from "./canvas-read-cut"
 import { decisionCitations, nearestFailure, reviewFacts } from "./decision-review"
+import { verifyFinance } from "../../../../finnor-os/apps/api/lib/desk-decision-view"
 import { bindCanvasChoices } from "../../../../finnor-os/apps/api/lib/canvas-choices"
 import { icVoteBasis } from "./ic-vote-model"
 
@@ -173,5 +174,37 @@ describe("Rechecking a reviewed decision", () => {
     for (const change of [{ authorityGranted: true }, { priorVoteAppliesToProposal: true },
       { exploration: { ...read.exploration, result: { ...result, alternatives: [option, option] } } }])
       expect(bindCanvasChoices({ ...read, ...change }, binding)).toBeNull()
+  })
+})
+
+describe("Desk settlement evidence", () => {
+  const ref = { id: "one", version: "v1", owner: "fixture", contentDigest: "same" }
+  const binding = { effectId:id(2), effectHash:"hash", materialEventId:id(3), planRevisionId:id(4),
+    decisionDigest:"decision", sourceVersionId:id(5), currency:"USD", originalDeadlineAt:time, settledAt:time }
+  const receipt = { ...binding, workId:id(1), operationId:id(6), receiptDigest:"readback",
+    classification:"present", postedCreditMinor:"3200", allocation:ref }
+  const settlement = { ...binding, originalOwnerId:id(7), verifiedReceipt:receipt, exposureMinor:"3200",
+    attempts:[{attemptId:id(8),operationId:id(6),requestMayHaveLeftAt:time}],
+    readbacks:[{operationId:id(6),classification:"present",checkedAt:time}] }
+  const posting = { originalWorkId:id(1),effectId:id(2),originalDeadlineAt:time,postingRecordRef:ref,
+    recognizedNetProfit:null,incrementalCash:null,executionAuthorityGranted:false,status:"MATCHED_GROSS_POSTING" }
+  const gross = { ...posting,settlementReceiptDigest:"readback",sourceVersionId:id(5),decisionDigest:"decision",settledAt:time,
+    currency:"USD",grossCreditMinor:"3200",entityId:"one",postingDate:"2026-04-01",fundingStatus:"SETTLED_RETAINED",
+    deliveryStatus:"OBSERVED",recognitionStatus:"GROSS_ONLY",collectionStatus:"UNVERIFIED",
+    currentDestination:{reservation:ref,attemptId:id(8),operationId:id(6),checkedAt:time,sentAt:time,originalOwnerId:id(7),
+      materialEventId:id(3),packetRevision:"basis",historicalVoteId:id(9),remainingBudget:null} }
+  const ledger = { ...posting,schema:"finnor.supplier-economic-history.v1",mandateRef:ref,unitId:"one",asOf:time,corrections:[],gross }
+
+  it("withholds crossed, disputed or unfunded claims even for equal credit amounts", () => {
+    expect(verifyFinance(ledger,id(1),settlement)?.gross?.grossCreditMinor).toBe("3200")
+    for (const changed of [{ decisionDigest:"another" },{ planRevisionId:id(10) },{ disputedMinor:"3200" },
+      { verifiedReceipt:{...receipt,allocation:{...ref,id:"released"}} },{ attempts:[] },
+      { readbacks:[...settlement.readbacks,{ operationId:id(6),classification:"divergent",checkedAt:time }] }])
+      expect(verifyFinance(ledger,id(1),{...settlement,...changed})).toBeNull()
+    expect(verifyFinance(ledger,id(2),settlement)).toBeNull()
+    expect(verifyFinance({...ledger,recognizedNetProfit:"3200"},id(1),settlement)).toBeNull()
+    expect(verifyFinance({...ledger,corrections:[ref]},id(1),settlement)).toBeNull()
+    expect(verifyFinance({...ledger,status:"RECONCILIATION_REQUIRED",gross:null},id(1),
+      {...settlement,disputedMinor:"3200"})?.gross).toBeNull()
   })
 })

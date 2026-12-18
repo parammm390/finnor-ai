@@ -5,7 +5,7 @@ export type Citation = {
   documentId: string
   documentVersionId: string
   byteSha256: string
-  comparison?: { versionId: string; byteSha256: string }
+  comparison?: { versionId: string; byteSha256: string; anchorHash?: string }
   anchorId: string
   anchorHash: string
   historical: boolean

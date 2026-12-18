@@ -1930,6 +1930,19 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
               exploration: { anchor: { sheet: "Commercial alternatives TEST v1", address: "A1" },
                 conditionalOnly: true, result: { status: "proposal", authorityGranted: false } },
             });
+            const detail = { view: "desk", history: "decision" };
+            const history = await signed.readResponse(path, detail);
+            expect(history.status).toBe(200);
+            expect(history.headers.get("cache-control")).toContain("no-store");
+            const { work: brief } = await history.json();
+            expect(brief).toMatchObject({ id: workId, hasDecision: true, review: {
+              workId, employeeId, tenantId, objectiveLoopId, workInputId: projection.workInputId,
+              planRevisionId: projection.planRevisionId, authorityRevision: projection.authorityRevision,
+              commercial: { decisionDigest: decision.digest, versionId: revision.version.id,
+                authorityGranted: false, priorVoteAppliesToProposal: false },
+            } });
+            expect((await signed.readResponse(path, { ...detail, unsafe: "true" })).status).toBe(404);
+            expect((await signed.readResponse(path, detail, "other")).status).toBe(404);
             const choices = projection.exploration.result;
             expect(projection.economics.revisitForReview).toBe(initiallyIneligible);
             expect(Date.parse(choices.assumptions.terms.commitBy)).toBeLessThan(Date.parse(choices.deadline));

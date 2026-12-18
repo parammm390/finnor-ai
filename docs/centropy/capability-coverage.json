@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-18T01:30:00.153Z",
-  "sourceBaseCommit": "2d5c8ff407aeb3beb5d40ddfeb9ef2caeef2d5f8",
+  "generatedAt": "2026-12-18T01:47:32.210Z",
+  "sourceBaseCommit": "66d667032720bf26545cecfb5cdf3ddd73fcdb74",
   "manifestSha256": "6924561153d04abe29e0ab798d831849aa93f1c36a376673a763e62b7c412bcf",
   "formsSha256": "729a97f3e453520866309e2f2233f8f2470ccc47896dea6906f73bada2d88a64",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -21,7 +21,7 @@
     "classificationCoveragePercent": 100,
     "unclassified": 0,
     "backendApiWithoutMountedFrontend": 113,
-    "dynamicFrontendCalls": 93,
+    "dynamicFrontendCalls": 94,
     "unresolvedDynamicCalls": 0,
     "disposition": {
       "ACTIVE_TYPED_HUMAN_CONTROL": 67,
@@ -159,7 +159,14 @@
       "file": "src/components/centropy/canvas/EmployeeDesk.tsx",
       "route": "works/:ref",
       "method": "GET",
-      "line": 325,
+      "line": 242,
+      "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+    },
+    {
+      "file": "src/components/centropy/canvas/EmployeeDesk.tsx",
+      "route": "works/:ref",
+      "method": "GET",
+      "line": 365,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -212,6 +219,27 @@
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
+      "file": "src/components/centropy/canvas/IcVoteControl.tsx",
+      "route": "private-equity/ic/cases/:ref/votes",
+      "method": "POST",
+      "line": 64,
+      "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+    },
+    {
+      "file": "src/components/centropy/canvas/IcRecusalControl.tsx",
+      "route": "private-equity/ic/cases/:ref/recusals",
+      "method": "POST",
+      "line": 26,
+      "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+    },
+    {
+      "file": "src/components/centropy/canvas/CitationReader.tsx",
+      "route": "documents/:ref/artifact",
+      "method": "GET",
+      "line": 32,
+      "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+    },
+    {
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "works/:ref/objective",
       "method": "POST",
@@ -251,27 +279,6 @@
       "route": "instructions/:ref/events",
       "method": "GET",
       "line": 213,
-      "binding": "Canonical API import and finite TypeScript expression; source evidence only"
-    },
-    {
-      "file": "src/components/centropy/canvas/IcVoteControl.tsx",
-      "route": "private-equity/ic/cases/:ref/votes",
-      "method": "POST",
-      "line": 64,
-      "binding": "Canonical API import and finite TypeScript expression; source evidence only"
-    },
-    {
-      "file": "src/components/centropy/canvas/IcRecusalControl.tsx",
-      "route": "private-equity/ic/cases/:ref/recusals",
-      "method": "POST",
-      "line": 26,
-      "binding": "Canonical API import and finite TypeScript expression; source evidence only"
-    },
-    {
-      "file": "src/components/centropy/canvas/CitationReader.tsx",
-      "route": "documents/:ref/artifact",
-      "method": "GET",
-      "line": 32,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -911,6 +918,7 @@
     ],
     "files": [
       "finnor-os/apps/api/lib/canvas-choices.ts",
+      "finnor-os/apps/api/lib/desk-decision-view.ts",
       "finnor-os/packages/planning/src/contracts.ts",
       "finnor-os/packages/private-equity/src/evidence-execution/claim-projection.ts",
       "finnor-os/packages/private-equity/src/ic-types.ts",
@@ -998,6 +1006,7 @@
       "src/components/centropy/canvas/ContinuationPanel.tsx",
       "src/components/centropy/canvas/CounterexamplePanel.tsx",
       "src/components/centropy/canvas/DecisionAtlasReview.tsx",
+      "src/components/centropy/canvas/DecisionHistory.tsx",
       "src/components/centropy/canvas/DecisionReview.tsx",
       "src/components/centropy/canvas/DecisionSlicePanel.tsx",
       "src/components/centropy/canvas/DeliberationPanel.tsx",
@@ -1207,7 +1216,7 @@
       },
       {
         "file": "src/components/centropy/canvas/EmployeeDesk.tsx",
-        "sha256": "d96a21232ac93df628ba5f85bce9a80d03cacfbcbf28f03ed63c75499cf92ce3"
+        "sha256": "f6bc9ae738a4f1db3486bf44653f093957fea6100148eea9d2033a2f6f07af8b"
       },
       {
         "file": "src/components/centropy/lib/business-invalidation.ts",
@@ -1306,6 +1315,70 @@
         "sha256": "8fb913db2f259089dfe6988d9dfd3a7882cee70cbf61dfa342b09505121f654c"
       },
       {
+        "file": "src/components/centropy/canvas/DecisionHistory.tsx",
+        "sha256": "2938900689202e6039d17db285ac9fc3171d61ca3991f5677b977da0cca6b2d9"
+      },
+      {
+        "file": "finnor-os/apps/api/lib/desk-decision-view.ts",
+        "sha256": "204649036bc64f122cd85c60d738da7608d5deac171429ce8497f951b237f673"
+      },
+      {
+        "file": "finnor-os/apps/api/lib/canvas-choices.ts",
+        "sha256": "76270defb37149aeb508da89857f016e4a655c4a6d0353fca2bbc1582a440042"
+      },
+      {
+        "file": "src/components/centropy/canvas/DecisionReview.tsx",
+        "sha256": "fcd4521df5331417d1b0a99557c650a9ae40dcdff0d0a08f3b4f2fb33138de02"
+      },
+      {
+        "file": "src/components/centropy/canvas/canvas-work-refresh.ts",
+        "sha256": "e8063e8b5bfb9fc0267c2f73abe41c228ec4cc1fd17ed7a559e0f444d2770b55"
+      },
+      {
+        "file": "src/components/centropy/canvas/canvas-read-cut.ts",
+        "sha256": "b88081d2d70765e01b715a5be1a587c10dab463af20724e2c3cff1479e7cc4cc"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/enterprise-beliefs.ts",
+        "sha256": "de95780b4a96361435ac150e8ee1a1318a0f225cca3cb90bc254dcb212c870a6"
+      },
+      {
+        "file": "src/components/centropy/canvas/work-deck-model.ts",
+        "sha256": "0957b93a62213741cb69ed227389e6889c244abb56b53b2795e8da412a4e6aee"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/work-committee-links.ts",
+        "sha256": "19f9df336d4fac1bc678eca1e2965efc9a5dbb92a17012f86f3ae0a4b1c17a27"
+      },
+      {
+        "file": "src/components/centropy/canvas/decision-review.ts",
+        "sha256": "810d4c128530dfea4bbc7e2cad281f524a3ed41353f21fe06c6c946475d1158b"
+      },
+      {
+        "file": "src/components/centropy/canvas/IcVoteControl.tsx",
+        "sha256": "08b68065da6cab0ecb130b1390616534ccd3aa214181dd431ca225be00bcb8f8"
+      },
+      {
+        "file": "src/components/centropy/canvas/ic-vote-model.ts",
+        "sha256": "aad162cbc95e851be1ee5d936dc1a83bde61a6f176ffcf596ad2d598fc36279e"
+      },
+      {
+        "file": "src/components/centropy/canvas/IcRecusalControl.tsx",
+        "sha256": "8fb3476b3c58a5b513849b83b9c46de4f44bd9e97b42560e590ce44ac508a7fe"
+      },
+      {
+        "file": "src/components/centropy/canvas/IcDebtCapacityHandoff.tsx",
+        "sha256": "074e503a5953adf95684acf4340b81d2d52fa22ac9a18847e7e01c176dab347c"
+      },
+      {
+        "file": "src/components/centropy/canvas/CitationReader.tsx",
+        "sha256": "1f102cc39ea4f2717e899f6ba0396c5ca04f9a2263b1f0ab862ad9286fb06d33"
+      },
+      {
+        "file": "src/components/centropy/canvas/CommercialComparison.tsx",
+        "sha256": "a5896c10543ac22c76798983d6e5b9ef7564a864d99f1ef95e388f4e42e4d388"
+      },
+      {
         "file": "src/app/centropy/desk/work/page.tsx",
         "sha256": "039ed425821f62d8f78b3c8e2dd0caea23cc6595e5a3a58c8e69857f25974291"
       },
@@ -1340,14 +1413,6 @@
       {
         "file": "src/components/centropy/canvas/IcParticipantWorkspace.tsx",
         "sha256": "0b822d3cb37197a3ee47a35ee0e49b92d6dcbad37ff347eb12eb34aee4b4a4a3"
-      },
-      {
-        "file": "src/components/centropy/canvas/ic-vote-model.ts",
-        "sha256": "aad162cbc95e851be1ee5d936dc1a83bde61a6f176ffcf596ad2d598fc36279e"
-      },
-      {
-        "file": "src/components/centropy/canvas/IcDebtCapacityHandoff.tsx",
-        "sha256": "074e503a5953adf95684acf4340b81d2d52fa22ac9a18847e7e01c176dab347c"
       },
       {
         "file": "src/components/centropy/controls/browser-preferences.ts",
@@ -1390,50 +1455,6 @@
         "sha256": "6a0650ffbea3b70a9d0b7553b62687081761dac8b63a601da14978d3b1dd7a42"
       },
       {
-        "file": "src/components/centropy/canvas/canvas-read-cut.ts",
-        "sha256": "b88081d2d70765e01b715a5be1a587c10dab463af20724e2c3cff1479e7cc4cc"
-      },
-      {
-        "file": "finnor-os/apps/api/lib/canvas-choices.ts",
-        "sha256": "2b67c0384fe5eb93b489a052d27ce2be3ce32261c5e149fe7946cc2685c98366"
-      },
-      {
-        "file": "finnor-os/packages/shared-types/src/enterprise-beliefs.ts",
-        "sha256": "de95780b4a96361435ac150e8ee1a1318a0f225cca3cb90bc254dcb212c870a6"
-      },
-      {
-        "file": "src/components/centropy/canvas/work-deck-model.ts",
-        "sha256": "0957b93a62213741cb69ed227389e6889c244abb56b53b2795e8da412a4e6aee"
-      },
-      {
-        "file": "finnor-os/packages/shared-types/src/work-committee-links.ts",
-        "sha256": "19f9df336d4fac1bc678eca1e2965efc9a5dbb92a17012f86f3ae0a4b1c17a27"
-      },
-      {
-        "file": "src/components/centropy/canvas/DecisionReview.tsx",
-        "sha256": "fcd4521df5331417d1b0a99557c650a9ae40dcdff0d0a08f3b4f2fb33138de02"
-      },
-      {
-        "file": "src/components/centropy/canvas/canvas-work-refresh.ts",
-        "sha256": "e8063e8b5bfb9fc0267c2f73abe41c228ec4cc1fd17ed7a559e0f444d2770b55"
-      },
-      {
-        "file": "src/components/centropy/canvas/decision-review.ts",
-        "sha256": "5a448a390c41d38e5625249dd54d8cb2bfbb4986c82ddf7274ab584e0a611e0f"
-      },
-      {
-        "file": "src/components/centropy/canvas/IcVoteControl.tsx",
-        "sha256": "08b68065da6cab0ecb130b1390616534ccd3aa214181dd431ca225be00bcb8f8"
-      },
-      {
-        "file": "src/components/centropy/canvas/IcRecusalControl.tsx",
-        "sha256": "8fb3476b3c58a5b513849b83b9c46de4f44bd9e97b42560e590ce44ac508a7fe"
-      },
-      {
-        "file": "src/components/centropy/canvas/CitationReader.tsx",
-        "sha256": "15dafdb82d61efdbc8c8a2d827765c0b18981f7391b89e3a6e8097b5d8e96b42"
-      },
-      {
         "file": "src/components/centropy/canvas/CanvasInstrument.tsx",
         "sha256": "2560b3fad9bbc0d097b4ff425622061d630ba43cec20586403ccb478875324d4"
       },
@@ -1448,10 +1469,6 @@
       {
         "file": "src/components/centropy/canvas/canvas-layout.ts",
         "sha256": "569386eb5140d7e24f64769e5b3b3f84299256945b75d2ff16c0c1ad5bf49cfd"
-      },
-      {
-        "file": "src/components/centropy/canvas/CommercialComparison.tsx",
-        "sha256": "a5896c10543ac22c76798983d6e5b9ef7564a864d99f1ef95e388f4e42e4d388"
       },
       {
         "file": "src/components/centropy/canvas/ComputeSearchPanel.tsx",
@@ -5493,7 +5510,7 @@
           "file": "src/components/centropy/canvas/EmployeeDesk.tsx",
           "route": "me/desk",
           "method": "GET",
-          "line": 293,
+          "line": 332,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -9020,7 +9037,14 @@
           "file": "src/components/centropy/canvas/EmployeeDesk.tsx",
           "route": "works/:ref",
           "method": "GET",
-          "line": 325,
+          "line": 242,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        },
+        {
+          "file": "src/components/centropy/canvas/EmployeeDesk.tsx",
+          "route": "works/:ref",
+          "method": "GET",
+          "line": 365,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -43508,17 +43532,17 @@
       "actualRouteOrTool": "POST /api/private-equity/ic/cases/:id/votes",
       "frontendSourceBindings": [
         {
-          "file": "src/components/centropy/canvas/IcParticipantWorkspace.tsx",
-          "route": "private-equity/ic/cases/:ref/votes",
-          "method": "POST",
-          "line": 131,
-          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
-        },
-        {
           "file": "src/components/centropy/canvas/IcVoteControl.tsx",
           "route": "private-equity/ic/cases/:ref/votes",
           "method": "POST",
           "line": 64,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        },
+        {
+          "file": "src/components/centropy/canvas/IcParticipantWorkspace.tsx",
+          "route": "private-equity/ic/cases/:ref/votes",
+          "method": "POST",
+          "line": 131,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
