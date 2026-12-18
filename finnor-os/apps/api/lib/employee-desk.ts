@@ -329,28 +329,23 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string, sele
         WHERE l.tenant_id=$1 AND l.work_id=$2 AND l.entity_type='document' AND l.relationship='result'
           AND d.created_by=$3 AND split_part(h.head_key, ':', 1)=$3
         GROUP BY d.id,v.id,v.version_ordinal ORDER BY max(h.updated_at) DESC,v.id DESC LIMIT 10
-      `, [tenantId, workId, employeeId]).then(async ({ rows: candidates }) => {
-        if (!candidates.length) return [];
-        const { canReadGeneratedCommitteeMemo } = await import("@finnor/private-equity/src/ic-memo-access");
-        const { canReadCitedEntryCalculationDocument } = await import("@finnor/private-equity/src/cited-entry-underwriting");
-        const { requireRetentionAccess } = await import("@finnor/private-equity/src/document-financial-review");
-        const { ArtifactError } = await import("@finnor/artifacts");
-        const readable = [];
-        const readContext = { auth: ctx, provenance: { sourceSystem: "api:document-read", createdBy: ctx.userId } };
-        for (const candidate of candidates) {
-          if (!await canReadGeneratedCommitteeMemo(readContext, candidate.documentId, client)
-            || !await canReadCitedEntryCalculationDocument(readContext, candidate.documentId)) continue;
-          try {
-            await requireRetentionAccess(readContext, candidate.documentId, db);
-            readable.push(candidate);
-          } catch (error) {
-            if (!(error instanceof ArtifactError && error.code === "DOCUMENT_NOT_FOUND")) throw error;
-          }
-        }
-        return readable;
-      }) : [];
+      `, [tenantId, workId, employeeId]).then(result => result.rows) : [];
       return { rows, eventRows, evidenceRows, approvals, investigationId: investigation?.id ?? null, exhibit, drafts };
     });
+  const readableDrafts: typeof drafts = [];
+  if (drafts.length) {
+    // Release the desk snapshot before invoking the artifact owner's independent read gates.
+    const { requireReadableArtifact } = await import("./artifacts");
+    const { ArtifactError } = await import("@finnor/artifacts");
+    for (const draft of drafts) {
+      try {
+        await requireReadableArtifact(ctx, draft.documentId);
+        readableDrafts.push(draft);
+      } catch (error) {
+        if (!(error instanceof ArtifactError && error.code === "DOCUMENT_NOT_FOUND")) throw error;
+      }
+    }
+  }
   return rows.map(({ id, instruction, status, updatedAt, hasDecision }) => {
     const evidence = evidenceRows.filter(item => item.workId === id);
     return {
@@ -359,7 +354,7 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string, sele
       events: eventRows.filter(item => item.workId === id).map(item => item.event),
       ...(investigationId ? { investigationId } : {}),
       ...(exhibit ? { exhibit } : {}),
-      ...(drafts.length ? { drafts } : {}),
+      ...(readableDrafts.length ? { drafts: readableDrafts } : {}),
       evidence: evidenceFromWorkEvents(evidence),
       evidenceComplete: evidence.every(item =>
         item.type !== evidenceHistoryGap && Number(item.sourceCount) <= 50 && versionRecord.safeParse(item.version).success),
