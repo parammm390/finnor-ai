@@ -200,10 +200,13 @@ function singleRebateOutcome(text: string) {
 /** Called only after validating a PE business root. A routed comparison
  * requests analysis. It cannot create a mandate or authorize an effect. */
 export function resolveCommercialIntake(objective: string, condition: ObjectiveSuccessCondition, supplied: boolean): ObjectiveSuccessCondition {
-  if (condition.documentDecisionKind) return condition;
+  if (condition.documentDecisionKind || condition.source === "legacy_backfill") return condition;
   const text = objective.toLowerCase().replace(/\s+/g, " ").trim();
   if (!/^(?:please )?(?:decide|assess|evaluate|determine|review|compare|recommend|should we|tell me whether)\b/.test(text)
     || /\b(?:not|never|without|don['’]t|ignore|instead|example|sample|translate|rewrite|summari[sz]e|draft|hypothetical)\b|["“”]/.test(text)) return condition;
+  if (text.length > 600 || /\b(?:or|unless|except)\b/.test(text)) return condition;
+  // A second instruction needs its own scope. A credit check can accompany the rebate decision.
+  if (/\b(?:and|then|also)\b/.test(text.replace(/,? (?:and|then) (?:verify|confirm|check|track)\b[^,;]*$/, ""))) return condition;
   const sourcing = /\b(?:sourcing|indication of interest|ioi)\b/.test(text);
   const rebate = /\b(?:rebate|rebates)\b/.test(text);
   if (sourcing === rebate) return condition;
@@ -214,13 +217,14 @@ export function resolveCommercialIntake(objective: string, condition: ObjectiveS
   const documentDecisionKind = sourcing ? "sourcing" : "portfolio_rebate";
   if (supplied) return { ...condition, documentDecisionKind };
   const postedCredit = rebate && singleRebateOutcome(text);
+  const needsCreditEvidence = postedCredit || (rebate && /\bverify (?:the )?(?:supplier |vendor )?credit[.!?]?$/.test(text));
   // Replace only the generated catch-all with the installed credit verifier.
   // Explicit criteria, independent prerequisites and the no-open-work gate survive.
   const criteria: ObjectiveSuccessCriterion[] = condition.criteria
     .filter(c => !postedCredit || c.kind !== "manual_verification" || c.reason !== WORLD_OUTCOME_VERIFICATION)
     .map(c => {
       if (postedCredit && c.kind === "decision_evidence") return { ...c, accepted: ["business_effect"] };
-      if (postedCredit && c.kind === "all_objective_effects_verified") return { ...c, minimumCount: Math.max(1, c.minimumCount) };
+      if (needsCreditEvidence && c.kind === "all_objective_effects_verified") return { ...c, minimumCount: Math.max(1, c.minimumCount) };
       return c;
     });
   if (!revision) criteria.push({ kind: "matched_wait", minimumCount: 1, eventType: DOCUMENT_SOURCE_REVISION_EVENT });

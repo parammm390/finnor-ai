@@ -276,3 +276,32 @@ describe("authenticated exact-version delivery", () => {
     expect(cancel).toHaveBeenCalledTimes(1)
   })
 })
+
+describe("Scoped binary upload", () => {
+  const path = "documents/11111111-1111-4111-8111-111111111111/artifact/upload"
+  const bytes = new Uint8Array([0, 255, 128, 13, 10])
+  const query = "workId=w&inputId=i&expectedHead=h&sha256=" + "d".repeat(64)
+  const send = (headers: Record<string, string>) => POST(new NextRequest(
+    "http://localhost/api/centropy/" + path + "?" + query,
+    { method: "POST", headers, body: bytes },
+  ), params(path))
+  const binary = { "content-type": "application/octet-stream", "content-length": String(bytes.length) }
+
+  it("streams exact bytes and pins under the signed caller", async () => {
+    fetchMock.mockImplementationOnce(async (url, init) => {
+      expect(String(url)).toContain("/api/" + path + "?" + query)
+      expect(init?.headers).toEqual({ ...AUTH, ...binary, "x-correlation-id": expect.any(String) })
+      expect(new Uint8Array(await new Response(init?.body).arrayBuffer())).toEqual(bytes)
+      return new Response("{}", { status: 201 })
+    })
+    expect((await send({ ...AUTH, ...binary })).status).toBe(201)
+  })
+
+  it("rejects unsigned, encoded, oversized and JSON requests before forwarding", async () => {
+    expect((await send(binary)).status).toBe(401)
+    expect((await send({ ...AUTH, ...binary, "content-encoding": "gzip" })).status).toBe(400)
+    expect((await send({ ...AUTH, ...binary, "content-length": "10485761" })).status).toBe(413)
+    expect((await send({ ...AUTH, ...binary, "content-type": "application/json" })).status).toBe(400)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})

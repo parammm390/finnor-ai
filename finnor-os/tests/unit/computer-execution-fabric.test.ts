@@ -1,3 +1,4 @@
+import { targetRows, verifiedRead } from "../../packages/computer/src/read-proof";
 import { describe, expect, it, vi } from "vitest";
 import {
   ComputerBroker,
@@ -145,5 +146,22 @@ describe("origin, effect, evidence, and redaction boundaries", () => {
       nested: { result: "safe", note: "[REDACTED]", authorization: "[REDACTED]" },
       tokenText: "[REDACTED]",
     });
+  });
+});
+
+describe("Target-specific computer evidence", () => {
+  const read = (text: string, eta = "15 July") => verifiedRead(
+    { url: "https://test.invalid/records", title: "Orders", text, elements: [], openPageUrls: [] },
+    "WS-48", "Find ETA", "ETA 15 July", { order: "WS-48", eta });
+  it("keeps the target beyond the page prefix and saves only that record", () => {
+    const text = targetRows("Other rows\n".repeat(500) + "WS-48 ETA 15 July\nWS-99 ETA 20 July", "WS-48").join("\n");
+    expect(text).toBe("WS-48 ETA 15 July");
+    expect(read(text)).toMatchObject({ order: "WS-48", eta: "15 July" });
+    expect(read(text, "July")).toBeNull();
+  });
+  it.each(["WS-48 ETA unavailable", "WS-48 ETA 2026-02-29", "WS-480 ETA 15 July",
+    "WS-48 pending WS-99 ETA 15 July", "WS-48 pending\nWS-99 ETA 15 July",
+    "WS-48 ETA 15 July\nWS-48 ETA 18 July"])("rejects %s", text => {
+    expect(read(text)).toBeNull();
   });
 });
