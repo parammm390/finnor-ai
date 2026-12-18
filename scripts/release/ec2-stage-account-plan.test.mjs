@@ -83,6 +83,11 @@ test("dispatch continues to distinguish preparation from activation", () => {
   assert.throws(() => checkTarget("activate", { env }), /Read failed/)
   env.FINNOR_EC2_RECOVER_EXISTING_ORIGIN = "true"
   assert.equal(checkTarget("activate", { env }), "member-plan-unavailable")
+  for (const phase of ["stage", "activate"]) {
+    assert.throws(() => checkTarget(phase, { env, instance: "i-00000000000000001" }), /Read failed/)
+    assert.throws(() => checkTarget(phase, { env, awsRegion: "us-west-2" }), /Read failed/)
+  }
+  assert.throws(() => checkTarget("stage", { env: { ...env, FINNOR_EC2_STAGE_BUCKET: "different" } }), /Read failed/)
 })
 
 test("preparation-only is gated away from both deployment jobs and delivery verdict", () => {

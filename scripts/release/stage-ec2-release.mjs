@@ -78,15 +78,14 @@ export const EXISTING_ORIGIN_ARTIFACT_LIMIT = 1024 ** 3
 // verifies the staging command, artifact and that same contract digest.
 function allowsMissingPlan(region, account, instance, phase, env) {
   if (env.GITHUB_REF !== "refs/heads/main") return false
-  if (env.GITHUB_EVENT_NAME === "workflow_dispatch") {
-    return (phase === "stage" && env.FINNOR_EC2_EXISTING_ORIGIN_ONLY === "true")
-      || (phase === "activate" && env.FINNOR_EC2_RECOVER_EXISTING_ORIGIN === "true")
-  }
-  if (env.GITHUB_EVENT_NAME !== "push") return false
   const profile = loadContract().release.deliveryProfiles.ec2
   const target = profile.missingPlanPushTarget
   if (!target?.bucket || profile.accountId !== account || target.region !== region || target.instanceId !== instance) return false
-  return phase === "activate" || (phase === "stage" && target.bucket === env.FINNOR_EC2_STAGE_BUCKET)
+  if (phase === "stage" && target.bucket !== env.FINNOR_EC2_STAGE_BUCKET) return false
+  if (env.GITHUB_EVENT_NAME === "push") return phase === "stage" || phase === "activate"
+  if (env.GITHUB_EVENT_NAME !== "workflow_dispatch") return false
+  return (phase === "stage" && env.FINNOR_EC2_EXISTING_ORIGIN_ONLY === "true")
+    || (phase === "activate" && env.FINNOR_EC2_RECOVER_EXISTING_ORIGIN === "true")
 }
 
 export function requireArtifactSize(contentLength, plan, env = process.env) {
