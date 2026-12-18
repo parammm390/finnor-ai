@@ -7,7 +7,7 @@ import { requireContext, canApprove, errorResponse } from "../../../../lib/auth"
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   try {
     const { id } = await params;
-    const ctx = await requireContext(req);
+    const ctx = await requireContext(req, { ownerDenied: ({ role }) => Response.json({ error: `Your role (${role}) cannot view the dead-letter queue` }, { status: 403 }) });
     if (!(await canApprove(ctx, "*"))) {
       return Response.json({ error: `Your role (${ctx.role}) cannot view the dead-letter queue` }, { status: 403 });
     }

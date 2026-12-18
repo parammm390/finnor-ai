@@ -76,7 +76,7 @@ Reusable source validation: workflow syntax, release/governance regressions and 
 - Owner: [`.github/workflows/source-checks.yml`](/.github/workflows/source-checks.yml)
 - Acceptance: [`.github/workflows/source-checks.yml#validate`](/.github/workflows/source-checks.yml) (job `validate`)
 - Current pointer: [`.github/workflows/source-checks.yml`](/.github/workflows/source-checks.yml)
-- Entry points: [`.github/workflows/source-checks.yml`](/.github/workflows/source-checks.yml), [`.github/workflows/source-checks.yml#validate`](/.github/workflows/source-checks.yml) (job `validate`), [`.github/workflows/source-checks.yml#governance`](/.github/workflows/source-checks.yml) (job `governance`), [`.github/workflows/source-checks.yml#source`](/.github/workflows/source-checks.yml) (job `source`)
+- Entry points: [`.github/workflows/source-checks.yml`](/.github/workflows/source-checks.yml), [`.github/workflows/source-checks.yml#validate`](/.github/workflows/source-checks.yml) (job `validate`), [`.github/workflows/source-checks.yml#governance`](/.github/workflows/source-checks.yml) (job `governance`), [`.github/workflows/source-checks.yml#pr-native-assets`](/.github/workflows/source-checks.yml) (job `pr-native-assets`), [`.github/workflows/source-checks.yml#source`](/.github/workflows/source-checks.yml) (job `source`)
 
 ### pr-checks
 
@@ -84,7 +84,7 @@ PR, shared CI and supporting build/cache/security workflows; not production muta
 
 - Owner: [`.github/workflows/pr-verdict.yml`](/.github/workflows/pr-verdict.yml)
 - Acceptance: [`scripts/release/verify-ci-workflows.mjs`](/scripts/release/verify-ci-workflows.mjs)
-- Entry points: [`.github/workflows/pr-verdict.yml`](/.github/workflows/pr-verdict.yml), [`.github/workflows/ci.yml`](/.github/workflows/ci.yml), [`.github/workflows/security.yml`](/.github/workflows/security.yml), [`.github/workflows/marketing-ci.yml`](/.github/workflows/marketing-ci.yml), [`.github/workflows/ci-completion.yml`](/.github/workflows/ci-completion.yml), [`.github/workflows/worker-build-cache.yml`](/.github/workflows/worker-build-cache.yml)
+- Entry points: [`.github/workflows/pr-verdict.yml`](/.github/workflows/pr-verdict.yml), [`.github/workflows/ci.yml`](/.github/workflows/ci.yml), [`.github/workflows/security.yml`](/.github/workflows/security.yml), [`.github/workflows/marketing-ci.yml`](/.github/workflows/marketing-ci.yml), [`.github/workflows/worker-build-cache.yml`](/.github/workflows/worker-build-cache.yml)
 
 ### documentation
 

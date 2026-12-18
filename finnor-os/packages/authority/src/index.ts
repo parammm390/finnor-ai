@@ -19,6 +19,7 @@ import {
   works,
   transactionDb,
   type Db,
+  disposableReadPlan,
 } from "@finnor/db";
 import type { PoolClient } from "pg";
 import { isClosingProviderAction } from "@finnor/shared-types";
@@ -696,7 +697,7 @@ export async function finalizeApprovalAuthorityTx(db: Db, params: {
 async function readRoleProjection(ctx: TenantContext, client: PoolClient, workforceParticipant: boolean, temporal: boolean) {
   const employeeId = ctx.employeeId ?? ctx.userId;
   const result = await client.query<{ employee_id:string; revision:number; roles:string[]; valid_until:Date|null }>(
-    `WITH cut AS MATERIALIZED (SELECT clock_timestamp() AS t),
+    disposableReadPlan(client, `WITH cut AS MATERIALIZED (SELECT clock_timestamp() AS t),
           assignments AS MATERIALIZED (
             SELECT a.id,a.role_id,a.effective_from,a.expires_at FROM finnor_os.employee_role_assignments a
             WHERE a.tenant_id=$1 AND a.employee_id=$2 AND a.active)
@@ -710,7 +711,7 @@ async function readRoleProjection(ctx: TenantContext, client: PoolClient, workfo
             ELSE NULL END AS valid_until
      FROM finnor_os.users u CROSS JOIN cut
      LEFT JOIN finnor_os.authority_states state ON state.tenant_id=u.tenant_id
-     WHERE u.tenant_id=$1 AND u.id=$2 AND u.status='active' AND u.role=ANY($3::text[])`,
+     WHERE u.tenant_id=$1 AND u.id=$2 AND u.status='active' AND u.role=ANY($3::text[])`),
     [ctx.tenantId, employeeId, workforceParticipant ? ["owner","participant"] : ["owner"], temporal]);
   return result.rows[0];
 }
@@ -753,6 +754,76 @@ export async function employeeAuthoritySnapshotTx(ctx: TenantContext, client: Po
 /** Non-owner participation stays inside the canonical workforce-only port. */
 export async function workforceEmployeeAuthoritySnapshotTx(ctx: TenantContext, client: PoolClient) {
   return lockedRoleProjection(ctx, client, true, true);
+}
+
+/** The only participant IC outputs are a correction task and a ballot.
+ * Broad grants never create either assignment. Broad denials still apply. */
+export async function icParticipantAssignmentsTx(ctx: TenantContext, client: PoolClient) {
+  const result = new Map<string, { correct: boolean; vote: boolean }>();
+  if (ctx.role !== "participant" || !ctx.employeeId || ctx.employeeId !== ctx.userId) return result;
+  const revision = await lockCanonicalAuthorityTx(ctx, client, true, true);
+  if (ctx.authorityRevision !== undefined && revision !== ctx.authorityRevision) return result;
+  const boundary = await authorityTemporalBoundaryTx(ctx, client);
+  const db = transactionDb(client);
+  const auth = await loadAuthority(db, ctx.tenantId, ctx.employeeId, true);
+  if (auth.employee?.role !== "participant" || auth.employee.status !== "active" || auth.revision !== revision) return result;
+  const cases = new Set(auth.assignments.flatMap(({ scope }) =>
+    scope.kind === "resources" && scope.resourceType === "pe_ic_case" ? scope.resourceIds ?? [] : []));
+  if (cases.size > 100) throw new Error("IC_ASSIGNMENT_LIMIT");
+  for (const id of cases) {
+    const allowed = new Set<string>();
+    const denied = new Set<string>();
+    for (const grant of auth.grants) {
+      const assignment = auth.assignments.find(a => a.roleId === grant.roleId);
+      if (!assignment || !resourceTypeMatches(grant.resourceType, "pe_ic_case") ||
+          !await scopeAllows(db, ctx.tenantId, ctx.employeeId, assignment, { type: "pe_ic_case", id })) continue;
+      if (grant.effect === "deny") {
+        for (const capability of ["ic:submit_correction", "ic:review_packet", "ic:record_vote"]) {
+          if (capabilityMatches(grant.capability, capability)) denied.add(capability);
+        }
+      } else if (grant.effect === "allow" && grant.maxRisk === "high" && !grant.approvalRequired &&
+          !grant.approvalChainId && grant.maxAmountUsd === null && grant.resourceType === "pe_ic_case" &&
+          assignment.scope.kind === "resources" && assignment.scope.resourceType === "pe_ic_case") {
+        allowed.add(grant.capability);
+      }
+    }
+    const has = (capability: string) => allowed.has(capability) && !denied.has(capability);
+    const correct = has("ic:submit_correction");
+    const vote = has("ic:review_packet") && has("ic:record_vote");
+    if (correct || vote) result.set(id, { correct, vote });
+  }
+  if (boundary && (await client.query("SELECT clock_timestamp() >= $1::timestamptz AS changed", [boundary])).rows[0].changed) {
+    result.clear();
+  }
+  return result;
+}
+
+// A ballot grant covers the decision identifiers only. Reading its evidence
+// additionally requires an explicit grant on each resource. Wildcard allows
+// do not confer access. A matching deny always wins.
+export async function canReviewIcResourcesTx(ctx: TenantContext, type: "document" | "underwriting_run", ids: readonly string[], client: PoolClient) {
+  if (!ids.length || ctx.role !== "participant" || !ctx.employeeId || ctx.userId !== ctx.employeeId) return false;
+  const revision = await lockCanonicalAuthorityTx(ctx, client, true, true);
+  if (ctx.authorityRevision !== undefined && ctx.authorityRevision !== revision) return false;
+  const db = transactionDb(client);
+  const auth = await loadAuthority(db, ctx.tenantId, ctx.employeeId, true);
+  if (auth.revision !== revision || auth.employee?.role !== "participant" || auth.employee.status !== "active") return false;
+  for (const id of new Set(ids)) {
+    let allowed = false;
+    for (const grant of auth.grants) {
+      if (!resourceTypeMatches(grant.resourceType, type)) continue;
+      for (const assignment of auth.assignments.filter(a => a.roleId === grant.roleId)) {
+        if (!await scopeAllows(db, ctx.tenantId, ctx.employeeId, assignment, { type, id })) continue;
+        if (grant.effect === "deny" && (capabilityMatches(grant.capability, "ic:review_packet")
+          || capabilityMatches(grant.capability, "query:pe_world_state"))) return false;
+        if (grant.effect === "allow" && grant.capability === "ic:review_packet" && grant.resourceType === type
+          && assignment.scope.kind === "resources" && assignment.scope.resourceType === type
+          && grant.maxRisk === "high" && grant.maxAmountUsd === null && !grant.approvalRequired && !grant.approvalChainId) allowed = true;
+      }
+    }
+    if (!allowed) return false;
+  }
+  return true;
 }
 
 export async function canExerciseWorkforceAuthorityTx(ctx: TenantContext, request: AuthorityRequest, client: PoolClient) {

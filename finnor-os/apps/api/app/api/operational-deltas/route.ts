@@ -4,7 +4,7 @@ import { AuthError, errorResponse, requireContext } from "../../../lib/auth";
 
 export async function GET(req: Request): Promise<Response> {
   try {
-    const ctx = await requireContext(req);
+    const ctx = await requireContext(req, "recipient");
     const search = new URL(req.url).searchParams;
     const limitValue = search.get("limit");
     const limit = limitValue === null ? undefined : Number(limitValue);

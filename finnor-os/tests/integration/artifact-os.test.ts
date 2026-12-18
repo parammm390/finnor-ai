@@ -243,6 +243,11 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
         const amount = winner === left ? "26.000000000000000001" : "27.000000000000000002";
         const saved = await download(winner.body.version.id);
         expect(sha256(saved)).toBe(winner.body.version.byte_sha256);
+        const out = process.env.FINNOR_P03_READBACK_DIR;
+        if (out) {
+          await writeFile(resolve(out, "old-" + title), old1);
+          await writeFile(resolve(out, "edit-" + title), saved);
+        }
         const pkg = new OfficePackage(saved);
         expect(pkg.text(anchor.part)).toContain(">" + amount + "<");
         for (const [part, hash] of Object.entries(source.ir.opaqueParts)) {
@@ -300,11 +305,63 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
     const current = await openVersionStream(actorA, request, access);
     expect(current?.digest).toBe(sha256(bytes));
     expect(Buffer.from(await new Response(current!.body).arrayBuffer()).equals(bytes)).toBe(true);
+    const stalled = openVersionStream(actorA, { ...request, deadline: Date.now() + 80 },
+      async () => new Promise<boolean>(() => {}));
+    await expect(stalled).rejects.toThrow("DOWNLOAD_EXPIRED");
+    const transfer = (await openVersionStream(actorA, request, access))!;
+    const sink = transfer.body.getReader();
+    const prefix = Buffer.from((await sink.read()).value!);
+    const cursor = transfer.pause();
+    await expect(sink.read()).rejects.toThrow("DOWNLOAD_PAUSED");
+    expect(cursor).toMatchObject({ offset: 65_536, prefix: sha256(prefix) });
+    await expect(transfer.resume(actorB, cursor)).rejects.toThrow("DOWNLOAD_OWNER_MISMATCH");
+    await expect(transfer.resume(actorA, { ...cursor, offset: 0 })).rejects.toThrow("DOWNLOAD_OWNER_MISMATCH");
+    await expect(transfer.resume(actorA, { ...cursor, prefix: "0".repeat(64) })).rejects.toThrow("DOWNLOAD_OWNER_MISMATCH");
+    const suffix = await transfer.resume(actorA, cursor);
+    await expect(transfer.resume(actorA, cursor)).rejects.toThrow("DOWNLOAD_OWNER_MISMATCH");
+    expect(Buffer.concat([prefix, Buffer.from(await new Response(suffix).arrayBuffer())]).equals(bytes)).toBe(true);
+    const revoked = (await openVersionStream(actorA, request, access))!;
+    await revoked.body.getReader().read();
+    const ticket = revoked.pause();
+    allowed = false;
+    await expect(revoked.resume(actorA, ticket)).rejects.toThrow("DOCUMENT_NOT_FOUND");
+    allowed = true;
+    await expect(revoked.resume(actorA, ticket)).rejects.toThrow("DOWNLOAD_OWNER_MISMATCH");
     const interrupted = await open();
     await interrupted.read();
     abort.abort(new Error("request interrupted"));
     await expect(interrupted.read()).rejects.toThrow("request interrupted");
   });
+
+  it("recovers interrupted Office uploads concurrently and reopens identical originals", async () => {
+    const { beginDocumentUpload } = await import("../../packages/artifacts/src/document-stream");
+    const { openVersionStream } = await import("../../packages/artifacts/src/version-stream");
+    const deadline = Date.now() + 20_000;
+    await Promise.all((["xlsx", "docx", "pptx"] as const).map(async (kind, index) => {
+      const title = ["lbo-style.xlsx", "investment-memo.docx", "feature-heavy.pptx"][index]!;
+      const bytes = readFileSync(resolve(CORPUS, title));
+      const base = await createBlankArtifact(actorA, { kind, title });
+      const documentId = base.documentId;
+      const transfer = beginDocumentUpload(actorA, {
+        documentId, expectedHead: base.version.id, title, workId: randomUUID(), attempt: randomUUID(),
+        rightsRevision: 2, deadline, size: bytes.length, sha256: sha256(bytes), ioBudget: bytes.length * 2 + 512,
+      }, async (actor, cut) => actor.userId === ownerA && cut.documentId === documentId);
+      const pause = await transfer.receive(actorA, transfer.initial, (async function* () {
+        yield bytes.subarray(0, 512);
+        throw new Error("disconnect");
+      })());
+      expect(pause).toMatchObject({ interrupted: true, offset: 512 });
+      const end = await transfer.receive(actorA, pause, (async function* () {
+        for (let offset = 512; offset < bytes.length; offset += 65536) yield bytes.subarray(offset, offset + 65536);
+      })());
+      const saved = await transfer.publish(actorA, end);
+      expect(transfer.stats()).toMatchObject({ retainedBytes: 0, closed: true, resumes: 1, read: bytes.length + 512, written: bytes.length });
+      const download = await openVersionStream(actorA, { documentId, versionId: saved.version.id, deadline,
+        signal: new AbortController().signal, byteBudget: bytes.length }, async (actor, id) => actor.userId === ownerA && id === documentId);
+      const reopened = Buffer.from(await new Response(download!.body).arrayBuffer());
+      expect(reopened.equals(bytes)).toBe(true);
+    }));
+  }, 25_000);
 
   it("resumes private upload once at the verified offset and rolls back loss of authority", async () => {
     const { beginDocumentUpload } = await import("../../packages/artifacts/src/document-stream");
@@ -383,6 +440,356 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
     expect((await getArtifact(actorA, workbook.documentId)).version.id).toBe(workbook.baseVersionId);
   });
 
+  it.each(["comparable", "unequal"])("delivers a private retention challenge from a signed review and retracts dependent drafts on source loss (%s)", async (window) => {
+    const { browserHttpFixture } = await import("../../scripts/v2/browser-http-fixture.mjs");
+    const role = randomUUID(), peer = randomUUID();
+    await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role,status,display_name) VALUES($1,$2,$3,'owner','active','Other analyst')",
+      [peer, tenantA, peer + "@test.invalid"]);
+    await admin.query("INSERT INTO finnor_os.employee_roles(id,tenant_id,key,name) VALUES($1,$2,$3,'Service diligence')", [role,tenantA,randomUUID()]);
+    await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,'{\"kind\":\"tenant\"}')", [tenantA,ownerA,role]);
+    await admin.query("INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required) VALUES($1,$2,'*','*','allow','high',false)",[tenantA,role]);
+    const signed = await browserHttpFixture(admin, tenantA, ownerA, peer);
+    const serviceCompany = randomUUID();
+    await admin.query(
+      "INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind) VALUES($1,$2,$3,'Service Company','other')",
+      [serviceCompany, tenantA, "service-" + serviceCompany]);
+    const root = { entityType: "external_organization", entityId: serviceCompany } as const;
+    const table = async (name: string, header: string, rows: string[][]) => {
+      const blank = new OfficePackage(createBlankArtifactBytes("xlsx"));
+      const sheet = "xl/worksheets/sheet1.xml";
+      const body = [header.split(" "), ...rows].map((fields,i) => '<row r="' + (i+1) + '">' +
+        fields.map((v,j) => '<c r="' + String.fromCharCode(65+j) + (i+1) +
+          (i && header.split(" ")[j]?.endsWith("Minor") ? '"><v>' + v + '</v></c>'
+            : '" t="inlineStr"><is><t>' + v + '</t></is></c>')).join("") + '</row>').join("");
+      const bytes = blank.patch(new Map([
+        [blank.mainPart, Buffer.from(blank.text(blank.mainPart).replace('name="Sheet1"', 'name="' + name + '"'))],
+        [sheet, Buffer.from('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' + body + '</sheetData></worksheet>')],
+      ]), [blank.mainPart,sheet]);
+      const input = await ingestArtifact(actorA, { bytes, origin: "manual_upload", title: name + ".xlsx" });
+      const cell = input.ir.nodes.find(n => n.id === "cell:1!A1")!;
+      await bindArtifact(actorA, input.documentId, { versionId: input.version.id, anchorId: cell.id, anchorHash: cell.hash,
+        targetKind: "canonical_entity", targetId: serviceCompany, targetEntityType: root.entityType });
+      return input.documentId;
+    };
+    const review = async () => {
+      const response = await signed.request("actions", {
+        instruction: "Find financial discrepancies in this company's documents.",
+        channel: "text", idempotencyKey: randomUUID(), activeContext: {
+          version: 1, capturedAt: new Date().toISOString(), source: "text", selectedEntities: [], excludedEntities: [],
+          businessRoot: root, surface: { id: "world", route: "/centropy", spatialState: "detail" }, filters: [],
+        },
+      });
+      expect(response.status).toBe(201);
+      return response.body.workId as string;
+    };
+    const create = (workId: string) => signed.request("artifacts", { kind: "retention", workId });
+    const download = async (id: string, versionId: string, name: string) => {
+      const response = await signed.readResponse("documents/" + id, { versionId });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      const bytes = Buffer.from(await response.arrayBuffer());
+      const receipt = await signed.readResponse("documents/" + id, {versionId, view:"version-access"});
+      expect(await receipt.json()).toEqual({documentId:id, versionId, sha256:sha256(bytes)});
+      if (process.env.FINNOR_P03_READBACK_DIR) await writeFile(resolve(process.env.FINNOR_P03_READBACK_DIR, name + ".xlsx"), bytes);
+      return new OfficePackage(bytes).text("xl/worksheets/sheet1.xml");
+    };
+    try {
+      const years = [["2023-01-01","2023-12-31"], ["2024-01-01","2024-12-31"]];
+      const ids = Array.from({ length: 1000 }, (_,i) => ["A" + i%100,"C" + i%100]);
+      const service = "account contract site invoice from through netMinor routeCostMinor";
+      if (window === "unequal") {
+        const month = ["2024-01-01", "2024-01-31"];
+        await table("Opening", service, [["A","C","site","annual",...years[0]!,"120000","60000"]]);
+        await table("Current", service + " origin", [["A","C","site","monthly",...month,"10000","5000","existing"]]);
+        await table("Ledger", "entityId currency from through netMinor", [
+          [serviceCompany,"USD",...years[0]!,"120000"], [serviceCompany,"USD",...month,"10000"],
+        ]);
+        const response = await create(await review());
+        expect(response.status, JSON.stringify(response.body)).toBe(201);
+        expect(response.body).toMatchObject({ comparablePeriods:false, contribution:null, priorContribution:null,
+          billing: { opening:{variance:"0"}, current:{variance:"0"} } });
+        const xml = await download(response.body.documentId, response.body.versionId, "unequal-windows");
+        expect(xml).toContain("Incomparable service periods");
+        expect(xml).not.toMatch(/D7-H7|lower fixed price|contribution fell/i);
+        return;
+      }
+      await table("Opening", service, ids.map((id,i) => [...id, "S"+i, "I"+i, ...years[0]!, "1000000","700000"]));
+      const loadCurrent = (cost:string) => table("Current", service + " origin", ids.map((id,i) =>
+        [...id, (i<760?"S":"X")+i, "J"+i, ...years[1]!, i<20 || i>=990 ? "2000000":"1000000",cost,i<760?"existing":"unknown"]));
+      const current = await loadCurrent("900000");
+      await table("Renewals", "account contract renewed", ids.slice(0,100).map((id,i) => [...id, i<93?"yes":"no"]));
+      await table("Ledger","entityId currency from through netMinor",years.map((period,i) =>
+        [serviceCompany,"USD",...period,i?"1030000000":"1000000000"]));
+      await table("Terms","entityId currency enterpriseMinor debtMinor cashMinor feesMinor contingentMinor",
+        [[serviceCompany,"USD","4000000000","1000000000","200000000","50000000","500000000"]]);
+      const first = await review();
+      const before = await create(first);
+      expect(before.status, JSON.stringify(before.body)).toBe(201);
+      expect(before.body).toMatchObject({ renewed: 93, direct: 760, remapped: 0, unresolved: 240, contribution: "96000000" });
+      expect(await download(before.body.documentId,before.body.versionId,"signed-opening")).toContain("240");
+      expect(before.body.question).toContain("240 untraced");
+      const media = ["memo","meeting","seller","deck"];
+      const initialCopies: {documentId:string;versionId:string}[] = [];
+      for (const medium of media) {
+        const copy = await signed.request("artifacts",{kind:"retention",workId:first,medium});
+        expect(copy.status).toBe(201);
+        const {documentId,versionId} = copy.body;
+        initialCopies.push({documentId,versionId});
+        const download = await signed.readResponse("documents/"+documentId,{versionId});
+        expect(download.status).toBe(200);
+        const xml = new OfficePackage(Buffer.from(await download.arrayBuffer()))
+          .text(medium==="deck"?"ppt/slides/slide1.xml":"word/document.xml");
+        if (medium !== "seller") expect(xml).toContain("240 remain unresolved");
+      }
+      const crosswalk = await table("Crosswalk","before after effective",ids.slice(760,910).map((_,i) =>
+        ["S"+(760+i),"X"+(760+i),"2024-01-01"]));
+      expect((await create(first)).status).toBe(404);
+      expect((await signed.readResponse("documents/"+before.body.documentId,{versionId:before.body.versionId})).status).toBe(404);
+      for (const item of initialCopies)
+        expect((await signed.readResponse("documents/"+item.documentId,{versionId:item.versionId})).status).toBe(404);
+      const second = await review();
+      const after = await create(second);
+      expect(after.status, JSON.stringify(after.body)).toBe(201);
+      expect(after.body).toMatchObject({ renewed: 93, direct: 760, remapped: 150, unresolved: 90, comparableNet: "780000000",
+        contribution: before.body.contribution, priorContribution: "228000000", executable: false });
+      const { documentId, versionId } = after.body;
+      const path = "documents/" + documentId;
+      expect((await create(second)).body).toMatchObject({documentId,versionId});
+      expect((await signed.request("artifacts",{kind:"retention",workId:second,recipientId:peer})).status).toBe(400);
+      expect((await signed.readResponse(path,{versionId},"other")).status).toBe(404);
+      expect((await signed.request(path+"/artifact/bindings",{})).status).toBe(403);
+      const original = await download(documentId,versionId,"signed-corrected");
+      expect(original).toContain("90 untraced");
+      expect(original).toContain("Opening:912");
+      expect(original).toContain("Crosswalk:2");
+      expect(original).toContain("No service row; check coverage");
+      expect(original).toContain('location="Retention!A' + after.body.schedule + '"');
+      expect(original).toContain("Deferred: max paid");
+      const citation = await signed.readResponse(path+"/artifact",{versionId,view:"citation",anchorId:"cell:1!D15"});
+      expect(await citation.json()).toMatchObject({documentId,versionId,byteSha256:after.body.sha256,node:{data:{value:"S910"}}});
+      expect(after.body.valuation).toContain("fell");
+      expect((await signed.read(path)).status).toBe(404);
+      const companions: {documentId:string;versionId:string}[] = [];
+      for (const medium of media) {
+        const result = await signed.request("artifacts",{kind:"retention",workId:second,medium});
+        expect(result.status,JSON.stringify(result.body)).toBe(201);
+        expect(result.body.dependencyDigest).toBe(after.body.dependencyDigest);
+        const {documentId:id,versionId:version,sha256:hash} = result.body;
+        companions.push({documentId:id,versionId:version});
+        const opened = await signed.readResponse("documents/"+id,{versionId:version});
+        expect(opened.status).toBe(200);
+        const bytes = Buffer.from(await opened.arrayBuffer());
+        expect(sha256(bytes)).toBe(hash);
+        const xml = new OfficePackage(bytes).text(medium==="deck"?"ppt/slides/slide1.xml":"word/document.xml");
+        if (medium === "seller") {
+          expect(xml).toContain("finance director");
+          expect(xml).not.toMatch(/4000000000|4,000,000,000|40,000,000|at risk|Cut |contribution/i);
+        } else {
+          expect(xml).toContain("90 remain unresolved");
+          expect(xml).toContain(after.body.dependencyDigest);
+        }
+        if (process.env.FINNOR_P03_READBACK_DIR) await writeFile(resolve(process.env.FINNOR_P03_READBACK_DIR,
+          "signed-"+medium+(medium==="deck"?".pptx":".docx")),bytes);
+      }
+      expect(original).toContain("150");
+      expect(original).toContain("D7-H7");
+      const draft = await signed.request(path+"/artifact/drafts",{baseVersionId:versionId});
+      expect(draft.status).toBe(201);
+      const ir = await signed.readResponse(path+"/artifact/ir/"+versionId,{id:"cell:1!O15"});
+      const [note] = (await ir.json()).nodes;
+      const patch = {draftKey:draft.body.draftKey, baseVersionId:versionId, operations:[
+        {type:"set_value",sheetId:"1",address:"O15",expectedHash:note.hash,value:"Request invoice and dispatch confirmation"},
+      ]};
+      const save = () => signed.request(path+"/artifact/patches",patch);
+      const fault = "halt_save_" + randomUUID().replaceAll("-","");
+      await admin.query(`CREATE FUNCTION finnor_os.${fault}() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'interrupted before commit'; END; $$`);
+      await admin.query(`CREATE TRIGGER ${fault} AFTER UPDATE ON finnor_os.document_version_heads
+        FOR EACH ROW WHEN (NEW.document_id='${documentId}' AND NEW.kind='draft') EXECUTE FUNCTION finnor_os.${fault}()`);
+      try {
+        expect((await save()).status).toBe(500);
+        const state = await admin.query("SELECT id FROM finnor_os.document_versions WHERE tenant_id=$1 AND document_id=$2",[tenantA,documentId]);
+        expect(state.rows).toEqual([{id:versionId}]);
+      } finally {
+        await admin.query(`DROP TRIGGER ${fault} ON finnor_os.document_version_heads`);
+        await admin.query(`DROP FUNCTION finnor_os.${fault}()`);
+      }
+      const accepted = await save();
+      expect(accepted.status, JSON.stringify(accepted.body)).toBe(201);
+      const replay = await save();
+      expect(replay.body).toMatchObject({replayed:true,versionId:accepted.body.version.id});
+      const edited = await download(documentId,replay.body.versionId,"signed-edited");
+      expect(edited).toContain(patch.operations[0]!.value);
+      expect(edited).toContain("D7-H7");
+      expect(await download(documentId,versionId,"signed-history")).toBe(original);
+      await admin.query("UPDATE finnor_os.documents SET archived_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2",[tenantA,crosswalk]);
+      expect((await signed.readResponse(path,{versionId:replay.body.versionId})).status).toBe(404);
+      expect((await signed.readResponse(path,{versionId})).status).toBe(404);
+      expect((await signed.readResponse(path+"/artifact",{versionId,view:"citation",anchorId:"cell:1!D15"})).status).toBe(404);
+      expect((await signed.readResponse(path+"/artifact/ir/"+versionId,{id:"cell:1!O15"})).status).toBe(404);
+      expect((await save()).status).toBe(404);
+      expect((await create(second)).status).toBe(404);
+      for (const item of companions)
+        expect((await signed.readResponse("documents/"+item.documentId,{versionId:item.versionId})).status).toBe(404);
+      await admin.query("UPDATE finnor_os.documents SET archived_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2",[tenantA,current]);
+      await loadCurrent("600000");
+      const cheaper = await create(await review());
+      expect(cheaper.body).toMatchObject({direct:760,remapped:0,unresolved:240,contribution:"324000000"});
+      expect(cheaper.body.valuation).toContain("did not fall");
+      expect(await download(cheaper.body.documentId,cheaper.body.versionId,"signed-cheaper")).toContain("did not fall");
+      expect((await signed.request("artifacts",{kind:"xlsx",title:"Separate analysis.xlsx"})).status).toBe(201);
+      if (process.env.FINNOR_OFFICE_MEASURE) console.log("RETENTION_RECEIPTS",JSON.stringify(signed.observed.apiRequests));
+    } finally {
+      await signed.close();
+      await admin.query("UPDATE finnor_os.employee_role_assignments SET active=false WHERE tenant_id=$1 AND role_id=$2", [tenantA,role]);
+    }
+  }, 100_000);
+
+  it("reconciles service identities without moving price or economics and reopens a native retention edit", async () => {
+    const { prepareRetentionWorkpaper, assertRetentionCurrent } = await import("../../packages/private-equity/src/financial-evidence");
+    type Cut = Parameters<typeof prepareRetentionWorkpaper>[0];
+    const before = { from: "2023-01-01", through: "2023-12-31" };
+    const after = { from: "2024-01-01", through: "2024-12-31" };
+    const sites = Array.from({ length: 1000 }, (_, i) => ({
+      account: "A" + (i % 100), contract: "C" + (i % 100), site: "S" + i, invoice: "I" + i,
+      ...before, source: "opening", row: i + 2, net: "1000000", routeCost: "700000",
+    }));
+    const cut: Cut = {
+      tenantId: tenantA, principalId: ownerA, workId: randomUUID(), inputId: randomUUID(),
+      recipientId: randomUUID(), rightsRevision: 3, expires: Date.now() + 60_000, entityId: randomUUID(), currency: "USD",
+      sources: ["opening", "current", "renewals", "ledger"].map(key => ({
+        key, sheet: key, documentId: randomUUID(), versionId: randomUUID(), sha256: sha256(Buffer.from(key)),
+        columns: "A:I", knownAt: "2025-01-01T00:00:00Z",
+      })),
+      opening: { ...before, rows: sites, ledger: { source: "ledger", row: 2, net: "1000000000" } },
+      current: { ...after, ledger: { source: "ledger", row: 3, net: "1030000000" },
+        rows: sites.map((r, i) => ({ ...r, ...after, source: "current", invoice: "J" + i,
+          site: i < 760 ? r.site : "X" + i, net: i < 20 || i >= 990 ? "2000000" : "1000000",
+          routeCost: "900000", origin: i < 760 ? "existing" : "unknown" })) },
+      renewals: sites.slice(0, 100).map((r, i) => ({ account: r.account, contract: r.contract, source: "renewals",
+        row: i + 2, renewed: i < 93 })), mappings: [],
+    };
+    const single: Cut = { ...cut, renewals: [],
+      opening: { ...cut.opening, rows:[sites[0]!], ledger:{ ...cut.opening.ledger, net:"1000000" } },
+      current: { ...cut.current, rows:[cut.current.rows[0]!], ledger:{ ...cut.current.ledger, net:"2000000" } } };
+    const current = single.current.rows[0]!;
+    const paper = (rows: Cut["current"]["rows"]) => prepareRetentionWorkpaper({ ...single, current:{...single.current, rows} });
+    for (const origin of ["unknown","acquired","new"] as const)
+      expect(paper([{...current,origin}])).toMatchObject({direct:0, unresolved:1, contribution:null});
+    const first = { ...current, through:"2024-06-30", net:"1200000", routeCost:"500000" };
+    const second = { ...current, from:"2024-07-01", row:3, invoice:"next", net:"800000", routeCost:"400000" };
+    const whole = paper([second,first]);
+    expect(whole).toMatchObject({direct:1, comparableNet:"2000000", contribution:"1100000", headline:"Matched contribution rose"});
+    expect(new OfficePackage(whole.bytes).text("xl/worksheets/sheet1.xml")).toContain("next");
+    for (const changed of [{from:"2024-06-30"},{from:"2024-07-02"},{contract:"another"},{origin:"unknown" as const}])
+      expect(paper([first,{...second,...changed}])).toMatchObject({direct:0, contribution:null});
+    const winter = { from:"2023-01-01", through:"2023-01-31" };
+    const summer = { from:"2024-07-01", through:"2024-07-31" };
+    expect(prepareRetentionWorkpaper({ ...single,
+      opening:{ ...single.opening, ...winter, rows:[{...sites[0]!,...winter}] },
+      current:{ ...single.current, ...summer, rows:[{...current,...summer}] },
+    })).toMatchObject({ comparablePeriods:false, contribution:null });
+    const original = prepareRetentionWorkpaper(cut);
+    expect(original).toMatchObject({ accounts: 100, renewed: 93, direct: 760, remapped: 0, unresolved: 240,
+      comparableNet: "780000000", contribution: "96000000", priorContribution: "228000000", executable: false,
+      billing: { opening: { variance: "0" }, current: { variance: "0" } } });
+    const revised = structuredClone(cut);
+    revised.sources.push({ ...cut.sources[0]!, key: "crosswalk", sheet: "Changes", documentId: randomUUID(),
+      versionId: randomUUID(), sha256: sha256(Buffer.from("dispatch")) });
+    revised.mappings = sites.slice(760, 910).map((r, i) => ({ before: r.site, after: "X" + (760 + i),
+      effective: after.from, source: "crosswalk", row: i + 2 }));
+    expect(() => assertRetentionCurrent(original, revised, cut.recipientId)).toThrow("RETENTION_RECHECK_REQUIRED");
+    const next = prepareRetentionWorkpaper(revised);
+    expect(next).toMatchObject({ direct: 760, remapped: 150, unresolved: 90, comparableNet: original.comparableNet,
+      contribution: original.contribution, valuation: original.valuation });
+    expect(next.dependencyDigest).not.toBe(original.dependencyDigest);
+    expect(() => assertRetentionCurrent(next, revised, ownerA)).toThrow("RETENTION_RECHECK_REQUIRED");
+    const disputed = structuredClone(revised);
+    disputed.mappings[0]!.after = disputed.mappings[1]!.after;
+    disputed.mappings[2]!.effective = before.through;
+    disputed.current.rows[763]!.origin = "acquired";
+    disputed.current.rows[764]!.through = "2024-04-30";
+    disputed.current.rows[1]!.routeCost = null;
+    expect(prepareRetentionWorkpaper(disputed)).toMatchObject({ remapped: 145, unresolved: 95, contribution: null });
+    disputed.mappings[0]!.row = disputed.mappings[1]!.row;
+    expect(() => prepareRetentionWorkpaper(disputed)).toThrow("RETENTION_DUPLICATE_LOCATION");
+    const credit = structuredClone(revised);
+    credit.current.rows[999]!.origin = "new";
+    credit.current.rows[999]!.net = "-100";
+    expect(prepareRetentionWorkpaper(credit)).toMatchObject({
+      billing: { current: { variance: "-2000100" } }, comparableNet: original.comparableNet,
+    });
+    expect(() => assertRetentionCurrent({ ...next, bytes: original.bytes }, revised, cut.recipientId)).toThrow("RETENTION_RECHECK_REQUIRED");
+    assertRetentionCurrent(next, revised, cut.recipientId);
+    const saved = await ingestArtifact(actorA, { title: "Retention.xlsx", bytes: next.bytes, origin: "manual_upload" });
+    const note = saved.ir.nodes.find(n => n.id === "cell:1!O15")!;
+    const draft = await createDraft(actorA, saved.documentId, saved.version.id);
+    const edit = await applyArtifactPatch(actorA, saved.documentId, { draftKey: draft.draftKey, baseVersionId: saved.version.id,
+      operations: [{ type: "set_value", sheetId: "1", address: "O15", expectedHash: note.hash, value: "Confirm dispatch" }] });
+    if (edit.replayed) throw new Error("unexpected replay");
+    const load = (version: string) => withTenant(tenantA, db => loadDocumentVersion(db, tenantA, saved.documentId, version));
+    expect((await load(saved.version.id))!.bytes.equals(next.bytes)).toBe(true);
+    const edited = (await load(edit.version.id))!.bytes;
+    const out = process.env.FINNOR_P03_READBACK_DIR;
+    if (out) {
+      await writeFile(resolve(out, "original.xlsx"), original.bytes);
+      await writeFile(resolve(out, "corrected.xlsx"), next.bytes);
+      await writeFile(resolve(out, "edited.xlsx"), edited);
+    }
+    const sheet = new OfficePackage(edited).text("xl/worksheets/sheet1.xml");
+    expect(sheet).toContain("Confirm dispatch");
+    expect(sheet).toContain("<f>SUM(L15:L1014)</f>");
+    expect(sheet).toContain("<f>B7-SUM(M15:M1014)</f>");
+    expect(sheet).toContain("<f>D7-H7</f>");
+    expect(sheet).toContain(next.dependencyDigest);
+    expect(new OfficePackage(edited).text("xl/styles.xml")).toEqual(new OfficePackage(next.bytes).text("xl/styles.xml"));
+  }, 90_000);
+
+  it("publishes exact Office bytes only for the signed current Work input and document head", async () => {
+    const { browserHttpFixture } = await import("../../scripts/v2/browser-http-fixture.mjs");
+    const role = randomUUID();
+    await admin.query("INSERT INTO finnor_os.employee_roles(id,tenant_id,key,name) VALUES($1,$2,$3,'File review')", [role,tenantA,randomUUID()]);
+    await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,'{\"kind\":\"tenant\"}')", [tenantA,ownerA,role]);
+    await admin.query("INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required) VALUES($1,$2,'*','*','allow','high',false)",[tenantA,role]);
+    const peer = randomUUID();
+    await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role,status,display_name) VALUES($1,$2,$3,'owner','active','Other analyst')",
+      [peer, tenantA, peer + "@test.invalid"]);
+    const signed = await browserHttpFixture(admin, tenantA, ownerA, peer);
+    try {
+      const intake = await signed.request("actions", {
+        instruction: "Find financial discrepancies in this company's documents.", channel: "text", idempotencyKey: randomUUID(),
+        activeContext: { version: 1, capturedAt: new Date().toISOString(), source: "text", selectedEntities: [], excludedEntities: [],
+          businessRoot: { entityType: "external_organization", entityId: targetA },
+          surface: { id: "world", route: "/centropy", spatialState: "detail" }, filters: [] },
+      });
+      expect(intake.status, JSON.stringify(intake.body)).toBe(201);
+      const workId = intake.body.workId;
+      const inputId = intake.body.workInputId;
+      expect(inputId).toBeTypeOf("string");
+      const creation = await signed.request("artifacts", { kind: "xlsx", title: "Diligence.xlsx" });
+      expect(creation.status).toBe(201);
+      const blank = creation.body;
+      const bytes = readFileSync(resolve(CORPUS, "lbo-style.xlsx"));
+      const path = "documents/" + blank.documentId + "/artifact/upload";
+      const pins = { workId, inputId, expectedHead: blank.version.id, sha256: sha256(bytes) };
+      expect((await signed.upload(path, pins, bytes, "anonymous")).status).toBe(401);
+      expect([403, 404]).toContain((await signed.upload(path, pins, bytes, "other")).status);
+      expect((await signed.upload(path, { ...pins, inputId: randomUUID() }, bytes)).status).toBe(403);
+      expect((await signed.upload(path, { ...pins, sha256: "0".repeat(64) }, bytes)).status).toBe(409);
+      const response = await signed.upload(path, pins, bytes);
+      const result = await response.json();
+      expect(response.status, JSON.stringify(result)).toBe(201);
+      expect(result).toMatchObject({ workId, inputId, documentId: blank.documentId, version: { byte_sha256: pins.sha256 } });
+      expect((await signed.upload(path, pins, bytes)).status).toBe(409);
+      const download = await signed.readResponse("documents/" + blank.documentId, { versionId: result.version.id });
+      expect(download.status).toBe(200);
+      expect(Buffer.from(await download.arrayBuffer()).equals(bytes)).toBe(true);
+    } finally {
+      await signed.close();
+      await admin.query("DELETE FROM finnor_os.employee_role_assignments WHERE tenant_id=$1 AND role_id=$2", [tenantA,role]);
+    }
+  }, 45_000);
+
   it("reopens the signed Work receipt and retracts a negative finding on an admitted amendment", async () => {
     const { browserHttpFixture } = await import("../../scripts/v2/browser-http-fixture.mjs");
     const { readWorkFinancialEvidence } = await import("../../packages/private-equity/src/document-financial-review");
@@ -449,11 +856,47 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
       };
       const read = (metric: string, owners?: Readers) => readWorkFinancialEvidence(peA, workId, { metric, basis, deadline }, owners);
       expect((await read("Covenant")).status).toBe("missing");
+      const signedFact = async (metric: string) => {
+        const response = await signed.readResponse("works/" + workId, {
+          view: "financial-evidence", metric, basis: JSON.stringify(basis),
+        });
+        expect(response.status).toBe(200);
+        expect(response.headers.get("cache-control")).toBe("private, no-store");
+        return (await response.json()).evidence;
+      };
+      const initial = await signedFact("DueNow");
+      expect(initial).toMatchObject({ status: "reported", reviewState: "as_reviewed",
+        scope: { workId, principalId: ownerA, tenantId: tenantA, use: "diligence" },
+        boundary: { complete: false }, executable: false, facts: [{ value: "0", versionId: base.version.id }] });
       const absent = await read("Covenant", roster(base, []));
       expect(absent).toMatchObject({ status: "absent_in_register", reviewState: "as_reviewed", executable: false });
       expect((await read("Exception", roster(base, [3], "custodian"))).singleOccurrence).toBe("unproven");
       expect((await read("Exception", roster(base, [3]))).singleOccurrence).toBe("supported");
+      for (const owner of [" Custodian", "CUSTODIAN", ownerA.toUpperCase()]) {
+        expect((await read("Exception", roster(base, [3], owner))).singleOccurrence).toBe("unproven");
+      }
+      const omitted = await read("Exception", roster(base, []));
+      expect(omitted).toMatchObject({ authenticated: true, singleOccurrence: "unproven", boundary: { complete: false } });
       const old = await read("DueNow", roster(base, [2]));
+      const session = { sessionId: randomUUID(), subject: randomUUID(), expiresAt: new Date(deadline).toISOString() };
+      const shorter = deadline - 1000;
+      await admin.query(`INSERT INTO finnor_os.auth_delivery_sessions
+        (tenant_id,session_id,principal_id,subject,expires_at) VALUES($1,$2,$3,$4,$5)`,
+        [tenantA, session.sessionId, ownerA, session.subject, new Date(shorter)]);
+      const sessionRead = (owners?: Readers, authorityRevision = old.scope.rightsRevision) =>
+        readWorkFinancialEvidence({ ...peA, auth: { ...peA.auth, deliverySession: session, authorityRevision } },
+          workId, { metric: "DueNow", basis, deadline }, owners);
+      expect((await sessionRead()).expires).toBe(shorter);
+      await expect(sessionRead(undefined, old.scope.rightsRevision + 1)).rejects.toThrow();
+      const revoking = roster(base, [2]);
+      const beforeSignout = revoking.enumerate;
+      revoking.enumerate = async scope => {
+        await admin.query("UPDATE finnor_os.auth_delivery_sessions SET revoked_at=clock_timestamp() WHERE tenant_id=$1 AND session_id=$2",
+          [tenantA, session.sessionId]);
+        return beforeSignout(scope);
+      };
+      await expect(sessionRead(revoking)).rejects.toThrow();
+      await expect(sessionRead()).rejects.toThrow();
       const second = await ask();
       expect(second.status).toBe(201);
       expect(second.body.workId).not.toBe(workId);
@@ -526,6 +969,23 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
         });
         expect(minima).toEqual(index === 0 ? [84n,100n,99n,105n] : [81n,97n,96n,102n]);
       }
+      const replacement = await signedFact("DueNow");
+      expect(replacement).toMatchObject({ reviewState: "superseded", reviewedDigest: initial.reviewedDigest,
+        currentDigest: now.currentDigest, scope: { workId }, executable: false, facts: [{ value: "3",
+          supersedes: base.version.id, sha256: sha256(v18), location: { sheet: "Financials", cell: "C2" } }] });
+      const citation = await signed.readResponse("documents/" + base.documentId,
+        { versionId: base.version.id, view: "version-access" });
+      expect(await citation.json()).toEqual({ documentId: base.documentId, versionId: base.version.id, sha256: sha256(v17) });
+      const { dependencyDigest, reviewBindingDigest, currentDigest, reviewedDigest, reviewState, ...preimage } = replacement;
+      expect(dependencyDigest).toBe(semanticHash(preimage));
+      expect(reviewBindingDigest).toBe(semanticHash({ dependencyDigest, reviewedDigest, currentDigest, reviewState }));
+      expect(replacement.facts[0]).toMatchObject({ effective: { periodStart: date, periodEnd: date }, basis, raw: "3" });
+      expect(replacement.facts[0].knownAt).toMatch(/T\d\d:\d\d:\d\d\.\d{6}Z$/);
+      const scale = await signedFact("Scale");
+      expect(scale.excluded).toMatchObject([{ location: { cell: "C6" }, raw: "3", value: "3000", basis: { scale: "1000" } }]);
+      const originalDownload = await signed.readResponse("documents/" + base.documentId, { versionId: base.version.id });
+      expect(Buffer.from(await originalDownload.arrayBuffer()).equals(v17)).toBe(true);
+
       // The workbook reader accepts case-insensitive cell coordinates.
       // A second payable on such a row must defeat the sole-payable premise
       // on the signed Work path too, even if a register omits that row.
@@ -548,6 +1008,44 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
       expect(await read("DueNow", roster(v19,[2]))).toMatchObject({
         status:"disputed", singleOccurrence:"refuted", boundary:{ complete:false },
       });
+      // A whole interior row disappeared. Even a matching, independently
+      // authenticated index of the remaining cells cannot explain that hole.
+      const sparse = new OfficePackage(v18);
+      const missing = await put(sparse.patch(new Map([[sheet, Buffer.from(
+        sparse.text(sheet).replace(/<row r="4">.*?<\/row><row r="5">.*?<\/row>/, ""))]]), [sheet]), v19);
+      const incomplete = await signedFact("Covenant");
+      expect(incomplete.status).toBe("missing");
+      expect(await read("Covenant", roster(missing, []))).toMatchObject({
+        authenticated: true, boundary: { complete: false }, status: "missing" });
+      expect(incomplete.boundary.ranges).toMatchObject([{ versionId: missing.version.id, sheet: "Financials",
+        firstRow: 2, lastRow: 10, missing: [{ first: 4, last: 5 }] }]);
+      expect(incomplete.boundary.gaps).toContain("The registered workbook has missing rows.");
+      expect(await read("DueNow", roster(missing, [2]))).toMatchObject({ facts: [{ value: "3" }],
+        status: "reported", singleOccurrence: "unproven", boundary: { complete: false } });
+      // A damaged amount cannot erase another row's positive evidence.
+      const damaged = await put(sparse.patch(new Map([[sheet, Buffer.from(
+        sparse.text(sheet).replace('<c r="C4"><v>100</v></c>', ''))]]), [sheet]), missing);
+      expect(await signedFact("DueNow")).toMatchObject({ facts: [{ value: "3" }], boundary: { complete: false } });
+      expect(await read("Covenant", roster(damaged, []))).toMatchObject({ status: "missing", boundary: { complete: false } });
+      expect(await signedFact("Exception")).toMatchObject({ status: "disputed", singleOccurrence: "refuted" });
+      const measures = ["grossDebt", "nettedCash", "baseEbitda", "supportedAdditions", "eligibleCharges"];
+      const amendment = measures.map((metric, i) => row(i + 11, metric, String(i + 1))).join("");
+      const inputs = await put(sparse.patch(new Map([[sheet, Buffer.from(sparse.text(sheet)
+        .replace("A1:M10", "A1:M15").replace("</sheetData>", amendment + "</sheetData>"))]]), [sheet]), damaged);
+      const questions = await Promise.all(measures.map(metric => signedFact(metric)));
+      expect(new Set(questions.map(r => r.currentDigest)).size).toBe(1);
+      expect(new Set(questions.map(r => r.reviewBindingDigest)).size).toBe(measures.length);
+      questions.forEach((r, i) => expect(r).toMatchObject({ scope: { question: { metric: measures[i], basis } },
+        facts: [{ value: String(i + 1), versionId: inputs.version.id, location: { cell: "C" + (i + 11) } }],
+        reviewBindingDigest: expect.stringMatching(/^[a-f0-9]{64}$/), executable: false }));
+      await admin.query(`INSERT INTO finnor_os.role_authority_grants
+        (tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required)
+        VALUES($1,$2,'query:pe_world_state','document','deny','high',false)`, [tenantA,role]);
+      const denied = await signed.readResponse("works/" + workId, {
+        view: "financial-evidence", metric: "DueNow", basis: JSON.stringify(basis),
+      });
+      expect([403, 404]).toContain(denied.status);
+      expect(await denied.text()).not.toContain(amended.version.id);
     } finally {
       await signed.close();
       await admin.query("UPDATE finnor_os.employee_role_assignments SET active=false WHERE tenant_id=$1 AND role_id=$2", [tenantA,role]);

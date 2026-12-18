@@ -40,7 +40,7 @@ jobs:
           --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
           cache: npm
@@ -73,7 +73,7 @@ jobs:
         run: npm run release:scope3:focused
       - name: Retain role and consumer evidence
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: runtime-database-role-isolation-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/runtime-database-role-evidence/*
@@ -89,16 +89,15 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
-          cache: npm
-          cache-dependency-path: finnor-os/package-lock.json
-      - run: npm ci
+          package-manager-cache: false
+      # This comparator uses only node:fs and erasable types on the pinned Node.
       - name: Compare normalized Dealer Zero receipts
         env:
           # Repository secrets take precedence. Repository variables are permitted
           # only for Dealer Zero's synthetic receipt fixtures, never customer data.
           DEALER_ZERO_REPLAY_BASELINE: ${{ secrets.DEALER_ZERO_REPLAY_BASELINE || vars.DEALER_ZERO_REPLAY_BASELINE }}
           DEALER_ZERO_REPLAY_CANDIDATE: ${{ secrets.DEALER_ZERO_REPLAY_CANDIDATE || vars.DEALER_ZERO_REPLAY_CANDIDATE }}
-        run: npx tsx scripts/replay-dealer-zero.ts
+        run: node --experimental-strip-types scripts/replay-dealer-zero.ts

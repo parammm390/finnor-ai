@@ -3,6 +3,8 @@ import { LLMPlanner, createDefaultPluginRegistry, plannerActionTypesForVertical 
 import type { LLMProvider } from "@finnor/orchestration";
 import type { MemorySnapshot, OperatingContext } from "@finnor/shared-types";
 import { privateEquityObjectiveSuccessCondition } from "../../packages/orchestration/src/objective-success";
+import { citedEntryModel, citedEntryModelIdentity } from "../../packages/private-equity/src/cited-entry-underwriting";
+import { compileUnderwritingModel } from "@finnor/underwriting";
 
 const memory: MemorySnapshot = { shortTerm: null, longTerm: null, semantic: [], episodic: [], patterns: null };
 
@@ -89,6 +91,38 @@ function privateEquityContext(): OperatingContext {
 }
 
 describe("Private Equity planner isolation", () => {
+  it("recognizes current cited-entry content under a different version label", () => {
+    const model = { ...citedEntryModel("USD", "2025-01-01"), modelVersion: "approved-capacity" };
+    expect(citedEntryModelIdentity(model, compileUnderwritingModel(model).semanticHash)).toMatchObject({ revision: "2" });
+  });
+
+  it("uses the current cited model after an upgrade without merging unrelated models", async () => {
+    const dealId = "33333333-3333-4333-8333-333333333333";
+    const investmentCaseId = "44444444-4444-4444-8444-444444444444";
+    const model = { investmentCaseId, modelKey: "cited-entry-economics", modelId: "model" };
+    const older = { ...model, id: "55555555-5555-4555-8555-555555555555", citedEntryRevision: "1", citedEntryCurrentHash: "same" };
+    const current = { ...model, id: "66666666-6666-4666-8666-666666666666", parentVersionId: older.id, citedEntryRevision: "2", citedEntryCurrentHash: "same" };
+    const operatingContext = privateEquityContext();
+    const objective = "Prepare the Investment Committee memo.";
+    const plan = (modelVersions: unknown[]) => new LLMPlanner(createDefaultPluginRegistry(), {
+      name: "empty-fallback", async complete() { return '{"candidates":[]}'; },
+    }).plan(objective, { tenantId: operatingContext.tenant.id, userId: operatingContext.employee.userId, role: "owner" }, memory, {
+      operatingContext,
+      successCondition: privateEquityObjectiveSuccessCondition({ objective, dealId }),
+      planningContext: {
+        queryExecutions: [{ intent: "pe_world_state", status: "succeeded" }],
+        privateEquityIcBasis: { dealId, investmentCases: [{ id: investmentCaseId, state: "active" }], modelVersions },
+      },
+    });
+    const run = (modelVersionId: string) => expect.objectContaining({ nodes: expect.arrayContaining([
+      expect.objectContaining({ actionType: "create_underwriting_run", payload: expect.objectContaining({ modelVersionId }) }),
+    ]) });
+    expect((await plan([older, current])).candidates).toContainEqual(run(current.id));
+    expect((await plan([older, { ...current, modelId: "other" }])).candidates).not.toContainEqual(run(current.id));
+    const custom = { ...model, id: "77777777-7777-4777-8777-777777777777", parentVersionId: current.id };
+    expect((await plan([older, current, custom])).candidates).toContainEqual(run(current.id));
+  });
+
   it("selects the requested revenue downside rather than a cited-entry baseline", async () => {
     const dealId = "33333333-3333-4333-8333-333333333333";
     const investmentCaseId = "44444444-4444-4444-8444-444444444444";

@@ -9,8 +9,16 @@ The frontend server requires `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, a random
 `WORKOS_COOKIE_PASSWORD` of at least 32 characters, `WORKOS_ISSUER`,
 `NEXT_PUBLIC_WORKOS_REDIRECT_URI` and `NEXT_PUBLIC_FINNOR_AUTH_PROVIDER=workos`.
 The callback must be the registered, fixed `/api/auth/callback` on the application
-origin. Use host-only cookies. Set the provider issuer explicitly; the standard
-WorkOS issuer spellings are `https://api.workos.com,https://api.workos.com/`.
+origin. Use host-only cookies. Set `WORKOS_ISSUER` to the exact expected
+issuer from the [configured WorkOS environment](https://workos.com/docs/authkit/sessions).
+Default issuer discovery is available at
+`https://api.workos.com/user_management/<clientId>/.well-known/openid-configuration`.
+The environment's default client ID can differ from the application's client ID.
+For a custom domain, legacy mode or an alternate issuer, use the configured
+value on each verifier. Never choose the issuer from an unverified bearer token.
+The API fallback for a single application on the standard domain is
+`https://api.workos.com/user_management/<WORKOS_CLIENT_ID>`. An explicit setting
+overrides it. The application client ID is checked separately when present.
 
 The API and every bearer-authenticating worker/SSE gateway require `FINNOR_AUTH_PROVIDER=workos`, `WORKOS_CLIENT_ID`,
 `WORKOS_API_KEY`, `WORKOS_ISSUER` and `WORKOS_IDENTITY_BINDINGS`.

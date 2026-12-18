@@ -15,7 +15,7 @@ const QuerySchema = z.object({
 
 export async function GET(req: Request): Promise<Response> {
   try {
-    const ctx = await requireContext(req);
+    const ctx = await requireContext(req, { ownerDenied: ({ role }) => Response.json({ error: `Your role (${role}) cannot view the dead-letter queue` }, { status: 403 }) });
     if (!(await canApprove(ctx, "*"))) {
       return Response.json({ error: `Your role (${ctx.role}) cannot view the dead-letter queue` }, { status: 403 });
     }

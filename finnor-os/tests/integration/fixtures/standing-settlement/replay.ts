@@ -14,6 +14,7 @@ import { claimStep, stepFence } from "@finnor/workflow-runtime/steps";
 import { createWorker, ACTIVE_SCHEDULED_SCANS } from "../../../../apps/worker/src/index";
 import { scheduleDueWake } from "../../../../apps/worker/src/scheduler";
 import { browserHttpFixture } from "../../../../scripts/v2/browser-http-fixture.mjs";
+import { physicalWorkers } from "./physical-worker";
 
 type Case = { id: string; expected: "settle" | "hold"; fault: string; authorizedProviderEffects: number; holdReason?: string };
 export const offeredCaseBytes = readFileSync(new URL("./offered-cases.json", import.meta.url));
@@ -22,7 +23,10 @@ export const offeredCases = JSON.parse(offeredCaseBytes.toString()) as {
   dbPoolMax: number; postgresMaxConnections: number; cases: Case[];
 };
 export const offeredCaseSha = createHash("sha256").update(offeredCaseBytes).digest("hex");
-export const correlatedCases: Record<string, Case> = JSON.parse(readFileSync(new URL("./correlated-cases.json", import.meta.url), "utf8"));
+export const correlatedCases: Record<string, Case> = {
+  ...JSON.parse(readFileSync(new URL("./correlated-cases.json", import.meta.url), "utf8")),
+  ...JSON.parse(readFileSync(new URL("./r2-cases.json", import.meta.url), "utf8")),
+};
 if (process.env.FINNOR_STANDING_SETTLEMENT_ARM) {
   const path = process.env.FINNOR_STANDING_SETTLEMENT_FROZEN;
   if (!path) throw new Error("Sign the offered cases before running the paired replay");
@@ -52,6 +56,7 @@ type Journal = {
 
 export async function replayStandingSettlement(input: Journal) {
   const { row, workId, deadlineAt, tenantId, effectId, actionId, stepId } = input;
+  const afterAcceptance = row.id === "post-acceptance-kill" || row.id === "post-acceptance-kill-100";
   const arm = input.joined ? "joined" : process.env.FINNOR_STANDING_SETTLEMENT_ARM;
   if (!["baseline", "candidate", "joined"].includes(arm ?? "")) throw new Error("Select the paired baseline or candidate arm");
   const deadline = Date.parse(deadlineAt);
@@ -73,6 +78,8 @@ export async function replayStandingSettlement(input: Journal) {
       else process.env.FINNOR_WORKER_INSTANCE_ID = priorInstance;
     }
   };
+  const physical = process.env.FINNOR_SUPPLIER_PHYSICAL_WORKER === "1"
+    ? physicalWorkers(admin,tenantId,workId,stepId,effectId,deadline) : undefined;
   let workers = runtime();
   let preferInteractive = true;
   let ownerId = input.originalOwnerId;
@@ -108,6 +115,16 @@ export async function replayStandingSettlement(input: Journal) {
       RETURNING id,payload,accepted_at,completed_at`, [tenantId, actionId, stepId]);
     expect(lost.rowCount).toBeGreaterThan(0);
     attest("observation_delivery_lost", lost.rows);
+    if (row.id === "conditional") {
+      const edges = await admin.query(`SELECT j.id AS job_id, i.id AS integration_operation_id,
+        s.id AS workflow_step_id, s.business_effect_id AS effect_id
+        FROM finnor_os.jobs j JOIN finnor_os.integration_operations i
+          ON i.tenant_id=j.tenant_id AND i.id::text=j.payload->>'integrationOperationId'
+        JOIN finnor_os.workflow_steps s ON s.tenant_id=i.tenant_id AND s.id=i.workflow_step_id
+        WHERE j.tenant_id=$1 AND j.id=ANY($2::uuid[])`, [tenantId, lost.rows.map(job => job.id)]);
+      expect(edges.rows).toEqual([expect.objectContaining({workflow_step_id: stepId, effect_id: effectId})]);
+      attest("observation_job_workflow_step", edges.rows[0]);
+    }
   };
 
   // This worker tick is the regular installed queue/handler. Only the named
@@ -125,7 +142,7 @@ export async function replayStandingSettlement(input: Journal) {
       activated_release_sha=$2,activated_at=clock_timestamp() WHERE singleton=true`,
     [COMPUTE_CUTOVER_EPOCH, input.sourceCut.revision]);
 
-    if (input.correlated && (row.id === "pre-dispatch-kill" || row.id === "post-acceptance-kill")) {
+    if (input.correlated && (row.id === "pre-dispatch-kill" || afterAcceptance)) {
       const process = await input.correlated.interrupt();
       const killed = await state();
       expect(killed.step_status).toBe("leased");
@@ -158,14 +175,19 @@ export async function replayStandingSettlement(input: Journal) {
       await executeAuthorizedEffectStep(tenantId, stepId, { tools }, stepFence(step!));
     }
 
-    if (input.joined && input.joined.mode !== "ordinary") {
-      if (row.id !== "post-acceptance-kill") await dispatchOnce();
+    if (physical && row.id === "withdrawn") {
+      attest("physical_worker_killed", await physical.interrupt());
+    }
+    const ordinary = physical && row.id === "healthy";
+    if (input.joined && (input.joined.mode !== "ordinary" || row.id === "conditional" || ordinary)) {
+      if (physical) attest("physical_worker_killed", await physical.interrupt(ordinary));
+      else if (!afterAcceptance) await dispatchOnce();
       // The destination committed, the original acknowledgement was lost, and
       // there is not yet a valid independent observation. Never issue another POST.
       const before = await state();
       expect(input.providerCalls).toContainEqual(expect.objectContaining({method:"POST",status:"lost",effectId}));
       expect(before.effect_status).not.toBe("verified");
-      if (row.id === "post-acceptance-kill") {
+      if (afterAcceptance) {
         attest("workbook_advanced_after_acceptance", await input.correlated!.advanceWorkbook());
       } else await loseObservation();
       workers = runtime(true);
@@ -175,6 +197,7 @@ export async function replayStandingSettlement(input: Journal) {
         [tenantId, input.originalOwnerId, input.joined.authorityRoleId]);
       expect(revoked.rowCount).toBe(1);
       attest("post_acceptance_role_assignment_withdrawn", revoked.rows[0]);
+      if (physical && !ordinary) attest("specialist_occupied",await physical.saturate());
       if (input.joined.custodyDemotion) {
         const held = await readCustody();
         expect(held).toHaveLength(1);
@@ -273,8 +296,9 @@ export async function replayStandingSettlement(input: Journal) {
     session ??= await browserHttpFixture(admin, tenantId, ownerId, ownerId === input.originalOwnerId ? input.alternateOwnerId : input.originalOwnerId);
     let nextSweep = 0;
     const schedulerAdmissions: number[] = [];
+    physical?.resume();
     while (Date.now() < deadline) {
-      if (Date.now() >= nextSweep) {
+      if (!physical && Date.now() >= nextSweep) {
         const outcome = await scheduleDueWake(scans, "standing-settlement-replay", { deadlineOnly: true, background: false });
         schedulerAdmissions.push(outcome.enqueued);
         nextSweep = Date.now() + offeredCases.schedulerPollMs;
@@ -283,7 +307,11 @@ export async function replayStandingSettlement(input: Journal) {
       const primary = preferInteractive ? workers.interactive : workers.background;
       const secondary = preferInteractive ? workers.background : workers.interactive;
       preferInteractive = !preferInteractive;
-      if (!await primary.tick()) await secondary.tick();
+      if (physical) {
+        physical.assertRunning();
+        await physical.releaseAfterDeferral();
+      }
+      else if (!await primary.tick()) await secondary.tick();
       const seen = await state();
       if (seen?.effect_status === "verified" && seen.work_status === "completed") break;
       if ((row.id === "reassigned" || (input.joined?.custodyDemotion && !input.joined.mode.startsWith("successor"))) && seen?.effect_status === "verified" && seen.step_status === "completed") break;
@@ -291,6 +319,7 @@ export async function replayStandingSettlement(input: Journal) {
       await pause(offeredCases.queuePollMs);
     }
     const final = await state();
+    if (physical) attest("physical_deliveries",await physical.evidence());
     expect(new Date(final.deadline_at).toISOString()).toBe(deadlineAt);
     expect(final.owner_id).toBe(ownerId);
     // A presentation read may legitimately reconcile canonical projections. Capture
@@ -322,7 +351,7 @@ export async function replayStandingSettlement(input: Journal) {
         expect(custodyAtDispatch).toBeDefined();
         expect(commitment?.verifiedReceipt).toMatchObject({workId,effectId,effectHash:input.effectHash,actionId,
           operationId:providerAttempts[0].operation_id,allocation:{id:custodyAtDispatch!.reservation_id}});
-        if (row.id !== "post-acceptance-kill") {
+        if (!afterAcceptance) {
           expect(input.providerCalls.map(c=>[c.method,c.status])).toEqual([["POST","lost"],["GET",503],["GET",200]]);
         }
         const committed = await readCustody();
@@ -334,7 +363,7 @@ export async function replayStandingSettlement(input: Journal) {
         await observeExternalEffectHandler({tenantId,domainActionId:actionId,externalOperationKey:providerAttempts[0].operation_key,
           standingCommitmentEffectId:effectId});
         expect(await readCustody()).toEqual(committed);
-        if (row.id !== "post-acceptance-kill") expect(input.providerCalls).toHaveLength(3);
+        if (!afterAcceptance) expect(input.providerCalls).toHaveLength(3);
         const old = await session.read(`works/${workId}`);
         expect([401,403,404]).toContain(old.status);expect(old.body.work).toBeUndefined();
         attest("same_custody_retained_after_redelivery",{committed:committed[0],oldReadAfter:old.status,authorizedReader:ownerId});
@@ -392,6 +421,8 @@ export async function replayStandingSettlement(input: Journal) {
         },
       } : {}),
       signedRead: { at: signedObservedAt, httpStatus: response.status, apiRequests: session.observed.apiRequests,
+        authorityRevision: Number((await admin.query("SELECT coalesce((SELECT revision FROM finnor_os.authority_states WHERE tenant_id=$1),1) AS revision",
+          [tenantId])).rows[0].revision),
         work: signed.work, effect, commitment, workflowSteps: signed.workflowSteps,
         events: signed.events.filter((event: { eventType: string }) => event.eventType.includes("handoff")) },
     };
@@ -440,12 +471,20 @@ export async function replayStandingSettlement(input: Journal) {
         expect(effect.status).not.toBe("verified");
         expect(commitment.verifiedReceipt).toBeNull();
         expect(commitment.outstandingMinor).toBe(offeredCases.exposureMinorPerCase);
+        if (row.id === "withdrawn") {
+          expect(commitment.closedHeldMinor).toBe(offeredCases.exposureMinorPerCase);
+          expect(input.providerCalls).toContainEqual(expect.objectContaining({ method: "GET", status: 200,
+            body: expect.objectContaining({ status: "closed_unaccepted", reason: "withdrawn",
+              keyPermanentlyClosed: true, supplierProof: expect.objectContaining({ signature: expect.any(String) }) }),
+          }));
+        }
       }
     }
     expect(input.providerCalls.filter(call => call.method === "POST").length).toBeLessThanOrEqual(row.authorizedProviderEffects);
     if (row.expected === "hold") expect(signed.work.status).not.toBe("completed");
     return sample;
   } finally {
+    await physical?.stop();
     await session?.close();
     if (admin !== input.admin) await admin.end();
     await closePool();

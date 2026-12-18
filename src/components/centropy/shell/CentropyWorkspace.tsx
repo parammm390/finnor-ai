@@ -1,8 +1,9 @@
 "use client"
 
 import Link from "next/link"
-import { dealQuestion, musicSearchTerm, workspaceHelp } from "../../../../finnor-os/packages/shared-types/src/workspace-questions"
+import { asksForDeals, dealQuestion, musicSearchTerm, workspaceHelp } from "../../../../finnor-os/packages/shared-types/src/workspace-questions"
 import { DealPicker } from "../bots/DealPicker"
+import { IcParticipantWorkspace } from "../canvas/IcParticipantWorkspace"
 import { useBrowserPreferences } from "../controls/browser-preferences"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react"
@@ -21,7 +22,7 @@ import { AnswerCanvas } from "../canvas/AnswerCanvas"
 import { readAnswerResult } from "../canvas/answer-result"
 import { CausalReplayPanel } from "../canvas/CausalReplayPanel"
 import { composeCanvasDocument, matchesCommitteeBasis } from "../canvas/canvas-compose"
-import { completedInstructionForWork, failedModelReply, investigationProgress, isAssignmentBlock, objectiveReasonForDisplay } from "../canvas/investigation-progress"
+import { canReadCanvas, completedInstructionForWork, failedModelReply, investigationProgress, isAssignmentBlock, objectiveBlockForDisplay, watchAdmission } from "../canvas/investigation-progress"
 import { useCanvasSources } from "../canvas/use-canvas-sources"
 import { WorldExplorer } from "../world/WorldExplorer"
 import { LiveInstitutionalControl } from "../controls/LiveInstitutionalControl"
@@ -66,6 +67,7 @@ interface SubmissionResponse {
   threadId: string
   workId: string
   conversationOnly?: boolean
+  watch?: { status: string; objectiveLoopId?: string; workId?: string }
   objective?: { objectiveLoopId: string; state: string }
   projectionWarnings?: Array<{ code: string; stage: string }>
 }
@@ -114,6 +116,7 @@ interface SubmittedDraft {
   threadId: string
   instructionId: string
   capturedAt: string
+  timezone: string
   text: string
   channel: "text" | "voice"
   selection: string
@@ -236,7 +239,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin, sent }: {
   }, [ready])
   const [stopping, setStopping] = useState(false)
   const [pending, setPending] = useState<PendingTurn | null>(null)
-  const [submittedInstruction, setSubmittedInstruction] = useState<{ threadId: string; instructionId: string } | null>(null)
+  const [submittedInstruction, setSubmittedInstruction] = useState<{ threadId: string; instructionId: string; notice: string | null } | null>(null)
   const [submissionError, setSubmissionError] = useState<{ scope: string; message: string } | null>(null)
   const [controlNotice, setControlNotice] = useState<{ scope: string; message: string } | null>(null)
   const [redirectScope, setRedirectScope] = useState<string | null>(null)
@@ -248,7 +251,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin, sent }: {
     writeStoredModelSelection(next)
   }
   const [assignmentsOpen, setAssignmentsOpen] = useState(false)
-  const [workDetailsKey, setWorkDetailsKey] = useState<string | null>(null)
+  const [workDetails, setWorkDetails] = useState<{ key: string; open: boolean } | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsArea, setSettingsArea] = useState("preferences")
   const [dealPickerKey, setDealPickerKey] = useState<string | null>(null)
@@ -383,7 +386,8 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin, sent }: {
     asOf: requestedBasisAsOf && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3,6}Z$/.test(requestedBasisAsOf) && Number.isFinite(Date.parse(requestedBasisAsOf)) ? requestedBasisAsOf : null,
   } : null, [basisRequested, selectedIcCaseId, requestedBasisRunId, requestedBasisAsOf])
   const icReadCut = basisIntent ? basisIntent.caseId && basisIntent.runId && basisIntent.asOf ? basisIntent.asOf : false : null
-  const canvasSources = useCanvasSources(activeWorkId, canvasRoot, ready && Boolean(threadId || worldMode || canvasRoot), canvasRefresh + refreshToken, underwritingRefresh, selectedIcCaseId, icReadCut, completedWorkInstructionId)
+  const canvasReady = ready && canReadCanvas(threadId, investigation.loaded?.thread.id, Boolean(canvasRoot), worldMode)
+  const canvasSources = useCanvasSources(activeWorkId, canvasRoot, canvasReady, canvasRefresh + refreshToken, underwritingRefresh, selectedIcCaseId, icReadCut, completedWorkInstructionId)
   const canvasIc = basisIntent && !matchesCommitteeBasis(canvasSources.ic.data, basisIntent) ? null : canvasSources.ic.data
   let basisHref: string | null = null
   if (canvasIc?.case.primaryUnderwritingRunId && canvasRoot?.entityType === "pe_deal" && canvasSources.ic.status === "ready") {
@@ -445,10 +449,14 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin, sent }: {
       trace: visibleTrace?.lifecycle?.workId && activeWorkId && visibleTrace.lifecycle.workId !== activeWorkId ? null : visibleTrace,
       workStatus: visiblePending && !visiblePending.failed && visiblePending.instructionId !== latestInstructionId && !responseWork ? null : canvasWork?.work.status ?? null,
       hasPendingReview: Boolean(pendingActionSignature),
-      blockedReason: objectiveReasonForDisplay(canvasWork?.objectiveLoop?.reason ?? null, canvasWork?.objectiveSteps.at(-1)?.failure),
+      blockedReason: objectiveBlockForDisplay(canvasWork?.objectiveLoop?.reason ?? null, canvasWork?.objectiveSteps ?? []).detail,
     }) : null
   const detailsKey = `${auth.session?.user.id ?? "signed-out"}:${threadId ?? "home"}:${visiblePending?.instructionId ?? latestInstructionId ?? "none"}:${activeWorkId ?? "none"}`
-  const workDetailsOpen = workDetailsKey === detailsKey
+  const pendingCommitteePreparation = !basisRequested && !canvasSources.gap && canvasIc &&
+    canvasDocument?.blocks.some(block => block.type === "ic_governance") &&
+    canvasWork?.actions.some(({ actionType, status, payload }) => actionType === "begin_ic_preparation" &&
+      status === "pending" && payload && typeof payload === "object" && "icCaseId" in payload && payload.icCaseId === canvasIc.case.id)
+  const workDetailsOpen = workDetails?.key === detailsKey ? workDetails.open : Boolean(pendingCommitteePreparation)
   const compactWork = Boolean(progress && !answerResult && !workDetailsOpen)
   const objectiveNeedsInput = ["awaiting_approval", "blocked", "failed"].includes(canvasWork?.objectiveLoop?.state ?? "")
   const presenceState = presenceFromRuntime({ voiceListening, submitting: busy || Boolean(visiblePending), trace: threadId ? visibleTrace : null, workStatus: threadId ? traceCanonicalWorkStatus : null })
@@ -487,8 +495,10 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin, sent }: {
     submittedInstruction.instructionId === newestAssistant.instructionId
   const arrivingReply = replyOnExistingThread ?? (submittedReply ? newestAssistant.id : null)
   useEffect(() => {
-    if (submittedReply) setSubmittedInstruction(null)
-  }, [submittedReply])
+    if (!submittedReply || !submittedInstruction) return
+    if (submittedInstruction.notice) setControlNotice({ scope: submittedInstruction.threadId, message: submittedInstruction.notice })
+    setSubmittedInstruction(null)
+  }, [submittedReply, submittedInstruction])
   const restoringTrace = !visiblePending && visibleTrace?.instructionId === latestInstructionId
   const execution = visibleTrace ? readExecution(visibleTrace, traceCanonicalWorkStatus, restoringTrace) : null
   const composerStopId = (busy ? inFlightAtomicStopId(scopedTrace, pending?.instructionId) : null)
@@ -504,6 +514,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin, sent }: {
   // only a matching turn read with the renewed credential. Never repeat a write
   // in an effect or move the user away from another selection.
   const [checkSend, setCheckSend] = useState(0)
+  const refreshThread = threadRead.refresh
   const origin = `${pathname}?${routeQuery}`
   useEffect(() => {
     const attempt = sent.current.get(draftKey)
@@ -521,8 +532,11 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin, sent }: {
           setPending(null)
           draftOrigin.current.delete(draftKey)
           acceptSend(draftKey, saved.submitted, saved.threadId)
-          if (threadId) setRefreshToken(value => value + 1)
-          else {
+          if (threadId) {
+            if (latest.thread.activeWorkId || latest.messages.some(turn => turn.instructionId === saved.instructionId && turn.workId)) {
+              setRefreshToken(value => value + 1)
+            } else void refreshThread()
+          } else {
             const params = new URLSearchParams(routeQuery)
             params.delete("bot")
             router.replace(`/centropy/investigations/${saved.threadId}${params.size ? `?${params}` : ""}`)
@@ -542,7 +556,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin, sent }: {
     setDraftSend({ scope: mutationScopeKey, submitted: attempt.submitted, state: "checking" })
     void reconcile(attempt, 0)
     return () => { closed = true; clearTimeout(timer) }
-  }, [acceptSend, checkSend, draftKey, draftOrigin, mutationIsCurrent, mutationScopeKey, noticeScope, origin, ready, routeQuery, router, sent, setDrafts, threadId])
+  }, [acceptSend, checkSend, draftKey, draftOrigin, mutationIsCurrent, mutationScopeKey, noticeScope, origin, ready, refreshThread, routeQuery, router, sent, setDrafts, threadId])
 
   async function submit(instruction: string, channel: "text" | "voice", selectedModel: ModelSelection = modelSelection, submitted = draft): Promise<boolean> {
     if (awaitingSend) return false
@@ -585,7 +599,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin, sent }: {
       setPending({ instructionId, threadId: currentThreadId, text: instruction, failed: false })
       startTrace(instructionId, true)
       const contextRoot = canvasRoot
-      const submission = retry ? { ...retry, submitted } : { submitted, threadId: currentThreadId, instructionId, origin, capturedAt: new Date().toISOString(), text: instruction, channel, selection: target, model: selectedModel }
+      const submission = retry ? { ...retry, submitted } : { submitted, threadId: currentThreadId, instructionId, origin, capturedAt: new Date().toISOString(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, text: instruction, channel, selection: target, model: selectedModel }
       sent.current.set(draftKey, submission)
       const response = await centropyPost<SubmissionResponse>("actions", {
         instruction, instructionId, idempotencyKey: instructionId, threadId: currentThreadId, channel,
@@ -593,6 +607,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin, sent }: {
         activeContext: {
           version: 1, capturedAt: submission.capturedAt, source: channel,
           ...selection,
+          timeContext: { timezone: submission.timezone },
           // Preserve an explicit empty selection for unscoped questions so the
           // validated context can be frozen on the Work input before planning.
           // The configured upstream currently accepts the legacy surface enum.
@@ -605,19 +620,35 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin, sent }: {
       acceptSend(draftKey, submitted, currentThreadId)
       if (createdThread) draftOrigin.current.delete(draftKey)
       void directory.refresh()
-      setSubmittedInstruction({ threadId: currentThreadId, instructionId })
+      setSubmittedInstruction({ threadId: currentThreadId, instructionId, notice: response.conversationOnly ? watchAdmission(response.watch) : null })
       if (!response.conversationOnly) {
         setResponseWork({ threadId: currentThreadId, workId: response.workId })
         startTrace(response.instructionId)
-      } else { stopTrace(); setTrace(null) }
-      if (response.projectionWarnings?.length) setSubmissionError({ scope: currentThreadId, message: "Work was accepted, but part of its conversation projection needs a refresh." })
-      setRefreshToken((value) => value + 1)
+        if (response.projectionWarnings?.length) setSubmissionError({ scope: currentThreadId, message: "Work was accepted, but part of its conversation projection needs a refresh." })
+        setRefreshToken((value) => value + 1)
+      } else {
+        stopTrace()
+        setTrace(null)
+        if (!createdThread) void refreshThread()
+        if (response.projectionWarnings?.length) setSubmissionError({ scope: currentThreadId, message: "Refresh the conversation to check your saved reply." })
+      }
       if (createdThread) selectCreatedThread(currentThreadId)
       return true
     } catch (cause) {
       if (!current()) return false
       const recoverableWork = cause instanceof CentropyApiError && cause.details && typeof cause.details === "object" && "workId" in cause.details
         ? String((cause.details as { workId: unknown }).workId) : null
+      if (!recoverableWork && !redirecting && cause instanceof CentropyApiError && cause.status === 503 &&
+        cause.details && typeof cause.details === "object" && "code" in cause.details && cause.details.code === "private_rewrite_unavailable" &&
+        "instructionId" in cause.details && cause.details.instructionId === instructionId &&
+        "threadId" in cause.details && cause.details.threadId === currentThreadId) {
+        stopTrace()
+        setTrace(null)
+        setPending(null)
+        setDraftSend({ scope: mutationScopeKey, submitted, state: "failed" })
+        setSubmissionError({ scope: noticeScope, message: "The text model is unavailable. Retry the unchanged message for the same private request." })
+        return false
+      }
       if (recoverableWork && currentThreadId) {
         setResponseWork({ threadId: currentThreadId, workId: recoverableWork })
         startTrace(instructionId)
@@ -640,7 +671,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin, sent }: {
         setPending(null)
       } else setPending((current) => current?.instructionId === instructionId ? { ...current, failed: true } : current)
       setSubmissionError({ scope: noticeScope, message: userMessage(cause, "Instruction submission failed") })
-      setRefreshToken((value) => value + 1)
+      if (activeWorkId || recoverableWork || redirecting || definitivelyRejected) setRefreshToken((value) => value + 1)
       throw cause
     } finally { if (current()) setBusy(false) }
   }
@@ -861,7 +892,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin, sent }: {
   if (auth.loading || auth.roleLoading && !auth.role) return <div className="ct-auth-state" role="status">Restoring your private workspace…</div>
   if (auth.authError || auth.roleError) return <div className="ct-auth-state"><LockKeyhole size={25} /><h1>Workspace unavailable</h1><p>{auth.authError ?? auth.roleError}</p><button type="button" onClick={auth.authError ? auth.retryAuth : auth.retryRole}>Retry</button><Link href="/centropy/login">Sign in again</Link>{auth.session ? <button type="button" onClick={() => void auth.signOut()}>Sign out</button> : null}</div>
   if (!auth.session) return <div className="ct-auth-state"><LockKeyhole size={25} /><h1>Your investment context stays private.</h1><p>Sign in to open your Investigations and verified work.</p><Link href="/centropy/login">Sign in <ArrowRight size={16} /></Link></div>
-  if (auth.role !== "owner") return <div className="ct-auth-state"><h1>Participant workspace</h1><p>The institutional workspace is owner-only. Your assignments require their own current authority.</p><Link href="/centropy/workforce">Open your workforce contracts</Link><button type="button" onClick={() => void auth.signOut()}>Sign out</button></div>
+  if (auth.role !== "owner") return <IcParticipantWorkspace />
 
   const composeAvailable = !threadId || investigation.loaded?.thread.id === threadId
   const capacityNotice = aiCapacityDisabled ? <p className="ct-thread__notice" role="status">AI is unavailable. You can still browse your workspace and ask direct data questions.</p> : null
@@ -993,6 +1024,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin, sent }: {
                       <time dateTime={message.createdAt}>{new Date(message.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>
                     </div>
                     {message.role === "assistant" ? <AssistantReplyText text={text} arriving={arrivingReply === message.id} /> : <p>{text}</p>}
+                    {question && asksForDeals(question) ? <button type="button" className="ct-turn__link" onClick={() => setDealPickerKey(selectionKey)}>Show available deals <ArrowRight size={13} /></button> : null}
                     {wrongDirectory && <p>This earlier search only checked the workspace directory. It did not find a recording.</p>}
                     {blockedRead && prompt && <button className="ct-turn__link" type="button" onClick={() => insertPrompt(prompt)}>
                       Ask again as a deal question <ArrowRight size={13} /></button>}
@@ -1039,18 +1071,22 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin, sent }: {
         {answerResult && answerWorkDetails === activeWorkId && !worldMode ? <button type="button" className="ct-answer__work-link" onClick={() => setAnswerWorkDetails(null)}>Back to answer</button> : null}
         {progress && !answerResult ? <section className="ct-investigation-progress">
           <div role="status"><span className="ct-eyebrow">INVESTIGATION</span><h2>{progress.title}</h2><p>{progress.detail}</p></div>
-          {threadId && canvasDocument ? <button type="button" className="ct-answer__work-link" aria-expanded={workDetailsOpen} onClick={() => setWorkDetailsKey(workDetailsOpen ? null : detailsKey)}>{workDetailsOpen ? "Hide details" : "Details"}</button> : null}
+          {threadId && canvasDocument ? <button type="button" className="ct-answer__work-link" aria-expanded={workDetailsOpen} onClick={() => setWorkDetails({ key: detailsKey, open: !workDetailsOpen })}>{workDetailsOpen ? "Hide details" : "Details"}</button> : null}
           {canvasWork?.work.status === "blocked" && isAssignmentBlock(canvasWork.objectiveLoop?.reason ?? null, canvasWork.objectiveSteps.at(-1)?.failure) ?
             <button type="button" className="ct-answer__work-link" onClick={() => showSettings("workforce")}>Review specialist access</button> : null}
         </section> : null}
         {!compactWork ? <>
-        {ready && !worldMode && !auth.roleLoading && !replayWorkId && activeWorkId && !answerResult && canvasSources.work.status === "ready"
+        {ready && !worldMode && !auth.roleLoading && !replayWorkId && activeWorkId && !answerResult
+          && (canvasSources.work.status === "ready" || canvasSources.work.status === "loading")
           && !canvasSources.work.error && canvasSources.work.data?.work.id === activeWorkId
           && canvasSources.work.data.read?.complete === true
-          ? <Suspense fallback={<p role="status">Opening organization transformation programme…</p>}>
-            <OrganizationTransformationPanel key={`organization:${mutationScopeKey}:${activeWorkId}`} workId={activeWorkId}
-              onChanged={() => { setRefreshToken(value => value + 1); setCanvasRefresh(value => value + 1) }} />
-          </Suspense> : null}
+          ? <div hidden={canvasSources.work.status !== "ready"}>
+            <Suspense fallback={<p role="status">Opening organization transformation programme…</p>}>
+              <OrganizationTransformationPanel key={`organization:${mutationScopeKey}:${activeWorkId}`} workId={activeWorkId}
+                workRefresh={canvasSources.workRefresh}
+                onChanged={() => { setRefreshToken(value => value + 1); setCanvasRefresh(value => value + 1) }} />
+            </Suspense>
+          </div> : null}
         {!worldMode && canvasRoot && focusedObject && canvasSources.projection.data && canvasSources.projection.status !== "error"
           ? <LiveInstitutionalControl root={canvasRoot} focus={focusedObject} workId={activeWorkId} onChanged={() => setCanvasRefresh(value => value + 1)} /> : null}
         {worldMode ? <WorldExplorer key={`${auth.session.user.id}:${auth.session.access_token}`} root={canvasRoot} projection={canvasSources.projection.data} projectionStatus={canvasSources.projection.status} projectionError={canvasSources.projection.error} initialObject={routeSelectedObject} workId={activeWorkId} onSelectRoot={selectWorldRoot} onSelectObject={selectWorldObject} onAsk={askAboutWorldNode} onRefresh={() => setCanvasRefresh((value) => value + 1)} />

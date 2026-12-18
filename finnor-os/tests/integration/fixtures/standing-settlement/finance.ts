@@ -4,15 +4,19 @@
 import {z} from 'zod';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createEconomicLedger } from '../../../../scripts/s7/ledger-fixture.mjs';
+import { resolveEconomicOwnerReference } from '../../../../packages/governed-execution/src/owner-transport';
 import { economicHash } from '../../../../packages/epistemic-runtime/src/economic-attribution';
 import { priceLeakagePostingClaim } from '../../../../packages/epistemic-runtime/src/price-leakage';
 import { supplierCreditDestinationClaim, supplierUnitKey, supplierJournalKey, supplierUnitClaim } from '../../../../packages/private-equity/src/enterprise-supplier-credit-posting';
 import type { EconomicRef } from '../../../../packages/shared-types/src/economic-attribution';
 import type { FieldTestAccountingLine, FieldTestMandate } from '../../../../packages/shared-types/src/field-test-attribution';
 
-type Signed = {request(path: string, body: unknown, identity?: 'actor' | 'other'): Promise<{status: number; body: any}>};
+type Signed = {request(path: string, body: unknown, identity?: 'actor' | 'other'): Promise<{status: number; body: any}>;
+  readResponse?: (path:string,query:Record<string,string>,identity?:'actor'|'other')=>Promise<Response>};
 // Join the actual signed effect approval, not the current Work or S7 owner.
 const approvalWitness = z.object({id:z.string().uuid(),domainActionId:z.string().uuid(),tenantId:z.string().uuid(),
   step:z.literal('confirmed'),timestamp:z.string().datetime(),input:z.object({by:z.string().uuid(),role:z.string().min(1),typedConfirmation:z.literal(true)}),
@@ -40,20 +44,47 @@ export async function startSupplierFinanceFixture(p: {
   if (!p.shared && prior.FINNOR_S6_OWNER_TRANSPORT_CONFIG) throw new Error('Share the existing fixture ledger, do not overwrite its scope');
   const financial = p.shared?.financialPrincipal ?? randomUUID();
   assert.notEqual(financial, p.principalId);
-  const ledger = p.shared?.ledger ?? await createEconomicLedger(p.tenantId, p.principalId, randomUUID(), {financialPrincipal: financial});
+  const variant = !p.shared && process.env.NODE_ENV==='test' && process.env.FINNOR_S7_EXIT_TEST;
+  const valuer = randomUUID();
+  const extra = variant ? {treasuryPrincipal:randomUUID(),fieldPrincipals:{allocation:randomUUID(),destination:randomUUID()}} : null;
+  const ledger = p.shared?.ledger ?? await createEconomicLedger(p.tenantId, p.principalId, valuer, {financialPrincipal: financial,...extra});
   async function close() {
     if (p.shared) return;
     try { await ledger.stop(); } finally {
       for (const [k, value] of Object.entries(prior)) if (value === undefined) delete process.env[k]; else process.env[k] = value;
     }
   }
+  const published: Array<{ref: EconomicRef; receipt: unknown}> = [];
+  async function readProtected() {
+    const scope = {semanticOwner: 'S7', tenantId: p.tenantId, principalId: p.principalId};
+    const reads = [];
+    for (const entry of published) {
+      const {reference, receipt} = await resolveEconomicOwnerReference(scope, entry.ref, {
+        purpose: 'CONSUMER',
+        rightsRef: ledger.rights,
+        principalId: entry.ref.owner === 'FINANCIAL_SOURCE' ? financial : p.principalId,
+      });
+      assert.equal(receipt.kind, 'REFERENCE');
+      assert.equal(receipt.identity, entry.ref.id);
+      assert.deepEqual(receipt, entry.receipt);
+      reads.push({reference, receipt});
+    }
+    return {key: ledger.publicKey, reads};
+  }
   async function publish(owner: string, id: string, claim: unknown): Promise<EconomicRef> {
     const content = {sourceOrigin: 'GENERATED_CHALLENGE', independent: owner === 'FINANCIAL_SOURCE', claim};
     const ref = {owner, id, version: 'supplier-finance-fixture-v1', contentDigest: economicHash(content)};
-    await ledger.publish({...ref, content});
+    const accepted = await ledger.publish({...ref, content});
+    published.push({ref, receipt: accepted.body.receipt});
     return ref;
   }
   try {
+    const directory = process.env.FINNOR_PE_OBJECTIVE_EVIDENCE_DIR;
+    if (directory && process.env.FINNOR_V5_SUPPLIER_JOURNEY === "1" && !p.shared) {
+      await writeFile(join(directory, "finance-owner.json"), JSON.stringify({
+        tenant: p.tenantId, work: p.workId, principal: p.principalId, key: ledger.publicKey, at: iso(),
+      }), { flag: "wx", mode: 0o600 });
+    }
     const dest = await publish('FINANCIAL_SOURCE', gl.journalId, supplierCreditDestinationClaim(gl.journalId, gl.entity));
     const operating = await publish('BUSINESS_OWNER', 'basis-' + p.workId, {
       schema: 'finnor.generated-supplier-operating-basis.v1', tenantId: p.tenantId, workId: p.workId,
@@ -82,6 +113,10 @@ export async function startSupplierFinanceFixture(p: {
             servicePeriodStart: gl.serviceFrom, servicePeriodEndExclusive: gl.serviceTo}}],
       },
     };
+    if (extra) mandate.priceLeakagePilot!.sourceIssuers.push(
+      {owner:'INDEPENDENT_VALUER',principalId:valuer},
+      {owner:'DESTINATION_SOURCE',principalId:extra.fieldPrincipals.destination},
+      {owner:'TREASURY_SOURCE',principalId:extra.treasuryPrincipal});
     const registered = await route(p.signed, 'register-field-test', {mandate, rightsRef: ledger.rights, idempotencyKey: caseId});
     const ref = registered.ref as EconomicRef;
     const append = (signed: Signed, entryKind: string, entry: unknown, validAt: string, key: string) =>
@@ -176,6 +211,11 @@ export async function startSupplierFinanceFixture(p: {
       const fieldValue = await route(v.signed, 'read', {id: assessment.ref.id, projection: 'field-test-value'});
       assert.equal(assessment.payload.fieldGateStatus, 'OPEN'); assert.equal(fieldValue.recognized, null);
       assert.equal(fieldValue.attributed, null);
+      const review = variant && v.signed.readResponse
+        ? await (await import('../../../../scripts/s7/supplier-exit-case.mjs')).exerciseExit({
+            variant, ledger, principalId:p.principalId, workId:p.workId, effectId:v.effectId,
+            receiptDigest:receipt.receiptDigest, posting:record.ref, mandate:ref, read:v.signed.readResponse,
+          }) : null;
       // A subsequent journal correction is a new signed fact. It can
       // invalidate the current projection without rewriting a Work receipt.
       reversePosting = async () => {
@@ -201,14 +241,15 @@ export async function startSupplierFinanceFixture(p: {
         assert.equal(old.recognized, null); assert.equal(old.attributed, null);
         const foreign = await v.signed.request('economic-outcomes/read', query, 'other');
         assert.equal(foreign.status, 404);
+        if (review) await review(reversal.ref);
         return {correction:reversal.ref,original:record.ref,line:correction,refusal:current.body.code,
           oldAssessment:old.status,foreign:foreign.status};
       };
-      return {mandateRef: ref, intendedRef: intended.ref, approvalWitnessId:authority.id, postedHistoricalAuthorization:auth, financeSourceIssuer:financial, postingRef: record.ref, assessmentRef: assessment.ref,
+      return {ledgerKey:ledger.publicKey, mandateRef: ref, intendedRef: intended.ref, approvalWitnessId:authority.id, postedHistoricalAuthorization:auth, financeSourceIssuer:financial, postingRef: record.ref, assessmentRef: assessment.ref,
         projection: matched, observedCohortCounts:counts, fieldValue, singleSemanticPosting: true, competingUnitAndJournalClaimsRejected: true, foreignPrincipalStatus: denied.status,
         sourceOrigin: 'GENERATED_CHALLENGE', qualification: 'LOCAL_SIGNED_OWNER_AND_GENERATED_AP_JOURNAL; NO_FIELD_RECOGNITION_OR_CASH'};
     };
-    return {mandateRef: ref, intendedRef: intended.ref, finish, close, reverse: async () => {
+    return {ledgerKey:ledger.publicKey, mandateRef: ref, intendedRef: intended.ref, finish, close, readProtected, reverse: async () => {
       assert(reversePosting, 'Original signed posting required');
       return reversePosting();
     }};

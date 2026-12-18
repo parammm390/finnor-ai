@@ -18,15 +18,15 @@ jobs:
           persist-credentials: false
       - name: Verify exact forward and baseline owner source before setup
         run: python3 -B finnor-os/scripts/postz-w2/run-compensation-pair.py --check-preimages
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
           cache: npm
           cache-dependency-path: |
             package-lock.json
             finnor-os/package-lock.json
-      - run: npm ci --no-audit --no-fund
-      - run: npm ci --prefix finnor-os --no-audit --no-fund
+      - name: Install both locked workspaces
+        run: bash scripts/release/ci-install-workspaces.sh
       - name: Prepare exact locked scientific runtime
         run: |
           set -euo pipefail
@@ -37,28 +37,33 @@ jobs:
           "$RUNNER_TEMP/w2-uv" python install 3.12.13
           "$RUNNER_TEMP/w2-uv" venv --python 3.12.13 "$RUNNER_TEMP/w2-scientific"
           "$RUNNER_TEMP/w2-uv" pip sync --require-hashes --only-binary :all: --python "$RUNNER_TEMP/w2-scientific/bin/python" finnor-os/scripts/postz-w1/requirements-native.txt
+      # These checks have no episode input or dependency on comparison output.
+      # Every control matrix requires this run on the same source first.
       - name: Check the complete W2 owner and driver types
+        if: ${{ inputs.episode == 'after-exact' }}
         # The complete merged import closure measures about 2.5 GiB in tsc.
         # This compiler process exits before native-owner resource accounting.
         run: node --max-old-space-size=3072 finnor-os/node_modules/typescript/bin/tsc -p finnor-os/scripts/postz-w2/tsconfig.native.json
       - name: Verify all existing reader plans and confidentiality boundaries
+        if: ${{ inputs.episode == 'after-exact' }}
         working-directory: finnor-os
         run: node --import=tsx scripts/audits/verify-reader-policy-plans.mts "$RUNNER_TEMP/w2-reader-policies"
       - name: Verify canonical Work completion preserves later instructions
+        if: ${{ inputs.episode == 'after-exact' }}
         timeout-minutes: 3
         working-directory: finnor-os
         run: node --import=tsx scripts/audits/verify-workforce-completion.mjs "$RUNNER_TEMP/w2-work-completion.json"
       - name: Retain canonical Work completion proof
-        if: ${{ always() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: ${{ always() && inputs.episode == 'after-exact' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: w2-work-completion-${{ inputs.episode }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/w2-work-completion.json
           if-no-files-found: error
           retention-days: 7
       - name: Retain rolled-back reader-policy proof
-        if: ${{ always() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: ${{ always() && inputs.episode == 'after-exact' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: w2-reader-policies-${{ inputs.episode }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/w2-reader-policies/result.json
@@ -78,7 +83,7 @@ jobs:
         run: node --import=tsx scripts/v3/closing-read-contention.e2e.mts "$RUNNER_TEMP/w2-compensation/owner" "$RUNNER_TEMP/w2-controller-lease" lease
       - name: Retain finite lease-boundary receipt
         if: ${{ always() && inputs.episode == 'after-exact' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: w2-controller-lease-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/w2-controller-lease/result.json
@@ -86,7 +91,7 @@ jobs:
           retention-days: 7
       - name: Retain controlled owner comparison without private runtime files
         if: ${{ always() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: w2-compensation-${{ inputs.episode }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/w2-compensation/report/

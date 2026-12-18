@@ -15,6 +15,7 @@ import {
   setResendFetchForTesting,
   resendProviderStatus,
 } from "../../packages/tools/src/resend";
+import { budgetUsage, claimBudget } from "../../packages/tools/src/provider-budget";
 import { circuitSnapshot } from "../../packages/tools/src/provider-circuit-breaker";
 import { createCredentialContextForTesting } from "@finnor/security";
 
@@ -64,6 +65,7 @@ describe.skipIf(!available)("Resend adapter (A3.T5)", () => {
   });
   beforeEach(async () => {
     await adminDb().delete(apiRateLimits).where(like(apiRateLimits.bucketKey, `budget:${TENANT}:resend:%`));
+    await adminDb().delete(apiRateLimits).where(like(apiRateLimits.bucketKey, `budget-reservation:${TENANT}:resend:%`));
     await adminDb().delete(providerCircuitState).where(eq(providerCircuitState.provider, `tenant:${TENANT}:resend`));
     setResendFetchForTesting(null);
   });
@@ -125,7 +127,34 @@ describe.skipIf(!available)("Resend adapter (A3.T5)", () => {
     const snap = await circuitSnapshot("resend", TENANT);
     expect(snap.state).toBe("open");
 
-    await expect(sendResendEmail({ tenantId: TENANT, to: "someone@finnorai.com", subject: "x", html: "x" }, resendContext())).rejects.toThrow(/degraded/);
+    await Promise.all(Array.from({ length: 12 }, () =>
+      expect(sendResendEmail({ tenantId: TENANT, to: "someone@finnorai.com", subject: "x", html: "x" }, resendContext()))
+        .rejects.toThrow(/degraded/)));
+    expect(await budgetUsage(TENANT, "resend", "email")).toBe(3);
+    await adminDb().update(providerCircuitState).set({ openedAt: new Date(Date.now() - 61_000) })
+      .where(eq(providerCircuitState.provider, `tenant:${TENANT}:resend`));
+    setResendFetchForTesting(async () => Response.json({ id: "recovered" }));
+    const result = await sendResendEmail({ tenantId: TENANT, to: "someone@finnorai.com", subject: "new", html: "x" }, resendContext());
+    expect(result).toEqual({ sent: true, messageId: "recovered" });
+    expect((await circuitSnapshot("resend", TENANT)).state).toBe("closed");
+    expect(await budgetUsage(TENANT, "resend", "email")).toBe(4);
+  });
+
+  it("keeps a lost reply charged and never repeats the handoff", async () => {
+    const recipients: string[][] = [];
+    setResendFetchForTesting(async (_url, init) => {
+      recipients.push(JSON.parse(String(init?.body)).to);
+      throw new Error("reply lost");
+    });
+    await expect(sendResendEmail({ tenantId: TENANT, to: "owner@example.com", subject: "x", html: "x" }, resendContext()))
+      .rejects.toThrow("reply lost");
+    expect(recipients).toEqual([["owner@example.com"]]);
+    expect(await budgetUsage(TENANT, "resend", "email")).toBe(1);
+  });
+
+  it("never bills a fraction for a refused all-or-nothing claim", async () => {
+    expect(await claimBudget(TENANT, "resend", "email", 2, 3)).toEqual({ allowed: false, used: 0, cap: 2 });
+    expect(await claimBudget(TENANT, "resend", "email", 2, 2)).toEqual({ allowed: true, used: 2, cap: 2 });
   });
 
   it("reports configured:true only when RESEND_API_KEY is set", () => {

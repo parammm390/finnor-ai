@@ -24,7 +24,7 @@ const STATUS_BY_REASON: Record<string, number> = {
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   try {
     const { id } = await params;
-    const ctx = await requireContext(req);
+    const ctx = await requireContext(req, { ownerDenied: ({ role }) => Response.json({ error: `Your role (${role}) cannot replay dead letters` }, { status: 403 }) });
     if (!z.string().uuid().safeParse(id).success) return Response.json({ error: "Invalid dead-letter id" }, { status: 400 });
     const body = BodySchema.safeParse(await req.json().catch(() => ({})));
     if (!body.success) return Response.json({ error: "expectedVersion and a non-empty reason are required" }, { status: 400 });

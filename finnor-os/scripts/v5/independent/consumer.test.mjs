@@ -14,7 +14,7 @@ test("an empty case book keeps all failures in the denominator", () => {
   try {
     for (const [integrated, n] of [
       [false, 5],
-      [true, 12],
+      [true, 15],
     ]) {
       const results = verifyBook(dir, "missing", integrated);
       assert.equal(results.length, n);
@@ -73,7 +73,7 @@ if (book) {
   });
   if (process.env.FINNOR_REQUIRE_FIELD === "1") {
     test("the funding owner must reject all four substitutions on the same Work", () => {
-      verifyCase(dir, "ordinary", revision, true);
+      assert.equal(verifyCase(dir, "ordinary", revision, true).fieldStatus, "CHECKED");
     });
   }
 }

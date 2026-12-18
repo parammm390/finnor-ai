@@ -143,7 +143,7 @@ export async function runNativeOrganizationJourney(output: string, originalContr
     };
     const group = "organization/transformation-programs";
     const read = async (requestId: string, actor: string = owner) => {
-      const result = await request("GET", group, "read?requestId=" + requestId, undefined, actor);
+      const result = await request("GET", group, "read?requestId=" + requestId + (actor === owner ? "" : "&workId=" + workId), undefined, actor);
       assert.equal(result.status, 200, JSON.stringify(result)); return result.body;
     };
     const tick = async (killAtCommittedAcceptance = false, maximumTicks = 1) => {
@@ -364,7 +364,8 @@ export async function runNativeOrganizationJourney(output: string, originalContr
       });
     await run("private-participant-and-cross-tenant", { requestId: id, roleParticipants: [support, approver, digital, provider] },
       { ownerImpersonationDenied: true, unrelatedDenied: true, foreignDenied: true, onlySelfDisclosure: true }, async () => {
-        for (const actor of [unrelated, foreign]) assert.equal((await request("GET", group, "read?requestId=" + id, undefined, actor)).status, 404);
+        for (const actor of [unrelated, foreign]) assert.equal((await request("GET", group, "read?requestId=" + id + "&workId=" + workId, undefined, actor)).status, 404);
+        assert.equal((await request("GET", group, "read?requestId=" + id + "&workId=" + sourceWork.workId, undefined, digital)).status, 404);
         const own = await read(id, digital); assert.equal(own.access, "PARTICIPANT");
         assert.equal(own.parentPrivateDataDisclosed, false); assert.equal(own.offers.length, 1);
         assert.equal(own.offers[0].role_id, "digital"); assert.equal(own.program, undefined);
@@ -404,7 +405,7 @@ export async function runNativeOrganizationJourney(output: string, originalContr
     await run("original-approver-actual-packet-delivery-and-read",
       { requestId: id, workId, originalControlId: "original-approval", originalApprover: approver },
       { actualDelivery: true, selfOnlyRead: true, exactPacketReplay: true, approvalOrEffectInferred: false }, async () => {
-        const list = await request("GET", group, "packets?requestId=" + id + "&workId=" + workId, undefined, approver);
+        const list = await request("GET", group, "packets?workId=" + workId, undefined, approver);
         assert.equal(list.status, 200, JSON.stringify(list));
         assert.equal(list.body.parentPrivateDataDisclosed, false);
         const packet = list.body.packets.find((p: any) => p.control.id === "original-approval");
@@ -561,6 +562,7 @@ export async function runNativeOrganizationJourney(output: string, originalContr
           WHERE tenant_id=$1 AND id=$2`, [tenant, nativeSource.id]);
         const after = await read(id, digital);
         assert.equal(after.offers[0].currentness.status, "INVALIDATED"); assert.equal(after.offers[0].disclosure, null);
+        assert.deepEqual(after.offers[0].availableDecisions, ["REVOKE"]);
         const denied = await http(group, "adoption", { requestId: id, roleId: offer.role_id,
           alternativeId: offer.alternative_id, termsDigest: offer.terms_digest, decision: "ADOPT",
           idempotencyKey: "cannot-adopt-revoked-original-source" }, digital);
@@ -603,18 +605,28 @@ export async function runNativeOrganizationJourney(output: string, originalContr
         const { requireContext } = await import("../../../apps/api/lib/auth");
         const ctx = await requireContext(new Request(auth.origin + "/api/organization/transformation-programs/read", {
           headers: { authorization: "Bearer " + tokens.get(owner) },
-        }));
+        }), "recipient");
         const { canExerciseWorkforceAuthorityTx } = await import("@finnor/authority");
         const permitted = await db.withTenantTransaction(tenant, { userId: owner }, async (_db, client) =>
           canExerciseWorkforceAuthorityTx(ctx, { operation: "query", capability: "query:work",
             workId, resource: { type: "work", id: workId }, risk: "low" }, client));
         assert.equal(permitted, true, "W5_ROLE_DOWNGRADE_NEGATIVE_REQUIRES_RETAINED_REAL_WORK_QUERY_AUTHORITY");
-        const result = await request("GET", group, "read?requestId=" + id, undefined, owner);
+        const result = await request("GET", group, "read?requestId=" + id + "&workId=" + workId, undefined, owner);
         assert.equal(result.status, 404); assert.notEqual(result.body.access, "OWNER");
         assert.equal(result.body.program, undefined); assert.equal(result.body.nativeBudgetRef, undefined);
         return { actualRole: ctx.role, demotedAssignments, explicitReadGrant, canonicalWorkReadRetained: permitted,
           controlledFixtureReadOnlyReauthorization: true, inheritedAuthorityRestored: false, result };
       });
+    await run("self-revoke-after-invalidation", { requestId: id }, { disclosure: null }, async () => {
+      const offer = (await read(id, digital)).offers[0];
+      assert.equal(offer.disclosure, null);
+      const receipt = await ok(group, "adoption", { requestId: id, roleId: offer.role_id,
+        alternativeId: offer.alternative_id, termsDigest: offer.terms_digest, decision: "REVOKE",
+        idempotencyKey: "revoke-invalidated-offer" }, digital);
+      assert.equal(receipt.decision, "REVOKE");
+      assert.equal((await read(id, digital)).offers[0].disclosure, null);
+      return receipt;
+    });
     await artifact("verified-basic-native-checkpoint.json", { requestId: id, workId, originalInput, originalBudget,
       originalDeadline: deadline, sourceClass: "CONTROLLED", qualification: "NATIVE_HTTP_WORKER_NOT_FIELD",
       verifiedCases: cases, requiredOriginalContract: originalContract,

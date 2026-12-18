@@ -34,14 +34,15 @@ export function GrowthOperatingProgramPanel({ workId, contextKey, companyId, own
   const [stored, setStored] = useState<Stored | null>(null), [notice, setNotice] = useState("")
   const [selected, setSelected] = useState(""), [revision, setRevision] = useState(0), [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState<{ key: string; value: GrowthProgress } | null>(null)
-  const writing = useRef<string | null>(null), mutationRevision = useRef(0)
+  const writing = useRef<{ key: string; protocolId?: string } | null>(null), mutationRevision = useRef(0)
   const onlineVisible = () => typeof navigator !== "undefined" && navigator.onLine
     && document.visibilityState === "visible"
   const current = allowed && isCurrent(scopeKey) && onlineVisible() && stored?.key === scopeKey ? stored : null
   const protocol = current?.inbox?.protocols.find(p => p.id === selected)
   const currentProgress = protocol?.status === "CONSENTED" && protocol.disclosure
     && Date.parse(protocol.expiresAt) > Date.now() && progress?.key === scopeKey
-    && progress.value.protocolId === protocol.id ? progress.value : null
+    && progress.value.protocolId === protocol.id && growthSameScope(progress.value.scope, protocol.disclosure.scope)
+    && Date.parse(progress.value.expiresAt) > Date.now() ? progress.value : null
   useEffect(() => {
     setStored(null); setProgress(null); setSelected(""); setNotice(""); setBusy(false); writing.current = null
   }, [scopeKey])
@@ -53,10 +54,10 @@ export function GrowthOperatingProgramPanel({ workId, contextKey, companyId, own
       mutationRevision.current++; setStored(null); setProgress(null); setSelected(""); setNotice(""); invalidate()
     }
     const refresh = async () => {
-      if (!allowed || !valid() || reading || writing.current === key) return
+      if (!allowed || !valid() || reading || (ownerWork && writing.current?.key === key)) return
       reading = true
       const readRevision = mutationRevision.current
-      const readCurrent = () => valid() && writing.current !== key && readRevision === mutationRevision.current
+      const readCurrent = () => valid() && readRevision === mutationRevision.current
       try {
         const [owner, participant] = await Promise.allSettled([
           ownerWork && workId && auth.role === "owner" ? centropyPost("demand-to-business/read", { workId }) : Promise.resolve(null),
@@ -76,15 +77,25 @@ export function GrowthOperatingProgramPanel({ workId, contextKey, companyId, own
             || view.preparedOutcomes.some(o => o.scope.workId !== workId
               || o.scope.principalId !== view.scope.principalId || o.scope.tenantId !== view.scope.tenantId)))
           throw Error("Private original scope changed")
+        // The participant inbox still checks consent while a report is in flight.
+        const pending = writing.current?.protocolId
+        if (pending && !inbox?.protocols.some(p => p.id === pending && p.disclosure && p.status === "CONSENTED"
+          && (!workId || p.disclosure.scope.workId === workId))) return clear()
         setStored({ key, view, inbox: inbox ? { ...inbox, protocols: inbox.protocols.filter(p =>
           !workId || p.disclosure?.scope.workId === workId) } : null })
       } catch {
-        if (readCurrent()) { setStored(null); setProgress(null); setNotice("Current authorized business evidence is unavailable. Private output cleared.") }
+        if (readCurrent()) {
+          if (writing.current?.key === key) return clear()
+          setStored(null); setProgress(null); setNotice("Current authorized business evidence is unavailable. Private output cleared.")
+        }
       } finally { reading = false }
     }
     const unsubscribe = onBusinessInvalidation(signal => {
-      if (writing.current !== key && signal.tags.some(tag =>
-        ["work", "source", "authority", "company-brain"].includes(tag))) clear()
+      if (writing.current?.key !== key && signal.tags.some(tag =>
+        ["work", "source", "authority", "company-brain"].includes(tag))) {
+        if (ownerWork || signal.tags.includes("authority")) clear()
+        else { mutationRevision.current++; setRevision(n => n + 1) }
+      }
     })
     void refresh()
     const timer = setInterval(() => void refresh(), 5000)
@@ -105,18 +116,26 @@ export function GrowthOperatingProgramPanel({ workId, contextKey, companyId, own
     ].filter(at => at > now)
     if (!deadlines.length) return
     const timer = setTimeout(() => {
-      if (isCurrent(key)) {
-        mutationRevision.current++; setStored(null); setProgress(null); setSelected(""); invalidate()
+      if (!isCurrent(key)) return
+      if (current?.inbox && protocol?.disclosure && Date.parse(protocol.expiresAt) > Date.now()) {
+        // Expiring a different invitation must not erase this editor.
+        setStored(previous => previous?.key === key && previous.inbox
+          ? { ...previous, inbox: growthInboxSchema.parse(previous.inbox) } : previous)
+        return
       }
+      mutationRevision.current++; setStored(null); setProgress(null); setSelected(""); invalidate()
     }, Math.min(Math.min(...deadlines) - now, 2147483647))
     return () => clearTimeout(timer)
-  }, [current, scopeKey, isCurrent, invalidate])
+  }, [current, protocol, scopeKey, isCurrent, invalidate])
   useEffect(() => {
-    setProgress(null)
-    if (!allowed || !protocol?.requestId || !protocol.disclosure || protocol.status !== "CONSENTED") return
+    if (!allowed || !protocol?.requestId || !protocol.disclosure || protocol.status !== "CONSENTED") {
+      setProgress(null)
+      return
+    }
+    if (writing.current?.key === scopeKey) return
     let active = true
     const key = scopeKey, p = protocol, readRevision = mutationRevision.current
-    const valid = () => active && isCurrent(key) && onlineVisible() && writing.current !== key
+    const valid = () => active && isCurrent(key) && onlineVisible() && writing.current?.key !== key
       && readRevision === mutationRevision.current && Date.parse(p.expiresAt) > Date.now()
     void centropyPost("demand-to-business/protocol-progress", { protocolId: p.id }).then(value => {
       if (!valid()) return
@@ -126,22 +145,30 @@ export function GrowthOperatingProgramPanel({ workId, contextKey, companyId, own
         throw Error("Exact private protocol changed")
       setProgress({ key, value: result })
     }).catch(() => {
-      if (valid()) { setProgress(null); setNotice("Current purpose-bound evidence is unavailable. No report or completion is assumed.") }
+      if (valid()) {
+        setStored(null); setProgress(null); setSelected("")
+        setNotice("Current purpose-bound evidence is unavailable. No report or completion is assumed.")
+      }
     })
     return () => { active = false }
-  }, [protocol, scopeKey, allowed, isCurrent, auth.session?.user.id, revision])
+  }, [protocol, scopeKey, allowed, isCurrent, auth.session?.user.id])
   const mutate: GrowthMutation = async run => {
     const key = scopeKey
-    if (!allowed || !isCurrent(key) || !onlineVisible() || writing.current === key) return
-    writing.current = key; mutationRevision.current++; setBusy(true); setStored(null); setProgress(null)
-    const valid = () => isCurrent(key) && onlineVisible() && writing.current === key
+    if (!allowed || !isCurrent(key) || !onlineVisible() || writing.current?.key === key) return
+    writing.current = { key, protocolId: protocol?.status === "CONSENTED" ? protocol.id : undefined }
+    mutationRevision.current++; setBusy(true)
+    if (ownerWork) { setStored(null); setProgress(null) }
+    else setNotice("Pending. No acceptance has been confirmed.")
+    const valid = () => isCurrent(key) && onlineVisible() && writing.current?.key === key
     try {
       await run(valid)
       if (valid()) setNotice("Recorded. Re-reading original evidence and remaining responsibilities. No field or profit qualification.")
     } catch {
       if (valid()) setNotice("No completion is assumed. Re-read the original record before retrying an uncertain write.")
     } finally {
-      if (isCurrent(key)) { writing.current = null; setBusy(false); setRevision(n => n + 1) }
+      if (isCurrent(key)) {
+        mutationRevision.current++; writing.current = null; setBusy(false); setRevision(n => n + 1)
+      }
     }
   }
   const evidenceProtocolFor = (kind: "INVOICE" | "ACCOUNTING") => {
@@ -156,7 +183,7 @@ export function GrowthOperatingProgramPanel({ workId, contextKey, companyId, own
     <h4>Business test and operating programme</h4>
     <p>Controlled development only. Interest, commitments, delivery, collection and revenue are separate.
       No genuine market validation, execution authority, admission or realized profit is granted here.</p>
-    {notice ? <p role="status">{notice}</p> : null}
+    {ownerWork && notice ? <p role="status">{notice}</p> : null}
     {!allowed ? <p>Sign in with your own authorized identity to read your purpose-bound records.</p> : null}
     {current?.view ? <>
       <GrowthPreparedOutcomes view={current.view} busy={busy} mutate={mutate} />
@@ -175,13 +202,14 @@ export function GrowthOperatingProgramPanel({ workId, contextKey, companyId, own
         writable={!busy} onRecorded={() => invalidate()} />
     </details> : null}
     {current?.inbox?.protocols.length ? <label>Your own purpose-bound invitation<select value={selected}
-      disabled={busy} onChange={event => { setSelected(event.target.value); setProgress(null) }}>
+      disabled={busy} onChange={event => { setSelected(event.target.value); setProgress(null); setNotice("") }}>
       <option value="">Choose an invitation</option>{current.inbox.protocols.map(p =>
         <option key={p.id} value={p.id}>{p.requestId ? "Operating programme" : "Original evidence"}:
           {" "}{growthLabel(p.role)}, {growthLabel(p.status)}, {p.purpose}</option>)}
     </select></label> : current?.inbox ? <p>No current purpose-bound business invitations are recorded for your identity
       {workId ? " on this original Work" : ""}.</p> : null}
-    {protocol ? <article data-w4-protocol-id={protocol.id} data-w4-protocol-state={protocol.status}>
+    {protocol ? <article data-w4-protocol-id={protocol.id} data-w4-protocol-state={protocol.status}
+      onChange={() => { if (!busy) setNotice("") }}>
       <h5>{growthLabel(protocol.role)} protocol: {growthLabel(protocol.status)}</h5>
       <p>Purpose: {protocol.purpose}. Expires {new Date(protocol.expiresAt).toLocaleString()}.
         Permitted reports: {protocol.permittedKinds.map(growthLabel).join(", ") || "None currently permitted"}.</p>
@@ -199,7 +227,10 @@ export function GrowthOperatingProgramPanel({ workId, contextKey, companyId, own
         void mutate(() => centropyPost("demand-to-business/consent", { protocolId: protocol.id, revoke: false }))}>
         Consent as this participant</button>
       <button type="button" disabled={busy || protocol.status !== "CONSENTED"} onClick={() =>
-        void mutate(() => centropyPost("demand-to-business/consent", { protocolId: protocol.id, revoke: true }))}>
+        void mutate(async valid => {
+          await centropyPost("demand-to-business/consent", { protocolId: protocol.id, revoke: true })
+          if (valid()) { setStored(null); setProgress(null); setSelected("") }
+        })}>
         Revoke future consent, retain original obligations</button>
       {currentProgress ? <>
         <p>Original authored reports: {currentProgress.events.length}. These are not independent proof of actual effects.</p>
@@ -210,5 +241,6 @@ export function GrowthOperatingProgramPanel({ workId, contextKey, companyId, own
         : <p>This is original evidence participation, not an accepted commercial offer. Only your registered evidence kinds
           may be recorded through the authenticated original-source interface; this receipt does not expose company Work.</p> : null}
     </article> : null}
+    {!ownerWork && notice ? <p role="status">{notice}</p> : null}
   </section>
 }

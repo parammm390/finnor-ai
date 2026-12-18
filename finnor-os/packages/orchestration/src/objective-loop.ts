@@ -103,9 +103,10 @@ import { evaluateSourcingWake } from "@finnor/private-equity/src/economic-orches
 import { evaluateAcquisitionWake } from "@finnor/private-equity/src/economic-orchestration/acquisition-wake";
 import { evaluateDiligenceWake } from "@finnor/private-equity/src/economic-orchestration/diligence-wake";
 import { resolvePrivateEquityDealReference } from "@finnor/private-equity/src/operational-queries";
+import { CITED_ENTRY_MODEL, citedEntryModelIdentity } from "@finnor/private-equity/src/cited-entry-underwriting";
 import { canExerciseAuthority, employeeAuthoritySnapshot, evaluateAuthority } from "@finnor/authority";
 import { listAvailableIdentityAccess } from "@finnor/security";
-import { LLMProviderContextCapacityError } from "@finnor/tools/llm";
+import { LLMProviderContextCapacityError, LLMProviderSelectionError } from "@finnor/tools/llm";
 import { LLMContextBudgetError } from "@finnor/tools/model-context";
 import { ConversationContextCapacityError } from "./conversation-prompt";
 import { resolveProviderForPurpose, type LLMChannel, type LLMProvider } from "./llm";
@@ -146,6 +147,7 @@ import {
   privateEquityWorldObjectiveSuccessCondition,
 } from "./objective-success";
 import {
+  capabilityForPlanNode,
   claimWorkforceAssignment,
   completePriorWaitingAssignments,
   enqueueAssignmentRecovery,
@@ -252,6 +254,9 @@ async function inspectPrivateEquityIcBasis(tenantId: string, dealId: string, wor
     `;
     const versions = sql`
       SELECT version.id::text,version.investment_case_id::text,version.version_key,
+             version.model_id::text,version.parent_version_id::text,
+             CASE WHEN version.model_definition->>'modelKey'=${CITED_ENTRY_MODEL} THEN version.model_definition END cited_definition,
+             version.semantic_hash,
              version.model_definition->'nodes' nodes, version.model_definition->'modelKey' model_key,
              jsonb_typeof(version.model_definition)='object' AND version.model_definition ? 'modelKey' has_model_key
       FROM finnor_os.underwriting_model_versions version
@@ -348,8 +353,12 @@ async function inspectPrivateEquityIcBasis(tenantId: string, dealId: string, wor
       investmentCases: basis.investments,
       modelVersions: basis.versions.map((row) => {
         const nodes = Array.isArray(row.nodes) ? row.nodes : [];
+        const cited = row.cited_definition && typeof row.semantic_hash === "string"
+          ? citedEntryModelIdentity(row.cited_definition as Parameters<typeof citedEntryModelIdentity>[0], row.semantic_hash) : null;
         return {
           id: row.id, investmentCaseId: row.investment_case_id, versionKey: row.version_key,
+          modelId: row.model_id, parentVersionId: row.parent_version_id,
+          ...(cited ? { citedEntryRevision: cited.revision, citedEntryCurrentHash: cited.currentHash } : {}),
           modelKey: row.has_model_key === true ? row.model_key : undefined,
           // The objective planner can only construct or validate these scenario
           // inputs. Carrying every model node for every historical version can
@@ -1409,6 +1418,37 @@ async function workerContext(tenantId: string, workId: string): Promise<{ ctx: T
   });
 }
 
+const deadlineReason = "Objective deadline expired before another safe step could begin.";
+
+function objectiveClock() {
+  return sql`greatest(clock_timestamp(), ${new Date().toISOString()}::timestamptz)`;
+}
+
+async function expireObjectiveTx(db: Db, tenantId: string, loopId: string, workId: string) {
+  await lockTenantMaterialCutTx(db, tenantId);
+  const now = new Date();
+  const [expired] = await db.update(workObjectiveLoops).set({
+    state: "failed", reason: deadlineReason, nextRunAt: null, nextStep: null,
+    leaseOwner: null, leaseUntil: null, completedAt: now, updatedAt: now,
+  }).where(and(
+    eq(workObjectiveLoops.tenantId, tenantId), eq(workObjectiveLoops.id, loopId), eq(workObjectiveLoops.workId, workId),
+    inArray(workObjectiveLoops.state, ["continue", "waiting", "awaiting_approval"]),
+    sql`${workObjectiveLoops.deadlineAt} <= ${objectiveClock()}`,
+  )).returning();
+  if (!expired) return;
+  await db.update(outcomePackRuns).set({ status: "failed", completedAt: now, updatedAt: now })
+    .where(and(eq(outcomePackRuns.tenantId, tenantId), eq(outcomePackRuns.objectiveLoopId, loopId)));
+  await db.update(workforceAssignments).set({
+    state: "cancelled", completedAt: now, leaseOwner: null, leaseUntil: null,
+    failure: { code: "OBJECTIVE_TERMINAL", objectiveState: "failed" }, updatedAt: now,
+  }).where(and(eq(workforceAssignments.tenantId, tenantId), eq(workforceAssignments.workId, workId),
+    eq(workforceAssignments.objectiveLoopId, loopId), eq(workforceAssignments.state, "queued")));
+  await transitionWorkTx(db, tenantId, workId, "failed", "objective_iteration_finished",
+    { objectiveLoopId: loopId, outcome: "failed", reason: deadlineReason },
+    { failure: { kind: "objective", objectiveLoopId: loopId, reason: deadlineReason, detail: { deadlineAt: expired.deadlineAt.toISOString() } } });
+  return expired;
+}
+
 async function claimStep(tenantId: string, loopId: string, leaseOwner: string, expectedRevision?: number, expectedStepNumber?: number, controllerOnly = false, workforceRecoveryAssignmentId?: string) {
   return withTenant(tenantId, async (db) => {
     await lockTenantMaterialCutTx(db, tenantId);
@@ -1416,6 +1456,11 @@ async function claimStep(tenantId: string, loopId: string, leaseOwner: string, e
     const [loop] = await db.select().from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, tenantId), eq(workObjectiveLoops.id, loopId))).limit(1);
     if (!loop) throw new Error("Objective loop not found");
     if (["blocked", "completed", "failed", "cancelled"].includes(loop.state)) return { loop, step: null, terminal: true } as const;
+    // Recheck after lock contention, including nested financial node claims.
+    if (new Date() >= loop.deadlineAt) {
+      const expired = await expireObjectiveTx(db, tenantId, loop.id, loop.workId);
+      return { loop: expired ?? loop, step: null, terminal: true } as const;
+    }
     // A duplicate completed-node wake cannot create a controller that steals
     // the persisted lease from another inline financial node still in flight.
     if (economicReadAcceptanceRequests(loop.successCondition) && loop.leaseUntil && loop.leaseUntil > new Date()
@@ -1972,6 +2017,34 @@ async function deriveVerificationResultTx(db: Db, params: {
   };
 }
 
+type FinishStandingDelivery = (client: ReturnType<typeof transactionClient>, assignmentId: string) => Promise<() => void>;
+
+export async function publishStandingResult(
+  tenantId: string, loopId: string, stepId: string, proof: CompletionProof,
+  authorize: (db: Db) => Promise<boolean>, finishStandingDelivery: FinishStandingDelivery,
+) {
+  const context = await withTenant(tenantId, async db => {
+    const [row] = await db.select({ loop: workObjectiveLoops, step: workObjectiveSteps }).from(workObjectiveLoops)
+      .innerJoin(workObjectiveSteps, eq(workObjectiveSteps.objectiveLoopId, workObjectiveLoops.id))
+      .where(and(eq(workObjectiveLoops.tenantId, tenantId), eq(workObjectiveLoops.id, loopId),
+        eq(workObjectiveSteps.tenantId, tenantId), eq(workObjectiveSteps.id, stepId))).limit(1);
+    return row;
+  });
+  if (!context?.step.claimOwner) return;
+  const { loop, step } = context;
+  const parsed = DecisionSchema.safeParse(step.decision);
+  if (!parsed.success || parsed.data.kind !== "complete") return;
+  const decision = parsed.data;
+  const successVerification = proof.verification as unknown as ObjectiveSuccessVerification;
+  await finishIteration({
+    tenantId, loop: { ...loop, leaseOwner: step.claimOwner }, step, outcome: "completed",
+    reason: decision.reason, decision, observation: { ...decision.outcome, successVerification, completionProof: proof },
+    successVerification, spokenSummary: verifiedCanonicalReadSummary(loop.successCondition, successVerification),
+    portfolioCompletionProof: proof, authorize, finishStandingDelivery,
+    progressMade: true, queryIncrement: successVerification.queryExecutionIds.length,
+  });
+}
+
 async function finishIteration(params: {
   tenantId: string;
   loop: typeof workObjectiveLoops.$inferSelect;
@@ -1995,6 +2068,8 @@ async function finishIteration(params: {
   spokenSummary?: string;
   criterionVerification?: ObjectiveSuccessCriterionResult;
   portfolioCompletionProof?: CompletionProof;
+  authorize?: (db: Db) => Promise<boolean>;
+  finishStandingDelivery?: FinishStandingDelivery;
   economicReadBoundary?: boolean;
   underwritingVerification?: NonNullable<Awaited<ReturnType<typeof verifyRecurringUnderwritingCut>>>;
   // A native private read can finish only as the checked discriminated
@@ -2086,6 +2161,8 @@ async function finishIteration(params: {
       }
     }
     if (params.portfolioCompletionProof) {
+      if (params.authorize && !await params.authorize(db))
+        return { outcome: current.state, loop: current, superseded: true as const };
       const proof = params.portfolioCompletionProof;
       if (params.outcome !== "completed" || params.successVerification?.state !== "verified"
           || boundPlan?.id !== proof.planRevisionId || boundPlan.status !== "active"
@@ -2339,10 +2416,26 @@ async function finishIteration(params: {
       if (!live) throw new EconomicReadCompletionSuperseded();
     }
     if (reinspectAction && outcome === "continue") await scheduleIterationTx(db, finalLoop, new Date(), current.workId);
+    // The Work, its operational delta and the queue receipt must become visible together.
+    let deliveryCommitted: (() => void) | undefined;
+    if (params.finishStandingDelivery && params.portfolioCompletionProof && outcome === "completed") {
+      const client = transactionClient(db);
+      const { rows: [standing] } = await client.query<{ assignment_id: string | null }>(`
+        SELECT a.id AS assignment_id FROM finnor_os.standing_settlement_commitments c
+        LEFT JOIN finnor_os.workforce_assignments a ON a.tenant_id=c.tenant_id AND a.work_id=c.work_id
+          AND a.plan_revision_id=c.plan_revision_id AND a.id=$4 AND a.state='completed'
+        WHERE c.tenant_id=$1 AND c.work_id=$2 AND c.plan_revision_id=$3 LIMIT 1`,
+        [params.tenantId, current.workId, params.portfolioCompletionProof.planRevisionId, activeAssignment?.id ?? null]);
+      if (standing) {
+        if (!standing.assignment_id) throw new Error("Standing completion lost its assignment");
+        deliveryCommitted = await params.finishStandingDelivery(client, standing.assignment_id);
+      }
+    }
     return { outcome, loop: finalLoop, superseded: false as const, wakeClaimedDuringWaitCreation, reinspectAction,
-      finalizedAssignmentId: activeAssignment?.id ?? null };
+      finalizedAssignmentId: activeAssignment?.id ?? null, deliveryCommitted };
   });
   if (result.superseded) return result;
+  result.deliveryCommitted?.();
   if (result.wakeClaimedDuringWaitCreation) return result;
   if (result.outcome === "continue" && !result.reinspectAction && !economicReadAcceptanceRequests(params.loop.successCondition)) await scheduleIteration(result.loop, new Date(), params.loop.workId);
   if (result.finalizedAssignmentId) await recordLearningObservationForAssignment(params.tenantId, result.finalizedAssignmentId);
@@ -2988,8 +3081,18 @@ export class ObjectiveLoopRuntime {
      * same governed assignment inline without bypassing assignment/lease checks. */
     deferToWorkforceJob?: boolean;
     workforceLeaseOwner?: string;
+    finishStandingDelivery?: FinishStandingDelivery;
+    prepareStandingDelivery?: (stepId: string, revision: number, effectId: string, proof: CompletionProof) => Promise<void>;
     signal?: AbortSignal;
   }): Promise<ObjectiveIterationOutcome> {
+    const expired = await withTenant(params.tenantId, async db => {
+      const [due] = await db.select({ id: workObjectiveLoops.id }).from(workObjectiveLoops).where(and(
+        eq(workObjectiveLoops.tenantId, params.tenantId), eq(workObjectiveLoops.workId, params.workId),
+        eq(workObjectiveLoops.id, params.objectiveLoopId), sql`${workObjectiveLoops.deadlineAt} <= ${objectiveClock()}`,
+      )).limit(1);
+      if (due) return expireObjectiveTx(db, params.tenantId, params.objectiveLoopId, params.workId);
+    });
+    if (expired) return expired.state;
     const leaseOwner = params.workforceLeaseOwner ?? randomUUID();
     const economicPlan = await activeWorkPlanRevision(params.tenantId, params.workId);
     const financialPlan = economicPlan && graphFromPersistence(economicPlan.planGraph).nodes.some(node =>
@@ -3096,7 +3199,7 @@ export class ObjectiveLoopRuntime {
           maxReady: loop.maxParallelNodes,
         });
       }
-      return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "failed", reason: "Objective deadline expired before another safe step could begin.", progressMade: false,
+      return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "failed", reason: deadlineReason, progressMade: false,
         economicReadBoundary: Boolean(economicReadAcceptanceRequests(loop.successCondition)), failure: { deadlineAt: loop.deadlineAt.toISOString() } })).outcome;
     }
     const hasFinancialCondition = parseObjectiveSuccessCondition(loop.successCondition).criteria.some(criterion =>
@@ -3561,6 +3664,10 @@ export class ObjectiveLoopRuntime {
           const reason = "Planning stopped because no available model can use the required context. Try a shorter request in a new Investigation, or ask your workspace admin to check the model configuration.";
           return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked", reason, progressMade: false, failure })).outcome;
         }
+        if (error instanceof LLMProviderSelectionError) {
+          const reason = "Planning stopped because no configured model is available for this route. Ask your workspace admin to check the planning model configuration.";
+          return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked", reason, progressMade: false, failure })).outcome;
+        }
         if (error instanceof InvalidPlannerOutputError) {
           return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked",
             reason: "Planning stopped because the model could not return a valid plan. Try again or choose another model.", progressMade: false, failure })).outcome;
@@ -3627,7 +3734,7 @@ export class ObjectiveLoopRuntime {
             phase: requested.status === "human_required" ? "observing" : "finished",
             executionState: requested.status === "human_required" ? "waiting" : "failed",
             iterationOutcome: requested.status === "human_required" ? "waiting" : "blocked",
-            observation: { workforceStatus: requested.status, ineligibility: requested.ineligibility },
+            observation: { workforceStatus: requested.status, capability: capabilityForPlanNode(item.unit.node), ineligibility: requested.ineligibility },
             failure: requested.status === "human_required" ? null : { code: "WORKFORCE_ASSIGNMENT_UNAVAILABLE", reason: requested.reason },
             decisionReason: requested.reason,
             completedAt: requested.status === "human_required" ? null : new Date(),
@@ -3740,7 +3847,7 @@ export class ObjectiveLoopRuntime {
             ? "An authenticated human must act through the existing human-only boundary."
             : "Configure or restore an eligible governed AI worker, then explicitly continue this Work.",
           decision,
-          observation: { workforceStatus: requested.status, capability: planNode.kind === "action" ? planNode.actionType : planNode.kind, ineligibility: requested.ineligibility },
+          observation: { workforceStatus: requested.status, capability: capabilityForPlanNode(planNode), ineligibility: requested.ineligibility },
           progressMade: false,
         })).outcome;
       }
@@ -3853,6 +3960,13 @@ export class ObjectiveLoopRuntime {
           verification: successVerification as unknown as Record<string, unknown>,
           evidenceRefs: completionEvidenceRefs(successVerification),
         };
+        if (isPortfolioRebate && params.finishStandingDelivery && params.prepareStandingDelivery) {
+          const verified = successVerification.results.find(result => isRecord(result.observed)
+            && result.observed.code === "portfolio_rebate_readback_verified")?.observed;
+          const effect = completionInspection.businessEffects.find(row => isRecord(verified) && row.id === verified.effectId);
+          if (effect?.effect.delta.values.supplierRight)
+            await params.prepareStandingDelivery(step.id, loop.revision, effect.id, completionProof);
+        }
         if (!isPortfolioRebate) {
           const planCompleted = await completeWorkPlanRevision({ tenantId: params.tenantId, planRevisionId, completionProof: completionProof as unknown as Record<string, unknown> });
           if (!planCompleted) throw new Error("CompletionProof could not complete the active PlanRevision");
@@ -3860,7 +3974,7 @@ export class ObjectiveLoopRuntime {
         return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "completed", reason: decision.reason,
           decision: completionDecision, observation: { ...decision.outcome, successVerification, completionProof }, successVerification,
           spokenSummary: verifiedCanonicalReadSummary(condition, successVerification),
-          ...(isPortfolioRebate ? { portfolioCompletionProof: completionProof } : {}),
+          ...(isPortfolioRebate ? { portfolioCompletionProof: completionProof, finishStandingDelivery: params.finishStandingDelivery } : {}),
           progressMade: true, queryIncrement: successVerification.queryExecutionIds.length })).outcome;
       }
       const failedKinds = successVerification.results.filter((result) => !result.satisfied).map((result) => result.kind);
@@ -4347,6 +4461,14 @@ export async function controlWorkObjective(params: {
 /** Periodic restart/operation recovery. It only enqueues due work; the iteration job
  * performs the tenant-scoped inspection and all authority checks. */
 export async function recoverRunnableObjectives(tenantId: string): Promise<number> {
+  // Close elapsed loops before a due event wait can wake them.
+  const due = await withTenant(tenantId, db => db.select({ id: workObjectiveLoops.id, workId: workObjectiveLoops.workId })
+    .from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, tenantId),
+      inArray(workObjectiveLoops.state, ["continue", "waiting", "awaiting_approval"]),
+      sql`${workObjectiveLoops.deadlineAt} <= ${objectiveClock()}`)));
+  for (const loop of due) {
+    await withTenant(tenantId, db => expireObjectiveTx(db, tenantId, loop.id, loop.workId));
+  }
   let enqueued = await recoverDueWorkEventWaits(tenantId);
   const loops = await withTenant(tenantId, db => db.select({
     id: workObjectiveLoops.id, tenantId: workObjectiveLoops.tenantId, workId: workObjectiveLoops.workId,
@@ -4355,6 +4477,7 @@ export async function recoverRunnableObjectives(tenantId: string): Promise<numbe
   }).from(workObjectiveLoops).where(and(
     eq(workObjectiveLoops.tenantId, tenantId),
     sql`${workObjectiveLoops.state} IN ('continue','waiting','awaiting_approval')`,
+    sql`${workObjectiveLoops.deadlineAt} > ${objectiveClock()}`,
     // Open node waits leave independent ready branches runnable. Loop waits
     // and approval holds keep waiting for the exact event or approval owner.
     sql`(${workObjectiveLoops.state} = 'continue' OR NOT EXISTS (

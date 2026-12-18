@@ -57,8 +57,12 @@
   color:var(--ct-text); border:1px solid var(--ct-line); border-radius:8px; font:inherit;
 }
 .ct-choices__select button { color:var(--ct-accent); cursor:pointer; }
-.ct-choices__select button[aria-disabled=true] { color:var(--ct-muted); cursor:default; }
+.ct-choices__select button:disabled { color:var(--ct-muted); cursor:default; }
 .ct-choices table { width:100%; border-collapse:collapse; table-layout:fixed; font-variant-numeric:tabular-nums; }
 .ct-choices :is(td,th,caption) { text-align:start; padding:8px 4px; border-bottom:1px solid var(--ct-line); }
 .ct-choices caption { font-weight:600; }
 .ct-choices td { vertical-align:top; }
+.ct-review__timeline { padding-inline-start: 1.4rem; margin: 0; }
+.ct-review__timeline li { padding: 8px 0; border-top: 1px solid var(--ct-line); }
+.ct-review__timeline a { color: var(--ct-accent); text-decoration: underline; }
+.ct-review details > summary { min-height: 36px; }

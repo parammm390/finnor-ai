@@ -1,6 +1,6 @@
 // L6. Disposable disk fault after a successful fsync but before publication.
 import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
-import { appendFile, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, open, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -11,7 +11,7 @@ import { canonical } from "../../packages/governed-execution/src/protocol";
 const digest = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
 
 it("withholds the receipt and keeps the previous head if the synced prefix changed", async () => {
-  const root = await mkdtemp(join(tmpdir(), "private-proof-"));
+  const root = await mkdtemp(join(await realpath(tmpdir()), "private-proof-"));
   const key = generateKeyPairSync("ed25519"), reviewer = generateKeyPairSync("ed25519");
   const signerPath = join(root,"key"), protectedDirectory = join(root,"protected"), contentDirectory = join(root,"ordinary");
   const fsExt = dirname(createRequire(import.meta.url).resolve("fs-ext/package.json"));
@@ -31,7 +31,12 @@ it("withholds the receipt and keeps the previous head if the synced prefix chang
   await writeFile(signerPath,key.privateKey.export({format:"pem",type:"pkcs8"}),{mode:0o600});
   const config = join(root,"config");
   await writeFile(config,JSON.stringify({signerPath,protectedDirectory,contentDirectory,policy,release}),{mode:0o600});
-  const ledger = await ExperienceLedger.open(config, reviewer.publicKey.export({format:"pem",type:"spki"}).toString());
+  const reviewerKey = reviewer.publicKey.export({format:"pem",type:"spki"}).toString();
+  const alias = join(root, "alias"), aliasConfig = join(root, "alias-config");
+  await symlink(root, alias, "dir");
+  await writeFile(aliasConfig, JSON.stringify({signerPath, protectedDirectory: join(alias, "protected"), contentDirectory, policy, release}), {mode:0o600});
+  await expect(ExperienceLedger.open(aliasConfig, reviewerKey)).rejects.toThrow("DIRECTORY_SYMLINK_COMPONENT");
+  const ledger = await ExperienceLedger.open(config, reviewerKey);
   const journal = join(protectedDirectory,"commitments.jsonl"), head = join(protectedDirectory,"head.json");
   const handle = await open(journal,"r");
   try {

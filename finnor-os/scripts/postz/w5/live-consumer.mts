@@ -162,7 +162,7 @@ export async function createSharedOrganizationLiveConsumer(ports: OrganizationLi
       action: { kind: "SELECT", alternativeId: selected.id } });
     await tick();
     for (const actor of Object.values(input.fixture.roles)) {
-      const response = await request("GET", group, "read?requestId=" + requestId, undefined, actor);
+      const response = await request("GET", group, "read?requestId=" + requestId + "&workId=" + input.fixture.workId, undefined, actor);
       assert.equal(response.status, 200);
       const self = object(response.body); assert.equal(self.access, "PARTICIPANT"); assert.equal(self.parentPrivateDataDisclosed, false);
       assert.equal(self.program, undefined);
@@ -183,7 +183,7 @@ export async function createSharedOrganizationLiveConsumer(ports: OrganizationLi
     assert.equal(originalUses.length, 1);
     const use = originalUses[0]!;
     assert.equal(use.result.approvalGranted, false); assert.equal(use.result.externalEffectDispatched, false);
-    const packets = await request("GET", group, "packets?requestId=" + requestId + "&workId=" + originalWorkId,
+    const packets = await request("GET", group, "packets?workId=" + originalWorkId,
       undefined, input.fixture.roles.approver);
     assert.equal(packets.status, 200);
     const packet = (object(packets.body).packets as Array<Record<string, unknown>>).find(p =>

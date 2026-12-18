@@ -65,6 +65,7 @@ async function main(): Promise<void> {
   const save = async () => {
     const status = cases.length === PLANNER_LIVE_CASES.length && cases.every(test => test.status === 'PASS' && test.providerCalls > 0) ? 'PASS' : 'FAIL';
     await writeFile(resolve(output, 'planner-eval.json'), JSON.stringify({ schema: 'finnor.planner-live-eval.v1', generatedAt: new Date().toISOString(), qualification, status, sources, paceMs, cases,
+      providerRoute: fixtureUrl ? 'fixture' : process.env.FINNOR_LLM_TRANSPORT === 'bedrock-mantle' ? 'bedrock-mantle' : process.env.LLM_PROVIDER_PLANNING ?? 'default',
       steps: ['Use the complete current PE/Core corpus', 'Call the configured proposer for each case', 'Run actual LLMPlanner normalization and deterministic compiler', 'Compare selected graph behavior and exact required payloads with independent labeled expectations', 'Fail on any rejected, wrong, missing or errored case'],
       limits: 'Synthetic operating context; offline compilation uses no live tenant grounding or policy database. No effect execution, protected admission, provider truth or economic performance is certified. Fixture results validate the harness only, never live model quality.',
       rerun: 'Set an explicit configured LLM_PROVIDER_PLANNING route and its provider credentials; npm run eval:planner:live -- --out <directory>. Exact corpus and source pins are recorded. Fixture mode requires NODE_ENV=test, FINNOR_PLANNER_EVAL_FIXTURE=1 and a loopback PLANNER_EVAL_FIXTURE_URL.' }, null, 2));

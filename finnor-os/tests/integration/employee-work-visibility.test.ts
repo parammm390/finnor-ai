@@ -22,6 +22,15 @@ const FAMILIES = { "works/[id]": "work", "instructions/[id]": "instruction" } as
 
 // A write route must pass its body schema before its access check can run.
 const BODIES: Record<string, unknown> = {
+  "POST works/[id]": {
+    statement: {
+      schema: "commercial-financing.v1", keyId: PEER, tenantId: TENANT, principalId: PEER,
+      workId: PEER, evidenceWorkId: PEER, entityId: PEER, rightsRevision: 1, revision: 1,
+      effectiveAt: 1, expires: 2,
+      source: { kind: "seller", cut: "sha256:" + "0".repeat(64), mandateRevision: 1, ref: "fixture", disposition: "binding" },
+    },
+    signature: "A".repeat(86),
+  },
   "POST works/[id]/objective": { command: "interrupt" },
   "POST works/[id]/retry": { idempotencyKey: "foreign-employee-probe" },
   "POST works/[id]/handoff": { targetEmployeeId: PEER },

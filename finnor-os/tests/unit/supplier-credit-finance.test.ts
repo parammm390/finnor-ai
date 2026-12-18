@@ -159,6 +159,10 @@ describe('S7 joined supplier-credit finance readback', () => {
       recognizedNetProfit:null,attributableNetProfit:null,incrementalCash:null,fieldGate:'OPEN',executionAuthorityGranted:false});
     expect(sources).toHaveBeenCalledWith(ctx, [journal,unit,source], undefined,{issuers:new Map([['FINANCIAL_SOURCE',issuer]]),rightsRef:'registered-right'});
   });
+  it('withholds a duplicate standing receipt even for the exact same amount',async()=>{
+    settlements.mockResolvedValue([{effectId,verifiedReceipt:receipt},{effectId,verifiedReceipt:receipt}]);
+    await expect(read()).rejects.toThrow('SUPPLIER_SETTLEMENT_NOT_VERIFIED');
+  });
   it('holds the field posting even if the fixture provider credit is relabelled by a finance source', async () => {
     const relabelled = cut();
     sources.mockResolvedValue({...relabelled, evidence: relabelled.evidence.map(item => ({

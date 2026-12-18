@@ -12,6 +12,18 @@ export async function registerOrganizationSource(ctx: TenantContext, value: unkn
   const input = organizationSource.parse(value);
   return orgTx(ctx, async c => {
     await orgActor(ctx, c);
+    if (ctx.role === "participant") {
+      const body = input.body;
+      if (input.kind !== "OPERATING_OBSERVATION" || body.schema !== "finnor.organization-prospective-outcome.v1" ||
+          body.workId !== input.workId || !body.assignmentRef || !(await c.query(`SELECT 1
+          FROM finnor_os.w5_trial_assignments a JOIN finnor_os.w5_trials t ON
+            t.tenant_id=a.tenant_id AND t.id=a.trial_id AND t.request_id=a.request_id AND t.evaluator_id=a.evaluator_id
+          WHERE a.tenant_id=$1 AND a.evaluator_id=$2 AND a.performer_id<>$2 AND a.principal_id<>$2
+            AND a.work_id=$3 AND a.request_id::text=$4 AND a.assignment_ref=$5::jsonb
+            AND a.work_input_id::text=$6 AND a.process_id=$7 AND a.arm=$8`,
+        [ctx.tenantId, principal(ctx), input.workId, body.requestId, JSON.stringify(body.assignmentRef),
+          body.workInputId, body.processId, body.arm])).rowCount) orgFail("W5_CONTEXT_UNAVAILABLE", 404);
+    }
     await orgAuthority(ctx, c, input.workId, input.kind !== "OPERATING_OBSERVATION");
     const record = { schema: "finnor.organization-authenticated-source.v1", ...input,
       tenantId: ctx.tenantId, authenticatedPrincipalId: principal(ctx),

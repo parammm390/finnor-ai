@@ -78,7 +78,7 @@ function externalNode(part: string, id: string, data: Record<string, unknown>): 
   return { id, part, path: id, kind: "externalReference", data, hash: semanticHash(data) };
 }
 
-export function parseWorkbook(pkg: OfficePackage): WorkbookIR {
+export function parseWorkbook(pkg: OfficePackage, options?: { literalNumbers: boolean }): WorkbookIR {
   ensure(pkg.format === "xlsx" || pkg.format === "xlsm", "NOT_SPREADSHEET");
   const workbook = pkg.xml(pkg.mainPart);
   const sheets = worksheetNodes(pkg);
@@ -149,7 +149,9 @@ export function parseWorkbook(pkg: OfficePackage): WorkbookIR {
       ensure(children(cell, "v", NS.sheet).length <= 1 && children(cell, "f", NS.sheet).length <= 1 &&
         children(cell, "is", NS.sheet).length <= 1, "AMBIGUOUS_CELL_VALUE");
       const formula = children(cell, "f", NS.sheet)[0];
-      const value = scalar(cell, strings);
+      // Financial evidence must validate the original decimal before any float conversion.
+      const value = options?.literalNumbers && (cell.attrs.t ?? "n") === "n"
+        ? children(cell, "v", NS.sheet)[0]?.text ?? null : scalar(cell, strings);
       const styleIndex = Number(cell.attrs.s ?? 0);
       const formatId = Number.isSafeInteger(styleIndex) ? cellFormats[styleIndex]?.attrs.numFmtId ?? null : null;
       nodes.push(node(sheet.part, cell, "cell", {
@@ -429,10 +431,12 @@ export function patchWorkbook(pkg: OfficePackage, operations: SpreadsheetOperati
       value = `<c${attributes}><f>${xmlEscape(operation.formula.replace(/^=/, ""))}</f></c>`;
     } else {
       if (operation.type === "set_number") {
-        ensure(operation.value.length <= 256 && /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(operation.value), "INVALID_EXACT_NUMBER");
+        ensure(typeof operation.value === "string" && operation.value.length <= 256 && /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(operation.value), "INVALID_EXACT_NUMBER");
         value = `<c${attributes}><v>${operation.value}</v></c>`;
       } else {
+        ensure(operation.type === "set_value", "UNSUPPORTED_SPREADSHEET_OPERATION");
         const scalarValue = operation.value;
+        ensure(scalarValue === null || ["string", "number", "boolean"].includes(typeof scalarValue), "INVALID_CELL_VALUE");
         if (typeof scalarValue === "number") ensure(Number.isFinite(scalarValue), "NON_FINITE_NUMBER");
         value = typeof scalarValue === "string"
         ? `<c${attributes} t="inlineStr"><is><t xml:space="preserve">${xmlEscape(scalarValue)}</t></is></c>`

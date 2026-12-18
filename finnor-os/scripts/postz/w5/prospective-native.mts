@@ -1,6 +1,7 @@
 /** Owning HTTP/native-worker exercise. Missing original human measurements
  * remain missing. Native packet latency is not human time or field service. */
 import { strict as assert } from "node:assert";
+import { randomUUID } from "node:crypto";
 import type { W5NativeAssignmentRecord, W5ProspectiveTrialRecord } from "../../../packages/epistemic-runtime/src/postz-w5-prospective-trial";
 import type { OrganizationReference } from "../../../packages/private-equity/src/organization-transformation/contracts";
 import type { OrganizationLivePorts, OrganizationOwnerRead } from "./live-consumer.mjs";
@@ -31,13 +32,14 @@ export async function observeNativeProspectiveAssignments(ports: ProspectivePort
     checkBound(); const response = await ports.request(...args); checkBound(); return response;
   };
   const post = (operation: string, body: unknown, actor = input.ownerId) =>
-    request("POST", group, operation, body, actor);
+    request("POST", group, actor === input.evaluatorId ? operation + "?audience=EVALUATOR" : operation, body, actor);
   const ok = async <T,>(operation: string, body: unknown, actor = input.ownerId): Promise<T> => {
     const response = await post(operation, body, actor); assert.equal(response.status, 200, JSON.stringify(response));
     return response.body as T;
   };
   const trialRead = async (actor = input.ownerId) => {
-    const response = await request("GET", group, "trial?requestId=" + input.requestId, undefined, actor);
+    const audience = actor === input.ownerId ? "" : actor === input.evaluatorId ? "&audience=EVALUATOR" : "&audience=SELF";
+    const response = await request("GET", group, "trial?requestId=" + input.requestId + audience, undefined, actor);
     assert.equal(response.status, 200, JSON.stringify(response)); return response.body as TrialRead;
   };
   const units = [];
@@ -87,6 +89,24 @@ export async function observeNativeProspectiveAssignments(ports: ProspectivePort
   assert.deepEqual((await trialRead()).assignments, assigned.assignments);
   const evaluator = await trialRead(input.evaluatorId); assert.equal(evaluator.access, "EVALUATOR");
   assert.deepEqual(evaluator.assignments, assigned.assignments);
+  const workId = assigned.trial.body.parentWorkId;
+  const read = "read?requestId=" + input.requestId + "&workId=" + workId;
+  const identity = await request("GET", group, read + "&audience=EVALUATOR", undefined, input.evaluatorId);
+  assert.equal(identity.status, 200);
+  assert.deepEqual(identity.body, { access: "EVALUATOR", requestId: input.requestId, workId, parentPrivateDataDisclosed: false });
+  const other = randomUUID();
+  for (const query of [read, "read?requestId=" + input.requestId, "trial?requestId=" + other + "&audience=EVALUATOR",
+    "read?requestId=" + other + "&workId=" + workId + "&audience=EVALUATOR",
+    "read?requestId=" + input.requestId + "&workId=" + other + "&audience=EVALUATOR"]) {
+    const denied = await request("GET", group, query, undefined, input.evaluatorId);
+    assert.equal(denied.status, 404); assert.deepEqual(Object.keys(denied.body as object), ["error"]);
+  }
+  const performer = assigned.assignments[0]!.body.performerPrincipalId;
+  const self = await trialRead(performer);
+  assert.equal(self.access, "PARTICIPANT");
+  assert.deepEqual(self.assignments, assigned.assignments.filter(a => a.body.performerPrincipalId === performer));
+  for (const query of [read, "trial?requestId=" + input.requestId])
+    assert.equal((await request("GET", group, query + "&audience=EVALUATOR", undefined, performer)).status, 404);
   const originalArm = assigned.assignments.find(a => a.body.arm === "ORIGINAL");
   let originalArmNegative: unknown = { status: "NOT_OBSERVED_NO_ORIGINAL_UNIT_IN_GENUINE_RANDOM_DRAW" };
   if (originalArm) {
@@ -116,17 +136,25 @@ export async function observeNativeProspectiveAssignments(ports: ProspectivePort
     assert.equal(actual.length, 1); assert.equal(actual[0]!.result.approvalGranted, false);
     assert.equal(actual[0]!.result.externalEffectDispatched, false);
     const elapsedSeconds = Math.ceil((publishedAt - begun.get(a.assignmentId)!) / 1000);
-    const source = await ok<{ ref: OrganizationReference }>("source", {
+    const outcomeSource = {
       workId: a.unit.workId, kind: "OPERATING_OBSERVATION", sourceClass: "CONTROLLED", observedAt,
       validUntil: input.originalDeadline, idempotencyKey: input.key + ":outcome-source:" + a.assignmentId,
       body: { schema: "finnor.organization-prospective-outcome.v1", requestId: input.requestId, assignmentRef: assignment.ref,
         workId: a.unit.workId, workInputId: a.unit.workInputId, processId: "resolution", arm: a.arm,
         elapsedSeconds, observedAt, humanSeconds: null, serviceRetained: null, useKey: actual[0]!.use_key },
-    }, input.evaluatorId);
+    };
+    if (!postCommitObservations.length) {
+      const wrongProgram = { ...outcomeSource, body: { ...outcomeSource.body, requestId: other } };
+      assert.equal((await post("source", wrongProgram, input.evaluatorId)).status, 404);
+      assert.equal((await post("source?audience=EVALUATOR", outcomeSource, input.digitalId)).status, 404);
+    }
+    const source = await ok<{ ref: OrganizationReference }>("source", outcomeSource, input.evaluatorId);
     const observationInput = { requestId: input.requestId, assignmentRef: assignment.ref,
       evidenceRef: source.ref, idempotencyKey: input.key + ":observation:" + a.assignmentId };
-    const wrongActor = await post("trial-observation", observationInput, input.digitalId);
+    const wrongActor = await post("trial-observation?audience=EVALUATOR", observationInput, input.digitalId);
     assert.equal(wrongActor.status, 404);
+    if (!postCommitObservations.length)
+      assert.equal((await post("trial-observation", { ...observationInput, requestId: other }, input.evaluatorId)).status, 404);
     const observed = await ok<{ semanticReplay: boolean }>("trial-observation", observationInput, input.evaluatorId);
     assert.equal(observed.semanticReplay, false);
     const observedReplay = await ok<{ semanticReplay: boolean }>("trial-observation", observationInput, input.evaluatorId);

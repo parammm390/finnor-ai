@@ -16,15 +16,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
           cache: npm
           cache-dependency-path: |
             package-lock.json
             finnor-os/package-lock.json
-      - run: npm ci --no-audit --no-fund
-      - run: npm ci --prefix finnor-os --no-audit --no-fund
+      - name: Install both locked workspaces
+        run: bash scripts/release/ci-install-workspaces.sh
       - name: Prepare both exact scientific populations
         run: |
           set -euo pipefail
@@ -37,7 +37,10 @@ jobs:
           "$RUNNER_TEMP/w3-uv" venv --python 3.12.13 "$RUNNER_TEMP/w3-s5"
           "$RUNNER_TEMP/w3-uv" pip sync --only-binary :all: --python "$RUNNER_TEMP/w3-s3/bin/python" finnor-os/scripts/postz/w3/requirements-s3.lock
           "$RUNNER_TEMP/w3-uv" pip sync --only-binary :all: --python "$RUNNER_TEMP/w3-s5/bin/python" finnor-os/packages/epistemic-runtime/src/requirements-s5.txt
+      # Both callers gate the remaining episodes on this exact source check.
+      # The installed and combined lanes still compile their own complete graphs.
       - name: Check the complete W3 owner and driver types
+        if: ${{ inputs.episode == 'fast' }}
         run: node --max-old-space-size=3072 finnor-os/node_modules/typescript/bin/tsc -p finnor-os/scripts/postz/w3/tsconfig.json
       - name: Exercise the actual original owner journey
         working-directory: finnor-os
@@ -106,7 +109,7 @@ jobs:
         run: git diff --exit-code
       - name: Retain controlled original and observed owning evidence
         if: ${{ always() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: w3-owner-${{ inputs.episode }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |

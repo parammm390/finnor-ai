@@ -107,6 +107,7 @@ vi.mock("@finnor/db", () => ({
   claimWorkRecovery: mocks.claimWorkRecovery,
 }));
 vi.mock("@finnor/orchestration", async () => ({
+  isStandaloneText: (await import("../../packages/orchestration/src/conversation-intent")).isStandaloneText,
   ...await import("../../packages/orchestration/src/instruction-routing"),
   startOutcomePack: mocks.startOutcomePack,
   bindOutcomePack: mocks.bindOutcomePack,

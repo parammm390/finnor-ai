@@ -65,7 +65,7 @@ describe.skipIf(!available)("durable Work APIs", () => {
     await withTenant(OTHER_TENANT_ID, (db) => db.insert(tenants).values({ id: OTHER_TENANT_ID, name: "Other Work Route Dealer" }).onConflictDoNothing());
     await withTenant(TENANT_ID, db => db.insert(users).values([
       { id: RECOVERY_OWNER_ID, tenantId: TENANT_ID, role: "owner", email: `work-route-owner-${RECOVERY_OWNER_ID}@example.test` },
-      { id: RECOVERY_PEER_ID, tenantId: TENANT_ID, role: "dispatcher", email: `work-route-peer-${RECOVERY_PEER_ID}@example.test` },
+      { id: RECOVERY_PEER_ID, tenantId: TENANT_ID, role: "participant", email: `work-route-peer-${RECOVERY_PEER_ID}@example.test` },
     ]));
   });
 
@@ -308,7 +308,7 @@ describe.skipIf(!available)("durable Work APIs", () => {
     expect(body.works.some((work) => terminalWorkIds.includes(work.id))).toBe(false);
   });
 
-  it("denies same-tenant private Work reads across all five read surfaces until assignment", async () => {
+  it("keeps generic Work detail opaque and scopes assigned access to the list and Desk", async () => {
     const sessionId = `private-work-${randomUUID()}`;
     const secret = `private-intake-${randomUUID()}`;
     const ownerWork = await receiveWork({
@@ -320,7 +320,7 @@ describe.skipIf(!available)("durable Work APIs", () => {
       tenantId: TENANT_ID, instruction: "Peer's own Work", channel: "text",
       userId: RECOVERY_PEER_ID, sessionId,
     });
-    const actorHeaders = { "x-user-id": RECOVERY_PEER_ID, "x-user-role": "dispatcher" };
+    const actorHeaders = { "x-user-id": RECOVERY_PEER_ID, "x-user-role": "participant" };
     const peerList = await listWorks(request(`/api/works?sessionId=${sessionId}`, TENANT_ID, { headers: actorHeaders }));
     expect(peerList.status).toBe(200);
     expect(peerList.headers.get("cache-control")).toBe("private, no-store");
@@ -335,10 +335,12 @@ describe.skipIf(!available)("durable Work APIs", () => {
       (await getWorkExecution(request(`/api/works/${ownerWork.workId}/execution`, TENANT_ID, { headers: actorHeaders }), { params: Promise.resolve({ id: ownerWork.workId }) })),
       (await getWorkReplay(request(`/api/works/${ownerWork.workId}/replay`, TENANT_ID, { headers: actorHeaders }), { params: Promise.resolve({ id: ownerWork.workId }) })),
     ];
-    for (const response of routes) {
+    for (const [index, response] of routes.entries()) {
       expect(response.status).toBe(404);
-      expect(await response.json()).toEqual({ error: "Work not found" });
+      expect(await response.json()).toEqual({ error: index === 0 ? "Work not found" : "Not found" });
     }
+    const beforeAssignmentDesk = await getWork(request(`/api/works/${ownerWork.workId}?view=desk`, TENANT_ID, { headers: actorHeaders }), { params: Promise.resolve({ id: ownerWork.workId }) });
+    expect(beforeAssignmentDesk.status).toBe(404);
     const ownerDetail = await getWork(request(`/api/works/${ownerWork.workId}`), { params: Promise.resolve({ id: ownerWork.workId }) });
     expect(ownerDetail.status).toBe(200);
     expect(ownerDetail.headers.get("cache-control")).toBe("private, no-store");
@@ -351,12 +353,17 @@ describe.skipIf(!available)("durable Work APIs", () => {
     const assignedList = await listWorks(request(`/api/works?sessionId=${sessionId}`, TENANT_ID, { headers: actorHeaders }));
     expect((await assignedList.json() as { works: Array<{ id: string }> }).works.map(work => work.id)).toContain(ownerWork.workId);
     const assignedDetail = await getWork(request(`/api/works/${ownerWork.workId}`, TENANT_ID, { headers: actorHeaders }), { params: Promise.resolve({ id: ownerWork.workId }) });
-    expect(assignedDetail.status).toBe(200);
+    expect(assignedDetail.status).toBe(404);
+    expect(await assignedDetail.json()).toEqual({ error: "Work not found" });
+    expect(assignedDetail.headers.get("cache-control")).toBe("private, no-store");
+    const assignedDesk = await getWork(request(`/api/works/${ownerWork.workId}?view=desk`, TENANT_ID, { headers: actorHeaders }), { params: Promise.resolve({ id: ownerWork.workId }) });
+    expect(assignedDesk.status).toBe(200);
+    expect(await assignedDesk.json()).toMatchObject({ work: { id: ownerWork.workId } });
 
     // Suspension immediately revokes the assigned person's read access.
     await withTenant(TENANT_ID, db => db.update(users).set({ status: "suspended" })
       .where(eq(users.id, RECOVERY_PEER_ID)));
-    const suspendedDetail = await getWork(request(`/api/works/${ownerWork.workId}`, TENANT_ID, { headers: actorHeaders }), { params: Promise.resolve({ id: ownerWork.workId }) });
+    const suspendedDetail = await getWork(request(`/api/works/${ownerWork.workId}?view=desk`, TENANT_ID, { headers: actorHeaders }), { params: Promise.resolve({ id: ownerWork.workId }) });
     expect(suspendedDetail.status).toBe(404);
     const suspendedList = await listWorks(request(`/api/works?sessionId=${sessionId}`, TENANT_ID, { headers: actorHeaders }));
     expect(suspendedList.status).toBe(403);

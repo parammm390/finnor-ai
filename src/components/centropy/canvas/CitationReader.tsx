@@ -66,7 +66,7 @@ export async function readComparison(ref: Citation, earlier: Evidence, signal: A
   }
   const result = await readAnchor(ref.documentId, pin.versionId, pin.byteSha256, ref.anchorId, signal)
   const next = cellOf(result)
-  if (!next || next.sheet !== earlierCell.sheet || next.sheetId !== earlierCell.sheetId ||
+  if ((pin.anchorHash && result.node.hash !== pin.anchorHash) || !next || next.sheet !== earlierCell.sheet || next.sheetId !== earlierCell.sheetId ||
     next.address !== earlierCell.address || result.node.part !== earlier.node.part || earlier.kind !== result.kind) {
     throw new Error("The worksheet or cell changed")
   }

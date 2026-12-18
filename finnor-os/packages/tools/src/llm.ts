@@ -1024,9 +1024,17 @@ class UnavailableProvider implements LLMProvider {
   lastUsage?: LLMUsage;
   constructor(public readonly name: string, private readonly reason: string) {}
 
+  get contextWindowTokens(): never {
+    throw this.selectionError();
+  }
+
   async complete(): Promise<string> {
     assertModelAllowed();
-    throw new LLMProviderSelectionError(`${this.name} is unavailable: ${this.reason}`);
+    throw this.selectionError();
+  }
+
+  private selectionError() {
+    return new LLMProviderSelectionError(`${this.name} is unavailable: ${this.reason}`);
   }
 }
 

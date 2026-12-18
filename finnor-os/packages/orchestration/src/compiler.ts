@@ -44,6 +44,8 @@ import { and, asc, desc, eq, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
 import { inputSnapshotHash, scenarioHash } from "../../underwriting/src/snapshot";
 import { runResultHash } from "../../underwriting/src/result";
+import { compileUnderwritingModel } from "../../underwriting/src/compiler";
+import { citedEntryModelUpgrade } from "../../private-equity/src/cited-entry-underwriting";
 import {
   BUSINESS_EFFECT_SCHEMA_VERSION,
   isClosingProviderAction,
@@ -704,7 +706,7 @@ function amountExposure(payload: Record<string, unknown>): { amount: number; cur
 
 function expectedState(actionType: string, payload: Record<string, unknown>, before: BusinessEffectStateSnapshot[]): Record<string, unknown> | null {
   if (["create_task", "schedule_internal_event", "delegate_objective",
-    "open_ic_case", "select_ic_memo_version", "create_ic_question", "prepare_ic_decision_proposal",
+    "open_ic_case", "select_ic_memo_version", "create_ic_question", "prepare_ic_recommendation", "prepare_ic_decision_proposal",
     "open_workstream", "create_deal_request", "record_finding", "raise_deal_risk", "link_deal_dependency", "create_closing_condition", "submit_condition_evidence"].includes(actionType)) return { exists: true };
   if (actionType === "update_task") return Object.fromEntries(["title", "dueAt", "status", "priority"].filter((key) => key in payload).map((key) => [key, payload[key]]));
   if (actionType === "assign_task" && payload.assigneeRef && typeof payload.assigneeRef === "object") {
@@ -1085,14 +1087,77 @@ function valuesMatch(expected: Record<string, unknown>, current: Record<string, 
 
 /** Resolve created identity from the native owner or the preallocated intent.
  * Executor-returned IDs are hints only and cannot select an unrelated record. */
-async function observeCreatedCanonicalEffect(tenantId: string, effect: BusinessEffectSet): Promise<Record<string, unknown> | null> {
+export async function observeCreatedCanonicalEffect(tenantId: string, effect: BusinessEffectSet): Promise<Record<string, unknown> | null> {
   const payload = effect.delta.values;
+  if (effect.operation.name === "prepare_ic_recommendation") {
+    const { expectedCaseVersion, dealId, icCaseId, memoId, underwritingRunId } = payload;
+    if (typeof expectedCaseVersion !== "number" || !Number.isSafeInteger(expectedCaseVersion) || expectedCaseVersion < 1) return null;
+    return withTenant(tenantId, async db => {
+      const { rows } = await db.execute<{
+        id: string; dealId: string; icCaseId: string; caseVersion: number; revision: number;
+        memoId: string; underwritingRunId: string; outcome: string; sourceCount: number; exactRunSource: boolean;
+      }>(sql`
+        SELECT r.id::text id, r.deal_id::text "dealId", c.id::text "icCaseId", c.version "caseVersion",
+               r.revision, r.memo_id::text "memoId", r.underwriting_run_id::text "underwritingRunId", r.outcome,
+               (SELECT count(*)::int FROM finnor_os.pe_ic_source_links s
+                 WHERE s.tenant_id=r.tenant_id AND s.ic_case_id=c.id AND s.owner_kind='RECOMMENDATION'
+                   AND s.owner_id=r.id AND s.truth_status='ATTACHED') "sourceCount",
+               EXISTS (SELECT 1 FROM finnor_os.pe_ic_source_links s
+                 WHERE s.tenant_id=r.tenant_id AND s.ic_case_id=c.id AND s.owner_kind='RECOMMENDATION'
+                   AND s.owner_id=r.id AND s.truth_status='ATTACHED' AND s.source_kind='UNDERWRITING_RUN'
+                   AND s.relationship='REFERENCES' AND s.underwriting_run_id=r.underwriting_run_id
+                   AND s.idempotency_key=r.idempotency_key || ':run') "exactRunSource"
+          FROM finnor_os.pe_ic_recommendations r
+          JOIN finnor_os.pe_ic_cases c ON c.tenant_id=r.tenant_id AND c.id=r.ic_case_id
+            AND c.current_recommendation_id=r.id AND c.current_memo_id=r.memo_id
+            AND c.primary_underwriting_run_id=r.underwriting_run_id
+          JOIN finnor_os.underwriting_runs run ON run.tenant_id=r.tenant_id AND run.id=r.underwriting_run_id
+         WHERE r.tenant_id=${tenantId}::uuid AND r.idempotency_key=${effect.source.domainActionId}
+           AND NOT EXISTS (
+             SELECT 1 FROM finnor_os.business_events event
+             JOIN finnor_os.underwriting_runs failed ON failed.tenant_id=event.tenant_id AND failed.id=event.entity_id
+             JOIN finnor_os.underwriting_model_versions checked_model ON checked_model.tenant_id=failed.tenant_id
+               AND checked_model.id=failed.model_version_id
+             JOIN finnor_os.underwriting_model_versions selected_model ON selected_model.tenant_id=run.tenant_id
+               AND selected_model.id=run.model_version_id AND selected_model.model_id=checked_model.model_id
+             WHERE c.state='BLOCKED' AND event.tenant_id=c.tenant_id
+               AND event.entity_type='underwriting_run' AND event.event_type='ENTRY_SOURCE_SUPERSEDED'
+               AND event.source='cited-entry-underwriting' AND event.payload->>'icCaseId'=c.id::text
+               AND event.payload->>'supersededRunId'=run.id::text
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM jsonb_each(run.input_snapshot->'values') input
+             CROSS JOIN LATERAL jsonb_array_elements(input.value->'provenance') citation
+             WHERE citation->>'kind'='cited_entry_exhibit' AND NOT EXISTS (
+               SELECT 1 FROM finnor_os.document_version_heads head
+               JOIN finnor_os.documents doc ON doc.tenant_id=head.tenant_id AND doc.id=head.document_id
+                AND doc.archived_at IS NULL
+               WHERE head.tenant_id=run.tenant_id AND head.document_id::text=citation->>'id'
+                 AND head.version_id::text=citation->>'versionId' AND head.kind='current' AND head.head_key='default'
+             )
+           )
+      `);
+      if (rows.length !== 1) return null;
+      const observed = rows[0]!;
+      // The recommendation and each attached source advance the case version once.
+      return observed.sourceCount >= 2 && observed.exactRunSource && valuesMatch({
+        dealId, icCaseId, memoId, underwritingRunId, outcome: "CONTINUE_DILIGENCE",
+        caseVersion: expectedCaseVersion + 1 + observed.sourceCount,
+      }, observed) ? observed : null;
+    });
+  }
   if (effect.operation.name === "create_underwriting_run") {
     return withTenant(tenantId, async db => {
       const rows = await db.execute<Record<string, any>>(sql`
-        SELECT r.*,s.definition AS scenario_definition
+        SELECT r.*,s.definition AS scenario_definition,
+          origin.model_definition AS requested_model,origin.semantic_hash AS requested_hash,
+          actual.parent_version_id,actual.model_id=origin.model_id AS same_model,
+          actual.semantic_hash AS actual_model_hash
         FROM finnor_os.underwriting_runs r LEFT JOIN finnor_os.underwriting_scenarios s
           ON s.tenant_id=r.tenant_id AND s.id=r.scenario_id
+        JOIN finnor_os.underwriting_model_versions actual ON actual.tenant_id=r.tenant_id AND actual.id=r.model_version_id
+        JOIN finnor_os.underwriting_model_versions origin ON origin.tenant_id=r.tenant_id
+          AND origin.investment_case_id=r.investment_case_id AND origin.id=${payload.modelVersionId}::uuid
         WHERE r.tenant_id=${tenantId}::uuid AND r.idempotency_key=${effect.source.domainActionId} LIMIT 2
       `);
       if (rows.rows.length !== 1) return null;
@@ -1101,8 +1166,14 @@ async function observeCreatedCanonicalEffect(tenantId: string, effect: BusinessE
         : typeof row.world_at === "string" ? new Date(row.world_at) : null;
       if (!worldAt || !Number.isFinite(worldAt.valueOf())) return null;
       const observedWorldAt = worldAt.toISOString();
+      const upgraded = row.model_version_id !== payload.modelVersionId && row.same_model
+        && row.parent_version_id === payload.modelVersionId && row.scenario_id === null
+        && citedEntryModelUpgrade(row.requested_model, row.requested_hash);
+      const modelMatches = row.model_version_id === payload.modelVersionId || (upgraded
+        && compileUnderwritingModel(upgraded).semanticHash === row.actual_model_hash
+        && row.actual_model_hash === row.model_semantic_hash);
       if (row.work_id !== effect.source.workId || row.work_id !== payload.workId
-          || row.investment_case_id !== payload.investmentCaseId || row.model_version_id !== payload.modelVersionId
+          || row.investment_case_id !== payload.investmentCaseId || !modelMatches
           || observedWorldAt !== payload.worldAt || row.status !== "SUCCEEDED" || row.validity !== "VALID"
           || row.input_hash !== row.input_snapshot?.semanticHash || row.input_hash !== inputSnapshotHash(row.input_snapshot)
           || row.result_hash !== row.result?.resultSemanticHash || row.result_hash !== runResultHash(row.result)) return null;
@@ -1127,6 +1198,48 @@ async function observeCreatedCanonicalEffect(tenantId: string, effect: BusinessE
       return { id: row.id, workId: row.work_id, investmentCaseId: row.investment_case_id,
         modelVersionId: row.model_version_id, scenarioId: row.scenario_id, worldAt: observedWorldAt,
         status: row.status, validity: row.validity, inputHash: row.input_hash, resultHash: row.result_hash };
+    });
+  }
+  if (effect.operation.name === "create_ic_deck_draft") {
+    const actionId = effect.source.domainActionId;
+    if (!effect.source.workId || payload.workId !== effect.source.workId || typeof payload.title !== "string") return null;
+    return withTenant(tenantId, async db => {
+      const rows = await db.execute<Record<string, unknown>>(sql`
+        SELECT link.id::text id, link.deal_id::text "dealId", link.entity_id::text "icCaseId",
+               document.id::text "documentId", version.id::text "documentVersionId", version.byte_sha256 "byteSha256"
+          FROM finnor_os.documents document
+          JOIN finnor_os.document_versions version
+            ON version.tenant_id=document.tenant_id AND version.document_id=document.id
+           AND version.origin='template_instantiation' AND version.format='pptx' AND version.source_ref=${payload.templateVersionId}
+          JOIN finnor_os.document_version_contents content
+            ON content.tenant_id=version.tenant_id AND content.version_id=version.id
+           AND content.sha256=version.byte_sha256 AND content.size_bytes=version.size_bytes
+           AND encode(sha256(content.bytes),'hex')=version.byte_sha256
+          JOIN finnor_os.artifact_lineage_edges lineage
+            ON lineage.tenant_id=version.tenant_id AND lineage.target_version_id=version.id
+           AND lineage.source_version_id=${payload.templateVersionId}::uuid AND lineage.relation='template_instantiation'
+          JOIN finnor_os.pe_document_links link
+            ON link.tenant_id=document.tenant_id AND link.document_id=document.id AND link.external_id=${actionId}
+           AND link.entity_type='pe_ic_case' AND link.link_role='source' AND link.archived_at IS NULL
+           AND link.world_root_type='pe_deal' AND link.world_root_id=link.deal_id
+          JOIN finnor_os.pe_ic_cases ic
+            ON ic.tenant_id=link.tenant_id AND ic.id=link.entity_id AND ic.deal_id=link.deal_id
+          JOIN finnor_os.work_entity_links work_link
+            ON work_link.tenant_id=ic.tenant_id AND work_link.work_id=${effect.source.workId}::uuid
+           AND work_link.entity_type='pe_ic_case' AND work_link.entity_id=ic.id AND work_link.relationship='target'
+         WHERE document.tenant_id=${tenantId}::uuid AND document.external_id=${actionId}
+           AND document.source_system='template_instantiation' AND document.title=${payload.title} AND document.archived_at IS NULL
+           AND link.deal_id=${payload.dealId}::uuid AND link.entity_id=${payload.icCaseId}::uuid
+           AND EXISTS (
+             SELECT 1 FROM finnor_os.artifact_bindings b WHERE b.tenant_id=version.tenant_id AND b.version_id=version.id
+               AND b.target_kind='canonical_entity' AND b.target_entity_type='pe_ic_case' AND b.target_id=ic.id
+           ) AND EXISTS (
+             SELECT 1 FROM finnor_os.artifact_bindings b WHERE b.tenant_id=version.tenant_id AND b.version_id=version.id
+               AND b.target_kind='canonical_entity' AND b.target_entity_type='underwriting_run' AND b.target_id=ic.primary_underwriting_run_id
+           )
+         LIMIT 2
+      `);
+      return rows.rows.length === 1 ? rows.rows[0]! : null;
     });
   }
   if (effect.operation.name === "create_ic_memo_draft") {
@@ -1341,7 +1454,7 @@ export async function recordBusinessEffectOutcome(tenantId: string, effect: Busi
           ? "Canonical outbound intent is recorded, but final external delivery has not yet been observed"
           : "The provider accepted the delivery, but no canonical or external delivery state was observed", checkedAt: new Date().toISOString(), observed: result.output };
     status = observed && !requiresExternalObservation ? "verified" : "partially_verified";
-  } else if (["create_underwriting_run", "create_ic_memo_draft"].includes(effect.operation.name) || effect.expected.state?.exists === true) {
+  } else if (["create_underwriting_run", "create_ic_deck_draft", "create_ic_memo_draft"].includes(effect.operation.name) || effect.expected.state?.exists === true) {
     const observed = await observeCreatedCanonicalEffect(tenantId, effect);
     verification = { state: observed ? "verified" : "divergent", basis: observed ? "Native action-bound or preallocated canonical record satisfies the exact creation predicate" : "Execution reported success but the exact authorized creation predicate was not established", checkedAt: new Date().toISOString(), ...(observed ? { observed } : {}) };
     status = observed ? "verified" : "divergent";

@@ -177,9 +177,22 @@ export interface IcPacketRevision {
   blockedReasons: string[];
 }
 
+export interface IcDebtCapacityHandoff {
+  packetRevisionId: string;
+  supersededRunId: string;
+  amendedRunId: string;
+  amendmentVersionId: string;
+  priorProposedDebt: string;
+  proposedDebt: string;
+  debtCapacity: string;
+  headroom: string;
+  currency: string;
+}
+
 export interface IcWorkspaceReadModel {
   canvasRevision?: { entityVersion: number; snapshotHash: string };
   packetRevision: IcPacketRevision | null;
+  debtCapacityHandoff?: IcDebtCapacityHandoff;
   viewer: { employeeId: string | null };
   case: Record<string, unknown>;
   investmentCase: Record<string, unknown>;
@@ -192,6 +205,7 @@ export interface IcWorkspaceReadModel {
   artifacts: {
     memo: Record<string, unknown> | null;
     deck: Record<string, unknown> | null;
+    workbook?: Record<string, unknown>;
   };
   underwriting: {
     run: Record<string, unknown>;

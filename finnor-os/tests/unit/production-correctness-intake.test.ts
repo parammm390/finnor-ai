@@ -126,7 +126,8 @@ vi.mock("@finnor/db", () => ({
   withTenant: mocks.withTenant,
   WorkQueryInProgressError: class WorkQueryInProgressError extends Error {},
 }));
-vi.mock("@finnor/orchestration", () => ({
+vi.mock("@finnor/orchestration", async () => ({
+  isStandaloneText: (await import("../../packages/orchestration/src/conversation-intent")).isStandaloneText,
   acceptedInstructionRoute: (decision: unknown) => decision,
   interpretOperationalQuery: mocks.interpretOperationalQuery,
   interactionAwareOperationalDecision: mocks.interactionAwareOperationalDecision,

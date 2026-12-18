@@ -6,6 +6,6 @@ export const runtime = "nodejs";
 export async function POST(req: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const id = z.string().uuid().parse((await context.params).id);
-    return Response.json(await respondWorkforceParticipant(await requireContext(req), id, await boundedJson(req)), { headers: privateHeaders });
+    return Response.json(await respondWorkforceParticipant(await requireContext(req, "recipient"), id, await boundedJson(req)), { headers: privateHeaders });
   } catch (error) { return workforceError(error); }
 }

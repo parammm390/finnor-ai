@@ -2,6 +2,7 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { mkdtemp, rm } from "node:fs/promises"
+import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import pg from "pg"
@@ -93,8 +94,12 @@ try {
     assert.equal(current.reviewState, "superseded")
     assert.equal(current.facts[0].versionId, changed.version.id)
     assert.equal(current.facts[0].value, "3")
-    assert.equal((await signed.readResponse(path, { ...query, complete: "true" })).status, 400)
-    assert.equal((await signed.readResponse(path, query, "other")).status, 404)
+    async function refusal(response: Response, status: number) {
+      await response.arrayBuffer()
+      assert.equal(response.status, status)
+    }
+    await refusal(await signed.readResponse(path, { ...query, complete: "true" }), 400)
+    await refusal(await signed.readResponse(path, query, "other"), 404)
     const document = "documents/" + base.documentId
     const exact = { versionId: base.version.id }
     const response = await signed.readResponse(document, exact)
@@ -103,12 +108,21 @@ try {
     const pin = { ...exact, view: "version-access" }
     assert.equal((await (await signed.readResponse(document, pin)).json()).sha256, base.version.byte_sha256)
     await admin.query("UPDATE finnor_os.users SET status='suspended' WHERE tenant_id=$1 AND id=$2", [tenant, actor])
-    for (const denied of [await signed.readResponse(document, pin), await signed.readResponse(path, query)]) assert.equal(denied.status, 403)
+    await refusal(await signed.readResponse(document, pin), 403)
+    await refusal(await signed.readResponse(path, query), 403)
     console.log(JSON.stringify({ signedRead: "pass", sameWork: true, amendment: [0, 3], historicalBytes: "exact", unsolicitedGrant: 400, foreignWork: 404, suspended: 403 }))
   } finally { await signed.close() }
 } finally {
-  await admin.end()
-  await closePool()
-  await cluster.stop()
-  await rm(temp, { recursive: true, force: true })
+  // The .mts driver and the CommonJS API routes under tsx may own
+  // distinct instances of @finnor/db. Drain both before stopping Postgres.
+  try {
+    const routes = createRequire(import.meta.url)("@finnor/db") as typeof import("@finnor/db")
+    const shutdowns = new Set([closePool, routes.closePool])
+    const results = await Promise.allSettled([admin.end(), ...Array.from(shutdowns, close => close())])
+    for (const result of results) if (result.status === "rejected") throw result.reason
+  } finally {
+    await cluster.stop()
+    await rm(temp, { recursive: true, force: true })
+  }
 }
+console.log("Signed review fixture closed")

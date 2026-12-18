@@ -214,10 +214,8 @@ function matchesWait(event: EventRow, wait: WaitRow): boolean {
   return sameWork || strongCorrelation;
 }
 
-async function appendWakeWorkEventTx(db: Db, wait: WaitRow, event: EventRow, cause: "event" | "deadline"): Promise<void> {
-  const [work] = await db.select({ status: works.status }).from(works)
-    .where(and(eq(works.tenantId, wait.tenantId), eq(works.id, wait.workId))).for("no key update");
-  if (!work) throw new Error("Event wait Work disappeared while claiming wake");
+async function appendWakeWorkEventTx(db: Db, wait: WaitRow, event: EventRow, cause: "event" | "deadline",
+  fromStatus: typeof works.$inferSelect.status): Promise<void> {
   await db.update(works).set({ status: "executing", updatedAt: new Date() }).where(and(eq(works.tenantId, wait.tenantId), eq(works.id, wait.workId)));
   await db.insert(workEvents).values({
     tenantId: wait.tenantId,
@@ -227,7 +225,7 @@ async function appendWakeWorkEventTx(db: Db, wait: WaitRow, event: EventRow, cau
     seq: sql`(SELECT coalesce(max(${workEvents.seq}),0) + 1 FROM ${workEvents}
       WHERE ${workEvents.workId}=${wait.workId})`,
     eventType: cause === "event" ? "objective_event_wake_claimed" : "objective_deadline_wake_claimed",
-    fromStatus: work.status,
+    fromStatus,
     toStatus: "executing",
     payload: { objectiveLoopId: wait.objectiveLoopId, waitId: wait.id, integrationEventId: event.id, eventType: event.eventType, cause },
   });
@@ -258,7 +256,11 @@ async function claimWaitWakeTx(
   )).limit(1) : [];
   const staleGeneration = (wait.objectiveRevision !== null && wait.objectiveRevision !== loop.revision)
     || (wait.planRevisionId !== null && !activePlan);
-  if (["blocked", "completed", "failed", "cancelled"].includes(loop.state) || staleGeneration) {
+  const [work] = await db.select({ status: works.status }).from(works)
+    .where(and(eq(works.tenantId, wait.tenantId), eq(works.id, wait.workId))).for("no key update");
+  if (!work) throw new Error("Event wait Work disappeared while claiming wake");
+  if (["blocked", "completed", "failed", "cancelled"].includes(loop.state) || staleGeneration
+      || ["completed", "failed", "cancelled"].includes(work.status)) {
     await db.update(workEventWaits).set({ status: "cancelled", cancelledAt: new Date(), updatedAt: new Date() })
       .where(and(eq(workEventWaits.tenantId, wait.tenantId), eq(workEventWaits.id, wait.id), eq(workEventWaits.status, "waiting")));
     return null;
@@ -313,7 +315,7 @@ async function claimWaitWakeTx(
     jobId: job.id,
   }).returning({ id: workWakeClaims.id });
   if (!wake) throw new Error("Unable to persist semantic wake claim");
-  await appendWakeWorkEventTx(db, wait, event, cause);
+  await appendWakeWorkEventTx(db, wait, event, cause, work.status);
   return { waitId: wait.id, wakeClaimId: wake.id };
 }
 

@@ -6,14 +6,14 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import type { AllocationDualProposal, AllocationResultState, CanonicalAllocationProblem, S5ComputeInvocation } from '@finnor/shared-types';
 import { ExperimentRational, ER_ZERO } from './experiment-numerics';
-import { allocationDecimal, allocationNumber as number, allocationDerivedQuantity as quantity, allocationQuantity, assertAllocationProblem, AllocationContractError } from './allocation-contracts';
+import { allocationDecimal, allocationNumber as number, allocationDerivedQuantity as quantity, allocationQuantity, assertAllocationProblem, AllocationContractError, S5_INLINE_POLICIES, S5_MAX_POLICIES } from './allocation-contracts';
 import { epistemicHash } from './source-precedence';
 
 interface MatrixRow {id:string;coefficients:Record<string,string>;lower:string|null;upper:string|null}
 export interface AllocationMilpInput {schema:'finnor.s5.milp.v1'|'finnor.s5.milp.rational.v2';quantityEncoding?:'DECIMAL_OR_RATIONAL_V2';c:string[];integrality:number[];lowerBounds:Array<string|null>;upperBounds:Array<string|null>;rows:MatrixRow[];budget:{deadlineMs:number;nodeLimit:number}}
 interface SolverResult {schema:'finnor.s5.milp-result.v1';status:string;vector:number[]|null;minObjective:number|null;minDualBound:number|null;mipGap:number|null;nodeCount:number|null;termination:string;dualProposal:AllocationDualProposal|null;
   backend:{pythonVersion:string;scipyVersion:string;numpyVersion:string;highsVersion:string};usage:Record<string,unknown>;warnings:string[]}
-const files=['allocation-producer.ts','operating-profit-allocation.ts','operating-profit.ts','operating-programme.ts','experiment-numerics.ts','../../shared-types/src/contingent-control.ts','allocation-solver.py','allocation-checker.ts','allocation-resource-check.ts','allocation-verifier.ts','allocation-verifier-worker.mjs','allocation-contracts.ts','control-contracts.ts','operating-profit-verifier.ts','source-precedence.ts','../../db/migrations/0150_portfolio_resource_clearing.sql','../../db/migration-head.ts','../../shared-types/src/allocation.ts','../../private-equity/src/enterprise-allocation.ts','../../private-equity/src/allocation-store.ts'].map(p=>fileURLToPath(new URL(p,import.meta.url)));
+const files=['allocation-producer.ts','operating-profit-allocation.ts','operating-profit.ts','operating-programme.ts','experiment-numerics.ts','../../shared-types/src/contingent-control.ts','allocation-solver.py','allocation-checker.ts','allocation-evidence-archive.ts','allocation-resource-check.ts','allocation-verifier.ts','allocation-verifier-worker.mjs','allocation-contracts.ts','control-contracts.ts','operating-profit-verifier.ts','source-precedence.ts','../../db/migrations/0150_portfolio_resource_clearing.sql','../../db/migration-head.ts','../../shared-types/src/allocation.ts','../../private-equity/src/enterprise-allocation.ts','../../private-equity/src/allocation-store.ts'].map(p=>fileURLToPath(new URL(p,import.meta.url)));
 const sources=Promise.all(files.map(async path=>({path,sha256:createHash('sha256').update(await readFile(path)).digest('hex')})));
 void sources.catch(()=>undefined);
 let activeSolvers=0;
@@ -35,6 +35,8 @@ export function compileAllocationMilp(p:CanonicalAllocationProblem,deadlineMs:nu
   const monomials=new Map<string,string[]>();for(const s of p.jointModel.scenarios)for(const term of s.terms)if(term.policyIds.length>1)monomials.set([...term.policyIds].sort().join('|'),[...term.policyIds].sort());
   const productColumns=new Map<string,number>();for(const key of monomials.keys())productColumns.set(key,ids.length+productColumns.size);
   const z=ids.length+productColumns.size,rows:MatrixRow[]=[],totalColumns=z+1;
+  const limit=ids.length>S5_INLINE_POLICIES?S5_MAX_POLICIES+512+1:1024;
+  if(totalColumns>limit)throw new AllocationContractError('LIMIT_EXCEEDED','MILP formulation exceeds registered column limit');
   const c=Array<string>(totalColumns).fill('0'),integrality=Array<number>(totalColumns).fill(1),lowerBounds:Array<string|null>=Array<string>(totalColumns).fill('0'),upperBounds:Array<string|null>=Array<string>(totalColumns).fill('1');
   c[z]='-1';integrality[z]=0;lowerBounds[z]=decimal(p.jointModel.scenarios.map(s=>s.terms.reduce((v,t)=>allocationQuantity(t.value).n<0n?v.add(allocationQuantity(t.value)):v,allocationQuantity(s.baseValue))).reduce((a,b)=>a.compare(b)<0?a:b));upperBounds[z]=decimal(p.jointModel.scenarios.map(s=>s.terms.reduce((v,t)=>allocationQuantity(t.value).n>0n?v.add(allocationQuantity(t.value)):v,allocationQuantity(s.baseValue))).reduce((a,b)=>a.compare(b)>0?a:b));
   const add=(id:string,coefficients:Record<string,ExperimentRational>,upper:ExperimentRational|null,lower:ExperimentRational|null=null)=>rows.push({id,coefficients:Object.fromEntries(Object.entries(coefficients).filter(([,q])=>q.n!==0n).map(([k,q])=>[k,decimal(q)])),lower:lower?decimal(lower):null,upper:upper?decimal(upper):null});
@@ -46,11 +48,17 @@ export function compileAllocationMilp(p:CanonicalAllocationProblem,deadlineMs:nu
   for(const outstanding of p.outstanding)for(const policy of outstanding.policyRefs)if(columns.has(policy.id))add(`already-committed:${policy.id}`,{[columns.get(policy.id)!]:number(1)},ER_ZERO);
   // Separate reconstruction from the checker: aggregate original actions into
   // per-policy coefficients, then generate sparse rows from canonical registry.
-  for(const scenario of p.jointModel.scenarios){const raw=new Map<string,Map<string,ExperimentRational[]>>();
+  const fundingByPolicy=new Map(p.funding.map(f=>[f.policyRef.id,f]));
+  const demandsByPolicy=new Map<string,CanonicalAllocationProblem['demandBindings']>();
+  for(const binding of p.demandBindings){
+    const list=demandsByPolicy.get(binding.policyRef.id)??[];
+    list.push(binding);demandsByPolicy.set(binding.policyRef.id,list);
+  }
+  for(const scenario of p.jointModel.scenarios){const paths=new Map(scenario.policyPaths.map(path=>[path.policyRef.id,path]));const raw=new Map<string,Map<string,ExperimentRational[]>>();
     for(const policy of p.policies){const resources=new Map(p.resources.map(r=>[r.resourceId,Array.from({length:h+1},()=>ER_ZERO)]));
-      const path=scenario.policyPaths.find(path=>path.policyRef.id===policy.ref.id)!,funding=p.funding.find(f=>f.policyRef.id===policy.ref.id)!;
+      const path=paths.get(policy.ref.id)!,funding=fundingByPolicy.get(policy.ref.id)!;
       for(const id of path.nodeIds){const n=policy.nodes.find(n=>n.id===id)!,a=policy.problem.actions.find(a=>a.id===n.actionId)!;
-        for(const b of p.demandBindings.filter(b=>b.policyRef.id===policy.ref.id)){const values=resources.get(b.resourceId)!;
+        for(const b of (demandsByPolicy.get(policy.ref.id)??[])){const values=resources.get(b.resourceId)!;
           if(b.component==='TOTAL')values[n.period]=values[n.period]!.add((exactPolicyActionQuantity(policy,a,'resources',b.dimensionId)??number(a.resources[b.dimensionId]!)));
           else for(let offset=0;offset<a.occupationPeriods&&n.period+offset<=h;offset++)values[n.period+offset]=values[n.period+offset]!.add((exactPolicyActionQuantity(policy,a,'occupancy',b.dimensionId)??number(a.occupancy[b.dimensionId]!)));}
         for(const [resourceId,period,amount,field]of [[funding.actionCostResourceId,n.period,a.cost,'cost'],[funding.humanSecondsResourceId,n.period,a.humanSeconds,'humanSeconds'],[funding.terminalLiabilityResourceId,h,a.tailLiability,'tailLiability']] as const)if(resourceId){const v=resources.get(resourceId)!;v[period]=v[period]!.add(exactPolicyActionQuantity(policy,a,field)??(field==='tailLiability'?operatingFinancialQuantity(p,amount):number(amount)));}
@@ -72,21 +80,21 @@ export function compileAllocationMilp(p:CanonicalAllocationProblem,deadlineMs:nu
       add(`covenant:${covenant.id}:${scenario.id}:${t}`,coefficient,quantity(covenant.maximum).sub(quantity(covenant.safetyMargin)).sub(baseline));
     }
     for(const d of p.mandate.resources.dimensions){const totals:Record<string,ExperimentRational>={};const occupancies=Array.from({length:h+1},()=>({} as Record<string,ExperimentRational>));
-      for(const policy of p.policies){const index=String(columns.get(policy.ref.id)!);totals[index]=ER_ZERO;const path=scenario.policyPaths.find(q=>q.policyRef.id===policy.ref.id)!;
+      for(const policy of p.policies){const index=String(columns.get(policy.ref.id)!);totals[index]=ER_ZERO;const path=paths.get(policy.ref.id)!;
         for(const nodeId of path.nodeIds){const node=policy.nodes.find(n=>n.id===nodeId)!,action=policy.problem.actions.find(a=>a.id===node.actionId)!;totals[index]=totals[index]!.add((exactPolicyActionQuantity(policy,action,'resources',d.id)??number(action.resources[d.id]!)));
           for(let t=node.period;t<Math.min(h+1,node.period+action.occupationPeriods);t++)occupancies[t]![index]=(occupancies[t]![index]??ER_ZERO).add((exactPolicyActionQuantity(policy,action,'occupancy',d.id)??number(action.occupancy[d.id]!)));}}
       add(`mandate-total:${d.id}:${scenario.id}`,totals,number(d.totalLimit));for(let t=0;t<=h;t++)add(`mandate-occupancy:${d.id}:${scenario.id}:${t}`,occupancies[t]!,number(d.capacity));
     }
     for(const coupling of p.mandate.resources.couplings)for(let t=0;t<=h;t++){const coeffs:Record<string,ExperimentRational>={};
-      for(const policy of p.policies){const col=String(columns.get(policy.ref.id)!);coeffs[col]=ER_ZERO;for(const nodeId of scenario.policyPaths.find(q=>q.policyRef.id===policy.ref.id)!.nodeIds){const node=policy.nodes.find(n=>n.id===nodeId)!,action=policy.problem.actions.find(a=>a.id===node.actionId)!;
+      for(const policy of p.policies){const col=String(columns.get(policy.ref.id)!);coeffs[col]=ER_ZERO;for(const nodeId of paths.get(policy.ref.id)!.nodeIds){const node=policy.nodes.find(n=>n.id===nodeId)!,action=policy.problem.actions.find(a=>a.id===node.actionId)!;
           if(t>=node.period&&t<node.period+action.occupationPeriods)for(const [id,w]of Object.entries(coupling.weights))coeffs[col]=coeffs[col]!.add(number(w).mul((exactPolicyActionQuantity(policy,action,'occupancy',id)??number(action.occupancy[id]!))));}}
       add(`mandate-coupling:${coupling.id}:${scenario.id}:${t}`,coeffs,number(coupling.maxPerPeriod));}
-    add(`mandate-human:${scenario.id}`,Object.fromEntries(p.policies.map(policy=>[String(columns.get(policy.ref.id)!),sum(scenario.policyPaths.find(path=>path.policyRef.id===policy.ref.id)!.nodeIds.map(id=>exactPolicyActionQuantity(policy,policy.problem.actions.find(a=>a.id===policy.nodes.find(n=>n.id===id)!.actionId)!,'humanSeconds')??number(policy.problem.actions.find(a=>a.id===policy.nodes.find(n=>n.id===id)!.actionId)!.humanSeconds)))])),number(p.mandate.search.maxHumanSeconds));
+    add(`mandate-human:${scenario.id}`,Object.fromEntries(p.policies.map(policy=>[String(columns.get(policy.ref.id)!),sum(paths.get(policy.ref.id)!.nodeIds.map(id=>exactPolicyActionQuantity(policy,policy.problem.actions.find(a=>a.id===policy.nodes.find(n=>n.id===id)!.actionId)!,'humanSeconds')??number(policy.problem.actions.find(a=>a.id===policy.nodes.find(n=>n.id===id)!.actionId)!.humanSeconds)))])),number(p.mandate.search.maxHumanSeconds));
     const value:Record<string,ExperimentRational>={[z]:number(1)};
     for(const term of scenario.terms){const col=term.policyIds.length===1?columns.get(term.policyIds[0]!)!:productColumns.get([...term.policyIds].sort().join('|'))!;value[col]=(value[col]??ER_ZERO).sub(allocationQuantity(term.value));}
     add(`worst-path:${scenario.id}`,value,allocationQuantity(scenario.baseValue));add(`risk-floor:${scenario.id}`,{...value,[z]:ER_ZERO},allocationQuantity(scenario.baseValue).sub(number(p.mandate.risk.minimumUtility)));
   }
-  if(rows.length>30000||totalColumns>1024)throw new AllocationContractError('LIMIT_EXCEEDED','MILP formulation exceeds registered structural limit');
+  if(rows.length>30000)throw new AllocationContractError('LIMIT_EXCEEDED','MILP formulation exceeds registered structural limit');
   return {input:{schema:p.quantityEncoding==='DECIMAL_OR_RATIONAL_V2'?'finnor.s5.milp.rational.v2':'finnor.s5.milp.v1',...(p.quantityEncoding==='DECIMAL_OR_RATIONAL_V2'?{quantityEncoding:'DECIMAL_OR_RATIONAL_V2' as const}:{}),c,integrality,lowerBounds,upperBounds,rows,budget:{deadlineMs:Math.max(1,Math.floor(deadlineMs)),nodeLimit:p.mandate.search.maxExpansions}},policyColumns:ids};
 }
 export async function produceAllocationCandidate(problem:CanonicalAllocationProblem,deadlineAt:number):Promise<{status:AllocationResultState;selectedPolicyIds:string[]|null;reasons:string[];compute:S5ComputeInvocation;solverUpperBoundEstimate:number|null;dualProposal:AllocationDualProposal|null}> {
@@ -125,7 +133,7 @@ export async function produceAllocationCandidate(problem:CanonicalAllocationProb
       child.stdin!.on('error',error=>{if(!closed)fail(error);});child.stdin!.end(bytes);
     });
     Object.assign(compute.backend,{version:result.backend.highsVersion,pythonVersion:result.backend.pythonVersion,scipyVersion:result.backend.scipyVersion,numpyVersion:result.backend.numpyVersion});compute.usage.backend=result.usage;
-    compute.usage.backend.termination=result.termination;compute.usage.backend.numericStatus=result.status;compute.usage.backend.warnings=result.warnings;
+    compute.usage.backend.offeredPolicyCount=matrix.policyColumns.length;compute.usage.backend.mipNodes=result.nodeCount;compute.usage.backend.termination=result.termination;compute.usage.backend.numericStatus=result.status;compute.usage.backend.warnings=result.warnings;
     if(result.backend.scipyVersion!=='1.16.2'||result.backend.numpyVersion!=='2.3.3'||result.backend.highsVersion!=='1.8.0')throw Error('SOLVER_PINNED_VERSION_CHANGED');
     if(result.minDualBound!==null&&Number.isFinite(result.minDualBound))solverUpperBoundEstimate=-result.minDualBound;
     if(result.vector&&['OPTIMAL_NUMERICAL','FEASIBLE_NUMERICAL','SEARCH_EXHAUSTED'].includes(result.status)){

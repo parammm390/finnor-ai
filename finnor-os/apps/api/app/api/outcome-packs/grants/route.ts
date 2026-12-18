@@ -6,8 +6,7 @@ import { errorResponse, requireContext } from "../../../../lib/auth";
 
 export async function GET(req: Request): Promise<Response> {
   try {
-    const ctx = await requireContext(req);
-    if (ctx.role !== "owner") return Response.json({ error: "Only owners can inspect autonomy grants" }, { status: 403 });
+    const ctx = await requireContext(req, { ownerDenied: () => Response.json({ error: "Only owners can inspect autonomy grants" }, { status: 403 }) });
     const grants = await withTenant(ctx.tenantId, (db) => db.select().from(autonomyGrants).where(eq(autonomyGrants.tenantId, ctx.tenantId)).orderBy(desc(autonomyGrants.createdAt)));
     return Response.json({ grants });
   } catch (error) {
@@ -17,8 +16,7 @@ export async function GET(req: Request): Promise<Response> {
 
 export async function POST(req: Request): Promise<Response> {
   try {
-    const ctx = await requireContext(req);
-    if (ctx.role !== "owner") return Response.json({ error: "Only owners can create autonomy grants" }, { status: 403 });
+    const ctx = await requireContext(req, { ownerDenied: () => Response.json({ error: "Only owners can create autonomy grants" }, { status: 403 }) });
     const parsed = CreateAutonomyGrantSchema.safeParse(await req.json().catch(() => ({})));
     if (!parsed.success) return Response.json({ error: parsed.error.issues.map((issue) => issue.message).join("; ") }, { status: 400 });
     const grant = await createAutonomyGrant({ ctx, ...parsed.data });

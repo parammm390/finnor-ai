@@ -2,10 +2,11 @@
 // recent DecisionReceipt so the Approval Inbox can render objective/evidence/policy/
 // risk-tier without a second round trip per card.
 
+import { randomUUID } from "node:crypto";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import pg from "pg";
 import { migrate } from "../../packages/db/migrate";
-import { withTenant, closePool, tenants, domainActions, decisionReceipts } from "@finnor/db";
+import { withTenant, closePool, tenants, domainActions, decisionReceipts, users, works } from "@finnor/db";
 import { eq } from "drizzle-orm";
 import { openReceipt, finalizeReceipt } from "@finnor/workflow-runtime";
 import { GET as pendingGET } from "../../apps/api/app/api/actions/pending/route";
@@ -88,5 +89,43 @@ describe.skipIf(!available)("GET /api/actions/pending — embedded receipts (Pha
     expect(withReceipt.receipt.policyApplied).toEqual({ id: "p1", version: 2 });
 
     expect(noReceipt.receipt).toBeNull();
+  });
+
+  it("omits unassigned actions and receipt evidence from the participant queue", async () => {
+    const tenantId = randomUUID(), actor = randomUUID(), peer = randomUUID();
+    const privatePayload = "payload-" + randomUUID(), privateReceipt = "receipt-" + randomUUID();
+    const [visible, hidden] = await withTenant(tenantId, async db => {
+      await db.insert(tenants).values({ id: tenantId, name: "Scoped approval queue" });
+      await db.insert(users).values([
+        { id: actor, tenantId, role: "participant", email: actor + "@example.test" },
+        { id: peer, tenantId, role: "owner", email: peer + "@example.test" },
+      ]);
+      const visibleWork = randomUUID(), hiddenWork = randomUUID();
+      await db.insert(works).values([
+        { id: visibleWork, tenantId, createdBy: peer, assignedTo: actor, initialInstruction: "Assigned", initialChannel: "text" },
+        { id: hiddenWork, tenantId, createdBy: peer, initialInstruction: "Private", initialChannel: "text" },
+      ]);
+      const rows = await db.insert(domainActions).values([
+        { tenantId, workId: visibleWork, actionType: "record_finding", payload: {}, status: "pending" },
+        { tenantId, workId: hiddenWork, actionType: "record_finding", payload: { privatePayload }, status: "pending" },
+      ]).returning();
+      await db.insert(decisionReceipts).values({ tenantId, domainActionId: rows[1]!.id, objective: "Private", evidence: [privateReceipt] });
+      return rows;
+    });
+    const queue = (id: string, role: string, path = "") => pendingGET(new Request("http://localhost/api/actions/pending" + path, {
+      headers: { "x-tenant-id": tenantId, "x-user-id": id, "x-user-role": role },
+    }));
+    const owner = await queue(peer, "owner");
+    expect(owner.status).toBe(200);
+    const original = await owner.text();
+    expect(original).toContain(privatePayload);
+    expect(original).toContain(privateReceipt);
+    const response = await queue(actor, "participant");
+    expect(response.status).toBe(200);
+    const participant = await response.json();
+    expect(participant.actions.map((action: { id: string }) => action.id)).toEqual([visible!.id]);
+    expect(JSON.stringify(participant)).not.toContain(hidden!.id);
+    expect(JSON.stringify(participant)).not.toContain(privatePayload);
+    expect(JSON.stringify(participant)).not.toContain(privateReceipt);
   });
 });

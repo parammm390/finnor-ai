@@ -65,7 +65,7 @@ export function verifyDispatch(record, ledger, arrivals, allowed) {
     // Conditional runs add one independently observed contradiction after the
     // original signed receipt was frozen.
     assert.equal(reads.length, s.providerCalls.filter(c => c.method === "GET").length
-      + 1);
+      + Number(s.caseId !== "withdrawn"));
     assert.equal(entry.request_hash, s.signedRead.commitment.attempts[0].requestHash);
   }
   assert.equal(entry.work_id, s.workId);

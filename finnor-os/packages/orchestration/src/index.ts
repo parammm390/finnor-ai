@@ -63,7 +63,7 @@ import {
   type OperationalQueryRequest,
 } from "./fast-read-lane";
 import { classifyConversationTurn, isConversationalTurn, LLMConversationResponder, type ConversationResponder } from "./conversation";
-import { isDocumentFinancialReviewQuestion, isSuppliedAnalysisQuestion } from "./conversation-intent";
+import { isStandaloneText, isDocumentFinancialReviewQuestion, isSuppliedAnalysisQuestion } from "./conversation-intent";
 import { requiresTypedConfirmation } from "../../../scripts/release/action-hardening-spec";
 import { assembleOperatingContext } from "./operating-context";
 import { interactionAwareOperationalDecision, interactionBusinessRoot, resolveOperatingInteractionContext, validateInteractionBusinessScope } from "./interaction-context";
@@ -124,6 +124,7 @@ export * from "./economic-read-intake";
 export * from "./economic-query-answer";
 export * from "./economic-read-replay";
 export * from "./conversation";
+export { isStandaloneText } from "./conversation-intent";
 export * from "./authority-runtime";
 export * from "./objective-loop";
 export { readObjectiveEconomicQueryReply } from "./objective-economic-reads";
@@ -360,6 +361,8 @@ export class FinnorOrchestrator implements Orchestrator {
     workforceRecoveryAssignmentId?: string;
     deferToWorkforceJob?: boolean;
     workforceLeaseOwner?: string;
+    finishStandingDelivery?: Parameters<ObjectiveLoopRuntime["runIteration"]>[0]["finishStandingDelivery"];
+    prepareStandingDelivery?: Parameters<ObjectiveLoopRuntime["runIteration"]>[0]["prepareStandingDelivery"];
     signal?: AbortSignal;
   }) {
     return this.objectiveLoopRuntime.runIteration(params);
@@ -778,12 +781,13 @@ export class FinnorOrchestrator implements Orchestrator {
     let analyticalRead = false;
     let fastQuery: OperationalQueryExecution | undefined;
     let operatingContext: OperatingContext | undefined;
-    const shouldClassify = !economicRead && !opts.skipFastReadClassification && opts.fastReadDecision === undefined;
+    const standaloneText = !economicRead && isStandaloneText(instruction);
+    const shouldClassify = !standaloneText && !economicRead && !opts.skipFastReadClassification && opts.fastReadDecision === undefined;
     let fastDecision: OperationalQueryDecision | undefined;
     let instructionRoute: InstructionRouteDecision | undefined = economicRead
       ? { version: 1, route: "QUERY", reasonCodes: ["original_user_economic_read"] } : opts.instructionRouteDecision;
     try {
-      const businessRoot = economicRead ? null : interactionBusinessRoot(interactionContext);
+      const businessRoot = economicRead || standaloneText ? null : interactionBusinessRoot(interactionContext);
       const declaredRead = opts.fastReadDecision
         ?? (opts.expectedDeterministicRequestHash ? interpretOperationalQuery(instruction) : undefined);
       fastDecision = economicRead ? { route: "fast_read", confidence: "high", request: economicRead }

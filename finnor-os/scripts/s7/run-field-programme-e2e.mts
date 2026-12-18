@@ -10,7 +10,7 @@ import { createEconomicLedger } from './ledger-fixture.mjs';
 import { browserHttpFixture } from '../v2/browser-http-fixture.mjs';
 import { economicHash } from '../../packages/epistemic-runtime/src/economic-attribution';
 import { studyBasis } from '../../packages/epistemic-runtime/src/realized-economics';
-import { programmeRoles,programmeIntent, programmeFundingClaims, treasuryEarmarkKey, closeKey,controlTraceKey,type ProgrammePlan,type ProgrammeRole } from '../../packages/epistemic-runtime/src/field-programme';
+import { cashAttributionClaim,cashBaselineClose,programmeRoles,programmeIntent, programmeFundingClaims, treasuryEarmarkKey, closeKey,controlTraceKey,type ProgrammePlan,type ProgrammeRole } from '../../packages/epistemic-runtime/src/field-programme';
 import type { EconomicRef } from '../../packages/shared-types/src/economic-attribution';
 import { fieldCloseKey, fieldEnrollmentClaim, fieldUnitClaim, fieldUnitClaimKey,
   type FieldEnrollment } from '../../packages/epistemic-runtime/src/field-programme-evidence';
@@ -225,12 +225,30 @@ try {
       const comparator=await publish('INDEPENDENT_VALUER',closeKey(first.ref,assessment.ref,'comparison'),{schema:'finnor.field-programme-comparison-close.v1',...binding,financeRef:fin,
         inferencePolicyDigest:plan.inferencePolicyDigest,eligiblePopulationRef:m.eligiblePopulationRef,independentlyAcceptedFullPopulation:true,residualConfoundingUnresolved:false,
         controls:traces});
-      const closeSources={...fieldSources,comparison:comparator};
+      assert.ok(fieldOnly.reasons.includes('FIELD_INDEPENDENT_CASH_BASELINE_REQUIRED'));
+      const cashControl = cashBaselineClose.parse({
+        schema:'finnor.field-programme-cash-baseline.v1',...cashBinding,entityId:siteId,currency:'USD',
+        eligiblePopulationRef:m.eligiblePopulationRef,inferencePolicyDigest:plan.inferencePolicyDigest,
+        controlCashRecordsDigest:h('control-cash'),completeMaterialCashCoverage:true,
+        events:events.filter(v=>v.kind==='OPERATING').map(v=>({eventId:v.id,at:v.at,kind:v.kind,
+          amountMinor:siteId==='generated-b' && v.id==='generated-collection' ? '1' : v.withoutPolicyNetMinor})),
+      });
+      const cashBaseline=await publish('CONTROL_SOURCE',closeKey(first.ref,assessment.ref,'cashBaseline'),cashControl);
+      const cashAttribution=await publish('INDEPENDENT_VALUER',closeKey(first.ref,assessment.ref,'cashAttribution'),
+        cashAttributionClaim(cashControl,{financeRef:fin,baselineRef:cashBaseline}));
+      const closeSources={...fieldSources,comparison:comparator,cashBaseline,cashAttribution};
+      const swapped=await request('read-field-programme',{registrationId:first.ref.id,assessmentId:assessment.ref.id,
+        sources:{...closeSources,cashBaseline:cashAttribution,cashAttribution:cashBaseline}});
+      assert.equal(swapped.status,409);
+      assert.equal(swapped.body.code,'FIELD_PROGRAMME_CLOSE_SLOT_CONFLICT');
       const fake=await ok('read-field-programme',{registrationId:first.ref.id,assessmentId:assessment.ref.id,sources:closeSources});
       for(const code of ['GENERATED_OR_UNPROTECTED_CLOSE_IS_NOT_FIELD_EVIDENCE','CLOSE_PREDATES_FINAL_OBSERVATION','PRIMARY_CONTROL_TRACE_OUTSIDE_SIGNED_CUT','S7_FULL_YEAR_ATTRIBUTABLE_NET_PROFIT_NOT_QUALIFIED']) assert.ok(fake.reasons.includes(code));
       for (const code of ['GENERATED_OUTCOME_OR_RESERVATION_IS_NOT_FIELD_EVIDENCE','FIELD_ORIGINAL_WORK_OUTCOME_UNBOUND',
         'INCREMENTAL_LIFECYCLE_CASH_NOT_POSITIVE','MINIMUM_LIQUIDITY_BREACHED']) assert.ok(fake.reasons.includes(code),code);
       assert.equal(fake.reasons.includes('CASH_RISK_EVENT_HAS_MOVEMENT'),siteId==='generated-b');
+      assert.equal(fake.reasons.includes('FIELD_CASH_BASELINE_DOES_NOT_MATCH_FINANCE'),siteId==='generated-b');
+      assert.ok(fake.reasons.includes('FIELD_CASH_COUNTERFACTUAL_NOT_PROTECTED_FIELD_EVIDENCE'));
+      assert.ok(fake.reasons.includes('FIELD_CASH_COUNTERFACTUAL_BEFORE_FINAL_CUT'));
       assert.equal(fake.status,'OPEN');assert.equal(fake.lifecycleCash,null);assert.equal(fake.strongestControlUpperMinor,null);
       assert.equal(fake.fieldMeasurement,null);
       assert.equal(fake.executionAuthorityGranted,false);assert.equal(fake.aggregateCreditGranted,false);

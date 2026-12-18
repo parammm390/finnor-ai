@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { FIELD_TEST_EXECUTION_STATUSES, type FieldTestAccountingLine, type FieldTestAuthorization,
-  type FieldTestExecutionOutcome, type FieldTestMandate } from '../../shared-types/src/field-test-attribution';
+  type FieldTestExecutionOutcome, type FieldTestMandate, type FieldProgrammeObservation } from '../../shared-types/src/field-test-attribution';
 import type { EconomicRef } from '../../shared-types/src/economic-attribution';
 import { economicHash } from './economic-attribution';
 
-export type FieldProgrammeObservation = { registrationRef: EconomicRef; untilExclusiveAt: string };
+export type { FieldProgrammeObservation } from '../../shared-types/src/field-test-attribution';
 
 export const fieldId = z.string().min(1).max(256);
 export const fieldInstant = z.string().datetime().refine(value => Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value);

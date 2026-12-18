@@ -12,22 +12,6 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  completion-receipt:
-    name: "Report completed Z0 checks"
-    needs: original-owner
-    if: ${{ always() && github.ref_name == 'codex/zw-integration-quality-20261115' }}
-    permissions:
-      actions: read
-      contents: read
-      issues: read
-      pull-requests: write
-    uses: ./.github/workflows/ci-completion.yml
-    with:
-      pr_number: 187
-      head_sha: ${{ github.sha }}
-      gate: original-owner (default)
-      result: ${{ needs.original-owner.result }}
-
   original-owner:
     name: "original-owner (${{ matrix.mode }})"
     runs-on: ubuntu-latest
@@ -40,22 +24,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
           cache: npm
           cache-dependency-path: |
             package-lock.json
             finnor-os/package-lock.json
-      - run: npm ci --no-audit --no-fund
-      - run: npm ci --prefix finnor-os --no-audit --no-fund
+      - name: Install both locked workspaces
+        run: bash scripts/release/ci-install-workspaces.sh
       - name: Verify required-service and scenario process exits
         run: node scripts/project-z/native-lifecycle.e2e.mjs "$RUNNER_TEMP/native-lifecycle.json"
       - name: Retain finite process lifecycle receipt
         if: ${{ always() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: native-lifecycle-${{ github.run_id }}-${{ github.run_attempt }}
+          name: native-lifecycle-${{ github.run_id }}-${{ github.run_attempt }}${{ matrix.mode != 'default' && format('-{0}', matrix.mode) || '' }}
           path: ${{ runner.temp }}/native-lifecycle.json
           if-no-files-found: error
           retention-days: 7
@@ -107,7 +91,7 @@ jobs:
           node scripts/centropy/verify-workspace-refresh.mjs "$RUNNER_TEMP/workspace-after"
       - name: Retain Canvas comparison receipts
         if: ${{ always() && github.ref_name == 'codex/zw-integration-quality-20261115' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: canvas-activation-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -590,7 +574,7 @@ jobs:
           JS
       - name: Retain stack and case receipts
         if: ${{ always() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: project-z0-native-${{ github.run_id }}-${{ github.run_attempt }}${{ matrix.mode != 'default' && format('-{0}', matrix.mode) || '' }}
           path: |

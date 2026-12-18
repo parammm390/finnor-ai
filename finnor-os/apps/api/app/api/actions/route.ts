@@ -1,17 +1,22 @@
 // POST /api/actions — submit a new instruction (voice transcript or text) (§8).
 
-import { SubmitInstructionSchema, type ModelSelectionInput } from "@finnor/policy-schema";
+import { SubmitInstructionSchema, type ModelSelectionInput, type SubmitInstruction } from "@finnor/policy-schema";
 import { requireContext, errorResponse, enforceRouteRateLimit } from "../../../lib/auth";
 import { getOrchestrator } from "../../../lib/orchestrator";
 import { enforceBatchBackpressure } from "../../../lib/backpressure";
 import { requireInteractiveWorkerReady } from "../../../lib/worker-readiness";
 import { aiCapacityUnavailable, modelSelectionUnavailable, productionAiCapacityDisabled, unavailableModelResponse } from "../../../lib/ai-capacity";
-import { assertCurrentEmployeeWorkOwner, receiveWork, attachValidatedWorkInputContext, recordWorkInputRoute, recordWorkResponse, readWorkInputResponse, transitionWork, workAggregate, withTenant, workEvents, domainActions, businessEffects, WorkQueryInProgressError, WorkControlAuthorizationError } from "@finnor/db";
+import { appendEmployeeConversationMessage, createEmployeeConversationThread, readPrivateSubmission, assertCurrentEmployeeWorkOwner, receiveWork, attachValidatedWorkInputContext, recordWorkInputRoute, recordWorkResponse, readWorkInputResponse, transitionWork, workAggregate, withTenant, workEvents, domainActions, businessEffects, WorkQueryInProgressError, WorkControlAuthorizationError } from "@finnor/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { EconomicReadReplySchema, type EmployeeConversationContext } from "@finnor/shared-types";
-import { acceptedInstructionRoute, classifyConversationTurn, classifyInstructionRoute, deterministicQueryHash, resolveInstructionRoute, interactionAwareOperationalDecision, interpretOperationalQuery, OperatingInteractionContextError, resolveOperatingInteractionContext } from "@finnor/orchestration";
+import { acceptedInstructionRoute, isStandaloneText, classifyConversationTurn, classifyInstructionRoute, deterministicQueryHash, resolveInstructionRoute, interactionAwareOperationalDecision, interpretOperationalQuery, OperatingInteractionContextError, resolveOperatingInteractionContext } from "@finnor/orchestration";
 import { linkEmployeeConversationTurnToWork, persistEmployeeAssistantTurn, prepareEmployeeConversationTurn, previewEmployeeConversationTurn } from "@finnor/orchestration";
-import { randomUUID } from "node:crypto";
+import { LLMConversationResponder, resolveCanonicalHumanPrincipal, startWorkObjective } from "@finnor/orchestration";
+import { privateWatchText, readPrivateWatches } from "../../../lib/private-watch";
+import { isUnboundedWatch, privateWatchDeadline } from "../../../lib/private-watch-deadline";
+import { workspaceHelp, dealQuestion } from "@finnor/shared-types/src/workspace-questions";
+import { exactIntegerArithmeticAnswer, isSuppliedEdit } from "../../../../../packages/orchestration/src/conversation-intent";
+import { createHash, randomUUID } from "node:crypto";
 import { assertEconomicReadReplyAccess, storedEconomicQuery, answerEconomicQuery, economicReadForInput } from "@finnor/orchestration";
 import { PeDomainError } from "@finnor/private-equity/src/types";
 import { captureComputeReceipt, DeterministicComputeViolation, recordComputeLane, rejectLaneChange, runDeterministicRead, type ComputeReceipt } from "@finnor/tools/provider-budget";
@@ -139,6 +144,100 @@ function assistantText(result: Awaited<ReturnType<ReturnType<typeof getOrchestra
 const computeLanes = { QUERY: "deterministic_read", CONVERSATION: "conversation", ATOMIC_EFFECT: "atomic_effect", OBJECTIVE: "objective" } as const;
 const routeToComputeLane = (route: keyof typeof computeLanes) => computeLanes[route];
 
+const privateDraftAndWatch = /^\s*(watch\s+.+?)[.!;]\s*(draft\s+.+?)[.!;]\s*(?:do not|don['’]t) send[.!]?\s*$/isu;
+
+async function submitPrivateTurn(body: SubmitInstruction, ctx: Awaited<ReturnType<typeof requireContext>>, instructionId: string, signal: AbortSignal,
+  { needsModel, combined, exactAnswer }: { needsModel?: boolean; combined?: { draft: string; watch: string } | null; exactAnswer?: string }) {
+  await enforceRouteRateLimit(`intake:${ctx.tenantId}`, Number(process.env.RATE_LIMIT_INTAKE_PER_MINUTE ?? 20));
+  const ownerEmployeeId = await resolveCanonicalHumanPrincipal(ctx);
+  const key = body.idempotencyKey ?? instructionId;
+  const denied = !needsModel ? null : modelSelectionUnavailable(body.modelSelection) ? unavailableModelResponse()
+    : productionAiCapacityDisabled() ? Response.json({ error: aiCapacityUnavailable.error, ...aiCapacityUnavailable.detail },
+      { status: aiCapacityUnavailable.status }) : null;
+  const lookup = () => readPrivateSubmission({ tenantId: ctx.tenantId, ownerEmployeeId, threadId: body.threadId, key });
+  // A fresh rejected request must leave no orphan thread. On the normal path
+  // the unique user-message insert already detects duplicates.
+  const existing = denied ? await lookup() : null;
+  if (denied && !existing) return denied;
+  const threadId = existing?.threadId ?? body.threadId ?? (await createEmployeeConversationThread({
+    tenantId: ctx.tenantId, ownerEmployeeId, originTransportKey: `private-turn:${key}`,
+  })).id;
+  const turn = { tenantId: ctx.tenantId, ownerEmployeeId, threadId, channel: body.channel };
+  const watchBinding = combined && createHash("sha256").update(JSON.stringify([
+    body.activeContext?.businessRoot, body.activeContext?.timeContext?.timezone,
+  ])).digest("hex");
+  const user = existing ? { message: existing.user, duplicate: true } : await appendEmployeeConversationMessage({
+    ...(watchBinding ? { resolutionSnapshot: { watchBinding } } : {}),
+    ...turn, role: "user", originalText: body.instruction, instructionId,
+    idempotencyKey: `user:${key}`, transportSessionId: body.sessionId,
+  });
+  if (user.message.originalText !== body.instruction || user.message.workId || user.message.channel !== body.channel
+      || (combined && user.message.resolutionSnapshot?.watchBinding !== watchBinding)) {
+    return Response.json({ error: "This submission key is already in use." }, { status: 409 });
+  }
+  const acceptedId = user.message.instructionId ?? instructionId;
+  const history = existing ?? (user.duplicate ? await lookup() : null);
+  const previous = history?.reply;
+  if (denied && !previous) return denied;
+  let answer;
+  try {
+    if (previous) {
+      answer = { kind: "answer", intent: "conversation", readOnly: true, spokenSummary: previous.originalText,
+        display: { title: "CENTROPY", facts: [] }, evidence: [], asOf: previous.createdAt,
+        freshness: { status: "unknown", observedAt: previous.createdAt } };
+    } else if (!needsModel) {
+      answer = { kind: "answer", intent: "conversation", readOnly: true,
+        spokenSummary: exactAnswer ?? workspaceHelp(body.instruction) ?? "I can explain or rewrite text you share. To review a deal or check its evidence, select a deal you can access and tell me what to look at.",
+        display: { title: "CENTROPY", facts: [] }, evidence: [] };
+    } else {
+      answer = await new LLMConversationResponder().answer(combined?.draft ?? body.instruction, ctx, {
+        shortTerm: null, longTerm: null, semantic: [], episodic: [], patterns: null,
+      }, { channel: body.channel, modelSelection: body.modelSelection, signal, capabilityManifest: [], privateWriting: true });
+    }
+  } catch (error) {
+    if (!needsModel || signal.aborted) throw error;
+    return Response.json({ error: "The text model is unavailable. Retry this private turn.",
+      code: "private_rewrite_unavailable", instructionId: acceptedId, threadId }, { status: 503 });
+  }
+  const assistant = previous ? { message: previous, duplicate: true } : await appendEmployeeConversationMessage({
+    ...turn, role: "assistant", originalText: answer.spokenSummary, instructionId: acceptedId,
+    idempotencyKey: `assistant:${acceptedId}`, transportProvenance: { kind: "assistant_response", canonical: true },
+  });
+  const result = {
+    planned: [], conversationOnly: true, instructionId: acceptedId, threadId, assistantMessage: assistant.message,
+    answer: { ...answer, spokenSummary: assistant.message.originalText }, projectionWarnings: [],
+  };
+  if (combined) {
+    const deadlineAt = privateWatchDeadline(combined.watch, body.activeContext?.timeContext?.timezone, new Date(user.message.createdAt));
+    const inTime = deadlineAt
+      ? deadlineAt.getTime() > (assistant.duplicate ? Date.now() : Date.parse(assistant.message.createdAt))
+      : isUnboundedWatch(combined.watch);
+    const current = async () => (await readPrivateWatches(ctx.tenantId, ownerEmployeeId, [acceptedId])).get(acceptedId);
+    let watch = await current();
+    if (!watch && !denied && inTime && !history?.hasWatch) {
+      try {
+        const activeContext = await resolveOperatingInteractionContext({ tenantId: ctx.tenantId, context: body.activeContext, channel: body.channel });
+        if (activeContext?.businessRoot) {
+          await startWorkObjective(combined.watch + ". Do not send.", ctx, {
+            activeContext, channel: body.channel, maxActions: 0, idempotencyKey: `private-watch:${acceptedId}`,
+            deadlineAt,
+          });
+        }
+      } catch {
+        // Only the owner-scoped durable loop can confirm admission.
+      }
+      watch = await current();
+    }
+    const status = watch?.status ?? "not_started";
+    if (!history?.hasWatch && !denied) await appendEmployeeConversationMessage({
+      ...turn, role: "assistant", originalText: privateWatchText(status), instructionId: acceptedId,
+      idempotencyKey: `watch:${acceptedId}`, resolutionSnapshot: { kind: "private_watch" },
+    });
+    Object.assign(result, { watch: watch ?? { status } });
+  }
+  return Response.json(result, { status: 201, headers: { "Cache-Control": "private, no-store" } });
+}
+
 export async function POST(req: Request): Promise<Response> {
   return captureComputeReceipt("actions", compute => {
     getLogger().info({ event: "instruction_compute_receipt", compute });
@@ -161,6 +260,29 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
       );
     }
     const instructionId = body.data.instructionId ?? randomUUID();
+    const exactAnswer = !body.data.workId ? exactIntegerArithmeticAnswer(body.data.instruction) : undefined;
+    if (exactAnswer !== undefined) {
+      compute.selectedLane = "deterministic_read";
+      recordComputeLane("deterministic_read");
+      return await runDeterministicRead(() => submitPrivateTurn(body.data, ctx, instructionId, req.signal, { exactAnswer }));
+    }
+    const rewrite = isSuppliedEdit(body.data.instruction);
+    const draftAndWatch = privateDraftAndWatch.exec(body.data.instruction);
+    const help = !rewrite && !draftAndWatch && body.data.activeContext && (classifyConversationTurn(body.data.instruction) === "capability_discovery"
+      || /^\s*help[.!?]?\s*$/i.test(body.data.instruction)
+      || (workspaceHelp(body.data.instruction) && !dealQuestion(body.data.instruction)));
+    if (rewrite || (!body.data.workId && (help || draftAndWatch))) {
+      compute.selectedLane = "conversation";
+      recordComputeLane("conversation");
+      return await submitPrivateTurn(body.data, ctx, instructionId, req.signal, {
+        needsModel: rewrite || Boolean(draftAndWatch),
+        combined: draftAndWatch && { draft: draftAndWatch[2]!, watch: draftAndWatch[1]! },
+      });
+    }
+    // A new, self-contained text turn has no business scope to look up or persist.
+    // Explicit continuations still validate the Work and its references.
+    const standaloneText = !body.data.workId && isStandaloneText(body.data.instruction);
+    const selectedContext = standaloneText ? undefined : body.data.activeContext;
     const resolveContext = (context: unknown, workId?: string) => resolveOperatingInteractionContext({
       tenantId: ctx.tenantId, context, channel: body.data.channel, workId,
     });
@@ -172,7 +294,7 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
         deterministicRead,
       });
     const enrichContext = async (activeContext: Awaited<ReturnType<typeof resolveContext>>, { resolution }: Pick<EmployeeConversationContext, "resolution">, workId?: string) => {
-      if (resolution.status === "clarification_required" || resolution.resolvedReferences.length === 0) return activeContext;
+      if (standaloneText || resolution.status === "clarification_required" || resolution.resolvedReferences.length === 0) return activeContext;
       // Persist canonical conversation resolution alongside the canvas selection.
       const base = activeContext ?? {
         version: 1 as const, capturedAt: new Date().toISOString(), source: body.data.channel,
@@ -204,7 +326,7 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
       return { fastReadDecision, instructionRouteDecision };
     };
     const inspectRoute = async (id: string, workId?: string, deterministicOnly = false) => {
-      const baseContext = await resolveContext(body.data.activeContext, workId);
+      const baseContext = await resolveContext(selectedContext, workId);
       const preview = await previewEmployeeConversationTurn({
         ctx, threadId: body.data.threadId, instruction: body.data.instruction, instructionId: id,
         workId, activeContext: baseContext && { ...baseContext },
@@ -330,7 +452,7 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
     let preclassifiedRoute: Awaited<ReturnType<typeof classify>> | undefined;
     let prepared;
     try {
-      const baseContext = preflight ? preflight.baseContext : await resolveContext(body.data.activeContext, received.workId);
+      const baseContext = preflight ? preflight.baseContext : await resolveContext(selectedContext, received.workId);
       let deterministicRead = false;
       if (preflight) {
         activeContext = preflight.activeContext;

@@ -200,6 +200,13 @@ export async function stageCanvasCut(raw: unknown, selection: CanvasSelection, v
     }
     unique(ic.votes.map(vote => vote.id))
     check(ic.votes.every(vote => vote.icCaseId === ic.case.id && vote.tenantId === tenant))
+    unique(ic.dissents.map(dissent => dissent.id))
+    const votes = new Map(ic.votes.map(vote => [vote.id, vote]))
+    for (const dissent of ic.dissents) {
+      const vote = typeof dissent.voteId === "string" && votes.get(dissent.voteId)
+      check(vote && dissent.tenantId === tenant && dissent.icCaseId === ic.case.id
+        && dissent.employeeId === vote.employeeId && dissent.recommendationId === vote.recommendationId)
+    }
     if (ic.controls.recordVote) {
       check(!past && !evidence.historical && ic.packetRevision && ic.packetRevision.id === ic.packetRevision.openedRevisionId
         && !ic.packetRevision.blockedReasons.length && ic.viewer.employeeId && ic.case.state === "VOTING"
@@ -227,6 +234,7 @@ export async function stageCanvasCut(raw: unknown, selection: CanvasSelection, v
  * visible links. A Work revision alone does not move the IC packet. */
 export function decisionVersion(cut: CanvasCut) {
   const { work, projection, underwriting, ic } = cut.manifest.versions
+  const exploration = cut.work?.canvasChoices?.exploration
   return JSON.stringify([
     cut.manifest.selection, cut.manifest.unavailable,
     work && [work.id, work.eventSequence, work.planRevision, work.committeeCaseId, work.reviewDocuments],
@@ -235,8 +243,9 @@ export function decisionVersion(cut: CanvasCut) {
     ic && [ic.caseId, ic.caseVersion, ic.caseRecordVersion, ic.caseRecordHash, ic.voteSetVersion, ic.votingBasisVersion,
       ic.configId, ic.packetRevisionId, ic.memoId, ic.recommendationId, ic.pinnedRun, ic.decisionId, ic.evidence?.revision],
     cut.ic?.viewer.employeeId, cut.ic?.controls.recordVote, Boolean(cut.ic?.reviewedWork),
-    cut.work?.canvasChoices?.decisionDigest, cut.work?.canvasChoices?.exploration.result.proposal,
-    cut.work?.canvasChoices?.remaining, cut.work?.canvasChoices?.latestExclusive,
+    cut.work?.canvasChoices?.decisionDigest,
+    exploration && { ...exploration, result: { ...exploration.result, asOf: undefined } },
+    cut.work?.canvasChoices?.remaining, cut.work?.canvasChoices?.latestExclusive, cut.work?.canvasChoices?.deadlineAt,
   ])
 }
 
@@ -247,6 +256,8 @@ export function decisionGap(cut: CanvasCut): string | null {
   const { versions, selection } = manifest
   if (selection.workId && !work?.read?.complete) return "The selected Work is unavailable or incomplete."
   if (!ic || !underwriting || !versions.projection) return "The committee and underwriting reads are incomplete."
+  if (work && ic.controls?.recordVote && !ic.reviewedWork)
+    return "The committee has not verified the selected Work revision. Voting is paused."
   if (work && !versions.projection.visibleWorkIds.includes(work.work.id) && versions.work?.committeeCaseId !== ic.case.id)
     return "The selected Work is not linked to this decision."
   if (work && !versions.work?.committeeCaseId && ic.underwriting?.run.workId !== work.work.id) {

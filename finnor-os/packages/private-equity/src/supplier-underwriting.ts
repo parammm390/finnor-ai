@@ -169,11 +169,18 @@ const proposal = z.object({
  * costs. More complex proposals require separate underwriting. */
 export function verifyCommercialProposal(original: SupplierBasis, raw: unknown, now: number,
   pins: { assumptionsDigest: string; boundKey: string; ownerOfferId: string;
-    questionId?: string; questionDigest?: string; chargedFingerprint?: string; askedAt?: number }) {
+    questionId?: string; questionDigest?: string; chargedFingerprint?: string; askedAt?: number },
+  review?: {runId: string; memoAt: number; collectionRight: string}) {
   const fail = (reason:string) => ({status:"UNRESOLVED" as const,reason,executionAuthorityGranted:false as const});
   const parsed = proposal.safeParse(raw), basis = supplierBasis.safeParse(original);
   if (!basis.success || !parsed.success) return fail("NO_SUPPORTED_PROPOSAL");
   const b = basis.data, p = parsed.data, a = p.assumptions, t = a.terms;
+  // The reviewed profile reserves through the original deadline. Do not
+  // extend a shorter quote or alias one receivable under another hold key.
+  if (review && (!pins.questionId || a.scope.decisionId !== review.runId ||
+      !(p.asOf <= review.memoAt && review.memoAt <= now) || Date.parse(t.commitBy) !== b.originalDeadline ||
+      review.collectionRight !== epistemicHash([b.tenantId,b.entityId,t.unit,t.collection.id])))
+    return fail("REVIEWED_COMMERCIAL_BINDING");
   if (sha256(a) !== pins.assumptionsDigest || a.source !== b.evidence || a.scope.workId !== b.workId ||
       a.scope.principalId !== b.principalId || a.scope.tenantId !== b.tenantId || p.deadline !== a.budget.deadline ||
       Date.parse(p.deadline) !== b.originalDeadline || p.asOf > now || p.asOf < b.dates[0] ||

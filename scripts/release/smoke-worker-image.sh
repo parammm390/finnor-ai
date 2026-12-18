@@ -19,12 +19,14 @@ mkdir -p "$evidence"
 image="finnor-worker:${FINNOR_COMMIT_SHA}"
 container_id=""
 secrets_directory="$(mktemp -d "$RUNNER_TEMP/finnor-runtime-secrets.XXXXXXXX")"
-cleanup() {
-  status=$?
+cleanup_class() {
   if [[ -n "$container_id" ]]; then
     docker logs "$container_id" > "$evidence/container-failure.log" 2>&1 || true
     docker rm -f "$container_id" >/dev/null 2>&1 || true
   fi
+}
+cleanup() {
+  status=$?
   rm -rf -- "$secrets_directory"
   # Owner stores intentionally use private/read-only modes. Give the disposable
   # evidence back to its host owner without weakening those production modes.
@@ -84,7 +86,7 @@ const r4Passed = !r4Required || fs.existsSync(path.join(directory, "linux-r4-run
 const s6Path = path.join(directory, "linux-s6-runtime", "executor", "results.json");
 const s6 = fs.existsSync(s6Path) ? JSON.parse(fs.readFileSync(s6Path, "utf8")) : null;
 const s6Passed = s6?.results?.length === 5 && s6.results.every(r => r.status === "PASS");
-fs.writeFileSync(path.join(directory, "receipt.json"), JSON.stringify({
+const receipt = {
   schema: "finnor.worker-image-smoke.v1",
   status: process.env.FINNOR_SMOKE_EXIT === "0" && successfulClasses.length === 4 && fs.existsSync(path.join(directory, "linux-r1-runtime", "results.json")) && s6Passed && r3Passed && r4Passed ? "PASS" : "FAIL",
   commitSha: process.env.FINNOR_COMMIT_SHA,
@@ -97,7 +99,9 @@ fs.writeFileSync(path.join(directory, "receipt.json"), JSON.stringify({
   steps: ["Build locked Linux image from canonical layout", "Start each of four compute classes against disposable PostgreSQL", "Verify exact release and class health", "SIGTERM each container and require exit zero", "Run actual compiled API / authenticated R1 / independent checker / S4 / S5 with migration and protocol compatibility from that image", ...(r3Required ? ["Run installed R3 runtime identity/checker and finite authenticated R3 owner queue/restart cases from the exact image"] : []), ...(r4Required ? ["Run the separate installed R4 scientific runtime and authenticated migration / worker / checker / S4 / S5 owner flow with exact image identity"] : [])],
   rerun: "bash scripts/release/smoke-worker-image.sh",
   providerDeploymentProof: false,
-}, null, 2) + "\n");
+};
+fs.writeFileSync(path.join(directory, "receipt.json"), JSON.stringify(receipt, null, 2) + "\n");
+if (receipt.status !== "PASS") process.exitCode = 1;
 NODE
 
   exit "$status"
@@ -153,6 +157,48 @@ printf '%s' 'postgres://finnor:finnor@127.0.0.1:5432/finnor' > "$secrets_directo
 chmod 0755 "$secrets_directory"
 chmod 0444 "$secrets_directory/postgres"
 
+# Fail at the exact installed isolation boundary before starting costly owner
+# campaigns. This uses the final image's default outer security profile/caps.
+mkdir -p "$evidence/linux-s6-runtime"
+chmod 2770 "$evidence/linux-s6-runtime"
+if docker run --rm --network none --user 1000:1000 --group-add "$(id -g)" \
+  --env HOME=/tmp --env NODE_ENV=test --env CI=1 \
+  --env FINNOR_S6_EXECUTOR_EVIDENCE_DIR=/s6-evidence/executor \
+  --mount "type=bind,source=$evidence/linux-s6-runtime,target=/s6-evidence" \
+  "$image" node --import=tsx scripts/s6/run-executor-e2e.mts \
+  > "$evidence/linux-s6-runtime/runner.log" 2>&1; then
+  :
+else
+  executor_status=$?
+  cat "$evidence/linux-s6-runtime/runner.log"
+  exit "$executor_status"
+fi
+
+# Exercise the actual P1 isolation/physical-supervisor boundary before expensive
+# owner campaigns. No privileged mode, extra capabilities or security overrides.
+# A platform refusal fails closed and retains the precise physical receipts.
+if [[ -f finnor-os/scripts/r5/run-programme-isolation-e2e.mts ]]; then
+  mkdir -p "$evidence/linux-programme-runtime"
+  chmod 2770 "$evidence/linux-programme-runtime"
+  if docker run --rm --network none --user 1000:1000 --group-add "$(id -g)" \
+    --env HOME=/tmp --env NODE_ENV=test --env CI=1 --env LOG_LEVEL=silent \
+    --mount "type=bind,source=$evidence/linux-programme-runtime,target=/programme-evidence" \
+    "$image" node --import=tsx scripts/r5/run-programme-isolation-e2e.mts /programme-evidence/physical \
+    > "$evidence/linux-programme-runtime/runner.log" 2>&1; then
+    :
+  else
+    programme_status=$?
+    cat "$evidence/linux-programme-runtime/runner.log"
+    exit "$programme_status"
+  fi
+fi
+
+source_tree="$(git rev-parse 'HEAD^{tree}')"
+
+# Only this lane owns the host port and disposable host database. Keep the
+# class health and shutdown checks serial and clean up in the owning shell.
+run_primary_owner() (
+trap cleanup_class EXIT
 for workload_class in REALTIME INTERACTIVE BACKGROUND HEAVY; do
   model_environment=()
   if [[ "$workload_class" != REALTIME ]]; then
@@ -222,29 +268,11 @@ NODE
   container_id=""
 done
 
-# Fail at the exact installed isolation boundary before starting costly owner
-# campaigns. This uses the final image's default outer security profile/caps.
-mkdir -p "$evidence/linux-s6-runtime"
-chmod 2770 "$evidence/linux-s6-runtime"
-if docker run --rm --network none --user 1000:1000 --group-add "$(id -g)" \
-  --env HOME=/tmp --env NODE_ENV=test --env CI=1 \
-  --env FINNOR_S6_EXECUTOR_EVIDENCE_DIR=/s6-evidence/executor \
-  --mount "type=bind,source=$evidence/linux-s6-runtime,target=/s6-evidence" \
-  "$image" node --import=tsx scripts/s6/run-executor-e2e.mts \
-  > "$evidence/linux-s6-runtime/runner.log" 2>&1; then
-  :
-else
-  executor_status=$?
-  cat "$evidence/linux-s6-runtime/runner.log"
-  exit "$executor_status"
-fi
-
 # The same final image, including its Python environment and compiled API, must
 # execute the owning flow. This is isolated ordinary development, with no network
 # access to external providers or production DB and no protected admission flag.
 mkdir -p "$evidence/linux-r1-runtime"
 chmod 2770 "$evidence/linux-r1-runtime"
-source_tree="$(git rev-parse 'HEAD^{tree}')"
 if docker run --rm --network none --user 1000:1000 --group-add "$(id -g)" \
   --env HOME=/tmp --env NODE_ENV=test --env CI=1 --env LOG_LEVEL=silent \
   --env AUTH_DEV_BYPASS=0 --env FINNOR_P4_PROFILE=ordinary_disposable \
@@ -274,26 +302,7 @@ if (receipt.status !== "PASS_LOCAL" || receipt.results.length !== required.lengt
   process.exit(1);
 }
 NODE
-
-
-# Exercise the actual P1 isolation/physical-supervisor boundary before expensive
-# owner campaigns. No privileged mode, extra capabilities or security overrides.
-# A platform refusal fails closed and retains the precise physical receipts.
-if [[ -f finnor-os/scripts/r5/run-programme-isolation-e2e.mts ]]; then
-  mkdir -p "$evidence/linux-programme-runtime"
-  chmod 2770 "$evidence/linux-programme-runtime"
-  if docker run --rm --network none --user 1000:1000 --group-add "$(id -g)" \
-    --env HOME=/tmp --env NODE_ENV=test --env CI=1 --env LOG_LEVEL=silent \
-    --mount "type=bind,source=$evidence/linux-programme-runtime,target=/programme-evidence" \
-    "$image" node --import=tsx scripts/r5/run-programme-isolation-e2e.mts /programme-evidence/physical \
-    > "$evidence/linux-programme-runtime/runner.log" 2>&1; then
-    :
-  else
-    programme_status=$?
-    cat "$evidence/linux-programme-runtime/runner.log"
-    exit "$programme_status"
-  fi
-fi
+)
 
 # R3 must execute its installed runtime and finite authenticated owner/queue
 # cases from the exact final image. The selected cases are preregistered in the
@@ -427,6 +436,15 @@ available_kib="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo 2>/dev/null || 
 processors="$(nproc 2>/dev/null || true)"
 owner_failures=0
 r4_pid=""
+# Start an additional lane only with another 4 GiB of available memory.
+# Always wait for all started jobs before returning the evidence mounts.
+run_primary_owner &
+primary_pid=$!
+if ! [[ "$available_kib" =~ ^[0-9]+$ && "$processors" =~ ^[0-9]+$ ]] \
+  || (( available_kib < 12 * 1024 * 1024 || processors < 4 )); then
+  wait "$primary_pid" || owner_failures=1
+  primary_pid=""
+fi
 run_r3_owner &
 r3_pid=$!
 if [[ "$available_kib" =~ ^[0-9]+$ && "$processors" =~ ^[0-9]+$ ]] \
@@ -440,4 +458,7 @@ if [[ -z "$r4_pid" ]]; then
   r4_pid=$!
 fi
 if wait "$r4_pid"; then :; else owner_failures=1; fi
+if [[ -n "$primary_pid" ]]; then
+  wait "$primary_pid" || owner_failures=1
+fi
 exit "$owner_failures"

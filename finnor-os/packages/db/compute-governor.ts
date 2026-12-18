@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { captureActualInitialP3Grant, captureActualP3Origin, finishActualP3Origin } from "../governed-execution/src/specialist-origin-context";
 import { getPool } from "./index";
-import { connectWithExecutionDeadline, releaseOwnedComputeLeases, withDatabaseExecutionDeadline } from "./execution-deadline";
+import { DatabaseExecutionDeadlineError, connectWithExecutionDeadline, releaseOwnedComputeLeases, withDatabaseExecutionDeadline } from "./execution-deadline";
 import { parseWorkloadClass, type WorkloadClass } from "./compute-contract";
 
 export class ComputeCapacityUnavailableError extends Error {
@@ -48,10 +48,11 @@ export async function acquireComputeResourceLeases(input: {
     const policies = await client.query<{
       resource_key: string; capacity: number; per_tenant_capacity: number;
       interactive_reserve: number; lease_seconds: number; next_fence: string;
-    }>(`
+    }>({ name: "compute-policies-v1", text: `
       SELECT resource_key,capacity,per_tenant_capacity,interactive_reserve,lease_seconds,next_fence
         FROM compute_resource_policies WHERE resource_key=ANY($1::text[]) AND enabled
-       ORDER BY resource_key FOR UPDATE`, [keys]);
+       ORDER BY resource_key FOR UPDATE`,
+      values: [keys] });
     const configured = new Set(policies.rows.map((row) => row.resource_key));
     const missingRequired = [...new Set(input.requiredResourceKeys ?? [])].filter((key) => !configured.has(key));
     if (missingRequired.length) {
@@ -60,20 +61,8 @@ export async function acquireComputeResourceLeases(input: {
     // Use a *new* READ COMMITTED snapshot after acquiring every policy lock.
     // A single statement which waits on FOR UPDATE can miss the winning
     // transaction's just-committed leases. Count units, not holder rows.
-    const usage = await client.query<{ resource_key: string; total: string; tenant: string }>(`
-      SELECT resource_key, sum(units)::text AS total,
-             coalesce(sum(units) FILTER (WHERE tenant_key=$2),0)::text AS tenant
-        FROM compute_resource_leases
-       WHERE resource_key=ANY($1::text[]) AND released_at IS NULL AND expires_at>statement_timestamp()
-       GROUP BY resource_key`, [keys, tenantKey]);
-    const occupied = new Map(usage.rows.map(row => [row.resource_key, row]));
     const background = input.workloadClass === "BACKGROUND" || input.workloadClass === "HEAVY";
     for (const policy of policies.rows) {
-      const active = occupied.get(policy.resource_key);
-      const classLimit = policy.capacity - (background ? policy.interactive_reserve : 0);
-      if (Number(active?.total ?? 0) >= classLimit || Number(active?.tenant ?? 0) >= policy.per_tenant_capacity) {
-        throw new ComputeCapacityUnavailableError(policy.resource_key);
-      }
       if (!Number.isSafeInteger(Number(policy.next_fence))) throw new Error("Compute fence exceeds safe integer range");
     }
 
@@ -82,12 +71,23 @@ export async function acquireComputeResourceLeases(input: {
     const leases = policies.rows.map(policy => ({ resourceKey: policy.resource_key, token: randomUUID(),
       fence: Number(policy.next_fence), ownerId: input.ownerId, leaseSeconds: policy.lease_seconds }));
     const grants = await client.query<{
-      initialAcquiredUtcMicros: string; initialExpiresUtcMicros: string;
-    }>(`
-      WITH advanced AS (
+      initialAcquiredUtcMicros: string; initialExpiresUtcMicros: string; blocked: string | null;
+    }>({ name: "compute-grant-v2", text: `
+      WITH requested AS MATERIALIZED (
+        SELECT * FROM unnest($1::text[],$5::uuid[],$6::int[],$7::int[]) AS p(key,token,class_cap,tenant_cap)
+      ), occupied AS (
+        SELECT resource_key, sum(units) AS total, sum(units) FILTER (WHERE tenant_key=$2) AS tenant
+          FROM compute_resource_leases
+         WHERE resource_key=ANY($1::text[]) AND released_at IS NULL AND expires_at>statement_timestamp()
+         GROUP BY resource_key
+      ), denied AS MATERIALIZED (
+        SELECT r.key FROM requested r LEFT JOIN occupied o ON o.resource_key=r.key
+        WHERE coalesce(o.total,0)>=r.class_cap OR coalesce(o.tenant,0)>=r.tenant_cap
+        ORDER BY r.key LIMIT 1
+      ), advanced AS (
         UPDATE compute_resource_policies p SET next_fence=next_fence+1
-          FROM unnest($1::text[], $5::uuid[]) AS request(key, token)
-         WHERE p.resource_key=request.key
+          FROM requested request
+         WHERE p.resource_key=request.key AND NOT EXISTS (SELECT FROM denied)
          RETURNING p.resource_key,p.next_fence-1 AS fence,p.lease_seconds,request.token
       ), granted AS (
         INSERT INTO compute_resource_leases(
@@ -98,10 +98,17 @@ export async function acquireComputeResourceLeases(input: {
           FROM advanced
         RETURNING resource_key,acquired_at,expires_at
       )
-      SELECT (extract(epoch FROM g.acquired_at)*1000000)::bigint::text AS "initialAcquiredUtcMicros",
+      SELECT g.blocked, (extract(epoch FROM g.acquired_at)*1000000)::bigint::text AS "initialAcquiredUtcMicros",
              (extract(epoch FROM g.expires_at)*1000000)::bigint::text AS "initialExpiresUtcMicros"
-        FROM granted g ORDER BY g.resource_key`,
-    [leases.map(lease => lease.resourceKey), tenantKey, input.workloadClass, input.ownerId, leases.map(lease => lease.token)]);
+        FROM (
+          SELECT resource_key,NULL::text AS blocked,acquired_at,expires_at FROM granted
+          UNION ALL SELECT key,key,NULL,NULL FROM denied
+        ) g ORDER BY g.resource_key`,
+      values: [leases.map(lease => lease.resourceKey), tenantKey, input.workloadClass, input.ownerId, leases.map(lease => lease.token),
+        policies.rows.map(p => p.capacity - (background ? p.interactive_reserve : 0)),
+        policies.rows.map(p => p.per_tenant_capacity)] });
+    const blocked = grants.rows[0]?.blocked;
+    if (blocked != null) throw new ComputeCapacityUnavailableError(blocked);
     if (grants.rowCount !== policies.rows.length) throw new Error("Incomplete compute resource grant");
     for (const [index, originalLease] of leases.entries()) {
       const initial = grants.rows[index]!;
@@ -169,10 +176,58 @@ export async function renewComputeResourceLeases(leases: readonly ComputeResourc
   } finally { client.release(); }
 }
 
+type PermitPool = ReturnType<typeof getPool>;
+type Drain = { active: boolean; pending: Set<string> };
+const drains = new WeakMap<PermitPool, Drain>();
+
+// A cleanup timeout can mean that the UPDATE committed or that it was
+// rolled back. Only repeat the exact fenced release, never the invocation.
+// Keep at most one extra checkout per pool. Expiry remains authoritative
+// after a crash, a persistent outage or an exhausted cleanup allowance.
+function deferRelease(pool: PermitPool, owned: string, reason: string): void {
+  const drain: Drain = drains.get(pool) ?? { active: false, pending: new Set<string>() };
+  if (pool.ending || drain.pending.size >= 64 || drain.pending.has(owned)) return;
+  drains.set(pool, drain);
+  drain.pending.add(owned);
+  const until = performance.now() + 6_000;
+  const delays = [50, 200, 800];
+  let attempts = 0;
+  async function retry(): Promise<void> {
+    if (pool.ending || performance.now() >= until) {
+      drain.pending.delete(owned);
+      return;
+    }
+    if (drain.active) {
+      setTimeout(retry, 100).unref();
+      return;
+    }
+    drain.active = true;
+    try {
+      await releaseOwnedComputeLeases(pool, owned, reason);
+    } catch (error) {
+      if (error instanceof DatabaseExecutionDeadlineError && ++attempts < delays.length) {
+        setTimeout(retry, delays[attempts]).unref();
+        return;
+      }
+    } finally {
+      drain.active = false;
+    }
+    drain.pending.delete(owned);
+  }
+  setTimeout(retry, delays[0]).unref();
+}
+
 export async function releaseComputeResourceLeases(leases: ComputeResourceLease[], reason: string): Promise<void> {
   if (leases.length === 0) return;
-  await releaseOwnedComputeLeases(getPool(),
-    JSON.stringify(leases.map((lease) => ({ resource_key: lease.resourceKey, token: lease.token, fence: lease.fence, owner_id: lease.ownerId }))), reason);
+  const pool = getPool();
+  const owned = JSON.stringify(leases.map(lease => ({ resource_key: lease.resourceKey,
+    token: lease.token, fence: lease.fence, owner_id: lease.ownerId })));
+  try {
+    await releaseOwnedComputeLeases(pool, owned, reason);
+  } catch (error) {
+    if (error instanceof DatabaseExecutionDeadlineError) deferRelease(pool, owned, reason);
+    throw error;
+  }
 }
 
 async function executeWithRenewedLeases<T>(

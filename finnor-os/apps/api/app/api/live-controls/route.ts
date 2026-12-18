@@ -16,6 +16,7 @@ export const dynamic = 'force-dynamic';
 const beginSchema = LIVE_CONTROL_OPERATION_SCHEMAS.open.omit({ workId: true }).extend({ idempotencyKey: z.string().uuid(), focus: ControlObjectSchema }).strict();
 const envelope = z.object({ operation: z.enum([...LIVE_CONTROL_OPERATIONS, 'begin', 'end-delivery']), input: z.unknown() }).strict();
 const headers = { 'Cache-Control': 'private, no-store', Vary: 'Authorization' };
+const selfClose = z.object({ operation: z.literal('end-delivery'), input: z.object({}).strict() }).strict();
 async function body(req: Request) {
   const reader = req.body?.getReader();
   if (!reader) throw new LiveControlError('CONTROL_BODY_REQUIRED', 'A typed control input is required', 400);
@@ -38,9 +39,14 @@ async function body(req: Request) {
 }
 export async function POST(req: Request): Promise<Response> {
   try {
-    const auth = await requireContext(req);
+    const auth = await requireContext(req, "recipient");
     if (!auth.deliverySession) throw new AuthError('A verified provider delivery session is required', 401);
-    const raw = await body(req); decodeControlBody(raw);
+    const raw = await body(req);
+    if (auth.role === 'participant') {
+      if (new URL(req.url).search || !selfClose.safeParse(raw).success) throw new AuthError('Not found', 404);
+      return Response.json(await endDeliverySession(auth), { headers });
+    }
+    decodeControlBody(raw);
     const { operation, input } = envelope.parse(raw);
     if (operation === 'end-delivery') return Response.json(await endDeliverySession(auth), { headers });
     const ctx = { auth, provenance: { sourceSystem: 'api:live-institutional-control', createdBy: auth.employeeId ?? auth.userId } };

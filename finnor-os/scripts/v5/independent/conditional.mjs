@@ -148,6 +148,12 @@ export function verifyCondition(s, receipt, post, observed, pin) {
   assert(micros(attempt.requestMayHaveLeftAt) <= decided && decided <= micros(receipt.observedAt)
     && decided < micros(right.acceptBefore, true) && decided < micros(latestSafeDate)
     && decided < micros(s.originalDeadlineAt), "Wrong supplier decision window");
+  if (s.caseId === "withdrawn") {
+    assert(bound && !c.verifiedReceipt);
+    assert.deepEqual(state, {status: "closed_unaccepted", effectId: s.effectId,
+      effectHash: s.effectHash, keyPermanentlyClosed: true, reason: "withdrawn"});
+    return supplierProof;
+  }
   assert.equal(state.creditPostedOn, cut.decidedAt.slice(0, 10));
   assert(state.creditPostedOn >= a.rebateScope.servicePeriodEndExclusive);
   assert.equal(c.terminalNegative, null);

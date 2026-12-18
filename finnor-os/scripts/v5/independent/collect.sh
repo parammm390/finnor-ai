@@ -19,17 +19,17 @@ status=0
 run() {
   local name="$1" code=0
   shift
-  "$@" >"$out/$name" 2>"$out/$name.stderr" || code=$?
+  python3 scripts/v5/independent/meter.py "$out" "$name" "$@" || code=$?
   printf '%s %s\n' "$name" "$code" >>"$out/attempts"
   if ((code)); then status=1; fi
 }
 modes=(ordinary adverse adverse-100 successor successor-100)
 if [[ "$profile" == integrated ]]; then
-  modes+=(pre-dispatch-kill post-acceptance-kill late-ack held-contradiction unknown-destination revoked-at-write new-workbook)
+  modes+=(pre-dispatch-kill post-acceptance-kill late-ack held-contradiction unknown-destination revoked-at-write new-workbook conditional withdrawn post-acceptance-kill-100)
 fi
 for mode in "${modes[@]}"; do
   mount=()
-  if [[ "$mode" == ordinary ]]; then mount=(--mounted); fi
+  if [[ "$mode" == ordinary || "$mode" == conditional ]]; then mount=(--mounted); fi
   if [[ "$mode" == successor ]]; then
     if [[ "$profile" == integrated ]]; then mount=(--mounted-remote); else mount=(--mounted); fi
   fi
@@ -41,6 +41,7 @@ run history.json node --import=tsx scripts/v5/independent/check-histories.mts
 run upgrade.log env FINNOR_S8_EVIDENCE_DIR="$out/upgrade" FINNOR_S8_ORIGINAL_OS_ROOT="$control" node --import=tsx scripts/s8/run-upgrade-frontier.mts
 if [[ "$profile" == integrated ]]; then
   run authority.log node --import=tsx scripts/v5/run-authority-transitions.mts "$out/authority" 100
+  run watch.json node --import=tsx scripts/v5/independent/capture-watch.mjs
   export FINNOR_REQUIRE_FIELD=1
 fi
 run regressions.log env FINNOR_READBACK_BOOK="$out" node --test scripts/v5/independent/*.test.mjs

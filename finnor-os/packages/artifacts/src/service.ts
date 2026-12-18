@@ -256,7 +256,7 @@ export async function ingestArtifact(ctx: ArtifactActor, input: {
     }
     await publicationFence?.(db);
     return { documentId, version, ir, calculationStatus: input.calculationStatus ?? inferredCalculationStatus(ir) };
-  });
+  }, ctx.employeeId ?? ctx.userId);
   const completedContext = { ...metricContext, documentId: result.documentId, versionId: result.version.id, format: ir.kind };
   recordArtifactMetric(completedContext, "artifact_versions_created", 1, "count");
   recordArtifactMetric(completedContext, "artifact_materializations_total", 1, "count");
@@ -296,6 +296,41 @@ export async function getArtifactBytes(ctx: ArtifactActor, documentId: string, v
   return readArtifact(ctx, documentId, versionId);
 }
 
+// IR and draft admission require the immutable source identity, not its
+// bytea wire representation or a list of unrelated versions and heads.
+// Verify the complete native content, length and media even on a snapshot hit.
+// Keep the same missing-content errors and cold fallback for older versions.
+async function verifiedSource(db: Db, tenant: string, document: string, version: string, withSnapshot: boolean) {
+  const result = await db.execute<{
+    version_id: string | null; present: boolean; available: boolean; verified: boolean;
+    ir: SemanticIR | null; calculation_status: CalculationStatus; semantic_hash: string;
+  }>(sql`
+    SELECT v.id AS version_id, c.version_id IS NOT NULL AS present,
+      c.storage_backend='postgres' AND c.bytes IS NOT NULL AS available,
+      c.size_bytes=v.size_bytes AND v.size_bytes=octet_length(c.bytes) AND c.media_type=v.media_type
+        AND c.sha256=v.byte_sha256 AND encode(sha256(c.bytes),'hex')=v.byte_sha256 AS verified,
+      snapshot.ir, snapshot.calculation_status, snapshot.semantic_hash
+    FROM finnor_os.documents d
+    LEFT JOIN finnor_os.document_versions v ON v.tenant_id=d.tenant_id
+      AND v.document_id=d.id AND v.id=${version}::uuid
+    LEFT JOIN finnor_os.document_version_contents c ON c.tenant_id=v.tenant_id AND c.version_id=v.id
+    LEFT JOIN LATERAL (
+      SELECT s.ir, s.calculation_status, s.semantic_hash FROM finnor_os.artifact_ir_snapshots s
+      WHERE ${withSnapshot}::boolean AND s.tenant_id=v.tenant_id AND s.version_id=v.id AND s.parse_status='parsed'
+      ORDER BY s.created_at DESC LIMIT 1
+    ) snapshot ON true
+    WHERE d.tenant_id=${tenant}::uuid AND d.id=${document}::uuid`);
+  const row = result.rows[0];
+  ensure(row, "DOCUMENT_NOT_FOUND");
+  ensure(row.version_id, "DOCUMENT_VERSION_NOT_FOUND");
+  if (!row.present) throw new Error("DOCUMENT_VERSION_CONTENT_MISSING");
+  if (!row.available) throw new Error("DOCUMENT_VERSION_CONTENT_BACKEND_UNAVAILABLE");
+  ensure(row.verified, "DOCUMENT_VERSION_CONTENT_MISMATCH");
+  if (!row.ir) return null;
+  ensure(row.ir.semanticHash === row.semantic_hash, "IR_SNAPSHOT_IDENTITY_CONFLICT");
+  return { ir: row.ir, calculationStatus: row.calculation_status };
+}
+
 export async function queryArtifactIR(ctx: ArtifactActor, documentId: string, versionId: string, input: {
   ids?: string[];
   kinds?: string[];
@@ -308,7 +343,15 @@ export async function queryArtifactIR(ctx: ArtifactActor, documentId: string, ve
   offset?: number;
   limit?: number;
 } = {}) {
-  const artifact = await getArtifact(ctx, documentId, versionId);
+  const artifact = await withTenant(ctx.tenantId, async db => {
+    const snapshot = await verifiedSource(db, ctx.tenantId, documentId, versionId, true);
+    if (snapshot) return snapshot;
+    const loaded = await loadDocumentVersion(db, ctx.tenantId, documentId, versionId);
+    ensure(loaded, "DOCUMENT_VERSION_NOT_FOUND");
+    checkVersionBytes(loaded.version, loaded.bytes);
+    const ir = await interpret(loaded.bytes);
+    return { ir, calculationStatus: inferredCalculationStatus(ir) };
+  });
   const ids = input.ids?.slice(0, 200);
   const kinds = input.kinds?.slice(0, 20);
   const search = input.search?.trim().toLowerCase().slice(0, 200);
@@ -365,14 +408,17 @@ export async function queryArtifactIR(ctx: ArtifactActor, documentId: string, ve
   };
 }
 
-export async function createDraft(ctx: ArtifactActor, documentId: string, baseVersionId: string): Promise<{ draftKey: string; versionId: string }> {
+type DraftFence = (db: Db) => Promise<void>;
+
+export async function createDraft(ctx: ArtifactActor, documentId: string, baseVersionId: string, fence?: DraftFence): Promise<{ draftKey: string; versionId: string }> {
   return withTenant(ctx.tenantId, async (db) => {
-    ensure(await loadDocumentVersion(db, ctx.tenantId, documentId, baseVersionId), "DOCUMENT_VERSION_NOT_FOUND");
+    await verifiedSource(db, ctx.tenantId, documentId, baseVersionId, false);
     const draftKey = `${ctx.userId}:${randomUUID()}`;
     await db.execute(sql`
       INSERT INTO finnor_os.document_version_heads(tenant_id,document_id,kind,head_key,version_id)
       VALUES(${ctx.tenantId}::uuid,${documentId}::uuid,'draft',${draftKey},${baseVersionId}::uuid)
     `);
+    await fence?.(db);
     return { draftKey, versionId: baseVersionId };
   });
 }
@@ -416,22 +462,55 @@ async function recordAnchorRemaps(db: Db, ctx: ArtifactActor, baseVersionId: str
   }
 }
 
+// Save contenders on one worker wait only for the same employee's exact
+// draft and base. Do not share a result, parser, bytes, grant or connection.
+// The database remains the arbiter across workers and linked transactions.
+const draftWrites = new Map<string, Promise<void>>();
+
 async function applyArtifactPatchInternal(ctx: ArtifactActor, documentId: string, patch: ArtifactPatch,
-  group?: { db: Db; deadline: number }) {
-  const within = <T>(fn: (db: Db) => Promise<T>) => group ? fn(group.db) : withTenant(ctx.tenantId, fn);
+  group?: { db: Db; deadline: number }, fence?: DraftFence) {
+  const deadline = group?.deadline ?? Date.now() + ARTIFACT_LIMITS.parseMs;
   ensure(patch && typeof patch === "object" && typeof patch.baseVersionId === "string" && typeof patch.draftKey === "string" && Array.isArray(patch.operations), "INVALID_ARTIFACT_PATCH");
   ensure(patch.operations.length > 0 && patch.operations.length <= 1_000 && Buffer.byteLength(canonical(patch)) <= 1_048_576, "PATCH_LIMIT");
   ensure(patch.draftKey.startsWith(`${ctx.userId}:`), "DRAFT_ACTOR_MISMATCH");
   patch = structuredClone(patch);
   ctx = { ...ctx };
+  if (group) return writeDraft(ctx, documentId, patch, deadline, group.db);
+  const key = semanticHash([ctx.tenantId, ctx.userId, ctx.employeeId ?? ctx.userId, documentId, patch.draftKey, patch.baseVersionId]);
+  const previous = draftWrites.get(key);
+  let release!: () => void;
+  const finished = new Promise<void>(done => { release = done; });
+  // A timed-out waiter must not let another contender overtake the active writer.
+  const pending = previous ? previous.then(() => finished) : finished;
+  draftWrites.set(key, pending);
+  void pending.then(() => {
+    if (draftWrites.get(key) === pending) draftWrites.delete(key);
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    if (previous) await Promise.race([previous, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new ArtifactError("ARTIFACT_PARSE_TIMEOUT")), deadline - Date.now());
+    })]);
+    ensure(Date.now() < deadline, "ARTIFACT_PARSE_TIMEOUT");
+    return await writeDraft(ctx, documentId, patch, deadline, undefined, fence);
+  } finally {
+    if (timer) clearTimeout(timer);
+    release();
+  }
+}
+
+async function writeDraft(ctx: ArtifactActor, documentId: string, patch: ArtifactPatch, deadline: number, group?: Db, fence?: DraftFence) {
+  const within = <T>(fn: (db: Db) => Promise<T>) => group ? fn(group) : withTenant(ctx.tenantId, fn);
   const patchHash = semanticHash(patch);
-  const deadline = group?.deadline ?? Date.now() + ARTIFACT_LIMITS.parseMs;
   const prepared = await within(async (db) => {
     const replay = await db.execute(sql`
       SELECT result_version_id,semantic_diff,status,error FROM finnor_os.artifact_operations
       WHERE tenant_id=${ctx.tenantId}::uuid AND document_id=${documentId}::uuid AND base_version_id=${patch.baseVersionId}::uuid AND patch_hash=${patchHash}
     `);
-    if (replay.rows[0]) return { replay: replay.rows[0] } as const;
+    if (replay.rows[0]) {
+      await fence?.(db);
+      return { replay: replay.rows[0] } as const;
+    }
     const head = await db.execute(sql`
       SELECT version_id FROM finnor_os.document_version_heads
       WHERE tenant_id=${ctx.tenantId}::uuid AND document_id=${documentId}::uuid AND kind='draft' AND head_key=${patch.draftKey}
@@ -496,15 +575,16 @@ async function applyArtifactPatchInternal(ctx: ArtifactActor, documentId: string
       eventType: "artifact_draft_created",
       payload: { documentVersionId: result.id, baseVersionId: patch.baseVersionId, patchHash, semanticDiff: diff },
     });
+    await fence?.(db);
     ensure(Date.now() < deadline, "ARTIFACT_PARSE_TIMEOUT");
     return { version: result, diff, semanticHash: after.semanticHash, replayed: false as const };
   });
 }
 
-export async function applyArtifactPatch(ctx: ArtifactActor, documentId: string, patch: ArtifactPatch) {
+export async function applyArtifactPatch(ctx: ArtifactActor, documentId: string, patch: ArtifactPatch, fence?: DraftFence) {
   recordArtifactMetric({ tenantId: ctx.tenantId, traceId: ctx.correlationId, documentId }, "artifact_operations", 1, "count");
   try {
-    return await applyArtifactPatchInternal(ctx, documentId, patch);
+    return await applyArtifactPatchInternal(ctx, documentId, patch, undefined, fence);
   } catch (error) {
     recordArtifactMetric({ tenantId: ctx.tenantId, traceId: ctx.correlationId, documentId }, "artifact_operation_failures", 1, "count");
     if (error instanceof Error && error.message === "STALE_BRANCH_HEAD") throw new ArtifactError("STALE_BRANCH_HEAD");
@@ -784,6 +864,16 @@ export async function instantiateArtifactTemplate(ctx: ArtifactActor, input: { t
 
 export async function artifactContext(ctx: ArtifactActor, documentId: string, versionId: string) {
   await getArtifact(ctx, documentId, versionId);
+  return readArtifactContext(ctx, documentId, versionId);
+}
+
+export async function getArtifactWithContext(ctx: ArtifactActor, documentId: string, versionId?: string) {
+  const artifact = await getArtifact(ctx, documentId, versionId);
+  const context = await readArtifactContext(ctx, documentId, artifact.version.id);
+  return { artifact, context };
+}
+
+function readArtifactContext(ctx: ArtifactActor, documentId: string, versionId: string) {
   return withTenant(ctx.tenantId, async (db) => {
     // One transaction-scoped client is intentionally queried serially.
     const comments = await db.execute(sql`SELECT * FROM finnor_os.artifact_comments WHERE tenant_id=${ctx.tenantId}::uuid AND version_id=${versionId}::uuid ORDER BY created_at LIMIT 200`);

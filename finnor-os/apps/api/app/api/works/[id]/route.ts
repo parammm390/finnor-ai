@@ -1,10 +1,12 @@
 import { readWorkFinancialEvidence } from "@finnor/private-equity/src/document-financial-review";
+import { coverageForWork } from "@finnor/private-equity/src/capital-formation/commercial-records";
+import { artifactErrorResponse, boundedJson } from "../../../../lib/artifacts";
 import { FinancialSemanticsSchema } from "@finnor/shared-types";
 import { readStandingSettlement } from "../../../../../../packages/db/standing-settlement";
 import { reconcileWorkStatus, withTenant, workAggregate } from "@finnor/db";
 import { authorizeWorkAnswer, readWorkDocumentReview, readWorkOutcomePack } from "../../../../lib/work-presentation";
 import { PeDomainError } from "@finnor/private-equity/src/types";
-import { errorResponse, requireContext } from "../../../../lib/auth";
+import { AuthError, errorResponse, requireContext } from "../../../../lib/auth";
 import { readEmployeeDesk } from "../../../../lib/employee-desk";
 import { assertCurrentWorkResponse, readWorkResponseVersion, requestEmployee, requireVisibleWork } from "../../../../lib/work-access";
 
@@ -16,17 +18,26 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const privateHeaders = { "cache-control": "private, no-store" };
   try {
     const { id } = await params;
-    const ctx = await requireContext(req);
+    const ctx = await requireContext(req, deskView && searchParams.size === 1 ? "recipient" : undefined);
     if (searchParams.get("view") === "supplier-economic-history") {
       const gate = await readWorkResponseVersion(ctx, id, "supplier-economic-history");
       const effectId = searchParams.get("effectId"), receiptDigest = searchParams.get("receiptDigest");
-      const missing = () => Response.json({ error: "History unavailable" }, { status: 404, headers: privateHeaders });
-      if (searchParams.size !== 3 || !effectId || !receiptDigest) return missing();
+      const review = searchParams.get("review");
+      const missing = () => Response.json({ error: review === "exit" ? "Work not found" : "History unavailable" }, { status: 404, headers: privateHeaders });
+      if ((review !== null && review !== "exit") || searchParams.size !== (review ? 4 : 3) || !effectId || !receiptDigest) return missing();
       const { readSupplierEconomicHistoryForReceipt } = await import(
         "../../../../../../packages/private-equity/src/enterprise-supplier-credit-posting");
       const { LedgerFault } = await import("../../../../../../packages/governed-execution/src/protocol");
       try {
         const history = await readSupplierEconomicHistoryForReceipt({ auth: ctx }, { workId: id, effectId, receiptDigest });
+        if (review === "exit") {
+          const { readSupplierFinanceReview } = await import(
+            "../../../../../../packages/private-equity/src/enterprise-field-programme");
+          const financeReview = await readSupplierFinanceReview({ auth: ctx }, history);
+          await assertCurrentWorkResponse(ctx, gate, "supplier-economic-history");
+          req.signal.throwIfAborted();
+          return Response.json({ history, receiptDigest: history.receiptDigest, financeReview }, { headers: privateHeaders });
+        }
         await assertCurrentWorkResponse(ctx, gate, "supplier-economic-history");
         req.signal.throwIfAborted();
         return Response.json({ history, receiptDigest: history.receiptDigest }, { headers: privateHeaders });
@@ -39,8 +50,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       const gate = await readWorkResponseVersion(ctx, id, "commercial-review");
       const missing = () => Response.json({ error: "Review unavailable" }, { status: 404, headers: privateHeaders });
       if (searchParams.size !== 1) return missing();
-      const { readCommercialReview } = await import("../../../../../../packages/orchestration/src/commercial-review");
-      const review = await readCommercialReview(ctx, id, req.signal);
+      const { readSignedCommercialReview } = await import("../../../../../../packages/orchestration/src/commercial-financing-review");
+      const review = await readSignedCommercialReview(ctx, id, req.signal);
       if (!review) return missing();
       await assertCurrentWorkResponse(ctx, gate, "commercial-review");
       req.signal.throwIfAborted();
@@ -60,17 +71,39 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       if (!basis.success || Date.parse(basis.data.periodStart) > Date.parse(basis.data.periodEnd)) return invalid();
       const deadline = started + 20_000;
       const evidence = await readWorkFinancialEvidence({ auth: ctx }, id,
-        { metric, basis: basis.data, deadline }, undefined, req.signal);
+        { metric, basis: basis.data, deadline }, coverageForWork(ctx), req.signal);
       await assertCurrentWorkResponse(ctx, gate, "financial-evidence");
       req.signal.throwIfAborted();
       if (Date.now() >= evidence.expires) return Response.json({ error: "Review expired" }, { status: 408, headers: privateHeaders });
       return Response.json({ evidence }, { headers: privateHeaders });
     }
     if (deskView) {
+      // Extra financial detail uses the same owner-only boundary as the
+      // signed commercial review. The ordinary Desk still admits participants.
+      const history = searchParams.size === 2 && searchParams.get("history") === "decision";
+      if (searchParams.size !== 1 && !history) {
+        return Response.json({ error: "Work not found" }, { status: 404, headers: privateHeaders });
+      }
       const gate = await readWorkResponseVersion(ctx, id, "desk");
       const [work] = await readEmployeeDesk(ctx, id);
       if (!work) return Response.json({ error: "Work not found" }, { status: 404, headers: privateHeaders });
       const standingSettlement = await readStandingSettlement(ctx.tenantId, id, requestEmployee(ctx));
+      if (history) {
+        const { readDeskDecision } = await import("../../../../lib/desk-decision");
+        const review = await readDeskDecision(ctx, id, standingSettlement, {
+          commercial: async () => {
+            const { readSignedCommercialReview } = await import("../../../../../../packages/orchestration/src/commercial-financing-review");
+            return readSignedCommercialReview(ctx, id, req.signal);
+          },
+          finance: async selection => {
+            const { readSupplierEconomicHistory } = await import("../../../../../../packages/private-equity/src/enterprise-supplier-credit-posting");
+            return readSupplierEconomicHistory({ auth: ctx }, selection);
+          },
+        }, req.signal);
+        await assertCurrentWorkResponse(ctx, gate, "desk");
+        req.signal.throwIfAborted();
+        return Response.json({ work: { ...work, standingSettlement, review } }, { headers: privateHeaders });
+      }
       // Authenticated delivery has a principal revision or session. Preserve
       // the local snapshot reader's visibility check when neither is supplied.
       if (ctx.deliverySession || ctx.authorityRevision !== undefined) await assertCurrentWorkResponse(ctx, gate, "desk");
@@ -108,10 +141,33 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     return Response.json({ work: { ...work, outcomePack, standingSettlement, ...(documentReview ? { documentReview } : {}) } },
       { headers: privateHeaders });
   } catch (err) {
-    if (err instanceof PeDomainError && err.code === "PE_ENTITY_NOT_FOUND")
+    if (err instanceof PeDomainError && err.code === "PE_ENTITY_NOT_FOUND" || err instanceof AuthError && err.status === 404)
       return Response.json({ error: "Work not found" }, { status: 404, headers: { "cache-control": "private, no-store" } });
     const response = errorResponse(err);
     response.headers.set("cache-control", privateHeaders["cache-control"]);
+    return response;
+  }
+}
+
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
+  const headers = { "cache-control": "private, no-store" };
+  const unavailable = () => Response.json({ error: "Financing record unavailable" }, { status: 404, headers });
+  try {
+    const { id } = await params;
+    const ctx = await requireContext(req);
+    if (!ctx.deliverySession || new URL(req.url).search) return unavailable();
+    const gate = await readWorkResponseVersion(ctx, id, "commercial-review");
+    const body = await boundedJson(req, 65536);
+    const { recordCommercialFinancing } = await import("../../../../../../packages/orchestration/src/commercial-financing-review");
+    const receipt = await recordCommercialFinancing(ctx, id, body, req.signal);
+    if (!receipt) return unavailable();
+    await assertCurrentWorkResponse(ctx, gate, "commercial-review");
+    req.signal.throwIfAborted();
+    return Response.json(receipt, { status: "evidenceGap" in receipt ? 422 : 200, headers });
+  } catch (error) {
+    if (error instanceof PeDomainError && error.code === "PE_ENTITY_NOT_FOUND") return unavailable();
+    const response = artifactErrorResponse(error);
+    response.headers.set("cache-control", headers["cache-control"]);
     return response;
   }
 }

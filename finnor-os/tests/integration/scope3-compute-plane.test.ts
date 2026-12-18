@@ -21,6 +21,7 @@ import {
 } from "@finnor/db";
 import { readComputePressureSignals } from "../../apps/api/lib/backpressure";
 import { JobQueue } from "../../apps/worker/src/queue";
+import { scanApprovalExpiry } from "../../apps/worker/src/handlers/scan-approval-expiry";
 import { startHeartbeat, WORKER_HEARTBEAT_ID } from "../../apps/worker/src/heartbeat";
 import { migrate } from "../../packages/db/migrate";
 import { assertDisposableDatabaseTarget } from "../../packages/db/production-target-guard";
@@ -291,7 +292,8 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
         const activity = await getPool().query<{ count: string }>(
           `SELECT count(*)::text AS count FROM pg_stat_activity
             WHERE pid<>pg_backend_pid() AND wait_event_type='Lock'
-              AND query LIKE 'SELECT state FROM compute_plane_cutover%'`,
+              AND query IN ('SELECT state FROM compute_plane_cutover WHERE singleton=true FOR SHARE',
+                            'BEGIN; SELECT state FROM compute_plane_cutover WHERE singleton=true FOR SHARE')`,
         );
         if (Number(activity.rows[0]?.count) > 0) { waiting = true; break; }
         await new Promise((resolveDelay) => setTimeout(resolveDelay, 20));
@@ -325,7 +327,7 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
       patched.set(client, original);
       const query = original.bind(client) as (...args: unknown[]) => unknown;
       client.query = ((...args: unknown[]) => {
-        const sql = args[0];
+        const sql = typeof args[0] === "string" ? args[0] : (args[0] as { text?: string })?.text;
         if (typeof sql === "string" && sql.includes("INSERT INTO job_delivery_attempts")) {
           deliveryInserted.add(client);
         }
@@ -747,6 +749,72 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
     expect(rows).toEqual([{ status: "completed" }]);
   });
 
+  it("serves older short work among equal sweeps without losing the protected fourth turn", async () => {
+    const order: string[] = [];
+    const queue = new JobQueue("scope3:sweeps", 3, "BACKGROUND");
+    for (const type of ["learning_digest", "scan_approval_expiry"] as const) {
+      queue.register(type, async () => { order.push(type); }, PRODUCTION_JOB_CONTRACTS[type]);
+      for (let i = 0; i < 5; i++) await queue.enqueue(type, { tenantId: SEED_TENANT_ID }, `scope3:${type}:${i}`);
+    }
+    await getPool().query("UPDATE jobs SET run_at=now()-interval '1 second' WHERE idempotency_key LIKE 'scope3:learning_digest:%'");
+    await getPool().query("UPDATE compute_tenant_claim_state SET claim_count=0 WHERE workload_class='BACKGROUND' AND tenant_key=$1",
+      [SEED_TENANT_ID]);
+    for (let i = 0; i < 4; i++) expect(await queue.tick()).toBe(true);
+    expect(order).toEqual(["learning_digest", "learning_digest", "learning_digest", "scan_approval_expiry"]);
+  });
+
+  it("skips a locked due approval, then repairs it without escalating another tenant", async () => {
+    const [locked, ready, peer] = [randomUUID(), randomUUID(), randomUUID()];
+    await getPool().query(`INSERT INTO domain_actions(id,tenant_id,action_type,status,created_at)
+      SELECT id,tenant,'search_web','pending',now()-interval '25 hours'
+      FROM unnest($1::uuid[],$2::uuid[]) actions(id,tenant)`,
+    [[locked, ready, peer], [SEED_TENANT_ID, SEED_TENANT_ID, OTHER_TENANT_ID]]);
+    const status = async (id: string) => (await getPool().query("SELECT status FROM domain_actions WHERE id=$1", [id])).rows[0].status;
+    const locker = await getPool().connect();
+    try {
+      await locker.query("BEGIN");
+      await locker.query("SELECT id FROM domain_actions WHERE id=$1 FOR UPDATE", [locked]);
+      await scanApprovalExpiry({ tenantId: SEED_TENANT_ID, deadlineIndex: true });
+      expect(await status(ready)).toBe("needs_human_review");
+      expect(await status(locked)).toBe("pending");
+    } finally {
+      await locker.query("ROLLBACK");
+      locker.release();
+    }
+    await scanApprovalExpiry({ tenantId: SEED_TENANT_ID });
+    expect(await status(locked)).toBe("needs_human_review");
+    expect(await status(peer)).toBe("pending");
+  });
+
+  it("rechecks a legacy timeout extended while the expiry scan waits for the policy", async () => {
+    const id = randomUUID(), policy = randomUUID();
+    await getPool().query(`INSERT INTO domain_policies(id,tenant_id,action_type,confirmation_timeout_hours)
+      VALUES($1,$2,'scope3_expiry',1)`, [policy, SEED_TENANT_ID]);
+    await getPool().query(`INSERT INTO domain_actions(id,tenant_id,policy_id,action_type,status,created_at)
+      VALUES($1,$2,$3,'scope3_expiry','pending',now()-interval '2 hours')`, [id, SEED_TENANT_ID, policy]);
+    const locker = await getPool().connect();
+    let scan: Promise<void> | undefined;
+    try {
+      await locker.query("BEGIN");
+      await locker.query("UPDATE domain_policies SET confirmation_timeout_hours=6 WHERE id=$1", [policy]);
+      const { rows: [blocker] } = await locker.query("SELECT pg_backend_pid() AS pid");
+      scan = scanApprovalExpiry({ tenantId: SEED_TENANT_ID, deadlineIndex: true });
+      await vi.waitFor(async () => {
+        const waiting = await getPool().query(`SELECT 1 FROM pg_stat_activity
+          WHERE $1=ANY(pg_blocking_pids(pid)) AND query LIKE '%FOR SHARE OF p%'`, [blocker.pid]);
+        expect(waiting.rowCount).toBe(1);
+      }, { timeout: 2_000 });
+      await locker.query("COMMIT");
+    } catch (error) {
+      await locker.query("ROLLBACK");
+      throw error;
+    } finally {
+      locker.release();
+      await scan;
+    }
+    expect((await getPool().query("SELECT status FROM domain_actions WHERE id=$1", [id])).rows).toEqual([{ status: "pending" }]);
+  });
+
   it("protects an observation within four tenant grants and still drains aged planning", async () => {
     const order: string[] = [];
     const queue = new JobQueue("scope3:protected", 3, "INTERACTIVE");
@@ -815,6 +883,36 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
     await releaseComputeResourceLeases(next, "fixture");
   });
 
+  it("clears only the original timed-out grants even if the caller reuses its array", async () => {
+    const keys = ["scope3:drain-1", "scope3:drain-2"];
+    await getPool().query(`INSERT INTO compute_resource_policies(resource_key,capacity,per_tenant_capacity,source)
+      SELECT k,2,1,'disposable' FROM unnest($1::text[]) k`, [keys]);
+    const take = (tenantId: string, ownerId: string) => acquireComputeResourceLeases({
+      resourceKeys: keys, requiredResourceKeys: keys, ownerId, tenantId, workloadClass: "INTERACTIVE",
+    });
+    const original = await take(SEED_TENANT_ID, "scope3:blocked");
+    const peer = await take(OTHER_TENANT_ID, "scope3:peer");
+    const locker = await getPool().connect();
+    try {
+      await locker.query("BEGIN");
+      await locker.query("SELECT id FROM compute_resource_leases WHERE owner_id='scope3:blocked' FOR UPDATE");
+      await expect(releaseComputeResourceLeases(original, "timed-out")).rejects.toMatchObject({
+        name: "DatabaseExecutionDeadlineError",
+      });
+      original.splice(0, original.length, ...peer);
+    } finally {
+      await locker.query("ROLLBACK");
+      locker.release();
+    }
+    await vi.waitFor(async () => {
+      const { rows } = await getPool().query(`SELECT owner_id,release_reason FROM compute_resource_leases
+        WHERE resource_key=ANY($1::text[]) AND released_at IS NOT NULL`, [keys]);
+      expect(rows).toEqual(keys.map(() => ({ owner_id: "scope3:blocked", release_reason: "timed-out" })));
+    }, { timeout: 2_000 });
+    expect(await renewComputeResourceLeases(peer)).toBe(true);
+    await releaseComputeResourceLeases(peer, "fixture");
+  });
+
   it("cannot publish a retry from an expired physical delivery, even before takeover", async () => {
     await enqueue("process_instruction", SEED_TENANT_ID);
     const queue = queueFor("INTERACTIVE", async () => {
@@ -867,6 +965,33 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
       await lock.query("ROLLBACK");
       lock.release();
     }
+  });
+
+  it("charges concurrent originals once and keeps denied replays at zero after a refund", async () => {
+    const provider = "scope3-" + randomUUID();
+    const day = "2026-01-31";
+    const take = (key: string, amount = 1) => reserveBudget(SEED_TENANT_ID, provider, "calls", 2, amount, day, key);
+    const same = await Promise.all(Array.from({ length: 6 }, () => take("first")));
+    for (const receipt of same) expect(receipt).toMatchObject({ granted: 1, used: 1, allowed: true });
+    const race = await Promise.all(["a", "b"].map(key => take(key)));
+    expect(race.map(x => x.granted).sort()).toEqual([0, 1]);
+    for (const receipt of race) expect(receipt.used).toBe(2);
+    const denied = race[0]!.granted ? "b" : "a";
+    expect(await releaseBudget(SEED_TENANT_ID, provider, "calls", 1, day, "first")).toBe(1);
+    expect(await take(denied)).toMatchObject({ granted: 0, used: 1, allowed: false });
+    expect(await take("large", Number.MAX_SAFE_INTEGER)).toMatchObject({ granted: 1, used: 2, allowed: false });
+  });
+
+  it("leaves even the first fence untouched when all slots belong to foreground", async () => {
+    const key = "scope3:reserved";
+    await getPool().query(`INSERT INTO compute_resource_policies
+      (resource_key,capacity,per_tenant_capacity,interactive_reserve,source) VALUES($1,1,1,1,'disposable')`, [key]);
+    const request = { tenantId: SEED_TENANT_ID, ownerId: "scope3:empty", resourceKeys: [key], requiredResourceKeys: [key] };
+    await expect(acquireComputeResourceLeases({ ...request, workloadClass: "BACKGROUND" }))
+      .rejects.toBeInstanceOf(ComputeCapacityUnavailableError);
+    const granted = await acquireComputeResourceLeases({ ...request, workloadClass: "INTERACTIVE" });
+    expect(granted.map(lease => lease.fence)).toEqual([1]);
+    await releaseComputeResourceLeases(granted, "fixture");
   });
 
   it("keeps a peer's keyed allocation through anonymous cancellation and UTC rollover", async () => {

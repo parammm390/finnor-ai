@@ -224,7 +224,6 @@ COPY --from=r4-scientific /opt/finnor/r4 /opt/finnor/r4
 COPY --from=capability-scientific /opt/finnor-capabilities /opt/finnor-capabilities
 COPY --from=capability-scientific /opt/finnor-models /opt/finnor-models
 COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
-COPY --from=dependencies /app /app
 COPY --from=r2-scientific-build /opt/r2-build/runtime /opt/finnor-r2/runtime
 COPY --from=r3-scientific /opt/r3-python /opt/r3-python
 COPY --from=r3-scientific /opt/r3-runtime /opt/r3-runtime
@@ -240,6 +239,9 @@ COPY --from=s6-launcher-build /opt/linux-clock-sampler /opt/finnor-w2/clock-samp
 COPY --from=s6-launcher-build /opt/linux-specialist-origin-watch /opt/finnor-w2/origin-watch
 COPY --from=r2-scientific-build /opt/r2-build/gmp.tar.xz /opt/finnor-r2/sources/gmp.tar.xz
 COPY --from=r2-scientific-build /opt/r2-build/mpfr.tar.xz /opt/finnor-r2/sources/mpfr.tar.xz
+# The commit-specific API build changes on every revision. Keep independent
+# scientific and platform layers above it, then seal the complete application.
+COPY --from=dependencies /app /app
 RUN node --import=tsx scripts/release/generate-planner-replay-manifest.mts --check
 RUN node scripts/r3/seal-linux-callee.mjs
 RUN if [ "$(node -p process.arch)" = x64 ]; then node scripts/r3/package-linux-jail.mjs /usr/local/bin/node /opt/linux-launcher /opt/finnor-s6-jail-x64; fi \

@@ -355,7 +355,13 @@ function metricValues(input: MetricObservationInput): Record<string, unknown> {
   const start = validDate(input.periodStart, "periodStart"); const end = validDate(input.periodEnd, "periodEnd");
   if (end < start) throw new PeDomainError("PE_INVALID_VALID_TIME", "periodEnd must be on or after periodStart");
   return {
-    id: input.id, metric_series_id: input.metricSeriesId, period_start: start, period_end: end,
+    ...metricPayload(input), metric_series_id: input.metricSeriesId, period_start: start, period_end: end,
+  };
+}
+
+function metricPayload(input: Pick<MetricObservationInput, "id" | "value" | "evidence">): Record<string, unknown> {
+  return {
+    id: input.id,
     value_type: input.value.type,
     value_numeric: input.value.type === "number" ? input.value.value : null,
     value_text: input.value.type === "text" ? input.value.value : null,
@@ -373,7 +379,11 @@ export async function restateMetricObservation(ctx: PeMutationContext, input: {
 }): Promise<PeMutationResult> {
   return peTransaction(ctx, async (_db, client) => {
     const prior = (await client.query<SqlRow>(
-      "SELECT * FROM finnor_os.pe_metric_observations WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
+      // Round-trip the locked PostgreSQL instants as text. JavaScript Date
+      // loses microseconds and Date.toString() also discards milliseconds.
+      `SELECT version, superseded_at, revision, metric_series_id,
+              period_start::text AS period_start, period_end::text AS period_end
+         FROM finnor_os.pe_metric_observations WHERE tenant_id=$1 AND id=$2 FOR UPDATE`,
       [ctx.auth.tenantId, input.priorObservationId],
     )).rows[0];
     if (!prior) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "MetricObservation was not found in the authenticated tenant");
@@ -384,12 +394,8 @@ export async function restateMetricObservation(ctx: PeMutationContext, input: {
     );
     if (changed.rowCount !== 1) throw new PeDomainError("PE_STALE_VERSION", "MetricObservation changed concurrently");
     return createTwin(client, ctx, "pe_metric_observations", {
-      ...metricValues({
-        ...input.replacement,
-        metricSeriesId: String(prior.metric_series_id),
-        periodStart: new Date(String(prior.period_start)),
-        periodEnd: new Date(String(prior.period_end)),
-      }),
+      ...metricPayload(input.replacement),
+      metric_series_id: prior.metric_series_id, period_start: prior.period_start, period_end: prior.period_end,
       revision: Number(prior.revision) + 1,
       supersedes_observation_id: input.priorObservationId,
     });
@@ -412,7 +418,11 @@ export async function restateBenchmarkObservation(ctx: PeMutationContext, input:
 }): Promise<PeMutationResult> {
   return peTransaction(ctx, async (_db, client) => {
     const prior = (await client.query<SqlRow>(
-      "SELECT * FROM finnor_os.pe_benchmark_observations WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
+      // Round-trip the locked PostgreSQL instants as text. JavaScript Date
+      // loses microseconds and Date.toString() also discards milliseconds.
+      `SELECT version, superseded_at, revision, benchmark_id,
+              period_start::text AS period_start, period_end::text AS period_end
+         FROM finnor_os.pe_benchmark_observations WHERE tenant_id=$1 AND id=$2 FOR UPDATE`,
       [ctx.auth.tenantId, input.priorObservationId],
     )).rows[0];
     if (!prior) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "BenchmarkObservation was not found in the authenticated tenant");

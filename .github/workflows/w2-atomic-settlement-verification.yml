@@ -20,21 +20,6 @@ jobs:
           EXACT: ${{ needs.exact.result }}
           CONTROLS: ${{ needs.controls.result }}
         run: test "$EXACT" = success && test "$CONTROLS" = success
-  completion-receipt:
-    name: "Report completed W2 checks"
-    needs: verdict
-    if: ${{ always() && github.ref_name == 'codex/zw-integration-quality-20261115' }}
-    permissions:
-      actions: read
-      contents: read
-      issues: read
-      pull-requests: write
-    uses: ./.github/workflows/ci-completion.yml
-    with:
-      pr_number: 187
-      head_sha: ${{ github.sha }}
-      gate: w2-pair-verdict
-      result: ${{ needs.verdict.result }}
   exact:
     name: "W2 - Exact payment settles"
     uses: ./.github/workflows/w2-compensation-episode.yml

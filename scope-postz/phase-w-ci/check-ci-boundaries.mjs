@@ -205,6 +205,37 @@ await check("w3-typecheck-reuses-a-complete-graph-and-rejects-a-late-diagnostic"
   assert.equal(failure.report.status, "FAILED_RETAINED");
   assert(failure.last.diagnostics.some(diagnostic => diagnostic.file === files.at(-1) && diagnostic.code === 2322));
 });
+await check("w3-backend-rebinds-the-complete-graph-and-rejects-a-late-cross-file-error", () => {
+  const fixture = join(output, "backend-rebind-fixture");
+  const worker = join(fixture, "scripts/postz/w3/typecheck.mjs");
+  mkdirSync(join(worker, ".."), { recursive: true, mode: 0o700 });
+  cpSync(join(source, "finnor-os/scripts/postz/w3/typecheck.mjs"), worker);
+  symlinkSync(join(source, "node_modules"), join(fixture, "node_modules"), "dir");
+  write(fixture, "tsconfig.json", { compilerOptions: { strict: true, noEmit: true, skipLibCheck: true, types: [] }, include: ["*.ts"] });
+  const files = Array.from({ length: 12 }, (_, i) => join(fixture, String(i).padStart(2, "0") + ".ts"));
+  for (const file of files) writeFileSync(file, "export const value: number = 1;".padEnd(120), { mode: 0o600 });
+  for (const valid of [true, false]) {
+    const destination = join(fixture, valid ? "valid" : "invalid");
+    writeFileSync(files.at(-1), ('import { value } from "./00"; export const observed: '
+      + (valid ? "number" : "string") + " = value;").padEnd(120));
+    const run = spawnSync(process.execPath, [worker, "--project", join(fixture, "tsconfig.json"), "--output", destination],
+      { encoding: "utf8", timeout: 30000 });
+    assert.equal(run.status, valid ? 0 : 1);
+    const report = read(destination, "report.json");
+    assert.equal(report.compilerProcesses, 1);
+    assert.equal(report.status, valid ? "PASS_COMPLETE_PROGRAM_DIAGNOSTICS" : "FAILED_RETAINED");
+    // A failed first process never promotes its graph to the parent's success report.
+    assert.equal(report.semanticFiles, valid ? files.length : null);
+    const graph = read(destination, "graph.json");
+    assert.equal(graph.files.filter(file => !file.declaration).length, files.length);
+    for (const [ordinal, file] of files.entries()) {
+      const receipt = read(destination, ordinal + ".json");
+      assert.deepEqual(receipt.checked, [file]);
+      if (valid || ordinal < 11) assert.deepEqual(receipt.diagnostics, []);
+      else assert(receipt.diagnostics.some(d => d.file === file && d.code === 2322));
+    }
+  }
+});
 await check("native-unused-workflow-and-job-output-plumbing-removed", () => {
   assert.equal(caller.on.workflow_call?.outputs, undefined);
   assert.equal(caller.jobs["native-controlled-dev"].outputs, undefined);

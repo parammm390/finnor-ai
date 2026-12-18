@@ -2,11 +2,14 @@ import { allocationSchedule, verifyCanonicalResourceSchedules, type CanonicalRes
 import { allocationDerivedQuantity as quantity } from "../../allocation-contracts";
 import { proposeReliefPolicy, type ReliefBook } from "./relief-policy";
 import { checkReliefBacking } from "./relief-verification";
+import { epistemicHash } from "../../source-precedence";
 
 type Cut = Omit<CanonicalResourceScheduleInput,"paths">;
 type Claim = { programme: string; required: boolean; value: string };
 type Choice = { count: number; value: bigint; mask: bigint };
-function better(a: Choice, b: Choice) {
+type Objective = "COUNT_FIRST" | "VALUE_FIRST";
+function better(a: Choice, b: Choice, objective: Objective) {
+  if (objective === "VALUE_FIRST" && a.value !== b.value) return a.value > b.value;
   return a.count > b.count || (a.count === b.count && a.value > b.value);
 }
 
@@ -18,10 +21,32 @@ function better(a: Choice, b: Choice) {
  * shocks, signed covenants or non-interchangeable service.
  */
 export function clearReliefCapacity(book: ReliefBook, claims: Claim[], cut: Cut, resourceId: string, period: number) {
+  return clear(book, claims, cut, resourceId, period, "COUNT_FIRST");
+}
+
+// Private planning comparison only. The caller must independently admit the
+// mandate and pin the whole opportunity set, including retained exposures.
+export function compareReliefObjectives(book: ReliefBook, claims: Claim[], cut: Cut, resourceId: string, period: number,
+  mandate: { fund: string; revision: string; objective: Objective; expiresAt: number }, expectedDigest: string) {
+  if (!mandate?.fund || !mandate.revision || !Number.isSafeInteger(mandate.expiresAt) ||
+      mandate.expiresAt <= book.decideAt || !["COUNT_FIRST","VALUE_FIRST"].includes(mandate.objective) ||
+      expectedDigest !== epistemicHash({book, claims, cut, resourceId, period, mandate}))
+    return {status:"UNRESOLVED" as const, reason:"NO_CURRENT_MANDATE"};
+  const count = clear(book, claims, cut, resourceId, period, "COUNT_FIRST");
+  if (count.status !== "CHECKED") return count;
+  const value = clear(book, claims, cut, resourceId, period, "VALUE_FIRST");
+  if (value.status !== "CHECKED") return value;
+  return {status:"COMPARED" as const, mandate, expectedDigest,
+    selected:mandate.objective === "COUNT_FIRST" ? count : value,
+    alternative:mandate.objective === "COUNT_FIRST" ? value : count,
+    executionAuthorityGranted:false as const};
+}
+
+function clear(book: ReliefBook, claims: Claim[], cut: Cut, resourceId: string, period: number, objective: Objective) {
   const pool = cut.resources.find(r => r.resourceId === resourceId);
   if (!pool || book.joint !== "CARTESIAN" || cut.resources.some(r => r.covenants.length) ||
       claims.length !== book.programmes.length || claims.some((c,i) => c.programme !== book.programmes[i]!.id ||
-        typeof c.required !== "boolean" || !/^(0|[1-9][0-9]{0,25})$/.test(c.value)))
+        typeof c.required !== "boolean" || typeof c.value !== "string" || !/^(0|[1-9][0-9]{0,25})$/.test(c.value)))
     return { status: "UNSUPPORTED" as const, reason: "UNPROVED_DECOMPOSITION" };
 
   // First verify ALL offers in one original domain. In a Cartesian product
@@ -58,12 +83,12 @@ export function clearReliefCapacity(book: ReliefBook, claims: Claim[], cut: Cut,
       if (used > limit) continue;
       const candidate = {count:prior.count+1,value:prior.value+BigInt(c.value),mask:prior.mask | (1n << BigInt(i))};
       const current = next.get(used);
-      if (!current || better(candidate,current)) next.set(used,candidate);
+      if (!current || better(candidate,current,objective)) next.set(used,candidate);
     }
     states = next;
   }
   const choose = (cap:number) => Array.from(states).filter(([k])=>k<=cap)
-    .reduce((a,b)=>better(b[1],a[1]) ? b : a);
+    .reduce((a,b)=>better(b[1],a[1],objective) ? b : a);
   const [used,solution] = choose(available), [,extra] = choose(limit);
   const selected = (_:unknown,i:number) => (solution.mask & (1n<<BigInt(i))) !== 0n;
   const accepted = claims.filter(selected);

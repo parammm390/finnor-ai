@@ -1,9 +1,56 @@
 import { DocumentValuationAssumptionsSchema, type DocumentValuationAssumptions } from "@finnor/shared-types";
 
+// Accept only a complete, self-contained request. A trailing instruction or an
+// ambiguous range must go through normal routing with its original context.
+export function sequenceReply(instruction: string): string | null {
+  const text = instruction.trim().replace(/\s+/g, " ").replace(/[.!?]+$/, "");
+  const request = /^(?:please )?(?:(?:can|could|would) you (?:please )?)?(?:write(?: out)?|list|print|show(?: me)?|recite|type|count)(?: the)? (.+)$/i.exec(text);
+  if (!request) return null;
+  const subject = request[1]!;
+  if (/^(?:english )?alphabet$/i.test(subject)) return "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const range = /^(?:(?:letters|numbers) )?(?:from )?([a-z]{1,26}|[0-9]{1,4}) *(?:to|through|till|until|[-–]) *([a-z]|[0-9]{1,4})$/i.exec(subject);
+  if (!range) return null;
+  const [, start, end] = range;
+  if (!start || !end) return null;
+  if (/^\d+$/.test(start) && /^\d+$/.test(end)) {
+    if (/^letters /i.test(subject)) return null;
+    const count = Number(end) - Number(start) + 1;
+    return count > 0 && count <= 100 ? Array.from({ length: count }, (_, i) => Number(start) + i).join(", ") : null;
+  }
+  if (/^numbers /i.test(subject) || !/^[a-z]+$/i.test(start) || !/^[a-z]$/i.test(end)) return null;
+  const alphabet = /^[A-Z]/.test(start) ? "ABCDEFGHIJKLMNOPQRSTUVWXYZ" : "abcdefghijklmnopqrstuvwxyz";
+  const from = alphabet.indexOf(start[0]!);
+  const through = alphabet.toLowerCase().indexOf(end.toLowerCase());
+  const result = alphabet.slice(from, through + 1);
+  return result.startsWith(start) ? result : null;
+}
+
+export function standaloneWritingRequest(instruction: string): boolean {
+  const text = instruction.trim().replace(/\s+/g, " ");
+  if (text.length > 500 || hasRequestedBusinessEffect(text)) return false;
+  // Unquoted continuations, business references and destinations retain their own routing.
+  return /^(?:please )?(?:(?:can|could|would) you (?:please )?)?(?:write|compose|tell me) (?:a |an )?(?:short |funny |brief )?(?:poem|haiku|joke|story|limerick|riddle)(?: (?:about|on) [\p{L}0-9 '’-]+)?[.!?]*$/iu.test(text)
+    && !/\b(?:then|also|and|send|share|publish|post|email|upload|save|schedule|run|execute|using|from|our|my|this|that|deal|deals|client|portfolio|company|memo|report|records|document|diligence|closing|revenue|ebitda)\b/i.test(text);
+}
+
+export function isStandaloneText(instruction: string): boolean {
+  return sequenceReply(instruction) !== null || standaloneWritingRequest(instruction);
+}
+
 export const INFORMATIONAL_QUESTION = /^(?:(?:please\s+)?(?:how|what|which|where|when|who|is|are|do|does|did|can|could|would)\b|(?:please\s+)?(?:tell me|show(?:\s+me)?|pull\s+up|find|get|give me|list|summarize|explain)\b)|\?\s*$/i;
 export const REQUESTED_WORK = /^(?:please\s+)?(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:finish|complete|draft|share|assign|schedule|reschedule|continue|resume|prepare|build|analyze|review|calculate|reconcile|compare|create|update|delete|remove|send|email|call|approve|pay|execute|run|start)\b/i;
 
 const QUOTED_TEXT = /"(?:\\.|[^"\\])*"|“[^”]*”|‘[^’]*’|```[\s\S]*?```|`[^`]*`|(?<!\w)'(?:\\.|[^'\\])*'(?!\w)/g;
+
+export function exactIntegerArithmeticAnswer(instruction: string): string | undefined {
+  const match = /^(?:please\s+)?(?:calculate\s+|what\s+is\s+)([+−-]?\d{1,18})\s*([+−×*\-])\s*([+−-]?\d{1,18})[.?!]?(?:\s+reply with the number only[.!]?)?$/i.exec(instruction.trim());
+  if (!match) return undefined;
+  const left = BigInt(match[1]!.replace("−", "-"));
+  const right = BigInt(match[3]!.replace("−", "-"));
+  if (match[2] === "+") return String(left + right);
+  if (match[2] === "-" || match[2] === "−") return String(left - right);
+  return String(left * right);
+}
 
 function unquotedInstruction(instruction: string): string {
   return instruction.replace(QUOTED_TEXT, " ");
@@ -15,6 +62,21 @@ const PARAMETER_CHANGE = new RegExp(
   `\\b${BUSINESS_PARAMETER}\\s+(?:(?:up|down)\\s+(?:by\\s+)?|at\\s+|to\\s+|by\\s+|=\\s*)${PARAMETER_VALUE}|^(?:lower|reduce|cut|raise|increase|decrease)\\s+(?:the\\s+)?(?:revenue\\s+)?${BUSINESS_PARAMETER}\\s+(?:by\\s+)?${PARAMETER_VALUE}|^run\\s+(?:the\\s+)?(?:revenue\\s+)?growth(?:\\s+rate)?\\s+[-−]\\s*\\d{1,5}\\s*(?:bps|basis\\s+points)\\b`,
   "i",
 );
+
+// Route supplied wording before consulting business context or a semantic classifier.
+// A pasted block belongs to the edit. A new command outside a quote does not.
+export function isSuppliedEdit(instruction: string): boolean {
+  const text = instruction.trim();
+  const quote = text.matchAll(QUOTED_TEXT).next().value;
+  const boundary = text.search(/[:\r\n]|\s[–—-]\s/u);
+  const quoted = quote && (boundary < 0 || quote.index < boundary || !text.slice(boundary + 1, quote.index).trim());
+  if (!quoted && (boundary < 0 || !text.slice(boundary + 1).trim())) return false;
+  const outside = quoted ? text.replace(QUOTED_TEXT, " this ") : text.slice(0, boundary);
+  const request = outside.trim().replace(/^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:help me\s+)?/i, "");
+  const edit = /^(?:re-?write|rephrase|reword|polish|edit|proofread|soften|shorten|simplify|translate|tighten|clean up|improve)\b/i;
+  const style = /^(?:make|turn)\s+(?:this|that|the following|my|the)\b.*\b(?:sound|read|tone|polite|professional|formal|concise|clearer|shorter|friendly|warmer|softer|abrupt|direct|courteous|diplomatic|wording|language|email|note|message)\b/i;
+  return (edit.test(request) || style.test(request)) && !hasRequestedBusinessEffect(request);
+}
 
 export function textInterpretationInstruction(instruction: string): string | undefined {
   const unquoted = instruction.replace(QUOTED_TEXT, quote => " ".repeat(quote.length));

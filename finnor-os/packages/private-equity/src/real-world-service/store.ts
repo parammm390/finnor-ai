@@ -10,7 +10,7 @@ import {
   canonical, hash, bytesHash, W3_BOUNDS, OutcomeContractSchema, ProviderEvidenceSchema, sameScope,
   type SourceRef, type OutcomeContract, type ProviderOriginal, type RealWorldServiceProgram, type ProgramCheck,
 } from "./contracts";
-import { SourceBodySchema, WriteSourceSchema, SubmitServiceSchema, MandateSchema, TriggerSchema, QualificationSchema, ServiceOperationSchemas, type ServiceJobPayload } from "./boundaries";
+import { WriteSourceSchema, SubmitServiceSchema, MandateSchema, TriggerSchema, QualificationSchema, ServiceOperationSchemas, type ServiceJobPayload } from "./boundaries";
 import { serviceIdentity, requireServiceProfile } from "./identity";
 import { readEnterpriseDurableObligation } from "../enterprise-obligations";
 
@@ -215,8 +215,19 @@ export async function persistServiceSource(
   return { sourceId: source.id, versionId: version.versionId, contentDigest };
 }
 export async function writeServiceSource(ctx: PeMutationContext, raw: unknown) {
-  requireServiceProfile();
-  const input = WriteSourceSchema.parse(raw), body = SourceBodySchema.parse(input.body), actor = principal(ctx);
+  const actor = principal(ctx), recipient = ctx.auth.role === "participant";
+  if (!recipient) requireServiceProfile();
+  const parsed = WriteSourceSchema.safeParse(raw);
+  if (!parsed.success) {
+    if (recipient) throw unavailable();
+    throw parsed.error;
+  }
+  const input = parsed.data, body = input.body;
+  if (recipient) {
+    if (!input.protocolId || body.schema !== "finnor.service-provider-evidence.v1"
+      || body.providerId !== actor || body.reportingPrincipalId !== actor || body.scope.principalId === actor) throw unavailable();
+    requireServiceProfile();
+  }
   return serviceTx(ctx, async (c, db) => {
     if (body.scope.tenantId !== ctx.auth.tenantId || body.scope.workId !== input.workId) throw unavailable();
     if (body.schema === "finnor.service-provider-evidence.v1") {

@@ -10,9 +10,27 @@ vi.mock("./centropy-auth", () => ({
 }))
 
 import { centropyPost, centropyPostRead } from "./api"
-import { publishBusinessInvalidation } from "./business-invalidation"
+import { onBusinessInvalidation, publishBusinessInvalidation } from "./business-invalidation"
+import { getPrivateReadGeneration } from "./private-read-generation"
 
 afterEach(() => { vi.unstubAllGlobals(); rejectAccess.mockClear() })
+
+it.each([true, false, undefined])("publishes Work invalidation unless actions confirms conversationOnly=%s", async conversationOnly => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ conversationOnly }, { status: 201 })))
+  const invalidate = vi.fn()
+  const removeListener = onBusinessInvalidation(invalidate)
+  const generation = getPrivateReadGeneration()
+  try {
+    await centropyPost("actions", { instruction: "Continue" })
+    expect(getPrivateReadGeneration()).toBe(generation + 1)
+    if (conversationOnly === true) expect(invalidate).not.toHaveBeenCalled()
+    else expect(invalidate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      tags: expect.arrayContaining(["work", "authority", "company-brain", "semantic-activity"]), path: "actions", source: "mutation",
+    }))
+  } finally {
+    removeListener()
+  }
+})
 
 it.each(["projection", "institution-read"])("reobserves %s after a transient HTTP 500", async operation => {
   const transport = vi.fn<typeof fetch>()

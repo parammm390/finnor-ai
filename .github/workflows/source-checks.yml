@@ -1,7 +1,13 @@
 name: "Source - Workflow rules, generated inputs and types"
 on:
   workflow_call:
+    outputs:
+      pr_native_artifact:
+        value: ${{ jobs.pr-native-assets.outputs.artifact_name }}
     inputs:
+      prepare_pr_assets:
+        type: boolean
+        default: false
       backend:
         type: boolean
         default: true
@@ -19,7 +25,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
       - name: Validate workflows before dependency or image work
@@ -30,7 +36,7 @@ jobs:
         run: npm run system:contracts:check && npm run system:contracts:test
       - name: Retain workflow evidence
         if: ${{ always() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ci-workflow-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/finnor-ci-process/*
@@ -46,7 +52,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
       - name: Verify release and Git process contracts in parallel with source checks
@@ -55,14 +61,14 @@ jobs:
         run: |
           npm run release:truth
           npm run test:release
-          node --test scripts/release/ci-process.e2e.test.mjs finnor-os/scripts/postz-w1/test-finite-outcome.mjs scripts/release/phase-w-installed-evidence.test.mjs
+          node --test scripts/release/ci-process.e2e.test.mjs scripts/release/pr-verdict-transport.e2e.test.mjs finnor-os/scripts/postz-w1/test-finite-outcome.mjs scripts/release/phase-w-installed-evidence.test.mjs
           PYTHONDONTWRITEBYTECODE=1 python3 finnor-os/scripts/postz-w1/test-abc-postmortem.py
           PYTHONDONTWRITEBYTECODE=1 python3 finnor-os/scripts/postz-w1/test-pressure-triage.py
           node scripts/release/project-z-ci.e2e.mjs
           node scripts/release/supplier-canary-http.e2e.mjs
       - name: Retain governance evidence
         if: ${{ always() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ci-governance-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/finnor-ci-process/*
@@ -77,9 +83,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 2
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
           cache: npm
@@ -88,51 +93,8 @@ jobs:
             finnor-os/package-lock.json
       # Root types import the workspace, so both locked graphs are required even
       # for a UI-only change. No dependency directories are shared between jobs.
-      - name: Install the root and backend lockfiles in parallel
-        run: |
-          status=0
-          npm ci --no-audit --no-fund &
-          root_install=$!
-          npm ci --prefix finnor-os --no-audit --no-fund &
-          backend_install=$!
-          wait "$root_install" || status=1
-          wait "$backend_install" || status=1
-          exit "$status"
-      - name: Verify installed-owner migrations before image work
-        if: ${{ inputs.backend }}
-        working-directory: finnor-os
-        env:
-          FINNOR_R1_EVIDENCE_DIR: ${{ runner.temp }}/finnor-r1-migration-preflight
-        run: |
-          # Speculation has no vote. Use the first parent of the actual PR merge,
-          # cancel when migrations finish and never reuse a diagnostic as a pass.
-          early_pid=
-          finish_early() {
-            if [[ -n "$early_pid" ]]; then
-              kill "$early_pid" 2>/dev/null || true
-              wait "$early_pid" || true
-            fi
-          }
-          trap finish_early EXIT
-          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$(nproc)" -ge 4 ]] &&
-             base="$(git rev-parse --verify HEAD^1)" && [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]; then
-            timeout --signal=TERM --kill-after=3s 40s node --max-old-space-size=2304 scripts/release/first-diagnostics.mjs "$base" &
-            early_pid=$!
-          fi
-          timeout --signal=TERM --kill-after=10s 90s node --import=tsx scripts/r1/run-owners.mts runtime-migrations
-          timeout --signal=TERM --kill-after=10s 90s node --import=tsx scripts/r4/run-integrated.mts --migration-only --output "$RUNNER_TEMP/finnor-r4-migration-preflight"
-      - name: Check combined migration history and credential rotation
-        if: ${{ inputs.backend }}
-        working-directory: finnor-os
-        run: |
-          # Each rehearsal owns its own loopback cluster, ports and temporary files.
-          status=0
-          timeout --signal=TERM --kill-after=10s 90s node --import=tsx scripts/release/check-signed-review.mts &
-          signed_read=$!
-          timeout --signal=TERM --kill-after=5s 15s node --import=tsx scripts/release/check-secret-refresh.mts || status=1
-          timeout --signal=TERM --kill-after=10s 90s node --import=tsx scripts/release/check-work-wake-upgrade.mts || status=1
-          wait "$signed_read" || status=1
-          exit "$status"
+      - name: Install both locked workspaces
+        run: bash scripts/release/ci-install-workspaces.sh
       - name: Verify the actual backend inventory is partitioned exactly once
         id: shards
         continue-on-error: true
@@ -140,15 +102,47 @@ jobs:
         run: node scripts/release/verify-test-shards.mjs
         env:
           FINNOR_CI_PROCESS_EVIDENCE_DIR: ${{ runner.temp }}/finnor-ci-process
-      - name: Check backend types and the economic action constructor
+      - name: Check full backend types, constructor and isolated migration rehearsals
         id: backend
         continue-on-error: true
         if: ${{ inputs.backend }}
         working-directory: finnor-os
         run: |
+          set -euo pipefail
+          report_failure() {
+            printf '::error::Backend check %s exited with status %s\n' "$1" "$2" >&2
+            status=1
+          }
+          run_migrations() (
+            export FINNOR_R1_EVIDENCE_DIR="$RUNNER_TEMP/finnor-r1-migration-preflight"
+            timeout --signal=TERM --kill-after=10s 90s node --import=tsx scripts/r1/run-owners.mts runtime-migrations || { report_failure run-owners.mts "$?"; exit 1; }
+            timeout --signal=TERM --kill-after=10s 90s node --import=tsx scripts/r4/run-integrated.mts --migration-only --output "$RUNNER_TEMP/finnor-r4-migration-preflight" || { report_failure run-integrated.mts "$?"; exit 1; }
+            unset FINNOR_R1_EVIDENCE_DIR
+            status=0
+            timeout --signal=TERM --kill-after=10s 90s node --import=tsx scripts/release/check-signed-review.mts &
+            signed_read=$!
+            timeout --signal=TERM --kill-after=5s 15s node --import=tsx scripts/release/check-secret-refresh.mts || report_failure check-secret-refresh.mts "$?"
+            timeout --signal=TERM --kill-after=10s 90s node --import=tsx scripts/release/check-work-wake-upgrade.mts || report_failure check-work-wake-upgrade.mts "$?"
+            wait "$signed_read" || report_failure check-signed-review.mts "$?"
+            exit "$status"
+          )
+          # Start the mandatory full compiler in place of speculative diagnostics.
+          # The database rehearsals use private clusters and never write source.
+          available_kib="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo 2>/dev/null || true)"
+          processors="$(nproc 2>/dev/null || true)"
           status=0
-          npm run typecheck || status=1
-          node --import=tsx scripts/y1/build-constructor.mts --check || status=1
+          run_migrations &
+          migrations=$!
+          if ! [[ "$available_kib" =~ ^[0-9]+$ && "$processors" =~ ^[0-9]+$ ]] \
+            || (( available_kib < 10 * 1024 * 1024 || processors < 4 )); then
+            wait "$migrations" || status=1
+            migrations=""
+          fi
+          npm run typecheck || report_failure typecheck "$?"
+          if [[ -n "$migrations" ]]; then
+            wait "$migrations" || status=1
+          fi
+          node --import=tsx scripts/y1/build-constructor.mts --check || report_failure constructor "$?"
           exit "$status"
       - name: Check all root types against the workspace
         id: types
@@ -243,9 +237,42 @@ jobs:
           NODE
       - name: Retain workflow and source diagnostics
         if: ${{ always() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ci-source-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/finnor-ci-process/*
           if-no-files-found: warn
+          retention-days: 7
+
+  # Only the credential-free compiler overlaps diagnostics. Image work stays behind all source checks.
+  pr-native-assets:
+    needs: validate
+    if: ${{ github.event_name == 'pull_request' && inputs.backend && inputs.prepare_pr_assets }}
+    name: "Z4 setup - Build locked proof binaries"
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    defaults:
+      run:
+        working-directory: .
+    outputs:
+      artifact_name: ${{ steps.identity.outputs.artifact_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Prepare existing locked native backend
+        env:
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 finnor-os/scripts/project-z/z4/ci-native.py prepare --repository "$GITHUB_WORKSPACE" --expected-sha "$SOURCE_SHA" --output "$RUNNER_TEMP/z4-assets" --work "$RUNNER_TEMP/z4-build"
+      - name: Name the successful producer artifact for failed-job reruns
+        id: identity
+        run: echo "artifact_name=project-z-native-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ steps.identity.outputs.artifact_name }}
+          path: ${{ runner.temp }}/z4-assets/
+          if-no-files-found: error
           retention-days: 7

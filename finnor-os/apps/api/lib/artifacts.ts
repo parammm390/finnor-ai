@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { ArtifactError, type ArtifactActor } from "@finnor/artifacts";
 import { canReadCitedEntryCalculationDocument } from "../../../packages/private-equity/src/cited-entry-underwriting";
 import { canReadGeneratedCommitteeMemo } from "../../../packages/private-equity/src/ic-memo-access";
+import { requireRetentionAccess } from "../../../packages/private-equity/src/document-financial-review";
 import { MicrosoftGraphError } from "@finnor/provider-microsoft365";
 import { ProviderAuthError } from "@finnor/security";
 import type { TenantContext } from "@finnor/shared-types";
@@ -20,13 +21,14 @@ export function artifactActor(ctx: TenantContext): ArtifactActor {
   };
 }
 
-export async function requireReadableArtifact(ctx: TenantContext, documentId: string): Promise<void> {
+export async function requireReadableArtifact(ctx: TenantContext, documentId: string) {
   const readContext = {
     auth: ctx,
     provenance: { sourceSystem: "api:document-read", createdBy: ctx.userId },
   };
   if (!await canReadGeneratedCommitteeMemo(readContext, documentId)
     || !await canReadCitedEntryCalculationDocument(readContext, documentId)) throw new ArtifactError("DOCUMENT_NOT_FOUND");
+  return requireRetentionAccess(readContext, documentId);
 }
 
 // Re-read local authority at the delivery boundary. One signed request counts

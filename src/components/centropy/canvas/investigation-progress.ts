@@ -1,8 +1,24 @@
+import type { WorkAggregateView } from "../product/contracts"
 import { modelConfigurationMessage } from "../lib/user-message"
 import { instructionEventDisplay, instructionTerminalPhase } from "../product/instruction-event-model"
 import type { InstructionTraceSnapshot } from "../runtime/instruction-events"
 
 const preparing = ["received", "understanding", "planning", "ready", "actionable"]
+
+export function watchAdmission(watch?: { status: string; objectiveLoopId?: string; workId?: string }) {
+  if (!watch) return null
+  if (watch.status === "not_started") return "Watch not started. Check the deal and cutoff. The draft was not sent."
+  if (watch.status === "expired") return "Watch expired. The draft was not sent."
+  if (watch.status === "queued" && watch.objectiveLoopId && watch.workId) {
+    return "Watch queued at submission, not confirmed running. The draft was not sent."
+  }
+  return "Check the saved watch status. The draft was not sent."
+}
+
+// A route root alone cannot tell us whether a Work fence is required.
+export function canReadCanvas(threadId: string | null, loadedId: string | undefined, hasRoot: boolean, worldMode: boolean) {
+  return threadId ? loadedId === threadId : hasRoot || worldMode
+}
 
 export function completedInstructionForWork(trace: InstructionTraceSnapshot | null, workId: string | null): string | null {
   return workId && trace?.lifecycle?.workId === workId && trace.lifecycle.status === "completed" ? trace.instructionId : null
@@ -24,11 +40,67 @@ export function isAssignmentBlock(reason: string | null, failure?: unknown) {
     || /No (?:configured,? )?enabled AgentProfileRevision is eligible/i.test(reason ?? "")
 }
 
-export function objectiveReasonForDisplay(reason: string | null, failure?: unknown): string | null {
+export function assignmentBlock(reason: string | null, observation: unknown) {
+  if (!observation || typeof observation !== "object" || !("workforceStatus" in observation)
+    || observation.workforceStatus !== "unassigned" || !("ineligibility" in observation)) return null
+  const evidence = observation.ineligibility
+  if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)) return null
+  const rows: unknown[] = Object.values(evidence)
+  if (!rows.every(row => Array.isArray(row) && row.length && row.every(code => typeof code === "string"))) return null
+  // Older steps stored only the node kind. Only accept an exact single-capability reason.
+  const legacy = /^No enabled AgentProfileRevision is eligible for ([a-z0-9_:.-]+)\.$/.exec(reason ?? "")?.[1]
+  const value = "capability" in observation ? observation.capability : null
+  const capability = typeof value === "string" && !["query", "check", "wait"].includes(value) ? value : legacy
+  const check = capability === "check:objective_success"
+  const task = check ? "verify completion" : typeof capability === "string" && /^query:[a-z0-9_]{1,90}$/.test(capability)
+    ? "read " + capability.slice(6).replaceAll("_", " ") : "perform this step"
+  if (!rows.length) return {
+    canReviewVerifier: check && (!reason || legacy === capability),
+    detail: `No active specialist was available to ${task}. Review specialist access before continuing this Work.`,
+  }
+  const matching = (rows as string[][]).filter(row => !row.includes("CAPABILITY_NOT_GRANTED"))
+  const causes = new Set(matching.flat())
+  const detail = !matching.length ? `No active specialist has permission to ${task}. Review the required permissions before continuing.`
+    : causes.has("POLICY_PROHIBITED") ? "Workspace policy blocks this step. Review the policy with an authorized owner."
+    : causes.has("REPEATED_WORKER_FAILURE") ? "A specialist failed repeatedly on this step. Review its previous attempts before continuing."
+    : causes.has("AUTONOMY_BUDGET_EXHAUSTED") ? "A specialist reached a work limit. Review the remaining budget and deadline before continuing."
+    : causes.has("MODEL_ROUTE_UNAVAILABLE") ? "The required model route was unavailable. Check the specialist’s model connection."
+    : "The step could not be assigned. Review the current plan and specialist access."
+  return { canReviewVerifier: false, detail }
+}
+
+export function objectiveReasonForDisplay(reason: string | null, failure?: unknown, observation?: unknown): string | null {
   if (isAssignmentBlock(reason, failure)) {
-    return "No available AI worker can take the next step. Ask your workspace admin to check worker availability and limits."
+    return assignmentBlock(reason, observation)?.detail ?? "The step could not be assigned. Open the Work to review its specialist permissions and limits."
   }
   return reason
+}
+
+type AssignmentStep = Pick<WorkAggregateView["objectiveSteps"][number], "failure" | "observation" | "planRevisionId">
+
+export function objectiveBlockForDisplay(reason: string | null, steps: readonly AssignmentStep[]) {
+  const last = steps.at(-1)
+  const fallback = {
+    detail: objectiveReasonForDisplay(reason, last?.failure, last?.observation),
+    canReviewVerifier: assignmentBlock(reason, last?.observation)?.canReviewVerifier === true,
+  }
+  if (!last?.planRevisionId || !isAssignmentBlock(reason, last.failure)) return fallback
+
+  // Only collect consecutive assignment failures on this revision. A successful
+  // retry or a replan ends the evidence for the previous attempt.
+  const details = new Set<string>()
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const step = steps[i]
+    if (step?.planRevisionId !== last.planRevisionId || !isAssignmentBlock(null, step.failure)) break
+    const failure = step.failure
+    const recorded = failure && typeof failure === "object" && "reason" in failure && typeof failure.reason === "string"
+      ? failure.reason : null
+    const block = assignmentBlock(recorded, step.observation)
+    if (!block) return { ...fallback, canReviewVerifier: false }
+    details.add(block.detail)
+  }
+  if (details.size < 2) return fallback
+  return { detail: Array.from(details).reverse().join(" "), canReviewVerifier: false }
 }
 
 export function investigationProgress({ submitting, trace, workStatus, hasPendingReview, blockedReason }: {

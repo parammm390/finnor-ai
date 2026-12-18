@@ -1,12 +1,18 @@
 import {assertEvidenceRunTransactionCurrent} from './evidence-execution/consumer';
 import { randomUUID } from "node:crypto";
-import { canExerciseAuthority, evaluateAuthority, evaluateAuthorityTx } from "@finnor/authority";
+import { assertDeliverySessionTx } from "@finnor/security";
+import { canReviewIcResourcesTx, canExerciseAuthority, canExerciseAuthorityTx, evaluateAuthority, evaluateAuthorityTx, icParticipantAssignmentsTx } from "@finnor/authority";
 import { attachWorkEntityTx, canReadEmployeeWork, type Db } from "@finnor/db";
 import type { AuthorityDecision, TenantContext } from "@finnor/shared-types";
+import type { UnderwritingModelIR } from "@finnor/underwriting";
 import { finalizeReceiptTx, openReceiptTx } from "@finnor/workflow-runtime/receipts";
+import { citedEntryModelIdentity } from "./cited-entry-underwriting";
 import { aggregateIcDecision, icSemanticHash } from "./ic-aggregation";
 import { recordIcMetric, type IcMetric } from "./ic-telemetry";
+import { ballotDocumentPins, readBallotDocuments } from "./ic-ballot-documents";
 import { canReadGeneratedCommitteeMemo } from "./ic-memo-access";
+import { canReadCitedEntryCalculationDocument } from "./cited-entry-underwriting";
+import { requireIcArtifactPacketReview } from "./ic-artifact-packet";
 import {
   IC_CASE_TRANSITIONS,
   IC_CONDITION_TRANSITIONS,
@@ -27,6 +33,7 @@ import {
   type IcVoteChoice,
   type IcVoteSnapshot,
   type IcWorkspaceReadModel,
+  type IcDebtCapacityHandoff,
 } from "./ic-types";
 import {
   assertPeText,
@@ -212,6 +219,7 @@ function canonicalActor(ctx: PeMutationContext): string {
 
 function actorBoundContext(ctx: PeMutationContext): PeMutationContext {
   const actor = canonicalActor(ctx);
+  if (ctx.provenance?.createdBy === actor) return ctx;
   return { ...ctx, provenance: { ...ctx.provenance, createdBy: actor } };
 }
 
@@ -310,6 +318,81 @@ async function authority(ctx: PeMutationContext, capability: string, caseId: str
   return decision;
 }
 
+export async function recordIcCaseRecusal(ctx: PeMutationContext, input: {
+  icCaseId: string; employeeId: string; recused: boolean; expectedCaseVersion?: number; expectedRecusalRevision?: string | null;
+}) {
+  const bound = actorBoundContext(ctx);
+  const actorId = canonicalActor(bound);
+  assertPeUuid(input.employeeId, "Recused employee");
+  return peTransaction(bound, async (_db, client) => {
+    const process = await loadCaseForUpdate(client, bound.auth.tenantId, input.icCaseId);
+    const decision = await authority(bound, "ic:record_recusal", process.id, "high", client);
+    if (bound.auth.deliverySession) await assertDeliverySessionTx(bound.auth, client, true);
+    if (input.expectedCaseVersion !== undefined) expectedVersion(Number(process.version), input.expectedCaseVersion, "ICCase");
+    const existing = (await client.query<SqlRow>(
+      `SELECT * FROM finnor_os.pe_ic_case_recusals WHERE tenant_id=$1 AND ic_case_id=$2 AND employee_id=$3
+       ORDER BY revision DESC LIMIT 1`, [process.tenant_id, process.id, input.employeeId],
+    )).rows[0];
+    if (input.expectedRecusalRevision !== undefined && (existing?.revision ?? null) !== input.expectedRecusalRevision) {
+      throw new PeDomainError("IC_STALE_PRECONDITION", "Recusal changed since review");
+    }
+    if ((existing?.recused ?? false) === input.recused) return existing ? shapePeRow(existing) : null;
+    const row = (await client.query<SqlRow>(
+      `INSERT INTO finnor_os.pe_ic_case_recusals(tenant_id,ic_case_id,employee_id,recused,recorded_by,authority_decision_id)
+       SELECT $1,$2,$3,$4,$5,$6 FROM finnor_os.pe_ic_committee_membership_versions
+       WHERE tenant_id=$1 AND committee_config_version_id=$7 AND employee_id=$3 RETURNING *`,
+      [process.tenant_id, process.id, input.employeeId, input.recused, actorId, decision.id, process.committee_config_version_id],
+    )).rows[0];
+    if (!row) throw new PeDomainError("IC_VOTER_INELIGIBLE", "The employee is not a member of this case's pinned committee");
+    return shapePeRow(row);
+  }, { isolation: "read committed" });
+}
+
+async function requireCurrentVoterTx(client: PeClient, process: IcCaseRow, employeeId: string, actor?: TenantContext) {
+  const eligible = await client.query<{ role: "participant" | "owner" }>(
+    `SELECT u.role FROM finnor_os.pe_ic_committee_membership_versions m
+      JOIN finnor_os.users u ON u.tenant_id=m.tenant_id AND u.id=m.employee_id
+     WHERE m.tenant_id=$1 AND m.committee_config_version_id=$2 AND m.employee_id=$3
+       AND m.voting_eligible AND u.status='active' AND u.role IN ('owner','participant')
+       AND m.effective_from<=clock_timestamp() AND (m.effective_until IS NULL OR m.effective_until>clock_timestamp())
+       AND NOT COALESCE((SELECT r.recused FROM finnor_os.pe_ic_case_recusals r
+         WHERE r.tenant_id=$1 AND r.ic_case_id=$4 AND r.employee_id=$3 ORDER BY r.revision DESC LIMIT 1), false)`,
+    [process.tenant_id, process.committee_config_version_id, employeeId, process.id],
+  );
+  const role = eligible.rows[0]?.role;
+  if (eligible.rowCount !== 1 || !role || (actor && (actor.role !== role || actor.userId !== employeeId))) {
+    throw new PeDomainError("IC_VOTER_INELIGIBLE", "The employee is not an effective eligible member of this case's pinned committee");
+  }
+  if (role === "participant") {
+    if (actor) await assertDeliverySessionTx(actor, client, true);
+    const current = actor ?? { tenantId: process.tenant_id, userId: employeeId, employeeId, role };
+    if (!(await icParticipantAssignmentsTx(current, client)).get(process.id)?.vote) {
+      throw new PeDomainError("IC_AUTHORITY_DENIED", "Voting assignment unavailable");
+    }
+    return;
+  }
+  await requireCurrentIcGrantTx(client, process, employeeId, "ic:record_vote");
+}
+
+async function requireCurrentIcGrantTx(client: PeClient, process: IcCaseRow, employeeId: string, capability: string) {
+  const allowed = await canExerciseAuthorityTx({ tenantId: process.tenant_id, userId: employeeId, employeeId, role: "owner" },
+    { operation: "action", capability, resource: { type: "pe_ic_case", id: process.id }, risk: "high" }, client)
+    .catch(error => {
+      if (error instanceof Error && error.message === "CURRENT_CANONICAL_AUTHORITY_UNAVAILABLE") return false;
+      throw error;
+    });
+  if (!allowed) throw new PeDomainError("IC_AUTHORITY_DENIED", `Current authority denied ${capability}`);
+}
+
+async function requireCurrentPacketVotersTx(client: PeClient, process: IcCaseRow, packetRevision: string) {
+  const voters = await client.query<{ employee_id: string }>(
+    `SELECT employee_id FROM finnor_os.pe_ic_votes WHERE tenant_id=$1 AND ic_case_id=$2
+      AND recommendation_id=$3 AND voting_basis_version=$4 AND packet_revision_id=$5 ORDER BY employee_id`,
+    [process.tenant_id, process.id, process.current_recommendation_id, process.voting_basis_version, packetRevision],
+  );
+  for (const voter of voters.rows) await requireCurrentVoterTx(client, process, voter.employee_id);
+}
+
 async function policyForCase(client: PeClient, tenantId: string, caseId: string): Promise<{
   id: string;
   version: number;
@@ -391,6 +474,9 @@ async function inspectUnderwritingBasisTx(
     throw new PeDomainError("IC_CORRUPT_TRUTH", "P4 UnderwritingRun is missing required immutable identity or hash proof");
   }
   if (row.status !== "SUCCEEDED") blockers.push(`UNDERWRITING_STATUS:${String(row.status)}`);
+  if (checks.some(check => check.code === "DEBT_CAPACITY_EXCEEDED" && check.passed === false)) {
+    blockers.push("DEBT_CAPACITY_EXCEEDED");
+  }
   if (!policy.allowedPrimaryRunValidities.includes(row.validity as "VALID" | "INVALID" | "INCOMPLETE" | "NON_CONVERGENT")) {
     blockers.push(`UNDERWRITING_VALIDITY:${String(row.validity)}`);
   }
@@ -420,7 +506,12 @@ async function readPacketRevisionTx(
            JOIN finnor_os.users employee ON employee.tenant_id=member.tenant_id AND employee.id=member.employee_id
           WHERE member.tenant_id=p.tenant_id AND member.committee_config_version_id=config.id AND member.voting_eligible
             AND member.effective_from<=$3 AND (member.effective_until IS NULL OR member.effective_until>$3)
-            AND employee.status='active') signers,
+            AND employee.status='active'
+            AND NOT COALESCE((SELECT r.recused FROM finnor_os.pe_ic_case_recusals r
+              WHERE r.tenant_id=p.tenant_id AND r.ic_case_id=p.id AND r.employee_id=member.employee_id
+              ORDER BY r.revision DESC LIMIT 1), false)) signers,
+        (SELECT max(revision)::text FROM finnor_os.pe_ic_case_recusals r
+          WHERE r.tenant_id=p.tenant_id AND r.ic_case_id=p.id) recusal_revision,
         (SELECT COALESCE(jsonb_agg(to_jsonb(selection)||jsonb_build_object(
             'byteSha256', version.byte_sha256, 'head', head.version_id,
             'citations', (SELECT COALESCE(jsonb_agg(to_jsonb(binding) ORDER BY binding.id),'[]')
@@ -429,12 +520,32 @@ async function readPacketRevisionTx(
               SELECT 1 FROM finnor_os.pe_document_links link WHERE link.tenant_id=p.tenant_id
                 AND link.document_id=document.id AND link.world_root_type='pe_deal'
                 AND link.world_root_id=p.deal_id AND link.deal_id=p.deal_id AND link.archived_at IS NULL)
-          ) ORDER BY selection.id),'[]')
+          ) || CASE WHEN paired.deck_version_id IS NULL THEN '{}'::jsonb ELSE jsonb_build_object(
+            'packetDeckSource', paired.receipt#>>'{basis,deck,versionId}',
+            'packetWorkbookSource', paired.receipt#>>'{basis,workbook,versionId}',
+            'packetWorkbookHead', workbook_head.version_id,
+            'packetWorkbookVersion', paired.workbook_version_id,
+            'packetWorkbookAvailable', EXISTS (
+              SELECT 1 FROM finnor_os.pe_document_links link
+              JOIN finnor_os.documents workbook ON workbook.tenant_id=link.tenant_id AND workbook.id=link.document_id
+              WHERE link.tenant_id=p.tenant_id AND link.document_id=paired.workbook_document_id
+                AND link.deal_id=p.deal_id AND link.world_root_type='pe_deal' AND link.world_root_id=p.deal_id
+                AND link.link_role IN ('source','governing','accepted','verification')
+                AND link.archived_at IS NULL AND workbook.archived_at IS NULL),
+            'packetReviewCurrent', COALESCE((SELECT r.state='approved' AND r.id::text=selection.semantic_checks#>>'{artifactPacket,artifactReviewId}'
+              FROM finnor_os.artifact_reviews r WHERE r.tenant_id=p.tenant_id AND r.version_id=paired.deck_version_id
+              ORDER BY r.created_at DESC,r.id DESC LIMIT 1),false)
+          ) END ORDER BY selection.id),'[]')
            FROM finnor_os.pe_ic_memos selection
            JOIN finnor_os.document_versions version ON version.tenant_id=selection.tenant_id AND version.id=selection.document_version_id
            JOIN finnor_os.documents document ON document.tenant_id=version.tenant_id AND document.id=version.document_id
            LEFT JOIN finnor_os.document_version_heads head ON head.tenant_id=document.tenant_id
              AND head.document_id=document.id AND head.kind='current' AND head.head_key='default'
+           LEFT JOIN finnor_os.pe_ic_artifact_packets paired ON paired.tenant_id=selection.tenant_id
+             AND paired.ic_case_id=selection.ic_case_id AND paired.deck_document_id=selection.document_id
+             AND paired.deck_version_id=selection.document_version_id AND selection.artifact_role='DECK'
+           LEFT JOIN finnor_os.document_version_heads workbook_head ON workbook_head.tenant_id=paired.tenant_id
+             AND workbook_head.document_id=paired.workbook_document_id AND workbook_head.kind='current' AND workbook_head.head_key='default'
           WHERE selection.tenant_id=p.tenant_id AND selection.ic_case_id=p.id
             AND selection.id IN (p.current_memo_id,p.current_deck_id)) artifacts,
         (SELECT to_jsonb(rec) FROM finnor_os.pe_ic_recommendations rec
@@ -490,7 +601,12 @@ async function readPacketRevisionTx(
   if (!process.current_memo_id) blockedReasons.push("MEMO_UNPINNED");
   for (const artifact of artifacts) {
     if (!artifact.available) blockedReasons.push(`ARTIFACT_UNAVAILABLE:${artifact.id}`);
-    if (artifact.head && artifact.head !== artifact.document_version_id) blockedReasons.push(`ARTIFACT_VERSION_CHANGED:${artifact.id}`);
+    if (artifact.packetWorkbookVersion) {
+      // Both edits are immutable draft versions. Their original source heads must still be current.
+      if (!artifact.packetWorkbookAvailable || !artifact.packetReviewCurrent) blockedReasons.push(`ARTIFACT_UNAVAILABLE:${artifact.id}`);
+      if (!artifact.head || !artifact.packetWorkbookHead || artifact.head !== artifact.packetDeckSource
+        || artifact.packetWorkbookHead !== artifact.packetWorkbookSource) blockedReasons.push(`ARTIFACT_VERSION_CHANGED:${artifact.id}`);
+    } else if (artifact.head && artifact.head !== artifact.document_version_id) blockedReasons.push(`ARTIFACT_VERSION_CHANGED:${artifact.id}`);
     if (artifact.source_completeness !== "COMPLETE") blockedReasons.push(`ARTIFACT_SOURCES_${artifact.source_completeness}:${artifact.id}`);
   }
   const recommendation = record(packet.recommendation);
@@ -517,7 +633,7 @@ async function readPacketRevisionTx(
   const sectionHashes = Object.fromEntries(Object.entries({
     scope: packet.scope,
     policy: packet.policy,
-    eligibleSigners: packet.signers,
+    eligibleSigners: packet.recusal_revision ? [packet.signers, packet.recusal_revision] : packet.signers,
     artifacts: packet.artifacts,
     recommendation: packet.recommendation,
     claims: packet.questions,
@@ -539,6 +655,122 @@ async function readPacketRevisionTx(
   return { id, openedRevisionId, sectionHashes, changedSections, blockedReasons };
 }
 
+const citedExhibitRefs = `
+  SELECT DISTINCT (ref->>'id')::uuid AS document_id, (ref->>'versionId')::uuid AS version_id
+  FROM jsonb_each(amended.input_snapshot->'values') input
+  CROSS JOIN LATERAL jsonb_array_elements(input.value->'provenance') refs(ref)
+  WHERE ref->>'kind'='cited_entry_exhibit'`;
+
+export async function recordCitedDebtCapacityHandoff(ctx: PeMutationContext, input: {
+  investmentCaseId: string;
+  runId: string;
+}) {
+  await peTransaction(ctx, async (_db, client) => {
+    const tenantId = ctx.auth.tenantId;
+    const { rows: [process] } = await client.query<IcCaseRow>(
+      `SELECT * FROM finnor_os.pe_ic_cases WHERE tenant_id=$1 AND investment_case_id=$2
+        AND state NOT IN ('DRAFT','DECIDED','WITHDRAWN','SUPERSEDED') AND primary_underwriting_run_id IS NOT NULL
+        FOR UPDATE`, [tenantId, input.investmentCaseId]);
+    if (!process || !process.primary_underwriting_run_id) return;
+    const policy = (await policyForCase(client, tenantId, process.id)).snapshot;
+    const amended = await inspectUnderwritingBasisTx(client, tenantId, input.investmentCaseId, input.runId, policy);
+    if (amended.row.scenario_id || amended.row.status !== "SUCCEEDED" || amended.row.validity !== "INVALID"
+      || !amended.blockers.includes("DEBT_CAPACITY_EXCEEDED")) return;
+    const { rows: [basis] } = await client.query<{
+      documentId: string; amendedVersionId: string; capacityExhibits: unknown;
+      priorProposedDebt: string; proposedDebt: string; debtCapacity: string; headroom: string; currency: string; inputs: unknown;
+    }>(`SELECT cause.exhibits->0->>'documentId' AS "documentId", cause.exhibits->0->>'versionId' AS "amendedVersionId",
+        cause.exhibits AS "capacityExhibits",
+        COALESCE(old.input_snapshot->'values'->'entry.proposed_debt'->>'value',
+          amended.input_snapshot->'values'->'entry.proposed_debt'->>'value') AS "priorProposedDebt",
+        amended.input_snapshot->'values'->'entry.proposed_debt'->>'value' AS "proposedDebt",
+        amended.result->'outputs'->'output.entry.debt_capacity'->>'value' AS "debtCapacity",
+        amended.result->'outputs'->'output.entry.headroom'->>'value' AS headroom,
+        amended.result->'outputs'->'output.entry.headroom'->>'currency' AS currency,
+        amended.input_snapshot->'values' AS inputs
+      FROM finnor_os.underwriting_runs old
+      JOIN finnor_os.underwriting_runs amended ON amended.tenant_id=old.tenant_id
+        AND amended.investment_case_id=old.investment_case_id AND amended.id=$3
+      JOIN finnor_os.underwriting_model_versions selected_model ON selected_model.tenant_id=old.tenant_id
+        AND selected_model.id=old.model_version_id
+      JOIN finnor_os.underwriting_model_versions checked_model ON checked_model.tenant_id=amended.tenant_id
+        AND checked_model.id=amended.model_version_id AND checked_model.model_id=selected_model.model_id
+      CROSS JOIN LATERAL (
+        SELECT jsonb_agg(jsonb_build_object('documentId',document_id,'versionId',id) ORDER BY created_at DESC,id) AS exhibits
+        FROM (
+          SELECT DISTINCT version.document_id, version.id, version.created_at
+          FROM jsonb_each(amended.input_snapshot->'values') input
+          CROSS JOIN LATERAL jsonb_array_elements(input.value->'provenance') refs(ref)
+          JOIN finnor_os.document_versions version ON version.tenant_id=amended.tenant_id
+            AND version.document_id=(ref->>'id')::uuid AND version.id=(ref->>'versionId')::uuid
+          WHERE ref->>'kind'='cited_entry_exhibit'
+            AND input.key IN ('entry.proposed_debt','entry.maximum_leverage','entry.qoe_starting_ebitda',
+              'entry.unsupported_addbacks','entry.nonrecurring_income')
+        ) capacity_refs
+      ) cause
+      WHERE old.tenant_id=$1 AND old.id=$2 AND cause.exhibits IS NOT NULL`,
+    [tenantId, process.primary_underwriting_run_id, input.runId]);
+    if (!basis) return;
+    const { inputs, ...disclosure } = basis;
+    const basisHash = icSemanticHash({ inputs, debtCapacity: basis.debtCapacity, headroom: basis.headroom,
+      currency: basis.currency, modelHash: amended.row.model_semantic_hash });
+    const prior = (await client.query<{ basisHash: string }>(`SELECT payload->>'basisHash' AS "basisHash"
+      FROM finnor_os.business_events
+      WHERE tenant_id=$1 AND entity_type='underwriting_run' AND payload->>'icCaseId'=$2
+        AND event_type='ENTRY_SOURCE_SUPERSEDED' AND source='cited-entry-underwriting'
+        AND payload->>'supersededRunId'=$3
+      ORDER BY occurred_at DESC,id DESC LIMIT 1`, [tenantId, process.id, process.primary_underwriting_run_id])).rows[0];
+    if (prior?.basisHash !== basisHash) {
+      const superseded = await inspectUnderwritingBasisTx(client, tenantId, input.investmentCaseId,
+        process.primary_underwriting_run_id, policy, true, true);
+      const packet = await readPacketRevisionTx(client, process, new Date(), superseded);
+      const handoff = { ...disclosure, basisHash, icCaseId: process.id, packetRevisionId: packet.id,
+        supersededRunId: process.primary_underwriting_run_id, reason: "DEBT_CAPACITY_EXCEEDED" };
+      await client.query(`INSERT INTO finnor_os.business_events(tenant_id,entity_type,entity_id,event_type,payload,source)
+        VALUES($1,'underwriting_run',$2,'ENTRY_SOURCE_SUPERSEDED',$3::jsonb,'cited-entry-underwriting')`,
+      [tenantId, input.runId, JSON.stringify(handoff)]);
+    }
+    if (process.state !== "BLOCKED") {
+      await client.query(`UPDATE finnor_os.pe_ic_cases SET state='BLOCKED',version=version+1,updated_at=clock_timestamp()
+        WHERE tenant_id=$1 AND id=$2`, [tenantId, process.id]);
+    }
+  });
+}
+
+async function readCitedDebtCapacityHandoffTx(client: PeClient, process: IcCaseRow, asOf: string) {
+  if (process.state !== "BLOCKED") return null;
+  return (await client.query<IcDebtCapacityHandoff>(`SELECT payload->>'packetRevisionId' AS "packetRevisionId",
+        payload->>'supersededRunId' AS "supersededRunId", event.entity_id::text AS "amendedRunId",
+        payload->>'amendedVersionId' AS "amendmentVersionId", payload->>'priorProposedDebt' AS "priorProposedDebt",
+        payload->>'proposedDebt' AS "proposedDebt", payload->>'debtCapacity' AS "debtCapacity",
+        payload->>'headroom' AS headroom, payload->>'currency' AS currency
+      FROM finnor_os.business_events event
+      JOIN finnor_os.underwriting_runs amended ON amended.tenant_id=event.tenant_id AND amended.id=event.entity_id
+      JOIN finnor_os.underwriting_runs selected ON selected.tenant_id=event.tenant_id AND selected.id=$3
+      JOIN finnor_os.underwriting_model_versions selected_model ON selected_model.tenant_id=selected.tenant_id
+        AND selected_model.id=selected.model_version_id
+      JOIN finnor_os.underwriting_model_versions checked_model ON checked_model.tenant_id=amended.tenant_id
+        AND checked_model.id=amended.model_version_id AND checked_model.model_id=selected_model.model_id
+      WHERE event.tenant_id=$1 AND event.entity_type='underwriting_run' AND event.payload->>'icCaseId'=$2
+       AND event.event_type='ENTRY_SOURCE_SUPERSEDED' AND event.source='cited-entry-underwriting'
+       AND event.payload->>'supersededRunId'=selected.id::text AND event.occurred_at<=$4
+       AND NOT EXISTS (
+         SELECT 1 FROM (${citedExhibitRefs}) refs
+         WHERE NOT EXISTS (
+           SELECT 1 FROM finnor_os.document_version_heads head
+           JOIN finnor_os.documents document ON document.tenant_id=head.tenant_id AND document.id=head.document_id
+             AND document.archived_at IS NULL
+           JOIN finnor_os.pe_document_links link ON link.tenant_id=head.tenant_id AND link.document_id=head.document_id
+             AND link.deal_id=$5 AND link.entity_type='pe_deal' AND link.entity_id=$5 AND link.link_role='source' AND link.archived_at IS NULL
+           WHERE head.tenant_id=amended.tenant_id AND head.document_id=refs.document_id AND head.version_id=refs.version_id
+             AND head.kind='current' AND head.head_key='default'
+         )
+       )
+      ORDER BY event.occurred_at DESC,event.id DESC LIMIT 1`, [
+    process.tenant_id, process.id, process.primary_underwriting_run_id, asOf, process.deal_id,
+  ])).rows[0] ?? null;
+}
+
 /** Recompute this read's dependencies in the final authority snapshot. A
  * historical selection has no live packet and never authorizes a transition. */
 export async function recheckCanvasPacketTx(client: PeClient, tenantId: string, ic: IcWorkspaceReadModel) {
@@ -554,7 +786,11 @@ export async function recheckCanvasPacketTx(client: PeClient, tenantId: string, 
       current.primary_underwriting_run_id, parseIcPolicySnapshot(ic.committee.config.policySnapshot), true, true)
     : null;
   const packet = await readPacketRevisionTx(client, current, current.checked_at as Date, basis);
-  if (packet.id !== ic.packetRevision.id || packet.openedRevisionId !== ic.packetRevision.openedRevisionId) {
+  const handoff = current.state === "BLOCKED" ? await readCitedDebtCapacityHandoffTx(
+    client, current, (current.checked_at as Date).toISOString(),
+  ) : null;
+  if (packet.id !== ic.packetRevision.id || packet.openedRevisionId !== ic.packetRevision.openedRevisionId
+    || handoff?.amendedRunId !== ic.debtCapacityHandoff?.amendedRunId) {
     throw new PeDomainError("IC_PACKET_REVISION_CONFLICT", "The committee packet changed during review");
   }
 }
@@ -563,7 +799,7 @@ async function requirePacketRevisionTx(
   client: PeClient,
   process: IcCaseRow,
   input: ExpectedPacket,
-  { ready = false, at = new Date() }: { ready?: boolean; at?: Date } = {},
+  { ready = false, at = new Date(), allowBlockedHandoff = false }: { ready?: boolean; at?: Date; allowBlockedHandoff?: boolean } = {},
 ): Promise<IcPacketRevision> {
   const actor = await client.query(
     `SELECT 1 FROM finnor_os.users WHERE tenant_id=$1 AND status='active'
@@ -575,6 +811,9 @@ async function requirePacketRevisionTx(
     ? await inspectUnderwritingBasisTx(client, process.tenant_id, process.investment_case_id, process.primary_underwriting_run_id, policy.snapshot, true)
     : null;
   const packet = await readPacketRevisionTx(client, process, at, basis);
+  if (!allowBlockedHandoff && await readCitedDebtCapacityHandoffTx(client, process, at.toISOString())) {
+    throw new PeDomainError("IC_RUN_POLICY_BLOCKED", "The current cited underwriting basis exceeds debt capacity");
+  }
   if (packet.id !== input.expectedPacketRevision || (ready && packet.blockedReasons.length)) {
     throw new PeDomainError("IC_PACKET_REVISION_CONFLICT", "Review the current committee packet before retrying", {
       expectedPacketRevision: input.expectedPacketRevision, actualPacketRevision: packet.id, blockers: packet.blockedReasons,
@@ -592,6 +831,16 @@ export async function requireCurrentFinalizedIcPacketTx(client: PeClient, tenant
     throw new PeDomainError("IC_PACKET_REVISION_CONFLICT", "The reviewed committee decision is no longer current");
   }
   await requirePacketRevisionTx(client, current, { expectedPacketRevision }, { ready: true });
+  await requireCurrentPacketVotersTx(client, current, expectedPacketRevision);
+  const finalizer = (await client.query<{ finalized_by: string }>(
+    `SELECT link.finalized_by FROM finnor_os.pe_ic_decision_links link
+      JOIN finnor_os.pe_ic_decision_proposals proposal ON proposal.tenant_id=link.tenant_id AND proposal.id=link.decision_proposal_id
+     WHERE link.tenant_id=$1 AND link.ic_case_id=$2 AND link.decision_id=$3
+       AND proposal.proposed_decision->>'packetRevisionId'=$4`,
+    [tenantId, icCaseId, decisionId, expectedPacketRevision],
+  )).rows[0];
+  if (!finalizer) throw new PeDomainError("IC_PACKET_REVISION_CONFLICT", "The reviewed committee decision lacks finalization proof");
+  await requireCurrentIcGrantTx(client, current, finalizer.finalized_by, "ic:finalize_decision");
 }
 
 async function requireEligibleUnderwritingBasisTx(
@@ -611,6 +860,38 @@ async function requireEligibleUnderwritingBasisTx(
     });
   }
   return basis;
+}
+
+async function requireDebtCapacityForSelectionTx(client: PeClient, process: IcCaseRow, runId: string) {
+  const failed = (await client.query<{
+    definition: UnderwritingModelIR; selected_hash: string; failed_hashes: string[]; selected_passed: boolean | null;
+  }>(`
+    SELECT selected_model.model_definition AS definition, selected.model_semantic_hash AS selected_hash,
+      array_agg(DISTINCT checked.model_semantic_hash) AS failed_hashes,
+      bool_or(selected.result->'checks' @> '[{"code":"DEBT_CAPACITY_EXCEEDED","passed":true}]'::jsonb) AS selected_passed
+    FROM finnor_os.underwriting_runs selected
+    JOIN finnor_os.underwriting_model_versions selected_model ON selected_model.tenant_id=selected.tenant_id
+      AND selected_model.id=selected.model_version_id AND selected_model.model_definition->>'modelKey'='cited-entry-economics'
+    JOIN finnor_os.underwriting_model_versions checked_model ON checked_model.tenant_id=selected_model.tenant_id
+      AND checked_model.model_id=selected_model.model_id
+    JOIN finnor_os.underwriting_runs checked ON checked.tenant_id=checked_model.tenant_id
+      AND checked.model_version_id=checked_model.id AND checked.investment_case_id=selected.investment_case_id
+    WHERE selected.tenant_id=$1 AND selected.investment_case_id=$2 AND selected.id=$3
+      AND checked.scenario_id IS NULL AND checked.status='SUCCEEDED' AND checked.validity='INVALID'
+      AND checked.result->'checks' @> '[{"code":"DEBT_CAPACITY_EXCEEDED","passed":false}]'::jsonb
+      AND (SELECT jsonb_object_agg(key,value - 'reason') FROM jsonb_each(checked.input_snapshot->'values'))
+        = (SELECT jsonb_object_agg(key,value - 'reason') FROM jsonb_each(selected.input_snapshot->'values'))
+    GROUP BY selected_model.model_definition,selected.model_semantic_hash`, [process.tenant_id, process.investment_case_id, runId])).rows[0];
+  if (!failed) return;
+  const currentHash = citedEntryModelIdentity(failed.definition, failed.selected_hash)?.currentHash ?? failed.selected_hash;
+  const knownFailure = failed.failed_hashes.includes(failed.selected_hash) || failed.failed_hashes.includes(currentHash);
+  if (knownFailure || !failed.selected_passed) {
+    throw new PeDomainError("IC_RUN_POLICY_BLOCKED", knownFailure
+      ? "The current cited underwriting basis exceeds debt capacity"
+      : "A replacement on the current cited underwriting basis requires a passing debt-capacity check", {
+      runId, blockers: ["DEBT_CAPACITY_EXCEEDED"],
+    });
+  }
 }
 
 async function requireVotingBasisTx(
@@ -965,6 +1246,7 @@ export async function selectIcMemoVersion(ctx: PeMutationContext, input: {
   artifactRole: "MEMO" | "DECK";
   documentId: string;
   documentVersionId: string;
+  artifactReviewId?: string;
   underwritingRunId?: string;
   evidenceCutoffAt: string;
   sourceCompleteness: "COMPLETE" | "INCOMPLETE" | "CONFLICTING" | "UNKNOWN";
@@ -980,15 +1262,21 @@ export async function selectIcMemoVersion(ctx: PeMutationContext, input: {
   assertIdempotencyKey(input.idempotencyKey);
   const id = input.id ?? randomUUID();
   return peTransaction(bound, async (_db, client) => {
+    if (input.semanticChecks && Object.hasOwn(input.semanticChecks, "artifactPacket")) {
+      throw new PeDomainError("IC_INVALID_INPUT", "The artifact packet is established by the reviewed document versions");
+    }
     const existing = (await client.query<SqlRow>("SELECT * FROM finnor_os.pe_ic_memos WHERE tenant_id=$1 AND idempotency_key=$2", [bound.auth.tenantId, input.idempotencyKey])).rows[0];
     if (existing) {
+      const { artifactPacket, ...submittedChecks } = asRecord(existing.semantic_checks);
+      const packetReviewId = asRecord(artifactPacket).artifactReviewId;
       if (existing.ic_case_id !== input.icCaseId || existing.document_id !== input.documentId
         || existing.document_version_id !== input.documentVersionId || existing.artifact_role !== input.artifactRole
         || !sameOptionalId(existing.underwriting_run_id, input.underwritingRunId)
         || !sameInstant(existing.evidence_cutoff_at, input.evidenceCutoffAt)
         || existing.source_completeness !== input.sourceCompleteness
         || (input.changeClassification !== undefined && existing.change_classification !== input.changeClassification)
-        || (input.semanticChecks !== undefined && icSemanticHash(existing.semantic_checks) !== icSemanticHash(input.semanticChecks))) {
+        || (packetReviewId !== undefined && packetReviewId !== input.artifactReviewId)
+        || (input.semanticChecks !== undefined && icSemanticHash(submittedChecks) !== icSemanticHash(input.semanticChecks))) {
         throw new PeDomainError("IC_IDEMPOTENCY_CONFLICT", "IC Memo idempotency key has different immutable input");
       }
       const process = await loadCaseForUpdate(client, bound.auth.tenantId, input.icCaseId);
@@ -1000,7 +1288,13 @@ export async function selectIcMemoVersion(ctx: PeMutationContext, input: {
     if (["DECIDED", "WITHDRAWN", "SUPERSEDED"].includes(process.state)) {
       throw new PeDomainError("IC_TERMINAL", "An exact memo or deck version cannot be selected into a terminal IC case");
     }
-    await requireMemoDocumentVersionTx(client, process, input.documentId, input.documentVersionId);
+    const selectedVersion = await requireMemoDocumentVersionTx(client, process, input.documentId, input.documentVersionId);
+    if (input.artifactRole !== "DECK" && selectedVersion.format === "pptx") {
+      throw new PeDomainError("IC_INVALID_INPUT", "A presentation must go through the deck review");
+    }
+    const assembled = input.artifactRole === "DECK"
+      ? await requireIcArtifactPacketReview(client, bound, process, input)
+      : undefined;
     const assessment = (await client.query<{ status: "INCOMPLETE" | "CONFLICTING" }>(
       `SELECT payload->>'financialSourceCompleteness' status FROM finnor_os.business_events
         WHERE tenant_id=$1 AND entity_type='document' AND entity_id=$2
@@ -1018,6 +1312,11 @@ export async function selectIcMemoVersion(ctx: PeMutationContext, input: {
       `SELECT id::text,revision FROM finnor_os.pe_ic_memos WHERE tenant_id=$1 AND ic_case_id=$2 AND artifact_role=$3 ORDER BY revision DESC LIMIT 1`,
       [bound.auth.tenantId, input.icCaseId, input.artifactRole],
     )).rows[0];
+    const change = assembled ? (prior ? "MATERIAL" : "INITIAL") : (input.changeClassification ?? (prior ? "MANUAL_REVIEW_REQUIRED" : "INITIAL"));
+    const checks = assembled ? { ...input.semanticChecks, artifactPacket: {
+      caseVersion: assembled.basis.caseVersion, workId: assembled.basis.workId,
+      workbook: assembled.workbook, deck: assembled.deck, artifactReviewId: input.artifactReviewId,
+    } } : (input.semanticChecks ?? {});
     const now = new Date();
     const created = (await client.query<SqlRow>(
       `INSERT INTO finnor_os.pe_ic_memos(
@@ -1028,12 +1327,12 @@ export async function selectIcMemoVersion(ctx: PeMutationContext, input: {
       [id, bound.auth.tenantId, process.deal_id, process.investment_case_id, process.id, input.artifactRole,
         input.documentId, input.documentVersionId, input.underwritingRunId ?? process.primary_underwriting_run_id,
         new Date(input.evidenceCutoffAt), input.sourceCompleteness,
-        input.changeClassification ?? (prior ? "MANUAL_REVIEW_REQUIRED" : "INITIAL"), JSON.stringify(input.semanticChecks ?? {}),
+        change, JSON.stringify(checks),
         (prior?.revision ?? 0) + 1, prior?.id ?? null, input.idempotencyKey, actorId, now],
     )).rows[0]!;
     const basisField = input.artifactRole === "MEMO" ? "current_memo_id" : "current_deck_id";
     const invalidate = ["VOTING", "CONDITIONS_PENDING"].includes(process.state)
-      || (input.artifactRole === "MEMO" && process.state === "READY_FOR_VOTE");
+      || ((input.artifactRole === "MEMO" || assembled) && process.state === "READY_FOR_VOTE");
     const updated = (await client.query<SqlRow>(
       `UPDATE finnor_os.pe_ic_cases SET ${basisField}=$3,
          current_recommendation_id=CASE WHEN $4 THEN NULL ELSE current_recommendation_id END,
@@ -1058,12 +1357,13 @@ export async function selectPrimaryIcUnderwritingRun(ctx: PeMutationContext, inp
     const process = await loadCaseForUpdate(client, bound.auth.tenantId, input.icCaseId);
     const sameRun = process.primary_underwriting_run_id === input.underwritingRunId.toLowerCase();
     expectedVersion(Number(process.version), input.expectedCaseVersion, "ICCase");
-    await requirePacketRevisionTx(client, process, input);
+    await requirePacketRevisionTx(client, process, input, { allowBlockedHandoff: !sameRun });
     if (!sameRun && ["DECIDED", "WITHDRAWN", "SUPERSEDED"].includes(process.state)) {
       throw new PeDomainError("IC_TERMINAL", "An underwriting run cannot be selected into a terminal IC case");
     }
     const policy = await policyForCase(client, bound.auth.tenantId, process.id);
     await requireEligibleUnderwritingBasisTx(client, bound.auth.tenantId, process.investment_case_id, input.underwritingRunId, policy.snapshot);
+    await requireDebtCapacityForSelectionTx(client, process, input.underwritingRunId);
     if (sameRun) return mutation(process, false, true);
     const invalidate = ["READY_FOR_VOTE", "VOTING", "CONDITIONS_PENDING"].includes(process.state);
     const updated = (await client.query<SqlRow>(
@@ -1075,6 +1375,104 @@ export async function selectPrimaryIcUnderwritingRun(ctx: PeMutationContext, inp
     if (!updated) throw new PeDomainError("IC_STALE_PRECONDITION", "ICCase changed while selecting UnderwritingRun");
     return mutation(updated);
   });
+}
+
+function ballotSelection(process: IcCaseRow) {
+  return { tenant: process.tenant_id, caseId: process.id, memo: process.current_memo_id,
+    deck: process.current_deck_id, recommendation: process.current_recommendation_id, run: process.primary_underwriting_run_id };
+}
+
+async function requireBallotAccessTx(client: PeClient, auth: TenantContext, process: IcCaseRow, ids?: string[]) {
+  if (auth.role !== "participant") return;
+  const documents = ids ?? (await ballotDocumentPins(client, ballotSelection(process))).ids;
+  if (!process.primary_underwriting_run_id || !await canReviewIcResourcesTx(auth, "document", documents, client)
+    || !await canReviewIcResourcesTx(auth, "underwriting_run", [process.primary_underwriting_run_id], client)) {
+    throw new PeDomainError("IC_AUTHORITY_DENIED", "Committee assignment unavailable");
+  }
+}
+
+export async function reviewParticipantPacket(ctx: PeMutationContext, caseId: string, expectedPacketRevision: string,
+  canDeliver: (documentId: string) => Promise<boolean>) {
+  const employeeId = canonicalActor(ctx), tenant = ctx.auth.tenantId;
+  return peTransaction(ctx, async (db, client) => {
+    const deny = () => new PeDomainError("IC_AUTHORITY_DENIED", "Committee assignment unavailable");
+    const current = async () => {
+      await assertDeliverySessionTx(ctx.auth, client, true);
+      if (!(await icParticipantAssignmentsTx(ctx.auth, client)).get(caseId)?.vote) throw deny();
+      const row = (await client.query<IcCaseRow>(
+        "SELECT * FROM finnor_os.pe_ic_cases WHERE tenant_id=$1 AND id=$2 AND state='VOTING'", [tenant,caseId])).rows[0];
+      if (!row) throw deny();
+      await requireCurrentVoterTx(client, row, employeeId, ctx.auth);
+      const packet = await requirePacketRevisionTx(client, row, { expectedPacketRevision }, { ready:true });
+      if (packet.openedRevisionId !== packet.id) throw deny();
+      return row;
+    };
+    const process = await current();
+    const documents = await readBallotDocuments(db, client, ballotSelection(process),
+      async ids => {
+        await requireBallotAccessTx(client, ctx.auth, process, ids);
+        for (const id of new Set(ids)) if (!await canDeliver(id)) throw deny();
+      });
+    await current();
+    return { employeeId, caseId, revision:expectedPacketRevision, documents };
+  }, { isolation:"read committed" });
+}
+
+/** No case enumeration, source locators, free text, other voters or packet
+ * diagnostics. The ballot grant covers the exact basis and outcome only. */
+export async function listIcAssignments(ctx: PeMutationContext) {
+  const employeeId = canonicalActor(ctx);
+  return peTransaction(ctx, async (_db, client) => {
+    await assertDeliverySessionTx(ctx.auth, client, true);
+    const assignments = await icParticipantAssignmentsTx(ctx.auth, client);
+    const tasks = [];
+    for (const [id, grant] of assignments) {
+      const process = (await client.query<IcCaseRow>(
+        "SELECT * FROM finnor_os.pe_ic_cases WHERE tenant_id=$1 AND id=$2", [ctx.auth.tenantId, id],
+      )).rows[0];
+      if (!process) continue;
+      if (grant.vote && process.state === "BLOCKED") {
+        try {
+          await requireCurrentVoterTx(client, process, employeeId, ctx.auth);
+          const handoff = await readCitedDebtCapacityHandoffTx(client, process, new Date().toISOString());
+          if (handoff) tasks.push({ kind: "BLOCKED_REVIEW", id, reason: "DEBT_CAPACITY_EXCEEDED", ...handoff });
+        } catch (error) {
+          if (!(error instanceof PeDomainError)) throw error;
+        }
+      }
+      if (grant.correct && ["PREPARING", "READY_FOR_REVIEW", "QUESTIONS_OPEN"].includes(process.state)) {
+        tasks.push({ kind: "CORRECTION", id, expectedCaseVersion: Number(process.version) });
+      }
+      if (!grant.vote || process.state !== "VOTING" || !process.current_recommendation_id ||
+          !process.current_memo_id || !process.primary_underwriting_run_id || !process.voting_basis_version) continue;
+      try {
+        await requireCurrentVoterTx(client, process, employeeId, ctx.auth);
+        const policy = await policyForCase(client, process.tenant_id, id);
+        const basis = await inspectUnderwritingBasisTx(client, process.tenant_id, process.investment_case_id,
+          process.primary_underwriting_run_id, policy.snapshot, true);
+        const packet = await readPacketRevisionTx(client, process, new Date(), basis);
+        if (packet.blockedReasons.length || packet.openedRevisionId !== packet.id) continue;
+        const row = (await client.query<{ outcome: string; choice: string | null }>(
+          `SELECT r.outcome, v.choice FROM finnor_os.pe_ic_recommendations r
+            LEFT JOIN finnor_os.pe_ic_votes v ON v.tenant_id=r.tenant_id AND v.ic_case_id=r.ic_case_id
+              AND v.recommendation_id=r.id AND v.employee_id=$4 AND v.packet_revision_id=$5
+            WHERE r.tenant_id=$1 AND r.ic_case_id=$2 AND r.id=$3`,
+          [process.tenant_id, id, process.current_recommendation_id, employeeId, packet.id],
+        )).rows[0];
+        if (row) tasks.push({ kind: "BALLOT", id, outcome: row.outcome, recordedChoice: row.choice,
+          expectedPacketRevision: packet.id, expectedVotingBasisVersion: Number(process.voting_basis_version),
+          recommendationId: process.current_recommendation_id, memoId: process.current_memo_id,
+          underwritingRunId: process.primary_underwriting_run_id });
+      } catch (error) {
+        if (!(error instanceof PeDomainError)) throw error;
+      }
+    }
+    const current = await icParticipantAssignmentsTx(ctx.auth, client);
+    return { employeeId, tasks: tasks.filter(task => {
+      const grant = current.get(task.id);
+      return task.kind === "CORRECTION" ? grant?.correct : grant?.vote;
+    }) };
+  }, { isolation: "read committed" });
 }
 
 export async function createIcQuestion(ctx: PeMutationContext, input: {
@@ -1096,19 +1494,26 @@ export async function createIcQuestion(ctx: PeMutationContext, input: {
   assertIdempotencyKey(input.idempotencyKey);
   const id = input.id ?? randomUUID();
   const result = await peTransaction(bound, async (db, client) => {
+    const correction = bound.auth.role === "participant";
+    const locked = correction ? await loadCaseForUpdate(client, bound.auth.tenantId, input.icCaseId) : null;
+    if (correction) await assertDeliverySessionTx(bound.auth, client, true);
+    if (correction && (!(await icParticipantAssignmentsTx(bound.auth, client)).get(input.icCaseId)?.correct ||
+        input.workId || input.id || input.priority || !input.requiredBeforeVote || !input.requiredBeforeDecision)) {
+      throw new PeDomainError("IC_AUTHORITY_DENIED", "Correction unavailable");
+    }
     const existing = (await client.query<SqlRow>("SELECT * FROM finnor_os.pe_ic_questions WHERE tenant_id=$1 AND idempotency_key=$2", [bound.auth.tenantId, input.idempotencyKey])).rows[0];
     if (existing) {
-      if (existing.ic_case_id !== input.icCaseId || existing.question !== input.question.trim()
+      if ((correction && existing.raised_by !== actorId) || existing.ic_case_id !== input.icCaseId || existing.question !== input.question.trim()
         || existing.priority !== (input.priority ?? "NORMAL")
         || Boolean(existing.required_before_vote) !== (input.requiredBeforeVote ?? false)
         || Boolean(existing.required_before_decision) !== (input.requiredBeforeDecision ?? false)
         || existing.work_id !== (input.workId ?? null)) {
         throw new PeDomainError("IC_IDEMPOTENCY_CONFLICT", "IC Question idempotency key has different immutable input");
       }
-      const process = await loadCaseForUpdate(client, bound.auth.tenantId, input.icCaseId);
+      const process = locked ?? await loadCaseForUpdate(client, bound.auth.tenantId, input.icCaseId);
       return { question: shapePeRow(existing), case: shapePeRow(process), idempotent: true };
     }
-    const process = await loadCaseForUpdate(client, bound.auth.tenantId, input.icCaseId);
+    const process = locked ?? await loadCaseForUpdate(client, bound.auth.tenantId, input.icCaseId);
     expectedVersion(Number(process.version), input.expectedCaseVersion, "ICCase");
     if (!["PREPARING", "READY_FOR_REVIEW", "QUESTIONS_OPEN"].includes(process.state)) {
       throw new PeDomainError("IC_INVALID_TRANSITION", `New Questions require PREPARING, READY_FOR_REVIEW or QUESTIONS_OPEN, found ${process.state}`);
@@ -1131,7 +1536,7 @@ export async function createIcQuestion(ctx: PeMutationContext, input: {
     }
     const refreshedCase = await loadCaseForUpdate(client, bound.auth.tenantId, input.icCaseId);
     return { question: shapePeRow(created), case: shapePeRow(refreshedCase), idempotent: false };
-  });
+  }, bound.auth.role === "participant" ? { isolation: "read committed" } : {});
   if (!result.idempotent) {
     emitIcMetric(bound, "ic_questions_open", { icCaseId: input.icCaseId, entityId: String(result.question.id), state: "OPEN", result: "success" });
     if (input.requiredBeforeVote || input.requiredBeforeDecision) {
@@ -1432,6 +1837,9 @@ export async function createIcRecommendation(ctx: PeMutationContext, input: {
     const run = (await client.query<{ scenario_id: string | null }>("SELECT scenario_id::text FROM finnor_os.underwriting_runs WHERE tenant_id=$1 AND investment_case_id=$2 AND id=$3", [bound.auth.tenantId, process.investment_case_id, runId])).rows[0];
     if (!run) throw new PeDomainError("IC_RUN_NOT_FOUND", "Primary UnderwritingRun was not found for the InvestmentCase");
     const policy = await policyForCase(client, bound.auth.tenantId, process.id);
+    if (await readCitedDebtCapacityHandoffTx(client, process, new Date().toISOString())) {
+      throw new PeDomainError("IC_RUN_POLICY_BLOCKED", "The current cited underwriting basis exceeds debt capacity");
+    }
     await requireEligibleUnderwritingBasisTx(client, bound.auth.tenantId, process.investment_case_id, runId, policy.snapshot);
     // Changing the selected Run or memo clears the current recommendation.
     // Revision history still exists and must remain monotonic for this Case.
@@ -1583,6 +1991,7 @@ export async function recordIcVote(ctx: PeMutationContext, input: {
     // order, two identical first attempts can both observe no Vote and the loser
     // can be misclassified as a conflicting duplicate after the winner commits.
     const process = await loadCaseForUpdate(client, bound.auth.tenantId, input.icCaseId);
+    if (bound.auth.role === "participant") await requireCurrentVoterTx(client, process, actorId, bound.auth);
     const existing = (await client.query<SqlRow>("SELECT * FROM finnor_os.pe_ic_votes WHERE tenant_id=$1 AND idempotency_key=$2", [bound.auth.tenantId, input.idempotencyKey])).rows[0];
     if (existing) {
       if (existing.employee_id !== actorId || existing.ic_case_id !== input.icCaseId || existing.recommendation_id !== input.recommendationId
@@ -1592,6 +2001,9 @@ export async function recordIcVote(ctx: PeMutationContext, input: {
         || (existing.rationale ?? null) !== (input.rationale?.trim() || null)) {
         throw new PeDomainError("IC_IDEMPOTENCY_CONFLICT", "Vote idempotency key has different immutable input");
       }
+      await requireCurrentVoterTx(client, process, actorId, bound.auth);
+      await requirePacketRevisionTx(client, process, input, { ready: true });
+      await requireBallotAccessTx(client, bound.auth, process);
       return { vote: shapePeRow(existing), case: shapePeRow(process), idempotent: true };
     }
     if (process.state !== "VOTING") throw new PeDomainError("IC_VOTING_NOT_OPEN", "Official Vote may be recorded only while voting is open");
@@ -1621,24 +2033,14 @@ export async function recordIcVote(ctx: PeMutationContext, input: {
     }
     const recordedAt = new Date();
     const packet = await requirePacketRevisionTx(client, process, input, { ready: true, at: recordedAt });
-    const member = (await client.query<{ voting_eligible: boolean; effective_from: Date; effective_until: Date | null }>(
-      `SELECT membership.voting_eligible,membership.effective_from,membership.effective_until
-         FROM finnor_os.pe_ic_committee_membership_versions membership
-         JOIN finnor_os.users employee ON employee.tenant_id=membership.tenant_id AND employee.id=membership.employee_id
-        WHERE membership.tenant_id=$1 AND membership.committee_config_version_id=$2 AND membership.employee_id=$3
-          AND employee.status='active'`,
-      [bound.auth.tenantId, process.committee_config_version_id, actorId],
-    )).rows[0];
-    if (!member || !member.voting_eligible || member.effective_from > recordedAt
-      || (member.effective_until !== null && member.effective_until <= recordedAt)) {
-      throw new PeDomainError("IC_VOTER_INELIGIBLE", "Authenticated employee is not an effective eligible member of the pinned committee configuration");
-    }
+    await requireCurrentVoterTx(client, process, actorId, bound.auth);
     const competing = (await client.query<SqlRow>(
       "SELECT * FROM finnor_os.pe_ic_votes WHERE tenant_id=$1 AND recommendation_id=$2 AND employee_id=$3",
       [bound.auth.tenantId, input.recommendationId, actorId],
     )).rows[0];
     if (competing) throw new PeDomainError("IC_VOTE_ALREADY_RECORDED", "Member already has one immutable effective Vote for this Recommendation revision", { voteId: competing.id });
     await requireVotingBasisTx(client, process, input);
+    await requireBallotAccessTx(client, bound.auth, process);
     const row = (await client.query<SqlRow>(
       `INSERT INTO finnor_os.pe_ic_votes(
         id,tenant_id,deal_id,investment_case_id,ic_case_id,recommendation_id,memo_id,underwriting_run_id,
@@ -1656,6 +2058,7 @@ export async function recordIcVote(ctx: PeMutationContext, input: {
     });
     return result;
   } catch (error) {
+    if (bound.auth.role === "participant") throw error;
     if (error instanceof PeDomainError && ["IC_VOTE_ALREADY_RECORDED", "IC_IDEMPOTENCY_CONFLICT"].includes(error.code)) {
       emitIcMetric(bound, "ic_vote_conflicts", { icCaseId: input.icCaseId, result: "failure" });
     }
@@ -1997,6 +2400,7 @@ async function buildProposalMaterialTx(client: PeClient, process: IcCaseRow, at:
   if (!process.current_recommendation_id || !process.current_memo_id || !process.primary_underwriting_run_id || !process.voting_basis_version) {
     throw new PeDomainError("IC_PREREQUISITE_MISSING", "Decision proposal requires an exact open voting basis");
   }
+  await requireCurrentPacketVotersTx(client, process, packetRevisionId);
   const policy = await policyForCase(client, process.tenant_id, process.id);
   await requireEligibleUnderwritingBasisTx(client, process.tenant_id, process.investment_case_id, process.primary_underwriting_run_id, policy.snapshot);
   const recommendation = (await client.query<SqlRow>(
@@ -2264,6 +2668,8 @@ export async function closeIcVoting(ctx: PeMutationContext, input: {
         || proposed.expectedPacketRevision !== input.expectedPacketRevision) {
         throw new PeDomainError("IC_IDEMPOTENCY_CONFLICT", "Voting was closed by a different immutable request");
       }
+      await requirePacketRevisionTx(client, process, input, { ready: true });
+      await requireCurrentPacketVotersTx(client, process, input.expectedPacketRevision);
       return {
         case: shapePeRow(process), proposal: shapePeRow(proposal), receiptId: String(process.voting_close_receipt_id),
         aggregation: proposal.aggregation as IcAggregationResult, idempotent: true,
@@ -2400,6 +2806,7 @@ export async function finalizeIcDecision(ctx: PeMutationContext, input: {
         || existing.decision_rationale !== input.rationale.trim()) {
         throw new PeDomainError("IC_IDEMPOTENCY_CONFLICT", "ICCase was finalized by a different immutable request");
       }
+      await requireCurrentFinalizedIcPacketTx(client, process.tenant_id, process.id, String(existing.decision_id), input.expectedPacketRevision);
       const proposal = (await client.query<SqlRow>("SELECT * FROM finnor_os.pe_ic_decision_proposals WHERE tenant_id=$1 AND id=$2", [bound.auth.tenantId, input.decisionProposalId])).rows[0]!;
       const decision = (await client.query<SqlRow>("SELECT * FROM finnor_os.pe_decisions WHERE tenant_id=$1 AND id=$2", [bound.auth.tenantId, existing.decision_id])).rows[0]!;
       return {
@@ -2858,11 +3265,15 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
     )).rows[0];
     if (!configRaw) throw new PeDomainError("IC_BLOCKED_CONFIG", "Pinned committee configuration did not exist at the requested asOf time");
     const memberRaw = (await client.query<SqlRow>(
-      `SELECT member.* FROM finnor_os.pe_ic_committee_membership_versions member
+      `SELECT member.*, coalesce(latest.recused, false) recused, latest.revision::text recusal_revision
+        FROM finnor_os.pe_ic_committee_membership_versions member
+        LEFT JOIN LATERAL (SELECT r.recused, r.revision FROM finnor_os.pe_ic_case_recusals r
+          WHERE r.tenant_id=member.tenant_id AND r.employee_id=member.employee_id AND r.ic_case_id=$5
+            AND r.recorded_at<=$3 ORDER BY revision DESC LIMIT 1) latest ON true
         JOIN finnor_os.users employee ON employee.tenant_id=member.tenant_id AND employee.id=member.employee_id
         WHERE member.tenant_id=$1 AND member.committee_config_version_id=$2 AND member.created_at<=$3
           AND ($4 OR employee.status='active') ORDER BY member.employee_id`,
-      [ctx.auth.tenantId, configId, queryAt, Boolean(requestedAt)],
+      [ctx.auth.tenantId, configId, queryAt, Boolean(requestedAt), input.icCaseId],
     )).rows;
     const sourceRaw = (await client.query<SqlRow>(
       `SELECT * FROM finnor_os.pe_ic_source_links
@@ -2924,6 +3335,16 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
       ? await artifactProjection(currentMemo) : null;
     const deckArtifact = currentDeck && await canReadGeneratedCommitteeMemo(ctx, String(currentDeck.documentId), client)
       ? await artifactProjection(currentDeck) : null;
+    const packetWorkbook = deckArtifact && asRecord(currentDeck?.semanticChecks).artifactPacket
+      ? (await client.query<SqlRow>(
+        `SELECT workbook_document_id::text document_id, workbook_version_id::text document_version_id
+           FROM finnor_os.pe_ic_artifact_packets
+          WHERE tenant_id=$1 AND ic_case_id=$2 AND deck_version_id=$3 AND prepared_at<=$4`,
+        [ctx.auth.tenantId, input.icCaseId, deckArtifact.documentVersionId, queryAt],
+      )).rows[0] : null;
+    const workbookArtifact = packetWorkbook && await canReadGeneratedCommitteeMemo(ctx, String(packetWorkbook.document_id), client)
+      && await canReadCitedEntryCalculationDocument(ctx, String(packetWorkbook.document_id))
+      ? await artifactProjection(shapePeRow(packetWorkbook)) : null;
 
     const policySnapshot = parseIcPolicySnapshot(configRaw.policy_snapshot);
     const memberSnapshots: IcCommitteeMemberSnapshot[] = memberRaw.map((row) => ({
@@ -3027,7 +3448,8 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
       && packetRevision && record(currentProposal.proposedDecision).packetRevisionId === packetRevision.id
       && packetRevision.blockedReasons.length === 0);
     const actorId = ctx.auth.employeeId;
-    const actorMember = actorId ? memberSnapshots.find((member) => member.employeeId === actorId
+    const actorMember = actorId && !memberRaw.some(row => row.employee_id === actorId && row.recused)
+      ? memberSnapshots.find((member) => member.employeeId === actorId
       && member.votingEligible && Date.parse(member.effectiveFrom) <= at.valueOf()
       && (!member.effectiveUntil || at.valueOf() < Date.parse(member.effectiveUntil))) : undefined;
     const actorVote = actorId ? votes.find((row) => row.employeeId === actorId && row.recommendationId === process.currentRecommendationId
@@ -3061,9 +3483,13 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
     for (const key of ["markReadyForVote", "openVoting", "recordVote", "prepareDecisionProposal", "closeVoting", "finalizeDecision"]) {
       controlBlockers[key] = [...new Set([...controlBlockers[key]!, ...packetBlockers])];
     }
-    if (staleExhibit) {
+    const debtCapacityHandoff = !requestedAt && state === "BLOCKED"
+      ? await readCitedDebtCapacityHandoffTx(client, processRaw as IcCaseRow, new Date().toISOString())
+      : null;
+    if (staleExhibit || debtCapacityHandoff) {
+      const blocker = staleExhibit ? "ENTRY_SOURCE_SUPERSEDED" : "DEBT_CAPACITY_EXCEEDED";
       for (const [control, blockers] of Object.entries(controlBlockers)) {
-        if (!blockers.includes("ENTRY_SOURCE_SUPERSEDED")) controlBlockers[control] = [...blockers, "ENTRY_SOURCE_SUPERSEDED"];
+        if (!blockers.includes(blocker)) controlBlockers[control] = [...blockers, blocker];
       }
     }
     if (requestedAt) {
@@ -3077,6 +3503,7 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
       : commonBasisBlockers;
     return {
       packetRevision,
+      ...(debtCapacityHandoff ? { debtCapacityHandoff } : {}),
       ...(input.includeCanvasRevision ? { canvasRevision: { entityVersion: Number(caseHistory.entity_version), snapshotHash: String(caseHistory.snapshot_hash) } } : {}),
       viewer: { employeeId: actorId ?? null },
       case: process,
@@ -3084,7 +3511,7 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
       committee: { config: shapePeRow(configRaw), members: memberRaw.map(shapePeRow) },
       memo: currentMemo,
       deck: currentDeck,
-      artifacts: { memo: memoArtifact, deck: deckArtifact },
+      artifacts: { memo: memoArtifact, deck: deckArtifact, ...(workbookArtifact ? { workbook: workbookArtifact } : {}) },
       underwriting,
       questions,
       recommendations,
@@ -3107,7 +3534,7 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
       readiness: {
         votingEligible: !staleExhibit && controls.openVoting === true,
         decisionEligible: !staleExhibit && state === "CONDITIONS_PENDING" && currentProposalExact && (aggregation?.process.status === "PROCESS_ELIGIBLE"),
-        blockers: [...new Set([...readinessBlockers, ...packetBlockers])],
+        blockers: [...new Set([...readinessBlockers, ...packetBlockers, ...(debtCapacityHandoff ? ["DEBT_CAPACITY_EXCEEDED"] : [])])],
         aggregation,
       },
       controls,

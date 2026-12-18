@@ -24,7 +24,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const versionId = search.get("versionId");
     if (search.getAll("view").length > 1 || search.getAll("versionId").length > 1 ||
         (search.get("view") === "version-access" && !versionId) || (versionId !== null && !UUID.test(versionId))) return Response.json({ error: "Invalid Document version ID" }, { status: 400 });
-    await requireReadableArtifact(ctx, id);
+    if (await requireReadableArtifact(ctx, id) && !versionId)
+      return Response.json({ error: "Document not found" }, { status: 404, headers: { "cache-control": "private, no-store" } });
     // A client releasing already-buffered bytes can recheck the exact version
     // and its current access without downloading or parsing the workbook again.
     if (search.get("view") === "version-access" && versionId) {

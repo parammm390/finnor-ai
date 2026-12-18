@@ -19,7 +19,7 @@ export function readChangedFilesEvidence({ path, expectedSha256, head, base }) {
 
 export function classifyPullRequestFiles(files) {
   return {
-    backend: files.some((path) => path.startsWith("finnor-os/") || path.startsWith("scripts/release/") || path.startsWith("scripts/project-z/") || path.startsWith("scope-z/") || path.startsWith("docs/centropy/project-z") || path.startsWith("infra/") || path.startsWith(".github/workflows/") || /^(package(?:-lock)?\.json|JARVIS-CREDENTIALS-LEDGER\.md|\.gitleaks\.toml)$/.test(path)),
+    backend: files.some((path) => path === ".dockerignore" || path.startsWith("vendor/") || path.startsWith("finnor-os/") || path.startsWith("scripts/release/") || path.startsWith("scripts/project-z/") || path.startsWith("scope-z/") || path.startsWith("docs/centropy/project-z") || path.startsWith("infra/") || path.startsWith(".github/workflows/") || /^(package(?:-lock)?\.json|JARVIS-CREDENTIALS-LEDGER\.md|\.gitleaks\.toml)$/.test(path)),
     root: files.some((path) => /^finnor-os\/(apps\/api\/app\/api\/|packages\/(shared-types|domain-plugins)\/)/.test(path) || /^(src\/|public\/|e2e\/|vendor\/|scripts\/|package(?:-lock)?\.json$|next\.config|next-env\.d\.ts$|tsconfig|(?:playwright|vitest|eslint|postcss|tailwind)\.config|instrumentation(?:-client)?\.[cm]?[jt]s$|\.eslintrc)/.test(path) || path.startsWith(".github/workflows/")),
     dependencies: files.some((path) => path === ".github/workflows/security.yml" || path === "scripts/release/verify-dependency-scan.mjs"
       || /(^|\/)(package(?:-lock)?\.json|(?:[^/]+-)?requirements(?:[-_.][^/]+)?\.(?:txt|lock)|pyproject\.toml|poetry\.lock|uv\.lock|Pipfile(?:\.lock)?|Cargo\.(?:toml|lock)|rust-toolchain(?:\.toml)?|Dockerfile(?:\.[^/]+)?)$/.test(path)
@@ -62,6 +62,11 @@ export function evaluateRequiredPrVerdict({ files, classifyResult, sourceResult,
     },
   }
   const failures = []
+  // A dropped job output is read as false by the caller. It cannot turn a
+  // mandatory gate into N/A when the SHA-bound manifest says otherwise.
+  const scope = classifyPullRequestFiles(files)
+  if (scope.backend !== backendApplicable || scope.root !== rootApplicable
+      || scope.dependencies !== dependencyApplicable) failures.push("scope disagrees with changed files")
   if (verdict.gates.classify.result !== "success") failures.push("scope classification")
   if (verdict.gates.source.applicability === "REQUIRED" && sourceResult !== "success") failures.push("source checks")
   if (verdict.gates.backend.applicability === "REQUIRED" && verdict.gates.backend.result !== "success") failures.push("backend")

@@ -13,13 +13,21 @@ import { disposablePostgres } from "../recovery/disposable-postgres.mjs"
 const root = await mkdtemp(join(tmpdir(), "work-upgrade-"))
 const cluster = await disposablePostgres(root, "upgrade")
 const joinHead = "postz_zzzzzzzzzzzzzzz_0227_combined_work_wakes.sql"
-const subset = (suffix: RegExp) => MIGRATIONS.filter(({ name }) =>
-  !/^postz_z+_022[3-7]_/.test(name) || suffix.test(name))
+const joinIndex = MIGRATIONS.findIndex(({ name }) => name === joinHead)
+assert(joinIndex >= 0)
+const commercialIndex = MIGRATIONS.findIndex(({ name }) => name === "postz_zzzzzzzzzzzzzzzzz_0229_commercial_financing.sql")
+assert(commercialIndex > joinIndex)
+const packetIndex = MIGRATIONS.findIndex(({ name }) => name === "postz_zzzzzzzzzzzzzzzzzz_0230_ic_artifact_packets.sql")
+assert.equal(packetIndex, commercialIndex + 1)
+const subset = (suffix: RegExp) => MIGRATIONS.slice(0, joinIndex).filter(({ name }) =>
+  !/^postz_z+_022[3-6]_/.test(name) || suffix.test(name))
 const controls = {
   fresh: [],
   populated: subset(/_0223_/),
   workflow: subset(/_0224_ready_/),
   watch: subset(/_0224_document_|_022[56]_/),
+  pre_commercial: MIGRATIONS.slice(0, commercialIndex),
+  pre_packets: MIGRATIONS.slice(0, packetIndex),
 }
 Object.assign(process.env, { NODE_ENV: "test", FINNOR_TEST_MANAGED_EXTENSIONS: "omit" })
 try {
@@ -43,7 +51,7 @@ try {
         for (const row of await history()) prior.set(row.name, row)
       }
       const applied = await migrate(url, profile === "workflow" ? MIGRATIONS : undefined)
-      assert(applied.includes(joinHead))
+      assert(prior.has(joinHead) || applied.includes(joinHead))
       assert.deepEqual(applied, MIGRATIONS.map(m => m.name).filter(name => !prior.has(name)))
       const installed = await history()
       assert.equal(installed.at(-1).name, CURRENT_MIGRATION_HEAD)

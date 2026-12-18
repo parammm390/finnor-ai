@@ -57,8 +57,7 @@ async function boundedJson(req: Request): Promise<unknown> {
 }
 export async function POST(req: Request, { params }: { params: Promise<{ operation: string }> }): Promise<Response> {
   try {
-    const [auth, route] = await Promise.all([requireContext(req), params]);
-    if (auth.role !== 'owner') return response({ error: 'Current institutional owner required', code: 'FORBIDDEN' }, 403);
+    const [auth, route] = await Promise.all([requireContext(req, { ownerDenied: () => response({ error: 'Current institutional owner required', code: 'FORBIDDEN' }, 403) }), params]);
     const ctx = { auth }, capabilityActor = { ...auth, role: auth.role };
     const body = await boundedJson(req);
     switch (route.operation) {

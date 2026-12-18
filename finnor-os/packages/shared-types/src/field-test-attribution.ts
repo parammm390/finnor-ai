@@ -97,6 +97,11 @@ export interface PriceLeakageClose {
   comparisonRef: EconomicRef | null;
 }
 
+export interface FieldProgrammeObservation {
+  registrationRef: EconomicRef;
+  untilExclusiveAt: string;
+}
+
 export interface PriceLeakageAccountingBasis {
   kind: 'POSTING' | 'REVERSAL' | 'IMPLEMENTATION' | 'LOST_BUSINESS' | 'OPERATING_EFFORT';
   destinationRef: EconomicRef;
@@ -288,10 +293,10 @@ export interface FieldTestReconciliationInput {
   priorReconciliationRef: EconomicRef | null;
   allIncrementalCostsBookedOnce: boolean;
   priceLeakage?: {
-    observation?: { registrationRef: EconomicRef; untilExclusiveAt: string };
     validations: PriceLeakageValidation[];
     close: PriceLeakageClose | null;
     completeHistory: boolean;
+    observation?: FieldProgrammeObservation;
   };
 }
 

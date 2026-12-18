@@ -100,11 +100,30 @@ export async function runOrchestrationOwner(ports: IntegratedOwnerPorts,
   const http = { call: (operation: string, body: unknown) => api(operation, body) };
   const verifyProgram = async (programId: string, searchId: string, stage: "WARM" | "FOLLOW_UP") => {
     const began = performance.now();
+    // Bound the diagnostic to counters. Never log job bodies, IDs, or worker output.
+    // Include an interrupted tick, and stop measuring before diagnostic SQL or artifact IO.
+    let startedTicks = 0, workedTicks = 0, idleTicks = 0, tickMs = 0, longestTickMs = 0;
+    const tick = async (signal?: AbortSignal) => {
+      const start = performance.now();
+      startedTicks++;
+      try {
+        const worked = await tickQueue(1, signal);
+        if (worked) workedTicks++; else idleTicks++;
+        return worked;
+      } finally {
+        const duration = performance.now() - start;
+        tickMs += duration;
+        longestTickMs = Math.max(longestTickMs, duration);
+      }
+    };
+    const timings = () => ({ elapsedMs: Math.round(performance.now() - began), startedTicks,
+      workedTicks, idleTicks, tickMs: Math.round(tickMs), longestTickMs: Math.round(longestTickMs) });
     try {
-      const status = await driveNativeProgram(ports.admin, { tick: signal => tickQueue(1, signal) }, programId, began);
+      const status = await driveNativeProgram(ports.admin, { tick }, programId, began);
       assert.equal(status, "TESTED");
-      console.log(JSON.stringify({ event: "PHASE_W_W1_STAGE", stage, status, elapsedMs: Math.round(performance.now() - began) }));
+      console.log(JSON.stringify({ event: "PHASE_W_W1_STAGE", stage, status, ...timings() }));
     } catch (error) {
+      const measured = timings();
       const failure = (await ports.admin.query(`SELECT p.status,p.failure,s.status search_status,s.reason search_reason,
           q.status derivation_status, d.body->'failure' AS derivation_failure,
           (SELECT jsonb_agg(job) FROM (
@@ -134,7 +153,7 @@ export async function runOrchestrationOwner(ports: IntegratedOwnerPorts,
         driverError: error instanceof Error ? error.message : String(error) });
       const finite = (value: unknown) => typeof value === "string" && /^[A-Z][A-Z0-9_]{2,100}$/.test(value) ? value : null;
       console.error(JSON.stringify({ event: "PHASE_W_W1_STAGE", stage, status: "FAIL",
-        elapsedMs: Math.round(performance.now() - began), programme: finite(failure?.status),
+        ...measured, programme: finite(failure?.status),
         search: finite(failure?.search_status), sourceDerivation: finite(failure?.derivation_status),
         predicate: finite(error instanceof Error ? error.message : null),
         deadline: error instanceof Error && (error.name === "TimeoutError" ||

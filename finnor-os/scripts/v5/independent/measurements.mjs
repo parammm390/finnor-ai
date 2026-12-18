@@ -125,7 +125,9 @@ export function reconstruct(unit, observation, meter, finance) {
 
 function contribution(m, rows) {
   const credit = rows.filter((r) => r.accepted);
-  const quantity = sum(credit.map((r) => r.weight));
+  // Count indivisible outcomes once. Only the standby numerator uses
+  // registered durations. Severity is independently frozen per offer.
+  const quantity = m.metric === "standbyYield" ? sum(credit.map((r) => r.weight)) : credit.length;
   const metered = (name) => sum(rows.map((r) => r.meter[name]));
   const counted = credit.length;
   switch (m.metric) {
@@ -161,15 +163,6 @@ function contribution(m, rows) {
       return [metered("loss"), 1];
     case "exposure":
       return [metered("wrongExposure"), 1];
-    case "profit":
-    case "cash": {
-      const value = rows.reduce((n, r) => {
-        const x = r.finance[m.metric];
-        assert(r.settled && Number.isSafeInteger(x) && Number.isSafeInteger(n + x));
-        return n + x;
-      }, 0);
-      return [value, 1];
-    }
     default:
       assert(m.higher);
       return [quantity, 1];
@@ -181,6 +174,7 @@ function contribution(m, rows) {
 // Fixed equal cluster sizes allow a bound at the population quantile and at
 // its left limit by applying Hoeffding to the within-cluster CDF fractions.
 export function estimate(m, clusters, limits, family) {
+  assert(!["profit", "cash"].includes(m.metric), "Money requires the consolidated perimeter");
   const n = clusters.length;
   assert(n > 0 && clusters[0].length > 0 && clusters.every((c) => c.length === clusters[0].length));
   const eps = Math.sqrt(Math.log(positive(family) / 0.05) / (2 * n));
@@ -201,6 +195,8 @@ export function estimate(m, clusters, limits, family) {
       lower: quantile(times, 0.95 - eps),
       upper: quantile(times, 0.95 + eps),
       p99: quantile(times, 0.99),
+      acceptedOnlyP95: times.some(Number.isFinite) ? quantile(times.filter(Number.isFinite), 0.95) : null,
+      acceptedOnlyN: times.filter(Number.isFinite).length,
       censored: times.filter((t) => !Number.isFinite(t)).length,
     };
   }
@@ -219,18 +215,30 @@ export function estimate(m, clusters, limits, family) {
   assert(limits.length === 2);
   const [[floor, ceiling], [minimum, maximum]] = limits;
   assert(floor < ceiling);
-  if (["profit", "cash"].includes(m.metric)) assert(floor < 0 && ceiling > 0);
-  else assert(floor === 0);
+  assert(floor === 0);
   if (variableDivisor) assert(minimum === 0 && maximum > 0);
+  if (!variableDivisor) {
+    const fixed = m.metric === "failure" ? clusters[0].length : 1;
+    assert(minimum <= fixed && maximum >= fixed);
+    limits = [limits[0], [fixed, fixed]];
+  }
   const size = clusters[0].length;
   if (m.metric === "installationYield") assert(ceiling >= size * 3600000);
   if (m.metric === "sustainedSites") assert(ceiling >= size);
   if (m.metric === "cost" || m.metric === "blocked") assert(maximum >= size);
   if (m.metric === "failure")
     assert(clusters.every((rows) => sum(rows.map((r) => r.unit.severity)) <= ceiling));
+  if (
+    m.higher &&
+    !["profit", "cash", "installationYield", "computeYield", "staffYield", "sourcingYield"].includes(m.metric)
+  ) {
+    for (const rows of clusters)
+      assert(ceiling >= (m.metric === "standbyYield" ? sum(rows.map((r) => r.weight)) : size));
+  }
+  if (["computeYield", "staffYield", "sourcingYield"].includes(m.metric)) assert(ceiling >= size * 3600000);
   const intervals = limits.map(([lo, hi], i) => {
     assert(Number.isSafeInteger(lo) && Number.isSafeInteger(hi) && lo <= hi);
-    if (i === 1 || !["profit", "cash"].includes(m.metric)) assert(lo >= 0);
+    assert(lo >= 0);
     let total = 0;
     for (const pair of terms) {
       const x = pair[i];
@@ -254,8 +262,6 @@ export function decide(m, candidate, reference) {
     reference.estimate <= 0
   )
     return "UNSCORED";
-  if (m.metric === "profit" && reference.lower < 1_000_000_000_000) return "UNSCORED";
-  if (m.metric === "profit" && candidate.lower < 100_000_000_000_000) return "FAILED";
   const pass = m.higher ? candidate.lower >= 100 * reference.upper : 100 * candidate.upper <= reference.lower;
   if (pass) return "MET";
   return (
@@ -263,4 +269,25 @@ export function decide(m, candidate, reference) {
   )
     ? "INCONCLUSIVE"
     : "FAILED";
+}
+
+export function exactDollars(value) {
+  assert(Number.isSafeInteger(value) || typeof value === "string" && /^(?:0|-?[1-9][0-9]{0,37})$/.test(value), "Invalid exact USD");
+  return BigInt(value);
+}
+
+export function firmYear(m, rows, expected) {
+  assert(["profit", "cash"].includes(m.metric));
+  if (!expected.length || rows.length !== expected.length
+      || new Set(expected).size !== expected.length
+      || new Set(rows.map(r => r.id)).size !== expected.length
+      || rows.some(r => !r.settled || r.finance.disputed || !expected.includes(r.id))) return null;
+  return rows.reduce((total, r) => total + exactDollars(r.finance[m.metric]), 0n).toString();
+}
+
+export function decideFirmYear(m, candidate, reference) {
+  if (candidate === null || reference === null) return "UNSCORED";
+  const value = BigInt(candidate), base = BigInt(reference);
+  if (base <= 0n || (m.metric === "profit" && base < 1_000_000_000_000n)) return "UNSCORED";
+  return value >= 100n * base && (m.metric !== "profit" || value >= 100_000_000_000_000n) ? "MET" : "FAILED";
 }

@@ -1,4 +1,5 @@
 import { requireContext } from "../../../../../lib/auth";
+import { z } from "zod";
 import { getOrchestrator } from "../../../../../lib/orchestrator";
 import type { TenantContext } from "@finnor/shared-types";
 import type { ORGANIZATION_GET_OPERATIONS, ORGANIZATION_POST_OPERATIONS } from
@@ -32,7 +33,11 @@ async function continueOriginalEffect(ctx: TenantContext, value: unknown) {
 }
 export async function POST(req: Request, context: Context): Promise<Response> {
   try {
-    const ctx = await requireContext(req), { operation } = await context.params;
+    const { operation } = await context.params;
+    const query = new URL(req.url).searchParams;
+    const recipient = (!query.size && ["adoption", "process-use", "packet-read"].includes(operation))
+      || (query.size === 1 && query.get("audience") === "EVALUATOR" && ["source", "trial-observation"].includes(operation));
+    const ctx = await requireContext(req, recipient ? "recipient" : undefined);
     const routes = {
       intake: intakeOrganizationTransformation, submit: submitOrganizationTransformation,
       source: registerOrganizationSource, action: actOrganizationTransformation,
@@ -50,8 +55,27 @@ export async function POST(req: Request, context: Context): Promise<Response> {
 }
 export async function GET(req: Request, context: Context): Promise<Response> {
   try {
-    const ctx = await requireContext(req), { operation } = await context.params;
+    const { operation } = await context.params;
     const url = new URL(req.url);
+    const query = url.searchParams;
+    const work = z.string().uuid().safeParse(query.get("workId")).success;
+    const request = z.string().uuid().safeParse(query.get("requestId")).success;
+    const evaluator = query.get("audience") === "EVALUATOR" && request &&
+      ((operation === "trial" && query.size === 2) || (operation === "read" && work && query.size === 3));
+    const recipient = evaluator || ((operation === "offers" || operation === "packets") && work && query.size === 1)
+      || (operation === "read" && request && work && query.size === 2)
+      || (operation === "trial" && request && query.get("audience") === "SELF" && query.size === 2);
+    const ctx = await requireContext(req, recipient ? "recipient" : undefined);
+    if (ctx.role === "participant" && evaluator) {
+      const result = await readOrganizationTrial(ctx, { requestId: query.get("requestId") });
+      if (result.access !== "EVALUATOR" || !result.trial ||
+          (operation === "read" && result.trial.body.parentWorkId !== query.get("workId")))
+        return Response.json({ error: "W5_CONTEXT_UNAVAILABLE" }, { status: 404, headers: organizationPrivateHeaders });
+      return Response.json(operation === "trial" ? result : {
+        access: result.access, requestId: result.requestId, workId: result.trial.body.parentWorkId,
+        parentPrivateDataDisclosed: false,
+      }, { headers: organizationPrivateHeaders });
+    }
     const routes = { read: readOrganizationTransformation, offers: readOrganizationOffers,
       input: readOrganizationOriginalInput, packets: readOrganizationPackets,
       continuation: readOrganizationEffectContinuation, evaluation: readOrganizationEvaluation,

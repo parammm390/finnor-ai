@@ -2,18 +2,13 @@ import type { EconomicRef } from '../../shared-types/src/economic-attribution';
 import type {
   FieldTestAccountingLine,
   FieldTestOpportunityItem,
-  FieldTestReconciliationInput as BaseInput,
+  FieldTestReconciliationInput,
   PriceLeakageProof,
   PriceLeakageValidation,
 } from '../../shared-types/src/field-test-attribution';
-import { economicHash } from './economic-attribution';
+import { economicHash, sumEconomicIntervals } from './economic-attribution';
 
-import type { FieldProgrammeObservation } from './field-programme-evidence';
-
-// Preserve the installed contract while carrying the signed observation in S7.
-export type FieldTestReconciliationInput = BaseInput & {
-  priceLeakage?: NonNullable<BaseInput['priceLeakage']> & { observation?: FieldProgrammeObservation };
-};
+export type { FieldTestReconciliationInput } from '../../shared-types/src/field-test-attribution';
 
 const dayMs = 86_400_000;
 const time = Date.parse;
@@ -164,11 +159,14 @@ export function evaluatePriceLeakage(input: FieldTestReconciliationInput, candid
       if (id) postings.set(id, line);
     } else if (basis.kind === 'REVERSAL') {
       const original = basis.reversesLineId && linesById.get(basis.reversesLineId);
+      const residual = original && sumEconomicIntervals([original.amount,line.amount]);
       if (!original || original.priceLeakageBasis?.kind !== 'POSTING' ||
           original.interventionId !== line.interventionId || time(line.accrualAt) < time(original.accrualAt) ||
+          !line.interventionId || reversed.has(line.interventionId) ||
+          !residual || residual.lower !== '0' || residual.upper !== '0' ||
           line.recognitionClass !== original.recognitionClass || line.costCategory !== null ||
           Number(line.amount.upper) > 0) moneyReasons.add('PRICE_REVERSAL_NOT_LINKED_TO_POSTING');
-      else if (line.interventionId) reversed.add(line.interventionId);
+      else reversed.add(line.interventionId);
     } else {
       const category = { IMPLEMENTATION: 'INTEGRATION', LOST_BUSINESS: 'INTERVENTION', OPERATING_EFFORT: 'HUMAN' }[basis.kind];
       if (basis.reversesLineId !== null || line.recognitionClass !== 'INCREMENTAL_COST' ||

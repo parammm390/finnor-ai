@@ -1,3 +1,4 @@
+import { requireReleaseActionPin } from "./release-action-pin.mjs"
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -167,10 +168,10 @@ for (const unprivilegedStep of [
   const block = releaseStepBlock(unprivilegedStep)
   requireInvariant(block.includes('ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""') && block.includes('ACTIONS_ID_TOKEN_REQUEST_URL: ""'), `${unprivilegedStep} can mint a production OIDC identity`)
 }
-for (const action of [
-  "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-  "actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
-]) {
+const toolchain = JSON.parse(read("infra/deployment/release-toolchain.json"))
+for (const name of ["actions/checkout", "actions/setup-node"]) {
+  requireReleaseActionPin(workflow, name, toolchain)
+  const action = name + "@" + toolchain.actions.find(pin => pin.uses === name).sha
   const at = workflow.lastIndexOf(`- uses: ${action}`)
   requireInvariant(at >= 0, `missing pinned release action ${action}`)
   const next = workflow.indexOf("\n      - ", at + 1)

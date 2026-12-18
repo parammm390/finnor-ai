@@ -8,7 +8,7 @@ import { growthAmount, growthLabel, growthMoney, growthS1Ref, growthSource,
 const categories = ["ACQUISITION", "IMPLEMENTATION", "FULFILLMENT", "SUPPORT", "HUMAN_TIME", "COMPUTE",
   "STORAGE", "RETURNS", "CANNIBALIZATION", "FINANCING", "TAX", "WORKING_CAPITAL", "RESIDUAL"] as const
 const initial = { quantity: "1", amount: "", choice: "", invoice: "", issue: "", state: "OPEN",
-  response: "INTEREST", accepted: "yes", liability: "", category: "", expense: "", cash: "", terminal: "",
+  response: "", accepted: "", liability: "", category: "", expense: "", cash: "", terminal: "",
   revision: "", reason: "" }
 type Mode = "response" | "delivery" | "accept-delivery" | "support" | "request-refund" | "settle-refund"
   | "invoice" | "collect" | "recognize" | "cost" | "close-test" | "market-change"
@@ -23,7 +23,7 @@ export function GrowthParticipantControls({ protocol, progress, busy, mutate, ev
   protocol: GrowthProtocol; progress: GrowthProgress; busy: boolean; mutate: GrowthMutation
   evidenceProtocolFor: (kind: "INVOICE" | "ACCOUNTING") => string | null
 }) {
-  const [draft, setDraft] = useState(initial), [mode, setMode] = useState<Mode>("response")
+  const [draft, setDraft] = useState(initial), [mode, setMode] = useState<Mode | "">("")
   const disclosure = protocol.disclosure
   if (!disclosure || protocol.status !== "CONSENTED") return null
   const offer = disclosure.offer, currency = offer?.unitPrice.currency ?? (
@@ -41,8 +41,8 @@ export function GrowthParticipantControls({ protocol, progress, busy, mutate, ev
   if (permits("COST")) options.push("cost")
   if (permits("TEST_CLOSED") && disclosure.populationSource) options.push("close-test")
   if (permits("MARKET_CHANGE")) options.push("market-change")
-  const selected = options.includes(mode) ? mode : options[0]
-  if (!selected) return <p>This evidence-only protocol grants no Work access. Its upstream originals remain with their authenticated owners.</p>
+  const selected = mode && options.includes(mode) ? mode : ""
+  if (!options.length) return <p>This evidence-only protocol grants no Work access. Its upstream originals remain with their authenticated owners.</p>
   const set = (key: keyof typeof initial, value: string) => setDraft(d => ({ ...d, [key]: value }))
   const nativeKind = selected === "delivery" ? "DELIVER" : selected === "collect" ? "COLLECT" : "REFUND"
   const natives = progress.executions.filter(e => e.operation === nativeKind)
@@ -54,7 +54,9 @@ export function GrowthParticipantControls({ protocol, progress, busy, mutate, ev
   const refundRequests = progress.events.filter(e => e.body.kind === "REFUND" && e.body.status === "REQUESTED")
   const refundRequest = refundRequests.find(e => e.source.sourceId === draft.invoice)
   const financial = ["collect", "recognize", "settle-refund", "cost"].includes(selected)
-  const unavailable = busy || !progress.complete || Date.parse(protocol.expiresAt) <= Date.now()
+  const unavailable = !selected || busy || !progress.complete || Date.parse(protocol.expiresAt) <= Date.now()
+    || selected === "response" && !draft.response || selected === "accept-delivery" && !draft.accepted
+    || ["invoice", "collect", "recognize", "request-refund", "settle-refund"].includes(selected) && !draft.amount
     || financial && !evidenceProtocolFor("ACCOUNTING")
     || ["delivery", "collect", "settle-refund"].includes(selected) && !native
     || ["accept-delivery", "recognize"].includes(selected) && !cited
@@ -84,8 +86,14 @@ export function GrowthParticipantControls({ protocol, progress, busy, mutate, ev
     if (!current()) throw Error("Private context changed")
     return growthSource.parse(result.source)
   }
-  const submit = () => mutate(async current => {
+  const submit = (selected: Mode) => mutate(async current => {
     const at = new Date().toISOString(), nonce = crypto.randomUUID()
+    const clearSubmittedDraft = () => {
+      if (current()) {
+        setDraft(initial)
+        setMode("")
+      }
+    }
     const common = () => {
       if (!offer || !disclosure.buyerId) throw Error("Exact original buyer and offer required")
       return { scope: disclosure.scope, buyerId: disclosure.buyerId, offerId: offer.id, termsDigest: offer.termsDigest, at }
@@ -95,6 +103,7 @@ export function GrowthParticipantControls({ protocol, progress, busy, mutate, ev
       case "invoice":
         await writeEvidence("INVOICE", { buyerId: disclosure.buyerId, offerId: offer!.id,
           termsDigest: offer!.termsDigest, amount: money(draft.amount) }, at, nonce, current)
+        clearSubmittedDraft()
         return
       case "response":
         event = { ...common(), kind: "RESPONSE", response: draft.response, quantity: quantity() }; break
@@ -137,13 +146,16 @@ export function GrowthParticipantControls({ protocol, progress, busy, mutate, ev
     if (!current()) throw Error("Private context changed")
     await centropyPost("demand-to-business/report", { protocolId: protocol.id,
       idempotencyKey: "w4-ui-event:" + nonce, event })
+    clearSubmittedDraft()
   })
-  return <form onSubmit={event => { event.preventDefault(); if (!unavailable) void submit() }}
-    aria-label="Record exact business evidence">
+  return <form onSubmit={event => { event.preventDefault(); if (selected && !unavailable) void submit(selected) }}
+    aria-label="Record exact business evidence" aria-busy={busy}>
     <label>What do you want to record?<select value={selected} disabled={busy} onChange={event => {
-      setMode(event.target.value as Mode); setDraft(initial)
-    }}>{options.map(option => <option key={option} value={option}>{titles[option]}</option>)}</select></label>
-    {selected === "response" ? <label>Your response<select value={draft.response} onChange={e => set("response", e.target.value)}>
+      setMode(event.target.value as Mode | ""); setDraft(initial)
+    }}><option value="">Choose an action to record</option>
+      {options.map(option => <option key={option} value={option}>{titles[option]}</option>)}</select></label>
+    {selected === "response" ? <label>Your response<select required value={draft.response} onChange={e => set("response", e.target.value)}>
+      <option value="">Choose your response</option>
       <option value="INTEREST">Interested, not committed</option><option value="DECLINED">Decline</option>
       <option value="ACCEPTED">Accept the exact terms</option><option value="NONRESPONSE">Record no response</option>
     </select></label> : null}
@@ -160,7 +172,8 @@ export function GrowthParticipantControls({ protocol, progress, busy, mutate, ev
         : e.body.kind === "DELIVERY_ACCEPTANCE" && e.body.accepted).map((e, i) =>
         <option key={e.source.sourceId} value={e.source.sourceId}>{selected === "recognize" ? "Accepted delivery" : "Delivery report"} {i + 1},
           {" "}{e.body.quantity} units, {new Date(e.body.at).toLocaleString()}</option>)}</select></label> : null}
-    {selected === "accept-delivery" ? <label>Inspection result<select value={draft.accepted} onChange={e => set("accepted", e.target.value)}>
+    {selected === "accept-delivery" ? <label>Inspection result<select required value={draft.accepted} onChange={e => set("accepted", e.target.value)}>
+      <option value="">Choose the inspection result</option>
       <option value="yes">I accept this delivery</option><option value="no">I reject this delivery</option>
     </select></label> : null}
     {selected === "collect" ? <label>Your original invoice<select required value={draft.invoice}
@@ -194,10 +207,11 @@ export function GrowthParticipantControls({ protocol, progress, busy, mutate, ev
         onChange={e => set("revision", e.target.value)} /></label>
       <label>What changed?<textarea required maxLength={2000} value={draft.reason} onChange={e => set("reason", e.target.value)} /></label>
     </> : null}
+    <p>Private draft. Editing does not submit or queue a report.</p>
     <p>Records establish authenticated authorship, not physical delivery, payment, causal increment or profit.
       Blank cost amounts remain unknown. Native identity and accounting conditions are checked independently.</p>
     {!progress.complete ? <p role="status">This bounded evidence read is incomplete. Recording is paused.</p> : null}
     {financial && !evidenceProtocolFor("ACCOUNTING") ? <p>A current independent accounting-source consent is required.</p> : null}
-    <button type="submit" disabled={unavailable}>{titles[selected]}</button>
+    <button type="submit" disabled={unavailable}>{selected ? titles[selected] : "Record evidence"}</button>
   </form>
 }

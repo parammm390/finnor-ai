@@ -68,7 +68,11 @@ export function qualifyDowngrade(prior: Cut, restored: unknown, current: Site, g
     throw Error("Incomplete or stale restore");
   const ids = new Set<string>();
   for (const duty of decoded.duties) {
-    if (duty.tenant !== next.tenant || ids.has(duty.invocation) || !Number.isFinite(Date.parse(duty.deadline)))
+    if (
+      duty.tenant !== next.tenant ||
+      ids.has(duty.invocation) ||
+      !Number.isFinite(Date.parse(duty.deadline))
+    )
       throw Error("Unverifiable in-flight duty");
     ids.add(duty.invocation);
   }
@@ -175,4 +179,51 @@ export function classifySiteRecord(
     return observationDisposition(site, duty, { ...line, tenant: body.tenant, account: body.account,
       observerEligible, finality: body.finality });
   } catch { return "HOLD"; }
+}
+
+// These adapters are for read-only rehearsal. An observed closing line does
+// not install the template or confer authority to use a production connector.
+const binding = z.object({
+  tenant: z.string().uuid(),
+  account: text,
+  currency: text,
+  grantRevision: version,
+  purpose: text,
+});
+const ledger = binding
+  .extend({ ledgerId: text, day: text, minor: z.string().regex(/^[1-9][0-9]{0,17}$/), terminal: z.boolean() })
+  .strict();
+const statement = binding
+  .extend({
+    statementId: text,
+    valueDate: text,
+    credit: z.string().regex(/^(0|[1-9][0-9]{0,15})[.][0-9]{2}$/),
+    cleared: z.boolean(),
+    reversible: z.boolean(),
+  })
+  .strict();
+export function readClosingSource(site: Site, scopes: readonly string[], source: unknown) {
+  const s = SiteBinding.parse(site);
+  if (!scopes.includes("pe:closing:read") || !scopes.includes("pe:deals:read") || s.purpose !== "closing")
+    return null;
+  const item = s.finality === "terminal-read" ? ledger.safeParse(source) : statement.safeParse(source);
+  if (!item.success) return null;
+  const row = item.data;
+  if (
+    row.tenant !== s.tenant ||
+    row.account !== s.account ||
+    row.currency !== s.currency ||
+    row.grantRevision !== s.grantRevision ||
+    row.purpose !== s.purpose
+  )
+    return null;
+  if ("ledgerId" in row) {
+    if (!row.terminal || !/^fixture-ledger(-v2)?$/.test(s.connector)) return null;
+    return { reference: row.ledgerId, minor: row.minor, period: fiscalPeriod(s, row.day) };
+  }
+  if (!row.cleared || row.reversible || !/^fixture-statement(-v2)?$/.test(s.connector)) return null;
+  const minor = BigInt(row.credit.replace(".", ""));
+  return minor > 0n
+    ? { reference: row.statementId, minor: String(minor), period: fiscalPeriod(s, row.valueDate) }
+    : null;
 }

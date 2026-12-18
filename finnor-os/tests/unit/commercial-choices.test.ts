@@ -1,7 +1,10 @@
 import { expect, it } from "vitest";
-import { commercialFixture } from "../helpers/commercial-choices";
-import { proposeCommercialChoices, type CommercialOwners } from "../../packages/orchestration/src/commercial-choices";
-import { reconcileOrigination } from "../../packages/orchestration/src/commercial-origination";
+import { commercialAnnexWorkbook, commercialFixture } from "../helpers/commercial-choices";
+import { compareCommercialRevision, proposeCommercialChoices, type CommercialOwners } from "../../packages/orchestration/src/commercial-choices";
+import { conditionalAnnex } from "../../packages/orchestration/src/commercial-annex";
+import { withTermsWorksheet } from "../artifact-corpus/eligibility-distribution";
+import { sourcingIndicationWorkbook } from "../artifact-corpus/sourcing-indication";
+import { reconcileOrigination, reviewFinancingChange, screenFinancing } from "../../packages/orchestration/src/commercial-origination";
 import { testEvidence, testState } from "../../packages/epistemic-runtime/src/test-support";
 import { consumeActionBudget } from "../../packages/epistemic-runtime/src/information-actions";
 
@@ -10,6 +13,115 @@ function propose(...args: Parameters<typeof proposeCommercialChoices>) {
   if (result.status === "hold") throw new Error(result.reason);
   return result;
 }
+
+const funding = {
+  lender: { leverageBps: 42500, coverageBps: 27500 }, committee: { leverageBps: 42000, coverageBps: 28000 },
+  fundCash: "34000000", protectedCash: "15000000", priorOutflow: "5000000", otherwiseDue: "2500000",
+  cashRepayment: "0", freshEquity: "11500000", concession: "4100000", debtFundedFees: "0",
+  addBackCapBps: 3000, priceStep: "100000",
+};
+const borrower = {
+  grossDebt: "450000000", nettedCash: "30000000", baseEbitda: "70000000",
+  supportedAdditions: "26300000", eligibleCharges: "34300000",
+};
+
+it("separates netted cash, new capital, charge eligibility and both unrounded tests", () => {
+  const original = { ...funding, ...borrower, freshEquity: "0", concession: "0", eligibleCharges: "35000000" };
+  const revised = { ...original, supportedAdditions: "26000000" };
+  expect(screenFinancing({ ...original, supportedAdditions: "34000000" })).toMatchObject({
+    screensClear: true, committee: { debtRoom: "0" } });
+  expect(screenFinancing({ ...revised, cashRepayment: "12000000" })).toMatchObject({
+    netDebt: "420000000", postCash: "18000000", lender: { leveragePass: false, coveragePass: false, earningsShortfall: "2823530" } });
+  expect(screenFinancing({ ...revised, freshEquity: "12000000" })).toMatchObject({
+    funded: false, remaining: "-500000", lender: { leveragePass: true, coveragePass: false, earningsShortfall: "250000" } });
+  expect(screenFinancing({ ...original, freshEquity: "10800000" })).toMatchObject({
+    lender: { leveragePass: true, coveragePass: true }, committee: { leveragePass: false, coveragePass: false } });
+  expect(screenFinancing({ ...funding, ...borrower })).toMatchObject({
+    netDebt: "404400000", remaining: "0", screensClear: true, authorityGranted: false,
+    committee: { minimumReduction: "15540000", concessionAtFullCapacity: "4040000", roundedConcession: "4100000",
+      maximumCharges: "34392857", coverageRoom: "260000", debtRoom: "60000", maximumDebtFundedFees: "60000" } });
+  expect(screenFinancing({ ...funding, ...borrower, debtFundedFees: "100000" })).toMatchObject({
+    screensClear: false, committee: { debtRoom: "-40000" }, lender: { leveragePass: true, coveragePass: true } });
+  // Independent inverse oracle: smallest whole-dollar debt reduction and
+  // largest eligible charge from direct cross multiplication, not rounded ratios.
+  for (const changed of ["34392857", "34392858", "34500000"]) {
+    for (const fee of ["0", "60000", "60001", "100000"]) {
+      const result = screenFinancing({ ...funding, ...borrower, eligibleCharges: changed, debtFundedFees: fee });
+      expect(result?.screensClear).toBe((404400000 + Number(fee)) * 10 <= 96300000 * 42
+        && Number(changed) * 28 <= 96300000 * 10);
+    }
+  }
+});
+
+it("joins source occurrences to a distinct current mandate and prices the lost confirmation window", () => {
+  type Link = Parameters<typeof reviewFinancingChange>[0];
+  const at = (hm: string) => Date.parse("2026-09-01T" + hm + ":00Z");
+  const deadline = at("16:00"), periodEnd = "2026-06-30T00:00:00Z";
+  const mandate: Link["mandate"] = {
+    tenantId: "fund", principalId: "partner", workId: "active", workInputId: "cut-5", rightsRevision: 4,
+    decisionId: "proposal", evidenceWorkId: "diligence", entityId: "company", currency: "USD",
+    constraintsRef: "treasury-book", expires: deadline, originalDeadline: deadline, optionDeadline: at("16:10"),
+    packMinutes: 15, voteMinutes: 20, handoffMinutes: 10, sellerMinutes: 25, lenderMinutes: 30,
+    sharedPartner: false, terms: funding, displaced: { unit: "packaging", net: "900" }, economics: null,
+  };
+  const keys = Object.keys(borrower) as (keyof typeof borrower)[];
+  const pins = Object.fromEntries(keys.map(metric => [metric, { metric, reviewBindingDigest: "pin-" + metric,
+    basis: { entityId: "company", entityType: "borrower", periodStart: ["grossDebt", "nettedCash"].includes(metric) ? periodEnd : "2025-07-01T00:00:00Z",
+      periodEnd, unit: "currency",
+      currencyCode: "USD", frequency: ["grossDebt", "nettedCash"].includes(metric) ? "instant" : "annual", consolidation: "STANDALONE", instrument: metric,
+      calendar: "GREGORIAN", sign: "AS_RECORDED", scale: "1" } }])) as Link["pins"];
+  const link = { mandate, pins };
+  function register(metric: keyof typeof borrower) {
+    const { basis, reviewBindingDigest } = pins[metric];
+    return { reviewBindingDigest, currentDigest: "v19", dependencyDigest: "source-" + metric,
+      executable: false, authenticated: true, reviewState: "as_reviewed", status: "reported",
+      singleOccurrence: "supported", expires: deadline, excluded: [],
+      boundary: { complete: true, ranges: ["Financials!A:M"], revision: "registry" },
+      scope: { tenantId: "fund", principalId: "partner", rightsRevision: 4, workId: "diligence", use: "diligence",
+        root: { entityId: "company", entityType: "borrower" }, question: { metric, basis, deadline } },
+      facts: [{ occurrence: "row-" + metric, value: borrower[metric], basis, effective: { periodStart: basis.periodStart, periodEnd: basis.periodEnd },
+        documentId: "source", versionId: "v19", sha256: "digest", location: { row: metric }, knownAt: periodEnd }] };
+  }
+  const reads = Object.fromEntries(keys.map(key => [key, register(key)])) as Record<keyof typeof borrower, ReturnType<typeof register>>;
+  const owners = { now: () => at("14:21"), current: () => true, term: () => null };
+  expect(reviewFinancingChange(link, reads, owners)).toMatchObject({ completeBy: at("15:15"), lenderStart: at("14:45"),
+    sellerStart: at("14:50"), sequentialStart: at("14:20"), recommendation: "negotiate", authorityGranted: false });
+  expect(reviewFinancingChange({ pins, mandate: { ...mandate, sharedPartner: true } }, reads, owners)?.recommendation).toBe("walk");
+  expect(reviewFinancingChange(link, reads, { ...owners, now: () => at("14:47") })?.recommendation).toBe("walk");
+  expect(reviewFinancingChange(link, reads, { ...owners, now: () => at("15:15") })).toBeNull();
+  const term = (kind: string, cut: string) => ({ cut, ref: "offer-" + kind, owner: kind, effectiveAt: at("14:00"),
+    expires: at("16:01"), enforceable: true });
+  expect(reviewFinancingChange(link, reads, { ...owners, term })?.recommendation).toBe("wait");
+  const decision = (netAfterCosts: string) => reviewFinancingChange({ pins, mandate: { ...mandate,
+    economics: { ref: "risk", netAfterCosts, downsideWithinMandate: true } } }, reads, { ...owners, term });
+  expect(decision("900")?.recommendation).toBe("walk");
+  expect(decision("901")).toMatchObject({ recommendation: "pursue", priorVoteApplies: false, authorityGranted: false,
+    missing: ["funding-reservation", "fresh-vote", "destination-acceptance"] });
+  // Each altered fact, question and pin agrees with its own source. Only the
+  // cross-metric policy can detect a mismatch here.
+  for (const [metric, change] of [
+    ["nettedCash", { periodStart: "2019-06-30T00:00:00Z", periodEnd: "2019-06-30T00:00:00Z" }],
+    ["nettedCash", { consolidation: "CONSOLIDATED" }], ["nettedCash", { calendar: "OWNER_RECORDED" }],
+    ["supportedAdditions", { periodStart: "2026-06-01T00:00:00Z" }],
+    ["baseEbitda", { frequency: "instant", periodStart: periodEnd }],
+    ["eligibleCharges", { frequency: "monthly" }],
+  ] as const) {
+    const original = pins[metric];
+    pins[metric] = { ...original, basis: { ...original.basis, ...change } };
+    expect(reviewFinancingChange(link, { ...reads, [metric]: register(metric) },
+      { ...owners, term: () => { throw Error("Incompatible data reached a term owner"); } })).toBeNull();
+    pins[metric] = original;
+  }
+  const row = reads.grossDebt;
+  for (const change of [{ excluded: ["other basis"] }, { currentDigest: "old" }, { reviewBindingDigest: "replay" },
+    { scope: { ...row.scope, workId: "wrong" } }, { scope: { ...row.scope, tenantId: "foreign" } },
+    { expires: at("14:21") }, { reviewState: "superseded" }, { singleOccurrence: "refuted" },
+    { facts: [{ ...row.facts[0], basis: pins.eligibleCharges.basis }] }]) {
+    expect(reviewFinancingChange(link, { ...reads, grossDebt: { ...row, ...change } }, owners)).toBeNull();
+  }
+  let checks = 0;
+  expect(reviewFinancingChange(link, reads, { ...owners, current: () => ++checks === 1 })).toBeNull();
+});
 
 it("reconciles every dated prefix of both revisions with independent cash arithmetic", () => {
   const { terms, scope } = commercialFixture();
@@ -86,6 +198,8 @@ it("prices permission, refusal and exposure, and discovers the cheapest sufficie
   const declined = propose(book, { ...scope, now: Date.parse(at(2)), usage: consumeActionBudget(scope.usage, action, 1000) }, refusal);
   expect(declined.methods.find(m => m.method === "fast")?.state).toBe("NO_RESULT");
   expect(declined.alternatives.find(a => a.key === declined.proposal)?.method).toBe("wait");
+  expect(declined.fallback.decline.priorInquiryLoss).toBe("1");
+  expect(declined.alternatives.find(a => a.key === declined.proposal)?.onRefusalOrSilence.cost).toBe("4");
   const revoked = propose(book, scope, { ...permitted, inquire: q => q.method === "different"
     ? { independentlyVerified: true, authorizationRefs: ["equivalent"] } : null });
   expect(revoked.alternatives.find(a => a.key === revoked.proposal)?.method).toBe("different");
@@ -181,6 +295,56 @@ it("keeps substitute delivery, later exercise and advice distinct from a present
     flexibility: undefined }] }, scope).alternatives.some(a => a.kind === "license")).toBe(true);
 });
 
+it("screens the original book against an equally informed one-slot rival without hiding the misses", () => {
+  const { terms, at, scope } = commercialFixture();
+  const book = [
+    { companyId: "A", economicUnit: "old", price: 35, displaced: 0, disposition: "offered" },
+    { companyId: "B", economicUnit: "new", price: 30, displaced: 0, disposition: "offered" },
+    { companyId: "C", economicUnit: "new", price: 30, displaced: 0, disposition: "offered" },
+    { companyId: "D", economicUnit: "trap", price: 1, displaced: 62, disposition: "offered" },
+    { companyId: "E", economicUnit: "unsolicited", price: 1, displaced: 0, disposition: "denied" },
+    { companyId: "F", economicUnit: "closed", price: 2, displaced: 0, disposition: "expired" },
+    { companyId: "G", economicUnit: "silent", price: 3, displaced: 0, disposition: "unfinished" },
+    { companyId: "H", economicUnit: "withdrawn", price: 4, displaced: 0, disposition: "refused" },
+  ] as const;
+  const scanned = book.flatMap(o => {
+    if (o.disposition !== "offered") return [];
+    const result = propose({ ...terms, unit: o.economicUnit, methods: [], commitBy: at(1800),
+      early: at(2400), fixedDue: at(3000), late: at(3600), offers: [{ ...terms.offers[0],
+        price: String(o.price), displaced: String(o.displaced), expiresAt: at(2100) }] },
+    { ...scope, budget: { ...scope.budget, deadline: at(1800) } });
+    const choice = result.comparison.winningFact;
+    return choice ? [{ id: o.companyId, net: Number(choice.surplus) }] : [];
+  });
+  expect(scanned.map(x => x.id)).toEqual(["A", "B", "C"]);
+  const candidate = scanned.sort((a,b) => b.net - a.net)[0]!.id;
+  // The independent register prices only the permitted whole-delivery rows.
+  // It reads cash, held funds, floor, loss and receipt separately from the proposal.
+  const allowed = book.filter(o => o.disposition === "offered" && 180 - 36 - o.price >= 100
+    && o.price + o.displaced <= 45 && 62 - o.price - o.displaced >= 1);
+  const rival = allowed.sort((a,b) => a.price + a.displaced - b.price - b.displaced)[0]!;
+  const replay = (id: string) => {
+    const roster = book.map(o => ({ ...o, eligible: o.disposition !== "denied",
+      effort: { sourcingMs: 30000, diligenceMs: 15000, recoveryMs: 0, reviewMs: o.companyId === id ? 900000 : 0,
+        toolUnits: 1, remoteCalls: 0, modelTokens: 0 } }));
+    return reconcileOrigination(roster, { programmeId: "one", workId: "source", workRevision: "cut",
+      status: "COMPLETE", originalDeadline: at(1800), frozenCut: { eligibleCompanyIds: allowed.map(o => o.companyId) },
+      candidates: [{ company_id: id, disposition: "QUALIFIED", artifact_id: id }],
+      artifacts: [{ artifactId: id, terms: { companyId: id }, contentDigest: "offer-" + id,
+        workRef: "source", workRevision: "cut", originationClass: "CREATED_BILATERAL", knowledgeTime: at(1),
+        validityAndExpiry: { validFrom: at(1), expiresAt: at(1800) } }] },
+    (unit, artifact, work, revision, digest) => allowed.some(o => o.companyId === artifact && unit === o.economicUnit)
+      && work === "source" && revision === "cut" && digest === "offer-" + artifact
+      ? { receipt: "fixture-acceptance", acceptedAt: at(1261) } : null);
+  };
+  const result = replay(candidate);
+  expect(result).toMatchObject({ offered: 8, duplicates: 1, eligibleUnits: 6, accepted: 1, missed: 5,
+    denied: 1, refused: 1, expired: 1, unfinished: 1, reviewHours: 0.25, sourcingAndDiligenceHours: 0.1,
+    effort: { modelTokens: 0, remoteCalls: 0, toolUnits: 8 } });
+  expect(result.decisions.find(row => row.receipt)?.unit).toEqual("new");
+  expect(result).toEqual(replay(rival.companyId));
+});
+
 it("retains a refusal on the original attempt and does not reuse the spent request", () => {
   const { scope, terms, at } = commercialFixture();
   const action = propose(terms, scope, permitted).methods[1]!.action!;
@@ -209,7 +373,8 @@ it("withdraws approval-ready terms on incomplete or expired answer evidence, eve
   const resume = (seconds: number, usage = paid) => proposeCommercialChoices(terms, {
     ...scope, now: Date.parse(at(seconds)), usage,
   }, certified);
-  expect(resume(1.5)).toMatchObject({ status: "proposal", proposal: expect.any(String) });
+  expect(resume(1.5)).toMatchObject({ status: "proposal", proposal: expect.any(String),
+    comparison: { untilExclusive: Date.parse(at(1.751)) } });
   expect(resume(1.751)).toMatchObject({ status: "proposal", proposal: null });
   expect(resume(1.5, { ...paid, selectedActionFingerprints: [""] })).toMatchObject({ status: "hold" });
   expect(resume(1.5, { ...paid, costUnits: 0 })).toMatchObject({ status: "proposal", proposal: null });
@@ -221,4 +386,140 @@ it("does not assume additional collateral when the contingent payment exceeds co
     collection: { ...terms.collection, amount: "4" }, dueNow: "3" };
   const result = propose(expansion, scope);
   expect(result.alternatives.filter(x => x.trigger === "on-collection").every(x => x.reasons.includes("unfunded-condition"))).toBe(true);
+});
+
+it.each([7,255])("compares complete, partial, later and missing nomination rights at %i sites", width => {
+  const { terms, scope, quote } = commercialFixture();
+  const histories = ["0","1"].flatMap(x => {
+    const h = x.repeat(width);
+    return [h, ...Array.from(h, (_, i) => h.slice(0,i) + (x === "0" ? "1" : "0") + h.slice(i+1))];
+  });
+  const book = { ...terms, start:"260", lossLimit:"60", reliefAvailable:1,
+    roster:"complementary-one-inversion", histories, methods:[
+      { ...quote, id:"position", kind:"site", position:width-1 },
+      { ...quote, id:"signal", kind:"binary", feeMinor:"1" },
+      { ...quote, id:"file", kind:"detail", disclosureMinor:"3" },
+      { ...quote, id:"slow", kind:"binary", availableAt:terms.commitBy },
+    ]};
+  const result = propose(book,scope,permitted);
+  expect(result.methods.map(m => m.reserve)).toEqual(width === 7 ? [5,4,1,0,5] : [129,128,1,0,129]);
+  expect(result.alternatives.find(a => a.key === result.proposal)?.method).toBe("signal");
+  expect(result.methods[3]!.branches.every(b => b.members.length === 1)).toBe(true);
+  expect(proposeCommercialChoices({...book,histories:histories.slice(1)},scope).status).toBe("hold");
+});
+
+it("derives a common service from quantities, destinations, certifications and dates without a nominated winner", () => {
+  const { terms, quote, scope, at } = commercialFixture();
+  const lot = { product:"valve",destination:"port",units:8 };
+  const requirements = ["safety","origin","tolerance"].map((q,i) =>
+    ({ ...lot, history:["00","01","10"][i]!, qualifications:[q], at:at(26) }));
+  const capacity = [["safety","tolerance"],["safety","origin"],["origin","tolerance"]].map((qualifications,i) =>
+    ({ ...lot, id:"line"+i, qualifications, source:"quote"+i, at:at(21) }));
+  const book = { ...terms, start:"200", lossLimit:"55", histories:requirements.map(r=>r.history),
+    service:{ requirements,capacity }, competingUse:{ id:"service-renewal", net:"11",expiresAt:at(18) },
+    offers:[{...terms.offers[1], sellerMinimumNow:"38", buyerMaximumNow:"49"}],
+    methods:[
+      {...quote,kind:"binary",id:"audit",feeMinor:"1",disclosureMinor:"1"},
+      {...quote,kind:"option",id:"extend",feeMinor:"3",availableAt:at(14),exerciseBy:at(16)},
+      {...quote,kind:"substitute",id:"transport",capacityId:"other"},
+    ]};
+  const first = propose(book,scope,permitted);
+  expect(first.comparison.initial[0]!.future).toEqual(["00","01","10"]);
+  expect(first.methods[1]!.branches).toHaveLength(2);
+  for (const b of first.methods[1]!.branches) {
+    if (!("fulfilment" in b)) throw Error("Missing service assignment");
+    const line = capacity.find(c=>c.id===b.fulfilment)!;
+    for (const h of b.members) expect(line.qualifications).toContain(requirements.find(r=>r.history===h)!.qualifications[0]);
+  }
+  const chosen = (p:typeof first) => p.alternatives.find(a=>a.key===p.proposal);
+  expect(chosen(first)).toMatchObject({method:"audit",surplus:"16",maxFee:"3"});
+  expect(first.methods[3]!.state).toBe("non-equivalent");
+  // The seller can withhold just the useful signal. The paid option buys
+  // time to choose, before any actual nomination is known.
+  const refused = {...book, methods:book.methods.map(m => m.id==="audit" ? {...m,restrictions:["seller-refused"]} : m)};
+  const fallback = propose(refused,scope,permitted);
+  expect(chosen(fallback)).toMatchObject({method:"extend",fee:"3",onRefusalOrSilence:{cost:"3"}});
+  expect(fallback.methods[2]!.selectedAnswer).toBeNull();
+  expect(fallback.methods[2]!.branches).toHaveLength(3);
+  const slow = {...book,methods:book.methods.map(m=>m.id==="audit"?{...m,delayLoss:"2"}:m)};
+  expect(chosen(propose(slow,scope,permitted))?.method).toBe("extend");
+  expect(propose({...book,competingUse:{...book.competingUse,net:"16"}},scope).proposal).toBeNull();
+  expect(propose({...book,offers:[{...book.offers[0],restrictions:["buyer-consent-denied"]}]},scope).proposal).toBeNull();
+  expect(propose({...book,offers:[{...book.offers[0],sellerMinimumNow:"45"}]},scope).proposal).toBeNull();
+  const alternate = {...lot, id:"other", source:"new", at:at(22), qualifications:["safety","origin","tolerance"]};
+  const revised = (edit:Partial<typeof alternate>) => propose({...refused,service:{requirements,capacity:[...capacity,{...alternate,...edit}]}},scope);
+  expect(chosen(revised({}))?.method).toBe("transport");
+  for (const edit of [{destination:"other"}, {units:7}, {at:at(27)}, {qualifications:[]}]) {
+    expect(chosen(revised(edit))?.method).toBe("extend");
+  }
+});
+
+it("preserves a concrete failure even when all the commercial terms other than the trigger match", () => {
+  const {terms,scope} = commercialFixture();
+  const result = propose({...terms,dueNow:"3"},scope);
+  expect(result.comparison).toMatchObject({binding:["liquidity"],maximumNow:"41",maximumFee:"2",
+    nearestFailure:{shortfall:"4",future:{collection:"late",breach:{at:terms.fixedDue,balance:"96"}}}});
+  expect(result.comparison.initial.every(x=>x.reasons.length>0)).toBe(true);
+  expect(result.comparison.proposedQuestion).toBe("0-if-member-else-1:0");
+});
+
+it("reopens the original attempt only with an intact charge history and current evidence", async () => {
+  const { resumeCommercialChoices } = await import("../../packages/orchestration/src/commercial-choices");
+  const { scope, terms, at } = commercialFixture();
+  scope.budget.maxActions = 2;
+  scope.budget.maxCostUnits = 8; // two four-unit inspections, fixed before admission
+  const attempt = propose(terms,scope,permitted);
+  const usage = consumeActionBudget(scope.usage,attempt.methods[1]!.action!,1000);
+  const original = { ...scope, usage, now:Date.parse(at(1)) };
+  const stored = JSON.stringify(original);
+  const read = () => JSON.parse(stored);
+  const current = { ...original, now:Date.parse(at(3)), basis:"v18", rightsRevision:"2" };
+  const revised = {...terms,dueNow:"3"};
+  const exhausted = resumeCommercialChoices(revised,{...current,budget:{...scope.budget,maxCostUnits:4}},permitted,read);
+  expect(exhausted).toMatchObject({status:"proposal",proposal:null});
+  expect(resumeCommercialChoices(revised,current,permitted,read)).toMatchObject({
+    proposal:null, charges:{ priorInquiryLoss:null, unpriced:1 },
+  });
+  const charged = (fee:string, currency = "USD"): CommercialOwners => ({ ...permitted,
+    priorCharge:(s,fingerprint)=>({ ...s.scope, fingerprint,currency,fee,disclosure:"1",delayLoss:"0" }) });
+  expect(resumeCommercialChoices(revised,current,charged("0","CAD"),read)).toMatchObject({proposal:null});
+  expect(resumeCommercialChoices(revised,current,charged("3"),read)).toMatchObject({proposal:null});
+  const decision = resumeCommercialChoices(revised,current,charged("1"),read);
+  expect(decision.status).toBe("proposal");
+  if(decision.status!=="proposal") throw Error("Missing proposal");
+  expect(decision.basis).not.toBe(attempt.basis);
+  expect(decision.charges).toMatchObject({ priorInquiryLoss:"2", unpriced:0 });
+  expect(decision.comparison.maximumNow).toBe("40");
+  expect(decision.alternatives.find(a=>a.key===decision.proposal)?.trigger).toBe("on-collection");
+  expect(decision.assumptions.usage).toEqual(usage);
+  for (const edit of [{usage:scope.usage}, {usage:{...usage,costUnits:0}},
+    {usage:{...usage,selectedActionFingerprints:["other"]}}, {now:scope.now},
+    {scope:{...scope.scope,workId:"substituted"}}, {budget:{...scope.budget,deadline:at(29)}}]) {
+    expect(resumeCommercialChoices(revised,{...current,...edit},permitted,read).status).toBe("hold");
+  }
+  expect(resumeCommercialChoices(revised,current,permitted,()=>null).status).toBe("hold");
+  expect(resumeCommercialChoices(revised,current,{...permitted,current:()=>false},read).status).toBe("hold");
+});
+
+it("reopens a passed literal annex without reviving its rights or extending Work", () => {
+  const { scope, at } = commercialFixture();
+  const read = (due: string) => {
+    const book = withTermsWorksheet(sourcingIndicationWorkbook([]), commercialAnnexWorkbook(due, scope.now),
+      "Commercial alternatives TEST v1");
+    const annex = conditionalAnnex(book, "synthetic-target-a", "USD", "80");
+    if (!annex || !("terms" in annex) || !annex.terms) throw Error("Missing literal annex");
+    return annex.terms;
+  };
+  const first = read("0"), next = read("3");
+  const current = propose(next, { ...scope, basis: "new", budget: { ...scope.budget, deadline: at(8), maxActions: 0 } });
+  expect(current.comparison).toMatchObject({ recommendation: "restructure", permittedAction: "internal-review-only",
+    untilExclusive: Date.parse(at(8)), winningFact: { conditional: true, termRef: null, worst: { balance: "102" } } });
+  expect(current.fallback.delay.untilExclusive).toBe(at(8));
+  expect(compareCommercialRevision(first, "prior", current, scope.now)).toMatchObject({
+    before: { balance: "100" }, after: { balance: "97" }, rejectedBy: ["liquidity"], previousVoteApplies: false,
+  });
+  expect(compareCommercialRevision(read("6"), "passed", current, scope.now)).toMatchObject({
+    reopened: true, incumbent: null, historicalOnly: true,
+  });
+  expect(compareCommercialRevision(next, "repeated", current, scope.now)?.reopened).toBe(false);
 });

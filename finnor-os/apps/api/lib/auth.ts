@@ -40,7 +40,25 @@ function resolveCorrelationId(req: Request): string {
   return correlationId;
 }
 
-export async function requireContext(req: Request): Promise<TenantContext> {
+// Opt in at the handler, never by matching a client-controlled URL or header.
+class ContextDenied extends Error {
+  constructor(readonly response: Response) { super("Context denied"); }
+}
+
+type OwnerDenial = { ownerDenied: (ctx: TenantContext) => Response | Promise<Response> };
+
+export function requireContext(req: Request, policy: OwnerDenial): Promise<TenantContext & { role: "owner" }>;
+export function requireContext(req: Request, policy?: "recipient"): Promise<TenantContext>;
+export async function requireContext(req: Request, policy?: "recipient" | OwnerDenial): Promise<TenantContext> {
+  const ctx = await authenticate(req);
+  if (ctx.role !== "owner" && !(policy === "recipient" && ctx.role === "participant")) {
+    if (typeof policy === "object") throw new ContextDenied(await policy.ownerDenied(ctx));
+    throw new AuthError("Not found", 404, { "cache-control": "private, no-store" });
+  }
+  return ctx;
+}
+
+async function authenticate(req: Request): Promise<TenantContext> {
   await ensureSecretsLoaded();
   const correlationId = resolveCorrelationId(req);
   // Dev-bypass never applies in production, REGARDLESS of the env var's value — a
@@ -140,6 +158,7 @@ export async function canApproveReadOnly(ctx: TenantContext, actionType: string)
 }
 
 export function errorResponse(err: unknown): Response {
+  if (err instanceof ContextDenied) return err.response;
   if (err instanceof ExactWorkIntakeConflict) return Response.json({ error: err.message }, { status: 409 });
   if (err instanceof AuthError) {
     return Response.json({ error: err.message }, { status: err.status, headers: err.headers });

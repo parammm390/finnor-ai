@@ -64,6 +64,7 @@ export function ArtifactIcHandoff({ documentId, versionId, format, reviews, bind
       const selectedVersion = SelectionSchema.parse(await centropyPost<unknown>(`private-equity/ic/cases/${review.caseId}/memos`, {
         expectedPacketRevision: review.packetRevisionId,
         expectedCaseVersion: review.caseVersion, artifactRole: "DECK", documentId: review.documentId, documentVersionId: review.versionId,
+        artifactReviewId: review.reviewId,
         evidenceCutoffAt: review.evidenceCutoffAt, sourceCompleteness: review.sourceCompleteness, idempotencyKey: review.idempotencyKey,
       }))
       if (selectedVersion.case.id !== review.caseId || selectedVersion.memo.documentId !== review.documentId || selectedVersion.memo.documentVersionId !== review.versionId || selectedVersion.case.currentDeckId !== selectedVersion.memo.id) throw new Error("The selection response did not match the reviewed exact version.")

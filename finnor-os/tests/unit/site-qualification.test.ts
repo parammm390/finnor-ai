@@ -1,6 +1,23 @@
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { classifySiteRecord, fiscalPeriod, qualifyDowngrade, siteDigest, type Site } from "../../packages/capability-evolution/src/site-qualification";
+import { classifySiteRecord, fiscalPeriod, qualifyDowngrade, readClosingSource, siteDigest, type Site } from "../../packages/capability-evolution/src/site-qualification";
+
+it("requires a fresh grant and final statement on the restored fiscal calendar", () => {
+  const site: Site = { tenant: randomUUID(), connector: "fixture-statement", account: "closing",
+    currency: "INR", template: "b".repeat(64), fiscalStartMonth: 4, purpose: "closing",
+    reader: 2, grantRevision: 3, finality: "settled-statement" };
+  const scopes = ["pe:deals:read", "pe:closing:read"];
+  const line = { tenant: site.tenant, account: site.account, grantRevision: 3, purpose: "closing",
+    currency: "INR", statementId: "final", valueDate: "2026-03-31", cleared: true, reversible: false,
+    credit: "90071992547409.93" };
+  expect(readClosingSource(site, scopes, line)).toEqual({
+    reference: "final", minor: "9007199254740993", period: { year: 2025, period: 12 },
+  });
+  for (const delta of [{ grantRevision: 1 }, { grantRevision: 2 }, { tenant: randomUUID() },
+    { account: "other" }, { reversible: true }, { cleared: false }, { credit: "1.005" }, { currency: "USD" }])
+    expect(readClosingSource(site, scopes, { ...line, ...delta })).toBeNull();
+  expect(readClosingSource(site, scopes.slice(1), line)).toBeNull();
+});
 
 describe("restored exposure on the original connector",()=>{
   for (const finality of ["terminal-read","settled-statement"] as const) {

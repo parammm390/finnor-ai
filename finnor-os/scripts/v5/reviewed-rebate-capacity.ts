@@ -6,7 +6,7 @@ import type pg from 'pg';
 import type { browserHttpFixture } from '../v2/browser-http-fixture.mts';
 import { attachCanonicalDocument } from '../../packages/private-equity/src/repository';
 import { activateInvestmentCase, createInvestmentCase } from '../../packages/private-equity/src/world-repository';
-import { reviewedRebateBasisSchema, reviewedRebateIntent } from '../../packages/private-equity/src/reviewed-rebate-basis';
+import { reviewedRebateBasisSchema, reviewedRebateIntent, type ReviewedRebateBasis } from '../../packages/private-equity/src/reviewed-rebate-basis';
 import { reserveEligibilityTestCapacity } from '../../packages/private-equity/src/allocation-store';
 import { UNDERWRITING_ENGINE_VERSION, FINANCIAL_CONVENTION_VERSION } from '@finnor/underwriting';
 import { ExperimentRefSchema } from '../../packages/epistemic-runtime/src/experiments';
@@ -16,6 +16,7 @@ type Fixture = {
   signed: Http; admin:pg.Client; tenantId:string; actorId:string; reviewerId:string; legalEntityId:string;
   workId:string; objectiveLoopId:string; dealId:string; documentId:string; versionId:string; priorVersionId:string;
   originalDeadlineAt?:string; competitorWorkId?:string; sourceAnchor:string; priorBytes:Uint8Array; currentBytes:Uint8Array;
+  beforeReservation?: (basis: ReviewedRebateBasis) => Promise<void>;
 };
 const hash=(b:Uint8Array|string)=>createHash('sha256').update(b).digest('hex');
 /** No surrogate approval rows or invented financial results. Fixture bootstrap
@@ -98,13 +99,18 @@ export async function prepareReviewedRebateCapacity(f:Fixture) {
   })():undefined;
   // Policy, authorized committee roster and configured risk appetite are inputs
   // of the independent disposable institution, not results inserted by the replay.
-  const org=key(),policyId=key(),policyRevisionId=key(),schemaVersion='pe-ic-policy.v1';
+  const org=key(),schemaVersion='pe-ic-policy.v1';
   const policy={schemaVersion,quorum:{kind:'MIN_COUNT',minimum:1},threshold:{kind:'SIMPLE_MAJORITY'},abstentionsCountForQuorum:true,
     deferralsCountForQuorum:false,abstentionsCountAsNonApprove:true,deferralsCountAsNonApprove:true,memoChange:'REQUIRE_REVOTE',
     underwritingRunChange:'REQUIRE_NEW_RECOMMENDATION',requiredQuestionWaiverAllowed:false,conditionWaiverAllowed:false,allowedPrimaryRunValidities:['VALID']};
   await sql.query("INSERT INTO finnor_os.org_units(id,tenant_id,unit_key,name,kind,active) VALUES($1,$2,$3,'Fixture independent committee','team',true)",[org,tenantId,'committee-'+org]);
-  await sql.query("INSERT INTO finnor_os.domain_policies(id,tenant_id,action_type,policy,requires_confirmation,version,effective_from) VALUES($1,$2,'private_equity:ic_process',$3::jsonb,false,1,now())",[policyId,tenantId,JSON.stringify(policy)]);
-  await sql.query("INSERT INTO finnor_os.domain_policy_revisions(id,tenant_id,policy_id,action_type,version,policy,requires_confirmation,effective_from) VALUES($1,$2,$3,'private_equity:ic_process',1,$4::jsonb,false,now())",[policyRevisionId,tenantId,policyId,JSON.stringify(policy)]);
+  const existingPolicy=(await sql.query("SELECT id FROM finnor_os.domain_policy_revisions WHERE tenant_id=$1 AND action_type='private_equity:ic_process' AND version=1 AND policy=$2::jsonb AND NOT requires_confirmation",[tenantId,JSON.stringify(policy)])).rows[0];
+  const policyRevisionId=existingPolicy?.id ?? key();
+  if(!existingPolicy){
+    const policyId=key();
+    await sql.query("INSERT INTO finnor_os.domain_policies(id,tenant_id,action_type,policy,requires_confirmation,version,effective_from) VALUES($1,$2,'private_equity:ic_process',$3::jsonb,false,1,now())",[policyId,tenantId,JSON.stringify(policy)]);
+    await sql.query("INSERT INTO finnor_os.domain_policy_revisions(id,tenant_id,policy_id,action_type,version,policy,requires_confirmation,effective_from) VALUES($1,$2,$3,'private_equity:ic_process',1,$4::jsonb,false,now())",[policyRevisionId,tenantId,policyId,JSON.stringify(policy)]);
+  }
   const config=await post('private-equity/ic/committee-configurations',{committeeOrgUnitId:org,policyRevisionId,
     members:[{employeeId:reviewerId,memberRole:'reviewer',votingEligible:true,chair:true,effectiveFrom:startAt}],idempotencyKey:key()});
   const opened=await post('private-equity/ic/cases',{dealId,investmentCaseId,committeeConfigVersionId:config.config.id,primaryUnderwritingRunId:run.id,workId,idempotencyKey:key()});
@@ -174,6 +180,7 @@ export async function prepareReviewedRebateCapacity(f:Fixture) {
     assert.equal(other.status,404);
     assert(!('plan' in other.body));
   }
+  await f.beforeReservation?.(basis);
   const [first,replay]=await Promise.all([post(endpoint,basis),post(endpoint,basis)]);
   assert.deepEqual(first,replay);
   const reservationRef=ExperimentRefSchema.parse(first.reservationRef),certificateRef=ExperimentRefSchema.parse(first.certificateRef);

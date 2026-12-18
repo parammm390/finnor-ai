@@ -1,10 +1,29 @@
 import { describe, expect, it } from "vitest"
 import type { InstructionEvent } from "../product/instruction-event-model"
-import { completedInstructionForWork, failedModelReply, investigationProgress, objectiveReasonForDisplay } from "./investigation-progress"
+import { assignmentBlock, canReadCanvas, completedInstructionForWork, failedModelReply, investigationProgress, objectiveBlockForDisplay, objectiveReasonForDisplay, watchAdmission } from "./investigation-progress"
 import { readAnswerResult } from "./answer-result"
 import { inFlightAtomicStopId, readExecution } from "../thread/ExecutionObject"
 
 const idle = { submitting: false, trace: null, workStatus: null, hasPendingReview: false }
+
+it("reports separate watch admission without implying delivery or active monitoring", () => {
+  expect(watchAdmission()).toBeNull()
+  expect(watchAdmission({ status: "queued" })).not.toContain("queued")
+  expect(watchAdmission({ status: "not_started" })).toBe("Watch not started. Check the deal and cutoff. The draft was not sent.")
+  expect(watchAdmission({ status: "expired" })).toBe("Watch expired. The draft was not sent.")
+  expect(watchAdmission({ status: "queued", objectiveLoopId: "loop", workId: "work" }))
+    .toBe("Watch queued at submission, not confirmed running. The draft was not sent.")
+})
+
+it("waits for the selected thread even when an explicit root could open a committee-only read", () => {
+  for (const world of [false, true]) {
+    expect(canReadCanvas("next", undefined, true, world)).toBe(false)
+    expect(canReadCanvas("next", "prior", true, world)).toBe(false)
+    expect(canReadCanvas("next", "next", false, world)).toBe(true)
+    expect(canReadCanvas(null, undefined, true, world)).toBe(true)
+  }
+  expect(canReadCanvas(null, undefined, false, false)).toBe(false)
+})
 
 function trace(phase: InstructionEvent["phase"], payload: InstructionEvent["payload"] = {}) {
   return { instructionId: "instruction", lifecycle: null, phase, sequence: 1,
@@ -56,8 +75,24 @@ describe("Investigation Canvas progress", () => {
     expect(readAnswerResult(saved)).toBeNull()
   })
 
+  it("separates missing verification profiles from denied grants, limits and provider failures", () => {
+    const reason = "No enabled AgentProfileRevision is eligible for check:objective_success."
+    const observation = { workforceStatus: "unassigned", capability: "check", ineligibility: {} }
+    expect(assignmentBlock(reason, observation)?.canReviewVerifier).toBe(true)
+    expect(assignmentBlock(reason, { ...observation, capability: "query:closing_readiness" })?.canReviewVerifier).toBe(false)
+    expect(assignmentBlock(reason, { ...observation, workforceStatus: "human_required" })).toBeNull()
+    expect(assignmentBlock(reason, { ...observation, ineligibility: { bad: "missing" } })).toBeNull()
+    for (const [code, detail] of [["CAPABILITY_NOT_GRANTED", "permission"], ["MODEL_ROUTE_UNAVAILABLE", "model route"],
+      ["REPEATED_WORKER_FAILURE", "failed repeatedly"], ["AUTONOMY_BUDGET_EXHAUSTED", "work limit"], ["POLICY_PROHIBITED", "policy"]]) {
+      const record = { ...observation, ineligibility: { unrelated: ["CAPABILITY_NOT_GRANTED"], privateId: [code] } }
+      expect(assignmentBlock(reason, record)?.canReviewVerifier).toBe(false)
+      expect(objectiveReasonForDisplay(reason, null, record)).toContain(detail)
+      expect(objectiveReasonForDisplay(reason, null, record)).not.toContain("privateId")
+    }
+  })
+
   it("explains a workforce blocker without exposing internal profile configuration", () => {
-    const detail = "No available AI worker can take the next step. Ask your workspace admin to check worker availability and limits."
+    const detail = "The step could not be assigned. Open the Work to review its specialist permissions and limits."
     expect(objectiveReasonForDisplay(null, { code: "WORKFORCE_ASSIGNMENT_UNAVAILABLE" })).toBe(detail)
     expect(objectiveReasonForDisplay("No configured, enabled AgentProfileRevision is eligible for the selected PlanNode.")).toBe(detail)
     expect(investigationProgress({ ...idle, workStatus: "blocked", blockedReason:
@@ -116,4 +151,20 @@ describe("Investigation Canvas progress", () => {
     expect(investigationProgress({ ...idle, workStatus: "executing", trace: failedTrace })?.title).toBe("Working on your request")
     expect(investigationProgress({ ...idle, workStatus: "completed", trace: failedTrace })).toBeNull()
   })
+})
+
+it("shows every current denial without disclosing candidate IDs or suggesting a verifier-only fix", () => {
+  const denied = (capability: string, planRevisionId = "current") => ({
+    planRevisionId,
+    failure: { code: "WORKFORCE_ASSIGNMENT_UNAVAILABLE", reason: `No enabled AgentProfileRevision is eligible for ${capability}.` },
+    observation: { workforceStatus: "unassigned", capability: capability.split(":")[0], ineligibility: { privateId: ["CAPABILITY_NOT_GRANTED"] } },
+  })
+  const last = denied("check:objective_success")
+  const steps = [denied("query:open_requests", "old"), denied("query:deal_context"), last]
+  const block = objectiveBlockForDisplay(last.failure.reason, steps)
+  expect(block.detail).toContain("read deal context")
+  expect(block.detail).toContain("verify completion")
+  expect(block.detail).not.toMatch(/open requests|privateId|AgentProfile|query:/)
+  expect(block.canReviewVerifier).toBe(false)
+  expect(objectiveBlockForDisplay(last.failure.reason, [...steps, { ...last, failure: null }, last]).detail).not.toContain("deal context")
 })

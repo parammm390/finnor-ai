@@ -33,7 +33,7 @@ jobs:
         timeout-minutes: 5
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
       - name: Require the exact caller-selected committed cut
         timeout-minutes: 1
@@ -41,16 +41,13 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         timeout-minutes: 5
         with:
           node-version: 22.22.3
-      - name: Acquire exact root dependencies
+      - name: Install both locked workspaces
+        run: bash scripts/release/ci-install-workspaces.sh
         timeout-minutes: 5
-        run: npm ci --no-audit --no-fund
-      - name: Acquire exact backend dependencies
-        timeout-minutes: 5
-        run: npm ci --prefix finnor-os --no-audit --no-fund
       - name: Prepare both exact existing scientific populations
         timeout-minutes: 5
         run: |
@@ -147,7 +144,7 @@ jobs:
       - name: Retain only the independently sanitized native CI projection
         if: ${{ always() && steps.stage_public.outcome == 'success' }}
         timeout-minutes: 5
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: phase-w-native-controlled-dev-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/phase-w-native-public/native-ci-public.json
@@ -156,7 +153,7 @@ jobs:
       - name: Retain only the separate sanitized type status and receipt hash
         if: ${{ always() && steps.stage_public.outcome == 'success' }}
         timeout-minutes: 5
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: phase-w-native-types-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/phase-w-native-public/types-ci-public.json

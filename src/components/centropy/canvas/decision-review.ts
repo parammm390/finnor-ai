@@ -1,10 +1,11 @@
-import type { IcWorkspace, UnderwritingRun, UnderwritingWorkspace, WorkAggregateView } from "../product/contracts"
+import type { CanvasCut } from "./canvas-read-cut"
+import type { IcWorkspace, UnderwritingRun, UnderwritingWorkspace } from "../product/contracts"
 
 export type Citation = {
   documentId: string
   documentVersionId: string
   byteSha256: string
-  comparison?: { versionId: string; byteSha256: string }
+  comparison?: { versionId: string; byteSha256: string; anchorHash?: string }
   anchorId: string
   anchorHash: string
   historical: boolean
@@ -57,7 +58,7 @@ export function nearestFailure(pin: UnderwritingRun, runs: UnderwritingRun[]) {
 export const words = (value: string) => value.replace(/([a-z])([A-Z])/g, "$1 $2").replaceAll("_", " ").toLowerCase()
 
 export function reviewFacts(ic: IcWorkspace, underwriting?: (UnderwritingWorkspace & { exactPin?: UnderwritingRun }) | null,
-  work?: WorkAggregateView | null) {
+  work?: CanvasCut["work"]) {
   const packet = ic.packetRevision
   const previous = Boolean(ic.canvasEvidence?.historical || (packet?.openedRevisionId && packet.id !== packet.openedRevisionId))
   const id = ic.case.primaryUnderwritingRunId
@@ -71,7 +72,11 @@ export function reviewFacts(ic: IcWorkspace, underwriting?: (UnderwritingWorkspa
     if (typeof value === "string" && Number.isFinite(Date.parse(value))) boundaries.push({ label, at: value })
   }
   for (const item of work?.standingSettlement ?? []) if (!item.settledAt) deadline("Original settlement deadline", item.originalDeadlineAt)
-  for (const wait of work?.eventWaits ?? []) if (wait.status === "waiting") deadline(words(wait.eventType), wait.deadlineAt)
+  if (work?.canvasChoices) {
+    deadline("Binding commitment", work.canvasChoices.exploration.result.assumptions.terms.commitBy)
+    deadline("Original Work deadline", work.canvasChoices.deadlineAt)
+  }
+  for (const wait of work?.eventWaits ?? []) if (wait.status === "waiting") deadline(words(wait.expectedEventType), wait.deadlineAt)
   for (const member of ic.committee.members) if (member.employeeId === ic.viewer.employeeId && member.votingEligible
     && Date.parse(String(member.effectiveFrom)) <= Date.parse(ic.asOf)
     && Date.parse(String(member.effectiveUntil)) > Date.parse(ic.asOf)) deadline("Voting membership ends", member.effectiveUntil)

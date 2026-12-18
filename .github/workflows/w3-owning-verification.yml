@@ -36,7 +36,7 @@ jobs:
       episode: ${{ matrix.episode }}
   cold-installed-and-mounted:
     name: "Verify cold W3 installation and browser"
-    needs: full-positive-and-publication
+    # Reconstruct from the commit independently, as in Phase W.
     uses: ./.github/workflows/w3-owning-qualification.yml
   verdict:
     name: "W3 result - fulfillment and publication"
@@ -56,18 +56,3 @@ jobs:
           console.log(JSON.stringify({ phase: "W3", checks: results }))
           if (!Object.values(results).every(result => result === "success")) throw Error("W3_REQUIRED_CHECKS_FAILED")
           NODE
-  completion-receipt:
-    name: "Report completed W3 checks"
-    needs: verdict
-    if: ${{ always() && github.ref_name == 'codex/zw-integration-quality-20261115' }}
-    permissions:
-      actions: read
-      contents: read
-      issues: read
-      pull-requests: write
-    uses: ./.github/workflows/ci-completion.yml
-    with:
-      pr_number: 187
-      head_sha: ${{ github.sha }}
-      gate: "W3 result - fulfillment and publication"
-      result: ${{ needs.verdict.result }}

@@ -8,12 +8,13 @@ import {
 } from "@finnor/orchestration/workforce-runtime";
 import type { FinnorOrchestrator } from "@finnor/orchestration";
 import type { JobHandler } from "../queue";
+import { preparePublication } from "./standing-publication";
 
 let orchestrator: FinnorOrchestrator | null = null;
 
 /** The only P7 execution job. It resumes the exact unfinished P6 ObjectiveStep;
  * it never dispatches plugins/actions directly. */
-export const runWorkforceAssignment: JobHandler = async (payload) => {
+export const runWorkforceAssignment: JobHandler = async (payload, execution) => {
   const tenantId = String(payload.tenantId ?? "");
   const workId = String(payload.workId ?? "");
   const objectiveLoopId = String(payload.objectiveLoopId ?? "");
@@ -38,6 +39,9 @@ export const runWorkforceAssignment: JobHandler = async (payload) => {
       objectiveLoopId,
       workforceAssignmentId,
       workforceLeaseOwner: leaseOwner,
+      finishStandingDelivery: execution?.finishStandingDelivery,
+      prepareStandingDelivery: execution && ((step, revision, effectId, proof) =>
+        preparePublication({ tenantId, workId }, execution, workforceAssignmentId, leaseOwner, step, revision, effectId, proof)),
       ...(Number.isInteger(payload.expectedRevision) ? { expectedRevision: Number(payload.expectedRevision) } : {}),
       ...(Number.isInteger(payload.expectedStepNumber) ? { expectedStepNumber: Number(payload.expectedStepNumber) } : {}),
     });

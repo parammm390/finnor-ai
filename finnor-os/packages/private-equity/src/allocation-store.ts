@@ -2,8 +2,9 @@ import type pg from 'pg';
 import {createHash} from 'node:crypto';
 import { withTenantTransaction } from '@finnor/db';
 import type { AuthorityRequest, AllocationResource, AllocationResourceInput, AllocationReservation, AllocationConsumption, AllocationOutstandingCommitment, AllocationCertificate, CanonicalAllocationProblem, ExperimentRef, AllocationCheck, AllocationClearingInput, S5ExperienceEvent,DurableObligation } from '@finnor/shared-types';
-import { AllocationContractError, allocationRef, sameAllocationRef, S5_VERSION, prepareS5Experience,allocationQuantity,allocationDerivedQuantity,allocationDecimal } from '../../epistemic-runtime/src/allocation-contracts';
+import { AllocationContractError, allocationRef, allocationProblemRef, assertAllocationProblem, sameAllocationRef, S5_INLINE_POLICIES, S5_VERSION, prepareS5Experience,allocationQuantity,allocationDerivedQuantity,allocationDecimal } from '../../epistemic-runtime/src/allocation-contracts';
 import {LedgerFault} from '../../governed-execution/src/protocol';
+import { archiveAllocationProblem, restoreAllocationProblem, restoreAllocationRequest, type StoredAllocationProblem } from '../../epistemic-runtime/src/allocation-evidence-archive';
 import { epistemicHash } from '../../epistemic-runtime/src/source-precedence';
 import { enqueueOwnerDeliveryInTransaction } from '../../governed-execution/src/owner-delivery-store';
 import type { PeMutationContext } from './types';
@@ -14,7 +15,7 @@ import {lockInstitutionSourceAuthority} from './institution-program/source-locks
 import {originalPortfolioPopulation,Z1_PORTFOLIO} from '../../epistemic-runtime/src/project-z/z1-shared-work/portfolio-population';
 import {workforceAccountingFrontierTx} from './workforce-compensation-closing';
 import { verifyCanonicalResourceSchedules, allocationSchedule } from '../../epistemic-runtime/src/allocation-resource-check';
-import { checkReviewedCash, verifyReviewedPortfolio, type ReviewedPortfolio } from './reviewed-portfolio';
+import { checkReviewedCash, reviewedExposure, verifyReviewedPortfolio, type ReviewedPortfolio } from './reviewed-portfolio';
 import { reviewedSupplierInputsTx } from './underwriting-repository';
 import { assertReviewedRebateBasisTx, reviewedRebateBasisSchema, type ReviewedRebateBasis } from './reviewed-rebate-basis';
 
@@ -58,15 +59,19 @@ async function enqueueAllocationOrigin(ctx:PeMutationContext,c:pg.PoolClient,val
   :value.schema==='finnor.allocation-problem.v1'?'allocation-problem'
   :value.schema==='finnor.allocation-certificate.v1'?'allocation-certificate'
   :value.schema==='finnor.allocation-reservation.v1'?'allocation-reservation':'allocation-consumption';
- if(!sameAllocationRef(ref,allocationRef('S5',prefix,content)))throw denied();
+ const expected=value.schema==='finnor.allocation-problem.v1'
+   ? allocationProblemRef(content as Omit<CanonicalAllocationProblem,'ref'>):allocationRef('S5',prefix,content);
+ if(!sameAllocationRef(ref,expected))throw denied();
  if('tenantId' in value&&value.tenantId!==ctx.auth.tenantId||'principalId' in value&&value.principalId!==actor(ctx)
    )throw denied();
  if(value.schema==='finnor.allocation-resource.v1')await authorizeResources(ctx,c,[value]);
  await enqueueOwnerDeliveryInTransaction(c,{semanticOwner:'S5',tenantId:ctx.auth.tenantId,principalId:actor(ctx)},
   {kind:'REFERENCE',identity:ref.id,payload:{reference:{...ref,content},rightsRefs:[rightsRef]}});
 }
-async function enqueueProposalOrigins(ctx:PeMutationContext,c:pg.PoolClient,problem:CanonicalAllocationProblem,certificate:AllocationCertificate){
- await enqueueAllocationOrigin(ctx,c,problem,certificate.rightsRef);
+async function enqueueProposalOrigins(ctx:PeMutationContext,c:pg.PoolClient,problem:CanonicalAllocationProblem,certificate:AllocationCertificate,
+ problemVerified=false){
+ if(!problemVerified||process.env.FINNOR_S6_OWNER_TRANSPORT_CONFIG)
+   await enqueueAllocationOrigin(ctx,c,problem,certificate.rightsRef);
  await enqueueAllocationOrigin(ctx,c,certificate,certificate.rightsRef);
  for(const resource of problem.resources)await enqueueAllocationOrigin(ctx,c,resource,resource.rightsRef);
  if(certificate.compute)await enqueueAllocationComputeOrigin(ctx,c,certificate.compute,certificate.compute.id,certificate.rightsRef);
@@ -95,7 +100,8 @@ async function appendExperience(ctx:PeMutationContext,c:pg.PoolClient,events:S5E
     if(event.tenantId!==ctx.auth.tenantId||event.principalId!==actor(ctx)||eventId!==`s5-event:${epistemicHash(body)}`||event.protectedReceipt!==null||event.appendAuthorityGranted!==false)throw denied();bounded(event);
     await c.query('INSERT INTO finnor_os.s5_experience(tenant_id,principal_id,event_id,body) VALUES($1,$2,$3,$4::jsonb) ON CONFLICT(tenant_id,event_id) DO NOTHING',[ctx.auth.tenantId,actor(ctx),event.eventId,JSON.stringify(event)]);
     if(event.type==='REQUEST'&&event.revisionRef.startsWith('allocation-request:')){
-      await enqueueAllocationRequestOrigin(ctx,c,event.detail.input,event.revisionRef,event.rightsRef);
+      if(process.env.FINNOR_S6_OWNER_TRANSPORT_CONFIG)
+        await enqueueAllocationRequestOrigin(ctx,c,restoreAllocationRequest(event.detail.input),event.revisionRef,event.rightsRef);
     }
     if(event.type==='COST'&&event.revisionRef.startsWith('model-compute:')&&event.revisionRef!==preparedComputeId){
       await enqueueAllocationComputeOrigin(ctx,c,event.detail.compute as AllocationCertificate['compute']|undefined,
@@ -210,10 +216,13 @@ async function authorizeReviewedSlotTx(ctx:PeMutationContext,c:pg.PoolClient,b:R
  if(!resource || resource.revoked || !sameAllocationRef(resource.ref,b.resourceRef) || resource.ownerRef.id!==actor(ctx))throw denied();
  // Never expose the validity of a different employee's committee evidence.
  const company=await assertReviewedRebateBasisTx(ctx,c,b);
- if(resource.legalEntityRef.id!==company || resource.unit!=='test-award-slot' || resource.currency!==null
+ const start=Date.parse(resource.horizon.startAt);
+ if(resource.tenantId!==ctx.auth.tenantId || resource.legalEntityRef.id!==company || resource.scopeRef.id!==company ||
+   resource.unit!=='test-award-slot' || resource.currency!==null || resource.beliefPins.length
    || resource.resourceClass!=='OPERATIONAL_CAPACITY' || resource.kind!=='CUMULATIVE_EXPENDITURE'
    || !resource.permittedRoots.some(root=>root.entityType==='pe_deal'&&root.entityId===b.dealId)
-   || !(Date.parse(resource.asOf)<=Date.now() && Date.parse(resource.knowledgeAt)<=Date.now() &&
+   || !(start<=Date.now() && start+resource.horizon.periodMs*resource.horizon.periods>=Date.parse(b.originalDeadlineAt) &&
+     Date.parse(resource.asOf)<=Date.now() && Date.parse(resource.knowledgeAt)<=Date.now() &&
      Date.now()<Date.parse(resource.validUntil) && Date.now()<Date.parse(b.originalDeadlineAt)))throw denied();
  await authorizeResources(ctx,c,[resource]);
  if(!await canExerciseAuthorityTx(ctx.auth,{operation:'action',capability:'action:allocate_resource',risk:'high',
@@ -224,27 +233,37 @@ async function authorizeReviewedSlotTx(ctx:PeMutationContext,c:pg.PoolClient,b:R
  return verifyReviewedPortfolio(inputs,b,{tenantId:ctx.auth.tenantId,principalId:actor(ctx),entityId:company},Date.now());
 }
 
+function checkReviewedSlot(slot:AllocationResource,outstanding:AllocationOutstandingCommitment[]){
+ const increment=allocationSchedule([slot],slot.horizon.periods);
+ increment.get(slot.resourceId)![0]=allocationQuantity('1');
+ const check=verifyCanonicalResourceSchedules({resources:[slot],horizon:slot.horizon,knowledgeAt:new Date().toISOString(),
+   outstanding:reviewedExposure(outstanding,slot.resourceId),paths:[{id:'reviewed-rebate-slot',increment}]});
+ if(!check.feasible)throw new LedgerFault(409,'REVIEWED_CAPACITY_CHECK_FAILED');
+ return check;
+}
+
 // Same S5 transaction for the physical slot, the dated cash and the single
 // senior claim against collections. A replay excludes only its own exact hold.
 async function reviewedBackingTx(ctx:PeMutationContext,c:pg.PoolClient,review:ReviewedPortfolio,
- current:AllocationSnapshot,ownId?:string){
+ current:AllocationSnapshot,ownRef?:ExperimentRef){
  const cash=current.resources.find(r=>sameAllocationRef(r.ref,review.cut.cashRef));
  const slot=current.resources.find(r=>sameAllocationRef(r.ref,review.cut.slotRef));
  if(!cash||!slot||cash.resourceId===slot.resourceId||current.resources.some(r=>r.covenants.some(cv=>
     cv.terms.some(t=>t.resourceId===cash.resourceId||t.resourceId===slot.resourceId))))throw denied();
  await authorizeResources(ctx,c,[cash]);
- const outstanding=current.outstanding.filter(o=>o.reservationRef.id!==ownId);
+ const outstanding=current.outstanding.filter(o=>!ownRef||!sameAllocationRef(o.reservationRef,ownRef));
+ if(ownRef && outstanding.length!==current.outstanding.length-1)throw denied();
  const sites=review.cut.book.programmes.flatMap(p=>p.sites);
  const collision=await c.query(`SELECT 1 FROM finnor_os.s5_reservations r
    JOIN finnor_os.s5_proposals p ON p.tenant_id=r.tenant_id AND p.content_digest=r.allocation_digest
    WHERE r.tenant_id=$1 AND r.status<>'RELEASED' AND r.reservation_id IS DISTINCT FROM $2
      AND (p.problem->'portfolio'->>'collectionRight'=$3 OR (p.problem->'portfolio'->'sites') ?| $4::text[]) LIMIT 1`,
-   [ctx.auth.tenantId,ownId??null,review.cut.collectionRight,sites]);
+   [ctx.auth.tenantId,ownRef?.id??null,review.cut.collectionRight,sites]);
  if(collision.rowCount)throw new AllocationContractError('STALE_INPUT','Prior portfolio holds an exclusive right');
  const funding=checkReviewedCash(review,cash,outstanding,Date.now());
  if(!await canExerciseAuthorityTx(ctx.auth,{operation:'action',capability:'action:allocate_resource',risk:'high',
     exactAmountUsd:funding.amount,resources:allocationPermissionResources([slot,cash])},c))throw denied();
- return {cash,funding,sites};
+ return {cash,funding,sites,slot,outstanding};
 }
 
 async function recheckPortfolioTx(ctx:PeMutationContext,c:pg.PoolClient,review:ReviewedPortfolio|undefined,
@@ -254,8 +273,10 @@ async function recheckPortfolioTx(ctx:PeMutationContext,c:pg.PoolClient,review:R
  if(!review && !stored)return;
  if(!review||!stored||!sameAllocationRef(stored.plan,review.plan))throw denied();
  const current=await snapshot(c,ctx.auth.tenantId);
- const {funding}=await reviewedBackingTx(ctx,c,review,current,ref.id);
- if(envelopes.length!==2||!sameAllocationRef(envelopes[1],funding.envelope)||
+ const {funding,slot,outstanding}=await reviewedBackingTx(ctx,c,review,current,ref);
+ const checked=checkReviewedSlot(slot,outstanding);
+ if(envelopes.length!==2||!sameAllocationRef(envelopes[0],checked.envelopes[0])||
+    !sameAllocationRef(envelopes[1],funding.envelope)||
     !sameAllocationRef(envelopes,certificate.check.envelopes))throw denied();
  return {plan:review.plan,funding,remaining:review.remaining};
 }
@@ -275,16 +296,9 @@ export async function readReviewedPortfolio(ctx:PeMutationContext,basis:Reviewed
    const review=await authorizeReviewedSlotTx(ctx,c,b);
    if(!review)throw denied();
    const current=await snapshot(c,ctx.auth.tenantId);
-   const {funding}=await reviewedBackingTx(ctx,c,review,current);
-   const slot=current.resources.find(r=>sameAllocationRef(r.ref,review.cut.slotRef));
-   if(!slot||slot.beliefPins.length||originalPortfolioPopulation(current.outstanding).other>=Z1_PORTFOLIO.other)
-     throw denied();
-   const increment=allocationSchedule([slot],slot.horizon.periods);
-   increment.get(slot.resourceId)![0]=allocationQuantity('1');
-   const check=verifyCanonicalResourceSchedules({resources:[slot],horizon:slot.horizon,knowledgeAt:new Date().toISOString(),
-     outstanding:current.outstanding.map(held=>({...held,envelopes:held.envelopes.filter(e=>e.resourceId===slot.resourceId)}))
-       .filter(held=>held.envelopes.length),paths:[{id:'reviewed-rebate-slot',increment}]});
-   if(!check.feasible)throw new LedgerFault(409,'REVIEWED_CAPACITY_CHECK_FAILED');
+   const {funding,slot}=await reviewedBackingTx(ctx,c,review,current);
+   if(originalPortfolioPopulation(current.outstanding).other>=Z1_PORTFOLIO.other)throw denied();
+   const check=checkReviewedSlot(slot,current.outstanding);
    if(Date.now()>=Math.min(Date.parse(b.originalDeadlineAt),review.cut.basis.answer?.expiresAt??Infinity,
      ...review.cut.book.programmes.map(p=>p.release.expiresAt)))throw denied();
    return {plan:review.plan,funding,remaining:review.remaining,workId:b.workId,slotWitnesses:check.witnesses,
@@ -312,7 +326,7 @@ export async function bindEligibilityTestCapacity(ctx:PeMutationContext,input:{
  eligibilityCapacityTestOnly();
  return locked(ctx,async c=>{
   const tenantId=ctx.auth.tenantId;
-  const held=(await c.query(`SELECT o.body,r.status,r.revocation_reason,p.problem,p.certificate
+  const held=(await c.query(`SELECT o.body,r.status,r.revocation_reason,r.envelopes,p.problem,p.certificate
     FROM finnor_os.s5_reservation_origins o JOIN finnor_os.s5_reservations r USING(tenant_id,reservation_id)
     JOIN finnor_os.s5_proposals p ON p.tenant_id=r.tenant_id AND p.content_digest=r.allocation_digest
     WHERE o.tenant_id=$1 AND o.principal_id=$2 AND o.reservation_id=$3`,
@@ -324,7 +338,7 @@ export async function bindEligibilityTestCapacity(ctx:PeMutationContext,input:{
   if(held.problem.limits.reviewedBasis) {
    const b=reviewedRebateBasisSchema.parse(held.problem.limits.reviewedBasis);
    const review=await authorizeReviewedSlotTx(ctx,c,b);
-   await recheckPortfolioTx(ctx,c,review,input.reservationRef,held.certificate,held.body.envelopes);
+   await recheckPortfolioTx(ctx,c,review,input.reservationRef,held.certificate,held.envelopes);
    const current=(await c.query(`SELECT e.semantic_hash, e.effect->'delta'->'values' v
      FROM finnor_os.business_effects e JOIN finnor_os.domain_actions a ON a.tenant_id=e.tenant_id AND a.id=e.domain_action_id
      JOIN finnor_os.work_plan_revisions p ON p.tenant_id=a.tenant_id AND p.work_id=a.work_id
@@ -529,14 +543,9 @@ async function reserveFixedBudget(ctx:PeMutationContext,input:FixedPrimaryInput|
   // This is a disjoint one-resource specialization: the fixed owner above
   // refuses all covenants touching it. Reconstruct a one-unit request rather
   // than passing the producer's quantities to the independent S5 checker.
-  const checkedAt=new Date().toISOString();
   const independent = reviewed && testResource ? (() => {
-    const r=testResource,increment=allocationSchedule([r],r.horizon.periods);
-    increment.get(r.resourceId)![0]=allocationQuantity('1');
-    const checked=verifyCanonicalResourceSchedules({resources:[r],horizon:r.horizon,knowledgeAt:checkedAt,
-      outstanding:current.outstanding.map(held=>({...held,envelopes:held.envelopes.filter(env=>env.resourceId===r.resourceId)}))
-        .filter(held=>held.envelopes.length),paths:[{id:'reviewed-rebate-slot',increment}]});
-    if(!checked.feasible || !sameAllocationRef(checked.envelopes,envelopes))
+    const checked=checkReviewedSlot(testResource,current.outstanding);
+    if(!sameAllocationRef(checked.envelopes,envelopes))
       throw new LedgerFault(409,'REVIEWED_CAPACITY_CHECK_FAILED');
     return {method:'S5_CANONICAL_RESOURCE_SCHEDULE_V1',witnesses:checked.witnesses,
       envelopeDigest:epistemicHash(checked.envelopes),snapshotDigest:current.snapshotDigest};
@@ -874,7 +883,7 @@ export async function putAllocationResource(ctx:PeMutationContext,input:Allocati
     await c.query('INSERT INTO finnor_os.s5_history(tenant_id,subject_id,revision,operation,body) VALUES($1,$2,$3,\'RESOURCE_REVISION\',$4::jsonb)',[ctx.auth.tenantId,ref.id,body.revision,JSON.stringify(resource)]);return resource;
   });
 }
-function validateStored(ctx:PeMutationContext,problem:CanonicalAllocationProblem,certificate:AllocationCertificate,ref:ExperimentRef):void {
+function validateStored(ctx:PeMutationContext,problem:StoredAllocationProblem,certificate:AllocationCertificate,ref:ExperimentRef):void {
   const {ref:actual,...body}=certificate;
   if(problem.tenantId!==ctx.auth.tenantId||problem.principalId!==actor(ctx)||certificate.tenantId!==ctx.auth.tenantId||certificate.principalId!==actor(ctx)||!sameAllocationRef(actual,ref)||!sameAllocationRef(actual,allocationRef('S5','allocation-certificate',body))||!sameAllocationRef(problem.ref,certificate.problemRef))throw denied();bounded({problem,certificate});
 }
@@ -883,9 +892,10 @@ async function finiteStored(ctx:PeMutationContext,c:pg.PoolClient,value:Experime
   const r=(await c.query('SELECT problem,certificate FROM finnor_os.s5_proposals WHERE tenant_id=$1 AND principal_id=$2 AND content_digest=$3',[ctx.auth.tenantId,actor(ctx),value.contentDigest])).rows[0];if(!r)throw denied();validateStored(ctx,r.problem,r.certificate,value);
   const projection=(await c.query('SELECT o.body,s.status,s.envelopes,s.revocation_reason,s.revision FROM finnor_os.s5_reservation_origins o JOIN finnor_os.s5_reservations s USING(tenant_id,reservation_id) WHERE o.tenant_id=$1 AND o.principal_id=$2 AND o.allocation_digest=$3',[ctx.auth.tenantId,actor(ctx),value.contentDigest])).rows[0];
   let reservation:AllocationReservation|null=null;
-  await enqueueProposalOrigins(ctx,c,r.problem,r.certificate);
+  const problem=restoreAllocationProblem(r.problem);
+  await enqueueProposalOrigins(ctx,c,problem,r.certificate);
   if(projection){const {ref,...origin}=projection.body as AllocationReservation;if(!sameAllocationRef(ref,allocationRef('S5','allocation-reservation',origin)))throw denied();await enqueueAllocationOrigin(ctx,c,projection.body,r.certificate.rightsRef);reservation={...projection.body,status:projection.status,envelopes:projection.envelopes,revocationReason:projection.revocation_reason,revision:projection.revision};}
-  return {problem:r.problem,certificate:r.certificate,reservation};
+  return {problem,certificate:r.certificate,reservation};
 }
 async function stored(ctx:PeMutationContext,c:pg.PoolClient,value:ExperimentRef){
  if(value.id.startsWith('institution-reservation:')){
@@ -896,18 +906,27 @@ async function stored(ctx:PeMutationContext,c:pg.PoolClient,value:ExperimentRef)
  return {kind:'finite_allocation_v1' as const,...await finiteStored(ctx,c,value)};
 }
 export async function persistAllocationProposal(ctx:PeMutationContext,problem:CanonicalAllocationProblem,certificate:AllocationCertificate):Promise<void>{
-  validateStored(ctx,problem,certificate,certificate.ref);await locked(ctx,async c=>{const existing=(await c.query('SELECT problem,certificate FROM finnor_os.s5_proposals WHERE tenant_id=$1 AND content_digest=$2',[ctx.auth.tenantId,certificate.ref.contentDigest])).rows[0];
+  const portfolio=problem.policies.length>S5_INLINE_POLICIES;
+  if(portfolio)assertAllocationProblem(problem);
+  const storedProblem=archiveAllocationProblem(problem);
+  validateStored(ctx,storedProblem,certificate,certificate.ref);await locked(ctx,async c=>{const existing=(await c.query('SELECT problem,certificate FROM finnor_os.s5_proposals WHERE tenant_id=$1 AND content_digest=$2',[ctx.auth.tenantId,certificate.ref.contentDigest])).rows[0];
     if(existing){
-      if(!sameAllocationRef(existing,{problem,certificate}))throw new AllocationContractError('INVALID_CANDIDATE','Conflicting immutable allocation proposal');
-      await enqueueProposalOrigins(ctx,c,problem,certificate);
+      if(!sameAllocationRef({...existing,problem:restoreAllocationProblem(existing.problem)},{problem,certificate}))throw new AllocationContractError('INVALID_CANDIDATE','Conflicting immutable allocation proposal');
+      await enqueueProposalOrigins(ctx,c,problem,certificate,portfolio);
       return;
     }
-    await c.query('INSERT INTO finnor_os.s5_proposals(tenant_id,principal_id,content_digest,problem,certificate) VALUES($1,$2,$3,$4::jsonb,$5::jsonb)',[ctx.auth.tenantId,actor(ctx),certificate.ref.contentDigest,JSON.stringify(problem),JSON.stringify(certificate)]);
-    await enqueueProposalOrigins(ctx,c,problem,certificate);
+    await c.query('INSERT INTO finnor_os.s5_proposals(tenant_id,principal_id,content_digest,problem,certificate) VALUES($1,$2,$3,$4::jsonb,$5::jsonb)',[ctx.auth.tenantId,actor(ctx),certificate.ref.contentDigest,JSON.stringify(storedProblem),JSON.stringify(certificate)]);
+    await enqueueProposalOrigins(ctx,c,problem,certificate,portfolio);
     await appendExperience(ctx,c,[prepareS5Experience(problem.mandate,'CANDIDATE',certificate.ref.id,{certificateRef:certificate.ref,check:certificate.check,optimization:certificate.optimization},[problem.ref.id]),prepareS5Experience(problem.mandate,'COST',certificate.compute.id,{compute:certificate.compute})],certificate.compute.id);
   });
 }
 export async function readStoredAllocation(ctx:PeMutationContext,ref:ExperimentRef,client?:pg.PoolClient){return locked(ctx,c=>stored(ctx,c,ref),client);}
+export async function readStoredFiniteAllocationWithConsumptions(ctx:PeMutationContext,ref:ExperimentRef,client?:pg.PoolClient){
+  return locked(ctx,async c=>{
+    const issued=await finiteStored(ctx,c,ref);
+    return {kind:'finite_allocation_v1' as const,...issued,consumptions:await finiteConsumptions(ctx,c,issued.certificate)};
+  },client);
+}
 export async function readAllocationReplay(ctx:PeMutationContext,request:AllocationClearingInput,digest:string){
  return locked(ctx,async c=>{const r=(await c.query('SELECT request_digest,allocation_digest FROM finnor_os.s5_requests WHERE tenant_id=$1 AND principal_id=$2 AND idempotency_key=$3',[ctx.auth.tenantId,actor(ctx),request.idempotencyKey])).rows[0];
     if(r&&r.request_digest!==digest)throw conflict();
@@ -926,7 +945,13 @@ export async function commitAllocationReservation(ctx:PeMutationContext,problem:
     if(performance.now()>=deadlineAt)throw new AllocationContractError('LIMIT_EXCEEDED','Whole allocation decision deadline exhausted during commitment contention');
     const req=(await c.query('SELECT request_digest,allocation_digest FROM finnor_os.s5_requests WHERE tenant_id=$1 AND principal_id=$2 AND idempotency_key=$3',[ctx.auth.tenantId,actor(ctx),key])).rows[0];if(!req||req.request_digest!==digest)throw conflict();
     if(req.allocation_digest){const previous=await finiteStored(ctx,c,{owner:'S5',version:S5_VERSION,id:`allocation-certificate:${req.allocation_digest}`,contentDigest:req.allocation_digest});if(previous.reservation)return previous.reservation;throw denied();}
-    const issued=await finiteStored(ctx,c,certificate.ref);if(!sameAllocationRef(issued.problem,problem)||!sameAllocationRef(issued.certificate,certificate))throw new AllocationContractError('INVALID_CANDIDATE','Candidate differs from persisted issuer');
+    // Proposal rows are append-only. Compare the bound input and certificate
+    // without deserializing the full evidence archive under the resource lock.
+    const issued=(await c.query(`SELECT problem->'ref' problem_ref,certificate FROM finnor_os.s5_proposals
+      WHERE tenant_id=$1 AND principal_id=$2 AND content_digest=$3`,
+      [ctx.auth.tenantId,actor(ctx),certificate.ref.contentDigest])).rows[0];
+    if(!issued||!sameAllocationRef(issued.problem_ref,problem.ref)||!sameAllocationRef(issued.certificate,certificate))
+      throw new AllocationContractError('INVALID_CANDIDATE','Candidate differs from persisted issuer');
     const current=await snapshot(c,ctx.auth.tenantId);
     if(current.snapshotDigest!==problem.snapshotDigest||Date.now()>=Date.parse(certificate.validUntil))throw new AllocationContractError('STALE_INPUT','Solved allocation snapshot expired or changed before commitment');
     if(originalPortfolioPopulation(current.outstanding).other>=Z1_PORTFOLIO.other)throw new AllocationContractError('LIMIT_EXCEEDED','Generic commitment registry is full; reconciliation and release remain permitted');

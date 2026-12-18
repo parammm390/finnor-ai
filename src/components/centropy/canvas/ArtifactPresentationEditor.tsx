@@ -21,18 +21,20 @@ export function ArtifactPresentationEditor({ documentId, versionId, pinnedVersio
   textNodes: EditableSlideText[]
   onVersionCreated: (versionId: string) => void
 }) {
-  const [anchor, setAnchor] = useState(textNodes[0]?.id ?? "")
-  const selected = textNodes.find((node) => node.id === anchor) ?? null
-  const [replacement, setReplacement] = useState(selected?.text ?? "")
+  const [choice, setChoice] = useState<EditableSlideText | null>(null)
+  const selected = choice ?? textNodes[0] ?? null
+  const options = choice && !textNodes.some(node => node.id === choice.id) ? [choice, ...textNodes] : textNodes
+  const [draftText, setReplacement] = useState<string | null>(null)
+  const replacement = draftText ?? selected?.text ?? ""
   const [reviewed, setReviewed] = useState<ReviewedChange | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   function chooseText(nextAnchor: string) {
-    const next = textNodes.find((node) => node.id === nextAnchor)
-    setAnchor(nextAnchor)
-    setReplacement(next?.text ?? "")
+    const next = options.find((node) => node.id === nextAnchor)
+    setChoice(next ?? null)
+    setReplacement(null)
     setReviewed(null)
     setDraft(null)
     setError(null)
@@ -40,6 +42,7 @@ export function ArtifactPresentationEditor({ documentId, versionId, pinnedVersio
 
   function review() {
     if (!selected || !replacement.trim() || replacement === selected.text || replacement.length > 100_000) return
+    setChoice(selected)
     setReviewed({ baseVersionId: versionId, anchor: selected.id, expectedHash: selected.hash, kind: selected.kind, name: selected.name, before: selected.text, after: replacement })
     setError(null)
   }
@@ -74,14 +77,14 @@ export function ArtifactPresentationEditor({ documentId, versionId, pinnedVersio
     <span className="ct-eyebrow">ARTIFACT OS / PRESENTATION DRAFT</span>
     <h3>Edit {slideLabel.toLowerCase()}</h3>
     <p>Each edit creates a new exact deck version. {pinnedVersionId ? `The IC case remains pinned to ${pinnedVersionId}.` : "This draft is not pinned to an IC decision."}</p>
-    {textNodes.length ? <>
+    {options.length ? <>
       <label>Text or table cell
-        <select value={anchor} disabled={busy || !!reviewed} onChange={(event) => chooseText(event.target.value)}>
-          {textNodes.map((node, index) => <option key={node.id} value={node.id}>{index + 1}. {node.name} · {node.text.replace(/\s+/g, " ").slice(0, 60)}</option>)}
+        <select value={selected?.id ?? ""} disabled={busy || !!reviewed} onChange={(event) => chooseText(event.target.value)}>
+          {options.map((node, index) => <option key={node.id} value={node.id}>{index + 1}. {node.name} · {node.text.replace(/\s+/g, " ").slice(0, 60)}</option>)}
         </select>
       </label>
       {selected && !reviewed ? <>
-        <label>Replacement text<textarea value={replacement} disabled={busy} maxLength={100_000} onChange={(event) => setReplacement(event.target.value)} rows={5} /></label>
+        <label>Replacement text<textarea value={replacement} disabled={busy} maxLength={100_000} onChange={(event) => { setChoice(selected); setReplacement(event.target.value) }} rows={5} /></label>
         <div className="ct-artifact__editor-actions"><button type="button" disabled={!replacement.trim() || replacement === selected.text || busy} onClick={review}>Review exact slide change</button></div>
       </> : null}
       {reviewed ? <div className="ct-artifact__edit-review">

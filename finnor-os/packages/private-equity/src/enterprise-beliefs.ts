@@ -1,10 +1,11 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { BeliefClaim, BeliefDecisionContext, BeliefView, BeliefViewPin, BeliefViewPinValidation } from "@finnor/shared-types";
 import { canExerciseAuthorityBatch, canExerciseAuthorityBatchTx, canExerciseAuthorityTx, employeeAuthoritySnapshot, employeeAuthoritySnapshotTx } from "@finnor/authority";
 import type { AuthorityRequest } from "@finnor/shared-types";
 import pg, { type PoolClient } from "pg";
 import { channel } from "node:diagnostics_channel";
 import { LedgerFault } from "../../governed-execution/src/protocol";
-import { withTenantTransaction } from "@finnor/db";
+import { disposableReadPlan, withTenantTransaction } from "@finnor/db";
 import { connectedEvidenceAvailable } from "../../security/src/connections";
 import {
   beliefOwnerRef,
@@ -18,7 +19,7 @@ import { PeDomainError, type PeMutationContext, type PeWorldRootRef, type PeWorl
 import {enqueueNativeBelief,enqueueNativeReferences,enqueueNativePreparedEvents,nativeReference} from './native-experience-transport';
 import {sharedWithinResolution} from './resolution-memo';
 
-export type WorldReadAuthorization = { revision: number; evaluatedAt: string };
+export type WorldReadAuthorization = { revision: number; evaluatedAt: string; validUntil?: string };
 export async function authorizeBeliefResources(ctx: PeMutationContext, resources: Array<{ type: string; id: string }>, client?: PoolClient): Promise<WorldReadAuthorization> {
   // The authenticated runtime supplies ctx. A service-name prefix or claimed
   // role is insufficient; the existing authority owner must resolve the actor.
@@ -63,7 +64,8 @@ export async function authorizeBeliefResources(ctx: PeMutationContext, resources
         "SELECT clock_timestamp() < $1::timestamptz AS current", [borrowed.validUntil]);
       if (!validity.rows[0]?.current) throw new Error("Role assignment changed during the read");
     }
-    return { revision: after.revision, evaluatedAt: new Date().toISOString() };
+    return { revision: after.revision, evaluatedAt: new Date().toISOString(),
+      ...(borrowed?.validUntil ? { validUntil: borrowed.validUntil } : {}) };
   } catch {
     // Denied, foreign, absent and revoked resources have one policy-safe result.
     throw new PeDomainError("PE_ENTITY_NOT_FOUND", "PE world root was not found in the authenticated tenant");
@@ -75,12 +77,12 @@ export async function authorizeBeliefResources(ctx: PeMutationContext, resources
  * This is conservative S1 query eligibility, not a replacement authorizer. */
 export async function authorizeBeliefCandidateCut(ctx: PeMutationContext, client?: PoolClient): Promise<void> {
   const read = (c: PoolClient) => c.query<{ restricted: boolean }>(
-    `SELECT EXISTS (SELECT 1 FROM finnor_os.employee_role_assignments a
+    disposableReadPlan(c, `SELECT EXISTS (SELECT 1 FROM finnor_os.employee_role_assignments a
        JOIN finnor_os.employee_roles r ON r.tenant_id=a.tenant_id AND r.id=a.role_id AND r.active
        JOIN finnor_os.role_authority_grants g ON g.tenant_id=a.tenant_id AND g.role_id=a.role_id
        WHERE a.tenant_id=$1 AND a.employee_id=$2 AND a.active AND a.effective_from<=clock_timestamp()
          AND (a.expires_at IS NULL OR a.expires_at>clock_timestamp())
-         AND g.effect='deny' AND (g.capability='*' OR g.capability LIKE 'query:%')) AS restricted`,
+         AND g.effect='deny' AND (g.capability='*' OR g.capability LIKE 'query:%')) AS restricted`),
     [ctx.auth.tenantId, ctx.auth.employeeId ?? ctx.auth.userId]);
   const result = client ? await read(client) : await withTenantTransaction(ctx.auth.tenantId, { userId: ctx.auth.userId, readOnly: true }, (_db, c) => read(c));
   if (result.rows[0]?.restricted) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "PE world root was not found in the authenticated tenant");
@@ -160,9 +162,33 @@ export function worldBeliefView(ctx: PeMutationContext, world: PeWorldState, rec
       reasons: [...world.temporalCompleteness.reasons, ...world.providerEvidenceCompleteness.reasons] } });
 }
 
-export async function loadEnterpriseBeliefView(ctx: PeMutationContext, input: {
+type EnterpriseBeliefRead = {
   root: PeWorldRootRef; validAt?: string; knowledgeAt?: string; decisionContext?: BeliefDecisionContext; maxClaims?: number;
-}, options?: { omitAuxiliaryTasks?: true; client?: PoolClient; recordExperience?: false }): Promise<BeliefView> {
+};
+type EnterpriseBeliefReadOptions = { omitAuxiliaryTasks?: true; client?: PoolClient; recordExperience?: false };
+const beliefReadCut = new AsyncLocalStorage<{ client: PoolClient | undefined; visits: Map<string, Promise<BeliefView>> }>();
+
+/** Share an identical authenticated view within an owner source pass. A later
+ * pass starts without these values and rechecks the current source revisions. */
+export function withEnterpriseBeliefReadCut<T>(client: PoolClient | undefined, read: () => Promise<T>): Promise<T> {
+  return beliefReadCut.run({ client, visits: new Map() }, read);
+}
+
+export function loadEnterpriseBeliefView(ctx: PeMutationContext, input: EnterpriseBeliefRead,
+  options?: EnterpriseBeliefReadOptions): Promise<BeliefView> {
+  const cut = beliefReadCut.getStore();
+  if (!cut || cut.client !== options?.client) return loadBeliefView(ctx, input, options);
+  const key = epistemicHash({ auth: ctx.auth, input, omitAuxiliaryTasks: options?.omitAuxiliaryTasks,
+    recordExperience: options?.recordExperience !== false });
+  const prior = cut.visits.get(key);
+  if (prior) return prior;
+  const pending = loadBeliefView(ctx, input, options);
+  cut.visits.set(key, pending);
+  return pending;
+}
+
+async function loadBeliefView(ctx: PeMutationContext, input: EnterpriseBeliefRead,
+  options?: EnterpriseBeliefReadOptions): Promise<BeliefView> {
   const world = await loadPrivateEquityWorldState(ctx, input.root, { validAt: input.validAt, knowledgeAt: input.knowledgeAt,
     omitAuxiliaryTasks: options?.omitAuxiliaryTasks }, options?.client);
   if (!world.beliefView) throw new Error("S1 world integration did not emit BeliefView");

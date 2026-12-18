@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import handler from "../../finnor-os/apps/supplier-canary/api/index.mjs"
 import { loadContract } from "./release-policy.mjs"
+import { supplierPublicationBlock } from "./vercel-auth.mjs"
 import { verifySupplierCanaryPrerequisites } from "./verify-supplier-canary-team.mjs"
 
 const managedEnvironment = [
@@ -132,4 +133,29 @@ test("an unverified alias needs working protected credentials and an active free
   delete process.env.VERCEL_SUPPLIER_CANARY_AUTH_AUTOMATION_BYPASS_SECRET
   await assert.rejects(verifySupplierCanaryPrerequisites(sha), /VERCEL_SUPPLIER_CANARY_AUTH_AUTOMATION_BYPASS_SECRET is required/)
   assert.equal(fetch.mock.callCount(), 0)
+}))
+
+test("diagnoses an explicit publication refusal without copying provider output or treating it as success", () => {
+  const result = { status: 1, stderr: "Error: Your Team exceeded our fair use limits and has been blocked. private-diagnostic" }
+  const message = supplierPublicationBlock("supplierCanaryApp", result)
+  assert.match(message, /Resolve the restriction with Vercel/)
+  assert.doesNotMatch(message, /private-diagnostic/)
+  assert.equal(supplierPublicationBlock("supplierCanaryAuth", { ...result, status: 0 }), null)
+  assert.equal(supplierPublicationBlock("frontend", result), null)
+  assert.equal(supplierPublicationBlock("supplierCanaryAuth", { status: 1, stderr: "connection timeout" }), null)
+})
+
+test("active billing cannot override a Vercel usage suspension", t => withEnvironment({
+  ...canaryProtection, VERCEL_TOKEN: "team-fixture",
+}, async () => {
+  const team = { id: topology.supplierCanaryApp.organizationId, blocked: null, billing: { plan: "hobby", status: "active" },
+    softBlock: { reason: "FAIR_USE_LIMITS_EXCEEDED", blockedDueToOverageType: "fluidCpuDuration", unpauseAt: Date.UTC(2025, 0, 1) } }
+  t.mock.method(globalThis, "fetch", async () => Response.json(team))
+  // Even a past estimate cannot authorize publishing while the restriction remains.
+  await assert.rejects(verifySupplierCanaryPrerequisites(), /fair-use CPU limit.*2025-01-01T00:00:00.000Z/)
+  team.softBlock = { reason: "private-provider-response", unpauseAt: Number.MAX_SAFE_INTEGER }
+  await assert.rejects(verifySupplierCanaryPrerequisites(), error =>
+    error.message.includes("team restriction") && !error.message.includes("private-provider-response"))
+  team.softBlock = null
+  assert.equal((await verifySupplierCanaryPrerequisites()).active, true)
 }))

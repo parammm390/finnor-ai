@@ -1,6 +1,7 @@
+import { restoreAllocationProblem, restoreAllocationRequest, type StoredAllocationProblem } from '../../../epistemic-runtime/src/allocation-evidence-archive';
 import type {PoolClient} from 'pg';
 import {employeeAuthoritySnapshotTx} from '@finnor/authority';
-import type {AllocationResource,CanonicalAllocationProblem,AllocationCertificate,S5ExperienceEvent} from '../../../shared-types/src/allocation';
+import type {AllocationResource,AllocationCertificate,S5ExperienceEvent} from '../../../shared-types/src/allocation';
 import type {TotalAlgorithmTheoryCapsule} from '../../../shared-types/src/total-algorithm-theory';
 import {parseTotalCapsule} from '../../../epistemic-runtime/src/uniform-algorithms/total/capsule';
 import {AllocationOperationSchemas,sameAllocationRef} from '../../../epistemic-runtime/src/allocation-contracts';
@@ -73,7 +74,7 @@ export function projectTotalDevelopment(cut:TotalOwnerBinding['episodeCut'],task
  return assembled;
 }
 interface EventRow{event_id:string;body:S5ExperienceEvent;recorded_at:Date;known_at:Date|null}
-interface ProposalRow{content_digest:string;problem:CanonicalAllocationProblem;certificate:AllocationCertificate;created_at:Date;known_at:Date|null}
+interface ProposalRow{content_digest:string;problem:StoredAllocationProblem;certificate:AllocationCertificate;created_at:Date;known_at:Date|null}
 function known(created:Date,committed:Date|null,declared?:string){
  if(!committed||!Number.isFinite(committed.getTime()))fail('Y5_TOTAL_HISTORICAL_COMMIT_CLOCK_REQUIRED');
  return new Date(Math.max(created.getTime(),committed.getTime(),declared?Date.parse(declared):0)).toISOString();
@@ -91,12 +92,12 @@ async function historicalCensusTx(ctx:PeMutationContext,c:PoolClient,b:TotalOwne
  if(events.length>1024||proposals.length>64)fail('Y5_TOTAL_COMPLETE_HISTORICAL_CENSUS_BOUND',413);
  const records=events.map(row=>({ref:{owner:'S5',id:row.event_id,version:'s5-experience-v1',contentDigest:epistemicHash(row.body)},
   episodeId:row.body.episodeId,kind:row.body.type,knowledgeAt:known(row.recorded_at,row.known_at,row.body.knowledgeAt),body:row.body}));
- const accepted=proposals.map(p=>({problem:p.problem,certificate:p.certificate,knowledgeAt:known(p.created_at,p.known_at),
+ const accepted=proposals.map(p=>({problem:restoreAllocationProblem(p.problem),certificate:p.certificate,knowledgeAt:known(p.created_at,p.known_at),
   acceptance:'ORIGINAL_S5_CERTIFICATE_INDEPENDENTLY_RECHECKED_MODEL_ONLY' as const}));
  if(digest(records)!==digest(cut.records)||digest(accepted)!==digest(cut.acceptedAllocations))
   fail('Y5_TOTAL_ORIGINAL_HISTORICAL_CENSUS_CHANGED');
  const refs=[...new Map(records.filter(r=>r.kind==='REQUEST').flatMap(r=>
-  AllocationOperationSchemas.clear.parse(r.body.detail.input).resourceRefs).map(r=>[r.contentDigest,r])).values()];
+  AllocationOperationSchemas.clear.parse(restoreAllocationRequest(r.body.detail.input)).resourceRefs).map(r=>[r.contentDigest,r])).values()];
  const resources=refs.length?(await c.query<{body:AllocationResource}>(
   'SELECT body FROM finnor_os.s5_resources WHERE tenant_id=$1 AND content_digest=ANY($2::text[]) ORDER BY content_digest LIMIT 129',
   [ctx.auth.tenantId,refs.map(r=>r.contentDigest)])).rows.map(r=>r.body):[];
@@ -139,7 +140,7 @@ async function resolveBindingOnce(ctx:PeMutationContext,a:TotalDiscoveryRow,purp
   fail('Y5_TOTAL_COMPLETE_SAME_MEANING_PROJECTION_CHANGED');
  await assertTotalTypedSources(ctx,initial.census.records,Date.now()+28500,purpose==='READ'?'READ':'CURRENT');
  for(const record of initial.census.records)if(record.kind==='REQUEST'){
-  const request=AllocationOperationSchemas.clear.parse(record.body.detail.input);
+  const request=AllocationOperationSchemas.clear.parse(restoreAllocationRequest(record.body.detail.input));
   await assertEnterpriseAllocationInputVisibility(ctx,request,
    initial.census.resources.filter(r=>request.resourceRefs.some(ref=>sameAllocationRef(ref,r.ref))));
  }

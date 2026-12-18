@@ -224,6 +224,40 @@ describe.skipIf(!available)("Phase 6 PlanGraph + ObjectiveLoop runtime", () => {
     expect(new Set(steps.map((step) => step.planNodeId)).size).toBe(3);
   }, 30_000);
 
+  it("retires an unstarted specialist when its Objective expires", async () => {
+    const planner = new MultiNodeQueryPlanner();
+    const runtime = new FinnorOrchestrator({ planner });
+    const objective = await runtime.startObjective("Verify this Work through two causally ordered reads.", {
+      tenantId, userId: "system:p6-runtime-certification", role: "owner",
+    }, {
+      idempotencyKey: randomUUID(), maxSteps: 5, maxQueries: 5, maxActions: 0,
+      successCondition: { version: 1, statement: "The accepted Work is visible in canonical Work truth.", mode: "all", source: "explicit", criteria: [{ kind: "canonical_query", request: { intent: "work_list", openOnly: true }, assertion: { path: ["works"], operator: "exists" } }] },
+    });
+    const job = { tenantId, workId: objective.workId, objectiveLoopId: objective.objectiveLoopId };
+    expect(await runtime.runObjectiveIteration(job)).toBe("continue");
+    const { rows: [assignment] } = await admin.query(`
+      INSERT INTO finnor_os.workforce_assignments(
+        tenant_id,work_id,plan_revision_id,plan_node_id,objective_loop_id,agent_profile_id,
+        agent_revision_id,capability,node_kind,budget_snapshot,assignment_reason,assignment_score
+      )
+      SELECT l.tenant_id,l.work_id,p.id,n->>'id',l.id,r.agent_profile_id,
+        r.id,'query:work_list','query','{}','Reserved next read','{}'
+      FROM finnor_os.work_objective_loops l
+      JOIN finnor_os.work_plan_revisions p ON p.tenant_id=l.tenant_id AND p.work_id=l.work_id
+      CROSS JOIN LATERAL jsonb_array_elements(p.plan_graph->'nodes') n
+      JOIN finnor_os.agent_profile_revisions r ON r.tenant_id=l.tenant_id AND r.agent_profile_id=$2
+      WHERE l.id=$1 AND n->>'kind'='query' AND n#>>'{request,openOnly}'='true' LIMIT 1
+      RETURNING id,state`, [job.objectiveLoopId, agentProfileId]);
+    expect(assignment.state).toBe("queued");
+    await admin.query("UPDATE finnor_os.work_objective_loops SET deadline_at=clock_timestamp()-interval '1 second' WHERE id=$1", [job.objectiveLoopId]);
+    expect(await runtime.runObjectiveIteration({ ...job, workforceAssignmentId: assignment.id })).toBe("failed");
+    const { rows: [terminal] } = await admin.query(`
+      SELECT w.status,a.state,a.attempt,a.completed_at IS NOT NULL AS ended
+      FROM finnor_os.workforce_assignments a JOIN finnor_os.works w ON w.tenant_id=a.tenant_id AND w.id=a.work_id
+      WHERE a.id=$1`, [assignment.id]);
+    expect(terminal).toEqual({ status: "failed", state: "cancelled", attempt: 0, ended: true });
+  });
+
   it("rolls back Objective finalization when its Work completion cannot commit and recovers the checked proof", async () => {
     assertDisposableDatabaseTarget(DB_URL, "Objective completion commit fault");
     const directory = process.env.FINNOR_OBJECTIVE_COMMIT_EVIDENCE_DIR ?? join(tmpdir(), "finnor-objective-commit", randomUUID());

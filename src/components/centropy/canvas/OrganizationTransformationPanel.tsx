@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { z } from "zod"
 import { CentropyApiError, centropyGet, centropyPost } from "../lib/api"
 import { useCentropyAuth } from "../lib/centropy-auth"
+import type { CanvasWorkRefresh } from "./canvas-work-refresh"
 import { onBusinessInvalidation } from "../lib/business-invalidation"
 import { usePrivateRequestScope } from "../lib/use-private-request-scope"
 import { userMessage } from "../lib/user-message"
@@ -145,7 +146,7 @@ const base = "organization/transformation-programs/"
 
 /** Role is part of the scope, not just a rendering condition. Every read and
  * mutation also belongs to one monotone request generation. No server imports. */
-export function OrganizationTransformationPanel({ workId, onChanged }: { workId: string; onChanged?: () => void }) {
+export function OrganizationTransformationPanel({ workId, onChanged, workRefresh }: { workId: string; workRefresh?: CanvasWorkRefresh; onChanged?: () => void }) {
   const auth = useCentropyAuth(), isOwner = auth.role === "owner"
   const principalId = auth.session?.user.id
   const scope = usePrivateRequestScope(JSON.stringify(["organization", workId, auth.role,
@@ -176,7 +177,9 @@ export function OrganizationTransformationPanel({ workId, onChanged }: { workId:
   const currentRoster = rosterDraft?.key === scope.key ? rosterDraft.value : ""
   const currentAssessment = assessment?.key === scope.key ? assessment.value : null
 
+  const waiting = useRef(false)
   const refresh = useCallback(async () => {
+    if (waiting.current) return
     const key = scopeKey
     if (mutation.current?.key === key) return
     if (inFlight.current?.key === key && inFlight.current.serial === generation.current) return
@@ -299,21 +302,33 @@ export function OrganizationTransformationPanel({ workId, onChanged }: { workId:
     return () => { generation.current += 1; transport.current?.abort(); transport.current = null }
   }, [refresh])
   useEffect(() => {
-    const withdraw = () => {
+    const retire = () => {
       transport.current?.abort(); transport.current = null; mutation.current = null
       generation.current += 1; inFlight.current = null
       setStored(null); setAssessment(null); setDraft(null); setRosterDraft(null); setMessage(null); setBusy(null); invalidateScope()
     }
+    const withdraw = () => {
+      workRefresh?.cancel(withdraw)
+      waiting.current = false
+      retire()
+    }
     window.addEventListener("offline", withdraw); window.addEventListener("online", withdraw)
     document.addEventListener("visibilitychange", withdraw)
     const unsubscribe = onBusinessInvalidation(signal => {
-      if (signal.tags.some(tag => ["work", "workforce", "agents", "authority", "source", "workspace"].includes(tag))) withdraw()
+      if (signal.source !== "resync" && !signal.tags.some(tag => ["work", "workforce", "agents", "authority", "source", "workspace", "connections", "m365"].includes(tag))) return
+      if (!workRefresh?.defer(signal, withdraw)) return withdraw()
+      if (!waiting.current) {
+        waiting.current = true
+        retire()
+      }
     })
     return () => {
+      workRefresh?.cancel(withdraw)
+      waiting.current = false
       window.removeEventListener("offline", withdraw); window.removeEventListener("online", withdraw)
       document.removeEventListener("visibilitychange", withdraw); unsubscribe()
     }
-  }, [invalidateScope])
+  }, [invalidateScope, workRefresh])
   useEffect(() => {
     if (!allowed || working || reading === scope.key || currentDraft?.text || currentDraft?.operatingWorkId || currentRoster.trim()) return
     const pending = owner?.pendingNativeWork || view?.offers.some(item => item.currentness.pendingNativeWork)

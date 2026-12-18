@@ -78,7 +78,7 @@ async function unrelated(b: Basis, count: number) {
   })();
 }
 
-export async function inspectReview(signed: Signed, b: Basis, p: Prepared, mode: JourneyMode, actionId: string, effectId: string, effectHash: string) {
+export async function inspectReview(signed: Signed, b: Basis, p: Prepared, mode: JourneyMode, actionId: string, effectId: string, effectHash: string, amendCompetingWork?: () => Promise<void>) {
   // Independent display reads can proceed alongside each other, while the
   // material selection is pinned. None authorizes the consequential write.
   const [prior,current,history,first]=await Promise.all([
@@ -91,7 +91,7 @@ export async function inspectReview(signed: Signed, b: Basis, p: Prepared, mode:
   expect(history.status).toBe(200);
   const priorReviews: unknown = await history.json();
   expect(priorReviews).toContainEqual(expect.objectContaining({version_id:b.priorVersionId,state:"approved",actor_id:b.actorId}));
-  const burst = await unrelated(b, mode.endsWith("-100") ? 100 : 1);
+  const [burst] = await Promise.all([unrelated(b, mode.endsWith("-100") ? 100 : 1), amendCompetingWork?.()]);
   const after = await cut(signed, b, p);
   expect(after.manifest.versions.ic.packetRevisionId).toBe(first.manifest.versions.ic.packetRevisionId);
   expect(after.manifest.versions.work.planRevision).toBe(first.manifest.versions.work.planRevision);
@@ -247,7 +247,7 @@ export async function finishJourney(input:{
   // journal. Each denial therefore has exactly one expected reason.
   await input.afterDelivery?.(signed,posting.projection);
   await verifyDispute?.();
-  if ((mode === 'adverse' || input.afterDelivery) && !input.caseId) {
+  if ((mode === 'adverse' || input.afterDelivery) && (!input.caseId || input.caseId === "conditional")) {
     const reversal = await finance.reverse();
     const rows = (await b.admin.query(`
       SELECT record_id,body->'payload'->'entry' AS entry,
@@ -264,6 +264,7 @@ export async function finishJourney(input:{
       JSON.stringify({workId:b.workId,tenantId:b.tenantId,effectId,rows,reversal,receipt:after.verifiedReceipt})+'\n',
       {flag:'wx',mode:0o600});
   }
+  await writeFile(join(input.evidenceDirectory,'protected.json'),JSON.stringify(await finance.readProtected()),{flag:'wx',mode:0o600});
   return evidence;
 }
 
@@ -274,6 +275,7 @@ export async function finishHeldJourney(input: {
   const { signed, b, capacity, finance, settlement, review, caseId } = input;
   const { workId, tenantId, actorId } = b;
   const { effectId } = settlement;
+  await writeFile(join(input.evidenceDirectory,'protected.json'),JSON.stringify(await finance.readProtected()),{flag:'wx',mode:0o600});
   const projection = { id: finance.intendedRef.id, workId, effectId, projection: "supplier-credit-posting" };
   const [reviewed, historical, denied, history] = await Promise.all([
     exactDownload(signed, b.documentId, b.versionId, b.currentBytes),

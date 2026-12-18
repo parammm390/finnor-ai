@@ -5,6 +5,7 @@ import { ExperimentRefSchema } from "@finnor/epistemic-runtime";
 import { CapabilityRequestSchema, PywhyAssessmentRequestSchema } from "../packages/orchestration/src/capabilities/contracts";
 import { NangoConnectInputSchema } from "../packages/orchestration/src/capabilities/nango-bindings";
 import { PlannerActivationRequestSchema } from "../packages/orchestration/src/capabilities/planner-activation";
+import { IcArtifactPacketRequestSchema } from "../packages/private-equity/src/ic-artifact-packet";
 import { SharedWorkOperations, SharedWorkOperationSchemas } from "../packages/private-equity/src/project-z/z1-shared-work/api";
 import { VIABILITY_OPERATIONS, VIABILITY_OPERATION_SCHEMAS } from "../packages/private-equity/src/project-z/z3-viability/api";
 import { ExpressionSchema as SharedWorkExpressionSchema, PredicateSchema as SharedWorkPredicateSchema } from "../packages/epistemic-runtime/src/project-z/z1-shared-work/contracts";
@@ -55,6 +56,7 @@ import {
   IcFinalizeDecisionSchema,
   IcOpenVotingSchema,
   IcQuestionSourceSchema,
+  IcRecusalSchema,
   IcRecommendationSchema,
   IcReviewedDeckLinkSchema,
   IcResolveQuestionSchema,
@@ -451,6 +453,14 @@ const paths = {
   "/api/reconciliation/{id}/resolve": { post: icMutation(ResolveReconciliationSchema, "Evidence-bearing resolution recorded by the canonical workflow owner") },
   "/api/workflows/steps/{id}/compensate": { post: icMutation(InitiateCompensationSchema, "Canonical compensation requested after legal-state and authority checks") },
   "/api/private-equity/ic/cases/{id}/reviewed-deck-link": { post: icMutation(IcReviewedDeckLinkSchema, "Exact approved deck version linked and independently read back in its Deal-root IC case") },
+  "/api/private-equity/ic/cases/{id}/artifact-packet": {
+    get: { security: secured, parameters: [icCaseIdParameter,
+      { name: "caseVersion", in: "query", required: true, schema: { type: "integer", minimum: 1 } },
+      { name: "deckDocumentId", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+      { name: "deckVersionId", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+    ], responses: { "200": { description: "Staged edit sets grouped by the original artifact versions for an eligible reviewer" } } },
+    post: icMutation(IcArtifactPacketRequestSchema, "Stage paired edits or compose the exact workbook and Work deck for review"),
+  },
   "/api/push-subscriptions": {
     post: { security: secured, requestBody: json(PushSubscriptionSchema), responses: { "201": { description: "Authenticated browser's actual Web Push subscription recorded" } } },
     delete: { security: secured, requestBody: json(DeletePushSubscriptionSchema), responses: { "204": { description: "Own device subscription removed" } } },
@@ -557,6 +567,13 @@ const paths = {
     post: icMutation(IcCreateCaseSchema, "ICCase opened against one exact P1 InvestmentCase and committee configuration", []),
     get: { security: secured, responses: { "200": { description: "Bounded tenant-scoped IC Case list with exact P1, P3, P4, Recommendation, and Decision references" } } },
   },
+  "/api/private-equity/ic/assignments": {
+    get: { security: secured, parameters: [
+      { name: "caseId", in: "query", required: false, schema: { type: "string", format: "uuid" }, description: "Together with revision, read only the assigned voting packet." },
+      { name: "revision", in: "query", required: false, schema: { type: "string", pattern: "^sha256:[a-f0-9]{64}$" }, description: "Exact open revision from the signed assignment." },
+    ], responses: { "200": { description: "Participant assignments or the individually authorized memo, exhibits and underwriting outputs for the current ballot" },
+      "404": { description: "Assignment, revision or evidence unavailable" } } },
+  },
   "/api/private-equity/ic/cases/{id}": {
     get: { security: secured, parameters: [icCaseIdParameter, { name: "asOf", in: "query", required: false, schema: { type: "string", format: "date-time" } }], responses: { "200": { description: "One deterministic no-hindsight IC aggregate read model" }, "404": { description: "ICCase absent in this tenant or at the requested time" } } },
   },
@@ -567,6 +584,7 @@ const paths = {
   "/api/private-equity/ic/cases/{id}/ready-for-review": { post: icMutation(IcPacketTransitionSchema, "Enter review or renew a changed voting packet under Core Authority") },
   "/api/private-equity/ic/cases/{id}/open-questions": { post: icMutation(IcCaseTransitionSchema, "ICCase entered QUESTIONS_OPEN") },
   "/api/private-equity/ic/cases/{id}/ready-for-vote": { post: icMutation(IcPacketTransitionSchema, "ICCase entered READY_FOR_VOTE after deterministic prerequisites") },
+  "/api/private-equity/ic/cases/{id}/recusals": { post: icMutation(IcRecusalSchema, "Committee recusal recorded against the current IC case and voting packet") },
   "/api/private-equity/ic/cases/{id}/withdraw": { post: icMutation(IcCaseTransitionSchema, "ICCase entered terminal WITHDRAWN") },
   "/api/private-equity/ic/cases/{id}/memos": { post: icMutation(IcSelectMemoSchema, "Exact P3 Memo or Deck DocumentVersion revision selected") },
   "/api/private-equity/ic/cases/{id}/underwriting-run": { post: icMutation(IcSelectUnderwritingRunSchema, "Exact immutable P4 UnderwritingRun selected as the primary run") },
@@ -812,6 +830,14 @@ const paths = {
       { name: "left", in: "query", required: true, schema: { type: "string", format: "uuid" } },
       { name: "right", in: "query", required: true, schema: { type: "string", format: "uuid" } },
     ], responses: { "200": { description: "Semantic diff between two immutable versions" } } },
+  },
+  "/api/documents/{id}/artifact/upload": {
+    post: { security: secured, parameters: [documentIdParameter,
+      ...["workId", "inputId", "expectedHead"].map(name => ({ name, in: "query", required: true, schema: { type: "string", format: "uuid" } })),
+      { name: "sha256", in: "query", required: true, schema: { type: "string", pattern: "^[a-f0-9]{64}$" } }],
+      requestBody: { required: true, content: { "application/octet-stream": { schema: { type: "string", format: "binary" } } } },
+      responses: { "201": { description: "Verified Office version saved against the current Work input" },
+        "403": { description: "No current upload authority" }, "409": { description: "Document changed or bytes mismatched" } } },
   },
   "/api/documents/{id}/artifact/drafts": {
     post: { security: secured, parameters: [documentIdParameter], requestBody: json(ArtifactDraftSchema), responses: { "201": { description: "Actor-owned local draft head created from an exact version" }, "409": { description: "Stale version or head" } } },

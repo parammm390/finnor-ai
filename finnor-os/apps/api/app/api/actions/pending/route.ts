@@ -13,7 +13,7 @@
 import { withTenant, domainActions, businessEffects, decisionReceipts, actionLog, authorityApprovalRequests, authorityStates, decodeKeysetCursor, employeeRoleAssignments, employeeVisibleWork, encodeKeysetCursor, exactInstant, InvalidKeysetCursorError, olderThan, works, type KeysetPosition } from "@finnor/db";
 import { inArray, desc, asc, eq, and, exists, notExists, notInArray, or, sql } from "drizzle-orm";
 import { requireContext, errorResponse } from "../../../../lib/auth";
-import { assertCurrentWorkPage, requestEmployee, workScopedApprovalActions } from "../../../../lib/work-access";
+import { assertCurrentWorkPage, requestEmployee, visibleResponseWorkIds, workScopedApprovalActions } from "../../../../lib/work-access";
 import { extractPredicted } from "../../../../lib/predicted-outcome";
 import { canExerciseAuthorityBatch, eligibleApproversForActions } from "@finnor/authority";
 import type { AuthorityResource, BusinessEffectSet } from "@finnor/shared-types";
@@ -53,7 +53,7 @@ function decodeCursor(value: string | null, filter: PendingFilter): KeysetPositi
 
 export async function GET(req: Request): Promise<Response> {
   try {
-    const ctx = await requireContext(req);
+    const ctx = await requireContext(req, "recipient");
     const url = new URL(req.url);
     const filter = url.searchParams.get("filter") === "blocked" ? "blocked" : "pending";
     const limit = parseLimit(url.searchParams.get("limit"));
@@ -213,8 +213,11 @@ export async function GET(req: Request): Promise<Response> {
         { status: 409, headers: { "cache-control": "private, no-store" } });
     }
     if (ctx.deliverySession || ctx.authorityRevision !== undefined) await assertCurrentWorkPage(ctx, scopedWorkIds);
+    const visible = ctx.role === "participant"
+      ? await visibleResponseWorkIds(ctx, actions.flatMap(action => action.workId && !action.canCurrentEmployeeApprove ? [action.workId] : []))
+      : undefined;
     return Response.json({
-      actions,
+      actions: visible ? actions.filter(action => action.workId && (action.canCurrentEmployeeApprove || visible.has(action.workId))) : actions,
       page: {
         limit,
         hasMore,

@@ -8,6 +8,7 @@ import { GET as readWork } from "../../apps/api/app/api/works/[id]/route";
 import { GET as readList } from "../../apps/api/app/api/me/desk/route";
 import { GET as readChanges } from "../../apps/api/app/api/operational-deltas/route";
 import { GET as readPending } from "../../apps/api/app/api/actions/pending/route";
+import { GET as readInstruction } from "../../apps/api/app/api/instructions/[id]/route";
 import * as desk from "../../apps/api/lib/employee-desk";
 import * as authority from "@finnor/authority";
 import { closePool } from "@finnor/db";
@@ -48,6 +49,23 @@ describe.skipIf(!process.env.DATABASE_URL)("signed Work delivery at the last own
   });
   afterEach(() => { vi.restoreAllMocks(); });
   afterAll(async () => { await http?.close(); await admin.end(); await closePool(); vi.unstubAllEnvs(); });
+
+  it("keeps a participant's own Desk readable without granting owner decision history", async () => {
+    const actor = randomUUID();
+    await user(actor);
+    const id = await offer(actor);
+    const basic = await get(actor, id);
+    expect(basic.status).toBe(200);
+    const { work } = await basic.json();
+    expect(work.id).toBe(id);
+    expect(work).not.toHaveProperty("review");
+    expect(work).not.toHaveProperty("hasDecision");
+    const denied = await readWork(await request(actor, "works/" + id + "?view=desk&history=decision"),
+      { params: Promise.resolve({ id }) });
+    expect(denied.status).toBe(404);
+    expect(denied.headers.get("cache-control")).toContain("no-store");
+    expect(await denied.text()).not.toContain("Restricted " + id);
+  });
 
   for (const change of ["reassigned", "ended", "reassigned and returned", "changed input"] as const) {
     it("discards the assembled Desk when " + change, async () => {
@@ -114,6 +132,24 @@ describe.skipIf(!process.env.DATABASE_URL)("signed Work delivery at the last own
     expect(await (await readPending(await request(actor,"actions/pending"))).text()).not.toContain(id);
   });
 
+  it("refuses instruction text after the same delivery session has ended", async () => {
+    const actor = randomUUID(), instruction = randomUUID(), privateText = "Private instruction " + randomUUID();
+    await user(actor);
+    const work = await offer(actor);
+    await admin.query(`INSERT INTO finnor_os.instruction_sessions(id,tenant_id,work_id,user_id,instruction_text)
+      VALUES($1,$2,$3,$4,$5)`, [instruction, tenant, work, actor, privateText]);
+    const get = async () => readInstruction(await request(actor,"instructions/" + instruction), { params: Promise.resolve({ id: instruction }) });
+    const active = await get();
+    expect(active.status).toBe(200);
+    expect(await active.text()).toContain(privateText);
+    expect((await http.call(actor,"live-controls",{operation:"end-delivery",input:{}})).status).toBe(200);
+    expect((await readList(await request(actor,"me/desk"))).status).toBe(403);
+    const ended = await get();
+    expect(ended.status).toBe(403);
+    expect(ended.headers.get("cache-control")).toContain("no-store");
+    expect(await ended.text()).not.toContain(privateText);
+  });
+
   it("filters a private prefix while advancing an employee's retained recovery cursor", async () => {
     const actor = randomUUID();
     await user(actor);
@@ -139,5 +175,29 @@ describe.skipIf(!process.env.DATABASE_URL)("signed Work delivery at the last own
     }
     expect(own).toBe(true);
     expect(JSON.stringify(await page(successor,before.cursor))).toContain(old);
+  });
+
+  it("only returns deltas tied to visible Work for participants", async () => {
+    const actor = randomUUID(), owner = randomUUID(), unrelated = randomUUID();
+    await user(actor);
+    await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role) VALUES($1,$2,$3,'owner')",
+      [owner, tenant, owner + "@example.test"]);
+    const initial = await readChanges(await request(actor,"operational-deltas"));
+    const { cursor } = await initial.json();
+    await admin.query(`WITH next AS (
+      UPDATE finnor_os.tenant_operational_delta_cursors SET last_seq=last_seq+1 WHERE tenant_id=$1 RETURNING last_seq
+    ) INSERT INTO finnor_os.operational_deltas(tenant_id,seq,change_type,entity_refs)
+      SELECT $1,last_seq,'integration_truth.update',$2::jsonb FROM next`, [tenant, JSON.stringify([{ entityType: "integration", entityId: unrelated }])]);
+    const own = await offer(actor);
+    const path = "operational-deltas?cursor=" + encodeURIComponent(cursor);
+    const ownerPage = await readChanges(await request(owner,path));
+    expect(ownerPage.status).toBe(200);
+    expect(await ownerPage.text()).toContain(unrelated);
+    const participant = await readChanges(await request(actor,path));
+    expect(participant.status).toBe(200);
+    const page = await participant.json();
+    expect(JSON.stringify(page)).toContain(own);
+    expect(JSON.stringify(page)).not.toContain(unrelated);
+    expect(page.cursor).not.toBe(cursor);
   });
 });

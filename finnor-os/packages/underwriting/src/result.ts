@@ -1,4 +1,4 @@
-import { canonicalSerialize, deepFreeze, semanticHash } from "./canonical";
+import { canonicalSerialize, deepFreeze, hashCanonical, semanticHash } from "./canonical";
 import { asUnderwritingFailure, fail } from "./errors";
 import {
   UNDERWRITING_ENGINE_VERSION,
@@ -34,7 +34,9 @@ export function runResultHash(result: Omit<UnderwritingRunResult, "resultSemanti
   return semanticHash(body);
 }
 
-export function finalizeRunResult(input: FinalizeResultInput): Readonly<UnderwritingRunResult> {
+export function finalizeRunResult(
+  input: FinalizeResultInput, serialize = canonicalSerialize,
+): Readonly<UnderwritingRunResult> {
   const failure = input.failure === undefined ? undefined : asUnderwritingFailure(input.failure);
   const validity = input.status === "SUCCEEDED"
     ? (input.checks ?? []).some((check) => !check.passed && check.severity === "error") ? "INVALID" : "VALID"
@@ -58,8 +60,10 @@ export function finalizeRunResult(input: FinalizeResultInput): Readonly<Underwri
     ...(input.returnSolverTraces ? { returnSolverTraces: input.returnSolverTraces } : {}),
     ...(failure ? { failure } : {}),
   };
-  const result = { ...body, resultSemanticHash: semanticHash(body) };
-  const bytes = Buffer.byteLength(canonicalSerialize(result));
+  const canonicalBody = serialize(body);
+  const resultSemanticHash = hashCanonical(canonicalBody);
+  const result = { ...body, resultSemanticHash };
+  const bytes = Buffer.byteLength(canonicalBody) + Buffer.byteLength(`,"resultSemanticHash":"${resultSemanticHash}"`);
   if (bytes > UNDERWRITING_LIMITS.resultBytes) {
     const failure = asUnderwritingFailure(new Error("Canonical Run result exceeds the byte limit"));
     failure.code = "RESULT_LIMIT";

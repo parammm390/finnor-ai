@@ -19,7 +19,8 @@ const CaseBasisSchema = z.object({
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   try {
-    const [auth, body, route] = await Promise.all([requireContext(req), parseIcBody(req, IcReviewedDeckLinkSchema), params]);
+    const auth = await requireContext(req);
+    const [body, route] = await Promise.all([parseIcBody(req, IcReviewedDeckLinkSchema), params]);
     const ctx = icContext(auth);
     const icCaseId = IcUuidSchema.parse(route.id);
     const workspace = await getIcWorkspace(ctx, { icCaseId });

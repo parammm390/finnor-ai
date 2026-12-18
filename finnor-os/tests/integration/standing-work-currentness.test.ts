@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { assertCurrentWorkAccess, readWorkAccessVersion } from "../../apps/api/lib/work-access";
+import { assertCurrentWorkAccess, readEmployeeOperationalDeltas, readWorkAccessVersion } from "../../apps/api/lib/work-access";
 import { canExerciseAuthority } from "@finnor/authority";
 import { hydrateEmployeeConversationAnswers, isPrivateAnswer } from "../../packages/orchestration/src/conversation-answer-read";
 import { withTenant } from "@finnor/db";
@@ -107,6 +107,46 @@ describe.skipIf(!process.env.DATABASE_URL)("standing Work recovery", () => {
       JOIN finnor_os.jobs j ON j.idempotency_key='work-event-wait:'||w.id::text||':deadline'
       JOIN finnor_os.work_wake_claims c ON c.wait_id=w.id WHERE w.id=$1`,[wait.id]);
     expect(saved.rows).toEqual([{ matched_event_id:first, run_at:new Date(+input.deadlineAt + WORK_EVENT_WAIT_SETTLEMENT_MS), cause:"event" }]);
+  });
+
+  it("expires a quiet quote without a delta or a worker tick and retains the original timer", async () => {
+    const input = await fixture();
+    input.deadlineAt = new Date(Date.now() + 800);
+    const {wait} = await withTenant(tenantId, db => createWorkEventWaitTx(db, input));
+    const ctx = {tenantId, userId:principal, role:"owner" as const};
+    const before = await readWorkAccessVersion(ctx, input.workId, "approval");
+    await admin.query("SELECT pg_sleep(greatest(0,extract(epoch from $1::timestamptz-clock_timestamp()))+0.01)",[input.deadlineAt]);
+    await expect(assertCurrentWorkAccess(ctx,before,"approval")).rejects.toMatchObject({status:409});
+    expect(Date.parse(before.validBefore!)).toBe(+input.deadlineAt);
+    const after = await readWorkAccessVersion(ctx,input.workId,"approval");
+    expect(after.obligations).toEqual(before.obligations);
+    expect(after.obligations[0]?.waitId).toBe(wait.id);
+    expect(after.wakeCause).toBeNull();
+  });
+
+  it("refuses stale request authority even when the employee still owns this Work", async () => {
+    const {workId} = await fixture();
+    const ctx = {tenantId,userId:principal,role:"owner" as const,authorityRevision:0};
+    await expect(readWorkAccessVersion(ctx,workId,"execution")).rejects.toMatchObject({status:409});
+    await expect(readEmployeeOperationalDeltas(ctx)).rejects.toMatchObject({status:409});
+  });
+
+  it.each(["cancelled","completed","failed"])("does not reopen %s Work on a repaired wake or a timer", async status => {
+    const input = await fixture(true);
+    const {wait} = await withTenant(tenantId, db => createWorkEventWaitTx(db, input));
+    await admin.query("UPDATE finnor_os.works SET status=$2 WHERE id=$1",[input.workId,status]);
+    if (status === "failed") {
+      await admin.query(`INSERT INTO finnor_os.integration_events(tenant_id,source,source_event_id,event_type,occurred_at,resource_type,resource_id)
+        VALUES ($1,'test',$2,'action.state_changed',$3,'document',$4)`,
+        [tenantId,randomUUID(),input.deadlineAt,input.waitFor.resource.id]);
+      expect(await withTenant(tenantId,db => recoverStandingWaitTx(db,tenantId,wait.id))).toBeNull();
+    }
+    const result = await withTenant(tenantId, db => processWorkEventWaitDeadlineTx(db,tenantId,wait.id));
+    expect(result.outcome).toBe("terminal");
+    const {rows} = await admin.query(`SELECT w.status, t.status AS wait_status, c.id AS wake
+      FROM finnor_os.works w JOIN finnor_os.work_event_waits t ON t.work_id=w.id
+      LEFT JOIN finnor_os.work_wake_claims c ON c.wait_id=t.id WHERE t.id=$1`,[wait.id]);
+    expect(rows).toEqual([{status,wait_status:"cancelled",wake:null}]);
   });
 
   it("orders the wake after a Work append that commits while the wake is blocked", async () => {

@@ -1,13 +1,11 @@
 import { z } from "zod";
 import { CapabilityEngineError } from "../../../packages/tools/src/capabilities/python-runner";
-import { AuthError, errorResponse, requireContext } from "./auth";
+import { errorResponse, requireContext } from "./auth";
 import type { CapabilityActor } from "../../../packages/orchestration/src/capabilities/contracts";
 
 /** Participant identity never grants owner capability administration. */
 export async function requireCapabilityActor(request: Request): Promise<CapabilityActor> {
-  const ctx = await requireContext(request);
-  if (ctx.role !== "owner") throw new AuthError("Owner capability access required", 403);
-  return { ...ctx, role: ctx.role };
+  return requireContext(request, { ownerDenied: () => Response.json({ error: "Owner capability access required" }, { status: 403 }) });
 }
 
 export async function capabilityBody(request: Request): Promise<unknown> {

@@ -22,7 +22,7 @@ function describeReceiptAnswer(actualResult: unknown): string {
 
 export async function POST(req: Request): Promise<Response> {
   try {
-    const ctx = await requireContext(req);
+    const ctx = await requireContext(req, { ownerDenied: ({ role }) => Response.json({ error: `Your role (${role}) cannot submit corrections` }, { status: 403 }) });
     if (!(await canApprove(ctx, CORRECTION_ACTION_TYPE))) {
       return Response.json({ error: `Your role (${ctx.role}) cannot submit corrections` }, { status: 403 });
     }
@@ -56,7 +56,7 @@ const ListQuerySchema = z.object({
 
 export async function GET(req: Request): Promise<Response> {
   try {
-    const ctx = await requireContext(req);
+    const ctx = await requireContext(req, { ownerDenied: ({ role }) => Response.json({ error: `Your role (${role}) cannot view corrections` }, { status: 403 }) });
     if (!(await canApprove(ctx, CORRECTION_ACTION_TYPE))) {
       return Response.json({ error: `Your role (${ctx.role}) cannot view corrections` }, { status: 403 });
     }

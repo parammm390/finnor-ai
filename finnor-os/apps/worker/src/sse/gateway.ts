@@ -65,6 +65,7 @@ async function authenticate(req: IncomingMessage, url: URL): Promise<IdentityCon
     if (tenantId) {
       const userId = (req.headers["x-user-id"] as string | undefined) ?? url.searchParams.get("userId") ?? "00000000-0000-4000-8000-0000000000aa";
       const role = ((req.headers["x-user-role"] as string | undefined) ?? url.searchParams.get("role") ?? "owner") as Role;
+      if (role !== "owner") throw new AuthVerificationError("Workspace unavailable", 403);
       return { tenantId, userId, role };
     }
   }
@@ -72,6 +73,7 @@ async function authenticate(req: IncomingMessage, url: URL): Promise<IdentityCon
   const token = typeof authHeader === "string" && authHeader.startsWith("Bearer ") ? authHeader.slice("Bearer ".length) : undefined;
   if (!token) throw new AuthVerificationError("Missing bearer token", 401);
   const { context, email, expiresAt } = await resolveBoundTenantIdentity(token);
+  if (context.role !== "owner") throw new AuthVerificationError("Workspace unavailable", 403);
   if (!context.deliverySession || !Number.isFinite(expiresAt)) {
     throw new AuthVerificationError("A verified delivery session is required", 401);
   }

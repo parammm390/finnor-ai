@@ -18,7 +18,7 @@ export async function POST(
 ): Promise<Response> {
   try {
     const { id } = await params;
-    const ctx = await requireContext(req);
+    const ctx = await requireContext(req, { ownerDenied: ({ role }) => Response.json({ error: `Your role (${role}) cannot resolve reconciliation cases` }, { status: 403 }) });
     if (!z.string().uuid().safeParse(id).success) return Response.json({ error: "Invalid reconciliation case id" }, { status: 400 });
     const body = BodySchema.safeParse(await req.json().catch(() => ({})));
     if (!body.success) return Response.json({ error: "Invalid evidence-bearing reconciliation resolution" }, { status: 400 });

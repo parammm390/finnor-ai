@@ -108,6 +108,22 @@ For the same programme and S7 assessment the primary owners separately publish:
    itself validate the statistical identification; that remains an explicit
    independent adjudication.
 
+For a cash result, supply both `sources.cashBaseline` and
+`sources.cashAttribution` in `read-field-programme`. The registered control
+source signs the complete series of operating, investing and principal
+events under the `cashBaseline` key for this registration and assessment.
+Each event must match Finance on identity, timestamp, kind and the amount
+expected without FINNOR, including explicit zeros. The independent valuer
+signs the exact Finance and baseline references under `cashAttribution`.
+The baseline must follow the assessment and cover the full observation
+period. The valuer must have both signed records before confirming them.
+
+A missing pair leaves the cash result open. A partial pair, wrong owner,
+substituted claim or wrong record key cannot qualify a result. The
+independent measurement includes both references for subsequent review.
+Confidence intervals expand outwards to cents. Individual postings and
+payments continue to require exact cents.
+
 Obtain the Controller's first-year accounting close after the registered
 cash and reversal tail. Send the original fiscal year-end as `asOf` to the
 S7 reconciliation. S7 derives the observation tail from the protected

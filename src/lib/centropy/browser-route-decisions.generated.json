@@ -47,8 +47,8 @@
     {"classification":"CONTROL","invalidationTags":["agents","work"]},
     {"classification":"MUTATION","invalidationTags":["workforce","agents","work","authority"]},
     {"classification":"MUTATION","invalidationTags":["agents","work"]},
-    {"classification":"CONTROL","invalidationTags":["work","objective","company-brain"]},
     {"classification":"MUTATION","invalidationTags":["work","objective","company-brain"]},
+    {"classification":"CONTROL","invalidationTags":["work","objective","company-brain"]},
     {"classification":"MUTATION","invalidationTags":["canvas"]}
   ],
   "buckets": {
@@ -128,6 +128,7 @@
       ["organization/transformation-programs/packets",4],
       ["organization/transformation-programs/read",4],
       ["organization/transformation-programs/trial",4],
+      ["private-equity/ic/assignments",4],
       ["private-equity/ic/cases",4],
       ["threads/:id/canvas",4],
       ["underwriting/model-versions/diff",4],
@@ -156,6 +157,7 @@
       ["documents/:id/artifact/provider-creations/:creationId",4],
       ["documents/:id/artifact/publications/:publicationId",4],
       ["documents/:id/artifact/versions/:versionId",4],
+      ["private-equity/ic/cases/:id/artifact-packet",4],
       ["private-equity/ic/cases/:id/decision-proof",4]
     ],
     "POST 1": [
@@ -204,9 +206,9 @@
       ["workforce/execution-programs/intake",45],
       ["workforce/participants/:id",46],
       ["workforce/proposals/:id",46],
-      ["works/:id/handoff",47],
-      ["works/:id/objective",48],
-      ["works/:id/retry",47]
+      ["works/:id/handoff",48],
+      ["works/:id/objective",47],
+      ["works/:id/retry",48]
     ],
     "POST 2": [
       ["actions/human",6],
@@ -662,7 +664,8 @@
       ["uniform-algorithms/submit-total",22],
       ["workforce/execution-programs",45],
       ["workforce/participants",46],
-      ["workforce/profiles",46]
+      ["workforce/profiles",46],
+      ["works/:id",47]
     ],
     "POST 4": [
       ["computer/runs/:id/cancel",24],
@@ -687,6 +690,7 @@
       ["workforce/execution-programs/:id/reconcile",45]
     ],
     "POST 5": [
+      ["private-equity/ic/cases/:id/artifact-packet",39],
       ["private-equity/ic/cases/:id/begin-preparation",39],
       ["private-equity/ic/cases/:id/conditions",39],
       ["private-equity/ic/cases/:id/decision-proposals",39],
@@ -698,6 +702,7 @@
       ["private-equity/ic/cases/:id/ready-for-review",39],
       ["private-equity/ic/cases/:id/ready-for-vote",39],
       ["private-equity/ic/cases/:id/recommendations",39],
+      ["private-equity/ic/cases/:id/recusals",39],
       ["private-equity/ic/cases/:id/reviewed-deck-link",39],
       ["private-equity/ic/cases/:id/underwriting-run",39],
       ["private-equity/ic/cases/:id/votes",39],

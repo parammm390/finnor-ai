@@ -16,7 +16,6 @@ const args = process.argv.slice(2);
 const partitions = 12;
 const childHeapMiB = 2048;
 const aggregateRssBytes = 3072 * 1024 ** 2;
-const recycleHeapBytes = childHeapMiB * 1024 ** 2 * 0.7;
 const recycleRssBytes = aggregateRssBytes * 0.75;
 
 if (args[0] === "--worker") {
@@ -42,6 +41,11 @@ if (args[0] === "--worker") {
     configurationSha256: sha(JSON.stringify({ options: parsed.options, roots: parsed.fileNames,
       references: parsed.projectReferences ?? [] })), graphSha256: sha(JSON.stringify(graph)),
   };
+  // Reuse the smaller owner graph across adjacent buckets. Keep at least
+  // 378 MiB of heap free at the decision point. Larger or growing projects
+  // keep the conservative threshold. RSS, wall and heap limits apply to both.
+  const ownerGraph = project.endsWith("/scripts/postz/w3/tsconfig.json") && graph.length <= 4100;
+  const recycleHeapBytes = childHeapMiB * 1024 ** 2 * (ownerGraph ? 0.815 : 0.7);
   const commonDiagnostics = [...parsed.errors, ...program.getOptionsDiagnostics(), ...program.getGlobalDiagnostics()];
   const reportPart = (id, checked, diagnostics) => {
     const errors = diagnostics.map(diagnostic => {
@@ -66,7 +70,10 @@ if (args[0] === "--worker") {
     // A single JSON schema or generated SQL literal can be larger than a
     // partition. Account for the fixed cost of each file and cap scheduling
     // weight only. Never trim source text or the actual graph byte counts.
-    const weight = source => 2048 + Math.min(128 * 1024, Buffer.byteLength(source.text));
+    // JSON imports also become inferred structural types. A large schema
+    // needs more of a partition than a source file containing a SQL string.
+    const weight = source => 2048 + Math.min(source.fileName.endsWith(".json") ? 2 * 1024 ** 2 : 128 * 1024,
+      Buffer.byteLength(source.text));
     const total = sources.reduce((sum, source) => sum + weight(source), 0);
     let offset = 0;
     for (const source of sources) {
@@ -95,8 +102,8 @@ if (args[0] === "--worker") {
         console.log(JSON.stringify({ semanticFile: path, status: "COMPLETED", heapUsed: process.memoryUsage().heapUsed }));
       }
       reportPart(String(bucket.id), bucket.files, diagnostics);
-      // Keep the full graph while its semantic caches fit. The parent starts
-      // the next bucket in a fresh process after a memory-pressure boundary.
+      // A checker can retain symbols through its syntax tree. Reuse the
+      // intact program while it fits, then release the entire process.
       if (process.exitCode || process.memoryUsage().heapUsed >= recycleHeapBytes
           || process.resourceUsage().maxRSS * 1024 >= recycleRssBytes) break;
     }
@@ -122,6 +129,18 @@ if (args[0] === "--worker") {
     } finally { closeSync(fd) }
     const step = { part, exitCode: child.status, signal: child.signal, elapsedMs: performance.now() - at,
       log, sha256: sha(readFileSync(log)), heapMiB: childHeapMiB };
+    if (child.status !== 0) {
+      // The reconstruction retains the parent report even on a native abort.
+      const lines = readFileSync(log, "utf8").split("\n");
+      const marker = lines.findLast(line => line.startsWith('{"semanticFile":'));
+      if (marker) {
+        try {
+          const { semanticFile, status, heapUsed } = JSON.parse(marker);
+          step.lastSemanticCheck = { semanticFile, status, heapUsed };
+        } catch { /* A terminated worker can leave a partial line. */ }
+      }
+      step.heapExhausted = lines.some(line => /heap out of memory|reached heap limit/i.test(line));
+    }
     steps.push(step); console.log(JSON.stringify(step));
     assert.equal(child.status, 0, "W3_FULL_CONTEXT_TYPECHECK_PART_FAILED:" + part);
   };

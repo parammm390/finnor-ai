@@ -280,6 +280,7 @@ export interface UnderwritingLineage {
 
 export type IcRecord = Record<string, unknown> & { id?: string }
 export interface IcWorkspace {
+  debtCapacityHandoff?: import("../../../../finnor-os/packages/private-equity/src/ic-types").IcDebtCapacityHandoff
   canvasEvidence?: import("../../../../finnor-os/packages/shared-types/src/canvas-cut").CanvasIcEvidence | null
   packetRevision: { id: string; openedRevisionId: string | null; sectionHashes: Record<string, string>; changedSections: string[]; blockedReasons: string[] } | null
   viewer: { employeeId: string | null }
@@ -288,7 +289,7 @@ export interface IcWorkspace {
   committee: { config: IcRecord; members: IcRecord[] }
   memo: IcRecord | null
   deck: IcRecord | null
-  artifacts: { memo: IcRecord | null; deck: IcRecord | null }
+  artifacts: { memo: IcRecord | null; deck: IcRecord | null; workbook?: IcRecord }
   underwriting: null | { run: IcRecord & { id?: string; status?: string; validity?: string; resultHash?: string; modelVersionId?: string; scenarioId?: string | null; worldAt?: string }; checks: IcRecord[]; eligibleUnderPinnedPolicy: boolean; eligibilityBlockers: string[] }
   questions: Array<IcRecord & { id: string; state?: string; version?: number; question?: string; answer?: string | null; substantiationStatus?: string; requiredBeforeVote?: boolean; requiredBeforeDecision?: boolean; sources: IcRecord[] }>
   recommendations: IcRecord[]
@@ -373,11 +374,11 @@ export interface WorkAggregateView {
     latestAutonomyDecision: { outcome: string; eligible: boolean; reasonCodes: string[]; evaluatedAt: string } | null;
   } | null
   planRevisions: Array<{ id: string; revision: number; parentRevisionId: string | null; reason: string; status: string; goalSpec: unknown; constraintSet: unknown; planningSnapshot: unknown; validation: unknown; planGraph: unknown; score: unknown; graphHash: string; semanticHash: string; completionProof: unknown; selectedAt: string; completedAt: string | null }>
-  actions: Array<{ id: string; actionType: string; status: string; summary?: string | null; planRevisionId: string | null; planNodeId: string | null; groundedPayload: unknown; predictedReceipt: unknown; createdAt: string }>
+  actions: Array<{ id: string; actionType: string; status: string; summary?: string | null; planRevisionId: string | null; planNodeId: string | null; payload?: unknown; groundedPayload: unknown; predictedReceipt: unknown; createdAt: string }>
   businessEffects: Array<{ id: string; domainActionId: string | null; status: string; effect: unknown; observedResult: unknown; verification: unknown; semanticHash: string }>
   objectiveSteps: Array<{ id: string; stepNumber: number; phase: string; decisionKind: string | null; planRevisionId: string | null; planNodeId: string | null; observation: unknown; recoveryKind: string | null; failure: unknown; iterationOutcome: string | null; completedAt: string | null }>
   queryExecutions: Array<{ id: string; status: string; intent: string; resultSummary: unknown }>
-  eventWaits: Array<{ id: string; status: string; eventType: string; deadlineAt: string | null; matchedEventId: string | null }>
+  eventWaits: Array<{ id: string; status: string; expectedEventType: string; deadlineAt: string | null; matchedEventId: string | null }>
   receipts: Array<{ id: string; domainActionId: string | null; actualResult: unknown; failure: unknown; finalizedAt: string | null }>
 }
 

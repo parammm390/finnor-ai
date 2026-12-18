@@ -5,8 +5,9 @@ import { simulatePolicy } from "@finnor/orchestration";
 export async function POST(req: Request, { params }: { params: Promise<{ operation: string; actionType: string }> }): Promise<Response> {
   try {
     const { operation: tenantId, actionType } = await params;
-    const ctx = await requireContext(req);
-    if (ctx.tenantId !== tenantId || ctx.role !== "owner") return Response.json({ error: "Only this tenant's owner can simulate a policy" }, { status: 403 });
+    const denied = () => Response.json({ error: "Only this tenant's owner can simulate a policy" }, { status: 403 });
+    const ctx = await requireContext(req, { ownerDenied: denied });
+    if (ctx.tenantId !== tenantId) return denied();
     const body = UpsertPolicySchema.safeParse(await req.json().catch(() => null));
     if (!body.success) return Response.json({ error: "Invalid candidate policy" }, { status: 400 });
     return Response.json({ report: await simulatePolicy(tenantId, actionType, body.data) });

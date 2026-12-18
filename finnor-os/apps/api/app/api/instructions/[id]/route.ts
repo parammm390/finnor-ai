@@ -5,17 +5,20 @@
 import { withTenant, instructionSessions } from "@finnor/db";
 import { and, eq } from "drizzle-orm";
 import { requireContext, errorResponse } from "../../../../lib/auth";
-import { requireVisibleInstruction } from "../../../../lib/work-access";
+import { assertCurrentWorkPage, requireVisibleInstruction } from "../../../../lib/work-access";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   try {
     const { id } = await params;
-    const ctx = await requireContext(req);
+    const ctx = await requireContext(req, "recipient");
+    const checkDelivery = ctx.role === "participant" && ctx.deliverySession;
+    if (checkDelivery) await assertCurrentWorkPage(ctx);
     await requireVisibleInstruction(ctx, id);
     const [row] = await withTenant(ctx.tenantId, (db) =>
       db.select().from(instructionSessions).where(and(eq(instructionSessions.id, id), eq(instructionSessions.tenantId, ctx.tenantId))),
     );
     if (!row) return Response.json({ error: "Instruction not found" }, { status: 404 });
+    if (checkDelivery) await assertCurrentWorkPage(ctx);
     return Response.json({
       instruction: {
         id: row.id,

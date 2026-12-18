@@ -3,10 +3,10 @@ import { createServer } from "node:http";
 import { spawn, type ChildProcess } from "node:child_process";
 import { observeExternalEffectHandler } from "../../apps/worker/src/handlers/observe-external-effect";
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { eq } from "drizzle-orm";
 import pg from "pg";
 import { z } from "zod";
@@ -963,25 +963,38 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   const disposableProviderIntegration = randomUUID();
   const disposableSourcingIntegration = randomUUID();
   it.each([
+    "sourcing-commercial-ineligible", "sourcing-commercial-custody",
     "sourcing", "sourcing-commercial", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-crash-absent", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint", "sourcing-replaced-by-rebate", "sourcing-mixed-loses-tab",
     "pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-adds-rebate-tab", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown",
     "xlsx-crash-before-marker", "xlsx-expired-capacity-at-marker",
     "rebate-execute", "rebate-completion-interrupted", "rebate-business-evidence", "rebate-readback-before-wait", "rebate-opens-window", "rebate-removes-sourcing-tab", "rebate-zero-actions", "rebate-amend", "rebate-crash-present", "rebate-crash-unknown", "rebate-wrong-credit", "rebate-other-entity",
     ...(process.env.FINNOR_V5_SUPPLIER_JOURNEY === "1" ? ["rebate-v5-ordinary", "rebate-v5-adverse", "rebate-v5-adverse-100","rebate-v5-custody","rebate-v5-successor","rebate-v5-successor-100",...Object.keys(correlatedCases).map(id=>"rebate-v5-"+id)] : []),
+    "rebate-v5-recusal", "rebate-v5-recusal-before-reservation", "rebate-v5-recusal-unknown-outcome",
     ...(process.env.FINNOR_STANDING_SETTLEMENT_ARM ? offeredCases.cases.map(row => `rebate-standing-${row.id}`) : []),
     "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named",
   ])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
     const correlated = format.startsWith("rebate-v5-") ? correlatedCases[format.slice("rebate-v5-".length)] : undefined;
-    const afterAcceptance = correlated?.id === "post-acceptance-kill";
+    const afterAcceptance100 = correlated?.id === "post-acceptance-kill-100";
+    const afterAcceptance = correlated?.id === "post-acceptance-kill" || afterAcceptance100;
+    const withdrawn = correlated?.id === "withdrawn";
+    const conditionalOrdinary = correlated?.id === "conditional";
     const acknowledgements: Array<{at:string;delivered:boolean}> = [];
     const fullHandoff = afterAcceptance || format === "rebate-v5-successor" || format === "rebate-v5-successor-100";
     const custodyDemotion = format === "rebate-v5-custody" || fullHandoff;
-    const joined = correlated ? (afterAcceptance ? "successor" : "ordinary") : journeyMode(format === "rebate-v5-custody" ? "rebate-v5-adverse" : format);
+    const recusalFixture = format.startsWith("rebate-v5-recusal");
+    const recusalBeforeReservation = format === "rebate-v5-recusal-before-reservation";
+    const recusalUnknownOutcome = format === "rebate-v5-recusal-unknown-outcome";
+    const reviewedDealId = recusalBeforeReservation || recusalUnknownOutcome ? String((await createDeal(ctx, {
+      targetOrganizationId: companyId, name: format, dealLeadEmployeeId: actorId,
+      signedLoiAt: new Date("2026-09-01"), targetClosingAt: new Date("2026-12-01"),
+    })).row.id) : incidentalDealId;
+    const joined = recusalFixture ? "ordinary" : correlated ? (afterAcceptance100 ? "successor-100" : afterAcceptance ? "successor" : "ordinary")
+      : journeyMode(format === "rebate-v5-custody" ? "rebate-v5-adverse" : format);
     const standingCase = correlated ?? offeredCases.cases.find(row => joined ? row.id === (joined === "ordinary" ? "healthy" : "acknowledgement-lost")
       : format === `rebate-standing-${row.id}`);
     const enteredAt = new Date().toISOString();
     const standingDeadline = standingCase && new Date(Date.parse(enteredAt) + offeredCases.originalDeadlineOffsetMs).toISOString();
-    const conditional = Boolean(joined && process.env.FINNOR_V5_CONDITIONAL_SUPPLIER === "1");
+    const conditional = Boolean(joined && (conditionalOrdinary || withdrawn || process.env.FINNOR_V5_CONDITIONAL_SUPPLIER === "1"));
     const providerCalls: ProviderCall[] = [];
     const isAcquisition = format.startsWith("acquisition");
     const isDiligence = format.startsWith("diligence");
@@ -1004,7 +1017,11 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const incumbentDeadline = opensWindow ? `${rebateScope.servicePeriodEndExclusive}T00:30:00.000Z` : exerciseDeadline;
     // Synthetic test-only sourcing cuts: the revision cites a signed LOI and a counterparty
     // exclusivity assertion, neither of which may become exclusivity proof.
-    const sourcingIncumbent = sourcingIndicationWorkbook(["synthetic-target-a", "USD", "4500000", "5000000", "no", "none", exerciseDeadline, "30"]);
+    const initiallyIneligible = format === "sourcing-commercial-ineligible";
+    const partialCustody = format === "sourcing-commercial-custody";
+    const commercial = initiallyIneligible || partialCustody || format === "sourcing-commercial";
+    const sourcingIncumbent = sourcingIndicationWorkbook(["synthetic-target-a", "USD", initiallyIneligible ? "5300000" : "4500000",
+      "5000000", "no", "none", exerciseDeadline, "30"]);
     const incumbentValues = [contractId, "USD", "11", "300", "2500", "900", incumbentDeadline, "30"];
     const revisedValues = [contractId, "USD", "15", "300", "3200", "1000", exerciseDeadline, "45"];
     const rebateIncumbent = () => portfolioServiceRebateWorkbook(["vendor-service-rebate", ...incumbentValues.slice(1),
@@ -1017,18 +1034,18 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       return conditionalRebateWorkbook(workbook(values), {entityId: rebateScope.operatingEntityId, contractId,
         currency:"USD", amount, deadline: standingDeadline});
     };
-    const bytes = conditional ? await conditionalBook(incumbentValues,"0") : mixedSourcing || removesSourcingTab
+    const bytes = conditional || recusalBeforeReservation ? await conditionalBook(incumbentValues,"0") : mixedSourcing || removesSourcingTab
       ? withTermsWorksheet(rebateIncumbent(), sourcingIncumbent, "Sourcing Indication TEST v1")
       : isSourcing
       ? sourcingIncumbent
       : isEligibility
       ? workbook(incumbentValues)
       : await readFile(new URL("../artifact-corpus/text-evidence.pdf", import.meta.url));
-    const revisedBytes = conditional ? await conditionalBook(revisedValues,"3") : sourcingReplacedByRebate || mixedSourcing
+    const revisedBytes = conditional || recusalBeforeReservation ? await conditionalBook(revisedValues,"3") : sourcingReplacedByRebate || mixedSourcing
       ? rebateRevision()
       : eligibilityAddsRebate
       ? withTermsWorksheet(workbook(revisedValues), rebateRevision(), "Portfolio Service Rebate v1")
-      : format === "sourcing-commercial"
+      : commercial
       ? withTermsWorksheet(
           sourcingIndicationWorkbook(["synthetic-target-a", "USD", "4800000", "5000000", "yes", "asserted_by_counterparty", exerciseDeadline, "45"]),
           (await import("../helpers/commercial-choices")).commercialAnnexWorkbook(), "Commercial alternatives TEST v1")
@@ -1069,10 +1086,15 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       "FINNOR_DISPOSABLE_SUPPLIER_WITNESS","FINNOR_TEST_PORTFOLIO_KEYS"].map(key => [key, process.env[key]] as const);
     const openSupplier = async () => {
       await mkdir(evidenceDirectory,{recursive:true});
+      const checkout = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
+      const outside = relative(await realpath(checkout), await realpath(evidenceDirectory));
+      if (!isAbsolute(outside) && outside !== ".." && !outside.startsWith(".." + sep))
+        throw Error("Supplier evidence must be retained outside the checkout");
       const {conditionalSupplier} = await import("./fixtures/conditional-supplier");
       return conditionalSupplier(join(evidenceDirectory,"supplier-"+randomUUID()+".sqlite"));
     };
     const supplier = conditional ? await openSupplier() : undefined;
+    const physicalOrdinary = format === "rebate-v5-ordinary" && !supplier && process.env.FINNOR_SUPPLIER_PHYSICAL_WORKER === "1";
     type Supplier = Awaited<ReturnType<typeof openSupplier>>;
     let binding: {subject: Parameters<Supplier["bind"]>[0]; right: ReturnType<Supplier["bind"]>} | undefined;
     const endpoint = supplier ? "/conditional-operations" : "/operations";
@@ -1087,7 +1109,12 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             if (!binding) throw Error("No supplier commitment");
             const {committedAuthorization} = await import("./fixtures/conditional-supplier");
             const grant = await committedAuthorization(admin,binding.subject,String(input.effectId));
+            if (withdrawn) supplier.withdraw(binding.right.revision);
             supplier.accept(binding.subject,binding.right,input,req.headers,undefined,grant);
+            if (conditionalOrdinary || withdrawn || afterAcceptance) {
+              supplier.restart();
+              await record("conditional-destination-restarted", {effectId: input.effectId,revision: binding.right.revision});
+            }
           } catch (error) {
             await record("conditional-supplier-refused", {reason: String(error)});
             res.writeHead(409).end("{}");
@@ -1098,9 +1125,10 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           postedCreditMinor: format === "rebate-wrong-credit" ? "3100" : "3200", creditPostedOn: new Date().toISOString().slice(0, 10),
         } : { ...input, status: isSourcing ? "received" : "exercised" });
         submitted++;
-        const dropAcknowledgement = afterAcceptance || correlated?.id === "late-ack" || standingCase?.id === "acknowledgement-lost" || standingCase?.id === "restored";
+        const dropAcknowledgement = physicalOrdinary || conditionalOrdinary || withdrawn || afterAcceptance || recusalUnknownOutcome || correlated?.id === "late-ack" || standingCase?.id === "acknowledgement-lost" || standingCase?.id === "restored";
         if (standingCase) providerCalls.push({ at: new Date().toISOString(), method: "POST", effectId: String(input.effectId),
           status: dropAcknowledgement ? "lost" : 200, body: input });
+        if (physicalOrdinary) (await import("node:diagnostics_channel")).channel("finnor.test.supplier.committed").publish(input.effectId);
         if (afterAcceptance) { executor?.kill("SIGKILL"); return; }
         if (correlated?.id === "late-ack") {
           await new Promise(resolve=>setTimeout(resolve,3100));
@@ -1108,7 +1136,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           if (!res.destroyed) res.end(JSON.stringify({acknowledged:true}));
           return;
         }
-        if (dropAcknowledgement) { supplier?.restart(); res.destroy(); return; }
+        if (dropAcknowledgement) { if (!conditionalOrdinary && !withdrawn) supplier?.restart(); res.destroy(); return; }
         if (timeoutFixture) return;
         if (crashFixture) {
           if (lostRequestFixture) awards.delete(String(input.effectId));
@@ -1121,10 +1149,13 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         readbacks++;
         const effectId = req.url.slice(endpoint.length+1);
         const award = supplier ? supplier.read(effectId) : awards.get(effectId);
-        const temporarilyUnavailable = correlated?.id === "unknown-destination" || afterAcceptance && readbacks === 2 || standingCase?.id === "acknowledgement-lost" && readbacks === 1;
+        const temporarilyUnavailable = recusalUnknownOutcome || correlated?.id === "unknown-destination" || afterAcceptance && readbacks === 2
+          || (physicalOrdinary || conditionalOrdinary || standingCase?.id === "acknowledgement-lost") && readbacks === 1;
         const conflicting = correlated?.id === "held-contradiction" || afterAcceptance && readbacks === 1 || standingCase?.id === "still-divergent" || standingCase?.id === "divergent-readback" && readbacks === 1;
         res.statusCode = readbackUnavailable || temporarilyUnavailable ? 503 : award ? 200 : 404;
-        const body = res.statusCode === 200 ? conflicting ? { ...award, postedCreditMinor: "3100" } : award : {};
+        const body = res.statusCode === 200 ? conflicting
+          ? supplier ? supplier.conflictingRead(effectId) : { ...award, postedCreditMinor: "3100" }
+          : award : {};
         if (standingCase) providerCalls.push({ at: new Date().toISOString(), method: "GET", effectId, status: res.statusCode, body });
         res.end(JSON.stringify(body));
       } else {
@@ -1298,7 +1329,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       applicationRef: "current:default",
     };
     await configureAgentProfile(tenantId, createDefaultPluginRegistry(), {
-      key: standingCase ? `settlement-${offeredCases.cases.indexOf(standingCase)}-${runId}` : `source-wait-${format}-${runId}`,
+      key: recusalFixture ? `recusal-${recusalBeforeReservation ? "fresh" : recusalUnknownOutcome ? "unknown" : "replay"}-${runId}`
+        : standingCase ? `settlement-${offeredCases.cases.indexOf(standingCase)}-${runId}` : `source-wait-${format}-${runId}`,
       name: "Source wait worker", actor: ctx.auth,
       capabilityGrants: [{ kind: "wait", capability: "wait:event" }, { kind: "check", capability: "check:objective_success" }],
       autonomyLimits: { maxActions: 1, maxQueries: 1, maxReplans: 2, maxPlannerCalls: 3, maxWallClockMs: 60_000 },
@@ -1322,7 +1354,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           : "Decide whether to proceed with the scheduled rollout under the operating terms for this investment.",
         channel: "text", idempotencyKey: `source-wake:${format}:${runId}`,
         ...(format === "diligence-named" ? {} : {
-          activeContext: context(acquisition || diligence || joined ? { entityType: "pe_deal", entityId: acquisition?.dealId ?? incidentalDealId } : fund),
+          activeContext: context(acquisition || diligence || joined ? { entityType: "pe_deal", entityId: acquisition?.dealId ?? reviewedDealId } : fund),
         }),
         budgets: { maxSteps: 8, maxActions: zeroActionsFixture ? 0 : 1, deadlineAt: standingDeadline || new Date(Date.now() + 60_000).toISOString() },
         successCondition: {
@@ -1414,7 +1446,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       await closePool();
       process.env.DATABASE_URL = workerUrl.toString();
       process.env.LLM_PROVIDER_PLANNING_TEXT = sourceWaitProvider;
-      if (joined && joined !== "ordinary" && standingDeadline) {
+      if (joined && (joined !== "ordinary" || conditionalOrdinary) && standingDeadline) {
         // A distinct original, independent source owner and immutable workbook, same
         // supplier/entity/period and constrained slot. Never manufacture a second effect.
         const otherTerms = await ingest(bytes);
@@ -1488,7 +1520,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         if("error" in enrolled)throw enrolled.error;
         finance=enrolled.value;
         await record("joined-finance-prospective",{workId,objectiveLoopId,originalDeadlineAt:standingDeadline,
-          mandate:finance.mandateRef,intention:finance.intendedRef});
+          mandate:finance.mandateRef,intention:finance.intendedRef,ledgerKey:finance.ledgerKey});
       }
       if (fullHandoff) {
         // The creator enrolls the standing obligation and parks the original.
@@ -1533,10 +1565,56 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       else if (diligence) await diligence.append(diligence.amended, revision.version.id, original.version.id);
       else await ingest(revisedBytes, original.documentId, original.version.id, revision.version.id);
       const bound = {admin,tenantId,actorId:employeeId,reviewerId:actorId,legalEntityId:companyId,workId,objectiveLoopId,
-        dealId:incidentalDealId,documentId:original.documentId,priorVersionId:original.version.id,versionId:revision.version.id,
+        dealId:reviewedDealId,documentId:original.documentId,priorVersionId:original.version.id,versionId:revision.version.id,
         priorBytes:bytes,currentBytes:revisedBytes,sourceAnchor:"cell:1!B5",originalDeadlineAt:standingDeadline ?? ""};
       if (joined && standingDeadline && eligibilityIntegrationId) {
         const { prepareReviewedRebateCapacity } = await import("../../scripts/v5/reviewed-rebate-capacity");
+        if (recusalBeforeReservation) {
+          const { recordIcCaseRecusal } = await import("../../packages/private-equity/src/ic-repository");
+          const { reserveReviewedRebateCapacity } = await import("../../packages/private-equity/src/allocation-store");
+          const auth = { tenantId, userId: employeeId, employeeId, role: "owner" as const };
+          const finished = new Error("Unreserved recusal witnessed");
+          const previous = process.env.FINNOR_V5_CONDITIONAL_SUPPLIER;
+          process.env.FINNOR_V5_CONDITIONAL_SUPPLIER = "1";
+          try {
+            await expect(withSignedOwner(signed => prepareReviewedRebateCapacity({
+              ...bound, signed, beforeReservation: async basis => {
+                const snapshot = async () => (await admin.query(`SELECT
+                  (SELECT count(*)::int FROM finnor_os.s5_reservations WHERE tenant_id=$1) AS reservations,
+                  (SELECT count(*)::int FROM finnor_os.s5_requests WHERE tenant_id=$1 AND principal_id=$2 AND idempotency_key=$3) AS requests,
+                  (SELECT count(*)::int FROM finnor_os.s5_consumptions WHERE tenant_id=$1) AS consumptions`,
+                [tenantId, employeeId, `reviewed-rebate-slot:${basis.icCaseId}:${basis.decisionId}`])).rows[0];
+                const before = await snapshot();
+                expect(before.requests).toBe(0);
+                const lock = await getPool().connect();
+                let pending: Promise<unknown> | undefined;
+                try {
+                  await lock.query("BEGIN");
+                  await lock.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`s5-portfolio:${tenantId}`]);
+                  const pid = (await lock.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+                  pending = reserveReviewedRebateCapacity({ auth }, basis).catch(error => error);
+                  await expect.poll(async () => (await admin.query(
+                    "SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))", [pid],
+                  )).rows[0].n).toBe(1);
+                  await recordIcCaseRecusal({ auth }, { icCaseId: basis.icCaseId, employeeId: actorId, recused: true });
+                } finally {
+                  await lock.query("ROLLBACK");
+                  lock.release();
+                }
+                expect(await pending).toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
+                const preview = await signed.request("allocations/reviewed-portfolio", basis);
+                expect(preview).toMatchObject({ status: 422, body: { code: "IC_PACKET_REVISION_CONFLICT" } });
+                expect(preview.body).not.toHaveProperty("plan");
+                expect(await snapshot()).toEqual(before);
+                throw finished;
+              },
+            }))).rejects.toBe(finished);
+          } finally {
+            if (previous === undefined) delete process.env.FINNOR_V5_CONDITIONAL_SUPPLIER;
+            else process.env.FINNOR_V5_CONDITIONAL_SUPPLIER = previous;
+          }
+          return;
+        }
         certified = await withSignedOwner(signed => prepareReviewedRebateCapacity({...bound,signed,...(contender?{competitorWorkId:contender.workId}:{})}));
         await admin.query(`UPDATE finnor_os.tenant_integrations SET config=jsonb_set(config,'{testCapacityByWork}',
           coalesce(config->'testCapacityByWork','{}'::jsonb)||jsonb_build_object($3::text,$4::jsonb)) WHERE tenant_id=$1 AND id=$2`,
@@ -1557,11 +1635,12 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             FINNOR_DISPOSABLE_SUPPLIER_ANSWER:answer.authority,FINNOR_DISPOSABLE_SUPPLIER_WITNESS:supplier.pins.witness});
           await writeFile(join(evidenceDirectory,"supplier-issuer.json"),JSON.stringify({issuer:right.issuer,
             authority:answer.authority,witness:right.witness,workId,tenantId,issuedAt:right.issuedAt}),{flag:"wx",mode:0o600});
+          await record("conditional-issuer-before-staging",{right,subject});
           await admin.query(`UPDATE finnor_os.tenant_integrations SET config=jsonb_set(config,'{supplierRightByWork}',
             coalesce(config->'supplierRightByWork','{}'::jsonb)||jsonb_build_object($3::text,$4::jsonb)) WHERE tenant_id=$1 AND id=$2`,
             [tenantId,eligibilityIntegrationId,workId,JSON.stringify(right)]);
         }
-        await record("joined-reviewed-allocation-before-effect-staging", {workId,dealId:incidentalDealId,certified});
+        await record("joined-reviewed-allocation-before-effect-staging", {workId,dealId:reviewedDealId,certified});
       }
       const [satisfied] = await waits();
       expect(satisfied).toMatchObject({ id: waiting.id, status: "satisfied" });
@@ -1673,7 +1752,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         const recordDecision = plan.planning_snapshot.diligenceDecision;
         expect(recordDecision).toMatchObject({
           workId, objectiveLoopId, incumbentPlanRevisionId: incumbent?.id, eventId: satisfied.matched_event_id,
-          root: { entityType: "pe_deal", entityId: incidentalDealId },
+          root: { entityType: "pe_deal", entityId: reviewedDealId },
           versionId: revision.version.id, sourceByteSha256: revision.version.byte_sha256,
           digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
         });
@@ -1816,7 +1895,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           unsuppliedEvidence: ["canonical_v1_verification_plan", "canonical_v1_functional_allocation", "governing_exclusivity_terms", "issuer_scope"],
           recommendation: "submit_indication",
           screen: {
-            incumbent: { withinTestScreen: true, terms: { signed_loi: "no", exclusivity_assertion: "none" },
+            incumbent: { withinTestScreen: !initiallyIneligible, terms: { signed_loi: "no", exclusivity_assertion: "none",
+              indicated_enterprise_value_minor: initiallyIneligible ? "5300000" : "4500000" },
               citations: { indicated_enterprise_value_minor: { versionId: original.version.id, anchorId: "cell:1!B4" } } },
             revised: { withinTestScreen: true, terms: { indicated_enterprise_value_minor: "4800000", signed_loi: "yes", exclusivity_assertion: "asserted_by_counterparty" },
               citations: { signed_loi: { documentId: original.documentId, versionId: revision.version.id,
@@ -1835,7 +1915,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           sourceRef: "objective.sourcing_indication", versionHash: decision.digest,
         });
         expect(plan.planning_snapshot.eligibilityDecision).toBeUndefined();
-        if (format === "sourcing-commercial") {
+        if (commercial) {
           await withSignedOwner(async signed => {
             const path = `works/${workId}`, query = { view: "commercial-review" };
             const result = await signed.readResponse(path, query);
@@ -1850,7 +1930,32 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
               exploration: { anchor: { sheet: "Commercial alternatives TEST v1", address: "A1" },
                 conditionalOnly: true, result: { status: "proposal", authorityGranted: false } },
             });
+            const detail = { view: "desk", history: "decision" };
+            const history = await signed.readResponse(path, detail);
+            expect(history.status).toBe(200);
+            expect(history.headers.get("cache-control")).toContain("no-store");
+            const { work: brief } = await history.json();
+            expect(brief).toMatchObject({ id: workId, hasDecision: true, review: {
+              workId, employeeId, tenantId, objectiveLoopId, workInputId: projection.workInputId,
+              planRevisionId: projection.planRevisionId, authorityRevision: projection.authorityRevision,
+              commercial: { decisionDigest: decision.digest, versionId: revision.version.id,
+                authorityGranted: false, priorVoteAppliesToProposal: false },
+            } });
+            expect((await signed.readResponse(path, { ...detail, unsafe: "true" })).status).toBe(404);
+            expect((await signed.readResponse(path, detail, "other")).status).toBe(404);
             const choices = projection.exploration.result;
+            expect(projection.economics.revisitForReview).toBe(initiallyIneligible);
+            expect(Date.parse(choices.assumptions.terms.commitBy)).toBeLessThan(Date.parse(choices.deadline));
+            const { bindCanvasChoices } = await import("../../apps/api/lib/canvas-choices");
+            const checkedAt = new Date(Math.max(Date.now(), choices.asOf)).toISOString();
+            const binding = {
+              tenantId, employeeId, workId, checkedAt, authorityRevision: projection.authorityRevision,
+              plans: [{ id: current.plans[1].id, status: "active", planningSnapshot: plan.planning_snapshot }],
+              documents: [{ documentId: original.documentId, versionId: revision.version.id, contentHash: projection.sourceByteSha256 }],
+            };
+            expect(bindCanvasChoices(projection, binding)?.exploration.result.proposal).toBe(choices.proposal);
+            expect(Date.parse(projection.latestExclusive)).toBe(Date.parse(choices.assumptions.terms.commitBy));
+            expect(bindCanvasChoices(projection, { ...binding, checkedAt: projection.latestExclusive })).toBeNull();
             expect(choices.alternatives).toContainEqual(expect.objectContaining({
               key: choices.proposal, dueNow: "39", deferred: "6", trigger: "on-collection",
               termRef: null, missingRights: expect.arrayContaining(["verified-answer", "binding-supplier-term"]),
@@ -1860,6 +1965,9 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                 breach: expect.objectContaining({ balance: "96" }) }),
             }));
             expect((await signed.readResponse(path, query, "other")).status).toBe(404);
+            const { exerciseCommercialFinancing } = await import("../helpers/commercial-financing");
+            await record(partialCustody ? "signed-commercial-partial-custody" : "signed-commercial-financing",
+              await exerciseCommercialFinancing(admin, signed, projection, foreignTenantId, foreignActorId, partialCustody));
             expect({ submitted, readbacks }).toEqual({ submitted: 0, readbacks: 0 });
             await record("signed-commercial-conditional-only", { workId, objectiveLoopId, employeeId,
               versionId: projection.versionId, decisionDigest: projection.decisionDigest,
@@ -2237,14 +2345,21 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
               if (joined && certified) {
                 // Separate Work/documents: displaying a pinned packet cannot authorize the
                 // independent stale effect. There is still exactly one worker slot.
-                [inspected] = await Promise.all([inspectReview(reviewSession,bound,certified,joined,effect.domain_action_id,effect.id,effect.semantic_hash), (async () => {
+                inspected = await inspectReview(reviewSession,bound,certified,joined,effect.domain_action_id,effect.id,effect.semantic_hash, async () => {
                 if(contender) {
                   const side=contender;
                   const before=await reviewSession.read("actions/pending");
                   expect(before.body.actions).toContainEqual(expect.objectContaining({id:side.actionId}));
                   // This change is material only to the other prepared action.
-                  const changed=workbook([contractId,"USD","15","300","1700","1000",exerciseDeadline,"45"]);
-                  side.amendedVersionId=(await ingest(changed,side.documentId,side.versionId,side.versionId)).version.id;
+                  const selected: string[] = [];
+                  let head = side.versionId;
+                  for (let edit=0; edit < (afterAcceptance100 ? 100 : 1); edit++) {
+                    const changed=workbook([contractId,"USD","15","300","1700","1000",exerciseDeadline,String(45+edit)]);
+                    head=(await ingest(changed,side.documentId,head,head)).version.id;
+                    selected.push(head);
+                  }
+                  side.amendedVersionId=head;
+                  if (afterAcceptance) await record("competing-review-commits",{selected});
                   const stale=await reviewSession.request(`actions/${side.actionId}/confirm`,{typedConfirmation:true,expectedEffectHash:side.effectHash});
                   if(stale.status===200) {
                     const step=await claimStep(tenantId,stale.body.result.output.workflowStepId);
@@ -2260,7 +2375,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                   side.refusal=stale.status===200 ? state.terminal_reason : JSON.stringify(stale.body);
                   await record("joined-competing-work-stale-approval-withdrawn",{...side,dispatches:state.dispatches,deadline:standingDeadline});
                 }
-                })()]);
+                });
               }
               const response = await reviewSession.request(`actions/${effect.domain_action_id}/confirm`, {
                 typedConfirmation: true, expectedEffectHash: effect.semantic_hash,
@@ -2274,6 +2389,69 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             }
           })() : await approve(effect.semantic_hash);
           expect(approval).toMatchObject({ status: "success", output: { authorized: true, queued: true } });
+          if (recusalFixture) {
+            expect(certified).toBeDefined();
+            const { basis, reservationRef } = certified!;
+            const { recordIcCaseRecusal } = await import("../../packages/private-equity/src/ic-repository");
+            const { bindEligibilityTestCapacity, reserveReviewedRebateCapacity, readReviewedPortfolio } =
+              await import("../../packages/private-equity/src/allocation-store");
+            const auth = { tenantId, userId: employeeId, employeeId, role: "owner" as const };
+            const snapshot = async () => (await admin.query(`SELECT r.status,r.revision,r.envelopes,
+              (SELECT count(*)::int FROM finnor_os.s5_consumptions u WHERE u.tenant_id=r.tenant_id
+                AND u.reservation_id=r.reservation_id) AS consumptions
+              FROM finnor_os.s5_reservations r WHERE r.tenant_id=$1 AND r.reservation_id=$2`,
+            [tenantId,reservationRef.id])).rows[0];
+            const bind = () => bindEligibilityTestCapacity({ auth }, {
+              reservationRef, workId, effectRef: { owner: "S6", id: effect.id, version: "finnor.business-effect.v1", contentDigest: effect.semantic_hash },
+              decisionDigest: effect.effect.delta.values.decisionDigest,
+            });
+            if (recusalUnknownOutcome) {
+              const step = await claimStep(tenantId, String(approval.output.workflowStepId));
+              expect(step).not.toBeNull();
+              await executeAuthorizedEffectStep(tenantId, step!.id, {}, stepFence(step!));
+              expect(providerCalls.filter(call => call.method === "POST")).toEqual([
+                expect.objectContaining({ effectId: effect.id, status: "lost" }),
+              ]);
+              const unknown = await snapshot();
+              expect(unknown).toMatchObject({ status: "UNKNOWN_OUTCOME", consumptions: 1 });
+              await expect(bind()).resolves.toBeUndefined();
+              await recordIcCaseRecusal({ auth }, { icCaseId: basis.icCaseId, employeeId: actorId, recused: true });
+              await expect(bind()).rejects.toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
+              expect(await snapshot()).toEqual(unknown);
+              expect(providerCalls.filter(call => call.method === "POST")).toHaveLength(1);
+              return;
+            }
+            const before = await snapshot();
+            expect(before).toMatchObject({ status: "RESERVED", consumptions: 0 });
+            const recusal = { icCaseId: basis.icCaseId, employeeId: actorId };
+            const replay = () => reserveReviewedRebateCapacity({ auth }, basis);
+            const lock = await getPool().connect();
+            let pending: Promise<unknown>;
+            try {
+              await lock.query("BEGIN");
+              await lock.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`s5-portfolio:${tenantId}`]);
+              const pid = (await lock.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+              pending = replay().catch(error => error);
+              await expect.poll(async () => (await admin.query(
+                "SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))", [pid],
+              )).rows[0].n).toBe(1);
+              await recordIcCaseRecusal({ auth }, { ...recusal, recused: true });
+            } finally {
+              await lock.query("ROLLBACK");
+              lock.release();
+            }
+            const stale = { code: "IC_PACKET_REVISION_CONFLICT" };
+            expect(await pending!).toMatchObject(stale);
+            await expect(readReviewedPortfolio({ auth }, basis)).rejects.toMatchObject(stale);
+            await expect(replay()).rejects.toMatchObject(stale);
+            await expect(bind()).rejects.toMatchObject(stale);
+            expect(await snapshot()).toEqual(before);
+            expect(providerCalls).toEqual([]);
+            await recordIcCaseRecusal({ auth }, { ...recusal, recused: false });
+            await expect(replay()).rejects.toMatchObject(stale);
+            expect(await snapshot()).toEqual(before);
+            return;
+          }
           if (standingCase && stagedWorkRead && standingDeadline) {
             const step = String(approval.output.workflowStepId);
             const interrupt = async () => {
@@ -2312,6 +2490,14 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
               stepId: String(approval.output.workflowStepId), effectId: effect.id, effectHash: effect.semantic_hash,
               actionId: effect.domain_action_id, materialEventId: satisfied.matched_event_id, sourceVersionId: revision.version.id,
               enteredAt, deadlineAt: standingDeadline, providerCalls, evidenceDirectory, sourceCut, stagedWorkRead });
+            if (physicalOrdinary) {
+              expect([submitted,awards.size,readbacks]).toEqual([1,1,2]);
+              expect(providerCalls.map(call=>[call.effectId,call.method,call.status])).toEqual([
+                [effect.id,"POST","lost"],[effect.id,"GET",503],[effect.id,"GET",200],
+              ]);
+              expect(awards.get(effect.id)).toEqual(providerCalls[2]!.body);
+              await record("physical-ordinary-reconciled",{effectId:effect.id,submitted,awards:awards.size,readbacks});
+            }
             if (joined && (!custodyDemotion || fullHandoff)) {
               if (!finance || !certified || !inspected) throw Error("A signed owner transition was not observed");
               const ready = {finance,capacity:certified,review:inspected};
@@ -2355,7 +2541,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                 const {checkMountedSupplierReceipt}=await import("../../scripts/v5/mounted-supplier-receipt.mts");
                 await withSignedOwner(signed=>checkMountedSupplierReceipt({origin:signed.origin,authOrigin:signed.authOrigin,loginEmail:signed.loginEmail,
                   workId,effectId:effect.id,receiptDigest:completed.receipt.receiptDigest,documentId:original.documentId,versionId:revision.version.id,
-                  ...(supplier ? {correctionIds,deadline:standingDeadline} : {}),
+                  tenantId,employeeId:fullHandoff ? actorId : employeeId,deadline:completed.receipt.originalDeadlineAt,
+                  ...(supplier ? {correctionIds} : {}),
                   sourceHash:completed.source.sha256,grossText:"32.00 USD",directory:evidenceDirectory,revision:String(sourceCut.revision),
                   ...(mount === "remote" ? { withdrawAccess: async () => {
                     // Only the disposable signed successor, after independent

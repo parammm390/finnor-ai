@@ -3,14 +3,14 @@ import { closeSync, fstatSync, openSync, readSync, unlinkSync, writeSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ARTIFACT_LIMITS, ArtifactError, ensure } from "@finnor/ooxml";
-import type { Db } from "@finnor/db";
+import { withDatabaseExecutionDeadline, type Db } from "@finnor/db";
 import { ingestArtifact, type ArtifactActor } from "./service";
 
 const WINDOW = 64 * 1024;
 type Scope = Readonly<{
   workId: string; documentId: string; expectedHead: string; title: string;
   attempt: string; rightsRevision: number; deadline: number; ioBudget: number;
-  size: number; sha256: string;
+  size: number; sha256: string; sourceRef?: string;
 }>;
 type Owner = (actor: Readonly<ArtifactActor>, scope: Scope, db?: Db) => Promise<boolean>;
 
@@ -68,7 +68,7 @@ export function beginDocumentUpload(actor: ArtifactActor, input: Scope, authoriz
   }
   async function current(db?: Db) {
     check();
-    const allowed = await bounded(authorize(principal, scope, db));
+    const allowed = await bounded(withDatabaseExecutionDeadline(expires, () => authorize(principal, scope, db)));
     check();
     if (!allowed) { denied++; throw new ArtifactError("UPLOAD_DENIED"); }
   }
@@ -159,10 +159,10 @@ export function beginDocumentUpload(actor: ArtifactActor, input: Scope, authoriz
         ensure(offset === scope.size, "UPLOAD_INCOMPLETE");
         const bytes = reopen(true);
         check();
-        return await ingestArtifact(principal, {
+        return await withDatabaseExecutionDeadline(expires, () => ingestArtifact(principal, {
           documentId: scope.documentId, parentVersionId: scope.expectedHead, expectedHead: scope.expectedHead,
-          origin: "manual_upload", title: scope.title, bytes,
-        }, current);
+          origin: "manual_upload", title: scope.title, bytes, sourceRef: scope.sourceRef,
+        }, current));
       } finally { close(); busy = false; }
     },
   };

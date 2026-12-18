@@ -10,7 +10,7 @@ test("a complete large PR diff crosses a real process boundary without file-list
   const directory = mkdtempSync(join(tmpdir(), "finnor-large-verdict-"))
   const head = "a".repeat(40), base = "b".repeat(40)
   const files = Array.from({ length: 5000 }, (_, index) => `finnor-os/packages/real-owner-${index}/long-original-source-name-${index}.ts`)
-  files.push("docs/unusual\nname ü.md")
+  files.push("package-lock.json", "docs/unusual\nname ü.md")
   assert(Buffer.byteLength(JSON.stringify(files)) > 131072)
   try {
     const path = join(directory, "changed-files.json")

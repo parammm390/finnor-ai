@@ -8,7 +8,7 @@ const EMPLOYEE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{
 /** Employee-scoped discovery. A session ID or tenant membership is never a share grant. */
 export async function GET(req: Request): Promise<Response> {
   try {
-    const ctx = await requireContext(req);
+    const ctx = await requireContext(req, "recipient");
     const url = new URL(req.url);
     const sessionId = url.searchParams.get("sessionId");
     const activeOnly = url.searchParams.get("active") === "true";
@@ -26,7 +26,10 @@ export async function GET(req: Request): Promise<Response> {
       .orderBy(desc(works.updatedAt))
       .limit(100), actorId);
     await assertCurrentWorkPage(ctx, rows.map(({ work }) => work.id));
-    return Response.json({ works: rows.map(({ work }) => ({ ...work, finalOutcome: workLifecycleOutcome(work.finalOutcome) })) },
+    return Response.json({ works: rows.map(({ work }) => ctx.role === "owner"
+      ? { ...work, finalOutcome: workLifecycleOutcome(work.finalOutcome) }
+      : { id: work.id, initialInstruction: work.initialInstruction, status: work.status,
+          executionModel: work.executionModel, updatedAt: work.updatedAt }) },
       { headers: { "cache-control": "private, no-store" } });
   } catch (err) {
     return errorResponse(err);

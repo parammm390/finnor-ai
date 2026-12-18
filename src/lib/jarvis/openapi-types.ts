@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 9099b1a273209b403dc3141b9c52d5527882b627b070ecbd452a1a1b872f7075.
+// Generated from finnor-os/openapi.json, SHA-256 c393d176ca7e4fdd68f949ab9882eedc10a8a267b7b3cefb20cf0ee87f1380cc.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -2244,6 +2244,152 @@ export interface paths {
             };
             responses: {
                 /** @description Exact approved deck version linked and independently read back in its Deal-root IC case */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Strict request schema rejected unknown or invalid input */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Authenticated employee lacks the required Core Authority capability */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Version, identity, or idempotency precondition conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Pinned IC policy or lifecycle prerequisite blocks the transition */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/private-equity/ic/cases/{id}/artifact-packet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    caseVersion: number;
+                    deckDocumentId: string;
+                    deckVersionId: string;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Staged edit sets grouped by the original artifact versions for an eligible reviewer */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        action: "stage";
+                        basis: {
+                            caseVersion: number;
+                            /** Format: uuid */
+                            workId: string;
+                            workbook: {
+                                /** Format: uuid */
+                                documentId: string;
+                                /** Format: uuid */
+                                versionId: string;
+                            };
+                            deck: {
+                                /** Format: uuid */
+                                documentId: string;
+                                /** Format: uuid */
+                                versionId: string;
+                            };
+                        };
+                        edits: {
+                            /** Format: uuid */
+                            id: string;
+                            cells: {
+                                sheetId: string;
+                                address: string;
+                                expectedHash: string;
+                                value: number | string | boolean | null;
+                            }[];
+                            sections: {
+                                anchor: string;
+                                expectedHash: string;
+                                text: string;
+                            }[];
+                        }[];
+                    } | {
+                        /** @constant */
+                        action: "compose";
+                        basis: {
+                            caseVersion: number;
+                            /** Format: uuid */
+                            workId: string;
+                            workbook: {
+                                /** Format: uuid */
+                                documentId: string;
+                                /** Format: uuid */
+                                versionId: string;
+                            };
+                            deck: {
+                                /** Format: uuid */
+                                documentId: string;
+                                /** Format: uuid */
+                                versionId: string;
+                            };
+                        };
+                        editIds: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Stage paired edits or compose the exact workbook and Work deck for review */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -5095,6 +5241,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/private-equity/ic/assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Together with revision, read only the assigned voting packet. */
+                    caseId?: string;
+                    /** @description Exact open revision from the signed assignment. */
+                    revision?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Participant assignments or the individually authorized memo, exhibits and underwriting outputs for the current ballot */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Assignment, revision or evidence unavailable */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/private-equity/ic/cases/{id}": {
         parameters: {
             query?: never;
@@ -5453,6 +5644,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/private-equity/ic/cases/{id}/recusals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        employeeId: string;
+                        recused: boolean;
+                        expectedCaseVersion: number;
+                        expectedRecusalRevision: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Committee recusal recorded against the current IC case and voting packet */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Strict request schema rejected unknown or invalid input */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Authenticated employee lacks the required Core Authority capability */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Version, identity, or idempotency precondition conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Pinned IC policy or lifecycle prerequisite blocks the transition */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/private-equity/ic/cases/{id}/withdraw": {
         parameters: {
             query?: never;
@@ -5551,6 +5815,8 @@ export interface paths {
                         documentId: string;
                         /** Format: uuid */
                         documentVersionId: string;
+                        /** Format: uuid */
+                        artifactReviewId?: string;
                         /** Format: uuid */
                         underwritingRunId?: string;
                         /** Format: date-time */
@@ -11663,6 +11929,64 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{id}/artifact/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query: {
+                    workId: string;
+                    inputId: string;
+                    expectedHead: string;
+                    sha256: string;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            responses: {
+                /** @description Verified Office version saved against the current Work input */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description No current upload authority */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Document changed or bytes mismatched */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;

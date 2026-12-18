@@ -128,6 +128,7 @@ console.log(
   JSON.stringify({
     revision: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
     original: original.length,
+    witnesses:cases.map(({arena,candidate},i)=>({rows:arena.edges.map(e=>e.action).filter(a=>/^[01]:[01]{7}$/.test(a)),producer:candidate.arenaDigest,checker:replies[i].arenaDigest})),
     coverage,
     statuses: replies.map((r) => r.status),
   }),

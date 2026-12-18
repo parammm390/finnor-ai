@@ -168,6 +168,9 @@ test("one Atlas instruction completes sourced IC preparation and restores across
       }, { timeout: 120_000, intervals: [2000, 4000] }).toBe(true)
       if (selected!.status === "pending") {
         const effects = page.locator(".ct-effects")
+        if (actionType === "begin_ic_preparation") {
+          await expect(page.getByRole("region", { name: "Decision review" })).toBeVisible({ timeout: 30_000 })
+        }
         await expect(effects.getByRole("button", { name: "Review exact effect" })).toBeVisible({ timeout: 30_000 })
         await effects.getByRole("button", { name: "Review exact effect" }).click()
         await expect(effects).toContainText(selected!.id.slice(0, 8))

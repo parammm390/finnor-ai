@@ -1,4 +1,5 @@
-import { clearReliefCapacity, solveJointRelief } from "../../packages/epistemic-runtime/src/project-z/z3-viability/relief-allocation.ts";
+import { clearReliefCapacity, compareReliefObjectives, solveJointRelief } from "../../packages/epistemic-runtime/src/project-z/z3-viability/relief-allocation.ts";
+import { epistemicHash } from "../../packages/epistemic-runtime/src/source-precedence.ts";
 import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
 import { proposeReliefPolicy } from "../../packages/epistemic-runtime/src/project-z/z3-viability/relief-policy.ts";
@@ -178,3 +179,115 @@ assert.equal(independent.worst.units,3);
 assert.equal(independent.best.units,3);
 assert.equal(independent.minimumProved,true);
 assert.equal(check(linked,cut(2)).status,"INFEASIBLE");
+
+// Independent fixture reader: scan the full binary cube, not the supplied
+// nominations or the policy's reported count. Replay both delivery lanes.
+function readOriginals(width,radius,centre,source,assignment) {
+  const required = new Set();
+  const uses=[];
+  for(let i=0;i<2**width;i++){
+    const x=i.toString(2).padStart(width,"0").replaceAll("0","A").replaceAll("1","B");
+    const d=distance(x,centre);
+    if(Math.min(d,width-d)>radius) continue;
+    required.add(x);
+    const message=d<=radius?"first":"second";
+    const free=assignment.freeByMessage.find(row=>row.message===message).free;
+    assert.equal(free.length,width);
+    assert.equal(assignment.later,"USE_NOMINATED_LANE_OR_RELIEF");
+    uses.push(distance(x,free));
+  }
+  assert.equal(source.length,required.size);
+  assert.deepEqual(new Set(source),required);
+  return uses;
+}
+for (const [width,radius,centre,count] of [[7,1,"ABBABBA",16],[7,2,"ABBABBA",58],[11,2,"ABBABBABBAB",134]]) {
+  const current=book(programme(width,"pattern",0,radius));
+  const rows=current.programmes[0].nominations;
+  const proposed=proposeReliefPolicy(current), assignment=proposed.assignments[0];
+  const uses=readOriginals(width,radius,centre,rows,assignment);
+  assert.equal(uses.length,count);
+  assert.equal(Math.max(...uses),radius);
+  assert.throws(()=>readOriginals(width,radius,centre,rows.slice(1),assignment));
+  assert.equal(check(current,cut(radius)).status,"COVERED");
+  const breach=check(current,cut(radius-1));
+  assert.equal(breach.status,"INFEASIBLE");
+  assert.equal(breach.failure.margin,"-1");
+  assert.equal(breach.failure.period,1);
+}
+
+// Every pair fits two units. Rebuild the joint rows independently before
+// comparing the three-way breach and the feasible continuation.
+const centres=["ABBABBA","BBABBAB","BABBABB"];
+const triple=book(...centres.map((_,i)=>programme(7,"pattern",i)));
+const plan=proposeReliefPolicy(triple);
+const [left,middle,right]=centres.map((centre,i)=>{
+  assert.equal(check({...triple,programmes:triple.programmes.filter((_,j)=>i!==j)},cut(2)).status,"COVERED");
+  return readOriginals(7,1,centre,triple.programmes[i].nominations,plan.assignments[i]);
+});
+const joint=left.flatMap(a=>middle.flatMap(b=>right.map(c=>a+b+c)));
+assert.equal(joint.length,4096);
+assert.equal(joint.filter(use=>use>2).length,2744);
+const short=check(triple,cut(2),plan);
+assert.equal(short.status,"INFEASIBLE");
+assert.equal(short.failure.margin,"-1");
+const sufficient=check(triple,cut(3),plan);
+assert.equal(sufficient.status,"COVERED");
+assert.equal(sufficient.proof.worst.units,Math.max(...joint));
+assert.equal(sufficient.proof.best.units,Math.min(...joint));
+assert.equal(sufficient.witness.flatMap(row=>row.assignments).filter(a=>a.late==="RELIEF").length,3);
+
+// Check the coupled source against the fixture's original equality relation.
+const expected=new Set(["AAA","AAB","ABA","ABB","BAA","BAB","BBA","BBB"]);
+function checkLinked(source) {
+  const seen=new Set();
+  for(const [i,j] of source.joint.tuples){
+    const x=source.programmes[0].nominations[i], y=source.programmes[1].nominations[j];
+    assert.equal(x,y);
+    assert(!seen.has(x)); seen.add(x);
+    const uses=solved.policy.assignments.map(a=>distance(x,a.freeByMessage.find(m=>m.message==="silent").free));
+    assert.equal(uses[0]+uses[1],3);
+  }
+  assert.deepEqual(seen,expected);
+}
+checkLinked(linked);
+const omitted=structuredClone(linked);
+omitted.joint.tuples.pop();
+assert.throws(()=>checkLinked(omitted));
+
+const alternatives=book(programme(7,"pattern",0,2),programme(7,"pattern",1),programme(7,"pattern",2));
+const offers=claims(alternatives);
+[offers[0].value,offers[1].value,offers[2].value]=["100","1","1"];
+const backing=cut(3,1), pool=backing.resources[0].resourceId;
+const compare=(mandate,pin,b=alternatives,c=offers,r=backing)=>
+  compareReliefObjectives(b,c,r,pool,1,mandate,pin);
+const pin=(mandate,c=offers)=>epistemicHash({book:alternatives,claims:c,cut:backing,resourceId:pool,period:1,mandate});
+const countFirst={fund:"fund-A",revision:"r1",objective:"COUNT_FIRST",expiresAt:deliverAt};
+const valueFirst={...countFirst,revision:"r2",objective:"VALUE_FIRST"};
+const byCount=compare(countFirst,pin(countFirst)), byValue=compare(valueFirst,pin(valueFirst));
+assert.equal(byCount.status,"COMPARED");
+assert.equal(byValue.status,"COMPARED");
+assert.deepEqual(byValue.selected,byCount.alternative);
+assert.deepEqual(byCount.selected,byValue.alternative);
+assert.equal(byCount.selected.planningValue,"2");
+assert.equal(byValue.selected.planningValue,"100");
+assert.deepEqual(byCount.selected.accepted.map(c=>c.programme),["p1","p2"]);
+assert.deepEqual(byValue.selected.accepted.map(c=>c.programme),["p0"]);
+for(const result of [byCount,byValue]){
+  assert.equal(result.executionAuthorityGranted,false);
+  assert.equal(result.selected.coverage.proof.worst.units,2);
+  assert.equal(result.selected.binding.period,1);
+  for(const row of result.selected.displaced) {
+    assert.equal(row.shortfall,row.relief);
+    assert.equal(row.date,deliverAt);
+  }
+}
+const required=structuredClone(offers);
+required[1].required=true;
+assert.equal(compare(valueFirst,pin(valueFirst,required),alternatives,required).selected.planningValue,"2");
+const expiredMandate={...valueFirst,expiresAt:start};
+for(const result of [compare(null,null),compare(valueFirst,pin(countFirst)),
+  compare({...valueFirst,fund:"fund-B"},pin(valueFirst)),compare(expiredMandate,pin(expiredMandate)),
+  compare(valueFirst,pin(valueFirst),alternatives,required),compare(valueFirst,pin(valueFirst),alternatives,offers,cut(3)),
+  compare(valueFirst,pin(valueFirst),{...alternatives,revision:"amended"})])
+  assert.equal(result.status,"UNRESOLVED");
+console.log("16/58/134 originals replayed; 2 net units: count 2 for 2 vs value 100 for 1; stale pins refused");
