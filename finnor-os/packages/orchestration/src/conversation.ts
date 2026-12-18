@@ -1,3 +1,4 @@
+import { actionConfigured } from "./configured-tools";
 import { workspaceHelp } from "../../shared-types/src/workspace-questions";
 import { FinancialDocumentReviewRootSchema, type EmployeeConversationContext, type MemorySnapshot, type PeWorldRootRef, type TenantContext } from "@finnor/shared-types";
 import { PeDomainError } from "../../private-equity/src/types";
@@ -125,7 +126,9 @@ async function answerDocumentFinancialReview(request: NonNullable<ReturnType<typ
 function capabilityAnswer(manifest: readonly PlanningCapabilityManifestEntry[], asOf: string, detailed: boolean): AnswerEnvelope {
   const facts = manifest.map(entry => ({
     label: entry.capability,
-    value: `${entry.kind}; ${entry.modelProposable ? "agent-proposable" : "human-only"}; ${entry.available ? "registered" : "not registered for agent execution"}; authority=${entry.authorityRequirement}; references=${entry.requiredReferences.join(", ") || "none"}; ${entry.externalSideEffect ? "external side effect" : entry.reversibility}`,
+    value: !actionConfigured(entry.capability)
+      ? "Unavailable in this deployment. The provider is not connected."
+      : `${entry.kind}; ${entry.modelProposable ? "agent-proposable" : "human-only"}; ${entry.available ? "registered" : "not registered for agent execution"}; authority=${entry.authorityRequirement}; references=${entry.requiredReferences.join(", ") || "none"}; ${entry.externalSideEffect ? "external side effect" : entry.reversibility}`,
   }));
   const examples = [
     ["query:open_requests", "Show which diligence requests still need evidence."],

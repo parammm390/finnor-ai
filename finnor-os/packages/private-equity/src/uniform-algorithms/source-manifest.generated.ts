@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "dc1a91e6c497c9a6963da515767ea1133e1b271e31879cdf8b4493f03be53afa"
+      "sha256": "40a56f254dfaa223488ab737fb253ed0230e54f4092644761e534f3c7be4ae45"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -916,7 +916,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/domain-plugins/web-research/index.ts",
-      "sha256": "d384f9846e5c663f3c4e474c1620547e7452826d085b3c49e7bbe0c6eab733cb"
+      "sha256": "f423170d7a15619f416a4edc2b7edf2db46dcdbaa3701962e1679f8e592937e2"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/allocation-verifier.ts",
@@ -1384,7 +1384,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/conversation.ts",
-      "sha256": "6101c994ec635fb98072d2fd19dfb33d8f2d39b77ee23705692eb056ece301aa"
+      "sha256": "55a34a8be07525a68bf81ab05bd273d02b6f036085fc5bae4030f0a2c6f968d7"
     },
     {
       "path": "finnor-os/packages/orchestration/src/critic.ts",
@@ -3536,7 +3536,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/tools/src/builtin-tools.ts",
-      "sha256": "855db27961a9f620be3f90026149975d48f041f3656d1c6c39dd073b913a3004"
+      "sha256": "ab936a362fb027c8b62e68a3c90127ab779adf3d027105cc1c51f415b648d7e5"
     },
     {
       "path": "finnor-os/packages/tools/src/capabilities/provider-json.ts",
@@ -3644,7 +3644,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/tools/src/registry.ts",
-      "sha256": "254e5ad7fbc32e87b2caa48e4fce5c19cab0c0f4e4ef7339cc48652e99c75ade"
+      "sha256": "9ac70b1ea3ecdb8f5cb06835b366d71ff94609310be9659de21202cc35d9c9d5"
     },
     {
       "path": "finnor-os/packages/tools/src/release.ts",
@@ -6696,8 +6696,12 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/configured-tools.ts",
+      "sha256": "41f3962665c257ccd8dd73c135966da19f8c3ee78632dc8328abf537f772f9af"
+    },
+    {
+      "path": "finnor-os/packages/tools/src/tool-configuration.ts",
       "sha256": "c544b93cc7008dc26857865ff8602135fb9969fe569ebce362528f7a95b8d451"
     }
   ],
-  "sourceDigest": "e5efc076436a43b579818b48dda28567286fb63661db8356fb1af4bb5022e2c2"
+  "sourceDigest": "2098fc5dc5fc11a9c259bc6462895a24d7fbcc460ab28b3527d480763b1036b5"
 } as const;

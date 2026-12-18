@@ -143,6 +143,18 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     console.log(`CAPABILITY_DISCOVERY_EVIDENCE ${join(directory, `capability-${runId}.json`)}`);
   });
 
+  it("shows an employee which external tools are disconnected and which internal reads remain", async () => {
+    vi.stubEnv("FINNOR_CONFIGURED_TOOLS", "[]");
+    try {
+      const result = await submit("Show me the full capability list");
+      expectDiscovery(result);
+      const answer = result.body.answer.spokenSummary;
+      expect(answer).toContain("search_web: Unavailable in this deployment");
+      expect(answer).toContain("computer_task: Unavailable in this deployment");
+      expect(answer).toContain("query:closing_readiness");
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it("answers a writing request after deal discovery without starting a business operation", async () => {
     const deals = await submit("What deals do you have?");
     expectDiscovery(deals);

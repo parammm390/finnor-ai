@@ -73,6 +73,7 @@ export function registerBuiltinTools(registry: ToolRegistry): void {
     name: "web_search",
     description: "Real-time, read-only web search with citation metadata",
     integration: "exa",
+    runtimeOnlyTenant: true,
     execution: { effect: "read_only", retrySafety: "repeatable", idempotency: { mode: "inherently_idempotent" }, verification: "none" },
     inputSchema: z.object({
       query: z.string().min(2).max(2_000),
@@ -93,6 +94,7 @@ export function registerBuiltinTools(registry: ToolRegistry): void {
     name: "firecrawl_scrape",
     description: "Read-only source retrieval with URL and terms controls",
     integration: "firecrawl",
+    runtimeOnlyTenant: true,
     execution: { effect: "read_only", retrySafety: "repeatable", idempotency: { mode: "inherently_idempotent" }, verification: "none" },
     inputSchema: z.object({
       url: z.string().url().max(2_048),

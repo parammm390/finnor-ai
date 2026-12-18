@@ -4,7 +4,7 @@
 import type { DomainEnginePlugin } from "../shared/plugin-interface";
 import type { DraftAction, ExecutionResult, ValidationResult, DomainPolicy } from "@finnor/shared-types";
 import { resolveProviderForPurpose, type LLMChannel } from "@finnor/tools/llm";
-import type { ToolRegistry } from "@finnor/tools/registry";
+import { toolConfigured, type ToolRegistry } from "@finnor/tools/registry";
 import type { FirecrawlScrapeResult, WebCitation } from "@finnor/tools/firecrawl";
 import { z } from "zod";
 import { createHash } from "node:crypto";
@@ -91,7 +91,7 @@ function typedFirecrawlResult(output: Record<string, unknown>): FirecrawlScrapeR
 async function verifyDiscoveredResults(results: DiscoveryResult[], tools: ToolRegistry) {
   const candidateUrls: string[] = [];
   const seenUrls = new Set<string>();
-  for (const result of results) {
+  for (const result of toolConfigured("firecrawl") ? results : []) {
     if (!result.url || seenUrls.has(result.url) || candidateUrls.length >= MAX_DISCOVERY_VERIFICATIONS) continue;
     seenUrls.add(result.url);
     candidateUrls.push(result.url);
@@ -268,7 +268,7 @@ export const webResearchPlugin: DomainEnginePlugin = {
 
   async execute(draft: DraftAction, tools: ToolRegistry): Promise<ExecutionResult> {
     const p = draft.payload;
-    const tenantId = String(p.tenantId ?? "");
+    const tenantId = tools.runtimeContext?.()?.tenantId ?? String(p.tenantId ?? "");
     const responseChannel = (p.responseChannel ?? "text") as LLMChannel;
     const query = String(p.query);
 

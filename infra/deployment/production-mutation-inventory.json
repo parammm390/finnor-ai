@@ -445,6 +445,13 @@
       "reason": "Repository code does not provide an independent apply path; active release mutations consume the contract and separately authorize each write."
     },
     {
+      "id": "virginia-tool-inventory",
+      "path": "infra/aws/finnor-virginia-origin/check-tools.py",
+      "classification": "READ_ONLY",
+      "state": "ACTIVE",
+      "reason": "Compares the pinned account and current secret version metadata with tool bindings without retrieving values or changing resources."
+    },
+    {
       "id": "virginia-origin-host-preparation",
       "paths": [
         "infra/aws/finnor-virginia-origin/bootstrap.sh",

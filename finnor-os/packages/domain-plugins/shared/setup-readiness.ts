@@ -1,3 +1,4 @@
+import { actionConfigured } from "@finnor/tools/registry";
 // Dealer Setup Readiness: scans a tenant's domain_policies rows and reports which
 // action types are unconfigured, fully configured, or configured-but-gated-by-choice.
 // This is the "what's left to tune for this dealer" answer — one query, not N+1.
@@ -36,7 +37,7 @@ export async function scanActionTypeReadiness(
     const row = byActionType.get(actionType);
     const placeholderFields = row ? findPlaceholderPaths(row.policy) : [];
     const status: ActionReadinessStatus =
-      !row || placeholderFields.length > 0 ? "unconfigured" : row.requiresConfirmation ? "gated_by_choice" : "configured";
+      !actionConfigured(actionType) || !row || placeholderFields.length > 0 ? "unconfigured" : row.requiresConfirmation ? "gated_by_choice" : "configured";
     return {
       actionType,
       pluginName,

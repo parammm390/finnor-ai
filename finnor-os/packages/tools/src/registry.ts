@@ -1,3 +1,4 @@
+export { actionConfigured, toolConfigured } from "./tool-configuration";
 // Tool registry (§11–12): a map of action-capable tools, each MCP-backed or stubbed.
 // New integrations register new tools — orchestrator code never changes.
 
@@ -79,6 +80,9 @@ export interface Tool {
   integration: string;
   retryPolicy?: RetryPolicy;
   execution: ToolExecutionContract;
+  /** Public reads retain the trusted tenant in runtime only. Their strict
+   * provider input must not accept an identity from the caller. */
+  runtimeOnlyTenant?: true;
   /** Fields actually forwarded to this external provider. Omitted = today's
    *  pass-through behavior (opt-in per tool). Every builtin tool schema uses
    *  .passthrough(), so without this a stray field (deal notes, an SSN some
@@ -168,7 +172,8 @@ export class ToolRegistry {
         errorKind: "conflict",
       };
     }
-    const effectiveInput = runtime.tenantId ? { ...input, tenantId: runtime.tenantId } : input;
+    const effectiveInput = runtime.tenantId && !tool.runtimeOnlyTenant
+      ? { ...input, tenantId: runtime.tenantId } : input;
     const parsed = tool.inputSchema.safeParse(effectiveInput);
     if (!parsed.success) {
       return {
