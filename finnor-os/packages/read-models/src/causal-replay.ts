@@ -1248,10 +1248,12 @@ export async function causalReplayProjection(
   const validEdges = edges.filter((edge) => retainedNodeIds.has(edge.from) && retainedNodeIds.has(edge.to));
   const edgesTruncated = validEdges.length > EDGE_LIMIT;
   const finalEdges = validEdges.slice(0, EDGE_LIMIT);
-  const moments = [...new Map(finalNodes.map((node) => [node.occurredAt, node.occurredAt])).values()].map((at) => {
-    const atNodes = finalNodes.filter((node) => node.occurredAt === at);
-    return { at, nodeIds: atNodes.map((node) => node.id), headline: atNodes[0]?.title ?? "Recorded causal moment", stage: atNodes[0]?.stage ?? "evidence" };
-  });
+  const moments: CausalReplayProjection["moments"] = [];
+  for (const node of finalNodes) {
+    const previous = moments.at(-1);
+    if (previous?.at === node.occurredAt) previous.nodeIds.push(node.id);
+    else moments.push({ at: node.occurredAt, nodeIds: [node.id], headline: node.title, stage: node.stage });
+  }
   const provenEdges = finalEdges.filter((edge) => edge.certainty === "proven").length;
   const missingEdges = finalEdges.filter((edge) => edge.certainty === "missing").length;
   if (!aggregate.read.complete) {

@@ -1,4 +1,5 @@
-import { artifactContext, getArtifact, semanticHash } from "@finnor/artifacts";
+import { getArtifactWithContext, getArtifact, semanticHash } from "@finnor/artifacts";
+import { openArtifactInspection } from "../../../../../lib/artifact-inspection";
 import { requireContext } from "../../../../../lib/auth";
 import { artifactActor, artifactErrorResponse, canDeliverArtifact, requireReadableArtifact, UUID } from "../../../../../lib/artifacts";
 
@@ -20,8 +21,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     }
     if (requestedVersion && !UUID.test(requestedVersion)) return Response.json({ error: "Invalid DocumentVersion ID", code: "invalid_id" }, { status: 400 });
     const restricted = await requireReadableArtifact(ctx, id);
-    const artifact = await getArtifact(actor, id, requestedVersion);
     if (citation) {
+      const artifact = await getArtifact(actor, id, requestedVersion);
       // One immutable read supplies the title, byte digest and exact semantic node.
       // Do not fetch collaboration history or resolve a missing pin to the head.
       const headers = { "cache-control": "private, no-store" };
@@ -38,8 +39,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         kind: artifact.ir.kind, semanticHash: artifact.ir.semanticHash, node,
       }, { headers });
     }
-    const context = await artifactContext(actor, id, artifact.version.id);
-    if (restricted) await requireReadableArtifact(ctx, id);
+    const { artifact, context } = await getArtifactWithContext(actor, id, requestedVersion);
+    if (query.get("view") === "inspection") {
+      if (req.signal.aborted || !await canDeliverArtifact(ctx, id)) {
+        return Response.json({ error: "Document unavailable" }, { status: 404, headers: { "cache-control": "private, no-store" } });
+      }
+    } else if (restricted) await requireReadableArtifact(ctx, id);
     return Response.json({
       documentId: id,
       document: artifact.document,
@@ -54,6 +59,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         warnings: artifact.ir.warnings,
         calculationStatus: artifact.calculationStatus,
       },
+      ...(query.get("view") === "inspection" ? { inspection: openArtifactInspection(ctx.tenantId, id, artifact, query) } : {}),
       comments: context.comments,
       reviews: context.reviews,
       bindings: context.bindings,

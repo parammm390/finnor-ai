@@ -30,11 +30,11 @@ const inbox = z.object({ employeeId: z.uuid(), tasks: z.array(task).max(100) }).
 const packetEvidence = z.object({
   employeeId:z.uuid(), caseId:z.uuid(), revision:z.string().regex(/^sha256:[a-f0-9]{64}$/),
   documents:z.array(z.object({
-    kind:z.enum(["MEMO","DECK","ARTIFACT_ANCHOR","UNDERWRITING_RUN"]), versionId:z.uuid(),
+    kind:z.enum(["MEMO","DECK","WORKBOOK_CHANGES","ARTIFACT_ANCHOR","UNDERWRITING_RUN"]), versionId:z.uuid(),
     sha256:z.string().regex(/^[a-f0-9]{64}$/), lines:z.array(z.string().min(1)).min(1),
   }).strict()).min(2).max(65),
 }).strict()
-const evidenceTitle = { MEMO:"Investment memo", DECK:"Committee presentation", ARTIFACT_ANCHOR:"Cited evidence", UNDERWRITING_RUN:"Underwriting outputs" }
+const evidenceTitle = { MEMO:"Investment memo", DECK:"Committee presentation", WORKBOOK_CHANGES:"Changes in the reviewed workbook", ARTIFACT_ANCHOR:"Cited evidence", UNDERWRITING_RUN:"Underwriting outputs" }
 
 export function IcParticipantWorkspace() {
   const auth = useCentropyAuth()

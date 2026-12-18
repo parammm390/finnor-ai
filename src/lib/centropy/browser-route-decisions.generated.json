@@ -157,6 +157,7 @@
       ["documents/:id/artifact/provider-creations/:creationId",4],
       ["documents/:id/artifact/publications/:publicationId",4],
       ["documents/:id/artifact/versions/:versionId",4],
+      ["private-equity/ic/cases/:id/artifact-packet",4],
       ["private-equity/ic/cases/:id/decision-proof",4]
     ],
     "POST 1": [
@@ -689,6 +690,7 @@
       ["workforce/execution-programs/:id/reconcile",45]
     ],
     "POST 5": [
+      ["private-equity/ic/cases/:id/artifact-packet",39],
       ["private-equity/ic/cases/:id/begin-preparation",39],
       ["private-equity/ic/cases/:id/conditions",39],
       ["private-equity/ic/cases/:id/decision-proposals",39],

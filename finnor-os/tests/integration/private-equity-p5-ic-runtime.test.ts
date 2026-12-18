@@ -1,3 +1,4 @@
+import { prepareIcArtifactPacket, readIcArtifactPacketQueue } from "../../packages/private-equity/src/ic-artifact-packet";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
@@ -277,6 +278,7 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     stage: "READY_FOR_VOTE" | "VOTING" | "CONDITIONS_PENDING";
     outcome?: "INVEST" | "DECLINE";
     answeredOptionalQuestion?: boolean;
+    memoDocument?: string;
     memoVersion?: string;
     committeeConfigVersionId?: string;
     existingRoot?: { dealId: string; investmentCaseId: string; runId: string; reconsidersDecisionId?: string };
@@ -300,7 +302,7 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
       await attachCanonicalDocument(ctxA, {
         dealId: fixtureDealId,
         entity: { entityType: "pe_investment_case", entityId: fixtureInvestmentCaseId },
-        documentId: memoDocumentId,
+        documentId: input.memoDocument ?? memoDocumentId,
         linkRole: "governing",
       });
       fixtureRunId = await seedRun(tenantA, fixtureInvestmentCaseId, "e");
@@ -316,7 +318,7 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     const preparing = await beginIcPreparation(ctxA, { icCaseId: fixtureCaseId, expectedVersion: 1 });
     const selected = await selectIcMemoVersion(ctxA, {
       id: randomUUID(), icCaseId: fixtureCaseId, expectedCaseVersion: Number(preparing.row.version),
-      artifactRole: "MEMO", documentId: memoDocumentId, documentVersionId: input.memoVersion ?? memoVersionId,
+      artifactRole: "MEMO", documentId: input.memoDocument ?? memoDocumentId, documentVersionId: input.memoVersion ?? memoVersionId,
       underwritingRunId: fixtureRunId, evidenceCutoffAt: new Date(Date.now() - 1_000).toISOString(),
       sourceCompleteness: "COMPLETE", idempotencyKey: `p5-race-memo-${randomUUID()}`,
     });
@@ -727,6 +729,91 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
       await issuer.close();
     }
   }, 60_000);
+
+  it("binds a composed deck to its approved workbook edits and blocks a later change of source", async () => {
+    const { createBlankArtifactBytes, ingestArtifact, patchWorkbook } = await import("@finnor/artifacts");
+    const { OfficePackage, sha256 } = await import("@finnor/ooxml");
+    const { readBallotDocuments } = await import("../../packages/private-equity/src/ic-ballot-documents");
+    const actor = { tenantId: tenantA, userId: ownerA, role: "owner" as const };
+    const doc = new OfficePackage(createBlankArtifactBytes("docx"));
+    const memo = await ingestArtifact(actor, { title: "Committee.docx", origin: "finnor_generated",
+      bytes: doc.patch(new Map([[doc.mainPart, Buffer.from(doc.text(doc.mainPart).replace("<w:t></w:t>", "<w:t>Terms for review</w:t>"))]]), [doc.mainPart]) });
+    const fixture = await buildRaceFixture({ stage: "READY_FOR_VOTE", memoDocument: memo.documentId, memoVersion: memo.version.id });
+    const { dealId, icCaseId, runId, memoId, recommendationId } = fixture;
+    const { caseVersion } = await votingBasis(fixture);
+    const presentation = new OfficePackage(createBlankArtifactBytes("pptx"));
+    const slide = "ppt/slides/slide1.xml";
+    const shape = '<p:sp><p:nvSpPr><p:cNvPr id="5" name="Terms"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/>' +
+      '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Draft terms</a:t></a:r></a:p></p:txBody></p:sp>';
+    const bytes = presentation.patch(new Map([[slide, Buffer.from(presentation.text(slide).replace("</p:spTree>", shape + "</p:spTree>"))]]), [slide]);
+    const deck = await ingestArtifact(actor, { title: "Committee.pptx", bytes, origin: "finnor_generated" });
+    const workbook = await ingestArtifact(actor, { title: "Terms.xlsx", bytes: createBlankArtifactBytes("xlsx"), origin: "manual_upload" });
+    const entity = { entityType: "pe_ic_case" as const, entityId: icCaseId };
+    const linked = await attachCanonicalDocument(ctxA, { dealId, entity, documentId: deck.documentId, linkRole: "governing" });
+    await attachCanonicalDocument(ctxA, { dealId, entity, documentId: workbook.documentId, linkRole: "source" });
+    // Supply the completed Work receipt. Composition, selection and packet checks use their actual owners.
+    const action = randomUUID();
+    await admin.query("INSERT INTO finnor_os.domain_actions(id,tenant_id,work_id,action_type,status) VALUES($1,$2,$3,'create_ic_deck_draft','completed')",
+      [action, tenantA, workId]);
+    await admin.query(`INSERT INTO finnor_os.business_effects(tenant_id,domain_action_id,semantic_hash,scope_hash,operation_class,effect,
+        status,observed_result,verification,observed_at) VALUES($1,$2,$3,$3,'internal_write',$5,'verified',$4,'{"state":"verified"}',now())`,
+      [tenantA, action, sha256(Buffer.from(action)), { canonicalState: { id: idOf(linked.row as Record<string, unknown>),
+        documentVersionId: deck.version.id, sourceUnderwritingRunId: runId, sourceMemoId: memoId, sourceRecommendationId: recommendationId } },
+        { schemaVersion: 1, source: { domainActionId: action, actionType: "create_ic_deck_draft", workId }, targets: [], bindings: [] }]);
+    await admin.query("INSERT INTO finnor_os.decision_receipts(tenant_id,domain_action_id,objective,finalized_at) VALUES($1,$2,'Prepare committee documents',now())",
+      [tenantA, action]);
+    const basis = { caseVersion, workId, workbook: { documentId: workbook.documentId, versionId: workbook.version.id },
+      deck: { documentId: deck.documentId, versionId: deck.version.id } };
+    const id = randomUUID(), section = deck.ir.nodes.find(n => n.kind === "shape")!, cell = workbook.ir.nodes.find(n => n.kind === "cell")!;
+    await prepareIcArtifactPacket(ctxA, icCaseId, { action: "stage", basis, edits: [{ id,
+      cells: [{ sheetId: "1", address: "A1", expectedHash: cell.hash, value: 243 }],
+      sections: [{ anchor: section.id, expectedHash: section.hash, text: "Reviewed terms 243" }],
+    }] });
+    const request = { action: "compose" as const, basis, editIds: [id] };
+    const result = await prepareIcArtifactPacket(ctxA, icCaseId, request);
+    if (!("deck" in result)) throw Error("The two edits did not compose");
+    expect(result.workbookChanges).toEqual(["cell:1!A1"]);
+    expect(await prepareIcArtifactPacket(ctxA, icCaseId, request)).toMatchObject({ deck: result.deck, workbook: result.workbook, replayed: true });
+    const selection = { icCaseId, expectedCaseVersion: caseVersion, documentId: deck.documentId, documentVersionId: result.deck.versionId,
+      artifactRole: "DECK" as const, underwritingRunId: runId, evidenceCutoffAt: new Date().toISOString(),
+      sourceCompleteness: "COMPLETE" as const, idempotencyKey: randomUUID() };
+    await expect(selectIcMemoVersion(ctxA, selection)).rejects.toMatchObject({ code: "IC_PACKET_REVIEW_AUTHORITY_REQUIRED" });
+    const review = await admin.query("INSERT INTO finnor_os.artifact_reviews(tenant_id,version_id,actor_id,state) VALUES($1,$2,$3,'approved') RETURNING id",
+      [tenantA, result.deck.versionId, ownerA]);
+    const selected = await selectIcMemoVersion(ctxA, { ...selection, artifactReviewId: review.rows[0].id });
+    const deckId = idOf(selected.memo);
+    const ready = (await votingBasis(fixture)).workspace;
+    expect(ready.packetRevision!.blockedReasons).not.toContain("ARTIFACT_VERSION_CHANGED:" + deckId);
+    expect(ready.packetRevision!.blockedReasons).not.toContain("ARTIFACT_UNAVAILABLE:" + deckId);
+    expect(ready.artifacts.workbook).toMatchObject({ documentId: workbook.documentId, documentVersionId: result.workbook.versionId });
+    const evidence = await peTransaction(ctxA, (db, client) => readBallotDocuments(db, client, {
+      tenant: tenantA, caseId: icCaseId, memo: memoId, deck: deckId, recommendation: recommendationId, run: runId,
+    }, async ids => { expect(ids).toContain(workbook.documentId); }));
+    expect(evidence).toContainEqual(expect.objectContaining({ kind: "WORKBOOK_CHANGES",
+      versionId: result.workbook.versionId, lines: [expect.stringMatching(/!A1 · 243$/)] }));
+    await ingestArtifact(actor, { title: "Terms.xlsx", documentId: workbook.documentId, origin: "manual_upload",
+      parentVersionId: workbook.version.id, expectedHead: workbook.version.id, bytes: patchWorkbook(
+        new OfficePackage(createBlankArtifactBytes("xlsx")), [{ type: "set_value", sheetId: "1", address: "A1", expectedHash: cell.hash, value: 444 }]) });
+    expect((await votingBasis(fixture)).workspace.packetRevision!.blockedReasons).toContain("ARTIFACT_VERSION_CHANGED:" + deckId);
+  }, 60000);
+
+  it("withdraws packet editing from a recused reviewer only on the affected case", async () => {
+    const affected = await buildRaceFixture({ stage: "READY_FOR_VOTE" });
+    const separate = await buildRaceFixture({ stage: "READY_FOR_VOTE" });
+    const employeeId = members[1]!;
+    const reviewer = context(tenantA, employeeId);
+    const queue = async (icCaseId: string) => {
+      const version = Number((await getIcWorkspace(ctxA, { icCaseId })).case.version);
+      return readIcArtifactPacketQueue(reviewer, icCaseId, version, { documentId: randomUUID(), versionId: randomUUID() });
+    };
+    await expect(queue(affected.icCaseId)).resolves.toEqual([]);
+    const change = { icCaseId: affected.icCaseId, employeeId };
+    await recordIcCaseRecusal(ctxA, { ...change, recused: true });
+    await expect(queue(affected.icCaseId)).rejects.toMatchObject({ code: "IC_PACKET_REVIEW_AUTHORITY_REQUIRED" });
+    await expect(queue(separate.icCaseId)).resolves.toEqual([]);
+    await recordIcCaseRecusal(ctxA, { ...change, recused: false });
+    await expect(queue(affected.icCaseId)).resolves.toEqual([]);
+  });
 
   it("blocks a rendered vote after case recusal and does not revive it after lifting recusal", async () => {
     const fixture = await buildRaceFixture({ stage: "VOTING" });

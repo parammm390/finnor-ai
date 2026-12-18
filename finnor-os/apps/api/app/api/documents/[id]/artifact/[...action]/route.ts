@@ -3,6 +3,8 @@ import {
   addArtifactLineage,
   applyArtifactPatch,
   artifactContext,
+  artifactInspectionWindow,
+  locateArtifactAnchor,
   bindArtifact,
   compareArtifacts,
   createDraft,
@@ -20,9 +22,10 @@ import {
   type ArtifactWriteMode,
 } from "@finnor/artifacts";
 import { uploadWorkDocument } from "@finnor/artifacts/src/source-upload";
+import { readArtifactInspection } from "../../../../../../lib/artifact-inspection";
 import { requireContext } from "../../../../../../lib/auth";
 import { retentionDraftFence } from "@finnor/private-equity/src/document-financial-review";
-import { artifactActor, artifactErrorResponse, boundedJson, requireReadableArtifact, requiredString, requiredUuid, UUID } from "../../../../../../lib/artifacts";
+import { artifactActor, artifactErrorResponse, boundedJson, canDeliverArtifact, requireReadableArtifact, requiredString, requiredUuid, UUID } from "../../../../../../lib/artifacts";
 
 export const runtime = "nodejs";
 
@@ -54,20 +57,37 @@ export async function GET(req: Request, { params }: RouteParams): Promise<Respon
       result = { version: artifact.version, heads: artifact.heads, semanticHash: artifact.ir.semanticHash, calculationStatus: artifact.calculationStatus, warnings: artifact.ir.warnings };
     } else if (segment(action, 0) === "ir" && action.length === 2) {
       const versionId = requiredUuid(segment(action, 1), "INVALID_VERSION_ID");
-      const ids = url.searchParams.getAll("id").slice(0, 200);
-      const kinds = url.searchParams.getAll("kind").slice(0, 20);
-      result = await queryArtifactIR(actor, id, versionId, {
-        ...(ids.length ? { ids } : {}),
-        ...(kinds.length ? { kinds } : {}),
-        ...(url.searchParams.get("search") ? { search: url.searchParams.get("search")! } : {}),
-        ...(url.searchParams.get("sheetId") ? { sheetId: url.searchParams.get("sheetId")!.slice(0, 512) } : {}),
-        ...(url.searchParams.get("address") ? { address: url.searchParams.get("address")!.slice(0, 128) } : {}),
-        ...(url.searchParams.get("range") ? { range: url.searchParams.get("range")!.slice(0, 256) } : {}),
-        ...(url.searchParams.get("dependencyOf") ? { dependencyOf: url.searchParams.get("dependencyOf")!.slice(0, 2_048) } : {}),
-        ...(url.searchParams.get("dependentOf") ? { dependentOf: url.searchParams.get("dependentOf")!.slice(0, 2_048) } : {}),
-        offset: boundedInteger(url.searchParams.get("offset"), 0),
-        limit: boundedInteger(url.searchParams.get("limit"), 100),
-      });
+      const view = url.searchParams.get("view");
+      if (view === "window" || view === "locate") {
+        const index = await readArtifactInspection(actor, id, versionId, url.searchParams.get("semanticHash") ?? "");
+        if (view === "locate") {
+          const anchorId = requiredString(url.searchParams.get("anchorId"), "INVALID_ANCHOR", 2_048);
+          const anchorHash = requiredString(url.searchParams.get("anchorHash"), "INVALID_ANCHOR_HASH", 64);
+          result = locateArtifactAnchor(index, anchorId, anchorHash);
+          if (!result) throw new ArtifactError("ARTIFACT_ANCHOR_NOT_FOUND");
+        } else {
+          const range = url.searchParams.get("range") ?? "";
+          if (range.length > 32) throw new ArtifactError("INVALID_INSPECTION_RANGE");
+          result = artifactInspectionWindow(index,
+            requiredString(url.searchParams.get("section"), "INVALID_INSPECTION_SECTION", 512),
+            range, boundedInteger(url.searchParams.get("offset"), 0));
+        }
+      } else {
+        const ids = url.searchParams.getAll("id").slice(0, 200);
+        const kinds = url.searchParams.getAll("kind").slice(0, 20);
+        result = await queryArtifactIR(actor, id, versionId, {
+          ...(ids.length ? { ids } : {}),
+          ...(kinds.length ? { kinds } : {}),
+          ...(url.searchParams.get("search") ? { search: url.searchParams.get("search")! } : {}),
+          ...(url.searchParams.get("sheetId") ? { sheetId: url.searchParams.get("sheetId")!.slice(0, 512) } : {}),
+          ...(url.searchParams.get("address") ? { address: url.searchParams.get("address")!.slice(0, 128) } : {}),
+          ...(url.searchParams.get("range") ? { range: url.searchParams.get("range")!.slice(0, 256) } : {}),
+          ...(url.searchParams.get("dependencyOf") ? { dependencyOf: url.searchParams.get("dependencyOf")!.slice(0, 2_048) } : {}),
+          ...(url.searchParams.get("dependentOf") ? { dependentOf: url.searchParams.get("dependentOf")!.slice(0, 2_048) } : {}),
+          offset: boundedInteger(url.searchParams.get("offset"), 0),
+          limit: boundedInteger(url.searchParams.get("limit"), 100),
+        });
+      }
     } else if (segment(action, 0) === "diff") {
       result = await compareArtifacts(actor, id, requiredUuid(url.searchParams.get("left"), "INVALID_LEFT_VERSION"), requiredUuid(url.searchParams.get("right"), "INVALID_RIGHT_VERSION"));
     } else if (["comments", "reviews", "bindings", "lineage"].includes(segment(action, 0))) {
@@ -85,7 +105,9 @@ export async function GET(req: Request, { params }: RouteParams): Promise<Respon
     } else {
       return Response.json({ error: "Unknown artifact operation", code: "not_found" }, { status: 404 });
     }
-    if (restricted) await requireReadableArtifact(ctx, id);
+    if (segment(action, 0) === "ir" && ["window", "locate"].includes(url.searchParams.get("view") ?? "")) {
+      if (req.signal.aborted || !await canDeliverArtifact(ctx, id)) throw new ArtifactError("DOCUMENT_NOT_FOUND");
+    } else if (restricted) await requireReadableArtifact(ctx, id);
     return Response.json(result, { headers: { "cache-control": "private, no-store" } });
   } catch (error) {
     return artifactErrorResponse(error);

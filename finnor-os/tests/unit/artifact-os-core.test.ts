@@ -28,7 +28,10 @@ import {
 } from "@finnor/spreadsheet-ir";
 import { parseDocument, patchDocument } from "@finnor/document-ir";
 import { parsePresentation, patchPresentation } from "@finnor/presentation-ir";
-import { ARTIFACT_METRICS, classifyReadback, createBlankArtifactBytes, interpret, remapArtifactAnchor, threeWayArtifactDiff } from "@finnor/artifacts";
+import {
+  ARTIFACT_METRICS, artifactInspectionWindow, classifyReadback, createBlankArtifactBytes, interpret,
+  locateArtifactAnchor, prepareArtifactInspection, remapArtifactAnchor, threeWayArtifactDiff,
+} from "@finnor/artifacts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CORPUS = resolve(HERE, "../artifact-corpus");
@@ -89,6 +92,36 @@ describe("P3 golden Office/PDF corpus", () => {
     expect(first.semanticHash).toMatch(/^[0-9a-f]{64}$/);
     expect(first.semanticHash).toBe(second.semanticHash);
     expect(first.nodes).toEqual(second.nodes);
+  });
+});
+
+describe("Pinned artifact inspection", () => {
+  it("reads the far window of an exact sparse range without renumbering its cells", () => {
+    const ir = parseWorkbook(new OfficePackage(createBlankArtifactBytes("xlsx")));
+    const first = ir.nodes.find(node => node.kind === "cell")!;
+    const rows = Array.from({ length: 26 }, (_, index) => index + 1700).filter(row => row !== 1705);
+    const cells = rows.map(row => {
+      const data = { ...first.data, address: `B${row}`, value: row };
+      return { ...first, id: `cell:1!B${row}`, data, hash: semanticHash(data) };
+    });
+    const fixture = { ...ir, nodes: [...ir.nodes, ...cells] };
+    const plan = prepareArtifactInspection("document", "version", fixture);
+    const last = artifactInspectionWindow(plan, "sheet:1", "B1700:B1725", 24);
+    expect(last).toMatchObject({
+      documentId: "document", versionId: "version", semanticHash: ir.semanticHash, total: 25, offset: 24,
+      nodes: [{ id: "cell:1!B1725", hash: cells[24]!.hash, data: { address: "B1725", value: 1725 } }],
+    });
+    expect(artifactInspectionWindow(plan, "sheet:1", "B1705", 0).nodes).toEqual([]);
+  });
+
+  it("locates the original hash when two semantic nodes share an ID", () => {
+    const ir = parseDocument(new OfficePackage(createBlankArtifactBytes("docx")));
+    const paragraph = ir.nodes.find(node => node.kind === "paragraph")!;
+    const run = { ...paragraph, kind: "run", hash: semanticHash("original run") };
+    const plan = prepareArtifactInspection("document", "version", { ...ir, nodes: [run, ...ir.nodes] });
+    expect(locateArtifactAnchor(plan, paragraph.id, run.hash)).toMatchObject({ section: "anchors", ordinal: 0 });
+    expect(locateArtifactAnchor(plan, paragraph.id, paragraph.hash)).toMatchObject({ section: "document", ordinal: 0 });
+    expect(locateArtifactAnchor(plan, paragraph.id, semanticHash("other hash"))).toBeNull();
   });
 });
 

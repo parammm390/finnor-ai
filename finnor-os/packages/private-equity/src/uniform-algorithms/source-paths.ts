@@ -1637,5 +1637,12 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/canvas/participants.css",
   "finnor-os/apps/worker/src/handlers/standing-publication.ts",
   "src/components/centropy/canvas/IcDebtCapacityHandoff.tsx",
-  "finnor-os/packages/private-equity/src/ic-ballot-documents.ts"
+  "finnor-os/packages/private-equity/src/ic-ballot-documents.ts",
+  "finnor-os/packages/epistemic-runtime/src/allocation-evidence-archive.ts",
+  "finnor-os/packages/artifacts/src/inspection.ts",
+  "src/components/centropy/canvas/ArtifactInspection.tsx",
+  "src/components/centropy/canvas/InspectionWindow.tsx",
+  "src/components/centropy/canvas/artifact-inspection-contract.ts",
+  "finnor-os/packages/private-equity/src/ic-artifact-packet.ts",
+  "src/components/centropy/canvas/ArtifactPacketPrep.tsx"
 ] as const;

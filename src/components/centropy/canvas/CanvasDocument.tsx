@@ -71,6 +71,14 @@ function artifactRef(value: unknown): { documentId: string; versionId: string; p
   return typeof record.documentId === "string" && typeof record.documentVersionId === "string" ? { documentId: record.documentId, versionId: record.documentVersionId, projection: record } : null
 }
 
+function PinnedArtifact({ artifact, name, onOpen }: { artifact: NonNullable<ReturnType<typeof artifactRef>>; name: string; onOpen: (documentId: string, versionId: string, projection: Record<string, unknown>) => void }) {
+  return <button type="button" aria-label={`Open ${name}, pinned version ${artifact.versionId}`} onClick={() => onOpen(artifact.documentId, artifact.versionId, artifact.projection)}>
+    <FileText size={17} />
+    <span><strong>Open {name}</strong><small title={artifact.versionId}>Version …{artifact.versionId.slice(-8)}</small></span>
+    <ArrowUpRight size={15} />
+  </button>
+}
+
 function RecordRows({ rows, onInspect }: { rows: Array<{ id: string; label: string; state: string; detail?: string }>; onInspect?: (id: string) => void }) {
   return rows.length ? <div className="ct-canvas-rows">{rows.map((row) => <div className="ct-canvas-row" key={row.id}><span className="ct-canvas-row__status" data-state={row.state.toLowerCase()}>{row.state.replaceAll("_", " ")}</span><div><strong>{row.label}</strong>{row.detail ? <p>{row.detail}</p> : null}</div>{onInspect ? <button type="button" onClick={() => onInspect(row.id)} aria-label={`Inspect ${row.label} in WORLD`}><ArrowUpRight size={16} /></button> : null}</div>)}</div> : <p className="ct-canvas__empty">No records are present in the selected source scope.</p>
 }
@@ -119,6 +127,7 @@ function UnderwritingContent({ payload, workspace, writable, onRefresh, workId }
 function IcContent({ payload, workspace, writable, basisReview, onRefresh, onSelectIcCase, onInspectEntity, onOpenArtifact, onOpenDraft, createdDeck, workDeck, onDeckCreated }: { payload: IcPayload; workspace?: IcWorkspace | null; writable?: boolean; basisReview?: BasisReview; onRefresh?: () => void; onSelectIcCase?: (id: string) => void; onInspectEntity?: (id: string) => void; onOpenArtifact?: (documentId: string, versionId: string, projection: Record<string, unknown>) => void; onOpenDraft?: (documentId: string, versionId: string) => void; createdDeck?: CreatedDeck | null; workDeck?: WorkDeck | null; onDeckCreated?: (deck: CreatedDeck) => void }) {
   const memoArtifact = artifactRef(workspace?.artifacts.memo)
   const deckArtifact = artifactRef(workspace?.artifacts.deck)
+  const workbookArtifact = basisReview?.historical ? null : artifactRef(workspace?.artifacts.workbook)
   const memoUnavailable = Boolean(workspace?.memo && !memoArtifact)
   return <>
     <p className="ct-canvas-block__lede">{payload.caseTitle} · {payload.caseState.replaceAll("_", " ")}</p>
@@ -126,7 +135,16 @@ function IcContent({ payload, workspace, writable, basisReview, onRefresh, onSel
     <div className="ct-canvas-block__metrics"><div><strong>{payload.terminalDecision ? "Complete" : payload.votingEligible ? "Eligible" : "Not eligible"}</strong><span>voting</span></div><div><strong>{payload.terminalDecision ? "Recorded" : payload.decisionEligible ? "Eligible" : "Not eligible"}</strong><span>decision</span></div><div><strong>{payload.quorum ? `${payload.quorum.actual}/${payload.quorum.required}` : "Unknown"}</strong><span>quorum{payload.quorum ? ` · ${payload.quorum.status}` : ""}</span></div></div>
     {workspace?.canvasEvidence?.historical ? <p role="status" className="ct-canvas-block__warning">This committee record is pinned to earlier evidence. Review the current packet before acting.</p> : null}
     {workspace?.memo?.sourceCompleteness === "CONFLICTING" ? <p className="ct-canvas-block__warning">Source evidence is conflicting. Reconcile it before using this memo as a decision basis.</p> : null}
-    <div className="ct-ic-artifacts" aria-label="Pinned committee artifacts"><div><span>PINNED ARTIFACTS</span><p>Open the exact memo or deck version recorded by the committee before reviewing its decision.</p></div><div>{memoArtifact && onOpenArtifact ? <button type="button" aria-label={`Open memo, pinned version ${memoArtifact.versionId}`} onClick={() => onOpenArtifact(memoArtifact.documentId, memoArtifact.versionId, memoArtifact.projection)}><FileText size={17} /><span><strong>Open memo</strong><small title={memoArtifact.versionId}>Version …{memoArtifact.versionId.slice(-8)}</small></span><ArrowUpRight size={15} /></button> : null}{deckArtifact && onOpenArtifact ? <button type="button" aria-label={`Open deck, pinned version ${deckArtifact.versionId}`} onClick={() => onOpenArtifact(deckArtifact.documentId, deckArtifact.versionId, deckArtifact.projection)}><FileText size={17} /><span><strong>Open deck</strong><small title={deckArtifact.versionId}>Version …{deckArtifact.versionId.slice(-8)}</small></span><ArrowUpRight size={15} /></button> : null}{memoUnavailable ? <p role="status">The pinned memo is unavailable in this workspace.</p> : null}{!memoUnavailable && !memoArtifact && !deckArtifact ? <p>No exact artifact version is pinned in the loaded committee record.</p> : null}</div></div>
+    <div className="ct-ic-artifacts" aria-label="Pinned committee artifacts">
+      <div><span>PINNED ARTIFACTS</span><p>Open the exact versions recorded by the committee.</p></div>
+      <div>
+        {memoArtifact && onOpenArtifact ? <PinnedArtifact artifact={memoArtifact} name="memo" onOpen={onOpenArtifact} /> : null}
+        {deckArtifact && onOpenArtifact ? <PinnedArtifact artifact={deckArtifact} name="deck" onOpen={onOpenArtifact} /> : null}
+        {workbookArtifact && onOpenArtifact ? <PinnedArtifact artifact={workbookArtifact} name="workbook" onOpen={onOpenArtifact} /> : null}
+        {memoUnavailable ? <p role="status">The pinned memo is unavailable in this workspace.</p> : null}
+        {!memoUnavailable && !memoArtifact && !deckArtifact && !workbookArtifact ? <p>No exact artifact version is pinned in the loaded committee record.</p> : null}
+      </div>
+    </div>
     {onDeckCreated && onOpenDraft ? <Suspense fallback={<p>Reading IC deck preparation…</p>}><ArtifactTemplateDesk caseTitle={payload.caseTitle} createdDeck={createdDeck ?? null} workDeck={workDeck ?? null} onDeckCreated={onDeckCreated} onOpenDraft={onOpenDraft} /></Suspense> : null}
     {workspace && onSelectIcCase && !basisReview?.historical ? <Suspense fallback={<p>Reading IC case continuity…</p>}><IcCaseContinuation workspace={workspace} onSelectCase={onSelectIcCase} /></Suspense> : null}
     {payload.blockers.length ? <div className="ct-ic-blockers"><strong>Recorded readiness blockers</strong><ul>{payload.blockers.map((blocker, index) => <li key={`${blocker}:${index}`} title={blocker}>{readinessBlockerLabel(blocker)}</li>)}</ul></div> : <p className="ct-canvas__empty">No readiness blocker is recorded.</p>}
@@ -216,7 +234,7 @@ export function CanvasDocument({ onSelectProgramWork, document, root, sourceErro
   const draftVersionId = searchParams.get("artifactVersionId")
   const draftArtifact = draftDocumentId && draftVersionId && UUID_PATTERN.test(draftDocumentId) && UUID_PATTERN.test(draftVersionId) && searchParams.get("artifactMode") === "draft" ? { documentId: draftDocumentId, versionId: draftVersionId, projection: {}, pinned: false as const } : null
   const opener = useRef<HTMLElement | null>(null)
-  const pinAllowed = pinnedArtifact && ic && [ic.artifacts.memo, ic.artifacts.deck].some(item =>
+  const pinAllowed = pinnedArtifact && ic && [ic.artifacts.memo, ic.artifacts.deck, basisReview?.historical ? null : ic.artifacts.workbook].some(item =>
     item?.documentId === pinnedArtifact.documentId && item.documentVersionId === pinnedArtifact.versionId)
   const openArtifact = pinAllowed ? pinnedArtifact : draftArtifact
   useLayoutEffect(() => {

@@ -17,6 +17,8 @@ const joinIndex = MIGRATIONS.findIndex(({ name }) => name === joinHead)
 assert(joinIndex >= 0)
 const commercialIndex = MIGRATIONS.findIndex(({ name }) => name === "postz_zzzzzzzzzzzzzzzzz_0229_commercial_financing.sql")
 assert(commercialIndex > joinIndex)
+const packetIndex = MIGRATIONS.findIndex(({ name }) => name === "postz_zzzzzzzzzzzzzzzzzz_0230_ic_artifact_packets.sql")
+assert.equal(packetIndex, commercialIndex + 1)
 const subset = (suffix: RegExp) => MIGRATIONS.slice(0, joinIndex).filter(({ name }) =>
   !/^postz_z+_022[3-6]_/.test(name) || suffix.test(name))
 const controls = {
@@ -25,6 +27,7 @@ const controls = {
   workflow: subset(/_0224_ready_/),
   watch: subset(/_0224_document_|_022[56]_/),
   pre_commercial: MIGRATIONS.slice(0, commercialIndex),
+  pre_packets: MIGRATIONS.slice(0, packetIndex),
 }
 Object.assign(process.env, { NODE_ENV: "test", FINNOR_TEST_MANAGED_EXTENSIONS: "omit" })
 try {
