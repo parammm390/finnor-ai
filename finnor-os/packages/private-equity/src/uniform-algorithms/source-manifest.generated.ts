@@ -1472,11 +1472,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-loop.ts",
-      "sha256": "e218ef5fbbe4fc30e09bd3d4f185a6792cdab2adb226b022690ba303e86eaa6a"
+      "sha256": "d269bf7e8e3b9b64b59e9b54f2fa5dd19dc4d569ac3cc19d1a5c7ef1b6985825"
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-success.ts",
-      "sha256": "01fd0b83fc4e73ac93694a340780a6eadfb04fbb92cd7062e6868c39daeb7810"
+      "sha256": "54eaf5b594ec65e0ece1d8301091e9a69d6185740fe6987e0d510fa3e1530307"
     },
     {
       "path": "finnor-os/packages/orchestration/src/operating-context.ts",
@@ -6096,7 +6096,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/economic-orchestration/document-wake.ts",
-      "sha256": "cb62c535b68dd262e4eb376b23c41c0ef820b044d7142f3216c1e2e8189ba80d"
+      "sha256": "f39331b97b138cfd4ce002dc2cc7a56af9d1c85efc55b4791f644ff419666e4a"
     },
     {
       "path": "finnor-os/packages/private-equity/src/closing/acquisition.ts",
@@ -6695,5 +6695,5 @@ export default {
       "sha256": "8f4ba67fef6ca16834dee7f387e66816dacd32170e9939ef009ce3a582e0af2d"
     }
   ],
-  "sourceDigest": "b8fea8664dff1198b5dc72ec960b8b7ce8d2232a6bebbe956286c1d00d3e2b3f"
+  "sourceDigest": "addad2898b83f96aea8e0b623c2897f690202dfd735e56125b80a37149d405d7"
 } as const;

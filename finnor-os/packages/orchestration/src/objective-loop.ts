@@ -18,6 +18,7 @@ import { and, asc, desc, eq, exists, inArray, isNotNull, lt, lte, or, sql } from
 import { PE_WORLD_ROOT_TYPES, type ClosingWorkContinuation, type DomainAction, type ExecutionResult, type MemorySnapshot, type ObjectiveSuccessCondition, type ObjectiveSuccessCriterionResult, type ObjectiveSuccessVerification, type OperatingInteractionContext, type OperationalQueryRequest, type OutcomePackStartBinding, type PeWorldRootRef, type Role, type TenantContext } from "@finnor/shared-types";
 import { OperatingInteractionContextSchema } from "@finnor/policy-schema";
 import {
+  DOCUMENT_SOURCE_REVISION_EVENT,
   MAX_HIGH_EGRESS_ROWS,
   MAX_WORK_AGGREGATE_ROWS,
   ComputeCapacityUnavailableError,
@@ -99,6 +100,7 @@ import { assertRecurringUnderwritingEvidenceCurrentTx, verifyRecurringUnderwriti
 import { PeDomainError } from "@finnor/private-equity/src/types";
 import { underwritingAttemptTx, underwritingObligationTx, UnderwritingResponsibilityError } from "./underwriting-responsibility";
 import { evaluateEligibilityDistributionWake, PORTFOLIO_REBATE_METHOD } from "@finnor/private-equity/src/economic-orchestration/eligibility-distribution";
+import { canRegisterDocumentWake } from "@finnor/private-equity/src/economic-orchestration/document-wake";
 import { evaluateSourcingWake } from "@finnor/private-equity/src/economic-orchestration/sourcing-indication";
 import { evaluateAcquisitionWake } from "@finnor/private-equity/src/economic-orchestration/acquisition-wake";
 import { evaluateDiligenceWake } from "@finnor/private-equity/src/economic-orchestration/diligence-wake";
@@ -820,7 +822,7 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
         })
       : businessRoot ? privateEquityWorldObjectiveSuccessCondition(objective) : defaultObjectiveSuccessCondition(objective);
   }
-  if (vertical.verticalKey === "private_equity" && businessRoot?.entityType === "pe_fund") {
+  if (vertical.verticalKey === "private_equity" && businessRoot?.entityType === "pe_fund" && !options.outcomePack) {
     successCondition = resolveCommercialIntake(objective, successCondition, Boolean(options.successCondition));
   }
   const loopClaim = await withTenant(ctx.tenantId, async (db) => {
@@ -2649,6 +2651,8 @@ function verifiedCanonicalReadSummary(condition: unknown, verification: Objectiv
   return isRecord(observation) && typeof observation.spokenSummary === "string" ? observation.spokenSummary : undefined;
 }
 
+class SelectedDocumentUnavailable extends Error {}
+
 async function objectivePlanningInputs(params: {
   tenantId: string;
   workId: string;
@@ -2657,7 +2661,7 @@ async function objectivePlanningInputs(params: {
   inspection: ObjectiveInspection;
   ctx: TenantContext;
   plugins: PluginRegistry;
-}): Promise<{ workInputId: string; verticalKey: string; goal: GoalSpec; constraints: ConstraintSet; snapshot: PlanningWorldSnapshot; verifiedIrreversibleEffectHashes: string[] }> {
+}): Promise<{ workInputId: string; selectedDocument: string | null; verticalKey: string; goal: GoalSpec; constraints: ConstraintSet; snapshot: PlanningWorldSnapshot; verifiedIrreversibleEffectHashes: string[] }> {
   const { planningCapabilitiesForVertical } = await import("./plugin-registry");
   const vertical = await resolveTenantVertical(params.tenantId);
   const manifest = planningCapabilitiesForVertical(params.plugins, vertical.verticalKey);
@@ -2798,7 +2802,17 @@ async function objectivePlanningInputs(params: {
     currentEffects: currentEffects.map(({ semanticHash, status, irreversible }) => ({ semanticHash, status, irreversible })),
     sourceHealth: { status: "complete", missing: [] },
   });
-  return { workInputId: input.id, verticalKey: vertical.verticalKey, goal, constraints, snapshot, verifiedIrreversibleEffectHashes };
+  // Only an explicit selection on the signed Work input can replace target discovery.
+  // Never infer the document from an incidental focus, filenames or the first search result.
+  const captured = OperatingInteractionContextSchema.safeParse(input.contextSnapshot);
+  const documents = vertical.verticalKey === "private_equity" && captured.success && !captured.data.timeContext &&
+      captured.data.businessRoot?.entityType === "pe_fund" && captured.data.selectedEntities.length > 0 &&
+      condition.source === "objective_first_policy" &&
+      (condition.documentDecisionKind === "sourcing" || condition.documentDecisionKind === "portfolio_rebate") &&
+      condition.criteria.some(c => c.kind === "matched_wait" && c.eventType === DOCUMENT_SOURCE_REVISION_EVENT)
+    ? effectiveInteractionTargets(captured.data).filter(ref => ref.entityType === "document") : [];
+  const selectedDocument = documents.length === 1 ? documents[0]!.entityId : null;
+  return { workInputId: input.id, selectedDocument, verticalKey: vertical.verticalKey, goal, constraints, snapshot, verifiedIrreversibleEffectHashes };
 }
 
 async function consequentialDispatchViolation(params: {
@@ -3546,6 +3560,22 @@ export class ObjectiveLoopRuntime {
             snapshot: inputs.snapshot,
             useDatabase: true,
           });
+        } else if (inputs.selectedDocument) {
+          if (!(await canRegisterDocumentWake(ctx, params.workId, inputs.selectedDocument))) {
+            throw new SelectedDocumentUnavailable("The selected document is unavailable for revision monitoring. Select an accessible current document.");
+          }
+          planning = await new LLMPlanner(this.plugins).compileCandidatePlans({
+            candidates: [{ version: 1, candidateKey: "monitor_selected_document", nodes: [
+              { key: "await_document_revision", kind: "wait", supports: inputs.goal.criteria.map(c => c.id),
+                waitFor: { eventType: DOCUMENT_SOURCE_REVISION_EVENT, applicationRef: "current:default",
+                  resource: { type: "document", id: inputs.selectedDocument } } },
+              ...inputs.goal.criteria.map((criterion, index) => ({
+                key: "check_" + index, kind: "check" as const, criterionId: criterion.id, dependsOn: ["await_document_revision"],
+              })),
+            ] }],
+            tenantContext: ctx, verticalKey: inputs.verticalKey, goal: inputs.goal,
+            constraints: inputs.constraints, snapshot: inputs.snapshot, useDatabase: true,
+          });
         } else if (this.compatibilityPlanner) {
           const { plannerActionTypesForVertical } = await import("./plugin-registry");
           const allowedActionTypes = plannerActionTypesForVertical(this.plugins, inputs.verticalKey);
@@ -3671,6 +3701,10 @@ export class ObjectiveLoopRuntime {
         const failure = failureShape(error);
         if (canonicalAttempt) await finishCanonicalWorkPlannerAttempt({ tenantId: params.tenantId, attemptId: canonicalAttempt.id, status: failure.timeout ? "timed_out" : "failed", failure });
         await finishPlannerAttempt(params.tenantId, attempt.id, failure.timeout ? "timed_out" : "failed", this.compatibilityPlanner?.providerName ?? "canonical_candidate_planner", undefined, failure);
+        if (error instanceof SelectedDocumentUnavailable) {
+          return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked",
+            reason: error.message, progressMade: false, failure })).outcome;
+        }
         if (error instanceof LLMProviderContextCapacityError || error instanceof ConversationContextCapacityError || error instanceof LLMContextBudgetError) {
           const reason = "Planning stopped because no available model can use the required context. Try a shorter request in a new Investigation, or ask your workspace admin to check the model configuration.";
           return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked", reason, progressMade: false, failure })).outcome;
@@ -4445,8 +4479,11 @@ export async function controlWorkObjective(params: {
     const [updated] = await db.update(workObjectiveLoops).set({
       ...(params.command === "redirect" ? {
         objective: params.objective!.trim(),
-        successCondition: params.successCondition
-          ? parseObjectiveSuccessCondition(params.successCondition)
+        successCondition: root?.entityType === "pe_fund"
+          ? resolveCommercialIntake(params.objective!.trim(), params.successCondition
+            ? parseObjectiveSuccessCondition(params.successCondition)
+            : privateEquityWorldObjectiveSuccessCondition(params.objective!.trim()), Boolean(params.successCondition))
+          : params.successCondition ? parseObjectiveSuccessCondition(params.successCondition)
           : root && root.entityType !== "pe_deal" ? privateEquityWorldObjectiveSuccessCondition(params.objective!.trim())
           : redirectedObjectiveSuccessCondition(parseObjectiveSuccessCondition(current.successCondition), params.objective!.trim()),
         successVerification: null,

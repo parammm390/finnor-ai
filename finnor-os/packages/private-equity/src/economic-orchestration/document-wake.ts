@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { evaluateAuthority } from "@finnor/authority";
 import { DOCUMENT_SOURCE_REVISION_EVENT, DOCUMENT_SOURCE_REVISION_SOURCE, withTenant } from "@finnor/db";
 import type { TenantContext } from "@finnor/shared-types";
@@ -14,7 +14,7 @@ export type DocumentWakeBinding = {
   incumbentPlanRevisionId: string; incumbentPlanRevision: number;
 };
 
-type WakeVersion = { source_ref: string | null; source_system: string | null };
+type WakeVersion = { source_ref: string | null | SQL; source_system: string | null | SQL };
 
 /** The principal created the document, or both versions arrive through its mapped SharePoint drive item. */
 export function wakeDocumentReadable(tenantId: string, documentId: string, principalId: string, before: WakeVersion, after: WakeVersion) {
@@ -28,6 +28,29 @@ export function wakeDocumentReadable(tenantId: string, documentId: string, princ
         AND r.external_id=${before.source_ref} AND r.external_id=${after.source_ref}
         AND r.provider=${before.source_system} AND r.provider=${after.source_system}
     ))`;
+}
+
+async function canReadWorkDocument(ctx: TenantContext, workId: string, documentId: string) {
+  const authority = await evaluateAuthority(ctx, { operation: "query", capability: "query:pe_world_state",
+    risk: "low", workId, resources: [{ type: "work", id: workId }, { type: "document", id: documentId }],
+  });
+  return authority.outcome === "allowed" && authority.reasonCode === "grant_allows";
+}
+
+/** Registration needs a readable live head. Consumption checks both versions and the current owner again. */
+export async function canRegisterDocumentWake(ctx: TenantContext, workId: string, documentId: string) {
+  const { tenantId, employeeId } = ctx;
+  if (!employeeId || !z.uuid().safeParse(documentId).success || !(await canReadWorkDocument(ctx, workId, documentId))) return false;
+  return withTenant(tenantId, async db => {
+    const head = { source_ref: sql`v.source_ref`, source_system: sql`v.source_system` };
+    const readable = wakeDocumentReadable(tenantId, documentId, employeeId, head, head);
+    const result = await db.execute(sql`
+      SELECT 1 FROM finnor_os.documents d
+      JOIN finnor_os.document_version_heads h ON h.tenant_id=d.tenant_id AND h.document_id=d.id
+      JOIN finnor_os.document_versions v ON v.tenant_id=h.tenant_id AND v.document_id=h.document_id AND v.id=h.version_id
+      WHERE ${readable} AND h.kind='current' AND h.head_key='default'`);
+    return result.rows.length === 1;
+  }, employeeId);
 }
 
 export async function authorizedDocumentWake(ctx: TenantContext, binding: DocumentWakeBinding) {
@@ -61,9 +84,6 @@ export async function authorizedDocumentWake(ctx: TenantContext, binding: Docume
   }, principalId);
   if (!source.success) return null;
   const { documentId } = source.data;
-  const authority = await evaluateAuthority(ctx, { operation: "query", capability: "query:pe_world_state",
-    risk: "low", workId: binding.workId, resources: [{ type: "work", id: binding.workId }, { type: "document", id: documentId }],
-  });
-  if (authority.outcome !== "allowed" || authority.reasonCode !== "grant_allows") return null;
+  if (!(await canReadWorkDocument(ctx, binding.workId, documentId))) return null;
   return { ...source.data, tenantId, principalId };
 }
