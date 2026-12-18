@@ -119,6 +119,7 @@ test.describe("Private Equity public and CENTROPY product contract", () => {
     await page.getByRole("button", { name: "Reset" }).click()
     await expect(page.getByRole("status")).toHaveText("0 of 8 reviewed")
   })
+
   test("public product questions work without submitting or booking anything", async ({ page }) => {
     const requests: string[] = []
     page.on("request", (request) => {
@@ -129,7 +130,9 @@ test.describe("Private Equity public and CENTROPY product contract", () => {
     await page.getByRole("button", { name: "Ask Centropy" }).click()
     const chat = page.getByRole("dialog", { name: "Ask Centropy" })
     await chat.getByRole("button", { name: "What gets configured?" }).click()
-    await expect(chat.getByRole("log")).toContainText(/actions that need approval/i)
+    await expect(chat.getByRole("log")).toContainText(
+      /Your firm chooses the sources, the people allowed to see them, and the [a-z]+ that need approval\./i,
+    )
     await chat.getByRole("button", { name: "Check my fit" }).click()
     await expect(chat.getByRole("log")).toContainText(/Where does your team get stuck/)
     await chat.getByRole("button", { name: "Close", exact: true }).click()
