@@ -180,7 +180,7 @@ export default {
     },
     {
       "path": "finnor-os/Dockerfile.worker",
-      "sha256": "df2942d0e0990063469b08efc200deb3fcad89b390eec6a60b5b2d6f4a21be2b"
+      "sha256": "1e1facd9716b4c0d7a885151c210904331eae0db686ea1fde8cf7f2574d64f55"
     },
     {
       "path": "finnor-os/package-lock.json",
@@ -416,7 +416,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "181ff1fae62551fd1afac5753b5eba107049c0b19a955f67bda47a4632f14a70"
+      "sha256": "4376b8ef810e3a558092c598b6f5f5216f73956831528620dd29fd77f5a7fbe4"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/identification.ts",

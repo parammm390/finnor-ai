@@ -262,7 +262,11 @@ NODE
   docker logs "$container_id" > "$evidence/$workload_class-container.log" 2>&1
   docker stop --time 30 "$container_id" >/dev/null
   exit_code="$(docker inspect --format '{{.State.ExitCode}}' "$container_id")"
-  [[ "$exit_code" == "0" ]]
+  [[ "$exit_code" == "0" ]] || {
+    oom_killed="$(docker inspect --format '{{.State.OOMKilled}}' "$container_id")"
+    echo "::error::$workload_class worker exited $exit_code after SIGTERM (OOMKilled=$oom_killed)"
+    exit 1
+  }
   printf '{"serviceClass":"%s","exitCode":0,"signal":"SIGTERM"}\n' "$workload_class" > "$evidence/$workload_class-shutdown.json"
   docker rm "$container_id" >/dev/null
   container_id=""

@@ -109,7 +109,7 @@ for role in ["api", "worker"]:
     cfg["ExposedPorts"] = {("3100" if role == "api" else "8090") + "/tcp": {}}
     cfg["Cmd"] = (["node", "--import=tsx", "node_modules/next/dist/bin/next", "start", "apps/api",
                    "--hostname", "0.0.0.0", "--port", "3100"] if role == "api"
-                  else ["node_modules/.bin/tsx", "apps/worker/src/index.ts"])
+                  else ["node", "--import=tsx", "apps/worker/src/index.ts"])
     cfg.pop("Healthcheck", None)
     if role == "worker":
         cfg["Healthcheck"] = {"Test": ["CMD", "node", "-e",

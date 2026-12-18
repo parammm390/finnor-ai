@@ -527,7 +527,7 @@ def prepare_release(args, *, standby=False, replacement=None):
                 start(name, image, {**worker_env, "FINNOR_WORKLOAD_CLASS": workload,
                       "FINNOR_DEPLOYMENT_ID": name, "FINNOR_WORKER_DEPLOYMENT_ID": name,
                       "WORKER_CONCURRENCY": str(profile["workerConcurrency"])},
-                      ("node_modules/.bin/tsx", "apps/worker/src/index.ts"),
+                      ("node", "--import=tsx", "apps/worker/src/index.ts"),
                       ("--no-healthcheck", *memory_limit(profile["memory"])))
                 started.append(name)
         wait_release(candidate["slot"]["frontend"], "/api/release", 200, full_sha)
