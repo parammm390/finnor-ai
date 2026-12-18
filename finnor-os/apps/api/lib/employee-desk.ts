@@ -244,7 +244,7 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string) {
         workId, approval: { ...approval, actorCanReview: bound && eligible[index] === true },
       }));
       const exceptions = !workId && ctx.role === "owner"
-        ? await readSupplierExceptions(client, tenantId, employeeId, workIds) : undefined;
+        ? await readSupplierExceptions(db, tenantId, employeeId, { ids: workIds }) : undefined;
       return { rows, eventRows, evidenceRows, approvals, exceptions };
     });
   return rows.map(({ id, instruction, status, updatedAt, hasDecision }) => {

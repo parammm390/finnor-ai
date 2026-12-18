@@ -206,7 +206,7 @@ function SupplierExceptions({ item }: { item: z.infer<typeof supplierExceptions>
       {item.transferred > 0 && <p>{item.transferred} reassigned · Check the new owner’s authority.</p>}
       {item.approval > 0 && <p>{item.approval} awaiting approval</p>}
       {item.waiting > 0 && <p>{item.waiting} awaiting confirmation · Check the original operation before retrying.</p>}
-      <p>{item.overdue > 0 && <strong>{item.overdue} past due · </strong>}Earliest cutoff <time dateTime={item.deadline}>{utcDate.format(deadline)} at {utcTime.format(deadline)} UTC</time></p>
+      <p>{item.overdue > 0 && <strong>{item.overdue} past due · </strong>}Earliest cutoff <time dateTime={item.deadline}>{utcTime.format(deadline)} UTC</time></p>
     </div>
   </section>
 }
@@ -224,6 +224,65 @@ function WorkCard({ work }: { work: WorkItem }) {
     </div>
     <Activity events={work.events} />
   </article>
+}
+
+const queueCursor = z.object({ deadline: z.iso.datetime({ precision: 6 }), id: z.uuid() }).strict()
+const supplierPage = z.object({
+  items: z.array(z.object({ id: z.uuid(), instruction: z.string(), supplierExceptions }).strict()).max(20),
+  next: queueCursor.nullable(),
+}).strict()
+type QueueCursor = z.infer<typeof queueCursor>
+
+function DeskOverview({ works, owner, scope, revision }: {
+  works: WorkItem[]
+  owner: boolean
+  scope: ReturnType<typeof usePrivateRequestScope>
+  revision: number
+}) {
+  const { key, isCurrent } = scope
+  const [pages, setPages] = useState<QueueCursor[] | null>(null)
+  const [response, setResponse] = useState<{ pages: QueueCursor[]; data: z.infer<typeof supplierPage> | null }>()
+  useEffect(() => {
+    if (!owner || !pages) return
+    const controller = new AbortController()
+    const after = pages.at(-1)
+    const params = { queue: "supplier", ...(after && { afterDeadline: after.deadline, afterId: after.id }) }
+    const accept = (data: z.infer<typeof supplierPage> | null) => {
+      if (!controller.signal.aborted && isCurrent(key)) setResponse({ pages, data })
+    }
+    void centropyGet("me/desk", params, controller.signal)
+      .then(value => accept(supplierPage.parse(value))).catch(() => accept(null))
+    return () => controller.abort()
+  }, [key, isCurrent, revision, owner, pages])
+  if (!owner) return <DeskItems works={works} />
+  const page = response?.pages === pages ? response?.data : undefined
+  return <>
+    <nav className="ed-summary" aria-label="Work lists">
+      <div className="ed-actions">
+        <button type="button" aria-pressed={!pages} onClick={() => setPages(null)}>Recent Work</button>
+        <button type="button" aria-pressed={!!pages} onClick={() => setPages([])}>Supplier follow-up</button>
+      </div>
+      {pages && <p>All assigned credits in cutoff order</p>}
+    </nav>
+    {!pages ? <DeskItems works={works} /> :
+      page === undefined ? <Skeleton message="Loading supplier credits…" /> :
+      !page ? <p role="alert" className="ed-message">Supplier follow-up is unavailable. Refresh to try again.</p> :
+      <section className="ed-items" aria-label="Assigned supplier credits">
+        <p role="status" className="ed-muted">{page.items.length ? "Page " + (pages.length + 1)
+          : pages.length ? "No more credits on this page." : "No supplier credits need follow-up."}</p>
+        {page.items.map(item => <article className="ed-card" key={item.id}>
+          <header className="ed-card-head"><h2>{item.instruction}</h2></header>
+          <SupplierExceptions item={item.supplierExceptions} />
+          <div className="ed-card-actions">
+            <Link className="ed-primary" href={"/centropy/desk/work?workId=" + item.id}>Open decision brief <ArrowRight size={16} aria-hidden="true" /></Link>
+          </div>
+        </article>)}
+        {(pages.length > 0 || page.next) && <nav aria-label="Credit pages" className="ed-actions">
+          {pages.length > 0 && <button type="button" onClick={() => setPages(pages.slice(0, -1))}>Previous</button>}
+          {page.next && <button type="button" onClick={() => page.next && setPages([...pages, page.next])}>Next</button>}
+        </nav>}
+      </section>}
+  </>
 }
 
 function DeskItems({ works }: { works: WorkItem[] }) {
@@ -374,7 +433,7 @@ export function EmployeeDesk() {
     {loading || (allowed && !current) ? <Skeleton message="Loading your employee desk…" /> :
       !allowed ? <p className="ed-card ed-message" role="status">{auth.roleError ?? auth.authError ??
         (!scope.available ? "Your desk is unavailable while offline or in the background." : auth.session ? "Your desk is unavailable." : "Sign in to see your desk.")}</p> :
-      current?.data ? <DeskItems key={key} works={current.data.works} /> :
+      current?.data ? <DeskOverview key={key} works={current.data.works} owner={auth.role === "owner"} scope={scope} revision={revision} /> :
       <p className="ed-card ed-message" role="alert">Your desk is unavailable. Try refreshing.</p>}
   </DeskFrame>
 }

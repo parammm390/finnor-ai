@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-18T04:22:07.573Z",
-  "sourceBaseCommit": "8049d595a697c1c615a1298c21dfe82f282920ee",
+  "generatedAt": "2026-12-18T11:45:41.664Z",
+  "sourceBaseCommit": "da42b4a7583f2a0dcf451707514d97a183cc8ee4",
   "manifestSha256": "687127f15acc09c47c0f0a99203e98a22925a38e25be3e0e5445a29f7d9d363c",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -160,14 +160,14 @@
       "file": "src/components/centropy/canvas/EmployeeDesk.tsx",
       "route": "works/:ref",
       "method": "GET",
-      "line": 270,
+      "line": 329,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/canvas/EmployeeDesk.tsx",
       "route": "works/:ref",
       "method": "GET",
-      "line": 393,
+      "line": 452,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -1243,7 +1243,7 @@
       },
       {
         "file": "src/components/centropy/canvas/EmployeeDesk.tsx",
-        "sha256": "b4cb74392c6fcc07767a0da847a5772bc072837a16c92f00c40e2a73222e5ca3"
+        "sha256": "fb0d57aa6a980f55410e9187d26acaeb3c91456e7eeb31e6cd220f14e2ce75ec"
       },
       {
         "file": "src/components/centropy/lib/business-invalidation.ts",
@@ -5558,7 +5558,14 @@
           "file": "src/components/centropy/canvas/EmployeeDesk.tsx",
           "route": "me/desk",
           "method": "GET",
-          "line": 360,
+          "line": 253,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        },
+        {
+          "file": "src/components/centropy/canvas/EmployeeDesk.tsx",
+          "route": "me/desk",
+          "method": "GET",
+          "line": 419,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -5579,6 +5586,7 @@
           "CANVAS"
         ],
         "familyRendererSources": [
+          "src/components/centropy/canvas/EmployeeDesk.tsx",
           "src/components/centropy/canvas/EmployeeDesk.tsx"
         ],
         "directRuntimeExecutionProvenByThisReport": false
@@ -9153,14 +9161,14 @@
           "file": "src/components/centropy/canvas/EmployeeDesk.tsx",
           "route": "works/:ref",
           "method": "GET",
-          "line": 270,
+          "line": 329,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
           "file": "src/components/centropy/canvas/EmployeeDesk.tsx",
           "route": "works/:ref",
           "method": "GET",
-          "line": 393,
+          "line": 452,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {

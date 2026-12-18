@@ -268,7 +268,7 @@ export default {
     },
     {
       "path": "finnor-os/scripts/generate-authz-matrix.ts",
-      "sha256": "7e76ffc3c94a137f716db23a6e0c0a3ce8d391631bbb5ab377b273ce86daffe1"
+      "sha256": "b182e696875b768f747f4eb98e187a0271fec0e08e750a76a1fdba650316943c"
     },
     {
       "path": "finnor-os/openapi.json",
@@ -276,7 +276,7 @@ export default {
     },
     {
       "path": "finnor-os/docs/authz-matrix.md",
-      "sha256": "f7d48cd11e23d8e5dbd84d370dd0fa0a56bfcb32b0caadbde0c15ab00cd7f50c"
+      "sha256": "de736060f1414fd0143a33cf2a8fe87944ba012b586b0d1950631a76850e582a"
     },
     {
       "path": "scripts/centropy/generate-capability-manifest.mjs",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "439e3ed4f972adfe8614d7ac90296ba7473dc89c18c0d12315099b0df4c2c21b"
+      "sha256": "5f022dcc144e3ab257c69cec192431d39b638ad8b8d6bd5211193e75c9a53595"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -6611,5 +6611,5 @@ export default {
       "sha256": "171999f897e5a977dc00bc5390f2bcfaf34e50126268b754c257f3b8dc05b396"
     }
   ],
-  "sourceDigest": "13c912aa74fd8f6e5c29fe4de72353f3197ae257a90b38d283a6c45b948ea3c9"
+  "sourceDigest": "e10ec369925bc26656f3a56b422cf2bfc2547a58f9c50f1d5537a3e0bbe25a1b"
 } as const;

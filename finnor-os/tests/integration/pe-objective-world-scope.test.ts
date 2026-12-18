@@ -2839,6 +2839,29 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                 const other = await session.read("me/desk","other");
                 expect(other.status).toBe(200);
                 expect(other.body.works.some((w: {id:string}) => w.id === workId)).toBe(false);
+                if (phase === "disputed") {
+                  // An unresolved claim can be older than the entire recent Work page.
+                  await admin.query(`INSERT INTO finnor_os.works(id,tenant_id,initial_channel,initial_instruction,created_by,current_owner_id)
+                    SELECT gen_random_uuid(),$1,'text','Newer unrelated request ' || i,$2,$2 FROM generate_series(1,21) i`, [tenantId, employeeId]);
+                  const recent = await session.read("me/desk");
+                  expect(recent.body.works).toHaveLength(20);
+                  expect(recent.body.works.some((w: {id:string}) => w.id === workId)).toBe(false);
+                }
+                const queue = { queue: "supplier" };
+                const response = await session.readResponse("me/desk", queue);
+                expect(response.status).toBe(200);
+                const batch = await response.json();
+                const claim = batch.items.find((w: {id:string}) => w.id === workId);
+                if (phase === "settled") expect(claim).toBeUndefined();
+                else {
+                  expect(claim.supplierExceptions).toEqual(row.supplierExceptions);
+                  const after = await session.readResponse("me/desk", { ...queue, afterDeadline: claim.supplierExceptions.deadline, afterId: workId });
+                  expect(after.status).toBe(200);
+                  expect((await after.json()).items.some((w: {id:string}) => w.id === workId)).toBe(false);
+                }
+                const others = await session.readResponse("me/desk", queue, "other");
+                expect(others.status).toBe(200);
+                expect((await others.json()).items.some((w: {id:string}) => w.id === workId)).toBe(false);
               } finally { await session.close(); }
             };
             await checkSupplierDesk("waiting");

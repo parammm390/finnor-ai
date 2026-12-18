@@ -1,16 +1,23 @@
-import type { PoolClient } from "pg";
+import { employeeVisibleWork, withTenantTransaction, works, type Db } from "@finnor/db";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 
-// Work IDs come only from the employee-visible page in this same snapshot.
-// Recheck ownership and assignment here too. No other Work, raw provider
-// payload, money total or claim of finance recognition leaves this query.
-export async function readSupplierExceptions(client: Pick<PoolClient, "query">,
-  tenantId: string, employeeId: string, ids: string[]) {
-  if (ids.length > 20) throw Error("Supplier review exceeds the Desk page");
-  if (!ids.length) return new Map<string, never>();
-  const {rows} = await client.query<{
+export type SupplierCursor = { deadline: string; id: string };
+
+// The ordinary Desk supplies only the IDs on its current page. The dedicated
+// queue filters all assigned Work with the same visibility predicate before
+// applying the deadline cursor. Both paths run in a single read snapshot.
+export async function readSupplierExceptions(db: Db, tenantId: string, employeeId: string,
+  scope: { ids: string[] } | { after?: SupplierCursor }) {
+  if ("ids" in scope && scope.ids.length > 20) throw Error("Supplier review exceeds the Desk page");
+  if ("ids" in scope && !scope.ids.length) return new Map<string, never>();
+  const visible = and(eq(works.tenantId, tenantId), employeeVisibleWork(employeeId),
+    or(eq(works.currentOwnerId, employeeId), eq(works.assignedTo, employeeId)),
+    "ids" in scope ? inArray(works.id, scope.ids) : undefined);
+  const after = "after" in scope ? scope.after : undefined;
+  const { rows } = await db.execute<{
     workId: string; waiting: number; disputed: number; superseded: number;
     transferred: number; overdue: number; approval: number; deadline: string;
-  }>(`WITH obligations AS MATERIALIZED (
+  }>(sql`WITH obligations AS MATERIALIZED (
     SELECT c.tenant_id, c.work_id, c.effect_id, c.original_deadline_at, c.approved_at, c.settled_at,
       c.original_owner_id <> coalesce(w.current_owner_id,w.created_by) AS transferred,
       e.status AS effect_status, a.status AS action_status,
@@ -23,7 +30,8 @@ export async function readSupplierExceptions(client: Pick<PoolClient, "query">,
     LEFT JOIN finnor_os.documents d ON d.tenant_id=c.tenant_id AND d.id=v.document_id
     LEFT JOIN finnor_os.document_version_heads h ON h.tenant_id=c.tenant_id AND h.document_id=v.document_id
       AND h.kind='current' AND h.head_key='default'
-    WHERE c.tenant_id=$1 AND c.work_id=ANY($2::uuid[]) AND (w.current_owner_id=$3 OR w.assigned_to=$3)
+    WHERE c.tenant_id=${tenantId}::uuid
+      AND c.work_id IN (SELECT ${works.id} FROM ${works} WHERE ${visible})
   ), reads AS (
     SELECT b.tenant_id, b.effect_id,
       bool_or(b.classification='divergent') OR count(DISTINCT b.operation_id)>1
@@ -54,6 +62,27 @@ export async function readSupplierExceptions(client: Pick<PoolClient, "query">,
     count(*) FILTER (WHERE reason='approval')::int AS approval,
     count(*) FILTER (WHERE original_deadline_at<=statement_timestamp())::int AS overdue,
     to_char(min(original_deadline_at) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS deadline
-  FROM classified WHERE reason IS NOT NULL GROUP BY work_id`, [tenantId, ids, employeeId]);
+  FROM classified WHERE reason IS NOT NULL GROUP BY work_id
+  ${after ? sql`HAVING (min(original_deadline_at),work_id) > (${after.deadline}::timestamptz,${after.id}::uuid)` : sql``}
+  ORDER BY min(original_deadline_at), work_id LIMIT 21`);
   return new Map(rows.map(({workId,...summary}) => [workId,summary]));
+}
+
+// Return only the fields needed to find and reopen a claim. Keep the extra
+// row private. Never load all of an employee's events or approvals to page.
+export async function readSupplierQueue(tenantId: string, employeeId: string, after?: SupplierCursor) {
+  return withTenantTransaction(tenantId, { userId: employeeId, readOnly: true, isolation: "repeatable read" }, async db => {
+    const exceptions = await readSupplierExceptions(db, tenantId, employeeId, { after });
+    const ids = Array.from(exceptions.keys()).slice(0, 20);
+    if (!ids.length) return { items: [], next: null };
+    const visible = await db.select({ id: works.id, instruction: works.initialInstruction }).from(works).where(and(
+      eq(works.tenantId, tenantId), employeeVisibleWork(employeeId), inArray(works.id, ids),
+      or(eq(works.currentOwnerId, employeeId), eq(works.assignedTo, employeeId))));
+    const titles = new Map(visible.map(row => [row.id, row.instruction]));
+    if (titles.size !== ids.length) throw Error("Supplier queue visibility changed");
+    const items = ids.map(id => ({ id, instruction: titles.get(id)!, supplierExceptions: exceptions.get(id)! }));
+    const last = items.at(-1)!;
+    return { items, next: exceptions.size > items.length
+      ? { deadline: last.supplierExceptions.deadline, id: last.id } : null };
+  });
 }
