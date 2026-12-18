@@ -46,9 +46,14 @@ export async function digest(path) {
   return hash.digest("hex")
 }
 
-// Explicit protected dispatch on the existing origin can recover when AWS has
-// no plan record for the same project. All explicit plan states still go
-// through the normal guard. The caller must hold production authorization.
+// A missing record says nothing about eligibility. Match one complete AWS CLI
+// diagnostic for this operation and project, never fragments across errors.
+function missingPlan(stderr, account) {
+  if (!/^\d{12}$/.test(account)) return false
+  const message = String(stderr).trim().replace(/^aws: \[ERROR\]: /, "")
+  return message === "An error occurred (ResourceNotFoundException) when calling the GetAccountPlanState operation: Missing data for account: " + account
+}
+
 export function verifyStageAccountPlan(region, account, {
   existingOriginOnly = false, readAws = aws,
 } = {}) {
@@ -56,12 +61,11 @@ export function verifyStageAccountPlan(region, account, {
   try {
     plan = readAws(region, "freetier", "get-account-plan-state")
   } catch (error) {
-    if (!existingOriginOnly || !/^\d{12}$/.test(account) ||
-        !/(?:\(ResourceNotFoundException\)|ResourceNotFoundException:)/.test(String(error.stderr)) ||
-        !String(error.stderr).split(/\r?\n/).some(line => line.trim().endsWith("Missing data for account: " + account))) throw error
+    if (!existingOriginOnly || !missingPlan(error?.stderr, account)) throw error
     return "member-plan-unavailable"
   }
-  if (plan?.accountPlanType !== "FREE" || plan?.accountPlanStatus !== "ACTIVE") {
+  if ((plan?.accountId !== undefined && plan.accountId !== account) ||
+      plan?.accountPlanType !== "FREE" || plan?.accountPlanStatus !== "ACTIVE") {
     throw new Error("The production AWS project needs a verified active Free plan before artifact storage")
   }
   return "free-active"
@@ -69,23 +73,51 @@ export function verifyStageAccountPlan(region, account, {
 
 export const EXISTING_ORIGIN_ARTIFACT_LIMIT = 1024 ** 3
 
+// Called after the production guard authenticates the workflow, event, exact
+// main SHA and contract digest. Only staging writes to the bucket. Activation
+// verifies the staging command, artifact and that same contract digest.
+function allowsMissingPlan(region, account, instance, phase, env) {
+  if (env.GITHUB_REF !== "refs/heads/main") return false
+  const profile = loadContract().release.deliveryProfiles.ec2
+  const target = profile.missingPlanPushTarget
+  if (!target?.bucket || profile.accountId !== account || target.region !== region || target.instanceId !== instance) return false
+  if (phase === "stage" && target.bucket !== env.FINNOR_EC2_STAGE_BUCKET) return false
+  if (env.GITHUB_EVENT_NAME === "push") return phase === "stage" || phase === "activate"
+  if (env.GITHUB_EVENT_NAME !== "workflow_dispatch") return false
+  return (phase === "stage" && env.FINNOR_EC2_EXISTING_ORIGIN_ONLY === "true")
+    || (phase === "activate" && env.FINNOR_EC2_RECOVER_EXISTING_ORIGIN === "true")
+}
+
+export function requireArtifactSize(contentLength, plan, env = process.env) {
+  if (plan === "member-plan-unavailable" || env.FINNOR_EC2_EXISTING_ORIGIN_ONLY === "true"
+      || env.FINNOR_EC2_RECOVER_EXISTING_ORIGIN === "true") {
+    if (!Number.isSafeInteger(contentLength) || contentLength < 1 || contentLength > EXISTING_ORIGIN_ARTIFACT_LIMIT) {
+      throw new Error("Existing-origin archive must be between 1 byte and 1 GiB")
+    }
+  }
+}
+
 export function requireHealthyTarget(region, account, instance, {
-  existingOriginOnly = false,
+  phase, env = process.env, readAws = aws,
 } = {}) {
-  const identity = aws(region, "sts", "get-caller-identity")
+  const identity = readAws(region, "sts", "get-caller-identity")
   if (identity.Account !== account) throw new Error("AWS session belongs to a different production project")
-  verifyStageAccountPlan(region, account, { existingOriginOnly })
-  const reservations = aws(region, "ec2", "describe-instances", "--instance-ids", instance).Reservations
-  const [machine] = reservations.flatMap(entry => entry.Instances)
-  if (reservations.length !== 1 || machine?.InstanceId !== instance ||
+  const plan = verifyStageAccountPlan(region, account, {
+    existingOriginOnly: allowsMissingPlan(region, account, instance, phase, env), readAws,
+  })
+  const reservations = readAws(region, "ec2", "describe-instances", "--instance-ids", instance).Reservations
+  const machines = reservations.flatMap(entry => entry.Instances)
+  const [machine] = machines
+  if (reservations.length !== 1 || machines.length !== 1 || machine?.InstanceId !== instance ||
       machine.State?.Name !== "running" || machine.Architecture !== "arm64") {
     throw new Error("The verified EC2 target must be a running ARM64 instance")
   }
-  const nodes = aws(region, "ssm", "describe-instance-information", "--filters",
+  const nodes = readAws(region, "ssm", "describe-instance-information", "--filters",
     "Key=InstanceIds,Values=" + instance).InstanceInformationList
   if (nodes.length !== 1 || nodes[0].InstanceId !== instance || nodes[0].PingStatus !== "Online") {
     throw new Error("The production EC2 target is offline in Systems Manager")
   }
+  return plan
 }
 
 export function pinnedDocument(region, version, { name, source }) {
@@ -157,9 +189,10 @@ async function main() {
   const live = response.ok ? await response.json() : null
   verifyLiveEc2Frontend(live, instance)
 
-  const existingOriginOnly = env.GITHUB_EVENT_NAME === "workflow_dispatch"
-    && env.FINNOR_EC2_EXISTING_ORIGIN_ONLY === "true"
-  requireHealthyTarget(region, account, instance, { existingOriginOnly })
+  const plan = requireHealthyTarget(region, account, instance, { phase: "stage" })
+  if (plan === "member-plan-unavailable") {
+    console.warn("::warning::AWS returned no plan record. Staging on the verified existing origin with a 1 GiB archive limit. Billing status is unknown.")
+  }
   const location = aws(region, "s3api", "get-bucket-location", "--bucket", bucket,
     "--expected-bucket-owner", account)
   if (location.LocationConstraint !== null) throw new Error("The artifact bucket is outside the production Region")
@@ -191,9 +224,7 @@ async function main() {
       "-C", frontendDirectory, frontendName])
     const archiveHash = await digest(archive)
     const contentLength = statSync(archive).size
-    if (existingOriginOnly && contentLength > EXISTING_ORIGIN_ARTIFACT_LIMIT) {
-      throw new Error("Preparation-only archive exceeds the 1 GiB limit")
-    }
+    requireArtifactSize(contentLength, plan)
     const checksum = Buffer.from(archiveHash, "hex").toString("base64")
     const key = "production-candidates/" + commitSha + "/" + archiveHash + ".tar"
     await authorizeProductionMutation(operation)
