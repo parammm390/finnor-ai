@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Taste · Product in the foreground</title>
+<link rel="stylesheet" href="../inspora-components/fonts.css">
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --taste-ground: #fcfcfc;
+  --taste-ink: #191919;
+  --taste-ink-soft: rgba(25,25,25,.56);
+  --taste-line: rgba(0,0,0,.08);
+  --taste-accent: #317cff;
+  --taste-panel: #fff;
+  --taste-wash: #f8f8f8;
+  --taste-positive: #00a558;
+  --taste-radius: 12px;
+  --taste-sans: Inter, system-ui, sans-serif;
+  --taste-ease: cubic-bezier(.4,0,.2,1);
+  --taste-shadow: 0 25px 50px -12px rgba(0,0,0,.25);
+}
+</style>
+<script src="canvas.js"></script>
+</head>
+<body>
+<!--
+TASTE · Product in the foreground
+Source: https://devin.ai/ · 19 December 2026 · source.png is the reference: not committed, remove it before sharing.
+Feels: Light paper, conversational type, crisp product details, small bursts of color.
+Rules:
+- On #fcfcfc, use #191919 for titles and 56% ink for quiet type. Reserve #317cff for product details.
+- Headings 400 at 36/43.2, −.03em. Mobile 32/38.4. Body 400 at 16/22.4, −.01em.
+- Limit the intro to ≈45% of the width. Leave ≈4× the action gap before the product illustration.
+- Use full pills 42px high with 20px insets. App controls get 6px corners and 1px borders at 8% black.
+- Overlap a white result at ≈⅓ width. Save the 0 25px 50px -12px shadow at 25% black for this floating layer.
+- Change control colors in 150ms cubic-bezier(.4,0,.2,1). The working indicator runs in 1s steps.
+Swaps: Inter replaces licensed Skandia. The interface uses Inter. Minor embedded demo type uses the same family.
+Avoid: Heavy display weights, tinted page backgrounds, ornamental icons in the copy.
+-->
+<template id="reference" data-name="Source · desktop, 1440 × 900" data-w="720">
+<style>:host{display:block;background:var(--taste-ground);color:var(--taste-ink);font:14px var(--taste-sans)}img{display:block;width:100%}p{margin:0;padding:18px}</style>
+<img src="source.png" alt="Desktop reference from Devin" onerror="this.hidden=true;this.style.display='none'">
+<p>devin.ai · 1440 × 900 · Local reference only</p>
+</template>
+<template id="palette" data-name="Palette · paper, ink, activity" data-w="650">
+<style>
+:host{display:block;background:var(--taste-ground);font:13px/1.45 var(--taste-sans);color:var(--taste-ink);padding:26px}
+.strip{height:105px;display:flex;outline:1px solid var(--taste-line);border-radius:8px;overflow:hidden}
+dl{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin:24px 0 0}dd{margin:0;color:var(--taste-ink-soft)}
+i{display:block;height:16px;width:24px;border-radius:4px;border:1px solid var(--taste-line);background:var(--c);margin-bottom:6px}
+</style>
+<div class="strip"><div style="flex:61"></div><div style="flex:26;background:white"></div><div style="flex:7;background:var(--taste-wash)"></div><div style="flex:2;background:#e8e8e8"></div><div style="flex:1.7;background:#7d7d7d"></div><div style="flex:1.2;background:var(--taste-ink)"></div><div style="flex:.7;background:#000"></div><div style="flex:.25;background:var(--taste-accent)"></div><div style="flex:.15;background:var(--taste-positive)"></div></div>
+<dl>
+<div><dt><i style="--c:#fcfcfc"></i>#FCFCFC</dt><dd>Page ground</dd></div>
+<div><dt><i style="--c:white"></i>#FFFFFF</dt><dd>Floating surface</dd></div>
+<div><dt><i style="--c:#f8f8f8"></i>#F8F8F8</dt><dd>Window chrome</dd></div>
+<div><dt><i style="--c:#e8e8e8"></i>#000000 · 8%</dt><dd>Control borders</dd></div>
+<div><dt><i style="--c:#7d7d7d"></i>#191919 · 56%</dt><dd>Supporting text</dd></div>
+<div><dt><i style="--c:#191919"></i>#191919</dt><dd>Headlines</dd></div>
+<div><dt><i style="--c:black"></i>#000000</dt><dd>Primary actions</dd></div>
+<div><dt><i style="--c:#317cff"></i>#317CFF</dt><dd>Active data</dd></div>
+<div><dt><i style="--c:#00a558"></i>#00A558</dt><dd>Positive results</dd></div>
+</dl></template>
+<template id="font" data-name="Fonts · Inter for display and interface" data-w="520">
+<style>:host{background:var(--taste-ground);display:block;font:16px/1.4 var(--taste-sans);color:var(--taste-ink);padding:30px}strong{font:400 88px/1 var(--taste-sans);letter-spacing:-.05em}p{margin:18px 0 0}small{color:var(--taste-ink-soft)}</style>
+<strong>Aa</strong><p>Inter <small>in place of Skandia</small></p><p>ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz<br>0123456789 &amp; % + −</p><p>Regular 400 · Titles, body, actions<br><span style="font-weight:500">Medium 500 · Product labels</span><br><span style="font-weight:600">Semibold 600 · Results</span></p>
+</template>
+<template id="scale" data-name="Type scale · from headline to status" data-w="620">
+<style>:host{display:block;padding:28px;background:var(--taste-ground);color:var(--taste-ink);font:400 16px/1.4 var(--taste-sans)}small{display:block;font:12px/16px var(--taste-sans);color:var(--taste-ink-soft);margin-bottom:4px}div+small{margin-top:17px}</style>
+<small>Display · 400 · 36/43.2 · −.03em</small><div style="font-size:36px;line-height:1.2;letter-spacing:-.03em">Know what changed.</div>
+<small>Mobile · 400 · 32/38.4 · −.03em</small><div style="font-size:32px;line-height:1.2;letter-spacing:-.03em">From a question to a file</div>
+<small>Feature · 400 · 20/24 · −.01em</small><div style="font-size:20px;line-height:24px;letter-spacing:-.01em">Review the source together</div>
+<small>Body and actions · 400 · 16/22.4 · −.01em</small><div style="letter-spacing:-.01em">Check the latest report against the original plan.</div>
+<small>Navigation · 400 · 14/19.6 · normal</small><div style="font-size:14px">All reports</div>
+<small>Thread · 400 · 14/20 · −.005em</small><div style="font:14px/20px var(--taste-sans);letter-spacing:-.005em">Did the renewal date move?</div>
+<small>List · 500 and 400 · 13/18 · −.005em</small><div style="font:13px/18px var(--taste-sans);letter-spacing:-.005em"><b style="font-weight:500">September report</b> · In review</div>
+<small>Status · 400 · 12/16 · normal</small><div style="font-size:12px;line-height:16px">Updated just now</div>
+</template>
+<template id="layer" data-name="Signature · a result floating over a working session" data-w="936">
+<style>
+:host{display:block;background:var(--taste-ground);color:var(--taste-ink);font:14px/20px var(--taste-sans);position:relative;padding:44px 38px 63px}
+.window{background:var(--taste-wash);border:1px solid var(--taste-line);border-radius:16px;width:80%;padding:0 5px 6px;box-shadow:0 1px 2px #0001}header{height:32px;display:flex;align-items:center;gap:6px;padding-left:7px}
+i{height:10px;width:10px;background:#ff6258;border-radius:50%}i+i{background:#ffc243}i+i+i{background:#26c641}
+main{display:grid;grid-template-columns:168px 1fr;background:white;border-radius:10px;min-height:315px}
+aside{padding:16px 9px;border-right:1px solid var(--taste-line);font-size:13px}aside div{padding:6px 9px;border-radius:6px}aside div:nth-child(2){background:#0000000a}b{font-weight:500}article{padding:26px 112px 18px 23px}
+p{max-width:310px;margin:13px 0}small{color:var(--taste-ink-soft);font-size:12px}.bubble{background:#0000000a;border-radius:14px;padding:9px 13px;margin:0 0 32px auto}
+section{background:white;box-shadow:var(--taste-shadow);position:absolute;right:46px;top:96px;width:250px;border-radius:var(--taste-radius);padding:22px}
+h3{font-size:18px;letter-spacing:-.02em;font-weight:600;margin:8px 0 13px}svg{display:block;margin:10px 0}
+</style>
+<div class="window"><header><i></i><i></i><i></i></header><main><aside><div><b>Review queue</b></div><div>Renewal tracker</div><div>Quarterly brief</div><div>Price changes</div></aside><article><p class="bubble">How much revenue comes up for renewal this quarter?</p><small>Reviewed two workbooks</small><p><b>Atlas</b></p>Six accounts have renewal dates this quarter. Three are due in June.<p><small>Customer schedule · v4</small></p></article></main></div>
+<section><small style="color:#00824a">Sources matched</small><h3>Upcoming renewals</h3><small>April – June</small><svg viewBox="0 0 240 92"><path d="M0 12H240M0 48H240M0 84H240" stroke="#eee"/><path d="M15 84V55H63V84M95 84V42H143V84M175 84V17H223V84" fill="var(--taste-accent)"/></svg><small>3 contracts due in June</small></section>
+</template>
+<template id="buttons" data-name="Button · default, hover, press, focus" data-w="660">
+<style>:host{display:grid;gap:15px;background:var(--taste-ground);padding:34px 26px}div{display:flex;justify-content:space-around}button{border:1px solid transparent;color:white;background:#000;height:42px;padding:0 20px;font:400 16px/1.4 var(--taste-sans);letter-spacing:-.01em;border-radius:99px;cursor:pointer;transition:background 150ms var(--taste-ease)}div+div button{border-color:var(--taste-line);background:transparent;color:var(--taste-ink)}button:hover,button:nth-child(2){background:#292929}div+div button:hover,div+div button:nth-child(2){background:#0000000a}button:active,button:nth-child(3){transform:scale(.97)}button:focus-visible,button:last-child{outline:2px solid var(--taste-accent);outline-offset:3px}@media(prefers-reduced-motion:reduce){button{transition:none}}</style>
+<div><button>Open deal</button><button>Open deal</button><button>Open deal</button><button>Open deal</button></div><div><button>Read brief</button><button>Read brief</button><button>Read brief</button><button>Read brief</button></div></template>
+<template id="menu" data-name="Menu · disclosure and destination links" data-w="355">
+<style>:host{display:block;background:var(--taste-ground);font:14px/1.4 var(--taste-sans);color:var(--taste-ink);padding:28px;min-height:170px}summary{display:inline-flex;cursor:pointer;gap:9px;padding:5px 12px;border-radius:99px}summary::after{content:'';height:6px;width:6px;align-self:center;transform:rotate(45deg);border:solid;border-width:0 1px 1px 0}details[open] summary::after{transform:rotate(225deg)}details[open] summary,summary:hover,a:hover{background:#0000000a}nav{background:white;margin-top:7px;box-shadow:0 10px 15px -3px #0000000f;border:1px solid var(--taste-line);padding:8px;border-radius:var(--taste-radius)}a{display:block;color:inherit;text-decoration:none;border-radius:6px;padding:8px}:focus-visible{outline:2px solid var(--taste-accent)}</style>
+<details open><summary>Guides</summary><nav><a href="?solo=layer">Working with evidence</a><a href="?solo=review">Reviewing a change</a><a href="?solo=signal">Reading a status</a></nav></details>
+</template>
+<template id="signal" data-name="Motion · working indicator" data-w="394">
+<style>:host{display:flex;align-items:center;gap:20px;padding:36px;background:var(--taste-ground);font:14px var(--taste-sans);color:var(--taste-ink)}div{display:grid;grid-template-columns:repeat(4,5px);gap:2px}i{height:5px;background:var(--taste-accent);border-radius:50%;animation:beat 1s linear infinite}@keyframes beat{0%,8.33%{opacity:1}8.34%,100%{opacity:.35}}[aria-pressed=true]~div i{animation-play-state:paused}button{order:2;margin-left:auto;font:inherit;border:1px solid var(--taste-line);background:white;padding:7px 14px;border-radius:99px;cursor:pointer}button:focus-visible{outline:2px solid var(--taste-accent)}button:hover{background:#eee}button:active{background:#ddd}@media(prefers-reduced-motion:reduce){i{animation:none}button{display:none}}</style>
+<button aria-pressed="false">Pause</button><div></div>Checking figures
+</template>
+<script>taste.setup('signal',r=>{const b=r.querySelector('button');for(let i=0;i<12;i++){const dot=document.createElement('i');dot.style.animationDelay=(i%4+Math.floor(i/4)*2)/12+'s';r.querySelector('div').append(dot)}b.onclick=()=>{const paused=b.textContent==='Pause';b.textContent=paused?'Resume':'Pause';b.setAttribute('aria-pressed',paused)}})</script>
+<template id="review" data-name="Application · committee review" data-w="496">
+<style>:host{background:var(--taste-wash);display:block;padding:38px;font:16px/1.4 var(--taste-sans);color:var(--taste-ink)}section{padding:24px;background:white;border-radius:var(--taste-radius);border:1px solid var(--taste-line)}h3{font:400 20px/24px var(--taste-sans);letter-spacing:-.01em;margin:0}p{color:#686868;letter-spacing:-.01em}button{padding:0 20px;height:42px;cursor:pointer;color:white;font:inherit;background:black;border:0;border-radius:99px}button:hover{background:#333}button:active{transform:scale(.98)}button:focus-visible{outline:2px solid var(--taste-accent);outline-offset:3px}small{color:#555;display:block;margin-top:15px}</style>
+<section><h3>Review the revised forecast</h3><p>The new lease starts in June. Check the timing before the committee sees the memo.</p><button>Compare versions</button><small hidden style="display:none">Draft 2 · May 1 &nbsp; / &nbsp; Draft 3 · June 1</small></section>
+</template>
+<script>taste.setup('review',r=>{let b=r.querySelector('button'),s=r.querySelector('small');b.onclick=()=>{s.hidden=!s.hidden;s.style.display=s.hidden?'none':'block';b.textContent=s.hidden?'Compare versions':'Hide comparison'}})</script>
+</body>
+</html>

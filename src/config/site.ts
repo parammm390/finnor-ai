@@ -1,14 +1,14 @@
 export const siteConfig = {
   name: "Centropy",
-  tagline: "Private Equity decision + execution infrastructure.",
+  tagline: "The AI workspace for private equity teams.",
   description:
-    "Centropy connects canonical deal truth, underwriting lineage, IC governance, Work and planning, governed execution, evidence and receipts, and a governed AI workforce. Centropy Workspace is the authenticated owner operating surface.",
+    "Centropy helps private equity teams analyze deals, trace figures to source documents, and prepare investment memos for committee review.",
   contactEmail: "param@finnorai.com",
   ctaLink: "https://calendly.com/pdave9807",
   calendlyLink: "https://calendly.com/pdave9807",
-  calendlyCta: "Book an operating review",
+  calendlyCta: "Book a demo",
   calendlySupport:
-    "Map one consequential PE workflow across sources, decisions, authority, Work, recovery, evidence, receipts, and proof.",
+    "Walk through a deal workflow with Finnor and identify the sources and approvals it needs.",
   links: {
     twitter: "https://twitter.com/finnor",
     github: "https://github.com/finnor",

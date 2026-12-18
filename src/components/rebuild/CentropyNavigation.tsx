@@ -1,214 +1,166 @@
-"use client";
+"use client"
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { ChevronDown, Menu, X } from "lucide-react"
+import { usePathname } from "next/navigation"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { siteConfig } from "@/config/site"
+import { CentropyMark } from "./CentropyMark"
+import styles from "./CentropyNavigation.module.css"
 
-import { siteConfig } from "@/config/site";
-
-import { CentropyMark } from "./CentropyMark";
-import styles from "./CentropyNavigation.module.css";
-
-const navigationItems = [
-  { label: "Product", href: "/product" },
-  { label: "Capabilities", href: "/capabilities" },
+const navigation = [
+  {
+    label: "Product",
+    href: "/product",
+    links: [
+      ["Product overview", "/product"],
+      ["Centropy Bots", "/product#bots"],
+      ["Capabilities", "/capabilities"],
+      ["Sample deal", "/product#northstar"],
+    ],
+  },
   { label: "How it works", href: "/how-it-works" },
-  { label: "Resources", href: "/resources" },
-  { label: "Trust", href: "/trust-safety" },
+  {
+    label: "Resources",
+    href: "/resources",
+    links: [
+      ["All resources", "/resources"],
+      ["Operating glossary", "/resources/operating-glossary"],
+      ["Handoff calculator", "/resources/operational-drag-estimator"],
+      ["Deployment checklist", "/resources/deployment-readiness-checklist"],
+      ["FAQ", "/faq"],
+    ],
+  },
   { label: "Pricing", href: "/pricing" },
-  { label: "FAQ", href: "/faq" },
-] as const;
+  { label: "Trust", href: "/trust-safety" },
+]
 
-export default function CentropyNavigation({ tone = "light" }: { tone?: "light" | "dark" }) {
-  const pathname = usePathname();
-  const isNavigationItemActive = (href: string) => pathname === href || Boolean(pathname?.startsWith(`${href}/`));
-  const [isOpen, setIsOpen] = useState(false);
-  const [isScrolled, setIsScrolled] = useState(false);
-  const [scrollProgress, setScrollProgress] = useState(0);
-  const menuButtonRef = useRef<HTMLButtonElement>(null);
-  const firstDrawerLinkRef = useRef<HTMLAnchorElement>(null);
-  const drawerId = `finnor-navigation-drawer-${useId().replace(/:/g, "")}`;
-  const reducedMotion = useReducedMotion();
-
-  const closeDrawer = useCallback(() => {
-    setIsOpen(false);
-    menuButtonRef.current?.focus();
-  }, []);
-
+export default function CentropyNavigation() {
+  const pathname = usePathname()
+  const [expanded, setExpanded] = useState("")
+  const clicked = useRef("")
+  const [mobile, setMobile] = useState(false)
+  const header = useRef<HTMLElement>(null)
+  const menu = useRef<HTMLButtonElement>(null)
+  const trigger = useRef<HTMLButtonElement | null>(null)
+  const collapse = useCallback(() => {
+    clicked.current = ""
+    setExpanded("")
+  }, [])
+  const close = useCallback(() => {
+    collapse()
+    setMobile(false)
+  }, [collapse])
   useEffect(() => {
-    let frame = 0;
-
-    const updateScrollState = () => {
-      if (frame) return;
-
-      frame = window.requestAnimationFrame(() => {
-        frame = 0;
-        const scrollableHeight = Math.max(document.documentElement.scrollHeight - window.innerHeight, 0);
-        const nextProgress = scrollableHeight > 0 ? window.scrollY / scrollableHeight : 0;
-
-        setIsScrolled(window.scrollY > 12);
-        setScrollProgress(Math.min(1, Math.max(0, nextProgress)));
-      });
-    };
-
-    updateScrollState();
-    window.addEventListener("scroll", updateScrollState, { passive: true });
-    window.addEventListener("resize", updateScrollState);
-
+    if (!expanded && !mobile) return
+    function outside(event: Event) {
+      if (event.target instanceof Node && !header.current?.contains(event.target)) close()
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape") return
+      if (expanded) {
+        trigger.current?.focus()
+        collapse()
+      } else {
+        menu.current?.focus()
+        close()
+      }
+    }
+    document.addEventListener("pointerdown", outside)
+    document.addEventListener("focusin", outside)
+    document.addEventListener("keydown", escape)
     return () => {
-      window.removeEventListener("scroll", updateScrollState);
-      window.removeEventListener("resize", updateScrollState);
-      if (frame) window.cancelAnimationFrame(frame);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const focusFrame = window.requestAnimationFrame(() => {
-      firstDrawerLinkRef.current?.focus();
-    });
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      closeDrawer();
-    };
-
-    document.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      window.cancelAnimationFrame(focusFrame);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [closeDrawer, isOpen]);
-
-  const drawerTransition = reducedMotion ? { duration: 0 } : { duration: 0.26, ease: "easeOut" as const };
-  const progressTransition = reducedMotion ? { duration: 0 } : { duration: 0.12, ease: "linear" as const };
+      document.removeEventListener("pointerdown", outside)
+      document.removeEventListener("focusin", outside)
+      document.removeEventListener("keydown", escape)
+    }
+  }, [expanded, mobile, collapse, close])
 
   return (
-    <header className={styles.navigation} data-scrolled={isScrolled} data-tone={tone}>
-      <div className={styles.rail}>
-        <Link className={styles.wordmark} href="/" aria-label="Centropy home">
-          <span className={styles.wordmarkMark}><CentropyMark className={styles.markSvg} /></span>
-          <span className={styles.wordmarkText}>Centropy</span>
-          <span className={styles.wordmarkMeta}>PRIVATE EQUITY · DECISION + EXECUTION</span>
-        </Link>
-
-        <nav className={styles.desktopNav} aria-label="Primary navigation">
-          {navigationItems.map((item) => (
-            <Link
-              className={styles.navLink}
-              href={item.href}
-              key={item.href}
-              data-active={isNavigationItemActive(item.href)}
-              aria-current={isNavigationItemActive(item.href) ? "page" : undefined}
-            >
-              {item.label}
-            </Link>
-          ))}
-        </nav>
-
-        <div className={styles.utilityNav}>
-          <Link className={styles.signIn} href="/centropy/login">
-            <span className={styles.stateDot} aria-hidden="true" />CENTROPY sign in
-          </Link>
-          <a className={styles.primaryAction} href={siteConfig.calendlyLink} target="_blank" rel="noreferrer">
-            <span>Plan your deployment</span>
-            <span className={styles.actionArrow} aria-hidden="true">
-              ↗
-            </span>
-          </a>
-        </div>
-
-        <Link className={styles.mobileStatus} href="/centropy/login" aria-label="Open CENTROPY sign in">
-          <span className={styles.stateDot} aria-hidden="true" />
-          <span>CENTROPY</span>
-          <span className={styles.mobileStatusValue}>READY</span>
-        </Link>
-
+    <header className={styles.header} ref={header}>
+      <div className={styles.bar}>
+        <a className={styles.brand} href="/" aria-label="Centropy home">
+          <CentropyMark />
+          Centropy
+        </a>
         <button
-          ref={menuButtonRef}
-          className={styles.menuButton}
           type="button"
-          aria-label={isOpen ? "Close navigation" : "Open navigation"}
-          aria-expanded={isOpen}
-          aria-controls={drawerId}
-          onClick={() => (isOpen ? closeDrawer() : setIsOpen(true))}
+          ref={menu}
+          aria-controls="public-menu"
+          className={styles.menu}
+          aria-expanded={mobile}
+          onClick={() => (mobile ? close() : setMobile(true))}
+          aria-label={mobile ? "Close navigation" : "Open navigation"}
         >
-          <span className={`${styles.menuGlyph} ${isOpen ? styles.menuGlyphOpen : ""}`} aria-hidden="true">
-            <span />
-            <span />
-          </span>
+          {mobile ? <X /> : <Menu />}
         </button>
-      </div>
-
-      <div className={styles.progressTrack} aria-hidden="true">
-        <motion.span
-          className={styles.progressValue}
-          style={{ width: `${scrollProgress * 100}%` }}
-          transition={progressTransition}
-        />
-      </div>
-
-      <div className={styles.drawerRegion} id={drawerId} data-open={isOpen} aria-hidden={!isOpen}>
-        <AnimatePresence initial={false}>
-          {isOpen ? (
-            <motion.nav
-              className={styles.drawerPanel}
-              aria-label="Mobile navigation"
-              initial={reducedMotion ? false : { opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -10 }}
-              transition={drawerTransition}
-            >
-              <div className={styles.drawerInner}>
-                <div className={styles.drawerContext}>
-                  <span className={styles.drawerContextRule} aria-hidden="true" />
-                  <span>Centropy / PRIVATE EQUITY INFRASTRUCTURE</span>
-                </div>
-
-                <ul className={styles.drawerList}>
-                  {navigationItems.map((item, index) => (
-                    <li className={styles.drawerItem} key={item.href}>
-                      <Link
-                        ref={index === 0 ? firstDrawerLinkRef : undefined}
-                        className={styles.drawerLink}
-                        href={item.href}
-                        data-active={isNavigationItemActive(item.href)}
-                        aria-current={isNavigationItemActive(item.href) ? "page" : undefined}
-                        onClick={closeDrawer}
-                      >
-                        <span>{item.label}</span>
-                        <span className={styles.linkArrow} aria-hidden="true" />
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-
-                <div className={styles.drawerActions}>
-                  <Link className={styles.drawerSignIn} href="/centropy/login" onClick={closeDrawer}>
-                    CENTROPY sign in
-                  </Link>
-                  <a
-                    className={`${styles.primaryAction} ${styles.drawerPrimaryAction}`}
-                    href={siteConfig.calendlyLink}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={closeDrawer}
+        <div id="public-menu" className={styles.drawer} data-open={mobile}>
+          <nav aria-label="Primary navigation">
+            {navigation.map(({ label, href, links }) => {
+              const open = expanded === label
+              const active = pathname === href || pathname?.startsWith(href + "/")
+              return links ? (
+                <div
+                  key={href}
+                  className={styles.group}
+                  onPointerEnter={(event) => {
+                    if (event.pointerType === "mouse" && !mobile && !open) {
+                      clicked.current = ""
+                      setExpanded(label)
+                      trigger.current = event.currentTarget.querySelector("button")
+                    }
+                  }}
+                  onPointerLeave={(event) => {
+                    if (
+                      event.pointerType === "mouse" &&
+                      !mobile &&
+                      !event.currentTarget.contains(document.activeElement)
+                    )
+                      collapse()
+                  }}
+                  onBlur={(event) => {
+                    if (open && !event.currentTarget.contains(event.relatedTarget)) collapse()
+                  }}
+                >
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    aria-controls={"menu-" + label}
+                    data-current={active}
+                    onClick={(event) => {
+                      trigger.current = event.currentTarget
+                      if (open && (clicked.current === label || event.detail === 0 || mobile)) collapse()
+                      else {
+                        clicked.current = label
+                        setExpanded(label)
+                      }
+                    }}
                   >
-                    <span>Plan your deployment</span>
-                    <span className={styles.actionArrow} aria-hidden="true">
-                      ↗
-                    </span>
-                  </a>
+                    {label}
+                    <ChevronDown size={14} strokeWidth={1.65} />
+                  </button>
+                  <div id={"menu-" + label} className={styles.pop} hidden={!open}>
+                    {links.map(([name, url]) => (
+                      <a href={url} onClick={close} key={url}>
+                        {name}
+                      </a>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            </motion.nav>
-          ) : null}
-        </AnimatePresence>
+              ) : (
+                <a key={href} href={href} onClick={close} aria-current={active ? "page" : undefined}>
+                  {label}
+                </a>
+              )
+            })}
+          </nav>
+          <div className={styles.entry}>
+            <a href="/centropy/login">Sign in</a>
+            <a href={siteConfig.calendlyLink} target="_blank" rel="noopener noreferrer">
+              Book a demo
+            </a>
+          </div>
+        </div>
       </div>
     </header>
-  );
+  )
 }

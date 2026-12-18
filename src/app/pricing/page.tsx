@@ -1,19 +1,12 @@
-import type { Metadata } from "next";
+import { publicMetadata } from "@/config/public-metadata";
 
 import CentropyMarketingPage from "@/components/marketing/CentropyMarketingPage";
 
-export const metadata: Metadata = {
-  title: "Pricing",
-  description:
-    "Scope a Centropy deployment by PE sources, underwriting and IC coverage, Work, integrations, authority, workspace engineering, reliability, and support. Production starts around $30,000.",
-  alternates: { canonical: "https://finnorai.com/pricing" },
-  openGraph: {
-    title: "Pricing | Centropy",
-    description: "Price the real PE operating boundary—sources, lineage, authority, execution, proof, and support. Production starts around $30,000.",
-    url: "https://finnorai.com/pricing",
-    images: [{ url: "https://finnorai.com/og-image.svg", width: 1200, height: 630, alt: "Centropy deployment pricing" }],
-  },
-};
+export const metadata = publicMetadata(
+  "/pricing",
+  "Pricing",
+  "See what a Centropy deployment covers, how Finnor scopes integrations and support, and what drives the final price for your firm.",
+);
 
 export default function PricingRoute() {
   return <CentropyMarketingPage route="pricing" />;

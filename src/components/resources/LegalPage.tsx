@@ -1,9 +1,9 @@
 import type { ReactNode } from "react"
-import CentropyNavigation from "@/components/rebuild/CentropyNavigation"
+import { MarketingChrome } from "../layout/MarketingChrome"
 import styles from "./LegalPage.module.css"
 
 export function LegalPage({ children }: { children: ReactNode }) {
-  return <div className={styles.page}><CentropyNavigation /><main>{children}</main></div>
+  return <MarketingChrome closing={false}>{children}</MarketingChrome>
 }
 
 export { styles as legalStyles }
