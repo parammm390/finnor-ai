@@ -30,25 +30,8 @@ if (args[0] === "--worker") {
   assert.equal(parsed.options.noEmit, true, "W3_DIAGNOSTIC_ONLY_PROJECT_REQUIRED");
   assert(!parsed.options.noCheck, "W3_NO_CHECK_MUST_NOT_BE_ENABLED");
   assert.equal(parsed.options.skipLibCheck, true, "W3_DECLARED_PROJECT_SKIP_LIB_CHECK_REQUIRED");
-  // Keep parsed syntax for this worker only. A fresh Program owns its own
-  // checker and semantic caches. Re-read text on reuse and respect explicit
-  // requests for a fresh SourceFile. Never share state across configurations.
-  const backend = project === join(import.meta.dirname, "../../../tsconfig.json");
-  const host = ts.createCompilerHost(parsed.options);
-  const load = host.getSourceFile.bind(host), syntax = new Map();
-  if (backend) host.getSourceFile = (path, language, onError, fresh) => {
-    const source = syntax.get(path);
-    if (source && !fresh) {
-      assert(host.readFile(path) === source.text, "W3_TYPECHECK_COMPLETE_GRAPH_CHANGED");
-      return source;
-    }
-    const loaded = load(path, language, onError, fresh);
-    if (loaded) syntax.set(path, loaded);
-    return loaded;
-  };
-  const create = () => ts.createProgram({ rootNames: parsed.fileNames, options: parsed.options,
-    projectReferences: parsed.projectReferences, host });
-  let program = create();
+  const program = ts.createProgram({ rootNames: parsed.fileNames, options: parsed.options,
+    projectReferences: parsed.projectReferences });
   const all = [...program.getSourceFiles()].sort((a, b) => a.fileName.localeCompare(b.fileName));
   const graph = all.map(source => ({
     path: source.fileName, sha256: sha(source.text), declaration: source.isDeclarationFile, bytes: Buffer.byteLength(source.text),
@@ -63,8 +46,7 @@ if (args[0] === "--worker") {
   // keep the conservative threshold. RSS, wall and heap limits apply to both.
   const ownerGraph = project.endsWith("/scripts/postz/w3/tsconfig.json") && graph.length <= 4100;
   const recycleHeapBytes = childHeapMiB * 1024 ** 2 * (ownerGraph ? 0.815 : 0.7);
-  const diagnosticsForProgram = () => [...parsed.errors, ...program.getOptionsDiagnostics(), ...program.getGlobalDiagnostics()];
-  let commonDiagnostics = diagnosticsForProgram();
+  const commonDiagnostics = [...parsed.errors, ...program.getOptionsDiagnostics(), ...program.getGlobalDiagnostics()];
   const reportPart = (id, checked, diagnostics) => {
     const errors = diagnostics.map(diagnostic => {
       const at = diagnostic.file && diagnostic.start !== undefined
@@ -88,7 +70,10 @@ if (args[0] === "--worker") {
     // A single JSON schema or generated SQL literal can be larger than a
     // partition. Account for the fixed cost of each file and cap scheduling
     // weight only. Never trim source text or the actual graph byte counts.
-    const weight = source => 2048 + Math.min(128 * 1024, Buffer.byteLength(source.text));
+    // JSON imports also become inferred structural types. A large schema
+    // needs more of a partition than a source file containing a SQL string.
+    const weight = source => 2048 + Math.min(source.fileName.endsWith(".json") ? 2 * 1024 ** 2 : 128 * 1024,
+      Buffer.byteLength(source.text));
     const total = sources.reduce((sum, source) => sum + weight(source), 0);
     let offset = 0;
     for (const source of sources) {
@@ -107,7 +92,7 @@ if (args[0] === "--worker") {
     const manifest = json(join(output, "graph.json")), ordinal = part === "discover" ? 0 : Number(part);
     assert(Number.isSafeInteger(ordinal) && ordinal >= 0 && ordinal < partitions);
     assert.deepEqual(identity, manifest.identity, "W3_TYPECHECK_COMPLETE_GRAPH_CHANGED");
-    let lookup = new Map(all.map(source => [source.fileName, source]));
+    const lookup = new Map(all.map(source => [source.fileName, source]));
     for (const bucket of manifest.buckets.slice(ordinal)) {
       const diagnostics = [...commonDiagnostics];
       for (const path of bucket.files) {
@@ -117,31 +102,10 @@ if (args[0] === "--worker") {
         console.log(JSON.stringify({ semanticFile: path, status: "COMPLETED", heapUsed: process.memoryUsage().heapUsed }));
       }
       reportPart(String(bucket.id), bucket.files, diagnostics);
-      if (process.exitCode || bucket.id + 1 === partitions
+      // A checker can retain symbols through its syntax tree. Reuse the
+      // intact program while it fits, then release the entire process.
+      if (process.exitCode || process.memoryUsage().heapUsed >= recycleHeapBytes
           || process.resourceUsage().maxRSS * 1024 >= recycleRssBytes) break;
-      if (!backend) {
-        if (process.memoryUsage().heapUsed >= recycleHeapBytes) break;
-        continue;
-      }
-      // For the full backend the syntax alone nearly fills the recycle
-      // threshold. Discard the checker first, then fall back to a new worker
-      // if retained data leaves less than 640 MiB for semantic checking.
-      program = undefined;
-      global.gc();
-      if (process.memoryUsage().heapUsed >= (childHeapMiB - 640) * 1024 ** 2) break;
-      program = create();
-      // Compiler redirects can produce a new SourceFile wrapper. Verify the
-      // entire graph again and always pass this Program its own objects.
-      const again = program.getSourceFiles();
-      lookup = new Map(again.map(source => [source.fileName, source]));
-      assert.equal(again.length, graph.length, "W3_TYPECHECK_COMPLETE_GRAPH_CHANGED");
-      assert.equal(lookup.size, graph.length, "W3_TYPECHECK_COMPLETE_GRAPH_CHANGED");
-      for (const pin of graph) {
-        const current = lookup.get(pin.path);
-        assert(current && current.isDeclarationFile === pin.declaration && sha(current.text) === pin.sha256,
-          "W3_TYPECHECK_COMPLETE_GRAPH_CHANGED");
-      }
-      commonDiagnostics = diagnosticsForProgram();
     }
   }
 } else {
@@ -160,11 +124,23 @@ if (args[0] === "--worker") {
     const at = performance.now();
     let child;
     try {
-      child = spawnSync(process.execPath, ["--expose-gc", "--max-old-space-size=" + childHeapMiB, import.meta.filename,
+      child = spawnSync(process.execPath, ["--max-old-space-size=" + childHeapMiB, import.meta.filename,
         "--worker", project, output, part], { stdio: ["ignore", fd, fd], timeout: remaining });
     } finally { closeSync(fd) }
     const step = { part, exitCode: child.status, signal: child.signal, elapsedMs: performance.now() - at,
       log, sha256: sha(readFileSync(log)), heapMiB: childHeapMiB };
+    if (child.status !== 0) {
+      // The reconstruction retains the parent report even on a native abort.
+      const lines = readFileSync(log, "utf8").split("\n");
+      const marker = lines.findLast(line => line.startsWith('{"semanticFile":'));
+      if (marker) {
+        try {
+          const { semanticFile, status, heapUsed } = JSON.parse(marker);
+          step.lastSemanticCheck = { semanticFile, status, heapUsed };
+        } catch { /* A terminated worker can leave a partial line. */ }
+      }
+      step.heapExhausted = lines.some(line => /heap out of memory|reached heap limit/i.test(line));
+    }
     steps.push(step); console.log(JSON.stringify(step));
     assert.equal(child.status, 0, "W3_FULL_CONTEXT_TYPECHECK_PART_FAILED:" + part);
   };
