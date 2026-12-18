@@ -1,3 +1,4 @@
+import { deliveryEvidence, requestsDeliveryDate } from "../../../../packages/computer/src/read-evidence";
 import { z } from "zod";
 import type {
   ComputerDecisionContext,
@@ -78,6 +79,7 @@ export class LLMComputerDecisionEngine implements ComputerDecisionEngine {
         "Never return hidden reasoning. summary is a short operational activity label only.",
         "READ_ONLY cannot produce kind=effect. WRITE must use kind=effect only at the one consequential boundary and reproduce authorizedEffect exactly. A click/navigation is not proof of success.",
         "kind=complete requires a literal evidenceText copied from the current observed page that proves the requested result. For WRITE, complete only after effectStatus=succeeded and the post-state visibly matches.",
+        "For a read, copy a short literal excerpt from the exact target record. Return only values shown on that record. For delivery dates use result {order,eta} with the exact displayed date. A missing date is not success.",
         "MFA, CAPTCHA, unexpected verification, ambiguous destructive choices, missing controls, or uncertainty must return kind=block. Never bypass security controls.",
         "Approved login-page credentials are injected and submitted automatically by the trusted browser provider. Never type, request, infer, or expose credentials. If an approved login form is visible without MFA/CAPTCHA, use a short wait so provider injection can complete before deciding it is blocked.",
         "A sign-in link or button is navigation to the approved login page, not a login form: click it with a structured locator. Use wait for credential injection only after username/password controls are actually visible.",
@@ -115,10 +117,8 @@ export class LLMComputerDecisionEngine implements ComputerDecisionEngine {
           const observedSelector = requestedSelector?.match(/^#?(e\d+)$/i)
             ? context.observation.elements.find((element) => element.id === requestedSelector.replace(/^#/, ""))
             : undefined;
-          const fallbackElement = context.observation.elements.find((element) => !element.disabled && (element.name || element.text));
-          const selector = observedSelector?.name ?? observedSelector?.text
-            ?? (requestedSelector?.match(/^#?e\d+$/i) ? undefined : requestedSelector)
-            ?? fallbackElement?.name ?? fallbackElement?.text ?? undefined;
+          const selector = observedSelector?.disabled ? undefined : observedSelector?.name ?? observedSelector?.text
+            ?? (requestedSelector?.match(/^#?e\d+$/i) ? undefined : requestedSelector);
           const primitive = (primitiveKind === "click" || primitiveKind === "visual_click") && selector
             ? { kind: "click", locator: { kind: "text", text: selector } }
             : primitiveKind === "navigate" && typeof record.url === "string"
@@ -134,7 +134,7 @@ export class LLMComputerDecisionEngine implements ComputerDecisionEngine {
     const completed = typeof flattened === "object" && flattened
       && (flattened as Record<string, unknown>).kind === "complete"
       && typeof (flattened as Record<string, unknown>).result === "string"
-      ? { ...(flattened as Record<string, unknown>), result: { answer: typeof (flattened as Record<string, unknown>).evidenceText === "string" ? (flattened as Record<string, unknown>).evidenceText : (flattened as Record<string, unknown>).result } }
+      ? { ...(flattened as Record<string, unknown>), result: { answer: (flattened as Record<string, unknown>).result } }
       : flattened;
     const parsed = decisionSchema.safeParse(directPrimitive.success
       ? { kind: "act", summary: `Performing bounded ${directPrimitive.data.kind} step`, primitive: directPrimitive.data }
@@ -146,21 +146,18 @@ export class LLMComputerDecisionEngine implements ComputerDecisionEngine {
       code: "invalid_computer_decision",
     };
     const decision = parsed.data as ComputerRunnerDecision;
-    if (decision.kind === "complete") {
-      const requested = context.task.task.toLowerCase();
-      const observed = context.observation.text;
-      const observedLower = observed.toLowerCase();
-      const missingEta = /\beta\b|expected delivery|delivery date/.test(requested)
-        && !/expected delivery|estimated delivery|\beta\b/.test(observedLower);
-      if (missingEta) {
-        const targetControl = context.observation.elements.find((element) => !element.disabled
-          && `${element.name ?? ""} ${element.text ?? ""}`.toLowerCase().includes(context.task.target.identifier.toLowerCase()));
-        if (targetControl?.name || targetControl?.text) {
-          return { kind: "act", summary: "Open the requested record details", primitive: { kind: "click", locator: { kind: "text", text: targetControl.name ?? targetControl.text! } } };
+    if (decision.kind === "complete" && context.task.mode === "READ_ONLY" && requestsDeliveryDate(context.task)) {
+      const identifier = context.task.target.identifier;
+      if (!deliveryEvidence(context.observation.text, identifier)) {
+        const targets = context.observation.elements.filter(element => !element.disabled &&
+          element.text?.trim() === identifier && ["a", "link", "button"].includes(element.role ?? ""));
+        if (targets.length === 1 && context.stepNumber === 1) {
+          return { kind: "act", summary: "Open the requested record details",
+            primitive: { kind: "click", locator: { kind: "text", text: identifier, exact: true } } };
         }
-        return { kind: "block", summary: "Requested delivery fact was not visible", reason: "The observed application state did not contain the requested ETA or expected-delivery field", code: "requested_fact_not_observed" };
+        return { kind: "block", summary: "Requested delivery date unavailable",
+          reason: "A unique delivery date was not visible on the requested record", code: "requested_fact_not_observed" };
       }
-      return { ...decision, result: { answer: observed }, evidenceText: observed };
     }
     if ((decision.kind === "act" || decision.kind === "effect") && (decision.primitive.kind === "visual_click" || decision.primitive.kind === "visual_type")) {
       const structuredAvailable = context.observation.elements.some((element) => !element.disabled && Boolean(element.name || element.text));

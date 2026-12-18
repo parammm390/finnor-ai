@@ -1,3 +1,4 @@
+import { boundedObservation, deliveryEvidence, verifiedRead } from "../../packages/computer/src/read-evidence";
 import { describe, expect, it, vi } from "vitest";
 import {
   ComputerBroker,
@@ -145,5 +146,21 @@ describe("origin, effect, evidence, and redaction boundaries", () => {
       nested: { result: "safe", note: "[REDACTED]", authorization: "[REDACTED]" },
       tokenText: "[REDACTED]",
     });
+  });
+});
+
+describe("Target-specific computer evidence", () => {
+  const task = { ...readTask, task: "Find ETA", target: { kind: "order", identifier: "WS-48" } };
+  const claim = { kind: "complete" as const, summary: "Read delivery", result: { order: "WS-48", eta: "15 July" }, evidenceText: "ETA 15 July" };
+  it("keeps the target beyond the page prefix and saves only that record", () => {
+    const text = boundedObservation("Other rows\n".repeat(500) + "WS-48 ETA 15 July\nWS-99 ETA 20 July", "WS-48");
+    expect(verifiedRead(task, text, claim)).toEqual({ result: claim.result, evidenceText: "WS-48 ETA 15 July" });
+    expect(verifiedRead(task, text, { ...claim, result: { ...claim.result, eta: "July" } })).toBeNull();
+  });
+  it.each(["WS-48 ETA unavailable", "WS-48 ETA 2026-02-29", "WS-480 ETA 15 July",
+    "WS-48 pending WS-99 ETA 15 July", "WS-48 pending\nWS-99 ETA 15 July",
+    "WS-48 ETA 15 July\nWS-48 ETA 18 July"])("rejects %s", text => {
+    expect(deliveryEvidence(text, "WS-48")).toBeNull();
+    expect(verifiedRead(task, text, claim)).toBeNull();
   });
 });

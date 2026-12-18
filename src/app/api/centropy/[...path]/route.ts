@@ -130,8 +130,9 @@ async function doForward(
   const controller = new AbortController();
   const connection = oauthTransport(req, method, segments);
   // OAuth callbacks consume one-time authorization state even though they use GET.
-  const cancelOnDisconnect = method === "GET" && !connection
-    && (capability?.classification === "READ" || isPublicGet(segments));
+  const upload = method === "POST" && capability?.routePattern === "documents/:id/artifact/upload";
+  const cancelOnDisconnect = upload || (method === "GET" && !connection
+    && (capability?.classification === "READ" || isPublicGet(segments)));
   const signal = cancelOnDisconnect ? AbortSignal.any([controller.signal, req.signal]) : controller.signal;
   const timeoutMs = capability?.routePattern === "real-world-services/read" && capability.timeoutClass === "READ"
     ? CENTROPY_PROXY_W3_WORK_READ_TIMEOUT_MS
@@ -140,7 +141,7 @@ async function doForward(
     : method === "GET" ? CENTROPY_PROXY_READ_TIMEOUT_MS : CENTROPY_PROXY_WRITE_TIMEOUT_MS;
   let handedOff = false;
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-  const init: RequestInit = {
+  const init: RequestInit & { duplex?: "half" } = {
     method,
     headers: {
       ...(authorization ? { authorization } : {}),
@@ -158,7 +159,30 @@ async function doForward(
     }
     const compressedAllocation = method === "POST" && capability?.routePattern === "allocations/clear" &&
       req.headers.get("content-encoding")?.toLowerCase() === "gzip";
-    if (compressedAllocation) {
+    if (upload) {
+      // Keep the exact upload contract on this one route. The artifact owner
+      // checks the caller, input, head, content digest and publication rights.
+      if (!req.body || req.headers.get("content-type") !== "application/octet-stream" ||
+          req.headers.has("content-encoding")) return proxyError("Invalid upload body", 400);
+      const length = req.headers.get("content-length");
+      if (!length || !/^[1-9][0-9]{0,9}$/.test(length)) return proxyError("Invalid upload length", 400);
+      const size = Number(length);
+      if (size > 10_485_760) return proxyError("Upload too large", 413);
+      init.headers = { ...init.headers, "content-type": "application/octet-stream", "content-length": length };
+      init.duplex = "half";
+      init.redirect = "error";
+      let remaining = size;
+      init.body = req.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, out) {
+          remaining -= chunk.byteLength;
+          if (remaining < 0) throw new ApiRequestError("Upload exceeds declared length", 413);
+          out.enqueue(chunk);
+        },
+        flush() {
+          if (remaining) throw new ApiRequestError("Incomplete upload", 400);
+        },
+      }), { signal });
+    } else if (compressedAllocation) {
       init.headers = { ...init.headers, "content-encoding": "gzip" };
       init.body = await readByteBody(req, 2 * 1024 * 1024);
     } else if (method === "POST" || method === "PUT" || method === "DELETE") {
@@ -241,6 +265,9 @@ async function doForward(
 
     }));
   } catch (error) {
+    if (upload && error instanceof Error && error.cause instanceof ApiRequestError) {
+      return traced(proxyError(error.cause.message, error.cause.status));
+    }
     if (error instanceof ApiRequestError) return traced(proxyError(error.message, error.status));
     if (controller.signal.aborted) {
       return traced(proxyError(`Centropy backend timed out after ${timeoutMs / 1000} seconds`, 504));

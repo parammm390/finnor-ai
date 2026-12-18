@@ -27,6 +27,7 @@ export function closestFailedChoice(pin: CanvasAlternative, rows: CanvasAlternat
 
 export function CommercialComparison({ view, live }: { view: CanvasChoices; live: () => boolean }) {
   const { result } = view.exploration
+  const advice = view.financing
   const { alternatives, assumptions } = result
   const { floor, held, dueNow, collection } = assumptions.terms
   const nominated = alternatives.find(row => row.key === result.proposal)
@@ -44,6 +45,17 @@ export function CommercialComparison({ view, live }: { view: CanvasChoices; live
       {nominated && <p>{description(nominated)}</p>}
       <p>Exploring changes no records. No supplier commitment or payment is authorized here. A prior vote does not carry over.</p>
     </div>
+    {advice && live() && <section aria-label="Financing recommendation">
+      <h4>Financing · {label(advice.recommendation)}</h4>
+      <p>{label(advice.winningFact)} · Reviewed {date(advice.asOf)} · Internal review only</p>
+      <dl className="ct-review__facts">
+        {advice.dispositions.map(term => <div key={term.kind}>
+          <dt>{label(term.kind)} terms</dt><dd>{label(term.status)}</dd>
+        </div>)}
+        <div><dt>Still required</dt><dd>{advice.missing.map(label).join(", ") || "No additional conditions listed"}</dd></div>
+        <div><dt>Review before</dt><dd>{date(Math.min(advice.latestExclusive, Date.parse(view.latestExclusive)))}</dd></div>
+      </dl>
+    </section>}
     <div className="ct-choices__select">
       <label>Compare terms
         <select value={row.key} onChange={e => choose(e.target.value)}>

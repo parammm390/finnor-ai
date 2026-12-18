@@ -13,8 +13,43 @@ import type {
   StructuredPageObservation,
 } from "./contracts";
 import { ComputerProviderError } from "./contracts";
+import { boundedObservation } from "./read-evidence";
 import { assertAllowedUrl, safePageUrl } from "./origins";
 import { redactComputerValue } from "./redaction";
+
+/** Runs inside Playwright. Keep a real row together while excluding hidden and editable subtrees.
+ * Discard incomplete observations so a duplicate beyond the bound cannot look unique. */
+export function visibleRecordText(body: Element): string {
+  const stack: { node: Node | null; inRow: boolean }[] = [{ node: body, inRow: false }];
+  let text = "";
+  let visited = 0;
+  while (stack.length) {
+    const { node, inRow } = stack.pop()!;
+    if (++visited > 50_000 || text.length > 30_000) return "[Page exceeds observation budget]";
+    if (!node) {
+      text += "\n";
+    } else if (node.nodeType === Node.TEXT_NODE) {
+      if ((node.nodeValue?.length ?? 0) > 120_000) return "[Page exceeds observation budget]";
+      text += (node.nodeValue ?? "").replace(/\s+/g, " ");
+    } else if (node instanceof HTMLElement && !node.matches(
+      "input,textarea,select,[contenteditable],script,style,noscript,[hidden],[aria-hidden=true]",
+    )) {
+      const style = getComputedStyle(node);
+      if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") continue;
+      const row = node.matches("tr,[role=row],li,article");
+      if (row || (!inRow && (node.matches("br,p,div,section") || style.display === "block"))) {
+        text += "\n";
+        stack.push({ node: null, inRow });
+      }
+      if (node.matches("td,th,[role=cell],[role=gridcell]")) text += " ";
+      if (stack.length + node.childNodes.length > 50_000) return "[Page exceeds observation budget]";
+      for (let child = node.lastChild; child; child = child.previousSibling) {
+        stack.push({ node: child, inRow: inRow || row });
+      }
+    }
+  }
+  return text.length <= 30_000 ? text : "[Page exceeds observation budget]";
+}
 
 interface SteelSessionShape {
   id: string;
@@ -147,7 +182,7 @@ export class SteelProvider implements ComputerProvider {
     }
   }
 
-  async observe(session: ComputerProviderSession, origins: ComputerOriginPolicy): Promise<StructuredPageObservation> {
+  async observe(session: ComputerProviderSession, origins: ComputerOriginPolicy, targetIdentifier?: string): Promise<StructuredPageObservation> {
     const runtime = await this.runtime(session, origins);
     this.assertRuntimeGuards(runtime);
     const pages = runtime.context.pages();
@@ -167,11 +202,7 @@ export class SteelProvider implements ComputerProvider {
         bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
       };
     }));
-    const safeBodyText = await page.locator("body").evaluate((body) => {
-      const clone = body.cloneNode(true) as HTMLElement;
-      clone.querySelectorAll("input,textarea,select,[contenteditable='true'],script,style").forEach((node) => node.remove());
-      return clone.innerText;
-    });
+    const safeBodyText = await page.locator("body").evaluate(visibleRecordText);
     const safeElements = raw.map((element) => ({
       ...element,
       name: element.name ? String(redactComputerValue(element.name)) : null,
@@ -180,7 +211,7 @@ export class SteelProvider implements ComputerProvider {
     const observation = {
       url: safePageUrl(page.url()),
       title: String(redactComputerValue((await page.title()).slice(0, 500))),
-      text: String(redactComputerValue(safeBodyText.slice(0, 30_000))),
+      text: boundedObservation(safeBodyText, targetIdentifier),
       elements: safeElements,
       openPageUrls: pages.map((candidate) => safePageUrl(candidate.url())),
     };

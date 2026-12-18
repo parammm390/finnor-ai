@@ -29,6 +29,10 @@ import { assertDisposableDatabaseTarget } from "../../packages/db/production-tar
 import { CURRENT_MIGRATION_HEAD } from "../../packages/db/migration-head";
 import { startHeartbeat } from "../../apps/worker/src/heartbeat";
 import { createWorker } from "../../apps/worker/src/index";
+import { JobQueue } from "../../apps/worker/src/queue";
+import { PRODUCTION_JOB_CONTRACTS } from "../../apps/worker/src/job-contracts";
+import { runObjectiveIteration } from "../../apps/worker/src/handlers/run-objective-iteration";
+import { runWorkforceAssignment } from "../../apps/worker/src/handlers/run-workforce-assignment";
 import { readWorkerFleetReadiness } from "../../apps/api/lib/worker-readiness";
 import { browserHttpFixture } from "../../scripts/v2/browser-http-fixture.mjs";
 import { operatingSelection } from "../../../src/components/centropy/world/world-context";
@@ -963,6 +967,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   const disposableProviderIntegration = randomUUID();
   const disposableSourcingIntegration = randomUUID();
   it.each([
+    "sourcing-archived-selected", "sourcing-selected", "rebate-selected", "sourcing-message", "rebate-message", "sourcing-omitted", "rebate-omitted",
     "sourcing-commercial-ineligible", "sourcing-commercial-custody",
     "sourcing", "sourcing-commercial", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-crash-absent", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint", "sourcing-replaced-by-rebate", "sourcing-mixed-loses-tab",
     "pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-adds-rebate-tab", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown",
@@ -1019,7 +1024,11 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     // exclusivity assertion, neither of which may become exclusivity proof.
     const initiallyIneligible = format === "sourcing-commercial-ineligible";
     const partialCustody = format === "sourcing-commercial-custody";
-    const commercial = initiallyIneligible || partialCustody || format === "sourcing-commercial";
+    const selectedDocument = format.endsWith("-selected");
+    const message = selectedDocument || format.endsWith("-message");
+    const missingKind = format.endsWith("-omitted");
+    const ordinary = message || missingKind;
+    const commercial = initiallyIneligible || partialCustody || format === "sourcing-commercial" || (isSourcing && ordinary);
     const sourcingIncumbent = sourcingIndicationWorkbook(["synthetic-target-a", "USD", initiallyIneligible ? "5300000" : "4500000",
       "5000000", "no", "none", exerciseDeadline, "30"]);
     const incumbentValues = [contractId, "USD", "11", "300", "2500", "900", incumbentDeadline, "30"];
@@ -1066,11 +1075,11 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const lostRequestFixture = format === "sourcing-crash-absent";
     const crashFixture = preMarkerCrash || format.endsWith("-crash-present") || format.endsWith("-crash-unknown") || lostRequestFixture;
     const unknownReadbackFixture = format.endsWith("crash-unknown") || lostRequestFixture;
-    const sharepointFixture = format === "sharepoint" || format === "sourcing-sharepoint" || format === "rebate-execute";
+    const sharepointFixture = format === "sharepoint" || format === "sourcing-sharepoint" || format === "rebate-execute" || (rebate && ordinary);
     const timeoutFixture = format === "xlsx-timeout" || format === "sourcing-timeout";
     const earlyObservationFixture = format === "xlsx-early-observation" || format === "sourcing-early-observation";
     const zeroActionsFixture = format.endsWith("-zero-actions");
-    const executeFixture = Boolean(standingCase) || ["xlsx-execute", "xlsx-adds-rebate-tab", "sourcing-execute", "rebate-execute", "rebate-completion-interrupted", "rebate-business-evidence", "rebate-opens-window", "rebate-wrong-credit"].includes(format)
+    const executeFixture = (rebate && ordinary) || Boolean(standingCase) || ["xlsx-execute", "xlsx-adds-rebate-tab", "sourcing-execute", "rebate-execute", "rebate-completion-interrupted", "rebate-business-evidence", "rebate-opens-window", "rebate-wrong-credit"].includes(format)
       || removesSourcingTab || crashFixture || timeoutFixture || earlyObservationFixture || expiredCapacity;
     const temporaryEligibilityIntegration = mixedSourcing || expiryFixture || cancelFixture;
     const eligibilityIntegrationId = temporaryEligibilityIntegration ? randomUUID() : isSourcing ? null
@@ -1345,7 +1354,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const delegationSession = await browserHttpFixture(admin, tenantId, fullHandoff ? actorId : employeeId, fullHandoff ? employeeId : actorId);
     let admitted: Awaited<ReturnType<typeof delegationSession.request>>;
     try {
-      admitted = await delegationSession.request("objectives", {
+      const body = {
         objective: isAcquisition ? "Decide whether to accelerate acquisition closing under the amended agreement and funding authority."
           : format === "diligence-named" ? `Compare the reported earnings for ${incidentalDealName} under the same reporting definition.`
           : diligence ? "Compare the reported earnings for this investment under the same reporting definition."
@@ -1354,14 +1363,16 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           : "Decide whether to proceed with the scheduled rollout under the operating terms for this investment.",
         channel: "text", idempotencyKey: `source-wake:${format}:${runId}`,
         ...(format === "diligence-named" ? {} : {
-          activeContext: context(acquisition || diligence || joined ? { entityType: "pe_deal", entityId: acquisition?.dealId ?? reviewedDealId } : fund),
+          activeContext: selectedDocument
+            ? { ...context(fund, "businessRoot"), selectedEntities: [{ entityType: "document", entityId: original.documentId }] }
+            : context(acquisition || diligence || joined ? { entityType: "pe_deal", entityId: acquisition?.dealId ?? reviewedDealId } : fund),
         }),
         budgets: { maxSteps: 8, maxActions: zeroActionsFixture ? 0 : 1, deadlineAt: standingDeadline || new Date(Date.now() + 60_000).toISOString() },
         successCondition: {
           version: 1, source: "explicit", mode: "all", statement: rebate
             ? "A terms revision is necessary but not sufficient to verify that the vendor posted the credit."
             : "A terms revision is necessary but not sufficient to verify the rollout decision.",
-          ...(documentDecisionKind ? { documentDecisionKind } : {}),
+          ...(documentDecisionKind && !missingKind ? { documentDecisionKind } : {}),
           criteria: [
             { kind: "matched_wait", minimumCount: 1, eventType: DOCUMENT_SOURCE_REVISION_EVENT },
             ...(format === "rebate-business-evidence"
@@ -1373,13 +1384,16 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
               : [{ kind: "manual_verification" as const, reason: "An independently verified rollout decision is required; source arrival alone is not a business result." }]),
           ],
         } satisfies ObjectiveSuccessCondition,
-      });
-
+      };
+      admitted = message ? await delegationSession.request("actions", {
+        instruction: body.objective, activeContext: body.activeContext, channel: body.channel, idempotencyKey: body.idempotencyKey,
+      }) : await delegationSession.request("objectives", body);
     } finally {
       await delegationSession.close();
     }
     expect(admitted.status, JSON.stringify(admitted.body)).toBe(202);
-    const { workId, objectiveLoopId } = admitted.body.objective;
+    const { objectiveLoopId } = admitted.body.objective;
+    const workId = admitted.body.objective.workId ?? admitted.body.workId;
     if (joined) {
       // Admission can succeed even when the assistant turn was lost. Read it
       // back from the original thread under the original owner and input.
@@ -1441,7 +1455,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         WHERE r.tenant_id=$1 AND r.reservation_id=$2`, [tenantId, reservationRef.id])).rows[0];
       return { resource, reservationRef, validUntil, read, compete, original: await read() };
     })() : null;
-    sourceWaits.set(workId, waitFor);
+    // A planner call without a fixture binding throws. The signed explicit selection must suffice.
+    if (!selectedDocument) sourceWaits.set(workId, waitFor);
     try {
       await closePool();
       process.env.DATABASE_URL = workerUrl.toString();
@@ -1507,7 +1522,33 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       const waits = async () => (await admin.query(`SELECT id,status,matched_event_id FROM finnor_os.work_event_waits
         WHERE tenant_id=$1 AND work_id=$2 AND objective_loop_id=$3 AND expected_event_type=$4`,
       [tenantId, workId, objectiveLoopId, DOCUMENT_SOURCE_REVISION_EVENT])).rows;
-      for (let attempt = 0; attempt < 12 && !(await waits()).some(wait => wait.status === "waiting"); attempt++) {
+      // No manual tick or priority changes on ordinary admission. Stop the
+      // first consumer before revising the document, then start a fresh one.
+      const runUntil = async (done: () => Promise<boolean>) => {
+        const stop = new AbortController();
+        const consumer = new JobQueue();
+        consumer.register("run_objective_iteration", runObjectiveIteration, PRODUCTION_JOB_CONTRACTS.run_objective_iteration);
+        consumer.register("run_workforce_assignment", runWorkforceAssignment, PRODUCTION_JOB_CONTRACTS.run_workforce_assignment);
+        const loop = consumer.runLoop(100, stop.signal, 1);
+        try {
+          await vi.waitFor(async () => expect(await done()).toBe(true), { timeout: 30_000, interval: 50 });
+        } finally {
+          stop.abort();
+          await loop;
+        }
+      };
+      if (format === "sourcing-archived-selected") {
+        // The source ceased to be readable after admission, before the worker started.
+        const result = await admin.query("UPDATE finnor_os.documents SET archived_at=now() WHERE tenant_id=$1 AND id=$2",
+          [tenantId, original.documentId]);
+        expect(result.rowCount).toBe(1);
+        await runUntil(async () => (await state(workId)).loop.state === "blocked");
+        expect(await waits()).toHaveLength(0);
+        expect((await state(workId)).plans).toHaveLength(0);
+        return;
+      }
+      if (ordinary) await runUntil(async () => (await waits()).some(w => w.status === "waiting"));
+      else for (let attempt = 0; attempt < 12 && !(await waits()).some(wait => wait.status === "waiting"); attempt++) {
         if (!await tick()) break;
       }
       const [waiting] = await waits();
@@ -1698,7 +1739,9 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           });
         });
       }
-      try {
+      if (ordinary) {
+        await runUntil(async () => (await wake())[0]?.status === "completed" && (await state(workId)).plans.length >= 2);
+      } else try {
         for (let attempt = 0; attempt < 12 && (await wake())[0]?.status !== "completed"; attempt++) {
           if (!await tick()) break;
         }
@@ -1723,6 +1766,15 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       expect(current.plans.map(plan => plan.status)).toEqual(["superseded", "active"]);
       expect(current.plans[0].id).toBe(incumbent?.id);
       expect(current.plans.every(plan => plan.completion_proof == null)).toBe(true);
+      if (ordinary) {
+        await withSignedOwner(async signed => {
+          const response = await signed.readResponse("works/" + workId, { view: "commercial-review" });
+          expect(response.status).toBe(200);
+          expect(await response.json()).toMatchObject({ workId, economics: expect.any(Object), authorityGranted: false });
+        });
+        if (rebate) expect(current.loop.state).toBe("awaiting_approval");
+        return;
+      }
       if (format === "rebate-readback-before-wait") {
         expect(earlyReadbackEffectId).toBeDefined();
         const { rows: reinspection } = await admin.query(`SELECT j.id, j.payload, s.observation,
@@ -1967,7 +2019,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             expect((await signed.readResponse(path, query, "other")).status).toBe(404);
             const { exerciseCommercialFinancing } = await import("../helpers/commercial-financing");
             await record(partialCustody ? "signed-commercial-partial-custody" : "signed-commercial-financing",
-              await exerciseCommercialFinancing(admin, signed, projection, foreignTenantId, foreignActorId, partialCustody));
+              await exerciseCommercialFinancing(admin, signed, projection, foreignTenantId, foreignActorId, partialCustody, fund));
             expect({ submitted, readbacks }).toEqual({ submitted: 0, readbacks: 0 });
             await record("signed-commercial-conditional-only", { workId, objectiveLoopId, employeeId,
               versionId: projection.versionId, decisionDigest: projection.decisionDigest,

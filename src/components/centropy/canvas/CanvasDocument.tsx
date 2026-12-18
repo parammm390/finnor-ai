@@ -292,7 +292,8 @@ export function CanvasDocument({ onSelectProgramWork, document, root, sourceErro
         <DecisionReview ic={ic} work={work} underwriting={underwriting} ready={Boolean(icReady)} review={basisReview}
           onRefresh={onRefresh} onGovernance={focusGovernance} />
       </div> : null}
-    {work?.canvasChoices && basisReview?.isLive && !basisReview.historical && !basisReview.gap
+    {work?.canvasChoices && basisReview?.isLive?.() && !basisReview.historical
+      && (!basisReview.gap || (root?.entityType === "pe_fund" && !ic && !refreshing && !sourceErrors.length))
       ? <Suspense fallback={<p role="status">Opening the conditional terms…</p>}>
         <CommercialComparison key={work.canvasChoices.exploration.result.basis} view={work.canvasChoices} live={basisReview.isLive} />
       </Suspense> : null}

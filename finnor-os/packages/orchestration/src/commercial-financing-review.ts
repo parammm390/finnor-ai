@@ -3,7 +3,7 @@ import { FinancialSemanticsSchema, type TenantContext } from "@finnor/shared-typ
 import { z } from "zod";
 import { commercialEnvelope, appendCommercialRecord, commercialHead, coverageForWork, entitledToRecord,
   metrics } from "@finnor/private-equity/src/capital-formation/commercial-records";
-import { readWorkFinancialEvidence } from "@finnor/private-equity/src/document-financial-review";
+import { financialEvidenceReader } from "@finnor/private-equity/src/document-financial-review";
 import type { CoverageReaders } from "@finnor/private-equity/src/financial-evidence";
 import { financingBasisGap, mandate, reviewFinancingChange } from "./commercial-origination";
 import { readCommercialReview } from "./commercial-review";
@@ -31,23 +31,23 @@ export async function readCommercialFinancingReview(ctx: TenantContext, workId: 
         || Date.now() >= deadline) return null;
     return active;
   };
+  const active = await readActive();
+  if (!active || metrics.some(metric => pins[metric]?.metric !== metric)) return null;
+  const batch = financialEvidenceReader({ auth: ctx }, mandate.evidenceWorkId, signal);
   const readEvidence = async () => {
-    const result = await Promise.all(metrics.map(async metric => {
+    const evidence = await batch(metrics.map(metric => ({ metric, basis: pins[metric].basis, deadline })), owners.coverage);
+    const result = metrics.map((metric, index) => {
       const pin = pins[metric];
-      if (!pin || pin.metric !== metric) return null;
-      const read = await readWorkFinancialEvidence({ auth: ctx }, mandate.evidenceWorkId,
-        { metric, basis: pin.basis, deadline }, owners.coverage, signal);
+      const read = evidence[index]!;
       if (read.scope.workId !== mandate.evidenceWorkId || read.scope.rightsRevision !== mandate.rightsRevision
           || (link.reviewedDigest !== undefined && read.reviewedDigest !== link.reviewedDigest)
           || sha256({ metric: read.scope.question.metric, basis: read.scope.question.basis,
             reviewBindingDigest: read.reviewBindingDigest }) !== sha256(pin)) return null;
       return [metric, read] as const;
-    }));
+    });
     if (result.some(item => !item)) return null;
     return Object.fromEntries(result.filter(item => item !== null)) as Parameters<typeof reviewFinancingChange>[1];
   };
-  const active = await readActive();
-  if (!active) return null;
   const reads = await readEvidence();
   if (!reads) return null;
   const result = reviewFinancingChange(link, reads, { term: owners.term, now: Date.now,
@@ -132,12 +132,14 @@ async function issuePins(ctx: TenantContext, s: SignedStatement, signal: AbortSi
   const deadline = Math.min(m.originalDeadline, m.optionDeadline, m.expires);
   if (Date.now() >= deadline || deadline - Date.now() > 2147483647) return null;
   const coverage = coverageForWork(ctx, m.workId);
-  const rows = await Promise.all(metrics.map(async metric => {
+  const batch = financialEvidenceReader({ auth: ctx }, m.evidenceWorkId, signal);
+  const evidence = await batch(metrics.map(metric => ({ metric, basis: bases[metric], deadline })), coverage);
+  const rows = metrics.map((metric, index) => {
     const basis = bases[metric];
-    const read = await readWorkFinancialEvidence({ auth: ctx }, m.evidenceWorkId, { metric, basis, deadline }, coverage, signal);
+    const read = evidence[index]!;
     if (read.currentDigest !== reviewedDigest || read.reviewedDigest !== reviewedDigest) return null;
     return { metric, pin: { metric, basis, reviewBindingDigest: read.reviewBindingDigest }, read };
-  }));
+  });
   const verified = rows.filter(r => r !== null);
   const pins = pinsSchema.safeParse(Object.fromEntries(verified.map(r => [r.metric, r.pin])));
   if (!pins.success) return null;

@@ -1,9 +1,9 @@
 import { expect, it, vi } from "vitest";
-import { readWorkFinancialEvidence } from "@finnor/private-equity/src/document-financial-review";
+import { financialEvidenceReader } from "@finnor/private-equity/src/document-financial-review";
 import { readCommercialReview } from "../../packages/orchestration/src/commercial-review";
 import { readCommercialFinancingReview } from "../../packages/orchestration/src/commercial-financing-review";
 
-vi.mock("@finnor/private-equity/src/document-financial-review", () => ({ readWorkFinancialEvidence: vi.fn() }));
+vi.mock("@finnor/private-equity/src/document-financial-review", () => ({ financialEvidenceReader: vi.fn() }));
 vi.mock("../../packages/orchestration/src/commercial-review", () => ({ readCommercialReview: vi.fn() }));
 
 it("does not read the evidence Work when the owner-pinned mandate input has been replaced", async () => {
@@ -19,5 +19,5 @@ it("does not read the evidence Work when the owner-pinned mandate input has been
     readPinnedLink: async () => link, term: () => null,
     coverage: { authenticate: async () => null, enumerate: async () => null },
   })).resolves.toBeNull();
-  expect(readWorkFinancialEvidence).not.toHaveBeenCalled();
+  expect(financialEvidenceReader).not.toHaveBeenCalled();
 });

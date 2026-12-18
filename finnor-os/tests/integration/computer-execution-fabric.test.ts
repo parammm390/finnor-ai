@@ -178,6 +178,27 @@ describe.skipIf(!available)("Phase 3 Computer Execution Fabric", () => {
     expect(provider.performed).toEqual([]);
   });
 
+  it.each([
+    "Order WS-48 pending\nOrder WS-99 ETA August 30, 2026",
+    "Order WS-48 ETA unavailable",
+    "Order WS-480 ETA August 30, 2026",
+    "Order WS-48 ETA August 30, 2026\nOrder WS-48 ETA September 1, 2026",
+  ])("withholds verification for an unbound or conflicting delivery claim: %s", async text => {
+    const actionId = await executingAction();
+    const task = { application: "supplier_portal", authProfileRef: "supplier-west", task: "Find ETA for WS-48",
+      target: { kind: "supplier_order", identifier: "WS-48" }, mode: "READ_ONLY" as const, successCriteria: ["ETA observed"] };
+    const queued = await queueComputerRun(task, { tenantId, actorId, domainActionId: actionId, purpose: "computer_task" });
+    const provider = fakeProvider(text);
+    const broker = new ComputerBroker();
+    broker.register(provider);
+    const engine: ComputerDecisionEngine = { async decide() {
+      return { kind: "complete", summary: "Date found", result: { answer: text }, evidenceText: text };
+    } };
+    const result = await new ComputerRunner({ broker, decisionEngine: engine }).run(tenantId, queued.run.id);
+    expect(result).toMatchObject({ status: "blocked", code: "result_not_observed" });
+    expect(provider.released).toBe(true);
+  });
+
   it("runs an isolated read, verifies literal evidence, reconstructs live steps, and releases the session", async () => {
     const actionId = await executingAction();
     const queued = await queueComputerRun({ application: "supplier_portal", authProfileRef: "supplier-west", task: "Find ETA for WS-48", target: { kind: "supplier_order", identifier: "WS-48" }, mode: "READ_ONLY", successCriteria: ["ETA observed"] }, { tenantId, actorId, domainActionId: actionId, purpose: "computer_task" });

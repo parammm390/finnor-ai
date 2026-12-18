@@ -1,3 +1,4 @@
+import { verifiedRead } from "./read-evidence";
 import { revalidateActionExecution } from "@finnor/authority";
 import { markBrowserConnectionReauthRequired } from "@finnor/security";
 import type { ComputerAuthorizedEffect, ComputerRunStatus } from "@finnor/shared-types";
@@ -68,34 +69,6 @@ export interface ComputerRunnerOptions {
 
 function sameStrings(a: readonly string[], b: readonly string[]): boolean {
   return [...a].sort().join("\n") === [...b].sort().join("\n");
-}
-
-function normalizedText(value: unknown): string {
-  return String(value ?? "").trim().replace(/\s+/g, " ").toLocaleLowerCase();
-}
-
-/** Literal page evidence qualifies a bounded read report, never a mutation. */
-function reportedScalarValues(value: unknown, depth = 0): string[] {
-  if (depth > 6 || value === null || value === undefined) return [];
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return [normalizedText(value)];
-  if (Array.isArray(value)) return value.slice(0, 100).flatMap((item) => reportedScalarValues(item, depth + 1));
-  if (typeof value === "object") return Object.values(value as Record<string, unknown>).slice(0, 100).flatMap((item) => reportedScalarValues(item, depth + 1));
-  return [];
-}
-
-function observationSupportsReportedResult(observation: StructuredPageObservation, result: Record<string, unknown>): boolean {
-  const haystack = normalizedText(`${observation.title}\n${observation.text}`);
-  const values = reportedScalarValues(result).filter(Boolean);
-  return values.length > 0 && values.every((value) => haystack.includes(value));
-}
-
-function observationSupportsReadResult(observation: StructuredPageObservation, targetIdentifier: string, evidenceText: string, result: Record<string, unknown>): boolean {
-  const haystack = normalizedText(`${observation.title}\n${observation.text}`);
-  const evidence = normalizedText(evidenceText);
-  return Boolean(evidence)
-    && haystack.includes(normalizedText(targetIdentifier))
-    && haystack.includes(evidence)
-    && observationSupportsReportedResult(observation, result);
 }
 
 function resultSize(value: unknown): number {
@@ -246,7 +219,7 @@ export class ComputerRunner {
         run = await transitionComputerRun(tenantId, runId, "reconciling", { effectStatus: "unknown" });
         const inspectStep = await beginComputerStep({ tenantId, runId, phase: "reconciling", operation: "inspect_recovered_state", summary: "Inspecting recovered external state before any navigation or retry" });
         try {
-          initialObservation = await provider.observe(session, origins);
+          initialObservation = await provider.observe(session, origins, run.mode === "READ_ONLY" ? run.taskInput.target.identifier : undefined);
           await finishComputerStep(tenantId, inspectStep.id, "succeeded", { pageTitle: initialObservation.title }, initialObservation.url);
         } catch (error) {
           await finishComputerStep(tenantId, inspectStep.id, "failed", { code: error instanceof ComputerProviderError ? error.code : "recovery_observation_failed" }).catch(() => undefined);
@@ -257,7 +230,7 @@ export class ComputerRunner {
         const authStep = await beginComputerStep({ tenantId, runId, phase: "authenticating", operation: "open_application", summary: "Opening the governed application and restoring authenticated state" });
         try {
           const opened = await provider.perform(session, { kind: "navigate", url: origins.homeUrl }, origins);
-          initialObservation = await provider.observe(session, origins);
+          initialObservation = await provider.observe(session, origins, run.mode === "READ_ONLY" ? run.taskInput.target.identifier : undefined);
           await finishComputerStep(tenantId, authStep.id, "succeeded", { pageTitle: initialObservation.title }, opened.pageUrl);
         } catch (error) {
           await finishComputerStep(tenantId, authStep.id, "failed", { code: error instanceof ComputerProviderError ? error.code : "application_open_failed" }).catch(() => undefined);
@@ -286,7 +259,7 @@ export class ComputerRunner {
         if (run.mode === "WRITE" && authorizedEffect && (run.effectStatus === "dispatching" || run.effectStatus === "unknown")) {
           run = await transitionComputerRun(tenantId, runId, "reconciling", { effectStatus: "unknown" });
           const reconcileStep = await beginComputerStep({ tenantId, runId, phase: "reconciling", operation: "reconcile_effect", summary: "Checking external state before any write retry", effectCandidateHash: authorizedEffectHash(authorizedEffect) });
-          observation = await provider.observe(session, origins);
+          observation = await provider.observe(session, origins, run.mode === "READ_ONLY" ? run.taskInput.target.identifier : undefined);
           // Generic page text, including explicit-looking nulls, is observation
           // evidence only. It never settles a possibly delivered business effect.
           await finishComputerStep(tenantId, reconcileStep.id, "blocked", { verified: false, observationQualification: "GENERIC_PAGE_NO_TARGET_FIELD_CONTRACT" }, observation.url);
@@ -316,15 +289,13 @@ export class ComputerRunner {
         }
 
         if (decision.kind === "complete") {
-          const verified = run.mode === "WRITE"
-            ? false
-            : observationSupportsReadResult(observation, run.target && typeof run.target === "object" ? String((run.target as { identifier?: unknown }).identifier ?? "") : "", decision.evidenceText, decision.result);
+          const verified = run.mode === "READ_ONLY" ? verifiedRead(run.taskInput, observation.text, decision) : null;
           if (!verified) {
             terminal = { status: "blocked", code: "result_not_observed", reason: "The claimed business result was not present in the observed application state" };
             await terminalStep(run, "blocked", "verify_result", "Could not verify the claimed business result", { observed: false });
             break;
           }
-          const safeResult = redactComputerValue(decision.result) as Record<string, unknown>;
+          const safeResult = redactComputerValue(verified.result) as Record<string, unknown>;
           if (resultSize(safeResult) > limits.maxOutputBytes) {
             terminal = { status: "timed_out", code: "output_budget", reason: "Computer result exceeded its governed output limit" };
             await terminalStep(run, "timed_out", "output_limit", "Stopped at the governed output limit", { maxOutputBytes: limits.maxOutputBytes });
@@ -337,7 +308,7 @@ export class ComputerRunner {
             break;
           }
           const evidenceStep = await beginComputerStep({ tenantId, runId, phase: "succeeded", operation: "capture_evidence", summary: decision.summary, pageUrl: observation.url });
-          const evidence = Buffer.from(JSON.stringify(redactComputerValue({ pageUrl: observation.url, title: observation.title, evidenceText: decision.evidenceText, result: safeResult })), "utf8");
+          const evidence = Buffer.from(JSON.stringify(redactComputerValue({ pageUrl: observation.url, title: observation.title, evidenceText: verified.evidenceText, result: safeResult })), "utf8");
           await persistComputerArtifact({ tenantId, runId, stepId: evidenceStep.id, kind: "result_evidence", mimeType: "application/json", bytes: evidence, metadata: { verified: true, mode: run.mode } });
           await finishComputerStep(tenantId, evidenceStep.id, "succeeded", { verified: true }, observation.url);
           terminal = { status: "succeeded", result: { ...safeResult, verified: true, evidenceCaptured: true } };
@@ -362,11 +333,11 @@ export class ComputerRunner {
           const output = await provider.perform(session, decision.primitive, origins);
           await storePrimitiveArtifacts(run, step.id, output);
           try {
-            observation = await provider.observe(session, origins);
+            observation = await provider.observe(session, origins, run.mode === "READ_ONLY" ? run.taskInput.target.identifier : undefined);
           } catch (observeError) {
             if (!/execution context was destroyed|navigation/i.test(observeError instanceof Error ? observeError.message : "")) throw observeError;
             await provider.perform(session, { kind: "wait", milliseconds: 500 }, origins);
-            observation = await provider.observe(session, origins);
+            observation = await provider.observe(session, origins, run.mode === "READ_ONLY" ? run.taskInput.target.identifier : undefined);
           }
           await finishComputerStep(tenantId, step.id, "succeeded", { result: output.summary }, output.pageUrl ?? observation.url);
         } catch (error) {

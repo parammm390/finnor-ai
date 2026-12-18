@@ -10,7 +10,7 @@ type Signed = Awaited<ReturnType<typeof browserHttpFixture>>;
 type Active = NonNullable<Awaited<ReturnType<typeof readCommercialReview>>>;
 
 export async function exerciseCommercialFinancing(admin: pg.Client, signed: Signed, active: Active,
-    foreignTenant: string, foreignActor: string, partialCustody: boolean) {
+    foreignTenant: string, foreignActor: string, partialCustody: boolean, fund: { entityType: string; entityId: string }) {
   const { tenantId, employeeId: principalId, workId, authorityRevision: rightsRevision } = active;
   const actor = { tenantId, userId: principalId, role: "owner" as const, correlationId: randomUUID() };
   const company = randomUUID();
@@ -183,7 +183,24 @@ export async function exerciseCommercialFinancing(admin: pg.Client, signed: Sign
   expect(positive).toMatchObject({recommendation:"pursue",result:{committee:{debtRoom:"60000",coverageRoom:"260000"},remaining:"0"},
     latestExclusive:mandate.optionDeadline-1000, authorityGranted:false,priorVoteApplies:false,
     missing:["funding-reservation","fresh-vote","destination-acceptance"]});
+  const checkViews = async (recommendation: string) => {
+    const desk = await signed.readResponse(path, { view: "desk", history: "decision" });
+    const canvas = await signed.call("canvas-cut", { root: fund, workId, icCaseId: null, icAsOf: false });
+    expect(desk.status).toBe(200);
+    expect(canvas.status).toBe(200);
+    const a = (await desk.json()).work.review.commercial.financing;
+    const b = canvas.body.sources.work.canvasChoices.financing;
+    for (const view of [a, b]) {
+      expect(view).toMatchObject({ workId, recommendation, permittedAction: "internal-review-only",
+        authorityGranted: false, priorVoteApplies: false });
+      expect(view).not.toHaveProperty("evidence");
+      expect(view).not.toHaveProperty("assumptions");
+    }
+    expect({ ...a, asOf: null }).toEqual({ ...b, asOf: null });
+  };
+  await checkViews("pursue");
   await post(path,seal(seller,2,bind("seller","withdrawn")));
+  await checkViews("negotiate");
   expect(await reopen()).toMatchObject({recommendation:"negotiate",terms:{seller:null}});
   await post(path,initial,404);
   await post(path,issue(3,{otherwiseDue:"0"}),404);

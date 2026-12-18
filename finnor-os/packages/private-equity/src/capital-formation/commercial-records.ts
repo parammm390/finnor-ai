@@ -154,14 +154,26 @@ export function coverageForWork(ctx: TenantContext, workId?: string): CoverageRe
     scope.tenantId === s.tenantId && scope.principalId === s.principalId && scope.rightsRevision === s.rightsRevision
       && scope.root.entityType === "external_organization" && scope.root.entityId === s.entityId
       && scope.use === "diligence" && scope.workId === s.evidenceWorkId;
+  // Batch callers ask about distinct metrics on the same two signed heads.
+  // Share reads started in this turn only. A later recheck must open a new read.
+  const pending = new Map<string, ReturnType<typeof commercialHead>>();
+  const head = (kind: "custodian" | "register", evidenceWorkId: string) => {
+    const key = JSON.stringify([kind, evidenceWorkId, ctx.tenantId, ctx.employeeId, ctx.userId, ctx.authorityRevision, ctx.deliverySession?.sessionId]);
+    const prior = pending.get(key);
+    if (prior) return prior;
+    const read = commercialHead(ctx, workId, kind, evidenceWorkId);
+    pending.set(key, read);
+    queueMicrotask(() => pending.delete(key));
+    return read;
+  };
   return {
     async authenticate(scope) {
-      const row = await commercialHead(ctx, workId, "custodian", scope.workId);
+      const row = await head("custodian", scope.workId);
       if (!row || row.source.kind !== "custodian" || !matches(row, scope)) return null;
       return { issuer: row.owner, scope: semanticHash(scope), expires: row.expires, documents: row.source.documents };
     },
     async enumerate(scope) {
-      const row = await commercialHead(ctx, workId, "register", scope.workId);
+      const row = await head("register", scope.workId);
       if (!row || row.source.kind !== "register" || !matches(row, scope) || row.source.asOf > row.effectiveAt) return null;
       const entries = row.source.questions.filter(q => q.metric === scope.question.metric
         && semanticHash(q.basis) === semanticHash(scope.question.basis));

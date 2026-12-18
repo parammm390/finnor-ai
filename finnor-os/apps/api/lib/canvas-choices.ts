@@ -21,7 +21,23 @@ const alternative = z.object({
   histories: z.array(history).length(3),
   onRefusalOrSilence: z.object({ move: z.literal("decline"), cost: minor, retainPriorHold: minor }),
 });
+// Project only decision-level financing facts. Raw underwriting, signer
+// records and evidence Work contents stay with the signed review owner.
+const financing = z.object({
+  tenantId: z.uuid(), principalId: z.uuid(), workId: z.uuid(), workInputId: z.uuid(),
+  decisionId: key, mandateDigest: bytes, revision: z.int().positive(), asOf: z.int().positive(),
+  latestExclusive: z.int().positive(), deadline: z.int().positive(),
+  recommendation: z.enum(["pursue", "negotiate", "walk", "restructure", "wait"]),
+  winningFact: key, missing: z.array(key).max(16),
+  dispositions: z.array(z.object({
+    kind: z.enum(["seller", "lender"]), digest: bytes.optional(),
+    status: z.enum(["unavailable", "superseded", "expires-before-completion", "binding", "withdrawn", "refused"]),
+  })).length(2),
+  permittedAction: z.literal("internal-review-only"), authorityGranted: z.literal(false), priorVoteApplies: z.literal(false),
+});
+
 export const canvasChoices = z.object({
+  financing: financing.nullish(),
   workId: z.uuid(), tenantId: z.uuid(), employeeId: z.uuid(), workInputId: z.uuid(),
   objectiveLoopId: z.uuid(), planRevisionId: z.uuid(), plannerAttemptId: z.uuid().nullable(),
   authorityRevision: z.int().nonnegative(), accessDecisionId: z.uuid(),
@@ -68,6 +84,12 @@ export function bindCanvasChoices(input: unknown, binding: Binding): CanvasChoic
   const t = Date.parse(binding.checkedAt);
   const cutoff = Math.min(Date.parse(deadline), Date.parse(terms.commitBy));
   const latest = Date.parse(v.latestExclusive);
+  const advice = v.financing;
+  if (advice && (advice.decisionId !== v.decisionDigest || advice.workId !== v.workId ||
+      advice.workInputId !== v.workInputId || advice.tenantId !== v.tenantId || advice.principalId !== v.employeeId ||
+      advice.asOf > t || advice.asOf < Date.parse(v.decisionAt) || latest > advice.latestExclusive ||
+      t >= advice.latestExclusive || advice.deadline > Date.parse(v.deadlineAt) ||
+      new Set(advice.dispositions.map(row => row.kind)).size !== 2)) return null;
   if (!plan || plan.status !== "active" || !wake || plan.id !== v.planRevisionId
     || v.tenantId !== binding.tenantId || v.employeeId !== binding.employeeId || v.workId !== binding.workId
     || v.authorityRevision !== binding.authorityRevision || String(v.authorityRevision) !== assumptions.rightsRevision

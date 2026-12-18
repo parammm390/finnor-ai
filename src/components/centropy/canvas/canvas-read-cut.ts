@@ -98,7 +98,9 @@ export async function stageCanvasCut(raw: unknown, selection: CanvasSelection, v
     const { bindCanvasChoices } = await import("../../../../finnor-os/apps/api/lib/canvas-choices")
     const choices = bindCanvasChoices(work.canvasChoices, {
       tenantId: tenant, employeeId: employee, workId: work.work.id, plans: work.planRevisions,
-      documents: graph!.documents, authorityRevision: graph!.authorityRevision, checkedAt: manifest.checkedAt,
+      documents: selection.root?.entityType === "pe_fund"
+        ? [...graph!.documents, ...versions.work?.reviewDocuments ?? []] : graph!.documents,
+      authorityRevision: graph!.authorityRevision, checkedAt: manifest.checkedAt,
     })
     check(choices)
     work.canvasChoices = choices
@@ -239,6 +241,7 @@ export async function stageCanvasCut(raw: unknown, selection: CanvasSelection, v
 export function decisionVersion(cut: CanvasCut) {
   const { work, projection, underwriting, ic } = cut.manifest.versions
   const exploration = cut.work?.canvasChoices?.exploration
+  const financing = cut.work?.canvasChoices?.financing
   return JSON.stringify([
     cut.manifest.selection, cut.manifest.unavailable,
     work && [work.id, work.eventSequence, work.planRevision, work.committeeCaseId, work.reviewDocuments],
@@ -248,6 +251,7 @@ export function decisionVersion(cut: CanvasCut) {
       ic.configId, ic.packetRevisionId, ic.memoId, ic.recommendationId, ic.pinnedRun, ic.decisionId, ic.evidence?.revision],
     cut.ic?.viewer.employeeId, cut.ic?.controls.recordVote, Boolean(cut.ic?.reviewedWork),
     cut.work?.canvasChoices?.decisionDigest,
+    financing && { ...financing, asOf: undefined },
     exploration && { ...exploration, result: { ...exploration.result, asOf: undefined } },
     cut.work?.canvasChoices?.remaining, cut.work?.canvasChoices?.latestExclusive, cut.work?.canvasChoices?.deadlineAt,
   ])

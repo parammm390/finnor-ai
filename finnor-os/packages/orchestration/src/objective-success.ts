@@ -16,6 +16,7 @@ import type {
   CanonicalOperationalQueryRequest,
 } from "@finnor/shared-types";
 import {
+  DOCUMENT_SOURCE_REVISION_EVENT,
   MAX_HIGH_EGRESS_ROWS,
   PE_PREREQUISITE_SOURCE,
   currentWorkInputMatch,
@@ -184,6 +185,42 @@ const WORLD_OUTCOME_VERIFICATION = "The PE business outcome requires an accepted
 export function privateEquityWorldObjectiveSuccessCondition(objective: string): ObjectiveSuccessCondition {
   const condition = defaultObjectiveSuccessCondition(objective);
   return { ...condition, criteria: [...condition.criteria, { kind: "manual_verification", reason: WORLD_OUTCOME_VERIFICATION }] };
+}
+
+/**
+ * Classify only a bounded fund decision. The selected fund, the exact source
+ * wait and the subsequent document checks are separate bindings. This hint
+ * cannot identify a document, grant a right or declare an outcome successful.
+ */
+export function bindFundDocumentDecision(objective: string, condition: ObjectiveSuccessCondition): ObjectiveSuccessCondition {
+  if (condition.documentDecisionKind || condition.source === "legacy_backfill") return condition;
+  const matched = condition.criteria.some(c => c.kind === "matched_wait" && c.eventType === DOCUMENT_SOURCE_REVISION_EVENT);
+  if (!matched && (condition.source !== "objective_first_policy" ||
+      !condition.criteria.some(c => c.kind === "manual_verification" && c.reason === WORLD_OUTCOME_VERIFICATION))) return condition;
+
+  const text = objective.trim().toLowerCase().replace(/\s+/g, " ").replace(/[.!?]+$/, "");
+  if (text.length > 600 || hasTextInterpretationClause(text) ||
+      /["“”\x60;!?]|\b(?:not|never|avoid|without|ignore|unless|instead|except|or|no)\b|n['’]t\b/.test(text)) return condition;
+  const request = /^(?:please )?(?:(?:can|could|would) you (?:please )?)?(?:(?:decide|determine|assess|evaluate|advise) (?:on )?whether (?:we (?:should|can) |to )?|should we )(.+)$/.exec(text)?.[1];
+  if (!request || /\b(?:and|then|also)\b/.test(request.replace(/,? and verify (?:the )?(?:posted |supplier |vendor )?credit$/, ""))) return condition;
+  const revised = /\b(?:revision|revised|amended|updated|changed|changes?|new)\b/.test(request);
+  if (!matched && !revised) return condition;
+  const sourcing = /^(?:make|submit|send|issue|file|put forward) (?:an? |the |our )?(?:non-binding )?(?:indication(?: of interest)?|ioi)\b/.test(request);
+  const rebate = /^(?:exercise|claim|take|accept|apply for|pursue) (?:the |our |a )?(?:[\w-]+ ){0,6}rebate\b/.test(request)
+    && /\b(?:vendor|supplier|service|portfolio company)\b/.test(request);
+  if (sourcing === rebate || (sourcing && /\brebate\b/.test(request)) ||
+      (rebate && /\b(?:ioi|indication|sourcing)\b/.test(request))) return condition;
+
+  const criteria = [...condition.criteria];
+  if (!matched) criteria.push({ kind: "matched_wait", minimumCount: 1, eventType: DOCUMENT_SOURCE_REVISION_EVENT });
+  // A requested credit needs its own verified posting, even on the ordinary
+  // message path. Preserve existing manual checks and all stricter limits.
+  if (rebate && /\bverify (?:the )?(?:posted |supplier |vendor )?credit$/.test(request) &&
+      !criteria.some(c => c.kind === "all_objective_effects_verified" && c.minimumCount >= 1)) {
+    const index = criteria.findIndex(c => c.kind === "all_objective_effects_verified");
+    criteria[index === -1 ? criteria.length : index] = { kind: "all_objective_effects_verified", minimumCount: 1 };
+  }
+  return parseObjectiveSuccessCondition({ ...condition, criteria, documentDecisionKind: sourcing ? "sourcing" : "portfolio_rebate" });
 }
 
 /** Only an explicit growth-rate decrease and exit multiple qualify for this exact financial contract. */
