@@ -671,9 +671,9 @@ jobs:
         working-directory: finnor-os
         run: node --import=tsx scripts/audits/verify-heavy-worker-drain.mts --out "$RUNNER_TEMP/correctness/heavy-drain"
       - name: Verify installed bounded HEAVY worker
-        working-directory: finnor-os
         run: |
-          node scripts/release/build-bounded-worker.mjs
+          node finnor-os/scripts/release/build-bounded-worker.mjs
+          cd finnor-os
           node --import=tsx scripts/audits/verify-heavy-worker-drain.mts --compiled --out "$RUNNER_TEMP/correctness/heavy-drain-compiled"
       - run: npm --prefix finnor-os run verify:tenant-probe -- --out "$RUNNER_TEMP/correctness/tenant"
       - run: npm --prefix finnor-os run verify:planner-eval -- --out "$RUNNER_TEMP/correctness/planner"
