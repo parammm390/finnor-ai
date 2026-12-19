@@ -13,7 +13,7 @@ try {
   const sitemap = await plain.request.get(baseUrl + "/sitemap.xml")
   assert.equal(sitemap.status(), 200)
   const locations = [...(await sitemap.text()).matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1])
-  assert.deepEqual(locations.sort(), marketingPaths.map((p) => origin + p).sort())
+  assert.deepEqual(locations.sort(), marketingPaths.map((p) => origin + (p === "/" ? "" : p)).sort())
   const titles = new Set()
   const descriptions = new Set()
 

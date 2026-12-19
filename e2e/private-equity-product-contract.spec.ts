@@ -165,7 +165,8 @@ test.describe("Private Equity public and CENTROPY product contract", () => {
     test(`${path} keeps investment context private while signed out`, async ({ page }) => {
       const errors: string[] = []
       page.on("pageerror", (error) => errors.push(error.message))
-      await page.goto(path)
+      const response = await page.goto(path)
+      expect(response?.headers()["x-robots-tag"]).toMatch(/noindex/i)
       await expect(page.getByRole("heading", { name: "Your investment context stays private." })).toBeVisible()
       await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible()
       await expect(page.getByRole("navigation", { name: "Private Equity operating surfaces" })).toHaveCount(0)

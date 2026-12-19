@@ -14,6 +14,17 @@ export function publicMetadata(path: string, page: string, description: string) 
   return {
     title: { absolute: title },
     description,
+    robots: {
+      index: true,
+      follow: true,
+      googleBot: {
+        index: true,
+        follow: true,
+        "max-image-preview": "large",
+        "max-snippet": -1,
+        "max-video-preview": -1,
+      },
+    },
     alternates: { canonical: url },
     openGraph: { title, description, url, siteName: "Centropy", locale: "en_US", images: [image], type: "website" },
     twitter: { card: "summary_large_image", title, description, images: [image] },
