@@ -104,6 +104,8 @@ export function registerBuiltinTools(registry: ToolRegistry): void {
     name: "firecrawl_scrape",
     description: "Read-only source retrieval with URL and terms controls",
     integration: "firecrawl",
+    // A lost response may already have consumed a scrape credit.
+    retryPolicy: { attempts: 1, baseDelayMs: 0, timeoutMs: 15_000 },
     runtimeOnlyTenant: true,
     execution: { effect: "read_only", retrySafety: "repeatable", idempotency: { mode: "inherently_idempotent" }, verification: "none" },
     inputSchema: z.object({

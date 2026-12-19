@@ -29,6 +29,7 @@ interface SteelSessionShape {
 interface SteelClientPort {
   sessions: {
     create(body: {
+      projectId?: string;
       profileId?: string;
       namespace?: string;
       credentials?: { autoSubmit?: boolean; blurFields?: boolean; exactOrigin?: boolean };
@@ -61,6 +62,8 @@ interface RuntimeBrowser {
 }
 
 export interface SteelProviderOptions {
+  /** Operator-pinned destination for organization keys. Omit for project keys. */
+  projectId?: string;
   apiKey: string;
   baseURL?: string;
   client?: SteelClientPort;
@@ -127,6 +130,7 @@ export class SteelProvider implements ComputerProvider {
   async createSession(request: ComputerSessionRequest): Promise<ComputerProviderSession> {
     try {
       const created = await this.client.sessions.create({
+        ...(this.options.projectId?.trim() ? { projectId: this.options.projectId.trim() } : {}),
         ...(request.auth.profileId ? { profileId: request.auth.profileId } : {}),
         ...(request.auth.namespace ? {
           namespace: request.auth.namespace,

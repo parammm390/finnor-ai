@@ -69,6 +69,21 @@ describe.skipIf(!process.env.DATABASE_URL)("Scoped employee tools", () => {
     expect(init.redirect).toBe("error");
   });
 
+  it("does not spend another scrape credit after losing the Firecrawl response", async () => {
+    vi.stubEnv("FIRECRAWL_API_KEY", "fixture");
+    vi.stubEnv("FINNOR_CONFIGURED_TOOLS", '["firecrawl"]');
+    const requests: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      requests.push(String(url));
+      if (String(url).endsWith("/robots.txt")) return new Response("", { status: 404 });
+      throw new TypeError("connection reset");
+    });
+    const tools = new ScopedToolRegistry(createDefaultRegistry(), { tenantId: randomUUID(), domainActionId: randomUUID() });
+    const result = await tools.call("firecrawl_scrape", { url: "https://93.184.216.34/" });
+    expect(result.ok).toBe(false);
+    expect(requests).toEqual(["https://93.184.216.34/robots.txt", "https://api.firecrawl.dev/v2/scrape"]);
+  });
+
   it("does not retry a refused Parallel request or fall back to another provider", async () => {
     vi.stubEnv("FINNOR_CONFIGURED_TOOLS", '["parallel_search"]');
     vi.stubEnv("PARALLEL_API_KEY", "test-parallel");
