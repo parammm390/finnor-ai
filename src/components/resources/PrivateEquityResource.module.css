@@ -220,3 +220,35 @@
     font-size: 1.14rem;
   }
 }
+
+.guides {
+  margin-bottom: 52px;
+}
+.guides h2 {
+  margin-bottom: 22px;
+}
+.guides a {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  align-items: baseline;
+  gap: 22px;
+  padding: 24px 0;
+  border-top: 1px solid var(--taste-line);
+}
+.guides h3 {
+  color: #2054ac;
+  font-size: 1.18rem;
+}
+.guides a:hover h3,
+.nextExample {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.nextExample {
+  display: inline-block;
+  margin-top: 34px;
+  color: #2054ac;
+}
+@media (max-width: 710px) {
+  .guides a { grid-template-columns: 1fr; gap: 8px; }
+}

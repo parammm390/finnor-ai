@@ -111,6 +111,14 @@
   letter-spacing: -0.017em;
   font-size: 1.0625rem;
 }
+.exampleLink {
+  display: inline-block;
+  color: #2159be;
+  font-size: 0.9375rem;
+  margin-top: 18px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
 .intro p {
   max-width: 500px;
 }

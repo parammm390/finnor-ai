@@ -1,3 +1,4 @@
+import { PageIdentity } from "@/components/marketing/PageIdentity";
 import { publicMetadata } from "@/config/public-metadata";
 
 import { LegalPage, legalStyles as styles } from "@/components/resources/LegalPage";
@@ -7,6 +8,7 @@ export const metadata = publicMetadata("/terms", "Terms", "Terms overview for th
 export default function TermsPage() {
   return (
     <LegalPage>
+      <PageIdentity metadata={metadata} />
       <article className={styles.legal}>
         <span className={styles.legalMeta}>Centropy / Terms overview</span>
         <h1>Terms</h1>
