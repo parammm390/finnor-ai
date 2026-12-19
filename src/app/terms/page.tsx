@@ -1,16 +1,14 @@
-import type { Metadata } from "next";
+import { PageIdentity } from "@/components/marketing/PageIdentity";
+import { publicMetadata } from "@/config/public-metadata";
 
 import { LegalPage, legalStyles as styles } from "@/components/resources/LegalPage";
 
-export const metadata: Metadata = {
-  title: "Terms",
-  description: "Terms overview for the Centropy website and separately agreed production deployments.",
-  alternates: { canonical: "https://finnorai.com/terms" },
-};
+export const metadata = publicMetadata("/terms", "Terms", "Terms overview for the Centropy website and separately agreed production deployments.");
 
 export default function TermsPage() {
   return (
     <LegalPage>
+      <PageIdentity metadata={metadata} />
       <article className={styles.legal}>
         <span className={styles.legalMeta}>Centropy / Terms overview</span>
         <h1>Terms</h1>

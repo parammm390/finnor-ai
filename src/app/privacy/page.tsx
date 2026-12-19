@@ -1,16 +1,14 @@
-import type { Metadata } from "next";
+import { PageIdentity } from "@/components/marketing/PageIdentity";
+import { publicMetadata } from "@/config/public-metadata";
 
 import { LegalPage, legalStyles as styles } from "@/components/resources/LegalPage";
 
-export const metadata: Metadata = {
-  title: "Privacy",
-  description: "How FINNOR handles website inquiries and separately scoped production data.",
-  alternates: { canonical: "https://finnorai.com/privacy" },
-};
+export const metadata = publicMetadata("/privacy", "Privacy", "How FINNOR handles website inquiries and separately scoped production data.");
 
 export default function PrivacyPage() {
   return (
     <LegalPage>
+      <PageIdentity metadata={metadata} />
       <article className={styles.legal}>
         <span className={styles.legalMeta}>FINNOR / Privacy overview</span>
         <h1>Privacy</h1>

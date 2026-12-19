@@ -1,0 +1,22 @@
+// Keep this expected public inventory independent of the sitemap under test.
+export const marketingPaths = [
+  "/",
+  "/product",
+  "/capabilities",
+  "/how-it-works",
+  "/pricing",
+  "/faq",
+  "/resources",
+  "/resources/investment-committee-memo-template",
+  "/resources/diligence-exception-register",
+  "/resources/ic-approval-after-forecast-change",
+  "/resources/portfolio-kpi-reconciliation",
+  "/resources/private-equity-deal-screening",
+  "/resources/verify-ai-investment-memo-citations",
+  "/resources/operating-glossary",
+  "/resources/operational-drag-estimator",
+  "/resources/deployment-readiness-checklist",
+  "/trust-safety",
+  "/privacy",
+  "/terms",
+];

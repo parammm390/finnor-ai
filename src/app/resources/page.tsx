@@ -1,36 +1,18 @@
-import type { Metadata } from "next";
+import { PageIdentity } from "@/components/marketing/PageIdentity";
+import { publicMetadata } from "@/config/public-metadata";
 import { PrivateEquityResource } from "@/components/resources/PrivateEquityResource";
 
-export const metadata: Metadata = {
-  title: "Centropy Field Notes",
-  description:
-    "Practical guidance for evaluating and deploying Centropy Private Equity decision and execution infrastructure.",
-  alternates: {
-    canonical: "https://finnorai.com/resources",
-  },
-  openGraph: {
-    title: "Centropy Field Notes",
-    description:
-      "Understand the company deployment, operating scope and control model behind Centropy and CENTROPY.",
-    url: "https://finnorai.com/resources",
-    images: [
-      {
-        url: "https://finnorai.com/og-image.svg",
-        width: 1200,
-        height: 630,
-        alt: "Centropy Private Equity decision and execution field notes",
-      },
-    ],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Centropy Field Notes",
-    description:
-      "PE truth, decision lineage, authority, recovery, evidence, receipts, and production activation.",
-    images: ["https://finnorai.com/og-image.svg"],
-  },
-};
+export const metadata = publicMetadata(
+  "/resources",
+  "Private equity templates and worked examples",
+  "Check a sample investment memo, reconcile diligence findings, compare forecast versions and download the underlying example records.",
+);
 
 export default function ResourcesPage() {
-  return <PrivateEquityResource kind="hub" />;
+  return (
+    <>
+      <PageIdentity metadata={metadata} />
+      <PrivateEquityResource kind="hub" />
+    </>
+  );
 }
