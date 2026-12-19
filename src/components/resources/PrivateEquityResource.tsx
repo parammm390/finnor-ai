@@ -1,4 +1,5 @@
 import { BookOpen, Calculator, ClipboardCheck, ShieldCheck } from "lucide-react"
+import { guideKeys, guidePath, guides } from "@/content/deal-guides"
 import { MarketingChrome } from "../layout/MarketingChrome"
 import { Checklist, Glossary, Worksheet } from "./Tools"
 import s from "./PrivateEquityResource.module.css"
@@ -8,7 +9,7 @@ export type PrivateEquityResourceKind = "hub" | "glossary" | "drag" | "readiness
 const pages = {
   hub: [
     "Resources for deal teams",
-    "Look up a term, estimate the time your team spends on handoffs, or prepare for a deployment review.",
+    "Check the numbers behind a sample US deal. Download a completed example or start with a blank worksheet.",
   ],
   glossary: ["Operating glossary", "How Centropy describes the records, decisions, and work behind a deal."],
   drag: [
@@ -58,6 +59,13 @@ const controls = [
   ],
 ]
 
+const nextGuide = {
+  glossary: "memo",
+  drag: "diligence",
+  readiness: "verification",
+  trust: "verification",
+} as const
+
 export function PrivateEquityResource({ kind }: { kind: PrivateEquityResourceKind }) {
   const [title, copy] = pages[kind]
   return (
@@ -69,15 +77,26 @@ export function PrivateEquityResource({ kind }: { kind: PrivateEquityResourceKin
           <p>{copy}</p>
         </header>
         {kind === "hub" && (
-          <div className={s.library}>
-            {resources.map(({ key, href, icon: Icon }) => (
-              <a href={href} key={key}>
-                <Icon size={25} strokeWidth={1.5} />
-                <h2>{pages[key][0]}</h2>
-                <p>{pages[key][1].split(". ")[0]}.</p>
-              </a>
-            ))}
-          </div>
+          <>
+            <section className={s.guides}>
+              <h2>Worked examples and templates</h2>
+              {guideKeys.map((key) => (
+                <a key={key} href={guidePath(key)}>
+                  <h3>{guides[key].title}</h3>
+                  <p>{guides[key].description}</p>
+                </a>
+              ))}
+            </section>
+            <div className={s.library}>
+              {resources.map(({ key, href, icon: Icon }) => (
+                <a href={href} key={key}>
+                  <Icon size={25} strokeWidth={1.5} />
+                  <h2>{pages[key][0]}</h2>
+                  <p>{pages[key][1].split(". ")[0]}.</p>
+                </a>
+              ))}
+            </div>
+          </>
         )}
         {kind === "drag" && <Worksheet />}
         {kind === "glossary" && <Glossary />}
@@ -91,6 +110,11 @@ export function PrivateEquityResource({ kind }: { kind: PrivateEquityResourceKin
               </section>
             ))}
           </div>
+        )}
+        {kind !== "hub" && (
+          <a className={s.nextExample} href={guidePath(nextGuide[kind])}>
+            {guides[nextGuide[kind]].question}
+          </a>
         )}
       </div>
     </MarketingChrome>

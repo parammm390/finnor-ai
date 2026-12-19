@@ -1,4 +1,6 @@
 import type { MetadataRoute } from "next"
+import { publicOrigin } from "@/config/public-metadata"
+import { guideKeys, guidePath } from "@/content/deal-guides"
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const routes = [
@@ -9,6 +11,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/pricing",
     "/faq",
     "/resources",
+    ...guideKeys.map(guidePath),
     "/resources/operational-drag-estimator",
     "/resources/deployment-readiness-checklist",
     "/resources/operating-glossary",
@@ -17,12 +20,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/terms",
   ]
 
-  const lastModified = new Date("2026-08-15T00:00:00.000Z")
-
-  return routes.map((route, index) => ({
-    url: `https://finnorai.com${route}`,
-    lastModified,
-    changeFrequency: index < 2 ? "weekly" : "monthly",
-    priority: index === 0 ? 1 : index === 1 ? 0.9 : 0.7,
-  }))
+  // Omit lastmod until we can source a substantive revision date per page.
+  return routes.map((route) => ({ url: publicOrigin + route }))
 }

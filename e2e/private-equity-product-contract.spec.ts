@@ -21,6 +21,28 @@ test.describe("Private Equity public and CENTROPY product contract", () => {
     await expect(page.getByText(/no production or investment-performance claim/i)).toBeVisible()
   })
 
+  test("read a committee record and check a revised schedule without granting approval", async ({ page }) => {
+    await page.goto("/")
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /^index, follow$/i)
+    await page.getByRole("link", { name: /worked investment committee memo/i }).click()
+    const record = page.getByRole("main")
+    await expect(record.getByRole("table")).toContainText("Vote pending")
+    await record.getByRole("link", { name: /forecast changes after IC approval/i }).click()
+    const check = page.locator("#forecast")
+    await expect(check.getByRole("status")).toContainText("-10%")
+    await check.getByRole("button", { name: /move four units/i }).click()
+    await expect(check.getByRole("status")).toContainText("different timing")
+    await expect(check.getByRole("status")).toContainText("no approval")
+    const scenario = check.getByRole("link", { name: "Download scenario" })
+    await expect(scenario).toHaveAttribute("download", "Harbor-scenario.csv")
+    const quarter = check.getByRole("textbox", { name: "Scenario Q1 units" })
+    await quarter.fill("-1")
+    await expect(quarter).toHaveAttribute("aria-invalid", "true")
+    await expect(scenario).toHaveCount(0)
+    await check.getByRole("button", { name: "Reset to v8" }).click()
+    await expect(check.getByRole("status")).toContainText("-10%")
+  })
+
   test("sample deal keeps analysis readable and links to the supporting document", async ({ page }) => {
     const errors: string[] = []
     page.on("pageerror", (error) => errors.push(error.message))
@@ -145,6 +167,7 @@ test.describe("Private Equity public and CENTROPY product contract", () => {
       const errors: string[] = []
       page.on("pageerror", (error) => errors.push(error.message))
       await page.goto(path)
+      await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/i)
       await expect(page.getByRole("heading", { name: "Your investment context stays private." })).toBeVisible()
       await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible()
       await expect(page.getByRole("navigation", { name: "Private Equity operating surfaces" })).toHaveCount(0)
