@@ -1,12 +1,18 @@
+import { PageIdentity } from "@/components/marketing/PageIdentity";
 import { publicMetadata } from "@/config/public-metadata";
 import { PrivateEquityResource } from "@/components/resources/PrivateEquityResource";
 
 export const metadata = publicMetadata(
   "/resources",
-  "Resources for deal teams",
-  "Explore Centropy’s operating glossary, estimate the time spent on deal handoffs, and work through a deployment checklist.",
+  "Private equity templates and worked examples",
+  "Check a sample investment memo, reconcile diligence findings, compare forecast versions and download the underlying example records.",
 );
 
 export default function ResourcesPage() {
-  return <PrivateEquityResource kind="hub" />;
+  return (
+    <>
+      <PageIdentity metadata={metadata} />
+      <PrivateEquityResource kind="hub" />
+    </>
+  );
 }

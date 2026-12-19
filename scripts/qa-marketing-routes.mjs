@@ -1,24 +1,13 @@
+import { marketingPaths } from "./marketing-paths.mjs";
 import { chromium } from "playwright";
 
 const baseUrl = process.env.FINNOR_QA_URL ?? "http://127.0.0.1:3200";
 const routes = [
-  { path: "/" },
-  { path: "/product" },
-  { path: "/capabilities" },
-  { path: "/how-it-works" },
-  { path: "/pricing" },
-  { path: "/faq" },
-  { path: "/resources" },
-  { path: "/resources/operating-glossary" },
-  { path: "/resources/operational-drag-estimator" },
-  { path: "/resources/deployment-readiness-checklist" },
+  ...marketingPaths.map((path) => ({ path })),
   { path: "/resources/dispatch-ai-glossary", finalPath: "/resources/operating-glossary" },
   { path: "/resources/admissions-ai-glossary", finalPath: "/resources/operating-glossary" },
   { path: "/resources/missed-call-cost-calculator", finalPath: "/resources/operational-drag-estimator" },
   { path: "/resources/pilot-setup-checklist", finalPath: "/resources/deployment-readiness-checklist" },
-  { path: "/trust-safety" },
-  { path: "/privacy" },
-  { path: "/terms" },
   { path: "/demo", finalPath: "/product" },
   { path: "/demo/lifecycle", finalPath: "/product" },
   { path: "/demo/legacy", finalPath: "/product" },

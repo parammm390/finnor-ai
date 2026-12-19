@@ -1,6 +1,7 @@
 import { Check, CircleDashed, FileSpreadsheet, FileText, LockKeyhole, Plus } from "lucide-react"
 import { DEPLOYMENT_START_USD, faqItems, productPillars } from "@/content/commercial-truth"
 import { MarketingChrome } from "../layout/MarketingChrome"
+import { guidePath } from "@/content/deal-guides"
 import { DemoLink } from "./DemoLink"
 import { BotLink, Bots } from "./Bots"
 import { DealPreview, ProductTour } from "./DealPreview"
@@ -33,12 +34,16 @@ function Intro({ product = false }: { product?: boolean }) {
           <p>
             {product
               ? "Explore Project Northstar. Switch investigations, check a source, and see what still stands between the team and closing."
-              : "Centropy helps you analyze deals, track diligence requests, and draft investment memos with links to the source documents."}
+              : "Finnor builds Centropy for US private equity teams. Analyze deals, track diligence requests, and draft investment memos with links to the source documents."}
           </p>
           <div className={s.actions}>
             <DemoLink />
             <ProductTour />
           </div>
+          <a className={s.exampleLink} href={guidePath(product ? "diligence" : "memo")}>
+            {product ? "Reconcile the two customer reports" : "Read a worked investment committee memo"}
+            <span aria-hidden="true"> →</span>
+          </a>
         </div>
         <BotLink />
       </section>
@@ -241,7 +246,7 @@ function FAQ({ preview = false }: { preview?: boolean }) {
       </div>
       <div>
         {items.map(({ question, answer }) => (
-          <details key={question}>
+          <details key={question} id={question.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-$/, "")}>
             <summary>
               {question}
               <Plus size={18} />
