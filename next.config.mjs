@@ -214,11 +214,7 @@ const nextConfig = {
     return [
       {
         source: "/centropy/:path*",
-        headers: [
-          ...SECURITY_HEADERS,
-          { key: "Content-Security-Policy", value: CENTROPY_CSP },
-          { key: "X-Robots-Tag", value: "noindex, nofollow" },
-        ],
+        headers: [...SECURITY_HEADERS, { key: "Content-Security-Policy", value: CENTROPY_CSP }],
       },
       {
         source: "/api/centropy/:path*",

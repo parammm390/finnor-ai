@@ -16,7 +16,7 @@ export interface DealGuide {
   challenge: string
   exception: string
   handoff: string
-  related: [GuideKey, GuideKey]
+  related: [GuideKey, GuideKey, ...GuideKey[]]
 }
 
 export const guides: Record<GuideKey, DealGuide> = {
@@ -41,7 +41,7 @@ export const guides: Record<GuideKey, DealGuide> = {
     challenge: "Would an accurate growth rate justify approving the transaction?",
     exception: "The growth calculation survives review. The concentration claim still has two incompatible inputs. A reviewer can accept the arithmetic and leave the recommendation open.",
     handoff: "The deal lead should attach the reconciled schedule and a revised downside case. The committee secretary records the vote, dissent and remaining conditions against the exact memo version reviewed.",
-    related: ["diligence", "verification"],
+    related: ["diligence", "verification", "revision"],
   },
   diligence: {
     slug: "diligence-exception-register",

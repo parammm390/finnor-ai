@@ -39,11 +39,13 @@ describe("public records", () => {
     const paths = sitemap().map(({ url }) => new URL(url).pathname)
     expect(new Set(paths).size).toBe(paths.length)
     expect(paths.some((path) => path.startsWith("/centropy"))).toBe(false)
+    expect(guides.memo.related).toEqual(expect.arrayContaining(["diligence", "verification", "revision"]))
     for (const key of guideKeys) {
       const guide = guides[key]
       expect(paths).toContain(guidePath(key))
       expect(guide.rows.length).toBeGreaterThan(1)
-      expect(new Set([key, ...guide.related]).size).toBe(3)
+      expect(guide.related.length).toBeGreaterThanOrEqual(2)
+      expect(new Set([key, ...guide.related]).size).toBe(1 + guide.related.length)
       for (const neighbor of guide.related) expect(paths).toContain(guidePath(neighbor))
     }
   })
@@ -51,6 +53,7 @@ describe("public records", () => {
   it("binds identity to the public URL and safely preserves qualifiers with markup characters", () => {
     const description = "Starts around $30,000. </script><script>unexpected</script>"
     const metadata = publicMetadata("/pricing", "Pricing", description)
+    expect(metadata.robots).toMatchObject({ index: true, follow: true, googleBot: { index: true } })
     const html = renderToStaticMarkup(<PageIdentity metadata={metadata} />)
     expect(html.match(/<script/g)).toHaveLength(1)
     const data = JSON.parse(html.slice(html.indexOf(">") + 1, html.lastIndexOf("</script>")))

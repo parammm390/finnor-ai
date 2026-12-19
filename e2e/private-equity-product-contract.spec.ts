@@ -23,6 +23,7 @@ test.describe("Private Equity public and CENTROPY product contract", () => {
 
   test("read a committee record and check a revised schedule without granting approval", async ({ page }) => {
     await page.goto("/")
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /^index, follow$/i)
     await page.getByRole("link", { name: /worked investment committee memo/i }).click()
     const record = page.getByRole("main")
     await expect(record.getByRole("table")).toContainText("Vote pending")
@@ -165,8 +166,8 @@ test.describe("Private Equity public and CENTROPY product contract", () => {
     test(`${path} keeps investment context private while signed out`, async ({ page }) => {
       const errors: string[] = []
       page.on("pageerror", (error) => errors.push(error.message))
-      const response = await page.goto(path)
-      expect(response?.headers()["x-robots-tag"]).toMatch(/noindex/i)
+      await page.goto(path)
+      await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/i)
       await expect(page.getByRole("heading", { name: "Your investment context stays private." })).toBeVisible()
       await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible()
       await expect(page.getByRole("navigation", { name: "Private Equity operating surfaces" })).toHaveCount(0)

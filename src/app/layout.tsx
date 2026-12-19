@@ -38,6 +38,8 @@ const satoshi = localFont({
 
 export const metadata: Metadata = {
   metadataBase: new URL(publicOrigin),
+  // Public pages opt in through publicMetadata. Workspace routes inherit this default.
+  robots: { index: false, follow: false },
   applicationName: "Centropy",
   title: {
     default: "Centropy | AI workspace for private equity teams",
