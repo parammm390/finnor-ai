@@ -629,12 +629,17 @@ stale = {"FINNOR_SECRET_IDS":json.dumps({"WORKOS_API_KEY":"keep","NANGO_API_KEY"
 clean = g["with_tools"](stale, off["API"])
 assert json.loads(clean["FINNOR_SECRET_IDS"]) == {"WORKOS_API_KEY":"keep"}
 assert json.loads(clean["FINNOR_CONFIGURED_TOOLS"]) == []
-for selection in (["modal","modal"],["unknown"],["shinka"],["parallel_monitors"]):
+for selection in (["modal","modal"],["exa","parallel_search"],["unknown"],["shinka"],["parallel_monitors"]):
     profile["enabledTools"] = selection
     try: g["tool_environments"](contract, False)
     except RuntimeError: pass
     else: raise AssertionError(selection)
-profile["enabledTools"] = list(g["TOOL_ROUTES"])
+profile["enabledTools"] = ["parallel_search"]
+single = g["tool_environments"](contract, False)
+assert set(single["INTERACTIVE"][1]) == set(single["BACKGROUND"][1]) == {"PARALLEL_API_KEY"}
+assert all(not single[role][1] for role in ("API", "HEAVY", "REALTIME"))
+assert "FINNOR_PARALLEL_ENABLED" not in single["INTERACTIVE"][0]
+profile["enabledTools"] = [name for name in g["TOOL_ROUTES"] if name != "parallel_search"]
 for field in ("MODAL_TOKEN_SECRET","NANGO_WEBHOOK_SIGNING_KEY"):
     ref = caps["secrets"].pop(field)
     try: g["tool_environments"](contract, False)
@@ -695,6 +700,7 @@ def activate(values):
     assert keys("API") == {"NANGO_API_KEY","NANGO_WEBHOOK_SIGNING_KEY"}
     assert not keys("REALTIME") and not keys("SSE") and not keys("FRONTEND")
     assert keys("INTERACTIVE") == keys("BACKGROUND") == {"EXA_API_KEY","FIRECRAWL_API_KEY","EMBEDDINGS_API_KEY","LANGFUSE_PUBLIC_KEY","LANGFUSE_SECRET_KEY"}
+    assert all(launched[role]["FINNOR_VOYAGE_MODEL"] == "voyage-4" for role in ("HEAVY","INTERACTIVE","BACKGROUND"))
     assert keys("HEAVY") == (set(caps["secrets"]) - {"NANGO_WEBHOOK_SIGNING_KEY"}) | {"STEEL_API_KEY","EMBEDDINGS_API_KEY"}
     assert all(launched["HEAVY"].get(k) == v for k,v in caps["environment"].items())
     assert launched["HEAVY"]["FINNOR_PAGEINDEX_MAX_DOCUMENT_CHATS_PER_TENANT_DAY"] == "1"

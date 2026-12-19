@@ -15,7 +15,7 @@ import {
   withTenant,
   type Db,
 } from "@finnor/db";
-import { defaultEmbedder, embedManyCached, type EmbeddingProvider } from "./semantic";
+import { defaultEmbedder, embeddingSpace, embedManyCached, type EmbeddingProvider } from "./semantic";
 
 export type EvidenceScope = "tenant" | "public";
 export type EvidenceSearchScope = EvidenceScope | "all";
@@ -291,6 +291,7 @@ export async function appendEvidenceVersionTx(
   if (!content) throw new Error("Evidence version content cannot be empty");
   if (Buffer.byteLength(content, "utf8") > 262_144) throw new Error("Evidence version content exceeds the 262144-byte transaction bound");
   const snapshot = input.snapshot ?? {};
+  if ("finnorEmbeddingSpace" in snapshot) throw new Error("Reserved evidence snapshot field");
   const snapshotBytes = Buffer.byteLength(JSON.stringify(snapshot), "utf8");
   if (snapshotBytes > 262_144) throw new Error("Evidence snapshot exceeds the 262144-byte transaction bound");
   const hash = contentHash(content);
@@ -361,6 +362,10 @@ export async function appendEvidenceVersion(
   if (chunks.length === 0) throw new Error("Evidence version produced no chunks");
 
   const snapshot = structuredClone(input.snapshot ?? {});
+  if ("finnorEmbeddingSpace" in snapshot) throw new Error("Reserved evidence snapshot field");
+  if (input.embeddingProvider && embeddingSpace(input.embeddingProvider) !== "legacy") {
+    snapshot.finnorEmbeddingSpace = embeddingSpace(input.embeddingProvider);
+  }
   const duplicate = await withTenant(tenantId, async db => {
     const [source] = await db.select({ id: evidenceSources.id, scope: evidenceSources.scope, tenantId: evidenceSources.tenantId })
       .from(evidenceSources).where(eq(evidenceSources.id, sourceId)).limit(1);
@@ -606,20 +611,22 @@ export async function searchEvidence(input: EvidenceSearchInput): Promise<Eviden
     }
 
     if (queryVector) {
+      const vectorFilter = "c.embedding IS NOT NULL AND coalesce(v.snapshot->>'finnorEmbeddingSpace','legacy')=$5";
+      const space = embeddingSpace(provider);
       const extension = await client.query("SELECT 1 FROM pg_extension WHERE extname = 'vector'");
       if (extension.rowCount) {
         const result = await client.query(
-          `${base.replace("c.scope, c.ordinal, c.content, c.entity_refs, c.time_refs, c.embedding", "c.scope, c.ordinal, c.content, c.entity_refs, c.time_refs, c.embedding, 1 - (c.embedding <=> $2::vector) AS vector_score")} AND c.embedding IS NOT NULL
+          `${base.replace("c.scope, c.ordinal, c.content, c.entity_refs, c.time_refs, c.embedding", "c.scope, c.ordinal, c.content, c.entity_refs, c.time_refs, c.embedding, 1 - (c.embedding <=> $2::vector) AS vector_score")} AND ${vectorFilter}
            ORDER BY c.embedding <=> $2::vector, c.id
            LIMIT $4`,
-          [input.tenantId, JSON.stringify(queryVector), asOf.toISOString(), candidateLimit],
+          [input.tenantId, JSON.stringify(queryVector), asOf.toISOString(), candidateLimit, space],
         );
         vector.push(...result.rows.map((row) => ({ ...mapEvidenceRow(row), vectorScore: Number(row.vector_score ?? 0) })));
       } else {
         // Keep $2 typed in the no-pgvector fallback: `base` uses $1 (tenant) and
         // $3 (as-of), while the shared parameter layout reserves $2 for the query.
         // PostgreSQL rejects an otherwise-unused $2 because it cannot infer its type.
-        const result = await client.query(`${base} AND c.embedding IS NOT NULL AND $2::text IS NOT NULL ORDER BY c.id LIMIT $4`, params);
+        const result = await client.query(`${base} AND ${vectorFilter} AND $2::text IS NOT NULL ORDER BY c.id LIMIT $4`, [...params, space]);
         const scored = result.rows.map((row) => {
           const candidate = mapEvidenceRow(row);
           const embedding = parseJsonArray(row.embedding).map(Number);

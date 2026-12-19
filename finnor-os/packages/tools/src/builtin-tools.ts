@@ -2,6 +2,8 @@ import { z } from "zod";
 import { resolveCredentialContext } from "@finnor/security";
 import { sendEmail } from "./email";
 import { IntegrationError } from "./errors";
+import { ParallelResearchClient } from "./parallel";
+import { searchProvider } from "./tool-configuration";
 import { exaSearch } from "./exa";
 import { firecrawlScrape } from "./firecrawl";
 import { placeVapiCall } from "./vapi-rest";
@@ -69,10 +71,12 @@ export function registerBuiltinTools(registry: ToolRegistry): void {
       return dispatchClosingProvider(ClosingBrokerRequestSchema.parse({ ...input, providerOperationAttemptId: runtime.providerOperationAttemptId }));
     },
   });
+  const discovery = searchProvider();
   registry.register({
     name: "web_search",
     description: "Real-time, read-only web search with citation metadata",
-    integration: "exa",
+    integration: discovery ?? "unconfigured",
+    ...(discovery === "parallel" ? { retryPolicy: { attempts: 1, baseDelayMs: 0, timeoutMs: 12_000 } } : {}),
     runtimeOnlyTenant: true,
     execution: { effect: "read_only", retrySafety: "repeatable", idempotency: { mode: "inherently_idempotent" }, verification: "none" },
     inputSchema: z.object({
@@ -81,6 +85,12 @@ export function registerBuiltinTools(registry: ToolRegistry): void {
     }).strict(),
     piiAllowlist: ["query", "numResults"],
     async run(input) {
+      if (!discovery || searchProvider() !== discovery)
+        throw new IntegrationError("web_search", "No approved search provider is configured", false, "config");
+      if (discovery === "parallel") {
+        const client = new ParallelResearchClient({ apiKey: process.env.PARALLEL_API_KEY ?? "" });
+        return { results: await client.searchWeb(String(input.query), Number(input.numResults ?? 5)) };
+      }
       return {
         results: await exaSearch({
           query: String(input.query),

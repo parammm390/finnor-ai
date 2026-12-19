@@ -86,7 +86,17 @@ export class FailClosedEmbedder implements EmbeddingProvider {
   }
 }
 
-const VOYAGE_MODEL = "voyage-3.5";
+function voyageModel() {
+  const model = process.env.FINNOR_VOYAGE_MODEL ?? "voyage-3.5";
+  if (model !== "voyage-4" && model !== "voyage-3.5") throw new Error("Invalid FINNOR_VOYAGE_MODEL");
+  return model;
+}
+
+// Untagged rows predate the model selector. Equal dimensions do not imply compatible vectors.
+export function embeddingSpace(provider: EmbeddingProvider): string {
+  return provider.name === `voyage-4-${EMBEDDING_DIMENSIONS}` ? provider.name : "legacy";
+}
+
 const VOYAGE_BATCH_SIZE = 128;
 const VOYAGE_TIMEOUT_MS = 20_000;
 const VOYAGE_MAX_RETRIES = 3;
@@ -123,7 +133,8 @@ function retryAfterMs(response: Response): number | null {
  * been exercised against a real account (no key exists in this environment).
  */
 export class VoyageEmbedder implements EmbeddingProvider {
-  readonly name = `voyage-3.5-${EMBEDDING_DIMENSIONS}`;
+  private readonly model = voyageModel();
+  readonly name = `${this.model}-${EMBEDDING_DIMENSIONS}`;
   private readonly apiKey: string;
 
   constructor(apiKey?: string) {
@@ -160,7 +171,7 @@ export class VoyageEmbedder implements EmbeddingProvider {
         headers: { Authorization: `Bearer ${this.apiKey}`, "content-type": "application/json" },
         body: JSON.stringify({
           input: batch,
-          model: VOYAGE_MODEL,
+          model: this.model,
           output_dimension: EMBEDDING_DIMENSIONS,
           input_type: "document",
         }),
@@ -212,7 +223,7 @@ export function embeddingsProviderStatus(): { configured: boolean; provider: str
   // check would cost a real embedding call on every /api/setup/status poll, which is
   // not worth it for a provider with no per-call side effects to worry about failing
   // silently; "configured" is the honest signal this endpoint can cheaply give.
-  return { configured: embeddingsConfigured(), provider: VOYAGE_MODEL, healthy: embeddingsConfigured() ? null : false };
+  return { configured: embeddingsConfigured(), provider: voyageModel(), healthy: embeddingsConfigured() ? null : false };
 }
 
 /** §5's binding decision: DeterministicLocalEmbedder may only stand in for a real
@@ -323,6 +334,9 @@ export async function writeSemantic(
     .filter((chunk) => chunk.chunk.length > 0);
   if (chunks.length === 0) return 0;
 
+  const space = embeddingSpace(embedder);
+  const sameSpace = (row: { provenance: unknown }) =>
+    ((row.provenance as Record<string, unknown> | null)?.finnorEmbeddingSpace ?? "legacy") === space;
   const prepared = chunks.map((chunk) => {
     const effectiveSourceDocId = chunk.sourceDocId ?? sourceDocId;
     return {
@@ -334,6 +348,7 @@ export async function writeSemantic(
         sourceDocId: effectiveSourceDocId,
         ingestion: "writeSemantic",
         ...(chunk.provenance ?? {}),
+        finnorEmbeddingSpace: space,
       },
     };
   });
@@ -344,11 +359,11 @@ export async function writeSemantic(
   // duplicate memory rows and misleading duplicate citations.
   const activeBefore = await withTenant(tenantId, (db) =>
     db
-      .select({ id: embeddings.id, sourceDocId: embeddings.sourceDocId, contentHash: embeddings.contentHash, documentVersionId: embeddings.documentVersionId })
+      .select({ id: embeddings.id, provenance: embeddings.provenance, sourceDocId: embeddings.sourceDocId, contentHash: embeddings.contentHash, documentVersionId: embeddings.documentVersionId })
       .from(embeddings)
       .where(and(eq(embeddings.tenantId, tenantId), inArray(embeddings.sourceDocId, sourceIds), isNull(embeddings.supersededAt))),
   );
-  const activeKeys = new Set(activeBefore.map((row) => `${row.sourceDocId}:${row.contentHash}:${row.documentVersionId ?? ""}`));
+  const activeKeys = new Set(activeBefore.filter(sameSpace).map((row) => `${row.sourceDocId}:${row.contentHash}:${row.documentVersionId ?? ""}`));
   const candidates = prepared.filter((chunk) => !activeKeys.has(`${chunk.effectiveSourceDocId}:${chunk.contentHash}:${chunk.documentVersionId ?? ""}`));
   const vectors = await embedManyCached(tenantId, candidates.map((chunk) => chunk.chunk), embedder);
 
@@ -357,7 +372,7 @@ export async function writeSemantic(
     // idempotency check and insertion. The partial unique index remains the final
     // concurrency guard.
     const active = await db
-      .select({ id: embeddings.id, sourceDocId: embeddings.sourceDocId, contentHash: embeddings.contentHash, documentVersionId: embeddings.documentVersionId })
+      .select({ id: embeddings.id, provenance: embeddings.provenance, sourceDocId: embeddings.sourceDocId, contentHash: embeddings.contentHash, documentVersionId: embeddings.documentVersionId })
       .from(embeddings)
       .where(and(eq(embeddings.tenantId, tenantId), inArray(embeddings.sourceDocId, sourceIds), isNull(embeddings.supersededAt)));
     const incomingBySource = new Map<string, Set<string>>();
@@ -366,7 +381,7 @@ export async function writeSemantic(
       hashes.add(`${chunk.contentHash}:${chunk.documentVersionId ?? ""}`);
       incomingBySource.set(chunk.effectiveSourceDocId, hashes);
     }
-    const obsolete = active.filter((row) => !incomingBySource.get(row.sourceDocId)?.has(`${row.contentHash}:${row.documentVersionId ?? ""}`));
+    const obsolete = active.filter((row) => !sameSpace(row) || !incomingBySource.get(row.sourceDocId)?.has(`${row.contentHash}:${row.documentVersionId ?? ""}`));
     if (obsolete.length > 0) {
       await db
         .update(embeddings)
@@ -441,13 +456,14 @@ export async function querySemantic(
                 e.entity_refs,e.occurred_at,1-(e.embedding <=> $2::vector) AS similarity
          FROM embeddings e
          WHERE e.tenant_id=$1 AND e.embedding IS NOT NULL AND e.superseded_at IS NULL
+           AND coalesce(e.provenance->>'finnorEmbeddingSpace','legacy')=$4
            AND (e.document_version_id IS NULL OR EXISTS (
              SELECT 1 FROM document_version_heads h WHERE h.tenant_id=e.tenant_id AND h.document_id=e.document_id
                AND h.kind='current' AND h.head_key='default' AND h.version_id=e.document_version_id
            ))
          ORDER BY embedding <=> $2::vector
          LIMIT $3`,
-        [tenantId, JSON.stringify(qvec), Math.max(limit * 3, limit)],
+        [tenantId, JSON.stringify(qvec), Math.max(limit * 3, limit), embeddingSpace(embedder)],
       );
       hits = rows.map((r) => ({
         id: r.id as string,
@@ -469,11 +485,12 @@ export async function querySemantic(
         `SELECT e.id,e.chunk,e.source_doc_id,e.document_id,e.document_version_id,e.content_hash,e.source_kind,e.provenance,
                 e.entity_refs,e.occurred_at,e.embedding FROM embeddings e
          WHERE e.tenant_id=$1 AND e.embedding IS NOT NULL AND e.superseded_at IS NULL
+           AND coalesce(e.provenance->>'finnorEmbeddingSpace','legacy')=$2
            AND (e.document_version_id IS NULL OR EXISTS (
              SELECT 1 FROM document_version_heads h WHERE h.tenant_id=e.tenant_id AND h.document_id=e.document_id
                AND h.kind='current' AND h.head_key='default' AND h.version_id=e.document_version_id
            ))`,
-        [tenantId],
+        [tenantId, embeddingSpace(embedder)],
       );
       hits = rows
         .map((r) => {
@@ -528,13 +545,14 @@ export async function querySemanticDocumentVersion(
     await client.query("SET LOCAL statement_timeout = 10000");
     await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
     const { rows: ext } = await client.query(`SELECT 1 FROM pg_extension WHERE extname='vector'`);
-    const params = [tenantId, JSON.stringify(qvec), documentId, documentVersionId, Math.max(limit * 3, limit)];
+    const params = [tenantId, JSON.stringify(qvec), documentId, documentVersionId, Math.max(limit * 3, limit), embeddingSpace(embedder)];
     const { rows } = ext.length > 0
       ? await client.query(
           `SELECT id,chunk,source_doc_id,document_id,document_version_id,content_hash,source_kind,provenance,
                   entity_refs,occurred_at,1-(embedding <=> $2::vector) AS similarity
              FROM embeddings
             WHERE tenant_id=$1 AND document_id=$3 AND document_version_id=$4
+              AND coalesce(provenance->>'finnorEmbeddingSpace','legacy')=$6
               AND embedding IS NOT NULL
             ORDER BY embedding <=> $2::vector LIMIT $5`,
           params,
@@ -544,8 +562,9 @@ export async function querySemanticDocumentVersion(
                   entity_refs,occurred_at,embedding
              FROM embeddings
             WHERE tenant_id=$1 AND document_id=$2 AND document_version_id=$3
+              AND coalesce(provenance->>'finnorEmbeddingSpace','legacy')=$4
               AND embedding IS NOT NULL`,
-          [tenantId, documentId, documentVersionId],
+          [tenantId, documentId, documentVersionId, embeddingSpace(embedder)],
         );
     await client.query("COMMIT");
     const hits = rows.map((row) => {

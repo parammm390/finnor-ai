@@ -17,7 +17,7 @@ type DiscoveryResult = {
   url: string;
   snippet: string;
   publishedDate?: string;
-  provider?: "exa";
+  provider?: "exa" | "parallel";
   contentRetrieved?: boolean;
   retrievedAt?: string;
 };
@@ -108,7 +108,7 @@ async function verifyDiscoveredResults(results: DiscoveryResult[], tools: ToolRe
 
   const verified: VerifiedDiscovery[] = [];
   const citedResults: Array<{
-    provider: "firecrawl" | "exa";
+    provider: WebCitation["provider"];
     title: string;
     url: string;
     excerpt: string;
@@ -139,21 +139,20 @@ async function verifyDiscoveredResults(results: DiscoveryResult[], tools: ToolRe
         snapshot: attempt.result.snapshot,
       };
     }
-    // Exa's `contents.text` response is retrieved page material, not a search-
-    // engine teaser. It remains source-backed when a second provider is not
-    // configured, while still being labeled distinctly from Firecrawl snapshots.
+    const provider = discovery.provider ?? "exa";
+    // Cite only returned page material. A title alone is discovery evidence.
     if (discovery.contentRetrieved === true && discovery.snippet.trim()) {
       const retrievedAt = discovery.retrievedAt ?? new Date().toISOString();
       const citation: WebCitation = {
-        citationId: `exa:${createHash("sha256").update(`${discovery.url}\n${discovery.snippet}`).digest("hex").slice(0, 24)}`,
-        provider: "exa",
+        citationId: `${provider}:${createHash("sha256").update(`${discovery.url}\n${discovery.snippet}`).digest("hex").slice(0, 24)}`,
+        provider,
         url: discovery.url,
         title: discovery.title,
         retrievedAt,
         freshness: "unknown",
       };
       citedResults.push({
-        provider: "exa",
+        provider,
         title: discovery.title,
         url: discovery.url,
         excerpt: discovery.snippet,
@@ -162,15 +161,15 @@ async function verifyDiscoveredResults(results: DiscoveryResult[], tools: ToolRe
       citations.push(citation);
       return {
         ...discovery,
-        provider: "exa" as const,
+        provider,
         verificationStatus: "source_backed" as const,
         citation,
-        verificationReason: attempt?.error ?? "exa_contents_retrieved",
+        verificationReason: attempt?.error ?? `${provider}_contents_retrieved`,
       };
     }
     return {
       ...discovery,
-      provider: "exa" as const,
+      provider,
       verificationStatus: "unverified_discovery" as const,
       verificationReason: attempt?.error ?? "not_attempted_bounded_verification",
     };
@@ -200,6 +199,7 @@ async function verifyDiscoveredResults(results: DiscoveryResult[], tools: ToolRe
       verified: sourceBackedCount,
       firecrawlVerified: verified.length,
       exaRetrieved: exaRetrievedCount,
+      ...(results.some(item => item.provider === "parallel") ? { parallelRetrieved: citedResults.filter(item => item.provider === "parallel").length } : {}),
       unverified: unverifiedCount,
       boundedAt: MAX_DISCOVERY_VERIFICATIONS,
     },

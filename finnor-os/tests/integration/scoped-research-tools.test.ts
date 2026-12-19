@@ -42,4 +42,41 @@ describe.skipIf(!process.env.DATABASE_URL)("Scoped employee tools", () => {
     expect(unsafe.error).not.toContain("Invalid input");
     expect(calls).toHaveLength(1);
   });
+
+  it("uses one Parallel search without sending identity, invoking a second vendor or citing empty results", async () => {
+    vi.stubEnv("FINNOR_CONFIGURED_TOOLS", '["parallel_search"]');
+    vi.stubEnv("PARALLEL_API_KEY", "test-parallel");
+    vi.stubEnv("EXA_API_KEY", undefined);
+    vi.stubEnv("LLM_PROVIDER_ANSWER_TEXT", "unconfigured");
+    const tenantId = randomUUID(), actorId = randomUUID(), domainActionId = randomUUID();
+    const tools = new ScopedToolRegistry(createDefaultRegistry(), { tenantId, actorId, domainActionId });
+    const fetch = vi.fn(async (_url: URL, _options: RequestInit) => Response.json({ results: [
+      { url: "https://example.org/report", title: "Report", excerpts: ["Six stores opened."] },
+      { url: "https://example.org/news", title: "No evidence", excerpts: [] },
+    ] }));
+    vi.stubGlobal("fetch", fetch);
+    const query = "Store openings in June";
+    const result = await webResearch.execute({ actionType: "search_web", summary: "Read results",
+      payload: { tenantId, query, numResults: 2 }, requiresConfirmation: false }, tools);
+    expect(result.status, result.error).toBe("success");
+    expect(result.output.citations).toEqual([expect.objectContaining({ provider: "parallel", url: "https://example.org/report" })]);
+    expect(result.output.verification).toMatchObject({ parallelRetrieved: 1, exaRetrieved: 0, unverified: 1 });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(String(url)).toBe("https://api.parallel.ai/v1/search");
+    expect(JSON.parse(String(init.body))).toEqual({ search_queries: [query], mode: "fast", max_chars_total: 3600 });
+    expect(new Headers(init.headers).get("x-api-key")).toBe("test-parallel");
+    expect(init.redirect).toBe("error");
+  });
+
+  it("does not retry a refused Parallel request or fall back to another provider", async () => {
+    vi.stubEnv("FINNOR_CONFIGURED_TOOLS", '["parallel_search"]');
+    vi.stubEnv("PARALLEL_API_KEY", "test-parallel");
+    vi.stubEnv("EXA_API_KEY", "unselected");
+    const fetch = vi.fn(async () => Response.json({}, { status: 402 }));
+    vi.stubGlobal("fetch", fetch);
+    const tools = new ScopedToolRegistry(createDefaultRegistry(), { tenantId: randomUUID(), domainActionId: randomUUID() });
+    expect((await tools.call("web_search", { query: "Public announcements" })).ok).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
 });

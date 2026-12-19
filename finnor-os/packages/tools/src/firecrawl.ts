@@ -11,7 +11,7 @@ export type FreshnessState = "fresh" | "stale" | "unknown" | "unavailable";
 
 export interface WebCitation {
   citationId: string;
-  provider: "firecrawl" | "exa";
+  provider: "firecrawl" | "exa" | "parallel";
   url: string;
   title: string;
   retrievedAt: string;

@@ -720,8 +720,8 @@
     },
     {
       "file": "packages/domain-plugins/web-research/index.ts",
-      "bytes": 15149,
-      "sha256": "f423170d7a15619f416a4edc2b7edf2db46dcdbaa3701962e1679f8e592937e2"
+      "bytes": 15183,
+      "sha256": "6326b7bfa6faec38a329ae9ac66f64a1160173b40d33d87defd2417a79b1fc46"
     },
     {
       "file": "packages/domain-plugins/web-research/package.json",
@@ -1410,8 +1410,8 @@
     },
     {
       "file": "packages/memory/src/evidence.ts",
-      "bytes": 26997,
-      "sha256": "23d1a32170794024e14e0ed7a6b292e3b78423b1b86bdfb295afc8d7ec043a0a"
+      "bytes": 27538,
+      "sha256": "1eec5ec74c24e2543068f49da9aa05170831b3aae1376583887eac6f45b9549a"
     },
     {
       "file": "packages/memory/src/index.ts",
@@ -1430,8 +1430,8 @@
     },
     {
       "file": "packages/memory/src/semantic.ts",
-      "bytes": 27114,
-      "sha256": "07598d936f3b9de394adf366af9e539efb821b057a535bd554a24a29dce550cd"
+      "bytes": 28340,
+      "sha256": "56f5164f2c5be2ae606c3ebcc377c196df39891593e5fc646c289d1d81ba2b7c"
     },
     {
       "file": "packages/memory/src/short-term.ts",
@@ -3851,7 +3851,7 @@
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
       "bytes": 292567,
-      "sha256": "f9410f83c8b077132020c17f30bc5b35ffb6808780a8677d1a6da79c937cb1bc"
+      "sha256": "f2a3159a23c2a6b93b570a996ac29e273946871fbf29308718e97dd2e1e36d31"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
@@ -4400,8 +4400,8 @@
     },
     {
       "file": "packages/tools/src/builtin-tools.ts",
-      "bytes": 10676,
-      "sha256": "ab936a362fb027c8b62e68a3c90127ab779adf3d027105cc1c51f415b648d7e5"
+      "bytes": 11371,
+      "sha256": "5f40cbfcb3f80c6fff22c9a81aa47d751825cdbd9d3daa81768f3fac5e891984"
     },
     {
       "file": "packages/tools/src/capabilities/provider-json.ts",
@@ -4470,8 +4470,8 @@
     },
     {
       "file": "packages/tools/src/firecrawl.ts",
-      "bytes": 19865,
-      "sha256": "447b304663439ac38b9920e324b098ed954d22c1ab4d90bacbcd87f007a24114"
+      "bytes": 19878,
+      "sha256": "3df6832c76cd06f285ce6fd8dbedac15bb6ad52a3b2aa8e86954e25c48fb2536"
     },
     {
       "file": "packages/tools/src/gmail-observation.ts",
@@ -4534,6 +4534,11 @@
       "sha256": "a0971407608bc995c53a959c3c6a66845e6542b40cce0500a02af5dae94a8b32"
     },
     {
+      "file": "packages/tools/src/parallel.ts",
+      "bytes": 8206,
+      "sha256": "4540a330d8fa59af28d8b9a0c0a19ac3ba27a4d92667e00bd84f1a394138cea1"
+    },
+    {
       "file": "packages/tools/src/provider-budget.ts",
       "bytes": 11273,
       "sha256": "b56f18964a2a837a9a52bd95f87b634397de79885909ee145b2884069a14011f"
@@ -4590,8 +4595,8 @@
     },
     {
       "file": "packages/tools/src/tool-configuration.ts",
-      "bytes": 855,
-      "sha256": "c544b93cc7008dc26857865ff8602135fb9969fe569ebce362528f7a95b8d451"
+      "bytes": 1180,
+      "sha256": "9a2e6eadcf7c7898d720bce191d1dfa994fe68c7efbff9f77e36cda8988f7d96"
     },
     {
       "file": "packages/tools/src/vapi-rest.ts",

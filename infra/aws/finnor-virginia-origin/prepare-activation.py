@@ -39,6 +39,7 @@ FRONTEND_ENV = (
 # assign an arbitrary secret to a process or reuse a previous slot's opt-ins.
 PLANNERS = ("INTERACTIVE", "BACKGROUND")
 TOOL_ROUTES = {
+    "parallel_search": (PLANNERS, ("PARALLEL_API_KEY",), ()),
     "exa": (PLANNERS, ("EXA_API_KEY",), ()),
     "firecrawl": (PLANNERS, ("FIRECRAWL_API_KEY",), ()),
     "embeddings": ((*PLANNERS, "HEAVY"), ("EMBEDDINGS_API_KEY",), ()),
@@ -65,6 +66,8 @@ def tool_environments(contract, disabled):
     if (not isinstance(selected, list) or any(not isinstance(name, str) or name not in TOOL_ROUTES for name in selected)
             or len(set(selected)) != len(selected) or (selected and capabilities["rolloutEnabled"] is not True)):
         raise RuntimeError("Invalid EC2 tool selection")
+    if "exa" in selected and "parallel_search" in selected:
+        raise RuntimeError("Select a single public search provider")
     for tool, dependency in (("shinka", "modal"), ("parallel_monitors", "parallel"), ("gepa_candidates", "gepa")):
         if tool in selected and dependency not in selected:
             raise RuntimeError(f"{tool} requires {dependency}")
@@ -91,6 +94,11 @@ def tool_environments(contract, disabled):
                         or (key.endswith("_PER_TENANT_DAY") and not re.fullmatch(r"[1-9][0-9]{0,2}|1000", value))):
                     raise RuntimeError(f"Invalid tool setting for {key}")
                 settings[key] = value
+            if name == "embeddings":
+                model = profile.get("voyageModel")
+                if model not in ("voyage-4", "voyage-3.5"):
+                    raise RuntimeError("Invalid Voyage model")
+                settings["FINNOR_VOYAGE_MODEL"] = model
             if name == "pageindex":
                 cap = profile.get("pageIndexMaxDocumentChatsPerTenantDay")
                 if type(cap) is not int or not 1 <= cap <= 1000:

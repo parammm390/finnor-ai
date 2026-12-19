@@ -132,3 +132,24 @@ describe("VoyageEmbedder — stub-fetch", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(2); // 128 + 72
   });
 });
+
+it("pins the selected Voyage model in the request and cache and rejects unknown settings", async () => {
+  try {
+    vi.stubEnv("FINNOR_VOYAGE_MODEL", "voyage-4");
+    const { VoyageEmbedder, embeddingsProviderStatus } = await import("@finnor/memory");
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({ data: [{ embedding: Array(1024).fill(0), index: 0 }] }));
+    vi.stubGlobal("fetch", fetch);
+    const provider = new VoyageEmbedder("fixture");
+    expect(provider.name).toBe("voyage-4-1024");
+    expect(embeddingsProviderStatus().provider).toBe("voyage-4");
+    await provider.embed("public text");
+    expect(JSON.parse(String(fetch.mock.calls[0]![1].body))).toMatchObject({ model: "voyage-4", output_dimension: 1024 });
+    vi.stubEnv("FINNOR_VOYAGE_MODEL", "unknown");
+    expect(() => new VoyageEmbedder("fixture")).toThrow(/FINNOR_VOYAGE_MODEL/);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
+});

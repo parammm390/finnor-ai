@@ -2,7 +2,7 @@ import { describe, expect, it, beforeAll, afterAll } from "vitest";
 import pg from "pg";
 import { migrate } from "../../packages/db/migrate";
 import { closePool, evidenceSourceVersions, researchRunHits, tenants, withTenant } from "@finnor/db";
-import { appendEvidenceVersion, createEvidenceSource, finishResearchRun, searchEvidence, startResearchRun } from "@finnor/memory";
+import { querySemantic, writeSemantic, appendEvidenceVersion, createEvidenceSource, finishResearchRun, searchEvidence, startResearchRun } from "@finnor/memory";
 import { and, eq } from "drizzle-orm";
 
 const DB_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
@@ -81,5 +81,27 @@ describe.skipIf(!available)("evidence corpus", () => {
     await expect(
       createEvidenceSource(TENANT_A, { scope: "public", sourceKey: "https://public.example/source", sourceType: "web", title: "Public" }),
     ).rejects.toThrow(/privileged cache-ingestion/);
+  });
+
+  it("isolates Voyage 4 vectors while retaining lexical access and idempotent reindexing", async () => {
+    const vector = Array.from({ length: 1024 }, (_, i) => i === 0 ? 1 : 0);
+    const old = { name: "voyage-3.5-1024", embed: async () => vector };
+    const current = { name: "voyage-4-1024", embed: async () => vector };
+    const sourceKey = SOURCE_KEY + ":model";
+    const content = "quarterly contracts";
+    expect(await writeSemantic(TENANT_B, sourceKey, [content], old)).toBe(1);
+    expect(await querySemantic(TENANT_B, content, 1, current)).toHaveLength(0);
+    expect(await writeSemantic(TENANT_B, sourceKey, [content], current)).toBe(1);
+    expect(await writeSemantic(TENANT_B, sourceKey, [content], current)).toBe(0);
+    expect(await querySemantic(TENANT_B, content, 1, old)).toHaveLength(0);
+    expect(await querySemantic(TENANT_B, content, 1, current)).toHaveLength(1);
+
+    const source = await createEvidenceSource(TENANT_B, { sourceKey, sourceType: "manual", title: "Contracts" });
+    await appendEvidenceVersion(TENANT_B, source.id, { content, embeddingProvider: current });
+    const search = (query: string, embeddingProvider: typeof current) =>
+      searchEvidence({ tenantId: TENANT_B, scope: "tenant", query, embeddingProvider });
+    expect((await search("unrelated", old)).hits).toHaveLength(0);
+    expect((await search("unrelated", current)).hits).toHaveLength(1);
+    expect((await search("contracts", old)).hits).toHaveLength(1);
   });
 });

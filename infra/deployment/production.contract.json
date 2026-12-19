@@ -26,6 +26,7 @@
           "FIRECRAWL_API_KEY": "finnor/prod/firecrawl-api-key"
         },
         "pageIndexMaxDocumentChatsPerTenantDay": 1,
+        "voyageModel": "voyage-4",
         "maxObservationAgeSeconds": 90
       },
       "legacy": {

@@ -916,7 +916,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/domain-plugins/web-research/index.ts",
-      "sha256": "f423170d7a15619f416a4edc2b7edf2db46dcdbaa3701962e1679f8e592937e2"
+      "sha256": "6326b7bfa6faec38a329ae9ac66f64a1160173b40d33d87defd2417a79b1fc46"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/allocation-verifier.ts",
@@ -1244,7 +1244,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/memory/src/evidence.ts",
-      "sha256": "23d1a32170794024e14e0ed7a6b292e3b78423b1b86bdfb295afc8d7ec043a0a"
+      "sha256": "1eec5ec74c24e2543068f49da9aa05170831b3aae1376583887eac6f45b9549a"
     },
     {
       "path": "finnor-os/packages/memory/src/index.ts",
@@ -1260,7 +1260,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/memory/src/semantic.ts",
-      "sha256": "07598d936f3b9de394adf366af9e539efb821b057a535bd554a24a29dce550cd"
+      "sha256": "56f5164f2c5be2ae606c3ebcc377c196df39891593e5fc646c289d1d81ba2b7c"
     },
     {
       "path": "finnor-os/packages/memory/src/short-term.ts",
@@ -3536,7 +3536,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/tools/src/builtin-tools.ts",
-      "sha256": "ab936a362fb027c8b62e68a3c90127ab779adf3d027105cc1c51f415b648d7e5"
+      "sha256": "5f40cbfcb3f80c6fff22c9a81aa47d751825cdbd9d3daa81768f3fac5e891984"
     },
     {
       "path": "finnor-os/packages/tools/src/capabilities/provider-json.ts",
@@ -3572,7 +3572,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/tools/src/firecrawl.ts",
-      "sha256": "447b304663439ac38b9920e324b098ed954d22c1ab4d90bacbcd87f007a24114"
+      "sha256": "3df6832c76cd06f285ce6fd8dbedac15bb6ad52a3b2aa8e86954e25c48fb2536"
     },
     {
       "path": "finnor-os/packages/tools/src/gmail-observation.ts",
@@ -3628,7 +3628,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/tools/src/parallel.ts",
-      "sha256": "2da6182616fc1359211e32eac3caa7285982f2276671a876e65375c0e8802390"
+      "sha256": "4540a330d8fa59af28d8b9a0c0a19ac3ba27a4d92667e00bd84f1a394138cea1"
     },
     {
       "path": "finnor-os/packages/tools/src/provider-budget.ts",
@@ -4568,7 +4568,7 @@ export default {
     },
     {
       "path": "infra/deployment/production.contract.json",
-      "sha256": "8ba15eec2450386064f54291aba2be3e3a6247c00ed6d9f48c1482edb0d6d5c9"
+      "sha256": "b1546bdc130781e4431dfb8afc18af41a4e6539090eb3a5003d60c79b57407c8"
     },
     {
       "path": "next.config.mjs",
@@ -6700,8 +6700,8 @@ export default {
     },
     {
       "path": "finnor-os/packages/tools/src/tool-configuration.ts",
-      "sha256": "c544b93cc7008dc26857865ff8602135fb9969fe569ebce362528f7a95b8d451"
+      "sha256": "9a2e6eadcf7c7898d720bce191d1dfa994fe68c7efbff9f77e36cda8988f7d96"
     }
   ],
-  "sourceDigest": "2098fc5dc5fc11a9c259bc6462895a24d7fbcc460ab28b3527d480763b1036b5"
+  "sourceDigest": "8148f9942d6f158c8135f3da18efefed3868ba3e8a6ce5f892a67751adc89bbb"
 } as const;
