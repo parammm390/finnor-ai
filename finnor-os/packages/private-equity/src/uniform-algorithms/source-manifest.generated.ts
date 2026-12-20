@@ -1328,11 +1328,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/capabilities/pageindex-chat-execution.ts",
-      "sha256": "4d1b0d39eab91c2af456c6efa3475ac477539d3782e9ef13cf86a99a84676fe0"
+      "sha256": "acd13fdc8e6ae6a83e0b8cc563ec23ef2b31c31b9f5ddfaa8d6d09f5329e25c5"
     },
     {
       "path": "finnor-os/packages/orchestration/src/capabilities/pageindex-execution.ts",
-      "sha256": "4d7020f25679bc55080ef208bd985ad55d28c785ac1331b5ab60c43b6dec2324"
+      "sha256": "eae16bc2c4858a3afdac09386a5e3fa86c84c2cb480c045822a3eec26a0624c3"
     },
     {
       "path": "finnor-os/packages/orchestration/src/capabilities/parallel-execution.ts",
@@ -3624,7 +3624,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/tools/src/pageindex.ts",
-      "sha256": "3b0e261197c01114bde34afc6e458c5488d827e58e82b73c39eb798912df04fc"
+      "sha256": "26acf22baebd1ccac1de3da95e9fe35fc9e3867e9d661d8e5671ec07603c0940"
     },
     {
       "path": "finnor-os/packages/tools/src/parallel.ts",
@@ -6703,5 +6703,5 @@ export default {
       "sha256": "9a2e6eadcf7c7898d720bce191d1dfa994fe68c7efbff9f77e36cda8988f7d96"
     }
   ],
-  "sourceDigest": "584f0db6825c45afb8739fbadfeb6a166c1eed5355ac0cf6cb001f5629b045b7"
+  "sourceDigest": "2dc9e00433eedeab1f130b7c59a5b4f8d6fc70d29cd563d48e4ca6518ebe29c7"
 } as const;

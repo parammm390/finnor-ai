@@ -7,7 +7,7 @@ import { loadCapabilitySource } from "./repository";
 import type { ProviderCheckpoint, ProviderStep } from "./provider-step";
 import { executePageIndexChat } from "./pageindex-chat-execution";
 
-const entrySchema = z.object({ indexRunId: z.string().uuid(), documentId: z.string().min(1).max(1024) }).strict();
+const entrySchema = z.object({ indexRunId: z.string().uuid(), documentId: z.string().min(1).max(1024), documentName: z.string().min(1).max(1024).optional() }).strict();
 const remoteSchema = z.object({ provider: z.literal("pageindex"), phase: z.literal("accepted"), entries: z.array(entrySchema).min(1).max(8), polls: z.number().int().min(0).max(60) }).strict();
 
 function anchors(value: unknown, source: FrozenDocumentSource): Array<Record<string, unknown>> {
@@ -50,8 +50,11 @@ export async function executePageIndexStep(actor: CapabilityActor, run: Capabili
       if (!bytes.subarray(0, 5).equals(Buffer.from("%PDF-")) || bytes.length > 10_485_760) throw new CapabilityEngineError("PAGEINDEX_PDF_REQUIRED_WITHIN_SIZE_LIMIT");
       const marker = { provider: "pageindex", phase: "dispatching", entries: [], indexRunId: run.id, sourceSha256: source.sha256 };
       await checkpoint(marker, "PROVIDER_DISPATCH");
-      try { entries.push({ indexRunId: run.id, documentId: (await client.submitDocument(bytes, deadlineAt)).doc_id }); }
-      catch (error) {
+      try {
+        const receipt = await client.submitDocument(bytes, deadlineAt);
+        // PageIndex disambiguates uploads with the same filename. Keep its exact name across polling.
+        entries.push({ indexRunId: run.id, documentId: receipt.doc_id, documentName: receipt.name ?? "source.pdf" });
+      } catch (error) {
         if (error instanceof CapabilityProviderError && error.disposition === "UNKNOWN") return { status: "unknown", remoteState: marker, code: "PAGEINDEX_UPLOAD_UNKNOWN" };
         throw error;
       }
@@ -76,7 +79,7 @@ export async function executePageIndexStep(actor: CapabilityActor, run: Capabili
     }
   }
   if (!processing) return { status: "complete", result: { schema: "finnor.pageindex-evidence.v1", kind: request.kind,
-    remoteDocumentId: entries[0]!.documentId, results,
+    remoteDocumentId: entries[0]!.documentId, remoteDocumentName: entries[0]!.documentName ?? "source.pdf", results,
     backend: { provider: "pageindex", protocol: "DOCUMENT_TREE_REST", apiVersion: "UNREPORTED" },
     qualification: "DERIVED_DOCUMENT_NAVIGATION_WITH_VERSION_BOUND_LOCATIONS", canonicalTruthEstablished: false, executionAuthorityGranted: false } };
   if (polls >= 60) return { status: "unknown", remoteState: { provider: "pageindex", phase: "accepted", entries, polls }, code: "PAGEINDEX_POLL_LIMIT_REQUIRES_RECONCILIATION" };
