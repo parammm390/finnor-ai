@@ -7,6 +7,7 @@
   "types": "src/index.ts",
   "dependencies": {
     "@aws-sdk/client-secrets-manager": "^3.1086.0",
+    "@aws-sdk/client-ssm": "3.1127.0",
     "@finnor/authority": "*",
     "@finnor/db": "*",
     "@finnor/shared-types": "*",

@@ -1,4 +1,4 @@
-import { MicrosoftGraphClient } from "./client";
+import { MicrosoftGraphClient, validatedUrl } from "./client";
 import { MicrosoftGraphError } from "./errors";
 
 const ARTIFACT_MAX_BYTES = 10_485_760;
@@ -248,18 +248,33 @@ export class MicrosoftDelegatedExcelTransport {
       maxResponseBytes: 256 * 1024,
     });
     if (response.status === 202) {
-      const location = response.headers.get("location");
-      if (!location) throw new MicrosoftGraphError("invalid_response", "Asynchronous Excel session omitted Location", 202, false);
-      for (let attempt = 0; attempt < 20 && response.status === 202; attempt += 1) {
-        const retryAfter = Math.min(Math.max(Number(response.headers.get("retry-after") ?? 1), 0.25), 5) * 1_000;
-        await new Promise((resolvePromise) => setTimeout(resolvePromise, retryAfter));
+      const root = "/v1.0" + workbookItemPath(driveId, itemId) + "/";
+      const scoped = (raw: unknown, suffix: RegExp) => {
+        const link = requiredString(raw, "Excel operation link");
+        const url = validatedUrl({ operation: "excel_session_link", pathOrUrl: link });
+        if (!url.pathname.startsWith(root) || !suffix.test(url.pathname.slice(root.length))) {
+          throw new MicrosoftGraphError("blocked_config", "Excel session link crossed its workbook scope", null, false);
+        }
+        return link;
+      };
+      const location = scoped(response.headers.get("location"), /^operations\/[A-Za-z0-9._~-]+$/);
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        const seconds = Number(response.headers.get("retry-after") ?? 1);
+        await new Promise(resolve => setTimeout(resolve, Number.isFinite(seconds) ? Math.min(Math.max(seconds, 0.25), 5) * 1000 : 1000));
         response = await this.client.requestJson<Record<string, unknown>>({
-          operation: "excel_create_session_poll",
-          pathOrUrl: location,
-          maxResponseBytes: 256 * 1024,
+          operation: "excel_create_session_poll", pathOrUrl: location, maxResponseBytes: 256 * 1024,
         });
+        const status = response.value.status;
+        if (status === "failed") throw new MicrosoftGraphError("invalid_response", "Excel session operation failed", response.status, false);
+        if (status === "running" || status === "notStarted" || (response.status === 202 && !status)) continue;
+        if (status !== "succeeded") throw new MicrosoftGraphError("invalid_response", "Unknown Excel session operation state", response.status, false);
+        const resource = scoped(response.value.resourceLocation, /^sessionInfoResource\(key='[A-Za-z0-9._~-]+'\)$/);
+        const session = await this.client.requestJson<Record<string, unknown>>({
+          operation: "excel_create_session_result", pathOrUrl: resource, maxResponseBytes: 256 * 1024,
+        });
+        return requiredString(session.value.id, "workbook session ID");
       }
-      if (response.status === 202) throw new MicrosoftGraphError("provider_down", "Asynchronous Excel session did not complete within the bounded poll window", 202, true, 2_000);
+      throw new MicrosoftGraphError("provider_down", "Excel session exceeded the bounded poll window", 202, true, 2_000);
     }
     return requiredString(response.value.id, "workbook session ID");
   }

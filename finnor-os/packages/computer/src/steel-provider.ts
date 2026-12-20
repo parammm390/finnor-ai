@@ -29,6 +29,7 @@ interface SteelSessionShape {
 interface SteelClientPort {
   sessions: {
     create(body: {
+      projectId?: string;
       profileId?: string;
       namespace?: string;
       credentials?: { autoSubmit?: boolean; blurFields?: boolean; exactOrigin?: boolean };
@@ -61,6 +62,8 @@ interface RuntimeBrowser {
 }
 
 export interface SteelProviderOptions {
+  /** Operator-pinned destination for organization keys. Omit for project keys. */
+  projectId?: string;
   apiKey: string;
   baseURL?: string;
   client?: SteelClientPort;
@@ -127,6 +130,7 @@ export class SteelProvider implements ComputerProvider {
   async createSession(request: ComputerSessionRequest): Promise<ComputerProviderSession> {
     try {
       const created = await this.client.sessions.create({
+        ...(this.options.projectId?.trim() ? { projectId: this.options.projectId.trim() } : {}),
         ...(request.auth.profileId ? { profileId: request.auth.profileId } : {}),
         ...(request.auth.namespace ? {
           namespace: request.auth.namespace,
@@ -148,7 +152,7 @@ export class SteelProvider implements ComputerProvider {
     }
   }
 
-  async observe(session: ComputerProviderSession, origins: ComputerOriginPolicy, target?: string, crop = false): Promise<StructuredPageObservation> {
+  async observe(session: ComputerProviderSession, origins: ComputerOriginPolicy, target?: string, crop = false, invoice?: import("./read-proof").InvoiceField): Promise<StructuredPageObservation> {
     const runtime = await this.runtime(session, origins);
     this.assertRuntimeGuards(runtime);
     const pages = runtime.context.pages();
@@ -172,7 +176,7 @@ export class SteelProvider implements ComputerProvider {
         bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
       };
     }));
-    const visible = await visibleRecords(page, target);
+    const visible = await visibleRecords(page, target, invoice);
     const origin = new URL(page.url()).origin;
     const targetPng = crop && target && !visible.truncated && origins.allowedOrigins.includes(origin)
         && !origins.authOrigins.includes(origin) && page.frames().length === 1

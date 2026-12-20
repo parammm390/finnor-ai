@@ -27,7 +27,7 @@ export class PageIndexClient {
     const form = new FormData(); form.set("file", new Blob([Uint8Array.from(bytes)], { type: "application/pdf" }), "source.pdf");
     // Source/run identity stays in the durable FINNOR receipt. Custom provider
     // metadata requires a separately declared workspace schema on PageIndex.
-    return this.acknowledge(z.object({ doc_id: identifier }).passthrough(), this.transport.request({ method: "POST", path: "/doc/", form, deadlineAt }));
+    return this.acknowledge(z.object({ doc_id: identifier, name: identifier.optional() }).passthrough(), this.transport.request({ method: "POST", path: "/doc/", form, deadlineAt }));
   }
   async tree(id: string, deadlineAt: number) {
     return state.parse(await this.transport.request({ method: "GET", path: `/doc/${encodeURIComponent(identifier.parse(id))}/?type=tree&summary=true`, deadlineAt }));

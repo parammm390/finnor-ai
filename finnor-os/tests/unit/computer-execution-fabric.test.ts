@@ -82,7 +82,7 @@ describe("provider-neutral broker and Steel adapter", () => {
     expect(() => broker.negotiate("missing", [])).toThrow(/unavailable/);
   });
 
-  it("maps the verified Steel 0.18 session lifecycle without leaking SDK shapes", async () => {
+  it.each([undefined, "project-dev"])("runs the Steel lifecycle with configured project %s", async (projectId) => {
     const create = vi.fn().mockResolvedValue({ id: "session-1", websocketUrl: "wss://connect.steel.dev?session=session-1", sessionViewerUrl: "https://viewer.steel.dev/session-1", creditsUsed: 0 });
     const release = vi.fn().mockResolvedValue({ success: true });
     const route = vi.fn().mockResolvedValue(undefined);
@@ -90,6 +90,7 @@ describe("provider-neutral broker and Steel adapter", () => {
     const browser = { contexts: () => [{ route, pages: () => [] }], close };
     const provider = new SteelProvider({
       apiKey: "in-memory-test-key",
+      ...(projectId ? { projectId } : {}),
       client: { sessions: { create, release, retrieve: vi.fn(), liveDetails: vi.fn(), computer: vi.fn(), files: { list: vi.fn(), download: vi.fn() } } } as never,
       connectOverCDP: vi.fn().mockResolvedValue(browser),
     });
@@ -103,6 +104,8 @@ describe("provider-neutral broker and Steel adapter", () => {
     });
     expect(session).toEqual({ sessionRef: "session-1", cdpUrl: expect.any(String), liveViewUrl: expect.any(String), executionMode: "READ_ONLY", downloadLimitBytes: 1024 });
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ profileId: "credential-sensitive-profile", persistProfile: false, timeout: 60_000, debugConfig: { interactive: false, systemCursor: true } }));
+    if (projectId) expect(create.mock.calls[0]?.[0]).toHaveProperty("projectId", projectId);
+    else expect(create.mock.calls[0]?.[0]).not.toHaveProperty("projectId");
     await provider.release(session);
     expect(close).not.toHaveBeenCalled();
     expect(release).toHaveBeenCalledWith("session-1");

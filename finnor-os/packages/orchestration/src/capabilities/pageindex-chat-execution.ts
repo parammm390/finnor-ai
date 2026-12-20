@@ -8,12 +8,12 @@ import { readCapabilityRun } from "./repository";
 import type { ProviderCheckpoint, ProviderStep } from "./provider-step";
 
 type Chat = Awaited<ReturnType<PageIndexClient["chat"]>>;
-function chatAnchors(chat: Chat, documentId: string, source: FrozenDocumentSource) {
+function chatAnchors(chat: Chat, documentId: string, documentName: string, source: FrozenDocumentSource) {
   const locations: Array<Record<string, unknown>> = [];
   for (const citation of chat.citations ?? []) {
     if ([citation.doc_id, citation.document_id].some(id => id !== undefined && id !== documentId)) throw new CapabilityEngineError("PAGEINDEX_CITATION_DOCUMENT_MISMATCH");
-    if ([citation.document, citation.filename].some(id => id !== undefined && id !== documentId && id !== "source.pdf")) throw new CapabilityEngineError("PAGEINDEX_CITATION_DOCUMENT_MISMATCH");
-    const bound = citation.doc_id === documentId || citation.document_id === documentId || [citation.document, citation.filename].some(id => id === documentId || id === "source.pdf");
+    if ([citation.document, citation.filename].some(id => id !== undefined && id !== documentId && id !== documentName)) throw new CapabilityEngineError("PAGEINDEX_CITATION_DOCUMENT_MISMATCH");
+    const bound = citation.doc_id === documentId || citation.document_id === documentId || [citation.document, citation.filename].some(id => id === documentId || id === documentName);
     if (!bound) continue;
     const page = citation.page ?? citation.page_index;
     if (page !== undefined) locations.push({ source, pageStart: page, pageEnd: page, ...(citation.block_id ? { blockId: citation.block_id } : {}), ...(citation.node_id ? { nodeId: citation.node_id } : {}), providerCitation: citation });
@@ -22,7 +22,7 @@ function chatAnchors(chat: Chat, documentId: string, source: FrozenDocumentSourc
     const content = chat.choices[0]?.message.content ?? "";
     for (const match of content.matchAll(/<doc=([^;>]+);page=(\d+)(?:;block=([^;>]+))?>/g)) {
       if (locations.length >= 10_000) throw new CapabilityEngineError("PAGEINDEX_ANCHOR_LIMIT");
-      if (match[1] !== "source.pdf" && match[1] !== documentId) continue;
+      if (match[1] !== documentName && match[1] !== documentId) continue;
       const page = Number(match[2]);
       if (Number.isSafeInteger(page) && page >= 1 && page <= 100_000) locations.push({ source, pageStart: page, pageEnd: page, ...(match[3] ? { blockId: match[3] } : {}), citationTag: match[0] });
     }
@@ -42,7 +42,8 @@ export async function executePageIndexChat(actor: CapabilityActor, run: Capabili
     if (!original || original.kind !== "pageindex_index" || original.status !== "SUCCEEDED" || original.sources.length !== 1) throw new CapabilityEngineError("PAGEINDEX_INDEX_NOT_FOUND");
     const source = original.sources[0]!;
     if (!run.sources.some(item => item.documentId === source.documentId && item.versionId === source.versionId && item.sha256 === source.sha256)) throw new CapabilityEngineError("PAGEINDEX_FROZEN_SOURCE_MISMATCH");
-    const remote = z.object({ remoteDocumentId: z.string().min(1).max(1024) }).passthrough().parse(original.result);
+    const remote = z.object({ remoteDocumentId: z.string().min(1).max(1024),
+      remoteDocumentName: z.string().min(1).max(1024).default("source.pdf") }).passthrough().parse(original.result);
     const marker = { provider: "pageindex", phase: "dispatching", protocol: "document_scoped_chat", entries: [...entries], pendingIndexRunId: indexRunId, documentId: remote.remoteDocumentId };
     await checkpoint(marker, "PROVIDER_DISPATCH");
     let chat: Chat;
@@ -53,7 +54,7 @@ export async function executePageIndexChat(actor: CapabilityActor, run: Capabili
     }
     entries.push({ indexRunId, documentId: remote.remoteDocumentId, chatId: chat.id, responseDigest: createHash("sha256").update(JSON.stringify(chat)).digest("hex") });
     await checkpoint({ provider: "pageindex", phase: "accepted", protocol: "document_scoped_chat", entries }, "PROVIDER_ACCEPTED");
-    const anchors = chatAnchors(chat, remote.remoteDocumentId, source);
+    const anchors = chatAnchors(chat, remote.remoteDocumentId, remote.remoteDocumentName, source);
     results.push({ indexRunId, source, remoteDocumentId: remote.remoteDocumentId, research: chat, anchors, warnings: anchors.length ? [] : [{ code: "NO_VALID_PAGE_LOCATIONS_RETURNED" }] });
   }
   return { status: "complete", result: { schema: "finnor.pageindex-evidence.v1", kind: "pageindex_retrieve", question: run.request.question, results,

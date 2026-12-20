@@ -73,13 +73,13 @@ interface SentGraphResponse {
   clientRequestId: string;
 }
 
-function validatedUrl(input: MicrosoftGraphRequest): URL {
+export function validatedUrl(input: MicrosoftGraphRequest): URL {
   let url: URL;
   if (/^https?:/i.test(input.pathOrUrl)) {
     try { url = new URL(input.pathOrUrl); } catch {
       throw new MicrosoftGraphError("blocked_config", "Stored Microsoft Graph cursor URL is invalid", null, false);
     }
-    if (url.protocol !== "https:" || url.hostname !== MICROSOFT_GRAPH_HOST || url.port || url.username || url.password) {
+    if (url.protocol !== "https:" || url.hostname !== MICROSOFT_GRAPH_HOST || url.port || url.username || url.password || url.hash) {
       throw new MicrosoftGraphError("blocked_config", "Stored Microsoft Graph cursor URL is outside the allowed host", null, false);
     }
   } else {

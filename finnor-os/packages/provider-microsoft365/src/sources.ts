@@ -1,6 +1,6 @@
 import type { ProviderAuthContext } from "@finnor/security";
 import type { ProviderObservation } from "@finnor/shared-types";
-import { MicrosoftGraphClient } from "./client";
+import { MicrosoftGraphClient, validatedUrl } from "./client";
 import { MicrosoftGraphError, isTranscriptSpeakerAttributionError } from "./errors";
 import {
   normalizeDriveItem,
@@ -350,9 +350,10 @@ export class Microsoft365ObservationAdapter {
       case "sharepoint_drive": {
         const driveId = requireConfig(scope, "driveId");
         const rootItemId = string(scope.configuration.rootItemId);
+        const delta = (segment: string) => segment === "delta" || /^delta\(token=(?:'[A-Za-z0-9_.~%+=-]+'|[A-Za-z0-9_.~%+=-]+)\)$/.test(segment);
         const expected = rootItemId
-          ? ["v1.0", "drives", driveId, "items", rootItemId, "delta"] as const
-          : ["v1.0", "drives", driveId, "root", "delta"] as const;
+          ? ["v1.0", "drives", driveId, "items", rootItemId, delta] as const
+          : ["v1.0", "drives", driveId, "root", delta] as const;
         return {
           pathOrUrl: token ?? query(rootItemId
             ? `/drives/${encoded(driveId)}/items/${encoded(rootItemId)}/delta`
@@ -426,7 +427,7 @@ export class Microsoft365ObservationAdapter {
     } catch (error) {
       if (!(error instanceof MicrosoftGraphError) || error.kind !== "resync_required" || !plan.exactDelta) throw error;
       if (error.recoveryUrl) {
-        const recovery = new URL(error.recoveryUrl);
+        const recovery = validatedUrl({ operation: "validate_continuation", pathOrUrl: error.recoveryUrl });
         if (!plan.allowedOpaquePath(recovery)) {
           throw new MicrosoftGraphError("blocked_config", "Microsoft Graph recovery cursor did not match its configured resource family", 410, false);
         }
@@ -448,8 +449,9 @@ export class Microsoft365ObservationAdapter {
     const observations = await plan.normalize(page, pageRetrievedAt, context);
     const nextLink = string(page["@odata.nextLink"]);
     const deltaLink = string(page["@odata.deltaLink"]);
+    if (nextLink && deltaLink) throw new MicrosoftGraphError("invalid_response", "Graph returned conflicting continuation links", 200, false);
     if (nextLink) {
-      const url = new URL(nextLink);
+      const url = validatedUrl({ operation: "validate_continuation", pathOrUrl: nextLink });
       if (!plan.allowedOpaquePath(url)) throw new MicrosoftGraphError("blocked_config", "Microsoft Graph nextLink crossed its configured source scope", null, false);
       return {
         observations,
@@ -465,7 +467,7 @@ export class Microsoft365ObservationAdapter {
     }
     if (plan.exactDelta) {
       if (!deltaLink) throw new MicrosoftGraphError("invalid_response", "Microsoft Graph delta enumeration ended without a terminal deltaLink", 200, false);
-      const url = new URL(deltaLink);
+      const url = validatedUrl({ operation: "validate_continuation", pathOrUrl: deltaLink });
       if (!plan.allowedOpaquePath(url)) throw new MicrosoftGraphError("blocked_config", "Microsoft Graph deltaLink crossed its configured source scope", null, false);
       const boundary = cursor.historyBoundary ?? (scope.sourceKind === "teams_user_chat_feed" ? monthsAgo(pageRetrievedAt, 8) : undefined);
       const needsCatchup = phase === "initial" || phase === "recovery";

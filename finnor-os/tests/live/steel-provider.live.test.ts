@@ -17,7 +17,8 @@ describe.skipIf(!enabled)("SteelProvider live lifecycle", () => {
   });
 
   it("creates, controls, observes, accounts for, and releases an isolated session", async () => {
-    provider = new SteelProvider({ apiKey: process.env.STEEL_API_KEY!.trim() });
+    const projectId = process.env.STEEL_PROJECT_ID?.trim();
+    provider = new SteelProvider({ apiKey: process.env.STEEL_API_KEY!.trim(), ...(projectId ? { projectId } : {}) });
     session = await provider.createSession({
       tenantId: "live-provider-check",
       runId: "live-provider-check",

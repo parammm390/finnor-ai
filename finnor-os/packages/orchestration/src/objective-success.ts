@@ -201,19 +201,21 @@ function singleRebateOutcome(text: string) {
  * requests analysis. It cannot create a mandate or authorize an effect. */
 export function resolveCommercialIntake(objective: string, condition: ObjectiveSuccessCondition, supplied: boolean): ObjectiveSuccessCondition {
   if (condition.documentDecisionKind || condition.source === "legacy_backfill") return condition;
-  const text = objective.toLowerCase().replace(/\s+/g, " ").trim();
+  const text = objective.toLowerCase().replace(/\s+/g, " ").trim()
+    .replace(/^(?:could|can|would) you (?:please )?/, "");
   if (!/^(?:please )?(?:decide|assess|evaluate|determine|review|compare|recommend|should we|tell me whether)\b/.test(text)
     || /\b(?:not|never|without|don['’]t|ignore|instead|example|sample|translate|rewrite|summari[sz]e|draft|hypothetical)\b|["“”]/.test(text)) return condition;
   if (text.length > 600 || /\b(?:or|unless|except)\b/.test(text)) return condition;
   // A second instruction needs its own scope. A credit check can accompany the rebate decision.
   if (/\b(?:and|then|also)\b/.test(text.replace(/,? (?:and|then) (?:verify|confirm|check|track)\b[^,;]*$/, ""))) return condition;
+  if (/\b(?:send|email|pay|wire|another company)\b/.test(text)) return condition;
   const sourcing = /\b(?:sourcing|indication of interest|ioi)\b/.test(text);
   const rebate = /\b(?:rebate|rebates)\b/.test(text);
-  if (sourcing === rebate) return condition;
+  if (sourcing === rebate || (sourcing && /\b(?:verify|confirm|check|track)\b/.test(text))) return condition;
   if (sourcing && !/\b(?:indication|ioi|bids?|quotes?)\b/.test(text)) return condition;
   if (rebate && !/\b(?:supplier|vendor|service|portfolio)\b/.test(text)) return condition;
   const revision = condition.criteria.some(c => c.kind === "matched_wait" && c.eventType === DOCUMENT_SOURCE_REVISION_EVENT);
-  if (supplied ? !revision : !/\b(?:revised|revisions?|amended|updated|change[ds]?|new terms)\b/.test(text)) return condition;
+  if (supplied ? !revision : !/\b(?:revise[ds]|revisions?|amended|updated|change[ds]?|new terms)\b/.test(text)) return condition;
   const documentDecisionKind = sourcing ? "sourcing" : "portfolio_rebate";
   if (supplied) return { ...condition, documentDecisionKind };
   const postedCredit = rebate && singleRebateOutcome(text);

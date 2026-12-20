@@ -195,7 +195,7 @@ const server = createServer(async (request, response) => {
       if (request.url === "/doc/" && request.method === "POST") {
         const form = await new Request("http://127.0.0.1/doc/", { method: "POST", headers, body: Buffer.concat(chunks) }).formData();
         const file = form.get("file"); assert(file && typeof file !== "string"); assert.equal(createHash("sha256").update(Buffer.from(await file.arrayBuffer())).digest("hex"), pageSource.sha256);
-        assert.equal(form.get("metadata"), null); pageUploads++; send({ doc_id: "pageindex_fixture" }); return;
+        assert.equal(form.get("metadata"), null); pageUploads++; send({ doc_id: "pageindex_fixture", name: "source_1.pdf" }); return;
       }
       if (request.url?.startsWith("/doc/pageindex_fixture/")) { send({ doc_id: "pageindex_fixture", status: pageIndexReady ? "completed" : "processing", ...(pageIndexReady ? { result: [{ node_id: "0001", title: "Synthetic revenue", page_index: 1, text: "Synthetic revenue 42", nodes: [] }] } : {}) }); return; }
       if (request.url === "/chat/completions" && request.method === "POST") {
@@ -204,8 +204,9 @@ const server = createServer(async (request, response) => {
         if (body.messages[0]!.content === "lose-chat-acknowledgement") { request.socket.destroy(); return; }
         if (body.messages[0]!.content === "identityless-citation") { send({ id: "chat_identityless_fixture", choices: [{ message: { role: "assistant", content: "Synthetic revenue 42" }, finish_reason: "end_turn" }], citations: [{ page: 1 }] }); return; }
         if (body.messages[0]!.content === "truncated-chat") { send({ id: "chat_truncated_fixture", choices: [{ message: { role: "assistant", content: "Synthetic partial" }, finish_reason: "length" }], citations: [{ doc_id: "pageindex_fixture", page: 1 }] }); return; }
-        send({ id: "chat_fixture", choices: [{ message: { role: "assistant", content: "Synthetic revenue 42 <doc=source.pdf;page=1>" }, finish_reason: "end_turn" }],
-          citations: [{ doc_id: body.messages[0]!.content === "foreign-citation" ? "foreign_document" : "pageindex_fixture", node_id: "0001", page: 1 }] }); return;
+        send({ id: "chat_fixture", choices: [{ message: { role: "assistant", content: "Synthetic revenue 42 <doc=source_1.pdf;page=1>" }, finish_reason: "end_turn" }],
+          citations: [body.messages[0]!.content === "foreign-citation" ? { doc_id: "foreign_document", document: "source_1.pdf", page: 1 }
+            : { document: body.messages[0]!.content === "wrong-file" ? "source.pdf" : "source_1.pdf", page: 1 }] }); return;
       }
       response.writeHead(404); response.end("{}"); return;
     }
@@ -514,6 +515,18 @@ try {
     const observed = runSchema.parse(await (await read(value.run.id, headers(pageTenant, pagePrincipal))).json());
     assert.equal(observed.run.status, "UNKNOWN"); assert.equal(observed.run.result, null); assert(observed.run.failureCode?.includes("PAGEINDEX_CITATION_DOCUMENT_MISMATCH"));
     return { runId: value.run.id, status: observed.run.status, resultPublished: false };
+  });
+  await check("pageindex-chat-rejects-original-name-after-provider-rename", async () => {
+    assert(indexRunId);
+    const response = await post({ kind: "pageindex_retrieve", idempotencyKey: "wrong-file", indexRunIds: [indexRunId], question: "wrong-file" }, headers(pageTenant, pagePrincipal));
+    assert.equal(response.status, 202);
+    const { run } = acceptedSchema.parse(await response.json());
+    await freshWorkerTick();
+    const observed = runSchema.parse(await (await read(run.id, headers(pageTenant, pagePrincipal))).json());
+    assert.equal(observed.run.status, "UNKNOWN");
+    assert.equal(observed.run.result, null);
+    assert(observed.run.failureCode?.includes("PAGEINDEX_CITATION_DOCUMENT_MISMATCH"));
+    return { runId: run.id, resultPublished: false };
   });
   await check("pageindex-lost-chat-acknowledgement-never-resubmits", async () => {
     assert(indexRunId); const count = pageQueries;

@@ -43,6 +43,28 @@ describe.skipIf(!available)("Phase 4 §4.4: durable circuit breaker + per-tenant
     await adminDb().delete(apiRateLimits).where(like(apiRateLimits.bucketKey, `budget:${TEST_TENANT}:%`));
   });
 
+  it("allows a question after indexing and reserves each document atomically across competing checkpoints", async () => {
+    vi.stubEnv("FINNOR_PAGEINDEX_MAX_RUNS_PER_TENANT_DAY", "1");
+    vi.stubEnv("FINNOR_PAGEINDEX_MAX_DOCUMENT_CHATS_PER_TENANT_DAY", "1");
+    try {
+      const tenantId = crypto.randomUUID(), acceptedDay = new Date();
+      const index = () => withTenant(tenantId, db => reserveDispatchTx(db,
+        { tenantId, acceptedDay, id: crypto.randomUUID(), kind: "pageindex_index" }, {}));
+      const ask = (id: string, documentChats = 1) => withTenant(tenantId, db => reserveDispatchTx(db,
+        { tenantId, acceptedDay, id, kind: "pageindex_retrieve", documentChats }, {}));
+      await index();
+      await expect(ask(crypto.randomUUID(), 2)).rejects.toThrow("PROVIDER_DAILY_SUBMISSION_LIMIT");
+      expect(await budgetUsage(tenantId, "pageindex", "document_chats")).toBe(0);
+      const id = crypto.randomUUID();
+      const receipts = await Promise.all([ask(id), ask(id)]);
+      expect(receipts.flat().map(f => f.kind).sort()).toEqual(["reservation_replay", "reserve"]);
+      await expect(ask(crypto.randomUUID())).rejects.toThrow("PROVIDER_DAILY_SUBMISSION_LIMIT");
+      await expect(index()).rejects.toThrow("PROVIDER_DAILY_SUBMISSION_LIMIT");
+      expect(await budgetUsage(tenantId, "pageindex", "document_chats")).toBe(1);
+      expect(await budgetUsage(tenantId, "pageindex", "capability_submissions")).toBe(1);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it("does not charge a sandbox when the job loses its claim before dispatch", async () => {
     const tenantId = crypto.randomUUID();
     const input = { tenantId, id: crypto.randomUUID(), kind: "modal_execute" as const, acceptedDay: new Date() };

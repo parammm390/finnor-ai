@@ -1,4 +1,4 @@
-import { verifiedRead } from "./read-proof";
+import { invoiceField, verifiedRead } from "./read-proof";
 import { revalidateActionExecution } from "@finnor/authority";
 import { markBrowserConnectionReauthRequired } from "@finnor/security";
 import type { ComputerAuthorizedEffect, ComputerRunStatus } from "@finnor/shared-types";
@@ -167,6 +167,8 @@ export class ComputerRunner {
     const limits = run.limits as unknown as { maxSteps: number; timeoutMs: number; maxProviderCredits: number; maxArtifacts: number; maxOutputBytes: number };
     const startedAt = run.startedAt?.getTime() ?? this.now();
     const target = run.taskInput.target.identifier;
+    const invoice = run.mode === "READ_ONLY" && run.taskInput.target.kind === "invoice"
+      ? invoiceField(run.taskInput.task, target) : undefined;
     const deadline = run.deadlineAt?.getTime() ?? run.createdAt.getTime() + limits.timeoutMs;
     const checkDeadline = () => {
       if (this.now() >= deadline) throw new ComputerRunLimitError("wall_clock_timeout", "The original computer run deadline expired");
@@ -226,7 +228,7 @@ export class ComputerRunner {
         run = await transitionComputerRun(tenantId, runId, "reconciling", { effectStatus: "unknown" });
         const inspectStep = await beginComputerStep({ tenantId, runId, phase: "reconciling", operation: "inspect_recovered_state", summary: "Inspecting recovered external state before any navigation or retry" });
         try {
-          initialObservation = await provider.observe(session, origins, target);
+          initialObservation = await provider.observe(session, origins, target, false, invoice);
           await finishComputerStep(tenantId, inspectStep.id, "succeeded", { pageTitle: initialObservation.title }, initialObservation.url);
         } catch (error) {
           await finishComputerStep(tenantId, inspectStep.id, "failed", { code: error instanceof ComputerProviderError ? error.code : "recovery_observation_failed" }).catch(() => undefined);
@@ -238,7 +240,7 @@ export class ComputerRunner {
         try {
           checkDeadline();
           const opened = await provider.perform(session, { kind: "navigate", url: origins.homeUrl }, origins);
-          initialObservation = await provider.observe(session, origins, target);
+          initialObservation = await provider.observe(session, origins, target, false, invoice);
           await finishComputerStep(tenantId, authStep.id, "succeeded", { pageTitle: initialObservation.title }, opened.pageUrl);
         } catch (error) {
           await finishComputerStep(tenantId, authStep.id, "failed", { code: error instanceof ComputerProviderError ? error.code : "application_open_failed" }).catch(() => undefined);
@@ -267,7 +269,7 @@ export class ComputerRunner {
         if (run.mode === "WRITE" && authorizedEffect && (run.effectStatus === "dispatching" || run.effectStatus === "unknown")) {
           run = await transitionComputerRun(tenantId, runId, "reconciling", { effectStatus: "unknown" });
           const reconcileStep = await beginComputerStep({ tenantId, runId, phase: "reconciling", operation: "reconcile_effect", summary: "Checking external state before any write retry", effectCandidateHash: authorizedEffectHash(authorizedEffect) });
-          observation = await provider.observe(session, origins, target);
+          observation = await provider.observe(session, origins, target, false, invoice);
           // Generic page text, including explicit-looking nulls, is observation
           // evidence only. It never settles a possibly delivered business effect.
           await finishComputerStep(tenantId, reconcileStep.id, "blocked", { verified: false, observationQualification: "GENERIC_PAGE_NO_TARGET_FIELD_CONTRACT" }, observation.url);
@@ -311,12 +313,12 @@ export class ComputerRunner {
         await verifyCurrentProfile(run);
         checkDeadline();
         if (decision.kind === "complete") {
-          const request = [run.taskInput.task, ...run.taskInput.successCriteria].join(" ");
+          const request = invoice ? run.taskInput.task : [run.taskInput.task, ...run.taskInput.successCriteria].join(" ");
           const proposed = run.mode === "READ_ONLY"
             && verifiedRead(observation, target, request, decision.evidenceText, decision.result);
           // A decision may take seconds. Require the same literal proof on a
           // fresh observation of the same page before recording completion.
-          const current = proposed ? await provider.observe(session, origins, target) : null;
+          const current = proposed ? await provider.observe(session, origins, target, false, invoice) : null;
           checkDeadline();
           const verified = current && current.url === observation.url
             && verifiedRead(current, target, request, decision.evidenceText, decision.result);
@@ -376,13 +378,13 @@ export class ComputerRunner {
           await storePrimitiveArtifacts(run, step.id, output);
           try {
             observation = await provider.observe(session, origins, target,
-              operation === "screenshot" && liveProfile.access.restrictions?.allowTargetVision === true);
+              operation === "screenshot" && liveProfile.access.restrictions?.allowTargetVision === true, invoice);
           } catch (observeError) {
             if (!/execution context was destroyed|navigation/i.test(observeError instanceof Error ? observeError.message : "")) throw observeError;
             checkDeadline();
             await provider.perform(session, { kind: "wait", milliseconds: 500 }, origins);
             observation = await provider.observe(session, origins, target,
-              operation === "screenshot" && liveProfile.access.restrictions?.allowTargetVision === true);
+              operation === "screenshot" && liveProfile.access.restrictions?.allowTargetVision === true, invoice);
           }
           await finishComputerStep(tenantId, step.id, "succeeded", { result: output.summary }, output.pageUrl ?? observation.url);
         } catch (error) {

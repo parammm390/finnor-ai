@@ -103,12 +103,13 @@ async function reserveOnClient(client: ReturnType<typeof transactionClient>,
     fact: { kind: marker === null ? "reserve" : "reservation_replay", provider, metric, date, requested: amount, granted } };
 }
 
-/** Exactly one operational submission, on the already-fenced dispatch transaction.
+/** One complete operational submission or document batch, on the already-fenced dispatch transaction.
  * This never starts a transaction or borrows another connection. */
 export function reserveSubmissionForCheckpoint(db: Db, tenantId: string, provider: string, cap: number,
-  acceptedDay: Date, runId: string): Promise<ReservationDecision> {
+  acceptedDay: Date, runId: string, documentChats?: number): Promise<ReservationDecision> {
   return reserveOnClient(transactionClient(db),
-    prepareReservation(tenantId, provider, "capability_submissions", cap, 1, acceptedDay, runId));
+    prepareReservation(tenantId, provider, documentChats === undefined ? "capability_submissions" : "document_chats",
+      cap, documentChats ?? 1, acceptedDay, runId), false);
 }
 
 export { recordProviderBudget };

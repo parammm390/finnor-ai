@@ -113,6 +113,31 @@ describe("P3 Microsoft artifact transports", () => {
     await expect(delegated.replaceConditional({ driveId: "drive", itemId: "item-1", bytes, expectedETag: '"base"' })).resolves.toMatchObject({ eTag: '"next"' });
   });
 
+  it("follows Excel operation status through to the session within the same workbook", async () => {
+    const root = "https://graph.microsoft.com/v1.0/drives/drive/items/item/workbook/";
+    const operation = root + "operations/job";
+    const resource = root + "sessionInfoResource(key='k')?sessionId=opaque";
+    const requestJson = vi.fn()
+      .mockResolvedValueOnce(response({}, 202, new Headers({ location: operation })))
+      .mockResolvedValueOnce(response({ id: "job", status: "running" }))
+      .mockResolvedValueOnce(response({ id: "job", status: "succeeded", resourceLocation: resource }))
+      .mockResolvedValueOnce(response({ id: "actual-session" }));
+    vi.useFakeTimers();
+    try {
+      const session = new MicrosoftDelegatedExcelTransport({ requestJson } as never).createSession("drive", "item");
+      await vi.runAllTimersAsync();
+      await expect(session).resolves.toBe("actual-session");
+      expect(requestJson.mock.calls.slice(1).map(([request]) => request.pathOrUrl)).toEqual([operation, operation, resource]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("refuses a session poll for another workbook before making a second request", async () => {
+    const location = "https://graph.microsoft.com/v1.0/drives/drive/items/other/workbook/operations/job";
+    const requestJson = vi.fn().mockResolvedValue(response({}, 202, new Headers({ location })));
+    await expect(new MicrosoftDelegatedExcelTransport({ requestJson } as never).createSession("drive", "item")).rejects.toThrow(/scope/);
+    expect(requestJson).toHaveBeenCalledTimes(1);
+  });
+
   it("uses the delegated workbook session header for range read/write, calculation, and close", async () => {
     const requests: Array<Record<string, unknown>> = [];
     const client = {

@@ -178,6 +178,12 @@ export class LLMComputerDecisionEngine implements ComputerDecisionEngine {
   }
 }
 
+function steelOptions(apiKey: string) {
+  const baseURL = process.env.STEEL_BASE_URL?.trim();
+  const projectId = process.env.STEEL_PROJECT_ID?.trim();
+  return { apiKey, ...(baseURL ? { baseURL } : {}), ...(projectId ? { projectId } : {}) };
+}
+
 export const runComputerTask: JobHandler = async (payload) => {
   const tenantId = typeof payload.tenantId === "string" ? payload.tenantId : "";
   const runId = typeof payload.runId === "string" ? payload.runId : "";
@@ -194,7 +200,7 @@ export const runComputerTask: JobHandler = async (payload) => {
   const broker = new ComputerBroker();
   if (apiKey) {
     const { SteelProvider } = await import("@finnor/computer/steel-provider");
-    broker.register(new SteelProvider({ apiKey, ...(process.env.STEEL_BASE_URL?.trim() ? { baseURL: process.env.STEEL_BASE_URL.trim() } : {}) }));
+    broker.register(new SteelProvider(steelOptions(apiKey)));
   }
   const result = await new ComputerRunner({
     broker,
@@ -216,7 +222,7 @@ export const recoverComputerTasks: JobHandler = async (payload) => {
   if (recovery.orphanSessions.length === 0) return;
   const { SteelProvider } = await import("@finnor/computer/steel-provider");
   const { markComputerSessionReleased, markComputerSessionCleanupFailed } = computerRepository;
-  const provider = new SteelProvider({ apiKey, ...(process.env.STEEL_BASE_URL?.trim() ? { baseURL: process.env.STEEL_BASE_URL.trim() } : {}) });
+  const provider = new SteelProvider(steelOptions(apiKey));
   for (const orphan of recovery.orphanSessions) {
     try {
       await provider.release({ sessionRef: orphan.sessionRef });

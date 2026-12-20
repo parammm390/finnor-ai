@@ -1,3 +1,4 @@
+import { toolConfigured } from "../configured-tools";
 import { capabilityDigest, requireActiveCapabilityPrincipal, authorizeCapability, assertCapabilityAuthorityRevision, assertCapabilityOwnerValidity } from "./policy";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -53,6 +54,12 @@ export async function createCapabilityRun(actor: CapabilityActor, input: unknown
       if (prior.rows[0].request_digest !== requestDigest) throw new CapabilityEngineError("CAPABILITY_IDEMPOTENCY_CONFLICT");
       await assertCapabilityOwnerValidity(db, decision.ownerValidUntil);
       return { run: rowToCapabilityRun(prior.rows[0]), replayed: true };
+    }
+    const { provider, remote } = CAPABILITY_PROVIDERS[request.kind];
+    // Existing receipts and control operations remain reachable during a shutdown.
+    if ((remote || provider === "nango") && request.kind !== "modal_control" && request.kind !== "parallel_monitor_control") {
+      const required = request.kind === "parallel_monitor" ? "parallel_monitors" : provider;
+      if (!toolConfigured(required)) throw new CapabilityEngineError(required.toUpperCase() + "_NOT_CONFIGURED");
     }
     const id = randomUUID(), correlationId = actor.correlationId ?? randomUUID();
     await assertCapabilityOwnerValidity(db, decision.ownerValidUntil);

@@ -29,6 +29,24 @@ export class ParallelResearchClient {
     return parsed.data;
   }
 
+  async searchWeb(query: string, limit: number) {
+    const page = await this.transport.request({
+      method: "POST", path: "/v1/search", deadlineAt: Date.now() + 10_000, maxBytes: 512_000,
+      body: { search_queries: [query], mode: "fast", max_chars_total: limit * 1800 },
+    });
+    const { results } = z.object({ results: z.array(z.object({
+      url: z.url({ protocol: /^https?$/ }).max(2048).refine(value => providerWebReference.safeParse(value).success),
+      title: z.string().max(4096).nullish(), publish_date: z.string().max(64).nullish(),
+      excerpts: z.array(z.string()).nullish(),
+    })).max(100) }).parse(page);
+    const retrievedAt = new Date().toISOString();
+    return results.slice(0, limit).map(item => {
+      const snippet = (item.excerpts ?? []).join("\n\n").trim().slice(0, 1800);
+      return { provider: "parallel" as const, title: item.title || item.url, url: item.url,
+        snippet, contentRetrieved: snippet.length > 0, retrievedAt, publishedDate: item.publish_date ?? undefined };
+    });
+  }
+
   async createTask(input: { text: string; outputSchema: Record<string, unknown>; processor: ParallelTaskProcessor; correlationId: string; deadlineAt: number }) {
     return this.acknowledge(taskRun, this.transport.request({ method: "POST", path: "/v1/tasks/runs", deadlineAt: input.deadlineAt,
       body: { input: input.text, processor: input.processor, task_spec: { output_schema: { type: "json", json_schema: input.outputSchema } }, metadata: { finnor_run_id: input.correlationId } } }));
