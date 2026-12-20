@@ -23,12 +23,20 @@ def main():
                     "--query", "SecretList[].{name:Name,versions:SecretVersionsToStages}")
     current = {row["name"] for row in inventory if any(
         "AWSCURRENT" in stages for stages in (row["versions"] or {}).values())}
+    parameters = aws("ssm", "describe-parameters", "--parameter-filters",
+                     "Key=Name,Option=BeginsWith,Values=/finnor/prod/tools/",
+                     "--query", "Parameters[?Type=='SecureString' && Tier=='Standard'].[Name,Version]")
+    pinned = profile.get("toolParameterVersions", {})
     print("Enabled tools", ", ".join(profile["enabledTools"]) or "none")
     missing = []
     for key in sorted(host["TOOL_KEYS"]):
         name = "finnor/prod/" + key.lower().replace("_", "-")
-        print(name, "current" if name in current else "missing", "required" if key in enabled else "off")
-        if name not in current and key in enabled:
+        present = name in current
+        if key in pinned:
+            name = "/finnor/prod/tools/" + key.lower().replace("_", "-")
+            present = [name, pinned[key]] in parameters
+        print(name, "current" if present else "missing", "required" if key in enabled else "off")
+        if not present and key in enabled:
             missing.append(key)
     if missing:
         raise SystemExit("Missing required versions for " + ", ".join(missing))

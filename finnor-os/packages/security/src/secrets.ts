@@ -14,7 +14,7 @@ function configurationKey(): string {
   const env = process.env;
   return JSON.stringify([provider(), env.FINNOR_SECRET_IDS, env.FINNOR_RUNTIME_SECRETS_DIR,
     env.NODE_ENV, env.AUTH_DEV_BYPASS, env.ALLOW_PLAINTEXT_ENV_SECRETS, env.AWS_REGION, env.AWS_BEDROCK_REGION,
-    env.AWS_ENDPOINT_URL_SECRETS_MANAGER]);
+    env.AWS_ENDPOINT_URL_SECRETS_MANAGER, env.FINNOR_WORKER_RUNTIME, env.FINNOR_WORKLOAD_CLASS]);
 }
 type SecretReferenceReader = (secretId: string, version?: string) => Promise<Record<string, string>>;
 let secretReferenceReaderOverride: SecretReferenceReader | null = null;
@@ -163,6 +163,44 @@ export function setAwsSecretWriterForTesting(writer: SecretWriter | null): void 
   secretWriterOverride = writer;
 }
 
+// Only the EC2 worker may resolve these release-pinned provider parameters.
+// A new credential version requires a new release, so routine DB refreshes
+// need not repeatedly decrypt the same tool key.
+const pinnedTools = new Map<string, string>();
+const plannerKeys = new Set(["PARALLEL_API_KEY", "EXA_API_KEY", "FIRECRAWL_API_KEY"]);
+const sharedKeys = new Set(["EMBEDDINGS_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"]);
+
+async function readToolParameter(name: string, reference: string): Promise<string> {
+  const role = process.env.FINNOR_WORKLOAD_CLASS;
+  const planner = role === "INTERACTIVE" || role === "BACKGROUND";
+  const allowed = (planner && plannerKeys.has(name)) ||
+    ((planner || role === "HEAVY") && sharedKeys.has(name)) ||
+    (role === "HEAVY" && (name === "STEEL_API_KEY" || name === "PAGEINDEX_API_KEY"));
+  const path = "/finnor/prod/tools/" + name.toLowerCase().replaceAll("_", "-");
+  const version = reference.slice(reference.lastIndexOf(":") + 1);
+  if (!allowed || process.env.FINNOR_WORKER_RUNTIME !== "ec2" || process.env.AWS_REGION !== "us-east-1" ||
+      !/^[1-9][0-9]{0,8}$/.test(version) || reference !== "ssm:" + path + ":" + version) {
+    throw new Error("Invalid worker tool parameter binding");
+  }
+  const cached = pinnedTools.get(reference);
+  if (cached) return cached;
+  const { SSMClient, GetParameterCommand } = await import("@aws-sdk/client-ssm");
+  const ssm = new SSMClient({ region: "us-east-1", ignoreConfiguredEndpointUrls: true });
+  try {
+    const { Parameter: parameter } = await ssm.send(new GetParameterCommand({
+      Name: path + ":" + version, WithDecryption: true,
+    }));
+    if (parameter?.Type !== "SecureString" || parameter.Name !== path || parameter.Version !== Number(version) ||
+        !parameter.Value?.trim() || parameter.Value.includes("\0")) {
+      throw new Error("Invalid encrypted tool parameter");
+    }
+    pinnedTools.set(reference, parameter.Value);
+    return parameter.Value;
+  } finally {
+    ssm.destroy();
+  }
+}
+
 /** Loads managed secrets into process memory only; never logs a secret value. */
 export async function ensureSecretsLoaded(): Promise<void> {
   const refreshMs = Number(process.env.SECRET_REFRESH_MS ?? 300_000);
@@ -213,6 +251,10 @@ export async function ensureSecretsLoaded(): Promise<void> {
         for (const [envName, secretId] of Object.entries(map)) {
           if (!/^[A-Z][A-Z0-9_]*$/.test(envName) || runtimeControlKeys.has(envName)) {
             throw new Error("Invalid managed runtime secret mapping");
+          }
+          if (secretId.startsWith("ssm:")) {
+            staged[envName] = await readToolParameter(envName, secretId);
+            continue;
           }
           // Multiple fields in one secret must come from one provider version.
           const secret = bundles.get(secretId) ?? await readAwsSecret(client, secretId);

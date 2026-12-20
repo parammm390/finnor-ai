@@ -73,6 +73,11 @@ def tool_environments(contract, disabled):
             raise RuntimeError(f"{tool} requires {dependency}")
     refs = {**contract["topology"]["computePlane"]["providerRuntime"]["workerSecrets"],
             **capabilities["secrets"], **profile.get("toolSecrets", {})}
+    versions = profile.get("toolParameterVersions", {})
+    if not isinstance(versions, dict) or any(
+        key not in TOOL_KEYS or type(version) is not int or version < 1 for key, version in versions.items()
+    ):
+        raise RuntimeError("Invalid managed tool parameter version")
     result = {}
     for role in ("API", *CLASSES):
         settings, secrets = {}, {}
@@ -87,7 +92,15 @@ def tool_environments(contract, disabled):
             for key in keys:
                 if refs.get(key) != "finnor/prod/" + key.lower().replace("_", "-"):
                     raise RuntimeError(f"Missing or invalid managed reference for {key}")
-                secrets[key] = refs[key]
+                if key in versions:
+                    secrets[key] = "ssm:/finnor/prod/tools/" + key.lower().replace("_", "-") + ":" + str(versions[key])
+                else:
+                    secrets[key] = refs[key]
+            if name == "steel" and "steelProjectId" in profile:
+                project = profile["steelProjectId"]
+                if not isinstance(project, str) or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", project):
+                    raise RuntimeError("Invalid Steel project")
+                settings["STEEL_PROJECT_ID"] = project
             for key in variables:
                 value = capabilities["environment"].get(key)
                 if (not isinstance(value, str) or not value.strip() or (key.endswith("_ENABLED") and value != "1")

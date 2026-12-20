@@ -90,10 +90,12 @@ If a rehearsal stops before traffic changes, check the active Caddy destinations
 
 ### Restoring external tools after an account migration
 
-The EC2 release profile starts with an empty `enabledTools` list. Run
+The EC2 release selects tools explicitly in `enabledTools`. Run
 `python3 -B infra/aws/finnor-virginia-origin/check-tools.py` with the project's AWS profile.
 It compares the pinned account and Virginia secret version metadata. It never requests values.
 The command fails if a selected reference lacks a current version. Metadata alone cannot prove access.
+
+The Virginia worker reads keys listed in `toolParameterVersions` from Standard SecureString parameters under `/finnor/prod/tools/`. Parameter names use lowercase words separated by hyphens. Pin the exact numeric version in each release. Stage and verify a new value before advancing its pin, then restart the workers through the release workflow. Workers cache the pinned version for their lifetime. Keep previous versions available for rollback. The Steel organization key requires the pinned project ID. The production search route uses Parallel, with Firecrawl for source retrieval.
 
 1. Rotate lost credentials at each provider. Revoke old credentials even if the old AWS account is inaccessible. Store each replacement under the exact Virginia name printed by the check. Give the origin role read access only to the approved secret ARNs. The shared instance role is a host boundary. Process-specific mappings limit routine exposure but do not isolate a compromised host.
 2. Select only approved names under `release.deliveryProfiles.ec2.enabledTools` in the production contract. Use `exa` for discovery, `firecrawl` for snapshots, `embeddings` for semantic retrieval and `steel` for governed browser reads. Review data sharing separately for each service. Tenant browser access still needs an authorized profile.

@@ -20,7 +20,14 @@
           "bucket": "finnor-virginia-ec2-release-artifacts-eijhrfn7f0zm"
         },
         "providerProfile": "bedrock-mantle",
-        "enabledTools": [],
+        "enabledTools": ["parallel_search", "firecrawl", "steel", "embeddings"],
+        "steelProjectId": "0b0c01f6-172b-44c6-a2f2-5f8ea62df465",
+        "toolParameterVersions": {
+          "PARALLEL_API_KEY": 1,
+          "FIRECRAWL_API_KEY": 1,
+          "STEEL_API_KEY": 1,
+          "EMBEDDINGS_API_KEY": 1
+        },
         "toolSecrets": {
           "STEEL_API_KEY": "finnor/prod/steel-api-key",
           "FIRECRAWL_API_KEY": "finnor/prod/firecrawl-api-key"

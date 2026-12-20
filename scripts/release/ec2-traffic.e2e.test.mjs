@@ -623,6 +623,14 @@ contract_path = Path("infra/deployment/production.contract.json")
 contract = json.loads((g["ROOT"]/contract_path).read_text())
 profile = contract["release"]["deliveryProfiles"]["ec2"]
 caps = contract["topology"]["capabilityUpgrades"]
+profile.update(enabledTools=["parallel_search", "steel"], steelProjectId="11111111-1111-4111-8111-111111111111",
+               toolParameterVersions={"PARALLEL_API_KEY": 1, "STEEL_API_KEY": 1})
+installed = g["tool_environments"](contract, False)
+assert installed["HEAVY"][0]["STEEL_PROJECT_ID"] == profile["steelProjectId"]
+assert installed["HEAVY"][1]["STEEL_API_KEY"] == "ssm:/finnor/prod/tools/steel-api-key:1"
+assert "STEEL_PROJECT_ID" not in installed["API"][0]
+assert "STEEL_API_KEY" not in installed["INTERACTIVE"][1]
+assert installed["BACKGROUND"][1]["PARALLEL_API_KEY"] == "ssm:/finnor/prod/tools/parallel-api-key:1"
 profile["enabledTools"] = []
 off = g["tool_environments"](contract, False)
 stale = {"FINNOR_SECRET_IDS":json.dumps({"WORKOS_API_KEY":"keep","NANGO_API_KEY":"stale"})}
