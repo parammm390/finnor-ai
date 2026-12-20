@@ -52,7 +52,10 @@ export function assignmentBlock(reason: string | null, observation: unknown) {
   const value = "capability" in observation ? observation.capability : null
   const capability = typeof value === "string" && !["query", "check", "wait"].includes(value) ? value : legacy
   const check = capability === "check:objective_success"
-  const task = check ? "verify completion" : typeof capability === "string" && /^query:[a-z0-9_]{1,90}$/.test(capability)
+  const task = check ? "verify completion"
+    : capability === "search_web" ? "search the public web"
+    : capability === "computer_task" ? "use the browser"
+    : typeof capability === "string" && /^query:[a-z0-9_]{1,90}$/.test(capability)
     ? "read " + capability.slice(6).replaceAll("_", " ") : "perform this step"
   if (!rows.length) return {
     canReviewVerifier: check && (!reason || legacy === capability),
@@ -132,4 +135,11 @@ export function investigationProgress({ submitting, trace, workStatus, hasPendin
   if (preparing.includes(status ?? "") || latest)
     return { title: "Preparing your request", detail: "CENTROPY is determining the next step." }
   return null
+}
+
+export function missingSearchPermission(observation: unknown): boolean {
+  if (!observation || typeof observation !== "object" || !("capability" in observation)
+    || observation.capability !== "search_web" || !assignmentBlock(null, observation)
+    || !("ineligibility" in observation) || !observation.ineligibility || typeof observation.ineligibility !== "object") return false
+  return Object.values(observation.ineligibility).every(row => Array.isArray(row) && row.length === 1 && row[0] === "CAPABILITY_NOT_GRANTED")
 }

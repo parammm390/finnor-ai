@@ -1,3 +1,4 @@
+import { exactArithmeticAnswer } from "../../packages/orchestration/src/conversation-intent";
 import { describe, expect, it, vi } from "vitest";
 import type { LLMProvider } from "../../packages/orchestration/src/llm";
 import { isConversationalTurn, LLMConversationResponder, safeReadFallbackForInstruction } from "@finnor/orchestration";
@@ -99,4 +100,15 @@ describe("safe empty-plan recovery", () => {
   it("never guesses a write when the planner returned no valid action", () => {
     expect(safeReadFallbackForInstruction("Create and send a diligence request", actions)).toBeNull();
   });
+});
+
+describe("complete arithmetic requests", () => {
+  it.each([
+    ["What is (37 × 12) − 19? Return only the number.", "425"],
+    ["What is (24 − 4 − 2) × 4.5 − (79 + 3)? Just the number, please.", "-1"],
+    ["calculate -0.1 - 0.2", "-0.3"],
+    ["Calculate 999999999999999999 + 2 * 5. Reply with the number only.", "1000000000000000009"],
+  ])("answers %s exactly", (input, expected) => expect(exactArithmeticAnswer(input)).toBe(expected));
+  it.each(["1 2 + 3", "(2 * 3", "2+2 then send it", "2.2.3 + 4", "1 / 3", "1 + 2%","1+".repeat(40)+"1", "1234567890123456789+1"])(
+    "leaves %s to normal routing", input => expect(exactArithmeticAnswer("Calculate " + input)).toBeUndefined());
 });

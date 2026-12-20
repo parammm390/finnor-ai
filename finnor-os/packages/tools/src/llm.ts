@@ -1,3 +1,4 @@
+import { MANTLE_MODELS } from "./mantle-models";
 // LLM provider abstraction for CENTROPY. Provider choice is explicit and routed by
 // purpose/channel; there is intentionally no unnamed provider default. A model can
 // still be pinned per action_type via domain_policies (model_provider column), a
@@ -638,14 +639,6 @@ class OpenAICompatibleProvider implements LLMProvider {
   }
 }
 
-const MANTLE_MODELS = {
-  "mantle-deepseek": "deepseek.v3.2",
-  "mantle-openai-oss": "openai.gpt-oss-120b",
-  "mantle-qwen": "qwen.qwen3-32b",
-  "mantle-glm-5": "zai.glm-5",
-  "mantle-kimi-k2-5": "moonshotai.kimi-k2.5",
-  "mantle-minimax-m2-5": "minimax.minimax-m2.5",
-} as const;
 const mantleSelected = () => process.env.FINNOR_LLM_TRANSPORT === "bedrock-mantle";
 const mantleKey = () => process.env.FINNOR_BEDROCK_MANTLE_API_KEY;
 

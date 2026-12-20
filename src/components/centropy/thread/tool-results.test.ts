@@ -1,0 +1,47 @@
+import { expect, it, vi } from "vitest"
+import { computeOutput } from "./ComputeDesk"
+import { readResearch } from "./WebResearchResults"
+import { researchSetup } from "./PublicResearchSetup"
+import { missingSearchPermission } from "../canvas/investigation-progress"
+
+vi.mock("../lib/api", () => ({}))
+
+it("requires successful execution and confirmed sandbox termination, and decodes UTF-8", () => {
+  const program = { stdoutBase64: Buffer.from("✓ 17575").toString("base64"), stderrBase64: "", failure: null, exitCode: 0 }
+  const result = { program, schema: "finnor.modal-execution.v1", executionStatus: "PROGRAM_COMPLETED", terminationAcknowledged: true }
+  expect(computeOutput(result)).toEqual({ stdout: "✓ 17575", stderr: "", exit: 0, ok: true })
+  expect(computeOutput({ ...result, terminationAcknowledged: false })).toBeNull()
+  expect(computeOutput({ ...result, program: { ...program, stdoutBase64: "###" } })).toBeNull()
+  expect(computeOutput({ ...result, program: { ...program, exitCode: 1 } })?.ok).toBe(false)
+  expect(computeOutput({ ...result, executionStatus: "PROGRAM_FAILED" })?.ok).toBe(false)
+})
+
+it("only offers search setup when missing grants are the sole reason", () => {
+  const obs = { workforceStatus: "unassigned", capability: "search_web", ineligibility: { a: ["CAPABILITY_NOT_GRANTED"] } }
+  expect(missingSearchPermission(obs)).toBe(true)
+  expect(missingSearchPermission({ ...obs, capability: "computer_task" })).toBe(false)
+  expect(missingSearchPermission({ ...obs, ineligibility: { a: ["CAPABILITY_NOT_GRANTED", "POLICY_PROHIBITED"] } })).toBe(false)
+  const worker = { key: "existing", profileStatus: "enabled", activeRevision: { capabilityGrants: [{ kind: "action", capability: "submit_condition_evidence" }] } }
+  const data = { page: { totalCount: 1, hasMore: false }, workers: [worker] }
+  expect(researchSetup({ data, verifierReady: false })).toBe("both")
+  expect(researchSetup({ data, verifierReady: true })).toBe("search")
+  worker.activeRevision.capabilityGrants[0].capability = "search_web"
+  expect(researchSetup({ data, verifierReady: true })).toBe("ready")
+  expect(researchSetup({ data, verifierReady: false })).toBe("existing")
+  expect(() => researchSetup({ data: { ...data, page: { totalCount: 2, hasMore: true } }, verifierReady: false })).toThrow()
+})
+
+it("only presents sourced, finalized public reads for the selected request", () => {
+  const citation = { title: "Example domains", url: "https://www.iana.org/help/example-domains", evidenceKind: "WEB", provider: "firecrawl", citationId: "c1" }
+  const output = { spokenSummary: "For documentation.", verification: { status: "partial", verified: 1 }, citations: [citation] }
+  const receipt = { id: "r", domainActionId: "a", finalizedAt: new Date().toISOString(), failure: null, actualResult: { status: "success", output } }
+  const action = { id: "a", status: "completed", actionType: "search_web", planNodeId: null, planRevisionId: null, groundedPayload: {}, predictedReceipt: {}, createdAt: "" }
+  const work = { read: { complete: true, limit: 10, truncatedTables: [] }, actions: [action], receipts: [receipt], inputs: [{ id: "i", contextSnapshot: {} }] }
+  expect(readResearch(work)).toEqual([{ ...output, id: "r" }])
+  expect(readResearch({ ...work, receipts: [{ ...receipt, domainActionId: "b" }] })).toEqual([])
+  expect(readResearch({ ...work, receipts: [{ ...receipt, finalizedAt: null }] })).toEqual([])
+  expect(readResearch({ ...work, inputs: [...work.inputs, ...work.inputs] })).toEqual([])
+  expect(readResearch({ ...work, read: { ...work.read, complete: false } })).toEqual([])
+  citation.url = "javascript:alert(1)"
+  expect(readResearch(work)).toEqual([])
+})

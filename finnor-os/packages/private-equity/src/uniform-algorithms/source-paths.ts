@@ -1674,5 +1674,9 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/orchestration/src/quoted-alternatives.ts",
   "finnor-os/packages/private-equity/src/economic-orchestration/quote-workbook.ts",
   "finnor-os/packages/orchestration/src/configured-tools.ts",
-  "finnor-os/packages/tools/src/tool-configuration.ts"
+  "finnor-os/packages/tools/src/tool-configuration.ts",
+  "finnor-os/packages/tools/src/mantle-models.ts",
+  "src/components/centropy/thread/PublicResearchSetup.tsx",
+  "src/components/centropy/thread/WebResearchResults.tsx",
+  "src/components/centropy/thread/ComputeDesk.tsx"
 ] as const;

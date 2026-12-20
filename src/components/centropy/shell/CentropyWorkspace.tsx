@@ -16,6 +16,7 @@ import { isPeWorldRootRef, type CompanyBrainNode, type CompanyBrainObjectRef, ty
 import { InstructionTraceRuntime, type InstructionTraceSnapshot } from "../runtime/instruction-events"
 import { presenceFromRuntime } from "../runtime/presence-state"
 import type { CanvasSourceError } from "../canvas/CanvasDocument"
+import { WebResearchResults } from "../thread/WebResearchResults"
 import { readAnswerResult } from "../canvas/answer-result"
 import { composeCanvasDocument, matchesCommitteeBasis } from "../canvas/canvas-compose"
 import { canReadCanvas, completedInstructionForWork, failedModelReply, investigationProgress, isAssignmentBlock, objectiveBlockForDisplay, watchAdmission } from "../canvas/investigation-progress"
@@ -49,6 +50,7 @@ import "./centropy.css"
 import "./workspace.css"
 import "./investigation.css"
 
+const ComputeDesk = lazy(() => import("../thread/ComputeDesk").then(module => ({ default: module.ComputeDesk })))
 const WorkRecovery = lazy(() => import("../thread/WorkRecovery").then((module) => ({ default: module.WorkRecovery })))
 const PendingEffects = lazy(() => import("../thread/PendingEffects").then((module) => ({ default: module.PendingEffects })))
 const WorkforceAssignments = lazy(() => import("../thread/WorkforceAssignments").then((module) => ({ default: module.WorkforceAssignments })))
@@ -217,6 +219,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   const [controlNotice, setControlNotice] = useState<{ scope: string; message: string } | null>(null)
   const [redirectScope, setRedirectScope] = useState<string | null>(null)
   const [voiceListening, setVoiceListening] = useState(false)
+  const [computeOpened, setComputeOpened] = useState(false)
   const [storedModelSelection, setModelSelection] = useWorkspaceControl("modelSelection")
   const modelSelection = storedModelSelection ?? "auto"
   useEffect(() => {
@@ -887,6 +890,10 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     !canvasRoot && !focusedObject && !activeWorkId && !latestInstructionMessage?.workId)
   const threadOnly = simpleThread && expandedThread !== threadId && mobilePane === "thread"
   const composer = <div className="ct-compose-area">{capacityNotice}
+    {ready && !redirecting && !replayWorkId && <details className="ct-compute" onToggle={event => { if (event.currentTarget.open) setComputeOpened(true) }}>
+      <summary>Python sandbox</summary>
+      {computeOpened && <Suspense fallback={<p role="status">Opening sandbox…</p>}><ComputeDesk /></Suspense>}
+    </details>}
     {sending && sending.state !== "failed" && (!threadId || redirecting) ? <p className="ct-outgoing" data-pending="true">{sending.submitted.text}</p> : null}
     {sending?.state === "checking" ? <p role="status" className="ct-thread__notice">Checking whether your message arrived…</p> : null}
     {sending?.state === "failed" && sending.submitted !== draft ? <div className="ct-unsent">
@@ -1026,6 +1033,8 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
                   </article>
                 })}
               </div>
+              {activeWorkId && canvasSources.work.status === "ready" && canvasSources.work.data?.work.id === activeWorkId ?
+                <WebResearchResults work={canvasSources.work.data} /> : null}
               {!basisRequested && activeWorkId && canvasSources.work.data?.work.id === activeWorkId ? <VerifiedIcOutcome work={canvasSources.work.data} ic={canvasSources.ic.data} dealId={canvasRoot?.entityType === "pe_deal" ? canvasRoot.entityId : null} onOpenCanvas={() => setMobilePane("canvas")} /> : null}
               {activeWorkId && canvasSources.work.data?.work.id === activeWorkId ? <VerifiedUnderwritingOutcome work={canvasSources.work.data} underwriting={canvasSources.underwriting.data} dealId={canvasRoot?.entityType === "pe_deal" ? canvasRoot.entityId : null} onOpenCanvas={() => setMobilePane("canvas")} /> : null}
               {visiblePending && !messages.some((message) => message.instructionId === visiblePending.instructionId && message.role === "user") ? <article className="ct-turn" data-role="user" data-pending="true"><div className="ct-turn__identity"><span>YOU</span><span>{visiblePending.failed ? "Submission needs attention" : "Submitting"}</span></div><p>{visiblePending.text}</p></article> : null}

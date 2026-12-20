@@ -15,7 +15,7 @@ import { LLMConversationResponder, resolveCanonicalHumanPrincipal, startWorkObje
 import { privateWatchText, readPrivateWatches } from "../../../lib/private-watch";
 import { isUnboundedWatch, privateWatchDeadline } from "../../../lib/private-watch-deadline";
 import { workspaceHelp, dealQuestion } from "@finnor/shared-types/src/workspace-questions";
-import { exactIntegerArithmeticAnswer, isSuppliedEdit } from "../../../../../packages/orchestration/src/conversation-intent";
+import { exactArithmeticAnswer, isSuppliedEdit } from "../../../../../packages/orchestration/src/conversation-intent";
 import { createHash, randomUUID } from "node:crypto";
 import { assertEconomicReadReplyAccess, storedEconomicQuery, answerEconomicQuery, economicReadForInput } from "@finnor/orchestration";
 import { PeDomainError } from "@finnor/private-equity/src/types";
@@ -261,7 +261,7 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
       );
     }
     const instructionId = body.data.instructionId ?? randomUUID();
-    const exactAnswer = !body.data.workId ? exactIntegerArithmeticAnswer(body.data.instruction) : undefined;
+    const exactAnswer = !body.data.workId ? exactArithmeticAnswer(body.data.instruction) : undefined;
     if (exactAnswer !== undefined) {
       compute.selectedLane = "deterministic_read";
       recordComputeLane("deterministic_read");

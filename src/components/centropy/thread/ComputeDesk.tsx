@@ -1,0 +1,104 @@
+"use client"
+
+import { useEffect, useRef, useState } from "react"
+import { z } from "zod"
+import { centropyGet, centropyPost } from "../lib/api"
+import { userMessage } from "../lib/user-message"
+
+const response = z.object({ run: z.object({
+  id: z.string().uuid(), kind: z.literal("modal_execute"),
+  request: z.object({ kind: z.literal("modal_execute"), code: z.string() }),
+  status: z.enum(["QUEUED", "RUNNING", "WAITING_PROVIDER", "SUCCEEDED", "FAILED", "UNKNOWN", "CANCELLED"]),
+  failureCode: z.string().nullable(), result: z.unknown(),
+}) })
+type Run = z.infer<typeof response>["run"]
+
+const receipt = z.object({
+  schema: z.literal("finnor.modal-execution.v1"), terminationAcknowledged: z.literal(true),
+  executionStatus: z.enum(["PROGRAM_COMPLETED", "PROGRAM_FAILED"]),
+  program: z.object({ stdoutBase64: z.string().max(1398104), stderrBase64: z.string().max(174764),
+    exitCode: z.number().int(), failure: z.string().nullable() }),
+})
+const decode = (data: string) => new TextDecoder().decode(Uint8Array.from(atob(data), c => c.charCodeAt(0)))
+
+export function computeOutput(result: unknown) {
+  const parsed = receipt.safeParse(result)
+  if (!parsed.success) return null
+  const { program, executionStatus } = parsed.data
+  try {
+    return { ok: executionStatus === "PROGRAM_COMPLETED" && program.exitCode === 0 && program.failure === null,
+      stdout: decode(program.stdoutBase64), stderr: decode(program.stderrBase64), exit: program.exitCode }
+  } catch { return null }
+}
+
+export function ComputeDesk() {
+  const [code, setCode] = useState("")
+  const [run, setRun] = useState<Run | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const intent = useRef<{ code: string; key: string } | null>(null)
+  const controller = useRef<AbortController | null>(null)
+  useEffect(() => () => controller.current?.abort(), [])
+  const active = run && ["QUEUED", "RUNNING", "WAITING_PROVIDER"].includes(run.status)
+  async function submit() {
+    if (controller.current || active || run?.status === "UNKNOWN") return
+    if (intent.current?.code !== code) intent.current = { code, key: crypto.randomUUID() }
+    const control = new AbortController()
+    controller.current = control
+    setBusy(true); setRun(null); setError("")
+    try {
+      const { run: next } = response.parse(await centropyPost("capabilities/runs", {
+        kind: "modal_execute", code, sources: [], stdin: "", timeoutMs: 60000, idempotencyKey: intent.current.key,
+      }, control.signal))
+      if (next.request.code !== code) throw new Error("Unexpected program")
+      if (!control.signal.aborted) { setRun(next); intent.current = null }
+    } catch (cause) {
+      if (!control.signal.aborted) setError(userMessage(cause, "Submission unconfirmed.") + " Retry unchanged code to reuse the same submission key.")
+    } finally {
+      controller.current = null
+      if (!control.signal.aborted) setBusy(false)
+    }
+  }
+  const [refresh, setRefresh] = useState(0)
+  useEffect(() => {
+    if (!run || (!active && run.status !== "UNKNOWN")) return
+    const control = new AbortController()
+    const stop = Date.now() + 75000
+    let timer: ReturnType<typeof setTimeout>
+    async function read(current: Run) {
+      try {
+        const { run: next } = response.parse(await centropyGet("capabilities/runs/" + current.id, undefined, control.signal))
+        if (next.id !== current.id || next.request.code !== current.request.code) throw new Error("Unexpected run")
+        if (control.signal.aborted) return
+        if (next.status !== current.status) { setRun(next); return }
+        if (current.status === "UNKNOWN") return
+        if (Date.now() >= stop) { setError("Still waiting for the saved run. Refresh to check its status."); return }
+        timer = setTimeout(() => void read(current), 2500)
+      } catch {
+        if (!control.signal.aborted) setError("Status unavailable. Refresh this run without submitting again.")
+      }
+    }
+    timer = setTimeout(() => void read(run), 1500)
+    return () => { clearTimeout(timer); control.abort() }
+  }, [active, run, refresh])
+  const output = run?.status === "SUCCEEDED" ? computeOutput(run.result) : null
+  return <section className="ct-source-diagnostics" aria-label="Python computation">
+    <p>Run Python in an isolated Modal sandbox. Only this code is sent. Network access is blocked. Runs consume workspace quota.</p>
+    <label>Python code<textarea rows={4} style={{ width: "100%", fontFamily: "monospace" }} value={code}
+      disabled={busy || Boolean(active) || run?.status === "UNKNOWN"} spellCheck={false} maxLength={100000}
+      onChange={event => { setCode(event.target.value); setError(""); setRun(null) }} /></label>
+    <button type="button" onClick={() => void submit()} disabled={busy || Boolean(active) || run?.status === "UNKNOWN" ||
+      !code.trim() || new TextEncoder().encode(code).length > 100000}>{busy ? "Submitting…" : "Run Python"}</button>
+    {error && <p role="alert">{error}</p>}
+    {run && <div aria-live="polite">
+      <small>Run {run.id}</small>
+      {output ? <>
+        <p>{output.ok ? "Program completed" : "Program failed"} · exit {output.exit} · sandbox terminated</p>
+        <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{output.stdout || "(no output)"}</pre>
+        {output.stderr && <pre style={{ whiteSpace: "pre-wrap" }}>{output.stderr}</pre>}
+      </> : <p>{run.status === "SUCCEEDED" ? "Program output could not be verified." :
+        run.status === "UNKNOWN" ? "Outcome unknown. Check this run before retrying." : run.status.replaceAll("_", " ")} {run.failureCode}</p>}
+      {(active || run.status === "UNKNOWN") && <button type="button" onClick={() => { setError(""); setRefresh(n => n + 1) }}>Refresh run</button>}
+    </div>}
+  </section>
+}

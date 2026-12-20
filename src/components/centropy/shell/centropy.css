@@ -987,3 +987,8 @@
 }
 .ct-inspection__viewport [data-inspection-ordinal] { overflow-wrap: anywhere; }
 .ct-artifact__citation { padding: 0; background: transparent; color: var(--ct-accent); border: 0; text-align: left; text-decoration: underline; overflow-wrap: anywhere; }
+
+.ct-compute { max-height: 45dvh; overflow: auto; font-size: 13px; }
+.ct-compute > summary { color: var(--ct-muted); cursor: pointer; padding: 6px 2px; }
+.ct-compute .ct-source-diagnostics { display: grid; gap: 10px; margin: 0 0 8px; padding: 14px; }
+.ct-compute textarea { display: block; margin-top: 6px; padding: 8px; color: inherit; background: transparent; border: 1px solid var(--ct-line); }

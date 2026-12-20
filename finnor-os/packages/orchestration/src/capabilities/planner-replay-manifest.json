@@ -1540,8 +1540,8 @@
     },
     {
       "file": "packages/orchestration/src/conversation-intent.ts",
-      "bytes": 17900,
-      "sha256": "7c5e46f6bc45f018b0e1890652365efe474984046113f7ed784eab1efe56bd9a"
+      "bytes": 19761,
+      "sha256": "6bcc67841eb2fd66a6613cfb32720cf3a89ffaa4967293a9254cc0d90346b14b"
     },
     {
       "file": "packages/orchestration/src/conversation-kernel.ts",
@@ -3850,13 +3850,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 292567,
-      "sha256": "d1b0a70dee6c242aab0f3c2d9b2504b5cdff3c12ffbd01a5c9138c95515bbed8"
+      "bytes": 293221,
+      "sha256": "868cef4ac8c09bf14738b6745f906c4f15b8339a15715c6d494451a2ed13d278"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 111563,
-      "sha256": "40a56f254dfaa223488ab737fb253ed0230e54f4092644761e534f3c7be4ae45"
+      "bytes": 111785,
+      "sha256": "44d5688344d6faa23b8724ea4aee7b8991f1fe542e4766ac2d3ec4e6e6b662bd"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
@@ -4505,13 +4505,18 @@
     },
     {
       "file": "packages/tools/src/llm.ts",
-      "bytes": 76626,
-      "sha256": "d8ef637ec0d032aa8792a83b2d63baa931c0bad8c3df425d1851c5550e999967"
+      "bytes": 76394,
+      "sha256": "3da5e83b95fd54d6e5487cd666c0b94dd160dbb90ba541aabc36685db8716264"
     },
     {
       "file": "packages/tools/src/logger.ts",
       "bytes": 5396,
       "sha256": "bac6183d657498a39362ce1be04210801b772c24d76e6dc3ba18441ac3825991"
+    },
+    {
+      "file": "packages/tools/src/mantle-models.ts",
+      "bytes": 288,
+      "sha256": "a6b5ffa13640a1970364327f122a2c1c6259a1504c3b4520c755f5595ec01f3f"
     },
     {
       "file": "packages/tools/src/mcp-client.ts",
