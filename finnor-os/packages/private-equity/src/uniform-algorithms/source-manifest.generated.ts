@@ -2748,7 +2748,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "d105cc0fa0e6e41d8e1ca0066c6805d8d580454cd4caf90f19d7fca12feb4756"
+      "sha256": "b44d2caecdd97fc73d5d73d57c8edf8499cc4ba68ef3376d38f4ca7ee6c3ce0b"
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3168,7 +3168,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-manifest.generated.ts",
-      "sha256": "99a60ff1070d6caf2561dc10e38306ffb9862af27a44a608a12e397cb6127d6a"
+      "sha256": "aeb24ae9b9a33e7a91ca1066226120be2476d881b03364a16e5739b666f0c352"
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-paths.ts",
@@ -6703,5 +6703,5 @@ export default {
       "sha256": "9a2e6eadcf7c7898d720bce191d1dfa994fe68c7efbff9f77e36cda8988f7d96"
     }
   ],
-  "sourceDigest": "2dc9e00433eedeab1f130b7c59a5b4f8d6fc70d29cd563d48e4ca6518ebe29c7"
+  "sourceDigest": "b6c569c942b2524a09de79747dc4b28d023410f744f868363d72a8fae8294eb7"
 } as const;

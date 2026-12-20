@@ -180,7 +180,7 @@ export default {
     },
     {
       "path": "finnor-os/Dockerfile.worker",
-      "sha256": "1e1facd9716b4c0d7a885151c210904331eae0db686ea1fde8cf7f2574d64f55"
+      "sha256": "5fc11a0bc8f2d17e3f6e46d0a115c58b89c06d2042584c34c0546f0d30df3bd4"
     },
     {
       "path": "finnor-os/package-lock.json",

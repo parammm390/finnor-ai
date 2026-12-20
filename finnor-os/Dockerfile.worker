@@ -276,7 +276,9 @@ RUN mkdir -p /app/.r3-scratch /tmp/finnor-models /tmp/finnor-policies /tmp/r3-ru
     && chmod 700 /app/.r3-scratch /tmp/finnor-models /tmp/finnor-policies /tmp/r3-runtime-seal \
     && /opt/finnor-python/bin/python -m pip freeze --all > /opt/finnor-python/installed-versions.txt
 
-RUN ldconfig \
+# The capability venv was built with 3.11. The final image defaults to 3.12.
+RUN ln -sfn /usr/local/bin/python3.11 /opt/finnor-capabilities/bin/python3 \
+    && ldconfig \
     && /opt/finnor/r4/bin/python -I -c \
     "import sys,importlib.metadata as m;assert sys.version.split()[0]=='3.11.15';assert m.version('y0')=='0.2.11';from y0.algorithm.identify import identify_outcomes" \
     && /opt/finnor-python/bin/python -I -c \
@@ -285,6 +287,7 @@ RUN ldconfig \
        --python /opt/finnor/r4/bin/python --output /app/finnor-os/r4-runtime-inventory.json
 
 USER 1000:1000
+RUN "$FINNOR_CAPABILITY_PYTHON" -I -B -c 'import sys, modal, duckdb; assert sys.version_info[:2] == (3, 11); assert modal.__version__ == "1.6.2"'
 RUN /opt/r3-runtime/bin/python -I scripts/r3/seal-runtime.py \
       --output /tmp/r3-runtime-seal/manifest.json --scip-license scripts/r3/licenses/scip-Apache-2.0.txt
 USER root
