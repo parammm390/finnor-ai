@@ -76,8 +76,10 @@ export async function createCapabilityRun(actor: CapabilityActor, input: unknown
       return { run: rowToCapabilityRun(winner.rows[0]), replayed: true };
     }
     const payload = { tenantId: actor.tenantId, principalId: actor.userId, runId: id, _correlationId: correlationId };
+    const interactive = request.kind === "public_search";
     const job = await db.execute(sql`INSERT INTO finnor_os.jobs(tenant_id,type,payload,idempotency_key,lane,priority,protocol_version)
-      VALUES(${actor.tenantId}::uuid,'run_capability_provider_v1',${JSON.stringify(payload)}::jsonb,${`capability:${actor.tenantId}:${id}`},'batch',0,1) RETURNING id`);
+      VALUES(${actor.tenantId}::uuid,${interactive ? "run_public_search_v1" : "run_capability_provider_v1"},${JSON.stringify(payload)}::jsonb,
+        ${`capability:${actor.tenantId}:${id}`},${interactive ? "interactive" : "batch"},0,1) RETURNING id`);
     await db.execute(sql`UPDATE finnor_os.capability_runs SET job_id=${String(job.rows[0]!.id)}::uuid WHERE tenant_id=${actor.tenantId}::uuid AND id=${id}::uuid`);
     await appendCapabilityEvent(db, actor.tenantId, id, "ACCEPTED", { requestDigest, sources, provider: CAPABILITY_PROVIDERS[request.kind].provider });
     return { run: rowToCapabilityRun(inserted.rows[0]), replayed: false };
@@ -118,7 +120,7 @@ export async function readCapabilityRun(actor: CapabilityActor, id: string): Pro
         const receipt = accepted.data.receipt;
         const attempt = await db.execute(sql`SELECT a.id FROM finnor_os.job_delivery_attempts a JOIN finnor_os.jobs j ON j.id=a.job_id
           WHERE a.tenant_id=${actor.tenantId}::uuid AND a.job_id=${receipt.jobId}::uuid AND a.claim_token=${receipt.claimToken}::uuid AND a.claim_fence=${receipt.claimFence}
-          AND j.type='run_capability_provider_v1' AND j.payload->>'runId'=${run.id} AND j.payload->>'principalId'=${actor.userId} LIMIT 1`);
+          AND j.type=${run.kind === "public_search" ? "run_public_search_v1" : "run_capability_provider_v1"} AND j.payload->>'runId'=${run.id} AND j.payload->>'principalId'=${actor.userId} LIMIT 1`);
         if (attempt.rows.length) { run.remoteState = { ...run.remoteState, acceptedReceipt: accepted.data.state }; break; }
       }
     }

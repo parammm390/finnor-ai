@@ -989,6 +989,15 @@
 .ct-artifact__citation { padding: 0; background: transparent; color: var(--ct-accent); border: 0; text-align: left; text-decoration: underline; overflow-wrap: anywhere; }
 
 .ct-compute { max-height: 45dvh; overflow: auto; font-size: 13px; }
-.ct-compute > summary { color: var(--ct-muted); cursor: pointer; padding: 6px 2px; }
+.ct-tool-picker, .ct-public-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.ct-tool-picker button, .ct-public-actions button { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 5px 4px; font: inherit; background: transparent; color: var(--ct-muted); border: 0; border-radius: 6px; cursor: pointer; }
+.ct-tool-picker button:hover, .ct-tool-picker button[aria-expanded="true"], .ct-public-actions button:hover { color: var(--ct-accent); }
+.ct-public-actions button[type="submit"] { padding-inline: 12px; background: var(--ct-accent); color: var(--ct-bg); font-weight: 600; }
+.ct-public-actions button:disabled { opacity: .55; cursor: default; }
+.ct-public form { display: grid; gap: 8px; }
+.ct-public input { width: 100%; padding: 10px; border: 1px solid var(--ct-line); background: var(--ct-panel); border-radius: 6px; color: inherit; font-size: 16px; }
+.ct-public article { line-height: 1.55; overflow-wrap: anywhere; }
+.ct-public .ct-turn__link { margin: 0; display: inline; }
+.ct-public article li { padding: 10px; }
 .ct-compute .ct-source-diagnostics { display: grid; gap: 10px; margin: 0 0 8px; padding: 14px; }
 .ct-compute textarea { display: block; margin-top: 6px; padding: 8px; color: inherit; background: transparent; border: 1px solid var(--ct-line); }

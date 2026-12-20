@@ -140,7 +140,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "eb5db0c7e2ee1c46b9434af5373e0b53fdfccff223356000e66b4853f38ea66c"
+      "sha256": "2c5bdf870b395473b2cc475cbc5602433278bf96a4f49901c6b8667ee061682e"
     },
     {
       "path": "finnor-os/packages/authority/src/index.ts",
@@ -164,7 +164,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/compute-contract.ts",
-      "sha256": "4a1e32ca7567ca9f43a119017c1aaebf9a0df27c45bb0d95450c527393c252cf"
+      "sha256": "22d4cea72097da37a0d792246402f6ca283b10daae4dd7ad9a567a549e49dbc5"
     },
     {
       "path": "finnor-os/packages/db/compute-governor.ts",
@@ -260,7 +260,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/persistent-worker.ts",
-      "sha256": "8f9181e49999760c19d56f5d709d00befec113e39cc67ac08c49081eb1c021ae"
+      "sha256": "cc4fac8028591d7589d4485559aa92e52c98c2f82de7ec5d1b33adc9c06040ec"
     },
     {
       "path": "finnor-os/apps/worker/src/scheduled-scans.ts",

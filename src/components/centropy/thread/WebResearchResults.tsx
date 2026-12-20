@@ -1,11 +1,13 @@
 import { z } from "zod"
 import type { WorkAggregateView } from "../product/contracts"
 
-const source = z.object({
+export const researchSource = z.object({
   title: z.string().trim().min(1),
   url: z.string().url().refine(value => {
-    const url = new URL(value)
-    return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password
+    try {
+      const url = new URL(value)
+      return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password
+    } catch { return false }
   }),
   evidenceKind: z.literal("WEB"),
   provider: z.enum(["parallel", "exa", "firecrawl"]),
@@ -16,7 +18,7 @@ const result = z.object({
   output: z.object({
     spokenSummary: z.string().trim().min(1),
     verification: z.object({ status: z.enum(["verified", "partial"]), verified: z.number().int().positive() }),
-    citations: z.array(source).min(1).max(10),
+    citations: z.array(researchSource).min(1).max(10),
   }),
 })
 
@@ -35,9 +37,15 @@ export function WebResearchResults({ work }: { work: WorkAggregateView }) {
   return <>{readResearch(work).map(({ id, spokenSummary, citations }) =>
     <article className="ct-turn" data-role="assistant" key={id} aria-label="Public research">
       <strong>Public research</strong>
-      <p>{spokenSummary}</p>
-      <ol>{citations.map((citation, i) => <li key={citation.citationId + i}>
-        <a className="ct-turn__link" href={citation.url} target="_blank" rel="noopener noreferrer">{citation.title} · {new URL(citation.url).hostname}</a>
-      </li>)}</ol>
+      <ResearchAnswer spokenSummary={spokenSummary} citations={citations} />
     </article>)}</>
+}
+
+export function ResearchAnswer({ spokenSummary, citations }: { spokenSummary: string; citations: z.infer<typeof researchSource>[] }) {
+  return <>
+      <p style={{ whiteSpace: "pre-wrap" }}>{spokenSummary}</p>
+      {citations.length > 0 && <ol>{citations.map((citation, i) => <li key={citation.citationId + i}>
+        <a className="ct-turn__link" href={citation.url} target="_blank" rel="noopener noreferrer">{citation.title} · {new URL(citation.url).hostname}</a>
+      </li>)}</ol>}
+  </>
 }

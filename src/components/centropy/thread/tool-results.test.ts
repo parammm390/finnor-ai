@@ -1,3 +1,5 @@
+import { publicAnswer } from "./PublicSearch"
+import { publicSearchPreview } from "./public-search-intent"
 import { expect, it, vi } from "vitest"
 import { computeOutput } from "./ComputeDesk"
 import { readResearch } from "./WebResearchResults"
@@ -44,4 +46,21 @@ it("only presents sourced, finalized public reads for the selected request", () 
   expect(readResearch({ ...work, read: { ...work.read, complete: false } })).toEqual([])
   citation.url = "javascript:alert(1)"
   expect(readResearch(work)).toEqual([])
+})
+
+it("offers an editable preview for explicit web lookups and keeps private or delegated work in chat", () => {
+  const question = "Search the web for why IANA reserves example.com."
+  expect(publicSearchPreview(question)).toBe(question)
+  for (const text of ["Explain mean and median.", "Search the web for our internal claims", "Search online then email the team",
+    "Search the web and monitor every day", "Search the web " + "X".repeat(400)]) expect(publicSearchPreview(text)).toBeNull()
+})
+
+it("does not display an unsafe link, mismatched source count, or unsupported answer", () => {
+  const citation = { title: "IANA", url: "https://www.iana.org/help/example-domains", evidenceKind: "WEB", provider: "parallel", citationId: "1" }
+  const data = { schema: "finnor.public-search.v1", spokenSummary: "For documentation.", verification: { verified: 1, status: "partial" }, citations: [citation] }
+  expect(publicAnswer(data)).toEqual(data)
+  expect(publicAnswer({ ...data, citations: [] })).toBeNull()
+  expect(publicAnswer({ ...data, citations: [], verification: { status: "unavailable", verified: 0 } })?.spokenSummary).not.toContain("For documentation")
+  for (const url of ["file:///Users/test", "https://user@www.iana.org/", "javascript:void(0)", "bad url"])
+    expect(publicAnswer({ ...data, citations: [{ ...citation, url }] })).toBeNull()
 })

@@ -515,8 +515,8 @@
     },
     {
       "file": "packages/db/compute-contract.ts",
-      "bytes": 23366,
-      "sha256": "4a1e32ca7567ca9f43a119017c1aaebf9a0df27c45bb0d95450c527393c252cf"
+      "bytes": 23555,
+      "sha256": "22d4cea72097da37a0d792246402f6ca283b10daae4dd7ad9a567a549e49dbc5"
     },
     {
       "file": "packages/db/compute-control.ts",
@@ -570,8 +570,8 @@
     },
     {
       "file": "packages/db/migration-order.ts",
-      "bytes": 4918,
-      "sha256": "8d367ef52e0e361b7220d16cc080be76083b3b1234582be7c276659bf4a117b1"
+      "bytes": 5064,
+      "sha256": "f62aa8b30e21ab173298762b9ccad807c08c9d3f46c285557ae0d9c7fa94e810"
     },
     {
       "file": "packages/db/migrations/0150_portfolio_resource_clearing.sql",
@@ -1485,8 +1485,8 @@
     },
     {
       "file": "packages/orchestration/src/capabilities/contracts.ts",
-      "bytes": 8057,
-      "sha256": "c39463cd62c34778efbafdb23eb5f22631113d40bcb830fbf3b80b21b7f8c840"
+      "bytes": 8257,
+      "sha256": "19508b58100f958d56403dec78a679a02a2c835ec09d1e4fe91926fad04dfd43"
     },
     {
       "file": "packages/orchestration/src/capabilities/gepa-execution.ts",
@@ -1515,13 +1515,13 @@
     },
     {
       "file": "packages/orchestration/src/capabilities/policy.ts",
-      "bytes": 3805,
-      "sha256": "92dd448a67ea7f6ccc691f3017939faf8a877453106e111f1dbdb5220412ecda"
+      "bytes": 4324,
+      "sha256": "fc14948b9ca1a0b272b137505b2b08b1921a6bb66ad29f69cedfb01c4d88c9ea"
     },
     {
       "file": "packages/orchestration/src/capabilities/repository.ts",
-      "bytes": 17255,
-      "sha256": "3a8fd780737f754922489b294233f02554a37d3e1c98ac7f34a8e6f2208a9975"
+      "bytes": 17456,
+      "sha256": "43b6889f0f726d38519fa44d6e33f1612a04df8bb1811b7eafb5d800f2dfbf8f"
     },
     {
       "file": "packages/orchestration/src/compiler.ts",
@@ -2751,7 +2751,7 @@
     {
       "file": "packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
       "bytes": 10536,
-      "sha256": "eb5db0c7e2ee1c46b9434af5373e0b53fdfccff223356000e66b4853f38ea66c"
+      "sha256": "2c5bdf870b395473b2cc475cbc5602433278bf96a4f49901c6b8667ee061682e"
     },
     {
       "file": "packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -3221,7 +3221,7 @@
     {
       "file": "packages/private-equity/src/policy-learning/source-manifest.generated.ts",
       "bytes": 15499,
-      "sha256": "b44d2caecdd97fc73d5d73d57c8edf8499cc4ba68ef3376d38f4ca7ee6c3ce0b"
+      "sha256": "272ce413f07c925f5f5bc360823f3eb6432ef542c1ac1014373d979a9d2caa90"
     },
     {
       "file": "packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3791,7 +3791,7 @@
     {
       "file": "packages/private-equity/src/system-identification/source-manifest.generated.ts",
       "bytes": 21443,
-      "sha256": "aeb24ae9b9a33e7a91ca1066226120be2476d881b03364a16e5739b666f0c352"
+      "sha256": "673e50b652a6b584ed6df1dc197212427ce0bb86d750721f34d433eb8f62b7df"
     },
     {
       "file": "packages/private-equity/src/system-identification/source-paths.ts",
@@ -3850,13 +3850,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 293221,
-      "sha256": "42d532b6a8c79f6d1067768b050b8799d9ebf27df5305eef20509aeb3962ba2e"
+      "bytes": 293730,
+      "sha256": "8de63e010ea2e816428d814d0471b937b0040366dcfc2f120391d6cb88fa4eba"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 111785,
-      "sha256": "44d5688344d6faa23b8724ea4aee7b8991f1fe542e4766ac2d3ec4e6e6b662bd"
+      "bytes": 111970,
+      "sha256": "92db293c09abf875b335c1816df47730e2c24b3bd946cafc6a82073b6acb20be"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
@@ -4560,8 +4560,8 @@
     },
     {
       "file": "packages/tools/src/registry.ts",
-      "bytes": 22069,
-      "sha256": "9ac70b1ea3ecdb8f5cb06835b366d71ff94609310be9659de21202cc35d9c9d5"
+      "bytes": 22133,
+      "sha256": "466842368548eb38af3c435aac6144a04faf869f75ca54f69ae14e32ab1d50c3"
     },
     {
       "file": "packages/tools/src/release.ts",

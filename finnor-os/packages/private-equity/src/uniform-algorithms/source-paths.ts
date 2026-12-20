@@ -1678,5 +1678,8 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/tools/src/mantle-models.ts",
   "src/components/centropy/thread/PublicResearchSetup.tsx",
   "src/components/centropy/thread/WebResearchResults.tsx",
-  "src/components/centropy/thread/ComputeDesk.tsx"
+  "src/components/centropy/thread/ComputeDesk.tsx",
+  "finnor-os/packages/orchestration/src/capabilities/public-search.ts",
+  "src/components/centropy/thread/PublicSearch.tsx",
+  "src/components/centropy/thread/public-search-intent.ts"
 ] as const;
