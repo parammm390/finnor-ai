@@ -134,6 +134,34 @@ export function pinnedDocument(region, version, { name, source }) {
   return requireMatch(description.Hash, fullSha, "SSM document hash")
 }
 
+// SSM stderr can contain command arguments or secrets. Only emit fixed labels
+// for known failures, along with the verified command ID for host inspection.
+export function activationFailureReason(stderr) {
+  const lines = typeof stderr === "string" ? stderr.split(/\r?\n/) : []
+  const reasons = [
+    [/^Docker exhausted host disk space$/, "host disk space"],
+    [/^Docker pull failed; inspect the release host for details$/, "runtime image pull"],
+    [/^Pulled runtime config does not match the certified ARM64 image$/, "runtime image identity"],
+    [/^Missing certified standalone slot$|^The certified fallback frontend has changed$/, "standby frontend verification"],
+    [/^Fallback slot is not available for a fresh rehearsal$/, "standby slot unavailable"],
+    [/^Live failure is not confined to the obsolete schema$/, "live readiness outside schema transition"],
+    [/^EC2 activation needs [0-9]+ MiB available for candidate limits and host headroom$/, "host memory headroom"],
+    [/^EC2 memory availability is unknown$/, "host memory reading"],
+    [/^Caddy changed before retiring obsolete listeners$/, "concurrent routing change"],
+    [/^Loopback release origin did not start$/, "origin startup timeout"],
+    [/^Loopback origin returned an unexpected status$/, "origin HTTP status"],
+    [/^Unrecognized displaced release$/, "unexpected live release"],
+    [/^The host could not probe the rollback migration ledger and runtime ACL$/, "rollback ledger probe"],
+    [/^Candidate API failed dependency readiness before worker start$/, "API dependency readiness"],
+    [/^The fallback never reached full readiness$/, "standby readiness timeout"],
+    [/^The fallback has not demonstrated full production readiness$/, "standby readiness evidence"],
+    [/^Previous slot did not prove the same production migration head$/, "rollback schema mismatch"],
+    [/^Docker (?:run|stop|start|container|image) failed; inspect the release host for details$/, "container operation"],
+    [/^\[Errno 28\] No space left on device(?:$|:)/, "host disk space"],
+  ]
+  return reasons.find(([pattern]) => lines.some(line => pattern.test(line)))?.[1] ?? "inspect Systems Manager command output"
+}
+
 export async function waitForCommand(region, instance, commandId, documentName, documentVersion, timeoutMs = 7 * 60_000,
   observeFailure) {
   const deadline = Date.now() + timeoutMs
@@ -158,6 +186,10 @@ export async function waitForCommand(region, instance, commandId, documentName, 
       if (invocation.Status === "Failed" && invocation.InstanceId === instance && invocation.CommandId === commandId &&
           invocation.DocumentName === documentName && invocation.DocumentVersion === documentVersion) {
         observeFailure?.(invocation.StandardOutputContent)
+        if (documentName === "Finnor-Activate-Certified-Release") {
+          const reason = activationFailureReason(invocation.StandardErrorContent)
+          throw new Error(documentName + " failed with status Failed (" + reason + "), command " + commandId)
+        }
       }
       throw new Error(documentName + " failed with status " + invocation.Status)
     }
