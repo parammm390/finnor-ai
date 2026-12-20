@@ -1,4 +1,4 @@
-// Only fixed editorial fields and validated, nonnegative shipment counts enter these files.
+// Only editorial fixtures and validated scenario values enter these files.
 export function csvLink(rows: readonly (readonly (string | number)[])[]) {
   const csv = rows.map((row) => row.map((cell) => {
     const value = String(cell)
@@ -9,6 +9,33 @@ export function csvLink(rows: readonly (readonly (string | number)[])[]) {
 }
 
 export const approved = [30, 30, 30, 30] as const
+
+// Juniper is a separate, fully resolved exercise. Its map cannot settle Northstar's dispute.
+const sales = [
+  2_100_000, 1_900_000, 1_800_000, 1_700_000, 1_600_000, 1_450_000, 1_350_000, 1_250_000,
+  1_200_000, 1_074_000, 723_000, 723_000, ...Array<number>(40).fill(783_250),
+]
+
+export function juniperFiles() {
+  return {
+    ledger: csvLink([
+      ["Synthetic company", "Account ID", "FY2025 net revenue USD"],
+      ...sales.map((amount, i) => ["Juniper", "A" + String(i + 1).padStart(2, "0"), amount]),
+    ]),
+    mapping: csvLink([
+      ["Synthetic company", "Account ID", "Parent account ID"],
+      ["Juniper", "A11", "A01"],
+      ["Juniper", "A12", "A02"],
+    ]),
+  }
+}
+
+export function earningsCase(input: string) {
+  if (!/^[0-9]{1,6}$/.test(input) || Number(input) > 200_000) return null
+  const setup = Number(input)
+  const total = 7_600_000 + 250_000 + setup
+  return { setup, total, gap: 8_000_000 - total }
+}
 export const revision = [27, 27, 24, 30] as const
 
 export function compareForecast(inputs: readonly string[]) {

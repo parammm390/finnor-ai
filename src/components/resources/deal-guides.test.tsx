@@ -4,13 +4,45 @@ import sitemap from "@/app/sitemap"
 import { publicMetadata } from "@/config/public-metadata"
 import { PageIdentity } from "@/components/marketing/PageIdentity"
 import { guideKeys, guides, guidePath } from "@/content/deal-guides"
-import { approved, compareForecast, csvLink, revision, shipmentSheet } from "./example-data"
+import { approved, compareForecast, csvLink, earningsCase, juniperFiles, revision, shipmentSheet } from "./example-data"
 
 function decoded(link: string) {
   return decodeURIComponent(link.slice(link.indexOf(",") + 1)).replace(/^\uFEFF/, "").replace(/\r\n$/, "")
 }
 
 describe("public records", () => {
+  it("reproduces the vendor test from both downloadable source files", () => {
+    const { ledger, mapping } = juniperFiles()
+    const rows = (url: string) => decoded(url).split("\r\n").slice(1).map(row => row.slice(1, -1).split('","'))
+    const accounts = rows(ledger)
+    const pairs = rows(mapping)
+    expect(accounts).toHaveLength(52)
+    expect(new Set(accounts.map(row => row[1])).size).toBe(52)
+    expect(pairs).toHaveLength(2)
+    const parents = new Map(pairs.map(([, child, parent]) => [child, parent]))
+    const grouped = new Map<string, number>()
+    for (const [, id, sales] of accounts) {
+      const group = parents.get(id) ?? id
+      grouped.set(group, (grouped.get(group) ?? 0) + Number(sales))
+    }
+    const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0)
+    const top = (xs: number[]) => sum(xs.sort((a, b) => b - a).slice(0, 10))
+    const original = accounts.map(row => Number(row[2]))
+    expect(sum(original)).toBe(48_200_000)
+    expect(sum([...grouped.values()])).toBe(sum(original))
+    expect(top(original)).toBe(15_424_000)
+    expect(top([...grouped.values()])).toBe(16_870_000)
+    expect(guides.software.method).toContain("$1.446M")
+  })
+
+  it("never counts the deposit twice or rolls the entire seller case into a scenario", () => {
+    expect(guides.earnings.rows.reduce((sum, row) => sum + Number(row[1]), 0)).toBe(600_000)
+    expect(earningsCase("0")).toMatchObject({ total: 7_850_000, gap: 150_000 })
+    expect(earningsCase("150000")).toMatchObject({ total: 8_000_000, gap: 0 })
+    expect(earningsCase("200000")).toMatchObject({ total: 8_050_000, gap: -50_000 })
+    for (const invalid of ["", " ", "-1", "0.5", "200001", "1e4", "=123"]) expect(earningsCase(invalid)).toBeNull()
+  })
+
   it("distinguishes an unchanged total from an unchanged schedule", () => {
     expect(compareForecast(["27", "27", "24", "30"])).toMatchObject({ total: 108, difference: -12, percent: -10 })
     expect(compareForecast(["30", "30", "26", "34"])).toMatchObject({ total: 120, percent: 0, changed: true })
