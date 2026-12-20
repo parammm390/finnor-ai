@@ -87,7 +87,7 @@ try {
     descriptions.add(initial.description)
     if (initial.evidence) guides++
   }
-  assert.equal(guides, 6)
+  assert.equal(guides, 9)
   console.log(JSON.stringify({ routeCount: titles.size, guides, failedCount: 0 }))
 } finally {
   await browser.close()

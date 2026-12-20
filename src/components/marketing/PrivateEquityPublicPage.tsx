@@ -108,6 +108,9 @@ function UseCases() {
           </p>
         </a>
       </div>
+      <a className={s.exampleLink} href={guidePath("software")}>
+        Compare diligence software with a 52-account sample ledger
+      </a>
     </section>
   )
 }
@@ -130,6 +133,12 @@ function Capabilities() {
             <div>
               <h3>{verb}</h3>
               <p>{copy}</p>
+              {name === "Underwriting" && (
+                <a className={s.exampleLink} href={guidePath("earnings")}>Test an EBITDA add-back</a>
+              )}
+              {name === "Investment committee" && (
+                <a className={s.exampleLink} href={guidePath("voting")}>Check a sample IC vote and its conditions</a>
+              )}
             </div>
           </article>
         ))}
