@@ -168,6 +168,7 @@ export function setAwsSecretWriterForTesting(writer: SecretWriter | null): void 
 // need not repeatedly decrypt the same tool key.
 const pinnedTools = new Map<string, string>();
 const plannerKeys = new Set(["PARALLEL_API_KEY", "EXA_API_KEY", "FIRECRAWL_API_KEY"]);
+const heavyKeys = new Set(["STEEL_API_KEY", "PAGEINDEX_API_KEY", "MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET"]);
 const sharedKeys = new Set(["EMBEDDINGS_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"]);
 
 async function readToolParameter(name: string, reference: string): Promise<string> {
@@ -175,7 +176,7 @@ async function readToolParameter(name: string, reference: string): Promise<strin
   const planner = role === "INTERACTIVE" || role === "BACKGROUND";
   const allowed = (planner && plannerKeys.has(name)) ||
     ((planner || role === "HEAVY") && sharedKeys.has(name)) ||
-    (role === "HEAVY" && (name === "STEEL_API_KEY" || name === "PAGEINDEX_API_KEY"));
+    (role === "HEAVY" && heavyKeys.has(name));
   const path = "/finnor/prod/tools/" + name.toLowerCase().replaceAll("_", "-");
   const version = reference.slice(reference.lastIndexOf(":") + 1);
   if (!allowed || process.env.FINNOR_WORKER_RUNTIME !== "ec2" || process.env.AWS_REGION !== "us-east-1" ||

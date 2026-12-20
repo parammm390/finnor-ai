@@ -101,6 +101,29 @@ describe("secrets manager", () => {
     }
   });
 
+  it.each(["MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET", "PAGEINDEX_API_KEY", "STEEL_API_KEY"])("loads %s only on the heavy worker", async key => {
+    const path = "/finnor/prod/tools/" + key.toLowerCase().replaceAll("_", "-");
+    const send = vi.fn().mockResolvedValue({ Parameter: { Name: path, Type: "SecureString", Version: 1, Value: "fixture-value" } });
+    vi.doMock("@aws-sdk/client-ssm", () => ({
+      SSMClient: class { send = send; destroy() {} },
+      GetParameterCommand: class { constructor(readonly input: unknown) {} },
+    }));
+    vi.stubEnv(key, undefined);
+    vi.stubEnv("AWS_REGION", "us-east-1");
+    vi.stubEnv("FINNOR_WORKER_RUNTIME", "ec2");
+    vi.stubEnv("SECRETS_PROVIDER", "aws-secrets-manager");
+    vi.stubEnv("FINNOR_SECRET_IDS", JSON.stringify({ [key]: "ssm:" + path + ":1" }));
+    const { ensureSecretsLoaded } = await import("@finnor/security");
+    for (const role of ["API", "REALTIME", "INTERACTIVE", "BACKGROUND"]) {
+      vi.stubEnv("FINNOR_WORKLOAD_CLASS", role);
+      await expect(ensureSecretsLoaded()).rejects.toThrow("Invalid worker tool parameter binding");
+    }
+    expect(send).not.toHaveBeenCalled();
+    vi.stubEnv("FINNOR_WORKLOAD_CLASS", "HEAVY");
+    await ensureSecretsLoaded();
+    expect(process.env[key]).toBe("fixture-value");
+  });
+
   it("pins encrypted EC2 provider keys to their worker, name and version", async () => {
     const path = "/finnor/prod/tools/parallel-api-key";
     const send = vi.fn().mockResolvedValue({ Parameter: { Name: path, Type: "SecureString", Version: 2, Value: "test-search" } });

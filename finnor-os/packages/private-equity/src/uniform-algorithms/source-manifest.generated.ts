@@ -3340,7 +3340,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/security/src/secrets.ts",
-      "sha256": "2ce6554113387c523178381ce09131c5787ac7bdfcfd00f8ed1e2d7b962f08d8"
+      "sha256": "2074a8aa4a1b5ead0b2f294a432be5aeabcc48c26e95840e2be4708547694a89"
     },
     {
       "path": "finnor-os/packages/security/src/tenant-credentials.ts",
@@ -4568,7 +4568,7 @@ export default {
     },
     {
       "path": "infra/deployment/production.contract.json",
-      "sha256": "8e11ea5148e3fba1fdff78d5e2add03976527602a4f1e3b33778006a0557aa46"
+      "sha256": "bfd8ac0126ca3e4c31afacad5fb003a1c7c0542e5109cb498edc81279d08725f"
     },
     {
       "path": "next.config.mjs",
@@ -6703,5 +6703,5 @@ export default {
       "sha256": "9a2e6eadcf7c7898d720bce191d1dfa994fe68c7efbff9f77e36cda8988f7d96"
     }
   ],
-  "sourceDigest": "6f1d0f4245f29a7c995ae1ccada6c81c1570e1190f204c36524630a354037d37"
+  "sourceDigest": "584f0db6825c45afb8739fbadfeb6a166c1eed5355ac0cf6cb001f5629b045b7"
 } as const;
