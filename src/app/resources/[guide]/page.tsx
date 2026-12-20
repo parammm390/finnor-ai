@@ -3,7 +3,8 @@ import { publicMetadata } from "@/config/public-metadata"
 import { PageIdentity } from "@/components/marketing/PageIdentity"
 import { MarketingChrome } from "@/components/layout/MarketingChrome"
 import { ForecastCheck } from "@/components/resources/ForecastCheck"
-import { csvLink } from "@/components/resources/example-data"
+import { EarningsCheck } from "@/components/resources/EarningsCheck"
+import { csvLink, juniperFiles } from "@/components/resources/example-data"
 import { guideKeys, guidePath, guides } from "@/content/deal-guides"
 import { siteConfig } from "@/config/site"
 import s from "@/components/resources/DealGuide.module.css"
@@ -29,6 +30,7 @@ export async function generateMetadata({ params }: Props) {
 
 export default async function GuidePage({ params }: Props) {
   const { guide, metadata, key } = resolveGuide((await params).guide)
+  const trial = key === "software" ? juniperFiles() : null
   const example = csvLink([
     ["Synthetic example", ...guide.columns],
     ...guide.rows.map((row) => [guide.example, ...row]),
@@ -46,10 +48,30 @@ export default async function GuidePage({ params }: Props) {
           </header>
           <nav aria-label="On this page" className={s.actions}>
             <a href="#evidence">Source records</a>
+            {trial && <a href="#trial">Vendor test files</a>}
+            {key === "earnings" && <a href="#sensitivity">EBITDA calculator</a>}
             <a href="#method">Method</a>
             <a href="#review">Review</a>
             <a href="#downloads">CSV files</a>
           </nav>
+          {trial && (
+            <section id="trial" className={s.check}>
+              <h2>Run the Juniper test</h2>
+              <p>
+                Start with the fictional FY2025 ledger. Ask for the top ten accounts and the top ten
+                parent groups as a share of net revenue. Save the first answer. Then give only reviewer A
+                the two-row map and repeat the questions. Every account absent from the map is its own parent.
+              </p>
+              <div className={s.actions}>
+                <a download="Juniper-ledger-v1.csv" href={trial.ledger}>Download ledger v1 · 52 rows</a>
+                <a download="Juniper-map-v2.csv" href={trial.mapping}>Download map v2 · 2 rows</a>
+              </div>
+              <p className={s.note}>
+                Both downloads are public. Set the different permissions inside the trial workspace.
+                Keep the answer key below out of the vendor’s inputs.
+              </p>
+            </section>
+          )}
           <section id="evidence">
             <span className={s.label}>Synthetic example · {guide.example}</span>
             <h2>{guide.title}</h2>
@@ -80,6 +102,7 @@ export default async function GuidePage({ params }: Props) {
             <p>{guide.method}</p>
           </section>
           {key === "revision" && <ForecastCheck />}
+          {key === "earnings" && <EarningsCheck />}
           <section id="review">
             <h2>{guide.challenge}</h2>
             <p>{guide.exception}</p>

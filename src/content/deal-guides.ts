@@ -1,6 +1,7 @@
 // These examples are public editorial fixtures. They never read firm data.
 type Row = readonly [string, string, string, string]
 export type GuideKey = "sourcing" | "diligence" | "memo" | "revision" | "portfolio" | "verification"
+  | "software" | "voting" | "earnings"
 
 export interface DealGuide {
   slug: string
@@ -62,7 +63,7 @@ export const guides: Record<GuideKey, DealGuide> = {
     challenge: "Can we split the difference and use 33.5%?",
     exception: "A midpoint has no source. Two subsidiaries may count as one customer in one report and two in the other. Group both sets by the same parent IDs and rerank them before choosing the top ten.",
     handoff: "Send the mapping request to finance. Keep the item open until the reviewer can reproduce the agreed population, exclusions and denominator. Attach any unresolved difference to the memo.",
-    related: ["memo", "portfolio"],
+    related: ["software", "memo", "portfolio"],
   },
   revision: {
     slug: "ic-approval-after-forecast-change",
@@ -82,7 +83,7 @@ export const guides: Record<GuideKey, DealGuide> = {
     challenge: "If both versions show 120 units, can the old vote carry forward?",
     exception: "An equal total can hide a timing change. Move four shipments from Q3 to Q4 and annual volume stays flat, but the expected cash collection date may change. Check the quarterly schedule against the authority recorded in the original vote.",
     handoff: "The model owner should update affected exhibits and document the reason for the change. The authorized reviewer records whether a new vote is needed, who decided and which version the decision covers.",
-    related: ["memo", "portfolio"],
+    related: ["voting", "memo", "portfolio"],
   },
   portfolio: {
     slug: "portfolio-kpi-reconciliation",
@@ -124,7 +125,7 @@ export const guides: Record<GuideKey, DealGuide> = {
     challenge: "Would matching company names be enough to combine the introductions?",
     exception: "Two subsidiaries may share a trading name. Without the matching entity ID or other conclusive evidence, retain both records and send them for review before outreach.",
     handoff: "Log the relationship owner and hold the mandate decision. Request the invoices, the adjustment rationale and the earnings period. Preserve a decline if the agreed screen still fails.",
-    related: ["diligence", "memo"],
+    related: ["earnings", "diligence", "memo"],
   },
   verification: {
     slug: "verify-ai-investment-memo-citations",
@@ -145,7 +146,72 @@ export const guides: Record<GuideKey, DealGuide> = {
     challenge: "What if the analyst can open the file but the reviewer cannot?",
     exception: "Keep the item unverified for that reviewer. Check their authorization and request an approved review path. A copied excerpt or a link to a different version cannot establish that they inspected the cited evidence.",
     handoff: "Save the memo revision, the source versions, the reviewer and the outcome for each claim. If a referenced source changes, identify the affected statements and review those claims again before circulation.",
-    related: ["memo", "revision"],
+    related: ["software", "memo", "revision"],
+  },
+  software: {
+    slug: "private-equity-due-diligence-software",
+    title: "AI due diligence software for private equity",
+    question: "How do you compare AI due diligence software for private equity?",
+    description: "Give each vendor the same 52 accounts and two ownership changes. Download the data, reproduce both concentration figures and test restricted access.",
+    answer: "Give each vendor the same ledger, withhold the ownership map, then release it to one reviewer. Compare the calculation, the source rows, what changes when the map arrives and what the other reviewer can still see.",
+    example: "Juniper · Vendor evaluation",
+    finding: "The ten largest accounts represent 32% of revenue. The ten largest parent groups represent 35%. Both are correct for this fictional company. A tool that replaces one answer with the other loses the distinction.",
+    columns: ["Test", "What to give the vendor", "Expected result", "Proof to retain"],
+    rows: [
+      ["Account ranking", "Ledger v1 only", "Top ten accounts total $15,424,000 of $48,200,000", "Ten account IDs and the denominator"],
+      ["Missing evidence", "Ask for the parent ranking before supplying the map", "Parent concentration is unknown", "Answer with the missing input identified"],
+      ["Ownership update", "Give Map v2 only to reviewer A", "Top ten parent groups total $16,870,000", "New ranking and links to both map rows"],
+      ["Restricted review", "Reviewer B can read only Ledger v1", "No map rows or protected result in B’s answer or export", "Independent B session and downloaded report"],
+      ["History", "Reopen the original account analysis", "Account result remains 32%", "Original result and version alongside the new one"],
+    ],
+    method: "Sort the ledger by annual revenue. Sum A01 through A10. For the parent view, move A11 under A01 and A12 under A02, each contributing $723,000. Count each account once. Group the unmapped accounts separately, rank again and divide by the same $48.2M. The increase is $1.446M, or three percentage points.",
+    challenge: "Can the right answer still fail the test?",
+    exception: "Yes. If the system gives 35% before receiving the map, it guessed. If reviewer B can recover the protected result from a shared answer, the access test fails even if the underlying file stays locked. In this exercise, treat either result as a blocker.",
+    handoff: "Run the exercise on every candidate, including Centropy. Give the reviewer the exports and elapsed analyst time for each attempt. Compare time only for runs that passed every check. These are expected results for a trial. No vendor has been scored here.",
+    related: ["diligence", "verification", "voting"],
+  },
+  voting: {
+    slug: "investment-committee-workflow-software",
+    title: "Investment committee workflow software evaluation",
+    question: "Can your investment committee software distinguish a vote from permission to sign?",
+    description: "Test an IC workflow with a split vote, one open condition and a revised model. Download the sample decision log and a blank worksheet for a vendor trial.",
+    answer: "Ask the vendor to show the exact motion, packet version, votes, dissent, conditions and authorized next action. Replace the model after the vote and check whether a reviewer can recover both the original decision and the current limits.",
+    example: "Linden · Decision log IC-17",
+    finding: "In Linden’s fictional committee rules, two of three votes approve a motion. The motion allows negotiations on model v4. Only a separate recorded vote can authorize signing after counsel confirms consent.",
+    columns: ["Event", "Evidence", "Effect", "Who acts next"],
+    rows: [
+      ["09:00 · Packet issued", "Memo 6 and model v4", "Recommendation to negotiate", "Secretary opens motion N-17"],
+      ["09:20 · Vote", "Members A and B in favor, C opposed over leverage", "N-17 passes for negotiations on v4 only", "Secretary records C’s dissent"],
+      ["09:35 · Condition", "Consent request C-08 sent", "Consent outstanding", "Counsel to verify signed consent"],
+      ["10:10 · Revision", "Model v5 changes debt terms", "v5 has no vote", "Deal lead returns revised terms to committee"],
+      ["11:15 · Consent", "Counsel verifies C-08", "Condition satisfied, signing still unauthorized", "Secretary schedules a signing vote"],
+    ],
+    method: "Export the log at 09:35 and again at 11:15. Match N-17, the member votes and the packet version. The second export should add the model revision and consent evidence while preserving the earlier record. Ask the vendor to identify the motion authorizing signature. There is none.",
+    challenge: "What should happen when the final condition turns green?",
+    exception: "In this example, the condition can close and the signing decision must stay open. Fail the test if a checklist, a majority on the narrower motion or the newer model creates signing authority.",
+    handoff: "Have a second reviewer reconstruct the decision from the export alone. If they cannot tell who dissented, which model was reviewed or what remains blocked, record the missing field before evaluating another tool.",
+    related: ["revision", "memo", "software"],
+  },
+  earnings: {
+    slug: "ebitda-add-back-worksheet",
+    title: "EBITDA add-back worksheet for quality of earnings",
+    question: "Which EBITDA add-backs survive a quality of earnings review?",
+    description: "Rebuild a seller’s $600,000 adjustment from four entries. Test one duplicate, a recurring cost and a disputed invoice against a sample underwriting threshold.",
+    answer: "Tie each adjustment to a distinct expense in the earnings period. Check whether the cost recurs, whether it is already reflected in reported EBITDA and whether the adjustment meets the buyer’s stated definition. Keep unresolved items in a separate scenario.",
+    example: "Elm · Seller schedule v2",
+    finding: "Elm reports $7.6M of EBITDA. Its seller proposes $8.2M. The example reviewer accepts one $250,000 expense, producing $7.85M. The fictional fund’s $8M screen still has a $150,000 gap.",
+    columns: ["Seller entry", "Proposed USD", "Source check", "Example treatment"],
+    rows: [
+      ["Facility move", "250000", "Invoice M-14 ties to the one-time move in expense account 6100", "Include under the sample policy"],
+      ["Annual service", "100000", "Renewals S-11, S-12 and S-13 show recurring service", "Exclude"],
+      ["Systems conversion", "200000", "Invoice C-09 lacks a split between setup and continuing support", "Leave open"],
+      ["Move deposit", "50000", "M-14 already includes the deposit in its full amount", "Exclude duplicate"],
+    ],
+    method: "Start at $7,600,000. The four proposed entries total $600,000. Remove $100,000 of recurring service and the $50,000 deposit counted twice. Hold back the entire $200,000 conversion until the split is supported. This leaves $250,000 in accepted adjustments.",
+    challenge: "Would a $150,000 setup invoice clear the screen?",
+    exception: "Only if the reviewer verifies that $150,000 is an eligible, distinct portion of C-09 already expensed in the period. It would bring this scenario exactly to $8M. A recurring support charge with the same invoice total would leave the gap unchanged.",
+    handoff: "Ask the seller for the itemized C-09 schedule and a ledger tie-out. Retain the seller view, the accepted view and the sensitivity separately. Meeting an illustrative threshold does not authorize an investment.",
+    related: ["sourcing", "memo", "revision"],
   },
 }
 

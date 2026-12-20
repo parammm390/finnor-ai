@@ -13,6 +13,27 @@ test.afterEach(async ({ page }, info) => {
 })
 
 test.describe("Private Equity public and CENTROPY product contract", () => {
+  test("a buyer can compare diligence inputs and test an earnings assumption", async ({ page }) => {
+    await page.goto("/")
+    await page.getByRole("link", { name: /52-account sample ledger/i }).click()
+    const main = page.getByRole("main")
+    await expect(main.getByRole("link", { name: /download ledger v1/i })).toHaveAttribute("download", "Juniper-ledger-v1.csv")
+    await expect(main.getByRole("link", { name: /download map v2/i })).toHaveAttribute("download", "Juniper-map-v2.csv")
+    await main.getByRole("link", { name: /distinguish a vote/i }).click()
+    await expect(main.getByRole("table")).toContainText("signing still unauthorized")
+    await page.goto("/capabilities")
+    await main.getByRole("link", { name: /test an EBITDA add-back/i }).click()
+    const check = page.locator("#sensitivity")
+    const result = check.getByRole("status")
+    await expect(result).toContainText("falls short by $150,000")
+    await check.getByRole("button", { name: "Meet the screen exactly" }).click()
+    await expect(result).toContainText("matches the $8M screen")
+    await check.getByLabel("Eligible setup cost (USD)").fill("200001")
+    await expect(check.getByRole("link")).toHaveCount(0)
+    await check.getByRole("button", { name: "Reset" }).click()
+    await expect(check.getByRole("link")).toHaveAttribute("download", "Elm-scenario.csv")
+  })
+
   test("public product labels its synthetic demonstration honestly", async ({ page }) => {
     await page.goto("/")
     await expect(page.getByText("Private Equity decision + execution infrastructure", { exact: true }).first()).toBeVisible()
