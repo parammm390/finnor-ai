@@ -1,11 +1,12 @@
 "use client"
 
+import { PublicResearchSetup } from "./PublicResearchSetup"
 import { useState } from "react"
 import { Pause, Play, RotateCcw } from "lucide-react"
 import { centropyGet, centropyPost } from "@/components/centropy/lib/api"
 import type { WorkAggregateView } from "../product/contracts"
 import { userMessage } from "../lib/user-message"
-import { objectiveBlockForDisplay } from "../canvas/investigation-progress"
+import { missingSearchPermission, objectiveBlockForDisplay } from "../canvas/investigation-progress"
 import { useWorkspaceOperation, useWorkspaceSettlements } from "../shell/workspace-interaction"
 
 export function ObjectiveControl({ workId, source, compact = false, redirecting, onRedirectToggle, onChanged }: {
@@ -57,6 +58,10 @@ export function ObjectiveControl({ workId, source, compact = false, redirecting,
     {workStatus === "blocked" && objective.state === "blocked" && work.read?.complete === true &&
       (canReviewVerifier || objective.reason?.startsWith("This Work needs an active verifier with check:objective_success.")) ?
       verifierSetup : null}
+    {workStatus === "blocked" && objective.state === "blocked" && work.read?.complete === true &&
+      objective.reason === "No enabled AgentProfileRevision is eligible for search_web." &&
+      missingSearchPermission(work.objectiveSteps.at(-1)?.observation) ?
+      <PublicResearchSetup key={work.objectiveSteps.at(-1)?.id} /> : null}
     {workTerminal && !terminal && !blocked ? <p className="ct-objective__mismatch" role="status">Work is {workStatus}, while this Objective still reports {objective.state}. These are separate persisted states; inspect Work and recovery before proceeding.</p> : null}
     {needsWorkRecovery ? <p className="ct-objective__mismatch" role="status">Recover this Work through its recorded retry control before continuing the Objective.</p> : null}
     {!terminal && !needsWorkRecovery ? <div className="ct-objective__actions">

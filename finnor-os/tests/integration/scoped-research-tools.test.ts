@@ -4,6 +4,8 @@ import { closePool } from "@finnor/db";
 import { assertDisposableDatabaseTarget } from "../../packages/db/production-target-guard";
 import { migrate } from "../../packages/db/migrate";
 import { createDefaultRegistry, ScopedToolRegistry } from "@finnor/tools";
+import { executePublicSearch } from "../../packages/orchestration/src/capabilities/public-search";
+import { CapabilityRequestSchema, type CapabilityRun } from "../../packages/orchestration/src/capabilities/contracts";
 import webResearch from "../../packages/domain-plugins/web-research/index";
 
 describe.skipIf(!process.env.DATABASE_URL)("Scoped employee tools", () => {
@@ -67,6 +69,38 @@ describe.skipIf(!process.env.DATABASE_URL)("Scoped employee tools", () => {
     expect(JSON.parse(String(init.body))).toEqual({ search_queries: [query], mode: "fast", max_chars_total: 3600 });
     expect(new Headers(init.headers).get("x-api-key")).toBe("test-parallel");
     expect(init.redirect).toBe("error");
+  });
+
+  it("binds public lookups to their owner and journals one isolated read before contacting the provider", async () => {
+    vi.stubEnv("FINNOR_CONFIGURED_TOOLS", '["parallel_search"]');
+    vi.stubEnv("PARALLEL_API_KEY", "test-parallel");
+    vi.stubEnv("LLM_PROVIDER_ANSWER_TEXT", "unconfigured");
+    const actor = { tenantId: randomUUID(), userId: randomUUID(), role: "owner" as const };
+    const query = "What are example domains for?";
+    const request = CapabilityRequestSchema.parse({ kind: "public_search", query, idempotencyKey: randomUUID() });
+    expect(CapabilityRequestSchema.safeParse({ ...request, context: { documentId: randomUUID() } }).success).toBe(false);
+    const run: CapabilityRun = {
+      tenantId: actor.tenantId, principalId: actor.userId, id: randomUUID(), request, kind: "public_search",
+      status: "RUNNING", requestDigest: "a".repeat(64), sources: [], remoteState: {}, failureCode: null,
+      result: null, resultDigest: null, deadlineAt: new Date(Date.now() + 60_000).toISOString(), correlationId: randomUUID(),
+    };
+    const sequence: string[] = [];
+    const checkpoint = async (_state: unknown, event: string) => { sequence.push(event); };
+    const fetch = vi.fn(async (_url: URL, _options: RequestInit) => {
+      sequence.push("search");
+      return Response.json({ results: [{ url: "https://www.iana.org/help/example-domains", title: "Example domains",
+        excerpts: ["These domains are maintained for documentation purposes."] }] });
+    });
+    vi.stubGlobal("fetch", fetch);
+    await expect(executePublicSearch({ ...actor, userId: randomUUID() }, run, checkpoint)).rejects.toThrow();
+    await expect(executePublicSearch(actor, { ...run, remoteState: { phase: "dispatching" } }, checkpoint)).rejects.toThrow();
+    await expect(executePublicSearch(actor, run, async () => { throw new Error("revoked"); })).rejects.toThrow("revoked");
+    expect(sequence).toEqual([]);
+    const result = await executePublicSearch(actor, run, checkpoint);
+    expect(result).toMatchObject({ status: "complete", result: { schema: "finnor.public-search.v1",
+      citations: [expect.objectContaining({ provider: "parallel", evidenceKind: "WEB" })], verification: { verified: 1 } } });
+    expect(sequence).toEqual(["PROVIDER_DISPATCH", "search", "PROVIDER_ACCEPTED"]);
+    expect(JSON.parse(String(fetch.mock.calls[0]![1].body))).toEqual({ search_queries: [query], mode: "fast", max_chars_total: 9000 });
   });
 
   it("does not spend another scrape credit after losing the Firecrawl response", async () => {

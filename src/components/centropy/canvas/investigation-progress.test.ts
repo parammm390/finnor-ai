@@ -168,3 +168,10 @@ it("shows every current denial without disclosing candidate IDs or suggesting a 
   expect(block.canReviewVerifier).toBe(false)
   expect(objectiveBlockForDisplay(last.failure.reason, [...steps, { ...last, failure: null }, last]).detail).not.toContain("deal context")
 })
+
+it.each([["search_web", "search the public web"], ["computer_task", "use the browser"]])(
+  "names the missing permission for %s without offering an unrelated grant", (capability, task) => {
+    const block = assignmentBlock(null, { workforceStatus: "unassigned", capability, ineligibility: { worker: ["CAPABILITY_NOT_GRANTED"] } })
+    expect(block?.detail).toContain("permission to " + task)
+    expect(block?.canReviewVerifier).toBe(false)
+  })

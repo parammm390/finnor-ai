@@ -26902,6 +26902,37 @@
                       },
                       "kind": {
                         "type": "string",
+                        "const": "public_search"
+                      },
+                      "query": {
+                        "type": "string",
+                        "minLength": 2,
+                        "maxLength": 400
+                      }
+                    },
+                    "required": [
+                      "idempotencyKey",
+                      "kind",
+                      "query"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "idempotencyKey": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "timeoutMs": {
+                        "default": 60000,
+                        "type": "integer",
+                        "minimum": 100,
+                        "maximum": 300000
+                      },
+                      "kind": {
+                        "type": "string",
                         "const": "parallel_task"
                       },
                       "input": {

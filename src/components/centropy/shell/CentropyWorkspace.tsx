@@ -7,7 +7,7 @@ import { IcParticipantWorkspace } from "../canvas/IcParticipantWorkspace"
 import { useBrowserPreferences } from "../controls/browser-preferences"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
-import { ArrowDown, ArrowRight, LockKeyhole, Plus } from "lucide-react"
+import { ArrowDown, ArrowRight, Code2, Globe2, LockKeyhole, Plus } from "lucide-react"
 import { useCentropyAuth } from "@/components/centropy/lib/centropy-auth"
 import { usePrivateRequestScope } from "@/components/centropy/lib/use-private-request-scope"
 import { centropyDownload, centropyGet, centropyPost, CentropyApiError } from "@/components/centropy/lib/api"
@@ -16,6 +16,8 @@ import { isPeWorldRootRef, type CompanyBrainNode, type CompanyBrainObjectRef, ty
 import { InstructionTraceRuntime, type InstructionTraceSnapshot } from "../runtime/instruction-events"
 import { presenceFromRuntime } from "../runtime/presence-state"
 import type { CanvasSourceError } from "../canvas/CanvasDocument"
+import { publicSearchPreview } from "../thread/public-search-intent"
+import { WebResearchResults } from "../thread/WebResearchResults"
 import { readAnswerResult } from "../canvas/answer-result"
 import { composeCanvasDocument, matchesCommitteeBasis } from "../canvas/canvas-compose"
 import { canReadCanvas, completedInstructionForWork, failedModelReply, investigationProgress, isAssignmentBlock, objectiveBlockForDisplay, watchAdmission } from "../canvas/investigation-progress"
@@ -49,6 +51,8 @@ import "./centropy.css"
 import "./workspace.css"
 import "./investigation.css"
 
+const PublicSearch = lazy(() => import("../thread/PublicSearch").then(module => ({ default: module.PublicSearch })))
+const ComputeDesk = lazy(() => import("../thread/ComputeDesk").then(module => ({ default: module.ComputeDesk })))
 const WorkRecovery = lazy(() => import("../thread/WorkRecovery").then((module) => ({ default: module.WorkRecovery })))
 const PendingEffects = lazy(() => import("../thread/PendingEffects").then((module) => ({ default: module.PendingEffects })))
 const WorkforceAssignments = lazy(() => import("../thread/WorkforceAssignments").then((module) => ({ default: module.WorkforceAssignments })))
@@ -217,6 +221,10 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   const [controlNotice, setControlNotice] = useState<{ scope: string; message: string } | null>(null)
   const [redirectScope, setRedirectScope] = useState<string | null>(null)
   const [voiceListening, setVoiceListening] = useState(false)
+  const [openTool, setOpenTool] = useState<"search" | "python" | null>(null)
+  const [computeOpened, setComputeOpened] = useState(false)
+  const [searchOpened, setSearchOpened] = useState(false)
+  const [searchReview, setSearchReview] = useState<{ scope: string; text: string } | null>(null)
   const [storedModelSelection, setModelSelection] = useWorkspaceControl("modelSelection")
   const modelSelection = storedModelSelection ?? "auto"
   useEffect(() => {
@@ -886,7 +894,38 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   const simpleThread = Boolean(threadId && !requestedWorkId && !worldMode && !draftArtifactInUrl && !basisRequested && !replayWorkId &&
     !canvasRoot && !focusedObject && !activeWorkId && !latestInstructionMessage?.workId)
   const threadOnly = simpleThread && expandedThread !== threadId && mobilePane === "thread"
+  const review = searchReview?.scope === mutationScopeKey && searchReview.text === draft.text.trim() ? searchReview : null
   const composer = <div className="ct-compose-area">{capacityNotice}
+    {ready && !redirecting && !replayWorkId && <div className="ct-compute">
+      <div className="ct-tool-picker" role="group" aria-label="Run a tool">
+        <button type="button" aria-expanded={openTool === "search"} onClick={() => {
+          setSearchOpened(true)
+          setOpenTool(current => current === "search" ? null : "search")
+        }}><Globe2 size={14} aria-hidden="true" />Public research</button>
+        <button type="button" aria-expanded={openTool === "python"} onClick={() => {
+          setComputeOpened(true)
+          setOpenTool(current => current === "python" ? null : "python")
+        }}><Code2 size={14} aria-hidden="true" />Python sandbox</button>
+      </div>
+      {searchOpened && <div hidden={openTool !== "search"}>
+        <Suspense fallback={<p role="status">Opening search…</p>}><PublicSearch
+          review={review}
+          onAccepted={text => {
+            if (review?.text !== text || !mutationIsCurrent(mutationScopeKey)) return
+            setSearchReview(null)
+            updateDraft(current => current === draft ? EMPTY_DRAFT : current)
+          }}
+          onDelegate={review && !awaitingSend && !composerStop && !voiceListening ? () => {
+            setSearchReview(null)
+            setOpenTool(null)
+            void submit(review.text, "text").catch(() => { /* The Investigation owns the failure notice. */ })
+          } : undefined}
+        /></Suspense>
+      </div>}
+      {computeOpened && <div hidden={openTool !== "python"}>
+        <Suspense fallback={<p role="status">Opening sandbox…</p>}><ComputeDesk /></Suspense>
+      </div>}
+    </div>}
     {sending && sending.state !== "failed" && (!threadId || redirecting) ? <p className="ct-outgoing" data-pending="true">{sending.submitted.text}</p> : null}
     {sending?.state === "checking" ? <p role="status" className="ct-thread__notice">Checking whether your message arrived…</p> : null}
     {sending?.state === "failed" && sending.submitted !== draft ? <div className="ct-unsent">
@@ -909,7 +948,16 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     key={draftKey}
     draft={draft}
     onDraftChange={updateDraft}
-    onSubmit={submit}
+    onSubmit={(instruction, channel, model) => {
+      const preview = channel === "text" && ready && !redirecting && !replayWorkId && !canvasRoot && !focusedObject &&
+        !activeWorkId && !requestedWorkId && !draftBot && !worldMode && !draftArtifactInUrl && !basisRequested &&
+        publicSearchPreview(instruction)
+      if (!preview) return submit(instruction, channel, model)
+      setSearchReview({ scope: mutationScopeKey, text: preview })
+      setSearchOpened(true)
+      setOpenTool("search")
+      return Promise.resolve(false)
+    }}
     busy={awaitingSend}
     available={composeAvailable}
     modifiedEnter={browserSettings.value.send === "modified"}
@@ -1026,6 +1074,8 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
                   </article>
                 })}
               </div>
+              {activeWorkId && canvasSources.work.status === "ready" && canvasSources.work.data?.work.id === activeWorkId ?
+                <WebResearchResults work={canvasSources.work.data} /> : null}
               {!basisRequested && activeWorkId && canvasSources.work.data?.work.id === activeWorkId ? <VerifiedIcOutcome work={canvasSources.work.data} ic={canvasSources.ic.data} dealId={canvasRoot?.entityType === "pe_deal" ? canvasRoot.entityId : null} onOpenCanvas={() => setMobilePane("canvas")} /> : null}
               {activeWorkId && canvasSources.work.data?.work.id === activeWorkId ? <VerifiedUnderwritingOutcome work={canvasSources.work.data} underwriting={canvasSources.underwriting.data} dealId={canvasRoot?.entityType === "pe_deal" ? canvasRoot.entityId : null} onOpenCanvas={() => setMobilePane("canvas")} /> : null}
               {visiblePending && !messages.some((message) => message.instructionId === visiblePending.instructionId && message.role === "user") ? <article className="ct-turn" data-role="user" data-pending="true"><div className="ct-turn__identity"><span>YOU</span><span>{visiblePending.failed ? "Submission needs attention" : "Submitting"}</span></div><p>{visiblePending.text}</p></article> : null}

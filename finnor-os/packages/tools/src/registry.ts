@@ -30,6 +30,7 @@ export interface ToolRuntimeContext {
   actorId?: string;
   purpose?: string;
   domainActionId?: string;
+  correlationId?: string;
   communicationIdentityId?: string;
   authProfileRef?: string;
   /** Frozen semantic effect identity. Trusted execution metadata only: plugins and
@@ -204,7 +205,7 @@ export class ToolRegistry {
         && runtime.providerIdempotencyExpiresAt !== undefined
         && runtime.providerIdempotencyExpiresAt.getTime() > Date.now());
     let toolFailed = false;
-    const result = await observeAiOperation({ kind: "tool", name, tenantId: runtime.tenantId, actionId: runtime.domainActionId, purpose: runtime.purpose }, async () => {
+    const result = await observeAiOperation({ kind: "tool", name, tenantId: runtime.tenantId, actionId: runtime.domainActionId, correlationId: runtime.correlationId, purpose: runtime.purpose }, async () => {
     const outcome = await wrappedCall(
       tool.integration,
       () => executionContract.effect==="consequential"&&runtime.withConsequentialDispatch

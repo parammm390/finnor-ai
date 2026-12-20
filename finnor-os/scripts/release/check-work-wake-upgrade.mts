@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { once } from "node:events"
 import pg from "pg"
+import { MANTLE_MODELS } from "../../packages/tools/src/mantle-models"
 import { migrate } from "../../packages/db/migrate"
 import { MIGRATIONS } from "../../packages/db/migrations-bundle"
 import { CURRENT_MIGRATION_HEAD } from "../../packages/db/migration-head"
@@ -23,6 +24,7 @@ const subset = (suffix: RegExp) => MIGRATIONS.slice(0, joinIndex).filter(({ name
   !/^postz_z+_022[3-6]_/.test(name) || suffix.test(name))
 const controls = {
   fresh: [],
+  pre_mantle: MIGRATIONS.filter(({ name }) => name !== "0231_mantle_route_capacity.sql"),
   populated: subset(/_0223_/),
   workflow: subset(/_0224_ready_/),
   watch: subset(/_0224_document_|_022[56]_/),
@@ -58,6 +60,14 @@ try {
       assert.equal(installed.filter(row => row.name.includes("_0224_")).length, 2)
       for (const row of installed) if (prior.has(row.name)) assert.deepEqual(row, prior.get(row.name))
       if (original) assert.deepEqual(await job(), original)
+      const policies = new Set((await client.query(
+        "SELECT resource_key FROM finnor_os.compute_resource_policies WHERE enabled"
+      )).rows.map(row => row.resource_key))
+      for (const [alias, model] of Object.entries(MANTLE_MODELS)) {
+        for (const key of [`model-provider:${alias}`, `model:${alias}:${model}`]) {
+          assert(policies.has(key), `${profile} lacks compute policy ${key}`)
+        }
+      }
       assert.deepEqual(await migrate(url, MIGRATIONS), [])
       assert.deepEqual(await migrate(url), [])
       assert.deepEqual(await history(), installed)

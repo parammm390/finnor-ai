@@ -70,6 +70,7 @@ import { startComputeTelemetry } from "./telemetry";
 import { heavyJobLoaders } from "./heavy-job-handlers";
 import { ACTIVE_SCHEDULED_SCANS } from "./scheduled-scans";
 import type { WorkerStartup } from "./startup";
+import { runCapabilityProvider } from "./handlers/run-capability-provider";
 import { compactEmployeeConversationJob } from "./handlers/compact-employee-conversation";
 
 import {linkInstitutionComponentsJob} from '../../../packages/private-equity/src/project-z/z5-institution-linker/worker';
@@ -145,6 +146,7 @@ export function createWorker(): JobQueue {
   queue.register("daily_scorecard", dailyScorecard, PRODUCTION_JOB_CONTRACTS.daily_scorecard);
   queue.register("project_read_models", projectReadModels, PRODUCTION_JOB_CONTRACTS.project_read_models);
   queue.register("repair_plan_after_terminal_failure", repairPlanAfterTerminalFailure, PRODUCTION_JOB_CONTRACTS.repair_plan_after_terminal_failure);
+  queue.register("run_public_search_v1", runCapabilityProvider, PRODUCTION_JOB_CONTRACTS.run_public_search_v1);
   queue.register("run_objective_iteration", runObjectiveIteration, PRODUCTION_JOB_CONTRACTS.run_objective_iteration);
   queue.register("compact_employee_conversation_v1", compactEmployeeConversationJob, PRODUCTION_JOB_CONTRACTS.compact_employee_conversation_v1);
   queue.register("run_workforce_assignment", runWorkforceAssignment, PRODUCTION_JOB_CONTRACTS.run_workforce_assignment);

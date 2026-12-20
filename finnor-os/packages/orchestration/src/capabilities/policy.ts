@@ -27,6 +27,14 @@ export async function authorizeCapability(actor: CapabilityActor, request: Capab
       : { resource: { type: "capability", id: request.kind } }),
     risk: request.kind === "modal_execute" || request.kind === "shinka_evolve" ? "high" : "low" });
   if (decision.outcome !== "allowed") throw new CapabilityEngineError("CAPABILITY_AUTHORITY_DENIED");
+  if (request.kind === "public_search") {
+    // A personal lookup needs both the run permission and the underlying public read.
+    // Never let a capability wildcard defeat an action-specific denial.
+    const search = await evaluateAuthority(actor, { operation: "action", capability: "action:search_web",
+      resources: [], risk: "low" });
+    if (search.outcome !== "allowed" || search.authorityRevision !== decision.authorityRevision)
+      throw new CapabilityEngineError("PUBLIC_SEARCH_AUTHORITY_DENIED");
+  }
   let ownerValidUntil: string | null = null;
   if (request.kind === "pywhy_assess" && request.interventionModelRef) {
     try {
