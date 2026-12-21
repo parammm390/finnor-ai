@@ -1,4 +1,5 @@
 import type { Db } from "@finnor/db";
+import { sql } from "drizzle-orm";
 import { CapabilityEngineError } from "@finnor/tools/capabilities/python-runner";
 import { recordProviderBudget, reserveSubmissionForCheckpoint } from "@finnor/tools/provider-budget";
 import { CAPABILITY_PROVIDERS, type CapabilityKind } from "./contracts";
@@ -13,10 +14,19 @@ const counters: Record<string, string> = {
   gepa: "FINNOR_GEPA_MAX_RUNS_PER_TENANT_DAY",
 };
 
-function dailyCap(provider: string) {
+async function dailyCap(db: Db, tenantId: string, provider: string) {
   const key = counters[provider];
   if (!key) throw new CapabilityEngineError("PROVIDER_DAILY_LIMIT_INVALID");
-  const limit = Number(process.env[key] ?? 1);
+  const configured = process.env[key];
+  // An explicit operator ceiling always wins. Only stored workspace policy
+  // can lift the fallback, never a request or a checkpoint from the provider.
+  if (provider === "steel" && configured === undefined) {
+    const policy = await db.execute(sql`SELECT computer_config->>'publicBrowserDailyReads' AS daily_reads
+      FROM finnor_os.tenant_settings WHERE tenant_id=${tenantId}::uuid
+        AND computer_config @> '{"enabled":true,"provider":"steel"}'::jsonb FOR SHARE`);
+    if (policy.rows[0]?.daily_reads === "unlimited") return "unlimited" as const;
+  }
+  const limit = Number(configured ?? 1);
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)
     throw new CapabilityEngineError("PROVIDER_DAILY_LIMIT_INVALID");
   return limit;
@@ -43,7 +53,7 @@ export async function reserveDispatchTx(db: Db, input: Submission, state: Record
     if (split && (!chats || !Number.isSafeInteger(chats) || chats < 1 || chats > 8))
       throw new CapabilityEngineError("PAGEINDEX_BATCH_SIZE_INVALID");
     const decision = await reserveSubmissionForCheckpoint(db, tenantId, provider,
-      dailyCap(split ? "document_chats" : provider), acceptedDay, marker, chats);
+      await dailyCap(db, tenantId, split ? "document_chats" : provider), acceptedDay, marker, chats);
     if (!decision.result.allowed) {
       recordProviderBudget(decision.fact);
       throw new CapabilityEngineError(refused);
