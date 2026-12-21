@@ -186,7 +186,7 @@ async function latestExact(
     `SELECT DISTINCT ON (entity_type,entity_id)
        entity_type,entity_id::text,entity_version,snapshot,snapshot::text AS snapshot_json,snapshot_hash,recorded_at,origin,
        CASE WHEN current_setting('track_commit_timestamp')='on' THEN pg_xact_commit_timestamp(xmin) END AS committed_at,
-       snapshot_hash=encode(public.digest(convert_to(snapshot::text,'UTF8'),'sha256'),'hex') AS hash_valid,
+       snapshot_hash=encode(pg_catalog.sha256(convert_to(snapshot::text,'UTF8')),'hex') AS hash_valid,
        (SELECT jsonb_object_agg(key,value::text) FROM jsonb_each(snapshot) WHERE jsonb_typeof(value)='number' AND key NOT IN ('version','revision','entity_version')) AS decimal_fields
        FROM finnor_os.canonical_entity_versions
       WHERE tenant_id=$1 AND recorded_at<=$2 AND ${commitCutPredicate("$2")}
@@ -211,7 +211,7 @@ async function latestBySnapshotField(
     `SELECT DISTINCT ON (entity_type,entity_id)
        entity_type,entity_id::text,entity_version,snapshot,snapshot::text AS snapshot_json,snapshot_hash,recorded_at,origin,
        CASE WHEN current_setting('track_commit_timestamp')='on' THEN pg_xact_commit_timestamp(xmin) END AS committed_at,
-       snapshot_hash=encode(public.digest(convert_to(snapshot::text,'UTF8'),'sha256'),'hex') AS hash_valid,
+       snapshot_hash=encode(pg_catalog.sha256(convert_to(snapshot::text,'UTF8')),'hex') AS hash_valid,
        (SELECT jsonb_object_agg(key,value::text) FROM jsonb_each(snapshot) WHERE jsonb_typeof(value)='number' AND key NOT IN ('version','revision','entity_version')) AS decimal_fields
        FROM finnor_os.canonical_entity_versions
       WHERE tenant_id=$1 AND recorded_at<=$2 AND ${commitCutPredicate("$2")} AND entity_type=ANY($3::text[])
@@ -234,7 +234,7 @@ async function latestLinks(
     `SELECT DISTINCT ON (entity_type,entity_id)
        entity_type,entity_id::text,entity_version,snapshot,snapshot::text AS snapshot_json,snapshot_hash,recorded_at,origin,
        CASE WHEN current_setting('track_commit_timestamp')='on' THEN pg_xact_commit_timestamp(xmin) END AS committed_at,
-       snapshot_hash=encode(public.digest(convert_to(snapshot::text,'UTF8'),'sha256'),'hex') AS hash_valid,
+       snapshot_hash=encode(pg_catalog.sha256(convert_to(snapshot::text,'UTF8')),'hex') AS hash_valid,
        (SELECT jsonb_object_agg(key,value::text) FROM jsonb_each(snapshot) WHERE jsonb_typeof(value)='number' AND key NOT IN ('version','revision','entity_version')) AS decimal_fields
        FROM finnor_os.canonical_entity_versions
       WHERE tenant_id=$1 AND recorded_at<=$2 AND ${commitCutPredicate("$2")}
@@ -620,7 +620,7 @@ async function latestTenantHistory(
        SELECT coalesce(sum(octet_length(snapshot_json)),0) AS candidate_bytes FROM permitted_cut
      )
      SELECT candidate_bytes::text,entity_type,entity_id::text,entity_version,snapshot_json,snapshot_hash,recorded_at,origin,committed_at,
-       snapshot_hash=encode(public.digest(convert_to(snapshot_json,'UTF8'),'sha256'),'hex') AS hash_valid,
+       snapshot_hash=encode(pg_catalog.sha256(convert_to(snapshot_json,'UTF8')),'hex') AS hash_valid,
        (SELECT jsonb_object_agg(key,value::text) FROM jsonb_each(snapshot) WHERE jsonb_typeof(value)='number' AND key NOT IN ('version','revision','entity_version')) AS decimal_fields
      FROM budget LEFT JOIN permitted_cut ON candidate_bytes<=$5::bigint
      ORDER BY permitted_cut.entity_type,permitted_cut.entity_id,permitted_cut.recorded_at DESC,permitted_cut.entity_version DESC`),
@@ -1127,7 +1127,7 @@ async function reconstructPrivateEquityWorldState(
                 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v.snapshot->'claims')='array' THEN v.snapshot->'claims' ELSE '[]'::jsonb END) AS claims(assertion)
                 WHERE jsonb_typeof(assertion->'propositionId')='string' AND assertion ? 'value') AS exact_assertions,
               CASE WHEN current_setting('track_commit_timestamp')='on' THEN pg_xact_commit_timestamp(v.xmin) END AS committed_at,
-              encode(public.digest(convert_to(v.snapshot::text,'UTF8'),'sha256'),'hex') AS evidence_snapshot_hash
+              encode(pg_catalog.sha256(convert_to(v.snapshot::text,'UTF8')),'hex') AS evidence_snapshot_hash
          FROM finnor_os.evidence_sources s
          JOIN finnor_os.evidence_source_versions v ON v.tenant_id=s.tenant_id AND v.source_id=s.id
         WHERE s.tenant_id=$1 AND s.id=ANY($2::uuid[])

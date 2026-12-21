@@ -1540,8 +1540,8 @@
     },
     {
       "file": "packages/orchestration/src/conversation-intent.ts",
-      "bytes": 19761,
-      "sha256": "6bcc67841eb2fd66a6613cfb32720cf3a89ffaa4967293a9254cc0d90346b14b"
+      "bytes": 17379,
+      "sha256": "bfd96d5d53912d68e0a0c387038d9ebdaca2847771c999954c1c240be64a308c"
     },
     {
       "file": "packages/orchestration/src/conversation-kernel.ts",
@@ -1607,6 +1607,11 @@
       "file": "packages/orchestration/src/event-waits.ts",
       "bytes": 4918,
       "sha256": "09a773d8f031cd940cf4d2a4be5ca6f54b92b611f18d7bf43596a7152166c79b"
+    },
+    {
+      "file": "packages/orchestration/src/exact-arithmetic.ts",
+      "bytes": 4745,
+      "sha256": "7e7597fe1b29bc1a715f4d1cc1519c203023fb5eab872e0fe1e93ab9df493f15"
     },
     {
       "file": "packages/orchestration/src/executor.ts",
@@ -2875,8 +2880,8 @@
     },
     {
       "file": "packages/private-equity/src/ic-repository.ts",
-      "bytes": 214867,
-      "sha256": "f6bcbd530ad3808f15175a1e48b06b1f2565c26077b97e91a8cdf4661851fbb5"
+      "bytes": 214837,
+      "sha256": "4acd1fdf1d3a51554c39b0e523eb189eb68b0544b59350eea1375801ee3fe229"
     },
     {
       "file": "packages/private-equity/src/ic-telemetry.ts",
@@ -3805,8 +3810,8 @@
     },
     {
       "file": "packages/private-equity/src/temporal-basis.ts",
-      "bytes": 8892,
-      "sha256": "4af86637c213cb75b0dd871b820a836bd1ce506bdc1aba5b757e16fed44cb0b0"
+      "bytes": 8882,
+      "sha256": "f95eae794cc21284b8e0d12b0ae9c74ddbe563062f48cae2cb9c1f06c14b2f23"
     },
     {
       "file": "packages/private-equity/src/types.ts",
@@ -3850,13 +3855,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 293730,
-      "sha256": "285dbc8ac2ee966811b9d8677ce75aba4fe96c06532567c5b8456e04076d380d"
+      "bytes": 293900,
+      "sha256": "c7c903d1b00f6d82d02fbb699ef9b84be94e5d087da84541c57fc3b0d0f2424c"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 111970,
-      "sha256": "92db293c09abf875b335c1816df47730e2c24b3bd946cafc6a82073b6acb20be"
+      "bytes": 112032,
+      "sha256": "2bf5b4eaa59a7008f1d1384c4741a38260c6ad9336e2fda87f956cbe402fbba0"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
@@ -3905,8 +3910,8 @@
     },
     {
       "file": "packages/private-equity/src/world-state.ts",
-      "bytes": 82071,
-      "sha256": "02170b6624b1444e8e282f3df866e9307a3dc67bd6f02d9c81a39e6e1c6676c9"
+      "bytes": 82046,
+      "sha256": "1df7af15e8c5d4051ef96a45c266563c7349005013ae3bba2bcd1527d770d2ef"
     },
     {
       "file": "packages/provider-microsoft365/package.json",

@@ -107,8 +107,23 @@ describe("complete arithmetic requests", () => {
     ["What is (37 × 12) − 19? Return only the number.", "425"],
     ["What is (24 − 4 − 2) × 4.5 − (79 + 3)? Just the number, please.", "-1"],
     ["calculate -0.1 - 0.2", "-0.3"],
+    ["whats 99*345678 divide by 500000 \n\nand the whole into 40593409", "2778385190.387796"],
+    ["What's 2 plus 3 and then the whole thing multiplied by 4?", "20"],
+    ["What is 10 + 2, then multiply the result by 3?", "36"],
+    ["What’s 5 + 3 divided by 2?", "6.5"],
+    ["calculate -12 ÷ 7 x 3", "-36/7"],
+    ["(1 / 3) * 3", "1"],
+    ["1 / 3", "1/3"],
+    ["multiply 1.25 by 0.8", "1"],
+    ["divide 0.01 by -0.16", "-0.0625"],
+    ["What is 8 / 4 / 2?", "1"],
+    ["calculate 9/(2-2)", "Division by zero is undefined."],
+    ["calculate 0 * (3 / 0)", "Division by zero is undefined."],
+    ["calculate 12 / (3 / 0)", "Division by zero is undefined."],
     ["Calculate 999999999999999999 + 2 * 5. Reply with the number only.", "1000000000000000009"],
   ])("answers %s exactly", (input, expected) => expect(exactArithmeticAnswer(input)).toBe(expected));
-  it.each(["1 2 + 3", "(2 * 3", "2+2 then send it", "2.2.3 + 4", "1 / 3", "1 + 2%","1+".repeat(40)+"1", "1234567890123456789+1"])(
+  it.each(["2026-12-21", "what is 12/21/2026?", "3x EBITDA", "What is 2 + 2? Send this.", "9", "-42", "17/Q2"])(
+    "does not treat %s as standalone arithmetic", input => expect(exactArithmeticAnswer(input)).toBeUndefined());
+  it.each(["1 2 + 3", "(2 * 3", "2+2 then send it", "2.2.3 + 4", "1 / 3 of EBITDA", "4+4 and transfer 2", "7 / 0 invoice", "1 plus 2 and the whole 3", "1 + 2%","1+".repeat(40)+"1", "1234567890123456789+1"])(
     "leaves %s to normal routing", input => expect(exactArithmeticAnswer("Calculate " + input)).toBeUndefined());
 });

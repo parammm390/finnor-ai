@@ -97,7 +97,10 @@ export function instructionEventDisplay(event: InstructionEvent): InstructionEve
   const actionId = small(event.payload.actionId)
   const route = small(event.payload.route)
   const stage = small(event.payload.stage)
-  const error = modelConfigurationMessage(event.payload.error) ?? small(event.payload.error)
+  const rawError = small(event.payload.error)
+  const error = rawError && /permission denied for schema\b/i.test(rawError)
+    ? "FINNOR couldn’t access the records it needed. This is a service configuration issue."
+    : modelConfigurationMessage(event.payload.error) ?? rawError
   const result = object(event.payload.result)
   const answer = result?.kind === "answer"
   const answerTitle = small(object(result?.display)?.title)

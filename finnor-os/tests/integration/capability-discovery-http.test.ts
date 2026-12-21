@@ -214,6 +214,24 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     expect((await http.read("threads/" + result.body.threadId, "other")).status).toBe(404);
   });
 
+  it("calculates a whole-result multiplier and resolves corrections against only the preceding private question", async () => {
+    const providerCalls = modelInputs.length + classifications.length;
+    const question = await submit("whats 99*345678 divide by 500000 \n\nand the whole into 40593409");
+    expect(question.body).toMatchObject({ conversationOnly: true, answer: { spokenSummary: "2778385190.387796" } });
+    const threadId = question.body.threadId;
+    const followUp = await submit("i meant the whole mulplied", threadId);
+    expect(followUp.body).toMatchObject({ threadId, conversationOnly: true, answer: { spokenSummary: "2778385190.387796" } });
+    const other = await submit("what is 2 plus 3 and the whole divided by 4");
+    expect(other.body.answer.spokenSummary).toBe("1.25");
+    const corrected = await submit("I meant multiply the whole thing", other.body.threadId);
+    expect(corrected.body.answer.spokenSummary).toBe("20");
+    const stale = await submit("i meant divided", threadId);
+    expect(stale.body.answer.spokenSummary).toContain("full calculation");
+    expect(modelInputs.length + classifications.length).toBe(providerCalls);
+    expect((await http.read("threads/" + threadId)).body.messages.map((m: { workId: string | null }) => m.workId))
+      .toEqual([null, null, null, null, null, null]);
+  });
+
   it("blocks committee preparation without spending retries when the planning route is not configured", async () => {
     const priorRoute = process.env.LLM_PROVIDER_PLANNING_TEXT;
     process.env.LLM_PROVIDER_PLANNING_TEXT = "unconfigured-committee-planner";

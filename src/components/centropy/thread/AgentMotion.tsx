@@ -41,6 +41,11 @@ export function useReplyArrival(threadId: string | null, latestId: string | null
 export function AssistantReplyText({ text, arriving }: { text: string; arriving: boolean }) {
   const reduce = useReducedMotion()
   const [newReply] = useState(arriving)
+  // Format matched emphasis as React text, keeping HTML and code examples inert.
+  if (text.includes("**") && !text.includes("`")) {
+    const parts = text.split(/(?<![\w\\*])\*\*([^\s*](?:[^*\n]*[^\s*])?)\*\*(?![\w*])/u)
+    if (parts.length > 1) return <p>{parts.map((part, i) => i % 2 ? <strong key={i}>{part}</strong> : part)}</p>
+  }
   if (!newReply || reduce) return <p>{text}</p>
 
   const lead = text.match(/^(?:\s*\S+){1,12}/u)?.[0] ?? ""

@@ -6,7 +6,7 @@ import { getOrchestrator } from "../../../lib/orchestrator";
 import { enforceBatchBackpressure } from "../../../lib/backpressure";
 import { requireInteractiveWorkerReady } from "../../../lib/worker-readiness";
 import { aiCapacityUnavailable, modelSelectionUnavailable, productionAiCapacityDisabled, unavailableModelResponse } from "../../../lib/ai-capacity";
-import { appendEmployeeConversationMessage, createEmployeeConversationThread, readPrivateSubmission, assertCurrentEmployeeWorkOwner, receiveWork, attachValidatedWorkInputContext, recordWorkInputRoute, recordWorkResponse, readWorkInputResponse, transitionWork, workAggregate, withTenant, workEvents, domainActions, businessEffects, WorkQueryInProgressError, WorkControlAuthorizationError } from "@finnor/db";
+import { loadEmployeeConversationThread, appendEmployeeConversationMessage, createEmployeeConversationThread, readPrivateSubmission, assertCurrentEmployeeWorkOwner, receiveWork, attachValidatedWorkInputContext, recordWorkInputRoute, recordWorkResponse, readWorkInputResponse, transitionWork, workAggregate, withTenant, workEvents, domainActions, businessEffects, WorkQueryInProgressError, WorkControlAuthorizationError } from "@finnor/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { EconomicReadReplySchema, type EmployeeConversationContext } from "@finnor/shared-types";
 import { acceptedInstructionRoute, isStandaloneText, classifyConversationTurn, classifyInstructionRoute, deterministicQueryHash, resolveInstructionRoute, interactionAwareOperationalDecision, interpretOperationalQuery, OperatingInteractionContextError, resolveOperatingInteractionContext } from "@finnor/orchestration";
@@ -15,7 +15,8 @@ import { LLMConversationResponder, resolveCanonicalHumanPrincipal, startWorkObje
 import { privateWatchText, readPrivateWatches } from "../../../lib/private-watch";
 import { isUnboundedWatch, privateWatchDeadline } from "../../../lib/private-watch-deadline";
 import { workspaceHelp, dealQuestion } from "@finnor/shared-types/src/workspace-questions";
-import { exactArithmeticAnswer, isSuppliedEdit } from "../../../../../packages/orchestration/src/conversation-intent";
+import { arithmeticCorrection, exactArithmeticAnswer } from "../../../../../packages/orchestration/src/exact-arithmetic";
+import { isSuppliedEdit } from "../../../../../packages/orchestration/src/conversation-intent";
 import { createHash, randomUUID } from "node:crypto";
 import { assertEconomicReadReplyAccess, storedEconomicQuery, answerEconomicQuery, economicReadForInput } from "@finnor/orchestration";
 import { PeDomainError } from "@finnor/private-equity/src/types";
@@ -187,6 +188,17 @@ async function submitPrivateTurn(body: SubmitInstruction, ctx: Awaited<ReturnTyp
         display: { title: "CENTROPY", facts: [] }, evidence: [], asOf: previous.createdAt,
         freshness: { status: "unknown", observedAt: previous.createdAt } };
     } else if (!needsModel) {
+      const correction = arithmeticCorrection(body.instruction);
+      if (correction) {
+        const prior = await loadEmployeeConversationThread({
+          tenantId: ctx.tenantId, ownerEmployeeId, threadId, beforeSequence: user.message.sequence, messageLimit: 2,
+        });
+        const [question, reply] = prior?.messages ?? [];
+        const paired = question?.role === "user" && reply?.role === "assistant" && question.instructionId
+          && question.instructionId === reply.instructionId && !question.workId && !reply.workId;
+        exactAnswer = (paired ? exactArithmeticAnswer(question.originalText, correction) : undefined)
+          ?? "Please send the full calculation with the operation you meant.";
+      }
       answer = { kind: "answer", intent: "conversation", readOnly: true,
         spokenSummary: exactAnswer ?? workspaceHelp(body.instruction) ?? "I can explain or rewrite text you share. To review a deal or check its evidence, select a deal you can access and tell me what to look at.",
         display: { title: "CENTROPY", facts: [] }, evidence: [] };
@@ -262,7 +274,7 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
     }
     const instructionId = body.data.instructionId ?? randomUUID();
     const exactAnswer = !body.data.workId ? exactArithmeticAnswer(body.data.instruction) : undefined;
-    if (exactAnswer !== undefined) {
+    if (exactAnswer !== undefined || (!body.data.workId && body.data.threadId && arithmeticCorrection(body.data.instruction))) {
       compute.selectedLane = "deterministic_read";
       recordComputeLane("deterministic_read");
       return await runDeterministicRead(() => submitPrivateTurn(body.data, ctx, instructionId, req.signal, { exactAnswer }));

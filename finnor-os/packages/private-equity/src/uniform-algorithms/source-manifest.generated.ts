@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "92db293c09abf875b335c1816df47730e2c24b3bd946cafc6a82073b6acb20be"
+      "sha256": "2bf5b4eaa59a7008f1d1384c4741a38260c6ad9336e2fda87f956cbe402fbba0"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "6c4f6a3483d7faae5fc9fc2430118edae866d92193899b9016bcfb2fea3c6498"
+      "sha256": "9c076122b272c8ec8438a3f4813d0b1afa6067a9ce813efe226fcc06cb5f9010"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -1368,7 +1368,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/conversation-intent.ts",
-      "sha256": "6bcc67841eb2fd66a6613cfb32720cf3a89ffaa4967293a9254cc0d90346b14b"
+      "sha256": "bfd96d5d53912d68e0a0c387038d9ebdaca2847771c999954c1c240be64a308c"
     },
     {
       "path": "finnor-os/packages/orchestration/src/conversation-kernel.ts",
@@ -2416,7 +2416,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/ic-repository.ts",
-      "sha256": "f6bcbd530ad3808f15175a1e48b06b1f2565c26077b97e91a8cdf4661851fbb5"
+      "sha256": "4acd1fdf1d3a51554c39b0e523eb189eb68b0544b59350eea1375801ee3fe229"
     },
     {
       "path": "finnor-os/packages/private-equity/src/ic-telemetry.ts",
@@ -3184,7 +3184,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/temporal-basis.ts",
-      "sha256": "4af86637c213cb75b0dd871b820a836bd1ce506bdc1aba5b757e16fed44cb0b0"
+      "sha256": "f95eae794cc21284b8e0d12b0ae9c74ddbe563062f48cae2cb9c1f06c14b2f23"
     },
     {
       "path": "finnor-os/packages/private-equity/src/types.ts",
@@ -3212,7 +3212,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/world-state.ts",
-      "sha256": "02170b6624b1444e8e282f3df866e9307a3dc67bd6f02d9c81a39e6e1c6676c9"
+      "sha256": "1df7af15e8c5d4051ef96a45c266563c7349005013ae3bba2bcd1527d770d2ef"
     },
     {
       "path": "finnor-os/packages/projections/src/index.ts",
@@ -4648,7 +4648,7 @@ export default {
     },
     {
       "path": "src/components/centropy/product/instruction-event-model.ts",
-      "sha256": "d9f3f5b0f6556875633ba68b9d37acc0de8154ef4fe412cf58e0b56471f65887"
+      "sha256": "7b4a7a92e3cefa1b7c5752e088435118948f0047ef26015ecfaf3d88a117f1e8"
     },
     {
       "path": "src/components/centropy/product/vendor/LiquidGlassOrb.tsx",
@@ -6236,7 +6236,7 @@ export default {
     },
     {
       "path": "src/components/centropy/thread/AgentMotion.tsx",
-      "sha256": "cc57fb3353c60a9bbedb893c1df6fbadc264d30c8fb7f8f7b12f6476c75392cf"
+      "sha256": "f76d0341a2bb639b3bef2d3305122c6865768d4259311da2b0698b0ebce14a23"
     },
     {
       "path": "src/components/centropy/thread/AgentMotion.module.css",
@@ -6729,7 +6729,11 @@ export default {
     {
       "path": "src/components/centropy/thread/public-search-intent.ts",
       "sha256": "aef6003494857663eab1bd01633f1217695cbb31d6dfb089e634678d79c81c5d"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/exact-arithmetic.ts",
+      "sha256": "7e7597fe1b29bc1a715f4d1cc1519c203023fb5eab872e0fe1e93ab9df493f15"
     }
   ],
-  "sourceDigest": "6128921770bba73e8b90649dfc8610af53ec377dc306bfb256bf72c6b9d5337e"
+  "sourceDigest": "bbbaf36eefbfdf5e4e5ec78204cc1f95c7b40e36cd82339f7362072447a28edd"
 } as const;

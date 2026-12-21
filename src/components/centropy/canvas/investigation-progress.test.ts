@@ -32,6 +32,13 @@ function trace(phase: InstructionEvent["phase"], payload: InstructionEvent["payl
 }
 
 describe("Investigation Canvas progress", () => {
+  it("explains a database access failure without printing internal schema names", () => {
+    const failed = trace("failed", { error: "permission denied for schema public" })
+    const detail = readExecution({ ...failed, terminal: true }).display?.detail
+    expect(detail).toContain("service configuration")
+    expect(detail).not.toContain("schema")
+  })
+
   it("offers editing only for a terminal conversation failure before dispatch", () => {
     const plan = trace("planning", { route: "conversation" })
     const failed = trace("failed", { error: "LLM_CONTEXT_UNKNOWN_CAPACITY: custom:route:answer:text" })

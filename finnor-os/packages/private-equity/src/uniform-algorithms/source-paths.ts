@@ -1681,5 +1681,6 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/thread/ComputeDesk.tsx",
   "finnor-os/packages/orchestration/src/capabilities/public-search.ts",
   "src/components/centropy/thread/PublicSearch.tsx",
-  "src/components/centropy/thread/public-search-intent.ts"
+  "src/components/centropy/thread/public-search-intent.ts",
+  "finnor-os/packages/orchestration/src/exact-arithmetic.ts"
 ] as const;

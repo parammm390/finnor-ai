@@ -28,7 +28,7 @@ export async function loadTemporalBasisComparison(
     const load = async (at: string) => {
       const rows = await client.query<Version>(
         `SELECT DISTINCT ON (entity_id) entity_type,entity_id::text,snapshot,
-           snapshot_hash=encode(public.digest(convert_to(snapshot::text,'UTF8'),'sha256'),'hex') hash_valid
+           snapshot_hash=encode(pg_catalog.sha256(convert_to(snapshot::text,'UTF8')),'hex') hash_valid
          FROM finnor_os.canonical_entity_versions
          WHERE tenant_id=$1 AND entity_type='pe_ic_case' AND recorded_at<=$2
            AND pg_xact_commit_timestamp(xmin)<=$2
@@ -45,7 +45,7 @@ export async function loadTemporalBasisComparison(
       if (!ids.length) return [];
       const recommendations = await client.query<Version>(
       `SELECT DISTINCT ON (entity_id) entity_type,entity_id::text,snapshot,
-         snapshot_hash=encode(public.digest(convert_to(snapshot::text,'UTF8'),'sha256'),'hex') hash_valid
+         snapshot_hash=encode(pg_catalog.sha256(convert_to(snapshot::text,'UTF8')),'hex') hash_valid
        FROM finnor_os.canonical_entity_versions
        WHERE tenant_id=$1 AND entity_type='pe_ic_recommendation' AND entity_id=ANY($2::uuid[]) AND recorded_at<=$3
          AND pg_xact_commit_timestamp(xmin)<=$3

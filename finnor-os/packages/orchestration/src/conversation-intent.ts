@@ -42,54 +42,7 @@ export const REQUESTED_WORK = /^(?:please\s+)?(?:can|could|would|will)\s+you\s+(
 
 const QUOTED_TEXT = /"(?:\\.|[^"\\])*"|“[^”]*”|‘[^’]*’|```[\s\S]*?```|`[^`]*`|(?<!\w)'(?:\\.|[^'\\])*'(?!\w)/g;
 
-// Only evaluate a complete arithmetic question. The token limit also bounds
-// recursion depth and the size of any intermediate exact decimal.
-export function exactArithmeticAnswer(instruction: string): string | undefined {
-  if (instruction.length > 256) return;
-  const match = /^(?:please\s+)?(?:calculate|what\s+is)\s+([0-9.+−×*()\s-]+?)[.?!]?(?:\s+(?:reply with the number only|return only the number|just the number(?:,? please)?)[.!]?)?$/i.exec(instruction.trim());
-  if (!match) return;
-  const tokens = match[1]!.replaceAll("−", "-").replaceAll("×", "*").match(/\d+(?:\.\d+)?|\S/g);
-  if (!tokens || tokens.length > 64 || !tokens.some(t => /^[+*-]$/.test(t))) return;
-  type Decimal = { units: bigint; scale: number };
-  let cursor = 0;
-  function atom(): Decimal | undefined {
-    const sign = tokens?.[cursor] === "-" ? -1n : 1n;
-    if (tokens?.[cursor] === "-" || tokens?.[cursor] === "+") cursor++;
-    const token = tokens?.[cursor++];
-    if (token === "(") {
-      const value = expression();
-      if (!value || tokens?.[cursor++] !== ")") return;
-      return { ...value, units: sign * value.units };
-    }
-    if (!token || !/^\d{1,18}(?:\.\d{1,12})?$/.test(token)) return;
-    return { units: sign * BigInt(token.replace(".", "")), scale: token.split(".")[1]?.length ?? 0 };
-  }
-  function expression(minimum = 1): Decimal | undefined {
-    let left = atom();
-    while (left) {
-      const op = tokens?.[cursor];
-      const priority = op === "*" ? 2 : op === "+" || op === "-" ? 1 : 0;
-      if (priority < minimum) break;
-      cursor++;
-      const right = expression(priority + 1);
-      if (!right) return;
-      if (op === "*") {
-        left = { units: left.units * right.units, scale: left.scale + right.scale };
-      } else {
-        const scale: number = Math.max(left.scale, right.scale);
-        const align = (value: Decimal) => value.units * 10n ** BigInt(scale - value.scale);
-        left = { units: align(left) + (op === "-" ? -1n : 1n) * align(right), scale };
-      }
-    }
-    return left;
-  }
-  const result = expression();
-  if (!result || cursor !== tokens.length) return;
-  if (!result.scale) return String(result.units);
-  const digits = String(result.units).replace("-", "").padStart(result.scale + 1, "0");
-  const fraction = digits.slice(-result.scale).replace(/0+$/, "");
-  return (result.units < 0n ? "-" : "") + digits.slice(0, -result.scale) + (fraction ? "." + fraction : "");
-}
+export { exactArithmeticAnswer } from "./exact-arithmetic";
 
 function unquotedInstruction(instruction: string): string {
   return instruction.replace(QUOTED_TEXT, " ");
