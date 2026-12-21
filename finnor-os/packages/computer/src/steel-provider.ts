@@ -61,6 +61,12 @@ interface RuntimeBrowser {
   blockedMutation: boolean;
 }
 
+export class PublicDocumentError extends Error {
+  constructor(readonly stage: "CONNECT" | "ISOLATION" | "NAVIGATION" | "RESPONSE" | "EXTRACTION") {
+    super(`STEEL_${stage}_FAILED`);
+  }
+}
+
 export interface SteelProviderOptions {
   /** Operator-pinned destination for organization keys. Omit for project keys. */
   projectId?: string;
@@ -157,11 +163,14 @@ export class SteelProvider implements ComputerProvider {
   async readPublicDocument(session: ComputerProviderSession, url: URL, deadlineAt: number) {
     if (session.executionMode !== "READ_ONLY" || !session.cdpUrl || session.downloadLimitBytes !== 0)
       throw new ComputerProviderError("provider_unavailable", "An isolated read-only browser is required");
-    const browser = await this.connect(cdpUrl(session.cdpUrl, this.options.apiKey));
+    let stage: PublicDocumentError["stage"] = "CONNECT";
+    let browser: Browser | undefined;
     try {
+      browser = await this.connect(cdpUrl(session.cdpUrl, this.options.apiKey));
+      stage = "ISOLATION";
       const context = await browser.newContext({ javaScriptEnabled: false, serviceWorkers: "block", acceptDownloads: false });
       const page = await context.newPage();
-      let requested = false;
+      let requested = false, accepted = false;
       const cdp = await context.newCDPSession(page);
       // Intercept in Chromium on the remote machine. Never fetch unknown page
       // bytes from the worker network. Even a 30x hop needs new permission.
@@ -172,8 +181,10 @@ export class SteelProvider implements ComputerProvider {
         let allowed = request.url === url.href && request.method === "GET" && event.resourceType === "Document";
         if (responseStatusCode !== undefined) {
           const header = (name: string) => responseHeaders?.find(h => h.name.toLowerCase() === name)?.value;
-          allowed &&= responseStatusCode === 200 && /^text\/html(?:;|$)/i.test(header("content-type") ?? "") &&
+          allowed &&= requested && !accepted && responseStatusCode === 200 && /^text\/html(?:;|$)/i.test(header("content-type") ?? "") &&
             !header("content-disposition") && Number(header("content-length") ?? 0) <= 4_194_304;
+          accepted ||= allowed;
+          if (!allowed && event.resourceType === "Document") stage = "RESPONSE";
         } else {
           allowed &&= !requested && !event.responseErrorReason;
           requested ||= allowed;
@@ -181,14 +192,20 @@ export class SteelProvider implements ComputerProvider {
         void (allowed ? cdp.send("Fetch.continueRequest", { requestId })
           : cdp.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" })).catch(() => {});
       });
+      stage = "NAVIGATION";
       const response = await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: Math.max(1, deadlineAt - Date.now()) });
-      if (!requested || !response?.ok() || page.url() !== url.href || context.pages().length !== 1)
+      stage = "RESPONSE";
+      if (!accepted || !response?.ok() || page.url() !== url.href || context.pages().length !== 1)
         throw new ComputerProviderError("provider_unavailable", "The public document could not be verified");
+      stage = "EXTRACTION";
+      // tsx inserts a Node-only __name helper for named local functions.
+      // Playwright sends only this callback's source to the remote page.
       const content = await page.evaluate(() => {
-        const visible = (el: HTMLElement) => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
-          el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0;
-        const heading = Array.from(document.querySelectorAll<HTMLElement>("h1,h2")).find(visible);
-        const links = Array.from(document.links).filter(visible).slice(0, 40).flatMap(link => {
+        const visible = Array.from(document.querySelectorAll<HTMLElement>("h1,h2,a[href]")).filter(el =>
+          el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
+          el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0);
+        const heading = visible.find(el => el.matches("h1,h2"));
+        const links = visible.filter((el): el is HTMLAnchorElement => el.matches("a[href]")).slice(0, 40).flatMap(link => {
           try {
             const dest = new URL(link.href);
             const label = link.innerText.trim().slice(0, 160);
@@ -201,7 +218,10 @@ export class SteelProvider implements ComputerProvider {
       });
       if (!content.text) throw new ComputerProviderError("provider_unavailable", "The document had no visible content");
       return content;
-    } finally { await browser.close().catch(() => undefined); }
+    } catch {
+      // Playwright exceptions may contain the authenticated CDP URL.
+      throw new PublicDocumentError(stage);
+    } finally { await browser?.close().catch(() => undefined); }
   }
 
   async observe(session: ComputerProviderSession, origins: ComputerOriginPolicy, target?: string, crop = false, invoice?: import("./read-proof").InvoiceField): Promise<StructuredPageObservation> {
@@ -324,7 +344,10 @@ export class SteelProvider implements ComputerProvider {
     const runtime = this.runtimes.get(session.sessionRef);
     this.runtimes.delete(session.sessionRef);
     await runtime?.browser.close().catch(() => undefined);
-    try { await this.client.sessions.release(session.sessionRef); } catch (error) { throw this.normalize(error, "Steel session release failed"); }
+    try {
+      const result = await this.client.sessions.release(session.sessionRef);
+      if (result.success !== true) throw new Error("Steel did not confirm the session release");
+    } catch (error) { throw this.normalize(error, "Steel session release failed"); }
   }
 
   private async runtime(session: ComputerProviderSession, origins: ComputerOriginPolicy): Promise<RuntimeBrowser> {

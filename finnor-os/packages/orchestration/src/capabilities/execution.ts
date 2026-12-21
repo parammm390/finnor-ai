@@ -103,7 +103,11 @@ function remoteCheckpoint(actor: CapabilityActor, run: CapabilityRun, claim: Cap
       return facts;
     }, actor.userId);
     for (const fact of committedBudget) recordProviderBudget(fact);
-    progress.active = true; progress.state = structuredClone(state);
+    // A confirmed Steel release ends provider uncertainty even if extracting
+    // or publishing the document failed. The submission still counts.
+    progress.active = !(run.kind === "public_browser" && event === "PROVIDER_OBSERVED" &&
+      state.provider === "steel" && state.phase === "released");
+    progress.state = structuredClone(state);
   };
 }
 

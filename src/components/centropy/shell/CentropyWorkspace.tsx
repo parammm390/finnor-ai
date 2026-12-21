@@ -17,7 +17,7 @@ import { InstructionTraceRuntime, type InstructionTraceSnapshot } from "../runti
 import { presenceFromRuntime } from "../runtime/presence-state"
 import type { CanvasSourceError } from "../canvas/CanvasDocument"
 import { publicSearchPreview } from "../thread/public-search-intent"
-import { WebResearchResults } from "../thread/WebResearchResults"
+import { readResearch, WebResearchResults } from "../thread/WebResearchResults"
 import { readAnswerResult } from "../canvas/answer-result"
 import { composeCanvasDocument, matchesCommitteeBasis } from "../canvas/canvas-compose"
 import { canReadCanvas, completedInstructionForWork, failedModelReply, investigationProgress, isAssignmentBlock, objectiveBlockForDisplay, watchAdmission } from "../canvas/investigation-progress"
@@ -426,6 +426,8 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     catch { return null }
   }, [investigation.loaded, canvasWork, canvasSources.projection.data, canvasSources.underwriting.data, canvasIc, basisIntent, canvasSources.signature, canvasSources.checkedAt])
   const answerResult = canvasSources.work.status === "ready" && canvasSources.work.data?.work.id === activeWorkId ? readAnswerResult(canvasSources.work.data) : null
+  const research = useMemo(() => canvasSources.work.status === "ready" && canvasWork
+    ? readResearch(canvasWork) : [], [canvasSources.work.status, canvasWork])
   const canvasErrors: CanvasSourceError[] = [
     ...(canvasSources.work.error ? [{ kind: "work" as const, message: canvasSources.work.error, retained: Boolean(canvasSources.work.data) }] : []),
     ...(canvasSources.projection.error ? [{ kind: "company_brain" as const, message: canvasSources.projection.error, retained: Boolean(canvasSources.projection.data) }] : []),
@@ -1068,7 +1070,9 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
                     : progress ? progress.detail
                     : canvasSources.work.error ? "I couldn’t verify this result. Retry the source read."
                     : !canvasWork ? "Checking the saved result…"
-                    : canvasWork.work.status === "completed" ? "This request has no verified inline answer. Review the saved record."
+                    : canvasWork.work.status === "completed" && research.length > 0 && canvasWork.inputs?.[0]?.id === message.workInputId
+                      ? "Research complete. The answer and sources are below."
+                    : canvasWork.work.status === "completed" ? "Open the saved record to review this result."
                     : "Review the current status and next step."
                   return <article className="ct-turn" data-role={message.role} data-turn-id={message.id} data-turn-sequence={message.sequence} key={message.id}>
                     <div className="ct-turn__identity">
@@ -1092,8 +1096,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
                   </article>
                 })}
               </div>
-              {activeWorkId && canvasSources.work.status === "ready" && canvasSources.work.data?.work.id === activeWorkId ?
-                <WebResearchResults work={canvasSources.work.data} /> : null}
+              {research.length > 0 && <WebResearchResults results={research} />}
               {!basisRequested && activeWorkId && canvasSources.work.data?.work.id === activeWorkId ? <VerifiedIcOutcome work={canvasSources.work.data} ic={canvasSources.ic.data} dealId={canvasRoot?.entityType === "pe_deal" ? canvasRoot.entityId : null} onOpenCanvas={() => setMobilePane("canvas")} /> : null}
               {activeWorkId && canvasSources.work.data?.work.id === activeWorkId ? <VerifiedUnderwritingOutcome work={canvasSources.work.data} underwriting={canvasSources.underwriting.data} dealId={canvasRoot?.entityType === "pe_deal" ? canvasRoot.entityId : null} onOpenCanvas={() => setMobilePane("canvas")} /> : null}
               {visiblePending && !messages.some((message) => message.instructionId === visiblePending.instructionId && message.role === "user") ? <article className="ct-turn" data-role="user" data-pending="true"><div className="ct-turn__identity"><span>YOU</span><span>{visiblePending.failed ? "Submission needs attention" : "Submitting"}</span></div><p>{visiblePending.text}</p></article> : null}

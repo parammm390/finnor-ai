@@ -50,7 +50,7 @@ export async function executePublicBrowser(actor: CapabilityActor, run: Capabili
   const apiKey = process.env.STEEL_API_KEY?.trim();
   if (!apiKey) throw new CapabilityEngineError("STEEL_NOT_CONFIGURED");
   await assertPublicWebHost(url);
-  const { SteelProvider } = await import("@finnor/computer/steel-provider");
+  const { SteelProvider, PublicDocumentError } = await import("@finnor/computer/steel-provider");
   const client = new SteelProvider({ apiKey, projectId: process.env.STEEL_PROJECT_ID?.trim() });
   const config = await withTenant(actor.tenantId, db => assertBrowserEnabled(db, actor), actor.userId);
   const timeoutMs = Math.min(60_000, config.timeoutMs, Date.parse(run.deadlineAt) - Date.now() - 5_000);
@@ -61,17 +61,22 @@ export async function executePublicBrowser(actor: CapabilityActor, run: Capabili
     origins: { homeUrl: url.href, allowedOrigins: [url.origin], authOrigins: [] },
     limits: { timeoutMs, maxSteps: 1, maxProviderCredits: config.maxProviderCredits, maxScreenshots: 0, maxArtifacts: 0,
       maxUploadBytes: 0, maxDownloadBytes: 0, maxOutputBytes: config.maxOutputBytes } });
-  let content;
+  let content, readFailure: CapabilityEngineError | undefined;
   try {
     await checkpoint({ provider: "steel", phase: "accepted", timeoutMs }, "PROVIDER_ACCEPTED");
     await checkpoint({ provider: "steel", phase: "observing", timeoutMs }, "PROVIDER_OBSERVED");
-    content = await client.readPublicDocument(session, url, deadline);
-    if (Date.now() >= deadline) throw new CapabilityEngineError("PUBLIC_BROWSER_DEADLINE_EXCEEDED");
+    try {
+      content = await client.readPublicDocument(session, url, deadline);
+    } catch (error) {
+      readFailure = new CapabilityEngineError(error instanceof PublicDocumentError ? error.message : "STEEL_READ_FAILED");
+    }
   } finally {
     try { await client.release(session); }
     catch { throw new CapabilityEngineError("STEEL_RELEASE_UNCONFIRMED"); }
   }
   await checkpoint({ provider: "steel", phase: "released" }, "PROVIDER_OBSERVED");
+  if (!content) throw readFailure ?? new CapabilityEngineError("STEEL_READ_FAILED");
+  if (Date.now() >= deadline) throw new CapabilityEngineError("PUBLIC_BROWSER_DEADLINE_EXCEEDED");
   const result = { schema: "finnor.public-browser.v1", url: url.href, ...content, released: true };
   if (Buffer.byteLength(JSON.stringify(result)) > config.maxOutputBytes) throw new CapabilityEngineError("PUBLIC_BROWSER_OUTPUT_TOO_LARGE");
   return { status: "complete", result };

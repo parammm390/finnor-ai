@@ -34,8 +34,8 @@ export function readResearch(work: Pick<WorkAggregateView, "read" | "actions" | 
   })
 }
 
-export function WebResearchResults({ work }: { work: WorkAggregateView }) {
-  return <>{readResearch(work).map(({ id, spokenSummary, citations }) =>
+export function WebResearchResults({ results }: { results: ReturnType<typeof readResearch> }) {
+  return <>{results.map(({ id, spokenSummary, citations }) =>
     <article className="ct-turn" data-role="assistant" key={id} aria-label="Public research">
       <strong>Public research</strong>
       <ResearchAnswer spokenSummary={spokenSummary} citations={citations} />

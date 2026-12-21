@@ -1,12 +1,47 @@
 import { publicAnswer } from "./PublicSearch"
 import { publicSearchPreview } from "./public-search-intent"
 import { expect, it, vi } from "vitest"
-import { computeOutput } from "./ComputeDesk"
+import { computeOutput, lastProgram } from "./ComputeDesk"
+import { pdfAnswer } from "./ResearchTools"
+import { centropyGet } from "../lib/api"
 import { readResearch } from "./WebResearchResults"
 import { researchSetup } from "./PublicResearchSetup"
 import { missingSearchPermission } from "../canvas/investigation-progress"
 
-vi.mock("../lib/api", () => ({}))
+vi.mock("../lib/api", () => ({ centropyGet: vi.fn() }))
+
+it("restores a saved Modal run without dispatching code and rejects a different receipt", async () => {
+  const signal = new AbortController().signal
+  const id = "1a0455a2-ea73-47c2-9907-26be50a047d2", kind = "modal_execute"
+  const run = { id, kind, request: { kind, code: "print(7)" }, status: "SUCCEEDED", failureCode: null, result: {} }
+  const get = vi.mocked(centropyGet)
+  get.mockResolvedValueOnce({ runs: [{ id, kind }] }).mockResolvedValueOnce({ run })
+  await expect(lastProgram(signal)).resolves.toEqual(run)
+  expect(get).toHaveBeenCalledWith("capabilities/runs", { kind, limit: "1" }, signal)
+  expect(get).toHaveBeenCalledWith("capabilities/runs/" + id, undefined, signal)
+  get.mockResolvedValueOnce({ runs: [{ id, kind }] }).mockResolvedValueOnce({ run: { ...run, id: crypto.randomUUID() } })
+  await expect(lastProgram(signal)).rejects.toThrow("Unexpected saved program")
+  get.mockResolvedValueOnce({ runs: [] })
+  await expect(lastProgram(signal)).resolves.toBeNull()
+})
+
+it("renders only exact document-bound PageIndex tags as verified page references", () => {
+  const source = { documentId: crypto.randomUUID(), versionId: crypto.randomUUID(), sha256: "b".repeat(64) }
+  const schema = "finnor.pageindex-evidence.v1", remoteDocumentId = "doc-1", question = "What revenue?"
+  const index = { kind: "pageindex_index", id: crypto.randomUUID(), status: "SUCCEEDED", failureCode: null,
+    sources: [source], deadlineAt: new Date().toISOString(), request: { idempotencyKey: "upload" },
+    result: { schema, kind: "pageindex_index", remoteDocumentId } } as const
+  const citationTag = "<doc=source_1.pdf;page=1>"
+  const content = "42 million dollars. " + citationTag + " <doc=another.pdf;page=1>"
+  const item = { indexRunId: index.id, source, remoteDocumentId, anchors: [{ source, pageStart: 1, citationTag }],
+    research: { choices: [{ message: { content } }] } }
+  const chat = { ...index, id: crypto.randomUUID(), kind: "pageindex_retrieve" as const, sources: [source],
+    request: { idempotencyKey: "chat", question, indexRunIds: [index.id] },
+    result: { schema, kind: "pageindex_retrieve", question, results: [item] } }
+  const upload = { ...index, sources: [source] }
+  expect(pdfAnswer(upload, chat)).toEqual({ text: "42 million dollars. (page 1) (unverified reference)", pages: [1] })
+  expect(pdfAnswer(upload, { ...chat, sources: [{ ...source, versionId: crypto.randomUUID() }] })).toBeNull()
+})
 
 it("requires successful execution and confirmed sandbox termination, and decodes UTF-8", () => {
   const program = { stdoutBase64: Buffer.from("✓ 17575").toString("base64"), stderrBase64: "", failure: null, exitCode: 0 }

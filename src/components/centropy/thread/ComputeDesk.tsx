@@ -31,6 +31,17 @@ export function computeOutput(result: unknown) {
   } catch { return null }
 }
 
+export async function lastProgram(signal: AbortSignal): Promise<Run | null> {
+  const kind = "modal_execute"
+  const listing = z.object({ runs: z.array(z.object({ id: z.string().uuid(), kind: z.literal(kind) })).max(1) })
+  const { runs } = listing.parse(await centropyGet("capabilities/runs", { kind, limit: "1" }, signal))
+  const id = runs[0]?.id
+  if (!id) return null
+  const { run } = response.parse(await centropyGet("capabilities/runs/" + id, undefined, signal))
+  if (run.id !== id) throw new Error("Unexpected saved program.")
+  return run
+}
+
 export function ComputeDesk() {
   const [code, setCode] = useState("")
   const [run, setRun] = useState<Run | null>(null)
@@ -54,6 +65,25 @@ export function ComputeDesk() {
       if (!control.signal.aborted) { setRun(next); intent.current = null }
     } catch (cause) {
       if (!control.signal.aborted) setError(userMessage(cause, "Submission unconfirmed.") + " Retry unchanged code to reuse the same submission key.")
+    } finally {
+      controller.current = null
+      if (!control.signal.aborted) setBusy(false)
+    }
+  }
+  async function restore() {
+    if (controller.current || active || code.trim() || intent.current) return
+    const control = new AbortController()
+    controller.current = control
+    setBusy(true)
+    setError("")
+    try {
+      const saved = await lastProgram(control.signal)
+      if (control.signal.aborted) return
+      if (!saved) { setError("No saved Python run yet."); return }
+      setCode(saved.request.code)
+      setRun(saved)
+    } catch (cause) {
+      if (!control.signal.aborted) setError(userMessage(cause, "Could not load the saved Python run."))
     } finally {
       controller.current = null
       if (!control.signal.aborted) setBusy(false)
@@ -88,7 +118,9 @@ export function ComputeDesk() {
       disabled={busy || Boolean(active) || run?.status === "UNKNOWN"} spellCheck={false} maxLength={100000}
       onChange={event => { setCode(event.target.value); setError(""); setRun(null) }} /></label>
     <button type="button" onClick={() => void submit()} disabled={busy || Boolean(active) || run?.status === "UNKNOWN" ||
-      !code.trim() || new TextEncoder().encode(code).length > 100000}>{busy ? "Submitting…" : "Run Python"}</button>
+      !code.trim() || new TextEncoder().encode(code).length > 100000}>{busy ? (code.trim() ? "Submitting…" : "Loading…") : "Run Python"}</button>
+    {!code.trim() && !intent.current && <button type="button" disabled={busy || Boolean(active)}
+      onClick={() => void restore()}>Load last Python run</button>}
     {error && <p role="alert">{error}</p>}
     {run && <div aria-live="polite">
       <small>Run {run.id}</small>
