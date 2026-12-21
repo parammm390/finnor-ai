@@ -792,6 +792,24 @@ describe.skipIf(!databaseAvailable)("P1 canonical PE world and temporal truth", 
       entity: { entityType: "pe_opportunity", entityId: promotedDealId, relationship: "about" },
     });
     const dealWorld = await loadPrivateEquityWorldState(ctxA, { entityType: "pe_deal", entityId: promotedDealId });
+    // Production has no USAGE on public. Keep the privilege change local to this rollback.
+    const pool = new pg.Pool({ connectionString: SUPER_URL, max: 1 });
+    const restricted = await pool.connect();
+    try {
+      await restricted.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
+      await restricted.query("REVOKE USAGE ON SCHEMA public FROM PUBLIC, finnor_app");
+      await restricted.query("SET LOCAL ROLE finnor_app");
+      await restricted.query("SET LOCAL search_path=pg_catalog,finnor_os");
+      await restricted.query("SELECT set_config('app.tenant_id',$1,true),set_config('app.user_id',$2,true)", [tenantA, ownerA]);
+      expect((await restricted.query("SELECT has_schema_privilege(current_user,'public','USAGE') AS access")).rows[0].access).toBe(false);
+      const authorized = await loadPrivateEquityWorldState(ctxA, { entityType: "pe_deal", entityId: promotedDealId }, undefined, restricted);
+      expect(authorized.investmentCases.map(row => row.id)).toContain(investmentCaseId);
+      expect(authorized.provenance).toEqual(dealWorld.provenance);
+    } finally {
+      await restricted.query("ROLLBACK");
+      restricted.release();
+      await pool.end();
+    }
     expect(dealWorld.investmentCases.map((row) => row.id)).toContain(investmentCaseId);
     expect(dealWorld.theses.map((row) => row.id)).toContain(thesisId);
     expect(dealWorld.assumptions.map((row) => row.id)).toEqual(expect.arrayContaining([assumptionId, revisedAssumptionId]));

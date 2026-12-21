@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-20T21:41:39.787Z",
-  "sourceBaseCommit": "c8dfca1f717c7cec916e5dc5819c0a4c62a31a3e",
+  "generatedAt": "2026-12-21T12:08:21.735Z",
+  "sourceBaseCommit": "1e3260883a3485f7f06ea5925ae298daa947798a",
   "manifestSha256": "687127f15acc09c47c0f0a99203e98a22925a38e25be3e0e5445a29f7d9d363c",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1365,7 +1365,7 @@
       },
       {
         "file": "src/components/centropy/product/instruction-event-model.ts",
-        "sha256": "d9f3f5b0f6556875633ba68b9d37acc0de8154ef4fe412cf58e0b56471f65887"
+        "sha256": "7b4a7a92e3cefa1b7c5752e088435118948f0047ef26015ecfaf3d88a117f1e8"
       },
       {
         "file": "src/components/centropy/runtime/instruction-stream.ts",
@@ -1385,7 +1385,7 @@
       },
       {
         "file": "src/components/centropy/thread/AgentMotion.tsx",
-        "sha256": "cc57fb3353c60a9bbedb893c1df6fbadc264d30c8fb7f8f7b12f6476c75392cf"
+        "sha256": "f76d0341a2bb639b3bef2d3305122c6865768d4259311da2b0698b0ebce14a23"
       },
       {
         "file": "src/components/centropy/thread/AgentMotion.module.css",
@@ -3624,6 +3624,7 @@
       "invalidationTags": [],
       "timeoutClass": "READ",
       "tests": [
+        "finnor-os/tests/integration/capability-discovery-http.test.ts",
         "finnor-os/tests/integration/corrections-routes.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/private-equity-p5-ic-runtime.test.ts",
@@ -7744,6 +7745,7 @@
         "finnor-os/tests/integration/p2-postgres-transient.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/phase5-connection-lifecycle.test.ts",
+        "finnor-os/tests/integration/private-equity-p1-world-truth.test.ts",
         "finnor-os/tests/integration/production-database-admission.test.ts",
         "finnor-os/tests/integration/production-manifest-readonly.test.ts",
         "finnor-os/tests/integration/production-protected-runtime-probe.test.ts",
@@ -32792,6 +32794,7 @@
       ],
       "timeoutClass": "WRITE",
       "tests": [
+        "finnor-os/tests/integration/capability-discovery-http.test.ts",
         "finnor-os/tests/integration/corrections-routes.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/private-equity-p5-ic-runtime.test.ts",

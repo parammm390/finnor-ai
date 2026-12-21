@@ -1040,7 +1040,7 @@ export async function createIcCommitteeConfiguration(ctx: PeMutationContext, inp
          id,tenant_id,committee_org_unit_id,config_version,policy_id,policy_version,policy_revision_id,
          policy_snapshot,policy_hash,created_by,authority_decision_id,idempotency_key,source_system
        ) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,
-         'sha256:'||encode(public.digest(convert_to(($8::jsonb)::text,'UTF8'),'sha256'),'hex'),$9,$10,$11,$12)
+         'sha256:'||encode(pg_catalog.sha256(convert_to(($8::jsonb)::text,'UTF8')),'hex'),$9,$10,$11,$12)
        RETURNING *`,
       [configId, bound.auth.tenantId, input.committeeOrgUnitId, prior + 1, revision.policy_id, revision.version,
         input.policyRevisionId, JSON.stringify(revision.policy), actorId, authorityDecision.id, input.idempotencyKey, peProvenance(bound).sourceSystem],
@@ -2579,10 +2579,10 @@ async function insertDecisionProposalTx(client: PeClient, params: {
        proposed_outcome,proposed_decision,input_hash,provenance_hash,idempotency_key,created_by
      ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13::jsonb,$14::jsonb,$15::jsonb,$16::jsonb,
        $17,$18,$19::jsonb,$20,
-       'sha256:'||encode(public.digest(convert_to(jsonb_build_object(
+       'sha256:'||encode(pg_catalog.sha256(convert_to(jsonb_build_object(
          'aggregation',$12::jsonb,'votes',$13::jsonb,'dissents',$14::jsonb,
          'questions',$15::jsonb,'conditions',$16::jsonb,'proposedDecision',$19::jsonb
-       )::text,'UTF8'),'sha256'),'hex'),$21,$22)
+       )::text,'UTF8')),'hex'),$21,$22)
      RETURNING *`,
     [params.id ?? randomUUID(), params.process.tenant_id, params.process.deal_id, params.process.investment_case_id,
       params.process.id, Number(params.process.version), Number(params.process.vote_set_version),
@@ -3216,7 +3216,7 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
     const at = requestedAt ?? new Date(queryAt);
     const caseHistory = (await client.query<IcHistoryRow>(
       `SELECT entity_type,entity_id::text,entity_version,snapshot_hash,snapshot,
-              snapshot_hash=encode(public.digest(convert_to(snapshot::text,'UTF8'),'sha256'),'hex') hash_valid
+              snapshot_hash=encode(pg_catalog.sha256(convert_to(snapshot::text,'UTF8')),'hex') hash_valid
          FROM finnor_os.canonical_entity_versions
         WHERE tenant_id=$1 AND entity_type='pe_ic_case' AND entity_id=$2 AND recorded_at<=$3
         ORDER BY recorded_at DESC,entity_version DESC LIMIT 1`,
@@ -3228,7 +3228,7 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
     const process = shapePeRow(processRaw);
     const investmentHistory = (await client.query<IcHistoryRow>(
       `SELECT entity_type,entity_id::text,snapshot,
-              snapshot_hash=encode(public.digest(convert_to(snapshot::text,'UTF8'),'sha256'),'hex') hash_valid
+              snapshot_hash=encode(pg_catalog.sha256(convert_to(snapshot::text,'UTF8')),'hex') hash_valid
          FROM finnor_os.canonical_entity_versions
         WHERE tenant_id=$1 AND entity_type='pe_investment_case' AND entity_id=$2 AND recorded_at<=$3
         ORDER BY recorded_at DESC,entity_version DESC LIMIT 1`,
@@ -3242,7 +3242,7 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
     const childHistory = (await client.query<IcHistoryRow>(
       `SELECT DISTINCT ON (entity_type,entity_id)
               entity_type,entity_id::text,snapshot,
-              snapshot_hash=encode(public.digest(convert_to(snapshot::text,'UTF8'),'sha256'),'hex') hash_valid
+              snapshot_hash=encode(pg_catalog.sha256(convert_to(snapshot::text,'UTF8')),'hex') hash_valid
          FROM finnor_os.canonical_entity_versions
         WHERE tenant_id=$1 AND recorded_at<=$2
           AND entity_type=ANY($3::text[]) AND snapshot->>'ic_case_id'=$4
@@ -3410,7 +3410,7 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
     if (finalDecisionId) {
       const history = (await client.query<IcHistoryRow>(
         `SELECT entity_type,entity_id::text,snapshot,
-                snapshot_hash=encode(public.digest(convert_to(snapshot::text,'UTF8'),'sha256'),'hex') hash_valid
+                snapshot_hash=encode(pg_catalog.sha256(convert_to(snapshot::text,'UTF8')),'hex') hash_valid
            FROM finnor_os.canonical_entity_versions
           WHERE tenant_id=$1 AND entity_type='pe_decision' AND entity_id=$2 AND recorded_at<=$3
           ORDER BY recorded_at DESC,entity_version DESC LIMIT 1`,
