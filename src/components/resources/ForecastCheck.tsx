@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { approved, compareForecast, revision, shipmentSheet } from "./example-data"
+import { approved, compareForecast, filePath, revision, shipmentSheet } from "./example-data"
 import s from "./DealGuide.module.css"
 
 const initial = revision.map(String)
@@ -73,8 +73,8 @@ export function ForecastCheck() {
         <button type="button" onClick={() => setInputs(initial)}>Reset to v8</button>
       </div>
       <div className={s.actions}>
-        <a download="Harbor-Forecast-v7.csv" href={shipmentSheet("7", approved)}>Download v7</a>
-        <a download="Harbor-Forecast-v8.csv" href={shipmentSheet("8", revision)}>Download v8</a>
+        <a download="Harbor-Forecast-v7.csv" href={filePath("Harbor-Forecast-v7.csv")}>Download v7</a>
+        <a download="Harbor-Forecast-v8.csv" href={filePath("Harbor-Forecast-v8.csv")}>Download v8</a>
         {modified && scenario && (
           <a download="Harbor-scenario.csv" href={shipmentSheet("Scenario", scenario.values)}>Download scenario</a>
         )}

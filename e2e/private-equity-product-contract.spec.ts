@@ -13,6 +13,32 @@ test.afterEach(async ({ page }, info) => {
 })
 
 test.describe("Private Equity public and CENTROPY product contract", () => {
+  test("compare software, preserve missing data and verify a matching portfolio total", async ({ page }) => {
+    await page.goto("/")
+    await page.getByRole("link", { name: "Compare private equity software by workflow" }).click()
+    const score = page.locator("#scorecard")
+    await score.getByRole("combobox", { name: /Candidate A · Restricted review/ }).selectOption("Fail")
+    await expect(score.getByRole("status")).toContainText("Candidate A · Blocked")
+    await expect(score.getByRole("status")).toContainText("Candidate B · Trial incomplete")
+    await score.getByRole("button", { name: "Clear both trials" }).click()
+    await expect(score.getByRole("status")).not.toContainText("Blocked")
+    await page.getByRole("link", { name: "Get the portfolio test files" }).click()
+    const check = page.locator("#simulator")
+    await expect(check.getByRole("status")).toContainText("Offsetting errors")
+    await expect(check.getByRole("status")).toContainText("$200,000")
+    await check.getByLabel("Dune", { exact: true }).selectOption("Missing")
+    await expect(check.getByRole("status")).toContainText("No complete total. Request Dune")
+    await expect(check.getByRole("status")).not.toContainText("$12,000,000")
+    await check.getByRole("button", { name: "Match all ledgers" }).click()
+    await expect(check.getByRole("status")).toContainText("Exact match")
+    const url = await page.getByRole("link", { name: "Reviewer answer key" }).getAttribute("href")
+    const response = await page.request.get(url!)
+    expect(response.headers()["content-type"]).toContain("text/csv")
+    expect(response.headers()["x-robots-tag"]).toBe("noindex")
+    expect((await response.text()).trim().split("\r\n")).toHaveLength(257)
+    expect((await page.request.get("/resources/files/v1/unknown.csv")).status()).toBe(404)
+  })
+
   test("a buyer can compare diligence inputs and test an earnings assumption", async ({ page }) => {
     await page.goto("/")
     await page.getByRole("link", { name: /52-account sample ledger/i }).click()

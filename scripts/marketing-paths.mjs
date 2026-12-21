@@ -7,6 +7,8 @@ export const marketingPaths = [
   "/pricing",
   "/faq",
   "/resources",
+  "/resources/private-equity-software-comparison",
+  "/resources/private-equity-portfolio-monitoring-software",
   "/resources/investment-committee-memo-template",
   "/resources/diligence-exception-register",
   "/resources/ic-approval-after-forecast-change",

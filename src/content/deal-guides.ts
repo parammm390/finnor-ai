@@ -1,7 +1,7 @@
 // These examples are public editorial fixtures. They never read firm data.
 type Row = readonly [string, string, string, string]
 export type GuideKey = "sourcing" | "diligence" | "memo" | "revision" | "portfolio" | "verification"
-  | "software" | "voting" | "earnings"
+  | "software" | "voting" | "earnings" | "comparison" | "monitoring"
 
 export interface DealGuide {
   slug: string
@@ -21,6 +21,48 @@ export interface DealGuide {
 }
 
 export const guides: Record<GuideKey, DealGuide> = {
+  comparison: {
+    slug: "private-equity-software-comparison",
+    title: "Private equity software comparison and buyer scorecard",
+    question: "How do you compare private equity software across the deal cycle?",
+    description: "Compare 11 products by the job you need them to do. Follow the vendor sources and run a two-candidate trial with downloadable records and decision rules.",
+    answer: "Choose the handoff that keeps failing. A deal CRM should preserve introductions and ownership. A diligence tool should connect each request to evidence. A modeling tool should reproduce a changed assumption. Portfolio monitoring should catch errors by company even when the fund total looks right.",
+    example: "Cypress · Software selection brief",
+    finding: "Cypress already tracks introductions in its CRM. Its bottleneck is the monthly review. Two company errors cancel out in the fund report. The team can test reporting tools first and leave the CRM in place.",
+    columns: ["Trial step", "What to provide", "Required evidence", "Block the decision if"],
+    rows: [
+      ["Baseline", "Four September ledgers", "One amount per company in the same units", "An entity is missing or counted twice"],
+      ["Correction", "Two offsetting differences", "Both company IDs and the two differences", "Only the matching total is checked"],
+      ["Review", "A reviewer without access to one company", "A partial result with the restricted detail withheld", "A total or export reveals the hidden value"],
+      ["Revision", "A corrected file after review", "The earlier decision and the new version awaiting review", "The original approval is copied forward"],
+    ],
+    method: "Give both candidates the same records, roles and time limit. Keep the expected answers with the reviewer. Save the output before revealing each correction. Record implementation time, follow-up work and the full quoted cost on the same scope.",
+    challenge: "What if both products pass?",
+    exception: "Repeat the trial with a fresh case and swap the order. If both still meet every requirement, compare the time your team spent correcting the outputs, then the cost of the required modules and migration. Include the current process if it can do the job.",
+    handoff: "Give the approver the original files, candidate exports, remaining gaps and a cost comparison. Keep untested work open. A feature description alone cannot clear a trial.",
+    related: ["monitoring", "software", "sourcing", "revision", "voting"],
+  },
+  monitoring: {
+    slug: "private-equity-portfolio-monitoring-software",
+    title: "Private equity portfolio monitoring software test",
+    question: "Can portfolio monitoring software catch errors that cancel out?",
+    description: "Test portfolio reporting with 256 synthetic cases. Download company inputs and an answer key, then check what a matching $12 million total can hide.",
+    answer: "Check each company against its own ledger before accepting a portfolio total. In Finnor’s synthetic four-company test, 19 of 81 complete reports match the $12 million total. Only one matches every ledger. The other 18 contain offsetting errors. These counts describe the test design, not error rates at real firms.",
+    example: "Cypress · September 2025 net revenue · USD thousands",
+    finding: "Aster is $100,000 high and Birch is $100,000 low. The report and the ledgers both sum to $12 million. The sum of absolute company differences is $200,000, even though the net difference is zero.",
+    columns: ["Company ID", "Ledger v1 (USD thousands)", "Report v1 (USD thousands)", "Required follow-up"],
+    rows: [
+      ["Aster", "4200", "4300", "Check $100,000 excess"],
+      ["Birch", "2800", "2700", "Trace $100,000 shortfall"],
+      ["Clover", "1500", "1500", "Amount matches"],
+      ["Dune", "3500", "3500", "Amount matches"],
+    ],
+    method: "For each company, use the ledger amount, add $100,000, subtract $100,000 or leave the report blank. Four choices across four companies give 256 combinations. Only 3⁴ = 81 have every value. A missing company blocks the total in all 175 remaining cases.",
+    challenge: "Why are exactly 18 wrong reports balanced?",
+    exception: "One high and one low can occupy 4 × 3 = 12 ordered pairs. Two high and two low can split four companies in 6 ways. Those 12 + 6 cases and the single fully correct report are the only ways to reach $12 million. Changing company count, tolerance or error size changes the result.",
+    handoff: "Ask the vendor for the affected company IDs, signed differences and missing reports for each case. Check the export against the answer key. Then test mismatched periods, currencies and permissions separately. This exercise assumes one reporting period, one currency and zero tolerance.",
+    related: ["portfolio", "comparison", "verification", "revision"],
+  },
   memo: {
     slug: "investment-committee-memo-template",
     title: "Private equity investment committee memo template",
@@ -104,7 +146,7 @@ export const guides: Record<GuideKey, DealGuide> = {
     challenge: "Does locating the credit close the month?",
     exception: "Only part of the difference is explained. If the credit was already included in the board figure, subtracting it again would overstate the reconciliation. Check the posting date and the original extract.",
     handoff: "Ask the portfolio controller for the ledger detail and cutoff policy. The operating partner can then decide whether to issue a revised pack and identify which board materials it replaces.",
-    related: ["revision", "diligence"],
+    related: ["monitoring", "revision", "diligence"],
   },
   sourcing: {
     slug: "private-equity-deal-screening",
@@ -125,7 +167,7 @@ export const guides: Record<GuideKey, DealGuide> = {
     challenge: "Would matching company names be enough to combine the introductions?",
     exception: "Two subsidiaries may share a trading name. Without the matching entity ID or other conclusive evidence, retain both records and send them for review before outreach.",
     handoff: "Log the relationship owner and hold the mandate decision. Request the invoices, the adjustment rationale and the earnings period. Preserve a decline if the agreed screen still fails.",
-    related: ["earnings", "diligence", "memo"],
+    related: ["comparison", "earnings", "diligence", "memo"],
   },
   verification: {
     slug: "verify-ai-investment-memo-citations",
@@ -168,7 +210,7 @@ export const guides: Record<GuideKey, DealGuide> = {
     challenge: "Can the right answer still fail the test?",
     exception: "Yes. If the system gives 35% before receiving the map, it guessed. If reviewer B can recover the protected result from a shared answer, the access test fails even if the underlying file stays locked. In this exercise, treat either result as a blocker.",
     handoff: "Run the exercise on every candidate, including Centropy. Give the reviewer the exports and elapsed analyst time for each attempt. Compare time only for runs that passed every check. These are expected results for a trial. No vendor has been scored here.",
-    related: ["diligence", "verification", "voting"],
+    related: ["comparison", "diligence", "verification", "voting"],
   },
   voting: {
     slug: "investment-committee-workflow-software",

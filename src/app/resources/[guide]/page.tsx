@@ -4,7 +4,10 @@ import { PageIdentity } from "@/components/marketing/PageIdentity"
 import { MarketingChrome } from "@/components/layout/MarketingChrome"
 import { ForecastCheck } from "@/components/resources/ForecastCheck"
 import { EarningsCheck } from "@/components/resources/EarningsCheck"
-import { csvLink, juniperFiles } from "@/components/resources/example-data"
+import { ProductSources, MonitoringFiles } from "@/components/resources/BuyerEvidence"
+import { TrialScorecard } from "@/components/resources/TrialScorecard"
+import { PortfolioTest } from "@/components/resources/PortfolioTest"
+import { filePath } from "@/components/resources/example-data"
 import { guideKeys, guidePath, guides } from "@/content/deal-guides"
 import { siteConfig } from "@/config/site"
 import s from "@/components/resources/DealGuide.module.css"
@@ -30,12 +33,8 @@ export async function generateMetadata({ params }: Props) {
 
 export default async function GuidePage({ params }: Props) {
   const { guide, metadata, key } = resolveGuide((await params).guide)
-  const trial = key === "software" ? juniperFiles() : null
-  const example = csvLink([
-    ["Synthetic example", ...guide.columns],
-    ...guide.rows.map((row) => [guide.example, ...row]),
-  ])
-  const worksheet = csvLink([guide.columns, ...guide.rows.map(([item]) => [item, "", "", ""])])
+  const example = filePath(guide.slug + "-example.csv")
+  const worksheet = filePath(guide.slug + "-worksheet.csv")
   return (
     <>
       <PageIdentity metadata={metadata} />
@@ -47,14 +46,16 @@ export default async function GuidePage({ params }: Props) {
             <p>{guide.answer}</p>
           </header>
           <nav aria-label="On this page" className={s.actions}>
+            {key === "comparison" && <><a href="#products">Compare 11 options</a><a href="#scorecard">Scorecard</a></>}
+            {key === "monitoring" && <><a href="#files">256 test cases</a><a href="#simulator">Try a case</a></>}
             <a href="#evidence">Source records</a>
-            {trial && <a href="#trial">Vendor test files</a>}
+            {key === "software" && <a href="#trial">Vendor test files</a>}
             {key === "earnings" && <a href="#sensitivity">EBITDA calculator</a>}
             <a href="#method">Method</a>
             <a href="#review">Review</a>
             <a href="#downloads">CSV files</a>
           </nav>
-          {trial && (
+          {key === "software" && (
             <section id="trial" className={s.check}>
               <h2>Run the Juniper test</h2>
               <p>
@@ -63,8 +64,8 @@ export default async function GuidePage({ params }: Props) {
                 the two-row map and repeat the questions. Every account absent from the map is its own parent.
               </p>
               <div className={s.actions}>
-                <a download="Juniper-ledger-v1.csv" href={trial.ledger}>Download ledger v1 · 52 rows</a>
-                <a download="Juniper-map-v2.csv" href={trial.mapping}>Download map v2 · 2 rows</a>
+                <a download="Juniper-ledger-v1.csv" href={filePath("Juniper-ledger-v1.csv")}>Download ledger v1 · 52 rows</a>
+                <a download="Juniper-map-v2.csv" href={filePath("Juniper-map-v2.csv")}>Download map v2 · 2 rows</a>
               </div>
               <p className={s.note}>
                 Both downloads are public. Set the different permissions inside the trial workspace.
@@ -72,6 +73,7 @@ export default async function GuidePage({ params }: Props) {
               </p>
             </section>
           )}
+          {key === "comparison" && <ProductSources />}
           <section id="evidence">
             <span className={s.label}>Synthetic example · {guide.example}</span>
             <h2>{guide.title}</h2>
@@ -101,6 +103,8 @@ export default async function GuidePage({ params }: Props) {
             <h2>How to check the evidence</h2>
             <p>{guide.method}</p>
           </section>
+          {key === "comparison" && <TrialScorecard />}
+          {key === "monitoring" && <><PortfolioTest /><MonitoringFiles /></>}
           {key === "revision" && <ForecastCheck />}
           {key === "earnings" && <EarningsCheck />}
           <section id="review">

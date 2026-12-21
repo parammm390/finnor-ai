@@ -82,3 +82,52 @@
   .article tr { break-inside: avoid; }
   .article .actions { display: none; }
 }
+
+.article section[id] { scroll-margin-top: 92px; }
+.products > div {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: 1fr 1.25fr 1.65fr;
+  align-items: baseline;
+  border-top: 1px solid var(--taste-line);
+  padding: 17px 0;
+  margin-top: 12px;
+}
+.products p { margin: 0; font-size: .96rem; line-height: 1.5; }
+.products a, .criterion legend, .companyGrid label { font-weight: 600; }
+.sourceLabel { display: block; font-size: .85rem; font-weight: 450; }
+.companyGrid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(178px, 100%), 1fr));
+  margin-top: 22px;
+}
+.companyGrid > div {
+  display: grid;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+  padding: 14px;
+  background: #f5f7fb;
+  border-radius: 9px;
+  font-size: .925rem;
+}
+.companyGrid label { font-size: 1.05rem; }
+.check select {
+  background-color: white;
+  border: 1px solid #707a88;
+  border-radius: 7px;
+  color: #252932;
+  font-size: 1rem;
+  padding: 9px;
+  min-height: 44px;
+}
+.check :is(select, button):focus-visible { outline: 2px solid #2160dc; outline-offset: 3px; }
+.criterion { margin-top: 24px; border: 0; min-width: 0; padding: 0; }
+.criterion p, .criterion .actions { margin-top: 8px; }
+.criterion label { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.result { display: grid; gap: 6px; font-variant-numeric: tabular-nums; }
+.check .result { margin-top: 22px; padding: 18px; background: #e9f1ff; color: #142d54; border-radius: 9px; }
+@media (max-width: 710px) {
+  .products > div { grid-template-columns: 1fr; gap: 8px; }
+  .sourceLabel { display: inline; }
+}
