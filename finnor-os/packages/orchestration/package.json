@@ -49,6 +49,7 @@
   },
   "dependencies": {
     "@finnor/authority": "*",
+    "@finnor/computer": "*",
     "@finnor/db": "*",
     "@finnor/memory": "*",
     "@finnor/planning": "*",

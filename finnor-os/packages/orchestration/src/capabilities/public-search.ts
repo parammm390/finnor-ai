@@ -1,3 +1,4 @@
+import { sourceRelevance } from "./source-relevance";
 import { registerBuiltinTools, ToolRegistry } from "@finnor/tools";
 import { CapabilityEngineError } from "@finnor/tools/capabilities/python-runner";
 import webResearch from "../../../domain-plugins/web-research/index";
@@ -31,6 +32,11 @@ export async function executePublicSearch(actor: CapabilityActor, run: Capabilit
     payload: { tenantId: actor.tenantId, query, numResults: 5, responseChannel: "text" }, requiresConfirmation: false }, tools);
   if (result.status !== "success") throw new CapabilityEngineError("PUBLIC_SEARCH_RESULT_UNAVAILABLE");
   const { spokenSummary, citations, verification } = result.output;
+  let relevance;
+  if (run.request.rankSources && Array.isArray(citations) && citations.length >= 2) {
+    await checkpoint({ provider: "parallel_search", phase: "ranking", calls }, "PROVIDER_OBSERVED");
+    relevance = await sourceRelevance(actor.tenantId, run.id, query, citations, Date.parse(run.deadlineAt));
+  }
   await checkpoint({ provider: "parallel_search", phase: "accepted", calls }, "PROVIDER_ACCEPTED");
-  return { status: "complete", result: { schema: "finnor.public-search.v1", spokenSummary, citations, verification } };
+  return { status: "complete", result: { schema: "finnor.public-search.v1", spokenSummary, citations, verification, ...(relevance ? { relevance } : {}) } };
 }

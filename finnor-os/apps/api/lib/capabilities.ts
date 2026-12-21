@@ -14,7 +14,7 @@ export async function capabilityBody(request: Request): Promise<unknown> {
   try { return JSON.parse(raw.toString("utf8")); } catch { throw new CapabilityEngineError("CAPABILITY_INVALID_JSON"); }
 }
 
-export async function capabilityRawBody(request: Request): Promise<Buffer> {
+export async function capabilityRawBody(request: Request, maximum = 1_000_000): Promise<Buffer> {
   const reader = request.body?.getReader();
   if (!reader) throw new CapabilityEngineError("CAPABILITY_BODY_REQUIRED");
   const chunks: Uint8Array[] = []; let length = 0;
@@ -23,7 +23,7 @@ export async function capabilityRawBody(request: Request): Promise<Buffer> {
       const { value, done } = await reader.read();
       if (done) break;
       length += value.byteLength;
-      if (length > 1_000_000) { await reader.cancel(); throw new CapabilityEngineError("CAPABILITY_REQUEST_TOO_LARGE"); }
+      if (length > maximum) { await reader.cancel(); throw new CapabilityEngineError("CAPABILITY_REQUEST_TOO_LARGE"); }
       chunks.push(value);
     }
   } finally { reader.releaseLock(); }

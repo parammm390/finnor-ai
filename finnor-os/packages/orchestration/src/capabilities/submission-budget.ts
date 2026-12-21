@@ -4,6 +4,7 @@ import { recordProviderBudget, reserveSubmissionForCheckpoint } from "@finnor/to
 import { CAPABILITY_PROVIDERS, type CapabilityKind } from "./contracts";
 
 const counters: Record<string, string> = {
+  steel: "FINNOR_STEEL_MAX_RUNS_PER_TENANT_DAY",
   parallel: "FINNOR_PARALLEL_MAX_RUNS_PER_TENANT_DAY",
   document_chats: "FINNOR_PAGEINDEX_MAX_DOCUMENT_CHATS_PER_TENANT_DAY",
   pageindex: "FINNOR_PAGEINDEX_MAX_RUNS_PER_TENANT_DAY",
@@ -31,7 +32,7 @@ type Fact = Parameters<typeof recordProviderBudget>[0];
 export async function reserveDispatchTx(db: Db, input: Submission, state: Record<string, unknown>) {
   const { tenantId, id, kind, acceptedDay } = input;
   const facts: Fact[] = [];
-  if (!["parallel_task", "parallel_find", "parallel_monitor", "pageindex_index", "pageindex_retrieve",
+  if (!["public_browser", "parallel_task", "parallel_find", "parallel_monitor", "pageindex_index", "pageindex_retrieve",
     "modal_execute", "gepa_optimize", "shinka_evolve"].includes(kind)) return facts;
 
   const reserve = async (provider: string, marker: string, refused: string) => {

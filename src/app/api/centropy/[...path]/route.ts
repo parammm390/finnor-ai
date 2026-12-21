@@ -171,9 +171,10 @@ async function doForward(
     const compressedAllocation = method === "POST" && capability?.routePattern === "allocations/clear" &&
       req.headers.get("content-encoding")?.toLowerCase() === "gzip";
     const upload = method === "POST" && capability?.routePattern === "documents/:id/artifact/upload";
-    if (upload) {
+    const pdf = method === "POST" && capability?.routePattern === "capabilities/runs" && req.headers.get("content-type") === "application/octet-stream";
+    if (upload || pdf) {
       const scope = url.searchParams;
-      const keys = ["workId","inputId","expectedHead","sha256"];
+      const keys = pdf ? ["uploadId","sha256"] : ["workId","inputId","expectedHead","sha256"];
       const length = req.headers.get("content-length");
       if (!req.body || req.headers.get("content-type") !== "application/octet-stream" ||
           req.headers.has("content-encoding") || !length || !/^[1-9][0-9]{0,9}$/.test(length) ||
@@ -381,7 +382,7 @@ export async function POST(req: NextRequest, { params }: CentropyRouteContext): 
   const capability = resolveProductRoute("POST", segments);
   if (!capability) return proxyError("Not found", 404);
 
-  if (capability.routePattern !== "documents/:id/artifact/upload" && hasTestKey(req)) return forwardTest(req, segments, "POST", capability);
+  if (capability.routePattern !== "documents/:id/artifact/upload" && req.headers.get("content-type") !== "application/octet-stream" && hasTestKey(req)) return forwardTest(req, segments, "POST", capability);
   const auth = hasBearer(req);
   if (!auth) return proxyError("Sign in required", 401);
   return doForward(req, segments, "POST", auth, capability);

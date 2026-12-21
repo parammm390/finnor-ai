@@ -1,6 +1,7 @@
 /** Exact forward dependencies. Historical SQL bytes and the relative order of
  * unrelated migrations remain unchanged. Used by disk, bundle and discovery. */
 export const migrationDependencies: Readonly<Record<string, readonly string[]>> = {
+  "0233_owner_public_browser.sql": ["0232_owner_public_search.sql"],
   "0232_owner_public_search.sql": ["postx_y5_capability_1_capability_provider_runs.sql", "postx_y5_capability_5_capability_nango_lifecycle.sql"],
   "0204_postz_w2_specialist_publication_authority.sql": [
     "0000_init.sql", // users, jobs

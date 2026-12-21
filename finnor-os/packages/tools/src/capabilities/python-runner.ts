@@ -20,7 +20,7 @@ const launcher = [
   "signal.setitimer(signal.ITIMER_REAL, remaining)",
   "resource.setrlimit(resource.RLIMIT_CPU, (max(1, math.ceil(remaining)), max(1, math.ceil(remaining))))",
   "if sys.platform == 'linux':",
-  "    if ctypes.CDLL(None).prctl(1, signal.SIGKILL) != 0 or os.getppid() == 1: raise SystemExit(125)",
+  "    if ctypes.CDLL(None).prctl(1, signal.SIGKILL) != 0 or os.getppid() != int(sys.argv.pop()): raise SystemExit(125)",
   "sys.stdin = io.TextIOWrapper(io.BytesIO(raw), encoding='utf-8')",
   "runpy.run_path(sys.argv[1], run_name='__main__')",
 ].join("\n");
@@ -45,7 +45,7 @@ export async function runPythonEngine(engine: PythonEngine, payload: Record<stri
     const remaining = Math.min(300_000, limits.deadlineAt - Date.now());
     if (remaining < 1) throw new CapabilityEngineError("ENGINE_DEADLINE_EXCEEDED", undefined, "NOT_DISPATCHED");
     const data = await new Promise<string>((resolve, reject) => {
-      const child = spawn(executable, ["-I", "-B", "-c", launcher, path], { shell: false, stdio: ["pipe", "pipe", "pipe"],
+      const child = spawn(executable, ["-I", "-B", "-c", launcher, path, String(process.pid)], { shell: false, stdio: ["pipe", "pipe", "pipe"],
         env: { PATH: process.env.PATH, NODE_ENV: process.env.NODE_ENV ?? "production", PYTHONDONTWRITEBYTECODE: "1", OMP_NUM_THREADS: "1", OPENBLAS_NUM_THREADS: "1", MKL_NUM_THREADS: "1", LC_ALL: "C" } });
       let bytes = 0, failure: string | null = null, dispatchDisposition: "NOT_DISPATCHED" | "UNKNOWN" = "UNKNOWN", didSpawn = false;
       const chunks: Buffer[] = [];

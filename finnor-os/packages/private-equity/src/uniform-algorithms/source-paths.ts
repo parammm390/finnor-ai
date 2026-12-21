@@ -1682,5 +1682,9 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/orchestration/src/capabilities/public-search.ts",
   "src/components/centropy/thread/PublicSearch.tsx",
   "src/components/centropy/thread/public-search-intent.ts",
-  "finnor-os/packages/orchestration/src/exact-arithmetic.ts"
+  "finnor-os/packages/orchestration/src/exact-arithmetic.ts",
+  "finnor-os/packages/orchestration/src/capabilities/public-browser.ts",
+  "finnor-os/packages/orchestration/src/capabilities/source-relevance.ts",
+  "finnor-os/packages/orchestration/src/research-completion.ts",
+  "src/components/centropy/thread/ResearchTools.tsx"
 ] as const;

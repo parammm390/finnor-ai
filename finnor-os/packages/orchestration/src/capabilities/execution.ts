@@ -1,3 +1,4 @@
+import { assertBrowserEnabled, executePublicBrowser } from "./public-browser";
 import { assertCurrentClaim, CapabilityJobClaimSchema, type CapabilityJobClaim } from "./job-claim";
 import { sql } from "drizzle-orm";
 import { withTenant } from "@finnor/db";
@@ -26,7 +27,7 @@ async function claimRun(actor: CapabilityActor, runId: string, claim: Capability
     if (!selected.rows[0]) throw new CapabilityEngineError("CAPABILITY_RUN_NOT_FOUND");
     const run = rowToCapabilityRun(selected.rows[0]);
     if (["SUCCEEDED", "FAILED", "CANCELLED", "UNKNOWN"].includes(run.status)) return null;
-    const nonResumable = ["gepa_optimize", "shinka_evolve", "public_search"].includes(run.kind) && Object.keys(run.remoteState).length > 0;
+    const nonResumable = ["gepa_optimize", "shinka_evolve", "public_browser", "public_search"].includes(run.kind) && Object.keys(run.remoteState).length > 0;
     if (run.status === "RUNNING" && CAPABILITY_PROVIDERS[run.kind].remote && (run.remoteState.phase === "dispatching" || nonResumable)) {
       await db.execute(sql`UPDATE finnor_os.capability_runs SET status='UNKNOWN',failure_code='PRIOR_PROVIDER_ATTEMPT_REQUIRES_RECONCILIATION',updated_at=clock_timestamp()
         WHERE tenant_id=${actor.tenantId}::uuid AND id=${runId}::uuid`);
@@ -84,6 +85,7 @@ function remoteCheckpoint(actor: CapabilityActor, run: CapabilityRun, claim: Cap
       }, state) : [];
       await assertCurrentClaim(db, claim, actor.tenantId);
       await requireActiveCapabilityPrincipal(db, actor);
+      if (run.kind === "public_browser") await assertBrowserEnabled(db, actor);
       if (run.kind === "public_search") {
         const policy = await db.execute(sql`SELECT requires_confirmation, policy FROM finnor_os.domain_policy_revisions
           WHERE tenant_id=${actor.tenantId}::uuid AND action_type='search_web' AND effective_from<=clock_timestamp()
@@ -136,7 +138,7 @@ async function executeEngine(actor: CapabilityActor, run: CapabilityRun): Promis
         owner: "S3", assessmentRole: "SEPARATE_CONDITIONAL_ESTIMATE_NOT_TEMPORAL_DYNAMICS_MODEL", temporalModelReplaced: false, modelAdmissionGranted: false } } : {}) };
     }
     case "pageindex_index": case "pageindex_retrieve": case "gepa_optimize": case "shinka_evolve":
-    case "public_search": case "modal_execute": case "modal_control": case "nango_sync": case "parallel_task": case "parallel_find": case "parallel_monitor": case "parallel_monitor_control":
+    case "public_browser": case "public_search": case "modal_execute": case "modal_control": case "nango_sync": case "parallel_task": case "parallel_find": case "parallel_monitor": case "parallel_monitor_control":
       throw new CapabilityEngineError("CAPABILITY_PROVIDER_STEP_REQUIRED");
     default: { const exhaustive: never = request; return exhaustive; }
   }
@@ -157,6 +159,7 @@ export async function executeCapabilityRun(actor: CapabilityActor, runId: string
   try {
     await authorizeCapability(actor, run.request, run.sources);
     const step: ProviderStep = run.kind === "parallel_monitor_control" ? await executeParallelMonitorControl(actor, run, checkpoint)
+      : run.kind === "public_browser" ? await executePublicBrowser(actor, run, checkpoint)
       : run.kind === "public_search" ? await executePublicSearch(actor, run, checkpoint)
       : ["parallel_task", "parallel_find", "parallel_monitor"].includes(run.kind) ? await executeParallelStep(run, checkpoint)
       : run.kind === "pageindex_index" || run.kind === "pageindex_retrieve" ? await executePageIndexStep(actor, run, checkpoint)

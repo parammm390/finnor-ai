@@ -23,6 +23,10 @@ const receipt = z.object({
     verified: z.number().int().nonnegative(),
   }),
   citations: z.array(researchSource).max(5),
+  relevance: z.discriminatedUnion("status", [
+    z.object({ status: z.literal("ranked"), citationId: z.string().min(1), model: z.string() }),
+    z.object({ status: z.literal("unavailable") }), z.object({ status: z.literal("insufficient_sources") }),
+  ]).optional(),
 })
 
 export function publicAnswer(value: unknown) {
@@ -48,6 +52,7 @@ export function PublicSearch({ review, onAccepted, onDelegate }: {
   onAccepted: (query: string) => void
   onDelegate?: () => void
 }) {
+  const [rankSources, setRankSources] = useState(false)
   const [query, setQuery] = useState("")
   const [run, setRun] = useState<Run | null>(null)
   const [busy, setBusy] = useState(false)
@@ -85,9 +90,10 @@ export function PublicSearch({ review, onAccepted, onDelegate }: {
         }
         next = await readSearch(runs[0].id, control.signal)
       } else {
-        if (intent.current?.query !== search) intent.current = { query: search, key: crypto.randomUUID() }
+        const signature = JSON.stringify([search, rankSources])
+        if (intent.current?.query !== signature) intent.current = { query: signature, key: crypto.randomUUID() }
         next = response.parse(await centropyPost("capabilities/runs", {
-          kind: "public_search", query: search, timeoutMs: 90000, idempotencyKey: intent.current.key,
+          kind: "public_search", query: search, ...(rankSources ? { rankSources: true } : {}), timeoutMs: 90000, idempotencyKey: intent.current.key,
         }, control.signal)).run
         if (next.request.query !== search) throw new Error("Unexpected search")
         intent.current = null
@@ -136,6 +142,8 @@ export function PublicSearch({ review, onAccepted, onDelegate }: {
         placeholder="Ask about a company, market or public source" maxLength={400}
         onChange={event => setQuery(event.currentTarget.value)} aria-describedby="ct-public-scope" />
       <small id="ct-public-scope">Only this question goes to web search. Leave out confidential details. Searches use workspace credits.</small>
+      <label><input type="checkbox" style={{ width: "auto" }} checked={rankSources} disabled={locked}
+        onChange={event => setRankSources(event.currentTarget.checked)} /> Compare the question with public source titles using Voyage</label>
       <div className="ct-public-actions">
         <button type="submit" disabled={!canSearch}>Search the web</button>
         {review && onDelegate && search === review.text && <button type="button" disabled={locked} onClick={onDelegate}>Send through Work instead</button>}

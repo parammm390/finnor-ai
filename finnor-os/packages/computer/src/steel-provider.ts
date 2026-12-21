@@ -124,7 +124,7 @@ export class SteelProvider implements ComputerProvider {
     // computer/effect runtime must decide whether repetition is legal and record
     // every invocation first, so the SDK is deliberately single-shot here.
     this.client = options.client ?? new Steel({ steelAPIKey: options.apiKey, ...(options.baseURL ? { baseURL: options.baseURL } : {}), maxRetries: 0 }) as unknown as SteelClientPort;
-    this.connect = options.connectOverCDP ?? ((url) => chromium.connectOverCDP(url));
+    this.connect = options.connectOverCDP ?? ((url) => chromium.connectOverCDP(url, { timeout: 15_000 }));
   }
 
   async createSession(request: ComputerSessionRequest): Promise<ComputerProviderSession> {
@@ -150,6 +150,58 @@ export class SteelProvider implements ComputerProvider {
     } catch (error) {
       throw this.normalize(error, "Steel could not provision an isolated browser session");
     }
+  }
+
+  /** One isolated document read. Don't inherit a logged-in profile, allow
+   * scripts, follow redirects, or let the page initiate additional requests. */
+  async readPublicDocument(session: ComputerProviderSession, url: URL, deadlineAt: number) {
+    if (session.executionMode !== "READ_ONLY" || !session.cdpUrl || session.downloadLimitBytes !== 0)
+      throw new ComputerProviderError("provider_unavailable", "An isolated read-only browser is required");
+    const browser = await this.connect(cdpUrl(session.cdpUrl, this.options.apiKey));
+    try {
+      const context = await browser.newContext({ javaScriptEnabled: false, serviceWorkers: "block", acceptDownloads: false });
+      const page = await context.newPage();
+      let requested = false;
+      const cdp = await context.newCDPSession(page);
+      // Intercept in Chromium on the remote machine. Never fetch unknown page
+      // bytes from the worker network. Even a 30x hop needs new permission.
+      await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" },
+        { urlPattern: "*", requestStage: "Response" }] });
+      cdp.on("Fetch.requestPaused", event => {
+        const { requestId, request, responseStatusCode, responseHeaders } = event;
+        let allowed = request.url === url.href && request.method === "GET" && event.resourceType === "Document";
+        if (responseStatusCode !== undefined) {
+          const header = (name: string) => responseHeaders?.find(h => h.name.toLowerCase() === name)?.value;
+          allowed &&= responseStatusCode === 200 && /^text\/html(?:;|$)/i.test(header("content-type") ?? "") &&
+            !header("content-disposition") && Number(header("content-length") ?? 0) <= 4_194_304;
+        } else {
+          allowed &&= !requested && !event.responseErrorReason;
+          requested ||= allowed;
+        }
+        void (allowed ? cdp.send("Fetch.continueRequest", { requestId })
+          : cdp.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" })).catch(() => {});
+      });
+      const response = await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: Math.max(1, deadlineAt - Date.now()) });
+      if (!requested || !response?.ok() || page.url() !== url.href || context.pages().length !== 1)
+        throw new ComputerProviderError("provider_unavailable", "The public document could not be verified");
+      const content = await page.evaluate(() => {
+        const visible = (el: HTMLElement) => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
+          el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0;
+        const heading = Array.from(document.querySelectorAll<HTMLElement>("h1,h2")).find(visible);
+        const links = Array.from(document.links).filter(visible).slice(0, 40).flatMap(link => {
+          try {
+            const dest = new URL(link.href);
+            const label = link.innerText.trim().slice(0, 160);
+            if (!label || dest.protocol !== "https:" || dest.username || dest.password || dest.port || dest.pathname.length > 1024) return [];
+            return [{ label, url: dest.origin + dest.pathname }];
+          } catch { return []; }
+        });
+        return { title: document.title.trim().slice(0, 300), heading: heading?.innerText.trim().slice(0, 300) ?? "",
+          text: document.body.innerText.trim().slice(0, 6000), links };
+      });
+      if (!content.text) throw new ComputerProviderError("provider_unavailable", "The document had no visible content");
+      return content;
+    } finally { await browser.close().catch(() => undefined); }
   }
 
   async observe(session: ComputerProviderSession, origins: ComputerOriginPolicy, target?: string, crop = false, invoice?: import("./read-proof").InvoiceField): Promise<StructuredPageObservation> {
