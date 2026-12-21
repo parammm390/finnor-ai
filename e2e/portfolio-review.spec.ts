@@ -1,0 +1,41 @@
+import { expect, test } from "@playwright/test"
+
+test("reproduce the four subtotals and check all synthetic answers in the browser", async ({ page }) => {
+  await page.goto("/resources/private-equity-portfolio-monitoring-software#C106")
+  const trial = page.locator("#simulator")
+  await page.getByRole("button", { name: "Load C106 in the simulator" }).click()
+  await expect(trial).toBeFocused()
+  await expect(trial.getByRole("status")).toContainText("C106")
+  await expect(trial.getByRole("status")).toContainText("$400,000")
+  await expect(trial.getByText("Matches", { exact: true })).toHaveCount(4)
+  await trial.getByLabel("Dune", { exact: true }).selectOption("Missing")
+  await expect(trial.getByText("Incomplete", { exact: true })).toHaveCount(2)
+  await page.getByRole("button", { name: "Load C151 in the simulator" }).click()
+  await expect(trial.getByRole("status")).toContainText("C151")
+  const response = await page.request.get("/resources/files/v1/Cypress-answer-key.csv")
+  expect(response.ok()).toBeTruthy()
+  const lines = (await response.text()).trim().split("\r\n").map(line => {
+    const [id, , status, sum, gap, , ...changes] = line.slice(1, -1).split('","')
+    return [id, status, sum, gap, ...changes].join(",")
+  })
+  const score = page.locator("#grade")
+  const requestBodies: string[] = []
+  page.on("request", r => { if (r.postData()) requestBodies.push(r.postData()!) })
+  const set = (raw: string) => score.locator('input[type="file"]').setInputFiles({
+    name: "response.csv", mimeType: "text/csv", buffer: Buffer.from(raw),
+  })
+  const body = lines.join("\n")
+  await set(body)
+  await expect(score.getByRole("status")).toContainText("256 of 256 fully correct")
+  await set(body.replace("C001", "C002"))
+  await expect(score.getByRole("status")).toContainText("Duplicate case")
+  await expect(score.getByRole("status")).not.toContainText("fully correct")
+  await set(body.replace("12000", "private-test-marker"))
+  await expect(score.getByRole("status")).toContainText("255 of 256 fully correct")
+  await score.getByText("Review 1 incorrect row", { exact: true }).click()
+  await expect(score.getByRole("listitem")).toContainText("C001")
+  await expect(score).not.toContainText("private-test-marker")
+  await score.getByRole("button", { name: "Clear response" }).click()
+  await expect(score.getByRole("status")).toBeEmpty()
+  expect(requestBodies.join("")).not.toContain("private-test-marker")
+})

@@ -1,0 +1,22 @@
+.examples {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(288px, 100%), 1fr));
+  gap: 16px;
+  margin-top: 24px;
+}
+.example { padding: 20px; border-radius: 10px; background: #f1f5fa; scroll-margin-top: 110px; }
+.example:target { outline: 2px solid #2054ac; }
+.example h3:first-child { margin-top: 0; }
+.example p { font-size: .9rem; }
+.example dl { margin: 14px 0; font-variant-numeric: tabular-nums; }
+.example dl div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; padding-block: 6px; }
+.example dd { margin: 0; }
+.rules { margin-top: 22px; }
+.rules summary { cursor: pointer; font-weight: 550; }
+.rules ul { padding-left: 1.3em; }
+.rules li { margin-top: .6em; }
+.load { display: grid; gap: 10px; margin-block: 16px; font-weight: 550; }
+.load input[type=file] { min-width: 0; width: 100%; max-width: 420px; color: inherit; }
+.load input[type=file]:focus-visible { outline: 2px solid #2160dc; outline-offset: 3px; }
+.example button { min-height: 44px; font: inherit; color: #2054ac; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.example button:focus-visible { outline: 2px solid #2160dc; outline-offset: 3px; }
