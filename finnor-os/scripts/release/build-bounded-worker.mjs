@@ -4,8 +4,9 @@ import { build, transform } from "esbuild";
 import ts from "typescript";
 
 const root = resolve(import.meta.dirname, "../..");
-const entry = "apps/worker/src/bounded-entry.ts";
-const output = resolve(root, "apps/worker/dist/bounded-runtime");
+const runtime = process.argv.includes("--persistent") ? "persistent" : "bounded";
+const entry = `apps/worker/src/${runtime}-entry.ts`;
+const output = resolve(root, `apps/worker/dist/${runtime}-runtime`);
 const bundledPackages = new Set(["dotenv", "pg", "pino", "pino-pretty"]);
 
 function rewrite(source, file, replacement) {

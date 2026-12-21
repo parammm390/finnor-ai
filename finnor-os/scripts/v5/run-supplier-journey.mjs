@@ -46,9 +46,19 @@ assert(!output.startsWith(root+"/") && output !== root,"Keep receipts outside th
 assert.match(process.version,/^v22\.22\.3$/,"Use the frozen Node version");
 assert.equal(execFileSync("git",["status","--porcelain"],{encoding:"utf8"}),"","Use a clean committed candidate");
 await mkdir(output,{recursive:false,mode:0o700});
+// Build the same persistent entry the image installs before accepting any Work.
+// Keep the provider interruption, recovery and employee read inside the original deadline.
+let workerBuild;
+if (physicalWorker) {
+  execFileSync(process.execPath, ["scripts/release/build-bounded-worker.mjs", "--persistent"], {stdio:"inherit"});
+  const directory = "apps/worker/dist/persistent-runtime";
+  const hash = createHash("sha256");
+  for (const name of (await readdir(directory)).sort()) hash.update(name).update(await readFile(join(directory, name)));
+  workerBuild = {entry:"persistent-runtime/worker.js", sha256:hash.digest("hex")};
+}
 const profile=JSON.parse(await readFile(new URL("../../tests/integration/fixtures/standing-settlement/offered-cases.json", import.meta.url)));
 const profileBytes=JSON.stringify({baseline,revision:rev,mode,original:profile,extraCommits:mode.endsWith("-100")?100:1,
-  ...(physicalWorker ? {physicalWorker:true} : {}),
+  ...(physicalWorker ? {physicalWorker:true,workerBuild} : {}),
   ...(conditional ? {conditionalSupplier:true} : {}),
   ...(sourcing ? {distinctPath:"Disposable non-binding CRM indication, with separate signed approval and destination owner",fixtureDeadline:"Original native sourcing objective and latest-safe date"} : {}),
   ...(correlated ? {correlated,r2CasesSha256:createHash("sha256").update(r2Bytes).digest("hex"),correlatedCasesSha256:createHash("sha256").update(correlatedBytes).digest("hex")} : {}),

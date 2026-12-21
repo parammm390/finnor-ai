@@ -22,7 +22,7 @@ export function startWorker(workId: string, role: Role, pins?: Pins) {
     FINNOR_DISPOSABLE_SUPPLIER_CLAIM:JSON.stringify({tenantId:pins.tenantId,workId,rightDigest:pins.rightDigest})});
   const launchedAt = new Date().toISOString();
   const child = spawn(process.execPath, ["--import=tsx", "apps/worker/src/index.ts"], {
-    env: { ...env, NODE_ENV:"test", SECRETS_PROVIDER:"env", AUTH_DEV_BYPASS:"0", WORKER_CONCURRENCY:"1",
+    env: { ...env, NODE_ENV:"test", SECRETS_PROVIDER:"env", AUTH_DEV_BYPASS:"0", FINNOR_COMPILED_WORKER:"1", WORKER_CONCURRENCY:"1",
       FINNOR_WORKLOAD_CLASS:role === "scheduler" ? "BACKGROUND" : "INTERACTIVE", FINNOR_WORKER_INSTANCE_ID:workerId },
     detached:true, stdio:["ignore","pipe","inherit"],
   });

@@ -75,12 +75,6 @@ import { compactEmployeeConversationJob } from "./handlers/compact-employee-conv
 
 import {linkInstitutionComponentsJob} from '../../../packages/private-equity/src/project-z/z5-institution-linker/worker';
 
-// Persistent workers keep their eager handler boot. The bounded entry resolves
-// the same HEAVY handlers individually after a durable claim.
-const heavyHandlers = await Promise.all(heavyJobLoaders.map(async ([type, load]) =>
-  [type, await load()] as const,
-));
-
 export function createWorker(): JobQueue {
   const queue = new JobQueue();
   if (configureZ2ReplayWorker(queue,PRODUCTION_JOB_CONTRACTS.construct_interaction_protocol_v1)) return queue;
@@ -164,8 +158,8 @@ export function createWorker(): JobQueue {
   queue.register("scan_epistemic_freshness_v2", scanEpistemicFreshness, PRODUCTION_JOB_CONTRACTS.scan_epistemic_freshness_v2);
   queue.register("recover_epistemic_changes_v2", recoverEpistemicChanges, PRODUCTION_JOB_CONTRACTS.recover_epistemic_changes_v2);
   queue.register("refresh_epistemic_graph_v2", refreshEpistemicGraph, PRODUCTION_JOB_CONTRACTS.refresh_epistemic_graph_v2);
-  for (const [type, handler] of heavyHandlers) {
-    queue.register(type, handler, PRODUCTION_JOB_CONTRACTS[type]);
+  for (const [type, load] of heavyJobLoaders) {
+    queue.registerLazy(type, load, PRODUCTION_JOB_CONTRACTS[type]);
   }
   return queue;
 }
