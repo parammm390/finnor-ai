@@ -30,11 +30,18 @@ const safeUrl = z.string().url().refine(value => {
 const page = z.object({ schema: z.literal("finnor.public-browser.v1"), released: z.literal(true), url: safeUrl,
   title: z.string(), heading: z.string(), text: z.string().min(1), links: z.array(z.object({ label: z.string(), url: safeUrl })).max(40) })
 const indexed = z.object({ schema: z.literal("finnor.pageindex-evidence.v1"), kind: z.literal("pageindex_index"),
-  remoteDocumentId: z.string().min(1) })
+  remoteDocumentId: z.string().min(1), remoteDocumentName: z.string().min(1).optional() })
+const identifier = z.string().min(1).max(1024).optional()
+const pageNumber = z.number().int().min(1).max(100_000)
+const providerCitation = z.object({
+  doc_id: identifier, document_id: identifier, document: identifier, filename: identifier, block_id: identifier,
+  page: pageNumber.optional(), page_index: pageNumber.optional(),
+})
 const answer = z.object({ schema: z.literal("finnor.pageindex-evidence.v1"), kind: z.literal("pageindex_retrieve"),
   question: z.string(), results: z.array(z.object({ indexRunId: z.string().uuid(), source, remoteDocumentId: z.string(),
     research: z.object({ choices: z.array(z.object({ message: z.object({ content: z.string().trim().min(1) }) })).min(1) }),
-    anchors: z.array(z.object({ pageStart: z.number().int().positive(), citationTag: z.string().optional(), source })) })).length(1) })
+    anchors: z.array(z.object({ pageStart: pageNumber, citationTag: z.string().optional(), source,
+      providerCitation: providerCitation.optional() })) })).length(1) })
 
 async function read(kind: Kind, id: string, signal: AbortSignal) {
   const { run } = response.parse(await centropyGet("capabilities/runs/" + id, undefined, signal))
@@ -158,7 +165,25 @@ export function pdfAnswer(index: Run, chat: Run) {
   const item = data.data.results[0]!, pdf = index.sources[0]!
   if (item.indexRunId !== index.id || doc.data.remoteDocumentId !== item.remoteDocumentId ||
       ![chat.sources[0]!, item.source, ...item.anchors.map(a => a.source)].every(s => sameSource(s, pdf))) return null
-  const verifiedTags = new Map(item.anchors.filter(a => a.citationTag).map(a => [a.citationTag, a.pageStart]))
+  // PageIndex usually returns structured citations. Only its fallback uses literal tags.
+  const verifiedTags = new Map<string, number>()
+  const names = new Set([item.remoteDocumentId, ...(doc.data.remoteDocumentName ? [doc.data.remoteDocumentName] : [])])
+  for (const { pageStart, providerCitation: citation, citationTag } of item.anchors) {
+    if (!citation) {
+      if (citationTag) verifiedTags.set(citationTag, pageStart)
+      continue
+    }
+    const ids = [citation.doc_id, citation.document_id].filter(id => id !== undefined)
+    const files = [citation.document, citation.filename].filter(name => name !== undefined)
+    const pages = [citation.page, citation.page_index].filter(n => n !== undefined)
+    if ((!ids.length && !files.length) || ids.some(id => id !== item.remoteDocumentId) || files.some(name => !names.has(name)) ||
+        !pages.length || pages.some(n => n !== pageStart)) return null
+    for (const name of names) {
+      const prefix = `<doc=${name};page=${pageStart}`
+      verifiedTags.set(prefix + ">", pageStart)
+      if (citation.block_id) verifiedTags.set(`${prefix};block=${citation.block_id}>`, pageStart)
+    }
+  }
   const text = item.research.choices[0]!.message.content.replace(/<doc=[^;>]+;page=(\d+)(?:;block=[^;>]+)?>/g,
     (tag, page) => verifiedTags.get(tag) === Number(page) ? `(page ${Number(page)})` : "(unverified reference)")
   return { text, pages: [...new Set(item.anchors.map(a => a.pageStart))] }

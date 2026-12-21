@@ -41,6 +41,21 @@ it("renders only exact document-bound PageIndex tags as verified page references
   const upload = { ...index, sources: [source] }
   expect(pdfAnswer(upload, chat)).toEqual({ text: "42 million dollars. (page 1) (unverified reference)", pages: [1] })
   expect(pdfAnswer(upload, { ...chat, sources: [{ ...source, versionId: crypto.randomUUID() }] })).toBeNull()
+
+  const named = { ...upload, result: { ...index.result, remoteDocumentName: "source_1.pdf" } }
+  const structured = (providerCitation: Record<string, unknown>, body = content) => pdfAnswer(named, {
+    ...chat, result: { ...chat.result, results: [{ ...item, anchors: [{ source, pageStart: 1, pageEnd: 1, providerCitation }],
+      research: { choices: [{ message: { content: body } }] } }] },
+  })
+  expect(structured({ document: "source_1.pdf", page: 1 })).toEqual({
+    text: "42 million dollars. (page 1) (unverified reference)", pages: [1],
+  })
+  expect(structured({ doc_id: remoteDocumentId, page_index: 1, block_id: "b" },
+    "<doc=doc-1;page=1;block=b> <doc=doc-1;page=1;block=z> <doc=doc-1;page=2>")?.text)
+    .toBe("(page 1) (unverified reference) (unverified reference)")
+  for (const citation of [{ document: "different.pdf", page: 1 }, { page: 1 },
+    { document: "source_1.pdf", doc_id: "other", page: 1 }, { doc_id: remoteDocumentId, page: 2 },
+    { document: "source_1.pdf", page: 1, page_index: 2 }]) expect(structured(citation)).toBeNull()
 })
 
 it("requires successful execution and confirmed sandbox termination, and decodes UTF-8", () => {

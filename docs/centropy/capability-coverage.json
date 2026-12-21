@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-21T18:01:37.239Z",
-  "sourceBaseCommit": "65ee5c56fae5df100065b753708e9e0458889bab",
+  "generatedAt": "2026-12-21T19:43:29.888Z",
+  "sourceBaseCommit": "094937a20c67485c1b68ceb89312164faa6b74d9",
   "manifestSha256": "687127f15acc09c47c0f0a99203e98a22925a38e25be3e0e5445a29f7d9d363c",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -741,7 +741,7 @@
       "file": "src/components/centropy/thread/ResearchTools.tsx",
       "route": "capabilities/runs/:ref",
       "method": "GET",
-      "line": 40,
+      "line": 47,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -2144,7 +2144,7 @@
       },
       {
         "file": "src/components/centropy/thread/ResearchTools.tsx",
-        "sha256": "84d60d11b21eb2b90fed6716f55a5a0edd9c825cf51312304867b7b8d3ba9365"
+        "sha256": "d6eef39df084985e540ed22d9c21362579fb44a5cebcc7bd0c6f450129b2a839"
       },
       {
         "file": "src/components/centropy/thread/ComputeDesk.tsx",
@@ -3178,7 +3178,7 @@
           "file": "src/components/centropy/thread/ResearchTools.tsx",
           "route": "capabilities/runs",
           "method": "GET",
-          "line": 77,
+          "line": 84,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -3282,7 +3282,7 @@
           "file": "src/components/centropy/thread/ResearchTools.tsx",
           "route": "capabilities/runs/:ref",
           "method": "GET",
-          "line": 40,
+          "line": 47,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -12461,7 +12461,7 @@
           "file": "src/components/centropy/thread/ResearchTools.tsx",
           "route": "capabilities/runs",
           "method": "POST",
-          "line": 86,
+          "line": 93,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
