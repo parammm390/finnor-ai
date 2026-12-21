@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "9baa67fbe9c9d7288ed3677982c44cd037d56657822ef44e8dcff88ddf139f5d"
+      "sha256": "8803533ae78a8da778f1906fe8007ec5adbad1c6d285f06dc49f24274a1d8b15"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -3632,7 +3632,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/tools/src/provider-budget.ts",
-      "sha256": "b56f18964a2a837a9a52bd95f87b634397de79885909ee145b2884069a14011f"
+      "sha256": "6e88c741efa8ed92f2b4370fa03f820b86801c1d430e8fc5e54aabae4652c0dd"
     },
     {
       "path": "finnor-os/packages/tools/src/provider-circuit-breaker.ts",
@@ -6608,7 +6608,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/capabilities/submission-budget.ts",
-      "sha256": "5746a7dee39e2d3c27eb00d2fef8fd94a86c40d43d689f07f4ce554d98142169"
+      "sha256": "c92250b60144599441dc3966eb0bbde93a795dafda7116da8e2169a58e17bfff"
     },
     {
       "path": "src/components/centropy/shell/workspace-canvas-contract.ts",
@@ -6751,5 +6751,5 @@ export default {
       "sha256": "d6eef39df084985e540ed22d9c21362579fb44a5cebcc7bd0c6f450129b2a839"
     }
   ],
-  "sourceDigest": "56354e37ac6460c9af1481a946fca7376ed4d881105f44f0ce14bbc470cf1685"
+  "sourceDigest": "72cb4c709bdc9862c9c46532ab81a8ada69103fb5a71b1af55d6aefb41f58bf0"
 } as const;

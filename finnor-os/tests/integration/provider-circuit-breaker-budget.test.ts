@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import pg from "pg";
 import { migrate } from "../../packages/db/migrate";
-import { withTenant, adminDb, providerCircuitState, apiRateLimits, closePool } from "@finnor/db";
+import { withTenant, adminDb, providerCircuitState, apiRateLimits, tenants, tenantSettings, closePool } from "@finnor/db";
 import { eq, like } from "drizzle-orm";
 import { isCircuitOpen, recordProviderFailure, recordProviderSuccess, circuitSnapshot, withCircuitBreaker } from "../../packages/tools/src/provider-circuit-breaker";
 import { claimBudget, budgetUsage } from "../../packages/tools/src/provider-budget";
@@ -41,6 +41,34 @@ describe.skipIf(!available)("Phase 4 §4.4: durable circuit breaker + per-tenant
   beforeEach(async () => {
     await adminDb().delete(providerCircuitState).where(eq(providerCircuitState.provider, TEST_PROVIDER_KEY));
     await adminDb().delete(apiRateLimits).where(like(apiRateLimits.bucketKey, `budget:${TEST_TENANT}:%`));
+  });
+
+  it("removes only the opted-in workspace's Steel daily quota and still counts each read once", async () => {
+    vi.stubEnv("FINNOR_STEEL_MAX_RUNS_PER_TENANT_DAY", undefined);
+    const [selected, other] = await adminDb().insert(tenants).values([
+      { name: "Approved browser usage" }, { name: "Default browser usage" },
+    ]).returning({ id: tenants.id });
+    const approved = selected!.id, standard = other!.id, acceptedDay = new Date();
+    const config = { enabled: true, provider: "steel" };
+    const read = (tenantId: string, id = crypto.randomUUID()) => withTenant(tenantId, db =>
+      reserveDispatchTx(db, { tenantId, id, kind: "public_browser", acceptedDay }, { publicBrowserDailyReads: "unlimited" }));
+    try {
+      await adminDb().insert(tenantSettings).values([
+        { tenantId: approved, computerConfig: { ...config, publicBrowserDailyReads: "unlimited" } },
+        { tenantId: standard, computerConfig: config },
+      ]);
+      await read(standard);
+      await expect(read(standard)).rejects.toThrow("PROVIDER_DAILY_SUBMISSION_LIMIT");
+      const id = crypto.randomUUID();
+      const receipts = (await Promise.all([read(approved, id), read(approved, id), read(approved)])).flat();
+      expect(receipts.map(row => row.kind).sort()).toEqual(["reservation_replay", "reserve", "reserve"]);
+      expect(await budgetUsage(approved, "steel", "capability_submissions")).toBe(2);
+      vi.stubEnv("FINNOR_STEEL_MAX_RUNS_PER_TENANT_DAY", "2");
+      await expect(read(approved)).rejects.toThrow("PROVIDER_DAILY_SUBMISSION_LIMIT");
+      vi.stubEnv("FINNOR_STEEL_MAX_RUNS_PER_TENANT_DAY", undefined);
+      await adminDb().update(tenantSettings).set({ computerConfig: config }).where(eq(tenantSettings.tenantId, approved));
+      await expect(read(approved)).rejects.toThrow("PROVIDER_DAILY_SUBMISSION_LIMIT");
+    } finally { vi.unstubAllEnvs(); }
   });
 
   it("allows a question after indexing and reserves each document atomically across competing checkpoints", async () => {

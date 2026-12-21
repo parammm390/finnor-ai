@@ -40,10 +40,12 @@ export interface BudgetReservation extends BudgetCheck {
   date: string;
 }
 
+const MAX_LEDGER_COUNT = 2_147_483_647;
+
 function prepareReservation(tenantId: string, provider: string, metric: string, cap: number, amount: number,
   bucketDate?: string | Date, reservationKey?: string) {
   if (!Number.isSafeInteger(amount) || amount < 0) throw new Error("Provider budget amount must be a non-negative integer");
-  if (!Number.isSafeInteger(cap) || cap < 0 || cap > 2_147_483_647) throw new Error("Provider budget cap must fit a non-negative PostgreSQL integer");
+  if (!Number.isSafeInteger(cap) || cap < 0 || cap > MAX_LEDGER_COUNT) throw new Error("Provider budget cap must fit a non-negative PostgreSQL integer");
   const date = normalizeBucketDate(bucketDate);
   const key = bucketKey(tenantId, provider, metric, date);
   const markerKey = reservationKey ? `budget-reservation:${tenantId}:${provider}:${metric}:${date}:${reservationKey}` : null;
@@ -105,11 +107,14 @@ async function reserveOnClient(client: ReturnType<typeof transactionClient>,
 
 /** One complete operational submission or document batch, on the already-fenced dispatch transaction.
  * This never starts a transaction or borrows another connection. */
-export function reserveSubmissionForCheckpoint(db: Db, tenantId: string, provider: string, cap: number,
+export function reserveSubmissionForCheckpoint(db: Db, tenantId: string, provider: string, cap: number | "unlimited",
   acceptedDay: Date, runId: string, documentChats?: number): Promise<ReservationDecision> {
+  // Uncapped reads still use the same atomic counter and replay markers.
+  // The storage type is the only bound in this mode.
+  const ceiling = cap === "unlimited" ? MAX_LEDGER_COUNT : cap;
   return reserveOnClient(transactionClient(db),
     prepareReservation(tenantId, provider, documentChats === undefined ? "capability_submissions" : "document_chats",
-      cap, documentChats ?? 1, acceptedDay, runId), false);
+      ceiling, documentChats ?? 1, acceptedDay, runId), false);
 }
 
 export { recordProviderBudget };
