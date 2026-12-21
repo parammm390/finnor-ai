@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 d79af1ea160564578f0feb4920d1da250679af7d1df39e2a003df3ed962c3e48.
+// Generated from finnor-os/openapi.json, SHA-256 3345e46c3bdaa17da21288386c93f91f70e48005b27ffef37e854fadae132b2a.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -167,7 +167,12 @@ export interface paths {
         put?: never;
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Required for a PDF upload. Reuse only for the same file and intent. */
+                    uploadId?: string;
+                    /** @description Required SHA-256 digest of the exact PDF bytes for binary uploads. */
+                    sha256?: string;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -334,7 +339,16 @@ export interface paths {
                         /** @default 60000 */
                         timeoutMs?: number;
                         /** @constant */
+                        kind: "public_browser";
+                        url: string;
+                    } | {
+                        idempotencyKey: string;
+                        /** @default 60000 */
+                        timeoutMs?: number;
+                        /** @constant */
                         kind: "public_search";
+                        /** @constant */
+                        rankSources?: true;
                         query: string;
                     } | {
                         idempotencyKey: string;
@@ -395,6 +409,7 @@ export interface paths {
                         operation: "status" | "events" | "cancel";
                         eventGroupId?: string;
                     };
+                    "application/octet-stream": string;
                 };
             };
             responses: {
@@ -405,7 +420,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description Canonical HEAVY computation accepted; not a completed result or business authority */
+                /** @description Capability queued. Check the saved run for its final status. */
                 202: {
                     headers: {
                         [name: string]: unknown;

@@ -1,10 +1,12 @@
+import { assertBrowserEnabled, publicReferenceUrl } from "./public-browser";
+import { evaluateAuthority, evaluateAuthorityTx } from "@finnor/authority";
 import { toolConfigured } from "../configured-tools";
 import { capabilityDigest, requireActiveCapabilityPrincipal, authorizeCapability, assertCapabilityAuthorityRevision, assertCapabilityOwnerValidity } from "./policy";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { sql } from "drizzle-orm";
-import { withTenant, type Db } from "@finnor/db";
-import { loadDocumentVersion } from "@finnor/data-platform";
+import { transactionClient, withTenant, type Db } from "@finnor/db";
+import { appendDocumentVersion, createDocument, loadDocumentVersion } from "@finnor/data-platform";
 import { CAPABILITY_PROVIDERS, CapabilityRequestSchema, CapabilityRunRowSchema, FrozenDocumentSourceSchema, documentSources, parallelMonitorRemoteId, type CapabilityActor, type CapabilityRequest, type CapabilityRun, type FrozenDocumentSource } from "./contracts";
 import { CapabilityEngineError } from "@finnor/tools/capabilities/python-runner";
 import { loadNangoBinding } from "./nango-bindings";
@@ -34,7 +36,46 @@ export async function createCapabilityRun(actor: CapabilityActor, input: unknown
   }
   if (request.kind === "modal_control" && !await loadOwnedModalHandle(actor, request.executionRunId)) throw new CapabilityEngineError("MODAL_ACKNOWLEDGED_SANDBOX_NOT_FOUND");
   const decision = await authorizeCapability(actor, request, request.kind === "pageindex_retrieve" ? inheritedSources : undefined);
+  return withTenant(actor.tenantId, db => persistRun(db, actor, request, decision, inheritedSources), actor.userId);
+}
+
+/** A PDF is an immutable input to an owner run, never a replacement for a
+ * Work artifact. Commit its private version and the queued job together. */
+export async function indexUploadedPdf(actor: CapabilityActor, input: unknown, bytes: Buffer) {
+  const { sha256, uploadId } = z.object({ sha256: z.string().regex(/^[0-9a-f]{64}$/), uploadId: z.string().uuid() }).strict().parse(input);
+  if (bytes.length > 10_485_760 || !bytes.subarray(0, 5).equals(Buffer.from("%PDF-")) ||
+      !bytes.subarray(-1024).includes(Buffer.from("%%EOF"))) throw new CapabilityEngineError("PAGEINDEX_PDF_REQUIRED_WITHIN_SIZE_LIMIT");
+  if (createHash("sha256").update(bytes).digest("hex") !== sha256) throw new CapabilityEngineError("CAPABILITY_SOURCE_DIGEST_MISMATCH");
+  const upload = await evaluateAuthority(actor, { operation: "execution", capability: "capability:pageindex_upload",
+    resource: { type: "capability", id: "pageindex_upload" }, risk: "medium" });
+  if (upload.outcome !== "allowed") throw new CapabilityEngineError("PAGEINDEX_UPLOAD_DENIED");
+  const idempotencyKey = "pdf:" + uploadId;
   return withTenant(actor.tenantId, async db => {
+    await requireActiveCapabilityPrincipal(db, actor);
+    await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${actor.tenantId + ":" + actor.userId + ":" + idempotencyKey},0))`);
+    const prior = await db.execute(sql`SELECT * FROM finnor_os.capability_runs WHERE tenant_id=${actor.tenantId}::uuid
+      AND principal_id=${actor.userId}::uuid AND idempotency_key=${idempotencyKey}`);
+    const existing = prior.rows[0] ? rowToCapabilityRun(prior.rows[0]) : null;
+    if (existing && (existing.kind !== "pageindex_index" || existing.sources.length !== 1 || existing.sources[0]?.sha256 !== sha256))
+      throw new CapabilityEngineError("CAPABILITY_IDEMPOTENCY_CONFLICT");
+    const saved = existing?.sources[0];
+    const { documentId } = saved ?? await createDocument(db, { tenantId: actor.tenantId, kind: "pdf", title: "Research PDF " + sha256.slice(0, 12),
+      provenance: { sourceSystem: "manual_upload", createdBy: actor.userId } });
+    const versionId = saved?.versionId ?? (await appendDocumentVersion(db, { tenantId: actor.tenantId, documentId,
+      bytes, mediaType: "application/pdf", format: "pdf", origin: "manual_upload", actor: actor.userId,
+      sourceSystem: "manual_upload", sourceRef: idempotencyKey })).id;
+    const request: CapabilityRequest = { kind: "pageindex_index", idempotencyKey, timeoutMs: 300_000, source: { documentId, versionId } };
+    const access = await evaluateAuthorityTx(actor, { operation: "execution", capability: "capability:pageindex_index",
+      resources: [{ type: "document", id: documentId }], risk: "low" }, transactionClient(db));
+    if (access.outcome !== "allowed") throw new CapabilityEngineError("CAPABILITY_AUTHORITY_DENIED");
+    const decision = { ...access, ownerValidUntil: null };
+    if (decision.authorityRevision !== upload.authorityRevision) throw new CapabilityEngineError("CAPABILITY_AUTHORITY_REVOKED_OR_CHANGED");
+    return persistRun(db, actor, request, decision, []);
+  }, actor.userId);
+}
+
+async function persistRun(db: Db, actor: CapabilityActor, request: CapabilityRequest,
+  decision: Awaited<ReturnType<typeof authorizeCapability>>, inheritedSources: FrozenDocumentSource[]) {
     await requireActiveCapabilityPrincipal(db, actor);
     await assertCapabilityAuthorityRevision(db, actor.tenantId, decision.authorityRevision);
     if (await jsonbBytes(db, request) > 1_048_576) throw new CapabilityEngineError("CAPABILITY_REQUEST_TOO_LARGE");
@@ -54,6 +95,10 @@ export async function createCapabilityRun(actor: CapabilityActor, input: unknown
       if (prior.rows[0].request_digest !== requestDigest) throw new CapabilityEngineError("CAPABILITY_IDEMPOTENCY_CONFLICT");
       await assertCapabilityOwnerValidity(db, decision.ownerValidUntil);
       return { run: rowToCapabilityRun(prior.rows[0]), replayed: true };
+    }
+    if (request.kind === "public_browser") {
+      publicReferenceUrl(request.url);
+      await assertBrowserEnabled(db, actor);
     }
     const { provider, remote } = CAPABILITY_PROVIDERS[request.kind];
     // Existing receipts and control operations remain reachable during a shutdown.
@@ -83,7 +128,6 @@ export async function createCapabilityRun(actor: CapabilityActor, input: unknown
     await db.execute(sql`UPDATE finnor_os.capability_runs SET job_id=${String(job.rows[0]!.id)}::uuid WHERE tenant_id=${actor.tenantId}::uuid AND id=${id}::uuid`);
     await appendCapabilityEvent(db, actor.tenantId, id, "ACCEPTED", { requestDigest, sources, provider: CAPABILITY_PROVIDERS[request.kind].provider });
     return { run: rowToCapabilityRun(inserted.rows[0]), replayed: false };
-  }, actor.userId);
 }
 
 export async function jsonbBytes(db: Db, value: unknown): Promise<number> {

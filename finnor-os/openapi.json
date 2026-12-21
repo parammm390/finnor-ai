@@ -26242,6 +26242,26 @@
             "bearerAuth": []
           }
         ],
+        "parameters": [
+          {
+            "name": "uploadId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Required for a PDF upload. Reuse only for the same file and intent."
+          },
+          {
+            "name": "sha256",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "description": "Required SHA-256 digest of the exact PDF bytes for binary uploads."
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -26902,7 +26922,42 @@
                       },
                       "kind": {
                         "type": "string",
+                        "const": "public_browser"
+                      },
+                      "url": {
+                        "type": "string",
+                        "minLength": 10,
+                        "maxLength": 2048
+                      }
+                    },
+                    "required": [
+                      "idempotencyKey",
+                      "kind",
+                      "url"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "idempotencyKey": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "timeoutMs": {
+                        "default": 60000,
+                        "type": "integer",
+                        "minimum": 100,
+                        "maximum": 300000
+                      },
+                      "kind": {
+                        "type": "string",
                         "const": "public_search"
+                      },
+                      "rankSources": {
+                        "type": "boolean",
+                        "const": true
                       },
                       "query": {
                         "type": "string",
@@ -27134,6 +27189,13 @@
                   }
                 ]
               }
+            },
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary",
+                "description": "PDF up to 10 MiB. Saves an immutable source version and queues PageIndex."
+              }
             }
           }
         },
@@ -27142,7 +27204,7 @@
             "description": "Same request replayed under its original idempotency key"
           },
           "202": {
-            "description": "Canonical HEAVY computation accepted; not a completed result or business authority"
+            "description": "Capability queued. Check the saved run for its final status."
           },
           "403": {
             "description": "Current source or capability authority denied"

@@ -159,12 +159,20 @@ export class VoyageEmbedder implements EmbeddingProvider {
     return out;
   }
 
-  private async embedBatchOnce(batch: string[], attempt = 0): Promise<number[][]> {
+  // Optional interactive ranking must fit within the enclosing lookup's deadline.
+  async embedInteractiveBatch(batch: string[]) {
+    if (!batch.length || batch.length > 6) throw new Error("Interactive embedding batch out of bounds");
+    const vectors = await this.embedBatchOnce(batch, VOYAGE_MAX_RETRIES, 5_000);
+    if (vectors.some(v => v.length !== EMBEDDING_DIMENSIONS)) throw new Error("Invalid ranking dimensions");
+    return vectors;
+  }
+
+  private async embedBatchOnce(batch: string[], attempt = 0, timeoutMs = VOYAGE_TIMEOUT_MS): Promise<number[][]> {
     if (Date.now() < voyageRateLimitedUntil) {
       throw new Error(`Voyage embeddings are cooling down after a provider rate limit until ${new Date(voyageRateLimitedUntil).toISOString()}`);
     }
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), VOYAGE_TIMEOUT_MS);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const res = await fetch("https://api.voyageai.com/v1/embeddings", {
         method: "POST",
@@ -200,7 +208,11 @@ export class VoyageEmbedder implements EmbeddingProvider {
         throw new Error(`Voyage embeddings API error (${res.status}): ${body.slice(0, 300)}`);
       }
       const data = (await res.json()) as { data: Array<{ embedding: number[]; index: number }> };
-      return [...data.data].sort((a, b) => a.index - b.index).map((d) => d.embedding);
+      const ordered = [...data.data].sort((a, b) => a.index - b.index);
+      if (ordered.length !== batch.length || ordered.some((item, index) => item.index !== index ||
+          !Array.isArray(item.embedding) || !item.embedding.every(Number.isFinite)))
+        throw new Error("Invalid Voyage embedding response");
+      return ordered.map(item => item.embedding);
     } catch (err) {
       if ((err as Error).name === "AbortError" && attempt < VOYAGE_MAX_RETRIES) {
         await sleep(jitteredBackoffMs(attempt));

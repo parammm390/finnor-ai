@@ -4023,6 +4023,13 @@ export class ObjectiveLoopRuntime {
           progressMade: true, queryIncrement: successVerification.queryExecutionIds.length })).outcome;
       }
       const failedKinds = successVerification.results.filter((result) => !result.satisfied).map((result) => result.kind);
+      if (failedKinds.includes("verified_public_search")) {
+        return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked",
+          reason: "The search did not return a verifiable answer for this question.",
+          nextStep: "Review the retrieved sources or narrow the question before searching again.",
+          decision: completionDecision, observation: { successVerification }, successVerification,
+          progressMade: false, queryIncrement: successVerification.queryExecutionIds.length })).outcome;
+      }
       return (await finishIteration({
         tenantId: params.tenantId,
         loop,

@@ -27,7 +27,18 @@ export async function authorizeCapability(actor: CapabilityActor, request: Capab
       : { resource: { type: "capability", id: request.kind } }),
     risk: request.kind === "modal_execute" || request.kind === "shinka_evolve" ? "high" : "low" });
   if (decision.outcome !== "allowed") throw new CapabilityEngineError("CAPABILITY_AUTHORITY_DENIED");
+  if (request.kind === "public_browser") {
+    const browser = await evaluateAuthority(actor, { operation: "action", capability: "action:computer_task", resources: [], risk: "medium" });
+    if (browser.outcome !== "allowed" || browser.authorityRevision !== decision.authorityRevision)
+      throw new CapabilityEngineError("PUBLIC_BROWSER_AUTHORITY_DENIED");
+  }
   if (request.kind === "public_search") {
+    if (request.rankSources) {
+      const rank = await evaluateAuthority(actor, { operation: "execution", capability: "capability:source_relevance",
+        resource: { type: "capability", id: "source_relevance" }, risk: "low" });
+      if (rank.outcome !== "allowed" || rank.authorityRevision !== decision.authorityRevision)
+        throw new CapabilityEngineError("SOURCE_RELEVANCE_AUTHORITY_DENIED");
+    }
     // A personal lookup needs both the run permission and the underlying public read.
     // Never let a capability wildcard defeat an action-specific denial.
     const search = await evaluateAuthority(actor, { operation: "action", capability: "action:search_web",

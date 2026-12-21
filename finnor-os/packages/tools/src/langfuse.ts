@@ -104,6 +104,12 @@ export async function flushLangfuse(deadlineAt = Date.now() + 15_000): Promise<v
       if (!Number.isSafeInteger(rejected) || rejected < 0 || rejected > batch.length) throw new Error("LANGFUSE_PARTIAL_ACKNOWLEDGEMENT_INVALID");
       stats.exported += batch.length - rejected; stats.dropped += rejected;
       if (rejected) stats.failedBatches++;
+      // A write-only project key cannot read traces. Emit only opaque IDs after
+      // full acceptance. A partial acknowledgement cannot identify accepted spans.
+      else for (const traceId of new Set(batch.filter(span => span.attributes.some(item =>
+        item.key === "langfuse.trace.name" && "stringValue" in item.value && item.value.stringValue === "public_search")).map(span => span.traceId))) {
+        console.info(JSON.stringify({ event: "langfuse.public_search.accepted", traceId, spans: batch.filter(span => span.traceId === traceId).length }));
+      }
     } catch { stats.failedBatches++; stats.dropped += batch.length; }
     finally { clearTimeout(deadline); }
     }
