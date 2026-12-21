@@ -9,7 +9,7 @@ export type PrivateEquityResourceKind = "hub" | "glossary" | "drag" | "readiness
 const pages = {
   hub: [
     "Resources for deal teams",
-    "Check the numbers behind a sample US deal. Download a completed example or start with a blank worksheet.",
+    "Compare software for your team, test a portfolio report or check a sample US deal. Download the examples and blank worksheets without signing in.",
   ],
   glossary: ["Operating glossary", "How Centropy describes the records, decisions, and work behind a deal."],
   drag: [
@@ -92,7 +92,7 @@ export function PrivateEquityResource({ kind }: { kind: PrivateEquityResourceKin
                 <a href={href} key={key}>
                   <Icon size={25} strokeWidth={1.5} />
                   <h2>{pages[key][0]}</h2>
-                  <p>{pages[key][1].split(". ")[0]}.</p>
+                  <p>{pages[key][1].split(". ")[0].replace(/\.$/, "")}.</p>
                 </a>
               ))}
             </div>

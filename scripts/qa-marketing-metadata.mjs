@@ -16,6 +16,7 @@ try {
   assert.deepEqual(locations.sort(), marketingPaths.map((p) => origin + (p === "/" ? "" : p)).sort())
   const titles = new Set()
   const descriptions = new Set()
+  const sources = new Set()
 
   async function inspect(page, path) {
     const response = await page.goto(baseUrl + path, { waitUntil: "load" })
@@ -34,7 +35,7 @@ try {
         title: document.title,
         description: meta("description"),
         og: [meta("og:title"), meta("og:description"), meta("og:url")],
-        canonical: [...document.querySelectorAll('link[rel="canonical"]')].map((e) => e.href),
+        canonical: [...document.querySelectorAll('link[rel="canonical"]')].map((e) => e.getAttribute("href")),
         headings: [...document.querySelectorAll("main h1")].map((e) => e.innerText.trim()),
         index: [meta("robots"), meta("googlebot")].join(" "),
         graph,
@@ -42,7 +43,7 @@ try {
         evidence: article && ["header p", "#evidence table", "#method p", "#review p"].map((selector) =>
           article.querySelector(selector)?.innerText.trim()),
         links: [...document.querySelectorAll("main a[href^='/resources/']")].map((a) => a.href).sort(),
-        files: [...document.querySelectorAll("main a[download]")].map((a) => a.download),
+        files: [...document.querySelectorAll("main a[download]")].map(a => [a.download, a.getAttribute("href")]),
         faq: [...document.querySelectorAll("main details")].map((item) => [
           item.querySelector("summary")?.textContent.trim(), item.querySelector("p")?.textContent.trim(),
         ]),
@@ -86,9 +87,21 @@ try {
     titles.add(initial.title)
     descriptions.add(initial.description)
     if (initial.evidence) guides++
+    for (const [name, href] of initial.files) {
+      if (href.startsWith("data:text/csv")) continue
+      assert.match(name, /^[a-zA-Z0-9-]+\.csv$/)
+      assert.equal(href, "/resources/files/v1/" + name)
+      const response = await plain.request.get(baseUrl + href, { maxRedirects: 0 })
+      assert.equal(response.status(), 200, href)
+      assert.match(response.headers()["content-type"], /^text\/csv/i)
+      assert.equal(response.headers()["x-robots-tag"], "noindex")
+      assert.ok((await response.text()).trim().split("\r\n").length > 1, href)
+      sources.add(name)
+    }
   }
-  assert.equal(guides, 9)
-  console.log(JSON.stringify({ routeCount: titles.size, guides, failedCount: 0 }))
+  assert.equal(guides, 11)
+  assert.equal(sources.size, 30)
+  console.log(JSON.stringify({ routeCount: titles.size, guides, files: sources.size, failedCount: 0 }))
 } finally {
   await browser.close()
 }

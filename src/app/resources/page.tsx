@@ -4,8 +4,8 @@ import { PrivateEquityResource } from "@/components/resources/PrivateEquityResou
 
 export const metadata = publicMetadata(
   "/resources",
-  "Private equity templates and worked examples",
-  "Check a sample investment memo, reconcile diligence findings, compare forecast versions and download the underlying example records.",
+  "Private equity software tests, templates and examples",
+  "Compare private equity software, test a portfolio report, audit an investment memo and download the source files behind each example.",
 );
 
 export default function ResourcesPage() {

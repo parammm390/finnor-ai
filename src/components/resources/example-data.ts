@@ -2,11 +2,13 @@
 export function csvLink(rows: readonly (readonly (string | number)[])[]) {
   const csv = rows.map((row) => row.map((cell) => {
     const value = String(cell)
-    const safe = /^\s*[=+@-]/.test(value) ? "'" + value : value
+    const safe = typeof cell === "string" && /^\s*[=+@-]/.test(value) ? "'" + value : value
     return '"' + safe.replace(/"/g, '""') + '"'
   }).join(",")).join("\r\n")
   return "data:text/csv;charset=utf-8," + encodeURIComponent("\uFEFF" + csv + "\r\n")
 }
+
+export const filePath = (name: string) => "/resources/files/v1/" + name
 
 export const approved = [30, 30, 30, 30] as const
 
