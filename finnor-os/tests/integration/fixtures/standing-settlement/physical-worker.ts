@@ -34,7 +34,6 @@ export function physicalWorkers(admin: Client, tenantId: string, workId: string,
       committed.unsubscribe(onCommit);
     }
     const sender = writer.boot.workerId;
-    start("consumer");
     const claims = await admin.query(`SELECT c.claim_token,c.claim_fence,c.dispatch_generation,
       a.id AS delivery,j.id AS job,s.lease_expires_at,c.claimed_at,a.started_at,j.accepted_at FROM finnor_os.workflow_step_claims c
       JOIN finnor_os.workflow_steps s ON s.tenant_id=c.tenant_id AND s.id=c.workflow_step_id AND s.claim_token=c.claim_token
@@ -50,7 +49,8 @@ export function physicalWorkers(admin: Client, tenantId: string, workId: string,
     expect(claims.rowCount).toBe(1);
     const claim = claims.rows[0];
     const fence = stepFence({claimToken:claim.claim_token,claimFence:Number(claim.claim_fence),dispatchGeneration:claim.dispatch_generation});
-    // The replacement boots while the original claim expires naturally.
+    // The scheduler recovers the expired claim. Leave its first observation
+    // queued until the fixture has physically lost that delivery.
     const read = async () => (await admin.query(`SELECT status,execution_state,claim_fence,dispatch_generation
       FROM finnor_os.workflow_steps WHERE tenant_id=$1 AND id=$2`, [tenantId,stepId])).rows[0];
     while ((await read()).status === "leased" && Date.now() < deadline) {
@@ -103,10 +103,8 @@ export function physicalWorkers(admin: Client, tenantId: string, workId: string,
       deferred=result.rows[0]?.id;
     },
     resume() {
-      if (!children.length) {
-        start("scheduler");
-        start("consumer");
-      }
+      if (!children.length) start("scheduler");
+      if (children.length === 1) start("consumer");
     },
     async evidence() {
       assertRunning();
