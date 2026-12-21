@@ -111,6 +111,12 @@
   letter-spacing: -0.017em;
   font-size: 1.0625rem;
 }
+.section .actions:has(.exampleLink) {
+  flex-wrap: wrap;
+  gap: 12px 26px;
+}
+.section .actions .exampleLink { margin-top: 0; }
+.footerIntro a span { text-wrap: balance; }
 .exampleLink {
   display: inline-block;
   color: #2159be;

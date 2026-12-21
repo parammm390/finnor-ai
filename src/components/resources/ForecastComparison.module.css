@@ -1,0 +1,20 @@
+.inputs {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  margin-top: 24px;
+  gap: 16px;
+}
+.inputs label { display: grid; min-width: 0; gap: 8px; font-weight: 550; }
+.inputs label select { min-width: 0; width: 100%; font-weight: 450; }
+.table td, .table th:not(:first-child) { text-align: right; }
+.table td:last-child { font-weight: 600; background: #f2f6fc; }
+@media (max-width: 760px) {
+  .inputs { grid-template-columns: 1fr; }
+  .inputs label select { font-size: .9rem; }
+}
+@media (max-width: 540px) {
+  table.table { min-width: 0; table-layout: fixed; }
+  table.table th, table.table td { font-size: .82rem; padding: 11px 2px; }
+  table.table th:first-child { width: 35%; }
+  table.table th:last-child { width: 19%; }
+}
