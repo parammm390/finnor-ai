@@ -197,7 +197,7 @@ export function CentropyAIConcierge({ open: isOpen, onClose }: { open: boolean; 
             "I couldn’t reach the concierge. You can use the questions above or book a conversation with Finnor.",
           cta: {
             label: "Book an operating review",
-            url: siteConfig.calendlyLink,
+            url: siteConfig.ctaLink,
           },
         },
       ])
@@ -541,7 +541,7 @@ function buildLeadSummary(fields: CollectedFields): LeadSummary {
 function workflowReviewCta() {
   return {
     label: "Book an operating review" as const,
-    url: siteConfig.calendlyLink,
+    url: siteConfig.ctaLink,
   }
 }
 

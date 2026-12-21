@@ -4,7 +4,8 @@ import { MarketingChrome } from "../layout/MarketingChrome"
 import { guidePath } from "@/content/deal-guides"
 import { DemoLink } from "./DemoLink"
 import { BotLink, Bots } from "./Bots"
-import { DealPreview, ProductTour } from "./DealPreview"
+import { DealPreview } from "./DealPreview"
+import { ProductTour } from "./ProductTour"
 import { Records } from "./Records"
 import s from "./PrivateEquityPublicPage.module.css"
 
@@ -19,27 +20,28 @@ function Intro({ product = false }: { product?: boolean }) {
           <h1>
             {product ? (
               <>
-                One deal, from diligence
+                One deal, from diligence{" "}
                 <br />
                 to closing.
               </>
             ) : (
               <>
-                The AI workspace for
+                Meet Centropy, the AI workspace{" "}
                 <br />
-                private equity teams.
+                for private equity.
               </>
             )}
           </h1>
           <p>
             {product
               ? "Explore Project Northstar. Switch investigations, check a source, and see what still stands between the team and closing."
-              : "Finnor builds Centropy for US private equity teams. Analyze deals, track diligence requests, and draft investment memos with links to the source documents."}
+              : "Trace a number back to the spreadsheet, see why two reports disagree and bring the open question straight into your investment memo."}
           </p>
           <div className={s.actions}>
-            <DemoLink />
+            <a className={s.primary} href="#northstar">Explore Northstar</a>
             <ProductTour />
           </div>
+          <small className={s.sampleNote}>Fictional deal. No Centropy account required.</small>
           <a className={s.exampleLink} href={guidePath(product ? "diligence" : "memo")}>
             {product ? "Reconcile the two customer reports" : "Read a worked investment committee memo"}
             <span aria-hidden="true"> →</span>

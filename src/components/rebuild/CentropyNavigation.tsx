@@ -4,7 +4,7 @@ import { ChevronDown, Menu, X } from "lucide-react"
 import { usePathname } from "next/navigation"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { siteConfig } from "@/config/site"
-import { CentropyMark } from "./CentropyMark"
+import { FinnorBrand } from "../marketing/FinnorBrand"
 import styles from "./CentropyNavigation.module.css"
 
 const navigation = [
@@ -78,9 +78,8 @@ export default function CentropyNavigation() {
   return (
     <header className={styles.header} ref={header}>
       <div className={styles.bar}>
-        <a className={styles.brand} href="/" aria-label="Centropy home">
-          <CentropyMark />
-          Centropy
+        <a className={styles.brand} href="/" aria-label="Finnor AI home">
+          <FinnorBrand />
         </a>
         <button
           type="button"
@@ -153,12 +152,12 @@ export default function CentropyNavigation() {
               )
             })}
           </nav>
-          <div className={styles.entry}>
-            <a href="/centropy/login">Sign in</a>
-            <a href={siteConfig.calendlyLink} target="_blank" rel="noopener noreferrer">
-              Book a demo
-            </a>
-          </div>
+        </div>
+        <div className={styles.entry}>
+          <a href="/centropy/login">Sign in</a>
+          <a href={siteConfig.ctaLink}>
+            Book a demo
+          </a>
         </div>
       </div>
     </header>

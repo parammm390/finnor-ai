@@ -279,7 +279,7 @@ function normalizeConciergeReply(
       ? {
           cta: {
             label: "Book an operating review",
-            url: siteConfig.calendlyLink,
+            url: siteConfig.ctaLink,
           },
         }
       : {}),
@@ -353,11 +353,11 @@ function buildFallbackReply(
   if (/\b(book|booking|schedule|scheduled|calendly)\b|workflow review|book a call/.test(latest)) {
     return {
       reply:
-        "Best next step is an operating review. We will map the PE truth and source boundary, identify the first workflow to certify, and scope lineage, Authority, Work, recovery, activation, and support.",
+        "Tell us which part of the deal you want to see. Finnor AI will follow up by email to arrange a Centropy walkthrough.",
       suggestedPlan: collectedFields.suggestedPlan || "Not enough detail",
       cta: {
         label: "Book an operating review",
-        url: siteConfig.calendlyLink,
+        url: siteConfig.ctaLink,
       },
     }
   }
