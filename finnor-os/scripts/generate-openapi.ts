@@ -409,7 +409,12 @@ const paths = {
       { name: "cursor", in: "query", schema: { type: "string", format: "uuid" } },
       { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 25 } },
     ], responses: { "200": { description: "Owned, currently authorized metadata page; no result payloads" } } },
-    post: { security: secured, requestBody: json(CapabilityRequestSchema), responses: { "202": { description: "Canonical HEAVY computation accepted; not a completed result or business authority" }, "200": { description: "Same request replayed under its original idempotency key" }, "403": { description: "Current source or capability authority denied" }, "409": { description: "Idempotency or immutable source identity conflict" } } },
+    post: { security: secured, parameters: [
+      { name: "uploadId", in: "query", schema: { type: "string", format: "uuid" }, description: "Required for a PDF upload. Reuse only for the same file and intent." },
+      { name: "sha256", in: "query", schema: { type: "string", pattern: "^[0-9a-f]{64}$" }, description: "Required SHA-256 digest of the exact PDF bytes for binary uploads." },
+    ], requestBody: { content: { ...json(CapabilityRequestSchema).content, "application/octet-stream": {
+      schema: { type: "string", format: "binary", description: "PDF up to 10 MiB. Saves an immutable source version and queues PageIndex." },
+    } } }, responses: { "202": { description: "Capability queued. Check the saved run for its final status." }, "200": { description: "Same request replayed under its original idempotency key" }, "403": { description: "Current source or capability authority denied" }, "409": { description: "Idempotency or immutable source identity conflict" } } },
   },
   "/api/capabilities/runs/{id}": { get: { security: secured, parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }], responses: { "200": { description: "Owned run with current source rights; typed result, failure, retained remote identity or uncertain outcome" }, "404": { description: "Owned accessible run not found" }, "403": { description: "Current source or capability authority denied" } } } },
   "/api/capabilities/nango/connect": { post: { security: secured, requestBody: json(NangoConnectInputSchema), responses: { "201": { description: "Prepared owner-bound authorization session; credential returned once and never stored" }, "409": { description: "Session intent idempotency conflict" } } } },

@@ -1,3 +1,4 @@
+import { AssistantReplyText } from "./AgentMotion"
 import { z } from "zod"
 import type { WorkAggregateView } from "../product/contracts"
 
@@ -41,10 +42,14 @@ export function WebResearchResults({ work }: { work: WorkAggregateView }) {
     </article>)}</>
 }
 
-export function ResearchAnswer({ spokenSummary, citations }: { spokenSummary: string; citations: z.infer<typeof researchSource>[] }) {
+export function ResearchAnswer({ spokenSummary, citations, relevance }: { spokenSummary: string; citations: z.infer<typeof researchSource>[]
+  relevance?: { status: string; citationId?: string } }) {
   return <>
-      <p style={{ whiteSpace: "pre-wrap" }}>{spokenSummary}</p>
+      <div style={{ whiteSpace: "pre-wrap" }}><AssistantReplyText text={spokenSummary} arriving={false} /></div>
+      {relevance?.status === "unavailable" && <small>Source comparison unavailable. Showing the search results in their original order.</small>}
+      {relevance?.status === "insufficient_sources" && <small>Source comparison needs at least two verified sources.</small>}
       {citations.length > 0 && <ol>{citations.map((citation, i) => <li key={citation.citationId + i}>
+        {relevance?.status === "ranked" && relevance.citationId === citation.citationId && <strong>Closest title match · </strong>}
         <a className="ct-turn__link" href={citation.url} target="_blank" rel="noopener noreferrer">{citation.title} · {new URL(citation.url).hostname}</a>
       </li>)}</ol>}
   </>

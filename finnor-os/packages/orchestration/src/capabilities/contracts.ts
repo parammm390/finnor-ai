@@ -18,7 +18,8 @@ export const CapabilityRequestSchema = z.discriminatedUnion("kind", [
   z.object({ ...envelope, kind: z.literal("modal_execute"), code: z.string().min(1).max(100_000), sources: z.array(DocumentSourceSchema).max(8).default([]), stdin: z.string().max(100_000).default("") }).strict(),
   z.object({ ...envelope, kind: z.literal("modal_control"), executionRunId: uuid, operation: z.enum(["status", "terminate"]) }).strict(),
   z.object({ ...envelope, kind: z.literal("nango_sync"), integrationId: uuid, sourceScopeId: uuid, model: z.string().min(1).max(128) }).strict(),
-  z.object({ ...envelope, kind: z.literal("public_search"), query: z.string().trim().min(2).max(400) }).strict(),
+  z.object({ ...envelope, kind: z.literal("public_browser"), url: z.string().trim().min(10).max(2048) }).strict(),
+  z.object({ ...envelope, kind: z.literal("public_search"), rankSources: z.literal(true).optional(), query: z.string().trim().min(2).max(400) }).strict(),
   z.object({ ...envelope, kind: z.literal("parallel_task"), input: z.string().min(1).max(10_000), outputSchema: z.record(z.string(), z.unknown()), processor: z.enum(["lite", "base", "core", "pro", "ultra"]).default("core") }).strict(),
   z.object({ ...envelope, kind: z.literal("parallel_find"), objective: z.string().min(1).max(10_000), entityType: z.enum(["companies", "people", "products", "other"]), matchConditions: z.array(z.object({ name: z.string().min(1).max(128), description: z.string().min(1).max(2000) }).strict()).min(1).max(16), matchLimit: z.number().int().min(5).max(100).default(10), generator: z.enum(["core", "preview"]).default("core") }).strict(),
   z.object({ ...envelope, kind: z.literal("parallel_monitor"), query: z.string().min(1).max(10_000), cadence: z.enum(["hourly", "daily", "weekly"]).default("daily") }).strict(),
@@ -63,7 +64,7 @@ export function documentSources(request: CapabilityRequest): Array<z.infer<typeo
     case "gepa_optimize": return [request.dataset];
     case "shinka_evolve": return [request.problemSet];
     case "modal_execute": return request.sources;
-    case "public_search": case "pageindex_retrieve": case "nango_sync": case "modal_control": case "parallel_task": case "parallel_find": case "parallel_monitor": case "parallel_monitor_control": return [];
+    case "public_browser": case "public_search": case "pageindex_retrieve": case "nango_sync": case "modal_control": case "parallel_task": case "parallel_find": case "parallel_monitor": case "parallel_monitor_control": return [];
     default: { const exhaustive: never = request; return exhaustive; }
   }
 }
@@ -74,6 +75,7 @@ export const CAPABILITY_PROVIDERS: Record<CapabilityKind, { provider: string; re
   pywhy_assess: { provider: "pywhy", remote: false }, gepa_optimize: { provider: "gepa", remote: true },
   shinka_evolve: { provider: "shinka", remote: true }, modal_execute: { provider: "modal", remote: true },
   modal_control: { provider: "modal", remote: true },
+  public_browser: { provider: "steel", remote: true },
   public_search: { provider: "parallel_search", remote: true },
   nango_sync: { provider: "nango", remote: false }, parallel_task: { provider: "parallel", remote: true },
   parallel_find: { provider: "parallel", remote: true }, parallel_monitor: { provider: "parallel", remote: true },

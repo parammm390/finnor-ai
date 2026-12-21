@@ -7,7 +7,7 @@ import { IcParticipantWorkspace } from "../canvas/IcParticipantWorkspace"
 import { useBrowserPreferences } from "../controls/browser-preferences"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
-import { ArrowDown, ArrowRight, Code2, Globe2, LockKeyhole, Plus } from "lucide-react"
+import { ArrowDown, ArrowRight, Code2, FileSearch, Globe2, LockKeyhole, PanelsTopLeft, Plus } from "lucide-react"
 import { useCentropyAuth } from "@/components/centropy/lib/centropy-auth"
 import { usePrivateRequestScope } from "@/components/centropy/lib/use-private-request-scope"
 import { centropyDownload, centropyGet, centropyPost, CentropyApiError } from "@/components/centropy/lib/api"
@@ -52,6 +52,8 @@ import "./workspace.css"
 import "./investigation.css"
 
 const PublicSearch = lazy(() => import("../thread/PublicSearch").then(module => ({ default: module.PublicSearch })))
+const BrowserDesk = lazy(() => import("../thread/ResearchTools").then(module => ({ default: module.BrowserDesk })))
+const PdfDesk = lazy(() => import("../thread/ResearchTools").then(module => ({ default: module.PdfDesk })))
 const ComputeDesk = lazy(() => import("../thread/ComputeDesk").then(module => ({ default: module.ComputeDesk })))
 const WorkRecovery = lazy(() => import("../thread/WorkRecovery").then((module) => ({ default: module.WorkRecovery })))
 const PendingEffects = lazy(() => import("../thread/PendingEffects").then((module) => ({ default: module.PendingEffects })))
@@ -221,7 +223,9 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   const [controlNotice, setControlNotice] = useState<{ scope: string; message: string } | null>(null)
   const [redirectScope, setRedirectScope] = useState<string | null>(null)
   const [voiceListening, setVoiceListening] = useState(false)
-  const [openTool, setOpenTool] = useState<"search" | "python" | null>(null)
+  const [openTool, setOpenTool] = useState<"search" | "python" | "browser" | "pdf" | null>(null)
+  const [browserOpened, setBrowserOpened] = useState(false)
+  const [pdfOpened, setPdfOpened] = useState(false)
   const [computeOpened, setComputeOpened] = useState(false)
   const [searchOpened, setSearchOpened] = useState(false)
   const [searchReview, setSearchReview] = useState<{ scope: string; text: string } | null>(null)
@@ -906,7 +910,21 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
           setComputeOpened(true)
           setOpenTool(current => current === "python" ? null : "python")
         }}><Code2 size={14} aria-hidden="true" />Python sandbox</button>
+        <button type="button" aria-expanded={openTool === "browser"} onClick={() => {
+          setBrowserOpened(true)
+          setOpenTool(current => current === "browser" ? null : "browser")
+        }}><PanelsTopLeft size={14} aria-hidden="true" />Public browser</button>
+        <button type="button" aria-expanded={openTool === "pdf"} onClick={() => {
+          setPdfOpened(true)
+          setOpenTool(current => current === "pdf" ? null : "pdf")
+        }}><FileSearch size={14} aria-hidden="true" />Ask a PDF</button>
       </div>
+      {browserOpened && <div hidden={openTool !== "browser"}>
+        <Suspense fallback={<p role="status">Opening browser…</p>}><BrowserDesk /></Suspense>
+      </div>}
+      {pdfOpened && <div hidden={openTool !== "pdf"}>
+        <Suspense fallback={<p role="status">Opening PDF research…</p>}><PdfDesk /></Suspense>
+      </div>}
       {searchOpened && <div hidden={openTool !== "search"}>
         <Suspense fallback={<p role="status">Opening search…</p>}><PublicSearch
           review={review}

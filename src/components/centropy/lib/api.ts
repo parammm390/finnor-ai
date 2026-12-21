@@ -155,7 +155,7 @@ async function centropyRequest<T>(method: CentropyMethod, path: string, body?: u
       status = 401
       throw new CentropyApiError(auth ? "Sign in required" : "Test key or sign in required", 401, false)
     }
-    const binary = method === "POST" && /^documents\/[0-9a-f-]{36}\/artifact\/upload$/i.test(path) && body instanceof ArrayBuffer
+    const binary = method === "POST" && (path === "capabilities/runs" || /^documents\/[0-9a-f-]{36}\/artifact\/upload$/i.test(path)) && body instanceof ArrayBuffer
     const res = await fetch(`/api/centropy/${path}${qs}`, {
       method,
       cache: "no-store",
@@ -375,4 +375,17 @@ export async function centropyDownload(path: string, fileName: string, params: R
     controller.abort()
     publish({ method: "GET", path: `/${path}`, status, ms: Math.round(performance.now() - started), at: Date.now() })
   }
+}
+
+export async function uploadResearchPdf(file: File, uploadId: string, signal: AbortSignal) {
+  if (!getCurrentAccessToken()) throw new Error("Sign in to upload a research PDF.")
+  if (file.size < 1 || file.size > 10_485_760) throw new Error("Choose a PDF up to 10 MiB.")
+  const session = captureResponseScope(() => signal.throwIfAborted())
+  const bytes = await file.arrayBuffer()
+  if (new TextDecoder().decode(bytes.slice(0, 5)) !== "%PDF-") throw new Error("Choose a valid PDF.")
+  const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), b => b.toString(16).padStart(2, "0")).join("")
+  session.assertCurrent()
+  const response = await centropyRequest<unknown>("POST", "capabilities/runs", bytes, { uploadId, sha256 }, true, signal)
+  session.assertCurrent()
+  return { response, sha256 }
 }

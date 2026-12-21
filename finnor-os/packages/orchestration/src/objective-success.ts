@@ -1,3 +1,4 @@
+import { checkWebResearch, standaloneWebResearch } from "./research-completion";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { EconomicReadRequestSchema, OBJECTIVE_DOCUMENT_DECISION_KINDS, isEconomicReadIntent, isEconomicReadMetadataAssertion } from "@finnor/shared-types";
@@ -63,6 +64,7 @@ const CompletionEvidenceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("computer_run"), computerRunId: z.string().uuid(), evidenceRequired: z.boolean().optional() }).strict(),
 ]);
 const CriterionSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("verified_public_search") }).strict(),
   z.object({ kind: z.literal("no_open_execution") }).strict(),
   z.object({ kind: z.literal("all_objective_effects_verified"), minimumCount: z.number().int().min(0).max(25) }).strict(),
   QueryEvidenceSchema,
@@ -155,6 +157,10 @@ export function defaultObjectiveSuccessCondition(objective: string): ObjectiveSu
     { kind: "no_open_execution" },
     { kind: "all_objective_effects_verified", minimumCount: 0 },
   ];
+  if (standaloneWebResearch(objective)) {
+    criteria.push({ kind: "verified_public_search" });
+    return { version: 1, statement: objective.trim(), mode: "all", source: "objective_first_policy", criteria };
+  }
   const requiresMatchedEvent = /(?:\b(?:when|until|once|after)\b.{0,100}\b(?:reply|response|responds?|confirmation from)\b|\b(?:vendor|supplier)\b.{0,100}\b(?:reply|responds?|confirms?)\b)/i.test(objective);
   if (requiresMatchedEvent) {
     criteria.push({ kind: "matched_wait", minimumCount: 1 });
@@ -1128,6 +1134,8 @@ export async function evaluateObjectiveSuccessCondition(params: {
     } else if (criterion.kind === "computer_run_state") {
       const rows = params.inspection.computerRuns.filter((row) => row.status === criterion.requiredStatus && (!criterion.evidenceRequired || Boolean(row.evidence?.length)));
       add(index, criterion, { satisfied: rows.length >= criterion.minimumCount, basis: `${rows.length} governed computer runs reached verified success; minimum ${criterion.minimumCount}.`, evidenceRefs: rows.map((row) => ({ type: "computer_run", id: row.id })) });
+    } else if (criterion.kind === "verified_public_search") {
+      add(index, criterion, await checkWebResearch({ ...params, statement: params.condition.statement }));
     } else if (criterion.kind === "decision_evidence") {
       const accepted = evidence.filter((item) => criterion.accepted.includes(item.kind));
       const checked: ObjectiveSuccessCriterionResult[] = [];
