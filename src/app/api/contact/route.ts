@@ -37,8 +37,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Please enter a valid email address." }, { status: 400 })
     }
 
-    await persistContactLead({ name, email, company, phone, workflow })
-    await sendContactNotification({ name, email, company, phone, workflow })
+    const lead = { name, email, company, phone, workflow }
+    const results = await Promise.allSettled([
+      persistContactLead(lead),
+      sendContactNotification(lead),
+    ])
+    if (!results.some((r) => r.status === "fulfilled" && r.value === true)) {
+      return NextResponse.json({ error: "Unable to confirm receipt. Please contact Finnor AI." }, { status: 503 })
+    }
 
     return NextResponse.json({ success: true })
   } catch (error) {
@@ -65,7 +71,7 @@ async function persistContactLead({
 }) {
   if (!serverEnv.supabaseUrl || !serverEnv.supabaseServiceRoleKey) {
     console.info("Centropy contact form: Supabase is not configured; skipping database insert.")
-    return
+    return false
   }
 
   const supabase = createClient(serverEnv.supabaseUrl, serverEnv.supabaseServiceRoleKey, {
@@ -79,9 +85,7 @@ async function persistContactLead({
     .from("leads")
     .insert([{ name, email, company, phone, message: workflow, status: "new" }])
 
-  if (error) {
-    console.info("Centropy contact form: Supabase insert skipped after database error.")
-  }
+  return !error
 }
 
 async function sendContactNotification({
@@ -99,11 +103,14 @@ async function sendContactNotification({
 }) {
   if (!serverEnv.gmailUser || !serverEnv.gmailAppPassword) {
     console.info("Centropy contact form: Gmail notification is not configured; skipping email.")
-    return
+    return false
   }
 
   const transporter = nodemailer.createTransport({
     service: "gmail",
+    connectionTimeout: 5000,
+    greetingTimeout: 4000,
+    socketTimeout: 7000,
     auth: {
       user: serverEnv.gmailUser,
       pass: serverEnv.gmailAppPassword,
@@ -111,7 +118,7 @@ async function sendContactNotification({
   })
 
   try {
-    await transporter.sendMail({
+    const info = await transporter.sendMail({
       from: serverEnv.gmailUser,
       to: "param@finnorai.com",
       subject: `New Lead: ${name} from ${company || "Website"}`,
@@ -133,7 +140,8 @@ async function sendContactNotification({
         <p>${escapeHtml(workflow)}</p>
       `,
     })
-  } catch (error) {
-    console.info("Centropy contact form: email notification failed.", error)
+    return info.accepted.length > 0
+  } catch {
+    return false
   }
 }

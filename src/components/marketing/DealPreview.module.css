@@ -1,5 +1,4 @@
 .stage,
-.tour,
 .sourceSheet,
 .fullReport {
   --paper: #fff;
@@ -91,8 +90,7 @@
 .amount,
 .axis,
 .metrics,
-.caption > div,
-.tour footer {
+.caption > div {
   display: flex;
   align-items: center;
 }
@@ -506,7 +504,6 @@
   text-wrap: balance;
 }
 .fullReport,
-.tour,
 .sourceSheet {
   color: var(--text);
   padding: 26px;
@@ -516,37 +513,10 @@
 .sourceSheet h3 {
   margin-top: 17px;
 }
-.tour h2 {
-  font-size: 1.62rem;
-  line-height: 1.15;
-  letter-spacing: -0.04em;
-  font-weight: 500;
-}
-.tour p,
 .sourceSheet span {
   color: #636467;
   font-size: 0.94rem;
   margin: 10px 0 20px;
-}
-.tour section {
-  border-radius: 14px;
-  padding: 20px;
-  background: white;
-  border: 1px solid var(--border);
-  font-size: 0.875rem;
-}
-.tour footer {
-  justify-content: space-between;
-  margin-top: 19px;
-  font-size: 0.875rem;
-  gap: 10px;
-}
-.tour footer > button:first-child {
-  padding: 10px 18px;
-}
-.tour footer button:disabled {
-  opacity: 0.45;
-  cursor: default;
 }
 @media (min-width: 901px) {
   .workspace[data-sidebar="false"] {
@@ -688,16 +658,9 @@
     padding: 9px 4px;
     font-size: 0.78rem;
   }
-  .tour,
   .sourceSheet,
   .fullReport {
     padding: 18px;
-  }
-  .tour section {
-    padding: 15px;
-  }
-  .tour h2 {
-    font-size: 1.4rem;
   }
   .sources button {
     font-size: 0.75rem;
@@ -721,8 +684,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .sheetContents,
-  .thread,
-  .tour section {
+  .thread {
     animation: appear 0.24s var(--taste-ease);
   }
   .plot path:nth-last-of-type(2) {

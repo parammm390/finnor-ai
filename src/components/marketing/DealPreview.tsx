@@ -19,14 +19,12 @@ import {
   Moon,
   PanelLeft,
   PieChart,
-  Play,
   Sun,
 } from "lucide-react"
 import { BotAvatar } from "../centropy/bots/BotAvatar"
 import { bots } from "../centropy/bots/bot-profiles"
 import { CentropyMark } from "../rebuild/CentropyMark"
 import { Modal } from "./Modal"
-import { DemoLink } from "./DemoLink"
 import common from "./PrivateEquityPublicPage.module.css"
 import s from "./DealPreview.module.css"
 
@@ -56,8 +54,6 @@ const cases = [
         "Opening revenue of $40.8M, plus $5.1M net expansion from existing accounts and $2.3M from new customers, gives $48.2M.",
       ],
     ],
-    lesson: "Trace an answer to the figures behind it.",
-    note: "Centropy compares two reporting periods. Open the workbook or the customer bridge to check the calculation.",
   },
   {
     title: "Customer concentration",
@@ -85,8 +81,6 @@ const cases = [
         "The year-end ledger puts 35% of revenue in its ten largest accounts. The account mapping is pending.",
       ],
     ],
-    lesson: "Keep disagreements visible.",
-    note: "Two records tell different stories. The deal team needs to reconcile customer IDs before relying on the number.",
   },
   {
     title: "IC preparation",
@@ -113,8 +107,6 @@ const cases = [
         "The deal lead needs to explain how losing a top account would affect the downside case. No vote has been recorded.",
       ],
     ],
-    lesson: "Prepare the decision for review.",
-    note: "The draft preserves the open question. Your investment committee controls the vote and any conditions it sets.",
   },
   {
     title: "Closing readiness",
@@ -142,8 +134,6 @@ const cases = [
         "Unsigned draft. The consent condition requires the executed copy.",
       ],
     ],
-    lesson: "Follow the remaining work to close.",
-    note: "The Closing bot checks what’s still missing and who owes it. An unsigned draft leaves the condition open.",
   },
 ] as const
 
@@ -546,57 +536,5 @@ export function DealPreview({ disclosure }: { disclosure: string }) {
         </p>
       </div>
     </section>
-  )
-}
-
-export function ProductTour() {
-  const [open, setOpen] = useState(false)
-  const [metric, choose] = useState(0)
-  const [step, setStep] = useState(0)
-  const [source, setSource] = useState<number | null>(null)
-  const entry = cases[step]
-  return (
-    <>
-      <button
-        type="button"
-        className={common.secondary}
-        onClick={() => {
-          choose(0)
-          setStep(0)
-          setOpen(true)
-        }}
-      >
-        <Play size={13} fill="currentColor" />
-        Take a tour
-      </button>
-      <Modal open={open} title="Project Northstar · Sample deal" onClose={() => setOpen(false)}>
-        <div className={s.tour}>
-          <div aria-live="polite">
-            <h2>{entry.lesson}</h2>
-            <p>{entry.note}</p>
-          </div>
-          <section key={step}>
-            <Output index={step} metric={metric} choose={choose} />
-            <Sources index={step} open={setSource} />
-          </section>
-          <footer>
-            <button disabled={!step} onClick={() => setStep(step - 1)}>
-              Back
-            </button>
-            <span>
-              {step + 1} of {cases.length}
-            </span>
-            {step === cases.length - 1 ? (
-              <DemoLink />
-            ) : (
-              <button className={common.primary} onClick={() => setStep(step + 1)}>
-                Next
-              </button>
-            )}
-          </footer>
-          <SourceDialog index={step} file={source} close={() => setSource(null)} />
-        </div>
-      </Modal>
-    </>
   )
 }
