@@ -1,4 +1,5 @@
 import { BookOpen, Calculator, ClipboardCheck, ShieldCheck } from "lucide-react"
+import { reviewPath } from "@/content/transaction-forecasts"
 import { guideKeys, guidePath, guides } from "@/content/deal-guides"
 import { MarketingChrome } from "../layout/MarketingChrome"
 import { Checklist, Glossary, Worksheet } from "./Tools"
@@ -80,6 +81,10 @@ export function PrivateEquityResource({ kind }: { kind: PrivateEquityResourceKin
           <>
             <section className={s.guides}>
               <h2>Worked examples and templates</h2>
+              <a href={reviewPath}>
+                <h3>Deal forecasts in three SEC filings</h3>
+                <p>Compare nine projection sets from KORE, Squarespace and Dun &amp; Bradstreet. Trace each estimate to the filing and the decision it informed.</p>
+              </a>
               {guideKeys.map((key) => (
                 <a key={key} href={guidePath(key)}>
                   <h3>{guides[key].title}</h3>

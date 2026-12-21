@@ -8,6 +8,7 @@ import { ProductSources, MonitoringFiles } from "@/components/resources/BuyerEvi
 import { TrialScorecard } from "@/components/resources/TrialScorecard"
 import { PortfolioTest } from "@/components/resources/PortfolioTest"
 import { filePath } from "@/components/resources/example-data"
+import { reviewPath } from "@/content/transaction-forecasts"
 import { guideKeys, guidePath, guides } from "@/content/deal-guides"
 import { siteConfig } from "@/config/site"
 import s from "@/components/resources/DealGuide.module.css"
@@ -116,6 +117,9 @@ export default async function GuidePage({ params }: Props) {
           <section>
             <h2>Related resources</h2>
             <ul className={s.related}>
+              {(key === "revision" || key === "memo" || key === "verification") && (
+                <li><a href={reviewPath}>Compare actual forecast disclosures in three SEC filings</a></li>
+              )}
               {guide.related.map((other) => (
                 <li key={other}><a href={guidePath(other)}>{guides[other].question}</a></li>
               ))}
