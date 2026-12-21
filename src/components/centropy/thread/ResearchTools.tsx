@@ -19,6 +19,9 @@ type Kind = Run["kind"]
 const active = (run: Run | null) => !!run && ["QUEUED", "RUNNING", "WAITING_PROVIDER"].includes(run.status)
 const problem = (run: Run) => run.status === "UNKNOWN" ? "The provider did not confirm the outcome. Check the saved run before trying again."
   : run.failureCode === "PROVIDER_DAILY_SUBMISSION_LIMIT" ? "This workspace has used its daily allowance. The provider did not receive another request."
+  : run.kind === "public_browser" && run.failureCode?.startsWith("STEEL_")
+    ? "The browser closed without a verified page. " + (run.failureCode === "STEEL_RESPONSE_FAILED"
+      ? "Use a direct link to an approved HTML page without a redirect." : "The session could not read the page.")
   : run.status === "CANCELLED" ? "Request cancelled." : "This run failed. " + (run.failureCode ?? "Check the provider connection.")
 const safeUrl = z.string().url().refine(value => {
   try { const url = new URL(value); return url.protocol === "https:" && !url.username && !url.password && !url.port }
@@ -31,7 +34,7 @@ const indexed = z.object({ schema: z.literal("finnor.pageindex-evidence.v1"), ki
 const answer = z.object({ schema: z.literal("finnor.pageindex-evidence.v1"), kind: z.literal("pageindex_retrieve"),
   question: z.string(), results: z.array(z.object({ indexRunId: z.string().uuid(), source, remoteDocumentId: z.string(),
     research: z.object({ choices: z.array(z.object({ message: z.object({ content: z.string().trim().min(1) }) })).min(1) }),
-    anchors: z.array(z.object({ pageStart: z.number().int().positive(), source })) })).length(1) })
+    anchors: z.array(z.object({ pageStart: z.number().int().positive(), citationTag: z.string().optional(), source })) })).length(1) })
 
 async function read(kind: Kind, id: string, signal: AbortSignal) {
   const { run } = response.parse(await centropyGet("capabilities/runs/" + id, undefined, signal))
@@ -155,7 +158,10 @@ export function pdfAnswer(index: Run, chat: Run) {
   const item = data.data.results[0]!, pdf = index.sources[0]!
   if (item.indexRunId !== index.id || doc.data.remoteDocumentId !== item.remoteDocumentId ||
       ![chat.sources[0]!, item.source, ...item.anchors.map(a => a.source)].every(s => sameSource(s, pdf))) return null
-  return { text: item.research.choices[0]!.message.content, pages: [...new Set(item.anchors.map(a => a.pageStart))] }
+  const verifiedTags = new Map(item.anchors.filter(a => a.citationTag).map(a => [a.citationTag, a.pageStart]))
+  const text = item.research.choices[0]!.message.content.replace(/<doc=[^;>]+;page=(\d+)(?:;block=[^;>]+)?>/g,
+    (tag, page) => verifiedTags.get(tag) === Number(page) ? `(page ${Number(page)})` : "(unverified reference)")
+  return { text, pages: [...new Set(item.anchors.map(a => a.pageStart))] }
 }
 
 export function PdfDesk() {
