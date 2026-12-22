@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-22T15:41:57.807Z",
-  "sourceBaseCommit": "1866bfccb9eace1189b54a228d723ac586d03213",
+  "generatedAt": "2026-12-22T16:05:49.724Z",
+  "sourceBaseCommit": "f3b7fdd14e34ade0531aafe73f55269540901632",
   "manifestSha256": "c157dead1800d75fed85c397b4151f06d1c37645475748711530be8df71ba633",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1343,7 +1343,7 @@
       },
       {
         "file": "src/components/centropy/controls/StructuredFields.tsx",
-        "sha256": "2c35c00183184df234585cacc5255e5cff2e1825374ccf52f8a84da754e2ac54"
+        "sha256": "39ab64eefb4c8a6e61ae5843238cac24d04e6eef08224d75b192b07cab863f6e"
       },
       {
         "file": "src/components/centropy/shell/workspace-interaction.tsx",

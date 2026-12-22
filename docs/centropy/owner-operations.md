@@ -25,7 +25,7 @@ cd finnor-os
 node --import=tsx scripts/transformation/verify-owner-operations.mjs
 ```
 
-Check the signed browser steps in `mounted-browser-result.json`, the selected controls in `mounted-tasks.json`, and the HTTP outcomes in `operation-boundaries.json`. The route pass uses missing references and invalid changes intentionally. An authorization or validation response only demonstrates refusal. The browser separately withdraws an unclaimed synthetic approval and the test verifies the database transition and a single audit entry. Keep the working directory private because it can contain source snapshots and local authentication traces.
+Check the signed browser steps in `mounted-browser-result.json`, the selected controls in `mounted-tasks.json`, and the HTTP outcomes in `operation-boundaries.json`. The signed browser enters amounts, clears a prior reference, checks duplicate fact names and reads ten additional records through the owner forms. It compares each submitted query with the expected Work, deal or service request and checks the first returned field on screen. The route pass uses missing references and invalid changes intentionally. An authorization or validation response only demonstrates refusal. The browser separately withdraws an unclaimed synthetic approval and the test verifies the database transition and a single audit entry. Keep the working directory private because it can contain source snapshots and local authentication traces.
 
 ## Verify a populated obligation and its ledger
 

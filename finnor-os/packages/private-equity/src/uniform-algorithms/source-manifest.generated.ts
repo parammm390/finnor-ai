@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "5e1616e0f7fe7abdf04f2fb36edec93fa4dbdbcca2092c60a9e258fd8d6bfb9f"
+      "sha256": "0f1bd9749e12c6b17528be1206c4e2945fd59ff3da3bd3c699402f9680a5f57e"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -4164,7 +4164,7 @@ export default {
     },
     {
       "path": "src/components/centropy/controls/StructuredFields.tsx",
-      "sha256": "2c35c00183184df234585cacc5255e5cff2e1825374ccf52f8a84da754e2ac54"
+      "sha256": "39ab64eefb4c8a6e61ae5843238cac24d04e6eef08224d75b192b07cab863f6e"
     },
     {
       "path": "src/components/centropy/lib/business-invalidation.ts",
@@ -6807,5 +6807,5 @@ export default {
       "sha256": "e767f84cb7ebebd2f29d6a68225e50f272b75de1c091e13e7138b31705a059f1"
     }
   ],
-  "sourceDigest": "75cb4b2e996ca798045816d16a99146f8fa19998516ffb976f1aa49cfa533263"
+  "sourceDigest": "c745853a93473678385c74243bf851f960c45515274dcdb31c43e7c624b399dc"
 } as const;
