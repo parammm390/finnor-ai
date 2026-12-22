@@ -28,7 +28,7 @@ function ThreadList({ directory, selected, onOpen, drafts, appearance, filter = 
   const threads = terms.length
     ? directory.threads.filter(thread => {
       const profile = thread.botPackId && botProfiles[thread.botPackId]
-      const entry = searchable([thread.title, thread.summary, profile ? profile.name : ""].join(" "))
+      const entry = searchable([thread.title, thread.summary, thread.activeDeal?.label, thread.activeDeal?.id, profile ? profile.name : ""].join(" "))
       return terms.every(term => entry.includes(term))
     })
     : directory.threads
@@ -42,7 +42,8 @@ function ThreadList({ directory, selected, onOpen, drafts, appearance, filter = 
         return <li key={thread.id}><button data-thread-option type="button" style={profile ? botTint(appearance(profile)) : undefined} aria-current={thread.id === selected ? "page" : undefined} onClick={() => onOpen(thread.id)} title={thread.title ?? undefined}>
           {profile ? <Bot className="ct-session-bot" size={15} aria-hidden /> : <span className="ct-session-dot" aria-hidden />}
           <span><strong>{thread.title || "Untitled Investigation"}</strong>
-          <small>{profile ? profile.name : thread.activeWorkId ? "Linked Work" : "Investigation"} <span aria-hidden>·</span> <time dateTime={thread.lastActivityAt}>{new Date(thread.lastActivityAt).toLocaleDateString([], { month: "short", day: "numeric" })}</time>{drafts.get(thread.id)?.text.trim() ? <em className="ct-session-draft">Draft</em> : null}</small></span>
+          <small>{thread.activeDeal ? <>{thread.activeDeal.label} · {thread.activeDeal.id.slice(0, 8)}{profile ? " · " + profile.name : ""}</>
+            : profile ? profile.name : thread.activeWorkId ? "Linked Work" : "Investigation"} <span aria-hidden>·</span> <time dateTime={thread.lastActivityAt}>{new Date(thread.lastActivityAt).toLocaleDateString([], { month: "short", day: "numeric" })}</time>{drafts.get(thread.id)?.text.trim() ? <em className="ct-session-draft">Draft</em> : null}</small></span>
         </button></li>
       })}
     </ul>

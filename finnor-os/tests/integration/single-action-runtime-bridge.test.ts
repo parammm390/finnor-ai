@@ -313,7 +313,7 @@ describe.skipIf(!available)("single-action universal durable boundary", () => {
     await fixture.orchestrator.decide(fixture.action.id, SEED_TENANT_ID, "approve", ownerId, { role: "owner", expectedEffectHash: fixture.reviewedEffectHash });
     const { run, step } = await durableRows(fixture.action.id);
     const cancelled = await cancelRun(SEED_TENANT_ID, run!.id, run!.version, ownerId);
-    expect(cancelled.ok).toBe(true);
+    expect(cancelled).toMatchObject({ ok: true, reconciliationRequired: false });
     await runWorkflowStep({ tenantId: SEED_TENANT_ID, workflowStepId: step!.id });
 
     const [task, action, effect, storedStep] = await withTenant(SEED_TENANT_ID, async (db) => Promise.all([
@@ -490,7 +490,7 @@ describe.skipIf(!available)("single-action universal durable boundary", () => {
       await db.update(workflowSteps).set({ executionState: "commit_started", effectCommitAt: new Date() }).where(and(eq(workflowSteps.tenantId, SEED_TENANT_ID), eq(workflowSteps.id, step!.id)));
       await db.update(businessEffects).set({ status: "executing", executionStartedAt: new Date() }).where(and(eq(businessEffects.tenantId, SEED_TENANT_ID), eq(businessEffects.id, fixture.effectId)));
     });
-    expect((await cancelRun(SEED_TENANT_ID, run!.id, run!.version, ownerId)).ok).toBe(true);
+    expect(await cancelRun(SEED_TENANT_ID, run!.id, run!.version, ownerId)).toMatchObject({ ok: true, reconciliationRequired: true });
     await runWorkflowStep({ tenantId: SEED_TENANT_ID, workflowStepId: step!.id });
     const [task, action, effect, storedStep, cases] = await withTenant(SEED_TENANT_ID, async (db) => Promise.all([
       db.select().from(tasks).where(eq(tasks.id, fixture.taskId)).then((rows) => rows[0]),

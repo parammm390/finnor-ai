@@ -1,5 +1,6 @@
 "use client"
 
+import { OwnerRecordsPanel } from "../controls/OwnerRecordsPanel"
 import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import { ArrowRight, CircleAlert } from "lucide-react"
 import { z } from "zod"
@@ -9,6 +10,7 @@ import { ConversationThreadSummarySchema } from "../thread/thread-contract"
 import { userMessage } from "../lib/user-message"
 import { attentionRows, readWorkspaceAttention, type AttentionItem } from "./workspace-attention"
 
+const DealComparison = lazy(() => import("../pe/DealComparison"))
 const WorkflowRecoveryDesk = lazy(() => import("../controls/WorkflowRecoveryDesk").then((module) => ({ default: module.WorkflowRecoveryDesk })))
 const ArtifactCreationDesk = lazy(() => import("../controls/ArtifactCreationDesk").then((module) => ({ default: module.ArtifactCreationDesk })))
 const SupportingReadDesk = lazy(() => import("../controls/SupportingReadDesk").then((module) => ({ default: module.SupportingReadDesk })))
@@ -30,6 +32,7 @@ export function HomeCanvas({ onOpenInvestigation, onSpecialists }: {
   onSpecialists: () => void
   onOpenInvestigation: (id: string) => void
 }) {
+  const [comparing, setComparing] = useState(false)
   const [workflowOpen, setWorkflowOpen] = useState(false)
   const [artifactOpen, setArtifactOpen] = useState(false)
   const [supportingOpen, setSupportingOpen] = useState(false)
@@ -85,6 +88,12 @@ export function HomeCanvas({ onOpenInvestigation, onSpecialists }: {
 
     {openError ? <p role="alert">{openError}</p> : null}
     {openingWorkId ? <p role="status">Opening the Work’s Investigation…</p> : null}
+    <section className="ct-home__section">
+      <details onToggle={event => setComparing(event.currentTarget.open)}>
+        <summary>Compare deals</summary>
+        {comparing && scope.allowed ? <Suspense fallback={<p role="status">Opening deals…</p>}><DealComparison key={scope.key} /></Suspense> : null}
+      </details>
+    </section>
     <div className="ct-home__queues">
       <section className="ct-home__section" aria-labelledby="ct-home-attention">
         <h2 id="ct-home-attention"><CircleAlert size={15} aria-hidden /> Needs your attention</h2>
@@ -123,6 +132,7 @@ export function HomeCanvas({ onOpenInvestigation, onSpecialists }: {
 
     </div>
     <div className="ct-home__tools">
+      <section className="ct-home__section"><OwnerRecordsPanel /></section>
       <section className="ct-home__section"><details onToggle={(event) => setWorkflowOpen(event.currentTarget.open)}><summary>Inspect workflow recovery</summary>{workflowOpen ? <Suspense fallback={<p>Opening workflow recovery…</p>}><WorkflowRecoveryDesk /></Suspense> : null}</details></section>
       <section className="ct-home__section"><details onToggle={(event) => setArtifactOpen(event.currentTarget.open)}><summary>Create an artifact draft</summary>{artifactOpen ? <Suspense fallback={<p>Opening artifact creation…</p>}><ArtifactCreationDesk /></Suspense> : null}</details></section>
       <section className="ct-home__section"><details onToggle={(event) => setSupportingOpen(event.currentTarget.open)}><summary>Inspect supporting canonical records</summary>{supportingOpen ? <Suspense fallback={<p>Opening supporting records…</p>}><SupportingReadDesk /></Suspense> : null}</details></section>

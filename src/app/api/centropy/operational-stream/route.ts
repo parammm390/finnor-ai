@@ -1,3 +1,5 @@
+import { relayEvents } from "../event-stream"
+
 // Same-origin, non-buffering relay to the always-on worker SSE gateway. The browser
 // sends its bearer token as a header; neither tokens nor tenant ids enter the URL.
 export const runtime = "edge"
@@ -30,15 +32,7 @@ export async function GET(req: Request): Promise<Response> {
   if (lastEventId) headers["last-event-id"] = lastEventId
   try {
     const upstreamUrl = new URL("/events", SSE_GATEWAY)
-    const upstream = await fetch(upstreamUrl, { headers, cache: "no-store" })
-    return new Response(upstream.body, {
-      status: upstream.status,
-      headers: {
-        "content-type": upstream.headers.get("content-type") ?? "text/event-stream",
-        "cache-control": "no-cache, no-transform",
-        connection: "keep-alive",
-      },
-    })
+    return await relayEvents(req, upstreamUrl, headers)
   } catch {
     return Response.json({ error: "Realtime gateway unavailable" }, { status: 503 })
   }

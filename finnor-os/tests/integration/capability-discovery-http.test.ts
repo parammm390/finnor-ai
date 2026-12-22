@@ -484,6 +484,14 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
       expect(replay.body.watch).toMatchObject({ status: "changed", objectiveLoopId: watchId });
       expect(await history(result.body.threadId)).toMatchObject({ watch: { status: "changed" }, workId: null });
       expect(await history(result.body.threadId)).not.toHaveProperty("watch.objectiveLoopId");
+      const quarter = await http.request("actions", { ...input, idempotencyKey: randomUUID(),
+        instruction: "Watch the waiver for the next 13 weeks. Draft the bank update now. Don’t send." });
+      expect(quarter.status).toBe(201);
+      expect(quarter.body.watch.status).toBe("queued");
+      const horizon = await admin.query(`SELECT l.max_actions, l.deadline_at = date_trunc('milliseconds', m.created_at) + interval '2184 hours' AS exact
+        FROM finnor_os.work_objective_loops l JOIN finnor_os.employee_conversation_messages m ON m.tenant_id=l.tenant_id
+        WHERE l.id=$1 AND m.thread_id=$2 AND m.role='user'`, [quarter.body.watch.objectiveLoopId, quarter.body.threadId]);
+      expect(horizon.rows).toEqual([{ max_actions: 0, exact: true }]);
       const defaultWatch = await http.request("actions", { ...input, idempotencyKey: randomUUID(),
         instruction: "Watch the waiver. Draft the bank update now. Don’t send." });
       expect(defaultWatch.body.watch).toMatchObject({ status: "queued" });

@@ -1,5 +1,5 @@
-import { assertCurrentEmployeeWorkOwner, latestWorkInput, receiveWork, WorkControlAuthorizationError, WorkTransitionConflictError, workAggregate } from "@finnor/db";
-import { ControlObjectiveSchema } from "@finnor/policy-schema";
+import { assertCurrentEmployeeWorkOwner, latestRoutedWorkInput, receiveWork, WorkControlAuthorizationError, WorkTransitionConflictError, workAggregate } from "@finnor/db";
+import { ControlObjectiveSchema, OperatingInteractionContextSchema } from "@finnor/policy-schema";
 import { errorResponse, requireContext } from "../../../../../lib/auth";
 import { requireVisibleWork } from "../../../../../lib/work-access";
 import { getOrchestrator } from "../../../../../lib/orchestrator";
@@ -27,12 +27,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const actorId = ctx.employeeId ?? ctx.userId;
     // Reject before an objective redirect can persist a foreign Work input.
     await assertCurrentEmployeeWorkOwner(ctx.tenantId, id, actorId);
+    let redirectInputId: string | undefined;
     if (parsed.data.command === "redirect") {
-      const priorInput = await latestWorkInput(ctx.tenantId, id);
+      const priorInput = await latestRoutedWorkInput(ctx.tenantId, id);
       const priorConversation = priorInput ? await loadWorkInputConversation({ ctx, workId: id, workInputId: priorInput.id }) : null;
+      const priorContext = OperatingInteractionContextSchema.safeParse(priorInput?.contextSnapshot);
       const accepted = await receiveWork({
         tenantId: ctx.tenantId,
         instruction: parsed.data.objective,
+        expectedObjectiveRevision: parsed.data.expectedRevision,
+        modelSelection: priorInput?.modelSelection ?? undefined,
+        activeContext: priorContext.success ? priorContext.data : undefined,
         channel: parsed.data.channel,
         instructionId: parsed.data.instructionId,
         workId: id,
@@ -41,6 +46,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         requireCurrentEmployeeOwner: true,
         authorityContext: { employeeId: ctx.employeeId ?? null, revision: ctx.authorityRevision ?? null, roles: ctx.authorityRoles ?? [], principal: ctx.userId },
       });
+      redirectInputId = accepted.workInputId;
       if (priorConversation) await prepareEmployeeConversationTurn({
         ctx, threadId: priorConversation.thread.id, instruction: parsed.data.objective,
         instructionId: accepted.instructionId, idempotencyKey: parsed.data.idempotencyKey,
@@ -51,6 +57,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       tenantId: ctx.tenantId,
       workId: id,
       command: parsed.data.command,
+      redirectInputId,
+      expectedRevision: parsed.data.command === "redirect" ? parsed.data.expectedRevision : undefined,
       actorId,
       requireCurrentEmployeeOwner: true,
       objective: parsed.data.command === "redirect" ? parsed.data.objective : undefined,

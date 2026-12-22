@@ -53,7 +53,7 @@ import {
   type ExplicitUnderwritingInput,
   type PeMutationContext,
 } from "@finnor/private-equity";
-import { createDefaultPluginRegistry, FinnorOrchestrator, manageUnderwritingResponsibility } from "@finnor/orchestration";
+import { createDefaultPluginRegistry, FinnorOrchestrator, manageUnderwritingResponsibility, readUnderwritingResponsibilities } from "@finnor/orchestration";
 import { configureAgentProfile } from "../../packages/orchestration/src/workforce-runtime";
 import { observeCreatedCanonicalEffect } from "../../packages/orchestration/src/compiler";
 import type { BusinessEffectSet } from "@finnor/shared-types";
@@ -550,6 +550,21 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
   }, 120_000);
 
   it("coalesces a recurring cut and fences pause, revoke and in-flight revision changes before accepting it", async () => {
+    const enrollment = { command: "create", requestId: randomUUID(), baselineRunId: baseRun.id, deadlineSeconds: 600 } as const;
+    const [first, retry] = await Promise.all([manageUnderwritingResponsibility(ctxA.auth, enrollment),
+      manageUnderwritingResponsibility(ctxA.auth, enrollment)]);
+    expect(first).toEqual(retry);
+    await expect(manageUnderwritingResponsibility(ctxA.auth, { ...enrollment, deadlineSeconds: 601 })).rejects.toThrow("no longer reusable");
+    const owned = await readUnderwritingResponsibilities(ctxA.auth, investmentCaseA, modelId);
+    expect(owned.responsibilities.filter(row => row.id === enrollment.requestId)).toEqual([
+      expect.objectContaining({ revision: 1, state: "active", baselineRunId: baseRun.id, acceptedAt: null, deadlineSeconds: 600 }),
+    ]);
+    expect((await readUnderwritingResponsibilities(ctxB.auth, investmentCaseA, modelId)).responsibilities).toEqual([]);
+    const stale = { responsibilityId: enrollment.requestId, expectedRevision: 1, expectedState: "active" } as const;
+    await manageUnderwritingResponsibility(ctxA.auth, { command: "pause", ...stale });
+    await expect(manageUnderwritingResponsibility(ctxA.auth, { command: "revoke", ...stale })).rejects.toThrow("state changed");
+    await expect(manageUnderwritingResponsibility(ctxA.auth, { command: "trigger", responsibilityId: enrollment.requestId,
+      sourceRunId: baseRun.id, expectedRevision: 2 })).rejects.toThrow("revision changed");
     const makeResponsibility = async () => {
       const response = await manageUnderwritingResponsibility(ctxA.auth, { command: "create", baselineRunId: baseRun.id, deadlineSeconds: 600 });
       if (response.kind !== "control") throw new Error("Expected enrolled responsibility");
@@ -1269,6 +1284,23 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
     expect(sensitivity).toMatchObject({ status: "SUCCEEDED", replayed: false });
     expect(detail).toMatchObject({ complete: true, cellCount: 3 });
     expect(detail.cells).toHaveLength(3);
+    const grid = await getUnderwritingSensitivity(ctxA, sensitivityId, "grid") as typeof detail;
+    expect(grid).toMatchObject({ complete: true, cellCount: 3, baseRunId: baseRun.id, id: sensitivityId });
+    expect(grid.cells).toHaveLength(detail.cells.length);
+    for (const [index, cell] of grid.cells.entries()) {
+      const proof = detail.cells[index]!;
+      const { outputs } = proof.result as { outputs: Record<string, unknown> };
+      expect(cell).toMatchObject({
+        runId: proof.runId, rowIndex: index, columnIndex: 0, runValidity: "VALID", runStatus: "SUCCEEDED",
+        result: { outputs: { gross_sponsor_moic: outputs.gross_sponsor_moic, gross_sponsor_xirr: outputs.gross_sponsor_xirr } },
+      });
+      expect(cell).not.toHaveProperty("inputSnapshot");
+    }
+    const directory = process.env.FINNOR_UNDERWRITING_EVIDENCE_DIR;
+    if (directory) {
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      await writeFile(resolve(directory, "sensitivity-grid.json"), JSON.stringify({ grid, baseOutputs: baseRun.result.outputs }), { mode: 0o600 });
+    }
     expect(new Set(detail.cells.map((cell) => cell.runId)).size).toBe(3);
     expect(detail.cells.every((cell) => typeof cell.resultHash === "string" || typeof (cell.result as { resultSemanticHash?: string })?.resultSemanticHash === "string")).toBe(true);
   });

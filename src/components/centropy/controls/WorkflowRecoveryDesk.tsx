@@ -17,6 +17,7 @@ export function WorkflowRecoveryDesk() {
   const [runs, setRuns] = useState<z.infer<typeof Run>[] | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [reconcile, setReconcile] = useState<string | null>(null)
   const [revision, setRevision] = useState(0)
   useEffect(() => {
     let active = true
@@ -28,12 +29,15 @@ export function WorkflowRecoveryDesk() {
   return <section className="ct-workflow-recovery" aria-label="Durable workflow recovery">
     <h3>Workflow recovery</h3><p>Inspect the owning run and its recorded steps before requesting a control. Retry is permitted only when the runtime proves a known failure before an effect. Uncertain effects require reconciliation.</p>
     <button type="button" onClick={() => setRevision((value) => value + 1)}>Refresh workflow records</button>
+    {reconcile === selected && reconcile ? <p role="alert">Execution stopped. A prior effect is possible. Review reconciliation before retrying.</p> : null}
     {error ? <p role="alert">{error}</p> : null}
     {!runs && !error ? <p role="status">Reading workflow records…</p> : null}
     {runs?.length ? <><p>Showing active runs and up to 20 recent terminal or paused runs.</p><label>Exact workflow run<select value={selected ?? ""} onChange={(event) => setSelected(event.target.value || null)}><option value="">Select a recorded run</option>{runs.map((item) => <option key={item.id} value={item.id}>{words(item.workflowType)} · {words(item.status)} · {item.id}</option>)}</select></label></> : runs ? <p>No workflow runs were returned.</p> : null}
     {run ? <div key={`${run.id}:${run.version}`}><h4>{words(run.workflowType)}</h4><p>Recorded state: {words(run.status)} · version {run.version}</p><ol>{run.steps.map((step) => <li key={step.id}><strong>{words(step.stepType)}</strong><p>{words(step.status)} · {step.attempts} attempt{step.attempts === 1 ? "" : "s"}</p>{step.terminalReason ? <p>{step.terminalReason}</p> : null}<small>Step reference: {step.id}</small></li>)}</ol>
       <HumanControlDesk groups={["workflow-controls"]} routePatterns={Object.keys(transitions).map((verb) => `workflows/runs/:id/${verb}`)} paths={{ id: run.id }} context={{ expectedVersion: run.version }} eligibility={(form) => transitions[form.routePattern.split("/").at(-1)!]?.includes(run.status) ? [] : ["This control is unavailable in the recorded run state."]} verify={async (_form, result) => {
-        const changed = z.object({ run: Run.omit({ steps: true }) }).parse(result).run
+        const response = z.object({ run: Run.omit({ steps: true }), reconciliationRequired: z.boolean().optional() }).parse(result)
+        const changed = response.run
+        if (response.reconciliationRequired) setReconcile(run.id)
         if (changed.id !== run.id || changed.version !== run.version + 1) throw new Error("The control response does not match this exact run/version")
         const actual = Runs.parse(await centropyGet<unknown>("workflows/runs")).runs.find((item) => item.id === run.id)
         if (!actual || actual.status !== changed.status || actual.version !== changed.version) throw new Error("The exact controlled run was not confirmed by canonical readback; refresh its record")

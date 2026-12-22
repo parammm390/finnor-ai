@@ -75,6 +75,8 @@ describe("consistent recovery data (disposable PostgreSQL)", () => {
     const restored = await restoreAllTables(targetUrl,dump);
     expect(restored).toMatchObject({verification:"exact",restoredRows:2,verifiedForeignKeys:1});
     expect(await verifyRestoredDatabase(targetUrl,dump)).toEqual({verifiedTables:2,verifiedRows:2,verifiedForeignKeys:1,verifiedSequences:1});
+    // Match the dump's UTC representation without relying on the server's local time zone.
+    await target.query("SET TIME ZONE 'UTC'");
     const independent = await target.query("SELECT observed_at::text,exact_number::text,payload->>'n' AS n,encode(bytes,'hex') AS bytes,tags,doubled FROM finnor_os.a_parent");
     expect(independent.rows[0]).toEqual({observed_at:"2026-12-05 12:34:56.123456+00",exact_number:"12345678901234567890.123456789",
       n:"9007199254740993",bytes:"00ff09",tags:["a,b",'quote"value',null],doubled:2});

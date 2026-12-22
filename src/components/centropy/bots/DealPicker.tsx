@@ -5,8 +5,9 @@ import { ArrowRight, Search, X } from "lucide-react"
 import { useCompanyBrainRoots } from "../pe/use-pe-data"
 import type { PeWorldRootRef } from "../pe/contracts"
 
-export function DealPicker({ onSelect, onClose }: {
-  onSelect: (deal: PeWorldRootRef) => void
+export function DealPicker({ onSelect, onClose, description }: {
+  onSelect: (deal: PeWorldRootRef, label: string) => void
+  description?: string
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -32,12 +33,12 @@ export function DealPicker({ onSelect, onClose }: {
     .map(root => ({ root, label: item.label, state: item.state })))
   return <dialog ref={dialog} className="ct-picker" aria-labelledby="ct-picker-title" onCancel={event => { event.preventDefault(); onClose() }}>
     <header><h2 id="ct-picker-title">Choose a deal</h2><button type="button" aria-label="Close deal picker" onClick={onClose}><X size={18} /></button></header>
-    <p>Choose the records to check. You can review your question before sending.</p>
+    <p>{description ?? "Choose the records to check. You can review your question before sending."}</p>
     <label><Search size={17} /><input type="search" autoFocus maxLength={240} aria-label="Search deals" placeholder="Search by deal name or ID" value={filter} onChange={e => setFilter(e.target.value)} /></label>
     {pending ? <p role="status">Looking up deals…</p>
       : roots.error ? <p role="alert">{roots.error} <button type="button" onClick={roots.reload}>Try again</button></p>
       : deals.length ? <ul>{deals.map(({ root, label, state }) =>
-        <li key={root.entityId}><button type="button" onClick={() => onSelect(root)}>
+        <li key={root.entityId}><button type="button" onClick={() => onSelect(root, label)}>
           <span>{label}<small>{state?.replaceAll("_", " ")} · {root.entityId.slice(0, 8)}</small></span><ArrowRight size={17} />
         </button></li>)}</ul>
       : <p role="status">{query ? "No accessible deal matched that search." : "No deals in the recent records. Search by name or ask the deal lead for access."}</p>}

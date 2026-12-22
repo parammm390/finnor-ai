@@ -1,13 +1,3 @@
-// jarvis-v3 P3.T2: instruction-trace.ts's real behavior against a real, migrated
-// Postgres — same self-skipping pattern as tests/integration/correlation-id.test.ts
-// (a real `pg.Client` connect probe, `describe.skipIf(!available)`, `migrate(DB_URL)`
-// in beforeAll). This session's own migration (0062_instruction_lifecycle.sql) is
-// written but NOT applied to any live database (see BLOCKER in
-// JARVIS-FRONTEND-MAESTRO-STATE-v3.md — no safe migration path exists in this
-// environment); `migrate()` only ever runs here against a DB this test itself found
-// reachable, exactly like every other test in this file already does. Honestly
-// skipped, not faked, wherever no such DB exists.
-
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
@@ -16,7 +6,7 @@ import { getPool, closePool } from "@finnor/db";
 import { ensureInstructionSession, emitInstructionEvent, INSTRUCTION_EVENT_PHASES } from "../../packages/orchestration/src/instruction-trace";
 
 const DB_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
-const TENANT_ID = "00000000-0000-4000-8000-000000000001";
+const TENANT_ID = randomUUID();
 
 async function dbUp(): Promise<boolean> {
   const c = new pg.Client({ connectionString: DB_URL, connectionTimeoutMillis: 2000 });
@@ -35,6 +25,7 @@ describe.skipIf(!available)("instruction-trace — real ensureInstructionSession
     process.env.DATABASE_URL = DB_URL;
     process.env.AUTH_DEV_BYPASS = "1";
     await migrate(DB_URL);
+    await getPool().query("INSERT INTO finnor_os.tenants(id,name) VALUES ($1,'Trace integration')", [TENANT_ID]);
   });
   afterAll(async () => {
     await closePool();

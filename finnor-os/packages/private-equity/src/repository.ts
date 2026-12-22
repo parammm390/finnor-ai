@@ -1035,7 +1035,7 @@ export async function attachWorkToDealGraph(ctx: PeMutationContext, input: {
   await peTransaction(ctx, (db, client) => attachWorkToDealGraphTx(db, client, ctx, input));
 }
 
-async function attachWorkToDealGraphTx(db: Db, client: Client, ctx: PeMutationContext,
+export async function attachWorkToDealGraphTx(db: Db, client: Client, ctx: PeMutationContext,
   input: Parameters<typeof attachWorkToDealGraph>[1]): Promise<void> {
   await lockTenantMaterialCutTx(db, ctx.auth.tenantId);
   requireActivePeDeal(await lockPeDeal(client, ctx.auth.tenantId, input.dealId));

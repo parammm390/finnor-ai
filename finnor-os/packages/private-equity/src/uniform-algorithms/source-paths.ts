@@ -1686,5 +1686,19 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/orchestration/src/capabilities/public-browser.ts",
   "finnor-os/packages/orchestration/src/capabilities/source-relevance.ts",
   "finnor-os/packages/orchestration/src/research-completion.ts",
-  "src/components/centropy/thread/ResearchTools.tsx"
+  "src/components/centropy/thread/ResearchTools.tsx",
+  "finnor-os/apps/worker/src/persistent-entry.ts",
+  "finnor-os/packages/orchestration/src/decision-evidence.ts",
+  "finnor-os/packages/orchestration/src/delegated-work.ts",
+  "src/components/centropy/canvas/CommercialRecord.tsx",
+  "src/components/centropy/canvas/UnderwritingResponsibility.tsx",
+  "src/components/centropy/controls/OwnerOperations.tsx",
+  "src/components/centropy/controls/OwnerRecordsPanel.tsx",
+  "src/components/centropy/controls/original-record.ts",
+  "src/components/centropy/controls/owner-input.ts",
+  "src/components/centropy/pe/DealComparison.module.css",
+  "src/components/centropy/pe/DealComparison.tsx",
+  "src/components/centropy/pe/DealEvidence.tsx",
+  "src/lib/centropy/owner-forms.generated.json",
+  "src/components/centropy/controls/OwnerResult.tsx"
 ] as const;

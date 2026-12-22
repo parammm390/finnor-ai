@@ -109,7 +109,9 @@ export function instructionEventDisplay(event: InstructionEvent): InstructionEve
   switch (event.phase) {
     case "received": return { title: "Instruction received", detail: null, tone: "neutral" }
     case "context_retrieved": return { title: "Context retrieved", detail: null, tone: "neutral" }
-    case "planning": return { title: "Planning", detail: route ? humanize(route) : null, tone: "active" }
+    case "planning": return stage === "objective_accepted"
+      ? { title: "Work accepted", detail: "Waiting for the first inspection", tone: "active" }
+      : { title: "Planning", detail: route ? humanize(route) : null, tone: "active" }
     case "plan_ready": return { title: "Plan recorded", detail: count !== null ? `${count} action${count === 1 ? "" : "s"}` : route ? humanize(route) : null, tone: "active" }
     case "clarification_required": return { title: "Clarification required", detail: small(event.payload.question), tone: "waiting" }
     case "action_created": return { title: "Action drafted", detail: actionDetail, tone: "neutral" }

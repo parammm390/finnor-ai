@@ -40,6 +40,11 @@ const snapshot=async()=>Object.fromEntries(await Promise.all(runPaths.map(async 
 const exhaustRecovery=process.argv.includes('--exhaust-recovery');
 const finalAttempt=process.argv.includes('--final-attempt')||exhaustRecovery;
 const selectedCase=process.env.FINNOR_S6_OWNER_CASE_FILTER;
+const mounted=process.env.FINNOR_S6_MOUNTED_OWNER==='1';
+if(mounted){
+ assert(!selectedCase && !finalAttempt && process.env.NODE_ENV==='test' && native.results.length===6 && native.results.every((r:any)=>r.status==='PASS'));
+ runPaths.push('scripts/transformation/mounted-obligation.ts','scripts/transformation/mounted-financial-explanation.ts','scripts/v2/browser-http-fixture.mts');
+}
 const manifest:any={schema:'finnor.s6.owner-transport-e2e.v1',startedAt:new Date().toISOString(),sources:await snapshot(),nativeOwnerInput:{path:resolve(nativePath),sha256:bytesHash(await readFile(nativePath))},command:process.argv,cwd:process.cwd(),node:process.version,authorityScope:scope,additionalAuthorityScopes:[s5Scope],selection:selectedCase??'FULL_REGISTERED_RUN',finalAttempt,exhaustRecovery,qualification:'ACTUAL_NATIVE_OWNER_AND_DISPOSABLE_DATABASE; SEPARATE_PROCESS_LEDGER; DISPOSABLE_TEST_AUTHORITY; NO_PRODUCTION_ADMISSION_OR_LIVE_PROVIDER'};
 manifest.resources={supervisorStart:process.resourceUsage(),scope:'SUPERVISOR_ONLY; WORKER_LEDGER_CPU_MEMORY_AND_PROVIDER_BILLING_NOT_CAPTURED',money:null,productionQuotaEnforcement:'NOT_ESTABLISHED'};
 await writeFile(join(output,'manifest.json'),JSON.stringify(manifest,null,2));
@@ -224,6 +229,14 @@ try{
   assert(reservation&&consumption);
   const originals=[proposal.problem,proposal.certificate,reservation,consumption,...proposal.problem.resources];
   assert.equal(originals.length,5,'This declared fixture must contain one actual S5 resource');
+  const compute=proposal.certificate.compute;
+  assert.equal(compute.schema,'finnor.model-compute-invocation.v1');
+  assert.equal(compute.semanticOwner,'S5');
+  assert.equal(compute.tenantId,tenant);
+  assert.equal(compute.principalId,principal);
+  assert.equal(compute.rightsRef,obligation.rightsRef);
+  assert.equal(compute.id,'model-compute:'+hash({...compute,id:''}));
+  originals.push({...compute,ref:{id:compute.id,owner:'S5',version:'model-compute-v1',contentDigest:hash(compute)}});
   const nativeRead=await readEnterpriseAllocation(ctx,obligation.allocationRef);assert.deepEqual(nativeRead.certificate,proposal.certificate);assert.equal(nativeRead.executionAuthorityGranted,false);assert.equal(nativeRead.protectedReceipt,null);
   const rows=(await sqlState()).filter((r:any)=>r.envelope.semanticOwner==='S5'&&r.kind==='REFERENCE');
   await writeFile(join(output,'s5-native-issuance.json'),JSON.stringify({originals,nativeRead,rows},null,2));
@@ -350,13 +363,19 @@ try{
   for(const proof of provenance){const read=await transport.readOwnerTransportReference(scopes('S1'),proof.claim.revisionId);assert.deepEqual(read.reference,proof.reference);}
   const evidence={view,fitted,response,policy,initialPolicyValidation,assessment,rejected,request,design,realized,deliveries,readbacks,provenance,crossEpisodeParent:parent,rejectedCausalStatus:rejectedParent.status,invalidS1,invalidS2,invalidS3,invalidS4,invalidRows,qualification:'ACTUAL_NATIVE_S1_S4_PRODUCERS_AND_EXACT_AUTHENTICATED_BYTE_READBACK; ORIGINAL_POLICY_WITNESS_CAN_ALREADY_BE_REVOKED_BY_NATIVE_INPUT_CORPUS; HISTORICAL_BYTES_DO_NOT_GAIN_CURRENT_AUTHORITY; SUPPLIED_S2_INSTRUMENT_LAW_UNCALIBRATED; ORIGINAL_UNADMITTED_FIELDS_UNCHANGED; NO_BUSINESS_EXECUTION_OR_SCIENTIFIC_PROMOTION'};await writeFile(join(output,'native-upstream-transport.json'),JSON.stringify(evidence,null,2));return evidence;
  });
+ // Create the browser peer only after the historical rights checks. Adding a
+ // user changes the snapshot those checks deliberately compare.
+ if(mounted && results.every(r=>r.status==='PASS')){
+  const {verifyMountedObligation}=await import('../transformation/mounted-obligation.js');
+  await verifyMountedObligation(admin,output,obligation);
+ }
 }catch(error){results.push({id:'runner-boundary',status:'FAIL',error:String(error)});process.exitCode=1;}
 finally{
  await stopChild(worker);await stopChild(ledger);await new Promise<void>(done=>proxy.close(()=>done()));
  if(triggerInstalled){await admin.query('DROP TRIGGER IF EXISTS s6_transport_e2e_receipt_fault ON finnor_os.s6_owner_delivery_states');await admin.query('DROP FUNCTION IF EXISTS finnor_os.s6_transport_e2e_receipt_fault()');}
  await admin.end();await closePool();
  await writeFile(join(output,'worker.log'),workerLogs);await writeFile(join(output,'test-authority.json'),JSON.stringify({ownerConfig,release,publicLedgerKey:pem(signer.publicKey),reviewerRoot:pem(reviewer.publicKey),root,qualification:'DISPOSABLE_TEST_AUTHORITY_ONLY; PRIVATE_KEYS_AND_TOKENS_NOT_IN_EVIDENCE'},null,2));
- manifest.finishedAt=new Date().toISOString();manifest.sourcesUnchanged=hash(await snapshot())===hash(manifest.sources);manifest.rerun='NODE_ENV=test CI=1 AUTH_DEV_BYPASS=1 LOG_LEVEL=silent DATABASE_URL=<ordinary-disposable-role> FINNOR_S6_ADMIN_DATABASE_URL=<disposable-admin> FINNOR_S6_NATIVE_OBLIGATION_RESULTS=<fresh-native-results> FINNOR_S6_OWNER_EVIDENCE_DIR=<new-directory> node --import=tsx scripts/s6/run-owner-transport-e2e.mts'+(exhaustRecovery?' --exhaust-recovery':finalAttempt?' --final-attempt':'');
+ manifest.finishedAt=new Date().toISOString();manifest.sourcesUnchanged=hash(await snapshot())===hash(manifest.sources);manifest.rerun=(mounted?'FINNOR_S6_MOUNTED_OWNER=1 ':'')+'NODE_ENV=test CI=1 AUTH_DEV_BYPASS=1 LOG_LEVEL=silent DATABASE_URL=<ordinary-disposable-role> FINNOR_S6_ADMIN_DATABASE_URL=<disposable-admin> FINNOR_S6_NATIVE_OBLIGATION_RESULTS=<fresh-native-results> FINNOR_S6_OWNER_EVIDENCE_DIR=<new-directory> node --import=tsx scripts/s6/run-owner-transport-e2e.mts'+(exhaustRecovery?' --exhaust-recovery':finalAttempt?' --final-attempt':'');
  manifest.resources.supervisorFinish=process.resourceUsage();
  await writeFile(join(output,'manifest.json'),JSON.stringify(manifest,null,2));await writeFile(join(output,'results.json'),JSON.stringify({schema:'finnor.s6.owner-transport-e2e.v1',results,requests:proxyRequests,qualification:manifest.qualification},null,2));
  if(!manifest.sourcesUnchanged||results.some(r=>r.status!=='PASS')||results.length!==(selectedCase?1:8))process.exitCode=1;

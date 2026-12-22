@@ -8,7 +8,7 @@ import { ArtifactError, OfficePackage, ensure, semanticHash, type SemanticIR } f
 import type { DocumentForecastSelection, FinancialDocumentReviewRoot, ReviewedFinancialDocuments } from "@finnor/shared-types";
 import type { PoolClient } from "pg";
 import { authorize, principal, unavailable } from "./owner-context";
-import { parseRegisteredFinancialDocument, type RegisteredRange } from "./evidence-execution/documents-parser";
+import { MAX_REGISTERED_WORKBOOK_ROWS, parseRegisteredFinancialDocument, type RegisteredRange } from "./evidence-execution/documents-parser";
 import { exactBinary, exactCompare } from "./evidence-execution/exact";
 import { readPdfForecast } from "./evidence-execution/pdf-forecast";
 import type { PeMutationContext } from "./types";
@@ -18,7 +18,7 @@ import { assertRetentionCurrent, prepareRetentionWorkpaper, retentionDelivery, r
 const MAX_DOCUMENTS = 6;
 const MAX_DOCUMENT_BYTES = 2_000_000;
 const MAX_TOTAL_BYTES = 4_000_000;
-const MAX_ROWS_PER_DOCUMENT = 100;
+const MAX_PDF_ROWS = 100;
 
 interface CatalogEntry {
   id: string;
@@ -216,8 +216,9 @@ async function reviewRegisteredFinancialTables(cut: DocumentCut, signal?: AbortS
     const usable = (row: typeof extraction.rows[number]) => row.value.length <= 128 &&
       row.metricKey.trim().length > 0 && row.metricKey.length <= 120 &&
       (row.semantics.unit !== "currency" || !!row.semantics.currencyCode);
-    const overLimit = extraction.rows.length > MAX_ROWS_PER_DOCUMENT ||
-      extraction.sourceCounts.some(count => count.expected > MAX_ROWS_PER_DOCUMENT);
+    const rowLimit = file.format === "xlsx" ? MAX_REGISTERED_WORKBOOK_ROWS : MAX_PDF_ROWS;
+    const overLimit = extraction.rows.length > rowLimit ||
+      extraction.sourceCounts.some(count => count.expected > rowLimit);
     const partial = overLimit || extraction.reasons.length > 0 || !extraction.rows.every(usable);
     if (partial) {
       cut.gaps.add("Some financial tables are incomplete, exceed the review limit, or contain unverified values.");

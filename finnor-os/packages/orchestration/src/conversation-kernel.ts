@@ -17,7 +17,7 @@ import {
   withTenant,
 } from "@finnor/db";
 import { mirrorConversationMessageToZep, queryConsolidatedFacts } from "@finnor/memory";
-import { normalizePartyName, resolveParty } from "@finnor/read-models";
+import { normalizePartyName, resolveAffiliatedContact, resolveParty } from "@finnor/read-models";
 import {
   isRetiredWaterCanonicalEntity,
   partyRefToCanonicalEntityRef,
@@ -117,8 +117,9 @@ function parseNamedExpressions(instruction: string) {
   const add = (name: string | undefined, organization: string | undefined, cue: NamedExpressionCue, index: number) => {
     const clean = partyName(name);
     if (!clean) return;
-    const normalized = clean.toLocaleLowerCase();
-    if (results.some((row) => row.name.toLocaleLowerCase() === normalized)) return;
+    const normalized = normalizePartyName(clean);
+    if (normalized && results.some(row => normalizePartyName(row.name) === normalized
+      && normalizePartyName(row.organization ?? "") === normalizePartyName(organization ?? ""))) return;
     results.push({
       name: clean.slice(0, 160),
       cue,
@@ -156,6 +157,8 @@ function parseNamedExpressions(instruction: string) {
     "giu",
   ))) {
     const [, alternative, recipient, qualifier] = match;
+    if (/^email\s+(?:when|while|for|to)\b/i.test(match[0]) &&
+        /\b(?:my|our|the)(?:\s+\w+){0,2}\s+$/i.test(command.slice(0, match.index))) continue;
     if (match.index < previousAddresseeEnd) continue;
     const excluded = Boolean(alternative) || negated(match.index);
     const gap = command.slice(previousAddresseeEnd, match.index);
@@ -268,11 +271,10 @@ async function resolveTurnReferences(params: {
       unresolvedExpressions.push(expression.name);
       continue;
     }
-    const resolution = await resolveParty(
-      params.ctx.tenantId,
-      { query: expression.organization ? `${expression.name} ${expression.organization}` : expression.name },
-      { requesterEmployeeId: params.employeeId, workId: params.workId },
-    );
+    const resolution = expression.organization
+      ? await resolveAffiliatedContact(params.ctx.tenantId, expression.name, expression.organization)
+      : await resolveParty(params.ctx.tenantId, { query: expression.name },
+        { requesterEmployeeId: params.employeeId, workId: params.workId });
     const resolved = resolution.status === "resolved" ? resolution.party : null;
     for (const candidate of resolution.candidates) {
       const ref = partyRefToCanonicalEntityRef(candidate.ref);
@@ -294,7 +296,7 @@ async function resolveTurnReferences(params: {
   const selected = recipientConflict ? [] : unique([...explicit, ...resolvedParties]);
   const candidates = unique([...explicit, ...partyCandidates, ...carried]);
 
-  if (!recipientConflict && PRONOUN.test(command) && explicit.length === 0) {
+  if (!recipientConflict && PRONOUN.test(command) && explicit.length === 0 && !named.length) {
     if (carried.length === 1) selected.push(carried[0]!);
     else if (consequential) unresolvedExpressions.push("referenced target");
   }

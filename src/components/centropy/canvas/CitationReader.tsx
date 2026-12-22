@@ -138,6 +138,6 @@ export function CitationReader({ citation, live }: { citation: Citation; live?: 
       <EvidenceValue evidence={result} label={citation.historical ? "Earlier citation" : "Current at review"} />
       {canCompare && compare && <Comparison earlier={result} citation={citation} live={live} />}
     </div>
-    {canCompare && compare && <p>Same worksheet and address only. The earlier vote stays with its original evidence.</p>}
+    {canCompare && compare && <p>Both values come from the same worksheet and cell address. Any earlier vote still applies only to its original evidence.</p>}
   </article>
 }

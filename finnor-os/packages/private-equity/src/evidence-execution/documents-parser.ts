@@ -13,6 +13,7 @@ export interface RegisteredRange {
  missing:Array<{first:number;last:number}>;
 }
 export interface DocumentExtraction {registeredRange?:RegisteredRange;rows:FinancialRow[];witnesses:EvidenceWitness[];reasons:string[];sourceCounts:Array<{id:string;expected:number;actual:number}>;nativeOperations:unknown[]}
+export const MAX_REGISTERED_WORKBOOK_ROWS = 1_000;
 const HEADERS=['entityId','metricKey','value','periodStart','periodEnd','currencyCode','frequency','unit','calendar','consolidation','instrument','scale','sign'] as const;
 function periodInstant(raw:string){
  const explicit=/^\d{4}-\d{2}-\d{2}$/.test(raw)?raw+'T00:00:00.000Z':raw;
@@ -57,7 +58,7 @@ async function parseFinancialRows(input:{
   const stringsPart=pkg.relationships(pkg.mainPart).find(r=>r.type.endsWith('/sharedStrings'))?.resolved;const strings=stringsPart?children(pkg.xml(stringsPart),'si',NS.sheet).map(n=>descendants(n,'t',NS.sheet).map(textContent).join('')):[];
   const cells=new Map<string,{value:string;formula:boolean}>();for(const c of descendants(pkg.xml(sheet.part),'c',NS.sheet)){const address=c.attrs.r?.replaceAll('$','').toUpperCase();if(!address||cells.has(address))throw Error('XLSX_CELL_ADDRESS_UNAVAILABLE');const v=children(c,'v',NS.sheet)[0]?.text??'';let value=v;if(c.attrs.t==='inlineStr')value=descendants(c,'t',NS.sheet).map(textContent).join('');else if(c.attrs.t==='s'){const i=Number(v);if(!Number.isInteger(i)||!strings[i])throw Error('XLSX_SHARED_STRING_UNAVAILABLE');value=strings[i]!;}cells.set(address,{value,formula:children(c,'f',NS.sheet).length>0});}
   const columns=source.layout.columns;if(!columns)throw Error('REGISTERED_XLSX_COLUMN_LAYOUT_REQUIRED');for(const h of HEADERS){if(!/^[A-Z]{1,3}$/.test(columns[h]))throw Error('XLSX_COLUMN_ADDRESS_REQUIRED');const header=cells.get(columns[h]+source.layout.headerRow);if(header?.value!==h||header.formula)throw Error('XLSX_HEADER_SCHEMA_MISMATCH');}
-  const numbers=[...new Set([...cells.keys()].map(a=>Number(a.replace(/^[A-Z]+/,''))).filter(n=>n>source.layout.headerRow))].sort((a,b)=>a-b);if(numbers.length>1000)throw Error('XLSX_SOURCE_ROW_BOUND');
+  const numbers=[...new Set([...cells.keys()].map(a=>Number(a.replace(/^[A-Z]+/,''))).filter(n=>n>source.layout.headerRow))].sort((a,b)=>a-b);if(numbers.length>MAX_REGISTERED_WORKBOOK_ROWS)throw Error('XLSX_SOURCE_ROW_BOUND');
   for(const ordinal of numbers){const values=Object.fromEntries(HEADERS.map(h=>[h,cells.get(columns[h]+ordinal)?.value??'']));const formula=HEADERS.some(h=>cells.get(columns[h]+ordinal)?.formula);if(!formula&&HEADERS.every(h=>!values[h]))continue;allRecords++;const material=cells.get(columns.value+ordinal);records.push({values,anchor:{sheet:sheet.name,cell:columns.value+ordinal},formula,rawValue:material?.value??'',ordinal});}
   if (!selection) {
    const firstRow = source.layout.headerRow + 1;

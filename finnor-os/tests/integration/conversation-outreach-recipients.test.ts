@@ -90,6 +90,7 @@ describe.skipIf(!await databaseAvailable())("persisted conversation outreach rec
     ["read-only voice recall", "What did we previously decide: email Terry Morgan, call Bob Smith?", [], undefined, "voice"],
     ["recall followed by a corrected email command", "What did we decide? Also email Terry Morgan, sorry, Bob Smith", [], "Who should receive this?"],
     ["recall followed by a corrected text command", "What did we decide? Also text Terry Morgan, sorry, Bob Smith", [], "Who should receive this?"],
+    ["wrong company despite a matching full name", "Email Terry Morgan from Cedar.", [], "Which active target do you mean for Terry Morgan?"],
     ["same normalized recipient in two clauses", "Email Terry Morgan from Birch. Call Térry Morgan from birch.", [contacts.birchTerry]],
     ["leading apology is not a correction", "Sorry, email Terry Morgan.", [contacts.terry]],
     ["rather than in the topic is not a correction", "Email Terry Morgan about equity rather than debt.", [contacts.terry]],

@@ -28,10 +28,10 @@ export async function browserHttpFixture(admin:pg.Client|undefined,tenant:string
  let authOrigin='';
  const userBody=(u:{id:string;email:string})=>({id:u.id,email:u.email,aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{},created_at:new Date().toISOString()});
  let issued=0;const sessions=new Map(users.map(u=>[u.id,transport?.sessions[u.id]??randomUUID()]));
- const issue=(id:string,lifetime=1800)=>{
+ const issue=(id:string,lifetime=1800,sessionId=sessions.get(id))=>{
   const user=users.find(u=>u.id===id);if(!user)throw Error('ACTUAL_DISPOSABLE_AUTH_USER_REQUIRED');
   const encode=(v:unknown)=>Buffer.from(JSON.stringify(v)).toString('base64url'),now=Math.floor((transport?.issuedAt??Date.now())/1000);
-  const body=encode({alg:'HS256',typ:'JWT'})+'.'+encode({sub:id,email:user.email,aud:'authenticated',role:'authenticated',iat:now,exp:now+lifetime,session_id:sessions.get(id),session_revision:++issued,iss:authOrigin+'/auth/v1'});
+  const body=encode({alg:'HS256',typ:'JWT'})+'.'+encode({sub:id,email:user.email,aud:'authenticated',role:'authenticated',iat:now,exp:now+lifetime,session_id:sessionId,session_revision:++issued,iss:authOrigin+'/auth/v1'});
   return body+'.'+createHmac('sha256',secret).update(body).digest('base64url');
  };
  const verify=(authorization:unknown)=>{
@@ -131,7 +131,11 @@ export async function browserHttpFixture(admin:pg.Client|undefined,tenant:string
  const origin=await listen(api,transport?.apiPort).catch(async error=>{
   await new Promise<void>(yes=>auth.close(()=>yes()));
   throw error;
- }),token=issue(actor),otherToken=issue(otherActor);
+ });
+ // Direct HTTP assertions use a separate sign-in. Logging out of the mounted
+ // browser must revoke that session without revoking the independent reader.
+ const readerToken = (id: string) => issue(id, 1800, transport ? sessions.get(id) : randomUUID());
+ const token=readerToken(actor),otherToken=readerToken(otherActor);
  const rawRequest=(path:string,body:unknown,identity:'actor'|'other'|'anonymous'|'invalid',upstream:string,method:'POST'|'GET'|'PUT',query?:Record<string,string>)=>{
   if(!/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(path))throw Error('EXACT_OWNED_API_PATH_REQUIRED');
   const binary=Buffer.isBuffer(body);

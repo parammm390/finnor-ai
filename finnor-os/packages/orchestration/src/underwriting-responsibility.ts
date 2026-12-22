@@ -9,10 +9,10 @@ import {
 import type { TenantContext } from "@finnor/shared-types";
 
 export const UnderwritingResponsibilityCommand = z.discriminatedUnion("command", [
-  z.object({ command: z.literal("create"), baselineRunId: z.string().uuid(), deadlineSeconds: z.number().int().min(60).max(604800) }).strict(),
-  z.object({ command: z.literal("revise"), responsibilityId: z.string().uuid(), expectedRevision: z.number().int().positive(), baselineRunId: z.string().uuid(), deadlineSeconds: z.number().int().min(60).max(604800) }).strict(),
+  z.object({ command: z.literal("create"), requestId: z.string().uuid().optional(), baselineRunId: z.string().uuid(), deadlineSeconds: z.number().int().min(60).max(604800) }).strict(),
+  z.object({ command: z.literal("revise"), responsibilityId: z.string().uuid(), expectedRevision: z.number().int().positive(), expectedState: z.enum(["active", "paused"]).optional(), baselineRunId: z.string().uuid(), deadlineSeconds: z.number().int().min(60).max(604800) }).strict(),
   z.object({ command: z.enum(["pause", "resume", "revoke"]), responsibilityId: z.string().uuid(), expectedRevision: z.number().int().positive() }).strict(),
-  z.object({ command: z.literal("trigger"), responsibilityId: z.string().uuid(), sourceRunId: z.string().uuid() }).strict(),
+  z.object({ command: z.literal("trigger"), expectedRevision: z.number().int().positive().optional(), responsibilityId: z.string().uuid(), sourceRunId: z.string().uuid() }).strict(),
 ]);
 export type UnderwritingResponsibilityCommand = z.infer<typeof UnderwritingResponsibilityCommand>;
 
@@ -42,6 +42,33 @@ async function ownedSourceCut(db: Db, tenantId: string, runId: string) {
   return rows[0];
 }
 
+export async function readUnderwritingResponsibilities(ctx: TenantContext, caseId: string, modelId: string) {
+  const tenant = ctx.tenantId, owner = ctx.employeeId ?? ctx.userId;
+  if (ctx.role !== "owner" || !z.string().uuid().safeParse(owner).success) {
+    throw new UnderwritingResponsibilityError("Owner access required", 403);
+  }
+  return withTenant(tenant, async db => {
+    if (!await activeOwner(db, tenant, owner)) throw new UnderwritingResponsibilityError("Owner is not active", 403);
+    const { rows } = await db.execute(sql`
+      SELECT h.id, h.revision, h.state, r.baseline_run_id AS "baselineRunId", r.deadline_seconds AS "deadlineSeconds",
+        latest.source_run_id AS "sourceRunId", latest.deadline_at AS "deadlineAt", latest.accepted_at AS "acceptedAt",
+        latest.work_id AS "workId"
+      FROM ${underwritingResponsibilities} h
+      JOIN ${underwritingResponsibilityRevisions} r ON (r.tenant_id,r.responsibility_id,r.revision)=(h.tenant_id,h.id,h.revision)
+      LEFT JOIN LATERAL (
+        SELECT o.source_run_id, o.deadline_at, a.accepted_at, p.work_id
+        FROM ${underwritingObligations} o
+        LEFT JOIN ${outcomePackRuns} p ON p.tenant_id=o.tenant_id AND p.underwriting_obligation_id=o.id
+        LEFT JOIN ${underwritingAcceptanceReceipts} a ON a.tenant_id=o.tenant_id AND a.obligation_id=o.id
+        WHERE (o.tenant_id,o.responsibility_id,o.responsibility_revision)=(h.tenant_id,h.id,h.revision)
+        ORDER BY o.deadline_at DESC, o.id DESC LIMIT 1
+      ) latest ON true
+      WHERE h.tenant_id=${tenant} AND r.owner_id=${owner} AND r.investment_case_id=${caseId} AND r.model_id=${modelId}
+      ORDER BY (h.state='revoked'), r.created_at DESC, h.id LIMIT 101`);
+    return { caseId, modelId, responsibilities: rows.slice(0, 100), truncated: rows.length > 100 };
+  }, owner);
+}
+
 export function updateUnderwritingResponsibility(
   ctx: TenantContext,
   command: UnderwritingResponsibilityCommand,
@@ -58,13 +85,23 @@ export function updateUnderwritingResponsibility(
     const head = underwritingResponsibilities;
     const revisions = underwritingResponsibilityRevisions;
     const obligations = underwritingObligations;
-    const id = command.command === "create" ? undefined : command.responsibilityId;
+    const id = command.command === "create" ? command.requestId : command.responsibilityId;
     const predicate = id ? and(eq(head.tenantId, tenantId), eq(head.id, id)) : undefined;
     const [current] = predicate ? await db.select().from(head).where(predicate) : [];
     const [previous] = current ? await db.select().from(revisions).where(and(eq(revisions.tenantId, tenantId),
       eq(revisions.responsibilityId, current.id), eq(revisions.revision, current.revision), eq(revisions.ownerId, ownerId))) : [];
     if (command.command !== "create" && (!current || !previous)) throw new UnderwritingResponsibilityError("Responsibility not found", 404);
-    if ("expectedRevision" in command && command.expectedRevision !== current?.revision) {
+    if (command.command === "create" && current) {
+      if (!previous || current.revision !== 1 || previous.baselineRunId !== command.baselineRunId ||
+          previous.deadlineSeconds !== command.deadlineSeconds) {
+        throw new UnderwritingResponsibilityError("Enrollment request is no longer reusable", 409);
+      }
+      return { kind: "control" as const, responsibility: current, definition: previous };
+    }
+    if ("expectedState" in command && command.expectedState && current?.state !== command.expectedState) {
+      throw new UnderwritingResponsibilityError("Responsibility state changed", 409);
+    }
+    if ("expectedRevision" in command && command.expectedRevision !== undefined && command.expectedRevision !== current?.revision) {
       throw new UnderwritingResponsibilityError("Responsibility revision changed", 409);
     }
     if (command.command === "trigger") {
@@ -97,7 +134,7 @@ export function updateUnderwritingResponsibility(
       }
       const [updated] = current
         ? await db.update(head).set({ revision: current.revision + 1 }).where(predicate).returning()
-        : await db.insert(head).values({ tenantId, revision: 1, state: "active" }).returning();
+        : await db.insert(head).values({ tenantId, id, revision: 1, state: "active" }).returning();
       const [definition] = await db.insert(revisions).values({
         tenantId, responsibilityId: updated!.id, revision: updated!.revision, ownerId,
         investmentCaseId: baseline.investment_case_id, modelId: baseline.model_id, baselineRunId: command.baselineRunId,

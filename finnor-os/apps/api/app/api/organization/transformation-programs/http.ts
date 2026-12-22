@@ -1,3 +1,4 @@
+import { PeDomainError } from "@finnor/private-equity/src/types";
 import { ZodError } from "zod";
 import { OrganizationTransformationError } from "@finnor/private-equity/src/organization-transformation/contracts";
 import { WorkforceAllocationError } from "@finnor/private-equity/src/workforce-allocation";
@@ -26,6 +27,10 @@ export async function organizationJson(req: Request) {
   catch { throw new OrganizationTransformationError("W5_INVALID_JSON", 400); }
 }
 export function organizationHttpError(error: unknown) {
+  // A missing original obligation and an inaccessible one are indistinguishable.
+  if (error instanceof PeDomainError && error.code === "PE_ENTITY_NOT_FOUND") {
+    return Response.json({ error: "W5_CONTEXT_UNAVAILABLE" }, { status: 404, headers: organizationPrivateHeaders });
+  }
   if (error instanceof OrganizationTransformationError) return Response.json({ error: error.code },
     { status: error.status, headers: organizationPrivateHeaders });
   if (error instanceof WorkforceAllocationError) return Response.json({ error: error.code },

@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useId, useRef, useState } from "react"
+import { useCallback, useLayoutEffect, useId, useRef, useState } from "react"
 import { getCurrentAccessToken, useCentropyAuth } from "./centropy-auth"
 import { advancePrivateReadGeneration } from "./private-read-generation"
 import { getPrivateWorkspaceAvailability, usePrivateWorkspaceAvailability } from "./private-workspace-availability"
@@ -40,7 +40,9 @@ export function usePrivateRequestScope(resourceIdentity: string, audience: "OWNE
     advancePrivateReadGeneration()
     render(value => value + 1)
   }, [instance])
-  useEffect(() => {
+  // Canvas starts its reads in a layout effect. Reopen this gate first when
+  // React remounts effects, and close it synchronously when the scope leaves.
+  useLayoutEffect(() => {
     state.current!.mounted = true
     return () => { state.current!.mounted = false; advancePrivateReadGeneration() }
   }, [])

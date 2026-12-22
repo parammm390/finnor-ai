@@ -1,3 +1,4 @@
+import { isPeWorldRootRef } from "../pe/contracts"
 import type { WorkAggregateView } from "../product/contracts"
 import { modelConfigurationMessage } from "../lib/user-message"
 import { instructionEventDisplay, instructionTerminalPhase } from "../product/instruction-event-model"
@@ -53,6 +54,7 @@ export function assignmentBlock(reason: string | null, observation: unknown) {
   const capability = typeof value === "string" && !["query", "check", "wait"].includes(value) ? value : legacy
   const check = capability === "check:objective_success"
   const task = check ? "verify completion"
+    : capability === "wait:event" ? "schedule the next check or watch for changes"
     : capability === "search_web" ? "search the public web"
     : capability === "computer_task" ? "use the browser"
     : typeof capability === "string" && /^query:[a-z0-9_]{1,90}$/.test(capability)
@@ -106,12 +108,46 @@ export function objectiveBlockForDisplay(reason: string | null, steps: readonly 
   return { detail: Array.from(details).reverse().join(" "), canReviewVerifier: false }
 }
 
-export function investigationProgress({ submitting, trace, workStatus, hasPendingReview, blockedReason }: {
+// A clarified scope can be newer than the input's original selection. Only
+// the current active plan may bind that response to a particular deal.
+export function confirmedDeal(work: WorkAggregateView | null) {
+  const input = work?.inputs?.at(-1)
+  if (!input || !work?.read?.complete || work.objectiveLoop?.workId !== work.work.id) return null
+  const plans = work.planRevisions.filter(p => p.status === "active")
+  const snapshot = plans.length === 1 ? plans[0].planningSnapshot : null
+  if (!snapshot || typeof snapshot !== "object" || !("workId" in snapshot) || snapshot.workId !== work.work.id ||
+    !("workInputId" in snapshot) || snapshot.workInputId !== input.id || !("businessRoot" in snapshot)) return null
+  const root = snapshot.businessRoot
+  if (!isPeWorldRootRef(root) || root.entityType !== "pe_deal" ||
+    !work.objectiveLoop.objective.endsWith("\nDeal: " + root.entityId)) return null
+  return root
+}
+
+export function currentWait(work: WorkAggregateView | null) {
+  const loop = work?.objectiveLoop
+  if (!work?.read?.complete || work.work.status !== "waiting" || !loop || loop.state !== "waiting" || loop.workId !== work.work.id) return null
+  const pending = work.eventWaits.filter(wait => wait.status === "waiting")
+  if (pending.length !== 1) return null
+  const [wait] = pending
+  if (wait.workId !== loop.workId || wait.objectiveLoopId !== loop.id || wait.objectiveRevision !== loop.revision ||
+    !work.planRevisions.some(plan => plan.status === "active" && plan.id === wait.planRevisionId)) return null
+  if (wait.expectedEventType === "document.source_revision") {
+    return { title: "Watching for revisions", detail: "The next check starts when the selected document changes.", document: true }
+  }
+  if (wait.expectedEventType !== "deadline.reached" || !wait.deadlineAt || !Number.isFinite(Date.parse(wait.deadlineAt))) return null
+  const when = new Date(wait.deadlineAt).toLocaleString(undefined, {
+    year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
+  })
+  return { title: "Check scheduled", detail: "Scheduled for " + when + ". You can keep working in this thread.", document: false }
+}
+
+export function investigationProgress({ submitting, trace, workStatus, hasPendingReview, blockedReason, waiting }: {
   submitting: boolean
   trace: InstructionTraceSnapshot | null
   workStatus: string | null
   hasPendingReview: boolean
   blockedReason?: string | null
+  waiting?: ReturnType<typeof currentWait>
 }): { title: string; detail: string } | null {
   if (submitting) return { title: "Sending your request", detail: "Progress will appear here once your request is received." }
   const status = workStatus ?? trace?.lifecycle?.status
@@ -125,6 +161,7 @@ export function investigationProgress({ submitting, trace, workStatus, hasPendin
   if (status === "recovery" || status === "failed" || (!workStatus && trace?.terminal && trace.phase === "failed"))
     return { title: "Work needs attention", detail: "Open the Thread to see the available recovery options." }
   if (!workStatus && trace?.terminal) return null
+  if (status === "waiting" && waiting) return { title: waiting.title, detail: waiting.detail }
   const latest = trace?.terminal ? undefined : trace?.events.at(-1)
   if (latest?.phase === "clarification_required")
     return { title: "Needs your input", detail: instructionEventDisplay(latest).detail ?? "Open the Thread to see what’s needed." }

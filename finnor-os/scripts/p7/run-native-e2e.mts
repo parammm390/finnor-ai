@@ -161,6 +161,7 @@ if (product) {
     await writeFile(join(out, 'migration-installation.json'), JSON.stringify({ startHistory, migrationStages,
       privateHistoriesReconciled: false, qualification: 'SELECTED_HISTORY_MECHANICS_NOT_FINAL_RELEASE' }, null, 2), { flag: 'wx' });
     await admin.query("ALTER ROLE finnor_app LOGIN PASSWORD 'finnor_app'");
+    await admin.query("ALTER ROLE finnor_worker LOGIN PASSWORD 'finnor_worker'");
     await admin.query("SET app.test_vertical_mode='explicit'");
     await admin.query("INSERT INTO finnor_os.tenants(id,client_key,name) VALUES($1,$2,'P7 native development')",
       [tenant, randomUUID()]);
@@ -229,9 +230,23 @@ if (product) {
       normalEntry.factory = createWorker; worker = normal;
       return { registered: normal.registeredTypes(), normalEntry: 'apps/worker/src/index.ts:createWorker' };
     });
+    // This fixture serializes intake, worker ticks and readback. A global
+    // dequeue under the API role sees no tenant rows after queue isolation.
+    const appUrl = process.env.DATABASE_URL;
+    const workerUrl = new URL(appUrl);
+    workerUrl.username = workerUrl.password = "finnor_worker";
+    async function tickWorker() {
+      await db.closePool();
+      process.env.DATABASE_URL = workerUrl.toString();
+      try { return await worker.tick(); }
+      finally {
+        await db.closePool();
+        process.env.DATABASE_URL = appUrl;
+      }
+    }
     async function completed(id: string) {
       for (let i = 0; i < 60; i++) {
-        await worker.tick();
+        await tickWorker();
         const value = await readCurrentProgram(ctx, id);
         if (['TESTED', 'FAILED', 'INVALIDATED', 'PARTIAL'].includes(value.status)) return value;
         await new Promise(r => setTimeout(r, 100));
@@ -284,7 +299,7 @@ if (product) {
       worker = normalEntry.factory ? normalEntry.factory() : joinedQueue('completion-c-p7-adopting-worker');
       let current: any;
       for (let i = 0; i < 90; i++) {
-        await worker.tick(); current = await product.readContinuation(ctx, accepted.continuationId);
+        await tickWorker(); current = await product.readContinuation(ctx, accepted.continuationId);
         if (['PUBLISHED', 'FAILED', 'SUPERSEDED'].includes(current.state)) break;
         await new Promise(r => setTimeout(r, 100));
       }
@@ -326,7 +341,7 @@ if (product) {
       await correctDebt('59');
       const accepted = await product.submitContinuation(ctx, { priorProgramId: first.programId });
       await correctDebt('58');
-      await worker.tick();
+      await tickWorker();
       const current = await product.readContinuation(ctx, accepted.continuationId);
       assert.equal(current.state, 'SUPERSEDED', JSON.stringify(current));
       assert.equal(current.patch, null);
@@ -370,7 +385,7 @@ if (product) {
         [first.workId])).rows[0].n, 2, 'Crash adoption created another intake');
       let current: any;
       for (let i = 0; i < 90; i++) {
-        await worker.tick(); current = await product.readContinuation(ctx, accepted.continuationId);
+        await tickWorker(); current = await product.readContinuation(ctx, accepted.continuationId);
         if (['PUBLISHED', 'FAILED', 'SUPERSEDED'].includes(current.state)) break;
         await new Promise(r => setTimeout(r, 100));
       }

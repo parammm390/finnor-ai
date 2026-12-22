@@ -39,3 +39,9 @@ describe("private watch weekday deadlines", () => {
     expect(privateWatchDeadline("Watch the waiver until Thursday", timeZone, new Date("2026-04-01T18:00Z"))).toBeUndefined();
   });
 });
+
+it("shares the accepted duration with private drafting and refuses mixed cutoffs", () => {
+  const accepted = new Date("2026-11-01T12:00:00Z");
+  expect(privateWatchDeadline("Watch the waiver for the next 13 weeks", "Asia/Kolkata", accepted)?.toISOString()).toBe("2027-01-31T12:00:00.000Z");
+  expect(privateWatchDeadline("Watch the waiver until Friday for 13 weeks", "UTC", accepted)).toBeUndefined();
+});

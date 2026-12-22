@@ -103,22 +103,14 @@ const calculation = z.object({
     processing_minutes:cell, exercise_deadline_at:cell}),
 });
 
-export const decisionHistory = z.object({
-  workId:id, threadId:id.nullable(), messageId:id.nullable(), tenantId:id, employeeId:id, workInputId:id, objectiveLoopId:id,
-  planRevisionId:id, plannerAttemptId:id.nullable(), authorityRevision:z.int().nonnegative(), checkedAt:date,
-  finance:financial.nullable(), commercial:canvasChoices.nullable(),
-  committee:z.object({
-    reservationId:key, versionId:id, decisionId:id, packet:key,
-    votes:z.array(z.object({ id, choice:z.enum(["APPROVE","REJECT","DEFER","ABSTAIN"]), recordedAt:z.iso.datetime({ offset:true }) })).min(1).max(1000),
-  }).nullable(),
-  rebate:z.object({
+const reviewedRebate = z.object({
     originalDecision:z.object({
-      recommendation:z.literal("switch_to_revised"),
+      recommendation:z.enum(["switch_to_revised", "do_not_switch"]),
       calculation:z.object({incumbent:calculation,revised:calculation}),
     }),
     workId:id, decisionDigest:key, documentId:id, sourceByteSha256:key, previousByteSha256:key, previousVersionId:id, versionId:id, deadlineAt:date, latestExclusive:date,
     remaining:z.object({steps:z.int().nonnegative(), actions:z.int().nonnegative(), queries:z.int().nonnegative(), estimatedCostMicros:minor}),
-    economics:z.object({ currency:key, incumbentNetMinor:minor, revisedNetMinor:minor, maxTotalCostMinor:minor.nullable(),
+    economics:z.object({ currency:z.string().regex(/^[A-Z]{3}$/), incumbentNetMinor:minor, revisedNetMinor:minor, maxTotalCostMinor:minor.nullable(),
       defeatingTotalCostMinor:minor, incrementalRoomMinor:minor }),
     authorityGranted:z.literal(false), priorVoteAppliesToProposal:z.literal(false),
   }).refine(r => {
@@ -127,6 +119,17 @@ export const decisionHistory = z.object({
       r.economics.incumbentNetMinor===incumbent.netMinor && r.economics.revisedNetMinor===revised.netMinor &&
       Object.values(incumbent.citations).every(c=>c.documentId===r.documentId && c.versionId===r.previousVersionId && c.byteSha256===r.previousByteSha256) &&
       Object.values(revised.citations).every(c=>c.documentId===r.documentId && c.versionId===r.versionId && c.byteSha256===r.sourceByteSha256);
+  });
+
+export const decisionHistory = z.object({
+  workId:id, threadId:id.nullable(), messageId:id.nullable(), tenantId:id, employeeId:id, workInputId:id, objectiveLoopId:id,
+  planRevisionId:id, plannerAttemptId:id.nullable(), authorityRevision:z.int().nonnegative(), checkedAt:date,
+  finance:financial.nullable(), commercial:canvasChoices.nullable(),
+  committee:z.object({
+    reservationId:key, versionId:id, decisionId:id, packet:key,
+    votes:z.array(z.object({ id, choice:z.enum(["APPROVE","REJECT","DEFER","ABSTAIN"]), recordedAt:z.iso.datetime({ offset:true }) })).min(1).max(1000),
   }).nullable(),
+  rebate:reviewedRebate.refine(r => r.originalDecision.recommendation === "switch_to_revised").nullable(),
+  monitoredRebate:reviewedRebate.refine(r => r.remaining.actions === 0).optional(),
 });
 export type DeskDecision = z.infer<typeof decisionHistory>;

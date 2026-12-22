@@ -92,7 +92,14 @@ async function check(id, method, path, predicate, expected, body = "{}", headers
 try {
   await check("existing-company-brain-root-operation", "POST", "company-brain/roots", row => row.status === 200 && row.upstreamRequests.length === 1 && row.upstreamRequests[0].authorization === "Bearer DISPOSABLE_AUDIT_CALLER", "Existing operation forwards exactly once with caller identity")
   const restrictedFamilies = new Set(['experiments', 'economic-outcomes'])
-  const restrictedPaths = new Set(['allocations/coalition-release', 'obligations/coalition-consent'])
+  // The broker signs nonce-bound checks. A budget check can charge units.
+  // Keep an independent expectation of refusal even if the manifest changes.
+  const restrictedPaths = new Set(['allocations/coalition-release', 'obligations/coalition-consent',
+    'obligations/check-budget', 'obligations/check-dispatch'])
+  for (const path of ['company-brain/coalition-read', 'company-brain/institution-link-read']) {
+    await check('development-only-' + path, 'POST', path,
+      row => row.status === 404 && row.upstreamRequests.length === 0, 'Disposable inspections stay outside the product proxy')
+  }
   const families = ['experiments', 'interventions', 'allocations', 'obligations', 'economic-outcomes', 'elicitation-protocols']
   for (const family of families) {
     const operationSource = family === 'elicitation-protocols'
@@ -116,7 +123,7 @@ try {
       const restricted = restrictedFamilies.has(family) || restrictedPaths.has(path)
       await check(`named-operation-${path}`, 'POST', path,
         row => restricted ? row.status === 404 && row.upstreamRequests.length === 0 : row.status === 200 && row.upstreamRequests.length === 1,
-        restricted ? 'Current admin-only operation stays outside the product proxy' : 'Actual declared product operation reaches upstream exactly once')
+        restricted ? 'Restricted operation stays outside the product proxy' : 'Actual declared product operation reaches upstream exactly once')
     }
     await check(`named-operation-requires-caller-${family}`, 'POST', `${family}/${[...operations][0]}`, row => row.status === (restrictedFamilies.has(family) ? 404 : 401) && row.upstreamRequests.length === 0, 'Restricted operations remain hidden; admitted operations require the caller bearer', '{}', { authorization: '' })
     for (const operation of ['audit-unknown-operation', '11111111-1111-4111-8111-111111111111']) {

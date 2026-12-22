@@ -55,6 +55,7 @@ export interface EmployeeConversationMessage {
 }
 
 export interface EmployeeConversationThreadSummary {
+  activeDeal?: { id: string; label: string };
   id: string;
   title: string | null;
   summary: string | null;

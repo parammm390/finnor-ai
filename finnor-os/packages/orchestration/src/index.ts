@@ -1,3 +1,4 @@
+import { requestsMonitoring } from "./delegated-work";
 import { bindWorkInputConversation } from "./conversation-memory";
 // Orchestration core (§9): Planner → confirmation gate → Executor → Reflection.
 // This module is the single entry point the API, webhooks, and workers all use.
@@ -22,7 +23,7 @@ import {
   MAX_HIGH_EGRESS_ROWS,
   withTenant, domainActions, domainPolicies, domainPolicyRevisions, actionLog,
   decisionReceipts, planRepairs, enqueueJob, receiveWork, recordWorkResponse, readWorkInputResponse, transitionWork, WorkQueryInProgressError,
-  beginWorkPlannerAttempt, finishWorkPlannerAttempt, latestWorkInput, reconcileWorkStatus,
+  beginWorkPlannerAttempt, finishWorkPlannerAttempt, latestWorkInput, latestRoutedWorkInput, reconcileWorkStatus,
   transactionClient,
   canReadEmployeeWork,
   recordRejectedWorkPlan, activeWorkPlanRevision,
@@ -34,7 +35,7 @@ import {
   ExactWorkIntakeConflict,
   type ReceivedWork,
 } from "@finnor/db";
-import { buildMemorySnapshot, appendEpisode, appendShortTerm } from "@finnor/memory";
+import { appendEpisode, appendShortTerm } from "@finnor/memory";
 import { createDefaultRegistry, type ToolRegistry } from "@finnor/tools";
 import { recordComputeLane, rejectLaneChange, runDeterministicRead } from "@finnor/tools/provider-budget";
 import { and, desc, eq, inArray, lte, sql } from "drizzle-orm";
@@ -81,6 +82,7 @@ import {
 } from "./runtime-bridge";
 import {
   controlWorkObjective,
+  workExecutionContext,
   ObjectiveLoopRuntime,
   resumeObjectiveForAction,
   startWorkObjective,
@@ -693,6 +695,7 @@ export class FinnorOrchestrator implements Orchestrator {
           channel: opts.channel ?? "console",
           sessionId: opts.sessionId,
           instructionId: opts.instructionId,
+          modelSelection: opts.modelSelection,
           workId: opts.workId,
           userId: ctx.userId,
           idempotencyKey: opts.idempotencyKey,
@@ -782,7 +785,8 @@ export class FinnorOrchestrator implements Orchestrator {
     let fastQuery: OperationalQueryExecution | undefined;
     let operatingContext: OperatingContext | undefined;
     const standaloneText = !economicRead && isStandaloneText(instruction);
-    const shouldClassify = !standaloneText && !economicRead && !opts.skipFastReadClassification && opts.fastReadDecision === undefined;
+    const monitoring = !economicRead && requestsMonitoring(instruction);
+    const shouldClassify = !monitoring && !standaloneText && !economicRead && !opts.skipFastReadClassification && opts.fastReadDecision === undefined;
     let fastDecision: OperationalQueryDecision | undefined;
     let instructionRoute: InstructionRouteDecision | undefined = economicRead
       ? { version: 1, route: "QUERY", reasonCodes: ["original_user_economic_read"] } : opts.instructionRouteDecision;
@@ -840,7 +844,7 @@ export class FinnorOrchestrator implements Orchestrator {
       }
       // Selected PE analysis is a governed source read, not a side-effecting
       // objective. Preserve explicit work, typed reads and hypothetical calculations.
-      if (businessRoot && fastDecision?.route !== "fast_read"
+      if (businessRoot && !monitoring && fastDecision?.route !== "fast_read"
         && !isSuppliedAnalysisQuestion(instruction) && !isDocumentFinancialReviewQuestion(instruction)
         && isCanonicalAnalysisRead(instruction) && !isConversationalTurn(instruction, opts)
         && (await resolveTenantVertical(ctx.tenantId)).verticalKey === "private_equity") {
@@ -942,7 +946,6 @@ export class FinnorOrchestrator implements Orchestrator {
 
     if (instructionRoute?.route === "OBJECTIVE") {
       if (opts.reviewBeforeExecution) throw new Error("Exact-effect review is not available for a long-running objective.");
-      await emitInstructionEvent(ctx.tenantId, instructionId, "planning", { route: "objective" });
       if (await isInstructionCancelled(ctx.tenantId, instructionId)) return { actions: [], workId, workInputId, instructionId };
       const started = await this.startObjective(instruction, ctx, {
         channel: opts.channel ?? "console",
@@ -954,7 +957,8 @@ export class FinnorOrchestrator implements Orchestrator {
         activeContext: opts.activeContext,
         conversationContext: opts.conversationContext,
       });
-      await emitInstructionEvent(ctx.tenantId, instructionId, "plan_ready", { route: "objective", objectiveLoopId: started.objectiveLoopId, boundedIterations: true });
+      await emitInstructionEvent(ctx.tenantId, instructionId, started.state === "blocked" ? "clarification_required" : "planning",
+        { route: "objective", objectiveLoopId: started.objectiveLoopId, stage: "objective_accepted", question: started.readinessGap });
       return { actions: [], workId, workInputId, instructionId, objective: { objectiveLoopId: started.objectiveLoopId, state: started.state, route: "OBJECTIVE", ...(started.readinessGap ? {readinessGap:started.readinessGap} : {}) } };
     }
 
@@ -1105,7 +1109,8 @@ export class FinnorOrchestrator implements Orchestrator {
         activeContext: opts.activeContext,
         conversationContext: opts.conversationContext,
       });
-      await emitInstructionEvent(ctx.tenantId, instructionId, "plan_ready", { route: "objective", objectiveLoopId: started.objectiveLoopId, boundedIterations: true });
+      await emitInstructionEvent(ctx.tenantId, instructionId, started.state === "blocked" ? "clarification_required" : "planning",
+        { route: "objective", objectiveLoopId: started.objectiveLoopId, stage: "objective_accepted", question: started.readinessGap });
       return { actions: [], workId, workInputId, instructionId, objective: { objectiveLoopId: started.objectiveLoopId, state: started.state, route: "OBJECTIVE", ...(started.readinessGap ? {readinessGap:started.readinessGap} : {}) } };
     }
     let materialized: Awaited<ReturnType<typeof selectAndMaterializePlan>>;
@@ -1657,23 +1662,17 @@ export class FinnorOrchestrator implements Orchestrator {
         instruction: "Return only the revised remaining business actions needed after this terminal failure. Do not repeat completed work; preserve dependencies where still required.",
       };
       const instruction = JSON.stringify(repairInput);
-      const memory = await buildMemorySnapshot({ tenantId, semanticQuery: plannerMemoryEnabled() ? instruction : undefined });
-      if (sourceAction.workId) {
-        const input = await latestWorkInput(tenantId, sourceAction.workId);
-        if (input) {
-          const attempt = await beginWorkPlannerAttempt({
-            tenantId,
-            workId: sourceAction.workId,
-            workInputId: input.id,
-            attemptKey: `repair:${claim.id}`,
-          });
-          requireFreshPlannerAttempt(sourceAction.workId, attempt);
-          repairPlannerAttemptId = attempt.id;
-        }
-      }
-      if (!sourceAction.workId || !repairPlannerAttemptId) throw new Error("Recovery planning requires a Work-scoped planner attempt");
-      const input = await latestWorkInput(tenantId, sourceAction.workId);
-      if (!input) throw new Error("Recovery planning requires a current WorkInput");
+      if (!sourceAction.workId) throw new Error("Recovery planning requires a Work-scoped planner attempt");
+      const input = await latestRoutedWorkInput(tenantId, sourceAction.workId);
+      if (!input || (activeParent && activeParent.workInputId !== input.id)) throw new Error("Recovery requires the original WorkInput");
+      const execution = await workExecutionContext(tenantId, sourceAction.workId);
+      if (!execution) throw new Error("Recovery requires an active Work owner");
+      const recoveryContext = execution.ctx;
+      const attempt = await beginWorkPlannerAttempt({
+        tenantId, workId: sourceAction.workId, workInputId: input.id, attemptKey: `repair:${claim.id}`,
+      });
+      requireFreshPlannerAttempt(sourceAction.workId, attempt);
+      repairPlannerAttemptId = attempt.id;
       const verifiedNodeRows = sourceAction.planRevisionId
         ? await withTenant(tenantId, (db) => db.select({ planNodeId: domainActions.planNodeId }).from(domainActions)
             .innerJoin(businessEffects, and(eq(businessEffects.tenantId, domainActions.tenantId), eq(businessEffects.domainActionId, domainActions.id)))
@@ -1694,8 +1693,11 @@ export class FinnorOrchestrator implements Orchestrator {
           ? [node.semanticHash]
           : [],
       );
-      const recoveryContext: TenantContext = { tenantId, userId: "system:plan-repair", role: "owner" };
+      // Recovery gets verified action state, never the tenant-wide conversation index.
+      const memory: MemorySnapshot = { shortTerm: null, longTerm: null, semantic: [], episodic: [], patterns: null };
       const repaired = await this.planner.plan(instruction, recoveryContext, memory, {
+        modelSelection: input.modelSelection ?? undefined,
+        originalInstruction: input.instructionText,
         instructionId: sourceAction.instructionId ?? undefined,
         workId: sourceAction.workId,
         workInputId: input.id,

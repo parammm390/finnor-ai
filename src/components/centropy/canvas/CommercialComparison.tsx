@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import type { CanvasChoices, CanvasAlternative } from "../../../../finnor-os/apps/api/lib/canvas-choices"
+import { CommercialRecord } from "./CommercialRecord"
 import { SourceDialog } from "./DecisionReview"
 import { words } from "./decision-review"
 import "./decision-review.css"
@@ -113,6 +114,7 @@ export function CommercialComparison({ view, live }: { view: CanvasChoices; live
         <ol className="ct-review__timeline">{h.points?.map(point =>
           <li key={point.at}>{date(point.at)} · available {point.balance}</li>)}</ol></div>)}
     </details>}
+    <CommercialRecord key={JSON.stringify([view.workId, view.planRevisionId, view.decisionDigest, view.authorityRevision])} view={view} live={live} />
     <details><summary>Evidence, deadline and remaining budget</summary>
       <p>Original deadline {date(view.deadlineAt)} · {view.remaining.steps} steps · {view.remaining.queries} queries · {view.remaining.actions} actions · {view.remaining.estimatedCostMicros} cost micros</p>
       <p>Version <code>{view.previousVersionId}</code> → <code>{view.versionId}</code></p>

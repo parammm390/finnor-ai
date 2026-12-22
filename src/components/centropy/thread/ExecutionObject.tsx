@@ -6,14 +6,14 @@ import type { InstructionTraceSnapshot } from "../runtime/instruction-events"
 import { RecentInstructionSteps } from "./AgentMotion"
 import type { PromptRunStatus } from "./PromptBoxMotion"
 
-export function readExecution(trace: InstructionTraceSnapshot, canonicalWorkStatus?: string | null, restoringHistory = false) {
+export function readExecution(trace: InstructionTraceSnapshot, canonicalWorkStatus?: string | null, restoringHistory = false, waitTitle?: string) {
   const event = trace.events.at(-1)
   const display = event ? instructionEventDisplay(event) : null
   const observed = trace.lifecycle?.status
   const workStatus = observed === "superseded" || observed === "completed" || observed === "failed" || observed === "cancelled"
     ? observed : canonicalWorkStatus ?? observed
   const pause = workStatus === "blocked" ? "Work is blocked" : workStatus === "awaiting_approval" ? "Needs your review"
-    : workStatus === "waiting" ? "Waiting for input" : workStatus === "recovery" ? "Recovery needed" : null
+    : workStatus === "waiting" ? waitTitle ?? "Work is waiting" : workStatus === "recovery" ? "Recovery needed" : null
   const canonicalTerminal = workStatus === "completed" || workStatus === "failed" || workStatus === "cancelled"
   const superseded = workStatus === "superseded"
   const awaitingHistory = (canonicalTerminal || restoringHistory) && !trace.terminal && trace.events.length === 0
@@ -33,20 +33,22 @@ export function readExecution(trace: InstructionTraceSnapshot, canonicalWorkStat
   return { display, workStatus, pause, canonicalTerminal, superseded, awaitingHistory, canStop, stopInComposer, status }
 }
 
-export function inFlightAtomicStopId(trace: InstructionTraceSnapshot | null, submittedId?: string): string | null {
+export function inFlightStopId(trace: InstructionTraceSnapshot | null, submittedId?: string): string | null {
   if (!trace || trace.instructionId !== submittedId || !readExecution(trace).canStop) return null
+  if (trace.lifecycle?.workId && readExecution(trace).stopInComposer) return trace.instructionId
   return trace.events.some(event => event.phase === "planning" && event.payload.route === "atomic_effect") ? trace.instructionId : null
 }
 
-export function ExecutionObject({ trace, stopping, onStop, canonicalWorkStatus, restoringHistory = false, stopInComposer = false }: {
+export function ExecutionObject({ trace, stopping, onStop, canonicalWorkStatus, wait, restoringHistory = false, stopInComposer = false }: {
   trace: InstructionTraceSnapshot
   stopping: boolean
   onStop: () => void
   canonicalWorkStatus?: string | null
+  wait?: { title: string; detail: string } | null
   restoringHistory?: boolean
   stopInComposer?: boolean
 }) {
-  const { display, workStatus, pause, canonicalTerminal, superseded, awaitingHistory, canStop } = readExecution(trace, canonicalWorkStatus, restoringHistory)
+  const { display, workStatus, pause, canonicalTerminal, superseded, awaitingHistory, canStop } = readExecution(trace, canonicalWorkStatus, restoringHistory, wait?.title)
   const title = superseded ? "Instruction superseded" : canonicalTerminal ? `Work ${workStatus}` : awaitingHistory ? "Checking persisted instruction history"
     : pause ?? display?.title ?? (trace.terminal ? `Instruction ${trace.phase}` : "Waiting for the first persisted event")
   const eventDetail = display?.detail ?? (trace.events.length ? `Event ${trace.sequence}`
@@ -56,7 +58,7 @@ export function ExecutionObject({ trace, stopping, onStop, canonicalWorkStatus, 
       <span className="ct-execution__pulse" data-terminal={trace.terminal || canonicalTerminal || superseded || Boolean(pause) || undefined}><Activity size={15} aria-hidden /></span>
       <div>
         <strong>{title}</strong>
-        <span>{superseded ? "A newer instruction advanced this Work." : awaitingHistory ? "Reading the saved events for this instruction." : canonicalTerminal && !trace.terminal ? `Canonical Work is terminal; ${trace.events.length} instruction event${trace.events.length === 1 ? "" : "s"} are recorded.` : pause ? "You can ask a new question while this work is paused." : eventDetail}</span>
+        <span>{superseded ? "A newer instruction advanced this Work." : awaitingHistory ? "Reading the saved events for this instruction." : canonicalTerminal && !trace.terminal ? `Canonical Work is terminal; ${trace.events.length} instruction event${trace.events.length === 1 ? "" : "s"} are recorded.` : workStatus === "waiting" && wait ? wait.detail : pause ? "You can ask a new question while this work is paused." : eventDetail}</span>
       </div>
       {canStop && !stopInComposer ? <button type="button" onClick={onStop} disabled={stopping} aria-label="Stop this instruction"><Square size={13} aria-hidden /> {stopping ? "Stopping" : "Stop"}</button> : null}
     </div>

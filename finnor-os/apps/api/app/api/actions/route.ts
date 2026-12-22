@@ -232,7 +232,7 @@ async function submitPrivateTurn(body: SubmitInstruction, ctx: Awaited<ReturnTyp
         const activeContext = await resolveOperatingInteractionContext({ tenantId: ctx.tenantId, context: body.activeContext, channel: body.channel });
         if (activeContext?.businessRoot) {
           await startWorkObjective(combined.watch + ". Do not send.", ctx, {
-            activeContext, channel: body.channel, maxActions: 0, idempotencyKey: `private-watch:${acceptedId}`,
+            activeContext, channel: body.channel, modelSelection: body.modelSelection, maxActions: 0, idempotencyKey: `private-watch:${acceptedId}`,
             deadlineAt,
           });
         }

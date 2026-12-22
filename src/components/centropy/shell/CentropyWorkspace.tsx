@@ -20,7 +20,7 @@ import { publicSearchPreview } from "../thread/public-search-intent"
 import { readResearch, WebResearchResults } from "../thread/WebResearchResults"
 import { readAnswerResult } from "../canvas/answer-result"
 import { composeCanvasDocument, matchesCommitteeBasis } from "../canvas/canvas-compose"
-import { canReadCanvas, completedInstructionForWork, failedModelReply, investigationProgress, isAssignmentBlock, objectiveBlockForDisplay, watchAdmission } from "../canvas/investigation-progress"
+import { canReadCanvas, completedInstructionForWork, failedModelReply, confirmedDeal, currentWait, investigationProgress, isAssignmentBlock, objectiveBlockForDisplay, watchAdmission } from "../canvas/investigation-progress"
 import { useCanvasSources } from "../canvas/use-canvas-sources"
 import { canonicalWorldFocus, operatingSelection } from "../world/world-context"
 import { createInvestigation, loadInvestigation } from "../thread/thread-api"
@@ -30,7 +30,7 @@ import { useThreadViewport, type ReadingPosition } from "../thread/use-thread-vi
 import { Composer, EMPTY_DRAFT, type ConversationDraft } from "../thread/Composer"
 import type { ConversationThreadSummary } from "../thread/thread-contract"
 import { readStoredModelSelection, writeStoredModelSelection, type ModelSelection } from "../thread/model-catalog"
-import { ExecutionObject, inFlightAtomicStopId, readExecution } from "../thread/ExecutionObject"
+import { ExecutionObject, inFlightStopId, readExecution } from "../thread/ExecutionObject"
 import { AssistantReplyText, useReplyArrival } from "../thread/AgentMotion"
 import type { PromptRunStatus } from "../thread/PromptBoxMotion"
 import { ObjectiveControl } from "../thread/ObjectiveControl"
@@ -396,6 +396,8 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   // on hard refusal or identity change. Composition and instrument mounting
   // must consume the same fenced Work, including during a retryable refresh.
   const canvasWork = canvasSources.work.data?.work.id === activeWorkId ? canvasSources.work.data : null
+  const waiting = currentWait(canvasWork)
+  const clarifiedDeal = confirmedDeal(canvasWork)
   const activeObjectiveId = canvasSources.work.data?.work.id === activeWorkId
     ? canvasSources.work.data.objectiveLoop?.id ?? null
     : investigation.loaded?.thread.activeWorkId === activeWorkId ? investigation.loaded.thread.activeObjectiveLoopId : null
@@ -404,11 +406,14 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     if (!activeWorkId || work.status !== "ready" || work.data?.work.id !== activeWorkId || work.data.read?.complete === false) return
     const snapshot = work.data.inputs?.at(-1)?.contextSnapshot
     const candidate = snapshot && typeof snapshot === "object" && "businessRoot" in snapshot ? snapshot.businessRoot : null
-    const root = isPeWorldRootRef(candidate) ? candidate : selectedRootFromThread
+    const root = isPeWorldRootRef(candidate) ? candidate : confirmedDeal(work.data) ?? selectedRootFromThread
     setRestoredBusinessRoot(previous => previous?.key === workScopeKey && previous.root?.entityType === root?.entityType && previous.root?.entityId === root?.entityId
       ? previous : { key: workScopeKey, root })
   }, [activeWorkId, canvasSources.work, selectedRootFromThread, workScopeKey])
+  const directoryDeal = activeWorkId && threadId
+    ? directory.threads.find(thread => thread.id === threadId && thread.activeWorkId === activeWorkId)?.activeDeal : undefined
   const contextLabel = canvasRoot ? canvasSources.projection.data?.nodes.find((item) => item.ref.type === canvasRoot.entityType && item.ref.id === canvasRoot.entityId)?.label
+    ?? (canvasRoot.entityType === "pe_deal" && directoryDeal?.id === canvasRoot.entityId && !canvasSources.projection.error ? directoryDeal.label : undefined)
     ?? `${({pe_strategy:"Strategy",pe_opportunity:"Opportunity",pe_deal:"Deal",pe_fund:"Fund",pe_vehicle:"Vehicle",external_organization:"Company",pe_portfolio_holding:"Holding"})[canvasRoot.entityType]} ${canvasRoot.entityId.slice(0, 8)}` : null
   const selectIcCase = (id: string) => {
     if (!UUID.test(id)) return
@@ -444,14 +449,19 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
       trace: visibleTrace?.lifecycle?.workId && activeWorkId && visibleTrace.lifecycle.workId !== activeWorkId ? null : visibleTrace,
       workStatus: visiblePending && !visiblePending.failed && visiblePending.instructionId !== latestInstructionId && !responseWork ? null : canvasWork?.work.status ?? null,
       hasPendingReview: Boolean(pendingActionSignature),
+      waiting,
       blockedReason: objectiveBlockForDisplay(canvasWork?.objectiveLoop?.reason ?? null, canvasWork?.objectiveSteps ?? []).detail,
     }) : null
-  const detailsKey = `${auth.session?.user.id ?? "signed-out"}:${threadId ?? "home"}:${visiblePending?.instructionId ?? latestInstructionId ?? "none"}:${activeWorkId ?? "none"}`
+  const detailsKey = `${auth.session?.user.id ?? "signed-out"}:${threadId ?? "home"}:${visiblePending?.instructionId ?? latestInstructionId ?? "none"}:${activeWorkId ?? "none"}:${selectedIcCaseId ?? "none"}`
   const pendingCommitteePreparation = !basisRequested && !canvasSources.gap && canvasIc &&
     canvasDocument?.blocks.some(block => block.type === "ic_governance") &&
     canvasWork?.actions.some(({ actionType, status, payload }) => actionType === "begin_ic_preparation" &&
       status === "pending" && payload && typeof payload === "object" && "icCaseId" in payload && payload.icCaseId === canvasIc.case.id)
-  const workDetailsOpen = workDetails?.key === detailsKey ? workDetails.open : Boolean(pendingCommitteePreparation)
+  // An explicit case link must expose its governance controls even if another
+  // action is pending. Opening details never grants access to a different case.
+  const selectedCommittee = selectedIcCaseId && canvasIc?.case.id === selectedIcCaseId &&
+    canvasSources.ic.status === "ready" && canvasDocument?.blocks.some(block => block.type === "ic_governance")
+  const workDetailsOpen = workDetails?.key === detailsKey ? workDetails.open : Boolean(selectedCommittee || pendingCommitteePreparation)
   const compactWork = Boolean(progress && !answerResult && !workDetailsOpen)
   const objectiveNeedsInput = ["awaiting_approval", "blocked", "failed"].includes(canvasWork?.objectiveLoop?.state ?? "")
   const presenceState = presenceFromRuntime({ voiceListening, submitting: busy || Boolean(visiblePending), trace: threadId ? visibleTrace : null, workStatus: threadId ? traceCanonicalWorkStatus : null })
@@ -495,8 +505,8 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     setSubmittedInstruction(null)
   }, [submittedReply, submittedInstruction])
   const restoringTrace = !visiblePending && visibleTrace?.instructionId === latestInstructionId
-  const execution = visibleTrace ? readExecution(visibleTrace, traceCanonicalWorkStatus, restoringTrace) : null
-  const composerStopId = (busy ? inFlightAtomicStopId(scopedTrace, pending?.instructionId) : null)
+  const execution = visibleTrace ? readExecution(visibleTrace, traceCanonicalWorkStatus, restoringTrace, traceCanonicalWorkStatus ? waiting?.title : undefined) : null
+  const composerStopId = (busy ? inFlightStopId(scopedTrace, pending?.instructionId) : null)
     ?? (execution?.stopInComposer ? visibleTrace?.instructionId : null)
   const composerStop = composerStopId && !redirecting
     ? { requested: stopping, run: () => void stopInstruction(composerStopId) } : undefined
@@ -575,9 +585,10 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     try {
       if (redirecting) {
         if (!activeWorkId || !activeObjectiveId) throw new Error("No durable Objective is selected for redirection")
-        const changed = await centropyPost<{ objective: { workId: string; state: string; revision: number } }>(`works/${activeWorkId}/objective`, { command: "redirect", objective: instruction, channel, instructionId, idempotencyKey: instructionId })
+        const changed = await centropyPost<{ objective: { workId: string; state: string; revision: number; reason?: string } }>(`works/${activeWorkId}/objective`, { command: "redirect", objective: instruction, expectedRevision: canvasWork?.objectiveLoop?.revision, channel, instructionId, idempotencyKey: instructionId })
         if (!current()) return false
         if (changed.objective?.workId !== activeWorkId) throw new Error("Objective redirect returned a different Work")
+        if (changed.objective.state === "blocked") throw new Error(changed.objective.reason ?? "The objective is still blocked.")
         acceptSend(draftKey, submitted, draftKey)
         setRedirectScope(null)
         setControlNotice({ scope: currentThreadId ?? noticeScope, message: `Objective redirected in Work revision ${changed.objective.revision}. Its updated state is linked to this Investigation.` })
@@ -1045,7 +1056,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
               {investigation.hasOlder ? <button className="ct-thread__older" type="button" onClick={() => { timeline.remember(); void investigation.loadOlder() }} disabled={investigation.olderLoading}>{investigation.olderLoading ? "Loading earlier turns…" : "Load earlier turns"}</button> : null}
               {investigation.olderError ? <p className="ct-thread__notice ct-thread__notice--error" role="alert">Earlier turns could not load: {investigation.olderError} <button type="button" onClick={() => void investigation.loadOlder()}>Retry earlier turns</button></p> : null}
               {!messages.length && !threadId ? <div className="ct-thread__welcome"><h2>What needs to move forward?</h2><p>Ask about a source or draft an objective for the selected context.</p></div> : null}
-              {threadId && investigation.loaded && !messages.length ? <p className="ct-thread__notice">No messages in this Investigation yet.</p> : null}
+              {threadId && investigation.loaded && !messages.length && !visiblePending ? <p className="ct-thread__notice">No messages in this Investigation yet.</p> : null}
               <div key={threadId ?? "world"} className="ct-thread__history" data-ready={investigation.loaded ? "true" : undefined}>
                 {messages.map((message, index) => {
                   const workId = message.role === "assistant" ? message.workId : null
@@ -1062,7 +1073,14 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
                     && dealQuestion(prompt) && !redirecting && !draft.text.trim()
                   const referenceOnly = workId && message.outcomeRefs.length > 0
                     && message.originalText.startsWith(`Outcome recorded for Work ${workId} (input `)
-                  const text = analysis && answerResult
+                  const confirmed = message.role === "user" && clarifiedDeal && message.originalText === clarifiedDeal.entityId
+                    && message.workInputId === canvasWork?.inputs?.at(-1)?.id
+                  const reloadingDeal = message.role === "user" && message.workId === activeWorkId && !canvasWork
+                    && directoryDeal && message.originalText === directoryDeal.id && !canvasSources.work.error
+                  const text = reloadingDeal ? "Selected " + directoryDeal.label
+                    : confirmed ? "Monitor " + (canvasRoot?.entityId === clarifiedDeal.entityId && contextLabel
+                    ? contextLabel : "deal " + clarifiedDeal.entityId.slice(0, 8))
+                    : analysis && answerResult
                     ? `${answerResult.title}. ${analysis.status === "checked" ? "The calculation and its inputs are ready on the Canvas." : "The missing inputs are listed on the Canvas."}`
                     : !referenceOnly ? message.originalText
                     : currentAnswer ? currentAnswer.text
@@ -1100,7 +1118,9 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
               {!basisRequested && activeWorkId && canvasSources.work.data?.work.id === activeWorkId ? <VerifiedIcOutcome work={canvasSources.work.data} ic={canvasSources.ic.data} dealId={canvasRoot?.entityType === "pe_deal" ? canvasRoot.entityId : null} onOpenCanvas={() => setMobilePane("canvas")} /> : null}
               {activeWorkId && canvasSources.work.data?.work.id === activeWorkId ? <VerifiedUnderwritingOutcome work={canvasSources.work.data} underwriting={canvasSources.underwriting.data} dealId={canvasRoot?.entityType === "pe_deal" ? canvasRoot.entityId : null} onOpenCanvas={() => setMobilePane("canvas")} /> : null}
               {visiblePending && !messages.some((message) => message.instructionId === visiblePending.instructionId && message.role === "user") ? <article className="ct-turn" data-role="user" data-pending="true"><div className="ct-turn__identity"><span>YOU</span><span>{visiblePending.failed ? "Submission needs attention" : "Submitting"}</span></div><p>{visiblePending.text}</p></article> : null}
-              {visibleTrace && !answerResult?.record ? <ExecutionObject trace={visibleTrace} stopping={stopping} onStop={() => void stopInstruction()} canonicalWorkStatus={traceCanonicalWorkStatus} restoringHistory={restoringTrace} stopInComposer={composeAvailable && Boolean(composerStop)} /> : null}
+              {visibleTrace && !answerResult?.record ? <ExecutionObject trace={visibleTrace} stopping={stopping} onStop={() => void stopInstruction()} canonicalWorkStatus={traceCanonicalWorkStatus} wait={traceCanonicalWorkStatus ? waiting : null} restoringHistory={restoringTrace} stopInComposer={composeAvailable && Boolean(composerStop)} /> : null}
+              {waiting?.document && activeWorkId && auth.role === "owner" ? <Link className="ct-turn__link"
+                href={`/centropy/desk/work?workId=${activeWorkId}`}>Open decision brief <ArrowRight size={13} aria-hidden /></Link> : null}
               {failedQuestion && !redirecting && !awaitingSend && !voiceListening && !draft.text ? <button type="button"
                 className="ct-turn__link" onClick={() => insertPrompt(failedQuestion)}>Edit question</button> : null}
               {!compactWork && !answerResult && (canvasRoot?.entityType === "pe_deal" || canvasSources.work.data?.outcomePack) ? <Suspense fallback={<p className="ct-thread__notice">Reading bounded missions…</p>}><OutcomePacks root={canvasRoot} run={canvasSources.work.data?.work.id === activeWorkId ? canvasSources.work.data.outcomePack : null} onStart={aiCapacityDisabled === false ? startOutcomePack : undefined} /></Suspense> : null}

@@ -8,9 +8,9 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-21T22:28:18.707Z",
-  "sourceBaseCommit": "3386a175d8eb8440ee4696dedda7c55cf39ab877",
-  "manifestSha256": "687127f15acc09c47c0f0a99203e98a22925a38e25be3e0e5445a29f7d9d363c",
+  "generatedAt": "2026-12-22T16:05:49.724Z",
+  "sourceBaseCommit": "f3b7fdd14e34ade0531aafe73f55269540901632",
+  "manifestSha256": "c157dead1800d75fed85c397b4151f06d1c37645475748711530be8df71ba633",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
   "counts": {
@@ -20,16 +20,15 @@
     "classified": 792,
     "classificationCoveragePercent": 100,
     "unclassified": 0,
-    "backendApiWithoutMountedFrontend": 114,
-    "dynamicFrontendCalls": 101,
+    "backendApiWithoutMountedFrontend": 0,
+    "dynamicFrontendCalls": 106,
     "unresolvedDynamicCalls": 0,
     "disposition": {
-      "ACTIVE_TYPED_HUMAN_CONTROL": 67,
+      "ACTIVE_TYPED_HUMAN_CONTROL": 163,
       "INTENTIONAL_COMPATIBILITY": 25,
-      "ACTIVE_DIRECT_FRONTEND_PATH": 434,
-      "RESTRICTED_SYSTEM_OR_ADMIN": 65,
+      "ACTIVE_DIRECT_FRONTEND_PATH": 448,
+      "RESTRICTED_SYSTEM_OR_ADMIN": 69,
       "PROVIDER_PROTOCOL_CALLBACK": 2,
-      "BACKEND_API_NO_MOUNTED_FRONTEND": 114,
       "INTENTIONAL_ALTERNATE_CANONICAL_INTAKE": 3,
       "CANONICAL_AGENT_CAPABILITY": 67,
       "HUMAN_ONLY_CANONICAL_DECISION": 11,
@@ -39,143 +38,35 @@
     }
   },
   "unclassifiedCapabilities": [],
-  "backendApiWithoutMountedFrontend": [
-    "http.get.investment-cases.$id.underwriting",
-    "http.get.organization.transformation-programs.continuation",
-    "http.get.works.$id.objective",
-    "http.post.actions.$id.revert",
-    "http.post.allocations.assessment",
-    "http.post.allocations.clear",
-    "http.post.allocations.clear-mechanism",
-    "http.post.allocations.consume",
-    "http.post.allocations.consume-mechanism",
-    "http.post.allocations.read",
-    "http.post.allocations.reconcile",
-    "http.post.allocations.release",
-    "http.post.allocations.reserve-reviewed-capacity",
-    "http.post.allocations.resource",
-    "http.post.allocations.resources",
-    "http.post.allocations.reviewed-portfolio",
-    "http.post.allocations.settle",
-    "http.post.allocations.validate",
-    "http.post.branches.read",
-    "http.post.closing.ports",
-    "http.post.closing.read",
-    "http.post.company-brain.application-resume",
-    "http.post.company-brain.belief-pin",
-    "http.post.company-brain.belief-view",
-    "http.post.company-brain.bilateral-context",
-    "http.post.company-brain.bilateral-governance-put",
-    "http.post.company-brain.bilateral-governance-revoke",
-    "http.post.company-brain.bilateral-observe",
-    "http.post.company-brain.bilateral-reserve-budget",
-    "http.post.company-brain.capital-formation-draw-handoff",
-    "http.post.company-brain.capital-formation-event",
-    "http.post.company-brain.capital-formation-list",
-    "http.post.company-brain.capital-formation-profiles",
-    "http.post.company-brain.capital-formation-proposal",
-    "http.post.company-brain.capital-program-list",
-    "http.post.company-brain.capital-program-ports",
-    "http.post.company-brain.coalition-read",
-    "http.post.company-brain.compute-search-read",
-    "http.post.company-brain.confidential-allocation",
-    "http.post.company-brain.confidential-control-choice",
-    "http.post.company-brain.confidential-invalidate",
-    "http.post.company-brain.confidential-obligation",
-    "http.post.company-brain.confidential-s8-current",
-    "http.post.company-brain.confidential-s8-propose",
-    "http.post.company-brain.context",
-    "http.post.company-brain.continuation-read",
-    "http.post.company-brain.counterexample-currentness",
-    "http.post.company-brain.counterexample-retention-purge",
-    "http.post.company-brain.decision-slice-cancel",
-    "http.post.company-brain.decision-slice-changes",
-    "http.post.company-brain.decision-slice-read",
-    "http.post.company-brain.decision-slice-recompile",
-    "http.post.company-brain.deliberation-calibrate",
-    "http.post.company-brain.deliberation-evidence-read",
-    "http.post.company-brain.deliberation-module-read",
-    "http.post.company-brain.deliberation-read",
-    "http.post.company-brain.economic-orchestration-invalidate",
-    "http.post.company-brain.economic-orchestration-read",
-    "http.post.company-brain.economic-orchestration-research",
-    "http.post.company-brain.economic-orchestration-response-refresh",
-    "http.post.company-brain.evidence-consume",
-    "http.post.company-brain.institution-link-read",
-    "http.post.company-brain.institution-sources",
-    "http.post.company-brain.institution-status",
-    "http.post.company-brain.institution-witness",
-    "http.post.company-brain.interface-catalogue",
-    "http.post.company-brain.interface-invoke",
-    "http.post.company-brain.interface-ports",
-    "http.post.company-brain.interface-read",
-    "http.post.company-brain.object",
-    "http.post.company-brain.opportunity-promote",
-    "http.post.company-brain.primary-consume",
-    "http.post.company-brain.primary-context",
-    "http.post.company-brain.primary-governance-put",
-    "http.post.company-brain.primary-governance-revoke",
-    "http.post.company-brain.primary-reserve-budget",
-    "http.post.company-brain.procedure-admission-request",
-    "http.post.company-brain.procedure-component",
-    "http.post.company-brain.procedure-costs",
-    "http.post.company-brain.procedure-experience",
-    "http.post.company-brain.procedure-induction-cancel",
-    "http.post.company-brain.procedure-interface",
-    "http.post.company-brain.program-interface-module",
-    "http.post.company-brain.program-module",
-    "http.post.company-brain.program-ports",
-    "http.post.company-brain.projection",
-    "http.post.documents.$id.artifact.upload",
-    "http.post.elicitation-protocols.history",
-    "http.post.elicitation-protocols.status",
-    "http.post.obligations.budget-status",
-    "http.post.obligations.cancel-delivery",
-    "http.post.obligations.check-budget",
-    "http.post.obligations.check-dispatch",
-    "http.post.obligations.compile-request",
-    "http.post.obligations.execute-request",
-    "http.post.obligations.prepare",
-    "http.post.obligations.prepare-elicitation",
-    "http.post.obligations.read",
-    "http.post.obligations.read-commitment",
-    "http.post.obligations.read-execution-handoff",
-    "http.post.obligations.reconcile-request",
-    "http.post.obligations.schedule-request",
-    "http.post.obligations.validate",
-    "http.post.organization.transformation-programs.compose-obligation",
-    "http.post.organization.transformation-programs.compose-resource-constraint",
-    "http.post.organization.transformation-programs.intake",
-    "http.post.organization.transformation-programs.source",
-    "http.post.organization.transformation-programs.trial-observation",
-    "http.post.outcome-packs.underwriting-responsibility",
-    "http.post.policies.r1-read",
-    "http.post.policies.r1-record",
-    "http.post.semantic-activity",
-    "http.post.workforce.execution-programs.intake",
-    "http.post.works.$id"
-  ],
+  "backendApiWithoutMountedFrontend": [],
   "dynamicFrontendCalls": [
     {
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "works/:ref/objective",
       "method": "POST",
-      "line": 578,
+      "line": 588,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "instructions/:ref/cancel",
       "method": "POST",
-      "line": 766,
+      "line": 777,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "works/:ref",
       "method": "GET",
-      "line": 1133,
+      "line": 1153,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+    },
+    {
+      "file": "src/components/centropy/lib/api.ts",
+      "route": "documents/:ref/artifact/upload",
+      "method": "POST",
+      "line": 302,
+      "binding": "Canonical transport inside a mounted helper, literal HTTP method and finite path"
     },
     {
       "file": "src/components/centropy/lib/api.ts",
@@ -203,6 +94,27 @@
       "route": "instructions/:ref/events",
       "method": "GET",
       "line": 213,
+      "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+    },
+    {
+      "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
+      "route": ":ref",
+      "method": "DELETE",
+      "line": 50,
+      "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+    },
+    {
+      "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
+      "route": ":ref",
+      "method": "PUT",
+      "line": 50,
+      "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+    },
+    {
+      "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
+      "route": ":ref",
+      "method": "POST",
+      "line": 50,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -311,6 +223,13 @@
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
+      "file": "src/components/centropy/canvas/CommercialRecord.tsx",
+      "route": "works/:ref",
+      "method": "POST",
+      "line": 61,
+      "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+    },
+    {
       "file": "src/components/centropy/canvas/WorkforceExecutionPanel.tsx",
       "route": "workforce/execution-programs/:ref",
       "method": "GET",
@@ -349,14 +268,21 @@
       "file": "src/components/centropy/canvas/UnderwritingScenarioLab.tsx",
       "route": "underwriting/runs/:ref/explain",
       "method": "GET",
-      "line": 84,
+      "line": 85,
+      "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+    },
+    {
+      "file": "src/components/centropy/canvas/UnderwritingResponsibility.tsx",
+      "route": "investment-cases/:ref/underwriting",
+      "method": "GET",
+      "line": 35,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/canvas/UnderwritingSensitivityLab.tsx",
       "route": "underwriting/sensitivities/:ref",
       "method": "GET",
-      "line": 43,
+      "line": 45,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -371,27 +297,6 @@
       "route": "private-equity/ic/cases/:ref",
       "method": "GET",
       "line": 63,
-      "binding": "Canonical API import and finite TypeScript expression; source evidence only"
-    },
-    {
-      "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
-      "route": ":ref",
-      "method": "DELETE",
-      "line": 48,
-      "binding": "Canonical API import and finite TypeScript expression; source evidence only"
-    },
-    {
-      "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
-      "route": ":ref",
-      "method": "PUT",
-      "line": 48,
-      "binding": "Canonical API import and finite TypeScript expression; source evidence only"
-    },
-    {
-      "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
-      "route": ":ref",
-      "method": "POST",
-      "line": 48,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -671,7 +576,7 @@
       "file": "src/components/centropy/thread/ObjectiveControl.tsx",
       "route": "works/:ref/objective",
       "method": "POST",
-      "line": 35,
+      "line": 42,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -727,7 +632,7 @@
       "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
       "route": ":ref",
       "method": "GET",
-      "line": 26,
+      "line": 40,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -790,14 +695,30 @@
       "file": "src/components/centropy/canvas/WorkforceParticipantWorkspace.tsx",
       "route": "workforce/participants/:ref",
       "method": "POST",
-      "line": 51,
+      "line": 52,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+    },
+    {
+      "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
+      "route": "works/:id/objective",
+      "method": "GET",
+      "line": 40,
+      "registrationSource": "src/lib/centropy/supporting-reads.ts",
+      "binding": "Explicit GET-only selector; actual required identifiers and query fields"
+    },
+    {
+      "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
+      "route": "investment-cases/:id/underwriting",
+      "method": "GET",
+      "line": 40,
+      "registrationSource": "src/lib/centropy/supporting-reads.ts",
+      "binding": "Explicit GET-only selector; actual required identifiers and query fields"
     },
     {
       "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
       "route": "computer/runs/:id",
       "method": "GET",
-      "line": 26,
+      "line": 40,
       "registrationSource": "src/lib/centropy/supporting-reads.ts",
       "binding": "Explicit GET-only selector; actual required identifiers and query fields"
     },
@@ -805,7 +726,7 @@
       "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
       "route": "connections/:ref",
       "method": "GET",
-      "line": 26,
+      "line": 40,
       "registrationSource": "src/lib/centropy/supporting-reads.ts",
       "binding": "Explicit GET-only selector; actual required identifiers and query fields"
     },
@@ -813,7 +734,7 @@
       "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
       "route": "documents/:id/artifact/context",
       "method": "GET",
-      "line": 26,
+      "line": 40,
       "registrationSource": "src/lib/centropy/supporting-reads.ts",
       "binding": "Explicit GET-only selector; actual required identifiers and query fields"
     },
@@ -821,7 +742,7 @@
       "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
       "route": "documents/:id/artifact/versions/:versionId",
       "method": "GET",
-      "line": 26,
+      "line": 40,
       "registrationSource": "src/lib/centropy/supporting-reads.ts",
       "binding": "Explicit GET-only selector; actual required identifiers and query fields"
     },
@@ -829,7 +750,7 @@
       "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
       "route": "instructions/:id",
       "method": "GET",
-      "line": 26,
+      "line": 40,
       "registrationSource": "src/lib/centropy/supporting-reads.ts",
       "binding": "Explicit GET-only selector; actual required identifiers and query fields"
     },
@@ -837,7 +758,7 @@
       "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
       "route": "operations/:id",
       "method": "GET",
-      "line": 26,
+      "line": 40,
       "registrationSource": "src/lib/centropy/supporting-reads.ts",
       "binding": "Explicit GET-only selector; actual required identifiers and query fields"
     },
@@ -845,7 +766,7 @@
       "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
       "route": "private-equity/ic/cases/:id/decision-proof",
       "method": "GET",
-      "line": 26,
+      "line": 40,
       "registrationSource": "src/lib/centropy/supporting-reads.ts",
       "binding": "Explicit GET-only selector; actual required identifiers and query fields"
     },
@@ -853,7 +774,7 @@
       "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
       "route": "receipts/:id",
       "method": "GET",
-      "line": 26,
+      "line": 40,
       "registrationSource": "src/lib/centropy/supporting-reads.ts",
       "binding": "Explicit GET-only selector; actual required identifiers and query fields"
     },
@@ -861,7 +782,7 @@
       "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
       "route": "underwriting/model-versions/:id/affected",
       "method": "GET",
-      "line": 26,
+      "line": 40,
       "registrationSource": "src/lib/centropy/supporting-reads.ts",
       "binding": "Explicit GET-only selector; actual required identifiers and query fields"
     },
@@ -869,7 +790,7 @@
       "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
       "route": "works/:id/execution",
       "method": "GET",
-      "line": 26,
+      "line": 40,
       "registrationSource": "src/lib/centropy/supporting-reads.ts",
       "binding": "Explicit GET-only selector; actual required identifiers and query fields"
     }
@@ -879,28 +800,28 @@
       "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
       "route": ":ref",
       "method": "DELETE",
-      "line": 48,
+      "line": 50,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
       "route": ":ref",
       "method": "PUT",
-      "line": 48,
+      "line": 50,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
       "route": ":ref",
       "method": "POST",
-      "line": 48,
+      "line": 50,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
       "route": ":ref",
       "method": "GET",
-      "line": 26,
+      "line": 40,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     }
   ],
@@ -927,9 +848,7 @@
     "src/components/centropy/pe/contracts.ts:humanize",
     "src/components/centropy/pe/use-pe-data.ts:loadCompanyBrainObject",
     "src/components/centropy/pe/use-pe-data.ts:useAttentionQueue",
-    "src/components/centropy/pe/use-pe-data.ts:useCompanyBrainProjection",
     "src/components/centropy/pe/use-pe-data.ts:useFirmDealProjections",
-    "src/components/centropy/pe/use-pe-data.ts:useSemanticActivity",
     "src/components/centropy/pe/use-pe-data.ts:useWorkforceStatus",
     "src/components/centropy/product/instruction-event-model.ts:mergeInstructionEvents",
     "src/components/centropy/product/scenario-branch-model.ts:editableScenarioInputs",
@@ -1058,6 +977,7 @@
       "src/components/centropy/canvas/CitationReader.tsx",
       "src/components/centropy/canvas/CoalitionProgrammeReview.tsx",
       "src/components/centropy/canvas/CommercialComparison.tsx",
+      "src/components/centropy/canvas/CommercialRecord.tsx",
       "src/components/centropy/canvas/ComputeSearchPanel.tsx",
       "src/components/centropy/canvas/ContinuationPanel.tsx",
       "src/components/centropy/canvas/CounterexamplePanel.tsx",
@@ -1098,6 +1018,8 @@
       "src/components/centropy/canvas/SourceDiagnostics.tsx",
       "src/components/centropy/canvas/StrategicResponsePanel.tsx",
       "src/components/centropy/canvas/SupplierFinanceHistory.tsx",
+      "src/components/centropy/canvas/TrialObservation.tsx",
+      "src/components/centropy/canvas/UnderwritingResponsibility.tsx",
       "src/components/centropy/canvas/UnderwritingScenarioLab.tsx",
       "src/components/centropy/canvas/UnderwritingSensitivityLab.tsx",
       "src/components/centropy/canvas/UniformAlgorithmPanel.tsx",
@@ -1140,11 +1062,16 @@
       "src/components/centropy/controls/IcHumanControls.tsx",
       "src/components/centropy/controls/LiveInstitutionalControl.module.css",
       "src/components/centropy/controls/LiveInstitutionalControl.tsx",
+      "src/components/centropy/controls/OwnerOperations.tsx",
+      "src/components/centropy/controls/OwnerRecordsPanel.tsx",
+      "src/components/centropy/controls/OwnerResult.tsx",
       "src/components/centropy/controls/SettingsDialog.tsx",
       "src/components/centropy/controls/StructuredFields.tsx",
       "src/components/centropy/controls/SupportingReadDesk.tsx",
       "src/components/centropy/controls/WorkflowRecoveryDesk.tsx",
       "src/components/centropy/controls/browser-preferences.ts",
+      "src/components/centropy/controls/original-record.ts",
+      "src/components/centropy/controls/owner-input.ts",
       "src/components/centropy/lib/LoginForm.tsx",
       "src/components/centropy/lib/ResetPasswordForm.tsx",
       "src/components/centropy/lib/api.ts",
@@ -1154,6 +1081,9 @@
       "src/components/centropy/lib/private-workspace-availability.ts",
       "src/components/centropy/lib/use-private-request-scope.ts",
       "src/components/centropy/lib/user-message.ts",
+      "src/components/centropy/pe/DealComparison.module.css",
+      "src/components/centropy/pe/DealComparison.tsx",
+      "src/components/centropy/pe/DealEvidence.tsx",
       "src/components/centropy/pe/context-routing.ts",
       "src/components/centropy/pe/contracts.ts",
       "src/components/centropy/pe/use-pe-data.ts",
@@ -1232,6 +1162,7 @@
       "src/lib/centropy/capability-projection-tags.generated.ts",
       "src/lib/centropy/human-forms.generated.json",
       "src/lib/centropy/openapi-types.ts",
+      "src/lib/centropy/owner-forms.generated.json",
       "src/lib/centropy/route-pattern.ts",
       "src/lib/centropy/supabase-browser.ts",
       "src/lib/centropy/supporting-reads.ts",
@@ -1260,23 +1191,23 @@
       },
       {
         "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
-        "sha256": "023a427b391e4ec89114e133e9fc86e0c88609ce8a4f45ab06134ce0c8e9186f"
+        "sha256": "376dcf1a8b0e9d3767b7059bc4d3cff58fc9e4624d3f640ada36d899159140b3"
       },
       {
         "file": "finnor-os/packages/shared-types/src/workspace-questions.ts",
-        "sha256": "2534715d32409ec95d22a8b4dad6f926a791447a2826284fc7db218a3dd7b945"
+        "sha256": "b3976d4e6ab051ac006f9e3b6ff7e11850964530c0c8a5af6198da437aeef688"
       },
       {
         "file": "src/components/centropy/bots/DealPicker.tsx",
-        "sha256": "c2993850af75928a6b7ecd70b4719bb23772fd26b7cc94c1b772e4f322997a2f"
+        "sha256": "cf0abdc9634f8205a90b8249139e9fbd502a250260f8336d28601369ba0a89e3"
       },
       {
         "file": "src/components/centropy/pe/use-pe-data.ts",
-        "sha256": "161bf4950efd8bdb237da9bccf82bda531c967a4316aca0d62f126d729953908"
+        "sha256": "cf86bd109e8b837f4523fdb4ec1688825c91f1015d5092fb72bd80c7860f98e3"
       },
       {
         "file": "src/components/centropy/lib/api.ts",
-        "sha256": "15a17c9907b21ed17a4e23de6606bb30356ca73f510d567d038d1dd639180b71"
+        "sha256": "a6166c80cff5891c31fe891cd2f4ed8a59ee6756625b003448340fdba20ad6fe"
       },
       {
         "file": "src/components/centropy/lib/centropy-auth.tsx",
@@ -1304,7 +1235,7 @@
       },
       {
         "file": "src/lib/centropy/browser-route-decisions.generated.json",
-        "sha256": "40da40f23c7d172421bf7135fb24d1687aa6ced7fe6af883812f7f37a82840ff"
+        "sha256": "f6e573249afc39cee6094b5cee0d8816809c5ed0bddce53497e74a2238afd3e4"
       },
       {
         "file": "src/lib/centropy/capability-manifest.ts",
@@ -1316,7 +1247,7 @@
       },
       {
         "file": "src/lib/centropy/capability-manifest.generated.json",
-        "sha256": "687127f15acc09c47c0f0a99203e98a22925a38e25be3e0e5445a29f7d9d363c"
+        "sha256": "c157dead1800d75fed85c397b4151f06d1c37645475748711530be8df71ba633"
       },
       {
         "file": "src/lib/centropy/capability-projection-tags.generated.ts",
@@ -1332,7 +1263,7 @@
       },
       {
         "file": "src/components/centropy/lib/use-private-request-scope.ts",
-        "sha256": "8d4b9ef83ee93cd7e951db978959f038babae58c5bbef1de5432097e848c9ba4"
+        "sha256": "052a9d404b9f78ab50c13829217cc757c5c3ad1e8c36659e9ef7c6e072b3754e"
       },
       {
         "file": "src/components/centropy/lib/private-workspace-availability.ts",
@@ -1340,7 +1271,7 @@
       },
       {
         "file": "src/components/centropy/product/contracts.ts",
-        "sha256": "6b66224d88e7dc57983afd691bda59a3ad0a50dbb975ef7d572f1c7aac606f1a"
+        "sha256": "6a393f8a5bf22de65843572399608cfa4bd0e9cfa7953156ba27acb63cda2a19"
       },
       {
         "file": "src/components/centropy/product/source-health.ts",
@@ -1380,7 +1311,7 @@
       },
       {
         "file": "src/components/centropy/product/instruction-event-model.ts",
-        "sha256": "7b4a7a92e3cefa1b7c5752e088435118948f0047ef26015ecfaf3d88a117f1e8"
+        "sha256": "9290aad697e018f606ab61e89631696ec85ebb42a4054f647769387a250fb6fe"
       },
       {
         "file": "src/components/centropy/runtime/instruction-stream.ts",
@@ -1392,7 +1323,59 @@
       },
       {
         "file": "src/components/centropy/canvas/CanvasDocument.tsx",
-        "sha256": "3d2cd795017990d354c77f21861d0437a017b9a585b12d8cc91d4b157528d142"
+        "sha256": "3c4f77278b02c127bfe5b75f0796c8796a1d223c76bd8aefec4ed73e362e3706"
+      },
+      {
+        "file": "src/components/centropy/controls/OwnerRecordsPanel.tsx",
+        "sha256": "15d5a9027e12c4262a0e08efaedfa5f9ab81883e8a2f59633b9ef94ca52c11dc"
+      },
+      {
+        "file": "src/components/centropy/controls/OwnerOperations.tsx",
+        "sha256": "ab173829c671c7d94429baf41a939f2e4e874658cfd5e477badc89fc4befb585"
+      },
+      {
+        "file": "src/lib/centropy/owner-forms.generated.json",
+        "sha256": "0733e6f89de9011a9bdedb536d0c7c51c021b25943a7d9eb1c72a0a10013b9a3"
+      },
+      {
+        "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
+        "sha256": "1936666ce24e55570294851b542e5966161c7d8e564efe062fabbc848ece917c"
+      },
+      {
+        "file": "src/components/centropy/controls/StructuredFields.tsx",
+        "sha256": "39ab64eefb4c8a6e61ae5843238cac24d04e6eef08224d75b192b07cab863f6e"
+      },
+      {
+        "file": "src/components/centropy/shell/workspace-interaction.tsx",
+        "sha256": "7a9a716d3a3a7e9d2f9074463a122ac348758a6a647f257804cebc327c0a21e4"
+      },
+      {
+        "file": "src/components/centropy/shell/workspace-selection.ts",
+        "sha256": "377cba46b9210162c16096d74af611d1a6f2dd16c35433c3477deb324125ac14"
+      },
+      {
+        "file": "src/components/centropy/shell/workspace-voice.ts",
+        "sha256": "7953cd447289ff98a09746da350ab3a018924f2f4086490f28aae03e27c8630a"
+      },
+      {
+        "file": "src/components/centropy/thread/model-catalog.ts",
+        "sha256": "5b9c590a37a6dbe9f0dd355158758be4fe249b9597dd63f92f3108cbed5d7e31"
+      },
+      {
+        "file": "src/lib/centropy/openapi-types.ts",
+        "sha256": "25b4a4be52eaa8c83ce0a17d3b03897fc67d6cd5bab32d0484433c10a2b396d4"
+      },
+      {
+        "file": "src/components/centropy/controls/OwnerResult.tsx",
+        "sha256": "e767f84cb7ebebd2f29d6a68225e50f272b75de1c091e13e7138b31705a059f1"
+      },
+      {
+        "file": "src/components/centropy/controls/owner-input.ts",
+        "sha256": "dc4d43012ef1a1f98f115f7c5181bf1c3c595442445499a9a10bf479f44d88fe"
+      },
+      {
+        "file": "src/components/centropy/controls/original-record.ts",
+        "sha256": "bbc5ecd010940cfa5619d3509494fb2df22a4cf2028fcdc23a46d54099555dfb"
       },
       {
         "file": "src/components/centropy/canvas/canvas-contract.ts",
@@ -1452,7 +1435,7 @@
       },
       {
         "file": "src/components/centropy/canvas/CitationReader.tsx",
-        "sha256": "1f102cc39ea4f2717e899f6ba0396c5ca04f9a2263b1f0ab862ad9286fb06d33"
+        "sha256": "f2a4b3f27d3b6cbb1326bfdcf15c5b51ac70955e42d972a88b242fb6136df407"
       },
       {
         "file": "src/components/centropy/canvas/CanvasInstrument.tsx",
@@ -1488,7 +1471,11 @@
       },
       {
         "file": "src/components/centropy/canvas/CommercialComparison.tsx",
-        "sha256": "20293abfdbd2600a0520af811872f9ea4cc68de24744c12a11f42c0bb36a22dc"
+        "sha256": "4d95d19ec4e5a8270575efa2c9d646e491bf53ea9234607bd104b5d81a630e09"
+      },
+      {
+        "file": "src/components/centropy/canvas/CommercialRecord.tsx",
+        "sha256": "7e52e901fe76fff93d107ed4f7666874ee7b5c5ef78741abd01a0d70ac412fcd"
       },
       {
         "file": "src/components/centropy/canvas/ComputeSearchPanel.tsx",
@@ -1596,7 +1583,7 @@
       },
       {
         "file": "src/lib/jarvis/openapi-types.ts",
-        "sha256": "639e6acd8522d315c8b8c3ce5c4838db57df22cb476160ccea4a2ffd6ee21a12"
+        "sha256": "25b4a4be52eaa8c83ce0a17d3b03897fc67d6cd5bab32d0484433c10a2b396d4"
       },
       {
         "file": "src/components/centropy/canvas/ProgramSynthesisPanel.tsx",
@@ -1692,23 +1679,27 @@
       },
       {
         "file": "src/components/centropy/canvas/UnderwritingScenarioLab.tsx",
-        "sha256": "9d92f828ac33bbd4a5e0df7dfd2c62679b849034c80f0c94724d793b0f2866b8"
+        "sha256": "95dc27a6f3129853b4b64df857e3f6aac13cbbfbccb5bf5c21a848601c22cd8b"
       },
       {
         "file": "src/components/centropy/product/scenario-branch-model.ts",
-        "sha256": "16e7717cb31ba1383a7f90db70ec9d9234c96d2f252beb54655bca5e578211e5"
+        "sha256": "2b7d66565190dbb72affd1ad220c8bee60acaeb8a185df44c8515b9c125ac995"
       },
       {
         "file": "src/components/centropy/product/useProductRequest.ts",
         "sha256": "6b72853db7cdb82aefb14ce6cb2063ba492164c261bc3160c31c0b681e862c56"
       },
       {
+        "file": "src/components/centropy/canvas/UnderwritingResponsibility.tsx",
+        "sha256": "7afea6ecc56c2aa0c772e842842b45f323e986a3fb429aca69c1afa435662b01"
+      },
+      {
         "file": "src/components/centropy/canvas/UnderwritingSensitivityLab.tsx",
-        "sha256": "7ddf716ca2a33b5175e240f542df7e96b54512c2ec9c7bc410945a242223472b"
+        "sha256": "c3ae0fea80c049b7dfe7594375d2d9b13453e8758b9519d2633806bcad91909e"
       },
       {
         "file": "src/components/centropy/product/sensitivity-model.ts",
-        "sha256": "24e7b866ee2ab82fdc8351f8edf6b5de3a72e0ae41b7d706e8fc7f311f1e1978"
+        "sha256": "1eda730c5e4caa4e47c2d7a3bea89f546afe32ab59744d35654764d93824aac8"
       },
       {
         "file": "src/components/centropy/canvas/DecisionSlicePanel.tsx",
@@ -1733,34 +1724,6 @@
       {
         "file": "src/lib/centropy/human-forms.generated.json",
         "sha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538"
-      },
-      {
-        "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
-        "sha256": "69f84cc22390a8b9af69e5984416cbe9cc949497ec4dc04146b4db14f2945239"
-      },
-      {
-        "file": "src/components/centropy/controls/StructuredFields.tsx",
-        "sha256": "7790e42d080c1f05e24c1511487a0c5522e431c3fb7a942b0c410ada18a3b870"
-      },
-      {
-        "file": "src/components/centropy/shell/workspace-interaction.tsx",
-        "sha256": "7a9a716d3a3a7e9d2f9074463a122ac348758a6a647f257804cebc327c0a21e4"
-      },
-      {
-        "file": "src/components/centropy/shell/workspace-selection.ts",
-        "sha256": "377cba46b9210162c16096d74af611d1a6f2dd16c35433c3477deb324125ac14"
-      },
-      {
-        "file": "src/components/centropy/shell/workspace-voice.ts",
-        "sha256": "7953cd447289ff98a09746da350ab3a018924f2f4086490f28aae03e27c8630a"
-      },
-      {
-        "file": "src/components/centropy/thread/model-catalog.ts",
-        "sha256": "5b9c590a37a6dbe9f0dd355158758be4fe249b9597dd63f92f3108cbed5d7e31"
-      },
-      {
-        "file": "src/lib/centropy/openapi-types.ts",
-        "sha256": "639e6acd8522d315c8b8c3ce5c4838db57df22cb476160ccea4a2ffd6ee21a12"
       },
       {
         "file": "src/components/centropy/canvas/ArtifactCanvas.tsx",
@@ -1888,7 +1851,7 @@
       },
       {
         "file": "src/components/centropy/thread/thread-contract.ts",
-        "sha256": "18f3fc5d721505eb46eb3a0f587971615d75bd8f749a0835ca6502e33ba9e597"
+        "sha256": "9899c1b95879cfbaba76c11e9c322cb23fe23828779e127c7601488146eec8cd"
       },
       {
         "file": "finnor-os/packages/shared-types/src/outcome-packs.ts",
@@ -1904,7 +1867,7 @@
       },
       {
         "file": "src/components/centropy/canvas/investigation-progress.ts",
-        "sha256": "9433099fe6edb34c7e64ec1f060e7efff0ba66af575e806b1add680df642e4e3"
+        "sha256": "2a653f34b3f43c8832cf689c54f972631ec699919d5742a133c6afc3e1e5f540"
       },
       {
         "file": "src/components/centropy/canvas/use-canvas-sources.ts",
@@ -1944,11 +1907,11 @@
       },
       {
         "file": "src/components/centropy/thread/ExecutionObject.tsx",
-        "sha256": "2ac2b0828c86fe083fa1af72f83b9f32268d8bf5e66a4c3aa5393f14ef03e353"
+        "sha256": "a8c125ea856950560912d1409db1174feda87eab7a07ef85da490b9dfc199dc9"
       },
       {
         "file": "src/components/centropy/thread/ObjectiveControl.tsx",
-        "sha256": "7b939e1ffc7e0c2e3f7ee509ed73dcf94e8ffb6b7ce863d89f1ad3615d12dde3"
+        "sha256": "35ccf3dd146c0e351796749e6e72284962dabc0365fe42d5df2ac37f23f2b956"
       },
       {
         "file": "src/components/centropy/thread/PublicResearchSetup.tsx",
@@ -2008,7 +1971,7 @@
       },
       {
         "file": "src/components/centropy/shell/WorkspaceFrame.tsx",
-        "sha256": "83359d525d0cb4f5e2e3a3ce2813a06fc3ef87f7ddbaa7dfd0cee09ed3bc81e2"
+        "sha256": "5deebc882910c636380904a68608bcc97dadd181c1d5d2fdf259258bf6b67ab7"
       },
       {
         "file": "src/components/centropy/shell/workspace-canvas-contract.ts",
@@ -2016,7 +1979,7 @@
       },
       {
         "file": "src/components/centropy/canvas/AnswerCanvas.tsx",
-        "sha256": "d3337871d07ed33d56c4a577273a92a623099da422b4c1923b7e9f0782691db7"
+        "sha256": "26936874ea3650257bab14d686777819174da097f3740c48225effa08c2d09f6"
       },
       {
         "file": "src/components/centropy/canvas/CausalReplayPanel.tsx",
@@ -2116,11 +2079,23 @@
       },
       {
         "file": "src/components/centropy/shell/HomeCanvas.tsx",
-        "sha256": "bfb63602a92baeb21a1dec7bcc0c2a31c294a94eaf5876ca4588d37d4f9d9230"
+        "sha256": "da9944badb74013a959b68a22df8ce61e9a111483324118598b41ba211f5b865"
+      },
+      {
+        "file": "src/components/centropy/pe/DealComparison.tsx",
+        "sha256": "63640eebb6a268118185406b88a27ecf2a34d3b37d42d5d4bed2b0b13e2a369c"
+      },
+      {
+        "file": "src/components/centropy/pe/DealEvidence.tsx",
+        "sha256": "02929c59c2bb5a5030e79d4fed538081eed454d00951ff2504b1d9299001ae6f"
+      },
+      {
+        "file": "src/components/centropy/pe/DealComparison.module.css",
+        "sha256": "8de700dcda94e760ba57b9dea1f6b4a631a922f8c6969f7ffa604741ed6d498e"
       },
       {
         "file": "src/components/centropy/controls/WorkflowRecoveryDesk.tsx",
-        "sha256": "c9207347da141c45380a047e519c8a362f5de943cc055bee937240cc701340c2"
+        "sha256": "6c1ba59215748c9e98b4bbd53a06dd2005eccf5bc2e68f286f841a52f9d6e2c8"
       },
       {
         "file": "src/components/centropy/controls/ArtifactCreationDesk.tsx",
@@ -2128,11 +2103,11 @@
       },
       {
         "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
-        "sha256": "1b359269bdb7c643b0075f4fdd37b1d3dd460ecef0733460cbcbd7c0d7128c10"
+        "sha256": "4c80dca7709d7ffd373de00761e861d5bb1ea12800b4e479afc96083d0142ac4"
       },
       {
         "file": "src/lib/centropy/supporting-reads.ts",
-        "sha256": "4c6b90f35022b5334b1178d906264672871ea5f748ea6410995531fc2becbb89"
+        "sha256": "132df8632a296b1f134a025480b6de59cefb5d2fe622b09d2ce87b1306cd7be4"
       },
       {
         "file": "src/components/centropy/shell/workspace-drafts.tsx",
@@ -2216,11 +2191,11 @@
       },
       {
         "file": "src/components/centropy/canvas/DecisionHistory.tsx",
-        "sha256": "2938900689202e6039d17db285ac9fc3171d61ca3991f5677b977da0cca6b2d9"
+        "sha256": "7c92feeff337efde67e65d6b5e37a8ee0acb28d1a99c6c26b6b7233a9a295a3a"
       },
       {
         "file": "finnor-os/apps/api/lib/desk-decision-view.ts",
-        "sha256": "204649036bc64f122cd85c60d738da7608d5deac171429ce8497f951b237f673"
+        "sha256": "8f038a7967ead493efc5f0ed36312baebe057495503699e27e3cc918b98aafdd"
       },
       {
         "file": "src/app/centropy/desk/work/page.tsx",
@@ -2292,7 +2267,11 @@
       },
       {
         "file": "src/components/centropy/canvas/WorkforceParticipantWorkspace.tsx",
-        "sha256": "41fee229f19d9b999d84c32bb33c5044ca0d8117e44248218eb11d41f8005f0f"
+        "sha256": "021a8e1c1b97a3c39a754a9761dd7fd139e8652357da6fc637f97b1c11b5ffab"
+      },
+      {
+        "file": "src/components/centropy/canvas/TrialObservation.tsx",
+        "sha256": "fd4dfa103457cf48f696ed3159cc8827d881e4cdde0534a7800ed8b91d194c58"
       },
       {
         "file": "src/app/centropy/world/page.tsx",
@@ -2748,7 +2727,7 @@
           "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
           "route": "actions/review-capability",
           "method": "GET",
-          "line": 26,
+          "line": 40,
           "registrationSource": "src/lib/centropy/supporting-reads.ts",
           "binding": "Explicit GET-only selector; actual required identifiers and query fields"
         }
@@ -2960,6 +2939,7 @@
         "finnor-os/tests/integration/audit-immutability.test.ts",
         "finnor-os/tests/integration/dlq-routes.test.ts",
         "finnor-os/tests/integration/microsoft365-administration.test.ts",
+        "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/private-equity-p4-underwriting.test.ts",
         "finnor-os/tests/integration/reliability.test.ts",
         "finnor-os/tests/integration/scope2-operator-controls.test.ts",
@@ -3368,7 +3348,7 @@
           "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
           "route": "computer/runs/:id",
           "method": "GET",
-          "line": 26,
+          "line": 40,
           "registrationSource": "src/lib/centropy/supporting-reads.ts",
           "binding": "Explicit GET-only selector; actual required identifiers and query fields"
         }
@@ -3438,7 +3418,7 @@
           "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
           "route": "connections/:ref",
           "method": "GET",
-          "line": 26,
+          "line": 40,
           "registrationSource": "src/lib/centropy/supporting-reads.ts",
           "binding": "Explicit GET-only selector; actual required identifiers and query fields"
         }
@@ -3689,7 +3669,7 @@
           "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
           "route": "corrections",
           "method": "GET",
-          "line": 26,
+          "line": 40,
           "registrationSource": "src/lib/centropy/supporting-reads.ts",
           "binding": "Explicit GET-only selector; actual required identifiers and query fields"
         }
@@ -4216,7 +4196,7 @@
           "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
           "route": "documents/:id/artifact/context",
           "method": "GET",
-          "line": 26,
+          "line": 40,
           "registrationSource": "src/lib/centropy/supporting-reads.ts",
           "binding": "Explicit GET-only selector; actual required identifiers and query fields"
         }
@@ -4700,7 +4680,7 @@
           "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
           "route": "documents/:id/artifact/versions/:versionId",
           "method": "GET",
-          "line": 26,
+          "line": 40,
           "registrationSource": "src/lib/centropy/supporting-reads.ts",
           "binding": "Explicit GET-only selector; actual required identifiers and query fields"
         }
@@ -4771,7 +4751,7 @@
           "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
           "route": "employees",
           "method": "GET",
-          "line": 26,
+          "line": 40,
           "registrationSource": "src/lib/centropy/supporting-reads.ts",
           "binding": "Explicit GET-only selector; actual required identifiers and query fields"
         }
@@ -5053,7 +5033,7 @@
           "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
           "route": "instructions/:id",
           "method": "GET",
-          "line": 26,
+          "line": 40,
           "registrationSource": "src/lib/centropy/supporting-reads.ts",
           "binding": "Explicit GET-only selector; actual required identifiers and query fields"
         }
@@ -5393,7 +5373,7 @@
           "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
           "route": "integrations/status",
           "method": "GET",
-          "line": 26,
+          "line": 40,
           "registrationSource": "src/lib/centropy/supporting-reads.ts",
           "binding": "Explicit GET-only selector; actual required identifiers and query fields"
         }
@@ -5462,7 +5442,7 @@
           "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
           "route": "investment-cases",
           "method": "GET",
-          "line": 26,
+          "line": 40,
           "registrationSource": "src/lib/centropy/supporting-reads.ts",
           "binding": "Explicit GET-only selector; actual required identifiers and query fields"
         }
@@ -5523,9 +5503,25 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/investment-cases/[id]/underwriting/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "GET /api/investment-cases/:id/underwriting",
-      "frontendSourceBindings": [],
+      "frontendSourceBindings": [
+        {
+          "file": "src/components/centropy/canvas/UnderwritingResponsibility.tsx",
+          "route": "investment-cases/:ref/underwriting",
+          "method": "GET",
+          "line": 35,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        },
+        {
+          "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
+          "route": "investment-cases/:id/underwriting",
+          "method": "GET",
+          "line": 40,
+          "registrationSource": "src/lib/centropy/supporting-reads.ts",
+          "binding": "Explicit GET-only selector; actual required identifiers and query fields"
+        }
+      ],
       "humanForms": [],
       "humanRoute": null,
       "agentPath": null,
@@ -5795,7 +5791,7 @@
           "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
           "route": "operating-profile",
           "method": "GET",
-          "line": 26,
+          "line": 40,
           "registrationSource": "src/lib/centropy/supporting-reads.ts",
           "binding": "Explicit GET-only selector; actual required identifiers and query fields"
         }
@@ -5916,7 +5912,7 @@
           "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
           "route": "operations/:id",
           "method": "GET",
-          "line": 26,
+          "line": 40,
           "registrationSource": "src/lib/centropy/supporting-reads.ts",
           "binding": "Explicit GET-only selector; actual required identifiers and query fields"
         }
@@ -5974,9 +5970,18 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/organization/transformation-programs/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "GET /api/organization/transformation-programs/continuation",
-      "frontendSourceBindings": [],
+      "frontendSourceBindings": [
+        {
+          "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
+          "route": "organization/transformation-programs/continuation",
+          "method": "GET",
+          "line": 40,
+          "registrationSource": "src/lib/centropy/supporting-reads.ts",
+          "binding": "Explicit GET-only selector; actual required identifiers and query fields"
+        }
+      ],
       "humanForms": [],
       "humanRoute": null,
       "agentPath": null,
@@ -5994,7 +5999,9 @@
           "WORLD",
           "CANVAS"
         ],
-        "familyRendererSources": [],
+        "familyRendererSources": [
+          "src/components/centropy/controls/SupportingReadDesk.tsx"
+        ],
         "directRuntimeExecutionProvenByThisReport": false
       },
       "testEvidenceState": "SOURCE_REFERENCES_ONLY; executed proofs are indexed separately",
@@ -6371,6 +6378,13 @@
           "method": "GET",
           "line": 216,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        },
+        {
+          "file": "src/components/centropy/canvas/TrialObservation.tsx",
+          "route": "organization/transformation-programs/trial",
+          "method": "GET",
+          "line": 63,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
       "humanForms": [],
@@ -6391,7 +6405,8 @@
           "CANVAS"
         ],
         "familyRendererSources": [
-          "src/components/centropy/canvas/OrganizationTransformationPanel.tsx"
+          "src/components/centropy/canvas/OrganizationTransformationPanel.tsx",
+          "src/components/centropy/canvas/TrialObservation.tsx"
         ],
         "directRuntimeExecutionProvenByThisReport": false
       },
@@ -6517,7 +6532,7 @@
           "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
           "route": "outcome-packs/grants",
           "method": "GET",
-          "line": 26,
+          "line": 40,
           "registrationSource": "src/lib/centropy/supporting-reads.ts",
           "binding": "Explicit GET-only selector; actual required identifiers and query fields"
         }
@@ -6942,7 +6957,7 @@
           "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
           "route": "private-equity/ic/cases/:id/decision-proof",
           "method": "GET",
-          "line": 26,
+          "line": 40,
           "registrationSource": "src/lib/centropy/supporting-reads.ts",
           "binding": "Explicit GET-only selector; actual required identifiers and query fields"
         }
@@ -7520,7 +7535,6 @@
         "finnor-os/tests/integration/employee-desk.test.ts",
         "finnor-os/tests/integration/external-effect-observation.test.ts",
         "finnor-os/tests/integration/external-operations-idempotency.test.ts",
-        "finnor-os/tests/integration/instruction-trace.test.ts",
         "finnor-os/tests/integration/learning-digest.test.ts",
         "finnor-os/tests/integration/microsoft365-sync-replay.test.ts",
         "finnor-os/tests/integration/outcome-pack-week.test.ts",
@@ -7653,7 +7667,7 @@
           "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
           "route": "receipts",
           "method": "GET",
-          "line": 26,
+          "line": 40,
           "registrationSource": "src/lib/centropy/supporting-reads.ts",
           "binding": "Explicit GET-only selector; actual required identifiers and query fields"
         }
@@ -7722,7 +7736,7 @@
           "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
           "route": "receipts/:id",
           "method": "GET",
-          "line": 26,
+          "line": 40,
           "registrationSource": "src/lib/centropy/supporting-reads.ts",
           "binding": "Explicit GET-only selector; actual required identifiers and query fields"
         }
@@ -8235,7 +8249,7 @@
           "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
           "route": "underwriting/model-versions/:id/affected",
           "method": "GET",
-          "line": 26,
+          "line": 40,
           "registrationSource": "src/lib/centropy/supporting-reads.ts",
           "binding": "Explicit GET-only selector; actual required identifiers and query fields"
         }
@@ -8301,7 +8315,7 @@
           "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
           "route": "underwriting/model-versions/diff",
           "method": "GET",
-          "line": 26,
+          "line": 40,
           "registrationSource": "src/lib/centropy/supporting-reads.ts",
           "binding": "Explicit GET-only selector; actual required identifiers and query fields"
         }
@@ -8369,7 +8383,7 @@
           "file": "src/components/centropy/canvas/UnderwritingScenarioLab.tsx",
           "route": "underwriting/runs/diff",
           "method": "GET",
-          "line": 75,
+          "line": 76,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -8436,7 +8450,7 @@
           "file": "src/components/centropy/canvas/UnderwritingScenarioLab.tsx",
           "route": "underwriting/runs/:ref/explain",
           "method": "GET",
-          "line": 84,
+          "line": 85,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -8505,7 +8519,7 @@
           "file": "src/components/centropy/canvas/UnderwritingScenarioLab.tsx",
           "route": "underwriting/runs/diff",
           "method": "GET",
-          "line": 75,
+          "line": 76,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -8572,7 +8586,7 @@
           "file": "src/components/centropy/canvas/UnderwritingSensitivityLab.tsx",
           "route": "underwriting/sensitivities/:ref",
           "method": "GET",
-          "line": 43,
+          "line": 45,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -8720,7 +8734,7 @@
           "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
           "route": "user-prefs/digest",
           "method": "GET",
-          "line": 26,
+          "line": 40,
           "registrationSource": "src/lib/centropy/supporting-reads.ts",
           "binding": "Explicit GET-only selector; actual required identifiers and query fields"
         }
@@ -8842,14 +8856,14 @@
           "file": "src/components/centropy/controls/WorkflowRecoveryDesk.tsx",
           "route": "workflows/runs",
           "method": "GET",
-          "line": 24,
+          "line": 25,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
           "file": "src/components/centropy/controls/WorkflowRecoveryDesk.tsx",
           "route": "workflows/runs",
           "method": "GET",
-          "line": 38,
+          "line": 42,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -9045,7 +9059,7 @@
           "file": "src/components/centropy/canvas/WorkforceParticipantWorkspace.tsx",
           "route": "workforce/participants",
           "method": "GET",
-          "line": 33,
+          "line": 34,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -9117,7 +9131,7 @@
           "file": "src/components/centropy/thread/ObjectiveControl.tsx",
           "route": "workforce/profiles",
           "method": "GET",
-          "line": 85,
+          "line": 110,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -9131,7 +9145,7 @@
           "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
           "route": "workforce/profiles",
           "method": "GET",
-          "line": 26,
+          "line": 40,
           "registrationSource": "src/lib/centropy/supporting-reads.ts",
           "binding": "Explicit GET-only selector; actual required identifiers and query fields"
         }
@@ -9271,7 +9285,7 @@
           "file": "src/components/centropy/shell/HomeCanvas.tsx",
           "route": "works",
           "method": "GET",
-          "line": 48,
+          "line": 51,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -9343,7 +9357,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "works/:ref",
           "method": "GET",
-          "line": 1133,
+          "line": 1153,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -9474,7 +9488,7 @@
           "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
           "route": "works/:id/execution",
           "method": "GET",
-          "line": 26,
+          "line": 40,
           "registrationSource": "src/lib/centropy/supporting-reads.ts",
           "binding": "Explicit GET-only selector; actual required identifiers and query fields"
         }
@@ -9536,9 +9550,18 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/works/[id]/objective/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "GET /api/works/:id/objective",
-      "frontendSourceBindings": [],
+      "frontendSourceBindings": [
+        {
+          "file": "src/components/centropy/controls/SupportingReadDesk.tsx",
+          "route": "works/:id/objective",
+          "method": "GET",
+          "line": 40,
+          "registrationSource": "src/lib/centropy/supporting-reads.ts",
+          "binding": "Explicit GET-only selector; actual required identifiers and query fields"
+        }
+      ],
       "humanForms": [],
       "humanRoute": null,
       "agentPath": null,
@@ -9816,7 +9839,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "actions",
           "method": "POST",
-          "line": 599,
+          "line": 610,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -10103,10 +10126,16 @@
         "finnor-os/tests/integration/actions-revert.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/actions/[id]/revert/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/actions/:id/revert",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.actions.$id.revert",
+          "group": "Workflow recovery",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#actions/:id/revert"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -10289,10 +10318,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/allocations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/allocations/assessment",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.allocations.assessment",
+          "group": "Capacity and allocation",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#allocations/assessment"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -10344,10 +10379,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/allocations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/allocations/clear",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.allocations.clear",
+          "group": "Capacity and allocation",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#allocations/clear"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -10399,10 +10440,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/allocations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/allocations/clear-mechanism",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.allocations.clear-mechanism",
+          "group": "Capacity and allocation",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/allocations/clear-mechanism/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -10702,10 +10749,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/allocations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/allocations/consume",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.allocations.consume",
+          "group": "Capacity and allocation",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#allocations/consume"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -10757,10 +10810,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/allocations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/allocations/consume-mechanism",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.allocations.consume-mechanism",
+          "group": "Capacity and allocation",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/allocations/consume-mechanism/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -10810,10 +10869,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/allocations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/allocations/read",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.allocations.read",
+          "group": "Capacity and allocation",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#allocations/read"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -10865,10 +10930,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/allocations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/allocations/reconcile",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.allocations.reconcile",
+          "group": "Capacity and allocation",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#allocations/reconcile"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -10920,10 +10991,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/allocations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/allocations/release",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.allocations.release",
+          "group": "Capacity and allocation",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#allocations/release"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -10975,10 +11052,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/allocations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/allocations/reserve-reviewed-capacity",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.allocations.reserve-reviewed-capacity",
+          "group": "Capacity and allocation",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#allocations/reserve-reviewed-capacity"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -11030,10 +11113,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/allocations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/allocations/resource",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.allocations.resource",
+          "group": "Capacity and allocation",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#allocations/resource"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -11083,10 +11172,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/allocations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/allocations/resources",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.allocations.resources",
+          "group": "Capacity and allocation",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#allocations/resources"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -11140,10 +11235,16 @@
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/allocations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/allocations/reviewed-portfolio",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.allocations.reviewed-portfolio",
+          "group": "Capacity and allocation",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#allocations/reviewed-portfolio"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -11195,10 +11296,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/allocations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/allocations/settle",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.allocations.settle",
+          "group": "Capacity and allocation",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#allocations/settle"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -11248,10 +11355,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/allocations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/allocations/validate",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.allocations.validate",
+          "group": "Capacity and allocation",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#allocations/validate"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -12104,10 +12217,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/branches/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/branches/read",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.branches.read",
+          "group": "Workflow recovery",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#branches/read"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -12431,6 +12550,13 @@
       "actualRouteOrTool": "POST /api/capabilities/runs",
       "frontendSourceBindings": [
         {
+          "file": "src/components/centropy/lib/api.ts",
+          "route": "capabilities/runs",
+          "method": "POST",
+          "line": 388,
+          "binding": "Canonical transport inside a mounted helper, literal HTTP method and finite path"
+        },
+        {
           "file": "src/components/centropy/canvas/DocumentCapabilityDesk.tsx",
           "route": "capabilities/runs",
           "method": "POST",
@@ -12490,6 +12616,7 @@
           "CANVAS"
         ],
         "familyRendererSources": [
+          "src/components/centropy/lib/api.ts",
           "src/components/centropy/canvas/DocumentCapabilityDesk.tsx",
           "src/components/centropy/canvas/ResearchCapabilityDesk.tsx",
           "src/components/centropy/canvas/NangoConnectionDesk.tsx",
@@ -12598,10 +12725,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/closing/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/closing/ports",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.closing.ports",
+          "group": "Closing",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/closing/ports/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -12718,10 +12851,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/closing/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/closing/read",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.closing.read",
+          "group": "Closing",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/closing/read/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -14007,10 +14146,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/application-resume",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.application-resume",
+          "group": "Workflow recovery",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/application-resume/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -14397,9 +14542,17 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "POST /api/company-brain/belief-pin",
-      "frontendSourceBindings": [],
+      "frontendSourceBindings": [
+        {
+          "file": "src/components/centropy/pe/DealEvidence.tsx",
+          "route": "company-brain/belief-pin",
+          "method": "POST",
+          "line": 51,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        }
+      ],
       "humanForms": [],
       "humanRoute": null,
       "agentPath": null,
@@ -14454,9 +14607,17 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "POST /api/company-brain/belief-view",
-      "frontendSourceBindings": [],
+      "frontendSourceBindings": [
+        {
+          "file": "src/components/centropy/pe/DealEvidence.tsx",
+          "route": "company-brain/belief-view",
+          "method": "POST",
+          "line": 48,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        }
+      ],
       "humanForms": [],
       "humanRoute": null,
       "agentPath": null,
@@ -14645,10 +14806,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/bilateral-context",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.bilateral-context",
+          "group": "Negotiations",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/bilateral-context/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -14704,10 +14871,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/bilateral-governance-put",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.bilateral-governance-put",
+          "group": "Negotiations",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/bilateral-governance-put/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -14763,10 +14936,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/bilateral-governance-revoke",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.bilateral-governance-revoke",
+          "group": "Negotiations",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/bilateral-governance-revoke/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -14887,10 +15066,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/bilateral-observe",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.bilateral-observe",
+          "group": "Negotiations",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/bilateral-observe/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -15078,10 +15263,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/bilateral-reserve-budget",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.bilateral-reserve-budget",
+          "group": "Negotiations",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/bilateral-reserve-budget/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -15421,10 +15612,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/capital-formation-draw-handoff",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.capital-formation-draw-handoff",
+          "group": "Capital formation",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/capital-formation-draw-handoff/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -15483,10 +15680,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/capital-formation-event",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.capital-formation-event",
+          "group": "Capital formation",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/capital-formation-event/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -15540,10 +15743,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/capital-formation-list",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.capital-formation-list",
+          "group": "Capital formation",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/capital-formation-list/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -15597,10 +15806,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/capital-formation-profiles",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.capital-formation-profiles",
+          "group": "Capital formation",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/capital-formation-profiles/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -15659,10 +15874,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/capital-formation-proposal",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.capital-formation-proposal",
+          "group": "Capital formation",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/capital-formation-proposal/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -15991,10 +16212,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/capital-program-list",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.capital-program-list",
+          "group": "Capital formation",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/capital-program-list/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -16113,10 +16340,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/capital-program-ports",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.capital-program-ports",
+          "group": "Capital formation",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/capital-program-ports/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -16701,25 +16934,22 @@
       "routeDepth": 2,
       "classification": "READ",
       "kind": "read",
-      "userProduct": true,
+      "userProduct": false,
       "agentProduct": false,
       "modelCallable": false,
       "humanOnly": false,
       "adminOnly": false,
-      "systemOnly": false,
+      "systemOnly": true,
       "requiredContext": [],
       "authorityClass": "query",
       "effectClass": null,
       "verificationClass": "canonical_read",
-      "presentationTargets": [
-        "WORLD",
-        "CANVAS"
-      ],
+      "presentationTargets": [],
       "invalidationTags": [],
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "RESTRICTED_SYSTEM_OR_ADMIN",
       "actualRouteOrTool": "POST /api/company-brain/coalition-read",
       "frontendSourceBindings": [],
       "humanForms": [],
@@ -16735,10 +16965,7 @@
         "backendSource": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts"
       },
       "presentation": {
-        "targets": [
-          "WORLD",
-          "CANVAS"
-        ],
+        "targets": [],
         "familyRendererSources": [
           "src/components/centropy/world/WorldExplorer.tsx"
         ],
@@ -16975,10 +17202,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/compute-search-read",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.compute-search-read",
+          "group": "Research and evidence",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/compute-search-read/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -17239,10 +17472,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/confidential-allocation",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.confidential-allocation",
+          "group": "Confidential review",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/confidential-allocation/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -17515,10 +17754,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/confidential-control-choice",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.confidential-control-choice",
+          "group": "Confidential review",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/confidential-control-choice/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -17720,10 +17965,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/confidential-invalidate",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.confidential-invalidate",
+          "group": "Confidential review",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/confidential-invalidate/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -17848,10 +18099,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/confidential-obligation",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.confidential-obligation",
+          "group": "Confidential review",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/confidential-obligation/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -18331,10 +18588,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/confidential-s8-current",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.confidential-s8-current",
+          "group": "Confidential review",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/confidential-s8-current/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -18394,10 +18657,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/confidential-s8-propose",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.confidential-s8-propose",
+          "group": "Confidential review",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/confidential-s8-propose/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -18664,9 +18933,17 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "POST /api/company-brain/context",
-      "frontendSourceBindings": [],
+      "frontendSourceBindings": [
+        {
+          "file": "src/components/centropy/pe/DealEvidence.tsx",
+          "route": "company-brain/context",
+          "method": "POST",
+          "line": 39,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        }
+      ],
       "humanForms": [],
       "humanRoute": null,
       "agentPath": null,
@@ -18786,10 +19063,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/continuation-read",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.continuation-read",
+          "group": "Workflow recovery",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#company-brain/continuation-read"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -18985,10 +19268,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/counterexample-currentness",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.counterexample-currentness",
+          "group": "Research and evidence",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/counterexample-currentness/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -19318,10 +19607,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/counterexample-retention-purge",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.counterexample-retention-purge",
+          "group": "Research and evidence",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/counterexample-retention-purge/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -19572,10 +19867,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/decision-slice-cancel",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.decision-slice-cancel",
+          "group": "Decision review",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/decision-slice-cancel/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -19629,10 +19930,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/decision-slice-changes",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.decision-slice-changes",
+          "group": "Decision review",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/decision-slice-changes/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -19952,10 +20259,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/decision-slice-read",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.decision-slice-read",
+          "group": "Decision review",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/decision-slice-read/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -20011,10 +20324,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/decision-slice-recompile",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.decision-slice-recompile",
+          "group": "Decision review",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/decision-slice-recompile/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -20207,10 +20526,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/deliberation-calibrate",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.deliberation-calibrate",
+          "group": "Research and evidence",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/deliberation-calibrate/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -20331,10 +20656,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/deliberation-evidence-read",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.deliberation-evidence-read",
+          "group": "Research and evidence",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/deliberation-evidence-read/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -20388,10 +20719,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/deliberation-module-read",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.deliberation-module-read",
+          "group": "Research and evidence",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/deliberation-module-read/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -20510,10 +20847,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/deliberation-read",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.deliberation-read",
+          "group": "Research and evidence",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/deliberation-read/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -20837,10 +21180,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/economic-orchestration-invalidate",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.economic-orchestration-invalidate",
+          "group": "Research and evidence",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/economic-orchestration-invalidate/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -20959,10 +21308,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/economic-orchestration-read",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.economic-orchestration-read",
+          "group": "Research and evidence",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/economic-orchestration-read/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -21085,10 +21440,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/economic-orchestration-research",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.economic-orchestration-research",
+          "group": "Research and evidence",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/economic-orchestration-research/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -21144,10 +21505,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/economic-orchestration-response-refresh",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.economic-orchestration-response-refresh",
+          "group": "Research and evidence",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/economic-orchestration-response-refresh/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -22344,10 +22711,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/evidence-consume",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.evidence-consume",
+          "group": "Research and evidence",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/evidence-consume/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -24953,25 +25326,22 @@
       "routeDepth": 2,
       "classification": "READ",
       "kind": "read",
-      "userProduct": true,
+      "userProduct": false,
       "agentProduct": false,
       "modelCallable": false,
       "humanOnly": false,
       "adminOnly": false,
-      "systemOnly": false,
+      "systemOnly": true,
       "requiredContext": [],
       "authorityClass": "query",
       "effectClass": null,
       "verificationClass": "canonical_read",
-      "presentationTargets": [
-        "WORLD",
-        "CANVAS"
-      ],
+      "presentationTargets": [],
       "invalidationTags": [],
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "RESTRICTED_SYSTEM_OR_ADMIN",
       "actualRouteOrTool": "POST /api/company-brain/institution-link-read",
       "frontendSourceBindings": [],
       "humanForms": [],
@@ -24987,10 +25357,7 @@
         "backendSource": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts"
       },
       "presentation": {
-        "targets": [
-          "WORLD",
-          "CANVAS"
-        ],
+        "targets": [],
         "familyRendererSources": [
           "src/components/centropy/world/WorldExplorer.tsx"
         ],
@@ -25495,10 +25862,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/institution-sources",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.institution-sources",
+          "group": "Institutional review",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#company-brain/institution-sources"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -25552,10 +25925,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/institution-status",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.institution-status",
+          "group": "Institutional review",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#company-brain/institution-status"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -25676,10 +26055,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/institution-witness",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.institution-witness",
+          "group": "Institutional review",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#company-brain/institution-witness"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -27156,10 +27541,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/interface-catalogue",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.interface-catalogue",
+          "group": "Interfaces and programmes",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#company-brain/interface-catalogue"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -27215,10 +27606,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/interface-invoke",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.interface-invoke",
+          "group": "Interfaces and programmes",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#company-brain/interface-invoke"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -27337,10 +27734,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/interface-ports",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.interface-ports",
+          "group": "Interfaces and programmes",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#company-brain/interface-ports"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -27459,10 +27862,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/interface-read",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.interface-read",
+          "group": "Interfaces and programmes",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#company-brain/interface-read"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -28714,9 +29123,17 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "POST /api/company-brain/object",
-      "frontendSourceBindings": [],
+      "frontendSourceBindings": [
+        {
+          "file": "src/components/centropy/pe/DealEvidence.tsx",
+          "route": "company-brain/object",
+          "method": "POST",
+          "line": 41,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        }
+      ],
       "humanForms": [],
       "humanRoute": null,
       "agentPath": null,
@@ -28773,10 +29190,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/opportunity-promote",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.opportunity-promote",
+          "group": "Decision review",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/opportunity-promote/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -28966,10 +29389,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/primary-consume",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.primary-consume",
+          "group": "Primary evidence",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/primary-consume/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -29023,10 +29452,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/primary-context",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.primary-context",
+          "group": "Primary evidence",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/primary-context/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -29082,10 +29517,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/primary-governance-put",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.primary-governance-put",
+          "group": "Primary evidence",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/primary-governance-put/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -29141,10 +29582,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/primary-governance-revoke",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.primary-governance-revoke",
+          "group": "Primary evidence",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/primary-governance-revoke/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -29332,10 +29779,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/primary-reserve-budget",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.primary-reserve-budget",
+          "group": "Primary evidence",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/primary-reserve-budget/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -29463,10 +29916,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/procedure-admission-request",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.procedure-admission-request",
+          "group": "Procedure learning",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/procedure-admission-request/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -29520,10 +29979,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/procedure-component",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.procedure-component",
+          "group": "Procedure learning",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/procedure-component/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -29577,10 +30042,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/procedure-costs",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.procedure-costs",
+          "group": "Procedure learning",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/procedure-costs/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -29701,10 +30172,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/procedure-experience",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.procedure-experience",
+          "group": "Procedure learning",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/procedure-experience/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -29827,10 +30304,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/procedure-induction-cancel",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.procedure-induction-cancel",
+          "group": "Procedure learning",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/procedure-induction-cancel/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -29949,10 +30432,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/procedure-interface",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.procedure-interface",
+          "group": "Procedure learning",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/company-brain/procedure-interface/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -30275,10 +30764,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/program-interface-module",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.program-interface-module",
+          "group": "Interfaces and programmes",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#company-brain/program-interface-module"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -30332,10 +30827,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/program-module",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.program-module",
+          "group": "Interfaces and programmes",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#company-brain/program-module"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -30389,10 +30890,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/company-brain/program-ports",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.company-brain.program-ports",
+          "group": "Interfaces and programmes",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#company-brain/program-ports"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -30775,9 +31282,17 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "POST /api/company-brain/projection",
-      "frontendSourceBindings": [],
+      "frontendSourceBindings": [
+        {
+          "file": "src/components/centropy/pe/use-pe-data.ts",
+          "route": "company-brain/projection",
+          "method": "POST",
+          "line": 159,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        }
+      ],
       "humanForms": [],
       "humanRoute": null,
       "agentPath": null,
@@ -35059,9 +35574,17 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/documents/[id]/artifact/[...action]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "POST /api/documents/:id/artifact/upload",
-      "frontendSourceBindings": [],
+      "frontendSourceBindings": [
+        {
+          "file": "src/components/centropy/lib/api.ts",
+          "route": "documents/:ref/artifact/upload",
+          "method": "POST",
+          "line": 302,
+          "binding": "Canonical transport inside a mounted helper, literal HTTP method and finite path"
+        }
+      ],
       "humanForms": [],
       "humanRoute": null,
       "agentPath": null,
@@ -36291,10 +36814,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/elicitation-protocols/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/elicitation-protocols/history",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.elicitation-protocols.history",
+          "group": "Elicitation",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/elicitation-protocols/history/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -36675,10 +37204,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/elicitation-protocols/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/elicitation-protocols/status",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.elicitation-protocols.status",
+          "group": "Elicitation",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/elicitation-protocols/status/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -37563,7 +38098,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "instructions/:ref/cancel",
           "method": "POST",
-          "line": 766,
+          "line": 777,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -38295,6 +38830,13 @@
       "actualRouteOrTool": "POST /api/live-controls",
       "frontendSourceBindings": [
         {
+          "file": "src/components/centropy/lib/api.ts",
+          "route": "live-controls",
+          "method": "POST",
+          "line": 203,
+          "binding": "Canonical transport inside a mounted helper, literal HTTP method and finite path"
+        },
+        {
           "file": "src/components/centropy/lib/centropy-auth.tsx",
           "route": "live-controls",
           "method": "POST",
@@ -38320,6 +38862,7 @@
           "CANVAS"
         ],
         "familyRendererSources": [
+          "src/components/centropy/lib/api.ts",
           "src/components/centropy/lib/centropy-auth.tsx"
         ],
         "directRuntimeExecutionProvenByThisReport": false
@@ -38420,10 +38963,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/obligations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/obligations/budget-status",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.obligations.budget-status",
+          "group": "Obligations and delivery",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/obligations/budget-status/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -38475,10 +39024,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/obligations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/obligations/cancel-delivery",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.obligations.cancel-delivery",
+          "group": "Obligations and delivery",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/obligations/cancel-delivery/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -38509,44 +39064,42 @@
       "method": "POST",
       "routePattern": "obligations/check-budget",
       "routeDepth": 2,
-      "classification": "READ",
-      "kind": "read",
-      "userProduct": true,
+      "classification": "MUTATION",
+      "kind": "mutation",
+      "userProduct": false,
       "agentProduct": false,
       "modelCallable": false,
       "humanOnly": false,
       "adminOnly": false,
-      "systemOnly": false,
+      "systemOnly": true,
       "requiredContext": [],
-      "authorityClass": "query",
-      "effectClass": null,
-      "verificationClass": "canonical_read",
-      "presentationTargets": [
-        "CANVAS"
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [],
+      "invalidationTags": [
+        "obligations"
       ],
-      "invalidationTags": [],
-      "timeoutClass": "READ",
+      "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/obligations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "RESTRICTED_SYSTEM_OR_ADMIN",
       "actualRouteOrTool": "POST /api/obligations/check-budget",
       "frontendSourceBindings": [],
       "humanForms": [],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
-        "class": "query",
+        "class": "backend_policy",
         "backendSource": "finnor-os/apps/api/app/api/obligations/[operation]/route.ts",
         "frontendNeverAuthorizes": true
       },
       "verificationPath": {
-        "class": "canonical_read",
+        "class": "canonical_reread",
         "backendSource": "finnor-os/apps/api/app/api/obligations/[operation]/route.ts"
       },
       "presentation": {
-        "targets": [
-          "CANVAS"
-        ],
+        "targets": [],
         "familyRendererSources": [],
         "directRuntimeExecutionProvenByThisReport": false
       },
@@ -38564,24 +39117,22 @@
       "routeDepth": 2,
       "classification": "READ",
       "kind": "read",
-      "userProduct": true,
+      "userProduct": false,
       "agentProduct": false,
       "modelCallable": false,
       "humanOnly": false,
       "adminOnly": false,
-      "systemOnly": false,
+      "systemOnly": true,
       "requiredContext": [],
       "authorityClass": "query",
       "effectClass": null,
       "verificationClass": "canonical_read",
-      "presentationTargets": [
-        "CANVAS"
-      ],
+      "presentationTargets": [],
       "invalidationTags": [],
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/obligations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "RESTRICTED_SYSTEM_OR_ADMIN",
       "actualRouteOrTool": "POST /api/obligations/check-dispatch",
       "frontendSourceBindings": [],
       "humanForms": [],
@@ -38597,9 +39148,7 @@
         "backendSource": "finnor-os/apps/api/app/api/obligations/[operation]/route.ts"
       },
       "presentation": {
-        "targets": [
-          "CANVAS"
-        ],
+        "targets": [],
         "familyRendererSources": [],
         "directRuntimeExecutionProvenByThisReport": false
       },
@@ -38880,10 +39429,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/obligations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/obligations/compile-request",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.obligations.compile-request",
+          "group": "Obligations and delivery",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/obligations/compile-request/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -38935,10 +39490,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/obligations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/obligations/execute-request",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.obligations.execute-request",
+          "group": "Obligations and delivery",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/obligations/execute-request/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -38990,10 +39551,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/obligations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/obligations/prepare",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.obligations.prepare",
+          "group": "Obligations and delivery",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/obligations/prepare/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -39045,10 +39612,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/obligations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/obligations/prepare-elicitation",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.obligations.prepare-elicitation",
+          "group": "Obligations and delivery",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/obligations/prepare-elicitation/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -39100,10 +39673,16 @@
         "finnor-os/tests/integration/private-equity-p5-ic-runtime.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/obligations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/obligations/read",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.obligations.read",
+          "group": "Obligations and delivery",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/obligations/read/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -39153,10 +39732,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/obligations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/obligations/read-commitment",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.obligations.read-commitment",
+          "group": "Obligations and delivery",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/obligations/read-commitment/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -39206,10 +39791,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/obligations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/obligations/read-execution-handoff",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.obligations.read-execution-handoff",
+          "group": "Obligations and delivery",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/obligations/read-execution-handoff/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -39261,10 +39852,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/obligations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/obligations/reconcile-request",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.obligations.reconcile-request",
+          "group": "Obligations and delivery",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/obligations/reconcile-request/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -39316,10 +39913,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/obligations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/obligations/schedule-request",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.obligations.schedule-request",
+          "group": "Obligations and delivery",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/obligations/schedule-request/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -39369,10 +39972,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/obligations/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/obligations/validate",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.obligations.validate",
+          "group": "Obligations and delivery",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/obligations/validate/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -39565,10 +40174,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/organization/transformation-programs/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/organization/transformation-programs/compose-obligation",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.organization.transformation-programs.compose-obligation",
+          "group": "Organization and workforce",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/organization/transformation-programs/compose-obligation/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -39620,10 +40235,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/organization/transformation-programs/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/organization/transformation-programs/compose-resource-constraint",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.organization.transformation-programs.compose-resource-constraint",
+          "group": "Organization and workforce",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/organization/transformation-programs/compose-resource-constraint/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -39823,10 +40444,16 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/organization/transformation-programs/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/organization/transformation-programs/intake",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.organization.transformation-programs.intake",
+          "group": "Organization and workforce",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/organization/transformation-programs/intake/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -40026,10 +40653,24 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/organization/transformation-programs/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "POST /api/organization/transformation-programs/source",
-      "frontendSourceBindings": [],
-      "humanForms": [],
+      "frontendSourceBindings": [
+        {
+          "file": "src/components/centropy/canvas/TrialObservation.tsx",
+          "route": "organization/transformation-programs/source",
+          "method": "POST",
+          "line": 86,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        }
+      ],
+      "humanForms": [
+        {
+          "id": "http.post.organization.transformation-programs.source",
+          "group": "Organization and workforce",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/organization/transformation-programs/source/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -40046,7 +40687,9 @@
           "WORLD",
           "CANVAS"
         ],
-        "familyRendererSources": [],
+        "familyRendererSources": [
+          "src/components/centropy/canvas/TrialObservation.tsx"
+        ],
         "directRuntimeExecutionProvenByThisReport": false
       },
       "testEvidenceState": "SOURCE_REFERENCES_ONLY; executed proofs are indexed separately",
@@ -40229,10 +40872,24 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/organization/transformation-programs/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "POST /api/organization/transformation-programs/trial-observation",
-      "frontendSourceBindings": [],
-      "humanForms": [],
+      "frontendSourceBindings": [
+        {
+          "file": "src/components/centropy/canvas/TrialObservation.tsx",
+          "route": "organization/transformation-programs/trial-observation",
+          "method": "POST",
+          "line": 89,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        }
+      ],
+      "humanForms": [
+        {
+          "id": "http.post.organization.transformation-programs.trial-observation",
+          "group": "Organization and workforce",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/organization/transformation-programs/trial-observation/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -40249,7 +40906,9 @@
           "WORLD",
           "CANVAS"
         ],
-        "familyRendererSources": [],
+        "familyRendererSources": [
+          "src/components/centropy/canvas/TrialObservation.tsx"
+        ],
         "directRuntimeExecutionProvenByThisReport": false
       },
       "testEvidenceState": "SOURCE_REFERENCES_ONLY; executed proofs are indexed separately",
@@ -40301,7 +40960,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "outcome-packs",
           "method": "POST",
-          "line": 707,
+          "line": 718,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -40575,9 +41234,17 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/outcome-packs/underwriting-responsibility/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "POST /api/outcome-packs/underwriting-responsibility",
-      "frontendSourceBindings": [],
+      "frontendSourceBindings": [
+        {
+          "file": "src/components/centropy/canvas/UnderwritingResponsibility.tsx",
+          "route": "outcome-packs/underwriting-responsibility",
+          "method": "POST",
+          "line": 79,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        }
+      ],
       "humanForms": [],
       "humanRoute": null,
       "agentPath": null,
@@ -41263,10 +41930,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/policies/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/policies/r1-read",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.policies.r1-read",
+          "group": "Policy review",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#policies/r1-read"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -41382,10 +42055,16 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/policies/[operation]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/policies/r1-record",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.policies.r1-record",
+          "group": "Policy review",
+          "generatedFrom": "finnor-os/scripts/centropy-owner-inputs.mts#policies/r1-record"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -45222,9 +45901,17 @@
         "e2e/centropy-temporal-question.spec.ts"
       ],
       "source": "finnor-os/apps/api/app/api/semantic-activity/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "POST /api/semantic-activity",
-      "frontendSourceBindings": [],
+      "frontendSourceBindings": [
+        {
+          "file": "src/components/centropy/pe/use-pe-data.ts",
+          "route": "semantic-activity",
+          "method": "POST",
+          "line": 182,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        }
+      ],
       "humanForms": [],
       "humanRoute": null,
       "agentPath": null,
@@ -45310,7 +45997,7 @@
           "file": "src/components/centropy/shell/HomeCanvas.tsx",
           "route": "threads",
           "method": "POST",
-          "line": 70,
+          "line": 73,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -45721,7 +46408,7 @@
           "file": "src/components/centropy/canvas/UnderwritingScenarioLab.tsx",
           "route": "underwriting/runs",
           "method": "POST",
-          "line": 134,
+          "line": 135,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -45793,7 +46480,7 @@
           "file": "src/components/centropy/canvas/UnderwritingScenarioLab.tsx",
           "route": "underwriting/scenarios",
           "method": "POST",
-          "line": 168,
+          "line": 169,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -45862,7 +46549,7 @@
           "file": "src/components/centropy/canvas/UnderwritingSensitivityLab.tsx",
           "route": "underwriting/sensitivities",
           "method": "POST",
-          "line": 72,
+          "line": 71,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -47892,10 +48579,16 @@
         "finnor-os/tests/integration/private-equity-p5-ic-runtime.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/workforce/execution-programs/intake/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
       "actualRouteOrTool": "POST /api/workforce/execution-programs/intake",
       "frontendSourceBindings": [],
-      "humanForms": [],
+      "humanForms": [
+        {
+          "id": "http.post.workforce.execution-programs.intake",
+          "group": "Organization and workforce",
+          "generatedFrom": "finnor-os/openapi.json#paths//api/workforce/execution-programs/intake/post"
+        }
+      ],
       "humanRoute": null,
       "agentPath": null,
       "authorityPath": {
@@ -48024,7 +48717,7 @@
           "file": "src/components/centropy/canvas/WorkforceParticipantWorkspace.tsx",
           "route": "workforce/participants/:ref",
           "method": "POST",
-          "line": 51,
+          "line": 52,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -48105,7 +48798,7 @@
           "file": "src/components/centropy/thread/ObjectiveControl.tsx",
           "route": "workforce/profiles",
           "method": "POST",
-          "line": 92,
+          "line": 117,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -48253,9 +48946,17 @@
         "finnor-os/tests/integration/work-routes.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/works/[id]/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "POST /api/works/:id",
-      "frontendSourceBindings": [],
+      "frontendSourceBindings": [
+        {
+          "file": "src/components/centropy/canvas/CommercialRecord.tsx",
+          "route": "works/:ref",
+          "method": "POST",
+          "line": 61,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        }
+      ],
       "humanForms": [],
       "humanRoute": null,
       "agentPath": null,
@@ -48394,14 +49095,14 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "works/:ref/objective",
           "method": "POST",
-          "line": 578,
+          "line": 588,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
           "file": "src/components/centropy/thread/ObjectiveControl.tsx",
           "route": "works/:ref/objective",
           "method": "POST",
-          "line": 35,
+          "line": 42,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],

@@ -453,7 +453,21 @@
 .ct-sensitivity__results { display: grid; gap: 12px; min-width: 0; padding-top: 22px; border-top: 1px solid var(--ct-line); }
 .ct-sensitivity__results > label { max-width: 420px; }
 .ct-sensitivity__table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--ct-line); }
-.ct-sensitivity table { min-width: 460px; width: 100%; border-collapse: collapse; font-size: 12px; }
+.ct-sensitivity caption { padding: 14px; text-align: left; color: var(--ct-muted); line-height: 1.6; }
+.ct-sensitivity caption strong { display: block; color: var(--ct-text); font-size: 15px; }
+.ct-sensitivity caption span { display: block; }
+.ct-sensitivity__cell { display: grid; gap: 7px; width: 100%; min-width: 88px; min-height: 40px; padding: 7px; border: 1px solid transparent; border-radius: 5px; text-align: end; font: inherit; font-variant-numeric: tabular-nums; background: transparent; color: inherit; cursor: pointer; }
+.ct-sensitivity__cell:hover, .ct-sensitivity__cell[aria-pressed=true] { background: var(--ct-raised); border-color: var(--ct-accent); }
+.ct-sensitivity__scale { position: relative; display: block; height: 5px; background: var(--ct-line); }
+.ct-sensitivity__scale i { position: absolute; inset-block: 0; background: var(--ct-accent); }
+.ct-sensitivity__scale i[data-negative=true] { background: #de9551; }
+.ct-sensitivity__scale b { position: absolute; inset-block: -2px; width: 1px; background: var(--ct-text); }
+.ct-sensitivity__source { display: grid; gap: 6px; padding: 14px; border-left: 2px solid var(--ct-accent); background: var(--ct-raised); font-size: 13px; overflow-wrap: anywhere; }
+.ct-sensitivity__source span { color: var(--ct-muted); }
+.ct-sensitivity table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.ct-sensitivity table[data-matrix="false"] { table-layout: fixed; }
+.ct-sensitivity table[data-matrix="false"] th:first-child { width: 36%; }
+.ct-sensitivity table[data-matrix="true"] th:first-child { position: sticky; left: 0; z-index: 1; min-width: 92px; }
 .ct-sensitivity th, .ct-sensitivity td { padding: 11px 13px; border-bottom: 1px solid var(--ct-line); text-align: left; overflow-wrap: anywhere; }
 .ct-sensitivity thead th, .ct-sensitivity tbody th { background: var(--ct-raised); color: var(--ct-accent); font-weight: 600; }
 .ct-sensitivity td { color: var(--ct-text); font-variant-numeric: tabular-nums; }

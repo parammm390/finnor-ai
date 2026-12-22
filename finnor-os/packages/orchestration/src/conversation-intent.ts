@@ -44,7 +44,7 @@ const QUOTED_TEXT = /"(?:\\.|[^"\\])*"|“[^”]*”|‘[^’]*’|```[\s\S]*?``
 
 export { exactArithmeticAnswer } from "./exact-arithmetic";
 
-function unquotedInstruction(instruction: string): string {
+export function unquotedInstruction(instruction: string): string {
   return instruction.replace(QUOTED_TEXT, " ");
 }
 

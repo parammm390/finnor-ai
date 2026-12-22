@@ -1,3 +1,5 @@
+export const MISSING_MONITOR_SCOPE = "Monitoring has not started. Choose a deal or use Redirect to enter its exact name or ID.";
+
 // The composer and intake use the same examples. A selection is only a hint,
 // the API still resolves and authorizes the exact deal before executing a read.
 export const workspaceExamples = {

@@ -2,6 +2,13 @@ export type SupportingRead = { routePattern: string; title: string; query?: Arra
 /** Existing canonical read APIs. These controls never submit a business mutation. */
 export const SUPPORTING_READS: SupportingRead[] = [
   { routePattern: "actions/review-capability", title: "Exact effect review protocol" },
+  { routePattern: "works/:id/objective", title: "Work objective, iterations and planning attempts" },
+  { routePattern: "investment-cases/:id/underwriting", title: "Full underwriting history for an investment case" },
+  { routePattern: "organization/transformation-programs/continuation", title: "Original effect and continuation status", query: [
+    { key: "requestId", label: "Transformation request", uuid: true }, { key: "processId", label: "Process" },
+    { key: "workId", label: "Work reference", uuid: true }, { key: "useKey", label: "Process use key" },
+    { key: "obligationId", label: "Obligation" },
+  ] },
   { routePattern: "computer/runs/:id", title: "Computer run" },
   { routePattern: "connections/:ref", title: "My exact provider connection" },
   { routePattern: "corrections", title: "Recorded answer corrections" },

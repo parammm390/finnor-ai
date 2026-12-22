@@ -112,7 +112,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/index.ts",
-      "sha256": "b1ba4a87001747f5b9d94827a173eba29e05d6892189ba47f209b9ea692bbdf7"
+      "sha256": "d4ed80e9a489388008d0bcc58a8f0d899d353f42490ed58c5370aba61bcf70d8"
     },
     {
       "path": "finnor-os/apps/worker/src/queue.ts",
@@ -120,7 +120,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/persistent-worker.ts",
-      "sha256": "cc4fac8028591d7589d4485559aa92e52c98c2f82de7ec5d1b33adc9c06040ec"
+      "sha256": "a50ba9b8b3e0b860c6360e5257391fa6500a0dd3aa7924923b3b019c6af00515"
     },
     {
       "path": "finnor-os/apps/worker/src/scheduled-scans.ts",
@@ -148,7 +148,7 @@ export default {
     },
     {
       "path": "finnor-os/scripts/release/build-bounded-worker.mjs",
-      "sha256": "3ae5402980ee85f83e3320dc05aeb169acc000620382af1c251fe9d1e28eb4a1"
+      "sha256": "3f5873877d949758ba72386b138fc6878761835c5fe2d674c136711958fa6689"
     },
     {
       "path": "finnor-os/packages/db/pool.ts",
@@ -196,7 +196,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/index.ts",
-      "sha256": "b43e8301d8ac54385deb35c3abd232d7a396b136d4cf7cdbd0248df2794bbbff"
+      "sha256": "f6583bcd82a4b320fd334dea0a5a25e19b36fd9774ccd25ab91d902fe8dcdb89"
     },
     {
       "path": "finnor-os/packages/security/src/auth.ts",
@@ -228,7 +228,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/CanvasDocument.tsx",
-      "sha256": "3d2cd795017990d354c77f21861d0437a017b9a585b12d8cc91d4b157528d142"
+      "sha256": "3c4f77278b02c127bfe5b75f0796c8796a1d223c76bd8aefec4ed73e362e3706"
     },
     {
       "path": "src/components/centropy/canvas/canvas-compose.ts",
@@ -240,7 +240,7 @@ export default {
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",
-      "sha256": "687127f15acc09c47c0f0a99203e98a22925a38e25be3e0e5445a29f7d9d363c"
+      "sha256": "c157dead1800d75fed85c397b4151f06d1c37645475748711530be8df71ba633"
     },
     {
       "path": "package-lock.json",

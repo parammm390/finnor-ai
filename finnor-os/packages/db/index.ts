@@ -574,6 +574,7 @@ export interface ReceiveWorkParams {
   authorityContext?: Record<string, unknown>;
   employeeThreadContext?: { threadId: string; expectedRevision: number };
   requireExactIntake?: boolean;
+  expectedObjectiveRevision?: number;
   /** Human objective redirect: do not append an input to another employee's Work. */
   requireCurrentEmployeeOwner?: boolean;
 }
@@ -948,6 +949,12 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
       throw new Error("Work input idempotency claims resolve to different canonical inputs");
     }
     if (distinctInputs[0]) return duplicateForInput(distinctInputs[0]);
+    if (params.expectedObjectiveRevision !== undefined) {
+      const [current] = requestedWorkId ? await db.select({ revision: schema.workObjectiveLoops.revision })
+        .from(schema.workObjectiveLoops).where(and(eq(schema.workObjectiveLoops.tenantId, params.tenantId),
+          eq(schema.workObjectiveLoops.workId, requestedWorkId))).limit(1) : [];
+      if (current?.revision !== params.expectedObjectiveRevision) throw new WorkTransitionConflictError("The objective changed. Review its current state.");
+    }
     if (employeeThread && employeeThread.revision !== params.employeeThreadContext!.expectedRevision) {
       throw new Error("WORK_THREAD_REVISION_CHANGED");
     }

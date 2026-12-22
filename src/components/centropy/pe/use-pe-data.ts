@@ -157,7 +157,10 @@ export function useCompanyBrainProjection(root: PeWorldRootRef | null): PeResour
   const rootId = root?.entityId ?? null
   const load = useCallback(async () => {
     const result = await centropyPost<CompanyBrainProjection>("company-brain/projection", { root: { entityType: rootType, entityId: rootId } })
-    if (!isPeWorldRootRef(result.root) || !Array.isArray(result.nodes) || !Array.isArray(result.edges)) throw new Error("Company Brain returned an invalid projection contract.")
+    if (!isPeWorldRootRef(result.root) || result.root.entityType !== rootType || result.root.entityId !== rootId ||
+      !Array.isArray(result.nodes) || !Array.isArray(result.edges) || !Array.isArray(result.sourceStatus) ||
+      !result.temporal || !result.bounds || !Number.isFinite(Date.parse(result.asOf)) ||
+      !result.nodes.every(node => isCompanyBrainObjectRef(node.ref) && typeof node.label === "string")) throw new Error("Company Brain returned an invalid projection contract.")
     return result
   }, [rootId, rootType])
   const confirmedAt = useCallback((value: CompanyBrainProjection) => value.asOf, [])
@@ -177,8 +180,12 @@ export function useSemanticActivity(root: PeWorldRootRef | null, limit = 180): P
   const rootId = root?.entityId ?? null
   const load = useCallback(async () => {
     const result = await centropyPost<SemanticActivityProjection>("semantic-activity", { root: { entityType: rootType, entityId: rootId }, limit })
-    if (result.schemaVersion !== "pe-semantic-activity.v1" || !Array.isArray(result.items)) throw new Error("Semantic Activity returned an invalid projection contract.")
-    return { ...result, items: result.items.filter((item) => isCompanyBrainObjectRef(item.subjectRef) && isInspectionTarget(item.inspectionTarget)) }
+    if (result.schemaVersion !== "pe-semantic-activity.v1" || !Array.isArray(result.items) ||
+      result.root?.entityType !== rootType || result.root.entityId !== rootId || !result.bounds ||
+      !Array.isArray(result.sourceStatus) || !Number.isFinite(Date.parse(result.asOf)) ||
+      !result.items.every(item => typeof item.change?.label === "string" && isCompanyBrainObjectRef(item.subjectRef) &&
+        isInspectionTarget(item.inspectionTarget) && Number.isFinite(Date.parse(item.occurredAt)))) throw new Error("Semantic Activity returned an invalid projection contract.")
+    return result
   }, [limit, rootId, rootType])
   const confirmedAt = useCallback((value: SemanticActivityProjection) => value.asOf, [])
   return useRetainedResource({
