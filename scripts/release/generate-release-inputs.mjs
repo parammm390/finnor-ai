@@ -24,6 +24,7 @@ const plan = [
   command("action-manifest", "scripts/release/verify-action-manifest.ts", backend, ["--write"], true),
   command("frontend-clients", "scripts/centropy/generate-openapi-client.mjs"),
   command("capabilities", "scripts/centropy/generate-capability-manifest.mjs"),
+  command("owner-inputs", "scripts/centropy-owner-inputs.mts", backend, [], true),
   command("human-forms", "scripts/centropy/generate-human-forms.mjs"),
 ]
 const api = join(backend, "apps/api")

@@ -36,7 +36,7 @@ export function makeRunControlRoute(fn: RunControlFn) {
       if (!result.ok) {
         return Response.json({ error: result.reason }, { status: STATUS_BY_REASON[result.reason] ?? 409 });
       }
-      return Response.json({ run: result.run });
+      return Response.json({ run: result.run, reconciliationRequired: result.reconciliationRequired });
     } catch (err) {
       return errorResponse(err);
     }

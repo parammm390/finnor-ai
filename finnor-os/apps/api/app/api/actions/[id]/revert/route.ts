@@ -52,7 +52,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (snapshot.run) {
       const cancelled = await cancelRun(ctx.tenantId, snapshot.run.id, snapshot.run.version, ctx.userId);
       if (!cancelled.ok) return Response.json({ error: cancelled.reason }, { status: 409 });
-      return Response.json({ status: "cancelled", reverted: true, workflowRunId: snapshot.run.id });
+      if (cancelled.reconciliationRequired !== false) {
+        return Response.json({ status: "reconciliation_required", reverted: false, workflowRunId: snapshot.run.id,
+          reconciliationRequired: true }, { status: 202 });
+      }
+      return Response.json({ status: "cancelled", reverted: true, workflowRunId: snapshot.run.id, reconciliationRequired: false });
     }
 
     const transition = await withTenant(ctx.tenantId, async (db) => {

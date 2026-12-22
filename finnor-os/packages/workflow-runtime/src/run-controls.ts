@@ -19,7 +19,7 @@ export type { RunControlVerb } from "./control-rules";
 
 export type RunControlFailureReason = "not_found" | "version_conflict" | "illegal_transition";
 export type RunControlResult =
-  | { ok: true; run: typeof workflowRuns.$inferSelect }
+  | { ok: true; run: typeof workflowRuns.$inferSelect; reconciliationRequired?: boolean }
   | { ok: false; reason: RunControlFailureReason };
 
 async function assertActiveRun(tenantId: string, runId: string): Promise<void> {
@@ -130,7 +130,7 @@ export async function cancelRun(tenantId: string, runId: string, expectedVersion
         inArray(workflowRuns.status, TRANSITIONS.cancel.fromStatuses),
       )).returning();
     if (!run) return null;
-    const steps = await db.select().from(workflowSteps).where(and(eq(workflowSteps.tenantId, tenantId), eq(workflowSteps.workflowRunId, runId)));
+    const steps = await db.select().from(workflowSteps).where(and(eq(workflowSteps.tenantId, tenantId), eq(workflowSteps.workflowRunId, runId))).orderBy(workflowSteps.id).for("update");
     const crossedCommitPoint = steps.some((step) => Boolean(step.effectCommitAt)
       || ["commit_started", "awaiting_observation", "reconciling", "verified", "failed_after_possible_effect", "cancellation_requested"].includes(step.executionState));
     const now = new Date();
@@ -208,7 +208,7 @@ export async function cancelRun(tenantId: string, runId: string, expectedVersion
       `cancel workflow run ${runId}`,
       { verb: "cancel", effectSemantics: "stop before commit; reconcile after possible effect" },
     );
-    return run;
+    return { run, reconciliationRequired: crossedCommitPoint };
   });
 
   if (!updated) {
@@ -217,8 +217,8 @@ export async function cancelRun(tenantId: string, runId: string, expectedVersion
     if (current.version !== expectedVersion) return { ok: false, reason: "version_conflict" };
     return { ok: false, reason: "illegal_transition" };
   }
-  if (updated.workId) await reconcileWorkStatus(tenantId, updated.workId);
-  return { ok: true, run: updated };
+  if (updated.run.workId) await reconcileWorkStatus(tenantId, updated.run.workId);
+  return { ok: true, ...updated };
 }
 
 /** Retry only makes sense from 'failed' — and unlike the other verbs, actually has

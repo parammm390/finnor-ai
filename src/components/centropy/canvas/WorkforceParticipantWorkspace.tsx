@@ -14,6 +14,7 @@ import { userMessage } from "../lib/user-message"
 import "../centropy-theme.css"
 import "./participants.css"
 
+const TrialObservation = lazy(() => import("./TrialObservation").then(module => ({ default: module.TrialObservation })))
 const OrganizationTransformationPanel = lazy(() => import("./OrganizationTransformationPanel").then(module => ({ default: module.OrganizationTransformationPanel })))
 
 const enrollment = z.object({ id: z.string().uuid(), contactId: z.string().uuid(),
@@ -70,6 +71,9 @@ export function WorkforceParticipantWorkspace() {
       {workId && !auth.loading && !auth.roleLoading && auth.role !== "owner" ? <Suspense fallback={<p role="status">Opening your organization process offers…</p>}>
         <OrganizationTransformationPanel key={`organization:${scopeKey}:${workId}`} workId={workId} />
       </Suspense> : null}
+      {workId && auth.session && <Suspense fallback={null}>
+        <TrialObservation key={scopeKey + workId} workId={workId} principal={auth.session.user.id} />
+      </Suspense>}
       <section aria-label="Your external identity enrollments"><h2>Identity confirmations</h2>
         <p>Confirm only your actual identity and stated purpose. Enrollment is not acceptance of any assignment, employment, payment or a new grant.</p>
         {read?.key === scopeKey && !read.data.length && <p>No identity confirmations to review.</p>}

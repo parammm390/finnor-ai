@@ -1,0 +1,12 @@
+.compare { margin-block: 1rem; font-size: .875rem; overflow-wrap: anywhere; line-height: 1.5; }
+.compare input[type="search"] { display: block; width: min(100%, 26rem); margin-block: .6rem; padding: .55rem; background: transparent; color: inherit; border: 1px solid #8888; border-radius: .45rem; }
+.options, .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: .7rem; }
+.options { max-height: 10rem; overflow: auto; padding: .3rem; }
+.options label { display: flex; gap: .5rem; cursor: pointer; align-items: center; }
+.grid article { display: flex; flex-direction: column; align-items: stretch; padding: 1rem; margin-top: .75rem; border: 1px solid #8886; border-radius: .65rem; gap: .45rem; }
+.grid header, .grid footer { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; justify-content: space-between; }
+.grid article small { display: block; opacity: .8; }
+.grid article p, .grid article h3 { font-size: inherit; margin: 0; }
+.grid article h3 { margin-top: .4rem; }
+.grid footer { margin-top: auto; padding-top: .5rem; }
+.compare button, .compare a { text-decoration: underline; text-underline-offset: .2rem; cursor: pointer; min-height: 2rem; }

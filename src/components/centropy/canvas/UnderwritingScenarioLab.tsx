@@ -6,6 +6,7 @@ import { centropyGet, centropyPost } from "@/components/centropy/lib/api"
 import type { UnderwritingBranchExecutionProof, UnderwritingLineage, UnderwritingRun, UnderwritingRunDiff, UnderwritingValue, UnderwritingWorkspace } from "@/components/centropy/product/contracts"
 import { editableCanvasScenarioInputs, formatSignedUnderwritingDelta, formatUnderwritingDisplayValue, formatUnderwritingValue, inputChangeKindLabel, matchingBaseRun, parseCanvasScenarioValue, underwritingPeriodLabel } from "@/components/centropy/product/scenario-branch-model"
 import { useProductRequest } from "@/components/centropy/product/useProductRequest"
+import { UnderwritingResponsibility } from "./UnderwritingResponsibility"
 import { UnderwritingSensitivityLab } from "./UnderwritingSensitivityLab"
 import { DecisionSlicePanel } from "./DecisionSlicePanel"
 import { useCentropyAuth as useJarvisAuth } from "@/components/centropy/lib/centropy-auth"
@@ -193,6 +194,9 @@ export function UnderwritingScenarioLab({ workspace, writable, onRefresh, workId
     {!base ? <p>No persisted base run is available for a scenario branch.</p> : <>
       <div className="ct-scenario-lab__base"><label>Base run<select value={base.id} onChange={(event) => { selectBase(event.target.value); setBranchDismissed(false); setBranchId(""); setOutputId(null); setReviewed(null); setPendingScenarioId(null); setStaged([]); setRaw("") }}>{baseRuns.map((run) => <option key={run.id} value={run.id}>{dated(run.computedAt)} · {run.id.slice(0, 8)} · {run.validity}</option>)}</select></label><div><strong>{model?.name ?? "Underwriting model"}</strong><span>{modelVersion?.versionKey ?? "Version unavailable"} · world at {dated(base.worldAt)} · result {base.resultHash.slice(0, 10)}</span></div></div>
       {!writable ? <p className="ct-scenario-lab__error">The underwriting source is not current. Refresh Canvas before recording or running a scenario.</p> : null}
+      {modelVersion && base.status === "SUCCEEDED" && base.validity === "VALID" &&
+        <UnderwritingResponsibility key={base.id} caseId={workspace.investmentCase.id} modelId={modelVersion.modelId}
+          runId={base.id} writable={writable && writing === "idle"} />}
       <div className="ct-scenario-lab__grid"><form onSubmit={review}><span className="ct-scenario-lab__step">01 / Set a branch</span>
         {editable.length ? <><label>Input<select value={activeInput?.nodeId ?? ""} onChange={(event) => { setNodeId(event.target.value); setRaw(""); setReviewed(null); setPendingScenarioId(null) }}>{editable.map((input) => <option key={input.nodeId} value={input.nodeId}>{label(input.nodeId)}</option>)}</select></label>
           <div className="ct-scenario-lab__baseline"><span>Recorded base value</span><strong>{formatUnderwritingValue(activeInput?.value)} <small>{activeInput?.unit}</small></strong><span>{activeInput?.truthClass} · {activeInput?.status}</span></div>

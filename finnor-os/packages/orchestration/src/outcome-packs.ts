@@ -26,7 +26,7 @@ import {
   type UnderwritingResponsibilityCommand,
 } from "./underwriting-responsibility";
 
-export { UnderwritingResponsibilityCommand, UnderwritingResponsibilityError } from "./underwriting-responsibility";
+export { readUnderwritingResponsibilities, UnderwritingResponsibilityCommand, UnderwritingResponsibilityError } from "./underwriting-responsibility";
 
 export async function manageUnderwritingResponsibility(ctx: TenantContext, command: UnderwritingResponsibilityCommand) {
   const result = await updateUnderwritingResponsibility(ctx, command, ensureObjectiveIterationDeliveryTx);

@@ -124,6 +124,22 @@ for (const tree of trees) {
     }
     if (ts.isCallExpression(node)) {
       const first = node.arguments[0], method = methodFor(node.expression)
+      // A mounted binary upload calls the private transport directly. Resolve its
+      // symbol and arguments in the called helper, never from its export name.
+      if (first && ts.isStringLiteral(first) && file === "src/components/centropy/lib/api.ts" &&
+          symbolFor(node.expression)?.name === "centropyRequest" && node.arguments[1] &&
+          /^(GET|POST|PUT|PATCH|DELETE)$/.test(first.text)) {
+        // Public wrappers already contribute the caller's finite path above
+        // this transport. Their forwarded parameter is not another endpoint.
+        const wrapper = ts.findAncestor(node, ts.isFunctionDeclaration)
+        if (wrapper?.name && methodFor(wrapper.name) === first.text &&
+            ts.isIdentifier(node.arguments[1]) && wrapper.parameters[0] &&
+            symbolFor(wrapper.parameters[0].name) === symbolFor(node.arguments[1])) return
+        for (const route of routeValues(node.arguments[1])) calls.push({
+          file, route, method: first.text, line: tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1,
+          binding: "Canonical transport inside a mounted helper, literal HTTP method and finite path"
+        })
+      }
       if (first && method) for (const route of routeValues(first)) calls.push({ file, route: route.split("?")[0], method,
         line: tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1, binding: "Canonical API import and finite TypeScript expression; source evidence only" })
       if (ts.isIdentifier(node.expression) && node.expression.text === "fetch" && first) {
@@ -165,6 +181,24 @@ if (source.has(supportingFile) && source.has(supportingCatalog)) {
     if (!manifest.capabilities.some((entry) => entry.transport === "http" && entry.method === "GET" && entry.routePattern === route)) throw new Error(`Supporting read is absent from the canonical manifest: ${route}`)
     const line = read(supportingFile).slice(0, read(supportingFile).indexOf("await centropyGet")).split("\n").length
     calls.push({ file: supportingFile, route, method: "GET", line, registrationSource: supportingCatalog, binding: "Explicit GET-only selector; actual required identifiers and query fields" })
+  }
+}
+// Specialist forms are separate lazy imports. Only count them when the task
+// picker, its registered catalogue and the actual submission path are mounted.
+const ownerFile = "src/components/centropy/controls/OwnerOperations.tsx"
+const ownerCatalogue = "src/lib/centropy/owner-forms.generated.json"
+if (source.has(ownerCatalogue) && source.get(ownerFile)?.includes("<CanonicalRecordForm") &&
+    source.get("src/components/centropy/controls/CanonicalRecordForm.tsx")?.includes("await centropyPost(review.path, review.body)")) {
+  for (const { forms: entries } of JSON.parse(read(ownerCatalogue))) {
+    for (const form of entries) {
+      const entry = manifest.capabilities.find(c => c.capabilityId === form.capabilityId)
+      if (!entry?.userProduct || form.method !== "POST" || entry.routePattern !== form.routePattern ||
+          entry.method !== form.method || form.readOnly !== (entry.classification === "READ") ||
+          forms.some(existing => existing.capabilityId === form.capabilityId)) {
+        throw new Error("Unbound or duplicate owner form " + form.id)
+      }
+      forms.push(form)
+    }
   }
 }
 const streamFile = "src/components/centropy/runtime/instruction-events.ts"

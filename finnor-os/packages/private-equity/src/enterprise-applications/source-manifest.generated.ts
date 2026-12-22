@@ -228,7 +228,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/CanvasDocument.tsx",
-      "sha256": "3d2cd795017990d354c77f21861d0437a017b9a585b12d8cc91d4b157528d142"
+      "sha256": "3c4f77278b02c127bfe5b75f0796c8796a1d223c76bd8aefec4ed73e362e3706"
     },
     {
       "path": "src/components/centropy/canvas/canvas-compose.ts",
@@ -240,7 +240,7 @@ export default {
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",
-      "sha256": "687127f15acc09c47c0f0a99203e98a22925a38e25be3e0e5445a29f7d9d363c"
+      "sha256": "c157dead1800d75fed85c397b4151f06d1c37645475748711530be8df71ba633"
     },
     {
       "path": "package-lock.json",

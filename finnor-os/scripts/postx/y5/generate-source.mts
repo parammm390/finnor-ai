@@ -55,6 +55,14 @@ for(let index=0;index<queue.length;index++){
    // Next rewrites these during builds and the installed builder records that
    // change; a real import of one is still traversed and fails closed below.
    if(nextGeneratedDeclarations.has(local))continue;
+   // A worker build leaves content-addressed chunks beside the sources.
+   // Follow the source entry and its builder even on a clean checkout.
+   const workerEntry=/^finnor-os\/apps\/worker\/dist\/(bounded|persistent)-runtime\/worker\.js$/.exec(local);
+   if(workerEntry && file==='finnor-os/apps/worker/src/index.ts'){
+    add(resolve(root,'finnor-os/apps/worker/src/'+workerEntry[1]+'-entry.ts'));
+    add(resolve(root,'finnor-os/scripts/release/build-bounded-worker.mjs'));
+    continue;
+   }
    if(!local.startsWith('../')&&!isAbsolute(local)&&!local.split(/[\\/]/).includes('node_modules')&&ts.sys.fileExists(candidate))add(candidate);
   }
  }

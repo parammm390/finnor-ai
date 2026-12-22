@@ -140,7 +140,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "557f59fe656531e35e01d9e875c276af477eade7b11fe64b0337986cc713d0b9"
+      "sha256": "d8f6beab41dc03d04aef48d1da8c24ecd1ade243aff471bdc69b348e7a8da9e3"
     },
     {
       "path": "finnor-os/packages/authority/src/index.ts",
@@ -196,7 +196,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/CanvasDocument.tsx",
-      "sha256": "3d2cd795017990d354c77f21861d0437a017b9a585b12d8cc91d4b157528d142"
+      "sha256": "3c4f77278b02c127bfe5b75f0796c8796a1d223c76bd8aefec4ed73e362e3706"
     },
     {
       "path": "finnor-os/scripts/x5/stamp-source.mts",
@@ -356,7 +356,7 @@ export default {
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",
-      "sha256": "687127f15acc09c47c0f0a99203e98a22925a38e25be3e0e5445a29f7d9d363c"
+      "sha256": "c157dead1800d75fed85c397b4151f06d1c37645475748711530be8df71ba633"
     },
     {
       "path": "finnor-os/scripts/x3/stamp-source.mts",
@@ -416,7 +416,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "f1a0d512f460749af26600075d59ac18d9b86a6bf387e0ddde92d9acf2b1683c"
+      "sha256": "ad8ce26de85155366f6c33d92faedea7c00ba963a12facc61a4ac0d22ed0d00b"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/identification.ts",

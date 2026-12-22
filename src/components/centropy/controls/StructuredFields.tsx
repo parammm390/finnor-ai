@@ -76,8 +76,19 @@ export function StructuredFields({ schema, value, set, omit = [], namedFacts, on
 }
 
 export function RecordedFields({ value }: { value: unknown }) {
-  if (Array.isArray(value)) return <ol>{value.slice(0, 100).map((entry, index) => <li key={index}><RecordedFields value={entry} /></li>)}</ol>
-  if (value && typeof value === "object") return <dl className="ct-record-values">{Object.entries(value as Record<string, unknown>).slice(0, 100).map(([key, entry]) => <div key={key}><dt>{humanLabel(key)}</dt><dd><RecordedFields value={entry} /></dd></div>)}</dl>
+  const [limit, setLimit] = useState(20)
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value)
+    if (!entries.length) return <span>{Array.isArray(value) ? "No entries" : "No fields"}</span>
+    const visible = entries.slice(0, limit)
+    return <>{Array.isArray(value)
+      ? <ol>{visible.map(([key, entry]) => <li key={key}><RecordedFields value={entry} /></li>)}</ol>
+      : <dl className="ct-record-values">{visible.map(([key, entry]) =>
+          <div key={key}><dt>{humanLabel(key)}</dt><dd><RecordedFields value={entry} /></dd></div>)}</dl>}
+      {entries.length > limit && <button type="button" onClick={() => setLimit(previous => previous + 50)}>
+        Show more ({entries.length - limit} remaining)
+      </button>}</>
+  }
   if (typeof value === "string" && /^https:\/\/[^\s]+$/.test(value)) return <a href={value} target="_blank" rel="noopener noreferrer">Open recorded link</a>
   return <span>{value === null ? "No value" : value === undefined ? "Omitted" : String(value)}</span>
 }

@@ -194,7 +194,7 @@ for(const family of ["interventions","policies","allocations","obligations","exp
  ownerLeafOperations.set(family,[...operations])
 }
 const ownerLeafReads=new Set(["read-pywhy-assessment","query","validate","finite-preference","experiment-projection","read","read-mechanism",
- "resources","budget-status","read-commitment","read-execution-handoff","check-budget","check-dispatch",
+ "resources","budget-status","read-commitment","read-execution-handoff","check-dispatch",
  "history","execution-evidence","learning-assessment","list","admission"])
 const readModelsSource = readFileSync(join(apiRoot, "read-models/[view]/route.ts"), "utf8")
 const readModels = ["attention", ...[...block(readModelsSource, "const VIEWS:", "export async function GET").matchAll(/^[ \t]+"([a-z-]+)":/gm)].map((match) => match[1])]
@@ -302,6 +302,11 @@ const denyPrefixes = [
   "admin/", "webhooks/", "dlq/", "policies/", "audit/", "ready/", "release/", "vitals/",
   "setup/", "events/", "private-equity/calibration/", "coalition-programmes/", "experiments/", "economic-outcomes/",
 ]
+// The dispatch broker posts nonce-bound assessments. check-budget books
+// resource units, so it must never take the shared, retryable read path.
+// The two development inspections reject every production runtime.
+const brokerOperations = new Set(["obligations/check-budget", "obligations/check-dispatch"])
+const developmentInspections = new Set(["company-brain/coalition-read", "company-brain/institution-link-read"])
 const restrictedOperations = new Set(["allocations/coalition-release", "obligations/coalition-consent"])
 const humanOnlyPatterns = [
   /^company-brain\/z1-admit-shared-work$/,
@@ -375,7 +380,7 @@ function routeEntry(method, path, source) {
     (family === "read-model" && /read-models\/(reliability|readiness|readiness-slo|failure-injections)/.test(path))
   const control = r1&&["r1-cancel","r1-reconcile"].includes(path.slice("policies/".length)) || path === "live-controls" || path === "closing/stop" || controls.test(path) || path === "company-brain/procedure-induction-cancel" || /^company-brain\/(?:evidence|program|compute-search|economic-orchestration|interface|decision-slice|deliberation|capital-program|capital-formation|application)-(?:cancel|resume|reconcile|advance)$/.test(path) || path === "company-brain/economic-orchestration-invalidate"
   const classification = adminOnly ? "ADMIN" : stream ? "STREAM" : ownerClassification ?? (read ? "READ" : control ? "CONTROL" : "MUTATION")
-  const systemOnly = path.startsWith("webhooks/") || ["ready", "release", "vitals", "health"].includes(path)
+  const systemOnly = brokerOperations.has(path) || developmentInspections.has(path) || path.startsWith("webhooks/") || ["ready", "release", "vitals", "health"].includes(path)
   const humanOnly = humanOnlyPatterns.some((pattern) => pattern.test(path)) && !(organizationOperation && read)
   const userProduct = !adminOnly && !systemOnly
   return {

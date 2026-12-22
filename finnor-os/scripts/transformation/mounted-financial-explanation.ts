@@ -93,13 +93,19 @@ async function withMountedWorkspace<T>(
     if (page) await writeFile(resolve(fixture.output, "mounted-failure-ax.txt"), await page.locator("body").ariaSnapshot({ timeout: 3000 }).catch(() => ""), { mode: 0o600 })
     throw failure
   } finally {
-    await browser?.close()
+    // Tear down the disposable HTTP origin even if the browser process has
+    // exited without acknowledging Playwright's final close request.
     if (child.pid && child.exitCode === null && child.signalCode === null) {
       process.kill(-child.pid, "SIGTERM")
       await Promise.race([exited, delay(3000)])
       if (child.exitCode === null && child.signalCode === null) process.kill(-child.pid, "SIGKILL")
     }
     await log.close()
+    if (browser) {
+      const closed = browser.close()
+      await Promise.race([closed, delay(5000)])
+      if (browser.isConnected()) throw new Error("Disposable browser remained connected during teardown")
+    }
     await writeFile(resolve(fixture.output, "mounted-browser-result.json"), JSON.stringify({ status, steps, pageErrors, error, elapsedMs: Date.now() - startedAt }, null, 2) + "\n", { mode: 0o600 })
   }
 }
@@ -410,6 +416,9 @@ export async function verifyMountedMonitorScope(fixture: MountedWorkspace & {
   instruction: string
   dealId: string
   name: string
+  deals: [string, string][]
+  approval: string
+  inspected: Map<string, string>
   inspect: (target: {workId: string; objectiveLoopId: string}) => Promise<string>
 }) {
   return withMountedWorkspace(fixture, async ({ page, origin, steps, pageErrors }) => {
@@ -464,6 +473,143 @@ export async function verifyMountedMonitorScope(fixture: MountedWorkspace & {
     await expect(page.getByText("Waiting for input", { exact: true })).toHaveCount(0)
     await page.screenshot({ path: resolve(fixture.output, "mounted-schedule.png") })
     steps.push("Reopened the same thread and read the persisted next check in local time.")
+    await page.goto(origin + "/centropy?view=work")
+    const panel = page.getByText("Review owner operations", { exact: true })
+    await panel.click()
+    const desk = page.getByRole("region", { name: "Owner operations" })
+    const area = desk.getByRole("combobox", { name: "Record area" })
+    if (process.env.FINNOR_VERIFY_OWNER_OPERATIONS === "1") {
+      const { ownerAreas } = await import("./owner-operation-boundaries")
+      const opened: string[] = []
+      const task = desk.getByRole("combobox", { name: "Task" })
+      for (const section of await ownerAreas()) {
+        await area.selectOption({ label: section.group })
+        for (const item of section.forms) {
+          await task.selectOption(item.id)
+          if (item.sealed) await expect(desk.locator('input[type="file"]')).toHaveCount(1)
+          else {
+            await expect(desk.getByRole("heading", { name: item.title, exact: true })).toBeVisible()
+            await expect(desk.getByRole("button", { name: item.readOnly ? "Review query" : "Review record change" })).toBeVisible()
+          }
+          await expect(desk.getByRole("alert")).toHaveCount(0)
+          opened.push(item.id)
+        }
+      }
+      expect(new Set(opened).size).toBe(98)
+      await writeFile(resolve(fixture.output, "mounted-tasks.json"), JSON.stringify(opened), { mode: 0o600 })
+      steps.push("Selected each of 98 owner tasks and checked the visible query, change review or original document input.")
+    }
+    await area.selectOption({ label: "Capacity and allocation" })
+    await desk.getByRole("button", { name: "Review query" }).click()
+    const resources = page.waitForResponse(r => r.url() === origin + "/api/centropy/allocations/resources")
+    await desk.getByRole("button", { name: "Read canonical result" }).click()
+    const inventory = await resources
+    expect(inventory.status()).toBe(200)
+    expect(inventory.request().postDataJSON()).toEqual({})
+    await expect(desk.getByRole("status")).toContainText("Canonical query returned")
+    await page.screenshot({ path: resolve(fixture.output, "mounted-resources.png") })
+    await area.selectOption({ label: "Obligations and delivery" })
+    await desk.getByRole("combobox", { name: "Task" }).selectOption({ label: "Execute an authorized delivery" })
+    await desk.locator('input[type="file"]').setInputFiles({ name: "unrelated.json", mimeType: "application/json", buffer: Buffer.from("{}") })
+    await expect(desk.getByRole("alert")).toContainText("does not match")
+    await expect(desk.getByRole("button", { name: "Review record change" })).toHaveCount(0)
+    await area.selectOption({ label: "Workflow recovery" })
+    await desk.getByRole("textbox", { name: "Exact record reference" }).fill(workId)
+    await desk.getByRole("button", { name: "Review record change" }).click()
+    await expect(desk.getByRole("button", { name: "Record reviewed change" })).toBeDisabled()
+    await desk.getByRole("button", { name: "Cancel", exact: true }).click()
+    await desk.getByRole("textbox", { name: "Exact record reference" }).fill(fixture.approval)
+    await desk.getByRole("button", { name: "Review record change" }).click()
+    await desk.getByRole("checkbox", { name: "I reviewed this exact record change." }).check()
+    const cancellation = page.waitForResponse(r => r.url() === origin + "/api/centropy/actions/" + fixture.approval + "/revert")
+    await desk.getByRole("button", { name: "Record reviewed change" }).click()
+    const cancelled = await cancellation
+    expect(cancelled.status()).toBe(200)
+    expect(await cancelled.json()).toMatchObject({ status: "pending", reverted: true })
+    await expect(desk.getByRole("status")).toContainText("pending")
+    await page.screenshot({ path: resolve(fixture.output, "mounted-action.png") })
+    steps.push("Confirmed cancellation of one synthetic unclaimed approval and received its pending status.")
+    await panel.click()
+    steps.push("Read capacity through the owner form, rejected an unrelated delivery file locally and cancelled a pending action review.")
+    await page.getByText("Inspect supporting canonical records", { exact: true }).click()
+    const supporting = page.getByRole("region", { name: "Supporting canonical records" })
+    await supporting.getByRole("combobox").selectOption("works/:id/objective")
+    await supporting.getByRole("textbox").fill(workId)
+    const stored = page.waitForResponse(r => r.url() === target && r.request().method() === "GET")
+    await supporting.getByRole("button", { name: "Read supporting record" }).click()
+    const objectiveRead = await stored
+    expect(objectiveRead.status()).toBe(200)
+    expect((await objectiveRead.json()).objective.id).toBe(objective.objectiveLoopId)
+    await expect(supporting.getByRole("status")).toContainText(objective.objectiveLoopId)
+    await page.getByText("Inspect supporting canonical records", { exact: true }).click()
+    steps.push("Reread the exact objective from Work and matched the persisted responsibility identifier.")
+    await page.getByText("Compare deals", { exact: true }).click()
+    for (const [name, id] of fixture.deals) {
+      const root = { entityType: "pe_deal", entityId: id }
+      const reads = ["company-brain/projection", "semantic-activity"].map(path => page.waitForResponse(
+        r => r.url() === origin + "/api/centropy/" + path && r.request().method() === "POST" &&
+          r.request().postDataJSON().root.entityId === id))
+      await page.getByRole("checkbox", { name: name + " · " + id.slice(0, 8), exact: true }).check()
+      for (const response of await Promise.all(reads)) {
+        expect(response.status()).toBe(200)
+        expect((await response.json()).root).toEqual(root)
+      }
+      const card = page.locator('[data-deal="' + id + '"]')
+      const link = card.getByRole("link", { name: "Open " + name, exact: true })
+      await expect(link).toBeVisible()
+      expect(JSON.parse(new URL(await link.getAttribute("href") as string, origin).searchParams.get("root")!)).toEqual(root)
+      await expect(card).toContainText("Recent activity")
+      const expectedWork = fixture.inspected.get(id)
+      if (expectedWork) {
+        await expect(card.locator('a[href="/centropy/desk/work?workId=' + expectedWork + '"]')).toBeVisible()
+        for (const other of fixture.inspected.values()) {
+          if (expectedWork !== other) await expect(card.locator('a[href="/centropy/desk/work?workId=' + other + '"]')).toHaveCount(0)
+        }
+        steps.push(name + " had its own plan, successful deal query, waiting timer and matching Work link.")
+      }
+      if (id === fixture.dealId || name === "Project Delta") {
+        const evidenceReads = ["context", "object", "belief-view", "belief-pin"].map(path => page.waitForResponse(
+          r => r.url() === origin + "/api/centropy/company-brain/" + path && r.request().postDataJSON()?.root?.entityId === id))
+        await card.getByRole("button", { name: "Check evidence" }).click()
+        for (const res of await Promise.all(evidenceReads)) {
+          expect(res.status()).toBe(200)
+          const answer = await res.json()
+          if (res.url().endsWith("/belief-pin")) {
+            expect(answer.executionAuthorityGranted).toBe(false)
+            await expect(card.getByRole("status")).toContainText(answer.status === "CURRENT"
+              ? "Evidence current at check" : "Evidence could not be verified")
+            steps.push(name + " evidence check returned " + answer.status + " without granting execution.")
+          }
+        }
+      }
+      steps.push("Confirmed " + name + " records, activity and exact WORLD link against signed responses.")
+    }
+    await expect(page.locator("article[data-deal]")).toHaveCount(5)
+    await page.locator("article[data-deal]").first().scrollIntoViewIfNeeded()
+    await page.screenshot({ path: resolve(fixture.output, "mounted-comparison.png") })
+    const filter = page.getByRole("searchbox", { name: "Filter deals to compare" })
+    await filter.fill("Cedar")
+    await expect(page.getByRole("checkbox", { name: /Project Cedar/ })).toHaveCount(2)
+    await page.locator('[data-deal="' + fixture.dealId + '"]').getByRole("button", { name: "Remove" }).click()
+    await expect(page.locator("article[data-deal]")).toHaveCount(4)
+    await expect(page.locator('[data-deal="' + fixture.dealId + '"]')).toHaveCount(0)
+    await page.setViewportSize({ width: 390, height: 844 })
+    const second = page.locator("article[data-deal]").first()
+    await second.scrollIntoViewIfNeeded()
+    expect(await second.evaluate(el => el.getBoundingClientRect().right <= window.innerWidth && el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await page.screenshot({ path: resolve(fixture.output, "mounted-comparison-mobile.png") })
+    await second.getByRole("link", { name: "Open " + fixture.deals[1]![0], exact: true }).click()
+    await expect(page).toHaveURL(/centropy\/world\?/)
+    expect(JSON.parse(new URL(page.url()).searchParams.get("root")!).entityId).toBe(fixture.deals[1]![1])
+    await page.reload()
+    const world = page.getByRole("main", { name: "WORLD explorer" })
+    await expect(world.getByRole("combobox", { name: "Choose WORLD root" })).toHaveValue("pe_deal:" + fixture.deals[1]![1])
+    const objects = world.getByRole("complementary", { name: "WORLD objects" })
+    await expect(objects.getByRole("button", { name: /Project Birch/ }).first()).toBeVisible()
+    await expect(objects.getByRole("button", { name: /Project Cedar/ })).toHaveCount(0)
+    await page.screenshot({ path: resolve(fixture.output, "mounted-world-phone.png") })
+    steps.push("Filtered, removed Cedar without dropping other selections, then opened and reloaded Birch at phone width.")
+    expect(changes).toBe(1)
     expect(pageErrors).toEqual([])
   })
 }

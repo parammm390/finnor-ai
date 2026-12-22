@@ -3717,6 +3717,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect(await resolvePrivateEquityDealReference(tenantId, [...deals.values()].join(" and "), { userId: actorId }))
       .toMatchObject({ status: "ambiguous" });
     await record("monitor-scope-redirect", { before, after, replay: replay.status, deals: [...deals] });
+    const inspections = new Map<string, string>();
     const verifyScope = async (target: { workId: string; objectiveLoopId: string }, entityId: string) => {
       const root = { entityType: "pe_deal", entityId } as const;
       const observed = await drive(target, root);
@@ -3726,18 +3727,42 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         status: "succeeded", request: { intent: "pe_world_state", root },
       }));
       expect(observed.loop.state, observed.loop.reason).toBe("waiting");
+      expect(observed.queries.filter(row => row.intent === "pe_world_state").map(row => row.request.root)).toEqual([root]);
+      expect(observed.links.filter(link => link.entity_type === "pe_deal").map(link => link.entity_id)).toEqual([entityId]);
+      expect(observed.loop.max_actions).toBe(0);
+      expect(observed.loop.id).toBe(target.objectiveLoopId);
+      expect(Array.from(inspections.values())).not.toContain(target.workId);
+      inspections.set(entityId, target.workId);
       const { rows } = await admin.query(`SELECT deadline_at FROM finnor_os.work_event_waits WHERE tenant_id=$1 AND work_id=$2
         AND expected_event_type='deadline.reached' AND status='waiting'`, [tenantId, target.workId]);
       expect(rows).toHaveLength(1);
       return rows[0].deadline_at.toISOString() as string;
     };
     await verifyScope({ workId, objectiveLoopId: before.loop.id }, deals.get("Project Birch")!);
+    if (process.env.FINNOR_VERIFY_OWNER_OPERATIONS === "1") {
+      for (const entityId of [deals.get("Project Delta")!, deals.get("Project Cedarwood")!, incidentalDealId]) {
+        const bound = await http.request("actions", { ...request, idempotencyKey: randomUUID(),
+          activeContext: context({ entityType: "pe_deal", entityId }, "businessRoot") });
+        expect(bound.status, JSON.stringify(bound.body)).toBe(202);
+        await verifyScope({ workId: bound.body.workId, objectiveLoopId: bound.body.objective.objectiveLoopId }, entityId);
+      }
+      const { verifyOperationBoundaries } = await import("../../scripts/transformation/owner-operation-boundaries");
+      await verifyOperationBoundaries(http, evidenceDirectory, workId, deals.get("Project Birch")!);
+    }
     if (process.env.FINNOR_MOUNTED_MONITOR_SCOPE === "1") {
       const { verifyMountedMonitorScope } = await import("../../scripts/transformation/mounted-financial-explanation");
       const name = "Project Cedar";
       const dealId = deals.get(name)!;
-      await verifyMountedMonitorScope({ output: evidenceDirectory, authOrigin: http.authOrigin, apiOrigin: http.origin,
-        email: http.loginEmail, instruction, name, dealId, inspect: target => verifyScope(target, dealId) });
+      // A disposable approval with no run and no effect. The browser must
+      // withdraw it once, with the same action visible in the database audit.
+      const approval = randomUUID();
+      await admin.query(`INSERT INTO finnor_os.domain_actions(id, tenant_id, action_type, status, summary)
+        VALUES($1,$2,'send_service_reminder','approved','Synthetic unclaimed approval')`, [approval, tenantId]);
+      await verifyMountedMonitorScope({ approval, output: evidenceDirectory, authOrigin: http.authOrigin, apiOrigin: http.origin,
+        email: http.loginEmail, instruction, name, dealId, deals: [...deals, [incidentalDealName, incidentalDealId]], inspected: inspections, inspect: target => verifyScope(target, dealId) });
+      const changes = await admin.query(`SELECT a.status,l.step FROM finnor_os.domain_actions a JOIN finnor_os.action_log l
+        ON l.tenant_id=a.tenant_id AND a.id=l.domain_action_id WHERE a.id=$1 AND a.tenant_id=$2`, [approval, tenantId]);
+      expect(changes.rows).toEqual([{ status: "pending", step: "reverted" }]);
     }
   }, 150_000);
 });

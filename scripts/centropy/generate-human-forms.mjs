@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs"
+import { ownerAreas } from "./owner-operations.mjs"
 import { resolve } from "node:path"
 
 const root = resolve(import.meta.dirname, "../..")
@@ -102,6 +103,33 @@ for (const c of manifest.capabilities) {
       schema, source: c.source, generatedFrom: `finnor-os/openapi.json#paths/${apiPath}/${c.method.toLowerCase()}` })
   }
 }
+// Keep the backend's larger specialist contracts out of the common form chunk.
+const ownerInputs = JSON.parse(readFileSync(resolve(root, "scripts/centropy/owner-inputs.generated.json"), "utf8"))
+const ownerOutput = resolve(root, "src/lib/centropy/owner-forms.generated.json")
+const registered = new Set()
+const areas = ownerAreas.map(([group, guidance, tasks]) => {
+  const forms = tasks.map(([name, title, mode]) => {
+    const routePattern = name.includes("/") ? name : "company-brain/" + name
+    const c = manifest.capabilities.find(entry => entry.transport === "http" && entry.method === "POST" && entry.routePattern === routePattern)
+    if (!c?.userProduct || c.adminOnly || c.systemOnly || registered.has(routePattern) ||
+        formEntries.some(form => form.capabilityId === c.capabilityId)) throw new Error("Not a unique owner operation " + routePattern)
+    registered.add(routePattern)
+    const apiPath = "/api/" + routePattern.replaceAll(/:([A-Za-z]+)/g, "{$1}")
+    const published = api.paths[apiPath]?.post?.requestBody?.content?.["application/json"]?.schema
+    const schema = dereference(published ?? ownerInputs[routePattern])
+    if (schema?.type !== "object" || !schema.properties || c.classification === "READ" && mode === "sealed")
+      throw new Error("Missing canonical owner input for " + routePattern)
+    return { id: c.capabilityId, capabilityId: c.capabilityId, group, title, method: c.method, routePattern,
+      operation: null, owner: c.owner, humanOnly: c.humanOnly, readOnly: c.classification === "READ",
+      sealed: mode === "sealed", pathFields: [...routePattern.matchAll(/:([A-Za-z]+)/g)].map(match => match[1]),
+      generatedFrom: published ? "finnor-os/openapi.json#paths/" + apiPath + "/post" : "finnor-os/scripts/centropy-owner-inputs.mts#" + routePattern, schema }
+  })
+  return { group, guidance, forms }
+})
+const ownerDocument = JSON.stringify(areas) + "\n"
+if (process.argv.includes("--check")) {
+  if (readFileSync(ownerOutput, "utf8") !== ownerDocument) throw new Error("Owner forms are stale. Run npm run centropy:forms")
+} else writeFileSync(ownerOutput, ownerDocument)
 formEntries.sort((a, b) => a.id.localeCompare(b.id))
 const document = JSON.stringify({ schemaVersion: 1, generatedFrom: "Actual backend OpenAPI input schemas and product route manifest", forms: formEntries }, null, 2) + "\n"
 if (process.argv.includes("--check")) {

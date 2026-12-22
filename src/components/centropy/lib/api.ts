@@ -138,7 +138,7 @@ function parseJsonResponse<T>(res: Response, text: string, method: CentropyMetho
 }
 
 async function centropyRequest<T>(method: CentropyMethod, path: string, body?: unknown, params?: Record<string, string>, invalidate = true, signal?: AbortSignal): Promise<T> {
-  const qs = params ? `?${new URLSearchParams(params).toString()}` : ""
+  const qs = params && Object.keys(params).length ? `?${new URLSearchParams(params).toString()}` : ""
   const started = performance.now()
   let status = 0
   const controller = new AbortController()
