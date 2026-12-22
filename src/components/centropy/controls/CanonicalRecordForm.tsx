@@ -36,6 +36,7 @@ export function CanonicalRecordForm({ form, original, onBusy, initialValues = {}
     const next = original ?? { ...body, ...fixedValues, ...(form.schema.properties?.idempotencyKey ? { idempotencyKey: draft.idempotencyKey } : {}) }
     const blocker = validate?.(next)
     if (blocker) { setError(blocker); return }
+    setVerification(null); setObserved(null)
     setDraft(previous => ({ ...previous, review: { body: next, path, pathValues: { ...paths } }, ack: false })); setError(null)
   }
   async function record() {

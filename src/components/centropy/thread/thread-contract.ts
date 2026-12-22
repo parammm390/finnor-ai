@@ -21,6 +21,7 @@ export const ConversationMessageSchema = z.object({
 })
 
 export const ConversationThreadSummarySchema = z.object({
+  activeDeal: z.object({ id: z.string().uuid(), label: z.string() }).optional(),
   id: z.string().uuid(),
   title: z.string().nullable(),
   summary: z.string().nullable(),

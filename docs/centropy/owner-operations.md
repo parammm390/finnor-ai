@@ -26,3 +26,15 @@ node --import=tsx scripts/transformation/verify-owner-operations.mjs
 ```
 
 Check the signed browser steps in `mounted-browser-result.json`, the selected controls in `mounted-tasks.json`, and the HTTP outcomes in `operation-boundaries.json`. The route pass uses missing references and invalid changes intentionally. An authorization or validation response only demonstrates refusal. The browser separately withdraws an unclaimed synthetic approval and the test verifies the database transition and a single audit entry. Keep the working directory private because it can contain source snapshots and local authentication traces.
+
+## Verify a populated obligation and its ledger
+
+Use Python 3.12 with the pinned dependencies in `finnor-os/packages/epistemic-runtime/src/intervention-requirements.txt` and `requirements-s5.txt`. From `finnor-os`, set `FINNOR_S3_PYTHON` to that interpreter and run the following command.
+
+```sh
+node --import=tsx scripts/transformation/verify-obligation-records.mjs
+```
+
+The runner owns a fresh local database. It first prepares the obligation with a signed local identity. The native transport challenges use development headers and a separate disposable ledger. After testing process loss and receipt integrity, the browser signs in with local credentials and uses the product proxy for eight operations. It checks stale inputs, an unmetered budget, the original commitment, an execution handoff and an idempotent preparation. A separate signed request checks denial for another employee. Check `transport/live-owner.json` and `transport/mounted-browser-result.json`. Retain test keys and raw traces only in the private run directory.
+
+The investigation list uses the current readable Work and its single authorized deal link. The deal name and short ID help distinguish repeated instructions. Opening an investigation still uses its full ID. Adding another target removes the single-deal label.

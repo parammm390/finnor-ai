@@ -1302,6 +1302,8 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
   });
 
   it("serves XLSX, DOCX, PPTX, and PDF exact versions with truthful media type and filename", async () => {
+    // The signed retention and Office races share A's minute window. Use
+    // the independent fixture for these four reads at the normal rate limit.
     const previousBypass = process.env.AUTH_DEV_BYPASS;
     process.env.AUTH_DEV_BYPASS = "1";
     try {
@@ -1311,19 +1313,24 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
       { kind: "pptx" as const, title: "Download deck", media: "application/vnd.openxmlformats-officedocument.presentationml.presentation", extension: "pptx" },
     ];
     for (const input of inputs) {
-      const artifact = await createBlankArtifact(actorA, input);
+      const artifact = await createBlankArtifact(actorB, input);
       const response = await downloadDocument(new Request(`http://localhost/api/documents/${artifact.documentId}?versionId=${artifact.version.id}`, {
-        headers: { "x-tenant-id": tenantA, "x-user-id": ownerA, "x-user-role": "owner" },
+        headers: { "x-tenant-id": tenantB, "x-user-id": ownerB, "x-user-role": "owner" },
       }), { params: Promise.resolve({ id: artifact.documentId }) });
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toBe(input.media);
       expect(response.headers.get("content-disposition")).toContain(`filename="${input.title}.${input.extension}"`);
-      expect(Buffer.from(await response.arrayBuffer()).length).toBeGreaterThan(0);
+      const bytes = Buffer.from(await response.arrayBuffer());
+      expect(bytes.length).toBeGreaterThan(0);
+      expect(sha256(bytes)).toBe(artifact.version.byte_sha256);
+      expect(response.headers.get("x-finnor-document-sha256")).toBe(artifact.version.byte_sha256);
     }
-    const pdf = await ingestArtifact(actorA, { title: "Download evidence.pdf", bytes: readFileSync(resolve(CORPUS, "text-evidence.pdf")), origin: "manual_upload" });
+    const pdf = await ingestArtifact(actorB, { title: "Download evidence.pdf", bytes: readFileSync(resolve(CORPUS, "text-evidence.pdf")), origin: "manual_upload" });
     const response = await downloadDocument(new Request(`http://localhost/api/documents/${pdf.documentId}?versionId=${pdf.version.id}`, {
-      headers: { "x-tenant-id": tenantA, "x-user-id": ownerA, "x-user-role": "owner" },
+      headers: { "x-tenant-id": tenantB, "x-user-id": ownerB, "x-user-role": "owner" },
     }), { params: Promise.resolve({ id: pdf.documentId }) });
+    expect(response.status).toBe(200);
+    expect(sha256(Buffer.from(await response.arrayBuffer()))).toBe(pdf.version.byte_sha256);
     expect(response.headers.get("content-type")).toBe("application/pdf");
     expect(response.headers.get("content-disposition")).toContain('inline; filename="Download evidence.pdf"');
     } finally {

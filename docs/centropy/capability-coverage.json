@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-22T12:00:19.184Z",
-  "sourceBaseCommit": "85145460ada57df7c4c013f5f1db6ac0567049c9",
+  "generatedAt": "2026-12-22T15:41:57.807Z",
+  "sourceBaseCommit": "1866bfccb9eace1189b54a228d723ac586d03213",
   "manifestSha256": "c157dead1800d75fed85c397b4151f06d1c37645475748711530be8df71ba633",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -44,21 +44,21 @@
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "works/:ref/objective",
       "method": "POST",
-      "line": 585,
+      "line": 588,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "instructions/:ref/cancel",
       "method": "POST",
-      "line": 774,
+      "line": 777,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "works/:ref",
       "method": "GET",
-      "line": 1147,
+      "line": 1153,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -100,21 +100,21 @@
       "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
       "route": ":ref",
       "method": "DELETE",
-      "line": 49,
+      "line": 50,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
       "route": ":ref",
       "method": "PUT",
-      "line": 49,
+      "line": 50,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
       "route": ":ref",
       "method": "POST",
-      "line": 49,
+      "line": 50,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -800,21 +800,21 @@
       "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
       "route": ":ref",
       "method": "DELETE",
-      "line": 49,
+      "line": 50,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
       "route": ":ref",
       "method": "PUT",
-      "line": 49,
+      "line": 50,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
       "route": ":ref",
       "method": "POST",
-      "line": 49,
+      "line": 50,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -1064,6 +1064,7 @@
       "src/components/centropy/controls/LiveInstitutionalControl.tsx",
       "src/components/centropy/controls/OwnerOperations.tsx",
       "src/components/centropy/controls/OwnerRecordsPanel.tsx",
+      "src/components/centropy/controls/OwnerResult.tsx",
       "src/components/centropy/controls/SettingsDialog.tsx",
       "src/components/centropy/controls/StructuredFields.tsx",
       "src/components/centropy/controls/SupportingReadDesk.tsx",
@@ -1190,7 +1191,7 @@
       },
       {
         "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
-        "sha256": "6337f0023944a027f944a56d98cbcb3908048658f3007c46389a85a7a23751e3"
+        "sha256": "376dcf1a8b0e9d3767b7059bc4d3cff58fc9e4624d3f640ada36d899159140b3"
       },
       {
         "file": "finnor-os/packages/shared-types/src/workspace-questions.ts",
@@ -1326,11 +1327,11 @@
       },
       {
         "file": "src/components/centropy/controls/OwnerRecordsPanel.tsx",
-        "sha256": "4e04a3f230e988f8a3c306de6c25ad38ec8b7db3352ac0804b2e289e0b676b23"
+        "sha256": "15d5a9027e12c4262a0e08efaedfa5f9ab81883e8a2f59633b9ef94ca52c11dc"
       },
       {
         "file": "src/components/centropy/controls/OwnerOperations.tsx",
-        "sha256": "e96d2bfc26cba2ad5a787d5a849d5c1137c70bf022144bf6da9dc403f3d75aa1"
+        "sha256": "ab173829c671c7d94429baf41a939f2e4e874658cfd5e477badc89fc4befb585"
       },
       {
         "file": "src/lib/centropy/owner-forms.generated.json",
@@ -1338,7 +1339,7 @@
       },
       {
         "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
-        "sha256": "b3bb3e7793ff1f73f4f74cdcba8dbb9260ee153f398455aad844704e7f4f29bd"
+        "sha256": "1936666ce24e55570294851b542e5966161c7d8e564efe062fabbc848ece917c"
       },
       {
         "file": "src/components/centropy/controls/StructuredFields.tsx",
@@ -1363,6 +1364,10 @@
       {
         "file": "src/lib/centropy/openapi-types.ts",
         "sha256": "25b4a4be52eaa8c83ce0a17d3b03897fc67d6cd5bab32d0484433c10a2b396d4"
+      },
+      {
+        "file": "src/components/centropy/controls/OwnerResult.tsx",
+        "sha256": "e767f84cb7ebebd2f29d6a68225e50f272b75de1c091e13e7138b31705a059f1"
       },
       {
         "file": "src/components/centropy/controls/owner-input.ts",
@@ -1846,7 +1851,7 @@
       },
       {
         "file": "src/components/centropy/thread/thread-contract.ts",
-        "sha256": "18f3fc5d721505eb46eb3a0f587971615d75bd8f749a0835ca6502e33ba9e597"
+        "sha256": "9899c1b95879cfbaba76c11e9c322cb23fe23828779e127c7601488146eec8cd"
       },
       {
         "file": "finnor-os/packages/shared-types/src/outcome-packs.ts",
@@ -1966,7 +1971,7 @@
       },
       {
         "file": "src/components/centropy/shell/WorkspaceFrame.tsx",
-        "sha256": "83359d525d0cb4f5e2e3a3ce2813a06fc3ef87f7ddbaa7dfd0cee09ed3bc81e2"
+        "sha256": "5deebc882910c636380904a68608bcc97dadd181c1d5d2fdf259258bf6b67ab7"
       },
       {
         "file": "src/components/centropy/shell/workspace-canvas-contract.ts",
@@ -9352,7 +9357,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "works/:ref",
           "method": "GET",
-          "line": 1147,
+          "line": 1153,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -9834,7 +9839,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "actions",
           "method": "POST",
-          "line": 607,
+          "line": 610,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -38093,7 +38098,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "instructions/:ref/cancel",
           "method": "POST",
-          "line": 774,
+          "line": 777,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -40955,7 +40960,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "outcome-packs",
           "method": "POST",
-          "line": 715,
+          "line": 718,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -49090,7 +49095,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "works/:ref/objective",
           "method": "POST",
-          "line": 585,
+          "line": 588,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {

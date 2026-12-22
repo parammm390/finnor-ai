@@ -1699,5 +1699,6 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/pe/DealComparison.module.css",
   "src/components/centropy/pe/DealComparison.tsx",
   "src/components/centropy/pe/DealEvidence.tsx",
-  "src/lib/centropy/owner-forms.generated.json"
+  "src/lib/centropy/owner-forms.generated.json",
+  "src/components/centropy/controls/OwnerResult.tsx"
 ] as const;

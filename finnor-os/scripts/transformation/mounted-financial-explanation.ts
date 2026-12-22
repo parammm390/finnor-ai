@@ -23,7 +23,7 @@ interface MountedFixture extends MountedWorkspace {
   releaseSecondProposal: () => void
 }
 
-async function signIn(page: Page, origin: string, email: string) {
+export async function signIn(page: Page, origin: string, email: string) {
   await page.goto(origin + "/centropy/login")
   await page.getByLabel("Email", { exact: true }).fill(email)
   await page.getByLabel("Password", { exact: true }).fill("local-disposable-no-authority")
@@ -31,7 +31,7 @@ async function signIn(page: Page, origin: string, email: string) {
   await expect(page.getByRole("textbox", { name: "Message CENTROPY" })).toBeVisible()
 }
 
-async function withMountedWorkspace<T>(
+export async function withMountedWorkspace<T>(
   fixture: MountedWorkspace,
   inspect: (input: { page: Page; origin: string; steps: string[]; pageErrors: string[] }) => Promise<T>,
 ) {
@@ -463,6 +463,8 @@ export async function verifyMountedMonitorScope(fixture: MountedWorkspace & {
     expect(pageErrors).toEqual([])
     steps.push("Confirmed once by ID on the original Work and preserved the instruction and objective.")
     const deadline = await fixture.inspect({ workId: String(workId), objectiveLoopId: String(objective.objectiveLoopId) })
+    const listing = process.env.FINNOR_VERIFY_OWNER_OPERATIONS === "1"
+      ? page.waitForResponse(r => r.url().startsWith(origin + "/api/centropy/threads?") && r.status() === 200) : null
     await page.reload()
     const when = await page.evaluate(iso => new Date(iso).toLocaleString(undefined, {
       year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
@@ -473,6 +475,33 @@ export async function verifyMountedMonitorScope(fixture: MountedWorkspace & {
     await expect(page.getByText("Waiting for input", { exact: true })).toHaveCount(0)
     await page.screenshot({ path: resolve(fixture.output, "mounted-schedule.png") })
     steps.push("Reopened the same thread and read the persisted next check in local time.")
+    if (listing) {
+      const { threads } = await (await listing).json() as {
+        threads: { id: string; activeWorkId: string; activeDeal?: { id: string; label: string } }[]
+      }
+      for (const [label, id] of fixture.deals) {
+        const thread = threads.find(item => item.activeWorkId === fixture.inspected.get(id))
+        expect(thread?.activeDeal, label).toEqual({ id, label })
+        await expect(page.locator('[data-thread-option]:visible').getByText(label + " · " + id.slice(0, 8), { exact: false }).first()).toBeVisible()
+      }
+      await page.getByRole("button", { name: "Investigations", exact: true }).first().click()
+      const finder = page.getByRole("dialog", { name: "Recent Investigations" })
+      const filter = finder.getByLabel("Filter loaded Investigations")
+      await filter.fill("Cedar")
+      const cedarwood = fixture.deals.find(([label]) => label === "Project Cedarwood")![1]
+      await expect(finder.getByText("Project Cedar · " + fixture.dealId.slice(0, 8), { exact: false }).first()).toBeVisible()
+      await expect(finder.getByText("Project Cedarwood · " + cedarwood.slice(0, 8), { exact: false })).toBeVisible()
+      await page.screenshot({ path: resolve(fixture.output, "mounted-finder.png"), animations: "disabled" })
+      await filter.fill("Cedarwood")
+      const options = finder.locator("[data-thread-option]")
+      await expect(options).toHaveCount(1)
+      const exact = threads.find(item => item.activeWorkId === fixture.inspected.get(cedarwood))!
+      const reopened = page.waitForResponse(r => r.url().split("?")[0] === origin + "/api/centropy/threads/" + exact.id)
+      await options.click()
+      await expect(page).toHaveURL(origin + "/centropy/investigations/" + exact.id)
+      expect((await (await reopened).json()).thread.activeWorkId).toBe(exact.activeWorkId)
+      steps.push("The directory matched all five authorized deals. Filtering Cedar to Cedarwood reopened the exact Cedarwood Work.")
+    }
     await page.goto(origin + "/centropy?view=work")
     const panel = page.getByText("Review owner operations", { exact: true })
     await panel.click()
@@ -506,7 +535,13 @@ export async function verifyMountedMonitorScope(fixture: MountedWorkspace & {
     const inventory = await resources
     expect(inventory.status()).toBe(200)
     expect(inventory.request().postDataJSON()).toEqual({})
-    await expect(desk.getByRole("status")).toContainText("Canonical query returned")
+    expect(await inventory.json()).toMatchObject({ resources: [], outstanding: [] })
+    const capacity = desk.getByRole("status")
+    await expect(capacity).toContainText("No resources recorded")
+    await expect(capacity).toBeInViewport()
+    await capacity.getByText("View full record").click()
+    await expect(capacity.getByText("snapshot Digest")).toBeVisible()
+    await capacity.getByText("View full record").click()
     await page.screenshot({ path: resolve(fixture.output, "mounted-resources.png") })
     await area.selectOption({ label: "Obligations and delivery" })
     await desk.getByRole("combobox", { name: "Task" }).selectOption({ label: "Execute an authorized delivery" })
@@ -526,7 +561,11 @@ export async function verifyMountedMonitorScope(fixture: MountedWorkspace & {
     const cancelled = await cancellation
     expect(cancelled.status()).toBe(200)
     expect(await cancelled.json()).toMatchObject({ status: "pending", reverted: true })
-    await expect(desk.getByRole("status")).toContainText("pending")
+    await expect(desk.getByRole("status")).toContainText("Approval withdrawn. The action is pending review.")
+    await expect(desk.getByRole("status")).toBeInViewport()
+    await panel.click()
+    await panel.click()
+    await expect(desk.getByRole("status")).toContainText("Approval withdrawn")
     await page.screenshot({ path: resolve(fixture.output, "mounted-action.png") })
     steps.push("Confirmed cancellation of one synthetic unclaimed approval and received its pending status.")
     await panel.click()

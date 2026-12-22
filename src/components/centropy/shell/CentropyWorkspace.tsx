@@ -410,7 +410,10 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     setRestoredBusinessRoot(previous => previous?.key === workScopeKey && previous.root?.entityType === root?.entityType && previous.root?.entityId === root?.entityId
       ? previous : { key: workScopeKey, root })
   }, [activeWorkId, canvasSources.work, selectedRootFromThread, workScopeKey])
+  const directoryDeal = activeWorkId && threadId
+    ? directory.threads.find(thread => thread.id === threadId && thread.activeWorkId === activeWorkId)?.activeDeal : undefined
   const contextLabel = canvasRoot ? canvasSources.projection.data?.nodes.find((item) => item.ref.type === canvasRoot.entityType && item.ref.id === canvasRoot.entityId)?.label
+    ?? (canvasRoot.entityType === "pe_deal" && directoryDeal?.id === canvasRoot.entityId && !canvasSources.projection.error ? directoryDeal.label : undefined)
     ?? `${({pe_strategy:"Strategy",pe_opportunity:"Opportunity",pe_deal:"Deal",pe_fund:"Fund",pe_vehicle:"Vehicle",external_organization:"Company",pe_portfolio_holding:"Holding"})[canvasRoot.entityType]} ${canvasRoot.entityId.slice(0, 8)}` : null
   const selectIcCase = (id: string) => {
     if (!UUID.test(id)) return
@@ -1072,7 +1075,10 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
                     && message.originalText.startsWith(`Outcome recorded for Work ${workId} (input `)
                   const confirmed = message.role === "user" && clarifiedDeal && message.originalText === clarifiedDeal.entityId
                     && message.workInputId === canvasWork?.inputs?.at(-1)?.id
-                  const text = confirmed ? "Monitor " + (canvasRoot?.entityId === clarifiedDeal.entityId && contextLabel
+                  const reloadingDeal = message.role === "user" && message.workId === activeWorkId && !canvasWork
+                    && directoryDeal && message.originalText === directoryDeal.id && !canvasSources.work.error
+                  const text = reloadingDeal ? "Selected " + directoryDeal.label
+                    : confirmed ? "Monitor " + (canvasRoot?.entityId === clarifiedDeal.entityId && contextLabel
                     ? contextLabel : "deal " + clarifiedDeal.entityId.slice(0, 8))
                     : analysis && answerResult
                     ? `${answerResult.title}. ${analysis.status === "checked" ? "The calculation and its inputs are ready on the Canvas." : "The missing inputs are listed on the Canvas."}`

@@ -5,6 +5,7 @@ import areas from "@/lib/centropy/owner-forms.generated.json"
 import { usePrivateRequestScope } from "../lib/use-private-request-scope"
 import type { PeWorldRootRef } from "../pe/contracts"
 import { CanonicalRecordForm, type HumanForm } from "./CanonicalRecordForm"
+import { OwnerResult } from "./OwnerResult"
 import { inputProblem } from "./owner-input"
 import { readOriginal } from "./original-record"
 
@@ -41,6 +42,7 @@ function TaskForm({ task, selection, busy, onBusy }: {
       {error && <p role="alert">{error}</p>}
     </>}
     {(!task.sealed || original) && <CanonicalRecordForm key={generation.current} form={task} original={original}
+      renderReadback={(_, value) => <OwnerResult route={task.routePattern} value={value} readOnly={task.readOnly} />}
       fixedValues={fixedValues} validate={value => inputProblem(task.schema, value)} onBusy={onBusy} onRecorded={() => {}} />}
   </>
 }

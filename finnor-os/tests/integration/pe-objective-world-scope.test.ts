@@ -3766,6 +3766,19 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       const changes = await admin.query(`SELECT a.status,l.step FROM finnor_os.domain_actions a JOIN finnor_os.action_log l
         ON l.tenant_id=a.tenant_id AND a.id=l.domain_action_id WHERE a.id=$1 AND a.tenant_id=$2`, [approval, tenantId]);
       expect(changes.rows).toEqual([{ status: "pending", step: "reverted" }]);
+      if (process.env.FINNOR_VERIFY_OWNER_OPERATIONS === "1") {
+        const delta = inspections.get(deals.get("Project Delta")!)!;
+        await admin.query(`INSERT INTO finnor_os.work_entity_links (tenant_id, work_id, entity_type, entity_id, relationship)
+          VALUES ($1,$2,'pe_deal',$3,'target')`, [tenantId, delta, dealId]);
+        const list = await http.read("threads");
+        expect(list.status).toBe(200);
+        const multiple = list.body.threads.find((t: { activeWorkId: string }) => t.activeWorkId === delta);
+        expect(multiple).toBeDefined();
+        expect(multiple).not.toHaveProperty("activeDeal");
+        const peerList = await http.read("threads", "other");
+        expect(peerList.status).toBe(200);
+        expect(JSON.stringify(peerList.body)).not.toContain("Project Cedar");
+      }
     }
   }, 150_000);
 });

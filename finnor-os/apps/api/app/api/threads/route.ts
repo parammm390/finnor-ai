@@ -21,6 +21,15 @@ export async function GET(req: Request): Promise<Response> {
       botPackId: requestedBot.data,
       ...(url.searchParams.has("cursor") ? { cursor: url.searchParams.get("cursor") ?? "" } : {}),
     });
+    const workIds = page.threads.flatMap(thread => thread.activeWorkId ? [thread.activeWorkId] : []);
+    if (workIds.length) {
+      const { threadDeals } = await import("../../../lib/thread-deals");
+      const deals = await threadDeals(ctx, employeeId, workIds);
+      for (const thread of page.threads) {
+        const deal = thread.activeWorkId && deals.get(thread.activeWorkId);
+        if (deal) thread.activeDeal = deal;
+      }
+    }
     return Response.json(page, { headers: { "cache-control": "private, no-store" } });
   } catch (error) {
     if (error instanceof InvalidKeysetCursorError) return Response.json({ error: "Invalid Investigations page cursor" }, { status: 400 });
