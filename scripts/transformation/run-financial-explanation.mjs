@@ -40,7 +40,7 @@ const postgresProfile = { initdbFlags: ["--wal-segsize=1"], postgresFlags: ["-c"
 let databaseLog = "";
 const db = new EmbeddedPostgres({ databaseDir: directory, user: "finnor", password: "finnor", port, persistent: false, ...postgresProfile,
   onLog(chunk) { databaseLog = (databaseLog + chunk).slice(-65_536); } });
-const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => ["PATH", "HOME", "TMPDIR"].includes(key)));
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => ["PATH", "HOME", "TMPDIR", "FINNOR_TEST_CHROMIUM"].includes(key)));
 Object.assign(env, { NODE_ENV: "test", CI: "1", LOG_LEVEL: "silent", SECRETS_PROVIDER: "env", FINNOR_TEST_MANAGED_EXTENSIONS: "omit",
   RATE_LIMIT_INTAKE_PER_MINUTE: "1000", TSX_DISABLE_CACHE: "1",
   DATABASE_URL: `postgres://finnor:finnor@127.0.0.1:${port}/finnor_explanation_proof`, FINNOR_PE_OBJECTIVE_EVIDENCE_DIR: join(output, "owner-evidence") });

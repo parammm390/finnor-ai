@@ -15,6 +15,8 @@ import type { DomainAction, DomainPolicy, TenantContext } from "@finnor/shared-t
 import { DETERMINISTIC_PLAN_COMPILER_VERSION, sha256, type PlanActionNode, type PlanViolation } from "@finnor/planning";
 import type { evaluateEligibilityDistributionWake } from "@finnor/private-equity/src/economic-orchestration/eligibility-distribution";
 import type { evaluateSourcingWake } from "@finnor/private-equity/src/economic-orchestration/sourcing-indication";
+import { objectiveForbidsCommunication } from "./objective-success";
+import { restrictsPublicResearch } from "./delegated-work";
 import { stageSourcingEffectTx } from "./sourcing-effect";
 import type { evaluateAcquisitionWake } from "@finnor/private-equity/src/economic-orchestration/acquisition-wake";
 import type { evaluateDiligenceWake } from "@finnor/private-equity/src/economic-orchestration/diligence-wake";
@@ -154,8 +156,11 @@ export async function selectPlanRevision(params: {
       semanticHash: graph.semanticHash,
       compilerVersion: DETERMINISTIC_PLAN_COMPILER_VERSION,
     });
-    if (params.sourcingDecision) await stageSourcingEffectTx(db, params.tenantContext.tenantId, params.workId, row.id, params.sourcingDecision);
-    if (params.eligibilityDecision) await stageEligibilityEffectTx(db, params.tenantContext.tenantId, params.workId, row.id, params.eligibilityDecision);
+    const canStage = params.planning.constraints.budgets.maxActions > 0
+      && !restrictsPublicResearch(params.planning.goal.objective)
+      && !objectiveForbidsCommunication(params.planning.goal.objective);
+    if (canStage && params.sourcingDecision) await stageSourcingEffectTx(db, params.tenantContext.tenantId, params.workId, row.id, params.sourcingDecision);
+    if (canStage && params.eligibilityDecision) await stageEligibilityEffectTx(db, params.tenantContext.tenantId, params.workId, row.id, params.eligibilityDecision);
     return row;
   });
   return { planRevisionId: revision.id, planRevision: revision.revision, planSemanticHash: revision.semanticHash, graph };

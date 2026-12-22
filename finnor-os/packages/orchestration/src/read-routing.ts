@@ -1,5 +1,7 @@
 import type { MemorySnapshot } from "@finnor/shared-types";
 
+import { requestsMonitoring, restrictsPublicResearch } from "./delegated-work";
+
 const RESEARCH_READ = /\b(?:research|search(?: the)? web|look up|online|latest|current (?:news|benchmark|market|source|industry)|competitor|market|reviews?|weather|benchmarks?|sources?|source-backed|cite|citations?)\b/i;
 const MUTATION_REQUEST = /\b(?:create|send|record|update|change|delete|remove|approve|reject|call|text|email|pay|charge|launch|assign|execute|run|start|submit|verify|satisfy|resolve|waive|declare|open|close|attach|reconcile|revoke|bind|grant|finalize)\b/i;
 
@@ -13,7 +15,7 @@ export interface SafeReadFallback {
  * Internal business questions stay on the deterministic operational-query plane. */
 export function safeReadFallbackForInstruction(instruction: string, actionTypes: readonly string[]): SafeReadFallback | null {
   const normalized = instruction.trim().replace(/\s+/g, " ");
-  if (!normalized || MUTATION_REQUEST.test(normalized)) return null;
+  if (!normalized || restrictsPublicResearch(normalized) || requestsMonitoring(normalized) || MUTATION_REQUEST.test(normalized)) return null;
   if (!RESEARCH_READ.test(normalized) || !actionTypes.includes("search_web")) return null;
   return {
     action_type: "search_web",
@@ -29,7 +31,7 @@ export function enforceExternalResearchRoute(
   actionTypes: readonly string[],
 ) {
   const normalized = instruction.trim().replace(/\s+/g, " ");
-  if (!normalized || MUTATION_REQUEST.test(normalized) || !RESEARCH_READ.test(normalized) || !actionTypes.includes("search_web")) {
+  if (!normalized || restrictsPublicResearch(normalized) || requestsMonitoring(normalized) || MUTATION_REQUEST.test(normalized) || !RESEARCH_READ.test(normalized) || !actionTypes.includes("search_web")) {
     return actions;
   }
   if (actions.length === 1 && actions[0]?.action_type === "search_web") return actions;

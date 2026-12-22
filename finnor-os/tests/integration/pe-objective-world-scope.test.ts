@@ -11,7 +11,7 @@ import { eq } from "drizzle-orm";
 import pg from "pg";
 import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { beginWorkPlannerAttempt, closePool, configureTenantVertical, DOCUMENT_SOURCE_REVISION_EVENT, getPool, receiveWork, withTenant, workObjectiveLoops } from "@finnor/db";
+import { beginWorkPlannerAttempt, closePool, configureTenantVertical, DOCUMENT_SOURCE_REVISION_EVENT, getPool, processWorkEventWaitDeadlineTx, receiveWork, withTenant, workObjectiveLoops } from "@finnor/db";
 import { appendDocumentVersion, createDocument, ensureProviderDocumentTx, recordExternalReferenceAcknowledgement } from "@finnor/data-platform";
 import { ingestArtifact } from "@finnor/artifacts";
 import { appendEvidenceVersionTx, createEvidenceSourceTx } from "@finnor/memory";
@@ -47,7 +47,7 @@ import { executeAuthorizedEffectStep } from "../../packages/orchestration/src/du
 import { closingCanonical, closingDigest } from "../../packages/private-equity/src/closing/compiler";
 import { submitClosingProgramme } from "../../packages/private-equity/src/closing/api";
 import { assertClosingCurrent } from "../../packages/private-equity/src/closing/store";
-import { createDefaultRegistry } from "@finnor/tools";
+import { createDefaultRegistry, isProviderConfigured, resolveProvider } from "@finnor/tools";
 import { closingWorkGoalDigest } from "../../packages/orchestration/src/objective-loop";
 import { putAllocationResource, reserveEligibilityTestCapacity } from "../../packages/private-equity/src/allocation-store";
 import { correlatedCases, offeredCases, replayStandingSettlement, type ProviderCall } from "./fixtures/standing-settlement/replay";
@@ -691,7 +691,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       const request = input.snapshot.availableReads.map((item: { request: Record<string, unknown> }) => item.request)
         .find((item: { intent?: string; root?: PeWorldRootRef }) => item.intent === "pe_world_state" && item.root?.entityType === root.entityType && item.root.entityId === root.entityId);
       await record("planner-advertised-reads", { expectedRoot: root, availableReads: input.snapshot.availableReads, canonicalEntities: input.snapshot.canonicalEntities });
-      expect(request, "The ordinary planner must advertise the exact accepted non-Deal world read").toBeDefined();
+      expect(request, "The ordinary planner must advertise the exact accepted world read").toBeDefined();
       const criteria = input.goal.criteria as Array<{ id: string }>;
       return JSON.stringify({ candidates: [{ version: 1, candidateKey: "inspect-accepted-world-root", nodes: [
         { key: "inspect_world", kind: "query", request, supports: criteria.map(item => item.id) },
@@ -704,7 +704,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   async function state(workId: string) {
     const work = (await admin.query("SELECT id::text,status,active_context,failure FROM finnor_os.works WHERE tenant_id=$1 AND id=$2", [tenantId, workId])).rows[0];
     const input = (await admin.query("SELECT id::text,context_snapshot FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1", [tenantId, workId])).rows[0];
-    const loop = (await admin.query("SELECT id::text,state,created_by::text,success_condition,max_steps,max_actions,max_queries,deadline_at,query_count FROM finnor_os.work_objective_loops WHERE tenant_id=$1 AND work_id=$2", [tenantId, workId])).rows[0];
+    const loop = (await admin.query("SELECT id::text,state,reason,created_by::text,success_condition,max_steps,max_actions,max_queries,deadline_at,query_count FROM finnor_os.work_objective_loops WHERE tenant_id=$1 AND work_id=$2", [tenantId, workId])).rows[0];
     const links = (await admin.query("SELECT entity_type,entity_id::text,relationship FROM finnor_os.work_entity_links WHERE tenant_id=$1 AND work_id=$2 ORDER BY entity_type,entity_id", [tenantId, workId])).rows;
     const queries = (await admin.query("SELECT id::text,intent,status,request,result_summary FROM finnor_os.work_query_executions WHERE tenant_id=$1 AND work_id=$2 ORDER BY started_at,id", [tenantId, workId])).rows;
     const plans = (await admin.query("SELECT id::text,status,goal_spec,plan_graph,completion_proof FROM finnor_os.work_plan_revisions WHERE tenant_id=$1 AND work_id=$2 ORDER BY revision", [tenantId, workId])).rows;
@@ -969,7 +969,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   const disposableSourcingIntegration = randomUUID();
   const sourceWaitTestMs = 120_000;
   it.each([
-    "sourcing-archived-selected", "sourcing-selected", "rebate-selected",
+    "sourcing-archived-selected", "sourcing-selected", "rebate-selected", "rebate-monitor-selected",
     "sourcing-quotes-message", "sourcing-commercial-ineligible", "sourcing-commercial-custody",
     "sourcing-commercial-message", "rebate-execute-message", "rebate-wrong-credit-message", "sourcing-commercial-infer", "rebate-execute-infer", "sourcing", "sourcing-commercial", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-crash-absent", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint", "sourcing-replaced-by-rebate", "sourcing-mixed-loses-tab",
     "pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-adds-rebate-tab", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown",
@@ -982,6 +982,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   ])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (scenario) => {
     const inferKind = scenario.endsWith("-infer");
     const selectedDocument = scenario.endsWith("-selected");
+    const monitor = scenario === "rebate-monitor-selected";
     const ordinaryMessage = selectedDocument || scenario.endsWith("-message");
     const format = selectedDocument ? (scenario.startsWith("rebate-") ? "rebate-execute" : "sourcing-commercial")
       : scenario.replace(/-(?:infer|message)$/, "");
@@ -1369,7 +1370,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     let admitted: Awaited<ReturnType<typeof delegationSession.request>>;
     try {
       const submission = {
-        objective: isAcquisition ? "Decide whether to accelerate acquisition closing under the amended agreement and funding authority."
+        objective: monitor ? "For the next 13 weeks, monitor this workbook for supplier rebate revisions and flag exceptions. Keep it private."
+          : isAcquisition ? "Decide whether to accelerate acquisition closing under the amended agreement and funding authority."
           : format === "diligence-named" ? `Compare the reported earnings for ${incidentalDealName} under the same reporting definition.`
           : diligence ? "Compare the reported earnings for this investment under the same reporting definition."
           : ordinaryQuotes ? "Compare the revised sourcing quotes against our cash floor when the workbook changes."
@@ -1379,7 +1381,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         channel: "text", idempotencyKey: `source-wake:${scenario}:${runId}`,
         ...(format === "diligence-named" ? {} : {
           activeContext: selectedDocument
-            ? { ...context(fund, "businessRoot"), selectedEntities: [{ entityType: "document", entityId: original.documentId }] }
+            ? { ...context(fund, "businessRoot"), timeContext: { timezone: "Asia/Kolkata" }, selectedEntities: [{ entityType: "document", entityId: original.documentId }] }
             : context(acquisition || diligence || joined ? { entityType: "pe_deal", entityId: acquisition?.dealId ?? reviewedDealId } : fund),
         }),
         budgets: { maxSteps: 8, maxActions: zeroActionsFixture ? 0 : 1, deadlineAt: standingDeadline || new Date(Date.now() + workBudgetMs).toISOString() },
@@ -1563,7 +1565,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         expect((await state(workId)).plans).toHaveLength(0);
         return;
       }
-      if (selectedDocument) await runUntil(async () => (await waits()).some(w => w.status === "waiting"));
+      if (selectedDocument) await runUntil(async () => (await waits()).some(w => w.status === "waiting")
+        && (!monitor || (await state(workId)).loop.state === "waiting"));
       else for (let attempt = 0; attempt < 12 && !(await waits()).some(wait => wait.status === "waiting"); attempt++) {
         if (!await tick()) break;
       }
@@ -1571,6 +1574,80 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       expect(waiting, JSON.stringify((await state(workId)).loop)).toMatchObject({ status: "waiting" });
       const incumbent = (await state(workId)).plans.find(plan => plan.status === "active");
       expect(incumbent).toBeDefined();
+      if (monitor) {
+        const current = await state(workId);
+        const { rows } = await admin.query("SELECT created_at FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2", [tenantId, workId]);
+        expect(rows).toHaveLength(1);
+        expect(current.loop.deadline_at.getTime() - rows[0].created_at.getTime()).toBe(13 * 7 * 86_400_000);
+        expect(current.loop).toMatchObject({ state: "waiting", max_actions: 0, created_by: employeeId });
+        expect(current.queries.some(query => query.intent === "pe_world_state")).toBe(true);
+        expect(current.plans).toHaveLength(1);
+        expect(JSON.stringify(incumbent?.plan_graph)).toContain(original.documentId);
+        expect(current.loop.success_condition.criteria).toContainEqual(expect.objectContaining({ kind: "manual_verification" }));
+        await record("ordinary-13-week-monitor", { workId, current, waiting });
+        let previous = original.version.id;
+        for (let index = 0; index < 13; index++) {
+          const change = index % 2 === 0 ? revisedBytes : bytes;
+          const amendment = await ingest(change, original.documentId, previous, previous);
+          await runUntil(async () => {
+            const records = await waits();
+            if (records.length !== index + 2 || records.filter(w => w.status === "waiting").length !== 1) return false;
+            // The event registration commits before the controller settles.
+            return (await state(workId)).loop.state === "waiting";
+          });
+          const updated = await state(workId);
+          expect(updated.loop.state).toBe("waiting");
+          expect(updated.loop.deadline_at).toEqual(current.loop.deadline_at);
+          expect(updated.plans.filter(p => p.status === "active")).toHaveLength(1);
+          const actions = await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2", [tenantId, workId]);
+          expect(actions.rowCount).toBe(0);
+          const response = await withSignedOwner(signed => signed.readResponse("works/" + workId, { view: "commercial-review" }));
+          expect(response.status).toBe(200);
+          const review = await response.json();
+          expect(review).toMatchObject({ workId, previousVersionId: previous, versionId: amendment.version.id,
+            authorityGranted: false, remaining: { actions: 0 }, economics: expect.any(Object) });
+          const desk = await withSignedOwner(async signed => {
+            const path = "works/" + workId;
+            const access = { view: "desk", history: "decision" };
+            const data = await signed.readResponse(path, access);
+            expect(data.status).toBe(200);
+            const { work } = await data.json();
+            expect(work.hasDecision).toBe(true);
+            expect(work.standingSettlement).toEqual([]);
+            expect(work.review).toMatchObject({
+              workId, rebate: null, finance: null, planRevisionId: review.planRevisionId,
+              monitoredRebate: { previousVersionId: previous, versionId: amendment.version.id,
+                economics: review.economics, authorityGranted: false,
+                originalDecision: { recommendation: index % 2 === 0 ? "switch_to_revised" : "do_not_switch" } },
+            });
+            const peer = await signed.readResponse(path, access, "other");
+            expect(await peer.text()).not.toContain(review.decisionDigest);
+            if (index === 12 && process.env.FINNOR_MOUNTED_REBATE_WATCH === "1") {
+              const { checkMountedSupplierReceipt } = await import("../../scripts/v5/mounted-supplier-receipt.mts");
+              await checkMountedSupplierReceipt({
+                monitored: true, origin: signed.origin, authOrigin: signed.authOrigin, loginEmail: signed.loginEmail,
+                tenantId, employeeId, workId, documentId: original.documentId, versionId: amendment.version.id,
+                previousVersionId: previous, directory: evidenceDirectory, revision: String(sourceCut.revision),
+              });
+            }
+            return work.review;
+          });
+          const counters = (await admin.query(`SELECT step_count, wait_count, query_count, node_attempt_count,
+            max_steps, max_waits, max_queries, max_node_attempts FROM finnor_os.work_objective_loops
+            WHERE tenant_id=$1 AND id=$2`, [tenantId, objectiveLoopId])).rows[0];
+          await record("ordinary-13-week-revision", { workId, review, desk, waiting: await waits(), actions: actions.rowCount, counters });
+          previous = amendment.version.id;
+        }
+        // A newer source invalidates the desk comparison even before a worker runs.
+        await ingest(bytes, original.documentId, previous, previous);
+        const pending = await withSignedOwner(signed =>
+          signed.readResponse("works/" + workId, { view: "desk", history: "decision" }));
+        expect(pending.status).toBe(200);
+        const { work } = await pending.json();
+        expect(work.review?.monitoredRebate ?? null).toBeNull();
+        expect(JSON.stringify(work.review)).not.toContain(previous);
+        return;
+      }
       expect(incumbent?.goal_spec.successCondition.documentDecisionKind).toBe(documentDecisionKind);
       if(pendingFinance) {
         const enrolled=await pendingFinance;
@@ -3454,4 +3531,213 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       await admin.query("DELETE FROM finnor_os.role_authority_grants WHERE tenant_id=$1 AND id=$2", [tenantId, denialId]);
     }
   });
+  async function installTimerWorker() {
+    await configureAgentProfile(tenantId, createDefaultPluginRegistry(), {
+      key: "review-clock-" + randomUUID(), name: "Review clock", actor: ctx.auth,
+      capabilityGrants: [{ kind: "wait", capability: "wait:event" }],
+      autonomyLimits: { maxActions: 1, maxQueries: 1, maxReplans: 2, maxPlannerCalls: 3, maxWallClockMs: 120_000 },
+    });
+  }
+
+  // Regression property: a queued responsibility retains exactly its accepted conversation and model.
+  it("plans a private commercial watch with the selected provider and an immutable employee conversation", async () => {
+    const original = resolveProvider("sonnet"), configured = isProviderConfigured("sonnet");
+    const prior = process.env.LLM_PROVIDER_PLANNING_TEXT;
+    const liveTimer = process.env.FINNOR_TIMED_MONITOR === "1";
+    const workerUrl = new URL(SOURCE_DATABASE_URL!);
+    const beforeUrl = process.env.DATABASE_URL!;
+    const prompts: Array<{ shortTermContext?: unknown; goal: { criteria: Array<{ id: string }> } }> = [];
+    const marker = "What is 73191 + 103?";
+    const future = "What is 97863 + 901?";
+    const otherThread = "What is 51284 + 819?";
+    process.env.LLM_PROVIDER_PLANNING_TEXT = "unavailable-default-planner";
+    registerProvider("sonnet", () => ({ name: "sonnet", contextWindowTokens: 131072, async complete(options) {
+      const input = JSON.parse(options.user);
+      prompts.push(input);
+      const request = input.snapshot.availableReads.map((item: { request: Record<string, unknown> }) => item.request)
+        .find((item: { intent?: string; root?: PeWorldRootRef }) => item.intent === "pe_world_state" && item.root?.entityId === fund.entityId);
+      const criteria = input.goal.criteria as Array<{ id: string }>;
+      return JSON.stringify({ candidates: [{ version: 1, candidateKey: "inspect-current-fund", nodes: [
+        { key: "inspect_fund", kind: "query", request, supports: criteria.map(item => item.id) },
+        ...criteria.map((item, i) => ({ key: "verify_" + i, kind: "check", criterionId: item.id, dependsOn: ["inspect_fund"] })),
+      ] }] });
+    } }));
+    try {
+      const say = (instruction: string, threadId?: string) =>
+        http.request("actions", { instruction, threadId, channel: "text", idempotencyKey: randomUUID() });
+      const initial = await say(marker);
+      expect(initial.status, JSON.stringify(initial.body)).toBe(201);
+      const threadId = initial.body.threadId;
+      expect(threadId).toBeTruthy();
+      expect((await say(otherThread)).status).toBe(201);
+      const accepted = await http.request("actions", {
+        threadId, channel: "text", modelSelection: "sonnet", idempotencyKey: randomUUID(),
+        instruction: liveTimer ? "For the next 10 minutes, monitor this fund every minute for excess supplier costs. Use only internal records."
+          : "For the next 13 weeks, monitor this fund for excess supplier costs. Use only internal records.",
+        activeContext: context(fund),
+      });
+      expect(accepted.status, JSON.stringify(accepted.body)).toBe(202);
+      expect((await say(future, threadId)).status).toBe(201);
+      const { workId, objective: { objectiveLoopId } } = accepted.body;
+      await installTimerWorker();
+      await admin.query("ALTER ROLE finnor_worker LOGIN PASSWORD 'finnor_worker'");
+      workerUrl.username = "finnor_worker";
+      workerUrl.password = "finnor_worker";
+      await closePool();
+      process.env.DATABASE_URL = workerUrl.toString();
+      const waits = async () => (await admin.query(`SELECT id,status,deadline_at,created_at FROM finnor_os.work_event_waits
+        WHERE tenant_id=$1 AND work_id=$2 AND objective_loop_id=$3 AND expected_event_type='deadline.reached'
+        ORDER BY created_at`, [tenantId, workId, objectiveLoopId])).rows;
+      const runUntilWaiting = async () => {
+        const stop = new AbortController();
+        const consumer = new JobQueue();
+        consumer.register("run_objective_iteration", runObjectiveIteration, PRODUCTION_JOB_CONTRACTS.run_objective_iteration);
+        consumer.register("run_workforce_assignment", runWorkforceAssignment, PRODUCTION_JOB_CONTRACTS.run_workforce_assignment);
+        const loop = consumer.runLoop(100, stop.signal, 1);
+        try {
+          await vi.waitFor(async () => {
+            const current = await state(workId);
+            expect(["waiting", "blocked", "failed"]).toContain(current.loop.state);
+          }, { timeout: 20_000, interval: 80 });
+          const current = await state(workId);
+          await record("scheduled-owner-inspection", { current, waits: await waits() });
+          expect(current.loop.state, JSON.stringify(current.work)).toBe("waiting");
+        } finally {
+          stop.abort();
+          await loop;
+        }
+      };
+      await runUntilWaiting();
+      const current = await state(workId);
+      await record("employee-model-continuity", { workId, requests: prompts.length, current });
+      expect(prompts, JSON.stringify(current.loop)).toHaveLength(1);
+      expect(JSON.stringify(prompts[0]!.shortTermContext)).toContain("73191");
+      for (const inaccessible of ["97863", "51284"]) expect(JSON.stringify(prompts)).not.toContain(inaccessible);
+      expect(current.queries).toContainEqual(expect.objectContaining({ intent: "pe_world_state", status: "succeeded" }));
+      expect(current.plans).toHaveLength(1);
+      expect(current.loop.max_actions).toBe(0);
+      const [first] = await waits();
+      expect(first?.status).toBe("waiting");
+      const start = (await admin.query("SELECT created_at FROM finnor_os.work_objective_loops WHERE id=$1", [objectiveLoopId])).rows[0].created_at;
+      const period = liveTimer ? 60_000 : 7 * 86_400_000;
+      expect(first.deadline_at.getTime() - start.getTime()).toBe(period);
+      const due = () => withTenant(tenantId, db => processWorkEventWaitDeadlineTx(db, tenantId, first.id));
+      expect((await due()).outcome).toBe("not_due");
+      if (liveTimer) {
+        await new Promise(resolve => setTimeout(resolve, first.deadline_at.getTime() + 2_200 - Date.now()));
+        expect((await due()).outcome).toBe("timed_out");
+        expect((await due()).outcome).toBe("terminal");
+        await runUntilWaiting();
+        const resumed = await state(workId);
+        const decisions = (await admin.query(`SELECT q.id, q.request FROM finnor_os.work_objective_steps s
+          JOIN finnor_os.work_query_executions q ON q.tenant_id=s.tenant_id AND q.id=s.query_execution_id AND q.work_id=s.work_id
+          WHERE s.tenant_id=$1 AND s.work_id=$2 AND q.status='succeeded'`, [tenantId, workId])).rows;
+        expect(decisions).toHaveLength(2);
+        expect(new Set(decisions.map(q => q.id)).size).toBe(2);
+        for (const q of decisions) expect(q.request).toEqual({ intent: "pe_world_state", root: fund });
+        expect(resumed.loop.query_count).toBe(2);
+        expect(resumed.loop.deadline_at).toEqual(current.loop.deadline_at);
+        expect(resumed.plans.filter(p => p.status === "active")).toHaveLength(1);
+        expect(prompts).toHaveLength(2);
+        expect(JSON.stringify(prompts[1]!.shortTermContext)).toContain("73191");
+        for (const inaccessible of ["97863", "51284"]) expect(JSON.stringify(prompts)).not.toContain(inaccessible);
+        const next = await waits();
+        expect(next.map(wait => wait.status)).toEqual(["timed_out", "waiting"]);
+        expect(next[1].deadline_at.getTime() - first.deadline_at.getTime()).toBe(period);
+      }
+    } finally {
+      await closePool();
+      process.env.DATABASE_URL = beforeUrl;
+      registerProvider("sonnet", () => original, () => configured);
+      if (prior === undefined) delete process.env.LLM_PROVIDER_PLANNING_TEXT; else process.env.LLM_PROVIDER_PLANNING_TEXT = prior;
+    }
+  }, process.env.FINNOR_TIMED_MONITOR === "1" ? 120_000 : 30_000);
+
+  // Regression property: a demoted owner cannot run a previously authorized check.
+  it("stops the background worker before a downgraded owner can inspect private data", async () => {
+    const objective = await start(fund, { shape: "businessRoot" });
+    await admin.query("UPDATE finnor_os.users SET role='participant' WHERE tenant_id=$1 AND id=$2", [tenantId, actorId]);
+    try {
+      const result = await drive(objective, fund);
+      expect(result.loop.state).toBe("blocked");
+      expect(result.queries).toEqual([]);
+      expect(result.plans).toEqual([]);
+    } finally {
+      await admin.query("UPDATE finnor_os.users SET role='owner' WHERE tenant_id=$1 AND id=$2", [tenantId, actorId]);
+    }
+  });
+
+  // Regression property: a scope answer binds one active deal and cannot replace the responsibility.
+  it("preserves a private monitoring request across deal clarification and redirect retries", async () => {
+    await installTimerWorker();
+    const instruction = "Monitor covenant exceptions for the next 13 weeks. Keep everything private.";
+    const request = { instruction, channel: "text", idempotencyKey: randomUUID() };
+    const accepted = await http.request("actions", request);
+    expect(accepted.status, JSON.stringify(accepted.body)).toBe(202);
+    expect(accepted.body.objective).toMatchObject({ state: "blocked", readinessGap: expect.stringMatching(/Redirect/) });
+    const workId = accepted.body.workId;
+    const before = await state(workId);
+    expect(before.links.filter(link => link.entity_type === "pe_deal")).toEqual([]);
+    expect(before.queries).toEqual([]);
+    const deals = new Map<string, string>();
+    for (const name of ["Project Cedar", "Project Birch", "Project Delta", "Project Cedarwood"]) {
+      const deal = await createDeal(ctx, { targetOrganizationId: companyId, name, dealLeadEmployeeId: actorId,
+        signedLoiAt: new Date("2026-09-01"), targetClosingAt: new Date("2027-06-01") });
+      deals.set(name, String(deal.row.id));
+    }
+    const path = "works/" + workId + "/objective";
+    const conflicting = await http.request("actions", {
+      channel: "text", instruction: "Monitor Project Birch for covenant changes.", idempotencyKey: randomUUID(),
+      activeContext: context({ entityType: "pe_deal", entityId: deals.get("Project Cedar")! }),
+    });
+    expect(conflicting.status, JSON.stringify(conflicting.body)).toBe(422);
+    expect(conflicting.body.error).toContain("named deal and selected deal disagree");
+    const rejected = await state(conflicting.body.workId);
+    expect(rejected.loop).toBeUndefined();
+    expect(rejected.queries).toHaveLength(0);
+    const earlier = await http.read(path);
+    const command = { command: "redirect", objective: "Project Birch", expectedRevision: earlier.body.objective.revision, idempotencyKey: randomUUID() };
+    const result = await http.request(path, command);
+    expect(result.status, JSON.stringify(result.body)).toBe(202);
+    const replay = await http.request(path, command);
+    expect(replay.body.objective.revision).toBe(result.body.objective.revision);
+    expect(replay.body.objective.objective).toContain(instruction);
+    const stale = await http.request(path, { ...command, objective: deals.get("Project Cedar"), idempotencyKey: randomUUID() });
+    expect(stale.status).toBe(409);
+    const after = await state(workId);
+    expect(after.input.id).toBe((await admin.query("SELECT id FROM finnor_os.work_inputs WHERE work_id=$1 AND idempotency_key=$2", [workId, command.idempotencyKey])).rows[0].id);
+    expect(after.loop.deadline_at).toEqual(before.loop.deadline_at);
+    expect(after.loop.id).toBe(before.loop.id);
+    expect(after.links.filter(link => link.entity_type === "pe_deal").map(link => link.entity_id)).toEqual([deals.get("Project Birch")]);
+    const { resolvePrivateEquityDealReference } = await import("@finnor/private-equity");
+    for (const [name, id] of deals) {
+      expect(await resolvePrivateEquityDealReference(tenantId, "Monitor " + name + ".", { userId: actorId }))
+        .toMatchObject({ status: "resolved", dealId: id, matchedBy: "name" });
+    }
+    expect(await resolvePrivateEquityDealReference(tenantId, [...deals.values()].join(" and "), { userId: actorId }))
+      .toMatchObject({ status: "ambiguous" });
+    await record("monitor-scope-redirect", { before, after, replay: replay.status, deals: [...deals] });
+    const verifyScope = async (target: { workId: string; objectiveLoopId: string }, entityId: string) => {
+      const root = { entityType: "pe_deal", entityId } as const;
+      const observed = await drive(target, root);
+      await record("monitor-scope-inspection", { root, observed });
+      expect(observed.plans, JSON.stringify(observed.loop)).toHaveLength(1);
+      expect(observed.queries).toContainEqual(expect.objectContaining({
+        status: "succeeded", request: { intent: "pe_world_state", root },
+      }));
+      expect(observed.loop.state, observed.loop.reason).toBe("waiting");
+      const { rows } = await admin.query(`SELECT deadline_at FROM finnor_os.work_event_waits WHERE tenant_id=$1 AND work_id=$2
+        AND expected_event_type='deadline.reached' AND status='waiting'`, [tenantId, target.workId]);
+      expect(rows).toHaveLength(1);
+      return rows[0].deadline_at.toISOString() as string;
+    };
+    await verifyScope({ workId, objectiveLoopId: before.loop.id }, deals.get("Project Birch")!);
+    if (process.env.FINNOR_MOUNTED_MONITOR_SCOPE === "1") {
+      const { verifyMountedMonitorScope } = await import("../../scripts/transformation/mounted-financial-explanation");
+      const name = "Project Cedar";
+      const dealId = deals.get(name)!;
+      await verifyMountedMonitorScope({ output: evidenceDirectory, authOrigin: http.authOrigin, apiOrigin: http.origin,
+        email: http.loginEmail, instruction, name, dealId, inspect: target => verifyScope(target, dealId) });
+    }
+  }, 150_000);
 });

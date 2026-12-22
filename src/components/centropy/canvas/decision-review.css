@@ -66,3 +66,11 @@
 .ct-review__timeline li { padding: 8px 0; border-top: 1px solid var(--ct-line); }
 .ct-review__timeline a { color: var(--ct-accent); text-decoration: underline; }
 .ct-review details > summary { min-height: 36px; }
+
+.ct-review__change strong { font-size: 1.1em; font-variant-numeric: tabular-nums; }
+.ct-review details, .ct-review__terms { min-width: 0; }
+.ct-review__terms { overflow-x: auto; }
+.ct-review__terms table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
+.ct-review__terms caption { text-align: left; color: var(--ct-muted); padding-block: 8px; }
+.ct-review__terms :is(th, td) { padding: 8px; border-bottom: 1px solid var(--ct-line); min-width: 84px; }
+.ct-review__terms button { font: inherit; color: var(--ct-accent); background: transparent; border: 0; cursor: pointer; min-height: 40px; }

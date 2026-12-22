@@ -1,9 +1,11 @@
+import { restrictsPublicResearch, requestsMonitoring, requestsDocumentWatch } from "./delegated-work";
+import type { PlanningCapabilityManifestEntry } from "./plugin-registry";
 import { checkWebResearch, standaloneWebResearch } from "./research-completion";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { EconomicReadRequestSchema, OBJECTIVE_DOCUMENT_DECISION_KINDS, isEconomicReadIntent, isEconomicReadMetadataAssertion } from "@finnor/shared-types";
 import { economicObjectiveQueryObservation } from "./objective-economic-reads";
-import { businessParameterChangeClauses, hasRequestedBusinessEffect, hasTextInterpretationClause, negatesUnderwritingParameterChange } from "./conversation-intent";
+import { businessParameterChangeClauses, hasRequestedBusinessEffect, hasTextInterpretationClause, negatesUnderwritingParameterChange, unquotedInstruction } from "./conversation-intent";
 import type {
   BusinessEffectSet,
   BusinessEffectVerification,
@@ -144,22 +146,41 @@ export function parseObjectiveCompletionEvidence(value: unknown): ObjectiveCompl
 }
 
 export function objectiveForbidsCommunication(objective: string): boolean {
-  return /\b(?:do\s+not|don['’]t|never)\s+(?:send|email|message|notify|call|contact)\b|\bdrafts?[-\s]+only\b/i.test(objective);
+  return /\b(?:do\s+not|don['’]t|never|without)\s+(?:ever\s+)?(?:send(?:ing)?|e?mail(?:ing)?|messag(?:e|ing)|notify(?:ing)?|call(?:ing)?|contact(?:ing)?|shar(?:e|ing)|publish(?:ing)?|post(?:ing)?|forward(?:ing)?)\b|\bdrafts?[-\s]+only\b|\b(?:no (?:outreach|external communication|contact)|keep (?:this|it|everything) private)\b/i.test(objective);
+}
+
+export function prohibitedForInstruction(instruction: string, manifest: readonly PlanningCapabilityManifestEntry[]) {
+  const privateOnly = restrictsPublicResearch(instruction);
+  const noCommunication = privateOnly || objectiveForbidsCommunication(instruction);
+  return manifest.filter(({ capability, externalSideEffect }) =>
+    (privateOnly && ["search_web", "computer_task", "query:company_revenue", "query:stock_quote"].includes(capability))
+    || (noCommunication && (externalSideEffect || ["delegate_objective", "handoff_work", "request_acknowledgement",
+      "notify_group", "send_message", "place_call", "share_document", "escalate_work"].includes(capability)))
+  ).map(item => item.capability);
 }
 
 /** Conservative default: effects must verify, execution must be settled, and the
  * completion decision must cite current business evidence. Response/delegation/
  * computer objectives additionally require the corresponding durable outcome. */
 export function defaultObjectiveSuccessCondition(objective: string): ObjectiveSuccessCondition {
-  const read = canonicalReadSuccessCondition(objective);
+  const read = !requestsMonitoring(objective) && canonicalReadSuccessCondition(objective);
   if (read) return read;
   const criteria: ObjectiveSuccessCriterion[] = [
     { kind: "no_open_execution" },
     { kind: "all_objective_effects_verified", minimumCount: 0 },
   ];
-  if (standaloneWebResearch(objective)) {
+  if (requestsDocumentWatch(objective)) {
+    criteria.push({ kind: "matched_wait", minimumCount: 1, eventType: DOCUMENT_SOURCE_REVISION_EVENT },
+      { kind: "decision_evidence", accepted: ["matched_event"], minimumCount: 1 },
+      { kind: "manual_verification", reason: "A document changed. Review the revision against the requested outcome before closing monitoring." });
+    return { version: 1, statement: objective.trim(), mode: "all", source: "objective_first_policy", criteria };
+  }
+  if (!requestsMonitoring(objective) && !restrictsPublicResearch(objective) && standaloneWebResearch(objective)) {
     criteria.push({ kind: "verified_public_search" });
     return { version: 1, statement: objective.trim(), mode: "all", source: "objective_first_policy", criteria };
+  }
+  if (requestsMonitoring(objective)) {
+    criteria.push({ kind: "manual_verification", reason: "Verify the requested monitoring period and findings before closing this responsibility." });
   }
   const requiresMatchedEvent = /(?:\b(?:when|until|once|after)\b.{0,100}\b(?:reply|response|responds?|confirmation from)\b|\b(?:vendor|supplier)\b.{0,100}\b(?:reply|responds?|confirms?)\b)/i.test(objective);
   if (requiresMatchedEvent) {
@@ -207,6 +228,13 @@ function singleRebateOutcome(text: string) {
  * requests analysis. It cannot create a mandate or authorize an effect. */
 export function resolveCommercialIntake(objective: string, condition: ObjectiveSuccessCondition, supplied: boolean): ObjectiveSuccessCondition {
   if (condition.documentDecisionKind || condition.source === "legacy_backfill") return condition;
+  if (!supplied && requestsDocumentWatch(objective)) {
+    const instruction = unquotedInstruction(objective);
+    const rebate = /\b(?:vendor|supplier|service|portfolio)\b/i.test(instruction) && /\brebates?\b/i.test(instruction);
+    const sourcing = /\bsourcing\b/i.test(instruction) && /\b(?:bids?|quotes?|indication)\b/i.test(instruction);
+    if (sourcing === rebate) return condition;
+    return { ...condition, documentDecisionKind: rebate ? "portfolio_rebate" : "sourcing" };
+  }
   const text = objective.toLowerCase().replace(/\s+/g, " ").trim()
     .replace(/^(?:could|can|would) you (?:please )?/, "");
   if (!/^(?:please )?(?:decide|assess|evaluate|determine|review|compare|recommend|should we|tell me whether)\b/.test(text)
@@ -243,6 +271,7 @@ const WORLD_OUTCOME_VERIFICATION = "The PE business outcome requires an accepted
 
 export function privateEquityWorldObjectiveSuccessCondition(objective: string): ObjectiveSuccessCondition {
   const condition = defaultObjectiveSuccessCondition(objective);
+  if (condition.criteria.some(c => c.kind === "manual_verification")) return condition;
   return { ...condition, criteria: [...condition.criteria, { kind: "manual_verification", reason: WORLD_OUTCOME_VERIFICATION }] };
 }
 
@@ -339,6 +368,7 @@ export function privateEquityObjectiveSuccessCondition(params: {
   dealId: string;
   subject?: { entityType: "pe_request" | "pe_finding" | "pe_deal_risk" | "pe_closing_condition" | "pe_closing_item"; entityId: string };
 }): ObjectiveSuccessCondition {
+  if (requestsMonitoring(params.objective)) return defaultObjectiveSuccessCondition(params.objective);
   const read = !params.subject && canonicalReadSuccessCondition(params.objective, params.dealId);
   if (read) return read;
   const normalized = params.objective.toLocaleLowerCase();

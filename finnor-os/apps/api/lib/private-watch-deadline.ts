@@ -1,3 +1,5 @@
+import { requestedDeadline } from "../../../packages/orchestration/src/delegated-work";
+
 const weekdays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const day = 86_400_000;
 
@@ -9,6 +11,8 @@ export function isUnboundedWatch(watch: string) {
 }
 
 export function privateWatchDeadline(watch: string, timeZone: string | undefined, acceptedAt: Date): Date | undefined {
+  const duration = /^(watch .+?) for (?:the )?(?:next |coming )?[1-9]\d{0,3}[ -](?:hours?|days?|weeks?)$/i.exec(watch.trim().replace(/ +/g, " "));
+  if (duration && isUnboundedWatch(duration[1]!) && Number.isFinite(+acceptedAt)) return requestedDeadline(watch, acceptedAt);
   const cutoff = /^watch (.+) until (sunday|monday|tuesday|wednesday|thursday|friday|saturday)$/i.exec(watch.trim().replace(/ +/g, " "));
   if (!cutoff || !timeZone || !Number.isFinite(+acceptedAt)) return;
   const subject = cutoff[1]!;

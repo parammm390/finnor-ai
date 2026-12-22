@@ -1269,6 +1269,23 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
     expect(sensitivity).toMatchObject({ status: "SUCCEEDED", replayed: false });
     expect(detail).toMatchObject({ complete: true, cellCount: 3 });
     expect(detail.cells).toHaveLength(3);
+    const grid = await getUnderwritingSensitivity(ctxA, sensitivityId, "grid") as typeof detail;
+    expect(grid).toMatchObject({ complete: true, cellCount: 3, baseRunId: baseRun.id, id: sensitivityId });
+    expect(grid.cells).toHaveLength(detail.cells.length);
+    for (const [index, cell] of grid.cells.entries()) {
+      const proof = detail.cells[index]!;
+      const { outputs } = proof.result as { outputs: Record<string, unknown> };
+      expect(cell).toMatchObject({
+        runId: proof.runId, rowIndex: index, columnIndex: 0, runValidity: "VALID", runStatus: "SUCCEEDED",
+        result: { outputs: { gross_sponsor_moic: outputs.gross_sponsor_moic, gross_sponsor_xirr: outputs.gross_sponsor_xirr } },
+      });
+      expect(cell).not.toHaveProperty("inputSnapshot");
+    }
+    const directory = process.env.FINNOR_UNDERWRITING_EVIDENCE_DIR;
+    if (directory) {
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      await writeFile(resolve(directory, "sensitivity-grid.json"), JSON.stringify({ grid, baseOutputs: baseRun.result.outputs }), { mode: 0o600 });
+    }
     expect(new Set(detail.cells.map((cell) => cell.runId)).size).toBe(3);
     expect(detail.cells.every((cell) => typeof cell.resultHash === "string" || typeof (cell.result as { resultSemanticHash?: string })?.resultSemanticHash === "string")).toBe(true);
   });

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { withTenantTransaction } from "@finnor/db";
 import type { TenantContext } from "@finnor/shared-types";
+import { PORTFOLIO_REBATE_METHOD } from "@finnor/private-equity/src/economic-orchestration/eligibility-distribution";
 import { getIcWorkspace } from "@finnor/private-equity/src/ic-repository";
 import { icContext } from "./ic";
 import { requireVisibleWork } from "./work-access";
@@ -33,6 +34,8 @@ export async function readDeskDecision(auth: TenantContext, workId: string, sett
           p.status,p.planning_snapshot->'sourcingDecision' AS sourcing,
           p.planning_snapshot->'eligibilityDecision' AS eligibility,
           coalesce(a.revision,1) rights,l.revision,
+          (l.max_actions=0 AND l.state='waiting' AND w.status='waiting'
+            AND coalesce(w.current_owner_id,w.created_by)=$2) AS read_only_wait,
           l.max_steps-l.step_count steps, l.max_actions-l.action_count actions, l.max_queries-l.query_count queries,
           (l.max_estimated_cost_micros-l.reserved_estimated_cost_micros)::text AS micros,
           to_char(l.deadline_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS deadline,
@@ -128,7 +131,11 @@ export async function readDeskDecision(auth: TenantContext, workId: string, sett
   }) : null;
   const rebate = bound && current.eligibility && p.decisionDigest===settlement?.decisionDigest
     ? decisionHistory.shape.rebate.safeParse(proposal).data ?? null : null;
+  const monitoredRebate = bound && !settlement && current.read_only_wait && !current.sourcing
+    && current.eligibility?.method === PORTFOLIO_REBATE_METHOD
+    ? decisionHistory.shape.monitoredRebate.safeParse(proposal).data : undefined;
   const finance = verifyFinance(history, workId, settlements[0]);
-  if (!commercial && !rebate && !finance && !committee) return null;
-  return decisionHistory.parse({ ...binding, commercial, rebate, finance, committee });
+  if (!commercial && !rebate && !monitoredRebate && !finance && !committee) return null;
+  return decisionHistory.parse({ ...binding, commercial, rebate, finance, committee,
+    ...(monitoredRebate ? { monitoredRebate } : {}) });
 }

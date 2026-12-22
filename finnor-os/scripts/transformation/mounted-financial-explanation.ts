@@ -81,7 +81,7 @@ async function withMountedWorkspace<T>(
       if (response?.ok) break
       await delay(250)
     }
-    browser = await chromium.launch({ headless: true, timeout: 15_000 })
+    browser = await chromium.launch({ headless: true, timeout: 15_000, executablePath: process.env.FINNOR_TEST_CHROMIUM })
     page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
     page.setDefaultTimeout(12_000)
     page.on("pageerror", failure => pageErrors.push(failure.message))
@@ -115,15 +115,15 @@ export async function verifyMountedFinancialExplanation(fixture: MountedFixture)
         listStarted()
         await listGate
         await route.continue()
-      }, { times: 1 })
+      })
       await signIn(page, origin, fixture.email)
-      const recent = page.getByRole("region", { name: "Recent Investigations" })
+      const recent = page.getByRole("complementary", { name: "Investigation history" })
       await Promise.race([listRequest, delay(10_000).then(() => { throw new Error("Recent list did not start") })])
-      await expect(recent.getByRole("status")).toHaveText("Loading your Investigations…")
-      await expect(recent.getByText(/No Investigations yet/)).toHaveCount(0)
+      await expect(recent.getByRole("status")).toHaveText("Loading Investigations…")
+      await expect(recent.getByText(/Your Investigations will appear here./)).toHaveCount(0)
       await page.screenshot({ path: resolve(fixture.output, "mounted-loading.png") })
       releaseList()
-      await expect(recent.getByText(/No Investigations yet/)).toBeVisible()
+      await expect(recent.getByText(/Your Investigations will appear here./)).toBeVisible()
       steps.push("signed in and observed loading before actual empty history")
 
       const answers = page.getByRole("article", { name: "Answer and supporting calculations" })
@@ -197,7 +197,7 @@ export async function verifyMountedFinancialExplanation(fixture: MountedFixture)
       const refusal = page.waitForResponse(read => new URL(read.url()).pathname === "/api/centropy/threads/" + response.body.threadId)
       await page.goto(origin + answerPath)
       expect((await refusal).status()).toBe(404)
-      await expect(page.getByRole("alert").getByText(/conversation_thread_not_found/)).toBeVisible()
+      await expect(page.getByRole("alert").filter({ hasText: "Investigation access is no longer available" })).toBeVisible()
       await expect(answers).toHaveCount(0)
       await expect(page.getByText(fixture.instruction, { exact: true })).toHaveCount(0)
       steps.push("returned through history, switched principal, and observed private URL refusal")
@@ -381,5 +381,67 @@ export function verifyMountedDocumentReview(fixture: MountedWorkspace & {
     expect(pageErrors).toEqual([])
     steps.push("reloaded after an actual source archive and observed stale guidance without the old figures")
     return { steps, pageErrors, downloadedBrief: file, valuationWorkId: workId }
+  })
+}
+
+export async function verifyMountedMonitorScope(fixture: MountedWorkspace & {
+  instruction: string
+  dealId: string
+  name: string
+  inspect: (target: {workId: string; objectiveLoopId: string}) => Promise<string>
+}) {
+  return withMountedWorkspace(fixture, async ({ page, origin, steps, pageErrors }) => {
+    await signIn(page, origin, fixture.email)
+    const accepted = page.waitForResponse(r => r.url() === origin + "/api/centropy/actions" && r.request().method() === "POST")
+    await page.getByRole("textbox", { name: "Message CENTROPY" }).fill(fixture.instruction)
+    await page.getByRole("button", { name: "Send instruction" }).click()
+    const response = await accepted
+    expect(response.status()).toBe(202)
+    const { workId, objective, threadId } = await response.json()
+    expect(objective.state).toBe("blocked")
+    await expect(page).toHaveURL(origin + "/centropy/investigations/" + threadId)
+    const controls = page.getByRole("region", { name: "Durable Objective controls" })
+    await expect(controls).toContainText("Monitoring has not started")
+    await expect(controls.getByRole("button", { name: "Continue" })).toHaveCount(0)
+    steps.push("Submitted a private watch from the composer. The owner saw the missing scope before any deal was read.")
+    const target = origin + "/api/centropy/works/" + workId + "/objective"
+    let changes = 0
+    page.on("request", r => { if (r.url() === target && r.method() === "POST") changes++ })
+    await controls.getByRole("button", { name: "Choose a deal" }).click()
+    const picker = page.getByRole("dialog", { name: "Choose a deal" })
+    await picker.getByRole("searchbox").fill("Cedar")
+    await expect(picker.getByRole("button", { name: /Project Cedar/ })).toHaveCount(2)
+    await page.screenshot({ path: resolve(fixture.output, "mounted-deals.png") })
+    const deal = picker.getByRole("button", { name: new RegExp(fixture.name + " .*" + fixture.dealId.slice(0, 8)) })
+    await deal.focus()
+    await page.keyboard.press("Enter")
+    const confirm = controls.getByRole("button", { name: "Monitor " + fixture.name + " · " + fixture.dealId.slice(0, 8) })
+    await expect(confirm).toBeVisible()
+    expect(changes).toBe(0)
+    steps.push("Filtered two similar names and reviewed the exact deal before any control request.")
+    const changed = page.waitForResponse(r => r.url() === target && r.request().method() === "POST")
+    await confirm.click()
+    const redirect = await changed
+    expect(redirect.status()).toBe(202)
+    expect(redirect.request().postDataJSON()).toMatchObject({ command: "redirect", objective: fixture.dealId, expectedRevision: expect.any(Number) })
+    const result = await redirect.json()
+    expect(result.objective).toMatchObject({ workId, id: objective.objectiveLoopId, state: "continue" })
+    expect(result.objective.objective).toContain(fixture.instruction)
+    await expect(controls.getByRole("button", { name: "Choose a deal" })).toHaveCount(0)
+    expect(changes).toBe(1)
+    expect(pageErrors).toEqual([])
+    steps.push("Confirmed once by ID on the original Work and preserved the instruction and objective.")
+    const deadline = await fixture.inspect({ workId: String(workId), objectiveLoopId: String(objective.objectiveLoopId) })
+    await page.reload()
+    const when = await page.evaluate(iso => new Date(iso).toLocaleString(undefined, {
+      year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
+    }), deadline)
+    await expect(page.getByText("Scheduled for " + when, { exact: false }).first()).toBeVisible()
+    await expect(page.getByText("Monitor " + fixture.name, { exact: true })).toBeVisible()
+    await expect(page.getByText(fixture.dealId, { exact: true })).toHaveCount(0)
+    await expect(page.getByText("Waiting for input", { exact: true })).toHaveCount(0)
+    await page.screenshot({ path: resolve(fixture.output, "mounted-schedule.png") })
+    steps.push("Reopened the same thread and read the persisted next check in local time.")
+    expect(pageErrors).toEqual([])
   })
 }

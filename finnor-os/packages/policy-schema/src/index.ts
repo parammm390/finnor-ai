@@ -190,7 +190,7 @@ export const ControlObjectiveSchema = z.discriminatedUnion("command", [
   z.object({ command: z.literal("continue") }),
   z.object({ command: z.literal("interrupt") }),
   z.object({ command: z.literal("cancel") }),
-  z.object({ command: z.literal("redirect"), objective: z.string().min(1).max(10_000), channel: z.enum(["voice", "text", "console"]).default("text"), instructionId: z.string().uuid().optional(), idempotencyKey: z.string().min(1).max(200).optional(), successCondition: ObjectiveSuccessConditionInputSchema.optional() }),
+  z.object({ command: z.literal("redirect"), expectedRevision: z.number().int().positive().optional(), objective: z.string().min(1).max(10_000), channel: z.enum(["voice", "text", "console"]).default("text"), instructionId: z.string().uuid().optional(), idempotencyKey: z.string().min(1).max(200).optional(), successCondition: ObjectiveSuccessConditionInputSchema.optional() }),
 ]);
 
 export const OutcomePackIdSchema = z.enum(OUTCOME_PACK_IDS);

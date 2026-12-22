@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { InstructionEvent } from "../product/instruction-event-model"
 import { assignmentBlock, canReadCanvas, completedInstructionForWork, failedModelReply, investigationProgress, objectiveBlockForDisplay, objectiveReasonForDisplay, watchAdmission } from "./investigation-progress"
 import { readAnswerResult } from "./answer-result"
-import { inFlightAtomicStopId, readExecution } from "../thread/ExecutionObject"
+import { inFlightStopId, readExecution } from "../thread/ExecutionObject"
 
 const idle = { submitting: false, trace: null, workStatus: null, hasPendingReview: false }
 
@@ -114,12 +114,16 @@ describe("Investigation Canvas progress", () => {
     expect(readAnswerResult({ work })).toMatchObject({ title: "Verified result", text: finalOutcome.spokenSummary })
     expect(readAnswerResult({ work: { ...work, finalOutcome: { ...finalOutcome, successVerification: { state: "unverified" } } } })).toBeNull()
   })
-  it("offers Stop before submit returns only for the matching routed atomic instruction", () => {
+  it("offers Stop only for the pending instruction with a confirmed Work or atomic route", () => {
+    const conversation = { ...trace("planning", { route: "conversation" }), lifecycle: { workId: "work", status: "planning" } }
+    expect(inFlightStopId(conversation, "instruction")).toBe("instruction")
+    expect(inFlightStopId(conversation, "different")).toBeNull()
+    expect(inFlightStopId({ ...conversation, lifecycle: { workId: "work", status: "completed" } }, "instruction")).toBeNull()
     const atomic = trace("planning", { route: "atomic_effect" })
-    expect(inFlightAtomicStopId(atomic, "instruction")).toBe("instruction")
-    expect(inFlightAtomicStopId(atomic, "another")).toBeNull()
-    expect(inFlightAtomicStopId({ ...atomic, terminal: true }, "instruction")).toBeNull()
-    expect(inFlightAtomicStopId(trace("planning", { route: "conversation" }), "instruction")).toBeNull()
+    expect(inFlightStopId(atomic, "instruction")).toBe("instruction")
+    expect(inFlightStopId(atomic, "another")).toBeNull()
+    expect(inFlightStopId({ ...atomic, terminal: true }, "instruction")).toBeNull()
+    expect(inFlightStopId(trace("planning", { route: "conversation" }), "instruction")).toBeNull()
   })
 
   it("uses the latest observed active phase rather than inventing a progress percentage", () => {

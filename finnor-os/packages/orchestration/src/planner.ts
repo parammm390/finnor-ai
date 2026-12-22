@@ -1,3 +1,5 @@
+import { recordReviewInterval } from "./delegated-work";
+import { decisionExceptions } from "./decision-evidence";
 import { actionConfigured } from "./configured-tools";
 import { buildConversationModelInput } from "./conversation-prompt";
 // P6 canonical planner: Work/Input -> GoalSpec -> ConstraintSet -> immutable
@@ -60,7 +62,7 @@ import { clarificationContinuationAction, enforceExternalResearchRoute, safeRead
 import { resolveCompetitorResearch } from "./research-context";
 import { applyOperatingInteractionTargets } from "./interaction-targeting";
 import { interactionBusinessRoot } from "./interaction-context";
-import { defaultObjectiveSuccessCondition, growthRateLessBps, objectiveForbidsCommunication, standaloneCanonicalRead } from "./objective-success";
+import { defaultObjectiveSuccessCondition, growthRateLessBps, prohibitedForInstruction, standaloneCanonicalRead } from "./objective-success";
 import { planningHealthForAction } from "./planning-health";
 import { readPlannerJson } from "./model-json";
 
@@ -77,6 +79,39 @@ const IC_PREPARATION_PROPOSER_ACTIONS = new Set([
   "delegate_objective", "clarification_request", "search_web",
 ]);
 const UUID_V4_ZERO = "00000000-0000-4000-8000-000000000006";
+
+// A read can establish the current state, never the rest of a monitoring
+// period. Insert the next due time only into a compiled single-scope read.
+// The revised candidate must independently pass every compiler constraint.
+function recurringRead(result: PlanningResult, anchor: string): CandidatePlan | undefined {
+  const { goal, snapshot, compilation } = result;
+  if (!compilation.selected || !goal.deadline || goal.source !== "objective_first_policy" ||
+      !goal.criteria.some(c => c.criterion.kind === "manual_verification")) return;
+  const interval = recordReviewInterval(goal.objective);
+  if (!interval) return;
+  const start = Date.parse(anchor);
+  const now = Date.parse(snapshot.capturedAt);
+  const due = start + (Math.floor((now - start) / interval) + 1) * interval;
+  if (!Number.isFinite(due) || now < start || due >= Date.parse(goal.deadline)) return;
+  const matches = result.candidates.map(c => CandidatePlanSchema.safeParse(c).data)
+    .filter(c => c?.candidateKey === compilation.selected!.candidateKey);
+  const plan = matches.length === 1 ? matches[0] : undefined;
+  if (!plan || plan.nodes.some(n => n.key === "next_record_check" || n.kind === "action" || n.kind === "wait")) return;
+  const reads = plan.nodes.filter(n => n.kind === "query");
+  const root = snapshot.businessRoot;
+  if (reads.length !== 1 || !root || reads[0]!.dependsOn?.length) return;
+  const read = reads[0]!;
+  const requested = record(read.request.root);
+  if (read.request.intent === "pe_world_state"
+    ? requested.entityType !== root.entityType || requested.entityId !== root.entityId
+    : root.entityType !== "pe_deal" || read.request.dealId !== root.entityId) return;
+  return { ...plan, nodes: [
+    read,
+    { key: "next_record_check", kind: "wait", waitFor: { eventType: "deadline.reached" }, deadlineAt: new Date(due).toISOString(),
+      dependsOn: [read.key], supports: goal.criteria.map(c => c.id) },
+    ...plan.nodes.filter(n => n.kind === "check").map(n => ({ ...n, dependsOn: [...(n.dependsOn ?? []), "next_record_check"] })),
+  ] };
+}
 
 export interface PlanningResult {
   version: 1;
@@ -99,6 +134,8 @@ export interface Planner {
 }
 
 export interface PlannerOptions {
+  /** The accepted request remains binding when the repair input is a receipt. */
+  originalInstruction?: string;
   optimizationReplay?: boolean;
   instructionId?: string;
   workId?: string;
@@ -116,6 +153,7 @@ export interface PlannerOptions {
   goalTargets?: GoalTarget[];
   explicitNonGoals?: string[];
   planDeadlineAt?: string | null;
+  reviewAnchor?: string;
   constraints?: ConstraintSet;
   hardConstraints?: PlanningConstraint[];
   planBudgets?: Partial<PlanBudgets>;
@@ -148,19 +186,19 @@ export interface CompileCandidatePlansInput {
   reservedActionIdentities?: Record<string, string>;
 }
 
-function boundedPromptValue(value: unknown, maxChars: number): unknown {
+function boundedPromptValue(value: unknown, maxChars: number, wholeEvidence = false): unknown {
   value = redactEconomicReadPayload(value);
   const serialized = JSON.stringify(value);
   if (serialized !== undefined && serialized.length <= maxChars) return value;
   if (maxChars < 16 || value === null || value === undefined) return null;
-  if (typeof value === "string") return value.slice(0, Math.max(0, maxChars - 2));
+  if (typeof value === "string") return wholeEvidence ? null : value.slice(0, Math.max(0, maxChars - 2));
   if (typeof value !== "object") return value;
   if (Array.isArray(value)) {
     const result: unknown[] = [];
     for (const item of value) {
       const remaining = maxChars - JSON.stringify(result).length - 2;
       if (remaining < 16) break;
-      const bounded = boundedPromptValue(item, remaining);
+      const bounded = wholeEvidence ? item : boundedPromptValue(item, remaining);
       if (JSON.stringify([...result, bounded]).length > maxChars) break;
       result.push(bounded);
     }
@@ -170,7 +208,8 @@ function boundedPromptValue(value: unknown, maxChars: number): unknown {
   for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
     const remaining = maxChars - JSON.stringify(result).length - key.length - 6;
     if (remaining < 16) break;
-    const bounded = boundedPromptValue(item, remaining);
+    const bounded = boundedPromptValue(item, remaining, wholeEvidence);
+    if (wholeEvidence && bounded === null && item !== null) continue;
     if (JSON.stringify({ ...result, [key]: bounded }).length > maxChars) break;
     result[key] = bounded;
   }
@@ -270,23 +309,32 @@ function plannerSnapshotContext(snapshot: PlanningWorldSnapshot): Record<string,
   };
 }
 
-function plannerInspectionContext(inspection: unknown): unknown {
-  if (!inspection || typeof inspection !== "object" || Array.isArray(inspection)) return inspection ?? null;
-  const state = redactStructured(inspection) as Record<string, unknown>;
+export function plannerInspectionContext(inspection: unknown): unknown {
+  if (!inspection || typeof inspection !== "object" || Array.isArray(inspection)) return null;
+  const state = redactStructured(redactEconomicReadPayload(inspection)) as Record<string, unknown>;
   const objective = record(state.objective);
-  // A bounded object keeps its first fields. Put the current IC basis and
-  // completed actions before large query results so continuation never loses
-  // the evidence that an underwriting run or approval already happened.
-  return boundedPromptValue({
-    privateEquityIcBasis: boundedPromptValue(state.privateEquityIcBasis ?? null, 14_000),
-    actions: boundedPromptValue(state.actions ?? [], 3_000),
-    businessEffects: boundedPromptValue(state.businessEffects ?? [], 3_000),
-    queryExecutions: boundedPromptValue(state.queryExecutions ?? [], 1_500),
-    priorIterations: boundedPromptValue(state.priorIterations ?? [], 2_000),
-    successVerification: boundedPromptValue(objective.successVerification ?? null, 2_000),
-    businessState: boundedPromptValue(state.businessState ?? null, 2_000),
-    executionAccess: boundedPromptValue(state.executionAccess ?? null, 1_000),
-  }, 24_000);
+  const sections: Array<[string, unknown, number]> = [
+    ["actions", state.actions ?? [], 2_200],
+    ["businessEffects", state.businessEffects ?? [], 2_200],
+    ["queryExecutions", state.queryExecutions ?? [], 1_100],
+    ["priorIterations", state.priorIterations ?? [], 1_200],
+    ["successVerification", objective.successVerification ?? null, 1_200],
+    ["eventWake", state.eventWake ?? null, 1_200],
+    ["businessState", state.businessState ?? null, 2_000],
+    ["executionAccess", state.executionAccess ?? null, 1_000],
+    ["privateEquityIcBasis", state.privateEquityIcBasis ?? null, 14_000],
+  ];
+  const values = Object.fromEntries(sections.map(([key, value]) => [key, value]));
+  const oversized = sections.some(([, value, limit]) => JSON.stringify(value).length > limit);
+  if (!oversized && JSON.stringify(values).length <= 24_000) return values;
+  const context: Record<string, unknown> = { decisionExceptions: decisionExceptions(values), partial: true };
+  // Reserve a share for every section before spending unused room on IC detail.
+  for (const [key, value, limit] of sections) {
+    const available = Math.min(limit, 24_000 - JSON.stringify(context).length - key.length - 5);
+    const selected = boundedPromptValue(value, available, true);
+    context[key] = JSON.stringify(selected).length <= available ? selected : null;
+  }
+  return context;
 }
 
 function riskFor(actionType: string): { risk: "low" | "medium" | "high"; irreversible: boolean } {
@@ -941,19 +989,15 @@ export class LLMPlanner implements Planner {
   }
 
   private async constraints(instruction: string, tenantContext: TenantContext, verticalKey: string, opts: PlannerOptions): Promise<ConstraintSet> {
-    const communicationForbidden = objectiveForbidsCommunication(instruction);
-    if (opts.constraints && !communicationForbidden) return opts.constraints;
     const { planningCapabilitiesForVertical } = await import("./plugin-registry");
     const manifest = planningCapabilitiesForVertical(this.plugins, verticalKey);
-    const prohibited = communicationForbidden
-      ? manifest.filter((item) => item.externalSideEffect
-        || ["delegate_objective", "handoff_work", "request_acknowledgement"].includes(item.capability)).map((item) => item.capability)
-      : [];
+    const prohibited = prohibitedForInstruction(opts.originalInstruction ?? instruction, manifest);
+    if (opts.constraints && prohibited.every(capability => opts.constraints!.prohibitedCapabilities.includes(capability))) return opts.constraints;
     if (opts.constraints) {
       const generated = new Set(buildConstraintSet({ ...opts.constraints, constraints: [] }).constraints.map((item) => sha256(item)));
       return buildConstraintSet({
         ...opts.constraints,
-        prohibitedCapabilities: [...opts.constraints.prohibitedCapabilities, ...prohibited],
+        prohibitedCapabilities: [...new Set([...opts.constraints.prohibitedCapabilities, ...prohibited])],
         constraints: opts.constraints.constraints.filter((item) => !generated.has(sha256(item))),
       });
     }
@@ -1443,7 +1487,8 @@ export class LLMPlanner implements Planner {
     const snapshot = await this.snapshot(tenantContext, verticalKey, opts);
     const { plannerActionTypesForVertical } = await import("./plugin-registry");
     const allActionTypes = plannerActionTypesForVertical(this.plugins, verticalKey).filter(action =>
-      action !== "computer_task" || opts.operatingContext?.universalActions?.capabilities.computerExecutable !== false);
+      !constraints.prohibitedCapabilities.includes(action)
+      && (action !== "computer_task" || opts.operatingContext?.universalActions?.capabilities.computerExecutable !== false));
     // An IC objective has a typed capability path. Keep the proposer focused on
     // that path so a long unrelated action catalog cannot crowd out its exact
     // payload fields or completion checks. The compiler still enforces the
@@ -1554,7 +1599,11 @@ export class LLMPlanner implements Planner {
       planningContext: opts.planningContext,
     };
     const initial = await this.compileCandidatePlans(input);
-    if (initial.compilation.selected) return initial;
+    if (initial.compilation.selected) {
+      const scheduled = opts.reviewAnchor && recurringRead(initial, opts.reviewAnchor);
+      if (scheduled) return this.compileCandidatePlans({ ...input, candidates: [scheduled] });
+      return initial;
+    }
     const underwritingStep = icFirstUnderwritingCandidate(goal, opts.planningContext, candidates);
     if (underwritingStep) {
       const bounded = await this.compileCandidatePlans({

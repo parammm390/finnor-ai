@@ -1,5 +1,7 @@
 "use client"
 
+import { MISSING_MONITOR_SCOPE } from "../../../../finnor-os/packages/shared-types/src/workspace-questions"
+import { DealPicker } from "../bots/DealPicker"
 import { PublicResearchSetup } from "./PublicResearchSetup"
 import { useState } from "react"
 import { Pause, Play, RotateCcw } from "lucide-react"
@@ -18,6 +20,8 @@ export function ObjectiveControl({ workId, source, compact = false, redirecting,
   onChanged: () => void
 }) {
   const [error, setError] = useState<string | null>(null)
+  const [choosing, setChoosing] = useState(false)
+  const [choice, setChoice] = useState<{ id: string; label: string; revision: number; requestId: string } | null>(null)
   useWorkspaceSettlements("objective:control", onChanged)
   const operation = useWorkspaceOperation("objective:control", workId, { kind: "work", target: workId })
   const busy = Boolean(operation.pending)
@@ -26,13 +30,21 @@ export function ObjectiveControl({ workId, source, compact = false, redirecting,
   // Keep the review tied to this Work and step across those reads.
   const verifierSetup = useVerifierSetup(source.data?.objectiveSteps.at(-1)?.id ?? source.data?.objectiveLoop?.id)
 
-  async function control(command: "interrupt" | "continue") {
+  async function control(command: "interrupt" | "continue" | "redirect") {
     if (busy) return
     const request = operation.begin(command)
     if (!request) return
     setError(null)
     try {
-      const response = await centropyPost<{ objective: NonNullable<WorkAggregateView["objectiveLoop"]> }>(`works/${workId}/objective`, { command })
+      const body = command === "redirect" && choice
+        ? { command, objective: choice.id, expectedRevision: choice.revision, instructionId: choice.requestId, idempotencyKey: choice.requestId }
+        : { command }
+      const response = await centropyPost<{ objective: NonNullable<WorkAggregateView["objectiveLoop"]> }>(`works/${workId}/objective`, body)
+      if (command === "redirect" && response.objective?.reason === MISSING_MONITOR_SCOPE) {
+        setError("That deal is unavailable. Choose an active deal to resume monitoring.")
+        setChoice(null)
+        return
+      }
       if (!response.objective || response.objective.workId !== workId) throw new Error("Objective control returned a different Work")
     } catch (cause) { setError(userMessage(cause, "Objective control failed")) }
     finally { operation.finish(request) }
@@ -45,6 +57,7 @@ export function ObjectiveControl({ workId, source, compact = false, redirecting,
   const objective = work.objectiveLoop
   if (!objective) return null
   if (objective.workId !== workId) return <p className="ct-objective__error" role="alert">Objective controls unavailable: Objective response did not match this Work.</p>
+  const needsScope = objective.state === "blocked" && objective.reason === MISSING_MONITOR_SCOPE
   const workStatus = work.work.status
   const terminal = objective.state === "completed" || objective.state === "cancelled"
   const blocked = objective.state === "blocked" || objective.state === "failed"
@@ -65,7 +78,19 @@ export function ObjectiveControl({ workId, source, compact = false, redirecting,
     {workTerminal && !terminal && !blocked ? <p className="ct-objective__mismatch" role="status">Work is {workStatus}, while this Objective still reports {objective.state}. These are separate persisted states; inspect Work and recovery before proceeding.</p> : null}
     {needsWorkRecovery ? <p className="ct-objective__mismatch" role="status">Recover this Work through its recorded retry control before continuing the Objective.</p> : null}
     {!terminal && !needsWorkRecovery ? <div className="ct-objective__actions">
-      {blocked ? <button type="button" onClick={() => void control("continue")} disabled={busy}><Play size={14} /> Continue</button> : <button type="button" onClick={() => void control("interrupt")} disabled={busy}><Pause size={14} /> Interrupt</button>}
+      {needsScope ? <>
+        {choosing ? <DealPicker onClose={() => setChoosing(false)}
+          description="Choose the deal for this responsibility. You’ll review your selection before monitoring starts."
+          onSelect={(root, label) => {
+            setChoice({ id: root.entityId, label, revision: objective.revision, requestId: crypto.randomUUID() })
+            setChoosing(false)
+            setError(null)
+          }} /> : null}
+        {choice?.revision === objective.revision ? <button type="button" disabled={busy} onClick={() => void control("redirect")}>
+          Monitor {choice.label} · {choice.id.slice(0, 8)}
+        </button> : null}
+        <button type="button" disabled={busy} onClick={() => setChoosing(true)}>Choose a deal</button>
+      </> : blocked ? <button type="button" onClick={() => void control("continue")} disabled={busy}><Play size={14} /> Continue</button> : <button type="button" onClick={() => void control("interrupt")} disabled={busy}><Pause size={14} /> Interrupt</button>}
       <button type="button" onClick={onRedirectToggle} aria-pressed={redirecting} disabled={busy}><RotateCcw size={14} /> Redirect</button>
     </div> : null}
     {error ? <p className="ct-objective__error" role="alert">{error}</p> : null}

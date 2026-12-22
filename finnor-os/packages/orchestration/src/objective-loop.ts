@@ -1,3 +1,6 @@
+import { MISSING_MONITOR_SCOPE } from "../../shared-types/src/workspace-questions";
+import { decisionExceptions } from "./decision-evidence";
+import { recordReviewInterval, requestedDeadline, requestsMonitoring, requestsDocumentWatch } from "./delegated-work";
 import { buildConversationModelInput } from "./conversation-prompt";
 import { bindWorkInputConversation, loadWorkInputConversation } from "./conversation-memory";
 import type { EmployeeConversationContext } from "@finnor/shared-types";
@@ -15,7 +18,7 @@ import { economicObjectiveRequestsPositiveEffect, originalEconomicObjectiveConte
 import { z } from "zod";
 import { assembleOperatingContext } from "./operating-context";
 import { and, asc, desc, eq, exists, inArray, isNotNull, lt, lte, or, sql } from "drizzle-orm";
-import { PE_WORLD_ROOT_TYPES, type ClosingWorkContinuation, type DomainAction, type ExecutionResult, type MemorySnapshot, type ObjectiveSuccessCondition, type ObjectiveSuccessCriterionResult, type ObjectiveSuccessVerification, type OperatingInteractionContext, type OperationalQueryRequest, type OutcomePackStartBinding, type PeWorldRootRef, type Role, type TenantContext } from "@finnor/shared-types";
+import { PE_WORLD_ROOT_TYPES, type ClosingWorkContinuation, type DomainAction, type ExecutionResult, type MemorySnapshot, type ObjectiveSuccessCondition, type ObjectiveSuccessCriterionResult, type ObjectiveSuccessVerification, type OperatingInteractionContext, type OperationalQueryRequest, type OutcomePackStartBinding, type PeWorldRootRef, type TenantContext } from "@finnor/shared-types";
 import { OperatingInteractionContextSchema } from "@finnor/policy-schema";
 import {
   DOCUMENT_SOURCE_REVISION_EVENT,
@@ -23,6 +26,7 @@ import {
   MAX_WORK_AGGREGATE_ROWS,
   ComputeCapacityUnavailableError,
   assertCurrentEmployeeWorkOwnerTx,
+  WorkTransitionConflictError,
   activeWorkPlanRevision,
   assertInstitutionPlanContinuationTx,
   beginWorkPlannerAttempt as beginCanonicalWorkPlannerAttempt,
@@ -41,6 +45,7 @@ import {
   attachValidatedWorkInputContext,
   currentWorkInputMatch,
   latestWorkInput,
+  latestRoutedWorkInput,
   lockTenantMaterialCutTx,
   lockTenantWorkEventFabricTx,
   computerArtifacts,
@@ -95,7 +100,7 @@ import {
   type PlanNode,
   type PlanningWorldSnapshot,
 } from "@finnor/planning";
-import { attachWorkToDealGraph } from "@finnor/private-equity/src/repository";
+import { attachWorkToDealGraph, attachWorkToDealGraphTx } from "@finnor/private-equity/src/repository";
 import { assertRecurringUnderwritingEvidenceCurrentTx, verifyRecurringUnderwritingCut } from "@finnor/private-equity/src/underwriting-repository";
 import { PeDomainError } from "@finnor/private-equity/src/types";
 import { underwritingAttemptTx, underwritingObligationTx, UnderwritingResponsibilityError } from "./underwriting-responsibility";
@@ -104,7 +109,7 @@ import { canRegisterDocumentWake } from "@finnor/private-equity/src/economic-orc
 import { evaluateSourcingWake } from "@finnor/private-equity/src/economic-orchestration/sourcing-indication";
 import { evaluateAcquisitionWake } from "@finnor/private-equity/src/economic-orchestration/acquisition-wake";
 import { evaluateDiligenceWake } from "@finnor/private-equity/src/economic-orchestration/diligence-wake";
-import { resolvePrivateEquityDealReference } from "@finnor/private-equity/src/operational-queries";
+import { resolvePrivateEquityDealReference, resolvePrivateEquityDealReferenceTx } from "@finnor/private-equity/src/operational-queries";
 import { CITED_ENTRY_MODEL, citedEntryModelIdentity } from "@finnor/private-equity/src/cited-entry-underwriting";
 import { canExerciseAuthority, employeeAuthoritySnapshot, evaluateAuthority } from "@finnor/authority";
 import { listAvailableIdentityAccess } from "@finnor/security";
@@ -148,6 +153,7 @@ import {
   privateEquityObjectiveSuccessCondition,
   privateEquityWorldObjectiveSuccessCondition,
   resolveCommercialIntake,
+  prohibitedForInstruction,
 } from "./objective-success";
 import {
   capabilityForPlanNode,
@@ -446,6 +452,7 @@ export interface ObjectiveBudgets {
 }
 
 export interface StartObjectiveOptions extends ObjectiveBudgets {
+  modelSelection?: import("./llm").LLMModelSelection;
   conversationContext?: EmployeeConversationContext;
   channel?: "voice" | "text" | "console";
   sessionId?: string;
@@ -548,6 +555,12 @@ function bounded(value: unknown, maxBytes = 48_000): unknown {
   }
 }
 
+function boundedInspection(value: unknown, limit: number) {
+  const result = bounded(value, limit);
+  if (result === value || !isRecord(result)) return result;
+  return { ...result, decisionExceptions: decisionExceptions(value) };
+}
+
 function semanticQueryResult(result: unknown): unknown {
   if (!isRecord(result)) return result;
   const value = isRecord(result.data) ? result.data : result;
@@ -580,11 +593,6 @@ function failureShape(error: unknown): Record<string, unknown> {
     timeout: name === "AbortError" || /\b(?:timeout|timed out|deadline|aborted?)\b/i.test(message),
     at: new Date().toISOString(),
   };
-}
-
-function role(value: unknown): Role {
-  void value;
-  return "owner";
 }
 
 function channel(value: string): LLMChannel {
@@ -759,6 +767,7 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
   const input = preReceived ?? await receiveWork({
       tenantId: ctx.tenantId,
       instruction: objective,
+      modelSelection: options.modelSelection,
       channel: options.channel ?? "text",
       sessionId: options.sessionId,
       instructionId: options.instructionId,
@@ -791,6 +800,14 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
   const businessRoot = financialAcceptance ? null : await validateInteractionBusinessScope(ctx, interaction);
   const activeDeal = financialAcceptance ? undefined : businessRoot ? businessRoot.entityType === "pe_deal" ? businessRoot.entityId : null
     : activeRefs.find((ref) => ref.entityType === "pe_deal")?.entityId;
+  const monitoring = !options.successCondition && requestsMonitoring(objective);
+  if (monitoring && vertical.verticalKey === "private_equity" && activeDeal) {
+    const named = await resolvePrivateEquityDealReference(ctx.tenantId, objective, { userId: ctx.userId, explicitOnly: true });
+    if ((named.status === "resolved" && named.dealId !== activeDeal)
+      || (named.status === "ambiguous" && named.candidates.length > 0)) {
+      throw new StandaloneReadScopeError("The named deal and selected deal disagree. Select the intended deal before starting monitoring.");
+    }
+  }
   const exactReference = !options.successCondition && vertical.verticalKey === "private_equity" ? explicitStandaloneReadDeal(objective) : null;
   if (!options.successCondition && vertical.verticalKey === "private_equity" && !activeDeal && requiresSelectedStandaloneReadDeal(objective)) {
     throw new StandaloneReadScopeError("Select the deal you want to summarize and try again.");
@@ -801,7 +818,7 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
   if (exactReference && (resolution?.status !== "resolved" || (businessRoot && activeDeal !== resolution.dealId)
     || (activeDeal && activeDeal !== resolution.dealId))) throw new StandaloneReadScopeError();
   const dealId = exactReference && resolution?.status === "resolved" ? resolution.dealId
-    : activeDeal ?? (resolution?.status === "resolved" ? resolution.dealId : null);
+    : activeDeal ?? (resolution?.status === "resolved" && !(resolution.matchedBy === "only_active_deal" && monitoring) ? resolution.dealId : null);
   if (vertical.verticalKey === "private_equity" && dealId) {
     await attachWorkToDealGraph({ auth: ctx }, {
       dealId,
@@ -825,6 +842,20 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
   if (vertical.verticalKey === "private_equity" && businessRoot?.entityType === "pe_fund" && !options.outcomePack) {
     successCondition = resolveCommercialIntake(objective, successCondition, Boolean(options.successCondition));
   }
+  const documentWatch = monitoring && requestsDocumentWatch(objective);
+  const deadlineAt = options.deadlineAt ?? requestedDeadline(objective, acceptedInput.createdAt)
+    ?? new Date(acceptedInput.createdAt.getTime() + 7 * 86_400_000);
+  // An initial wait costs two controller steps. Each revision consumes a wake,
+  // a new plan and another wait. Reserve a weekly revision plus the next wait
+  // within the standard 96-step grant and the 100-attempt ceiling.
+  const watchWeeks = Math.ceil((deadlineAt.getTime() - acceptedInput.createdAt.getTime()) / (7 * 86_400_000));
+  const watchWaits = documentWatch ? Math.min(32, Math.max(12, watchWeeks + 1)) : undefined;
+  const interval = monitoring && vertical.verticalKey === "private_equity" ? recordReviewInterval(objective) : undefined;
+  const readRounds = interval ? Math.ceil((deadlineAt.getTime() - acceptedInput.createdAt.getTime()) / interval) : 0;
+  // Each cycle needs a query and a wait. Leave the node, cost and explicit
+  // employee limits authoritative even when the requested cadence is finer.
+  const scheduledReads = readRounds > 1 ? Math.min(24, readRounds) : 0;
+  const needsScope = monitoring && vertical.verticalKey === "private_equity" && !businessRoot && !dealId;
   const loopClaim = await withTenant(ctx.tenantId, async (db) => {
     await lockTenantMaterialCutTx(db, ctx.tenantId);
     await db.execute(sql`SELECT id FROM ${works} WHERE ${works.id}=${input.workId} AND ${works.tenantId}=${ctx.tenantId} FOR NO KEY UPDATE`);
@@ -907,27 +938,29 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
     // before the second approval can be exercised.
     const missingVerifier = !options.deferInitialIteration && Boolean(standaloneCanonicalRead(successCondition)) &&
       !await completionCheckReady(ctx.tenantId, db);
+    const blocked = needsScope || missingVerifier;
     const isIcPreparation = successCondition.criteria.some((criterion) => criterion.kind === "private_equity_ic_preparation");
     const [created] = await db.insert(workObjectiveLoops).values({
       tenantId: ctx.tenantId,
       workId: input.workId,
       objective,
       successCondition,
-      state: missingVerifier ? "blocked" : options.initialNativeWait && options.deferInitialIteration ? "waiting" : "continue",
+      state: blocked ? "blocked" : options.initialNativeWait && options.deferInitialIteration ? "waiting" : "continue",
       createdBy: ctx.employeeId ?? (/^[0-9a-f-]{36}$/i.test(ctx.userId) ? ctx.userId : null),
       initialChannel: options.channel ?? "text",
-      maxSteps: options.maxSteps ?? (isIcPreparation ? 72 : 12),
+      maxSteps: options.maxSteps ?? (watchWaits ? 3 * watchWaits : scheduledReads ? Math.max(12, 4 * scheduledReads) : isIcPreparation ? 72 : 12),
+      ...(watchWaits ? { maxWaits: watchWaits } : scheduledReads ? { maxWaits: Math.max(12, scheduledReads) } : {}),
       // An IC Objective reserves action attempts for underwriting, case opening,
       // memo/deck preparation, exact-version selection, recommendation, and
       // review. The reservation budget includes safe failed attempts, not just
       // verified business effects.
-      maxActions: options.maxActions ?? (isIcPreparation ? 20 : 5),
-      maxQueries: options.maxQueries ?? (isIcPreparation ? 16 : 12),
+      maxActions: documentWatch || scheduledReads ? 0 : options.maxActions ?? (isIcPreparation ? 20 : 5),
+      maxQueries: options.maxQueries ?? (isIcPreparation ? 16 : Math.max(12, scheduledReads)),
       maxPlannerFailures: options.maxPlannerFailures ?? 3,
       maxConsecutiveNoProgress: options.maxConsecutiveNoProgress ?? 3,
-      deadlineAt: options.deadlineAt ?? new Date(Date.now() + 7 * 86_400_000),
-      reason: missingVerifier ? MISSING_COMPLETION_CHECK : "Objective accepted. Canonical inspection is next.",
-      nextStep: missingVerifier ? "Review verifier setup and continue the same Work." : "Inspect current canonical business state.",
+      deadlineAt,
+      reason: needsScope ? MISSING_MONITOR_SCOPE : missingVerifier ? MISSING_COMPLETION_CHECK : "Objective accepted. Canonical inspection is next.",
+      nextStep: needsScope ? "Use Redirect and enter the exact deal name or ID." : missingVerifier ? "Review verifier setup and continue the same Work." : "Inspect current canonical business state.",
     }).returning();
     if (!created) throw new Error("Unable to persist Work objective loop");
     if (options.outcomePack) {
@@ -949,7 +982,7 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
     const [latest] = await db.select({ maxSeq: sql<number>`coalesce(max(${workEvents.seq}), 0)::int` })
       .from(workEvents).where(eq(workEvents.workId, input.workId));
     await db.update(works).set({
-      status: missingVerifier ? "blocked" : "executing",
+      status: blocked ? "blocked" : "executing",
       updatedAt: new Date(),
       activeContext: options.activeContext
         ? { ...(isRecord(currentWork.activeContext) ? currentWork.activeContext : {}), ...(options.activeContext as Record<string, unknown>) }
@@ -962,21 +995,21 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
       seq: (latest?.maxSeq ?? 0) + 1,
       eventType: "objective_accepted",
       fromStatus: currentWork.status,
-      toStatus: missingVerifier ? "blocked" : "executing",
+      toStatus: blocked ? "blocked" : "executing",
       payload: {
         objectiveLoopId: created.id,
         objective,
-        ...(missingVerifier ? { readinessGap: "check:objective_success" } : {}),
+        ...(needsScope ? { readinessGap: "monitor_scope" } : missingVerifier ? { readinessGap: "check:objective_success" } : {}),
         successCondition: created.successCondition,
         budgets: { maxSteps: created.maxSteps, maxActions: created.maxActions, maxQueries: created.maxQueries },
       },
     });
-    if (!missingVerifier && !options.deferInitialIteration && underwriting?.status !== "paused") await scheduleIterationTx(db, created, new Date(), ctx.correlationId);
+    if (!blocked && !options.deferInitialIteration && underwriting?.status !== "paused") await scheduleIterationTx(db, created, new Date(), ctx.correlationId);
     return { loop: created, created: true } as const;
   });
   const loop = loopClaim.loop;
   return { workId: input.workId, workInputId: input.workInputId, instructionId: input.instructionId, objectiveLoopId: loop.id, state: loop.state, duplicate: input.duplicate,
-    ...(loop.state === "blocked" && loop.reason === MISSING_COMPLETION_CHECK ? {readinessGap:loop.reason} : {}) };
+    ...(loop.state === "blocked" && (loop.reason === MISSING_COMPLETION_CHECK || loop.reason === MISSING_MONITOR_SCOPE) ? {readinessGap:loop.reason} : {}) };
 }
 
 /** P1 is a finite query implementation under the existing Objective controller.
@@ -1416,16 +1449,20 @@ export async function schedulePreparedExecutionProofObjectiveTx(db:Db,params:{
  await scheduleIterationTx(db,loop,new Date());
 }
 
-async function workerContext(tenantId: string, workId: string): Promise<{ ctx: TenantContext; work: typeof works.$inferSelect }> {
+export async function workExecutionContext(tenantId: string, workId: string): Promise<{ ctx: TenantContext; work: typeof works.$inferSelect } | null> {
   return withTenant(tenantId, async (db) => {
     const [work] = await db.select().from(works).where(and(eq(works.tenantId, tenantId), eq(works.id, workId))).limit(1);
     if (!work) throw new Error("Objective Work not found");
     const responsibleEmployeeId = work.currentOwnerId ?? work.createdBy;
-    const [employee] = responsibleEmployeeId ? await db.select({ id: users.id, role: users.role }).from(users).where(and(eq(users.tenantId, tenantId), eq(users.id, responsibleEmployeeId))).limit(1) : [];
+    const [employee] = responsibleEmployeeId ? await db.select({ id: users.id, role: users.role }).from(users).where(and(
+      eq(users.tenantId, tenantId), eq(users.id, responsibleEmployeeId), eq(users.status, "active"), eq(users.role, "owner"),
+    )).limit(1) : [];
+    // A missing, suspended or demoted employee cannot inherit system credentials.
+    if (responsibleEmployeeId && !employee) return null;
     return {
       work,
       ctx: employee
-        ? { tenantId, userId: employee.id, employeeId: employee.id, role: role(employee.role), correlationId: workId }
+        ? { tenantId, userId: employee.id, employeeId: employee.id, role: "owner", correlationId: workId }
         : { tenantId, userId: "system:objective-loop", role: "owner", correlationId: workId },
     };
   });
@@ -1664,9 +1701,11 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
     if (businessRoot && businessRoot.entityType !== "pe_deal") {
       businessRequest = { intent: "pe_world_state", root: businessRoot };
     } else {
-      const resolution = businessRoot?.entityType === "pe_deal" ? { status: "resolved" as const, dealId: businessRoot.entityId }
+      const resolution = businessRoot?.entityType === "pe_deal" ? { status: "resolved" as const, dealId: businessRoot.entityId, matchedBy: "work" as const }
         : await resolvePrivateEquityDealReference(tenantId, loop.objective, { workId, userId: ctx.userId });
-      if (resolution.status !== "resolved") throw new Error("Objective PE inspection requires one exact accepted business root");
+      if (resolution.status !== "resolved" || (resolution.matchedBy === "only_active_deal" && requestsMonitoring(loop.objective))) {
+        throw new StandaloneReadScopeError("Select the deal or fund to monitor and continue this Work. Monitoring has not started.");
+      }
       businessRoot = { entityType: "pe_deal", entityId: resolution.dealId };
       businessRequest = { intent: "closing_readiness", dealId: resolution.dealId };
     }
@@ -1832,8 +1871,8 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
     queryExecutions: aggregate.queryExecutions.map((query) => ({
       id: query.id, intent: query.intent, status: query.status,
     })),
-    businessState: bounded(businessState, 40_000),
-    ...(privateEquityIcBasis ? { privateEquityIcBasis: bounded(privateEquityIcBasis, 16_000) } : {}),
+    businessState: boundedInspection(businessState, 40_000),
+    ...(privateEquityIcBasis ? { privateEquityIcBasis: boundedInspection(privateEquityIcBasis, 16_000) } : {}),
     actions,
     // The immutable EffectSet and full verifier receipt stay in their own
     // canonical tables. Carry the fields needed to reason about this Work's
@@ -2485,13 +2524,18 @@ function operationStillRunning(observation: Record<string, unknown>): boolean {
   return operations.some((operation) => ["awaiting_approval", "queued", "running"].includes(String(operation.status)));
 }
 
-const EMPTY_OBJECTIVE_MEMORY: MemorySnapshot = {
-  shortTerm: null,
-  longTerm: null,
-  semantic: [],
-  episodic: [],
-  patterns: null,
-};
+function objectiveConversationMemory(conversation: EmployeeConversationContext | null): MemorySnapshot {
+  const cut = conversation?.memory?.binding;
+  const turns = conversation && cut ? conversation.exactRecentMessages
+    .filter(message => message.threadId === conversation.thread.id && message.role === "user"
+      && message.sequence < cut.throughSequence)
+    .map(message => ({ instruction: message.originalText, at: message.createdAt })) : [];
+  return {
+    shortTerm: turns.length ? { turns } : null,
+    longTerm: conversation?.summary ? { canonicalSummary: conversation.summary.text } : null,
+    semantic: [], episodic: [], patterns: null,
+  };
+}
 
 function objectiveStateProjection(inspection: ObjectiveInspection): Record<string, unknown> {
   return {
@@ -2580,7 +2624,9 @@ function planDecision(node: PlanNode): ObjectiveDecision {
       waitFor: node.waitFor as z.infer<typeof WaitForSchema>,
       ...(node.earliestAt ? { earliestAt: node.earliestAt } : {}),
       ...(node.deadlineAt ? { deadlineAt: node.deadlineAt } : {}),
-      condition: "Wait for the exact selected PlanGraph event correlation.",
+      condition: node.waitFor.eventType === "deadline.reached" && node.deadlineAt
+        ? "Check the records again at " + node.deadlineAt
+        : "Wait for the exact selected PlanGraph event correlation.",
       reason: "Enter the selected immutable PlanGraph wait node through the durable event-wait boundary.",
       recoveryMode: node.recovery.mode,
     };
@@ -2742,7 +2788,7 @@ async function objectivePlanningInputs(params: {
     verticalKey: vertical.verticalKey,
     allowedCapabilities: manifest.filter((item) => item.modelProposable && item.available).map((item) => item.capability),
     humanOnlyCapabilities: manifest.filter((item) => !item.modelProposable).map((item) => item.capability),
-    prohibitedCapabilities: [],
+    prohibitedCapabilities: prohibitedForInstruction(params.loop.objective, manifest),
     authorityRevision: authority.revision,
     budgets: {
       ...DEFAULT_PLAN_BUDGETS,
@@ -2805,10 +2851,14 @@ async function objectivePlanningInputs(params: {
   // Only an explicit selection on the signed Work input can replace target discovery.
   // Never infer the document from an incidental focus, filenames or the first search result.
   const captured = OperatingInteractionContextSchema.safeParse(input.contextSnapshot);
-  const documents = vertical.verticalKey === "private_equity" && captured.success && !captured.data.timeContext &&
-      captured.data.businessRoot?.entityType === "pe_fund" && captured.data.selectedEntities.length > 0 &&
+  const documents = vertical.verticalKey === "private_equity" && captured.success &&
+      !captured.data.timeContext?.start && !captured.data.timeContext?.end &&
+      (captured.data.businessRoot?.entityType === "pe_fund" || captured.data.businessRoot?.entityType === "pe_deal") &&
+      captured.data.selectedEntities.length > 0 &&
       condition.source === "objective_first_policy" &&
-      (condition.documentDecisionKind === "sourcing" || condition.documentDecisionKind === "portfolio_rebate") &&
+      ((captured.data.businessRoot.entityType === "pe_fund" &&
+        (condition.documentDecisionKind === "sourcing" || condition.documentDecisionKind === "portfolio_rebate")) ||
+        (!condition.documentDecisionKind && requestsDocumentWatch(params.loop.objective) && !params.inspection.eventWake)) &&
       condition.criteria.some(c => c.kind === "matched_wait" && c.eventType === DOCUMENT_SOURCE_REVISION_EVENT)
     ? effectiveInteractionTargets(captured.data).filter(ref => ref.entityType === "document") : [];
   const selectedDocument = documents.length === 1 ? documents[0]!.entityId : null;
@@ -3238,9 +3288,15 @@ export class ObjectiveLoopRuntime {
     })).outcome;
     if (economicPlan && (financialPlan || economicReadAcceptanceRequests(loop.successCondition)))
       return this.runEconomicReadPlan(params, loop, step, economicPlan, leaseOwner);
-    const { ctx, work } = economicReadAcceptanceRequests(loop.successCondition)
+    const execution = economicReadAcceptanceRequests(loop.successCondition)
       ? await originalEconomicObjectiveContext(params.tenantId, params.workId, loop.id)
-      : await workerContext(params.tenantId, params.workId);
+      : await workExecutionContext(params.tenantId, params.workId);
+    if (!execution) return (await finishIteration({
+      tenantId: params.tenantId, loop, step, outcome: "blocked", progressMade: false,
+      reason: "The current Work owner no longer has access. An authorized owner must take over before Work can continue.",
+      observation: { code: "objective_owner_unavailable" },
+    })).outcome;
+    const { ctx, work } = execution;
     let inspection: ObjectiveInspection;
     let inspectionHash: string;
     try {
@@ -3484,10 +3540,7 @@ export class ObjectiveLoopRuntime {
       const attempt = await beginPlannerAttempt(params.tenantId, loop.id, step.id, inspectionHash);
       let canonicalAttempt: Awaited<ReturnType<typeof beginCanonicalWorkPlannerAttempt>> | undefined;
       try {
-        const latestInput = await withTenant(params.tenantId, async (db) => {
-          const [row] = await db.select({ id: workInputs.id }).from(workInputs).where(currentWorkInputMatch(params.tenantId, params.workId));
-          return row ?? null;
-        });
+        const latestInput = await latestRoutedWorkInput(params.tenantId, params.workId);
         if (!latestInput) throw new Error("Objective planning requires a durable WorkInput");
         canonicalAttempt = await beginCanonicalWorkPlannerAttempt({
           tenantId: params.tenantId,
@@ -3505,6 +3558,7 @@ export class ObjectiveLoopRuntime {
           ctx,
           plugins: this.plugins,
         });
+        if (inputs.workInputId !== latestInput.id) throw new Error("Objective input changed during planning");
         const documentWakeBinding = inputs.verticalKey === "private_equity" && lineageParent?.objectiveLoopId === loop.id
           && lineageParent.workInputId === inputs.workInputId
           ? {
@@ -3547,7 +3601,8 @@ export class ObjectiveLoopRuntime {
         const privateConversation = () => loadWorkInputConversation({ ctx, workId: params.workId, workInputId: inputs.workInputId });
         let planning: PlanningResult;
         let compatibilityDecision: ObjectiveDecision | undefined;
-        if (eligibilityDecision?.method === PORTFOLIO_REBATE_METHOD && eligibilityDecision.recommendation === "switch_to_revised") {
+        const monitoringSelectedSource = inputs.selectedDocument && loop.maxActions === 0 && requestsDocumentWatch(loop.objective);
+        if (!monitoringSelectedSource && eligibilityDecision?.method === PORTFOLIO_REBATE_METHOD && eligibilityDecision.recommendation === "switch_to_revised") {
           planning = await new LLMPlanner(this.plugins).compileCandidatePlans({
             candidates: [{ version: 1, candidateKey: "verify_portfolio_rebate_credit",
               nodes: inputs.goal.criteria.map((criterion, index) => ({
@@ -3623,16 +3678,22 @@ export class ObjectiveLoopRuntime {
             isNotNull(workPlannerAttempts.candidatePlans),
           )).orderBy(desc(workPlannerAttempts.attempt)).limit(1));
           const previousCompilation = previousRejected?.compilationResult as { candidates?: Array<{ candidateKey?: string; violations?: unknown[] }> } | null | undefined;
-          const operating = economicReadAcceptanceRequests(loop.successCondition) ? null : await assembleOperatingContext(ctx, {
-            conversationContext: (await privateConversation()) ?? undefined,
+          const metadataOnly = economicReadAcceptanceRequests(loop.successCondition);
+          const conversation = metadataOnly ? null : await privateConversation();
+          const operating = metadataOnly ? null : await assembleOperatingContext(ctx, {
+            conversationContext: conversation ?? undefined,
             instruction: loop.objective,
             workId: params.workId,
             ...(isRecord(inspection.work.activeContext) ? { activeContext: inspection.work.activeContext } : {}),
+            // The durable conversation has an immutable sequence cut. Never read a
+            // newer transport session or a tenant-wide index into an older input.
             includeMemory: false,
             includeSemanticMemory: false,
             includeCanonicalBusinessState: false,
           });
-          planning = await this.canonicalPlanner.plan(loop.objective, ctx, EMPTY_OBJECTIVE_MEMORY, {
+          const memory = objectiveConversationMemory(conversation);
+          planning = await this.canonicalPlanner.plan(loop.objective, ctx, memory, {
+            modelSelection: latestInput.modelSelection ?? undefined,
             workId: params.workId,
             workInputId: inputs.workInputId,
             plannerAttemptId: canonicalAttempt.id,
@@ -3641,6 +3702,8 @@ export class ObjectiveLoopRuntime {
             signal: params.signal,
             deadlineAt: Math.min(loop.deadlineAt.getTime(), Date.now() + 30_000),
             planDeadlineAt: loop.deadlineAt.toISOString(),
+            ...(loop.maxActions === 0 && inputs.verticalKey === "private_equity" && loop.queryCount + 1 < loop.maxQueries
+              ? { reviewAnchor: loop.createdAt.toISOString() } : {}),
             goalSpec: inputs.goal,
             constraints: inputs.constraints,
             planningSnapshot: inputs.snapshot,
@@ -4218,6 +4281,8 @@ export async function controlWorkObjective(params: {
   tenantId: string;
   workId: string;
   command: "continue" | "interrupt" | "redirect" | "cancel";
+  redirectInputId?: string;
+  expectedRevision?: number;
   actorId: string;
   objective?: string;
   successCondition?: ObjectiveSuccessCondition;
@@ -4243,6 +4308,18 @@ export async function controlWorkObjective(params: {
     if (params.requireCurrentEmployeeOwner) {
       await assertCurrentEmployeeWorkOwnerTx(db, params.tenantId, params.workId, params.actorId);
     }
+    if (params.command === "redirect" && params.redirectInputId) {
+      const [replay] = await db.select({ id: workEvents.id }).from(workEvents).where(and(
+        eq(workEvents.tenantId, params.tenantId), eq(workEvents.workId, params.workId),
+        eq(workEvents.eventType, "objective_redirect"), sql`${workEvents.payload}->>'workInputId' = ${params.redirectInputId}`,
+      )).limit(1);
+      if (replay) return current;
+      const [latest] = await db.select({ id: workInputs.id }).from(workInputs).where(currentWorkInputMatch(params.tenantId, params.workId));
+      if (latest?.id !== params.redirectInputId) throw new Error("Another instruction superseded this redirect");
+    }
+    if (params.expectedRevision !== undefined && current.revision !== params.expectedRevision) {
+      throw new WorkTransitionConflictError("The objective changed. Review its current state.");
+    }
     const finishControl = async (updated: typeof workObjectiveLoops.$inferSelect) => {
       const workStatus = updated.state === "continue" ? "executing" : updated.state;
       // Commit the Objective and its parent Work together. A failed Work must be
@@ -4253,6 +4330,7 @@ export async function controlWorkObjective(params: {
         actorId: params.actorId,
         revision: updated.revision,
         objective: params.command === "redirect" ? updated.objective : undefined,
+        ...(params.redirectInputId ? { workInputId: params.redirectInputId } : {}),
       }, {
         expectedStatus: params.recoveryClaim ? "recovery" : undefined,
         expectedWorkInputId: params.recoveryClaim?.workInputId,
@@ -4278,6 +4356,21 @@ export async function controlWorkObjective(params: {
     }
     if (current.state === "completed" || current.state === "cancelled") {
       throw new Error(`${current.state === "completed" ? "Completed" : "Cancelled"} objective cannot be ${params.command === "cancel" ? "cancelled" : "continued or redirected"}`);
+    }
+    if (params.command === "continue" && current.reason === MISSING_MONITOR_SCOPE) return current;
+    let clarifiedDeal: string | undefined;
+    if (current.reason === MISSING_MONITOR_SCOPE && params.command === "redirect" && !params.successCondition) {
+      const client = transactionClient(db);
+      const reference = params.objective?.trim() ?? "";
+      const resolution = await resolvePrivateEquityDealReferenceTx(client, params.tenantId, reference, { exactReference: reference });
+      if (resolution.status !== "resolved" || resolution.candidates[0].lifecycleState !== "active") return current;
+      clarifiedDeal = resolution.dealId;
+      const [owner] = await db.select({ id: users.id }).from(users).where(and(eq(users.tenantId, params.tenantId),
+        eq(users.id, params.actorId), eq(users.status, "active"), eq(users.role, "owner"))).limit(1);
+      if (!owner) throw new Error("An active Work owner is required to resolve monitoring scope");
+      await attachWorkToDealGraphTx(db, client, { auth: { tenantId: params.tenantId, userId: owner.id, employeeId: owner.id, role: "owner" } }, {
+        workId: params.workId, dealId: clarifiedDeal, entities: [{ entityType: "pe_deal", entityId: clarifiedDeal }],
+      });
     }
     if (params.command === "continue" && current.reason === MISSING_COMPLETION_CHECK &&
         current.state === "blocked" && !await completionCheckReady(params.tenantId, db)) return current;
@@ -4479,20 +4572,21 @@ export async function controlWorkObjective(params: {
       return finishControl(updated!);
     }
     if (params.command === "redirect" && !params.objective?.trim()) throw new Error("Redirect requires a non-empty objective");
+    const redirected = clarifiedDeal ? current.objective + "\nDeal: " + params.objective!.trim() : params.objective?.trim();
     const [latestInput] = params.command === "redirect" ? await db.select({ contextSnapshot: workInputs.contextSnapshot }).from(workInputs)
       .where(currentWorkInputMatch(params.tenantId, params.workId)) : [];
     const context = OperatingInteractionContextSchema.safeParse(latestInput?.contextSnapshot);
     const root = context.success ? interactionBusinessRoot(context.data) : null;
     const [updated] = await db.update(workObjectiveLoops).set({
       ...(params.command === "redirect" ? {
-        objective: params.objective!.trim(),
+        objective: redirected!,
         successCondition: root?.entityType === "pe_fund"
-          ? resolveCommercialIntake(params.objective!.trim(), params.successCondition
+          ? resolveCommercialIntake(redirected!, params.successCondition
             ? parseObjectiveSuccessCondition(params.successCondition)
-            : privateEquityWorldObjectiveSuccessCondition(params.objective!.trim()), Boolean(params.successCondition))
+            : privateEquityWorldObjectiveSuccessCondition(redirected!), Boolean(params.successCondition))
           : params.successCondition ? parseObjectiveSuccessCondition(params.successCondition)
-          : root && root.entityType !== "pe_deal" ? privateEquityWorldObjectiveSuccessCondition(params.objective!.trim())
-          : redirectedObjectiveSuccessCondition(parseObjectiveSuccessCondition(current.successCondition), params.objective!.trim()),
+          : root && root.entityType !== "pe_deal" ? privateEquityWorldObjectiveSuccessCondition(redirected!)
+          : redirectedObjectiveSuccessCondition(parseObjectiveSuccessCondition(current.successCondition), redirected!),
         successVerification: null,
         successVerifiedAt: null,
       } : {}),

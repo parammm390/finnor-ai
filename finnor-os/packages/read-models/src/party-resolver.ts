@@ -22,7 +22,7 @@ import {
   type PartyResolverInput,
   type PartyType,
 } from "@finnor/shared-types";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 const PARTY_TYPE_SET = new Set<string>(PARTY_TYPES);
 const DIRECTORY_CAP = 200;
@@ -49,6 +49,39 @@ function finish(query: string | null, method: PartyResolutionMethod | null, cand
   const party = rows[0]!;
   if (party.status !== "active") return { status: "inactive", method, query, party, candidates: rows };
   return { status: "resolved", method, query, party, candidates: rows };
+}
+
+/** A qualified name must match a contact and its actual organization. Searching
+ * both as free text also returns the company and can match unrelated namesakes. */
+export async function resolveAffiliatedContact(tenantId: string, name: string, organization: string): Promise<PartyResolution> {
+  const query = name + " from " + organization;
+  const canonical = (text: string) => text.normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/\s*[-–—]\s*/g, "-").replace(/\s+/g, " ").trim();
+  return withTenant(tenantId, async db => {
+    const contacts = await db.select({
+      id: externalContacts.id, name: externalContacts.name, title: externalContacts.title,
+      active: externalContacts.active, organizationId: externalContacts.externalOrganizationId,
+    }).from(externalContacts).where(and(eq(externalContacts.tenantId, tenantId), sql`(
+      lower(trim(${externalContacts.name})) = lower(${name}) OR
+      (${externalContacts.externalOrganizationId} IS NULL AND starts_with(lower(trim(${externalContacts.name})), lower(${name + " ("})))
+    )`)).limit(DIRECTORY_CAP + 1);
+    if (contacts.length > DIRECTORY_CAP) return { status: "ambiguous", method: "exact_name", query, party: null, candidates: [] };
+    const ids = [...new Set(contacts.flatMap(contact => contact.organizationId ? [contact.organizationId] : []))];
+    const organizations = ids.length ? await db.select({
+      id: externalOrganizations.id, name: externalOrganizations.name, active: externalOrganizations.active,
+    }).from(externalOrganizations).where(and(eq(externalOrganizations.tenantId, tenantId), inArray(externalOrganizations.id, ids))) : [];
+    const byId = new Map(organizations.map(org => [org.id, org]));
+    return finish(query, "exact_name", contacts.flatMap((contact): PartyCandidate[] => {
+      const parent = contact.organizationId ? byId.get(contact.organizationId) : undefined;
+      if (contact.organizationId
+        ? !parent || canonical(parent.name) !== canonical(organization)
+        : canonical(contact.name) !== canonical(name + " (" + organization + ")")) return [];
+      return [{
+        ref: { partyType: "external_contact", partyId: contact.id }, displayName: contact.name,
+        status: contact.active && parent?.active !== false ? "active" : "inactive", description: contact.title,
+      }];
+    }));
+  });
 }
 
 async function directory(tenantId: string): Promise<PartyCandidate[]> {

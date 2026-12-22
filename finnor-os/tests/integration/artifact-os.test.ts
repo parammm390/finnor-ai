@@ -790,6 +790,73 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
     }
   }, 45_000);
 
+  function registeredSheet(company: string) {
+    const header = "entityId metricKey value periodStart periodEnd currencyCode frequency unit calendar consolidation instrument scale sign".split(" ");
+    const cells = (row: number, fields: string[]) => '<row r="' + row + '">' + fields.map((v,i) => {
+      const ref = String.fromCharCode(65+i) + row;
+      return '<c r="' + ref + '"' + (i === 2 && row > 1 ? '><v>' + v + '</v>' : ' t="inlineStr"><is><t>' + v + '</t></is>') + '</c>';
+    }).join("") + '</row>';
+    const row = (n: number, metric: string, amount: string, scale = "1") => cells(n, [
+      company, metric, amount, "2025-12-31", "2025-12-31", "USD", "instant", "currency",
+      "GREGORIAN", "STANDALONE", "payables", scale, "AS_RECORDED",
+    ]);
+    const main = "xl/workbook.xml", sheet = "xl/worksheets/sheet1.xml";
+    const blank = new OfficePackage(createBlankArtifactBytes("xlsx"));
+    return { cells, header, row, main, sheet, blank };
+  }
+
+  // Regression property: every valid source row remains addressable from the signed Work receipt.
+  it("preserves 321 financial rows and their source cells through ordinary intake", async () => {
+    const { browserHttpFixture } = await import("../../scripts/v2/browser-http-fixture.mjs");
+    const company = randomUUID(), role = randomUUID();
+    await admin.query("INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind) VALUES($1,$2,$3,'Large table','other')",
+      [company, tenantA, randomUUID()]);
+    await admin.query("INSERT INTO finnor_os.employee_roles(id,tenant_id,key,name) VALUES($1,$2,$3,'Review')", [role,tenantA,randomUUID()]);
+    await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,'{\"kind\":\"tenant\"}')", [tenantA,ownerA,role]);
+    await admin.query("INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required) VALUES($1,$2,'*','*','allow','high',false)",[tenantA,role]);
+    const signed = await browserHttpFixture(admin, tenantA, ownerA, ownerA);
+    try {
+      const root = { entityType: "external_organization", entityId: company } as const;
+      const { cells, header, row, main, sheet, blank } = registeredSheet(company);
+      const amounts = Array.from({ length: 321 }, (_, i) => i === 320 ? "99999" : "12");
+      const rows = amounts.map((amount, i) => row(i + 2, "DueNow", amount)).join("");
+      const bytes = blank.patch(new Map([
+        [main, Buffer.from(blank.text(main).replace('name="Sheet1"', 'name="Financials"'))],
+        [sheet, Buffer.from(blank.text(sheet).replace('ref="A1"', 'ref="A1:M322"').replace(/<sheetData>.*<\/sheetData>/,
+          "<sheetData>" + cells(1,header) + rows + "</sheetData>"))],
+      ]), [main,sheet]);
+      const saved = await ingestArtifact(actorA, { bytes, origin: "manual_upload", title: "Financials.xlsx" });
+      const anchor = saved.ir.nodes.find(n => n.id === "cell:1!C322")!;
+      await bindArtifact(actorA, saved.documentId, { versionId: saved.version.id, anchorId: anchor.id, anchorHash: anchor.hash,
+        targetKind: "canonical_entity", targetId: company, targetEntityType: root.entityType });
+      const intake = await signed.request("actions", {
+        instruction: "Identify conflicting financial figures across this company's documents. Show both values and their sources.",
+        channel: "text", idempotencyKey: randomUUID(), activeContext: {
+          version: 1, capturedAt: new Date().toISOString(), source: "text", selectedEntities: [], excludedEntities: [],
+          businessRoot: root, surface: { id: "world", route: "/centropy", spatialState: "detail" }, filters: [],
+        },
+      });
+      expect(intake.status, JSON.stringify(intake.body)).toBe(201);
+      const date = "2025-12-31T00:00:00.000Z";
+      const basis = { ...root, periodStart: date, periodEnd: date, unit: "currency", currencyCode: "USD", frequency: "instant",
+        calendar: "GREGORIAN", consolidation: "STANDALONE", instrument: "payables", scale: "1", sign: "AS_RECORDED" };
+      const response = await signed.readResponse("works/" + intake.body.workId, {
+        view: "financial-evidence", metric: "DueNow", basis: JSON.stringify(basis),
+      });
+      expect(response.status).toBe(200);
+      const { evidence } = await response.json();
+      expect(evidence.facts).toHaveLength(amounts.length);
+      expect(evidence.status).toBe("disputed");
+      expect(evidence.executable).toBe(false);
+      const byCell = new Map(evidence.facts.map((fact: { location: { cell: string }; value: string }) => [fact.location.cell, fact.value]));
+      expect(amounts.map((_, index) => byCell.get("C" + (index + 2)))).toEqual(amounts);
+      expect(evidence.facts.every((fact: { versionId: string }) => fact.versionId === saved.version.id)).toBe(true);
+    } finally {
+      await signed.close();
+      await admin.query("UPDATE finnor_os.employee_role_assignments SET active=false WHERE tenant_id=$1 AND role_id=$2", [tenantA,role]);
+    }
+  }, 30_000);
+
   it("reopens the signed Work receipt and retracts a negative finding on an admitted amendment", async () => {
     const { browserHttpFixture } = await import("../../scripts/v2/browser-http-fixture.mjs");
     const { readWorkFinancialEvidence } = await import("../../packages/private-equity/src/document-financial-review");
@@ -804,17 +871,7 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
     const signed = await browserHttpFixture(admin, tenantA, ownerA, ownerA);
     try {
       const root = { entityType: "external_organization", entityId: company } as const;
-      const header = "entityId metricKey value periodStart periodEnd currencyCode frequency unit calendar consolidation instrument scale sign".split(" ");
-      const cells = (row: number, fields: string[]) => '<row r="' + row + '">' + fields.map((v,i) => {
-        const ref = String.fromCharCode(65+i) + row;
-        return '<c r="' + ref + '"' + (i === 2 && row > 1 ? '><v>' + v + '</v>' : ' t="inlineStr"><is><t>' + v + '</t></is>') + '</c>';
-      }).join("") + '</row>';
-      const row = (n: number, metric: string, amount: string, scale = "1") => cells(n, [
-        company, metric, amount, "2025-12-31", "2025-12-31", "USD", "instant", "currency",
-        "GREGORIAN", "STANDALONE", "payables", scale, "AS_RECORDED",
-      ]);
-      const main = "xl/workbook.xml", sheet = "xl/worksheets/sheet1.xml";
-      const blank = new OfficePackage(createBlankArtifactBytes("xlsx"));
+      const { cells, header, row, main, sheet, blank } = registeredSheet(company);
       const v17 = blank.patch(new Map([
         [main, Buffer.from(blank.text(main).replace('name="Sheet1"', 'name="Financials"'))],
         [sheet, Buffer.from(blank.text(sheet).replace('ref="A1"', 'ref="A1:M3"').replace(/<sheetData>.*<\/sheetData>/,

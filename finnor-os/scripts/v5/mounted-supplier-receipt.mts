@@ -12,10 +12,16 @@ type BrowserInput={origin:string;authOrigin:string;loginEmail:string;workId:stri
   documentId:string;versionId:string;sourceHash:string;directory:string;revision:string;grossText:string;
   tenantId:string;employeeId:string;correctionIds?:string[];deadline:string;
   withdrawAccess?: () => Promise<{employeeId: string; committedAt: string}>};
+type WatchInput = Pick<BrowserInput, "origin"|"authOrigin"|"loginEmail"|"workId"|"tenantId"|"employeeId"|
+  "documentId"|"versionId"|"directory"|"revision"> & {monitored:true; previousVersionId:string};
 const sha=(b:Buffer)=>createHash('sha256').update(b).digest('hex');
-export async function checkMountedSupplierReceipt(f:BrowserInput) {
+export async function checkMountedSupplierReceipt(f:BrowserInput|WatchInput) {
   for(const origin of [f.origin,f.authOrigin])assert.match(origin,/^http:\/\/127\.0\.0\.1:\d+$/);
   const root=resolve(import.meta.dirname,'../../..');
+  const [baseCss, font] = await Promise.all([
+    readFile(join(root, 'src/components/centropy/shell/centropy-base.css')),
+    readFile(join(root, 'public/fonts/Inter-4.1.woff2')),
+  ]);
   const boot=[
     'import {createRoot} from "react-dom/client";',
     'import {getSupabaseBrowser} from "@/lib/centropy/supabase-browser";',
@@ -56,12 +62,16 @@ export async function checkMountedSupplierReceipt(f:BrowserInput) {
   const host=createServer(async(req,res)=>{
     try{
       const url=new URL(req.url??'/', 'http://127.0.0.1');
-      if(req.method==='GET'&&url.pathname===desk){res.writeHead(200,{'content-type':'text/html'});res.end('<!doctype html><title>Supplier receipt</title><link rel="stylesheet" href="/receipt-test.css"><div id="root"></div><script type="module" src="/receipt-test.js"></script>');return;}
+      if(req.method==='GET'&&url.pathname===desk){res.writeHead(200,{'content-type':'text/html'});res.end('<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><title>Supplier review</title><link rel="stylesheet" href="/centropy-base.css"><link rel="stylesheet" href="/receipt-test.css"><div id="root"></div><script type="module" src="/receipt-test.js"></script>');return;}
+      if(req.method==='GET'&&url.pathname==='/centropy-base.css'){res.writeHead(200,{'content-type':'text/css'});res.end(baseCss);return;}
+      if(req.method==='GET'&&url.pathname==='/fonts/Inter-4.1.woff2'){res.writeHead(200,{'content-type':'font/woff2'});res.end(font);return;}
       if(req.method==='GET'&&url.pathname==='/receipt-test.js'){res.writeHead(200,{'content-type':'text/javascript'});res.end(script.contents);return;}
       if(req.method==='GET'&&url.pathname==='/receipt-test.css'){res.writeHead(200,{'content-type':'text/css'});res.end(styles.contents);return;}
-      if(req.method!=='GET'||!['/api/centropy/me',work,doc].includes(url.pathname)||
+      const citation='monitored' in f && url.pathname===doc+'/artifact' && url.searchParams.get('view')==='citation' &&
+        [f.previousVersionId,f.versionId].includes(url.searchParams.get('versionId')??'');
+      if(req.method!=='GET'||(!citation&&!['/api/centropy/me',work,doc].includes(url.pathname))||
         (url.pathname===work&&url.searchParams.get('view')!=='desk'&&
-         !(f.correctionIds && url.searchParams.get('view')==='supplier-economic-history' &&
+         !('correctionIds' in f && f.correctionIds && url.searchParams.get('view')==='supplier-economic-history' &&
            url.searchParams.get('effectId')===f.effectId && url.searchParams.get('receiptDigest')===f.receiptDigest))||(url.pathname===doc&&url.searchParams.get('versionId')!==f.versionId)){res.writeHead(404);res.end();return;}
       const upstream=await fetch(f.origin+url.pathname.replace('/api/centropy/','/api/')+url.search,{
         headers:{authorization:req.headers.authorization??''},signal:AbortSignal.timeout(10000)});
@@ -98,6 +108,49 @@ export async function checkMountedSupplierReceipt(f:BrowserInput) {
     artifactRefusalStatus:number;artifactRefusalAt:string;sessionStillPresent:boolean} | undefined;
   try{
     await page.goto('http://127.0.0.1:'+address.port+desk+'?workId='+f.workId);
+    if ('monitored' in f) {
+      const history = page.getByRole('button',{name:'Inspect decision history'});
+      await history.focus();
+      await page.keyboard.press('Enter');
+      const review = page.getByRole('region',{name:'Decision history'});
+      await expect(review.getByText('Supplier rebate changed')).toBeVisible();
+      await expect(review).toContainText('16.00 USD → 22.00 USD');
+      await expect(review).toContainText('25.00 USD → 32.00 USD');
+      await expect(review).toContainText('9.00 USD → 10.00 USD');
+      await expect(review).toContainText('This watch is read-only.');
+      await expect(review.getByRole('button',{name:/approve|authorize|download|post credit/i})).toHaveCount(0);
+      checks.push('Keyboard access to read-only net, gross and cost comparison without approval or payout controls.');
+      const terms = review.locator('summary').filter({hasText:'Changed terms and cited cells'});
+      await terms.focus();
+      await page.keyboard.press('Enter');
+      const comparison = review.getByRole('region',{name:'Rebate comparison'});
+      await expect(comparison.getByRole('cell',{name:'2500'})).toBeVisible();
+      await expect(comparison.getByRole('cell',{name:'3200'})).toBeVisible();
+      await review.screenshot({path:join(f.directory,'mounted-rebate-watch.png')});
+      assert.equal(byteCalls().length,0);
+      await comparison.getByRole('button',{name:'Compare credit cap'}).click();
+      const dialog = page.getByRole('dialog',{name:'Cited evidence'});
+      await expect(dialog.getByRole('region',{name:'Earlier citation'}).getByText('2500',{exact:true})).toBeVisible();
+      await dialog.getByRole('button',{name:'Compare the same cell'}).click();
+      await expect(dialog.getByRole('region',{name:'Replacement at review'}).getByText('3200',{exact:true})).toBeVisible();
+      const reads = calls.filter(c => c.path.startsWith(doc+'/artifact'));
+      assert.deepEqual(reads.map(c => [new URL(c.path,f.origin).searchParams.get('versionId'),c.status]),
+        [[f.previousVersionId,200],[f.versionId,200]]);
+      await dialog.screenshot({path:join(f.directory,'mounted-rebate-citation.png')});
+      checks.push('Verified both exact credit cap cell values and version identities via signed citation reads.');
+      await page.keyboard.press('Escape');
+      await terms.click();
+      await page.setViewportSize({width:390,height:840});
+      await review.screenshot({path:join(f.directory,'mounted-rebate-mobile.png')});
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth &&
+        Array.from(document.querySelectorAll('.ct-employee-desk')).every(el=>el.scrollWidth<=el.clientWidth)),'Page overflow at 390 px');
+      await page.evaluate(()=>(window as unknown as {__fixtureSignOut:()=>Promise<void>}).__fixtureSignOut());
+      await expect(review).toHaveCount(0);
+      assert.equal(downloads,0);
+      assert.deepEqual(errors,[]);
+      checks.push('No page overflow at 390 px. Sign-out withdrew the comparison without downloading a workbook.');
+      return;
+    }
     const disclosure=page.locator('summary').filter({hasText:'Verified supplier credit receipt'});
     const sample=async(event:string,digest?:string)=>{
       const session=await page.evaluate(()=>(window as unknown as {__signedIn:boolean}).__signedIn);
@@ -138,6 +191,7 @@ export async function checkMountedSupplierReceipt(f:BrowserInput) {
       financeHistory={workId:f.workId,effectId:f.effectId,receiptDigest:f.receiptDigest,
         status:"RECONCILIATION_REQUIRED",correctionIds:f.correctionIds,observedAt};
     }
+    await page.screenshot({path:join(f.directory,'mounted-supplier-receipt.png'),fullPage:true});
     const [saved]=await Promise.all([page.waitForEvent('download'),button.click()]);
     const path=await saved.path();assert(path);const downloadedHash=sha(await readFile(path));assert.equal(downloadedHash,f.sourceHash);
     await expect(page.getByText('Downloaded the exact cited version.')).toBeVisible();
@@ -226,13 +280,18 @@ export async function checkMountedSupplierReceipt(f:BrowserInput) {
         artifactRefusalStatus:refused.status(),artifactRefusalAt,sessionStillPresent};
       checks.push('Remote suspension while still signed in removed the original Work and withheld its previously authorized bytes.');
     }
-  }catch(e){failure=String(e);throw e;}
+  }catch(e){
+    failure=String(e);
+    if ('monitored' in f) await page.screenshot({path:join(f.directory,'watch-failure.png'),fullPage:true}).catch(()=>{});
+    throw e;
+  }
   finally{
     resume();
     releaseWorkRefusal();
-    try{await writeFile(join(f.directory,'mounted-supplier-receipt.json'),JSON.stringify({
-      status:failure?'FAIL':'PASS',revision:f.revision,workId:f.workId,effectId:f.effectId,receiptDigest:f.receiptDigest,
-      sourceVersionId:f.versionId,sourceSha256:f.sourceHash,browser:browser.version(),checks,calls,actionable,transitions,downloads,errors,failure,remoteRevocation,financeHistory,
+    try{await writeFile(join(f.directory,'monitored' in f?'mounted-rebate-watch.json':'mounted-supplier-receipt.json'),JSON.stringify({
+      status:failure?'FAIL':'PASS',revision:f.revision,workId:f.workId,
+      ...('monitored' in f ? {previousVersionId:f.previousVersionId} : {effectId:f.effectId,receiptDigest:f.receiptDigest,sourceSha256:f.sourceHash}),
+      sourceVersionId:f.versionId,browser:browser.version(),checks,calls,actionable,transitions,downloads,errors,failure,remoteRevocation,financeHistory,
       scope:'Real Chromium, production EmployeeDeskWork, CentropyAuthProvider, fetch and download; actual signed disposable owner routes. Standalone page host and pass-through proxy; not a full deployed Next install or measured product p95.'
     },null,2)+'\n');}finally{await browser.close();host.closeAllConnections();await new Promise<void>(ok=>host.close(()=>ok()));}
   }

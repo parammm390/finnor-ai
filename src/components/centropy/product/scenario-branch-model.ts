@@ -70,13 +70,18 @@ export function formatUnderwritingValue(value: UnderwritingValue | null | undefi
   return typeof value === "object" ? Object.entries(value).map(([period, amount]) => `${underwritingPeriodLabel(period)}: ${String(amount)}`).join("; ") : String(value)
 }
 
+const rateFormat = new Intl.NumberFormat(undefined, { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 })
+const rateDeltaFormat = new Intl.NumberFormat(undefined, { style: "percent", minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const multipleFormat = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const moneyFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
+const quantityFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 })
+
 export function formatUnderwritingDisplayValue(value: UnderwritingValue | null | undefined, unit?: string): string {
   if (typeof value !== "string" || !/^-?\d+(?:\.\d+)?$/.test(value)) return formatUnderwritingValue(value)
-  const numeric = Number(value)
-  if (!Number.isFinite(numeric)) return value
-  if (unit === "rate") return `${(numeric * 100).toFixed(1)}%`
-  if (unit === "multiple") return `${numeric.toFixed(2)}×`
-  return numeric.toLocaleString(undefined, { maximumFractionDigits: unit === "money" ? 2 : 4 })
+  const decimal = value as Intl.StringNumericLiteral
+  if (unit === "rate") return rateFormat.format(decimal)
+  if (unit === "multiple") return multipleFormat.format(decimal) + "×"
+  return (unit === "money" ? moneyFormat : quantityFormat).format(decimal)
 }
 
 export function matchingBaseRun(runs: UnderwritingRun[], branch: UnderwritingRun, preferredBaseId?: string | null): UnderwritingRun | null {
@@ -98,12 +103,9 @@ export function formatSignedUnderwritingDelta(delta: UnderwritingValue | null | 
       .join("; ")
   }
   if (typeof delta !== "string" || !/^-?\d+(?:\.\d+)?$/.test(delta)) return String(delta)
-  const numeric = Number(delta)
-  if (!Number.isFinite(numeric)) return delta
-  const sign = numeric > 0 ? "+" : ""
-  if (unit === "rate") return `${sign}${(numeric * 100).toFixed(2)}%`
-  if (unit === "multiple") return `${sign}${numeric.toFixed(2)}×`
-  return `${sign}${numeric.toLocaleString(undefined, { maximumFractionDigits: unit === "money" ? 2 : 4 })}`
+  const sign = !delta.startsWith("-") && /[1-9]/.test(delta) ? "+" : ""
+  if (unit === "rate") return sign + rateDeltaFormat.format(delta as Intl.StringNumericLiteral)
+  return sign + formatUnderwritingDisplayValue(delta, unit)
 }
 
 export function inputChangeKindLabel(kind: string | undefined): string {
