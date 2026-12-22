@@ -73,7 +73,8 @@ export function sensitivityScale(cells: SensitivityCell[], outputId: string, uni
     const raw = output.value
     if (typeof raw !== "string" || raw.length > 256 || !/^-?\d+(?:\.\d+)?$/.test(raw)) return null
     units.add([output.unit ?? unit, output.currency ?? currency].join("/"))
-    entries.push({ runId: cell.runId, raw, places: raw.split(".")[1]?.length ?? 0 })
+    const [, fractional = ""] = raw.split(".")
+    entries.push({ runId: cell.runId, raw, places: fractional.length })
   }
   if (entries.length < 2 || units.size !== 1) return null
   const places = Math.max(...entries.map(entry => entry.places))
@@ -88,5 +89,7 @@ export function sensitivityScale(cells: SensitivityCell[], outputId: string, uni
     const end = percent(values[index])
     return [runId, { start: Math.min(origin, end), width: Math.abs(origin - end), negative: values[index] < zero }]
   }))
-  return { bars, origin, count: entries.length, low: entries[values.indexOf(low)]?.raw ?? "0", high: entries[values.indexOf(high)]?.raw ?? "0" }
+  // The axis includes the origin even when every observed value is on one side.
+  const endpoint = (limit: bigint) => limit === zero ? "0" : entries[values.indexOf(limit)].raw
+  return { bars, origin, count: entries.length, low: endpoint(low), high: endpoint(high) }
 }

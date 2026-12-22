@@ -7,7 +7,8 @@ import { plannerInspectionContext } from "../../packages/orchestration/src/plann
 import { createDefaultPluginRegistry, planningCapabilitiesForVertical } from "../../packages/orchestration/src/plugin-registry";
 
 describe("delegated monitoring", () => {
-  // Regression property: a request for a future check survives unavailable and misleading intent providers.
+  // a request for a future check survives unavailable and misleading intent providers.
+  // Regression property
   it("keeps monitoring requests on the objective path", async () => {
     const provider = vi.fn(async () => JSON.stringify({ route: "CONVERSATION", confidence: "high", executableClauses: [] }));
     for (const instruction of [
@@ -75,7 +76,8 @@ describe("delegated monitoring", () => {
   });
 });
 
-// Regression property: a change in source order cannot hide the only adverse observation.
+// a change in source order cannot hide the only adverse observation.
+// Regression property
 it("keeps the supplier exception and its source in a bounded redacted planner request", () => {
   const normal = { supplier: "Incumbent", status: "settled", note: "No exceptions" };
   const adverse = { supplier: "Cedar Components", status: "overdue", invoiceId: "late-321", sourceRef: "Sheet1!C322",

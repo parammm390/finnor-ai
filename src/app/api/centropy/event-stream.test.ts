@@ -3,7 +3,8 @@ import { createServer } from "node:http"
 import { expect, it } from "vitest"
 import { relayEvents } from "./event-stream"
 
-// Regression property: stopping a live feed retires the upstream reader even during an outstanding read.
+// stopping a live feed retires the upstream reader even during an outstanding read.
+// Regression property
 it("streams and resumes from the last event without leaving a disconnected reader", async () => {
   const server = createServer((req, res) => {
     res.writeHead(200, { "content-type": "text/event-stream" })

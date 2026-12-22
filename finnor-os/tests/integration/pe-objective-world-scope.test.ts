@@ -3539,7 +3539,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     });
   }
 
-  // Regression property: a queued responsibility retains exactly its accepted conversation and model.
+  // a queued responsibility retains exactly its accepted conversation and model.
+  // Regression property
   it("plans a private commercial watch with the selected provider and an immutable employee conversation", async () => {
     const original = resolveProvider("sonnet"), configured = isProviderConfigured("sonnet");
     const prior = process.env.LLM_PROVIDER_PLANNING_TEXT;
@@ -3653,7 +3654,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     }
   }, process.env.FINNOR_TIMED_MONITOR === "1" ? 120_000 : 30_000);
 
-  // Regression property: a demoted owner cannot run a previously authorized check.
+  // a demoted owner cannot run a previously authorized check.
+  // Regression property
   it("stops the background worker before a downgraded owner can inspect private data", async () => {
     const objective = await start(fund, { shape: "businessRoot" });
     await admin.query("UPDATE finnor_os.users SET role='participant' WHERE tenant_id=$1 AND id=$2", [tenantId, actorId]);
@@ -3667,7 +3669,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     }
   });
 
-  // Regression property: a scope answer binds one active deal and cannot replace the responsibility.
+  // a scope answer binds one active deal and cannot replace the responsibility.
+  // Regression property
   it("preserves a private monitoring request across deal clarification and redirect retries", async () => {
     await installTimerWorker();
     const instruction = "Monitor covenant exceptions for the next 13 weeks. Keep everything private.";

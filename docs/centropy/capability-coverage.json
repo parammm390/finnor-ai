@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-22T11:54:58.242Z",
-  "sourceBaseCommit": "8bfdbdf5839c797850cf75261b718cf7b593e95f",
+  "generatedAt": "2026-12-22T12:00:19.184Z",
+  "sourceBaseCommit": "85145460ada57df7c4c013f5f1db6ac0567049c9",
   "manifestSha256": "c157dead1800d75fed85c397b4151f06d1c37645475748711530be8df71ba633",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1694,7 +1694,7 @@
       },
       {
         "file": "src/components/centropy/product/sensitivity-model.ts",
-        "sha256": "d4aec53848da512fb06e1be03a1a93ed7270cd1817790d706b0ba27358ee819c"
+        "sha256": "1eda730c5e4caa4e47c2d7a3bea89f546afe32ab59744d35654764d93824aac8"
       },
       {
         "file": "src/components/centropy/canvas/DecisionSlicePanel.tsx",

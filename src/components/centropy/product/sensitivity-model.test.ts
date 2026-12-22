@@ -21,6 +21,13 @@ describe("persisted sensitivity output", () => {
     expect(sensitivityOutput({ ...cell(4, "222"), runValidity: "INVALID" }, "net")).toBeNull()
     expect(sensitivityScale(cells, "missing")).toBeNull()
   })
+  // Regression property
+  it("uses the origin for one-sided axes and preserves the measured endpoint", () => {
+    expect(sensitivityScale([cell(0, "7"), cell(1, "8.59")], "net")).toMatchObject({ low: "0", high: "8.59", origin: 0 })
+    expect(sensitivityScale([cell(0, "-7"), cell(1, "-4.2")], "net")).toMatchObject({ low: "-7", high: "0", origin: 100 })
+    expect(sensitivityScale([cell(0, "0"), cell(1, "0")], "net")).toBeNull()
+  })
+
   it("does not plot different currencies on the same scale", () => {
     const other = cell(1, "2")
     other.result.outputs.net.currency = "EUR"

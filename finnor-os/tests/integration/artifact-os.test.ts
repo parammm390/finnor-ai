@@ -805,7 +805,8 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
     return { cells, header, row, main, sheet, blank };
   }
 
-  // Regression property: every valid source row remains addressable from the signed Work receipt.
+  // every valid source row remains addressable from the signed Work receipt.
+  // Regression property
   it("preserves 321 financial rows and their source cells through ordinary intake", async () => {
     const { browserHttpFixture } = await import("../../scripts/v2/browser-http-fixture.mjs");
     const company = randomUUID(), role = randomUUID();
