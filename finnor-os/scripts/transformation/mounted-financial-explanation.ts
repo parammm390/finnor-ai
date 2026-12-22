@@ -325,11 +325,33 @@ export function verifyMountedDocumentReview(fixture: MountedWorkspace & {
     const valuation = page.getByRole("region", { name: "Valuation impact" })
     const spread = fixture.kind === "forecast" ? fixture.spread : "USD 16,000,000"
     await expect(valuation.getByText(spread, { exact: true })).toBeVisible()
-    await expect(valuation.getByRole("cell")).toHaveText(fixture.kind === "forecast" ? fixture.cells : [
+    const amounts = fixture.kind === "forecast" ? fixture.cells : [
       "USD 144,000,000", "USD 84,000,000", "USD 89,000,000",
       "USD 160,000,000", "USD 100,000,000", "USD 105,000,000",
-    ])
+    ]
+    const checkAmounts = async () => {
+      const cells = valuation.getByRole("cell")
+      await expect(cells).toHaveText(amounts)
+      const fits = await cells.evaluateAll(nodes => nodes.every(cell => {
+        const box = cell.getBoundingClientRect()
+        const pane = cell.closest("table")!.parentElement!
+        const bounds = pane.getBoundingClientRect()
+        return box.width > 0 && box.left >= bounds.left - 1 && box.right <= bounds.right + 1
+          && cell.scrollWidth <= cell.clientWidth + 1 && pane.scrollWidth <= pane.clientWidth + 1
+      }))
+      expect(fits, "The full valuation must fit inside the answer pane").toBe(true)
+    }
+    await checkAmounts()
     await page.screenshot({ path: resolve(fixture.output, "mounted-valuation.png") })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByRole("group", { name: "Workspace view" }).getByRole("button", { name: "Canvas", exact: true }).click()
+    await checkAmounts()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+    await valuation.getByRole("table").scrollIntoViewIfNeeded()
+    await page.screenshot({ path: resolve(fixture.output, "mounted-valuation-mobile.png") })
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    await checkAmounts()
+    steps.push("all scenario amounts fit the actual canvas on desktop and at 390 pixels")
     if (fixture.kind === "forecast") {
       await expect(valuation.getByRole("rowheader")).toHaveText(fixture.vintages)
       await valuation.getByText("Inspect exact forecast sources", { exact: true }).click()

@@ -34,15 +34,15 @@ function ValuationImpact({ valuation, onDownload }: { valuation: DocumentValuati
     {"forecast" in valuation
       ? <><p>FY{valuation.forecast.year} management forecasts. The request treats dollar amounts as {valuation.currency}.</p><p>{valuation.forecast.definition}</p></>
       : <p>Annual EBITDA for {valuation.periodStart.slice(0, 10)} to {valuation.periodEnd.slice(0, 10)}. Keep both cases open until the earnings basis is reconciled.</p>}
-    <div className="ct-answer__table"><table>
+    <div className="ct-answer__table ct-answer__scenarios"><table className={forecast ? "ct-answer__forecast" : undefined}>
       <caption>{forecast ? "Forecast sensitivities" : "Conditional entry scenarios"}</caption>
       <thead><tr><th scope="col">EBITDA source</th>{forecast ? <th scope="col">Forecast Adjusted EBITDA</th> : null}<th scope="col">Enterprise value</th>{funding.status === "calculated" ? <>
         <th scope="col">Equity price</th><th scope="col">Sponsor cash</th>
       </> : null}</tr></thead>
       <tbody>{valuation.cases.map(({ source, ebitda, enterpriseValue, funding: row }, index) => <tr key={index}>
         <th scope="row">{source.vintage ?? source.title} · {documentSourceLocation(source.anchor)}</th>
-        {forecast ? <td>{amount(ebitda)}</td> : null}
-        <td>{amount(enterpriseValue)}</td>{row ? <><td>{amount(row.equityPrice)}</td><td>{amount(row.sponsorCash)}</td></> : null}
+        {forecast ? <td data-column="Forecast adjusted EBITDA">{amount(ebitda)}</td> : null}
+        <td data-column="Enterprise value">{amount(enterpriseValue)}</td>{row ? <><td data-column="Equity price">{amount(row.equityPrice)}</td><td data-column="Sponsor cash">{amount(row.sponsorCash)}</td></> : null}
       </tr>)}</tbody>
     </table></div>
     {funding.status === "calculated"
@@ -67,7 +67,7 @@ function DocumentReview({ review, onDownload }: { review: NonNullable<AnswerResu
   return <>
     <p className="ct-answer__basis">{review.forecast
       ? `Compared two FY${review.forecast.year} management forecasts from one source PDF.`
-      : <>Compared {review.comparableGroups} comparable financial groups across {review.documentsReviewed} readable documents. Each figure is a source assertion for the period and basis shown.</>}</p>
+      : <>Reviewed {review.documentsReviewed} {review.documentsReviewed === 1 ? "document" : "documents"} and found {review.comparableGroups} {review.comparableGroups === 1 ? "group" : "groups"} of figures with a matching period and basis.</>}</p>
     {review.gaps.length ? <section className="ct-answer__gaps" aria-label="Coverage gaps"><h3>Coverage gaps</h3><ul>{review.gaps.map(gap => <li key={gap}>{gap}</li>)}</ul></section> : null}
     {review.valuation ? <ValuationImpact valuation={review.valuation} onDownload={onDownload} /> : null}
     {!review.findings.length && !review.valuation ? <p>{review.comparableGroups ? "The comparable figures reviewed agree." : "The review found no group with comparable figures from at least two documents."}</p> : null}

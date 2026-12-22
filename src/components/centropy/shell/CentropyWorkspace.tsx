@@ -449,12 +449,16 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
       waiting,
       blockedReason: objectiveBlockForDisplay(canvasWork?.objectiveLoop?.reason ?? null, canvasWork?.objectiveSteps ?? []).detail,
     }) : null
-  const detailsKey = `${auth.session?.user.id ?? "signed-out"}:${threadId ?? "home"}:${visiblePending?.instructionId ?? latestInstructionId ?? "none"}:${activeWorkId ?? "none"}`
+  const detailsKey = `${auth.session?.user.id ?? "signed-out"}:${threadId ?? "home"}:${visiblePending?.instructionId ?? latestInstructionId ?? "none"}:${activeWorkId ?? "none"}:${selectedIcCaseId ?? "none"}`
   const pendingCommitteePreparation = !basisRequested && !canvasSources.gap && canvasIc &&
     canvasDocument?.blocks.some(block => block.type === "ic_governance") &&
     canvasWork?.actions.some(({ actionType, status, payload }) => actionType === "begin_ic_preparation" &&
       status === "pending" && payload && typeof payload === "object" && "icCaseId" in payload && payload.icCaseId === canvasIc.case.id)
-  const workDetailsOpen = workDetails?.key === detailsKey ? workDetails.open : Boolean(pendingCommitteePreparation)
+  // An explicit case link must expose its governance controls even if another
+  // action is pending. Opening details never grants access to a different case.
+  const selectedCommittee = selectedIcCaseId && canvasIc?.case.id === selectedIcCaseId &&
+    canvasSources.ic.status === "ready" && canvasDocument?.blocks.some(block => block.type === "ic_governance")
+  const workDetailsOpen = workDetails?.key === detailsKey ? workDetails.open : Boolean(selectedCommittee || pendingCommitteePreparation)
   const compactWork = Boolean(progress && !answerResult && !workDetailsOpen)
   const objectiveNeedsInput = ["awaiting_approval", "blocked", "failed"].includes(canvasWork?.objectiveLoop?.state ?? "")
   const presenceState = presenceFromRuntime({ voiceListening, submitting: busy || Boolean(visiblePending), trace: threadId ? visibleTrace : null, workStatus: threadId ? traceCanonicalWorkStatus : null })

@@ -31,6 +31,32 @@
 .ct-answer__work-link { background: transparent; border: 0; padding: 0; color: var(--ct-muted); font-size: 12px; text-decoration: underline; text-underline-offset: 4px; }
 @media (max-width: 620px) { .ct-answer th, .ct-answer td { padding: 14px 6px; } .ct-answer td { font-size: 16px; } .ct-answer tbody th { font-size: 13px; } }
 
+/* The canvas shares the window with the thread and history. Size the figures
+   against their own table, including when an adjacent pane is resized. */
+.ct-answer__scenarios { container: scenarios / inline-size; }
+.ct-answer__scenarios table { table-layout: fixed; }
+.ct-answer__scenarios thead th:not(:first-child) { text-align: right; }
+.ct-answer__scenarios :is(th, td) { padding-inline: 6px; overflow-wrap: anywhere; white-space: normal; }
+.ct-answer__scenarios tbody th { font-size: 14px; }
+.ct-answer__scenarios td { font-size: clamp(14px, 2.45cqw, 20px); }
+.ct-answer__scenarios .ct-answer__forecast td { font-size: clamp(14px, 1.95cqw, 18px); }
+@container scenarios (max-width: 555px) {
+  .ct-answer__scenarios table { display: block; }
+  .ct-answer__scenarios caption, .ct-answer__scenarios tbody, .ct-answer__scenarios tr { display: block; }
+  .ct-answer__scenarios thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ct-answer__scenarios tbody th {
+    display: block; text-align: left; border: 0; font-weight: 550; padding: 14px 0 6px;
+  }
+  .ct-answer__scenarios tbody tr { padding-bottom: 10px; border-bottom: 1px solid var(--ct-line); }
+  .ct-answer__scenarios tbody td {
+    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px;
+    font-size: 15px; border: 0; padding: 6px 0;
+  }
+  .ct-answer__scenarios td::before {
+    content: attr(data-column) / ""; font-size: 13px; font-weight: 400; color: var(--ct-muted); text-align: left;
+  }
+}
+
 .ct-evidence article { padding:22px 0; border-bottom:1px solid var(--ct-line); overflow-wrap:anywhere; }
 .ct-evidence small { text-transform:capitalize; color:var(--ct-accent); font-size:13px; }
 .ct-canvas .ct-evidence h3 { font-size:19px; line-height:1.4; margin:7px 0 12px; }
