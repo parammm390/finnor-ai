@@ -70,6 +70,7 @@ export function Bots() {
         <div>
           <small>Project Northstar · {selected.name}</small>
           <p>{examples[selected.slug]}</p>
+          <a className={s.exampleLink} href={"/northstar#bot/" + index}>Try {selected.name} on Northstar →</a>
         </div>
       </div>
     </section>

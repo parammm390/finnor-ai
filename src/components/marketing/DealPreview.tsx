@@ -406,7 +406,7 @@ export function DealPreview({ disclosure }: { disclosure: string }) {
               <strong>Centropy</strong>
               <span>/</span>Project Northstar
             </div>
-            <span className={s.sample}>Sample deal</span>
+            <a className={s.sample} href="/northstar#thread/0">Ask your own question ↗</a>
             <button aria-label={night ? "Light preview" : "Dark preview"} onClick={() => setNight(!night)}>
               {night ? <Sun size={16} /> : <Moon size={16} />}
             </button>
@@ -438,10 +438,10 @@ export function DealPreview({ disclosure }: { disclosure: string }) {
               ))}
               <p>Assigned bots</p>
               {bots.slice(0, 2).map((bot, i) => (
-                <button key={bot.slug} onClick={() => change(i === 0 ? 3 : 1)}>
+                <a key={bot.slug} href={"/northstar#bot/" + i}>
                   <BotAvatar profile={bot} />
                   {bot.name}
-                </button>
+                </a>
               ))}
             </aside>
             <article className={s.thread} key={index}>

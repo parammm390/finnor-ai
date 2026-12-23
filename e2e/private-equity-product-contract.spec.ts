@@ -13,6 +13,27 @@ test.afterEach(async ({ page }, info) => {
 })
 
 test.describe("Private Equity public and CENTROPY product contract", () => {
+  test("Northstar opens without sign-in and answers from fictional deal records", async ({ page }) => {
+    await page.goto("/")
+    await page.getByRole("link", { name: "Explore Northstar", exact: true }).click()
+    await expect(page).toHaveURL(/\/northstar$/)
+    const composer = page.getByRole("textbox", { name: "Ask Centropy", exact: true })
+    await composer.fill("what all can you do?")
+    await composer.press("Enter")
+    await expect(page.getByRole("navigation", { name: "What Centropy can do" })).toBeVisible()
+    for (const [index, name, question, answer] of [
+      [0, "Closing", "Can we close without lender consent?", "not ready to close"],
+      [1, "Diligence", "Has the seller delivered the signed schedule?", "1 open request"],
+      [2, "Dependencies", "If Atlas stops ordering, what is at risk?", "$10,030,000 of $32,410,000"],
+    ] as const) {
+      await page.goto("/northstar#bot/" + index)
+      const field = page.getByRole("textbox", { name: "Ask " + name, exact: true })
+      await field.fill(question)
+      await field.press("Enter")
+      await expect(page.getByRole("main")).toContainText(answer)
+    }
+  })
+
   test("compare software, preserve missing data and verify a matching portfolio total", async ({ page }) => {
     await page.goto("/")
     await page.getByRole("link", { name: "Compare private equity software by workflow" }).click()

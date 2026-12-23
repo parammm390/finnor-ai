@@ -15,7 +15,7 @@ const navigation = [
       ["Product overview", "/product"],
       ["Centropy Bots", "/product#bots"],
       ["Capabilities", "/capabilities"],
-      ["Sample deal", "/product#northstar"],
+      ["Sample deal", "/northstar"],
     ],
   },
   { label: "How it works", href: "/how-it-works" },

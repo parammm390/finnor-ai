@@ -19,23 +19,7 @@
   isolation: isolate;
   scroll-margin-top: 90px;
 }
-.stage:before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: -128px 0 78px;
-  background:
-    linear-gradient(
-      180deg,
-      var(--taste-ground) 0%,
-      #fcfcfc8a 13%,
-      #fcfcfc00 36%,
-      #fcfcfc00 70%,
-      var(--taste-ground) 100%
-    ),
-    url(/marketing/alpine.webp) center center/cover;
-  opacity: 0.96;
-}
+
 .visual {
   container-type: inline-size;
   position: relative;
@@ -150,7 +134,7 @@
 }
 .sample {
   font-size: 0.75rem;
-  color: var(--muted);
+  color: var(--highlight);
   margin-left: auto;
 }
 .workspace {
@@ -578,11 +562,7 @@
   .visual {
     width: calc(100% - 2 * var(--gutter));
   }
-  .stage:before {
-    inset: -65px 0 0;
-    background-size: cover;
-    background-position: 22% center;
-  }
+  
   .shell {
     width: 100%;
     padding: 0 4px 5px;

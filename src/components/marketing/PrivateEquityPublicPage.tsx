@@ -3,8 +3,9 @@ import { DEPLOYMENT_START_USD, faqItems, productPillars } from "@/content/commer
 import { MarketingChrome } from "../layout/MarketingChrome"
 import { guidePath } from "@/content/deal-guides"
 import { DemoLink } from "./DemoLink"
-import { BotLink, Bots } from "./Bots"
+import { Bots } from "./Bots"
 import { DealPreview } from "./DealPreview"
+import { Vista } from "./Vista"
 import { ProductTour } from "./ProductTour"
 import { Records } from "./Records"
 import s from "./PrivateEquityPublicPage.module.css"
@@ -15,43 +16,45 @@ export type PrivateEquityPublicRoute =
 function Intro({ product = false }: { product?: boolean }) {
   return (
     <>
-      <section className={s.intro}>
-        <div>
-          <h1>
-            {product ? (
-              <>
-                One deal, from diligence{" "}
-                <br />
-                to closing.
-              </>
-            ) : (
-              <>
-                Meet Centropy, the AI workspace{" "}
-                <br />
-                for private equity.
-              </>
-            )}
-          </h1>
-          <p>
-            {product
-              ? "Explore Project Northstar. Switch investigations, check a source, and see what still stands between the team and closing."
-              : "Trace a number back to the spreadsheet, see why two reports disagree and bring the open question straight into your investment memo."}
-          </p>
+      <div className={s.shore}>
+        <Vista />
+        <section className={s.intro}>
+          <h1>{product ? "One deal, from diligence to closing." : "Centropy for private equity"}</h1>
+          <p>{product
+            ? "Open the customer ledger, check what’s holding up closing and take your findings into the committee memo."
+            : "Ask a question about a deal. Centropy traces the numbers to their sources and flags what your team still needs to verify."}</p>
           <div className={s.actions}>
-            <a className={s.primary} href="#northstar">Explore Northstar</a>
+            <a className={s.primary} href="/northstar">Explore Northstar <span aria-hidden="true">↗</span></a>
             <ProductTour />
           </div>
-          <small className={s.sampleNote}>Fictional deal. No Centropy account required.</small>
-          <a className={s.exampleLink} href={guidePath(product ? "diligence" : "memo")}>
-            {product ? "Reconcile the two customer reports" : "Read a worked investment committee memo"}
-            <span aria-hidden="true"> →</span>
-          </a>
-        </div>
-        <BotLink />
-      </section>
+          <small className={s.sampleNote}>Fictional deal · No sign-in required</small>
+        </section>
+      </div>
       <DealPreview disclosure="SYNTHETIC CONTRACT WALKTHROUGH · NOT LIVE ACTIVITY" />
+      <div className={s.follow}>
+        <a className={s.exampleLink} href={guidePath(product ? "diligence" : "memo")}>
+          {product ? "Reconcile the two customer reports" : "Read a worked investment committee memo"} →
+        </a>
+      </div>
     </>
   )
+}
+
+function Fieldwork() {
+  return <section className={s.fieldwork} aria-label="Resources and security">
+    <a href="/resources">
+      <div className={s.books} />
+      <h2>Inside the deal file</h2>
+      <p>Start with a sample memo or diligence register. Download a clean copy for your next deal.</p>
+      <span>Explore field guides →</span>
+    </a>
+    <a href="/trust-safety">
+      <div className={s.lock} />
+      <h2>Who can see your work?</h2>
+      <p>Review how Centropy separates firm records, limits access and keeps approvals with your team.</p>
+      <span>Review security →</span>
+    </a>
+  </section>
 }
 
 function UseCases() {
@@ -286,6 +289,7 @@ export default function PrivateEquityPublicPage({ route }: { route: PrivateEquit
           <Intro />
           <Bots />
           <UseCases />
+          <Fieldwork />
           <FAQ preview />
         </>
       )}
