@@ -525,7 +525,7 @@ try {
     { ...drain, nativeGateDrained: gate.delay.drained, revoked, noReloadUsedForSixthPredicate: true });
   // Independent navigation is supplementary evidence, never the sixth oracle.
   client.run(["open", fixture.url]);
-  client.wait('[...document.querySelectorAll("h1")].some(x=>/Workspace unavailable|Your investment context stays private/.test(x.textContent))');
+  client.wait('[...document.querySelectorAll("h1")].some(x=>/Workspace unavailable|Sign in to Centropy/.test(x.textContent))');
   client.dom('if([...document.querySelectorAll("[data-workforce-work]")].some(x=>x.textContent.includes("W2_PRIVATE_MOUNTED_TASK")))'
     + 'throw Error("REVOKED_CURRENT_AUTH_VISIBLE");return {actualDOM:true,privateContractVisible:false};');
   screenshot("revoked-current-auth-after-independent-reload");

@@ -70,7 +70,7 @@ test("recover the exact IC Objective without replaying verified effects", async 
     const threadId = before.work.finalOutcome?.response?.threadId
     expect(threadId).toMatch(/^[0-9a-f-]{36}$/i)
     await page.goto(`/centropy/investigations/${threadId}`)
-    await expect(page.getByRole("region", { name: "CENTROPY conversation" })).toBeVisible()
+    await expect(page.getByRole("region", { name: "Centropy conversation" })).toBeVisible()
   } finally {
     const screenshot = await page.screenshot({ path: screenshotPath, fullPage: true, animations: "disabled" }).catch(() => null)
     await writeFile(proofPath, JSON.stringify({

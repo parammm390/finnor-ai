@@ -127,14 +127,14 @@ export function TrialObservation({ workId, principal }: { workId: string; princi
     {notice && <p role="status">{notice}</p>}
     {data && <label>Unrecorded units<select value={selected} disabled={busy || !!review} onChange={e => setSelected(e.target.value)}>
       <option value="">{available.length ? "Choose an assigned unit" : "No outstanding units"}</option>
-      {available.map(({ body }) => <option key={body.assignmentId} value={body.assignmentId}>{body.arm} · {body.unit.workId}</option>)}
+      {available.map(({ body }) => <option key={body.assignmentId} value={body.assignmentId}>{body.arm} {body.unit.workId}</option>)}
     </select></label>}
     {data && item && <form key={selected} onSubmit={event => {
       event.preventDefault()
       try { setReview(prepare(data, item, new FormData(event.currentTarget))); setError("") }
       catch (failure) { setError(userMessage(failure, "Check the observation fields.")) }
     }}>
-      <p>Assigned {new Date(item.body.assignedAt).toLocaleString()} · deadline {new Date(data.trial.body.originalDeadline).toLocaleString()}</p>
+      <p><span className="ct-facts"><span>Assigned {new Date(item.body.assignedAt).toLocaleString()}</span><span>deadline {new Date(data.trial.body.originalDeadline).toLocaleString()}</span></span></p>
       <fieldset disabled={busy || !!review}>
         <label>Observed at (local time)<input required name="observedAt" type="datetime-local" step={1} /></label>
         <label>Evidence valid until (local time)<input required name="validUntil" type="datetime-local" step={1} /></label>

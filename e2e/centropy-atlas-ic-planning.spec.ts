@@ -68,7 +68,7 @@ test("Atlas IC objective verifies underwriting and opens a governed case", async
     observed.authenticatedTenantId = me.tenantId ?? null
     expect(me.tenantId, "The browser must be connected to the disposable Atlas tenant before it submits Work").toBe(fixtureTenantId)
     expect(me.role).toBe("owner")
-    await expect(page.getByRole("heading", { name: "What needs to move forward?" })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "New investigation" })).toBeVisible()
     observed.signIn = true
 
     const root = encodeURIComponent(JSON.stringify({ entityType: "pe_deal", entityId: dealId }))

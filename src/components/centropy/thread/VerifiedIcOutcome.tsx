@@ -49,11 +49,10 @@ export function VerifiedIcOutcome({ work, ic, dealId, onOpenCanvas }: {
   const recommendation = exactCase && exactCase.currentRecommendation?.id === exactCase.case.currentRecommendationId ? exactCase.currentRecommendation : null
   const selectedMemo = exactCase && exactCase.memo?.id === exactCase.case.currentMemoId ? exactCase.memo : null
   return <section className="ct-verified-outcome" aria-label="Verified Objective result" data-work-id={work?.work.id}>
-    <div className="ct-verified-outcome__eyebrow">CENTROPY · VERIFIED WORK RESULT</div>
     <h2>IC preparation completed</h2>
     <p>The Objective reached its verified completion condition. Its exact review effect and completed Plan are recorded on this Work.</p>
     {exactCase ? <div className="ct-verified-outcome__case">
-      <strong>IC case · {exactCase.case.state.replaceAll("_", " ")}</strong>
+      <strong><span className="ct-facts"><span>IC case</span><span>{exactCase.case.state.replaceAll("_", " ")}</span></span></strong>
       {recommendation ? <p>Current recommendation: {String(recommendation.outcome ?? "Outcome not recorded").replaceAll("_", " ").toLowerCase()}.</p> : null}
       {selectedMemo ? <p>Selected memo is recorded on this IC case.</p> : null}
       <button type="button" onClick={onOpenCanvas}>Inspect case and sources in Canvas</button>

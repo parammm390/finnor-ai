@@ -1164,8 +1164,8 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/product/instruction-event-model.ts",
   "src/components/centropy/product/vendor/LiquidGlassOrb.tsx",
   "src/components/centropy/runtime/instruction-events.ts",
-  "src/components/centropy/runtime/presence-state.ts",
-  "src/components/centropy/shell/CentropyPresence.tsx",
+  "scripts/centropy/renderer-presence.fixture.css",
+  "scripts/centropy/renderer-presence.fixture.tsx",
   "src/components/centropy/shell/CentropyWorkspace.tsx",
   "src/components/centropy/shell/HomeCanvas.tsx",
   "src/components/centropy/shell/centropy.css",
@@ -1700,5 +1700,6 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/pe/DealComparison.tsx",
   "src/components/centropy/pe/DealEvidence.tsx",
   "src/lib/centropy/owner-forms.generated.json",
-  "src/components/centropy/controls/OwnerResult.tsx"
+  "src/components/centropy/controls/OwnerResult.tsx",
+  "src/components/centropy/shell/workspace-view.ts"
 ] as const;

@@ -1,6 +1,6 @@
 "use client"
 
-import { ArrowRight, ChevronDown, CircleAlert, MessageSquare } from "lucide-react"
+import { ArrowRight, ChevronDown, CircleAlert } from "lucide-react"
 import { useEffect, useState } from "react"
 import { useInvestigationDirectory } from "../thread/use-investigation-directory"
 import type { ConversationDraft } from "../thread/Composer"
@@ -63,25 +63,28 @@ export function BotConversations({ profile, onOpen, drafts, withAttention = fals
 }) {
   const directory = useInvestigationDirectory(true, profile.packId)
   const threads = directory.loading ? initialThreads.filter(thread => thread.botPackId === profile.packId) : directory.threads
+  const [page, setPage] = useState({ filter, limit: 8 })
+  const limit = page.filter === filter ? page.limit : 8
   const words = filter.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
   const matching = words.length ? threads.filter(thread => {
     const label = [thread.title, thread.summary].join(" ").toLocaleLowerCase()
     return words.every(word => label.includes(word))
   }) : threads
   return <div className="ct-bot-conversation-column"><section className="ct-bot-conversations" aria-label={`${profile.name} conversations`}>
-    <h3>Conversations</h3>
+    {(directory.loading || directory.error || threads.length > 0) && <h3>Conversations</h3>}
     {directory.loading && !threads.length ? <div className="ct-list-skeleton" role="status"><span className="ct-visually-hidden">Loading conversations…</span><i /><i /></div> : null}
     {directory.error ? <p role="alert">{directory.error} <button type="button" onClick={() => void (directory.nextCursor ? directory.loadOlder() : directory.refresh())}>Retry</button></p> : null}
-    {!directory.loading && !directory.error && !threads.length ? <div className="ct-bot-conversations__empty"><MessageSquare size={21} aria-hidden /><p>Start a conversation to keep this Bot’s Work together.</p></div> : null}
     {words.length && threads.length && !matching.length ? <p className="ct-bot-conversations__no-match" role="status">No matching conversations in this list.</p> : null}
-    <ul>{matching.map(thread => <li key={thread.id}>
+    <ul>{matching.slice(0, limit).map(thread => <li key={thread.id}>
       <button type="button" data-conversation-row onClick={() => onOpen(thread.id, thread)} aria-current={thread.id === activeThread ? "page" : undefined}>
-        <MessageSquare size={15} aria-hidden />
-        <span><strong>{thread.title || "Untitled conversation"}</strong><small>{thread.activeWorkId ? "Linked Work · " : ""}<time dateTime={thread.lastActivityAt}>{new Date(thread.lastActivityAt).toLocaleDateString([], { month: "short", day: "numeric" })}</time>{drafts.get(thread.id)?.text.trim() ? <em className="ct-session-draft">Draft</em> : null}</small></span>
+        <span><strong>{thread.title || "Untitled conversation"}</strong>{drafts.get(thread.id)?.text.trim() ? <em className="ct-session-draft">Draft</em> : null}</span>
         <ArrowRight size={14} aria-hidden />
       </button>
     </li>)}</ul>
-    {directory.nextCursor ? <button type="button" className="ct-session-more" disabled={directory.olderLoading} onClick={() => void directory.loadOlder()}>Load older conversations</button> : null}
+    {matching.length > limit || directory.nextCursor ? <button type="button" className="ct-session-more" disabled={directory.olderLoading} onClick={() => {
+      setPage({ filter, limit: limit + 10 })
+      if (matching.length <= limit && directory.nextCursor) void directory.loadOlder()
+    }}>Show more</button> : null}
   </section>
     {withAttention && directory.threads.some(thread => thread.activeWorkId)
       ? <BotAttention threads={directory.threads} onOpen={onOpen} /> : null}

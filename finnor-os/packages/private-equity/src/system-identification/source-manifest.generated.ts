@@ -140,7 +140,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "d8f6beab41dc03d04aef48d1da8c24ecd1ade243aff471bdc69b348e7a8da9e3"
+      "sha256": "7b045c86b2d6096a66ac2fe1beaab580051cb9605e3540a5b74e38e0c2aea04f"
     },
     {
       "path": "finnor-os/packages/authority/src/index.ts",
@@ -192,11 +192,11 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/LearnedPolicyPanel.tsx",
-      "sha256": "4cc2e24ae4170dfbf60a14c6d5cccd514dcf14ef893b891fe8fdcd91c48e308b"
+      "sha256": "d425805ce14ca7ddb3e8329d2b7840b160e4df5bc5c9dbaebed9cb0515b928fb"
     },
     {
       "path": "src/components/centropy/canvas/CanvasDocument.tsx",
-      "sha256": "3c4f77278b02c127bfe5b75f0796c8796a1d223c76bd8aefec4ed73e362e3706"
+      "sha256": "39b07500f5cbf3a9ac59acb39871fbbe7e5c8e553abe15a6fc13ec7d0070b3b4"
     },
     {
       "path": "finnor-os/scripts/x5/stamp-source.mts",
@@ -340,7 +340,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/EnterpriseApplicationPanel.tsx",
-      "sha256": "29f2d509f6e930c787672020f522564a098cadb3a82323c0a2fd6dc543d4c587"
+      "sha256": "37a3d24f495aaf77c96e2f63a7e95be6675606a36fb1256b5fdaf721b0d28c15"
     },
     {
       "path": "src/components/centropy/canvas/application-client.ts",
@@ -416,7 +416,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "25640308bf1e5e1605551196dd9e3b20dc9fed89f554c58b4fca421cf2b66f46"
+      "sha256": "d3f5c49ac01f734ac6524b4d58b1a085aec474f1f5d1e110b5ec73da70ea71f1"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/identification.ts",
@@ -484,7 +484,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/IdentifiedSystemPanel.tsx",
-      "sha256": "70467fcbcfdf4ff8d9b946f490e8c692ca7971f5a61b5b25c5cadd2000776262"
+      "sha256": "a7385ff6a866a2689c5cf8d59ac1d89e502c7f25a4e4d93be142b55201b768e2"
     },
     {
       "path": "finnor-os/scripts/x4/stamp-source.mts",

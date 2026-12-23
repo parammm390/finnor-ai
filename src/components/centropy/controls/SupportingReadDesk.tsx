@@ -14,8 +14,8 @@ function SupportingResult({ value, objective }: { value: unknown; objective: boo
   const date = (at: unknown) => typeof at === "string" && Number.isFinite(Date.parse(at)) ? new Date(at).toLocaleString() : "Unscheduled"
   return <>
     <h4>{String(data.objective)}</h4>
-    <p>{String(data.state)} · revision {String(data.revision)} · {String(data.queryCount)} queries · {String(data.actionCount)} actions</p>
-    <p>Next check · {date(data.nextRunAt)}<br />Deadline · {date(data.deadlineAt)}</p>
+    <p><span className="ct-facts"><span>{String(data.state)}</span><span>revision {String(data.revision)}</span><span>{String(data.queryCount)} queries</span><span>{String(data.actionCount)} actions</span></span></p>
+    <p><span className="ct-facts"><span>Next check</span><span>{date(data.nextRunAt)}</span></span><br /><span className="ct-facts"><span>Deadline</span><span>{date(data.deadlineAt)}</span></span></p>
     <small>Objective {String(data.id)}</small>
     <details><summary>Iterations and planning details</summary><RecordedFields value={value} /></details>
   </>

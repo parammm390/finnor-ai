@@ -36,7 +36,7 @@ function signIn(email:string,url:string){
 }
 function signOut(){
  press('details.ct-account > summary');browser('find','role','button','click','--name','Sign out');
- browser('wait','--text','Your investment context stays private.');
+ browser('wait','--text','Sign in to Centropy');
  assert.equal(inspect(`document.querySelectorAll('${panel} form[data-application-action]').length`),0);
  browser('find','role','link','click','--name','Sign in','--exact');browser('wait','--url','**/centropy/login');
 }

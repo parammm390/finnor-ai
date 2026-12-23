@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { ArrowDown, ArrowRight, ArrowUp, Bot, BriefcaseBusiness, ChevronDown, CornerDownLeft, Globe2, History, House, LogOut, PanelLeft, PanelsTopLeft, Plus, Search, Settings, X } from "lucide-react"
+import { ArrowDown, ArrowRight, ArrowUp, Bot, BriefcaseBusiness, ChevronDown, CornerDownLeft, Globe2, House, LogOut, PanelLeft, PanelsTopLeft, Plus, Search, Settings, X } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"
 import { useWorkspaceInteraction } from "./workspace-interaction"
 import { botTint, type BotAppearanceControls } from "../bots/BotDirectory"
@@ -24,6 +24,8 @@ function ThreadList({ directory, selected, onOpen, drafts, appearance, filter = 
   appearance: BotAppearanceControls["appearance"]
   filter?: string
 }) {
+  const [page, setPage] = useState({ filter, limit: 8 })
+  const limit = page.filter === filter ? page.limit : 8
   const terms = searchable(filter.trim()).split(/\s+/).filter(Boolean)
   const threads = terms.length
     ? directory.threads.filter(thread => {
@@ -32,22 +34,32 @@ function ThreadList({ directory, selected, onOpen, drafts, appearance, filter = 
       return terms.every(term => entry.includes(term))
     })
     : directory.threads
+  const shown = threads.slice(0, limit)
+  const current = threads.find(thread => thread.id === selected)
+  if (current && !shown.includes(current)) shown[limit - 1] = current
+  function showMore() {
+    setPage({ filter, limit: limit + 10 })
+    if (threads.length <= limit && directory.nextCursor) void directory.loadOlder()
+  }
   return <>
-    {directory.loading ? <div className="ct-list-skeleton" role="status"><span className="ct-visually-hidden">Loading Investigations…</span><i /><i /><i /></div> : null}
+    {directory.loading && !threads.length ? <div className="ct-list-skeleton" role="status"><span className="ct-visually-hidden">Loading Investigations…</span><i /><i /><i /></div> : null}
     {directory.error ? <p className="ct-session-state" role="alert">{directory.error} <button type="button" onClick={() => void (directory.nextCursor ? directory.loadOlder() : directory.refresh())}>Retry</button></p> : null}
-    {!directory.loading && !threads.length && !directory.error ? <p className="ct-session-state">{terms.length ? "No matches in loaded Investigations." : "Your Investigations will appear here."}</p> : null}
+    {!directory.loading && !threads.length && !directory.error && terms.length > 0 ? <p className="ct-session-state">No matches in these investigations.</p> : null}
     <ul className="ct-session-list">
-      {threads.map(thread => {
+      {shown.map(thread => {
         const profile = thread.botPackId && botProfiles[thread.botPackId]
         return <li key={thread.id}><button data-thread-option type="button" style={profile ? botTint(appearance(profile)) : undefined} aria-current={thread.id === selected ? "page" : undefined} onClick={() => onOpen(thread.id)} title={thread.title ?? undefined}>
-          {profile ? <Bot className="ct-session-bot" size={15} aria-hidden /> : <span className="ct-session-dot" aria-hidden />}
-          <span><strong>{thread.title || "Untitled Investigation"}</strong>
-          <small>{thread.activeDeal ? <>{thread.activeDeal.label} · {thread.activeDeal.id.slice(0, 8)}{profile ? " · " + profile.name : ""}</>
-            : profile ? profile.name : thread.activeWorkId ? "Linked Work" : "Investigation"} <span aria-hidden>·</span> <time dateTime={thread.lastActivityAt}>{new Date(thread.lastActivityAt).toLocaleDateString([], { month: "short", day: "numeric" })}</time>{drafts.get(thread.id)?.text.trim() ? <em className="ct-session-draft">Draft</em> : null}</small></span>
+          <span>
+            <strong>{thread.title || "Untitled investigation"}</strong>
+            {thread.activeDeal?.label && thread.activeDeal.label !== thread.title && <small>{thread.activeDeal.label}</small>}
+            {profile && <small>{profile.name}</small>}
+            {drafts.get(thread.id)?.text.trim() && <em className="ct-session-draft">Draft</em>}
+          </span>
+          <ArrowRight size={14} aria-hidden />
         </button></li>
       })}
     </ul>
-    {directory.nextCursor ? <button className="ct-session-more" type="button" onClick={() => void directory.loadOlder()} disabled={directory.olderLoading}>{directory.olderLoading ? "Loading older Investigations…" : "Load older Investigations"} <ChevronDown size={13} aria-hidden /></button> : null}
+    {threads.length > limit || directory.nextCursor ? <button className="ct-session-more" type="button" onClick={showMore} disabled={directory.olderLoading}>{directory.olderLoading ? "Loading…" : "Show more"} <ChevronDown size={13} aria-hidden /></button> : null}
   </>
 }
 
@@ -138,8 +150,7 @@ export function WorkspaceFrame({
   return <div ref={workspace} className="ct-app ct-workspace" data-view={view} data-mobile-pane={mobilePane} data-density={density} data-text={preferences?.text} data-reading={preferences?.width} data-motion={preferences?.motion} data-sidebar={sidebar ? "open" : "closed"}>
     <header className="ct-topbar">
       <button type="button" className="ct-side-toggle" aria-label={sidebar ? "Hide sidebar" : "Show sidebar"} aria-expanded={sidebar} aria-controls="ct-workspace-sidebar" onClick={() => setSidebar(value => !value)}><PanelLeft size={17} aria-hidden /></button>
-      <Link className="ct-brand" href="/centropy" aria-label="CENTROPY new Investigation"><span className="ct-brand__mark" aria-hidden /><strong>Centropy</strong></Link>
-      <span className="ct-topbar__path" aria-hidden><span>/</span>{({ home: "Home", investigation: "Investigation", bots: "Bots", work: "Work", world: "WORLD" })[view]}</span>
+      <Link className="ct-brand" href="/centropy" aria-label="Centropy new Investigation"><span className="ct-brand__mark" aria-hidden /><strong>Centropy</strong></Link>
       <div className="ct-topbar__actions">
         <button type="button" aria-label="Investigations" title="Find an Investigation" aria-keyshortcuts="Control+K Meta+K" onClick={showFinder}><Search size={16} aria-hidden /><span>Find</span><kbd>⌘ K</kbd></button>
         {view === "world" ? <button type="button" aria-label="Open Canvas" onClick={onCanvas}><PanelsTopLeft size={16} aria-hidden /><span>Canvas</span></button> : null}
@@ -157,19 +168,18 @@ export function WorkspaceFrame({
       <Link href="/centropy" aria-label="Home" title="Home" aria-current={view === "home" ? "page" : undefined}><House size={18} aria-hidden /><span>Home</span></Link>
       <Link href="/centropy/bots" aria-label="Bots" title="Bots" aria-current={view === "bots" ? "page" : undefined}><Bot size={19} aria-hidden /><span>Bots</span></Link>
       <Link href="/centropy?view=work" aria-label="Work" title="Work" aria-current={view === "work" ? "page" : undefined}><BriefcaseBusiness size={18} aria-hidden /><span>Work</span></Link>
-      <button type="button" aria-label="Open WORLD" title="WORLD" aria-current={view === "world" ? "page" : undefined} onClick={onWorld}><Globe2 size={18} aria-hidden /><span>WORLD</span></button>
+      <button type="button" aria-label="Open World" title="World" aria-current={view === "world" ? "page" : undefined} onClick={onWorld}><Globe2 size={18} aria-hidden /><span>World</span></button>
     </nav>
 
     <aside className="ct-sidebar" id="ct-workspace-sidebar" aria-label="Investigation history" inert={!sidebar}>
-      <div className="ct-sidebar__head"><h2>Investigations</h2><History size={15} aria-hidden /></div>
-      <button type="button" className="ct-sidebar__new" onClick={start}><Plus size={16} aria-hidden /> New Investigation</button>
-      <p className="ct-sidebar__group">Recent</p>
+      <div className="ct-sidebar__head"><h2>Investigations</h2></div>
+      <button type="button" className="ct-sidebar__new" onClick={start}><Plus size={16} aria-hidden /> New investigation</button>
       <div className="ct-sidebar__list"><ThreadList directory={directory} selected={threadId} onOpen={open} appearance={appearance} drafts={drafts} /></div>
     </aside>
 
     <div className="ct-mobile-switch" role="group" aria-label="Workspace view">
       <button type="button" aria-pressed={mobilePane === "thread"} onClick={() => onPaneChange("thread")}>Thread</button>
-      <button type="button" aria-pressed={mobilePane === "canvas"} onClick={() => onPaneChange("canvas")}>{view === "world" ? "WORLD" : "Canvas"}</button>
+      <button type="button" aria-pressed={mobilePane === "canvas"} onClick={() => onPaneChange("canvas")}>{view === "world" ? "World" : "Canvas"}</button>
     </div>
     <div className="ct-workspace__body">{children}</div>
 
@@ -178,7 +188,7 @@ export function WorkspaceFrame({
         <label><Search size={16} aria-hidden /><input ref={searchInput} autoFocus value={filter} onChange={event => setFilter(event.target.value)} placeholder="Find an Investigation…" aria-label="Filter loaded Investigations" /></label>
         <button type="button" onClick={() => search.current?.close()} aria-label="Close Investigations"><X size={17} aria-hidden /></button>
       </header>
-      <button type="button" className="ct-investigations__new" onClick={start}><Plus size={16} aria-hidden /> New Investigation <ArrowRight size={14} aria-hidden /></button>
+      <button type="button" className="ct-investigations__new" onClick={start}><Plus size={16} aria-hidden /> New investigation <ArrowRight size={14} aria-hidden /></button>
       <ThreadList directory={directory} selected={threadId} onOpen={open} filter={filter} appearance={appearance} drafts={drafts} />
       <footer aria-hidden><span><ArrowUp size={12} /><ArrowDown size={12} /> Navigate</span><span><CornerDownLeft size={12} /> Open</span></footer>
     </dialog>

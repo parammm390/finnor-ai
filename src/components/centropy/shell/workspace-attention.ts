@@ -23,9 +23,9 @@ export async function readWorkspaceAttention() {
 export type AttentionItem = Awaited<ReturnType<typeof readWorkspaceAttention>>["items"][number]
 
 const workforceGuidance: Record<string, string> = {
-  no_eligible_ai_worker: "No specialist can take this step. Review enabled profiles and permissions.",
-  worker_budget_exhausted: "Specialists have reached their limits. Review the available budget before continuing.",
-  human_only_boundary: "An authorized person must complete this step. Open the work to review what’s required.",
+  no_eligible_ai_worker: "Review specialist access.",
+  worker_budget_exhausted: "Review the specialist budget.",
+  human_only_boundary: "An authorized person needs to complete this step.",
 }
 
 // Coalesce identical assignment failures for one work item only. Separate
@@ -42,9 +42,34 @@ export function attentionRows(items: AttentionItem[], works: Array<{ id: string;
     const previous = rows.get(key)
     if (previous) previous.occurrences++
     else rows.set(key, {
-      item, occurrences: 1, title: guidance ? titles.get(item.workId) || `Work · ${item.workId.slice(0, 8)}` : item.reason,
+      item, occurrences: 1, title: guidance ? titles.get(item.workId) || `Work ${item.workId.slice(0, 8)}` : item.reason,
       guidance: guidance ?? item.nextHumanBoundary.description,
     })
   }
+  return [...rows.values()]
+}
+
+type QueueRow = {
+  id: string
+  title: string
+  active: boolean
+  blocked: boolean
+  notices: ReturnType<typeof attentionRows>
+}
+
+export function workQueue(items: AttentionItem[], works: Array<{ id: string; initialInstruction: string; status: string }>) {
+  const rows = new Map<string, QueueRow>()
+  const active = new Map(works.map(work => [work.id, work]))
+  function rowFor(id: string) {
+    const work = active.get(id)
+    const row: QueueRow = rows.get(id) ?? {
+      id, title: work?.initialInstruction.trim() || "Work " + id.slice(0, 8),
+      active: Boolean(work), blocked: work?.status === "blocked", notices: [],
+    }
+    rows.set(id, row)
+    return row
+  }
+  for (const notice of attentionRows(items, works)) rowFor(notice.item.workId).notices.push(notice)
+  for (const work of works) rowFor(work.id)
   return [...rows.values()]
 }

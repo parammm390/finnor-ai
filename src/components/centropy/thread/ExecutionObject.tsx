@@ -1,6 +1,6 @@
 "use client"
 
-import { Activity, ChevronDown, Square } from "lucide-react"
+import { ChevronDown, Square } from "lucide-react"
 import { instructionEventDisplay } from "@/components/centropy/product/instruction-event-model"
 import type { InstructionTraceSnapshot } from "../runtime/instruction-events"
 import { RecentInstructionSteps } from "./AgentMotion"
@@ -55,7 +55,6 @@ export function ExecutionObject({ trace, stopping, onStop, canonicalWorkStatus, 
     : trace.terminal ? "No instruction events were recorded." : "The instruction trace is connecting")
   return <section className="ct-execution" aria-label="Persisted instruction execution">
     <div className="ct-execution__summary">
-      <span className="ct-execution__pulse" data-terminal={trace.terminal || canonicalTerminal || superseded || Boolean(pause) || undefined}><Activity size={15} aria-hidden /></span>
       <div>
         <strong>{title}</strong>
         <span>{superseded ? "A newer instruction advanced this Work." : awaitingHistory ? "Reading the saved events for this instruction." : canonicalTerminal && !trace.terminal ? `Canonical Work is terminal; ${trace.events.length} instruction event${trace.events.length === 1 ? "" : "s"} are recorded.` : workStatus === "waiting" && wait ? wait.detail : pause ? "You can ask a new question while this work is paused." : eventDetail}</span>
@@ -70,7 +69,7 @@ export function ExecutionObject({ trace, stopping, onStop, canonicalWorkStatus, 
       <summary><ChevronDown size={14} aria-hidden /> Inspect {trace.events.length} recorded event{trace.events.length === 1 ? "" : "s"}</summary>
       <ol>{trace.events.map((event) => {
         const row = instructionEventDisplay(event)
-        return <li key={event.seq} data-tone={row.tone}><span>{String(event.seq).padStart(2, "0")}</span><div><strong>{row.title}</strong>{row.detail ? <p>{row.detail}</p> : null}</div><time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time></li>
+        return <li key={event.seq} data-tone={row.tone}><span>{event.seq}</span><div><strong>{row.title}</strong>{row.detail ? <p>{row.detail}</p> : null}</div><time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time></li>
       })}</ol>
     </details> : null}
   </section>

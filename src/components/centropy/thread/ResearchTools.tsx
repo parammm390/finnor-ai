@@ -144,10 +144,10 @@ export function BrowserDesk() {
     </form>
     <Status task={task} message="Reading the page in an isolated browser…" />
     {valid ? <article aria-live="polite">
-      <strong>{valid.heading || valid.title}</strong><p>{valid.url} · Browser closed</p>
+      <strong>{valid.heading || valid.title}</strong><p><span className="ct-facts"><span>{valid.url}</span><span>Browser closed</span></span></p>
       <p style={{ whiteSpace: "pre-wrap" }}>{valid.text}</p>
       {!!valid.links.length && <details open><summary>Links on this page</summary>
-        <ul>{valid.links.map((link, i) => <li key={i}>{link.label} · {link.url}</li>)}</ul></details>}
+        <ul>{valid.links.map((link, i) => <li key={i}><span className="ct-facts"><span>{link.label}</span><span>{link.url}</span></span></li>)}</ul></details>}
     </article> : result && <p role="alert">Could not verify the saved page.</p>}
   </section>
 }
@@ -210,7 +210,7 @@ export function PdfDesk() {
     <Status task={index} message="Indexing the PDF…" />
     {ready && index.run && <form onSubmit={e => { e.preventDefault(); if (index.run && question.trim())
       void chat.start(JSON.stringify([index.run.id, question.trim()]), { indexRunIds: [index.run.id], question: question.trim() }) }}>
-      <strong>Indexed PDF · SHA-256 {index.run.sources[0]!.sha256.slice(0, 12)}</strong>
+      <strong><span className="ct-facts"><span>Indexed PDF</span><span>SHA-256 {index.run.sources[0]!.sha256.slice(0, 12)}</span></span></strong>
       <label htmlFor="ct-research-question">Question for this PDF</label>
       <input id="ct-research-question" value={question} disabled={chat.locked || index.locked} maxLength={10000}
         onChange={e => ask(e.currentTarget.value)} placeholder="Which page supports the revenue figure?" />
@@ -222,7 +222,7 @@ export function PdfDesk() {
     <Status task={chat} message="Checking the indexed document…" />
     {result ? <article aria-live="polite">
       <strong>{chat.run?.request.question}</strong><AssistantReplyText text={result.text} arriving={false} />
-      <p>{result.pages.length ? "Source pages · " + result.pages.join(", ") : "PageIndex returned no verifiable page references."}</p>
+      <p>{result.pages.length ? "Source pages " + result.pages.join(", ") : "PageIndex returned no verifiable page references."}</p>
     </article> : chat.run?.status === "SUCCEEDED" && <p role="alert">The saved answer does not match this PDF version.</p>}
   </section>
 }

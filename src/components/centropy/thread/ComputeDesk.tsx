@@ -125,7 +125,7 @@ export function ComputeDesk() {
     {run && <div aria-live="polite">
       <small>Run {run.id}</small>
       {output ? <>
-        <p>{output.ok ? "Program completed" : "Program failed"} · exit {output.exit} · sandbox terminated</p>
+        <p><span className="ct-facts"><span>{output.ok ? "Program completed" : "Program failed"}</span><span>exit {output.exit}</span><span>sandbox terminated</span></span></p>
         <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{output.stdout || "(no output)"}</pre>
         {output.stderr && <pre style={{ whiteSpace: "pre-wrap" }}>{output.stderr}</pre>}
       </> : <p>{run.status === "SUCCEEDED" ? "Program output could not be verified." :

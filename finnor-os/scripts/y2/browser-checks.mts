@@ -60,7 +60,7 @@ function signIn(email:string,url:string,workId=f.workId){
 }
 function signOut(){
  enter('details.ct-account > summary');browser('find','role','button','click','--name','Sign out','--exact');
- browser('wait','--text','Your investment context stays private.');assert.equal(inspect(`document.querySelectorAll('${panel} textarea').length`),0);
+ browser('wait','--text','Sign in to Centropy');assert.equal(inspect(`document.querySelectorAll('${panel} textarea').length`),0);
 }
 function problem(value:any){
  const details=panel+' > details:first-of-type';
@@ -219,7 +219,7 @@ try{
  click('Download checked response artifact');await held();browser('pushstate',f.rootSwitchUrl);
  // This Work belongs to the original canonical root. The real WORLD graph
  // correctly removes its entire record under the other root.
- wait(`document.querySelector('select[aria-label="Choose WORLD root"]')?.value===${JSON.stringify(f.otherRoot.entityType+':'+f.otherRoot.entityId)}&&document.querySelector('${panel}')===null`);
+ wait(`document.querySelector('select[aria-label="Choose record"]')?.value===${JSON.stringify(f.otherRoot.entityType+':'+f.otherRoot.entityId)}&&document.querySelector('${panel}')===null`);
  assert.equal(state().modelId,null);
  await control('/release');const rootBoundary=endBoundary();assert.equal(state().modelId,null);assert.equal(state().owner,null);assert.equal(inspect('window.y2BlobCalls'),0);
  const removed=rootBoundary.states.findIndex((v:any)=>v.workId===null);assert(removed>=0);

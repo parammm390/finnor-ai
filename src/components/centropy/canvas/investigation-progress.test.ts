@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { InstructionEvent } from "../product/instruction-event-model"
-import { assignmentBlock, canReadCanvas, completedInstructionForWork, failedModelReply, investigationProgress, objectiveBlockForDisplay, objectiveReasonForDisplay, watchAdmission } from "./investigation-progress"
+import { permissionsForReview, assignmentBlock, canReadCanvas, completedInstructionForWork, failedModelReply, investigationProgress, objectiveBlockForDisplay, objectiveReasonForDisplay, watchAdmission } from "./investigation-progress"
 import { readAnswerResult } from "./answer-result"
 import { inFlightStopId, readExecution } from "../thread/ExecutionObject"
 
@@ -173,7 +173,17 @@ it("shows every current denial without disclosing candidate IDs or suggesting a 
   const last = denied("check:objective_success")
   const steps = [denied("query:open_requests", "old"), denied("query:deal_context"), last]
   const block = objectiveBlockForDisplay(last.failure.reason, steps)
-  expect(block.detail).toContain("read deal context")
+  expect(block.detail).toBe("Specialists need permission to read deal context and verify completion.")
+  expect(permissionsForReview(steps)).toEqual([
+    { capability: "query:deal_context", task: "read deal context" },
+    { capability: "check:objective_success", task: "verify completion" },
+  ])
+  expect(permissionsForReview([...steps, { ...last, observation: null }])).toEqual([])
+  expect(permissionsForReview([...steps, { ...last, failure: null }, last])).toHaveLength(1)
+  const policy = { ...last, observation: { ...last.observation, ineligibility: { hidden: ["POLICY_PROHIBITED"] } } }
+  const mixed = objectiveBlockForDisplay(null, [...steps, policy])
+  expect(mixed.detail).toContain("Workspace policy blocks this step.")
+  expect(mixed.detail).not.toMatch(/privateId|hidden|CAPABILITY_NOT_GRANTED/)
   expect(block.detail).toContain("verify completion")
   expect(block.detail).not.toMatch(/open requests|privateId|AgentProfile|query:/)
   expect(block.canReviewVerifier).toBe(false)
