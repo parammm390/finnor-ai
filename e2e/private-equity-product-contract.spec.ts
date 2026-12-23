@@ -22,7 +22,7 @@ test.describe("Private Equity public and CENTROPY product contract", () => {
     await composer.press("Enter")
     await expect(page.getByRole("navigation", { name: "What Centropy can do" })).toBeVisible()
     for (const [index, name, question, answer] of [
-      [0, "Closing", "Can we close without lender consent?", "not ready to close"],
+      [0, "Closing", "Can we close without lender consent?", "the reviewer must verify it"],
       [1, "Diligence", "Has the seller delivered the signed schedule?", "1 open request"],
       [2, "Dependencies", "If Atlas stops ordering, what is at risk?", "$10,030,000 of $32,410,000"],
     ] as const) {
