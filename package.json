@@ -101,10 +101,10 @@
     "sharp": "0.35.5",
     "vite": "8.1.7",
     "tailwindcss": {
-      "postcss-selector-parser": "7.1.6"
+      "postcss-selector-parser": "7.1.8"
     },
     "postcss-nested": {
-      "postcss-selector-parser": "7.1.6"
+      "postcss-selector-parser": "7.1.8"
     },
     "fast-uri": "3.1.9",
     "body-parser": "2.4.0",
