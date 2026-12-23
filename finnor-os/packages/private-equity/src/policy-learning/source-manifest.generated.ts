@@ -140,7 +140,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "d8f6beab41dc03d04aef48d1da8c24ecd1ade243aff471bdc69b348e7a8da9e3"
+      "sha256": "5c080835f4d5476f75699a293d4c64551951fac1bf43563cf8ae82d3cce3f56e"
     },
     {
       "path": "finnor-os/packages/authority/src/index.ts",
@@ -184,19 +184,19 @@ export default {
     },
     {
       "path": "finnor-os/package-lock.json",
-      "sha256": "7b48bd98150c04697c7c0752b3f46d7e2933e3b2b7e97210ec4edbaedcf3e6ef"
+      "sha256": "d61d3dfb48396695e49848429afe023ab47fd51d70a4c2290f8be47cf37318e3"
     },
     {
       "path": "package-lock.json",
-      "sha256": "a00afc4b6fe09955528a583471df42aec49096767b7875923375c4c408286de5"
+      "sha256": "40661366fa1102a707c064c9f16e817b47fcbbf757b15591f1f46b7ee0a3602e"
     },
     {
       "path": "src/components/centropy/canvas/LearnedPolicyPanel.tsx",
-      "sha256": "4cc2e24ae4170dfbf60a14c6d5cccd514dcf14ef893b891fe8fdcd91c48e308b"
+      "sha256": "d425805ce14ca7ddb3e8329d2b7840b160e4df5bc5c9dbaebed9cb0515b928fb"
     },
     {
       "path": "src/components/centropy/canvas/CanvasDocument.tsx",
-      "sha256": "3c4f77278b02c127bfe5b75f0796c8796a1d223c76bd8aefec4ed73e362e3706"
+      "sha256": "39b07500f5cbf3a9ac59acb39871fbbe7e5c8e553abe15a6fc13ec7d0070b3b4"
     },
     {
       "path": "finnor-os/scripts/x5/stamp-source.mts",
@@ -340,7 +340,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/EnterpriseApplicationPanel.tsx",
-      "sha256": "29f2d509f6e930c787672020f522564a098cadb3a82323c0a2fd6dc543d4c587"
+      "sha256": "1c986ba2519a004f86b04821723b3bfa8cf676b4d58aa50b843b98289157896d"
     },
     {
       "path": "src/components/centropy/canvas/application-client.ts",

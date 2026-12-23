@@ -92,15 +92,15 @@ export function UnderwritingSensitivityLab({ workspace, base, writable, onRefres
     {decimals.length && outputs.length ? <form onSubmit={review}>
       <label>Sweep name<input value={name} maxLength={240} onChange={(event) => { setName(event.target.value); setReviewed(null) }} placeholder="Exit multiple range" /></label>
       <label>Row input<select value={rowNodeId} onChange={(event) => { setRowNodeId(event.target.value); if (event.target.value === columnNodeId) setColumnNodeId(""); setReviewed(null) }}>{decimals.map((input) => <option key={input.nodeId} value={input.nodeId}>{label(input.nodeId)}</option>)}</select></label>
-      <label>Row values · comma separated<input value={rowRaw} onChange={(event) => { setRowRaw(event.target.value); setReviewed(null) }} placeholder="4, 4.5, 5" /></label>
+      <label>Row values comma separated<input value={rowRaw} onChange={(event) => { setRowRaw(event.target.value); setReviewed(null) }} placeholder="4, 4.5, 5" /></label>
       <label>Column input<select value={columnNodeId} onChange={(event) => { setColumnNodeId(event.target.value); setReviewed(null) }}><option value="">One dimensional sweep</option>{decimals.filter((input) => input.nodeId !== rowNodeId).map((input) => <option key={input.nodeId} value={input.nodeId}>{label(input.nodeId)}</option>)}</select></label>
-      {columnNodeId ? <label>Column values · comma separated<input value={columnRaw} onChange={(event) => { setColumnRaw(event.target.value); setReviewed(null) }} placeholder="0.08, 0.10, 0.12" /></label> : null}
+      {columnNodeId ? <label>Column values comma separated<input value={columnRaw} onChange={(event) => { setColumnRaw(event.target.value); setReviewed(null) }} placeholder="0.08, 0.10, 0.12" /></label> : null}
       <label>Output<select value={outputNodeId} onChange={(event) => { setOutputNodeId(event.target.value); setReviewed(null) }}>{outputs.map((id) => <option key={id} value={id}>{label(id)}</option>)}</select></label>
       <button type="submit" className="ct-scenario-lab__button">Review sweep</button>
     </form> : <p>No decimal inputs and outputs are available for a sensitivity sweep.</p>}
-    {reviewed ? <div className="ct-scenario-lab__review"><span>EXACT SWEEP REVIEW · {reviewed.rowValues.length * (reviewed.columnValues.length || 1)} PERSISTED RUNS</span><strong>{reviewed.name}</strong><p>{label(reviewed.rowNodeId)}: {reviewed.rowValues.map(formatUnderwritingValue).join(", ")}</p>{reviewed.columnNodeId ? <p>{label(reviewed.columnNodeId)}: {reviewed.columnValues.map(formatUnderwritingValue).join(", ")}</p> : null}<p>Read {label(reviewed.outputNodeId)} from each completed cell.</p><button type="button" disabled={!writable || busy} onClick={() => void run()}>{busy ? "Running exact sweep…" : error ? "Retry exact sweep" : "Persist sensitivity sweep"}</button></div> : null}
+    {reviewed ? <div className="ct-scenario-lab__review"><span><span className="ct-facts"><span>Review changes</span><span>{reviewed.rowValues.length * (reviewed.columnValues.length || 1)} PERSISTED RUNS</span></span></span><strong>{reviewed.name}</strong><p>{label(reviewed.rowNodeId)}: {reviewed.rowValues.map(formatUnderwritingValue).join(", ")}</p>{reviewed.columnNodeId ? <p>{label(reviewed.columnNodeId)}: {reviewed.columnValues.map(formatUnderwritingValue).join(", ")}</p> : null}<p>Read {label(reviewed.outputNodeId)} from each completed cell.</p><button type="button" disabled={!writable || busy} onClick={() => void run()}>{busy ? "Running exact sweep…" : error ? "Retry exact sweep" : "Persist sensitivity sweep"}</button></div> : null}
     {error ? <p role="alert" className="ct-scenario-lab__error">{error}</p> : null}
-    {existing.length || selectedId ? <div className="ct-sensitivity__results"><label>Persisted sweep<select value={activeId} onChange={(event) => setSelectedId(event.target.value)}>{selectedId && !existing.some((item) => item.id === selectedId) ? <option value={selectedId}>{selectedId.slice(0, 8)} · refreshing source</option> : null}{existing.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.status}</option>)}</select></label>
+    {existing.length || selectedId ? <div className="ct-sensitivity__results"><label>Persisted sweep<select value={activeId} onChange={(event) => setSelectedId(event.target.value)}>{selectedId && !existing.some((item) => item.id === selectedId) ? <option value={selectedId}>{selectedId.slice(0, 8)} refreshing source</option> : null}{existing.map((item) => <option key={item.id} value={item.id}>{item.name} {item.status}</option>)}</select></label>
       {resource.status === "loading" && !sensitivity ? <p>Reading persisted cells…</p> : null}
       {resource.error ? <p role="alert" className="ct-scenario-lab__error">{resource.error} <button type="button" onClick={resource.reload}>Retry read</button></p> : null}
       {sensitivity ? <SensitivityResults key={sensitivity.id} grid={sensitivity} baseOutputs={base.result.outputs} /> : null}
@@ -124,15 +124,15 @@ export function SensitivityResults({ grid, baseOutputs }: {
   const exact = selected && sensitivityOutput(selected, outputId)
   const valueLabel = (value: string) => formatUnderwritingDisplayValue(value, base?.unit)
   return <>
-    <p role="status">{grid.cells.length} of {grid.cellCount} runs loaded · {grid.complete ? "Complete grid" : "Partial grid"} · {grid.status}</p>
+    <p role="status"><span className="ct-facts"><span>{grid.cells.length} of {grid.cellCount} runs loaded</span><span>{grid.complete ? "Complete grid" : "Partial grid"}</span><span>{grid.status}</span></span></p>
     <label>Displayed output<select value={outputId} onChange={event => setSelection(event.target.value)}>
       {outputNodeIds.map(id => <option key={id} value={id}>{label(id)}</option>)}
     </select></label>
     <div className="ct-sensitivity__table-wrap" role="region" aria-label="Saved sensitivity results" tabIndex={0}>
       <table data-matrix={Boolean(columnAxis)}>
         <caption>
-          <strong>{label(outputId)}{base?.currency ? " · " + base.currency : ""}</strong>
-          {scale ? <span>{scale.count} valid values · Scale {valueLabel(scale.low)} to {valueLabel(scale.high)} · Vertical line marks zero</span> : null}
+          <strong>{label(outputId)}{base?.currency ? " " + base.currency : ""}</strong>
+          {scale ? <span><span className="ct-facts"><span>{scale.count} valid values</span><span>Scale {valueLabel(scale.low)} to {valueLabel(scale.high)}</span><span>Vertical line marks zero</span></span></span> : null}
           <span>Select a cell to inspect the saved run.</span>
         </caption>
         <thead><tr>
@@ -162,11 +162,11 @@ export function SensitivityResults({ grid, baseOutputs }: {
       </table>
     </div>
     {selected ? <section className="ct-sensitivity__source" aria-live="polite" aria-label="Selected sensitivity run">
-      <strong>{label(outputId)} · {exact ? formatUnderwritingDisplayValue(exact.value, exact.unit ?? base?.unit) : "Unavailable"}</strong>
+      <strong><span className="ct-facts"><span>{label(outputId)}</span><span>{exact ? formatUnderwritingDisplayValue(exact.value, exact.unit ?? base?.unit) : "Unavailable"}</span></span></strong>
       {exact ? <span>Stored value <code>{formatUnderwritingValue(exact.value)}</code> {exact.currency ?? exact.unit ?? base?.unit}</span> : null}
       <span>{label(rowAxis.nodeId)} {formatUnderwritingValue(rowAxis.values[selected.rowIndex])}
-        {columnAxis ? " · " + label(columnAxis.nodeId) + " " + formatUnderwritingValue(columnAxis.values[selected.columnIndex]) : ""}</span>
-      <span>{selected.runStatus} · {selected.runValidity}{selected.result.failure ? " · " + selected.result.failure.code : ""}</span>
+        {columnAxis ? " " + label(columnAxis.nodeId) + " " + formatUnderwritingValue(columnAxis.values[selected.columnIndex]) : ""}</span>
+      <span><span className="ct-facts"><span>{selected.runStatus}</span><span>{selected.runValidity}{selected.result.failure ? " " + selected.result.failure.code : ""}</span></span></span>
       <span>Run <code>{selected.runId}</code></span>
     </section> : null}
   </>

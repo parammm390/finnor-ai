@@ -37,8 +37,8 @@ test("artifact creation, immutable spreadsheet edits, source records and owner m
     expect(identity.status()).toBe(200)
     expect(await identity.json()).toMatchObject({ tenantId: "00000000-0000-4000-8000-000000000001", role: "owner" })
     headers = { authorization: (await identity.request().headerValue("authorization"))! }
-    if ((page.viewportSize()?.width ?? 1440) < 780) await page.getByRole("group", { name: "Workspace view" }).getByRole("button", { name: "Canvas", exact: true }).click()
-    await page.getByText("Inspect supporting canonical records", { exact: true }).click()
+    await page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: "Work", exact: true }).click()
+    await page.getByText("Review supporting records", { exact: true }).click()
     const supporting = page.getByRole("region", { name: "Supporting canonical records", exact: true })
     await expect(supporting.getByRole("combobox", { name: "Supporting record", exact: true }).locator("option")).toHaveCount(21)
     const protocolRead = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/centropy/actions/review-capability")
@@ -53,8 +53,8 @@ test("artifact creation, immutable spreadsheet edits, source records and owner m
     const profiles = await profilesRead
     expect(profiles.status()).toBe(200)
     observed.supportingReads = { protocol: await protocol.json(), profiles: await profiles.json(), registeredSelectors: 21 }
-    await page.getByText("Inspect supporting canonical records", { exact: true }).click()
-    await page.getByText("Create an artifact draft", { exact: true }).click()
+    await page.getByText("Review supporting records", { exact: true }).click()
+    await page.getByText("Create a draft", { exact: true }).click()
     const creation = page.getByRole("region", { name: "Artifact draft creation", exact: true })
     await creation.getByLabel(/^kind/i).selectOption("xlsx")
     await creation.getByLabel(/^title/i).fill(inputs.title)

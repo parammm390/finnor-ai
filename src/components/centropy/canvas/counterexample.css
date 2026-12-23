@@ -7,5 +7,5 @@
 .ct-counterexample__actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .ct-counterexample article { border-top: 1px solid var(--ct-border, #444); padding-top: 12px; margin-top: 16px; }
 .ct-counterexample dd { margin-left: 16px; }
-.ct-counterexample [role="alert"] { color: inherit; border-left-color: var(--ct-danger, #c95353); }
+.ct-counterexample [role="alert"] { color: inherit; }
 .ct-counterexample button:disabled { opacity: .5; }

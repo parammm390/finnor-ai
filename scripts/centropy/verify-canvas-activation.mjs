@@ -17,7 +17,13 @@ assert(output?.startsWith("/"), "An absolute external evidence directory is requ
 await mkdir(output, { recursive: true })
 const directory = await mkdtemp(join(tmpdir(), "finnor-canvas-activation-"))
 const shim = join(directory, "navigation.mjs")
-await writeFile(shim, "export const usePathname=()=>location.pathname;export const useSearchParams=()=>new URLSearchParams(location.search);export const useRouter=()=>({replace:()=>{}});")
+await writeFile(shim, `import {useSyncExternalStore} from "react"
+const subscribe = fn => { window.addEventListener("popstate", fn); return () => window.removeEventListener("popstate", fn) }
+const push = history.pushState.bind(history)
+history.pushState = (...args) => { push(...args); window.dispatchEvent(new PopStateEvent("popstate")) }
+export const usePathname = () => location.pathname
+export const useSearchParams = () => new URLSearchParams(useSyncExternalStore(subscribe, () => location.search))
+export const useRouter = () => ({replace: () => {}})`)
 await require("esbuild").build({ entryPoints: [join(root, "scripts/centropy/canvas-activation.fixture.tsx")], outdir: join(directory, "assets"), bundle: true, splitting: true, format: "esm", platform: "browser", jsx: "automatic", alias: { "@": join(root, "src"), "next/navigation": shim }, define: { "process.env": JSON.stringify({ NODE_ENV: "production" }) }, nodePaths: [join(root, "node_modules")], logLevel: "error", plugins: [{ name: "exact-baseline-sources", setup(build) { build.onLoad({ filter: /Canvas(?:Document|SectionNav)\.tsx$/ }, args => overrides.has(args.path) ? { contents: overrides.get(args.path), loader: "tsx" } : undefined) } }] })
 const server = createServer(async (request, response) => {
   const path = new URL(request.url, "http://localhost").pathname
@@ -34,22 +40,24 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }),
 await page.addInitScript(() => { window.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} takeRecords() { return [] } } })
 try {
   await page.goto(`http://127.0.0.1:${server.address().port}`)
-  await page.getByRole("heading", { name: "Investigation 1", exact: true }).waitFor()
+  await page.getByRole(baseline ? "heading" : "region", { name: "Investigation 1", exact: true }).waitFor()
   assert.equal(await page.getByText("Retained first result", { exact: true }).count(), 0)
-  const nav = page.getByRole("navigation", { name: "Canvas instruments" })
+  const select = label => baseline
+    ? page.getByRole("navigation", { name: "Canvas instruments" }).getByRole("button", { name: new RegExp(label + "$") }).click()
+    : page.getByRole("combobox", { name: "Canvas section" }).selectOption({ label })
   stage = "EXPLICIT_SELECTION_WITHOUT_VISIBILITY"
-  await nav.getByRole("button", { name: /Open first instrument$/ }).click()
+  await select("Open first instrument")
   await page.getByText("Retained first result", { exact: true }).waitFor({ timeout: 3000 })
   rows.push({ id: "explicit-selection-without-visibility-delivery", status: "PASS" })
-  await nav.getByRole("button", { name: /Open second instrument$/ }).click()
+  await select("Open second instrument")
   await page.getByText("Retained second result", { exact: true }).waitFor()
   assert.equal(await page.getByText("Retained first result", { exact: true }).count(), 1)
   rows.push({ id: "opened-instruments-retain-their-instance", status: "PASS" })
   await page.getByRole("button", { name: "Change Investigation" }).click()
-  await page.getByRole("heading", { name: "Investigation 2", exact: true }).waitFor()
+  await page.getByRole(baseline ? "heading" : "region", { name: "Investigation 2", exact: true }).waitFor()
   assert.equal(await page.getByText("Retained first result", { exact: true }).count(), 0)
   assert.equal(await page.getByText("Retained second result", { exact: true }).count(), 0)
-  await nav.getByRole("button", { name: /Open second instrument$/ }).click()
+  await select("Open second instrument")
   await page.getByText("Retained second result", { exact: true }).waitFor()
   rows.push({ id: "selection-does-not-cross-investigation-scope", status: "PASS" })
 } catch (error) { rows.push({ id: "canvas-activation", status: "FAIL", stage, error: error.message }); process.exitCode = 1 }

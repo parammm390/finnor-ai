@@ -69,16 +69,15 @@ export function DecisionHistory({ history, workId, commitments, isCurrent, start
     commercial.plannerAttemptId === d.plannerAttemptId && commercial.authorityRevision === d.authorityRevision
   return <section className="ct-review" aria-label="Decision history">
     <div className="ct-review__lead">
-      <p className="ct-eyebrow">Checked <time dateTime={d.checkedAt}>{new Date(d.checkedAt).toLocaleString(undefined, {
+      <p className="ct-record-date">Checked <time dateTime={d.checkedAt}>{new Date(d.checkedAt).toLocaleString(undefined, {
         month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
       })}</time></p>
       <h3 role="status">{held ? "Reconciliation required" : gross ? "Gross posting matched"
         : watch ? "Supplier rebate changed" : terms || rebate ? "Terms for review" : "Current finance status unverified"}</h3>
-      {gross && <p>{gross.grossCreditMinor} {gross.currency} minor units · {gross.entityId} · {gross.postingDate}</p>}
+      {gross && <p><span className="ct-facts"><span>{gross.grossCreditMinor} {gross.currency} minor units</span><span>{gross.entityId}</span><span>{gross.postingDate}</span></span></p>}
       {held && <p>The earlier receipt stays in history. The current match has been withdrawn.</p>}
       {held && obligation?.readbacks.filter(b => b.classification === "divergent").map((b, i) =>
-        <p key={i}>Conflicting destination read · {b.checkedAt}
-          {b.evidence.observed?.postedCreditMinor && <> · {b.evidence.observed.postedCreditMinor} minor units</>}</p>)}
+        <p key={i}><span className="ct-facts"><span>Conflicting destination read</span><span>{b.checkedAt}</span></span>{b.evidence.observed?.postedCreditMinor && <> {b.evidence.observed.postedCreditMinor} minor units</>}</p>)}
       {watch ? <>
         <p className="ct-review__change">Net rebate <strong>{amount(watch.economics.incumbentNetMinor)} → {amount(watch.economics.revisedNetMinor)}</strong></p>
         <p>{watch.originalDecision.recommendation === "switch_to_revised"
@@ -93,18 +92,18 @@ export function DecisionHistory({ history, workId, commitments, isCurrent, start
       <div><dt>Monitoring deadline</dt><dd><time dateTime={watch.deadlineAt}>{new Date(watch.deadlineAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time></dd></div>
     </dl>}
     {rebate && prepared && <dl className="ct-review__facts">
-      <div><dt>Screened net change · {rebate.economics.currency} minor units</dt>
+      <div><dt>Screened net change {rebate.economics.currency} minor units</dt>
         <dd>{rebate.economics.incumbentNetMinor} → {rebate.economics.revisedNetMinor}. Proposal only.</dd></div>
-      <div><dt>Reviewed offer</dt><dd>{prepared.grossMinor} gross · {prepared.costMinor} cost.
-        You can inspect these terms. Only the authorized owner can approve the exact effect.</dd></div>
+      <div><dt>Reviewed offer</dt><dd><span className="ct-facts"><span>{prepared.grossMinor} gross</span><span>{prepared.costMinor} cost.
+        You can inspect these terms. Only the authorized owner can approve the exact effect.</span></span></dd></div>
       <div><dt>Competing commitment</dt><dd>The current alternative would displace the earlier opportunity.
         Total cost of {rebate.economics.defeatingTotalCostMinor} would defeat the improvement.</dd></div>
       <div><dt>Last safe review boundary</dt><dd>Before {rebate.latestExclusive}. Original deadline {rebate.deadlineAt}.</dd></div>
-      <div><dt>Remaining</dt><dd>{rebate.remaining.actions} actions · {rebate.remaining.queries} queries · {rebate.remaining.steps} steps · {rebate.remaining.estimatedCostMicros} cost micros</dd></div>
+      <div><dt>Remaining</dt><dd><span className="ct-facts"><span>{rebate.remaining.actions} actions</span><span>{rebate.remaining.queries} queries</span><span>{rebate.remaining.steps} steps</span><span>{rebate.remaining.estimatedCostMicros} cost micros</span></span></dd></div>
     </dl>}
     {rebate && values && <details><summary>Changed terms and cited cells</summary>
       <div className="ct-review__terms" role="region" aria-label="Rebate comparison" tabIndex={0}>
-      <table><caption>From the original offer to the revised offer · {rebate.economics.currency} minor units</caption>
+      <table><caption>From the original offer to the revised offer {rebate.economics.currency} minor units</caption>
         <thead><tr><th scope="col">Term</th><th scope="col">Prior</th><th scope="col">Revised</th><th scope="col">Source</th></tr></thead>
         <tbody>{fields.map(([field, label]) => {
           const old = values.incumbent.citations[field]
@@ -133,27 +132,23 @@ export function DecisionHistory({ history, workId, commitments, isCurrent, start
     <details><summary>Decision timeline and original conversation</summary>
       <ol className="ct-review__timeline">
         <li>{d.threadId && d.messageId ? <><a href={"/centropy/investigations/" + d.threadId}>Open original employee thread</a>
-          <p>Thread {d.threadId} · message {d.messageId}</p></> : "Original conversation unavailable to this viewer."}
-          <p>Work {d.workId} · input {d.workInputId} · objective {d.objectiveLoopId}</p></li>
-        <li>Plan {d.planRevisionId} · attempt {d.plannerAttemptId ?? "Unavailable"} · rights revision {d.authorityRevision}</li>
-        {prepared && <li>Original reservation {prepared.allocation.id} · {prepared.allocation.version}
-          <p>Recorded against effect {prepared.effectId}. Recheck availability before any use.</p>
-          <p>Source {prepared.sourceVersionId} · SHA-256 {prepared.sourceByteSha256}</p>
+          <p><span className="ct-facts"><span>Thread {d.threadId}</span><span>message {d.messageId}</span></span></p></> : "Original conversation unavailable to this viewer."}
+          <p><span className="ct-facts"><span>Work {d.workId}</span><span>input {d.workInputId}</span><span>objective {d.objectiveLoopId}</span></span></p></li>
+        <li><span className="ct-facts"><span>Plan {d.planRevisionId}</span><span>attempt {d.plannerAttemptId ?? "Unavailable"}</span><span>rights revision {d.authorityRevision}</span></span></li>
+        {prepared && <li><span className="ct-facts"><span>Original reservation {prepared.allocation.id}</span><span>{prepared.allocation.version}</span></span><p>Recorded against effect {prepared.effectId}. Recheck availability before any use.</p>
+          <p><span className="ct-facts"><span>Source {prepared.sourceVersionId}</span><span>SHA-256 {prepared.sourceByteSha256}</span></span></p>
           {rebate && <p>Previous version {rebate.previousVersionId}. Its vote stays historical.</p>}</li>}
         {prepared && d.committee && d.committee.reservationId === prepared.allocation.id &&
           d.committee.versionId === prepared.sourceVersionId && <li>Committee decision {d.committee.decisionId}
             <p>Reviewed packet {d.committee.packet}</p>
-            {d.committee.votes.map(v => <p key={v.id}>Historical vote {v.id} · {v.choice} · {v.recordedAt}</p>)}
+            {d.committee.votes.map(v => <p key={v.id}><span className="ct-facts"><span>Historical vote {v.id}</span><span>{v.choice}</span><span>{v.recordedAt}</span></span></p>)}
             <p>Earlier votes cannot authorize another version.</p>
           </li>}
-        {destination && <li>Funding basis · decision {destination.historicalVoteId ?? "Unavailable"}
-          <p>Packet {destination.packetRevision ?? "Unavailable"}. This decision confers no new authority.</p>
-          <p>Reservation {destination.reservation?.id ?? "Unverified"} · {destination.reservation ? "Settled and retained" : "Funding unverified"}</p>
-          {destination.remainingBudget && <p>Remaining {destination.remainingBudget.quantity} · {destination.remainingBudget.unit}</p>}</li>}
-        {destination && <li>Attempt {destination.attemptId} · sent {destination.sentAt}
-          <p>Operation {destination.operationId} · independently observed {destination.checkedAt}</p></li>}
-        {finance && <li>Posting {finance.postingRecordRef.id} · unit {finance.unitId}
-          <p>Original deadline {gross?.originalDeadlineAt ?? finance.originalDeadlineAt} · checked {finance.asOf}</p>
+        {destination && <li><span className="ct-facts"><span>Funding basis</span><span>decision {destination.historicalVoteId ?? "Unavailable"}</span></span><p>Packet {destination.packetRevision ?? "Unavailable"}. This decision confers no new authority.</p>
+          <p><span className="ct-facts"><span>Reservation {destination.reservation?.id ?? "Unverified"}</span><span>{destination.reservation ? "Settled and retained" : "Funding unverified"}</span></span></p>
+          {destination.remainingBudget && <p><span className="ct-facts"><span>Remaining {destination.remainingBudget.quantity}</span><span>{destination.remainingBudget.unit}</span></span></p>}</li>}
+        {destination && <li><span className="ct-facts"><span>Attempt {destination.attemptId}</span><span>sent {destination.sentAt}</span></span><p><span className="ct-facts"><span>Operation {destination.operationId}</span><span>independently observed {destination.checkedAt}</span></span></p></li>}
+        {finance && <li><span className="ct-facts"><span>Posting {finance.postingRecordRef.id}</span><span>unit {finance.unitId}</span></span><p><span className="ct-facts"><span>Original deadline {gross?.originalDeadlineAt ?? finance.originalDeadlineAt}</span><span>checked {finance.asOf}</span></span></p>
           {finance.corrections.map(entry => <p key={entry.id}>Correction {entry.id}</p>)}</li>}
       </ol>
     </details>

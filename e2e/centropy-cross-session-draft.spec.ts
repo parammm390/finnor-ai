@@ -109,7 +109,7 @@ test("an IC draft and its Work reopen in a separate authenticated browser sessio
     observed.canvasDraftVisible = true
     await card.getByRole("button", { name: "Open Work draft" }).click()
     await expect(reopened.getByRole("heading", { name: "Presentation slides" })).toBeVisible({ timeout: 30_000 })
-    await expect(reopened.locator(".ct-artifact__intro")).toContainText(`Document ${link.documentId} · version ${link.documentVersionId}`)
+    await expect(reopened.locator(".ct-artifact__intro .ct-facts > span")).toHaveText([`Document ${link.documentId}`, `version ${link.documentVersionId}`])
     observed.exactSlidesVisible = true
     await reopened.getByRole("button", { name: "Back to Investigation Canvas" }).click()
     await expect(card).toBeVisible({ timeout: 30_000 })

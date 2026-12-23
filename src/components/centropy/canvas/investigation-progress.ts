@@ -60,6 +60,7 @@ export function assignmentBlock(reason: string | null, observation: unknown) {
     : typeof capability === "string" && /^query:[a-z0-9_]{1,90}$/.test(capability)
     ? "read " + capability.slice(6).replaceAll("_", " ") : "perform this step"
   if (!rows.length) return {
+    task, capability, missingPermission: false,
     canReviewVerifier: check && (!reason || legacy === capability),
     detail: `No active specialist was available to ${task}. Review specialist access before continuing this Work.`,
   }
@@ -71,7 +72,7 @@ export function assignmentBlock(reason: string | null, observation: unknown) {
     : causes.has("AUTONOMY_BUDGET_EXHAUSTED") ? "A specialist reached a work limit. Review the remaining budget and deadline before continuing."
     : causes.has("MODEL_ROUTE_UNAVAILABLE") ? "The required model route was unavailable. Check the specialist’s model connection."
     : "The step could not be assigned. Review the current plan and specialist access."
-  return { canReviewVerifier: false, detail }
+  return { canReviewVerifier: false, detail, task, capability, missingPermission: !matching.length }
 }
 
 export function objectiveReasonForDisplay(reason: string | null, failure?: unknown, observation?: unknown): string | null {
@@ -91,21 +92,44 @@ export function objectiveBlockForDisplay(reason: string | null, steps: readonly 
   }
   if (!last?.planRevisionId || !isAssignmentBlock(reason, last.failure)) return fallback
 
-  // Only collect consecutive assignment failures on this revision. A successful
-  // retry or a replan ends the evidence for the previous attempt.
-  const details = new Set<string>()
+  const records = recentAssignmentBlocks(steps)
+  if (!records.length) return { ...fallback, canReviewVerifier: false }
+  const details = new Set(records.map(block => block.detail))
+  if (details.size < 2) return fallback
+  const missing = new Set(records.filter(block => block.missingPermission).map(block => block.task))
+  if (missing.size > 1) {
+    const tasks = new Intl.ListFormat("en", { type: "conjunction" }).format(missing)
+    const other = new Set(records.filter(block => !block.missingPermission).map(block => block.detail))
+    return { detail: ["Specialists need permission to " + tasks + ".", ...other].join(" "), canReviewVerifier: false }
+  }
+  return { detail: [...details].join(" "), canReviewVerifier: false }
+}
+
+// Evidence is valid only for the uninterrupted failure sequence on this plan.
+// A replan, a successful retry or malformed evidence ends the comparison.
+function recentAssignmentBlocks(steps: readonly AssignmentStep[]) {
+  const revision = steps.at(-1)?.planRevisionId
+  const blocks: NonNullable<ReturnType<typeof assignmentBlock>>[] = []
+  if (!revision) return blocks
   for (let i = steps.length - 1; i >= 0; i--) {
     const step = steps[i]
-    if (step?.planRevisionId !== last.planRevisionId || !isAssignmentBlock(null, step.failure)) break
+    if (step?.planRevisionId !== revision || !isAssignmentBlock(null, step.failure)) break
     const failure = step.failure
-    const recorded = failure && typeof failure === "object" && "reason" in failure && typeof failure.reason === "string"
+    const reason = failure && typeof failure === "object" && "reason" in failure && typeof failure.reason === "string"
       ? failure.reason : null
-    const block = assignmentBlock(recorded, step.observation)
-    if (!block) return { ...fallback, canReviewVerifier: false }
-    details.add(block.detail)
+    const block = assignmentBlock(reason, step.observation)
+    if (!block) return []
+    blocks.push(block)
   }
-  if (details.size < 2) return fallback
-  return { detail: Array.from(details).reverse().join(" "), canReviewVerifier: false }
+  return blocks.reverse()
+}
+
+export function permissionsForReview(steps: readonly AssignmentStep[]) {
+  const tasks = new Map<string, string>()
+  for (const block of recentAssignmentBlocks(steps)) {
+    if (block.capability && block.task !== "perform this step") tasks.set(block.capability, block.task)
+  }
+  return [...tasks].map(([capability, task]) => ({ capability, task }))
 }
 
 // A clarified scope can be newer than the input's original selection. Only
