@@ -39,7 +39,7 @@ export function ProductTour() {
               </button>
             }
           >
-            <Film close={() => setOpen(false)} action={<DemoLink />} />
+            <Film ask={() => <a href="/northstar#thread/0">Ask your own question in Northstar →</a>} close={() => setOpen(false)} action={<DemoLink />} />
           </Suspense>
         )}
       </dialog>
