@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs"
 import test from "node:test"
 
 const locks = [
-  ["package-lock.json", { vite: "8.1.6", glob: "14.0.6", minimatch: "11.0.8" }],
-  ["finnor-os/package-lock.json", { vite: "8.2.4", hono: "4.13.16", "@hono/node-server": "2.1.6",
+  ["package-lock.json", { "postcss-selector-parser": "7.1.8", vite: "8.1.6", glob: "14.0.6", minimatch: "11.0.8" }],
+  ["finnor-os/package-lock.json", { vite: "8.2.4", hono: "4.13.26", "@hono/node-server": "2.1.6",
     "@modelcontextprotocol/sdk": "1.32.0", "ip-address": "10.7.4" }],
 ]
 const shared = { "cross-spawn": "7.1.0", "@vitest/mocker": "4.1.12", "fast-uri": "3.1.9" }
