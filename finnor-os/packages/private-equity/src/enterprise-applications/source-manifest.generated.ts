@@ -220,7 +220,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/EnterpriseApplicationPanel.tsx",
-      "sha256": "37a3d24f495aaf77c96e2f63a7e95be6675606a36fb1256b5fdaf721b0d28c15"
+      "sha256": "1c986ba2519a004f86b04821723b3bfa8cf676b4d58aa50b843b98289157896d"
     },
     {
       "path": "src/components/centropy/canvas/application-client.ts",

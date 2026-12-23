@@ -168,7 +168,7 @@ export function CapitalProgramPanel({ workId, root }: {
     catch (cause) {
       if (!active(epoch)) return
       clear(); setPolicies(null); setError(cause instanceof JarvisApiError && cause.status === 409
-        ? `Owner refused: ${cause.message}. No capital was reserved or effect prepared.`
+        ? `Owner refused: ${userMessage(cause, "Request conflict")}. No capital was reserved or effect prepared.`
         : cause instanceof JarvisApiError && [401, 403, 404].includes(cause.status)
           ? "Arrangements are unavailable in your current access scope. Values cleared."
           : userMessage(cause, "Arrangements unavailable. Values cleared."))

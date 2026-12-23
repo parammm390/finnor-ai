@@ -146,8 +146,16 @@ export function EnterpriseApplicationPanel({root,workId,threadId}:{root:{entityT
    setMessage(decision?.outcome??String(result.status??'Accepted. Reloaded canonical state.'))
   }catch(error){
    const changedSession=error instanceof CentropyApiError&&error.details!==null&&typeof error.details==='object'&&'code' in error.details&&error.details.code==='AUTHENTICATED_SCOPE_CHANGED'
-   if(!changedSession&&identityRef.current===expected&&error instanceof CentropyApiError&&error.status>=400&&error.status<500&&![408,429].includes(error.status)&&request.current===invocation)request.current=null
-   if(sequence===epoch.current&&identityRef.current===expected){setState(null);setRecordState(null);setHistory(null);setMessage(error instanceof CentropyApiError&&error.status<500?`Request refused: ${error.message}`:'Acceptance is uncertain. Reload the original Work before retrying; the same unchanged request retains its idempotency key.')}
+   const declined = !changedSession && error instanceof CentropyApiError &&
+     error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status)
+   if (declined && identityRef.current === expected && request.current === invocation) request.current = null
+   if (sequence === epoch.current && identityRef.current === expected) {
+     setState(null)
+     setRecordState(null)
+     setHistory(null)
+     setMessage(declined ? userMessage(error, "The request was declined.")
+       : "Could not confirm the change. Reload the investigation before trying again.")
+   }
   }finally{if(identityRef.current===expected)setBusy(false)}
  }
  async function build(event:FormEvent,maintenance:boolean){

@@ -680,7 +680,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
         setTrace(null)
         setPending(null)
       } else setPending((current) => current?.instructionId === instructionId ? { ...current, failed: true } : current)
-      setSubmissionError({ scope: noticeScope, message: userMessage(cause, "Instruction submission failed") })
+      setSubmissionError({ scope: noticeScope, message: userMessage(cause, definitivelyRejected ? "Could not send your message." : "Check the conversation before sending again.") })
       if (activeWorkId || recoverableWork || redirecting || definitivelyRejected) setRefreshToken((value) => value + 1)
       throw cause
     } finally { if (current()) setBusy(false) }
@@ -763,7 +763,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
         setTrace(null)
         setPending(null)
       } else setPending((current) => current?.instructionId === instructionId ? { ...current, failed: true } : current)
-      setSubmissionError({ scope: currentThreadId ?? noticeScope, message: userMessage(cause, "Outcome Pack submission failed") })
+      setSubmissionError({ scope: currentThreadId ?? noticeScope, message: userMessage(cause, definitivelyRejected ? "Could not start the mission." : "Check the conversation before starting the mission again.") })
       throw cause
     } finally { if (current()) setBusy(false) }
   }

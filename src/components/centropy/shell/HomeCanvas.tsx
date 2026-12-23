@@ -45,13 +45,13 @@ async function readQueue(): Promise<QueueData> {
       .then(result => z.object({ works: z.array(WorkSummarySchema) }).parse(result).works),
     readWorkspaceAttention(),
   ])
-  const errors: string[] = []
-  if (active.status === "rejected") errors.push(userMessage(active.reason, "Active work is unavailable."))
-  if (review.status === "rejected") errors.push(userMessage(review.reason, "Review requests are unavailable."))
+  const errors = new Set<string>()
+  if (active.status === "rejected") errors.add(userMessage(active.reason, "Active work is unavailable."))
+  if (review.status === "rejected") errors.add(userMessage(review.reason, "Review requests are unavailable."))
   return {
     works: active.status === "fulfilled" ? active.value : [],
     attention: review.status === "fulfilled" ? review.value.items : [],
-    errors,
+    errors: [...errors],
     incomplete: review.status === "fulfilled" && review.value.incomplete,
   }
 }

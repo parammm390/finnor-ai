@@ -163,6 +163,19 @@ test("Work preserves filter history, groups repeated notices and opens only the 
   expect(writes).toEqual([["threads", { workId: works[0].id }]])
 })
 
+test("an interrupted review read keeps active work visible and retries without a write", async ({ page }) => {
+  const writes = await workspace(page)
+  await page.route("**/api/centropy/read-models/attention?*", route => route.abort("failed"), { times: 1 })
+  await page.goto("/centropy?view=work")
+  const queue = page.getByRole("region", { name: "Investigations" })
+  await expect(queue.getByRole("alert")).toContainText("Review requests are unavailable.")
+  await expect(queue.locator("ol > li")).toHaveCount(5)
+  await queue.getByRole("button", { name: "Retry loading work" }).click()
+  await expect(queue.getByText("Review specialist access.")).toBeVisible()
+  await expect(queue.getByRole("alert")).toHaveCount(0)
+  expect(writes).toEqual([])
+})
+
 test("a mobile pane change preserves the draft and survives reload without sending", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   const writes = await workspace(page)

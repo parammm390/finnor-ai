@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-23T09:53:07.429Z",
-  "sourceBaseCommit": "dab8fa137dfb9f4f75f5d5c656f86ea5adcf103d",
+  "generatedAt": "2026-12-23T10:00:30.448Z",
+  "sourceBaseCommit": "655f6c4e79970935185f314cc1dc827b08d4d458",
   "manifestSha256": "c157dead1800d75fed85c397b4151f06d1c37645475748711530be8df71ba633",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -261,7 +261,7 @@
       "file": "src/components/centropy/canvas/BilateralOpportunityPanel.tsx",
       "route": "works/:ref",
       "method": "GET",
-      "line": 76,
+      "line": 79,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -1190,7 +1190,7 @@
       },
       {
         "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
-        "sha256": "f0beeb1662bec7d2bc41b3e294ab946126c1c6db92fc241e603c638971a37add"
+        "sha256": "f01273d3529b2ae20f76788af20b60a87e59b2055333d82e51107dcc69f66f1b"
       },
       {
         "file": "finnor-os/packages/shared-types/src/workspace-questions.ts",
@@ -1222,7 +1222,7 @@
       },
       {
         "file": "src/components/centropy/lib/user-message.ts",
-        "sha256": "4d9bc2c755e54b143f797a008537facc0403c0eda5be7a4d53474ab74a2baffb"
+        "sha256": "64706dcdd1f9962b9a520cadbe4b11121c80be1ca58b39267d622495db7228a3"
       },
       {
         "file": "src/components/centropy/lib/business-invalidation.ts",
@@ -1482,7 +1482,7 @@
       },
       {
         "file": "src/components/centropy/canvas/CapitalProgramPanel.tsx",
-        "sha256": "a98fe889847aa31bb60285c307af16ed5b73f85e88413e7d6534877946763539"
+        "sha256": "fd57e0ac050bf8f58863df37c47d3488ed49c7825c5015479d8dffdba8d4cc7f"
       },
       {
         "file": "src/components/centropy/canvas/decision-slice-view.ts",
@@ -1514,7 +1514,7 @@
       },
       {
         "file": "src/components/centropy/canvas/ExactControlReview.tsx",
-        "sha256": "8299d96bb39f0695aa50b3aaa38b2d2ccb18606e2051b3ab787ec6d207ab947a"
+        "sha256": "c40dcfbd9fada533cd5aed5eaff63e8258b6107e16d09342f6b903226f2303db"
       },
       {
         "file": "src/components/centropy/canvas/exact-control-view.ts",
@@ -1558,7 +1558,7 @@
       },
       {
         "file": "src/components/centropy/canvas/EnterpriseApplicationPanel.tsx",
-        "sha256": "37a3d24f495aaf77c96e2f63a7e95be6675606a36fb1256b5fdaf721b0d28c15"
+        "sha256": "1c986ba2519a004f86b04821723b3bfa8cf676b4d58aa50b843b98289157896d"
       },
       {
         "file": "src/components/centropy/canvas/application-client.ts",
@@ -1642,7 +1642,7 @@
       },
       {
         "file": "src/components/centropy/canvas/BilateralOpportunityPanel.tsx",
-        "sha256": "9c75587856fdcb0b8d16416f58c26876aa7bebdfc70cacfa0c533c034a446aef"
+        "sha256": "ab3aadef6c15c27f290aa87deaed9ec67a707a5990495b2321dee75b04fa43f9"
       },
       {
         "file": "src/components/centropy/canvas/ApplicationSemanticsPanel.tsx",
@@ -2074,7 +2074,7 @@
       },
       {
         "file": "src/components/centropy/shell/HomeCanvas.tsx",
-        "sha256": "4adde30be38a1ac23baf4bb1e4a687b7c660e73634cd73d5b6a1c084ab109892"
+        "sha256": "681775662be8b1877e251ef76982fae961228c2bf1b5e6195abccedb288b7ee0"
       },
       {
         "file": "src/components/centropy/pe/DealComparison.tsx",
@@ -9405,7 +9405,7 @@
           "file": "src/components/centropy/canvas/BilateralOpportunityPanel.tsx",
           "route": "works/:ref",
           "method": "GET",
-          "line": 76,
+          "line": 79,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -14688,7 +14688,7 @@
           "file": "src/components/centropy/canvas/BilateralOpportunityPanel.tsx",
           "route": "company-brain/bilateral-advance",
           "method": "POST",
-          "line": 106,
+          "line": 109,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -14755,7 +14755,7 @@
           "file": "src/components/centropy/canvas/BilateralOpportunityPanel.tsx",
           "route": "company-brain/bilateral-cancel",
           "method": "POST",
-          "line": 98,
+          "line": 101,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -15013,7 +15013,7 @@
           "file": "src/components/centropy/canvas/BilateralOpportunityPanel.tsx",
           "route": "company-brain/bilateral-handoff",
           "method": "POST",
-          "line": 117,
+          "line": 120,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -15145,7 +15145,7 @@
           "file": "src/components/centropy/canvas/BilateralOpportunityPanel.tsx",
           "route": "company-brain/bilateral-open-work",
           "method": "POST",
-          "line": 80,
+          "line": 83,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -15342,7 +15342,7 @@
           "file": "src/components/centropy/canvas/BilateralOpportunityPanel.tsx",
           "route": "company-brain/bilateral-submit",
           "method": "POST",
-          "line": 85,
+          "line": 88,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -29868,7 +29868,7 @@
           "file": "src/components/centropy/canvas/BilateralOpportunityPanel.tsx",
           "route": "company-brain/primary-submit",
           "method": "POST",
-          "line": 128,
+          "line": 131,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -41762,7 +41762,7 @@
           "file": "src/components/centropy/canvas/ExactControlReview.tsx",
           "route": "policies/r1-cancel",
           "method": "POST",
-          "line": 68,
+          "line": 69,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -41825,7 +41825,7 @@
           "file": "src/components/centropy/canvas/ExactControlReview.tsx",
           "route": "policies/r1-history",
           "method": "POST",
-          "line": 75,
+          "line": 81,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -41888,7 +41888,7 @@
           "file": "src/components/centropy/canvas/ExactControlReview.tsx",
           "route": "policies/r1-projection",
           "method": "POST",
-          "line": 32,
+          "line": 33,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -42013,7 +42013,7 @@
           "file": "src/components/centropy/canvas/ExactControlReview.tsx",
           "route": "policies/r1-reconcile",
           "method": "POST",
-          "line": 68,
+          "line": 69,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -42135,7 +42135,7 @@
           "file": "src/components/centropy/canvas/ExactControlReview.tsx",
           "route": "policies/r1-review",
           "method": "POST",
-          "line": 37,
+          "line": 38,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -42201,7 +42201,7 @@
           "file": "src/components/centropy/canvas/ExactControlReview.tsx",
           "route": "policies/r1-submit",
           "method": "POST",
-          "line": 68,
+          "line": 69,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],

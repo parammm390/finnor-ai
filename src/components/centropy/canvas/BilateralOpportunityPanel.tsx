@@ -63,7 +63,10 @@ export function BilateralOpportunityPanel({root,workId,investigation,onSelectWor
   return()=>{active=false;clearTimeout(timer);hide();window.removeEventListener("pagehide",hide);window.removeEventListener("offline",hide);window.removeEventListener("online",resume);document.removeEventListener("visibilitychange",resume)}
  },[programmeId,session,refresh,clear])
  const current=read?.identity===identity?read.data:null,transfer=handoff?.identity===identity?handoff.data:null
- const errorText=(error:unknown)=>error instanceof CentropyApiError?(error.details as {predicate?:string})?.predicate??error.message:userMessage(error, "Current owner predicate unpassed")
+ const errorText=(error:unknown)=>{
+  const reason=error instanceof CentropyApiError?(error.details as {predicate?:unknown})?.predicate:null
+  return typeof reason==="string"&&reason.trim()?reason:userMessage(error, "Could not verify the current requirements.")
+ }
  function finish(generation:number){if(pending.current===generation||pending.current===null){pending.current=null;if(identityRef.current===identity)setBusy(false)}}
  async function start(event:FormEvent){
   event.preventDefault();if(pending.current!==null||!session)return;const generation=++epoch.current;pending.current=generation;clear();setBusy(true);setMessage("Accepting the original Work scope. Pipeline and interest are not yet established.")
