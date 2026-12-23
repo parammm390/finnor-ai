@@ -332,7 +332,7 @@ export default {
     },
     {
       "path": "finnor-os/package.json",
-      "sha256": "876a4e40558cf82e093151b5736696fb2fd2d4119a2ab801218d7710928c723a"
+      "sha256": "a3dced64a8b1894a066dd75500d06d9a2f73ca3d6cca5a08fc0e180896b0bde9"
     },
     {
       "path": "src/components/centropy/canvas/UniformAlgorithmPanel.tsx",
@@ -364,11 +364,11 @@ export default {
     },
     {
       "path": "finnor-os/package-lock.json",
-      "sha256": "7b48bd98150c04697c7c0752b3f46d7e2933e3b2b7e97210ec4edbaedcf3e6ef"
+      "sha256": "d61d3dfb48396695e49848429afe023ab47fd51d70a4c2290f8be47cf37318e3"
     },
     {
       "path": "package-lock.json",
-      "sha256": "a00afc4b6fe09955528a583471df42aec49096767b7875923375c4c408286de5"
+      "sha256": "f6917b6e47a474688b0e10d17515a04ef04b95d7b7ab6bd40180b10c636aacbd"
     },
     {
       "path": "finnor-os/apps/api/app/api/interventions/[operation]/route.ts",
@@ -4576,7 +4576,7 @@ export default {
     },
     {
       "path": "package.json",
-      "sha256": "a007f9d86f9ea9ef4b708ee20ae0179de9125ce822be9d4e340ca09cb01f7df2"
+      "sha256": "63a850f252d81e05d2e4062058a92290200e2b0cdd97cf8c683db33b95df5074"
     },
     {
       "path": "scope-frontier5/x1-institutional-programme-compiler/profile.json",
@@ -6807,5 +6807,5 @@ export default {
       "sha256": "e767f84cb7ebebd2f29d6a68225e50f272b75de1c091e13e7138b31705a059f1"
     }
   ],
-  "sourceDigest": "c745853a93473678385c74243bf851f960c45515274dcdb31c43e7c624b399dc"
+  "sourceDigest": "52788e55cf6a9dad74ce2030433272d9073cfe4c82c215afd081bb1d841c68ab"
 } as const;
