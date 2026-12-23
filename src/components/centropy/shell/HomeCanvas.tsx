@@ -11,6 +11,7 @@ import { centropyGet, centropyPost } from "@/components/centropy/lib/api"
 import { usePrivateRequestScope } from "@/components/centropy/lib/use-private-request-scope"
 import { ConversationThreadSummarySchema } from "../thread/thread-contract"
 import { userMessage } from "../lib/user-message"
+import { ReviewDeadline } from "./ReviewDeadline"
 import { workQueue, readWorkspaceAttention, type AttentionItem } from "./workspace-attention"
 
 const DealComparison = lazy(() => import("../pe/DealComparison"))
@@ -25,10 +26,6 @@ const WorkSummarySchema = z.object({
   updatedAt: z.string().datetime(),
 })
 type WorkSummary = z.infer<typeof WorkSummarySchema>
-function Deadline({ value }: { value: string }) {
-  return <time dateTime={value}>Due {new Date(value).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</time>
-}
-
 const filters = [
   { id: "all", label: "All work" },
   { id: "review", label: "Needs review" },
@@ -55,7 +52,7 @@ async function readQueue(): Promise<QueueData> {
     works: active.status === "fulfilled" ? active.value : [],
     attention: review.status === "fulfilled" ? review.value.items : [],
     errors,
-    incomplete: review.status === "fulfilled" && review.value.sourceStatus.status !== "complete",
+    incomplete: review.status === "fulfilled" && review.value.incomplete,
   }
 }
 
@@ -137,7 +134,7 @@ function WorkList({ scope, onOpenInvestigation }: {
                 {notice ? <>
                   {notice.title !== title && <small>{notice.title}</small>}
                   {notice.guidance !== title && notice.guidance !== notice.title && <small>{notice.guidance}</small>}
-                  {notice.item.deadline && <Deadline value={notice.item.deadline} />}
+                  {notice.item.deadline && <ReviewDeadline value={notice.item.deadline} />}
                 </> : row.blocked && <small data-state="blocked">Blocked</small>}
               </span>
               {openingWorkId === row.id ? <span role="status">Opening…</span> : <ArrowRight size={16} aria-hidden />}
@@ -147,7 +144,7 @@ function WorkList({ scope, onOpenInvestigation }: {
               <ul>{row.notices.slice(1).map(({ item, title: reason, guidance }) => <li key={item.id}>
                 {reason !== title && <strong>{reason}</strong>}
                 {guidance !== reason && <span>{guidance}</span>}
-                {item.deadline && <Deadline value={item.deadline} />}
+                {item.deadline && <ReviewDeadline value={item.deadline} />}
               </li>)}</ul>
             </details>}
           </li>

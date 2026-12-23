@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-23T09:37:55.355Z",
-  "sourceBaseCommit": "46e8065d80e65ed463791501340dcb4adf098aba",
+  "generatedAt": "2026-12-23T09:53:07.429Z",
+  "sourceBaseCommit": "dab8fa137dfb9f4f75f5d5c656f86ea5adcf103d",
   "manifestSha256": "c157dead1800d75fed85c397b4151f06d1c37645475748711530be8df71ba633",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1101,6 +1101,7 @@
       "src/components/centropy/shell/HomeCanvas.tsx",
       "src/components/centropy/shell/HomeWorkspace.tsx",
       "src/components/centropy/shell/InvestigationWorkspace.tsx",
+      "src/components/centropy/shell/ReviewDeadline.tsx",
       "src/components/centropy/shell/ThreadCanvasDivider.tsx",
       "src/components/centropy/shell/WorkspaceFrame.tsx",
       "src/components/centropy/shell/WorldWorkspace.tsx",
@@ -1189,7 +1190,7 @@
       },
       {
         "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
-        "sha256": "2708825c77da92a5d7b0f31b1276e2b51e2440fe0b3eb1f33d3af414b06849f7"
+        "sha256": "f0beeb1662bec7d2bc41b3e294ab946126c1c6db92fc241e603c638971a37add"
       },
       {
         "file": "finnor-os/packages/shared-types/src/workspace-questions.ts",
@@ -1945,11 +1946,15 @@
       },
       {
         "file": "src/components/centropy/bots/BotConversations.tsx",
-        "sha256": "063fdb11492bc38f6904e436225d6775d00724fad57f17721f9d2879a84c2015"
+        "sha256": "9780de709ee9071643fe0e2fd2c1a878f264874931d83b6abd4afacbcbdd50fc"
+      },
+      {
+        "file": "src/components/centropy/shell/ReviewDeadline.tsx",
+        "sha256": "9c4fdef161c346e93070c978092572039831cbe814ffa67a8b7cec71f02801ed"
       },
       {
         "file": "src/components/centropy/shell/workspace-attention.ts",
-        "sha256": "6ab06a5a91d4d49fc5f00e34cc121e7fdf120de7afaecc4b7d3b3c02fdd28346"
+        "sha256": "45a3a68ce85da0b2ddd72ef1e957865cad955aeb1e8e489775eb5f88d95a8e23"
       },
       {
         "file": "src/components/centropy/bots/BotConversationSwitcher.tsx",
@@ -2069,7 +2074,7 @@
       },
       {
         "file": "src/components/centropy/shell/HomeCanvas.tsx",
-        "sha256": "7238f9117e71b49c0f3714a11219dfe64e0bfdafa16429629ab4e1113f5e79c9"
+        "sha256": "4adde30be38a1ac23baf4bb1e4a687b7c660e73634cd73d5b6a1c084ab109892"
       },
       {
         "file": "src/components/centropy/pe/DealComparison.tsx",
@@ -7144,7 +7149,7 @@
           "file": "src/components/centropy/shell/workspace-attention.ts",
           "route": "read-models/attention",
           "method": "GET",
-          "line": 19,
+          "line": 21,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -9286,7 +9291,7 @@
           "file": "src/components/centropy/shell/HomeCanvas.tsx",
           "route": "works",
           "method": "GET",
-          "line": 47,
+          "line": 44,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -46007,7 +46012,7 @@
           "file": "src/components/centropy/shell/HomeCanvas.tsx",
           "route": "threads",
           "method": "POST",
-          "line": 97,
+          "line": 94,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],

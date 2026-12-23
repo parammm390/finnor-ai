@@ -315,7 +315,8 @@ async function inspectArchitecture(): Promise<Record<string, unknown>> {
       source.workforceSurface.includes("assignment.workId === workId") &&
       source.workforceSurface.includes('parsed.sourceStatus.status === "partial"') &&
       source.workforceSurface.includes("Workforce pagination did not advance") &&
-      source.workforceSurface.includes("No agent profile is configured in the current tenant read.") &&
+      source.workforceSurface.includes('configured ||= parsed.configurationState === "configured"') &&
+      source.workforceSurface.includes("!state.data.configured && !state.data.partial && <p>") &&
       source.workspaceShell.includes('import("../thread/WorkforceAssignments")') &&
       source.workspaceShell.includes("<WorkforceAssignments key={activeWorkId} workId={activeWorkId}"),
     "Centropy Work-scoped workforce surface is not bound to the canonical read model",

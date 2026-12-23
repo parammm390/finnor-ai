@@ -36,3 +36,26 @@ it("keeps separate decisions, deadlines and same-title investigations in a singl
   expect(rows.filter(row => row.active).map(row => row.id)).toEqual(["first", "second", "third"])
   expect(workQueue([], works).map(row => row.id)).toEqual(works.map(work => work.id))
 })
+
+it("keeps owned work in the queue without treating ownership alone as a review request", () => {
+  const owned = {
+    ...failure, kind: "work_assigned", assignedOrEligibleActor: { basis: "work_owner" },
+    reason: "This employee is the explicit current Work owner.",
+    nextHumanBoundary: { description: "Open the Work." },
+  }
+  const items = [
+    owned,
+    { ...owned, id: "b", workId: "second" },
+    { ...owned, id: "c", workId: "unlisted" },
+    { ...owned, id: "d", workId: "fourth", assignedOrEligibleActor: { basis: "work_assignment" } },
+    { ...owned, id: "e", workId: "fifth", deadline: "2026-12-14T12:00:00Z" },
+    { ...failure, id: "f", workId: "second" },
+    { ...owned, id: "g", workId: "unknown", assignedOrEligibleActor: undefined },
+  ]
+  const works = ["first", "second"].map(id => ({ id, initialInstruction: id, status: "active" }))
+  const queue = workQueue(items, works)
+  expect(queue.filter(row => row.active).map(row => row.id).sort()).toEqual(["first", "second"])
+  expect(queue.filter(row => !row.notices.length).map(row => row.id).sort()).toEqual(["first", "unlisted"])
+  expect(queue.flatMap(row => row.notices.map(({ item }) => item.id))).toEqual(["d", "e", "f", "g"])
+  expect(attentionRows(items, works).map(({ item }) => item.id)).toEqual(["d", "e", "f", "g"])
+})

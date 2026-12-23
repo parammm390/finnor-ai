@@ -8,21 +8,33 @@ const AttentionPage = z.object({
       workId: z.string().uuid(),
       reason: z.string(),
       kind: z.string().optional(),
+      assignedOrEligibleActor: z.object({ basis: z.string().optional() }).nullish(),
       deadline: z.string().datetime({ offset: true }).nullish(),
       nextHumanBoundary: z.object({ description: z.string() }),
     })),
+    truncated: z.boolean().optional(),
     sourceStatus: z.object({ status: z.string() }),
   }),
 })
 
 export async function readWorkspaceAttention() {
   const response = await centropyGet<unknown>("read-models/attention", { limit: "100" })
-  return AttentionPage.parse(response).data
+  const { items, sourceStatus, truncated } = AttentionPage.parse(response).data
+  return { items, incomplete: sourceStatus.status !== "complete" || truncated === true }
 }
 
 export type AttentionItem = Awaited<ReturnType<typeof readWorkspaceAttention>>["items"][number]
 
-const workforceGuidance: Record<string, string> = {
+// The attention API also lists ordinary ownership. Keep it in All work,
+// even if the active list is unavailable, without prompting for a decision.
+function ownershipOnly(item: AttentionItem) {
+  return item.kind === "work_assigned" && item.assignedOrEligibleActor?.basis === "work_owner" && !item.deadline
+}
+
+const reviewGuidance: Record<string, string> = {
+  work_assigned: "Review the assignment.",
+  work_recovery: "Review recovery options.",
+  work_failure: "Review the failed step.",
   no_eligible_ai_worker: "Review specialist access.",
   worker_budget_exhausted: "Review the specialist budget.",
   human_only_boundary: "An authorized person needs to complete this step.",
@@ -34,8 +46,9 @@ export function attentionRows(items: AttentionItem[], works: Array<{ id: string;
   const titles = new Map(works.map(work => [work.id, work.initialInstruction]))
   const rows = new Map<string, { item: AttentionItem; title: string; guidance: string; occurrences: number }>()
   for (const item of items) {
+    if (ownershipOnly(item)) continue
     const kind = item.kind ?? ""
-    const guidance = Object.hasOwn(workforceGuidance, kind) ? workforceGuidance[kind] : null
+    const guidance = Object.hasOwn(reviewGuidance, kind) ? reviewGuidance[kind] : null
     const key = kind === "no_eligible_ai_worker" || kind === "worker_budget_exhausted"
       ? JSON.stringify([item.workId, kind, item.reason, item.deadline, item.nextHumanBoundary.description])
       : item.id
@@ -71,5 +84,6 @@ export function workQueue(items: AttentionItem[], works: Array<{ id: string; ini
   }
   for (const notice of attentionRows(items, works)) rowFor(notice.item.workId).notices.push(notice)
   for (const work of works) rowFor(work.id)
+  for (const item of items) if (!rows.has(item.workId)) rowFor(item.workId)
   return [...rows.values()]
 }

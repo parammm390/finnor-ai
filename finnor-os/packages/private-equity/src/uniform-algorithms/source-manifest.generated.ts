@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "f57eed4d64ebe828322c5f587f9ab82cbb1d582ed9ec4caa78ca644221627b8e"
+      "sha256": "5834795681d925cd726823206a7c15de7cbe65154d2f7dafbd07d34597d23f32"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "510e63d246f5c9e513cb4d3dd07099391cb91ec2b1439707e493f84d85685019"
+      "sha256": "7c3540ed11114987a09f0f3aa34770dc412bb1bd246d450ae1ec25a7896d40f9"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -4668,11 +4668,11 @@ export default {
     },
     {
       "path": "src/components/centropy/shell/CentropyWorkspace.tsx",
-      "sha256": "2708825c77da92a5d7b0f31b1276e2b51e2440fe0b3eb1f33d3af414b06849f7"
+      "sha256": "f0beeb1662bec7d2bc41b3e294ab946126c1c6db92fc241e603c638971a37add"
     },
     {
       "path": "src/components/centropy/shell/HomeCanvas.tsx",
-      "sha256": "7238f9117e71b49c0f3714a11219dfe64e0bfdafa16429629ab4e1113f5e79c9"
+      "sha256": "4adde30be38a1ac23baf4bb1e4a687b7c660e73634cd73d5b6a1c084ab109892"
     },
     {
       "path": "src/components/centropy/shell/centropy.css",
@@ -6196,7 +6196,7 @@ export default {
     },
     {
       "path": "src/components/centropy/shell/workspace-attention.ts",
-      "sha256": "6ab06a5a91d4d49fc5f00e34cc121e7fdf120de7afaecc4b7d3b3c02fdd28346"
+      "sha256": "45a3a68ce85da0b2ddd72ef1e957865cad955aeb1e8e489775eb5f88d95a8e23"
     },
     {
       "path": "src/components/centropy/shell/workspace.css",
@@ -6220,7 +6220,7 @@ export default {
     },
     {
       "path": "src/components/centropy/bots/BotConversations.tsx",
-      "sha256": "063fdb11492bc38f6904e436225d6775d00724fad57f17721f9d2879a84c2015"
+      "sha256": "9780de709ee9071643fe0e2fd2c1a878f264874931d83b6abd4afacbcbdd50fc"
     },
     {
       "path": "src/components/centropy/shell/ThreadCanvasDivider.tsx",
@@ -6809,7 +6809,11 @@ export default {
     {
       "path": "src/components/centropy/shell/workspace-view.ts",
       "sha256": "d9a9df43e8bd6a45ba6a8ff2fa742c53cd7a5a8e4cfc0e4baac0ed177d26f383"
+    },
+    {
+      "path": "src/components/centropy/shell/ReviewDeadline.tsx",
+      "sha256": "9c4fdef161c346e93070c978092572039831cbe814ffa67a8b7cec71f02801ed"
     }
   ],
-  "sourceDigest": "7beed7e1ea45240f2796a26342b2394208b67666d08a8f45735157be3493fa81"
+  "sourceDigest": "fe14445885a1f31de4b332991120570636d0426cfe6e3f8137ae17a397c76a72"
 } as const;

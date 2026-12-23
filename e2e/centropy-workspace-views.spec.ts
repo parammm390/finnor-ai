@@ -85,7 +85,13 @@ async function workspace(page: Page, partial = false) {
     if (path === "me") return route.fulfill({ json: { role: "owner" } })
     if (path === "health") return route.fulfill({ json: { aiCapacity: "enabled" } })
     if (path === "user-prefs") return route.fulfill({ json: { prefs: { density: "comfortable" } } })
-    if (path === "threads") return route.fulfill({ json: { threads, nextCursor: null } })
+    if (path === "threads") {
+      const botPackId = new URL(req.url()).searchParams.get("botPackId")
+      const conversations = botPackId ? threads.map((thread, index) => ({
+        ...thread, activeWorkId: works[index].id, botPackId,
+      })) : threads
+      return route.fulfill({ json: { threads: conversations, nextCursor: null } })
+    }
     if (path === "threads/" + threads[0].id) return route.fulfill({ json: {
       selectedWorkId: new URL(req.url()).searchParams.get("selectedWorkId"),
       thread: { ...threads[0], summaryThroughSequence: 0, activeReferences: [], unresolvedReferences: [], outcomeRefs: [] },
@@ -93,7 +99,15 @@ async function workspace(page: Page, partial = false) {
     } })
     if (path === "works") return route.fulfill({ json: { works } })
     if (path === "read-models/attention") return route.fulfill({ json: { data: {
-      items: [{ ...request, id: "a" }, { ...request, id: "b" }],
+      items: [
+        ...works.map(work => ({
+          id: "work_assigned:" + work.id, workId: work.id, kind: "work_assigned",
+          assignedOrEligibleActor: { basis: "work_owner" }, deadline: null,
+          reason: "This employee is the explicit current Work owner.",
+          nextHumanBoundary: { kind: "accept_assignment", description: "Open the Work.", executable: false },
+        })),
+        { ...request, id: "a" }, { ...request, id: "b" },
+      ],
       sourceStatus: { status: partial ? "partial" : "complete" },
     } } })
     return route.fulfill({ status: 404, json: { error: "Unavailable" } })
@@ -106,6 +120,25 @@ test.beforeEach(({ baseURL }) => {
     !["127.0.0.1", "localhost"].includes(new URL(baseURL).hostname), "Requires an isolated local WorkOS frontend.")
 })
 
+test("Bots shows only pending reviews and flags a truncated response", async ({ page }) => {
+  const writes = await workspace(page)
+  await page.route("**/api/centropy/read-models/attention?*", route => route.fulfill({ json: { data: {
+    sourceStatus: { status: "complete" }, truncated: true,
+    items: [
+      { ...request, id: "owner", workId: works[1].id, kind: "work_assigned", assignedOrEligibleActor: { basis: "work_owner" } },
+      { ...request, id: "a", deadline: date }, { ...request, id: "b", deadline: date },
+    ],
+  } } }))
+  await page.goto("/centropy/bots?bot=closing")
+  const reviews = page.locator("details").filter({ has: page.locator("summary", { hasText: "Needs review" }) })
+  await reviews.locator("summary").click()
+  await expect(reviews.getByRole("alert")).toContainText("Some review requests may be missing")
+  await expect(reviews.getByRole("button")).toHaveCount(1)
+  await expect(reviews.getByRole("button")).toContainText("Investigation 1")
+  await expect(reviews.locator("time")).toHaveAttribute("datetime", date)
+  expect(writes).toEqual([])
+})
+
 test("Work preserves filter history, groups repeated notices and opens only the chosen work", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 })
   const writes = await workspace(page, true)
@@ -115,6 +148,7 @@ test("Work preserves filter history, groups repeated notices and opens only the 
   await expect(queue.locator("ol > li")).toHaveCount(5)
   await queue.getByRole("button", { name: "Show more" }).click()
   await expect(queue.locator("ol > li")).toHaveCount(12)
+  await expect(queue.getByText("This employee is the explicit current Work owner.")).toHaveCount(0)
   await page.getByRole("button", { name: "Needs review" }).click()
   await expect(page).toHaveURL(/workFilter=review/)
   await page.reload()
@@ -204,6 +238,7 @@ test("review opens this investigation’s permissions, with partial coverage and
   await expect(page.locator(".ct-investigation-progress").getByText("Specialists need permission to read deal context and verify completion.")).toBeVisible()
   await review.click()
   await expect(page.getByText("Some profiles or assignments may be missing.")).toBeVisible()
+  await expect(page.getByText("No specialists are configured.")).toHaveCount(0)
   await expect(page.getByText("Fund specialist (enabled)")).toBeVisible()
   await expect(page.getByText("No matching permission found.")).toBeVisible()
   await expect(page.locator("dialog[open]")).toHaveCount(0)

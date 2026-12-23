@@ -7,11 +7,13 @@ import type { ConversationDraft } from "../thread/Composer"
 import type { ConversationThreadSummary } from "../thread/thread-contract"
 import { usePrivateRequestScope } from "../lib/use-private-request-scope"
 import { userMessage } from "../lib/user-message"
-import { readWorkspaceAttention } from "../shell/workspace-attention"
+import { ReviewDeadline } from "../shell/ReviewDeadline"
+import { attentionRows, readWorkspaceAttention } from "../shell/workspace-attention"
 import type { BotProfile } from "./bot-profiles"
 
 function BotAttention({ threads, onOpen }: { threads: ConversationThreadSummary[]; onOpen: (id: string, summary?: ConversationThreadSummary) => void }) {
   const [open, setOpen] = useState(false)
+  const [limit, setLimit] = useState(5)
   const [revision, setRevision] = useState(0)
   const { key, allowed, isCurrent } = usePrivateRequestScope("bot-attention")
   const [result, setResult] = useState<{ key: string; data: Awaited<ReturnType<typeof readWorkspaceAttention>> } | null>(null)
@@ -25,29 +27,40 @@ function BotAttention({ threads, onOpen }: { threads: ConversationThreadSummary[
     void readWorkspaceAttention().then(data => {
       if (active && isCurrent(key)) setResult({ key, data })
     }).catch(cause => {
-      if (active && isCurrent(key)) setError({ key, message: userMessage(cause, "Attention is unavailable") })
+      if (active && isCurrent(key)) setError({ key, message: userMessage(cause, "Review requests are unavailable.") })
     })
     return () => { active = false }
   }, [open, revision, key, allowed, isCurrent])
 
   const visible = allowed && result?.key === key ? result.data : null
   const message = allowed && error?.key === key ? error.message : null
-  const matches = visible?.items.flatMap(item => {
-    const thread = threads.find(candidate => candidate.activeWorkId === item.workId)
-    return thread ? [{ item, thread }] : []
-  }) ?? []
+  const byWork = new Map<string, ConversationThreadSummary>()
+  for (const thread of threads) {
+    if (thread.activeWorkId && !byWork.has(thread.activeWorkId)) byWork.set(thread.activeWorkId, thread)
+  }
+  const works = Array.from(byWork, ([id, thread]) => ({ id, initialInstruction: thread.title || "Untitled conversation" }))
+  const matches = attentionRows(visible?.items ?? [], works).flatMap(notice => {
+    const thread = byWork.get(notice.item.workId)
+    return thread ? [{ ...notice, thread }] : []
+  })
   return <details className="ct-bot-conversations ct-bot-attention" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary><CircleAlert size={15} aria-hidden /> Needs attention <ChevronDown size={14} aria-hidden /></summary>
+    <summary><CircleAlert size={15} aria-hidden /> Needs review <ChevronDown size={14} aria-hidden /></summary>
     {open ? <div>
       {message ? <p role="alert">{message} <button type="button" onClick={() => setRevision(value => value + 1)}>Retry</button></p> : null}
-      {!message && !visible ? <p role="status">Reading the Work queue…</p> : null}
-      {visible && !matches.length ? <p>No items returned for the loaded conversations.</p> : null}
-      {visible?.sourceStatus.status && visible.sourceStatus.status !== "complete" ? <p>Attention coverage is {visible.sourceStatus.status}.</p> : null}
-      {matches.length ? <ul>{matches.map(({ item, thread }) => <li key={item.id}>
+      {!message && !visible ? <div className="ct-list-skeleton" role="status"><span className="ct-visually-hidden">Loading review requests…</span><i /><i /></div> : null}
+      {visible?.incomplete ? <p role="alert">Some review requests may be missing.</p>
+        : visible && !matches.length ? <p>No review requests for these conversations.</p> : null}
+      {matches.length ? <ul>{matches.slice(0, limit).map(({ item, thread, title, guidance }) => <li key={item.id}>
         <button type="button" onClick={() => onOpen(thread.id, thread)}>
-          <span><strong>{item.reason}</strong><small>{item.nextHumanBoundary.description}</small></span><ArrowRight size={14} aria-hidden />
+          <span>
+            <strong>{title}</strong>
+            {guidance !== title && <small>{guidance}</small>}
+            {item.deadline && <ReviewDeadline value={item.deadline} />}
+          </span>
+          <ArrowRight size={14} aria-hidden />
         </button>
       </li>)}</ul> : null}
+      {matches.length > limit && <button type="button" className="ct-session-more" onClick={() => setLimit(count => count + 5)}>Show more</button>}
     </div> : null}
   </details>
 }
