@@ -130,6 +130,8 @@ def with_tools(env, binding):
 def docker(*args, env=None, timeout=15):
     result = subprocess.run(["docker", *args], env=env, timeout=timeout, capture_output=True, text=True)
     if result.returncode:
+        if "no space left on device" in result.stderr.lower():
+            raise RuntimeError("Docker exhausted host disk space")
         raise RuntimeError(f"Docker {args[0]} failed; inspect the release host for details")
     return result.stdout.strip()
 
@@ -204,11 +206,17 @@ def wait_release(address, path, status, sha):
             time.sleep(1)
 
 
+class InsufficientMemory(RuntimeError):
+    pass
+
+
 def require_memory(worker_mib):
     available = re.search(r"^MemAvailable:\s+(\d+) kB$", Path("/proc/meminfo").read_text(), re.MULTILINE)
     required = API_MEMORY + FRONTEND_MEMORY + SSE_MEMORY + worker_mib + HEADROOM
-    if not available or int(available[1]) < required * 1024:
-        raise RuntimeError(f"EC2 activation needs {required} MiB available for candidate limits and host headroom")
+    if not available:
+        raise RuntimeError("EC2 memory availability is unknown")
+    if int(available[1]) < required * 1024:
+        raise InsufficientMemory(f"EC2 activation needs {required} MiB available for candidate limits and host headroom")
 
 
 def memory_limit(mib):
@@ -328,6 +336,95 @@ def previous_slot(records, bootstrap_sha, migration):
     if len(matching) != 1:
         raise RuntimeError("Caddy does not point to one registered previous slot")
     return matching[0], None
+
+
+def retired_listener_ids(registered, prefix, running):
+    slot = registered["slot"]
+    names = {role: f"{prefix}-{role}" for role in control.ORIGINS}
+    workers = worker_names(prefix)
+    if (registered["containers"] != names or registered.get("workers", []) not in ([], workers)
+            or any(name in running for name in workers) or not all(name in running for name in names.values())):
+        return []
+    ids = []
+    for role, name in names.items():
+        cid = control.checked(control.SHA, running[name])
+        container = inspect(cid)
+        identity = selected_env(container, ("FINNOR_COMMIT_SHA", "FINNOR_ENVIRONMENT", "FINNOR_RELEASE_SOURCE"))
+        if (container["Id"] != cid or container["Name"] != "/" + name or identity != {
+                "FINNOR_COMMIT_SHA": slot["commitSha"], "FINNOR_ENVIRONMENT": "production",
+                "FINNOR_RELEASE_SOURCE": "github-actions"}):
+            return []
+        port = slot[role].split(":")[1]
+        env = selected_env(container, ("FINNOR_OS_API_URL", "PORT", "SSE_PORT"))
+        if role == "frontend" and (env.get("PORT") != port or env.get("FINNOR_OS_API_URL") != "http://" + slot["api"]):
+            return []
+        if role == "realtime" and env.get("SSE_PORT", env.get("PORT")) != port:
+            return []
+        if role == "api" and container["Config"]["Cmd"][-2:] != ["--port", port]:
+            return []
+        ids.append(cid)
+    return ids
+
+
+def require_activation_memory(worker_mib, records, live, incoming, web):
+    try:
+        require_memory(worker_mib)
+        return
+    except InsufficientMemory:
+        # Under the staging lock, only an already committed routing transaction
+        # can establish which two generations must remain available.
+        endpoints = selected_env(web, ("FINNOR_OS_API_URL", "CENTROPY_SSE_GATEWAY_URL"))
+        if (endpoints.get("FINNOR_OS_API_URL") != "http://" + live["api"] or
+                endpoints.get("CENTROPY_SSE_GATEWAY_URL") != "http://" + live["realtime"]):
+            raise
+        prepared = control.CONFIG / "prepared-activation.json"
+        if not prepared.is_file():
+            raise
+        saved = json.loads(prepared.read_text())
+        artifact = control.checked(control.SHA, saved.get("artifactIdentity"))
+        plan = saved["plan"]
+        journal = json.loads((control.STATE / "activation" / f"{artifact}.json").read_text())
+        digest = hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        if (plan["schema"] != "finnor.ec2-traffic.v1" or plan["candidate"] != live or
+                plan.get("hosts") != control.HOSTS or plan.get("ids") != control.IDS or
+                journal.get("schema") != "finnor.ec2-traffic-receipt.v1" or journal.get("state") != "active" or
+                journal.get("planDigest") != digest or journal.get("commitSha") != live["commitSha"] or
+                journal.get("migrationHead") != live["migrationHead"]):
+            raise
+        protected = [live, plan["previous"]]
+        if "displaced" in plan:
+            protected.append(plan["displaced"])
+        keep = {incoming, *(s["commitSha"] for s in protected)}
+        addresses = {s[role] for s in protected for role in control.ORIGINS}
+        config, etag = caddy("GET")
+        routes = live_routes(config)
+        if not etag or any(target(routes[role], role) != live[role] for role in control.HOSTS):
+            raise
+        running = dict(line.split() for line in docker("ps", "--no-trunc", "--format", "{{.Names}} {{.ID}}").splitlines())
+        routing = json.dumps(config)
+        for path in sorted(records.glob("*.json")):
+            match = re.fullmatch(r"([0-9a-f]{40})-([0-9a-f]{64})\.json", path.name)
+            if not match or match[1] in keep or path.is_symlink():
+                continue
+            entry = json.loads(path.read_text())
+            slot = entry["slot"]
+            listeners = {control.checked(r"127\.0\.0\.1:[1-9][0-9]{3,4}", slot[role]) for role in control.ORIGINS}
+            if (slot["commitSha"] != match[1] or len(listeners) != 3 or addresses.intersection(listeners)
+                    or any(":" + addr.split(":")[1] in routing for addr in listeners)):
+                continue
+            ids = retired_listener_ids(entry, f"finnor-{match[1][:12]}-{match[2][:16]}", running)
+            if not ids:
+                continue
+            if caddy("GET") != (config, etag):
+                raise RuntimeError("Caddy changed before retiring obsolete listeners")
+            # Stop by immutable ID. Leave all files, containers and worker state intact.
+            docker("stop", "--time", "20", *ids, timeout=75)
+            try:
+                require_memory(worker_mib)
+                return
+            except InsufficientMemory:
+                continue
+        raise
 
 
 def cleanup_superseded(records, plan, config):
@@ -588,7 +685,11 @@ def prepare_release(args, *, standby=False, replacement=None):
             stopped.append(name)
             docker("stop", "--time", "120", name, timeout=130)
         if not disabled:
-            require_memory(sum(profiles[workload]["memory"] for workload in CLASSES))
+            worker_mib = sum(profiles[workload]["memory"] for workload in CLASSES)
+            if standby or replacement or migrate_caddy or previous_disabled:
+                require_memory(worker_mib)
+            else:
+                require_activation_memory(worker_mib, records, previous_slot_spec, full_sha, web)
         liveness = f"""node -e "fetch('http://127.0.0.1:{api_port}/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" """
         start(names[0], image, {**api_env, **identity, "FINNOR_DEPLOYMENT_ID": names[0]},
               ("node_modules/.bin/next", "start", "apps/api", "--hostname", "127.0.0.1", "--port", str(api_port)),

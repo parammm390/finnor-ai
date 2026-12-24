@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import test from "node:test"
-import { EXISTING_ORIGIN_ARTIFACT_LIMIT, requireArtifactSize, requireHealthyTarget, verifyStageAccountPlan } from "./stage-ec2-release.mjs"
+import { activationFailureReason, EXISTING_ORIGIN_ARTIFACT_LIMIT, requireArtifactSize, requireHealthyTarget, verifyStageAccountPlan } from "./stage-ec2-release.mjs"
 
 const account = "111122223333"
 const region = "us-east-1"
@@ -163,5 +163,113 @@ for missing, docker, caddy, expected in (
         else:
             raise AssertionError("stage did not exit")
 `], { input: python, encoding: "utf8" })
+  assert.equal(result.status, 0, result.stderr || result.error?.message)
+})
+
+test("activation reports only fixed failure labels even if remote stderr includes credentials", () => {
+  const secret = "postgres://fixture:private@localhost/finnor"
+  assert.equal(activationFailureReason("Docker exhausted host disk space"), "host disk space")
+  assert.equal(activationFailureReason("EC2 activation needs 12288 MiB available for candidate limits and host headroom\n" + secret), "host memory headroom")
+  assert.equal(activationFailureReason("Docker pull failed; inspect the release host for details\n" + secret), "runtime image pull")
+  assert.equal(activationFailureReason("Live failure is not confined to the obsolete schema\r\nTraceback"), "live readiness outside schema transition")
+  assert.equal(activationFailureReason("[Errno 28] No space left on device: " + secret), "host disk space")
+  for (const text of [undefined, secret, "Missing certified standalone slot " + secret, "::warning::" + secret]) {
+    assert.equal(activationFailureReason(text), "inspect Systems Manager command output")
+  }
+})
+test("memory pressure retires only verified, unrouted listeners older than the rollback", () => {
+  const source = new URL("../../infra/aws/finnor-virginia-origin/prepare-activation.py", import.meta.url)
+  const result = spawnSync("python3", ["-B", "-c", String.raw`
+import hashlib, json, runpy, sys, tempfile
+from pathlib import Path
+from unittest.mock import patch
+sys.path.insert(0, str(Path(sys.argv[1]).parent))
+g = runpy.run_path(sys.argv[1])["prepare_release"].__globals__
+control = g["control"]
+real_read = Path.read_text
+head = "ledger.sql"
+
+def check(case):
+    with tempfile.TemporaryDirectory() as temp:
+        control.CONFIG = control.STATE = Path(temp)
+        records = control.CONFIG / "slots"
+        records.mkdir()
+        running, containers, stopped = {}, {}, []
+        def add(n):
+            sha, artifact = str(n)*40, str(n)*64
+            prefix = "finnor-" + sha[:12] + "-" + artifact[:16]
+            names = [prefix + "-" + role for role in control.ORIGINS]
+            ports = [8000 + n*10 + j for j in range(3)]
+            entry = g["slot_record"](sha, head, ports, names)
+            entry["workers"] = g["worker_names"](prefix)
+            control.atomic_json(records / (sha + "-" + artifact + ".json"), entry)
+            for index, name in enumerate(names):
+                cid = ("%02x" % (10*n + index))*32
+                running[name] = cid
+                env = g["release_env"](sha, "github-actions", False)
+                env.update(PORT=str(ports[1]), SSE_PORT=str(ports[2]), FINNOR_OS_API_URL="http://" + entry["slot"]["api"])
+                env["CENTROPY_SSE_GATEWAY_URL"] = "http://" + entry["slot"]["realtime"]
+                containers[cid] = {"Id":cid, "Name":"/"+name, "State":{"Running":True},
+                    "HostConfig":{"NetworkMode":"host"}, "Config":{"Env":[k+"="+v for k,v in env.items()],
+                    "Cmd":["server", "--port", str(ports[0])]}}
+            return entry
+        stale, rollback, live = add(1), add(2), add(3)
+        stale_ids = {running[name] for name in stale["containers"].values()}
+        web = containers[running[live["containers"]["frontend"]]]
+        if case == "wrong_api": web["Config"]["Env"].append("FINNOR_OS_API_URL=http://" + stale["slot"]["api"])
+        plan = {"schema":"finnor.ec2-traffic.v1", "candidate":live["slot"], "previous":rollback["slot"],
+                "hosts":control.HOSTS,"ids":control.IDS,"migrationHead":head}
+        prepared = {"artifactIdentity":"3"*64, "plan":plan}
+        control.atomic_json(control.CONFIG / "prepared-activation.json", prepared)
+        (control.STATE / "activation").mkdir()
+        receipt = {"schema":"finnor.ec2-traffic-receipt.v1","commitSha":"3"*40,"state":"active",
+                   "planDigest":hashlib.sha256(json.dumps(plan,sort_keys=True,separators=(",",":")).encode()).hexdigest(),
+                   "migrationHead":head}
+        if case == "interrupted": receipt["state"] = "rolling-back"
+        if case == "mismatch": receipt["planDigest"] = "0"*64
+        control.atomic_json(control.STATE / "activation" / ("3"*64+".json"), receipt)
+        config = control.caddy_config(live["slot"])["apps"]["http"]["servers"]
+        if case == "other_route": config["extra"] = {"routes":[{"handle":[{"upstreams":[{"dial":stale["slot"]["api"]}]}]}]}
+        if case == "routed": config = control.caddy_config(stale["slot"])["apps"]["http"]["servers"]
+        if case == "alias": containers[running[stale["containers"]["api"]]]["Id"] = running[live["containers"]["api"]]
+        if case == "wrong_owner":
+            containers[running[stale["containers"]["realtime"]]]["Config"]["Env"] = []
+        if case == "worker":
+            running[stale["workers"][0]] = "9"*64
+        reads = []
+        def caddy(method):
+            reads.append(method)
+            return config, ("changed" if len(reads)>1 and case == "race" else "etag")
+        def docker(*args, **kwargs):
+            if args[0] == "ps":
+                return "\n".join(name+" "+cid for name,cid in running.items())
+            if args[:2] == ("container","inspect"):
+                return json.dumps([containers[args[2]]])
+            if args[0] == "stop":
+                for cid in args[3:]:
+                    assert cid in stale_ids
+                    stopped.append(cid)
+                return ""
+            raise AssertionError(args)
+        g.update(docker=docker,caddy=caddy)
+        def read(path,*args,**kw):
+            if path != Path("/proc/meminfo"): return real_read(path,*args,**kw)
+            if case == "missing": return ""
+            enough = case == "enough" or (case != "still_short" and set(stopped) == stale_ids)
+            return "MemAvailable: %d kB\n" % (12288*1024 - (0 if enough else 1))
+        with patch.object(Path, "read_text", read):
+            try:
+                g["require_activation_memory"](8192, records, live["slot"], ("1" if case == "incoming" else "4")*40, web)
+                assert case in ("reclaim","enough"), case
+            except RuntimeError:
+                assert case not in ("reclaim","enough"), case
+        assert set(stopped) == (stale_ids if case in ("reclaim","still_short") else set()), case
+        assert len(list(records.iterdir())) == 3
+        if case == "enough": assert not reads
+
+for case in ("reclaim","enough","still_short","missing","wrong_owner","worker","other_route",
+             "interrupted","mismatch","race","routed","alias","incoming","wrong_api"):
+    check(case)
+`, source.pathname], { encoding: "utf8" })
   assert.equal(result.status, 0, result.stderr || result.error?.message)
 })
