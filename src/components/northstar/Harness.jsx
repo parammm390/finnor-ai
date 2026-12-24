@@ -1,3 +1,4 @@
+import { appendBotTurn, botThread } from "./thread.mjs";
 import { ConversationReply } from "./ConversationReply";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -407,8 +408,9 @@ function Simulation({ index, Avatar }) {
     log = useRef();
   const view = stateFor(room),
     status = view.report[idx];
-  const turns = room.botThreads?.[key] || [],
-    watch = room.watches?.find((w) => w.index === idx && w.bot === index);
+  const thread = botThread(room, key);
+  const { turns } = thread;
+  const watch = room.watches?.find((w) => w.index === idx && w.bot === index);
   const [draft, setDraft] = useState("");
   const navigate = (i) => {
     setTab(i);
@@ -429,7 +431,7 @@ function Simulation({ index, Avatar }) {
       const q = draft.trim();
       if (!q) return;
       const latest = turns.at(-1);
-      const answer = investigate(room, idx, q, latest?.answer, index);
+      const answer = investigate(room, idx, q, latest?.answer, index, thread);
       const record = {
         id: crypto.randomUUID(),
         q,
@@ -437,13 +439,7 @@ function Simulation({ index, Avatar }) {
         rev: room.rev,
         at: Date.now(),
       };
-      s.change({
-        ...room,
-        botThreads: {
-          ...room.botThreads,
-          [key]: [...turns.slice(-24), record],
-        },
-      });
+      s.change(appendBotTurn(room, key, record));
       setDraft("");
       fail(null);
       input.current?.focus();

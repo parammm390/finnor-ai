@@ -1,3 +1,4 @@
+import { appendTurn, threadFor } from "./thread.mjs";
 import { modeFocus, repairUnanswered } from "./conversation.mjs";
 import { investigate } from "./deal-engine.mjs";
 import { createContext, useContext, useEffect, useState } from "react";
@@ -111,8 +112,9 @@ export function useEngine(notify) {
         sources: chosen,
         checks: r.checks.filter((c) => ids.includes(c.id)),
       };
-      const latest = r.turns.filter((t) => t.mode === n).at(-1);
-      const a = investigate(scope, mode, q, latest?.context, modeFocus(n));
+      const thread = include(n) ? threadFor(r, n) : { turns: [] };
+      const latest = thread.turns.at(-1);
+      const a = investigate(scope, mode, q, latest?.context, modeFocus(n), thread);
       const refs = [
         ...new Set(
           a.sources
@@ -137,10 +139,10 @@ export function useEngine(notify) {
         conversation: a.kind ? a : undefined,
         context: { group: a.group, topics: a.topics, helpTopic: a.helpTopic },
         sources: a.sources,
-        contextCount: latest ? 1 : 0,
+        contextCount: thread.turns.length,
         elapsedMs: performance.now() - start,
       };
-      change({ ...r, turns: [...r.turns.slice(-59), record] });
+      change(appendTurn(r, record));
       write(n, "");
       problem(null);
       return true;
