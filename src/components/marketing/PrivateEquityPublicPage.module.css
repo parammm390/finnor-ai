@@ -99,7 +99,7 @@
   justify-content: space-between;
   align-items: flex-end;
   gap: 36px;
-  padding: clamp(60px, 5.75vw, 92px) 0 clamp(65px, 6vw, 92px);
+  padding: clamp(52px, 5.4vw, 88px) 0 0;
 }
 .intro p,
 .pageHead p,
@@ -120,7 +120,7 @@
   text-underline-offset: 4px;
 }
 .intro p {
-  max-width: 500px;
+  max-width: 555px;
 }
 .actions {
   display: flex;
@@ -349,13 +349,16 @@
   aspect-ratio: 1.5;
   overflow: hidden;
   background:
-    linear-gradient(148deg, #d4e0ef66, #577aa633),
-    url(/marketing/alpine.webp) left 60% / auto 140%;
+    linear-gradient(#667f7517 1px, transparent 1px) center / 100% 26px,
+    linear-gradient(90deg, #667f7517 1px, transparent 1px) center / 76px 100%,
+    #e6edea;
   border-radius: var(--taste-radius);
 }
 .features > a + a .illustration {
-  background-position: 90% 24%;
-  background-size: auto 180%;
+  background: #e6ebf2;
+}
+.features .illustration > .memo {
+  box-shadow: 0 1px 3px #26304d18, 0 7px 0 -2px #fafbfd, 0 8px 2px -2px #26304d1a, 0 14px 0 -4px #f4f6fa, 0 20px 34px #2b42671a;
 }
 .illustration > div {
   padding: 24px;
@@ -579,16 +582,17 @@
 .faq summary svg {
   flex-shrink: 0;
 }
-.faq details[open] svg {
+.faq details[open] summary svg {
   transform: rotate(45deg);
 }
+.faq details a {margin: 0 0 22px}
 .faq p {
   padding: 0 30px 23px 0;
 }
 .close {
   background:
     linear-gradient(90deg, #fafbfcf5, #fafbfcc9 35%, #fafbfc14 70%),
-    url(/marketing/alpine.webp) center 44% / cover;
+    url(/marketing/fjord.webp) center 44% / cover;
   padding-block: 94px;
 }
 .close h2 {
@@ -734,7 +738,7 @@
   }
   .intro {
     display: block;
-    padding: 47px 0 55px;
+    padding: 44px 0 0;
   }
   .site :where(h1) {
     font-size: clamp(1.9rem, 8.7vw, 2.6rem);
@@ -873,7 +877,7 @@
     padding: 58px 0 138px;
     background:
       linear-gradient(#fcfcfcf7, #fcfcfce3 43%, transparent),
-      url(/marketing/alpine.webp) 25% center/cover;
+      url(/marketing/fjord.webp) 25% center/cover;
   }
   .footer {
     grid-template-columns: 1fr 1fr;
@@ -937,72 +941,81 @@
   .intro .actions .secondary, .intro .actions .primary { padding-inline: 14px }
 }
 
-.sampleNote {display:block;margin-top:14px;color:#59606a;font-size:0.88rem}
-.intro h1 {font-size:clamp(2.1rem,3.8vw,3.5rem);letter-spacing:-.055em}
-.intro p {max-width:565px}
-@media(max-width:900px){ .intro h1 br{display:none} }
-@media(max-width:680px){ .intro h1{font-size:clamp(2.02rem,8.6vw,2.85rem)} }
-@media(max-width:420px){ .intro .actions .secondary,.intro .actions .primary{font-size:.87rem;padding-inline:11px} }
+.intro h1 {
+  font-size: clamp(2.55rem, 3.85vw, 3.65rem);
+  line-height: 1.105;
+  letter-spacing: -0.046em;
+  font-weight: 475;
+}
+.sampleNote {
+  display: block;
+  margin-top: 13px;
+  color: #5a6068;
+  font-size: .85rem;
+}
+.intro .featureLink {
+  flex: none;
+  margin-bottom: 33px;
+}
 
+/* Anchor the landscape to the demo. Copy can wrap without moving the peaks into the text. */
 .shore {
-  position:relative;
-  isolation:isolate;
-  background:linear-gradient(to bottom,var(--taste-ground),#fafafa9c 28%,transparent 69%,transparent 86%,var(--taste-ground)),url("/marketing/fjord.webp") center bottom/cover no-repeat;
-  margin-bottom:-7rem;
-  padding-bottom:clamp(12rem,16vw,20rem);
+  position: relative;
+  isolation: isolate;
+  padding-top: clamp(70px, 6.2vw, 110px);
 }
-.shore .intro {
-  width:min(92%,1050px);
-  padding:clamp(3rem,5.5vw,6rem) 0 0;
-  display:block;
-  text-align:center;
+.shore :global(.lakeVista) {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: clamp(450px, 40vw, 600px);
+  background: url(/marketing/alpine.webp) center top / cover no-repeat;
+  mask-image: linear-gradient(transparent, #000 30% 74%, transparent);
+  pointer-events: none;
 }
-.shore .intro h1 {
-  font-size:clamp(3rem,6.1vw,6.1rem);
-  line-height:1.04;
-  font-weight:480;
-  letter-spacing:-.065em;
-}
-.shore .intro p {
-  margin:1.4rem auto 0;
-  max-width:38rem;
-  font-size:clamp(1rem,1.36vw,1.22rem);
-  color:#38424e;
-  text-wrap:balance;
-}
-.shore .actions {justify-content:center;flex-wrap:wrap}
-.shore .sampleNote {color:#2e3e4b}
-.shore canvas {
-  position:absolute;z-index:-1;
-  bottom:4%;left:0;width:100%;height:61%;
-  pointer-events:none;
+.shore :global(.lakeVista) canvas {
+  position: absolute;
+  top: 17%;
+  width: 100%;
+  height: 68%;
+  filter: blur(5px);
+  opacity: .62;
 }
 .mist {
-  position:absolute;bottom:8.5rem;right:2.5%;
-  display:grid;place-items:center;
-  border-radius:50%;width:36px;height:36px;
-  background:#151d2acc;color:white;
-  z-index:2;
+  position: absolute;
+  top: 24px;
+  right: max(16px, calc((100% - 1200px) / 2));
+  display: grid;
+  place-items: center;
+  border: 1px solid #192e461f;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #ffffffdc;
+  color: #243244;
 }
-.mist:hover {background:#111}
-@media(prefers-reduced-motion:reduce){.mist{display:none}}
+.mist:hover { background: white }
 .follow {text-align:center;padding:0 1rem}
-.fieldwork {width:var(--width);margin:6rem auto;display:grid;grid-template-columns:1fr 1fr;gap:2rem}
-.fieldwork a {display:block}
-.fieldwork h2 {margin:1.5rem 0 .65rem;font-size:clamp(1.6rem,2.25vw,2.3rem)}
-.fieldwork p {color:#525963;max-width:30rem;line-height:1.6}
-.fieldwork span {display:block;color:#2159be;margin-top:1rem}
-.fieldwork a:hover span{text-decoration:underline;text-underline-offset:4px}
-.books,.lock {aspect-ratio:1.9;border-radius:20px;background:center/contain no-repeat #eef0f3}
-.books {background-image:url(/marketing/guides.webp)}
-.lock {background-image:url(/marketing/lock.webp)}
-@media(max-width:760px){
-  .fieldwork {grid-template-columns:1fr;gap:3rem;margin-block:4rem}
-  .shore {background-image:linear-gradient(var(--taste-ground) 0%,#f4f5f8 38%,transparent 61%,transparent 86%,var(--taste-ground)),url("/marketing/fjord.webp");background-size:100% 100%,auto 62%;background-color:#f4f5f8;padding-bottom:14rem}
-  .shore .intro h1 {font-size:clamp(2.65rem,10.8vw,4rem)}
-  .shore .intro p {max-width:25rem;padding-inline:.4rem}
-  .shore .actions {gap:7px}
-  .shore .intro .actions :is(.primary,.secondary) {padding:0 12px;font-size:.87rem;gap:6px}
-  .shore .sampleNote {font-size:.8rem}
+@media (max-width: 1000px) {
+  .intro .featureLink {display: none}
+  .intro p {max-width: 530px}
 }
-@media(max-width:380px){.shore .duration{display:none}}
+@media (max-width: 760px) {
+  .intro h1 {font-size: clamp(1.65rem, 8.45vw, 2.65rem); line-height: 1.13}
+  .shore {padding-top: 82px}
+  .shore :global(.lakeVista) {height: 340px; background-position: 12% top}
+  .mist {top: 27px;right: var(--gutter)}
+}
+@media (max-width: 410px) {
+  .intro .actions .secondary, .intro .actions .primary {
+    padding-inline: 12px;
+    font-size: .86rem;
+    gap: 6px;
+  }
+}
+@media (max-width: 350px) {
+  .intro .actions .secondary, .intro .actions .primary {padding-inline: 9px; font-size: .8rem}
+}
+@media (prefers-reduced-motion: reduce) {
+  .mist {display:none}
+}

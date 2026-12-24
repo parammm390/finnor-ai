@@ -647,11 +647,13 @@
     padding: 6px;
   }
 }
-@media (max-width: 375px) {
+@media (max-width: 480px) {
   .breadcrumb strong,
   .breadcrumb span {
     display: none;
   }
+}
+@media (max-width: 375px) {
   .amount strong {
     font-size: 1.55rem;
   }

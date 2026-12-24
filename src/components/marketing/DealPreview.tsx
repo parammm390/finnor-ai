@@ -406,7 +406,7 @@ export function DealPreview({ disclosure }: { disclosure: string }) {
               <strong>Centropy</strong>
               <span>/</span>Project Northstar
             </div>
-            <a className={s.sample} href="/northstar#thread/0">Ask your own question ↗</a>
+            <a className={s.sample} href="/northstar#thread/0">Ask a question ↗</a>
             <button aria-label={night ? "Light preview" : "Dark preview"} onClick={() => setNight(!night)}>
               {night ? <Sun size={16} /> : <Moon size={16} />}
             </button>
