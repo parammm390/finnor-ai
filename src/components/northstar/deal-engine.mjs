@@ -346,12 +346,13 @@ function offsetDate(start, n, business) {
   }
   return d;
 }
-export function investigate(room, index, question, prior = {}, focus = null) {
+export function investigate(room, index, question, prior = {}, focus = null, thread) {
   const q = normalized(question);
-  if (!q || question.length > 3000)
+  if (!question.trim() || question.length > 3000)
     throw Error("Enter a question of up to 3,000 characters.");
-  const conversation = conversationalReply(room, question, prior, focus);
+  const conversation = conversationalReply(room, question, prior, focus, thread);
   if (conversation) return conversation;
+  if (!q) throw Error("Enter a question of up to 3,000 characters.");
   const v = stateFor(room),
     { graph: g, request, delivery, milestone, report, edges } = v;
   const ledger = ledgerFor(room),

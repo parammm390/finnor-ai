@@ -1,3 +1,4 @@
+import { threadReply } from "./thread.mjs";
 import {
   classifyConversationTurn,
   legacyGreetingReply,
@@ -18,7 +19,7 @@ export const helpRoutes = {
 
 // The backend matches complete utterances. Keep any extra preview phrasing anchored
 // so a real request such as "Can you help me check the Atlas filing?" stays a deal query.
-function intent(text, prior, room) {
+function intent(text, prior, room, thread) {
   if (typeof text !== "string" || text.length > 500) return null;
   const clean = text
     .normalize("NFKC")
@@ -31,7 +32,12 @@ function intent(text, prior, room) {
     .trim();
   const native = classifyConversationTurn(clean);
   if (native === "social" && !/^help$/i.test(lower)) return { type: "social" };
-  if (/^(?:hi|hello|hey|yo|hiya|good (?:morning|evening|afternoon))[, ]+(?:centropy|there|finnor ai)$/.test(lower)) return {type:"social"};
+  if (
+    /^(?:hi|hello|hey|yo|hiya|good (?:morning|evening|afternoon))[, ]+(?:centropy|there|finnor ai)$/.test(
+      lower,
+    )
+  )
+    return { type: "social" };
   let v = lower
     .replace(
       /^(?:(?:hey|hello|hi|yo|hiya|good morning|good evening|good afternoon|ok|okay|please|pls|centropy|finnor ai)[ ,!?.:–—-]+)+/,
@@ -39,6 +45,8 @@ function intent(text, prior, room) {
     )
     .replace(/(?:[, ]+(?:please|pls|thanks)|, +centropy)$/, "")
     .trim();
+  const chat = threadReply(/^[?？]+$/.test(clean) ? "what" : v, thread);
+  if (chat) return chat;
   if (
     /^(?:i need help|can you help(?: me)?|help(?: me)?|how (?:do i|can i) (?:start|get started|use (?:you|this|centropy|this workspace))|where (?:do|should) i (?:begin|start)|how (?:do you|does (?:this|centropy)) work|what is centropy|what's centropy|what is this|what should i ask|what (?:questions|kinds of questions) can i ask(?: you)?|what can i (?:do|ask)(?: here| in this (?:deal|workspace|preview))?)$/.test(
       v,
@@ -193,15 +201,22 @@ function details(room, focus, expanded) {
   }));
 }
 
-export function conversationalReply(room, question, prior = {}, focus = null) {
-  const match = intent(question, prior, room);
+export function conversationalReply(
+  room,
+  question,
+  prior = {},
+  focus = null,
+  thread,
+) {
+  const match = intent(question, prior, room, thread);
   if (!match) return null;
   const name = room.name || "this deal";
   const selected = match.focus ?? focus;
   let lead,
     items = [],
     note = "";
-  if (match.type === "social") {
+  if (match.lead) lead = match.lead;
+  else if (match.type === "social") {
     const thanks = /\b(?:thanks?|thank you|thx)\b/i.test(question);
     lead = thanks
       ? "You’re welcome."
@@ -264,7 +279,26 @@ export function repairUnanswered(room) {
     typeof text === "string" &&
     text.startsWith("I couldn’t verify that from ") &&
     text.endsWith("or add a source to the deal.");
+  function repair(t, thread, mode) {
+    const previous = thread.turns.at(-1);
+    return conversationalReply(
+      room,
+      t.q,
+      previous?.context || previous?.answer,
+      mode,
+      thread,
+    );
+  }
+  const histories = new Map();
   const turns = (room.turns || []).map((t) => {
+    if (!histories.has(t.mode))
+      histories.set(t.mode, { turns: [], offset: room.turnOffsets?.[t.mode] });
+    const thread = histories.get(t.mode);
+    const result = fixTurn(t, thread);
+    thread.turns.push(result);
+    return result;
+  });
+  function fixTurn(t, thread) {
     if (
       t.model !== "Centropy simulation" ||
       t.conversation ||
@@ -274,7 +308,7 @@ export function repairUnanswered(room) {
       !missed(t.text)
     )
       return t;
-    const reply = conversationalReply(room, t.q, {}, modeFocus(t.mode));
+    const reply = repair(t, thread, modeFocus(t.mode));
     return reply
       ? {
           ...t,
@@ -283,27 +317,21 @@ export function repairUnanswered(room) {
           context: { ...t.context, helpTopic: reply.helpTopic },
         }
       : t;
-  });
-  const botThreads = Object.fromEntries(
-    Object.entries(room.botThreads || {}).map(([key, items]) => [
-      key,
-      items.map((t) => {
-        if (
-          !t.answer?.gap ||
-          t.answer.sources?.length ||
-          t.answer.lines?.length !== 1 ||
-          !missed(t.answer.lines[0])
-        )
-          return t;
-        const reply = conversationalReply(
-          room,
-          t.q,
-          {},
-          Number(key.split("-")[0]),
-        );
-        return reply ? { ...t, answer: reply } : t;
-      }),
-    ]),
-  );
+  }
+  const botThreads = {};
+  for (const [key, items] of Object.entries(room.botThreads || {})) {
+    const thread = { turns: [], offset: room.botOffsets?.[key] };
+    const mode = Number(key.split("-")[0]);
+    for (const t of items) {
+      const missedReply =
+        t.answer?.gap &&
+        !t.answer.sources?.length &&
+        t.answer.lines?.length === 1 &&
+        missed(t.answer.lines[0]);
+      const answer = missedReply && repair(t, thread, mode);
+      thread.turns.push(answer ? { ...t, answer } : t);
+    }
+    botThreads[key] = thread.turns;
+  }
   return { ...room, turns, botThreads };
 }
