@@ -1,5 +1,24 @@
 import { z } from "zod"
 import { OUTCOME_PACK_IDS } from "../../../../finnor-os/packages/shared-types/src/outcome-packs"
+import { parseDealTurn } from "../../../../finnor-os/packages/shared-types/src/deal-turn"
+import { ClosingEvidenceSchema } from "../../../../finnor-os/packages/shared-types/src/closing-evidence"
+
+// Preserve the exact transcript. Remove copied speaker metadata only in navigation.
+export function investigationHeading(value?: string | null) {
+  const title = value?.replace(/^you\s+\d{1,2}:\d\d(?:\s*(?:am|pm))?\s+/i, "").trim()
+  const turn = title ? parseDealTurn(title) : null
+  if (turn?.intent === "closing_readiness") {
+    const subject = turn.formats.length === 2 ? "Memo and deck" : turn.formats[0] === "deck" ? "Closing deck"
+      : turn.formats[0] === "memo" ? "Closing memo" : "Closing readiness"
+    return turn.reference ? { name: turn.reference, subject } : { name: subject }
+  }
+  return { name: title }
+}
+
+export function investigationTitle(value?: string | null) {
+  const { name, subject } = investigationHeading(value)
+  return subject ? name + " · " + subject : name
+}
 
 const Reference = z.record(z.string(), z.unknown())
 
@@ -10,6 +29,12 @@ export const ConversationMessageSchema = z.object({
   role: z.enum(["user", "assistant"]),
   channel: z.enum(["text", "voice", "console"]),
   originalText: z.string(),
+  hydratedText: z.string().nullish(),
+  closingSnapshot: z.object({
+    dealId: z.string().uuid(), name: z.string(), asOf: z.string().datetime({ offset: true }),
+    formats: z.array(z.enum(["memo", "deck"])).max(2),
+    evidence: ClosingEvidenceSchema.optional().catch(undefined),
+  }).nullish(),
   instructionId: z.string().uuid().nullable(),
   workId: z.string().uuid().nullable(),
   workInputId: z.string().uuid().nullable(),
@@ -47,6 +72,13 @@ export const LoadedConversationThreadSchema = z.object({
 export type ConversationMessage = z.infer<typeof ConversationMessageSchema>
 export type ConversationThreadSummary = z.infer<typeof ConversationThreadSummarySchema>
 export type LoadedConversationThread = z.infer<typeof LoadedConversationThreadSchema>
+
+// The server leaves the receipt in the transcript even if the current reader
+// can no longer see the answer. Do not fall back to a broader workspace read.
+export function closingAnswerWithheld(message?: ConversationMessage) {
+  return Boolean(message?.role === "assistant" && message.workId && message.workInputId && !message.hydratedText &&
+    message.outcomeRefs.some(ref => ref.kind === "work_query" && ref.intent === "closing_readiness"))
+}
 
 /** The backend is conversation truth. Merge only pages of that truth, never draft UI turns. */
 export function mergeConversationMessages(

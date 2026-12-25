@@ -145,7 +145,7 @@ export function IdentifiedSystemPanel({root,workId,threadId}:{root:{entityType:'
    <button type="button" disabled={busy} onClick={()=>{pending.current=null;setMessage('Stopped retrying locally. Queued Work, effects and audit history remain.')}}>Stop retrying, retain history</button>
   </div>:null}
   {enabled?<fieldset disabled={locked}><legend>Current Work experiment controls</legend>
-   {rows?.identity===identity&&rows.items.length?<label>Identification<select value={visible?.identificationId??selected.current} onChange={e=>{selected.current=e.target.value;setDisplay(null);setObservation(null);setHistory(null);clearForms();void refresh(++epoch.current,e.target.value)}} disabled={!!pending.current}>{rows.items.map(v=><option key={v.identificationId} value={v.identificationId}>{v.identificationId} · {v.status}</option>)}</select></label>:null}
+   {rows?.identity===identity&&rows.items.length?<label>Identification<select value={visible?.identificationId??selected.current} onChange={e=>{selected.current=e.target.value;setDisplay(null);setObservation(null);setHistory(null);clearForms();void refresh(++epoch.current,e.target.value)}} disabled={!!pending.current}>{rows.items.map(v=><option key={v.identificationId} value={v.identificationId}>{v.identificationId} {v.status}</option>)}</select></label>:null}
    <button type="button" onClick={()=>void run('targets',{root},false)}>Inspect permitted test targets</button>
    <details><summary>Authorize finite experiment rights</summary>
     <label>Registered finite domain JSON<textarea value={domain} onChange={e=>setDomain(e.target.value)} rows={8} spellCheck={false}/></label>
@@ -176,7 +176,7 @@ export function IdentifiedSystemPanel({root,workId,threadId}:{root:{entityType:'
     <button disabled={!!visible||!domain||!consentId||!sourceTargetId||!replicaTargetId}>Identify under this original Work</button>
    </form></details>
   </fieldset>:null}
-  {visible?<><h5>{visible.question.text}</h5><p>{visible.status} · generation {visible.generation} · {visible.current?'current development model':'not current'} · original deadline {visible.limits.deadlineAt}</p>
+  {visible?<><h5>{visible.question.text}</h5><p><span className="ct-facts"><span>{visible.status}</span><span>generation {visible.generation}</span><span>{visible.current?'current development model':'not current'}</span><span>original deadline {visible.limits.deadlineAt}</span></span></p>
    <p>Requested {visible.question.requestedClaimClass}. {visible.model?`Achieved ${visible.model.achievedClaimClass}; requested claim ${visible.model.requestedClaimSatisfied?'supported in the finite domain':'not satisfied'}. ${visible.model.equivalence.survivingCartesianProduct} joint programmes remain.`:'No independently checked model is published.'}</p>
    <details><summary>Original allocation and all charged work</summary><pre>{pretty(visible.limits)}</pre></details>
    <details><summary>Generated executable hypotheses and exact finite closure</summary><pre>{pretty(visible.family)}</pre></details>

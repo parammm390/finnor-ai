@@ -4,6 +4,7 @@ import { operationalQueryPresentation, queryTitle } from "../../../../finnor-os/
 import { FinancialExplanationSchema } from "../../../../finnor-os/packages/shared-types/src/financial-explanation"
 import { FinancialDocumentReviewSchema } from "../../../../finnor-os/packages/shared-types/src/document-financial-review"
 import type { WorkAggregateView } from "../product/contracts"
+import type { LoadedConversationThread } from "../thread/thread-contract"
 
 const Answer = z.object({ kind: z.literal("answer"), readOnly: z.literal(true), spokenSummary: z.string().min(1),
   display: z.object({ title: z.string() }), analysis: z.unknown().optional() })
@@ -23,6 +24,7 @@ const Ref = z.object({ entityId: z.string().uuid(), entityType: z.string() })
 const Dependencies = z.array(z.object({
   dependencyId: z.string().uuid(), blocker: Ref, blocked: Ref, resolved: z.boolean(),
   ownerRefs: z.array(z.object({ partyType: z.string(), partyId: z.string() })),
+  blockerLabel: z.string().nullish(), blockedLabel: z.string().nullish(),
   blockerState: z.string().nullable(), blockedState: z.string().nullable(),
   blockerDueAt: z.string().nullish(), blockedDueAt: z.string().nullish(),
 }))
@@ -82,4 +84,22 @@ export function readAnswerResult(work: AnswerWork | null) {
     documentReview: documentReview.success ? documentReview.data : null, asOf: work.work.updatedAt, record: null, dealId: undefined }
 }
 
-export type AnswerResult = NonNullable<ReturnType<typeof readAnswerResult>>
+// Never promote a live POST, a previous turn, or a matching deal name to a
+// verified answer. Only consume a fresh projection bound to this transcript.
+export function readThreadClosing(thread: LoadedConversationThread | null, workId: string | null) {
+  const message = thread?.messages.at(-1)
+  const snapshot = message?.closingSnapshot
+  const record = snapshot?.evidence
+  if (!workId || !thread || !message || !snapshot || !record ||
+      thread.thread.activeWorkId !== workId || message.threadId !== thread.thread.id ||
+      message.role !== "assistant" || !message.instructionId || message.workId !== workId ||
+      !message.hydratedText || message.hydratedText !== message.originalText ||
+      record.execution.workId !== workId || record.execution.workInputId !== message.workInputId ||
+      record.asOf !== snapshot.asOf || record.dealId !== snapshot.dealId ||
+      !message.outcomeRefs.some(ref => ref.kind === "work_query" && ref.intent === record.intent && ref.asOf === record.asOf))
+    return null
+  return { title: queryTitle(record.intent), text: message.hydratedText, asOf: record.asOf,
+    analysis: null, documentReview: null, record, dealId: record.dealId }
+}
+
+export type AnswerResult = NonNullable<ReturnType<typeof readAnswerResult | typeof readThreadClosing>>

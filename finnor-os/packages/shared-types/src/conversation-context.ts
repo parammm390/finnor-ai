@@ -51,6 +51,9 @@ export interface EmployeeConversationMessage {
   /** Gated financial text re-derived at read time after a current
    * authorization check; never persisted in conversation history (R1). */
   hydratedText?: string | null;
+  /** Derived from the same current, authorized Work input as hydratedText. */
+  closingSnapshot?: { dealId: string; name: string; asOf: string; formats: Array<"memo" | "deck">;
+    evidence?: import("./closing-evidence").ClosingEvidence } | null;
   createdAt: string;
 }
 

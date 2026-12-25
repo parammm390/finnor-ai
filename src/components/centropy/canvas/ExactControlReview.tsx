@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { centropyPost, CentropyApiError } from "@/components/centropy/lib/api"
+import { userMessage } from "../lib/user-message"
 import { onBusinessInvalidation } from "@/components/centropy/lib/business-invalidation"
 import { R1ProjectionSchema, R1ReviewSchema, R1HistorySchema, R1SubmissionSchema, type R1Projection, type R1Review, type R1History } from "./exact-control-view"
 
@@ -68,7 +69,12 @@ export function ExactControlReview({scope,authorized,workId,root}:{
    const result=await centropyPost("policies/r1-"+operation,body)
    const acceptedRunId=operation==="submit"?R1SubmissionSchema.parse(result).runId:undefined
    if(writing.current===generation&&scopeRef.current===scope&&document.visibilityState==="visible")await refresh(++epoch.current,acceptedRunId)
-  }catch(cause){if(active(generation)){clear();setError(cause instanceof CentropyApiError?cause.message:"Current owner operation failed. Values cleared.")}}
+  } catch (cause) {
+   if (active(generation)) {
+    clear()
+    setError(userMessage(cause, "Could not confirm the change. Reload before trying again."))
+   }
+  }
   finally{if(writing.current===generation){writing.current=null;if(scopeRef.current===scope)setBusy(false)}}
  }
  async function inspectHistory(){if(!current)return;const generation=epoch.current

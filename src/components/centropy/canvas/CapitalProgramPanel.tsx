@@ -168,7 +168,7 @@ export function CapitalProgramPanel({ workId, root }: {
     catch (cause) {
       if (!active(epoch)) return
       clear(); setPolicies(null); setError(cause instanceof JarvisApiError && cause.status === 409
-        ? `Owner refused: ${cause.message}. No capital was reserved or effect prepared.`
+        ? `Owner refused: ${userMessage(cause, "Request conflict")}. No capital was reserved or effect prepared.`
         : cause instanceof JarvisApiError && [401, 403, 404].includes(cause.status)
           ? "Arrangements are unavailable in your current access scope. Values cleared."
           : userMessage(cause, "Arrangements unavailable. Values cleared."))
@@ -308,8 +308,8 @@ export function CapitalProgramPanel({ workId, root }: {
     {!authorized ? <p>Sign in with current Work access to inspect arrangements.</p> : null}
     <button type="button" disabled={!authorized || busy} onClick={loadPolicies}>Load current arrangements</button>
     <form onSubmit={submit}>
-      <label>Incumbent arrangement<select required value={policyId} onChange={event => { setPolicyId(event.target.value); setExactSourceId(""); setActionId(""); setExposureId(""); setInstrumentId(""); setTokens([]); setInquiryActionId("") }}><option value="">Choose a current arrangement</option>{available.map(item => <option key={item.ref.id} value={item.ref.id}>{item.ref.id.slice(-12)} · {item.mandate.horizon.periods} periods</option>)}</select></label>
-      {exactAvailable.length ? <label>Declared adverse worlds<select value={exactSourceId} onChange={event => setExactSourceId(event.target.value)}><option value="">Use the existing owner search</option>{exactAvailable.map(item => <option key={item.sourceId} value={item.sourceId}>{item.worldIds.length} declared worlds · {item.contentDigest.slice(0, 12)}</option>)}</select></label> : null}
+      <label>Incumbent arrangement<select required value={policyId} onChange={event => { setPolicyId(event.target.value); setExactSourceId(""); setActionId(""); setExposureId(""); setInstrumentId(""); setTokens([]); setInquiryActionId("") }}><option value="">Choose a current arrangement</option>{available.map(item => <option key={item.ref.id} value={item.ref.id}>{item.ref.id.slice(-12)} {item.mandate.horizon.periods} periods</option>)}</select></label>
+      {exactAvailable.length ? <label>Declared adverse worlds<select value={exactSourceId} onChange={event => setExactSourceId(event.target.value)}><option value="">Use the existing owner search</option>{exactAvailable.map(item => <option key={item.sourceId} value={item.sourceId}>{item.worldIds.length} declared worlds {item.contentDigest.slice(0, 12)}</option>)}</select></label> : null}
       {exactSource ? <p>Search the complete permitted policy family against these declared worlds. Exact bounds apply to the supplied model; missing real-world mechanisms remain unknown.</p> : null}
       <label>Commitment<select required value={actionId} onChange={event => { setActionId(event.target.value); setExposureId(""); setInstrumentId(""); setTokens([]) }}><option value="">Choose a registered action</option>{actions.map(item => <option key={item.id} value={item.id}>{item.id}</option>)}</select></label>
       <label>Economic parameter<select required value={exposureId} onChange={event => setExposureId(event.target.value)}><option value="">Choose an exposure</option>{Object.keys(selectedAction?.exposures ?? {}).map(id => <option key={id}>{id}</option>)}</select></label>
@@ -355,22 +355,22 @@ export function CapitalProgramPanel({ workId, root }: {
     </form>
     <p role="status" aria-live="polite">{notice}</p>
     {error ? <p role="alert">{error}</p> : null}
-    {current ? <div className="ct-capital-program__actions"><span>{label(current.status)} · {current.progress.attempted}/{current.progress.generated} attempted</span><button type="button" disabled={busy} onClick={() => { clear(); void refresh(current.queryId, ++generation.current) }}>Recheck current sources</button><button type="button" disabled={busy || !pending(current)} onClick={() => control("cancel")}>Cancel search</button><button type="button" disabled={busy} onClick={() => control("resume")}>Resume original grant</button><button type="button" disabled={busy} onClick={() => control("recompile")}>Recompile current Work</button></div> : null}
+    {current ? <div className="ct-capital-program__actions"><span><span className="ct-facts"><span>{label(current.status)}</span><span>{current.progress.attempted}/{current.progress.generated} attempted</span></span></span><button type="button" disabled={busy} onClick={() => { clear(); void refresh(current.queryId, ++generation.current) }}>Recheck current sources</button><button type="button" disabled={busy || !pending(current)} onClick={() => control("cancel")}>Cancel search</button><button type="button" disabled={busy} onClick={() => control("resume")}>Resume original grant</button><button type="button" disabled={busy} onClick={() => control("recompile")}>Recompile current Work</button></div> : null}
     {program && !program.coalitionProgramme ? <>
       {!certificate ? <OriginalChallengePanel query={current!} onRepair={repairedChallenge} onUnavailable={unavailableChallenge} /> : null}
       <h4>Modeled arrangements, not agreed transactions</h4>
       {certificate ? <section aria-label="Declared-world search certificate">
         <h4>Declared-world value bounds</h4>
         <p>Checked feasible value {certificate.lower ?? "unknown"}; accepted upper bound {certificate.upper ?? "unknown"} {program.valueUnit}. Gap {certificate.gap ?? "unknown"}; normalized gap {certificate.normalizedGap ?? "unknown"} against range {certificate.normalization.range}.</p>
-        <p>{label(certificate.status)} · {certificate.exactOptimalityClaimed ? "Exact optimum in the declared model" : label(certificate.checkingBasis)}. {certificate.iterations.length} master iterations. Current S5 resource check: {certificate.consumer.s5?.current && certificate.consumer.s5.feasible ? "checked" : "unresolved"}.</p>
+        <p><span className="ct-facts"><span>{label(certificate.status)}</span><span>{certificate.exactOptimalityClaimed ? "Exact optimum in the declared model" : label(certificate.checkingBasis)}. {certificate.iterations.length} master iterations. Current S5 resource check: {certificate.consumer.s5?.current && certificate.consumer.s5.feasible ? "checked" : "unresolved"}.</span></span></p>
         <p>{certificate.costs.nativeCalls} metered native calls; {Math.round(certificate.costs.cpuMs)} ms native and supervisor CPU. Money unmetered. Independent admission, decision coverage and effects require their owners.</p>
         <details><summary>Declared-model assumptions and unresolved claims</summary><ul>{certificate.envelope.assumptions.map(item => <li key={item}>{item}</li>)}</ul><ul>{certificate.unresolvedClaims.map((item, index) => <li key={index}>{item.claim}: {item.reason}</li>)}</ul><p>Fallback: {label(certificate.fallback.status)}. {certificate.fallback.reason}</p></details>
       </section> : <p>Worst retained joint-world value, with no scenario probabilities. Upper bound, identification and unsampled-model gaps remain unknown.</p>}
       <p>{program.incumbentAndSearchGap.remainingDescriptors} unvisited arrangements. Measured search {Math.round(program.costs.wallMs)} ms; money unmetered. Failed and unknown attempts are retained.</p>
       <div className="ct-capital-program__candidates">{program.candidates.map(item => <article key={item.semanticDigest}>
-        <h5>{label(item.structure)}{item.semanticDigest === program.incumbentAndSearchGap.selectedDigest ? " · modeled incumbent" : ""}</h5>
+        <h5>{label(item.structure)}{item.semanticDigest === program.incumbentAndSearchGap.selectedDigest ? " modeled incumbent" : ""}</h5>
         <p>{item.terms.length ? item.terms.map(term => `${term.exposureId}: ${term.before} → ${term.after} ${term.unit}, period ${term.period}`).join("; ") : "Original owner policy or wait/stop course."}</p>
-        <p>{label(item.disposition)}{certificate?.incumbent && certificate.incumbent.ref.contentDigest === item.policyRef?.contentDigest ? ` · checked feasible value ${certificate.incumbent.value} ${program.valueUnit}` : item.valueBounds ? ` · modeled value [${item.valueBounds.join(", ")}] ${program.valueUnit}` : " · no qualified value"}</p>
+        <p>{label(item.disposition)}{certificate?.incumbent && certificate.incumbent.ref.contentDigest === item.policyRef?.contentDigest ? ` checked feasible value ${certificate.incumbent.value} ${program.valueUnit}` : item.valueBounds ? ` modeled value [${item.valueBounds.join(", ")}] ${program.valueUnit}` : " no qualified value"}</p>
         <p>Agreement: proposed, not received. {item.reason ? label(item.reason) : ""}</p>
         <ul>{item.blockers.map((item, index) => <li key={index}>{item.requirement}</li>)}</ul>
         {item.nativeFinance ? <details><summary>Native financial consequences, not agreed funding</summary><pre tabIndex={0}>{JSON.stringify(item.nativeFinance.result, null, 2)}</pre></details> : null}

@@ -168,7 +168,7 @@ export default {
     },
     {
       "path": "finnor-os/package-lock.json",
-      "sha256": "d61d3dfb48396695e49848429afe023ab47fd51d70a4c2290f8be47cf37318e3"
+      "sha256": "9476663c0b1fe9619626affeef938b4d35ae5f1a1fa47c04fa529e65a4972dcb"
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-control.ts",
@@ -196,7 +196,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/index.ts",
-      "sha256": "f6583bcd82a4b320fd334dea0a5a25e19b36fd9774ccd25ab91d902fe8dcdb89"
+      "sha256": "ef986315f27b705fdc6978e2bfdf1bf9382e99867b5716e97388ac8d670476fe"
     },
     {
       "path": "finnor-os/packages/security/src/auth.ts",
@@ -220,7 +220,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/EnterpriseApplicationPanel.tsx",
-      "sha256": "29f2d509f6e930c787672020f522564a098cadb3a82323c0a2fd6dc543d4c587"
+      "sha256": "1c986ba2519a004f86b04821723b3bfa8cf676b4d58aa50b843b98289157896d"
     },
     {
       "path": "src/components/centropy/canvas/application-client.ts",
@@ -228,7 +228,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/CanvasDocument.tsx",
-      "sha256": "3c4f77278b02c127bfe5b75f0796c8796a1d223c76bd8aefec4ed73e362e3706"
+      "sha256": "39b07500f5cbf3a9ac59acb39871fbbe7e5c8e553abe15a6fc13ec7d0070b3b4"
     },
     {
       "path": "src/components/centropy/canvas/canvas-compose.ts",

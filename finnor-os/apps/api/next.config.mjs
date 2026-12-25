@@ -24,6 +24,10 @@ const z1TraceFiles = (() => {
 })();
 
 const nextConfig = {
+  // A single investigation switches among identity, thread, action, event,
+  // Work and Canvas routes. Cycling two hot entries forces recompilation
+  // on each turn and exhausts the signed proxy's read deadline in dev.
+  onDemandEntries: { maxInactiveAge: 10 * 60_000, pagesBufferLength: 16 },
   // This repository has no ESLint build contract. Recovery worktrees can be nested
   // below unrelated checkouts with an ESLint config, which Next would otherwise
   // discover and execute. TypeScript validation remains enabled below by default.

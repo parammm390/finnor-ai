@@ -71,10 +71,10 @@ test("restored Atlas instruments, sources, replay, artifacts and WORLD remain ac
     await page.getByRole("button", { name: "Sign in", exact: true }).click()
     const meResponse = await authenticateRead(await me)
     const headers = { authorization: (await meResponse.request().headerValue("authorization"))! }
-    await expect(page.getByRole("heading", { name: "What needs to move forward?" })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "New investigation" })).toBeVisible()
     const initial = Date.now()
     await navigate("/centropy")
-    await expect(page.getByRole("heading", { name: "What needs to move forward?" })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "New investigation" })).toBeVisible()
     timings.initialAuthenticatedHome = Date.now() - initial
     observations.initialResources = await page.evaluate(() => {
       const resources = performance.getEntriesByType("resource") as PerformanceResourceTiming[]
@@ -99,11 +99,11 @@ test("restored Atlas instruments, sources, replay, artifacts and WORLD remain ac
     observations.blockCount = await page.locator(".ct-canvas-block").count()
     await audit("canvas")
     await capture("canvas")
-    await page.getByRole("button", { name: "Inspect source diagnostics", exact: true }).click()
+    await page.getByRole("button", { name: "Show source status", exact: true }).click()
     await expect(page.getByRole("heading", { name: "Connection and evidence coverage" })).toBeVisible()
     await expect(page.getByRole("region", { name: "Connection and evidence coverage" })).toContainText("No Microsoft Graph connection")
     await capture("sources")
-    await page.getByRole("button", { name: "Close source diagnostics", exact: true }).click()
+    await page.getByRole("button", { name: "Hide source status", exact: true }).click()
     await page.getByRole("button", { name: "Why did this happen?", exact: false }).click()
     await expect(page.getByRole("heading", { name: "Why did this happen?", exact: true })).toBeVisible()
     await expect(page.locator(".ct-replay__meta")).toContainText("missing links", { timeout: 30_000 })

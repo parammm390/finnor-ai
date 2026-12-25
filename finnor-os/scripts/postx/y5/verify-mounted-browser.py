@@ -138,7 +138,7 @@ try:
         button('Sign in')
         waitjs("location.pathname!=='/centropy/login'")
     run('open', ready['origin'] + '/centropy/investigations/' + seeds['checked']['threadId'])
-    waitjs("!!document.querySelector('[aria-label=\"CENTROPY conversation\"], [aria-label=\"Investigation Canvas\"]')")
+    waitjs("!!document.querySelector('[aria-label=\"Centropy conversation\"], [aria-label=\"Investigation Canvas\"]')")
     canvas()
     checked()
     before = control('snapshot')

@@ -8,11 +8,14 @@ export function modelConfigurationMessage(value: unknown): string | null {
   return null
 }
 
-function looksLikeDump(message: string): boolean {
+function isDiagnostic(message: string): boolean {
   const text = message.trim()
-  if (!text) return true
-  if (text.startsWith("[") || text.startsWith("{")) return true
-  return false
+  if (!text || text.startsWith("[") || text.startsWith("{")) return true
+  // The HTTP client keeps these messages for diagnostics. They can include
+  // private record identifiers and route names, even on a failed read.
+  return /^(?:GET|POST|PUT|DELETE) \S+ /.test(text)
+    || /^Centropy (?:proxy|backend)\b/i.test(text)
+    || text.startsWith("Artifact download unavailable:")
 }
 
 /**
@@ -22,6 +25,7 @@ function looksLikeDump(message: string): boolean {
 export function userMessage(cause: unknown, fallback: string): string {
   if (!(cause instanceof Error)) return fallback
   if (cause instanceof ZodError || cause.name === "ZodError") return fallback
-  if (looksLikeDump(cause.message)) return fallback
+  if (isDiagnostic(cause.message)) return fallback
+  if (cause.message === "Test key or sign in required") return "Sign in required"
   return modelConfigurationMessage(cause.message) ?? cause.message
 }

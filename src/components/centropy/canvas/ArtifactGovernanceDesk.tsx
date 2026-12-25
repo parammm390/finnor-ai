@@ -16,7 +16,7 @@ type ReviewIntent = { versionId: string; state: ReviewState }
 
 function anchorLabel(node: Anchor): string {
   const description = [node.data.text, node.data.address, node.data.name].find((value) => typeof value === "string")
-  return `${node.kind} · ${typeof description === "string" ? description.replace(/\s+/g, " ").slice(0, 70) : node.id.slice(0, 80)}`
+  return `${node.kind} ${typeof description === "string" ? description.replace(/\s+/g, " ").slice(0, 70) : node.id.slice(0, 80)}`
 }
 
 export function ArtifactGovernanceDesk({ documentId, versionId, pinnedVersionId, anchors, commentCount, reviewCount, onRecorded }: {
@@ -100,7 +100,7 @@ export function ArtifactGovernanceDesk({ documentId, versionId, pinnedVersionId,
   }
 
   return <section className="ct-artifact__section ct-artifact__governance-desk">
-    <span className="ct-eyebrow">ARTIFACT OS / RECORDED GOVERNANCE</span>
+
     <h3>Comment and review this version</h3>
     <p>These records belong to version {versionId}. {pinnedVersionId ? `They do not change the IC pin, which remains ${pinnedVersionId}.` : "This draft is not pinned to an IC decision."}</p>
     <div className="ct-artifact__governance-forms">

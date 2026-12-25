@@ -74,13 +74,13 @@ export function ArtifactPresentationEditor({ documentId, versionId, pinnedVersio
   }
 
   return <section className="ct-artifact__section ct-artifact__editor" aria-label="Versioned presentation editor">
-    <span className="ct-eyebrow">ARTIFACT OS / PRESENTATION DRAFT</span>
+
     <h3>Edit {slideLabel.toLowerCase()}</h3>
     <p>Each edit creates a new exact deck version. {pinnedVersionId ? `The IC case remains pinned to ${pinnedVersionId}.` : "This draft is not pinned to an IC decision."}</p>
     {options.length ? <>
       <label>Text or table cell
         <select value={selected?.id ?? ""} disabled={busy || !!reviewed} onChange={(event) => chooseText(event.target.value)}>
-          {options.map((node, index) => <option key={node.id} value={node.id}>{index + 1}. {node.name} · {node.text.replace(/\s+/g, " ").slice(0, 60)}</option>)}
+          {options.map((node, index) => <option key={node.id} value={node.id}>{index + 1}. {node.name} {node.text.replace(/\s+/g, " ").slice(0, 60)}</option>)}
         </select>
       </label>
       {selected && !reviewed ? <>
@@ -91,7 +91,7 @@ export function ArtifactPresentationEditor({ documentId, versionId, pinnedVersio
         <p><strong>Source version</strong> {reviewed.baseVersionId}</p>
         <p><strong>Slide anchor</strong> {reviewed.anchor}</p>
         <p><strong>Anchor hash</strong> {reviewed.expectedHash}</p>
-        <div><strong>Recorded text · {reviewed.name}</strong><p>{reviewed.before}</p></div>
+        <div><strong><span className="ct-facts"><span>Recorded text</span><span>{reviewed.name}</span></span></strong><p>{reviewed.before}</p></div>
         <div><strong>New draft text</strong><p>{reviewed.after}</p></div>
         <div className="ct-artifact__editor-actions"><button type="button" disabled={busy || !!draft} onClick={() => { setReviewed(null); setError(null) }}>Back to edit</button><button type="button" disabled={busy} onClick={() => void apply()}>{busy ? "Saving exact draft…" : draft ? "Retry exact patch" : "Create deck version"}</button></div>
       </div> : null}

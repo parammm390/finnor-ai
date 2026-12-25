@@ -195,7 +195,7 @@ export function InteractionProtocolPanel({root,workId}:{root:{entityType:string;
     <button disabled={busy} onClick={()=>{originals.delete(actor!.scope);pending.current=null;setMessage('Stopped retrying locally. Server work and responsibility remain.')}}>Stop retrying, retain responsibility</button></div>:null}
    {list?.identity===identity&&list.rows.length?<label>Interaction<select disabled={busy||!!pending.current} value={shown?.local.protocolId??selected.current}
     onChange={e=>{selected.current=e.target.value;selectedRun.current='';wipe();void refresh(++epoch.current,e.target.value)}}>
-    {list.rows.map(p=><option key={p.id} value={p.id}>{p.id} · {p.status}</option>)}</select></label>:null}
+    {list.rows.map(p=><option key={p.id} value={p.id}>{p.id} {p.status}</option>)}</select></label>:null}
    <details><summary>Construct from original models and fixed meanings</summary><form onSubmit={e=>jsonForm(e,coalitionRequired?'coalitionSubmit':'submit',specification,
     {schema:'finnor.interaction-request.v1',root,workId,...(shown?.owner?{parentProtocolId:shown.local.protocolId}:{})})}>
     <label><input type="checkbox" checked={coalitionRequired} disabled={busy||!!pending.current}
@@ -210,7 +210,7 @@ export function InteractionProtocolPanel({root,workId}:{root:{entityType:string;
     {shown.local.participantWork?<><p>Work {shown.local.participantWork.workId}. Original episode {shown.local.participantWork.originalEpisodeId}.</p>
      <p>Uses only the original budget and exact terms. No new reservation or effect authority. Actual compliance: UNKNOWN.</p></>:null}
    </section>:null}
-   <p>{shown.local.participant} · {shown.local.status} · {shown.local.current?'current':'new use disabled'}.</p>
+   <p><span className="ct-facts"><span>{shown.local.participant}</span><span>{shown.local.status}</span><span>{shown.local.current?'current':'new use disabled'}.</span></span></p>
    {shown.owner?<><p>Attempts {shown.owner.counters.attempts}/{shown.owner.counters.maxAttempts}. Original deadline {shown.owner.counters.deadlineAt}. Retained occupation {shown.owner.counters.retainedBytes} bytes.</p>
     <details><summary>Constructed policy, exact incentive and global-belief checks</summary><pre>{pretty(shown.owner.artifact)}</pre></details>
     <details><summary>Native attempts, invalidation, costs and recovery</summary><pre>{pretty(shown.owner.events)}</pre></details>
@@ -238,7 +238,7 @@ export function InteractionProtocolPanel({root,workId}:{root:{entityType:string;
    </>:null}
    <details><summary>Your immutable consent history</summary><pre>{pretty(shown.local.consents)}</pre></details>
    {shown.local.runs.length?<label>Original interaction run<select disabled={busy} value={shownRun?.runId??selectedRun.current}
-    onChange={e=>{selectedRun.current=e.target.value;setRun(null);void refresh(++epoch.current)}}>{shown.local.runs.map(r=><option key={r.id} value={r.id}>{r.id} · {r.status}</option>)}</select></label>:null}
+    onChange={e=>{selectedRun.current=e.target.value;setRun(null);void refresh(++epoch.current)}}>{shown.local.runs.map(r=><option key={r.id} value={r.id}>{r.id} {r.status}</option>)}</select></label>:null}
    {shownRun?<><p>Continuation: {shownRun.status}. Participant-local knowledge only. Assertions are not sourced facts.</p>
     <details open><summary>Your lawful observations and next actions</summary><pre>{pretty(shownRun.local)}</pre></details>
     {shownRun.current&&shown.local.current&&shownRun.local?<><form onSubmit={e=>jsonForm(e,'observe',observation,{runId:shownRun.runId,expectedRevision:shownRun.local!.revision})}>

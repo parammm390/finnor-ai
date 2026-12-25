@@ -127,7 +127,34 @@ async function readWork(req: Request, params: Promise<{ id: string }>, signal: A
     const gate = await readWorkResponseVersion(ctx, id, purpose);
     const work = await workAggregate(ctx.tenantId, id);
     if (!work) return Response.json({ error: "Work not found" }, { status: 404 });
-    await authorizeWorkAnswer(ctx, id, work);
+    const deal = await authorizeWorkAnswer(ctx, id, work);
+    const output = searchParams.get("export");
+    if (output === "deal-memo" || output === "deal-deck" || output === "deal-access") {
+      const input = work.inputs.at(-1);
+      if (searchParams.size !== 2 || !work.read.complete || work.work.status !== "completed"
+        || !input || input.id !== searchParams.get("input") || input.createdBy !== requestEmployee(ctx)
+        || deal?.intent !== "closing_readiness" || deal.status !== "ok" || !deal.execution) {
+        return Response.json({ error: "This closing snapshot is unavailable. Run the readiness check again." },
+          { status: 404, headers: privateHeaders });
+      }
+      if (output === "deal-access") {
+        await assertCurrentWorkResponse(ctx, gate, purpose);
+        return Response.json({ input: input.id, execution: deal.execution.id }, { headers: privateHeaders });
+      }
+      const { renderDealBrief } = await import("@finnor/artifacts/src/deal-brief");
+      const memo = output === "deal-memo";
+      signal.throwIfAborted();
+      const bytes = await renderDealBrief(deal, memo ? "memo" : "deck");
+      signal.throwIfAborted();
+      await authorizeWorkAnswer(ctx, id, work);
+      await assertCurrentWorkResponse(ctx, gate, purpose);
+      return new Response(new Uint8Array(bytes), { headers: {
+        ...privateHeaders,
+        "content-type": "application/vnd.openxmlformats-officedocument." + (memo ? "wordprocessingml.document" : "presentationml.presentation"),
+        "content-disposition": 'attachment; filename="finnor-closing-' + deal.execution.id + (memo ? '.docx"' : '.pptx"'),
+        "x-content-type-options": "nosniff",
+      } });
+    }
     const { documentReview, brief } = await readWorkDocumentReview(ctx, work, signal, exportBrief);
     if (exportBrief) {
       await authorizeWorkAnswer(ctx, id, work);

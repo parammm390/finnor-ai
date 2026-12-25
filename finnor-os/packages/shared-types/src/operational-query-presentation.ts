@@ -1,5 +1,21 @@
 import type { OperationalQueryIntent, OperationalQueryResult } from "./operational-queries";
 
+export function dependencyLabel(ref: { entityType: string; entityId: string }, state: string | null, text?: string | null) {
+  const type = ref.entityType.replace(/^pe_/, "").replaceAll("_", " ");
+  const reference = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(ref.entityId) ? "" : " " + ref.entityId;
+  return (text ? "“" + text + "”" : type + reference) + (state ? " (" + state.replaceAll("_", " ") + ")" : "");
+}
+
+export function evidenceGap(warning: { predicate: string; status: string; reason: string }) {
+  const name = warning.predicate === "closing_condition.evidence_sufficient" ? "Sufficient evidence for the closing condition"
+    : warning.predicate === "closing_condition.waiver_valid" ? "Validity of a waiver"
+    : warning.predicate === "closing_item.verified" ? "Verification of the closing item"
+    : warning.predicate.replaceAll(".", " ").replaceAll("_", " ");
+  const reason = warning.reason.replaceAll("_", " ").trim();
+  return name + " · " + (warning.status === "UNKNOWN" ? "Unconfirmed" : warning.status.toLowerCase())
+    + (reason ? " (" + reason.toLowerCase() + ")" : "");
+}
+
 // Used by both the direct response and a reopened, authorized Work result.
 export function queryTitle(intent: OperationalQueryIntent): string {
   return intent.split("_").map((word) => word[0]!.toUpperCase() + word.slice(1)).join(" ");
@@ -60,24 +76,62 @@ export function operationalQueryPresentation(result: OperationalQueryResult) {
       ...named(result.unverifiedClosingItems, "item", "Unverified closing item"),
       ...result.integrityErrors.map((error) => `Integrity error: ${error}`),
     ];
-    const listedBlockers = `${reasons.slice(0, 3).join("; ")}${reasons.length > 3 ? `; and ${reasons.length - 3} more` : ""}`;
-    summary = result.eligible
-      ? "The deal is currently eligible to close under the verified controls."
-      : reasons.length > 0
-        ? `The deal is not ready to close. Recorded blockers: ${listedBlockers}${/[.!?]$/.test(listedBlockers) ? "" : "."}`
-        : "The deal is not ready to close. The readiness record has no named closing blocker; inspect its status, dependencies, and evidence coverage.";
-    summary += " This readiness check covers conditions required for closing; optional open conditions are not included.";
+    const partial = result.status !== "ok" || result.truncated || result.page?.hasMore || result.coverage?.limited;
+    const deal = result.dealName?.trim() || "The deal";
+    const verdict = partial ? "I can’t confirm closing readiness from this partial read."
+      : result.eligible ? deal + " is currently eligible to close under the verified controls."
+      : deal + " is not ready to close.";
+    const detail = [...new Set(reasons)].slice(0, 3);
+    const lines = [verdict, ...detail.map(reason => "• " + reason)];
+    if (reasons.length > detail.length) lines.push("Review the full record for the remaining checks.");
+    if (!result.eligible && !reasons.length) lines.push("Check the recorded dependencies, evidence and approvals. No named condition was returned.");
+    // Cite a finding as the basis for a blocking risk only when both edges
+    // exist in the snapshot. An unrelated critical risk is not a close gate.
+    const blockingRisk = result.relevantDealRisks?.find(risk => result.criticalDependencies?.some(d =>
+      !d.resolved && d.blocker.entityType === "pe_deal_risk" && d.blocker.entityId === risk.id &&
+      [...result.blockingConditions, ...result.failedConditions, ...result.unverifiedClosingItems].some(item => item.id === d.blocked.entityId)));
+    if (blockingRisk) {
+      const finding = result.relevantFindings?.find(f => blockingRisk.findingRefs?.includes(f.id));
+      const evidence = [finding?.statement, blockingRisk.statement].filter((x): x is string => typeof x === "string" && !!x.trim());
+      if (evidence.length) lines.push("", evidence.map(x => x.slice(0, 420)).join(" "));
+      if (typeof blockingRisk.response === "string" && blockingRisk.response.trim()) {
+        lines.push("", "Recorded response", blockingRisk.response.slice(0, 620));
+      }
+    }
+    if (result.targetClosingAt && Date.parse(result.targetClosingAt) < Date.parse(result.asOf))
+      lines.push("", "The target close of " + result.targetClosingAt.slice(0, 10) + " has passed. Confirm the revised date.");
+    lines.push("", "This readiness check covers conditions required for closing. Optional open conditions are excluded.");
+    summary = lines.join("\n");
   } else if (result.intent === "deal_context" && result.deal) {
-    summary = [result.deal.name, result.deal.status].filter((value): value is string => typeof value === "string").join(" — ") || summary;
+    const overview = [result.deal.name, result.deal.status].filter((v): v is string => typeof v === "string").join(" — ") || summary;
+    const lines = [overview];
+    if (result.target?.name) lines.push("Target · " + result.target.name);
+    if (result.lead?.name) lines.push("Deal lead · " + result.lead.name);
+    if (typeof result.deal.targetClosingAt === "string") lines.push("Target close · " + result.deal.targetClosingAt.slice(0, 10));
+    for (const [key, name] of [["requests", "Diligence requests"], ["dealRisks", "Risks"], ["closingConditions", "Closing conditions"]] as const) {
+      const counts = Object.entries(result.counts?.[key] ?? {}).filter(([, n]) => n > 0);
+      if (counts.length) lines.push(name + " · " + counts.map(([state, n]) => n + " " + state.replaceAll("_", " ")).join(", "));
+    }
+    if (result.truncated || result.page?.hasMore || result.status !== "ok") lines.push("Only part of the deal record was available.");
+    summary = lines.join("\n");
   } else if (result.intent === "critical_dependencies") {
-    const label = (ref: { entityType: string; entityId: string }, state: string | null) =>
-      `${ref.entityType.replace(/^pe_/, "").replaceAll("_", " ")} ${ref.entityId}${state ? ` (${state.replaceAll("_", " ")})` : ""}`;
-    const dependencies = result.rows.slice(0, 5).map(row =>
-      `• ${label(row.blocker, row.blockerState)} ${row.resolved ? "previously blocked" : "blocks"} ${label(row.blocked, row.blockedState)}`
-      + `\n  Related owners · ${row.ownerRefs?.map(owner => owner.partyType + " " + owner.partyId).join(", ") || "None recorded"}`
-      + `\n  Source · ${row.dependencyId ? "Dependency " + row.dependencyId : "Dependency reference missing"}`);
-    if (dependencies.length) summary += "\n" + dependencies.join("\n");
-    else if (result.status === "ok" && !result.truncated && !result.page?.hasMore) summary = "No unresolved critical dependencies were recorded for this deal.";
+    const dependencies = result.rows.slice(0, 5).map(row => {
+      const from = dependencyLabel(row.blocker, row.blockerState, row.blockerLabel);
+      const to = dependencyLabel(row.blocked, row.blockedState, row.blockedLabel);
+      const owners = new Set(row.ownerRefs?.map(owner => owner.partyType + " " + owner.partyId));
+      const visible = row.blockerLabel !== undefined || row.blockedLabel !== undefined;
+      const attribution = !visible ? "Related owners · " + ([...owners].join(", ") || "None recorded")
+        + "\n  Source · " + (row.dependencyId ? "Dependency " + row.dependencyId : "Dependency reference missing")
+        : (owners.size ? owners.size + (owners.size === 1 ? " owner" : " owners") + " recorded" : "No owner recorded")
+          + (row.blockerDueAt ? " · Due " + row.blockerDueAt.slice(0, 10) : "");
+      return "• " + from + (row.resolved ? " previously blocked " : " blocks ") + to + "\n  " + attribution;
+    });
+    const partial = result.truncated || result.status !== "ok" || result.page?.hasMore;
+    if (dependencies.length) {
+      summary = result.rows.length + (result.rows.length === 1 ? " critical dependency" : " critical dependencies")
+        + (partial ? " in this partial read" : "") + "\n" + dependencies.join("\n");
+      if (result.rows.length > dependencies.length) summary += "\n" + (result.rows.length - dependencies.length) + " more in the saved result.";
+    } else summary = partial ? "No dependencies were visible in this partial read." : "No unresolved critical dependencies were recorded for this deal.";
   } else if (result.intent === "open_requests") {
     const partial = result.truncated || result.status !== "ok" || result.page?.hasMore;
     summary = result.rows.length
@@ -94,9 +148,17 @@ export function operationalQueryPresentation(result: OperationalQueryResult) {
     if (items.length) summary += "\n" + items.join("\n");
     if (result.rows.length > items.length) summary += "\n" + (result.rows.length - items.length) + " more requests in this result.";
   } else if (result.intent === "deal_workstreams" || result.intent === "open_findings" || result.intent === "open_deal_risks") {
+    const subject = result.intent === "open_findings" ? "open findings" : result.intent === "open_deal_risks" ? "open risks" : "workstreams";
+    const partial = result.truncated || result.page?.hasMore || result.status !== "ok";
+    summary = result.rows.length ? queryTitle(result.intent) + " · " + result.rows.length + (partial ? " visible in this partial read" : "")
+      : partial ? "No " + subject + " were visible in this partial read." : "No " + subject + " are recorded for this deal.";
     const labels = result.rows.slice(0, 5).flatMap(row => {
       const label = [row.name, row.statement, row.requestText].find(value => typeof value === "string" && value.trim());
-      return typeof label === "string" ? [label.trim().slice(0, 250)] : [];
+      if (typeof label !== "string") return [];
+      const state = [row.severity, row.state, row.blocking === true ? "blocking" : null]
+        .filter((x): x is string => typeof x === "string" && !!x).map(x => x.replaceAll("_", " ")).join(" · ");
+      const response = typeof row.response === "string" && row.response ? "\n  " + row.response.slice(0, 300) : "";
+      return [label.trim().slice(0, 250) + (state ? " (" + state + ")" : "") + response];
     });
     if (labels.length) summary += "\n" + labels.map(label => `• ${label}`).join("\n");
   } else if (result.intent === "pe_world_state") {

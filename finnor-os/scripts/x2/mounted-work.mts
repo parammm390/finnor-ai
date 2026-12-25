@@ -475,7 +475,7 @@ export async function runMountedWork(options: MountedWorkOptions): Promise<Mount
     await page!.getByRole("button", { name: "Sign out", exact: true }).click();
     await waitAuth(after, item => item.event === "logout" && item.status === 204
       && item.userId === principalId && item.caller === "BROWSER");
-    await page!.getByRole("heading", { name: "Your investment context stays private.", exact: true }).waitFor({ state: "visible", timeout: readMs });
+    await page!.getByRole("heading", { name: "Sign in to Centropy", exact: true }).waitFor({ state: "visible", timeout: readMs });
     await erased("signed-out");
   };
   const openInvestigation = async (view: PreparedInvestigation) => {
@@ -597,8 +597,8 @@ export async function runMountedWork(options: MountedWorkOptions): Promise<Mount
       await canonical("reloaded-canvas-focus", primary, `work:${primary.workId}`);
     });
     await step("world-root-boundary", async () => {
-      await page!.getByRole("button", { name: "Open WORLD", exact: true }).click();
-      await page!.getByRole("main", { name: "WORLD explorer", exact: true }).waitFor({ state: "visible" });
+      await page!.getByRole("button", { name: "Open World", exact: true }).click();
+      await page!.getByRole("main", { name: "World explorer", exact: true }).waitFor({ state: "visible" });
       await page!.getByRole("button", { name: "Clear selected context", exact: true }).click();
       await page!.waitForURL(url => url.pathname === "/centropy/world" && url.searchParams.get("context") === "none");
       await page!.getByRole("button", { name: "Open Canvas", exact: true }).click();
@@ -609,8 +609,8 @@ export async function runMountedWork(options: MountedWorkOptions): Promise<Mount
       await poll(() => observePanel(page!), value => value.mounted === 0, readMs, "ROOTLESS_CANVAS_RETAINED_APPLICATION_PANEL");
       await stable(await watchNonResurrection(page!, null), "explicit-no-root-canvas");
       await canonical("explicit-rootless-canvas", null);
-      await page!.getByRole("button", { name: "Open WORLD", exact: true }).click();
-      await page!.getByLabel("Choose WORLD root", { exact: true }).selectOption(`${primary.root.entityType}:${primary.root.entityId}`);
+      await page!.getByRole("button", { name: "Open World", exact: true }).click();
+      await page!.getByLabel("Choose record", { exact: true }).selectOption(`${primary.root.entityType}:${primary.root.entityId}`);
       await page!.waitForURL(url => {
         try { return url.pathname === "/centropy/world" && sameRoot(JSON.parse(url.searchParams.get("root") ?? "null"), primary.root); }
         catch { return false; }

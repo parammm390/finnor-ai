@@ -1,5 +1,7 @@
 "use client"
 
+import { useSourceReview, type ReviewProps } from "./use-source-review"
+
 import { useEffect, useRef, useState } from "react"
 import { z } from "zod"
 import { centropyGet, centropyPost } from "../lib/api"
@@ -42,7 +44,7 @@ export async function lastProgram(signal: AbortSignal): Promise<Run | null> {
   return run
 }
 
-export function ComputeDesk() {
+export function ComputeDesk({ review, onAccepted }: ReviewProps = {}) {
   const [code, setCode] = useState("")
   const [run, setRun] = useState<Run | null>(null)
   const [busy, setBusy] = useState(false)
@@ -51,6 +53,7 @@ export function ComputeDesk() {
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
   const active = run && ["QUEUED", "RUNNING", "WAITING_PROVIDER"].includes(run.status)
+  useSourceReview(review, busy || !!active || run?.status === "UNKNOWN" || !!intent.current, setCode, "ct-python-code")
   async function submit() {
     if (controller.current || active || run?.status === "UNKNOWN") return
     if (intent.current?.code !== code) intent.current = { code, key: crypto.randomUUID() }
@@ -62,7 +65,7 @@ export function ComputeDesk() {
         kind: "modal_execute", code, sources: [], stdin: "", timeoutMs: 60000, idempotencyKey: intent.current.key,
       }, control.signal))
       if (next.request.code !== code) throw new Error("Unexpected program")
-      if (!control.signal.aborted) { setRun(next); intent.current = null }
+      if (!control.signal.aborted) { setRun(next); intent.current = null; onAccepted?.(code) }
     } catch (cause) {
       if (!control.signal.aborted) setError(userMessage(cause, "Submission unconfirmed.") + " Retry unchanged code to reuse the same submission key.")
     } finally {
@@ -113,8 +116,8 @@ export function ComputeDesk() {
   }, [active, run, refresh])
   const output = run?.status === "SUCCEEDED" ? computeOutput(run.result) : null
   return <section className="ct-source-diagnostics" aria-label="Python computation">
-    <p>Run Python in an isolated Modal sandbox. Only this code is sent. Network access is blocked. Runs consume workspace quota.</p>
-    <label>Python code<textarea rows={4} style={{ width: "100%", fontFamily: "monospace" }} value={code}
+    <p>Only this code goes to the isolated Python environment. It runs offline and uses workspace credits.</p>
+    <label>Python code<textarea id="ct-python-code" rows={4} style={{ width: "100%", fontFamily: "monospace" }} value={code}
       disabled={busy || Boolean(active) || run?.status === "UNKNOWN"} spellCheck={false} maxLength={100000}
       onChange={event => { setCode(event.target.value); setError(""); setRun(null) }} /></label>
     <button type="button" onClick={() => void submit()} disabled={busy || Boolean(active) || run?.status === "UNKNOWN" ||
@@ -125,7 +128,7 @@ export function ComputeDesk() {
     {run && <div aria-live="polite">
       <small>Run {run.id}</small>
       {output ? <>
-        <p>{output.ok ? "Program completed" : "Program failed"} · exit {output.exit} · sandbox terminated</p>
+        <p><span className="ct-facts"><span>{output.ok ? "Program completed" : "Program failed"}</span><span>exit {output.exit}</span><span>sandbox terminated</span></span></p>
         <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{output.stdout || "(no output)"}</pre>
         {output.stderr && <pre style={{ whiteSpace: "pre-wrap" }}>{output.stderr}</pre>}
       </> : <p>{run.status === "SUCCEEDED" ? "Program output could not be verified." :

@@ -88,10 +88,10 @@ export function PrimaryDiligencePanel({root,workId,investigation,onSelectWork}:{
     <p>Original assertion: {assertion?value(assertion.amountOrState):"Unavailable"}. Independently established scoped value: {value(f.establishedValueOrInterval)} {assertion?.semantics.currency} {assertion?.semantics.units}.</p>
     {f.conclusion==="UNRESOLVED"?<p>The unobserved remainder remains unknown. No adjusted annual or enterprise-total value is established.</p>:null}
     <p>{f.observedPopulationAndCoverage.coverageComplete?"Complete for the exact registered population.":"Partial observed population, not complete company coverage."} Observed: {f.observedPopulationAndCoverage.observedMembers.join(", ")||"none"}.</p>
-    <ul>{f.sourceAuthorityAndIndependenceBasis.map(s=><li key={s.sourceRef.id}>{s.sourceClass.replaceAll("_"," ").toLowerCase()} · {s.issuer} · {s.sourceControl.toLowerCase()}</li>)}</ul>
+    <ul>{f.sourceAuthorityAndIndependenceBasis.map(s=><li key={s.sourceRef.id}><span className="ct-facts"><span>{s.sourceClass.replaceAll("_"," ").toLowerCase()}</span><span>{s.issuer}</span><span>{s.sourceControl.toLowerCase()}</span></span></li>)}</ul>
     <details><summary>Inspect source scope, field witnesses and independent checks</summary>
      <p>Entity {assertion?.semantics.legalEntityId}; accounts or participants {assertion?.semantics.accountOrParticipantIds.join(", ")}; cutoff {assertion?.semantics.cutoff}; meaning revision {assertion?.semantics.basisRef.revision}.</p>
-     {f.observedPopulationAndCoverage.sourceWitnesses.map((w,i)=><p key={`${w.observationRef.id}:${w.rawPointer}:${i}`}>{w.economicId} · source record {w.issuerRecordId} · revision {w.sourceRevision} · {w.rawPointer} = {value(w.normalizedValue)}</p>)}
+     {f.observedPopulationAndCoverage.sourceWitnesses.map((w,i)=><p key={`${w.observationRef.id}:${w.rawPointer}:${i}`}><span className="ct-facts"><span>{w.economicId}</span><span>source record {w.issuerRecordId}</span><span>revision {w.sourceRevision}</span><span>{w.rawPointer} = {value(w.normalizedValue)}</span></span></p>)}
      <p>Independent checks: {f.independentCheckRefs.map(r=>r.contentDigest).join(", ")}.</p>
      {Object.entries(f.observedPopulationAndCoverage.uncertainty).map(([axis,reasons])=><p key={axis}>{axis}: {reasons.join(", ")||"none reported in this exact scope"}</p>)}
      <p>Excluded interpretations: {f.observedPopulationAndCoverage.excludedInterpretations.join(", ")}.</p>
@@ -101,7 +101,7 @@ export function PrimaryDiligencePanel({root,workId,investigation,onSelectWork}:{
    </article>})}
    {current.nextObligationRefs.length?<p>Next permitted obligations: {current.nextObligationRefs.map(r=>r.id).join(", ")}.</p>:null}
    {current.requiredApprovalRefs.length?<p>Additional owner authority required. No new grant or deadline was created.</p>:null}
-   <details><summary>Acquisition and checking costs</summary><ul>{current.costReceipts.map(c=><li key={c.id}>{c.kind}: {c.status.toLowerCase()} · {c.microUsd===null?"money unknown":`${c.microUsd} microUSD`} · additional exposure {c.possibleAdditionalMicroUsd} microUSD · CPU {c.cpuMicros??"unknown"} microseconds · {c.bytes} bytes{c.reasons.length?` · ${c.reasons.join(", ")}`:""}</li>)}</ul><p>Meter gaps and development tariffs are not measured economic gain.</p></details>
+   <details><summary>Acquisition and checking costs</summary><ul>{current.costReceipts.map(c=><li key={c.id}><span className="ct-facts"><span>{c.kind}: {c.status.toLowerCase()}</span><span>{c.microUsd===null?"money unknown":`${c.microUsd} microUSD`}</span><span>additional exposure {c.possibleAdditionalMicroUsd} microUSD</span><span>CPU {c.cpuMicros??"unknown"} microseconds</span><span>{c.bytes} bytes{c.reasons.length?` ${c.reasons.join(", ")}`:""}</span></span></li>)}</ul><p>Meter gaps and development tariffs are not measured economic gain.</p></details>
   </>:null}
  </section>
 }

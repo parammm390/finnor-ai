@@ -10,6 +10,7 @@ import { userMessage } from "../lib/user-message"
 export interface InvestigationState {
   forThreadId: string | null
   forScope?: string
+  readRevision?: number
   loaded: LoadedConversationThread | null
   status: "idle" | "loading" | "ready" | "error"
   error: string | null
@@ -133,6 +134,7 @@ export function useInvestigation(
           ...previous,
           forThreadId: threadId,
           forScope: scopeKey,
+          readRevision: refreshToken,
           loaded: { ...loaded, messages },
           status: "ready", error: null, olderError,
           // Refreshing the latest page must not forget older pages already loaded.
@@ -144,7 +146,7 @@ export function useInvestigation(
       if (lostAccess(cause)) loadedScope.current = null
       setState((previous) => refreshFailureState(previous, threadId, scopeKey, cause))
     }
-  }, [enabled, threadId, scopeKey, isCurrent, readSequence, selectedWorkId])
+  }, [enabled, threadId, scopeKey, isCurrent, readSequence, selectedWorkId, refreshToken])
 
   useEffect(() => {
     if (!threadId || !enabled) {
@@ -152,8 +154,10 @@ export function useInvestigation(
       setState(EMPTY)
       return
     }
-    void refresh()
+    let active = true
+    queueMicrotask(() => { if (active) void refresh() })
     return () => {
+      active = false
       generation.current += 1
       latestRead.current?.abort()
       olderRead.current?.abort()

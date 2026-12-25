@@ -1,3 +1,5 @@
+import { boundDealQuery } from "./deal-turn";
+import { parseDealTurn } from "@finnor/shared-types/src/deal-turn";
 import { requestsMonitoring } from "./delegated-work";
 import { bindWorkInputConversation } from "./conversation-memory";
 // Orchestration core (§9): Planner → confirmation gate → Executor → Reflection.
@@ -532,7 +534,7 @@ export class FinnorOrchestrator implements Orchestrator {
           rowCount: normalizedExecution.result.count,
           sourceKind: "CANONICAL",
         });
-        await emitInstructionEvent(ctx.tenantId, work.instructionId, "completed", economic
+        await emitInstructionEvent(ctx.tenantId, work.instructionId, "completed", economic || "dealId" in request
           ? { queryId, intent: request.intent, durationMs }
           : answer
           ? createInstructionTraceAnswerEnvelope(queryId, answer)
@@ -793,7 +795,9 @@ export class FinnorOrchestrator implements Orchestrator {
     try {
       const businessRoot = economicRead || standaloneText ? null : interactionBusinessRoot(interactionContext);
       const declaredRead = opts.fastReadDecision
-        ?? (opts.expectedDeterministicRequestHash ? interpretOperationalQuery(instruction) : undefined);
+        ?? (opts.expectedDeterministicRequestHash
+          ? boundDealQuery(parseDealTurn(instruction), interactionContext) ?? interpretOperationalQuery(instruction)
+          : undefined);
       fastDecision = economicRead ? { route: "fast_read", confidence: "high", request: economicRead }
         : declaredRead ? interactionAwareOperationalDecision(declaredRead, interactionContext, instruction) : undefined;
       const matchesOriginal = opts.expectedDeterministicRequestHash && fastDecision?.route === "fast_read"

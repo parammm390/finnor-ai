@@ -10,6 +10,7 @@ import { setTimeout as wait } from "node:timers/promises"
 import { NextRequest } from "next/server"
 import { z } from "zod"
 import { getServiceToken } from "@/lib/centropy/proxy-auth"
+import { startupReadTimeout } from "@/lib/centropy/workspace-timeout"
 import { resolveProductRoute, type ProductCapability } from "@/lib/centropy/capability-manifest"
 import { CENTROPY_PROXY_READ_TIMEOUT_MS, CENTROPY_PROXY_W3_WORK_READ_TIMEOUT_MS, CENTROPY_PROXY_WRITE_TIMEOUT_MS } from "./proxy-config"
 import { oauthRequestCookie, oauthResponseHeaders, oauthStartBody, oauthTransport } from "@/lib/centropy/oauth-transport"
@@ -84,7 +85,7 @@ function hasBearer(req: NextRequest): string | null {
 
 function hasTestKey(req: NextRequest): boolean {
   const configured = process.env.CENTROPY_ADMIN_KEY;
-  return process.env.CENTROPY_TEST_MODE === "1" && Boolean(configured) && req.headers.get("x-centropy-key") === configured;
+  return process.env.NODE_ENV !== "production" && process.env.CENTROPY_TEST_MODE === "1" && Boolean(configured) && req.headers.get("x-centropy-key") === configured;
 }
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
@@ -140,11 +141,12 @@ async function doForward(
     && (capability?.classification === "READ" || isPublicGet(segments));
   const ownedRead = capability?.classification === "READ" && isRequestOwnedRead(method, segments);
   const signal = cancelOnDisconnect || ownedRead ? AbortSignal.any([controller.signal, req.signal]) : controller.signal;
-  const timeoutMs = capability?.routePattern === "real-world-services/read" && capability.timeoutClass === "READ"
+  const localTimeout = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ? startupReadTimeout(method, segments.join("/")) : null
+  const timeoutMs = localTimeout ?? (capability?.routePattern === "real-world-services/read" && capability.timeoutClass === "READ"
     ? CENTROPY_PROXY_W3_WORK_READ_TIMEOUT_MS
     : capability
     ? capability.timeoutClass === "WRITE" ? CENTROPY_PROXY_WRITE_TIMEOUT_MS : CENTROPY_PROXY_READ_TIMEOUT_MS
-    : method === "GET" ? CENTROPY_PROXY_READ_TIMEOUT_MS : CENTROPY_PROXY_WRITE_TIMEOUT_MS;
+    : method === "GET" ? CENTROPY_PROXY_READ_TIMEOUT_MS : CENTROPY_PROXY_WRITE_TIMEOUT_MS);
   let handedOff = false;
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   const retryReadLock = ownedRead && (segments[0] === "works" || segments[1] === "projection");
