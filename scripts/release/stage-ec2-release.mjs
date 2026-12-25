@@ -15,6 +15,13 @@ export const stageDocument = {
 }
 const operation = "ec2-stage-certified-web"
 
+// Never forward arbitrary command stderr, which can contain deployment credentials.
+export function activationMemoryDiagnostic(stderr) {
+  const line = String(stderr ?? "").split("\n", 1)[0].trim()
+  const match = /^EC2 activation needs (\d{1,8}) MiB available for candidate limits and host headroom, observed (\d{1,8}) MiB$/.exec(line)
+  return match ? ` (host memory required ${match[1]} MiB, available ${match[2]} MiB)` : ""
+}
+
 export function requireMatch(value, pattern, label) {
   if (typeof value !== "string" || !pattern.test(value)) throw new Error("Invalid " + label)
   return value
@@ -158,6 +165,9 @@ export async function waitForCommand(region, instance, commandId, documentName, 
       if (invocation.Status === "Failed" && invocation.InstanceId === instance && invocation.CommandId === commandId &&
           invocation.DocumentName === documentName && invocation.DocumentVersion === documentVersion) {
         observeFailure?.(invocation.StandardOutputContent)
+        if (documentName === "Finnor-Activate-Certified-Release") {
+          throw new Error(documentName + " failed with status Failed" + activationMemoryDiagnostic(invocation.StandardErrorContent))
+        }
       }
       throw new Error(documentName + " failed with status " + invocation.Status)
     }
