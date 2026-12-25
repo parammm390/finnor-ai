@@ -33,7 +33,11 @@ listeners, Redis, and Caddy used about 43 MiB combined. The candidate caps are 1
 0.50 GiB realtime, and 1/2/1/4 GiB for REALTIME/INTERACTIVE/BACKGROUND/HEAVY. Those limits total 10.50 GiB,
 giving a snapshot-based dual-slot peak budget of 13.00 GiB and 2.40 GiB headroom, not a measured load peak.
 Activation refuses to start the candidate unless current MemAvailable is at least 12.00 GiB after stopping any
-previous workers (10.50 GiB candidate limits plus 1.50 GiB reserve).
+previous workers (10.50 GiB candidate limits plus 1.50 GiB reserve). If this check fails, a routine release may stop the
+idle fallback from the last deployment. It must match the prior activation record, have distinct registered
+listeners, no running workers and no connected clients. The serving API, frontend and realtime listeners
+remain available for rollback. Activation checks the full memory requirement again. On a failed switch
+with the previous route confirmed, it restarts the parked containers. No standby volumes or images are deleted.
 
 To smoke-test Mantle locally, inject `FINNOR_BEDROCK_MANTLE_API_KEY` through the environment and, from
 `finnor-os`, run the following with an approved non-sensitive prompt. This does not print the key or model text:

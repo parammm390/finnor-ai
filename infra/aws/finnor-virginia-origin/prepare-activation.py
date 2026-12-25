@@ -204,11 +204,28 @@ def wait_release(address, path, status, sha):
             time.sleep(1)
 
 
+class InsufficientMemory(RuntimeError):
+    pass
+
+
 def require_memory(worker_mib):
     available = re.search(r"^MemAvailable:\s+(\d+) kB$", Path("/proc/meminfo").read_text(), re.MULTILINE)
     required = API_MEMORY + FRONTEND_MEMORY + SSE_MEMORY + worker_mib + HEADROOM
-    if not available or int(available[1]) < required * 1024:
-        raise RuntimeError(f"EC2 activation needs {required} MiB available for candidate limits and host headroom")
+    if not available:
+        raise RuntimeError("Cannot verify available host memory")
+    if int(available[1]) < required * 1024:
+        measured = int(available[1]) // 1024
+        raise InsufficientMemory(f"EC2 activation needs {required} MiB available for candidate limits and host headroom, observed {measured} MiB")
+
+
+def wait_for_reclaimed_memory(worker_mib):
+    # Container exit and the kernel's MemAvailable update need not be simultaneous.
+    for _ in range(5):
+        try:
+            return require_memory(worker_mib)
+        except InsufficientMemory:
+            time.sleep(1)
+    require_memory(worker_mib)
 
 
 def memory_limit(mib):
@@ -328,6 +345,57 @@ def previous_slot(records, bootstrap_sha, migration):
     if len(matching) != 1:
         raise RuntimeError("Caddy does not point to one registered previous slot")
     return matching[0], None
+
+
+def established_connections(ports):
+    for table in ("tcp", "tcp6"):
+        for line in (Path("/proc/net") / table).read_text().splitlines()[1:]:
+            fields = line.split()
+            if fields[3] == "01" and any(int(addr.split(":")[-1], 16) in ports for addr in fields[1:3]):
+                return True
+    return False
+
+
+def park_idle_standby(records, prepared, serving, parked):
+    """Only the preceding release's idle fallback may make room for this rollout."""
+    if not prepared.is_file():
+        return
+    prior = json.loads(prepared.read_text())
+    plan = prior["plan"]
+    live, idle = plan["candidate"], plan["previous"]
+    if plan.get("displaced") or any(live[k] != serving[k] for k in (*control.ORIGINS, "commitSha")):
+        return
+    if len({slot[k] for slot in (live, idle) for k in control.ORIGINS}) != 6:
+        return
+    entries = [(path, json.loads(path.read_text())) for path in records.glob("*.json")]
+    matches = [(path, row) for path, row in entries if all(
+        row["slot"][k] == idle[k] for k in (*control.ORIGINS, "commitSha"))]
+    if len(matches) != 1:
+        return
+    path, row = matches[0]
+    sha = control.checked("[0-9a-f]{40}", idle["commitSha"])
+    match = re.fullmatch(rf"{sha}-([0-9a-f]{{64}})\.json", path.name)
+    if not match:
+        return
+    prefix = f"finnor-{sha[:12]}-{match[1][:16]}"
+    names = {role: f"{prefix}-{role}" for role in control.ORIGINS}
+    if row["containers"] != names or any(
+            set(names.values()).intersection(other["containers"].values()) for file, other in entries if file != path):
+        return
+    running = set(docker("ps", "--format", "{{.Names}}").splitlines())
+    if not set(names.values()) <= running or any(n.startswith(prefix + "-worker-") for n in running):
+        return
+    ports = {int(idle[k].split(":")[-1]) for k in control.ORIGINS}
+    for role in ("frontend", "realtime", "api"):
+        config = caddy("GET")[0]
+        routes = live_routes(config)
+        if any(target(routes[k], k) != live[k] for k in control.HOSTS) or any(
+                idle[k] in json.dumps(config) for k in control.ORIGINS):
+            raise RuntimeError("Standby routing changed during capacity check")
+        if established_connections(ports):
+            raise RuntimeError("Standby still has open connections")
+        parked.append(names[role])
+        docker("stop", "--time", "15", names[role], timeout=25)
 
 
 def cleanup_superseded(records, plan, config):
@@ -577,6 +645,7 @@ def prepare_release(args, *, standby=False, replacement=None):
         raise RuntimeError("The previous frontend has an unsupported startup command")
     started = []
     stopped = []
+    parked = []
     activation_started = False
     try:
         if not standby:
@@ -588,7 +657,17 @@ def prepare_release(args, *, standby=False, replacement=None):
             stopped.append(name)
             docker("stop", "--time", "120", name, timeout=130)
         if not disabled:
-            require_memory(sum(profiles[workload]["memory"] for workload in CLASSES))
+            worker_mib = sum(profiles[workload]["memory"] for workload in CLASSES)
+            try:
+                require_memory(worker_mib)
+            except InsufficientMemory:
+                if standby or displaced or migrate_caddy:
+                    raise
+                origin = selected_env(web, ("FINNOR_OS_API_URL",)).get("FINNOR_OS_API_URL")
+                if origin != "http://" + previous_slot_spec["api"]:
+                    raise RuntimeError("Cannot establish the serving API before reclaiming standby memory")
+                park_idle_standby(records, prepared, previous_slot_spec, parked)
+                wait_for_reclaimed_memory(worker_mib)
         liveness = f"""node -e "fetch('http://127.0.0.1:{api_port}/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" """
         start(names[0], image, {**api_env, **identity, "FINNOR_DEPLOYMENT_ID": names[0]},
               ("node_modules/.bin/next", "start", "apps/api", "--hostname", "127.0.0.1", "--port", str(api_port)),
@@ -650,10 +729,10 @@ def prepare_release(args, *, standby=False, replacement=None):
                 except RuntimeError:
                     pass
             if not displaced:
-                for name in stopped:
+                for name in [*stopped, *reversed(parked)]:
                     docker("start", name)
             candidate_path.unlink(missing_ok=True)
-        elif restore_on_failure(displaced or previous["slot"], started, [] if displaced else stopped):
+        elif restore_on_failure(displaced or previous["slot"], started, [] if displaced else [*stopped, *reversed(parked)]):
             candidate_path.unlink(missing_ok=True)
         raise
 

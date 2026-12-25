@@ -375,6 +375,68 @@ with tempfile.TemporaryDirectory() as directory:
     cleanup(records, plan, routing(candidate["slot"]))
     assert set(removed) == set(stale["containers"].values())
     assert len(list(records.glob("*.json"))) == 2
+    wait = prepare["wait_for_reclaimed_memory"]
+    from unittest.mock import patch, Mock
+    low = prepare["InsufficientMemory"]("still low")
+    with patch.dict(wait.__globals__, require_memory=Mock(side_effect=[low, None])), patch("time.sleep") as sleep:
+        wait(8192)
+        sleep.assert_called_once_with(1)
+    with patch.dict(wait.__globals__, require_memory=Mock(side_effect=low)), patch("time.sleep") as sleep:
+        try:
+            wait(8192)
+        except prepare["InsufficientMemory"]:
+            assert sleep.call_count == 5
+        else:
+            raise AssertionError("Never start the candidate below the memory limit")
+    park = prepare["park_idle_standby"]
+    receipt = records.parent / (records.name + "-receipt.json")
+    try:
+        receipt.write_text(json.dumps({"plan": plan}))
+        stopped = []
+        running = [*previous["containers"].values(), *candidate["containers"].values()]
+        def capacity_docker(*args, **kwargs):
+            if args[0] == "ps":
+                return chr(10).join(running)
+            assert args[0] == "stop" and args[-1] in previous["containers"].values()
+            stopped.append(args[-1])
+        park.__globals__.update(docker=capacity_docker, caddy=lambda _: (routing(candidate["slot"]), None),
+                                established_connections=lambda _: False)
+        parked = []
+        park(records, receipt, previous["slot"], parked)
+        assert not parked
+        running.append(previous["containers"]["api"][:-3] + "worker-heavy")
+        park(records, receipt, candidate["slot"], parked)
+        assert not parked
+        running.pop()
+        park.__globals__["established_connections"] = lambda _: True
+        try:
+            park(records, receipt, candidate["slot"], parked)
+        except RuntimeError as error:
+            assert "open connections" in str(error)
+        else:
+            raise AssertionError("Connected standby must be preserved")
+        assert not stopped and not parked
+        park.__globals__["established_connections"] = lambda _: False
+        changed = Mock(side_effect=[(routing(candidate["slot"]), None), (routing(previous["slot"]), None)])
+        with patch.dict(park.__globals__, caddy=changed):
+            try:
+                park(records, receipt, candidate["slot"], parked)
+            except RuntimeError as error:
+                assert "routing changed" in str(error)
+            else:
+                raise AssertionError("Must stop on a concurrent routing change")
+        assert stopped == parked == [previous["containers"]["frontend"]]
+        restart = Mock()
+        with patch.dict(restore.__globals__, docker=restart):
+            assert restore(candidate["slot"], [], parked)
+            restart.assert_called_once_with("start", parked[0])
+        stopped.clear()
+        parked.clear()
+        park(records, receipt, candidate["slot"], parked)
+        assert stopped == parked and set(parked) == set(previous["containers"].values())
+        assert len(list(records.glob("*.json"))) == 2
+    finally:
+        receipt.unlink(missing_ok=True)
 `, prepareScript])
   records.push({ case: "virginia-protected-slot-preparation", locked: true, stagedSource: true })
 })
