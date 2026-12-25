@@ -1,0 +1,140 @@
+import { execFileSync } from "node:child_process"
+import { readFile } from "node:fs/promises"
+import { expect, test } from "@playwright/test"
+
+const api = "/api/centropy/"
+const deal = "90000000-0000-4000-8000-000000000001"
+
+// Runs on the signed P9 fixture. No intercepted requests or synthetic replies.
+test("from an empty workspace to two files from one saved decision", async ({ page, baseURL }, info) => {
+  test.setTimeout(300_000)
+  test.skip(process.env.CENTROPY_DISPOSABLE_E2E !== "1" || !baseURL ||
+    !["localhost", "127.0.0.1"].includes(new URL(baseURL).hostname), "Disposable P9 stack only")
+  const started = performance.now()
+  const times: Record<string, number> = {}
+  const posts: string[] = []
+  const failures: { path: string; status: number }[] = []
+  const record = (step: string) => { times[step] = Math.round(performance.now() - started) }
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname
+    if (request.method() === "POST" && path.startsWith(api)) posts.push(path)
+  })
+  page.on("response", response => {
+    const path = new URL(response.url()).pathname
+    if (path.startsWith(api) && response.status() >= 400) failures.push({ path, status: response.status() })
+  })
+  try {
+    await page.goto("/centropy/login")
+    await page.getByLabel("Email").fill(process.env.TEST_OWNER_EMAIL!)
+    await page.getByLabel("Password", { exact: true }).fill(process.env.TEST_OWNER_PASSWORD!)
+    await page.getByRole("button", { name: "Sign in", exact: true }).click()
+    const starter = page.getByRole("button", { name: "Check closing readiness", exact: true })
+    await expect(starter).toBeVisible({ timeout: 45_000 })
+    record("home")
+    await starter.click()
+    const picker = page.getByRole("dialog", { name: "Choose a deal" })
+    await expect(picker).toBeVisible()
+    await picker.getByRole("button", { name: /Atlas Software acquisition/i }).click({ timeout: 45_000 })
+    await expect(picker).toHaveCount(0)
+    const draft = page.getByRole("textbox", { name: "Message Centropy" })
+    await expect(draft).toHaveValue("What is the closing readiness for this deal?")
+    await expect(page.locator(".ct-composer__context")).toContainText("Atlas Software acquisition")
+    expect(posts).not.toContain(api + "actions")
+    const submitted = page.waitForResponse(r => new URL(r.url()).pathname === api + "actions" &&
+      r.request().method() === "POST", { timeout: 85_000 })
+    await draft.press("Enter")
+    const response = await submitted
+    expect(response.status()).toBe(201)
+    const result = await response.json()
+    expect(result.query.request).toMatchObject({ dealId: deal, intent: "closing_readiness" })
+    expect(result.planned).toEqual([])
+    const turn = page.locator(".ct-turn[data-role=assistant]").last()
+    await expect(turn).toContainText("Not ready to close", { timeout: 45_000 })
+    await expect(turn).toContainText("31%")
+    await expect(turn).toContainText("Require signed renewal")
+    record("decision")
+    await turn.getByRole("button", { name: "Get memo and deck" }).click()
+    for (const [format, path] of [["memo", "word/document.xml"], ["deck", "ppt/slides/slide*.xml"]]) {
+      const button = turn.getByRole("button", { name: "Download " + format })
+      await expect(button).toBeEnabled()
+      const [file] = await Promise.all([page.waitForEvent("download", { timeout: 45_000 }), button.click()])
+      const filePath = await file.path()
+      const xml = execFileSync("unzip", ["-p", filePath, path], { encoding: "utf8", maxBuffer: 10_000_000 })
+      for (const fact of [deal, result.query.metadata.queryId, "31%", "Not ready to close", "Top-customer renewal", "Require signed renewal"])
+        expect(xml.includes(fact), fact).toBe(true)
+      await info.attach(file.suggestedFilename(), { body: await readFile(filePath) })
+      record(format)
+    }
+    const thread = page.waitForResponse(r => new URL(r.url()).pathname === api + "threads/" + result.threadId && r.ok())
+    await page.reload()
+    await expect(turn).toContainText("31%", { timeout: 45_000 })
+    expect((await (await thread).json()).messages.at(-1).closingSnapshot.evidence.execution.id).toBe(result.query.metadata.queryId)
+    expect(posts.filter(path => path === api + "actions")).toHaveLength(1)
+    expect(posts).not.toContain(api + "capabilities/runs")
+    record("reopened")
+    expect(failures).toEqual([])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await turn.getByRole("button", { name: "Check for changes" }).click()
+    await expect(draft).toHaveValue("Recheck closing readiness.")
+    const recheck = page.waitForResponse(r => new URL(r.url()).pathname === api + "actions" &&
+      r.request().method() === "POST", { timeout: 85_000 })
+    await draft.press("Enter")
+    const fresh = await (await recheck).json()
+    expect(fresh.threadId).toBe(result.threadId)
+    expect(fresh.query.request).toMatchObject({ dealId: deal, intent: "closing_readiness" })
+    expect(fresh.query.metadata.queryId).not.toBe(result.query.metadata.queryId)
+    await expect(turn).toContainText("Compared with the check at " + result.query.result.asOf, { timeout: 45_000 })
+    await expect(turn).toContainText("No differences found")
+    expect(posts.filter(path => path === api + "actions")).toHaveLength(2)
+    expect(failures).toEqual([])
+    record("compared")
+  } finally {
+    const measurement = { elapsedMs: times, failures, posts }
+    console.log(JSON.stringify(measurement))
+    await info.attach("closing-journey.json", { body: JSON.stringify(measurement), contentType: "application/json" })
+  }
+})
+
+// Deliberate transport faults are isolated from the unmodified journey above.
+test("one interrupted transfer retries the same receipt and an unrelated receipt is withheld", async ({ page, baseURL }) => {
+  test.setTimeout(180_000)
+  test.skip(process.env.CENTROPY_DISPOSABLE_E2E !== "1" || !baseURL ||
+    !["localhost", "127.0.0.1"].includes(new URL(baseURL).hostname), "Disposable P9 stack only")
+  await page.goto("/centropy/login")
+  await page.getByLabel("Email").fill(process.env.TEST_OWNER_EMAIL!)
+  await page.getByLabel("Password", { exact: true }).fill(process.env.TEST_OWNER_PASSWORD!)
+  await page.getByRole("button", { name: "Sign in", exact: true }).click()
+  await page.getByRole("button", { name: "Check closing readiness", exact: true }).click({ timeout: 45_000 })
+  await page.getByRole("dialog", { name: "Choose a deal" }).getByRole("button", { name: /Atlas Software acquisition/i }).click({ timeout: 45_000 })
+  let actions = 0
+  const publications: string[] = [], attempts: string[] = []
+  page.on("download", file => { publications.push(file.suggestedFilename()) })
+  page.on("request", request => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === api + "actions") actions++
+  })
+  await page.getByRole("textbox", { name: "Message Centropy" }).press("Enter")
+  const turn = page.locator(".ct-turn[data-role=assistant]").last()
+  await turn.getByRole("button", { name: "Get memo and deck" }).click({ timeout: 85_000 })
+  await page.route("**/api/centropy/works/**", async route => {
+    const url = new URL(route.request().url())
+    if (url.searchParams.get("export") === "deal-memo") {
+      attempts.push(url.href)
+      if (attempts.length === 1) return route.abort("connectionreset")
+    }
+    if (url.searchParams.get("export") === "deal-deck") {
+      const response = await route.fetch()
+      expect(response.status()).toBe(200)
+      return route.fulfill({ response, headers: { ...response.headers(), "x-finnor-closing-query": crypto.randomUUID() } })
+    }
+    return route.continue()
+  })
+  const [file] = await Promise.all([page.waitForEvent("download", { timeout: 45_000 }),
+    turn.getByRole("button", { name: "Download memo" }).click()])
+  expect(await file.failure()).toBeNull()
+  expect(attempts).toHaveLength(2)
+  expect(attempts[0]).toBe(attempts[1])
+  await turn.getByRole("button", { name: "Download deck" }).click()
+  await expect(page.getByRole("button", { name: "Reload conversation" })).toBeVisible()
+  expect(publications).toEqual([file.suggestedFilename()])
+  expect(actions).toBe(1)
+})
