@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import test from "node:test"
-import { EXISTING_ORIGIN_ARTIFACT_LIMIT, requireArtifactSize, requireHealthyTarget, verifyStageAccountPlan } from "./stage-ec2-release.mjs"
+import { activationMemoryDiagnostic, EXISTING_ORIGIN_ARTIFACT_LIMIT, requireArtifactSize, requireHealthyTarget, verifyStageAccountPlan } from "./stage-ec2-release.mjs"
 
 const account = "111122223333"
 const region = "us-east-1"
@@ -164,4 +164,11 @@ for missing, docker, caddy, expected in (
             raise AssertionError("stage did not exit")
 `], { input: python, encoding: "utf8" })
   assert.equal(result.status, 0, result.stderr || result.error?.message)
+})
+
+test("only numeric activation memory measurements reach CI from command stderr", () => {
+  const line = "EC2 activation needs 12288 MiB available for candidate limits and host headroom, observed 12120 MiB"
+  assert.equal(activationMemoryDiagnostic(line + "\nprivate diagnostic"), " (host memory required 12288 MiB, available 12120 MiB)")
+  assert.equal(activationMemoryDiagnostic(line + " private diagnostic"), "")
+  assert.equal(activationMemoryDiagnostic(undefined), "")
 })
