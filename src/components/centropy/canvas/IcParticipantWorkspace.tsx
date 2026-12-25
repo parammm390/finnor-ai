@@ -60,7 +60,7 @@ export function IcParticipantWorkspace() {
   return <main className="ct-participant">
     <nav><Link href="/centropy/desk">Employee desk</Link><Link href="/centropy/workforce">Open your workforce contracts</Link>
       <button type="button" onClick={() => void auth.signOut()}>Sign out</button></nav>
-    <div className="ct-participant__body"><small>PARTICIPANT WORKSPACE</small><h1>Committee assignments</h1>
+    <div className="ct-participant__body"><h1>Committee assignments</h1>
       <p>Only your current assignments appear here. A vote does not authorize spending or execution.</p>
       <button type="button" onClick={invalidate}>Refresh assignments</button>
       {!allowed || data === null ? <p role="alert">Assignments unavailable.</p> :
@@ -147,12 +147,12 @@ function Assignment({ item, employee, current }: { item: Exclude<CommitteeTask, 
   return <article><h2>{item.kind === "CORRECTION" ? "Submit a correction" : "Review a recommendation"}</h2>
     <p>Case {item.id}</p>
     {item.kind === "CORRECTION" ?
-      <label>Correction for the case owner · revision {item.expectedCaseVersion}
+      <label>Correction for the case owner revision {item.expectedCaseVersion}
         <textarea maxLength={10000} disabled={!!notice} value={value} onChange={e => { setValue(e.target.value); confirm(false) }} />
       </label> : <>
-      <p>Recommendation: {item.outcome.replaceAll("_", " ")} · voting basis {item.expectedVotingBasisVersion}</p>
+      <p><span className="ct-facts"><span>Recommendation: {item.outcome.replaceAll("_", " ")}</span><span>voting basis {item.expectedVotingBasisVersion}</span></span></p>
       <details><summary>Check exact packet references</summary><p>Packet {item.expectedPacketRevision}</p>
-        <p>Memo {item.memoId} · Recommendation {item.recommendationId} · Underwriting {item.underwritingRunId}</p></details>
+        <p><span className="ct-facts"><span>Memo {item.memoId}</span><span>Recommendation {item.recommendationId}</span><span>Underwriting {item.underwritingRunId}</span></span></p></details>
       {review && typeof review === "object" && reviewable ? <section aria-label="Current voting packet" className="ct-participant__packet">
         {review.documents.map((document, index) => <section key={document.versionId + "-" + index}>
           <h3>{evidenceTitle[document.kind]}</h3>

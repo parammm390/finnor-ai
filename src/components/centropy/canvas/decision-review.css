@@ -9,7 +9,7 @@
 }
 .ct-review { display: grid; gap: 14px; padding: clamp(14px, 3vw, 24px); min-width: 0; }
 .ct-review :is(h3, dl, p, dd), .ct-review-dialog dd { margin: 0; }
-.ct-review__lead { display: grid; gap: 6px; border-left: 3px solid var(--ct-accent); padding-inline-start: 14px; }
+.ct-review__lead { display: grid; gap: 6px; padding-inline-start: 14px; }
 .ct-review__lead h3 { font-size: 21px; line-height: 1.22; letter-spacing: -.02em; }
 .ct-review__facts, .ct-review-dialog dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr)); gap: 14px 20px; }
 .ct-review__facts > div, .ct-review-dialog dl > div { padding-block-start: 10px; border-top: 1px solid var(--ct-line); }

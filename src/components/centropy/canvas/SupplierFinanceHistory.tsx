@@ -81,14 +81,14 @@ export function FinanceReadback({ value }: { value: History }) {
     <h5>{g ? "Matched gross posting" : "Reconciliation required"}</h5>
     <p>Finance checked <time dateTime={value.asOf}>{value.asOf}</time></p>
     {g && destination ? <>
-      <p>{exactCapitalAmount(g.grossCreditMinor, 2, g.currency)} gross on <time dateTime={g.postingDate}>{g.postingDate}</time> · {g.entityId}</p>
+      <p>{exactCapitalAmount(g.grossCreditMinor, 2, g.currency)} gross on <time dateTime={g.postingDate}>{g.postingDate}</time> {g.entityId}</p>
       <p>Independent destination check <time dateTime={destination.checkedAt}>{destination.checkedAt}</time></p>
       <p>Attempt <code>{destination.attemptId}</code></p>
-      {destination.reservation ? <p>Settled reservation retained · <code>{destination.reservation.id}</code></p>
+      {destination.reservation ? <p>Settled reservation retained <code>{destination.reservation.id}</code></p>
         : <p>Funding unverified.</p>}
       {destination.historicalVoteId && <p>Historical vote <code>{destination.historicalVoteId}</code>
-        {destination.packetRevision && <> · packet <code>{destination.packetRevision}</code></>}</p>}
-      <p>Journal <code>{g.journalId}</code> · line <code>{g.journalLineId}</code></p>
+        {destination.packetRevision && <> packet <code>{destination.packetRevision}</code></>}</p>}
+      <p>Journal <code>{g.journalId}</code> line <code>{g.journalLineId}</code></p>
     </> : <>
       <p>{value.reason === "SUPPLIER_DESTINATION_RECONCILIATION_REQUIRED" ? "The destination evidence is disputed."
         : value.corrections.length ? "Finance recorded a correction." : "Finance could not confirm the posting."} The current gross amount is withheld. The original receipt remains historical.</p>
@@ -96,7 +96,7 @@ export function FinanceReadback({ value }: { value: History }) {
         {value.corrections.map(item => <li key={item.id}>Correction <code>{item.id}</code></li>)}
       </ol>}
     </>}
-    <p>Invoice line <code>{value.unitId}</code> · original posting <code>{value.postingRecordRef.id}</code></p>
+    <p>Invoice line <code>{value.unitId}</code> original posting <code>{value.postingRecordRef.id}</code></p>
     <p>Profit and cash received remain unverified. This record grants no authority to act.</p>
   </>
 }
@@ -136,15 +136,15 @@ export function bindExitReview(value: unknown, h: History, entity: string, poste
 const usd = (value: string) => exactCapitalAmount(value, 2, "USD")
 export function ExitReadback({ review: r }: { review: ExitReview }) {
   return <>
-    <h5>{r.qualification === "GENERATED_CHALLENGE" ? "Synthetic exit scenario" : "Exit scenario"} · {r.entityId}</h5>
+    <h5>{r.qualification === "GENERATED_CHALLENGE" ? "Synthetic exit scenario" : "Exit scenario"} {r.entityId}</h5>
     <p>As of <time dateTime={r.asOf}>{r.asOf}</time>: {r.originalChoice === r.choice ? r.choice :
       <>changed from {r.originalChoice} to {r.choice}</>}. {r.correctionId && "The reversal reduces hold proceeds once."}</p>
-    <p>Purchase forecast {usd(r.projectedMinor)} · {r.matchedUnits} matched units.
-      Net journal credit {usd(r.journalMinor)} · net bank movement {usd(r.bankMinor)}.</p>
+    <p><span className="ct-facts"><span>Purchase forecast {usd(r.projectedMinor)}</span><span>{r.matchedUnits} matched units.
+      Net journal credit {usd(r.journalMinor)}</span><span>net bank movement {usd(r.bankMinor)}.</span></span></p>
     <p>Sell now {usd(r.sellMinor)} or hold one year for {usd(r.holdMinor)} before vehicle fees
       {r.correctionId && <> (previously {usd(r.originalHoldMinor)})</>}. Required proceeds: {usd(r.requiredProceedsMinor)}.</p>
-    <ul>{r.interests.map(i => <li key={i.vehicleId}>{i.kind === "FUND" ? "Fund" : "Co-investor"} {i.vehicleId}:
-      sell {usd(i.sellMinor)} · hold {usd(i.holdMinor)} after {usd(i.feeMinor)} fee.</li>)}</ul>
+    <ul>{r.interests.map(i => <li key={i.vehicleId}><span className="ct-facts"><span>{i.kind === "FUND" ? "Fund" : "Co-investor"} {i.vehicleId}:
+      sell {usd(i.sellMinor)}</span><span>hold {usd(i.holdMinor)} after {usd(i.feeMinor)} fee.</span></span></li>)}</ul>
     <p>Neither the forecast nor the bank movement proves incremental profit or cash. Exit collections and the service comparison remain open. No authority to act.</p>
   </>
 }

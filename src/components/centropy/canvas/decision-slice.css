@@ -8,7 +8,7 @@
 .ct-decision-slice__variables { list-style: none; padding: 0; max-height: 420px; overflow: auto; }
 .ct-decision-slice__variables li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid currentColor; }
 .ct-decision-slice__variables small { display: block; margin-top: 4px; overflow-wrap: anywhere; }
-.ct-decision-slice__warning, .ct-decision-slice [role="alert"] { padding: 12px; border-left: 3px solid #ca8900; }
+.ct-decision-slice__warning, .ct-decision-slice [role="alert"] { padding: 12px; }
 .ct-decision-slice pre { max-height: 360px; overflow: auto; font-size: .8rem; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ct-decision-slice label { display: block; margin: 12px 0; }
 .ct-decision-slice textarea { display: block; box-sizing: border-box; width: 100%; margin-top: 8px; padding: 10px; background: transparent; color: inherit; border: 1px solid currentColor; border-radius: 6px; }

@@ -146,8 +146,16 @@ export function EnterpriseApplicationPanel({root,workId,threadId}:{root:{entityT
    setMessage(decision?.outcome??String(result.status??'Accepted. Reloaded canonical state.'))
   }catch(error){
    const changedSession=error instanceof CentropyApiError&&error.details!==null&&typeof error.details==='object'&&'code' in error.details&&error.details.code==='AUTHENTICATED_SCOPE_CHANGED'
-   if(!changedSession&&identityRef.current===expected&&error instanceof CentropyApiError&&error.status>=400&&error.status<500&&![408,429].includes(error.status)&&request.current===invocation)request.current=null
-   if(sequence===epoch.current&&identityRef.current===expected){setState(null);setRecordState(null);setHistory(null);setMessage(error instanceof CentropyApiError&&error.status<500?`Request refused: ${error.message}`:'Acceptance is uncertain. Reload the original Work before retrying; the same unchanged request retains its idempotency key.')}
+   const declined = !changedSession && error instanceof CentropyApiError &&
+     error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status)
+   if (declined && identityRef.current === expected && request.current === invocation) request.current = null
+   if (sequence === epoch.current && identityRef.current === expected) {
+     setState(null)
+     setRecordState(null)
+     setHistory(null)
+     setMessage(declined ? userMessage(error, "The request was declined.")
+       : "Could not confirm the change. Reload the investigation before trying again.")
+   }
   }finally{if(identityRef.current===expected)setBusy(false)}
  }
  async function build(event:FormEvent,maintenance:boolean){
@@ -180,14 +188,14 @@ export function EnterpriseApplicationPanel({root,workId,threadId}:{root:{entityT
   <p role="status" aria-live="polite">{formIdentity===identity?message:'Identity changed. Rechecking the current Work and authority.'}</p>
   <p>Build and maintain a typed firm-operation application. Business data, authority, source currentness, prepared intentions, protected qualification and production are separate.</p>
   {enabled?<><button type="button" disabled={busy} onClick={()=>void refresh(++epoch.current)}>Reload current application</button>
-   {apps?.identity===identity&&apps.rows.length?<label>Application<select value={visible?.applicationId??''} onChange={e=>{setState(null);setHistory(null);setLastDecision(null);setPageCursor(undefined);selectRecord('');setSpec('');setMigration('[]');setRollbackId('');setSelected({identity,id:e.target.value});void refresh(++epoch.current,e.target.value,null)}}>{apps.rows.map(a=><option key={a.id} value={a.id}>{a.id} · {a.status}</option>)}</select></label>:null}
+   {apps?.identity===identity&&apps.rows.length?<label>Application<select value={visible?.applicationId??''} onChange={e=>{setState(null);setHistory(null);setLastDecision(null);setPageCursor(undefined);selectRecord('');setSpec('');setMigration('[]');setRollbackId('');setSelected({identity,id:e.target.value});void refresh(++epoch.current,e.target.value,null)}}>{apps.rows.map(a=><option key={a.id} value={a.id}>{a.id} {a.status}</option>)}</select></label>:null}
    <details><summary>Construct from an explicit business contract</summary><form onSubmit={event=>void build(event,false)}><label>Business specification JSON<textarea value={spec} onChange={e=>setSpec(e.target.value)} required rows={12} spellCheck={false}/></label><button type="submit" disabled={busy}>Construct application</button></form><p>Critical unresolved requirements refuse construction. No arbitrary source code, SQL or generated scripts are accepted.</p></details>
   </>:null}
   {visible?<><h4>{String((visible.specification as {title?:string}|null)?.title??'Enterprise application')}</h4>
-   <p>Release {visible.headReleaseId??'not installed'} · builds {visible.counters.builds}/16 · mutations {visible.counters.mutations}/10000 · retained data {visible.counters.dataBytes} bytes. Original allocation expires {visible.counters.deadlineAt}.</p>
+   <p><span className="ct-facts"><span>Release {visible.headReleaseId??'not installed'}</span><span>builds {visible.counters.builds}/16</span><span>mutations {visible.counters.mutations}/10000</span><span>retained data {visible.counters.dataBytes} bytes. Original allocation expires {visible.counters.deadlineAt}.</span></span></p>
    {visible.builds.filter(b=>b.failure).map(b=><p role="alert" key={b.id}>Build {b.generation}: {JSON.stringify(b.failure)}</p>)}
-   {visible.frontend?<><label>Stored record<select value={recordId} onChange={e=>{selectRecord(e.target.value);setHistory(null);setLastDecision(null);void refresh(++epoch.current,visible.applicationId)}}><option value="">Choose a record</option>{visible.records.map(r=><option key={r.id} value={r.id}>{r.entityId} · {r.id} · {r.state}</option>)}{currentRecord&&!visible.records.some(r=>r.id===currentRecord.id)?<option value={currentRecord.id}>{currentRecord.entityId} · {currentRecord.id} · {currentRecord.state} (selected outside this page)</option>:null}</select></label>
-    {currentRecord?<article aria-label="Persisted application record"><h5>{currentRecord.state} · {currentRecord.currentness}</h5><p>Revision {currentRecord.revision}. {currentRecord.releaseCurrent?'Bound to the installed release.':'Historical decision contract retained. Explicit update/rebase is required before new decisions.'}</p>
+   {visible.frontend?<><label>Stored record<select value={recordId} onChange={e=>{selectRecord(e.target.value);setHistory(null);setLastDecision(null);void refresh(++epoch.current,visible.applicationId)}}><option value="">Choose a record</option>{visible.records.map(r=><option key={r.id} value={r.id}>{r.entityId} {r.id} {r.state}</option>)}{currentRecord&&!visible.records.some(r=>r.id===currentRecord.id)?<option value={currentRecord.id}>{currentRecord.entityId} {currentRecord.id} {currentRecord.state} (selected outside this page)</option>:null}</select></label>
+    {currentRecord?<article aria-label="Persisted application record"><h5>{currentRecord.state} {currentRecord.currentness}</h5><p>Revision {currentRecord.revision}. {currentRecord.releaseCurrent?'Bound to the installed release.':'Historical decision contract retained. Explicit update/rebase is required before new decisions.'}</p>
      <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(currentRecord.values,null,2)}</pre>
      <details><summary>Approval and prepared-intent bindings</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify({reference:currentRecord.reference,releaseId:currentRecord.releaseId,originReleaseId:currentRecord.originReleaseId,approvals:currentRecord.approvals,preparedIntent:currentRecord.preparedIntent,pendingEffectId:currentRecord.pendingEffectId},null,2)}</pre></details>
     </article>:null}

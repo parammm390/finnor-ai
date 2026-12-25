@@ -40,7 +40,7 @@ test("a scoped diligence answer reopens its source and an interrupted chat send 
   await page.reload()
   await expect(page.locator(".ct-thread")).toContainText("accepted deliverable", { timeout: 20_000 })
   await page.getByText("View result", { exact: true }).first().click()
-  const source = page.getByRole("link", { name: /Open current request in WORLD/ }).first()
+  const source = page.getByRole("link", { name: /Open current request in World/ }).first()
   await expect(source).toBeVisible()
   const question = await source.locator("..").locator("h3").innerText()
   await page.getByRole("button", { name: "Inspect Work history" }).click()

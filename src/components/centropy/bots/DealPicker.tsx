@@ -39,7 +39,7 @@ export function DealPicker({ onSelect, onClose, description }: {
       : roots.error ? <p role="alert">{roots.error} <button type="button" onClick={roots.reload}>Try again</button></p>
       : deals.length ? <ul>{deals.map(({ root, label, state }) =>
         <li key={root.entityId}><button type="button" onClick={() => onSelect(root, label)}>
-          <span>{label}<small>{state?.replaceAll("_", " ")} · {root.entityId.slice(0, 8)}</small></span><ArrowRight size={17} />
+          <span>{label}<small><span className="ct-facts"><span>{state?.replaceAll("_", " ")}</span><span>{root.entityId.slice(0, 8)}</span></span></small></span><ArrowRight size={17} />
         </button></li>)}</ul>
       : <p role="status">{query ? "No accessible deal matched that search." : "No deals in the recent records. Search by name or ask the deal lead for access."}</p>}
     {roots.data && roots.data.length >= 50 && <p>Showing deals from the first 50 matches. Refine your search for older records.</p>}

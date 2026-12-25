@@ -55,8 +55,7 @@ export function CanonicalRecordForm({ form, original, onBusy, initialValues = {}
     finally { operation.finish(request); onBusy?.(false) }
   }
   return <section className="ct-record-form" aria-label={form.title} data-workspace-control={draftScope ? `record:${draftScope}:${identity}` : undefined}>
-    <h4>{form.title}</h4>
-    {form.humanOnly ? <p>This control records your authenticated human decision. An agent cannot attest for you.</p> : null}
+    {form.humanOnly ? <p>Only you can confirm this decision.</p> : null}
     <form ref={element} onSubmit={(e) => { e.preventDefault(); prepare() }}>
       <fieldset disabled={busy || !writable} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       {form.pathFields.map((key) => <label className="ct-record-field__scalar" key={key}>{key === "id" ? "Exact record reference" : `${key.replace(/([a-z])([A-Z])/g, "$1 $2")} reference`}<input data-workspace-field={`path:${key}`} required value={paths[key] ?? ""} readOnly={Boolean(pathValues[key])} onChange={(e) => { setObserved(null); setVerification(null); setError(null); setDraft(previous => ({ ...previous, paths: { ...previous.paths, [key]: e.target.value.trim() }, review: null, ack: false, idempotencyKey: crypto.randomUUID() })) }} /></label>)}
@@ -66,7 +65,7 @@ export function CanonicalRecordForm({ form, original, onBusy, initialValues = {}
       </fieldset>
     </form>
     {review ? <div className="ct-record-review"><strong>{form.readOnly ? "Exact query" : "Exact change for your review"}</strong>{Object.keys(review.pathValues).length ? <RecordedFields value={review.pathValues} /> : null}{original ? <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: "24rem", overflowY: "auto" }}>{JSON.stringify(original, null, 2)}</pre> : <RecordedFields value={Object.fromEntries(Object.entries(review.body).filter(([key]) => key !== "idempotencyKey"))} />}{!form.readOnly ? <label className="ct-record-field__include"><input data-workspace-field="ack" type="checkbox" checked={ack} onChange={(e) => setDraft(previous => ({ ...previous, ack: e.target.checked }))} /> I reviewed this exact record change.</label> : null}<div><button data-workspace-field="cancel" type="button" disabled={busy} onClick={() => setDraft(previous => ({ ...previous, review: null, ack: false }))}>Cancel</button><button data-workspace-field="record" className="ct-record-primary" type="button" disabled={busy || !writable || (!form.readOnly && !ack)} onClick={() => void record()}>{busy ? (form.readOnly ? "Reading…" : "Recording…") : form.readOnly ? "Read canonical result" : "Record reviewed change"}</button></div></div> : null}
-    {!writable ? <p role="status">The owning source is stale or unavailable. Refresh before recording a change.</p> : null}
+    {!writable ? <p role="status">Refresh the record before making a change.</p> : null}
     {error ? <p role="alert" className="ct-record-error">{error}</p> : null}
     {verification ? <div className="ct-record-result" role="status">{renderReadback?.(verification, observed, Boolean(error)) ?? <><strong>{verification === "verified" ? "Canonical readback verified" : form.readOnly ? "Canonical query returned" : "Owning API accepted the change"}</strong>{observed && typeof observed === "object" && "threadId" in observed && typeof observed.threadId === "string" && UUID.test(observed.threadId) ? <p><Link href={`/centropy/investigations/${observed.threadId}`}>Open this decision in its Investigation</Link></p> : null}<RecordedFields value={observed} /></>}</div> : null}
   </section>

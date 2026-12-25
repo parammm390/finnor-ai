@@ -56,7 +56,7 @@ test("the exact sixty-second revenue and IC demo reaches a verified receipt and 
     expect(elapsed()).toBeLessThan(5000)
     await capture("01-atlas-context")
     await until(5)
-    await page.getByLabel("Message CENTROPY").fill(instruction)
+    await page.getByLabel("Message Centropy").fill(instruction)
     const intake = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/centropy/actions" && r.request().method() === "POST")
     await page.getByRole("button", { name: "Send instruction" }).click()
     const accepted = await intake
@@ -86,11 +86,11 @@ test("the exact sixty-second revenue and IC demo reaches a verified receipt and 
     await until(30)
     await expect(page.locator('.ct-canvas-block[data-type="underwriting_summary"]')).toBeVisible()
     observations.financialAnalysis = { atMs: elapsed(), text: await page.locator('.ct-canvas-block[data-type="underwriting_summary"]').innerText() }
-    await page.getByRole("button", { name: "Inspect source diagnostics", exact: true }).click()
+    await page.getByRole("button", { name: "Show source status", exact: true }).click()
     await expect(page.getByRole("region", { name: "Connection and evidence coverage" })).toBeVisible()
     observations.sourceContext = { atMs: elapsed(), text: await page.getByRole("region", { name: "Connection and evidence coverage" }).innerText() }
     await capture("04-financial-sources")
-    await page.getByRole("button", { name: "Close source diagnostics", exact: true }).click()
+    await page.getByRole("button", { name: "Hide source status", exact: true }).click()
     await until(40)
     const risk = page.locator('.ct-canvas-block[data-type="risk_register"]')
     await expect(risk).toBeVisible()

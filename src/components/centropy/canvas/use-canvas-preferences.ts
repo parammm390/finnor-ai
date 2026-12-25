@@ -41,7 +41,7 @@ export function useCanvasPreferences(threadId: string | null, canonicalOrder: st
     }).catch(() => {
       if (!active) return
       setStatus("unavailable")
-      setMessage("Saved Canvas order is unavailable on the connected API. Canonical order is shown.")
+      setMessage("Couldn’t load your saved section order. Showing the default order.")
     })
     return () => { active = false }
   }, [threadId, reloadKey])
@@ -85,7 +85,7 @@ export function useCanvasPreferences(threadId: string | null, canonicalOrder: st
       setDesiredOrder(null)
       setDesiredFocus(undefined)
       setStatus("ready")
-      setMessage(`Canvas order saved at presentation revision ${value.state.uiRevision}.`)
+      setMessage("Section order saved.")
     } catch (cause) {
       if (activeThread.current !== expectedThread) return
       try {
@@ -97,14 +97,14 @@ export function useCanvasPreferences(threadId: string | null, canonicalOrder: st
         const matches = value.state && intendedOrder.join("\u0000") === value.state.layout.blockIds.join("\u0000") && intendedFocus === value.state.selectedBlockId
         if (matches) {
           setDesiredOrder(null); setDesiredFocus(undefined)
-          setMessage(`Canvas order saved at presentation revision ${value.state!.uiRevision}.`)
+          setMessage("Section order saved.")
         } else {
           setMessage(`Save was not confirmed: ${userMessage(cause, "request failed")}. Review the current order before saving again.`)
         }
       } catch {
         if (activeThread.current !== expectedThread) return
         setStatus("uncertain")
-        setMessage("Canvas save status is uncertain. Reload its recorded preference before editing again.")
+        setMessage("Couldn’t confirm the save. Reload the section order before editing again.")
       }
     }
   }

@@ -183,7 +183,7 @@ def canvas():
 
 def open_seed(name):
     run("open", ready["origin"] + "/centropy/investigations/" + seeds[name]["threadId"])
-    waitjs("!!document.querySelector('[aria-label=\"CENTROPY conversation\"], [aria-label=\"Investigation Canvas\"]')")
+    waitjs("!!document.querySelector('[aria-label=\"Centropy conversation\"], [aria-label=\"Investigation Canvas\"]')")
     canvas()
     waitjs("document.querySelector('.ct-uniform-algorithm')?.getAttribute('data-y5-work')===" +
            json.dumps(seeds[name]["workId"]))
