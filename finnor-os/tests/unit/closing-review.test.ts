@@ -90,6 +90,16 @@ describe("one closing decision across the answer, evidence and editable exports"
     r.blockingDependencies = [];
     expect(operationalQueryPresentation(r).summary).not.toContain("Funding ends on 7 July");
   });
+  it("groups duplicate responses without crossing ownership or concealing the supporting risks", () => {
+    const { r } = challenged();
+    const actions = () => buildDealBrief(r).sections.find(section => section.title === "Next steps")!.rows;
+    const common = actions().filter(item => item.text.includes("Review internally"));
+    expect(common).toHaveLength(1);
+    expect(common[0]!.text).toContain("Risks 2–8");
+    expect(common[0]!.refs).toEqual(r.relevantDealRisks.slice(0, 7).map(risk => risk.id));
+    r.relevantDealRisks[2]!.ownerPartyId = uuid();
+    expect(actions().filter(item => item.text.includes("Review internally"))).toHaveLength(3);
+  });
   it("retains every row in the actual Office files, including later rows and finding-level evidence", async () => {
     const { r, evidence } = challenged();
     // Parse the saved containers independently. Notes cannot rescue a missing visible row.

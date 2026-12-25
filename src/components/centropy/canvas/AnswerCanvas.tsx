@@ -158,7 +158,7 @@ function DealEvidence({ result, sourceLink }: { result: AnswerResult; sourceLink
     return <section className="ct-evidence ct-closing" aria-label="Closing evidence">
       <div className="ct-closing__signal" data-ready={review.ready}>
         <strong>{review.verdict}</strong>
-        {target && <span>Target {target.slice(0, 10)}{Date.parse(target) < Date.parse(record.asOf) && " · Past due"}</span>}
+        {target && <span>Target {target.slice(0, 10)}{record.verifiedClosing?.status !== "CLOSED" && Date.parse(target) < Date.parse(record.asOf) && " · Past due"}</span>}
       </div>
       <p>{typeof record.dealName === "string" ? record.dealName : "Selected deal"} · Required closing controls</p>
       <p>{review.verification}</p>

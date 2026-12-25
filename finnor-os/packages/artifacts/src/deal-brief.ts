@@ -30,17 +30,30 @@ export function buildDealBrief(r: ClosingReadinessResult) {
     ...r.invalidWaivers.map(c => row("Invalid waiver", (plain(c.condition) || "Condition unavailable") + ". Obtain valid waiver approval or satisfy the condition.", c.id)),
     ...r.integrityErrors.map(c => row("Record needs review", c)),
   ];
-  const exposures = risks.map(risk => {
+  const exposures = risks.map((risk, index) => {
     const findings = r.relevantFindings.filter(f => risk.findingRefs.includes(f.id));
     const blocked = r.criticalDependencies.filter(d => !d.resolved && d.blocker.entityType === "pe_deal_risk" && d.blocker.entityId === risk.id);
     const severity = label(risk.severity) || "Risk";
-    return row(blockers.has(risk.id) ? "Closing blocker · " + severity : severity,
-      [plain(risk.statement), ...findings.map(f => plain(f.statement))].filter(Boolean).join(" "),
+    return row((index + 1) + ". " + (blockers.has(risk.id) ? "Closing blocker · " + severity : severity),
+      [plain(risk.statement), ...findings.map(f => plain(f.statement))].filter(Boolean).join(" · "),
       risk.id, ...risk.findingRefs, ...risk.evidenceRefs, ...findings.flatMap(f => f.evidenceRefs),
       ...blocked.map(d => d.dependencyId));
   });
-  const actions = risks.filter(risk => plain(risk.response)).map(risk =>
-    row(blockers.has(risk.id) ? "Response to blocker" : "Recorded response", plain(risk.response), risk.id, risk.ownerPartyId));
+  // Collapse only adjacent identical actions with the same owner and
+  // blocking status. The visible range and notes preserve every risk.
+  const actions: Row[] = [];
+  for (let i = 0; i < risks.length;) {
+    const risk = risks[i]!;
+    const response = plain(risk.response);
+    const start = i++;
+    if (!response) continue;
+    const blocker = blockers.has(risk.id);
+    while (i < risks.length && risks[i]!.ownerPartyId === risk.ownerPartyId &&
+        blockers.has(risks[i]!.id) === blocker && plain(risks[i]!.response) === response) i++;
+    const scope = i === start + 1 ? "Risk " + i : "Risks " + (start + 1) + "–" + i;
+    actions.push(row(blocker ? "Response to blocker" : "Recorded response", scope + " · " + response,
+      ...risks.slice(start, i).map(r => r.id), risk.ownerPartyId));
+  }
   const gaps = r.epistemicWarnings.map(w => {
     const key = w.propositionId.split(":")[4];
     const index = required.findIndex(item => key && item.refs.includes(key));
@@ -80,13 +93,13 @@ export function buildDealBrief(r: ClosingReadinessResult) {
   }), ...r.blockingDependencies.filter(b => !dependencies.some(d => d.dependencyId === b.dependencyId))
     .map(b => row("Closing blocker", "Review this dependency in the full record. Its supporting detail is unavailable.", b.dependencyId))]);
   section("Evidence gaps", gaps);
-  const pastDue = Boolean(r.targetClosingAt && Date.parse(r.targetClosingAt) < Date.parse(r.asOf));
+  const pastDue = Boolean(r.verifiedClosing?.status !== "CLOSED" && r.targetClosingAt && Date.parse(r.targetClosingAt) < Date.parse(r.asOf));
   section("Next steps", [
     ...actions,
-    ...(pastDue && r.verifiedClosing?.status !== "CLOSED" ? [row("Schedule", "Confirm a revised closing date with the deal lead. The target date has passed.")] : []),
+    ...(pastDue ? [row("Schedule", "Confirm a revised closing date with the deal lead. The target date has passed.")] : []),
     row("Review", next),
   ]);
-  const notes = [scope, verification, "This private draft confers no authority to close or commit capital."];
+  const notes = [scope, verification.endsWith(".") ? verification : verification + ".", "This private draft confers no authority to close or commit capital."];
   const references = [...new Set(sections.flatMap(section => section.rows.flatMap(item => item.refs)))];
   const origin = (id: string) => required.some(item => item.refs.includes(id)) ? "Requirement"
     : r.relevantDealRisks.some(item => item.id === id) ? "Risk"
