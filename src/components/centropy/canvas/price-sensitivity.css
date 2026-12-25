@@ -11,3 +11,8 @@
 .ct-price__result dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; border-bottom: 1px solid var(--ct-line); padding-block: 7px; gap: 3px 12px; }
 .ct-price__result dd { margin: 0; font-weight: 550; font-variant-numeric: tabular-nums; }
 .ct-price__reset { color: var(--ct-accent); text-decoration: underline; text-underline-offset: 4px; padding: 6px 0; background: transparent; border: 0; cursor: pointer; }
+
+/* The thread's floating shortcut otherwise covers the active cash field
+   on small screens. Keep it available again when the user leaves the form. */
+.ct-thread__scroll:has(.ct-price[open]:focus-within) + .ct-thread__latest { visibility: hidden; }
+.ct-price :is(input, button) { scroll-margin-block: 48px; }
