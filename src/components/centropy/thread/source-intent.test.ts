@@ -13,8 +13,21 @@ describe("one composer", () => {
     expect(parseDealTurn("Is Atlas Software acquisition ready to close?")?.reference).toBe("Atlas Software acquisition")
     expect(parseDealTurn("Show me the open diligence requests for this deal.")).toEqual({ intent: "open_requests", formats: [] })
   })
+  it("keeps a readiness question and its private documents on one exact deal", () => {
+    expect(parseDealTurn("What's blocking the close for O’Connor & Finch? Draft a Word memo and a deck."))
+      .toEqual({ intent: "closing_readiness", reference: "O'Connor & Finch", formats: ["memo", "deck"] })
+    expect(parseDealTurn("What would it take to close this deal? Please prepare an IC memo."))
+      .toEqual({ intent: "closing_readiness", formats: ["memo"] })
+    expect(parseDealTurn("Check closing readiness and prepare a memo and a deck."))
+      .toEqual({ intent: "closing_readiness", formats: ["memo", "deck"] })
+    for (const text of ["Recheck closing readiness", "What's left before closing?", "What do we still need to close?"])
+      expect(parseDealTurn(text), text).toEqual({ intent: "closing_readiness", formats: [] })
+  })
   it("keeps external actions and compound goals out of a private read", () => {
     for (const text of ["Create a memo and email it to the partners", "Approve the memo for this deal",
+      "Can we close Orion? Draft a deck for Meridian.", "Show the risks and prepare a memo",
+      "Is this deal ready to close? Draft a memo and wire the balance.", "Can we close? Draft a memo and create a task.",
+      "Check closing readiness and prepare a deck and distribute it", "Can we close Orion? Draft a memo and prepare a bid.",
       "Prepare a memo for Atlas and then publish it", "Monitor closing readiness for Atlas",
       "Run python: print('memo')", "Prepare a memo and update the record", "Rewrite this memo for a CFO"]) {
       expect(parseDealTurn(text), text).toBeNull()

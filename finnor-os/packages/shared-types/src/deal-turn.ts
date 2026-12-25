@@ -33,7 +33,22 @@ export function parseDealTurn(raw: string): DealTurn | null {
     .replace(/\s+/g, " ").replace(/[.!?]+$/, "").replace(/’/g, "'");
   const example = dealQuestion(text);
   if (example) return turn(example);
-  if (/\b(?:send|share|email|publish|post|upload|save|change|approve|waive|mark|verify|update|assign|schedule|monitor|track|then|notify|delete|sign|submit|execute|pay|wait|until|instead)\b/i.test(text)) return null;
+  if (/\b(?:send|share|email|publish|post|upload|save|change|approve|waive|mark|verify|update|assign|schedule|monitor|track|then|notify|delete|sign|submit|execute|pay|wait|until|instead|wire|transfer|forward|distribute|negotiate|commit|buy|sell)\b/i.test(text)) return null;
+  // A question and its private renderings can share one read. Parse the two
+  // clauses independently. Never consume a second goal or change the subject.
+  const pair = text.split(/(?:[?!.]+\s+|,?\s+and\s+)(?=(?:please )?(?:draft|prepare|create|make|build|generate|write|export)\b)/i);
+  if (pair.length > 1) {
+    if (pair.length !== 2) return null;
+    const question = singleRequest(pair[0]!);
+    const files = singleRequest(pair[1]!);
+    if (question?.intent !== "closing_readiness" || question.formats.length || !files?.formats.length ||
+        (files.reference && files.reference.toLowerCase() !== question.reference?.toLowerCase())) return null;
+    return { ...question, formats: files.formats };
+  }
+  return singleRequest(text);
+}
+
+function singleRequest(text: string): DealTurn | null {
   const request = text.replace(/^(?:please[, ]+)?(?:(?:could|would|can|will) you (?:please )?)?/i, "");
   const draft = /^(?:(?:b+uild|create|draft|write|generate|make|give|prepare|put together|produce|export)(?: me)? |i (?:need|want) |turn (?:this|that|it|this deal) into )(.+)$/i.exec(request);
   if (draft) {
@@ -44,7 +59,9 @@ export function parseDealTurn(raw: string): DealTurn | null {
       return turn("closing_readiness", names[0], [...new Set(formats)]);
     }
   }
-  const ready = /^(?:is (.+?) ready to close|can (?:we )?close (.+?)|what(?:'s| is) (?:still )?(?:blocking|holding up|preventing) (.+?) from closing|what(?:'s| is) (?:still )?blocking (?:the )?(?:close|closing)(?: (?:for|on|of) (.+?))?)$/i.exec(request);
+  if (/^(?:recheck (?:closing readiness|the closing conditions)|what(?:'s| is) (?:still )?(?:left|outstanding) (?:before|to) clos(?:e|ing)|what (?:do we need|would it take) to close)$/i.test(request))
+    return turn("closing_readiness");
+  const ready = /^(?:is (.+?) ready to close|can (?:we )?close (.+?)|what (?:do we (?:still )?need|would it take) to close (.+?)|what(?:'s| is) (?:still )?(?:blocking|holding up|preventing) (.+?) from closing|what(?:'s| is) (?:still )?(?:blocking|holding up) (?:the )?(?:close|closing)(?: (?:for|on|of) (.+?))?)$/i.exec(request);
   if (ready) return turn("closing_readiness", ready.slice(1).find(Boolean));
   if (/^(?:can we close|are we ready to close|what(?:'s| is) (?:still )?(?:blocking|holding up) (?:this|the|our) deal|what (?:do we )?still need to close)$/i.test(request))
     return turn("closing_readiness");

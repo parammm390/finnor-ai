@@ -537,6 +537,11 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     setComposerFocus({ key: draftKey, id: crypto.randomUUID() })
   }
 
+  function startDealQuestion(text: string) {
+    insertPrompt(text)
+    if (canvasRoot?.entityType !== "pe_deal") setDealPickerKey(selectionKey)
+  }
+
   function botConversationOrigin() {
     if (!draftBot) return undefined
     const requestId = draftOrigin.current.get(draftKey) ?? crypto.randomUUID()
@@ -1093,9 +1098,9 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
           {composer}
           {submissionNotice}
           {!draft.text && !sending && !openTool && <div className="ct-starters" role="group" aria-label="Start with a question">
-            <button type="button" onClick={() => insertPrompt("What is the closing readiness for this deal?")}><ClipboardCheck />Check closing readiness</button>
-            <button type="button" onClick={() => insertPrompt("Prepare a memo and a deck for this deal.")}><Files />Draft a memo and deck</button>
-            <button type="button" onClick={() => insertPrompt("Show the open diligence requests for this deal.")}><ListChecks />Review open requests</button>
+            <button type="button" onClick={() => startDealQuestion("What is the closing readiness for this deal?")}><ClipboardCheck />Check closing readiness</button>
+            <button type="button" onClick={() => startDealQuestion("Check closing readiness and prepare a memo and a deck.")}><Files />Draft a memo and deck</button>
+            <button type="button" onClick={() => startDealQuestion("Show the open diligence requests for this deal.")}><ListChecks />Review open requests</button>
           </div>}
         </div>
       </main>
@@ -1173,17 +1178,18 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
                       <span>{message.role === "user" ? "You" : threadBot?.name ?? "Centropy"}</span>
                     </div>
                     {text && (message.role === "assistant" ? <AssistantReplyText text={text} arriving={arrivingReply === message.id} /> : <p>{text}</p>)}
-                    {formats?.length && workId && message.workInputId ? <DealDownloads
-                      workId={workId} input={message.workInputId} formats={formats}
+                    {snapshot && workId && message.workInputId && (snapshot.formats.length > 0 || snapshot.evidence) ? <DealDownloads
+                      key={message.workInputId} workId={workId} input={message.workInputId} formats={snapshot.formats}
+                      asOf={snapshot.asOf} executionId={snapshot.evidence?.execution.id}
                       onUnavailable={() => {
                         if (!mutationIsCurrent(mutationScopeKey)) return
                         setUnavailableThread(threadId)
                         setRefreshToken(value => value + 1)
                         setCanvasRefresh(value => value + 1)
                       }} /> : null}
-                    {snapshot && !formats?.length && workId === activeWorkId && !draft.text && !busy && !redirecting &&
+                    {snapshot && workId === activeWorkId && !draft.text && !busy && !redirecting &&
                       canvasRoot?.entityType === "pe_deal" && canvasRoot.entityId === snapshot.dealId ?
-                      <button type="button" className="ct-turn__link" onClick={() => insertPrompt("Prepare a memo and a deck for this deal.")}>Draft memo and deck <Files size={14} /></button> : null}
+                      <button type="button" className="ct-turn__link" onClick={() => insertPrompt("Recheck closing readiness.")}>Check for changes <ArrowRight size={14} /></button> : null}
                     {question && asksForDeals(question) ? <button type="button" className="ct-turn__link" onClick={() => setDealPickerKey(selectionKey)}>Show available deals <ArrowRight size={13} /></button> : null}
                     {wrongDirectory && <p>This earlier search only checked the workspace directory. It did not find a recording.</p>}
                     {blockedRead && prompt && <button className="ct-turn__link" type="button" onClick={() => insertPrompt(prompt)}>

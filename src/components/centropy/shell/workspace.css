@@ -581,6 +581,7 @@
 .ct-closing-files svg { flex-shrink: 0; color: var(--ct-accent); }
 .ct-closing-files svg:last-child { margin-inline-start: auto; }
 .ct-closing-files small { display: block; color: var(--ct-muted); font-size: 11px; font-weight: 400; }
+.ct-closing-files > small { flex-basis: 100%; font-size: 12px; }
 @media (max-width: 720px) {
   .ct-workspace .ct-home-stage__inner { margin-block: auto; padding-block: 28px; }
   .ct-starters { flex-direction: column; align-items: start; }
