@@ -51,12 +51,21 @@
 .ct-app button:disabled { cursor: not-allowed; opacity: .48; }
 .ct-app :focus-visible { outline: 2px solid var(--ct-accent); outline-offset: 3px; }
 .ct-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-
-.ct-eyebrow { display: block; color: var(--ct-accent); font-size: 11px; font-weight: 700; line-height: 1.4; letter-spacing: .14em; }
 .ct-auth-state { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; background: var(--ct-bg); color: var(--ct-text); text-align: center; font: 400 14px/20px var(--taste-sans); }
 .ct-auth-state svg { color: var(--ct-accent); }
 .ct-auth-state h1 { font-size: 26px; line-height: 1.2; font-weight: 500; letter-spacing: -.03em; margin: 0; }
-.ct-auth-state p { max-width: 420px; color: var(--ct-muted); margin: 0; }
+.ct-auth-state p { color: var(--ct-muted); margin: 0; }
 .ct-auth-state a, .ct-auth-state button { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; padding: 10px 15px; border: 1px solid var(--ct-line); border-radius: 8px; color: var(--ct-text); background: var(--ct-panel); text-decoration: none; }
 
 @media (prefers-reduced-motion: reduce) { .ct-app *, .ct-app *::before, .ct-app *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
+
+.ct-page-error { display: grid; align-content: center; justify-items: center; gap: 16px; min-height: 100dvh; padding: 24px; }
+.ct-page-error h1 { margin: 0; font-size: 24px; font-weight: 550; }
+.ct-page-error button { border: 0; padding: 10px 16px; border-radius: 8px; background: var(--ct-text); color: var(--ct-bg); cursor: pointer; }
+.ct-record-date { color: var(--ct-muted); font-size: 13px; }
+.ct-facts { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.ct-facts > span:empty { display: none; }
+.ct-app :is(select, option, optgroup, [role="menuitem"]) { font-family: inherit; }
+@media (min-width: 781px) {
+  .ct-workspace .ct-objective .ct-objective__mobile-reason { display: none; }
+}

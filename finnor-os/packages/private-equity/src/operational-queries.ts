@@ -227,6 +227,17 @@ function entityMetadata(graph: DealExecutionGraph): Map<string, { state: string 
 function dependencyRows(graph: DealExecutionGraph, includeResolved: boolean): CriticalDependenciesResult["rows"] {
   const states = entityState(graph);
   const metadata = entityMetadata(graph);
+  // Only the closing records already covered by this query may supply text.
+  // An edge to a different source is not permission to quote that source.
+  const closingLabels = new Map<string, string>();
+  for (const row of graph.closingConditions) {
+    const condition = row.conditionText ?? row.condition;
+    if (typeof condition === "string") closingLabels.set("pe_closing_condition:" + row.id, condition.trim().slice(0, 260));
+  }
+  for (const row of graph.closingItems) {
+    const item = row.itemText ?? row.item;
+    if (typeof item === "string") closingLabels.set("pe_closing_item:" + row.id, item.trim().slice(0, 260));
+  }
   const workByEntity = new Map<string, Array<{ workId: string; entityType: string; entityId: string }>>();
   for (const link of graph.workLinks) {
     const entityType = String(link.entityType);
@@ -253,6 +264,8 @@ function dependencyRows(graph: DealExecutionGraph, includeResolved: boolean): Cr
       blocker,
       blocked,
       resolved,
+      blockerLabel: closingLabels.get(blocker.entityType + ":" + blocker.entityId) ?? null,
+      blockedLabel: closingLabels.get(blocked.entityType + ":" + blocked.entityId) ?? null,
       blockerState: blockerMeta?.state ?? null,
       blockedState: blockedMeta?.state ?? null,
       blockerDueAt: blockerMeta?.dueAt ?? null,
@@ -488,7 +501,7 @@ async function runQuery(
     const singleton = pageRows([graph.deal], request, graphVersion, options);
     return {
       ...base("deal_context", ["pe_deals", "pe_workstreams", "pe_requests", "pe_findings", "pe_deal_risks", "work_entity_links"], asOf, singleton.page),
-      deal: pick(graph.deal, DEAL_FIELDS),
+      deal: { ...pick(graph.deal, DEAL_FIELDS), targetClosingAt: isoOrNull(graph.deal.targetClosingAt) },
       ...identity,
       counts: {
         workstreams: groupCount(graph.workstreams, "state"),
@@ -504,9 +517,12 @@ async function runQuery(
     };
   }
   if (!eligibility) throw new Error("Closing readiness requires the canonical eligibility snapshot");
-  const critical = dependencyRows(graph, false).slice(0, MAX_ROWS);
-  const relevantFindings = findings(graph, epistemic?.warnings ?? []).slice(0, MAX_ROWS);
-  const relevantDealRisks = risks(graph, epistemic?.warnings ?? []).slice(0, MAX_ROWS);
+  const dependencies = dependencyRows(graph, false);
+  const allFindings = findings(graph, epistemic.warnings);
+  const allRisks = risks(graph, epistemic.warnings);
+  const critical = dependencies.slice(0, MAX_ROWS);
+  const relevantFindings = allFindings.slice(0, MAX_ROWS);
+  const relevantDealRisks = allRisks.slice(0, MAX_ROWS);
   const singleton = pageRows([eligibility], request, graphVersion, options);
   return {
     ...base("closing_readiness", [
@@ -514,6 +530,15 @@ async function runQuery(
       "pe_deal_risks", "pe_evidence_links", "evidence_source_versions",
     ], asOf, singleton.page),
     dealId: request.dealId,
+    dealName: String(graph.deal.name),
+    targetClosingAt: graph.deal.targetClosingAt ? new Date(String(graph.deal.targetClosingAt)).toISOString() : null,
+    coverage: {
+      conditions: graph.closingConditions.length, items: graph.closingItems.length, dependencies: dependencies.length,
+      findings: allFindings.length, risks: allRisks.length, warnings: epistemic.warnings.length,
+      limited: [dependencies, allFindings, allRisks, epistemic.warnings, epistemic.decisions, eligibility.blockingConditions,
+        eligibility.failedConditions, eligibility.unverifiedClosingItems, eligibility.blockingDependencies,
+        eligibility.invalidWaivers, eligibility.integrityErrors].some(group => group.length > MAX_ROWS),
+    },
     verifiedClosing: await closingProjection(ctx, request.dealId),
     eligible: eligibility.eligible,
     eligibility: asRecord(eligibility),

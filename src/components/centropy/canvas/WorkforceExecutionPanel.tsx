@@ -203,7 +203,7 @@ export function WorkforceExecutionPanel({ workId, participant = false, workRefre
       task: [...visible.program!.originalOutcome.tasks, ...(visible.program!.taskCreations ?? []).map(value => value.task)]
         .find(value => value.id === item.taskId)! })) ?? []
   return <section className="ct-canvas-block" aria-label="Accountable workforce programme" data-workforce-work={workId}>
-    <header><div><span className="ct-eyebrow">ACCOUNTABLE WORKFORCE</span><h3>Workforce execution programme</h3></div>
+    <header><div><h3>Workforce execution programme</h3></div>
       <button type="button" disabled={working} onClick={() => void refresh()}>Refresh current contracts</button></header>
     <p>Assignments retain the original Work, authority, deadline and resource budget. An offer is not acceptance or completion.</p>
     {sources && !sources.data.length && sources.originalInput ? <button type="button" disabled={working}
@@ -213,7 +213,7 @@ export function WorkforceExecutionPanel({ workId, participant = false, workRefre
       disabled={working} onChange={event => { setRead(null); setInput(null); setSelected({ key, value: event.target.value }) }}>
       {sources.data.map(item => <option key={item.id} value={item.id}>{item.id}</option>)}</select></label> : null}
     <p role="status">{message?.key === key ? message.value : visible
-      ? `Revision ${visible.revision} · ${label(visible.status)} · ${visible.view === "RECIPIENT_SCOPED" ? "your contracts only" : "accountable root"}`
+      ? `Revision ${visible.revision} ${label(visible.status)} ${visible.view === "RECIPIENT_SCOPED" ? "your contracts only" : "accountable root"}`
       : working ? "Submitting exact current terms…" : "Reading current authorized contracts…"}</p>
     {visible?.status === "FENCED" ? <p role="alert">Current authority or evidence no longer supports part of this graph.
       No stale readiness is an execution permit. Existing responsibility and possible use remain retained.</p> : null}
@@ -228,8 +228,8 @@ export function WorkforceExecutionPanel({ workId, participant = false, workRefre
         <thead><tr><th scope="col">Task</th><th scope="col">Accountability</th><th scope="col">State and terms</th><th scope="col">Authenticated response</th></tr></thead>
         <tbody>{rows.map(({ assignment: item, task: original }) => <tr key={item.id}>
           <td>{item.taskId}<p>{item.terms.deliverable}</p>{original ? <small>Criterion {original.criterionId}
-            {original.dependsOn.length ? ` · waits for ${original.dependsOn.join(", ")}` : ""}
-            {original.returnTo.length ? ` · returns to ${original.returnTo.join(", ")}` : ""}</small> : null}</td>
+            {original.dependsOn.length ? ` waits for ${original.dependsOn.join(", ")}` : ""}
+            {original.returnTo.length ? ` returns to ${original.returnTo.join(", ")}` : ""}</small> : null}</td>
           <td>Recipient {item.actorId}<p>Delegator {item.delegatorActorId}</p>
             <small>{item.parentAssignmentId ? `Parent ${item.parentAssignmentId}` : "Original accountable root"}</small></td>
           <td>{label(item.state.kind)}<details><summary>Inspect exact offered terms</summary>
@@ -270,7 +270,7 @@ export function WorkforceExecutionPanel({ workId, participant = false, workRefre
         Paid or unmetered requests remain blocked until their canonical settlement mapping is available.</p> : null}
       {visible.currentCheck?.issues.length ? <details><summary>Current independent check gaps</summary>
         <ul>{visible.currentCheck.issues.map((issue, index) => <li key={index}>{issue.code}
-          {issue.assignmentId ? ` · ${issue.assignmentId}` : ""}</li>)}</ul></details> : null}
+          {issue.assignmentId ? ` ${issue.assignmentId}` : ""}</li>)}</ul></details> : null}
     </> : null}
     <p>Ordinary native records only. Genuine human participation, protected qualification, method admission, field activation
       and economic improvement are not established by this view.</p>

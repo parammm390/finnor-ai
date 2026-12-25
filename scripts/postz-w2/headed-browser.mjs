@@ -186,7 +186,7 @@ try {
   await record("original-delayed-response-drained-before-any-reload", { actualDrain, revoked,
     gate: (await control("state")).delay, noReloadUsedForSixthPredicate: true });
   await page.reload();
-  await expect(page.getByRole("heading", { name: /Workspace unavailable|Your investment context stays private/ })).toBeVisible({ timeout: 25000 });
+  await expect(page.getByRole("heading", { name: /Workspace unavailable|Sign in to Centropy/ })).toBeVisible({ timeout: 25000 });
   await expect(page.locator("[data-workforce-work]").filter({ hasText: "W2_PRIVATE_MOUNTED_TASK" })).toHaveCount(0);
   await screenshot("revoked-current-auth-after-independent-reload");
   await record("revocation-fault-observed", { revoked, oldResponseReleased: true });

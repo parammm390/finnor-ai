@@ -5622,7 +5622,7 @@
       "invalidationTags": [],
       "timeoutClass": "READ",
       "tests": [],
-      "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts"
+      "source": "finnor-os/apps/api/app/api/company-brain/canvas-cut/route.ts"
     },
     {
       "capabilityId": "http.post.company-brain.capital-formation-advance",
@@ -13385,7 +13385,7 @@
       "invalidationTags": [],
       "timeoutClass": "READ",
       "tests": [],
-      "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts"
+      "source": "finnor-os/apps/api/app/api/company-brain/roots/route.ts"
     },
     {
       "capabilityId": "http.post.company-brain.search",

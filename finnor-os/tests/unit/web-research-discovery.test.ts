@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolRegistry } from "../../packages/tools/src/registry";
 import type { ToolCallResult } from "../../packages/tools/src/wrap";
-import type { FirecrawlScrapeResult } from "../../packages/tools/src/firecrawl";
+import { createHash } from "node:crypto";
+import { sourceIdForUrl, citationIdForSnapshot, hashSourceSnapshot, type FirecrawlScrapeResult } from "../../packages/tools/src/firecrawl";
 import webResearchPlugin from "../../packages/domain-plugins/web-research/index";
 
 class MockToolRegistry {
@@ -19,11 +20,11 @@ class MockToolRegistry {
 const asToolRegistry = (tools: MockToolRegistry) => tools as unknown as ToolRegistry;
 
 function firecrawlResult(url: string, title: string, excerpt: string): FirecrawlScrapeResult {
-  const contentHash = "a".repeat(64);
-  const changeHash = "b".repeat(64);
+  const contentHash = createHash("sha256").update(excerpt).digest("hex");
+  const changeHash = hashSourceSnapshot({ url, title, contentHash });
   const fetchedAt = "2026-08-04T00:00:00.000Z";
   const snapshot = {
-    sourceId: `web:${url}`,
+    sourceId: sourceIdForUrl(url),
     url,
     title,
     contentHash,
@@ -40,7 +41,7 @@ function firecrawlResult(url: string, title: string, excerpt: string): Firecrawl
     excerpt,
     snapshot,
     citation: {
-      citationId: `citation:${url}`,
+      citationId: citationIdForSnapshot(url, changeHash),
       provider: "firecrawl",
       url,
       title,
@@ -167,6 +168,48 @@ describe("web-research discovery verification", () => {
     });
     expect(output.unverifiedDiscovery).toEqual([]);
     expect(output.spokenSummary).toContain("retrieved source statement");
+  });
+
+  it("counts one page once and excludes private and credential-bearing links before verification or synthesis", async () => {
+    const urls = ["https://public.example/report#notes", "https://PUBLIC.example:443/report",
+      "https://localhost/finance", "https://pay.internal./finance", "https://localhost./finance", "https://127.0.0.1/report", "https://user@public.example/secret"];
+    const candidates = urls.map((url, i) => ({ url, provider: "parallel", title: "Results", contentRetrieved: true,
+      snippet: i < 2 ? "Operating margin rose by three points." : "WITHHOLD THIS CLAIM" }));
+    vi.stubEnv("FINNOR_CONFIGURED_TOOLS", '["firecrawl"]');
+    const tools = new MockToolRegistry(name => name === "web_search"
+      ? { ok: true, output: { results: candidates } } : { ok: false, output: {}, error: "unavailable" });
+    const { output } = await webResearchPlugin.execute(draft("compare margins"), asToolRegistry(tools));
+    expect(tools.calls.filter(call => call.name === "firecrawl_scrape").map(call => call.input.url))
+      .toEqual(["https://public.example/report"]);
+    expect(output.citations).toEqual([expect.objectContaining({ url: "https://public.example/report" })]);
+    expect(output.verification).toMatchObject({ verified: 1, attempted: 1 });
+    expect(output.spokenSummary).toContain("three points");
+    expect(JSON.stringify(output)).not.toMatch(/WITHHOLD THIS CLAIM|localhost|127\.0\.0\.1|user@/);
+  });
+
+  it("withholds a page when retrieval returned another source, detached text or inconsistent snapshot details", async () => {
+    vi.stubEnv("FINNOR_CONFIGURED_TOOLS", '["firecrawl"]');
+    const url = "https://source.example/filing";
+    const page = firecrawlResult(url, "Filing", "Actual report");
+    for (const changed of [
+      firecrawlResult("https://other.example/filing", "Filing", "Another report"),
+      { ...page, content: "Unrelated text", excerpt: "Unrelated text" },
+      { ...page, excerpt: "Unrelated text" },
+      { ...page, citation: { ...page.citation, citationId: "another-report" } },
+      { ...page, snapshot: { ...page.snapshot, sourceId: "another-source" } },
+      { ...page, citation: { ...page.citation, changeHash: "d".repeat(64) },
+        snapshot: { ...page.snapshot, changeHash: "d".repeat(64) } },
+      { ...page, citation: { ...page.citation, url: "https://other.example/filing" } },
+      { ...page, snapshot: { ...page.snapshot, contentHash: "d".repeat(64) } },
+    ]) {
+      const tools = new MockToolRegistry(name => name === "web_search"
+        ? { ok: true, output: { results: [{ url, title: "Filing", snippet: "Candidate" }] } }
+        : { ok: true, output: { result: changed } });
+      const { output } = await webResearchPlugin.execute(draft("research filing"), asToolRegistry(tools));
+      expect(output.citations).toEqual([]);
+      expect(output.verification).toMatchObject({ status: "unavailable", verified: 0 });
+      expect(output.spokenSummary).not.toMatch(/Actual report|Another report|Unrelated text/);
+    }
   });
 
   it("never treats a bare discovery snippet as factual source material", async () => {

@@ -5,7 +5,7 @@ import { ArrowRight, ChevronDown, Globe2, MessageSquare, Pause, Play, SlidersHor
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { BotAvatar } from "./BotAvatar"
 import { BotConversations } from "./BotConversations"
-import { botCasings, botFinishes, botHref, bots, type BotAppearance, type BotFinish, type BotProfile } from "./bot-profiles"
+import { botCasings, botFinishes, bots, type BotAppearance, type BotFinish, type BotProfile } from "./bot-profiles"
 import type { ConversationDraft } from "../thread/Composer"
 import type { ConversationThreadSummary } from "../thread/thread-contract"
 import "./bots.css"
@@ -46,14 +46,14 @@ export function botTint(appearance: BotAppearance): CSSProperties {
   return { "--ct-bot-tint": botFinishes[appearance.finish] } as CSSProperties
 }
 
-export function BotShelf({ appearance }: { appearance: BotAppearanceControls }) {
+export function BotShelf({ appearance, hrefFor }: { appearance: BotAppearanceControls; hrefFor: (profile: BotProfile) => string }) {
   return <section className="ct-bot-shelf" aria-labelledby="ct-bot-shelf">
-    <header><h2 id="ct-bot-shelf">Bots</h2><Link href="/centropy/bots">Open directory <ArrowRight size={14} aria-hidden /></Link></header>
+    <header><h2 id="ct-bot-shelf">Bots</h2><Link href="/centropy/bots">View all bots <ArrowRight size={14} aria-hidden /></Link></header>
     <ul>{bots.map(profile => {
       const look = appearance.appearance(profile)
-      return <li key={profile.packId}><Link href={botHref(profile)} style={botTint(look)}>
+      return <li key={profile.packId}><Link href={hrefFor(profile)} title={profile.responsibility} style={botTint(look)}>
         <BotAvatar profile={profile} appearance={look} mode="tile" paused={appearance.paused} />
-        <span><strong>{profile.name}</strong><small>{profile.responsibility}</small></span>
+        <span><strong>{profile.name}</strong></span>
         <ArrowRight size={13} aria-hidden />
       </Link></li>
     })}</ul>
@@ -86,7 +86,7 @@ export function BotDirectory({
   }, [slug])
   return <main ref={page} className="ct-bots-page" data-selected={selected ? "true" : undefined} data-motion={appearance.paused ? "paused" : undefined} aria-labelledby="ct-bots-title">
     <div className="ct-bots-page__content">
-      <header className="ct-bots-page__header"><div><h1 id="ct-bots-title">Bots</h1>{selected ? null : <p>Choose a responsibility to start a conversation or pick up related Work.</p>}</div>
+      <header className="ct-bots-page__header"><div><h1 id="ct-bots-title">Bots</h1></div>
         <button className="ct-workspace-action" type="button" onClick={() => appearance.setPaused(!appearance.paused)} aria-pressed={appearance.paused}>
           {appearance.paused ? <Play size={15} aria-hidden /> : <Pause size={15} aria-hidden />}
           {appearance.paused ? "Resume motion" : "Pause motion"}
@@ -97,13 +97,12 @@ export function BotDirectory({
           const look = appearance.appearance(profile)
           const recent = selected ? undefined : threads.find(thread => thread.botPackId === profile.packId)
           return <li key={profile.packId} style={botTint(look)}>
-            <Link href={hrefFor(profile)} scroll={false} onNavigate={() => { nextSelection.current = profile.slug }}
+            <Link href={hrefFor(profile)} title={profile.responsibility} scroll={false} onNavigate={() => { nextSelection.current = profile.slug }}
               aria-current={profile === selected ? "page" : undefined}>
               <BotAvatar profile={profile} appearance={look} mode="tile" paused={appearance.paused} />
               <span className="ct-bots-grid__label"><strong>{profile.name}</strong><ArrowRight size={15} aria-hidden />
-                {selected && drafts.get(`bot:${profile.packId}`)?.text.trim() ? <span className="ct-bots-grid__draft"><span className="ct-visually-hidden">Private draft</span></span> : null}
+                {selected && drafts.get(`bot:${profile.packId}`)?.text.trim() ? <span className="ct-bots-grid__draft">Draft</span> : null}
               </span>
-              {selected ? null : <small>{profile.responsibility}</small>}
             </Link>
             {recent ? <button type="button" className="ct-bots-grid__resume" onClick={() => onOpen(recent.id, recent)} title={recent.title ?? undefined}>
               <MessageSquare size={14} aria-hidden /><span><span className="ct-visually-hidden">Resume </span>{recent.title || "Untitled conversation"}</span>

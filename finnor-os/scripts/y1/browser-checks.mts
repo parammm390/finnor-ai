@@ -60,7 +60,7 @@ function signIn(email:string,url:string){
 }
 function signOut(){
  enter('details.ct-account > summary');browser('find','role','button','click','--name','Sign out','--exact');
- browser('wait','--text','Your investment context stays private.');
+ browser('wait','--text','Sign in to Centropy');
  assert.equal(inspect(`document.querySelectorAll('${panel} textarea').length`),0);
 }
 function problem(value:any){

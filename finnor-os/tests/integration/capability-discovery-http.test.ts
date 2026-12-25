@@ -1128,9 +1128,13 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
   it("keeps navigation in the thread and resolves the bot examples against the selected deal", async () => {
     const greeting = await submit("hi");
     const music = "help me find midnight trio song !! gimme link for it";
-    for (const question of [music, workspaceExamples.open_requests, workspaceExamples.objective_help, "when do i have my next meet?"]) {
+    const starters: string[] = [workspaceExamples.open_requests, workspaceExamples.closing_readiness, workspaceExamples.critical_dependencies];
+    for (const question of [music, ...starters, workspaceExamples.objective_help, "when do i have my next meet?"]) {
       const result = await submit(question, greeting.body.threadId);
       expectDiscovery(result);
+      if (starters.includes(question)) {
+        expect(result.body.answer.spokenSummary).toContain("Choose a deal first");
+      }
       expect(result.body.conversationOnly).toBe(true);
       const saved = await http.read("threads/" + result.body.threadId);
       expect(saved.body.messages.at(-1)).toMatchObject({ originalText: result.body.answer.spokenSummary, workId: null });

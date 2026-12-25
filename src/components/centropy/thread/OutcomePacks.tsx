@@ -205,7 +205,7 @@ export function OutcomePacks({ root, run, onStart, preferredPack }: {
   if ((!dealId || !onStart) && !run) return null
   return <section className="ct-missions" aria-label="Outcome Pack missions">
     {run ? <div className="ct-missions__current">
-      <span className="ct-eyebrow">BOUND MISSION · {words(run.mode)}</span>
+      <span>{words(run.mode)}</span>
       <strong>{run.objective}</strong>
       <dl>
         <div><dt>Pack</dt><dd>{words(run.packId)}</dd></div>
@@ -224,7 +224,7 @@ export function OutcomePacks({ root, run, onStart, preferredPack }: {
       {error ? <p className="ct-missions__error" role="alert">{error} <button type="button" onClick={() => { setError(null); setReload((value) => value + 1) }}>Retry</button></p> : null}
       {reviewNotice ? <p className="ct-missions__notice" role="status">{reviewNotice}</p> : null}
       {catalog?.filter(pack => !preferredPack || pack.definition.id === preferredPack).map((pack) => <article key={pack.definition.id}>
-        <button type="button" className="ct-missions__pack" aria-expanded={selected === pack.definition.id} onClick={() => { setSelected(selected === pack.definition.id ? null : pack.definition.id); setReviewNote(""); setReviewNotice(null); setMode(["APPROVAL_CERTIFIED", "AUTOPILOT_ELIGIBLE"].includes(pack.readiness.state) ? "approval" : "shadow") }}><span><strong>{pack.definition.title}</strong><small>{pack.installation ? `${formatInstallationStage(pack.installation.stage)} · ` : ""}{pack.readiness.state.replaceAll("_", " ")} · {pack.setting.enabled ? "enabled" : "disabled"}</small></span><ArrowRight size={15} aria-hidden /></button>
+        <button type="button" className="ct-missions__pack" aria-expanded={selected === pack.definition.id} onClick={() => { setSelected(selected === pack.definition.id ? null : pack.definition.id); setReviewNote(""); setReviewNotice(null); setMode(["APPROVAL_CERTIFIED", "AUTOPILOT_ELIGIBLE"].includes(pack.readiness.state) ? "approval" : "shadow") }}><span><strong>{pack.definition.title}</strong><small><span className="ct-facts"><span>{pack.installation ? `${formatInstallationStage(pack.installation.stage)} ` : ""}{pack.readiness.state.replaceAll("_", " ")}</span><span>{pack.setting.enabled ? "enabled" : "disabled"}</span></span></small></span><ArrowRight size={15} aria-hidden /></button>
         {selected === pack.definition.id ? <div className="ct-missions__review">
           {pack.template && pack.installation ? <div className="ct-missions__install">
             <div className="ct-missions__install-head">
@@ -232,7 +232,7 @@ export function OutcomePacks({ root, run, onStart, preferredPack }: {
                 {isInstallationStageAccepted(pack.installation.stage) ? <CheckCircle2 size={12} aria-hidden /> : <CircleAlert size={12} aria-hidden />}
                 {formatInstallationStage(pack.installation.stage)}
               </span>
-              <small>Template v{pack.template.templateVersion} · Budget {pack.template.runBudget.maxSteps} steps / {pack.template.runBudget.maxActions} actions · {pack.template.runBudget.defaultDeadlineMinutes}m deadline</small>
+              <small><span className="ct-facts"><span>Template v{pack.template.templateVersion}</span><span>Budget {pack.template.runBudget.maxSteps} steps / {pack.template.runBudget.maxActions} actions</span><span>{pack.template.runBudget.defaultDeadlineMinutes}m deadline</span></span></small>
             </div>
             <p>{pack.template.responsibilitySummary}</p>
             {pack.installation.missingItems.length > 0 ? <ul className="ct-missions__checks">
@@ -241,21 +241,21 @@ export function OutcomePacks({ root, run, onStart, preferredPack }: {
             {pack.installation.sourceChecks.length > 0 ? <dl className="ct-missions__sources">
               {pack.installation.sourceChecks.map((source) => <div key={source.capability}>
                 <dt>{source.label} ({source.required ? "required" : "optional"})</dt>
-                <dd>{words(source.status)}{source.connectionStatus ? ` · conn ${words(source.connectionStatus)}` : ""}{source.freshnessState ? ` · ${words(source.freshnessState)}` : ""}{source.missingScopes.length > 0 ? ` · missing scopes: ${source.missingScopes.join(", ")}` : ""}</dd>
+                <dd>{words(source.status)}{source.connectionStatus ? ` conn ${words(source.connectionStatus)}` : ""}{source.freshnessState ? ` ${words(source.freshnessState)}` : ""}{source.missingScopes.length > 0 ? ` missing scopes: ${source.missingScopes.join(", ")}` : ""}</dd>
               </div>)}
             </dl> : null}
             <div className="ct-missions__preview">
               <strong>{pack.installation.preview.label}</strong>
               <p>{pack.installation.preview.description}</p>
-              <p>Reads: {pack.installation.preview.reads.join(" · ")}</p>
-              <p>Produces: {pack.installation.preview.produces.join(" · ")}</p>
-              <p>Visible to: {pack.installation.preview.visibleTo.join(" · ")}</p>
-              <p>Requires approval for: {pack.installation.preview.requiresApprovalFor.join(" · ")}</p>
+              <p>Reads: {pack.installation.preview.reads.join(", ")}</p>
+              <p>Produces: {pack.installation.preview.produces.join(", ")}</p>
+              <p>Visible to: {pack.installation.preview.visibleTo.join(", ")}</p>
+              <p>Requires approval for: {pack.installation.preview.requiresApprovalFor.join(", ")}</p>
               <small>Rollback: {pack.template.rollbackPolicy.pauseBehavior} Simulated previews never count toward readiness.</small>
             </div>
             {pack.installation.latestReviewerReceipt ? <div className="ct-missions__receipt">
               <strong>Latest reviewer receipt: {words(pack.installation.latestReviewerReceipt.outcome)}</strong>
-              <p>Run {pack.installation.latestReviewerReceipt.runId.slice(0, 8)} · Reviewer {pack.installation.latestReviewerReceipt.reviewerEmployeeId.slice(0, 8)} ({pack.installation.latestReviewerReceipt.reviewerRole}) · Digest {pack.installation.latestReviewerReceipt.evidenceDigest.slice(0, 12)}</p>
+              <p><span className="ct-facts"><span>Run {pack.installation.latestReviewerReceipt.runId.slice(0, 8)}</span><span>Reviewer {pack.installation.latestReviewerReceipt.reviewerEmployeeId.slice(0, 8)} ({pack.installation.latestReviewerReceipt.reviewerRole})</span><span>Digest {pack.installation.latestReviewerReceipt.evidenceDigest.slice(0, 12)}</span></span></p>
               <p>{pack.installation.latestReviewerReceipt.note}</p>
             </div> : null}
             {pack.installation.eligibleReviewRunId ? <div className="ct-missions__receipt">
@@ -270,9 +270,9 @@ export function OutcomePacks({ root, run, onStart, preferredPack }: {
               </> : <small>Current role ({pack.installation.permissionCheck.actorRole}) cannot sign installation acceptance; an eligible workspace owner must review this real run.</small>}
             </div> : <small>Installation readiness requires a verified real run accepted by an independent reviewer ({pack.installation.metrics.verifiedShadowRunsCount} shadow, {pack.installation.metrics.verifiedRealRunsCount} verified real, {pack.installation.metrics.acceptedRealResultsCount} accepted).</small>}
           </div> : null}
-          <p>Evidence: {pack.definition.evidenceRequirements.join(" · ")}</p>
-          <p>Human boundaries: {pack.definition.approvalBoundaries.join(" · ")}</p>
-          <p>Verification: {pack.definition.verificationRules.join(" · ")}</p>
+          <p>Evidence: {pack.definition.evidenceRequirements.join(", ")}</p>
+          <p>Human boundaries: {pack.definition.approvalBoundaries.join(", ")}</p>
+          <p>Verification: {pack.definition.verificationRules.join(", ")}</p>
           <p>Recorded runs: {pack.readiness.metrics.verifiedRuns} verified of {pack.readiness.metrics.totalRuns} terminal; coverage {Math.round(pack.readiness.metrics.verificationCoverage * 100)}%.</p>
           {pack.readiness.gates.some((gate) => !gate.passed) ? <p className="ct-missions__caveat"><CircleAlert size={13} aria-hidden /> Autopilot gates unmet: {pack.readiness.gates.filter((gate) => !gate.passed).map((gate) => words(gate.code)).join(", ")}.</p> : null}
           {pack.definition.id === "general_operator_objective" ? <>

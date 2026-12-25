@@ -1,3 +1,5 @@
+import { DecisionSliceError } from "./error";
+export { DecisionSliceError } from "./error";
 import { z } from 'zod';
 import type { BeliefView, BeliefViewPin, ContingentPolicy, InterventionModel, ExperimentRef,
   CanonicalAllocationProblem, AllocationCertificate, EvidenceDerivation } from '@finnor/shared-types';
@@ -44,10 +46,6 @@ export const m1Ref = (kind:string,value:unknown):M1Ref => {
 export const copyJson = <T>(value:T):T => JSON.parse(JSON.stringify(value));
 export const same = (a:unknown,b:unknown):boolean => epistemicHash(a)===epistemicHash(b);
 
-export class DecisionSliceError extends Error {
-  constructor(readonly code:'INVALID_REQUEST'|'UNAVAILABLE'|'STALE_INPUT'|'LIMIT_EXCEEDED'|'CONFLICT'|'CANCELLED'|'CHECK_FAILED'|'CONFIGURATION_REQUIRED',
-    readonly message:string) { super(message);this.name='DecisionSliceError'; }
-}
 export const unavailable = () => new DecisionSliceError('UNAVAILABLE','Permitted decision context is unavailable');
 export const assertBounded = (value:unknown,maxBytes=8*1024*1024):void => {
   if(Buffer.byteLength(JSON.stringify(value))>maxBytes)throw new DecisionSliceError('LIMIT_EXCEEDED','Decision object exceeds its byte envelope');

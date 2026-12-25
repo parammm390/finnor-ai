@@ -21,10 +21,10 @@ export function WorldRelationships({ nodes, edges, selected, truncated, onSelect
 }) {
   const connected = nodes.filter((node) => refKey(node.ref) !== refKey(selected.ref))
   return <>
-    <div className="ct-world__detail-count"><GitBranch size={16} /> {nodes.length} objects · {edges.length} links{truncated ? " · bounded result" : ""}</div>
+    <div className="ct-world__detail-count"><GitBranch size={16} /><span className="ct-facts"><span>{nodes.length} objects</span><span>{edges.length} links{truncated ? " bounded result" : ""}</span></span></div>
     {connected.slice(0, 60).map((node) => {
       const relation = relationship(node, selected, edges)
-      return <button className="ct-world__related" type="button" key={refKey(node.ref)} onClick={() => onSelect(node.ref)}><span><strong>{node.label}</strong><small>{label(node.type)} · {node.state ?? node.epistemicState}{relation ? ` · ${relation}` : ""}</small></span><ArrowRight size={14} /></button>
+      return <button className="ct-world__related" type="button" key={refKey(node.ref)} onClick={() => onSelect(node.ref)}><span><strong>{node.label}</strong><small><span className="ct-facts"><span>{label(node.type)}</span><span>{node.state ?? node.epistemicState}{relation ? ` ${relation}` : ""}</span></span></small></span><ArrowRight size={14} /></button>
     })}
     {connected.length > 60 ? <p>Showing the first 60 of {connected.length} linked objects. Select an object or narrow the search to inspect its connections.</p> : null}
     {!connected.length ? <p>No linked objects are recorded in this view.</p> : null}

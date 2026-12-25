@@ -70,7 +70,7 @@ export function ContinuationPanel({root,workId,priorProgramId,onSelectProgram}:{
     <button type="button" disabled={!session||!priorProgramId||busy} onClick={()=>void submit()}>Continue from observed source revision</button>
     <p role="status" aria-live="polite">{message}</p>
     {visible.map(c=><div key={c.continuationId}>
-      <p>{c.state.toLowerCase()} · {c.affectedNodes.length} affected nodes · {c.keptNodes.length} retained nodes</p>
+      <p><span className="ct-facts"><span>{c.state.toLowerCase()}</span><span>{c.affectedNodes.length} affected nodes</span><span>{c.keptNodes.length} retained nodes</span></span></p>
       <p>Original episode: {c.incurredCosts.attempts} attempts and {c.incurredCosts.steps} steps. USD cost remains unknown.</p>
       {c.historicalPublicationRetained&&c.state!=="PUBLISHED"?<p>Historical publication retained, not current.</p>:null}
       {c.state==="PUBLISHED"&&c.patch&&c.nextProgramId?<><p>Current manifest digest: <code>{c.patch.publication.contentDigest}</code></p>

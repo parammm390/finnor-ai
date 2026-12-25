@@ -33,7 +33,7 @@ test("Golden Flow 1 answers from canonical blockers and opens their exact WORLD 
     await expect(page.locator(".ct-composer__context")).toContainText("Atlas", { timeout: 30_000 })
     await expect(page.getByLabel("Intelligence model")).toHaveValue("")
     await expect(page.getByRole("option", { name: "GPT-OSS 120B" })).toHaveCount(1)
-    await page.getByLabel("Message CENTROPY").fill(instruction)
+    await page.getByLabel("Message Centropy").fill(instruction)
     const submitted = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/centropy/actions" && r.request().method() === "POST")
     await page.getByRole("button", { name: "Send instruction" }).click()
     const response = await submitted
@@ -57,8 +57,8 @@ test("Golden Flow 1 answers from canonical blockers and opens their exact WORLD 
     if (mobile) await page.getByRole("group", { name: "Workspace view" }).getByRole("button", { name: "Canvas", exact: true }).click()
     const blockers = page.locator('.ct-canvas-block[data-type="closing_readiness"]')
     await expect(blockers).toBeVisible({ timeout: 30_000 })
-    const inspect = blockers.getByRole("button", { name: /^Inspect .* in WORLD$/ }).first()
-    const sourceLabel = (await inspect.getAttribute("aria-label"))!.replace(/^Inspect /, "").replace(/ in WORLD$/, "")
+    const inspect = blockers.getByRole("button", { name: /^Inspect .* in World$/ }).first()
+    const sourceLabel = (await inspect.getAttribute("aria-label"))!.replace(/^Inspect /, "").replace(/ in World$/, "")
     expect(answer).toContain(sourceLabel)
     observed.blocker = sourceLabel
     await inspect.click()

@@ -88,7 +88,7 @@ export function UnderwritingResponsibility({ caseId, modelId, runId, writable }:
         if (response.obligation.responsibilityId !== saved.id || !response.duplicate && response.obligation.sourceRunId !== runId) {
           throw new Error("The returned check belongs to another run.")
         }
-        setNotice((response.duplicate ? "Existing check" : "Check") + " · " + response.status.replaceAll("_", " "))
+        setNotice((response.duplicate ? "Existing check" : "Check") + " " + response.status.replaceAll("_", " "))
       } else {
         const expectedState = command === "pause" ? "paused" : command === "revoke" ? "revoked"
           : command === "revise" ? entry?.state : "active"
@@ -96,7 +96,7 @@ export function UnderwritingResponsibility({ caseId, modelId, runId, writable }:
             terms && (saved.baselineRunId !== runId || saved.deadlineSeconds !== seconds)) {
           throw new Error("The saved revision or state has changed.")
         }
-        setNotice("Confirmed from the saved record · " + saved.state)
+        setNotice("Confirmed from the saved record " + saved.state)
       }
       setReview(null)
       setData(next)
@@ -130,11 +130,11 @@ export function UnderwritingResponsibility({ caseId, modelId, runId, writable }:
       {!data.truncated && !data.responsibilities.some(entry => entry.state !== "revoked" && entry.baselineRunId === runId) && button("create")}
       {data.truncated && <p>Showing the first 100 records. New enrollment is unavailable with a partial list.</p>}
       {data.responsibilities.map(entry => <section key={entry.id}>
-        <strong>{entry.state} · revision {entry.revision} · {entry.deadlineSeconds}s</strong>
-        <p>Baseline {entry.baselineRunId} · enrollment {entry.id}</p>
-        {entry.sourceRunId && <p>Last source {entry.sourceRunId} · {entry.acceptedAt
+        <strong><span className="ct-facts"><span>{entry.state}</span><span>revision {entry.revision}</span><span>{entry.deadlineSeconds}s</span></span></strong>
+        <p><span className="ct-facts"><span>Baseline {entry.baselineRunId}</span><span>enrollment {entry.id}</span></span></p>
+        {entry.sourceRunId && <p><span className="ct-facts"><span>Last source {entry.sourceRunId}</span><span>{entry.acceptedAt
           ? "Verified " + new Date(entry.acceptedAt).toLocaleString()
-          : "No acceptance receipt" + (entry.deadlineAt ? " · deadline " + new Date(entry.deadlineAt).toLocaleString() : "")}</p>}
+          : "No acceptance receipt" + (entry.deadlineAt ? " deadline " + new Date(entry.deadlineAt).toLocaleString() : "")}</span></span></p>}
         {entry.state !== "revoked" && <>
           {button(entry.state === "paused" ? "resume" : "pause", entry)}
           {entry.state === "active" && entry.baselineRunId !== runId && button("trigger", entry)}
@@ -143,8 +143,8 @@ export function UnderwritingResponsibility({ caseId, modelId, runId, writable }:
       </section>)}
       {review && <div className="ct-record-review">
         <strong>{labels[review.command]}</strong>
-        {review.entry && <p>Enrollment {review.entry.id} · revision {review.entry.revision}</p>}
-        <p>Selected base {runId}{["create", "revise"].includes(review.command) && " · " + seconds + " seconds"}</p>
+        {review.entry && <p><span className="ct-facts"><span>Enrollment {review.entry.id}</span><span>revision {review.entry.revision}</span></span></p>}
+        <p>Selected base {runId}{["create", "revise"].includes(review.command) && " " + seconds + " seconds"}</p>
         <button type="button" disabled={busy} onClick={() => setReview(null)}>Cancel</button>
         <button type="button" disabled={!controls} onClick={() => void confirm()}>{busy ? "Checking…" : "Confirm " + labels[review.command]}</button>
       </div>}

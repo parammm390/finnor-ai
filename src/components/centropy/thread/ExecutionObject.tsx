@@ -1,12 +1,13 @@
 "use client"
 
-import { Activity, ChevronDown, Square } from "lucide-react"
+import { ChevronDown, Square } from "lucide-react"
+import { useEffect, useState } from "react"
 import { instructionEventDisplay } from "@/components/centropy/product/instruction-event-model"
 import type { InstructionTraceSnapshot } from "../runtime/instruction-events"
-import { RecentInstructionSteps } from "./AgentMotion"
+import type { Activity } from "../canvas/objective-activity"
 import type { PromptRunStatus } from "./PromptBoxMotion"
 
-export function readExecution(trace: InstructionTraceSnapshot, canonicalWorkStatus?: string | null, restoringHistory = false, waitTitle?: string) {
+export function readExecution(trace: InstructionTraceSnapshot, canonicalWorkStatus?: string | null, restoringHistory = false, waitTitle?: string, latestStep?: Activity) {
   const event = trace.events.at(-1)
   const display = event ? instructionEventDisplay(event) : null
   const observed = trace.lifecycle?.status
@@ -22,7 +23,7 @@ export function readExecution(trace: InstructionTraceSnapshot, canonicalWorkStat
   const stopInComposer = canStop && Boolean(event) && !waiting
   const label = superseded ? "Instruction superseded" : canonicalTerminal
     ? workStatus === "completed" ? "Work complete" : workStatus === "failed" ? "Work failed" : "Work cancelled"
-    : pause ?? display?.title ?? (trace.terminal ? "Instruction finished" : "Waiting for work to start")
+    : pause ?? latestStep?.title ?? display?.title ?? (trace.terminal ? "Instruction finished" : "Waiting for work to start")
   const status: PromptRunStatus | null = awaitingHistory || superseded ? null : {
     id: trace.instructionId,
     label,
@@ -39,8 +40,28 @@ export function inFlightStopId(trace: InstructionTraceSnapshot | null, submitted
   return trace.events.some(event => event.phase === "planning" && event.payload.route === "atomic_effect") ? trace.instructionId : null
 }
 
-export function ExecutionObject({ trace, stopping, onStop, canonicalWorkStatus, wait, restoringHistory = false, stopInComposer = false }: {
+// Measure silence, never an estimate of completion. Before intake there is
+// no receipt time, so only count time actually spent on this instruction.
+function UpdateAge({ stamp, received }: { stamp?: string; received: boolean }) {
+  const [seconds, setSeconds] = useState(0)
+  useEffect(() => {
+    const time = stamp ? Date.parse(stamp) : NaN
+    const since = Number.isFinite(time) ? time : Date.now()
+    const tick = () => setSeconds(Math.max(0, Math.floor((Date.now() - since) / 1000)))
+    const timer = window.setInterval(tick, 1000)
+    return () => window.clearInterval(timer)
+  }, [stamp])
+  if (seconds < 5) return null
+  const elapsed = seconds < 60 ? seconds + "s" : Math.floor(seconds / 60) + "m " + (seconds % 60) + "s"
+  return <p className="ct-update-age" aria-live="off">
+    {received ? "Last update " + elapsed + " ago" : "Waiting for confirmation · " + elapsed}
+    {seconds >= 20 && !received && " · Checking the original request. No need to resend."}
+  </p>
+}
+
+export function ExecutionObject({ trace, activity = [], stopping, onStop, canonicalWorkStatus, wait, restoringHistory = false, stopInComposer = false }: {
   trace: InstructionTraceSnapshot
+  activity?: Activity[]
   stopping: boolean
   onStop: () => void
   canonicalWorkStatus?: string | null
@@ -48,30 +69,41 @@ export function ExecutionObject({ trace, stopping, onStop, canonicalWorkStatus, 
   restoringHistory?: boolean
   stopInComposer?: boolean
 }) {
-  const { display, workStatus, pause, canonicalTerminal, superseded, awaitingHistory, canStop } = readExecution(trace, canonicalWorkStatus, restoringHistory, wait?.title)
-  const title = superseded ? "Instruction superseded" : canonicalTerminal ? `Work ${workStatus}` : awaitingHistory ? "Checking persisted instruction history"
-    : pause ?? display?.title ?? (trace.terminal ? `Instruction ${trace.phase}` : "Waiting for the first persisted event")
-  const eventDetail = display?.detail ?? (trace.events.length ? `Event ${trace.sequence}`
-    : trace.terminal ? "No instruction events were recorded." : "The instruction trace is connecting")
-  return <section className="ct-execution" aria-label="Persisted instruction execution">
-    <div className="ct-execution__summary">
-      <span className="ct-execution__pulse" data-terminal={trace.terminal || canonicalTerminal || superseded || Boolean(pause) || undefined}><Activity size={15} aria-hidden /></span>
+  const latestStep = activity.at(-1)
+  const { display, workStatus, pause, canonicalTerminal, superseded, awaitingHistory, canStop } = readExecution(trace, canonicalWorkStatus, restoringHistory, wait?.title, latestStep)
+  const finished = canonicalTerminal || trace.terminal || superseded
+  const completed = (canonicalTerminal && workStatus === "completed") || (!workStatus && trace.terminal && trace.phase === "completed")
+  const title = superseded ? "Instruction superseded" : canonicalTerminal ? `Work ${workStatus}` : awaitingHistory ? "Restoring activity"
+    : pause ?? latestStep?.title ?? display?.title ?? (trace.terminal ? `Instruction ${trace.phase}` : "Connecting to live activity")
+  const eventDetail = latestStep?.detail ?? display?.detail ?? (trace.events.length ? `Event ${trace.sequence}`
+    : trace.terminal ? "No instruction events were recorded." : "Waiting for the first recorded step.")
+  const count = trace.events.length + activity.length
+  const lastEvent = trace.events.at(-1)
+  const stamp = latestStep?.completedAt && (!lastEvent || Date.parse(latestStep.completedAt) > Date.parse(lastEvent.createdAt))
+    ? latestStep.completedAt : lastEvent?.createdAt
+  if (completed && !count) return null
+  return <section className="ct-execution" data-finished={completed || undefined} aria-label="Persisted instruction execution">
+    {!completed && <div className="ct-execution__summary" role="status">
       <div>
         <strong>{title}</strong>
-        <span>{superseded ? "A newer instruction advanced this Work." : awaitingHistory ? "Reading the saved events for this instruction." : canonicalTerminal && !trace.terminal ? `Canonical Work is terminal; ${trace.events.length} instruction event${trace.events.length === 1 ? "" : "s"} are recorded.` : workStatus === "waiting" && wait ? wait.detail : pause ? "You can ask a new question while this work is paused." : eventDetail}</span>
+        <span>{superseded ? "A newer instruction advanced this Work." : awaitingHistory ? "Reading the saved events for this instruction." : canonicalTerminal && !trace.terminal ? "Restoring the activity for this request." : workStatus === "waiting" && wait ? wait.detail : pause ? "You can ask a new question while this work is paused." : eventDetail}</span>
       </div>
-      {canStop && !stopInComposer ? <button type="button" onClick={onStop} disabled={stopping} aria-label="Stop this instruction"><Square size={13} aria-hidden /> {stopping ? "Stopping" : "Stop"}</button> : null}
-    </div>
-    {trace.error && !trace.terminal && !superseded ? <p className="ct-execution__error">Trace connection: {trace.error}. {trace.transport === "poll" ? "Reading persisted events by polling." : "Reconnecting."}</p> : null}
-    {canStop && !pause && trace.events.length > 1 ? <RecentInstructionSteps rows={trace.events.slice(-3, -1).map(event => ({
-      seq: event.seq, ...instructionEventDisplay(event),
-    }))} /> : null}
-    {trace.events.length ? <details className="ct-execution__details">
-      <summary><ChevronDown size={14} aria-hidden /> Inspect {trace.events.length} recorded event{trace.events.length === 1 ? "" : "s"}</summary>
+      {canStop && !stopInComposer && !pause ? <button type="button" onClick={onStop} disabled={stopping} aria-label="Stop this instruction"><Square size={13} aria-hidden /> {stopping ? "Stopping" : "Stop"}</button> : null}
+    </div>}
+    {!finished && !pause && !awaitingHistory && trace.transport !== "stopped" &&
+      <UpdateAge key={trace.instructionId + ":" + count} stamp={stamp} received={count > 0} />}
+    {trace.error && !trace.terminal && !superseded ? <p className="ct-execution__error">{trace.transport === "poll" ? "Checking for saved steps." : "Reconnecting to activity."} {trace.error}</p> : null}
+    {count ? <details className="ct-execution__details" key={finished ? "recorded" : "active"} open={!finished}>
+      <summary><ChevronDown size={14} aria-hidden /> {finished ? "View activity" : "Activity"} · {count} step{count === 1 ? "" : "s"}</summary>
       <ol>{trace.events.map((event) => {
         const row = instructionEventDisplay(event)
-        return <li key={event.seq} data-tone={row.tone}><span>{String(event.seq).padStart(2, "0")}</span><div><strong>{row.title}</strong>{row.detail ? <p>{row.detail}</p> : null}</div><time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time></li>
-      })}</ol>
+        return <li key={event.seq} data-tone={row.tone}><span>{event.seq}</span><div><strong>{row.title}</strong>{row.detail ? <p>{row.detail}</p> : null}</div><time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time></li>
+      })}{activity.map((step, index) => <li key={step.id} data-tone={step.tone}>
+        <span>{trace.events.length + index + 1}</span>
+        <div><strong>{step.title}</strong><p>{step.detail}</p></div>
+        {step.completedAt && <time dateTime={step.completedAt}>{new Date(step.completedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>}
+      </li>)}</ol>
+      {pause && canStop && !stopInComposer ? <button type="button" disabled={stopping} onClick={onStop}>Stop this instruction</button> : null}
     </details> : null}
   </section>
 }

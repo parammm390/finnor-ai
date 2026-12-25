@@ -1,10 +1,42 @@
 import { describe, expect, it } from "vitest"
 import type { InstructionEvent } from "../product/instruction-event-model"
-import { assignmentBlock, canReadCanvas, completedInstructionForWork, failedModelReply, investigationProgress, objectiveBlockForDisplay, objectiveReasonForDisplay, watchAdmission } from "./investigation-progress"
-import { readAnswerResult } from "./answer-result"
+import { permissionsForReview, assignmentBlock, canReadCanvas, completedInstructionForWork, failedModelReply, investigationProgress, objectiveBlockForDisplay, objectiveReasonForDisplay, watchAdmission } from "./investigation-progress"
+import { readAnswerResult, readThreadClosing } from "./answer-result"
+import { LoadedConversationThreadSchema } from "../thread/thread-contract"
 import { inFlightStopId, readExecution } from "../thread/ExecutionObject"
 
 const idle = { submitting: false, trace: null, workStatus: null, hasPendingReview: false }
+
+it("only displays the authenticated closing evidence for the exact active turn", () => {
+  const workId = crypto.randomUUID(), threadId = crypto.randomUUID(), dealId = crypto.randomUUID()
+  const workInputId = crypto.randomUUID(), asOf = "2026-03-21T10:00:00.000Z"
+  const execution = { id: crypto.randomUUID(), workId, workInputId, status: "succeeded", executionKey: "private" }
+  const evidence = {
+    kind: "operational_query_result", intent: "closing_readiness", status: "ok", dealId, asOf, execution,
+    source: { kind: "canonical_postgres" }, count: 1, page: { returned: 1, hasMore: false, truncated: false },
+    truncated: false, eligible: false, verifiedClosing: { status: "NOT_REGISTERED", programme: "private" },
+    blockingConditions: [{ id: crypto.randomUUID(), state: "pending", condition: "Get waiver" }],
+    failedConditions: [], unverifiedClosingItems: [], relevantFindings: [], relevantDealRisks: [], epistemicWarnings: [],
+  }
+  const thread = LoadedConversationThreadSchema.parse({
+    thread: { id: threadId, activeWorkId: workId, title: null, summary: null, revision: 1, activeObjectiveLoopId: null,
+      lastActivityAt: asOf, createdAt: asOf, summaryThroughSequence: 0, activeReferences: [], unresolvedReferences: [], outcomeRefs: [] },
+    messages: [{ id: crypto.randomUUID(), threadId, sequence: 2, role: "assistant", channel: "text", createdAt: asOf,
+      originalText: "Blocked", hydratedText: "Blocked", workId, workInputId, instructionId: crypto.randomUUID(),
+      resolutionSnapshot: null, resolutionProvenance: [], companyTruthSnapshot: null,
+      outcomeRefs: [{ kind: "work_query", intent: evidence.intent, asOf }],
+      closingSnapshot: { dealId, asOf, name: "Project", formats: [], evidence } }],
+  })
+  const result = readThreadClosing(thread, workId)
+  expect(result?.record.blockingConditions[0].condition).toBe("Get waiver")
+  expect(JSON.stringify(result)).not.toContain("private")
+  expect(readThreadClosing(thread, crypto.randomUUID())).toBeNull()
+  const turn = thread.messages[0]
+  for (const change of [{ workInputId: crypto.randomUUID() }, { hydratedText: null }, { outcomeRefs: [] },
+    { closingSnapshot: { ...turn.closingSnapshot!, dealId: crypto.randomUUID() } }]) {
+    expect(readThreadClosing({ ...thread, messages: [{ ...turn, ...change }] }, workId)).toBeNull()
+  }
+})
 
 it("reports separate watch admission without implying delivery or active monitoring", () => {
   expect(watchAdmission()).toBeNull()
@@ -159,7 +191,7 @@ describe("Investigation Canvas progress", () => {
   it("uses canonical Work state when a retry leaves the terminal instruction trace unchanged", () => {
     const failedTrace = { ...trace("failed"), terminal: true }
     expect(investigationProgress({ ...idle, trace: failedTrace })?.title).toBe("Work needs attention")
-    expect(investigationProgress({ ...idle, workStatus: "executing", trace: failedTrace })?.title).toBe("Working on your request")
+    expect(investigationProgress({ ...idle, workStatus: "executing", trace: failedTrace })?.title).toBe("Waiting for the next update")
     expect(investigationProgress({ ...idle, workStatus: "completed", trace: failedTrace })).toBeNull()
   })
 })
@@ -173,7 +205,17 @@ it("shows every current denial without disclosing candidate IDs or suggesting a 
   const last = denied("check:objective_success")
   const steps = [denied("query:open_requests", "old"), denied("query:deal_context"), last]
   const block = objectiveBlockForDisplay(last.failure.reason, steps)
-  expect(block.detail).toContain("read deal context")
+  expect(block.detail).toBe("Specialists need permission to read deal context and verify completion.")
+  expect(permissionsForReview(steps)).toEqual([
+    { capability: "query:deal_context", task: "read deal context" },
+    { capability: "check:objective_success", task: "verify completion" },
+  ])
+  expect(permissionsForReview([...steps, { ...last, observation: null }])).toEqual([])
+  expect(permissionsForReview([...steps, { ...last, failure: null }, last])).toHaveLength(1)
+  const policy = { ...last, observation: { ...last.observation, ineligibility: { hidden: ["POLICY_PROHIBITED"] } } }
+  const mixed = objectiveBlockForDisplay(null, [...steps, policy])
+  expect(mixed.detail).toContain("Workspace policy blocks this step.")
+  expect(mixed.detail).not.toMatch(/privateId|hidden|CAPABILITY_NOT_GRANTED/)
   expect(block.detail).toContain("verify completion")
   expect(block.detail).not.toMatch(/open requests|privateId|AgentProfile|query:/)
   expect(block.canReviewVerifier).toBe(false)
@@ -186,3 +228,27 @@ it.each([["search_web", "search the public web"], ["computer_task", "use the bro
     expect(block?.detail).toContain("permission to " + task)
     expect(block?.canReviewVerifier).toBe(false)
   })
+
+it("reports the actual active revision without claiming that an unassigned read succeeded", async () => {
+  const { objectiveActivity } = await import("./objective-activity")
+  const step = { workId: "work", objectiveLoopId: "loop", objectiveRevision: 2, decisionKind: "query", phase: "finished",
+    decision: { request: { intent: "closing_readiness", query: "secret" }, reason: "secret" },
+    completedAt: "2026-01-01T00:00:00Z" }
+  const work = { read: { complete: true }, work: { id: "work" },
+    objectiveLoop: { id: "loop", workId: "work", revision: 2 },
+    objectiveSteps: [
+      { ...step, stepNumber: 1, id: "old", objectiveRevision: 1 },
+      { ...step, stepNumber: 2, id: "wrong", workId: "another" },
+      { ...step, stepNumber: 3, id: "unused", executionState: "superseded" },
+      { ...step, stepNumber: 5, id: "blocked", iterationOutcome: "blocked", failure: { code: "WORKFORCE_ASSIGNMENT_UNAVAILABLE" },
+        observation: { capability: "query:pe_world_state", private: "secret" } },
+      { ...step, stepNumber: 4, id: "read", iterationOutcome: "continue" },
+    ],
+  } as unknown as import("../product/contracts").WorkAggregateView
+  const activity = objectiveActivity(work)
+  expect(activity.map(row => [row.title, row.detail])).toEqual([["Closing readiness", "Step finished"], ["Deal records", "Blocked"]])
+  expect(JSON.stringify(activity)).not.toContain("secret")
+  expect(investigationProgress({ ...idle, workStatus: "blocked", latestStep: activity.at(-1) })?.title).toBe("Work is blocked")
+  expect(investigationProgress({ ...idle, workStatus: "executing", latestStep: activity[0] })?.title).toBe("Closing readiness")
+  expect(objectiveActivity({ ...work, read: { ...work.read!, complete: false } })).toEqual([])
+})

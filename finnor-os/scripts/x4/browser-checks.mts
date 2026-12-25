@@ -31,7 +31,7 @@ function signIn(email:string,url:string){
  browser('wait','button[type=submit]:not([disabled])');press('button[type=submit]');browser('wait','--url','**/centropy');browser('open',url);focus();
 }
 function signOut(){
- press('details.ct-account > summary');click('Sign out');browser('wait','--text','Your investment context stays private.');
+ press('details.ct-account > summary');click('Sign out');browser('wait','--text','Sign in to Centropy');
  assert.equal(inspect(`document.querySelectorAll('${panel} fieldset,${panel} pre').length`),0);
 }
 function navigate(url:string){browser('pushstate',url);browser('wait','--text',url===f.otherUrl?'X4 identified system Work 1':'X4 identified system Work 0');focus();}

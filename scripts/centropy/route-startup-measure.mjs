@@ -178,7 +178,7 @@ async function bootstrap() {
     const authorization = await me.request().headerValue("authorization")
     assert(authorization?.startsWith("Bearer "))
     accessToken = authorization.slice(7)
-    await expect(page.getByRole("heading", { name: "What needs to move forward?", exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole("heading", { name: "New investigation", exact: true })).toBeVisible({ timeout: 30_000 })
     storageState = await context.storageState()
     const authResponse = await fetch(fixture.authOrigin + "/auth/v1/user", { headers: { authorization } })
     assert.equal(authResponse.status, 200, "Independent real Auth token verification")
@@ -406,7 +406,7 @@ async function firstAction(page, entry) {
       text: normalizedText(await page.locator(".ed-card").innerText()) }
   }
   if (entry === "investigation") {
-    await page.getByRole("button", { name: "Inspect source diagnostics", exact: true }).click()
+    await page.getByRole("button", { name: "Show source status", exact: true }).click()
     const region = page.getByRole("region", { name: "Connection and evidence coverage", exact: true })
     await expect(region).toBeVisible()
     await expect(region).toContainText("No Microsoft Graph connection", { timeout: 30_000 })
@@ -435,10 +435,10 @@ async function followUp(page, entry) {
       text: normalizedText(await provenance.innerText()) }
   }
   if (entry === "investigation") {
-    await page.getByRole("button", { name: "Close source diagnostics", exact: true }).click()
+    await page.getByRole("button", { name: "Hide source status", exact: true }).click()
     await page.getByRole("button", { name: "Why did this happen?", exact: false }).click()
     await expect(page.getByRole("heading", { name: "Why did this happen?", exact: true })).toBeVisible()
-    await expect(page.locator(".ct-replay__meta")).toContainText(`${expected.replay.completeness.provenEdges} proven · ${expected.replay.completeness.missingEdges} missing links`, { timeout: 30_000 })
+    await expect(page.locator(".ct-replay__meta .ct-facts > span")).toHaveText([`${expected.replay.completeness.provenEdges} proven`, `${expected.replay.completeness.missingEdges} missing links`], { timeout: 30_000 })
     await expect(page.locator(".ct-replay__objective")).toHaveText(expected.replay.work.objective)
     for (const key of ["trigger", "context", "plan", "governance", "execution", "verification", "outcome"]) if (expected.replay.explanation[key])
       await expect(page.locator(".ct-replay__narrative")).toContainText(expected.replay.explanation[key])
@@ -449,10 +449,11 @@ async function followUp(page, entry) {
       text: normalizedText(await page.locator(".ct-replay").innerText()) }
   }
   await page.getByRole("button", { name: "Provenance", exact: true }).click()
-  await expect(page.locator(".ct-world__detail")).not.toContainText("Loading object detail…")
   await expect(page.locator(".ct-world__detail nav").getByRole("button", { name: "Provenance", exact: true })).toHaveAttribute("aria-current", "page")
-  await expect(page.locator(".ct-world__detail")).toContainText("Source records and attached evidence", { timeout: 30_000 })
-  await expect(page.locator(".ct-world__detail-count")).toContainText(`${expected.provenance.sourceRefs.length} source links · ${expected.provenance.evidenceNodes.length} evidence objects`)
+  const sources = page.getByLabel("Source records and evidence")
+  await expect(sources).toBeVisible({ timeout: 30_000 })
+  await expect(sources.locator(".ct-world__source code")).toHaveText(expected.provenance.sourceRefs.map(item => item.id))
+  await expect(sources.locator(".ct-world__related")).toHaveText(expected.provenance.evidenceNodes.map(item => item.label))
   return { root: expected.root, canonicalProvenance: hash(stable(expected.provenance)),
     text: normalizedText(await page.locator(".ct-world__detail").innerText()) }
 }
@@ -745,19 +746,20 @@ async function continuity() {
     await page.goto(fixture.urls.investigation)
     await verifyReady(page, "investigation")
     const draft = "Unsubmitted route-boundary draft: inspect the exact Atlas evidence."
-    const composer = () => page.getByRole("textbox", { name: "Message CENTROPY", exact: true })
+    const composer = () => page.getByRole("textbox", { name: "Message Centropy", exact: true })
     const modelPicker = () => page.getByRole("combobox", { name: "Intelligence model", exact: true })
     await composer().fill(draft)
     await expect(modelPicker()).toHaveValue("auto")
     await modelPicker().selectOption("sonnet")
-    await page.getByRole("button", { name: "Open WORLD", exact: true }).click()
+    await page.getByRole("button", { name: "Open World", exact: true }).click()
     await expect(page.locator(".ct-world__header").getByRole("heading", { level: 2 })).toHaveText(expected.rootNode.label)
     await expect(composer()).toHaveValue(draft)
     await expect(modelPicker()).toHaveValue("sonnet")
     await expect(page.getByRole("button", { name: "Open Canvas", exact: true })).toBeFocused()
     const selectedNode = expected.projection.nodes.find(node => node.type === "pe_deal_risk") ?? expected.rootNode
     await page.locator(".ct-world__objects").getByRole("button").filter({ has: page.getByText(selectedNode.label, { exact: true }) }).click()
-    await expect(page.locator(".ct-world__detail h3").first()).toHaveText(selectedNode.label)
+    const selectedHeading = selectedNode === expected.rootNode ? ".ct-world__header h2" : ".ct-world__detail > header h3"
+    await expect(page.locator(selectedHeading)).toHaveText(selectedNode.label)
     await expect.poll(() => JSON.parse(new URL(page.url()).searchParams.get("object")), { message: "Selected object commits to the existing World URL" }).toEqual(selectedNode.ref)
     await page.getByRole("button", { name: "Open Canvas", exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`/centropy/investigations/${fixture.threadId}`))
@@ -765,7 +767,7 @@ async function continuity() {
     await expect(modelPicker()).toHaveValue("sonnet")
     assert.deepEqual(JSON.parse(new URL(page.url()).searchParams.get("root")), expected.root)
     assert.deepEqual(JSON.parse(new URL(page.url()).searchParams.get("object")), selectedNode.ref)
-    await expect(page.getByRole("button", { name: "Open WORLD", exact: true })).toBeFocused()
+    await expect(page.getByRole("button", { name: "Open World", exact: true })).toBeFocused()
     await composer().focus()
     await composer().evaluate(element => element.setSelectionRange(3, 15))
     await page.goBack()
@@ -792,7 +794,7 @@ async function continuity() {
       window.__routeVoice.queuedResultCallback({ results: [{ 0: { transcript: "Synthetic microphone continuation." }, isFinal: true }] })
     })
     await expect(composer()).toHaveValue(draft + " Synthetic microphone continuation.")
-    await page.getByRole("button", { name: "Open WORLD", exact: true }).click()
+    await page.getByRole("button", { name: "Open World", exact: true }).click()
     await expect(page.locator(".ct-world__header").getByRole("heading", { level: 2 })).toHaveText(expected.rootNode.label)
     await expect(page.getByRole("button", { name: "Stop voice input", exact: true })).toBeVisible()
     assert.deepEqual(await page.evaluate(() => ({ starts: window.__routeVoice.starts, aborts: window.__routeVoice.aborts, instances: window.__routeVoice.instances.length })), { starts: 1, aborts: 0, instances: 1 })
@@ -813,7 +815,7 @@ async function continuity() {
       await missions.getByPlaceholder("State the bounded outcome for this Deal", { exact: true }).fill(missionDraft)
       await missions.getByLabel("Completion check", { exact: false }).selectOption("open_requests")
       await missions.getByLabel("Execution mode", { exact: false }).selectOption("shadow")
-      await page.getByRole("button", { name: "Open WORLD", exact: true }).click()
+      await page.getByRole("button", { name: "Open World", exact: true }).click()
       await expect(page.locator(".ct-world__header").getByRole("heading", { level: 2 })).toHaveText(expected.rootNode.label)
       await expect(missions.getByPlaceholder("State the bounded outcome for this Deal", { exact: true })).toHaveValue(missionDraft, { timeout: 30_000 })
       await expect(missions.getByLabel("Completion check", { exact: false })).toHaveValue("open_requests")
@@ -826,7 +828,7 @@ async function continuity() {
       await record("bounded-mission-draft-across-routes", { exactDeal: fixture.dealId, objective: missionDraft,
         selectedPack: "general_operator_objective", completionCheck: "open_requests", executionMode: "shadow", recordedMutation: false })
 
-      await page.getByRole("button", { name: "Open WORLD", exact: true }).click()
+      await page.getByRole("button", { name: "Open World", exact: true }).click()
       await expect(page.locator(".ct-world__header").getByRole("heading", { level: 2 })).toHaveText(expected.rootNode.label)
       await page.getByLabel("Account menu", { exact: true }).click()
       await page.getByRole("button", { name: "Settings", exact: true }).click()
@@ -985,7 +987,7 @@ async function continuity() {
     await expect(page.locator(".ct-replay")).toHaveCount(0)
     await expect(composer()).toHaveCount(0)
     await page.goto("/centropy/desk")
-    await expect(page.getByRole("heading", { name: "No Work on your desk yet", exact: true })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "No work assigned", exact: true })).toBeVisible()
     await record("ordinary-sign-out-and-other-signed-session", { sameBrowserContext: true, realFormLogin: true,
       oldSessionRemovedBeforeLogin: true, canonicalParticipant: fixture.participantId,
       previousPrivateThreadStatus: privateRead.status(), previousWorkAbsent: true, previousDraftAbsent: true })

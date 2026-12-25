@@ -325,7 +325,7 @@ export function CoalitionProgrammeReview({ programme, scope, authorized, workId,
 }
 
 function Reference({ value }: { value: CoalitionRefView }) {
-  return <p><code>{value.owner} · {value.id} · {value.version} · {value.contentDigest}</code></p>
+  return <p><code>{value.owner} {value.id} {value.version} {value.contentDigest}</code></p>
 }
 function Witness({ value }: { value: unknown }) {
   return <pre tabIndex={0}>{JSON.stringify(value, null, 2)}</pre>
