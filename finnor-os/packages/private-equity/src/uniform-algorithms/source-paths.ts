@@ -1712,5 +1712,10 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/thread/DealDownloads.tsx",
   "src/components/centropy/thread/SourcePicker.tsx",
   "src/components/centropy/thread/source-intent.ts",
-  "src/components/centropy/thread/use-source-review.ts"
+  "src/components/centropy/thread/use-source-review.ts",
+  "finnor-os/packages/orchestration/src/closing-comparison.ts",
+  "finnor-os/packages/shared-types/src/closing-review.ts",
+  "src/components/centropy/canvas/PriceSensitivity.tsx",
+  "src/components/centropy/canvas/price-sensitivity.css",
+  "src/components/centropy/canvas/price-sensitivity.ts"
 ] as const;

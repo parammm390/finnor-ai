@@ -15,6 +15,7 @@ import { getPrivateReadGeneration } from "./private-read-generation"
 
 afterEach(() => { vi.unstubAllGlobals(); rejectAccess.mockClear() })
 
+// Regression: f1f80f8f
 it("withholds a closing file on missing evidence, corruption or a scope change after transfer", async () => {
   const send = vi.fn<typeof fetch>()
   const createElement = vi.fn()

@@ -1,5 +1,9 @@
 import { randomUUID as uuid } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { compareClosingChecks, previousClosingComparison } from "../../packages/orchestration/src/closing-comparison";
 import { describe, expect, it } from "vitest";
 import { buildDealBrief, renderDealBrief } from "@finnor/artifacts/src/deal-brief";
@@ -7,6 +11,22 @@ import { ClosingEvidenceSchema } from "@finnor/shared-types/src/closing-evidence
 import { closingReview } from "@finnor/shared-types/src/closing-review";
 import { operationalQueryPresentation } from "@finnor/shared-types/src/operational-query-presentation";
 import type { ClosingReadinessResult } from "@finnor/shared-types/src/operational-queries";
+
+// Run with FINNOR_RENDER_OFFICE=1 on a host with LibreOffice and Poppler.
+// Check the printed pages independently of paragraph, slide and notes XML.
+function printedText(archive: Uint8Array, extension: "docx" | "pptx") {
+  const dir = mkdtempSync(join(tmpdir(), "closing-review-"));
+  try {
+    const input = join(dir, "review." + extension);
+    writeFileSync(input, archive);
+    execFileSync("soffice", ["-env:UserInstallation=" + pathToFileURL(join(dir, "profile")).href,
+      "--headless", "--convert-to", "pdf", "--outdir", dir, input], { timeout: 30_000 });
+    return execFileSync("pdftotext", ["-layout", join(dir, "review.pdf"), "-"],
+      { encoding: "utf8", timeout: 10_000 }).replace(/\s+/g, " ");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 function snapshot(): ClosingReadinessResult {
   const dealId = uuid();
@@ -111,13 +131,17 @@ with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as z:
   return " ".join(t.text or "" for n in z.namelist() if n.startswith(prefix) and n.endswith(".xml") for t in ET.fromstring(z.read(n)).iter() if t.tag.endswith("}t"))
  print(json.dumps([read("word/document") or read("ppt/slides/slide"),read("ppt/notesSlides/notesSlide")]))`], { input: archive });
       const [body, notes] = JSON.parse(decoded.toString()) as [string, string];
-      for (const value of ["Not ready to close", "State licence", "Consent expired", "Funding ends on 7 July", "Obtain a signed extension",
-        ...r.blockingConditions.map(c => c.condition), ...r.relevantDealRisks.map(c => c.statement)])
-        expect(body).toContain(value);
+      const facts = ["Not ready to close", "State licence", "Consent expired", "Funding ends on 7 July", "Obtain a signed extension",
+        ...r.blockingConditions.map(c => c.condition), ...r.relevantDealRisks.map(c => c.statement)];
+      for (const value of facts) expect(body).toContain(value);
+      if (process.env.FINNOR_RENDER_OFFICE === "1") {
+        const printed = printedText(archive, format === "memo" ? "docx" : "pptx");
+        for (const value of facts) expect(printed, format + " missing " + value).toContain(value);
+      }
       for (const ref of [r.dealId, r.execution!.id, evidence, ...r.blockingConditions.map(c => c.id)])
         expect(body + notes).toContain(ref);
     }
-  }, 20_000);
+  }, process.env.FINNOR_RENDER_OFFICE === "1" ? 100_000 : 20_000);
 });
 
 describe("saved check comparisons", () => {
