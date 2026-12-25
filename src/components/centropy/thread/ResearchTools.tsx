@@ -1,5 +1,7 @@
 "use client"
 
+import { useSourceReview, type ReviewProps } from "./use-source-review"
+
 import { useEffect, useRef, useState } from "react"
 import { z } from "zod"
 import { centropyGet, centropyPost, uploadResearchPdf } from "../lib/api"
@@ -101,7 +103,7 @@ function useRun(kind: Kind) {
         if (next.kind !== kind) throw new Error("Unexpected tool.")
         intent.current = null
       }
-      if (!control.signal.aborted) set(next)
+      if (!control.signal.aborted) { set(next); return next }
     } catch (cause) {
       if (!control.signal.aborted) note(userMessage(cause, "Could not confirm the request. Check the saved run before retrying."))
     } finally {
@@ -123,19 +125,20 @@ function Status({ task, message }: { task: ReturnType<typeof useRun>; message: s
     : task.run && task.run.status !== "SUCCEEDED" ? <p role="alert">{problem(task.run)}</p> : null
 }
 
-export function BrowserDesk() {
+export function BrowserDesk({ review, onAccepted }: ReviewProps = {}) {
   const task = useRun("public_browser")
   const [url, edit] = useState("")
+  useSourceReview(review, task.locked || task.run?.status === "UNKNOWN", edit, "ct-browser-url")
   const { run } = task
   const result = run?.status === "SUCCEEDED" ? page.safeParse(run.result) : null
   const valid = result?.success && run?.request.url && safeUrl.safeParse(run.request.url).success &&
     new URL(run.request.url).href === result.data.url ? result.data : null
   return <section className="ct-source-diagnostics ct-public" aria-label="Read a public page">
-    <form onSubmit={e => { e.preventDefault(); if (url.trim()) void task.start(url.trim(), { url: url.trim() }) }}>
+    <form onSubmit={e => { e.preventDefault(); if (url.trim()) void task.start(url.trim(), { url: url.trim() }).then(saved => { if (saved?.request.url === url.trim()) onAccepted?.(url.trim()) }) }}>
       <label htmlFor="ct-browser-url">Public page URL</label>
       <input id="ct-browser-url" type="url" autoComplete="off" required maxLength={2048} value={url} disabled={task.locked}
         placeholder="https://www.iana.org/help/example-domains" onChange={event => edit(event.currentTarget.value)} />
-      <small>Steel opens one approved HTTPS page without signing in, following links or running scripts. Use a direct link without a query string. Uses workspace credits.</small>
+      <small>Only the link goes to the browser. Use a supported public HTTPS page without a query string. No sign-in or scripts. Uses workspace credits.</small>
       <details><summary>Supported sources</summary><small>IANA, RFC Editor, example.com, example.org, example.net, SEC, Federal Reserve, BLS, BEA, BIS, ECB, World Bank, IMF, Bank of England, RBI, GOV.UK, UK legislation, W3C, MDN, English Wikipedia, Investor.gov, CBO and FRED.</small></details>
       <div className="ct-public-actions">
         <button type="submit" disabled={task.locked || !url.trim() || run?.status === "UNKNOWN" && url.trim() === run.request.url}>Read page</button>
@@ -189,10 +192,11 @@ export function pdfAnswer(index: Run, chat: Run) {
   return { text, pages: [...new Set(item.anchors.map(a => a.pageStart))] }
 }
 
-export function PdfDesk() {
+export function PdfDesk({ review, onAccepted }: ReviewProps = {}) {
   const index = useRun("pageindex_index"), chat = useRun("pageindex_retrieve")
   const [file, select] = useState<File | null>(null)
   const [question, ask] = useState("")
+  useSourceReview(review, index.locked || chat.locked || chat.run?.status === "UNKNOWN", ask, "ct-research-question")
   const ready = index.run?.status === "SUCCEEDED" && index.run.sources.length === 1 && indexed.safeParse(index.run.result).success
   const result = ready && index.run && chat.run?.status === "SUCCEEDED" ? pdfAnswer(index.run, chat.run) : null
   return <section className="ct-source-diagnostics ct-public" aria-label="Research a PDF">
@@ -200,7 +204,7 @@ export function PdfDesk() {
       <label htmlFor="ct-research-pdf">Research PDF</label>
       <input id="ct-research-pdf" type="file" accept=".pdf,application/pdf" disabled={index.locked || chat.locked}
         onChange={event => { select(event.currentTarget.files?.[0] ?? null); index.reset(); chat.reset() }} />
-      <small>FINNOR saves a copy and sends the selected PDF to PageIndex. Only upload files approved for external processing. Up to 10 MiB. Uses workspace credits.</small>
+      <small>Finnor saves a copy. Indexing sends the PDF to PageIndex. Asking sends the question. Use only approved material. Up to 10 MiB. Uses workspace credits.</small>
       <div className="ct-public-actions">
         <button type="submit" disabled={!file || index.locked || chat.locked || ready || index.run?.status === "UNKNOWN"}>Index PDF</button>
         <button type="button" disabled={chat.locked || index.busy || index.pending && !index.notice}
@@ -208,17 +212,17 @@ export function PdfDesk() {
       </div>
     </form>
     <Status task={index} message="Indexing the PDF…" />
-    {ready && index.run && <form onSubmit={e => { e.preventDefault(); if (index.run && question.trim())
-      void chat.start(JSON.stringify([index.run.id, question.trim()]), { indexRunIds: [index.run.id], question: question.trim() }) }}>
-      <strong><span className="ct-facts"><span>Indexed PDF</span><span>SHA-256 {index.run.sources[0]!.sha256.slice(0, 12)}</span></span></strong>
+    <form onSubmit={e => { e.preventDefault(); if (ready && index.run && question.trim())
+      void chat.start(JSON.stringify([index.run.id, question.trim()]), { indexRunIds: [index.run.id], question: question.trim() }).then(saved => { if (saved?.request.question === question.trim()) onAccepted?.(question.trim()) }) }}>
+      {ready && index.run && <strong><span className="ct-facts"><span>Indexed PDF</span><span>SHA-256 {index.run.sources[0]!.sha256.slice(0, 12)}</span></span></strong>}
       <label htmlFor="ct-research-question">Question for this PDF</label>
       <input id="ct-research-question" value={question} disabled={chat.locked || index.locked} maxLength={10000}
         onChange={e => ask(e.currentTarget.value)} placeholder="Which page supports the revenue figure?" />
       <div className="ct-public-actions">
-        <button type="submit" disabled={!question.trim() || chat.locked || index.locked || chat.run?.status === "UNKNOWN" && chat.run.request.question === question.trim()}>Ask PDF</button>
-        <Saved task={chat} label="Load last PDF answer" />
+        <button type="submit" disabled={!ready || !question.trim() || chat.locked || index.locked || chat.run?.status === "UNKNOWN" && chat.run.request.question === question.trim()}>Ask PDF</button>
+        {ready && <Saved task={chat} label="Load last PDF answer" />}
       </div>
-    </form>}
+    </form>
     <Status task={chat} message="Checking the indexed document…" />
     {result ? <article aria-live="polite">
       <strong>{chat.run?.request.question}</strong><AssistantReplyText text={result.text} arriving={false} />

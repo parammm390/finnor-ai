@@ -56,6 +56,7 @@ export function assignmentBlock(reason: string | null, observation: unknown) {
   const task = check ? "verify completion"
     : capability === "wait:event" ? "schedule the next check or watch for changes"
     : capability === "search_web" ? "search the public web"
+    : capability === "query:pe_world_state" ? "read the selected deal’s records"
     : capability === "computer_task" ? "use the browser"
     : typeof capability === "string" && /^query:[a-z0-9_]{1,90}$/.test(capability)
     ? "read " + capability.slice(6).replaceAll("_", " ") : "perform this step"
@@ -165,15 +166,16 @@ export function currentWait(work: WorkAggregateView | null) {
   return { title: "Check scheduled", detail: "Scheduled for " + when + ". You can keep working in this thread.", document: false }
 }
 
-export function investigationProgress({ submitting, trace, workStatus, hasPendingReview, blockedReason, waiting }: {
+export function investigationProgress({ submitting, trace, workStatus, hasPendingReview, blockedReason, waiting, latestStep }: {
   submitting: boolean
   trace: InstructionTraceSnapshot | null
   workStatus: string | null
   hasPendingReview: boolean
   blockedReason?: string | null
   waiting?: ReturnType<typeof currentWait>
+  latestStep?: { title: string; detail: string }
 }): { title: string; detail: string } | null {
-  if (submitting) return { title: "Sending your request", detail: "Progress will appear here once your request is received." }
+  if (submitting && !trace?.events.length) return { title: "Sending your request", detail: "Waiting for the workspace to confirm receipt." }
   const status = workStatus ?? trace?.lifecycle?.status
   const terminal = instructionTerminalPhase(status)
   if (terminal && terminal !== "failed") return null
@@ -190,11 +192,15 @@ export function investigationProgress({ submitting, trace, workStatus, hasPendin
   if (latest?.phase === "clarification_required")
     return { title: "Needs your input", detail: instructionEventDisplay(latest).detail ?? "Open the Thread to see what’s needed." }
   if (status === "waiting") return { title: "Work is waiting", detail: "Check the Thread or open work details to see what’s needed." }
-  if (latest?.phase === "verifying") return { title: "Checking the result", detail: "CENTROPY is verifying the work before reporting back." }
-  if (status === "executing" || (latest && ["dispatched", "executing", "step_progress"].includes(latest.phase)))
-    return { title: "Working on your request", detail: latest?.phase === "step_progress" ? instructionEventDisplay(latest).detail ?? "Results will appear when they’re available." : "Results will appear when they’re available." }
-  if (preparing.includes(status ?? "") || latest)
-    return { title: "Preparing your request", detail: "CENTROPY is determining the next step." }
+  if (latestStep) return { title: latestStep.title, detail: latestStep.detail }
+  if (latest) {
+    const step = instructionEventDisplay(latest)
+    return { title: step.title, detail: step.detail ?? "Last update at " + new Date(latest.createdAt).toLocaleTimeString() }
+  }
+  if (status === "executing")
+    return { title: "Waiting for the next update", detail: "The current run is active. No new step has been recorded yet." }
+  if (preparing.includes(status ?? ""))
+    return { title: status === "planning" ? "Planning the next step" : "Request received", detail: "Waiting for the first recorded step." }
   return null
 }
 

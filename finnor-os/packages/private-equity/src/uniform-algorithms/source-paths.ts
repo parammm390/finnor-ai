@@ -1702,5 +1702,13 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/lib/centropy/owner-forms.generated.json",
   "src/components/centropy/controls/OwnerResult.tsx",
   "src/components/centropy/shell/workspace-view.ts",
-  "src/components/centropy/shell/ReviewDeadline.tsx"
+  "src/components/centropy/shell/ReviewDeadline.tsx",
+  "finnor-os/packages/orchestration/src/deal-result-access.ts",
+  "finnor-os/packages/orchestration/src/deal-turn.ts",
+  "finnor-os/packages/shared-types/src/deal-turn.ts",
+  "src/components/centropy/canvas/objective-activity.ts",
+  "src/components/centropy/thread/DealDownloads.tsx",
+  "src/components/centropy/thread/SourcePicker.tsx",
+  "src/components/centropy/thread/source-intent.ts",
+  "src/components/centropy/thread/use-source-review.ts"
 ] as const;

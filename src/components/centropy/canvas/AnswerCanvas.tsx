@@ -6,6 +6,7 @@ import { useState } from "react"
 import {
   documentSourceLocation, formatDocumentAmount, type DocumentValuation,
 } from "../../../../finnor-os/packages/shared-types/src/document-financial-review"
+import { dependencyLabel, evidenceGap } from "../../../../finnor-os/packages/shared-types/src/operational-query-presentation"
 import type { AnswerResult } from "./answer-result"
 import { userMessage } from "../lib/user-message"
 import "./answer-canvas.css"
@@ -96,7 +97,7 @@ function DocumentReview({ review, onDownload }: { review: NonNullable<AnswerResu
   </>
 }
 
-type SourceLink = (dealId: string, type: "pe_request" | "pe_dependency" | "pe_closing_condition" | "pe_closing_item", id: string) => string
+type SourceLink = (dealId: string, type: "pe_request" | "pe_deal_risk" | "pe_finding" | "pe_dependency" | "pe_closing_condition" | "pe_closing_item", id: string) => string
 
 function DealEvidence({ result, sourceLink }: { result: AnswerResult; sourceLink: SourceLink }) {
   const { record, dealId } = result
@@ -117,14 +118,14 @@ function DealEvidence({ result, sourceLink }: { result: AnswerResult; sourceLink
     </section>
   }
   if (record.intent === "critical_dependencies" && record.rows.length) {
-    const label = (ref: { entityId: string; entityType: string }, state: string | null) =>
-      `${ref.entityType.replace(/^pe_/, "").replaceAll("_", " ")} ${ref.entityId.slice(0, 8)}${state ? " " + state.replaceAll("_", " ") : ""}`
     return <section className="ct-evidence" aria-label="Critical dependencies">{notice}
       {record.rows.map(row => <article key={row.dependencyId}>
         <small>{row.resolved ? "Resolved" : "Blocking"}{row.blockerDueAt ? ` Due ${row.blockerDueAt.slice(0, 10)}` : ""}</small>
-        <h3>{label(row.blocker, row.blockerState)}</h3>
-        <p>{row.resolved ? "Previously blocked" : "Blocks"} {label(row.blocked, row.blockedState)}</p>
-        <p>Related owners {row.ownerRefs.map(owner => `${owner.partyType} ${owner.partyId}`).join(", ") || "None recorded"}</p>
+        <h3>{dependencyLabel(row.blocker, row.blockerState, row.blockerLabel)}</h3>
+        <p>{row.resolved ? "Previously blocked" : "Blocks"} {dependencyLabel(row.blocked, row.blockedState, row.blockedLabel)}</p>
+        {row.ownerRefs.length ? <details><summary>Owner references</summary>
+          {[...new Set(row.ownerRefs.map(owner => owner.partyType + " " + owner.partyId))].map(ref => <p key={ref}>{ref}</p>)}
+        </details> : <p>No owner recorded</p>}
         <Link href={sourceLink(dealId, "pe_dependency", row.dependencyId)}>Open current dependency in World →</Link>
       </article>)}
     </section>
@@ -136,9 +137,42 @@ function DealEvidence({ result, sourceLink }: { result: AnswerResult; sourceLink
       const condition = typeof row.condition === "string"
       const title = condition ? row.condition : row.item
       if (typeof title !== "string") return []
-      return [[row.id, <Link key={row.id} href={sourceLink(dealId, condition ? "pe_closing_condition" : "pe_closing_item", row.id)}>{title} →</Link>] as const]
+      const state = typeof row.state === "string" ? row.state.replaceAll("_", " ") : "Unverified"
+      return [[row.id, <Link key={row.id} href={sourceLink(dealId, condition ? "pe_closing_condition" : "pe_closing_item", row.id)}>
+        {state.charAt(0).toUpperCase() + state.slice(1)} · “{title}” →
+      </Link>] as const]
     })
-    return <>{prose}{links.length > 0 && <section className="ct-evidence"><h3>Current records in World</h3>{[...new Map(links).values()]}</section>}</>
+    const risks = Array.isArray(record.relevantDealRisks) ? record.relevantDealRisks : []
+    const findings = Array.isArray(record.relevantFindings) ? record.relevantFindings : []
+    const limited = partial || record.coverage?.limited
+    const target = typeof record.targetClosingAt === "string" ? record.targetClosingAt : null
+    const warnings = Array.isArray(record.epistemicWarnings) ? record.epistemicWarnings : []
+    return <section className="ct-evidence ct-closing" aria-label="Closing evidence">
+      <div className="ct-closing__signal" data-ready={Boolean(record.eligible && !limited)}>
+        <strong>{limited ? "Partial read" : record.eligible ? "Eligible under recorded controls" : "Not ready to close"}</strong>
+        {target && <span>Target {target.slice(0, 10)}{Date.parse(target) < Date.parse(record.asOf) && " · Past due"}</span>}
+      </div>
+      <p>{typeof record.dealName === "string" ? record.dealName : "Selected deal"} · Required closing controls</p>
+      {notice}
+      {links.length > 0 ? <article><small>Outstanding requirements</small>{[...new Map(links).values()]}</article> : prose}
+      {risks.slice(0, 5).map(risk => {
+        if (!z.string().uuid().safeParse(risk?.id).success || typeof risk?.statement !== "string") return null
+        const connected = findings.filter(f => typeof f?.statement === "string" && Array.isArray(risk.findingRefs)
+          && risk.findingRefs.includes(f.id) && z.string().uuid().safeParse(f.id).success)
+        return <article key={risk.id}>
+          <small>{typeof risk.severity === "string" ? risk.severity + " risk" : "Deal risk"}</small>
+          <h3>{risk.statement}</h3>
+          {connected.map(f => <Link key={f.id} href={sourceLink(dealId, "pe_finding", f.id)}>{String(f.statement)} →</Link>)}
+          {typeof risk.response === "string" && risk.response && <p>{risk.response}</p>}
+          <Link href={sourceLink(dealId, "pe_deal_risk", risk.id)}>Review risk and owner →</Link>
+        </article>
+      })}
+      {risks.length > 5 && <p>{risks.length - 5} more risks are listed in the saved record.</p>}
+      {warnings.length > 0 && <article><small>Evidence gaps</small>
+        {warnings.slice(0, 6).map((w, i) => <p key={i}>{evidenceGap({ predicate: String(w.predicate), status: String(w.status), reason: String(w.reason) })}</p>)}
+      </article>}
+      {record.verifiedClosing?.status === "NOT_REGISTERED" && <p>No independent closing specification is registered.</p>}
+    </section>
   }
   return prose
 }

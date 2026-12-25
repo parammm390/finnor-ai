@@ -23,6 +23,7 @@ const Ref = z.object({ entityId: z.string().uuid(), entityType: z.string() })
 const Dependencies = z.array(z.object({
   dependencyId: z.string().uuid(), blocker: Ref, blocked: Ref, resolved: z.boolean(),
   ownerRefs: z.array(z.object({ partyType: z.string(), partyId: z.string() })),
+  blockerLabel: z.string().nullish(), blockedLabel: z.string().nullish(),
   blockerState: z.string().nullable(), blockedState: z.string().nullable(),
   blockerDueAt: z.string().nullish(), blockedDueAt: z.string().nullish(),
 }))

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
+import { useEffect, useRef, useState, type ReactNode, type FormEvent, type KeyboardEvent } from "react"
 import { Mic, RotateCcw, X } from "lucide-react"
 import { userMessage } from "../lib/user-message"
 import { isModelSelection, MODEL_OPTIONS_WITH_USAGE_OFF, modelOptionById, modelOptions, type ModelSelection } from "./model-catalog"
@@ -25,8 +25,9 @@ function browserRecognition(): RecognitionConstructor | null {
 export type ConversationDraft = { text: string; channel: "text" | "voice" }
 export const EMPTY_DRAFT: ConversationDraft = { text: "", channel: "text" }
 
-export function Composer({ modifiedEnter = false, onSubmit, draft, onDraftChange, busy, available = true, contextLabel, onClearContext, redirecting, onRedirectToggle, focusRequest, prompt, onVoiceListeningChange, modelSelection = "auto", modelTransport, onModelSelectionChange, runStatus = null, stop }: {
+export function Composer({ sources, modifiedEnter = false, onSubmit, draft, onDraftChange, busy, available = true, contextLabel, onClearContext, redirecting, onRedirectToggle, focusRequest, prompt, onVoiceListeningChange, modelSelection = "auto", modelTransport, onModelSelectionChange, runStatus = null, stop }: {
   modifiedEnter?: boolean
+  sources?: ReactNode
   onSubmit: (instruction: string, channel: "text" | "voice", modelSelection: ModelSelection) => Promise<boolean>
   draft: ConversationDraft
   onDraftChange: (update: (current: ConversationDraft) => ConversationDraft) => void
@@ -177,6 +178,7 @@ export function Composer({ modifiedEnter = false, onSubmit, draft, onDraftChange
     {voiceError ? <p className="ct-composer__voice-error" role="alert">{voiceError}</p> : null}
     <footer>
       <div className="ct-composer__tools">
+        {sources}
         <label className="ct-composer__model" title={selectedModel?.description}>
           <span className="ct-visually-hidden">Intelligence model</span>
           <select

@@ -14,7 +14,7 @@ import { advancePrivateReadGeneration, getPrivateReadGeneration } from "./privat
 
 const TEST_KEY_STORAGE = "centropy_admin_key"
 const LEGACY_TEST_KEY_STORAGE = "jarvis_admin_key"
-const TEST_MODE = (process.env.NEXT_PUBLIC_CENTROPY_TEST_MODE || process.env.NEXT_PUBLIC_JARVIS_TEST_MODE) === "1"
+const TEST_MODE = process.env.NODE_ENV !== "production" && (process.env.NEXT_PUBLIC_CENTROPY_TEST_MODE || process.env.NEXT_PUBLIC_JARVIS_TEST_MODE) === "1"
 
 export function getCentropyTestKey(): string | null {
   if (!TEST_MODE || typeof window === "undefined") return null
@@ -331,6 +331,12 @@ export async function centropyDownload(path: string, fileName: string, params: R
       const text = await response.text()
       responseScope.assertCurrent()
       parseJsonResponse(response, text, "GET", path)
+    }
+    if (params.export === "deal-memo" || params.export === "deal-deck") {
+      const expected = "application/vnd.openxmlformats-officedocument." +
+        (params.export === "deal-memo" ? "wordprocessingml.document" : "presentationml.presentation")
+      if (response.headers.get("content-type")?.split(";")[0] !== expected)
+        throw new CentropyApiError("The server did not return the requested file.", 502, false)
     }
     const bytes = await response.blob()
     responseScope.assertCurrent()

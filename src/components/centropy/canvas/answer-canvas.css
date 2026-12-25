@@ -62,3 +62,10 @@
 .ct-canvas .ct-evidence h3 { font-size:19px; line-height:1.4; margin:7px 0 12px; }
 .ct-canvas .ct-evidence p { line-height:1.6; font-size:14px; color:var(--ct-muted); margin:7px 0; }
 .ct-evidence a { display:block; width:fit-content; margin:12px 0 0; color:var(--ct-accent); text-underline-offset:4px; font-size:14px; }
+
+.ct-closing__signal { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:baseline; justify-content:space-between; margin:22px 0 8px; }
+.ct-closing__signal strong { font-size:20px; letter-spacing:-.025em; color:#e3bf82; }
+.ct-closing__signal[data-ready="true"] strong { color:var(--ct-accent); }
+.ct-closing__signal span { font-size:13px; color:var(--ct-muted); }
+.ct-closing small { display:block; text-transform:uppercase; font-size:11px; letter-spacing:.09em; font-weight:560; }
+.ct-closing article a { line-height:1.45; }

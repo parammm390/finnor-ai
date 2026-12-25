@@ -159,7 +159,7 @@ describe("Investigation Canvas progress", () => {
   it("uses canonical Work state when a retry leaves the terminal instruction trace unchanged", () => {
     const failedTrace = { ...trace("failed"), terminal: true }
     expect(investigationProgress({ ...idle, trace: failedTrace })?.title).toBe("Work needs attention")
-    expect(investigationProgress({ ...idle, workStatus: "executing", trace: failedTrace })?.title).toBe("Working on your request")
+    expect(investigationProgress({ ...idle, workStatus: "executing", trace: failedTrace })?.title).toBe("Waiting for the next update")
     expect(investigationProgress({ ...idle, workStatus: "completed", trace: failedTrace })).toBeNull()
   })
 })
@@ -196,3 +196,27 @@ it.each([["search_web", "search the public web"], ["computer_task", "use the bro
     expect(block?.detail).toContain("permission to " + task)
     expect(block?.canReviewVerifier).toBe(false)
   })
+
+it("reports the actual active revision without claiming that an unassigned read succeeded", async () => {
+  const { objectiveActivity } = await import("./objective-activity")
+  const step = { workId: "work", objectiveLoopId: "loop", objectiveRevision: 2, decisionKind: "query", phase: "finished",
+    decision: { request: { intent: "closing_readiness", query: "secret" }, reason: "secret" },
+    completedAt: "2026-01-01T00:00:00Z" }
+  const work = { read: { complete: true }, work: { id: "work" },
+    objectiveLoop: { id: "loop", workId: "work", revision: 2 },
+    objectiveSteps: [
+      { ...step, stepNumber: 1, id: "old", objectiveRevision: 1 },
+      { ...step, stepNumber: 2, id: "wrong", workId: "another" },
+      { ...step, stepNumber: 3, id: "unused", executionState: "superseded" },
+      { ...step, stepNumber: 5, id: "blocked", iterationOutcome: "blocked", failure: { code: "WORKFORCE_ASSIGNMENT_UNAVAILABLE" },
+        observation: { capability: "query:pe_world_state", private: "secret" } },
+      { ...step, stepNumber: 4, id: "read", iterationOutcome: "continue" },
+    ],
+  } as unknown as import("../product/contracts").WorkAggregateView
+  const activity = objectiveActivity(work)
+  expect(activity.map(row => [row.title, row.detail])).toEqual([["Closing readiness", "Step finished"], ["Deal records", "Blocked"]])
+  expect(JSON.stringify(activity)).not.toContain("secret")
+  expect(investigationProgress({ ...idle, workStatus: "blocked", latestStep: activity.at(-1) })?.title).toBe("Work is blocked")
+  expect(investigationProgress({ ...idle, workStatus: "executing", latestStep: activity[0] })?.title).toBe("Closing readiness")
+  expect(objectiveActivity({ ...work, read: { ...work.read!, complete: false } })).toEqual([])
+})

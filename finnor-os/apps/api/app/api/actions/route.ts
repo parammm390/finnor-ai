@@ -1,3 +1,4 @@
+import { requireDealResultAccess } from "../../../../../packages/orchestration/src/deal-result-access";
 // POST /api/actions — submit a new instruction (voice transcript or text) (§8).
 
 import { SubmitInstructionSchema, type ModelSelectionInput, type SubmitInstruction } from "@finnor/policy-schema";
@@ -14,6 +15,8 @@ import { linkEmployeeConversationTurnToWork, persistEmployeeAssistantTurn, prepa
 import { LLMConversationResponder, resolveCanonicalHumanPrincipal, startWorkObjective } from "@finnor/orchestration";
 import { privateWatchText, readPrivateWatches } from "../../../lib/private-watch";
 import { isUnboundedWatch, privateWatchDeadline } from "../../../lib/private-watch-deadline";
+import { parseDealTurn } from "@finnor/shared-types/src/deal-turn";
+import { bindDealTurn, boundDealQuery } from "../../../../../packages/orchestration/src/deal-turn";
 import { workspaceHelp, dealQuestion } from "@finnor/shared-types/src/workspace-questions";
 import { arithmeticCorrection, exactArithmeticAnswer } from "../../../../../packages/orchestration/src/exact-arithmetic";
 import { isSuppliedEdit } from "../../../../../packages/orchestration/src/conversation-intent";
@@ -279,9 +282,10 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
       recordComputeLane("deterministic_read");
       return await runDeterministicRead(() => submitPrivateTurn(body.data, ctx, instructionId, req.signal, { exactAnswer }));
     }
-    const rewrite = isSuppliedEdit(body.data.instruction);
+    const dealTurn = body.data.workId ? null : parseDealTurn(body.data.instruction);
+    const rewrite = !dealTurn && isSuppliedEdit(body.data.instruction);
     const draftAndWatch = privateDraftAndWatch.exec(body.data.instruction);
-    const help = !rewrite && !draftAndWatch && body.data.activeContext && (classifyConversationTurn(body.data.instruction) === "capability_discovery"
+    const help = !dealTurn && !rewrite && !draftAndWatch && body.data.activeContext && (classifyConversationTurn(body.data.instruction) === "capability_discovery"
       || /^\s*help[.!?]?\s*$/i.test(body.data.instruction)
       || (workspaceHelp(body.data.instruction) && !dealQuestion(body.data.instruction)));
     if (rewrite || (!body.data.workId && (help || draftAndWatch))) {
@@ -299,6 +303,12 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
     const resolveContext = (context: unknown, workId?: string) => resolveOperatingInteractionContext({
       tenantId: ctx.tenantId, context, channel: body.data.channel, workId,
     });
+    const resolveBase = async (workId?: string) => {
+      const base = await resolveContext(selectedContext, workId);
+      return dealTurn ? bindDealTurn(ctx, dealTurn, body.data.instruction, base, body.data.channel, workId) : base;
+    };
+    const readDecision = (activeContext: Awaited<ReturnType<typeof resolveContext>>) =>
+      boundDealQuery(dealTurn, activeContext) ?? interactionAwareOperationalDecision(interpretOperationalQuery(body.data.instruction), activeContext, body.data.instruction);
     const prepareTurn = (activeContext: Awaited<ReturnType<typeof resolveContext>>, id: string, linkedWork?: { workId: string; workInputId: string }, deterministicRead = false) =>
       prepareEmployeeConversationTurn({
         ctx, threadId: body.data.threadId, instruction: body.data.instruction, instructionId: id,
@@ -307,7 +317,7 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
         deterministicRead,
       });
     const enrichContext = async (activeContext: Awaited<ReturnType<typeof resolveContext>>, { resolution }: Pick<EmployeeConversationContext, "resolution">, workId?: string) => {
-      if (standaloneText || resolution.status === "clarification_required" || resolution.resolvedReferences.length === 0) return activeContext;
+      if (dealTurn || standaloneText || resolution.status === "clarification_required" || resolution.resolvedReferences.length === 0) return activeContext;
       // Persist canonical conversation resolution alongside the canvas selection.
       const base = activeContext ?? {
         version: 1 as const, capturedAt: new Date().toISOString(), source: body.data.channel,
@@ -323,7 +333,7 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
       return resolveContext({ ...base, selectedEntities: [...selected.values()] }, workId);
     };
     const classify = async (activeContext: Awaited<ReturnType<typeof resolveContext>>, conversationContext: Pick<EmployeeConversationContext, "exactRecentMessages">, id: string, deterministicOnly = false) => {
-      const fastReadDecision = interactionAwareOperationalDecision(interpretOperationalQuery(body.data.instruction), activeContext, body.data.instruction);
+      const fastReadDecision = readDecision(activeContext);
       const turn = classifyConversationTurn(body.data.instruction, { conversationContext, instructionId: id });
       const input = { instruction: body.data.instruction, fastReadDecision, activeContext,
         conversational: fastReadDecision.route === "fast_read" && (fastReadDecision.request.intent === "company_revenue" || fastReadDecision.request.intent === "stock_quote")
@@ -339,7 +349,7 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
       return { fastReadDecision, instructionRouteDecision };
     };
     const inspectRoute = async (id: string, workId?: string, deterministicOnly = false) => {
-      const baseContext = await resolveContext(selectedContext, workId);
+      const baseContext = await resolveBase(workId);
       const preview = await previewEmployeeConversationTurn({
         ctx, threadId: body.data.threadId, instruction: body.data.instruction, instructionId: id,
         workId, activeContext: baseContext && { ...baseContext },
@@ -435,13 +445,16 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
       if (financial) compute.reuse = "checking";
       const authorizeReplay = () => assertEconomicReadReplyAccess(ctx, replay, received);
       try {
+        await requireDealResultAccess(ctx, { ...received, query: replay.query });
         if (financial) await runDeterministicRead(authorizeReplay);
         else await authorizeReplay();
       }
       catch (error) {
         if (financial) compute.reuse = "denied";
         if (error instanceof PeDomainError && error.code === "PE_ENTITY_NOT_FOUND")
-          return Response.json({ code: "ECONOMIC_READ_UNAVAILABLE", error: "The economic read is unavailable under current source and permissions. Request a new read." },
+          return Response.json(financial
+            ? { code: "ECONOMIC_READ_UNAVAILABLE", error: "The economic read is unavailable under current source and permissions. Request a new read." }
+            : { code: "READ_UNAVAILABLE", error: "This saved answer is unavailable under current permissions." },
             { status: 404, headers: { "Cache-Control": "no-store" } });
         throw error;
       }
@@ -451,7 +464,8 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
       }
       const replayResponse = {
         ...replay,
-        ...(aggregate?.work ? { work: aggregate.work } : { work: { id: received.workId, status: received.status } }),
+        // The aggregate's latest outcome may belong to a different input.
+        work: { id: received.workId, status: aggregate?.work?.status ?? received.status },
         duplicate: true,
       };
       const replayQuery = (replayResponse as Record<string, unknown>).query as { metadata?: { durationMs?: number } } | undefined;
@@ -465,7 +479,7 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
     let preclassifiedRoute: Awaited<ReturnType<typeof classify>> | undefined;
     let prepared;
     try {
-      const baseContext = preflight ? preflight.baseContext : await resolveContext(selectedContext, received.workId);
+      const baseContext = preflight ? preflight.baseContext : await resolveBase(received.workId);
       let deterministicRead = false;
       if (preflight) {
         activeContext = preflight.activeContext;
@@ -480,7 +494,7 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
           workId: received.workId, activeContext: baseContext && { ...baseContext },
         });
         activeContext = await enrichContext(baseContext, preview, received.workId);
-        const fastCandidate = interactionAwareOperationalDecision(interpretOperationalQuery(body.data.instruction), activeContext, body.data.instruction);
+        const fastCandidate = readDecision(activeContext);
         if (fastCandidate.route === "fast_read") {
           const candidateRoute = await classify(activeContext, preview, received.instructionId, true);
           if (candidateRoute.instructionRouteDecision.route === "QUERY") {

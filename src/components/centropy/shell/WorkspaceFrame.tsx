@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Keyboar
 import { useWorkspaceInteraction } from "./workspace-interaction"
 import { botTint, type BotAppearanceControls } from "../bots/BotDirectory"
 import { botProfiles } from "../bots/bot-profiles"
+import { investigationHeading, investigationTitle } from "../thread/thread-contract"
 import type { ConversationDraft } from "../thread/Composer"
 import type { useInvestigationDirectory } from "../thread/use-investigation-directory"
 
@@ -30,7 +31,7 @@ function ThreadList({ directory, selected, onOpen, drafts, appearance, filter = 
   const threads = terms.length
     ? directory.threads.filter(thread => {
       const profile = thread.botPackId && botProfiles[thread.botPackId]
-      const entry = searchable([thread.title, thread.summary, thread.activeDeal?.label, thread.activeDeal?.id, profile ? profile.name : ""].join(" "))
+      const entry = searchable([thread.title, investigationTitle(thread.title), thread.summary, thread.activeDeal?.label, thread.activeDeal?.id, profile ? profile.name : ""].join(" "))
       return terms.every(term => entry.includes(term))
     })
     : directory.threads
@@ -48,10 +49,18 @@ function ThreadList({ directory, selected, onOpen, drafts, appearance, filter = 
     <ul className="ct-session-list">
       {shown.map(thread => {
         const profile = thread.botPackId && botProfiles[thread.botPackId]
+        const { name, subject } = investigationHeading(thread.title)
+        const updated = new Date(thread.lastActivityAt)
+        const context = subject || (thread.activeDeal?.label !== name ? thread.activeDeal?.label : null)
         return <li key={thread.id}><button data-thread-option type="button" style={profile ? botTint(appearance(profile)) : undefined} aria-current={thread.id === selected ? "page" : undefined} onClick={() => onOpen(thread.id)} title={thread.title ?? undefined}>
           <span>
-            <strong>{thread.title || "Untitled investigation"}</strong>
-            {thread.activeDeal?.label && thread.activeDeal.label !== thread.title && <small>{thread.activeDeal.label}</small>}
+            <strong>{name || "Untitled investigation"}</strong>
+            <small className="ct-session-meta">
+              {context && <span>{context}</span>}
+              <time dateTime={thread.lastActivityAt} title={updated.toLocaleString()}>
+                {updated.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+              </time>
+            </small>
             {profile && <small>{profile.name}</small>}
             {drafts.get(thread.id)?.text.trim() && <em className="ct-session-draft">Draft</em>}
           </span>
