@@ -1,5 +1,4 @@
-import { assertPeText, bindPeActor, peProvenance, readPeSnapshot, shapePeRow } from "./read-scope";
-export { assertPeText, peProvenance, shapePeRow, withPeReadClient } from "./read-scope";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomInt, randomUUID } from "node:crypto";
 import type pg from "pg";
 import { evaluateAuthority } from "@finnor/authority";
@@ -11,6 +10,7 @@ import { assertTransition, isMilestoneLate, isRequestOverdue } from "./state-mac
 import {
   DEAL_PARTY_ROLES,
   PE_DEPENDENCY_ENDPOINT_TYPES,
+  PRIVATE_EQUITY_VERTICAL_KEY,
   WORKSTREAM_KINDS,
   DealCloseRejectedError,
   PeDomainError,
@@ -64,6 +64,34 @@ export function assertPeUuid(value: string, label: string): void {
   if (!UUID.test(value)) throw new PeDomainError("PE_INVALID_REFERENCE", `${label} must be a UUID`, { value });
 }
 
+export function assertPeText(value: string, label: string): void {
+  if (!value.trim()) throw new PeDomainError("PE_INVALID_INPUT", `${label} is required`);
+}
+
+function camelKey(key: string): string {
+  return key.replace(/_([a-z])/g, (_match, letter: string) => letter.toUpperCase());
+}
+
+export function shapePeRow(row: SqlRow): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(row).map(([key, value]) => [camelKey(key), value]));
+}
+
+export function peProvenance(ctx: PeMutationContext): {
+  sourceSystem: string;
+  externalId: string | null;
+  createdBy: string;
+  observedAt: Date | null;
+} {
+  const createdBy = ctx.provenance?.createdBy ?? ctx.auth.employeeId ?? ctx.auth.userId;
+  assertPeText(createdBy, "createdBy");
+  return {
+    sourceSystem: ctx.provenance?.sourceSystem?.trim() || "@finnor/private-equity",
+    externalId: ctx.provenance?.externalId?.trim() || null,
+    createdBy,
+    observedAt: ctx.provenance?.observedAt ?? null,
+  };
+}
+
 function pgCode(error: unknown): string | undefined {
   if (typeof error !== "object" || error === null) return undefined;
   if ("code" in error) {
@@ -76,6 +104,24 @@ function pgCode(error: unknown): string | undefined {
 type PeTransactionOptions = { readOnly?: boolean; isolation?: "read committed" | "repeatable read" | "serializable";
   contentionBackoff?: true; retryReadLock?: "snapshot" };
 const mutationClients = new WeakMap<PeMutationContext, Client>();
+const canvasReadScope = new AsyncLocalStorage<{ context: PeMutationContext; client: Client }>();
+
+/** Join existing PE read owners to a caller's read-only, tenant-scoped snapshot. */
+export async function withPeReadClient<T>(ctx: PeMutationContext, client: Client, read: () => Promise<T>): Promise<T> {
+  await assertActivePeVertical(ctx, client);
+  return canvasReadScope.run({ context: ctx, client }, read);
+}
+
+async function assertActivePeVertical(ctx: PeMutationContext, client: Client): Promise<void> {
+  const active = await client.query<{ vertical_key: string | null }>(
+    "SELECT finnor_os.active_tenant_vertical($1::uuid) AS vertical_key", [ctx.auth.tenantId],
+  );
+  const actual = active.rows[0]?.vertical_key ?? null;
+  if (actual !== PRIVATE_EQUITY_VERTICAL_KEY) {
+    throw new PeDomainError("PE_VERTICAL_INACTIVE", "Private Equity is not the authenticated tenant's active vertical", { activeVertical: actual });
+  }
+}
+
 /** Compose one original mutation and its required Work result under the same
  * checked owner transaction. The context/client cannot outlive its callback. */
 export async function withPeMutationTransaction<T>(
@@ -113,19 +159,24 @@ async function scopedPeTransaction<T>(
 ): Promise<T> {
   const mutationClient = mutationClients.get(ctx);
   if (mutationClient) return fn(mutationClient);
-  if (options.readOnly) return readPeSnapshot(ctx, fn, options);
+  const read = options.readOnly ? canvasReadScope.getStore() : undefined;
+  if (read?.context === ctx) return fn(read.client);
   const source = peProvenance(ctx);
-  const maxAttempts = 3;
+  const maxAttempts = options.readOnly ? 1 : 3;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
       return await withTenantClientTransaction(ctx.auth.tenantId, {
         userId: ctx.auth.userId,
-        isolation: options.isolation ?? "serializable",
+        isolation: options.isolation ?? (options.readOnly ? "repeatable read" : "serializable"),
         readOnly: options.readOnly,
         retryReadLock: options.retryReadLock,
       }, async (client) => {
-        await bindPeActor(ctx, client, source);
-        if (ctx.provenance?.sourceSystem === "@finnor/plugin-private-equity"
+        await client.query("SELECT set_config('app.pe_actor', $1, true), set_config('app.pe_source', $2, true)", [
+          source.createdBy,
+          source.sourceSystem,
+        ]);
+        await assertActivePeVertical(ctx, client);
+        if (!options.readOnly && ctx.provenance?.sourceSystem === "@finnor/plugin-private-equity"
           && ctx.provenance.externalId && UUID.test(ctx.provenance.externalId)) {
           // The actual canonical mutation transaction rechecks the original
           // V5 proof. A service-level preflight cannot authorize a later effect.
@@ -135,7 +186,7 @@ async function scopedPeTransaction<T>(
         // X1 ordinary continuation is revalidated at the actual canonical
         // mutation. The same transaction holds its source/Work/mandate locks;
         // compiler/check receipts cannot substitute for current permission.
-        if (source.externalId && UUID.test(source.externalId)) {
+        if (!options.readOnly && source.externalId && UUID.test(source.externalId)) {
           const institution=(await client.query<{kind:string|null}>(
             "SELECT authority_context->>'kind' kind FROM finnor_os.domain_actions WHERE tenant_id=$1 AND id=$2",
             [ctx.auth.tenantId,source.externalId])).rows[0]?.kind==="institution_duty";

@@ -8,9 +8,9 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-25T20:05:58.728Z",
-  "sourceBaseCommit": "cef604b52ba57009e513822406e87526aaf1a8ef",
-  "manifestSha256": "90b159c7e31f3e6ac2604641823683feea1b8ff0b883ecc6591c7a79e9db73de",
+  "generatedAt": "2026-12-25T20:20:43.571Z",
+  "sourceBaseCommit": "ea8b9604e86112b56910f3ed030002166f9fa054",
+  "manifestSha256": "0527caf1e149a6d736c9638c7a1cc145c571787cc04e0e5efb375f9297698374",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
   "counts": {
@@ -1253,7 +1253,7 @@
       },
       {
         "file": "src/lib/centropy/capability-manifest.generated.json",
-        "sha256": "90b159c7e31f3e6ac2604641823683feea1b8ff0b883ecc6591c7a79e9db73de"
+        "sha256": "0527caf1e149a6d736c9638c7a1cc145c571787cc04e0e5efb375f9297698374"
       },
       {
         "file": "src/lib/centropy/capability-projection-tags.generated.ts",
@@ -15510,7 +15510,7 @@
         "e2e/centropy-employee-desk.spec.ts",
         "e2e/centropy-workspace-views.spec.ts"
       ],
-      "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
+      "source": "finnor-os/apps/api/app/api/company-brain/canvas-cut/route.ts",
       "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "POST /api/company-brain/canvas-cut",
       "frontendSourceBindings": [
@@ -15534,12 +15534,12 @@
       "agentPath": null,
       "authorityPath": {
         "class": "query",
-        "backendSource": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
+        "backendSource": "finnor-os/apps/api/app/api/company-brain/canvas-cut/route.ts",
         "frontendNeverAuthorizes": true
       },
       "verificationPath": {
         "class": "canonical_read",
-        "backendSource": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts"
+        "backendSource": "finnor-os/apps/api/app/api/company-brain/canvas-cut/route.ts"
       },
       "presentation": {
         "targets": [

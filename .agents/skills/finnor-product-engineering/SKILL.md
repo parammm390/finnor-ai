@@ -48,4 +48,11 @@ Signed automation in a disposable environment provides useful workflow evidence.
 
 Treat 100× against the strongest comparable system per capability and 1,000,000× against the original baseline on explicitly defined quality measures as unproven goals. Before scoring, freeze the population, adverse cases, quality unit, direction of improvement, comparator revision, cost and time budgets, pass criteria and independent review method. Keep failed, skipped and missing trials visible. A zero denominator, different task, faster compilation, more tests or product of unrelated ratios cannot establish either goal.
 
-Use the [Anthropic agent evaluation guidance](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents) for outcome checks and repeated trials, [GDPval](https://openai.com/index/gdpval/) for blinded professional assessment, [FinanceBench](https://arxiv.org/abs/2311.11944) for links to financial evidence, [Temporal's retry guidance](https://docs.temporal.io/encyclopedia/retry-policies) for bounded retries and the [ILPA templates](https://ilpa.org/industry-guidance/templates-standards-model-documents/updated-ilpa-templates-hub/) for institutional reporting context. These references inform evaluation design. They supply no FINNOR score.
+## Independent review methods
+
+* Apply [Anthropic's evaluation guidance](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents) by checking the state left behind over repeated trials. Use [Temporal's retry guidance](https://docs.temporal.io/encyclopedia/retry-policies) to bound recovery. Retain the first failed transfer even if a later transfer succeeds.
+* Ground material claims in primary financial evidence as in [FinanceBench](https://arxiv.org/abs/2311.11944). Following [FinQA](https://aclanthology.org/2021.emnlp-main.300/), keep a separately derived calculation with its operands. Test either side of each decision boundary, including equality.
+* Use [PresentBench](https://arxiv.org/abs/2603.07244) as a reference for slide-specific checks. Verify every critical constraint on the rendered surface, then have independent professionals review the outputs blind as in [GDPval](https://openai.com/index/gdpval/).
+* Use [ILPA's reporting templates](https://ilpa.org/industry-guidance/templates-standards-model-documents/updated-ilpa-templates-hub/) for fund reporting context. Tie the claim to the correct reporting entity, period and source of costs.
+
+These references inform evaluation design. They supply no FINNOR score.

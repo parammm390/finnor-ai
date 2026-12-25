@@ -12,7 +12,6 @@ import {
 } from "../../../../../../packages/private-equity/src/company-brain-types";
 import {
   PE_ENTITY_TYPES,
-  PE_WORLD_ROOT_TYPES,
   PeDomainError,
   type PeMutationContext,
 } from "../../../../../../packages/private-equity/src/types";
@@ -42,9 +41,9 @@ import {
   m1TransportDeadline,
 } from "../../../../../../packages/private-equity/src/decision-slice/budget";
 import { z } from "zod";
-import { SearchBounds, companyBrainError, readCompanyBrainJson as json, companyBrainResponse as response } from "../../../../lib/company-brain-request";
+import { RootSchema, SearchBounds, companyBrainError, readCompanyBrainJson as json, companyBrainResponse as response } from "../../../../lib/company-brain-request";
 import { POST as postCompanyBrainRoots } from "../roots/route";
-import { readCanvasCut } from "../../../../lib/canvas-cut";
+import { POST as postCanvasCut } from "../canvas-cut/route";
 import { requireContext } from "../../../../lib/auth";
 import {handleEvidenceOperation,EVIDENCE_OPERATIONS} from '@finnor/private-equity/src/evidence-execution/api';
 import {handlePrimaryOperation,PRIMARY_OPERATIONS} from '@finnor/private-equity/src/primary-diligence/api';
@@ -91,10 +90,6 @@ export const runtime = "nodejs";
 
 const UuidSchema = z.string().uuid();
 const TimestampSchema = z.string().datetime({ offset: true });
-const RootSchema = z.object({
-  entityType: z.enum(PE_WORLD_ROOT_TYPES),
-  entityId: UuidSchema,
-}).strict();
 
 const PrivateEquityRefSchema = z.object({
   namespace: z.literal(COMPANY_BRAIN_NAMESPACES[0]),
@@ -202,6 +197,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ operati
     // Direct route runners use this dispatcher. Next serves the same handler
     // at the static path without compiling every Company Brain operation.
     if (route.operation === "roots") return await postCompanyBrainRoots(req);
+    if (route.operation === "canvas-cut") return await postCanvasCut(req);
     if(SharedWorkOperations.some(operation=>operation===route.operation)){
       try{
         const auth=await requireContext(req),body=await readSharedWorkBody(req);
@@ -355,16 +351,6 @@ async function dispatchPost(req:Request,route:{operation:string}, onPrepared?: (
       }
       case "belief-pin": {
         return response(await validateBeliefViewPin(ctx, BeliefPinSchema.parse(body)));
-      }
-      case "canvas-cut": {
-        const input = z.object({ root: RootSchema.nullable(), workId: UuidSchema.nullable(), icCaseId: UuidSchema.nullable(), icAsOf: z.union([TimestampSchema, z.literal(false)]).nullable().optional() }).strict().parse(body);
-        return Response.json(await readCanvasCut(ctx, input, req.signal, {
-          workVoteFence: true,
-          commercialReview: async (auth, workId, signal) => {
-            const { readSignedCommercialReview } = await import("../../../../../../packages/orchestration/src/commercial-financing-review");
-            return readSignedCommercialReview(auth, workId, signal);
-          },
-        }), { headers: { "cache-control": "private, no-store" } });
       }
       case "projection": {
         const input = RootedSchema.parse(body);

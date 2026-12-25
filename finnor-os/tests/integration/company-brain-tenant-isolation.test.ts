@@ -83,6 +83,19 @@ describe.skipIf(!available)("Company Brain tenant isolation", () => {
       .rejects.toMatchObject({ code: "PE_ENTITY_NOT_FOUND" });
   });
 
+  it("refuses both standalone and repository searches when the tenant has no active PE vertical", async () => {
+    const tenantId = randomUUID();
+    const userId = randomUUID();
+    const owner: PeMutationContext = { auth: { tenantId, userId, employeeId: userId, role: "owner" } };
+    await admin.query("INSERT INTO finnor_os.tenants(id,client_key,name) VALUES ($1,$2,'Unconfigured')", [tenantId, tenantId]);
+    await admin.query(
+      "INSERT INTO finnor_os.users(id,tenant_id,email,role,status,display_name) VALUES ($1,$2,$3,'owner','active','Owner')",
+      [userId, tenantId, userId + "@test.invalid"],
+    );
+    await expect(listCompanyBrainRoots(owner)).rejects.toMatchObject({ code: "PE_VERTICAL_INACTIVE" });
+    await expect(readCompanyBrainRoots(owner, { entityType: "pe_deal" })).rejects.toMatchObject({ code: "PE_VERTICAL_INACTIVE" });
+  });
+
   it("finds a specific deal behind a full page of more recent organizations", async () => {
     const companyId = randomUUID();
     const label = "North_10% acquisition";

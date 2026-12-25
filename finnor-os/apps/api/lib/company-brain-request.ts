@@ -1,9 +1,14 @@
 import { z } from "zod";
-import { PeDomainError } from "@finnor/private-equity/src/types";
+import { PE_WORLD_ROOT_TYPES, PeDomainError } from "@finnor/private-equity/src/types";
 import { DecisionSliceError } from "@finnor/private-equity/src/decision-slice/error";
 import { readM1BodyChunk } from "@finnor/private-equity/src/decision-slice/budget";
 import { IdentityAccessError } from "@finnor/security";
 import { errorResponse } from "./auth";
+
+export const RootSchema = z.object({
+  entityType: z.enum(PE_WORLD_ROOT_TYPES),
+  entityId: z.string().uuid(),
+}).strict();
 
 export const SearchBounds = z.object({
   query: z.string().trim().max(240).default(""),

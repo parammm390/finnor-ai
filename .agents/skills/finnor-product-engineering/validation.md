@@ -9,7 +9,7 @@ Start with the affected role. Preserve the original request and observe the fina
 | Scenario | Observable checks | Existing starting point |
 | --- | --- | --- |
 | A1. Open a cold workspace | 01. Sign in from a clean browser with both build caches absent. 02. Reach a usable first action. 03. Record all errors and the elapsed time to a useful decision. | B closing-review |
-| A2. Ask a question without selecting a deal | 04. Keep the instruction intact. 05. Ask the user to choose a deal. 06. Persist the guidance without creating Work or borrowing an earlier deal. | I capability-discovery-http |
+| A2. Ask a question without selecting a deal | 04. Keep the instruction intact. 05. Ask the user to choose a deal. 06. Persist the guidance without running a deal query or linking the assistant message to Work. The system retains a completed read-only record. | I capability-discovery-http |
 | A3. Find an older acquisition | 07. Find the deal behind a page of newer companies. 08. Treat search punctuation literally. 09. Exclude a matching deal in a different tenant. | I company-brain-tenant-isolation, B closing-review |
 | A4. Return to a previous thread | 10. Reopen the same execution. 11. Preserve the displayed adverse evidence. 12. Require deliberate confirmation before another check. | B closing-review |
 | A5. Ask for files as a follow-up | 13. Relate the request to the right saved answer. 14. Deliver both editable formats from that answer. | B deal-delivery, B closing-review |
@@ -30,7 +30,7 @@ Start with the affected role. Preserve the original request and observe the fina
 | Scenario | Observable checks | Existing starting point |
 | --- | --- | --- |
 | C1. Lose a download response | 32. Retry only the original file. 33. Withhold a mismatched receipt. 34. Verify the instruction was not executed twice. | B closing-review, F lib/api |
-| C2. Withdraw the owner's access | 35. Deny lookup and export. 36. Remove private evidence from the reopened conversation. 37. Restore access only after fresh authorization. | B deal-delivery with isolated revocation |
+| C2. Withdraw the owner's access | 35. Deny lookup and export. 36. Withhold private evidence from the reopened conversation and the first workspace snapshot. 37. Return the original Work only after fresh authorization. | B deal-delivery with isolated revocation |
 | C3. Recover after a lost dispatch acknowledgement | 38. Admit a single concurrent claim. 39. Keep uncertain dispatches visible until provider readback. 40. Refuse another dispatch while the old process could resume. | I recovery-authority |
 | C4. Restart with an old queue | 41. Quarantine completed work restored as queued. 42. Preserve large identifiers exactly. 43. Release an undispatched claim safely on shutdown. | I recovery-queue |
 | C5. Inspect a decision receipt | 44. Keep a proposal unfinalized. 45. Distinguish a result from a typed failure. 46. Deny another tenant the receipt. | I decision-receipts |

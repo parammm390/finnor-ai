@@ -1,7 +1,7 @@
 import type { CompanyBrainObjectRef, CompanyBrainSearchResult, CoreBrainObjectType } from "./company-brain-types";
-import { PeDomainError, type PeEntityType, type PeMutationContext, type PeWorldRootRef } from "./types";
+import { withTenantClientTransaction } from "@finnor/db";
+import { PRIVATE_EQUITY_VERTICAL_KEY, PeDomainError, type PeEntityType, type PeMutationContext, type PeWorldRootRef } from "./types";
 import type { PeClient, SqlRow } from "./repository";
-import { readPeSnapshot, shapePeRow } from "./read-scope";
 import { authorizeBeliefResources } from "./belief-authorization";
 
 export const MAX_SEARCH_RESULTS = 100;
@@ -20,10 +20,32 @@ export function worldRootObjectRef(root: PeWorldRootRef): CompanyBrainObjectRef 
     : peRef(root.entityType, root.entityId);
 }
 
+// A standalone HTTP search never joins a mutation or a canvas transaction.
+// Existing domain callers supply their repository snapshot below. Keep the
+// actor and vertical checks on this same read-only connection before any rows.
+async function readRootSnapshot(ctx: PeMutationContext, read: (client: PeClient) => Promise<SqlRow[]>) {
+  const actor = ctx.provenance?.createdBy ?? ctx.auth.employeeId ?? ctx.auth.userId;
+  if (!actor.trim()) throw new PeDomainError("PE_INVALID_INPUT", "createdBy is required");
+  const source = ctx.provenance?.sourceSystem?.trim() || "@finnor/private-equity";
+  return withTenantClientTransaction(ctx.auth.tenantId, {
+    userId: ctx.auth.userId, readOnly: true, isolation: "repeatable read",
+  }, async client => {
+    await client.query("SELECT set_config('app.pe_actor', $1, true), set_config('app.pe_source', $2, true)", [actor, source]);
+    const active = await client.query<{ vertical_key: string | null }>(
+      "SELECT finnor_os.active_tenant_vertical($1::uuid) AS vertical_key", [ctx.auth.tenantId],
+    );
+    const activeVertical = active.rows[0]?.vertical_key ?? null;
+    if (activeVertical !== PRIVATE_EQUITY_VERTICAL_KEY) {
+      throw new PeDomainError("PE_VERTICAL_INACTIVE", "Private Equity is not the authenticated tenant's active vertical", { activeVertical });
+    }
+    return read(client);
+  });
+}
+
 export async function readCompanyBrainRoots(
   ctx: PeMutationContext,
   input: { query?: string; limit?: number; entityType?: "pe_deal" },
-  snapshot: (read: (client: PeClient) => Promise<SqlRow[]>) => Promise<SqlRow[]> = read => readPeSnapshot(ctx, read),
+  snapshot: (read: (client: PeClient) => Promise<SqlRow[]>) => Promise<SqlRow[]> = read => readRootSnapshot(ctx, read),
 ): Promise<CompanyBrainSearchResult[]> {
   const authorization = await authorizeBeliefResources(ctx, [{ type: "tenant", id: ctx.auth.tenantId }]);
   const limit = Math.min(MAX_SEARCH_RESULTS, Math.max(1, Math.floor(input.limit ?? 50)));
@@ -79,9 +101,8 @@ export async function readCompanyBrainRoots(
     ...permitted.map(raw => ({ type: String(raw.entity_type), id: String(raw.id) })),
   ]);
   if (current.revision !== authorization.revision) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "PE world root was not found in the authenticated tenant");
-  return permitted.map((raw) => {
-    const row = shapePeRow(raw);
-    const root = { entityType: String(row.entityType) as PeWorldRootRef["entityType"], entityId: String(row.id) };
+  return permitted.map((row) => {
+    const root = { entityType: String(row.entity_type) as PeWorldRootRef["entityType"], entityId: String(row.id) };
     const ref = worldRootObjectRef(root);
     return { ref, label: String(row.label), state: typeof row.state === "string" && row.state.trim() ? row.state : null, rootRefs: [root], inspectionTarget: { kind: "pe_context" as const, root, objectRef: ref } };
   });

@@ -124,6 +124,8 @@ test("a pasted deal question, follow-up, saved drafts and a stale download", asy
   }
   const downloads: string[] = []
   page.on("download", item => downloads.push(item.suggestedFilename()))
+  const selection = { workId, root: { entityType: "pe_deal", entityId: deal }, icCaseId: null }
+  const readSnapshot = (data = selection) => page.request.post(prefix + "company-brain/canvas-cut", { headers, data })
   try {
     await verifyLookup()
     expect((await search({ query: "Atlas", tenantId: tenant })).status()).toBe(400)
@@ -163,18 +165,31 @@ test("a pasted deal question, follow-up, saved drafts and a stale download", asy
     for (const response of [
       await page.request.get(prefix + "threads/" + threadId, { headers }),
       await page.request.get(prefix + "instructions/" + draft.data.instructionId + "/events", { headers }),
-      await page.request.post(prefix + "company-brain/canvas-cut", {
-        headers, data: { workId, root: { entityType: "pe_deal", entityId: deal }, icCaseId: null },
-      }),
     ]) {
       expect(response.ok()).toBe(true)
       expect(privateFacts.test(await response.text())).toBe(false)
     }
+    const withheldSnapshot = await readSnapshot()
+    expect(withheldSnapshot.status()).toBe(200)
+    expect(withheldSnapshot.headers()["cache-control"]).toContain("no-store")
+    expect(privateFacts.test(await withheldSnapshot.text())).toBe(false)
+    expect(await withheldSnapshot.json()).toMatchObject({
+      manifest: { unavailable: expect.arrayContaining(["work"]), versions: { work: null } },
+      sources: { work: null },
+    })
   } finally {
     try { await db.query("DELETE FROM finnor_os.role_authority_grants WHERE id=$1 AND tenant_id=$2", [grant, tenant]) }
     finally { await db.end() }
   }
   await verifyLookup()
+  const restored = await readSnapshot()
+  expect(restored.status()).toBe(200)
+  expect(restored.headers()["cache-control"]).toContain("no-store")
+  expect(await restored.json()).toMatchObject({
+    manifest: { versions: { work: { id: workId } } },
+    sources: { work: { work: { id: workId } } },
+  })
+  expect((await readSnapshot({ ...selection, workId: "invalid" })).status()).toBe(400)
   await page.getByRole("button", { name: "Check access again" }).last().click()
   await expect(memo).toBeVisible({ timeout: 45_000 })
   await expect(answer).toContainText("31%")
