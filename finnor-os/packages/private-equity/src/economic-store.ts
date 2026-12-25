@@ -242,6 +242,17 @@ export const ECONOMIC_MONETARY_NOTICE_KINDS = new Set(['COST', 'CORRECTION', 'VA
 export function economicAssessmentKnowledgeCut(record: StoredEconomicRecord): string {
     return String((record.payload.nativeHistory as any)?.knowledgeAt ?? (record.payload.inputs as any)?.assessedAt ?? record.knowledgeAt);
 }
-export function economicHistoryHasNewNotices(history: { records: Array<{ kind: string; knowledgeAt: string }> }, knowledgeCut: string): boolean {
-    return history.records.some(v => ECONOMIC_MONETARY_NOTICE_KINDS.has(v.kind) && Date.parse(v.knowledgeAt) > Date.parse(knowledgeCut));
+export function economicHistoryHasNewNotices(
+    history: { records: Array<Pick<StoredEconomicRecord, 'kind' | 'knowledgeAt' | 'ref'>> },
+    assessment: StoredEconomicRecord,
+): boolean {
+    // A cost can be recorded before a cut and committed afterwards. Compare
+    // membership in the assessment's actual visible set as well as timestamps.
+    const cut = Date.parse(economicAssessmentKnowledgeCut(assessment));
+    const original = assessment.payload.nativeHistory as ReturnType<typeof economicHistoryManifest> | undefined;
+    const known = new Map((original?.records ?? []).filter(row => ECONOMIC_MONETARY_NOTICE_KINDS.has(row.kind))
+        .map(row => [row.ref.id, row.ref.contentDigest]));
+    const current = history.records.filter(row => ECONOMIC_MONETARY_NOTICE_KINDS.has(row.kind));
+    return !Number.isFinite(cut) || known.size !== current.length ||
+        current.some(row => Date.parse(row.knowledgeAt) > cut || known.get(row.ref.id) !== row.ref.contentDigest);
 }
