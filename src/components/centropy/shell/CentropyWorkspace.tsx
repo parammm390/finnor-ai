@@ -18,6 +18,7 @@ import { changeView, selectionQuery, settingsAreas, viewChoice, type SettingsAre
 import type { CanvasSourceError } from "../canvas/CanvasDocument"
 import { parseDealTurn } from "../../../../finnor-os/packages/shared-types/src/deal-turn"
 import { DealDownloads } from "../thread/DealDownloads"
+import { PriceSensitivity } from "../canvas/PriceSensitivity"
 import { SourcePicker } from "../thread/SourcePicker"
 import { previewSource, type SourceReview } from "../thread/source-intent"
 import { readResearch, WebResearchResults } from "../thread/WebResearchResults"
@@ -1195,6 +1196,8 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
                     {snapshot && workId === activeWorkId && !draft.text && !busy && !redirecting &&
                       canvasRoot?.entityType === "pe_deal" && canvasRoot.entityId === snapshot.dealId ?
                       <button type="button" className="ct-turn__link" onClick={() => insertPrompt("Recheck closing readiness.")}>Check for changes <ArrowRight size={14} /></button> : null}
+                    {snapshot?.evidence && workId === activeWorkId && threadAnswer?.record?.execution?.id === snapshot.evidence.execution.id ?
+                      <PriceSensitivity key={snapshot.evidence.execution.id} scope={snapshot.name} /> : null}
                     {question && asksForDeals(question) ? <button type="button" className="ct-turn__link" onClick={() => setDealPickerKey(selectionKey)}>Show available deals <ArrowRight size={13} /></button> : null}
                     {wrongDirectory && <p>This earlier search only checked the workspace directory. It did not find a recording.</p>}
                     {blockedRead && prompt && <button className="ct-turn__link" type="button" onClick={() => insertPrompt(prompt)}>

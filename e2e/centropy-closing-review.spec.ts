@@ -88,6 +88,28 @@ test("from an empty workspace to two files from one saved decision", async ({ pa
     expect(posts.filter(path => path === api + "actions")).toHaveLength(2)
     expect(failures).toEqual([])
     record("compared")
+    const scenario = turn.locator(".ct-price")
+    await scenario.locator("summary").click()
+    await scenario.getByLabel("Sponsor funds all equity", { exact: false }).check()
+    for (const [field, value] of [
+      ["Currency code", "USD"], ["Entry multiple (×)", "8"], ["Annual EBITDA", "12000000"],
+      ["Annual EBITDA at risk", "3250000"], ["Asking enterprise value", "86000000"],
+      ["Sponsor cash limit", "44000000"], ["Net debt (negative for net cash)", "24000000"],
+      ["Transaction fees", "2000000"],
+    ]) await scenario.getByLabel(field, { exact: true }).fill(value)
+    const resultBox = scenario.getByRole("status")
+    await expect(resultBox).toContainText("exceeds the tighter limit by USD 20,000,000")
+    await expect(resultBox).toContainText("USD 16,000,000 of value beyond the lower case")
+    await expect(resultBox).toContainText("Sponsor cash sets the ceiling")
+    await scenario.getByLabel("Sponsor cash limit").fill("53000000")
+    await expect(resultBox).toContainText("Lower valuation sets the ceiling")
+    await expect(resultBox).toContainText("exceeds the tighter limit by USD 16,000,000")
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await scenario.getByRole("button", { name: "Reset assumptions" }).click()
+    await expect(resultBox).not.toContainText("USD")
+    expect(posts.filter(path => path === api + "actions")).toHaveLength(2)
+    expect(failures).toEqual([])
+    record("priceSensitivity")
   } finally {
     const measurement = { elapsedMs: times, failures, posts }
     console.log(JSON.stringify(measurement))

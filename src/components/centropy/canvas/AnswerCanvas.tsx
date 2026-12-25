@@ -3,6 +3,7 @@
 import Link from "next/link"
 import { z } from "zod"
 import { useState } from "react"
+import { PriceSensitivity } from "./PriceSensitivity"
 import {
   documentSourceLocation, formatDocumentAmount, type DocumentValuation,
 } from "../../../../finnor-os/packages/shared-types/src/document-financial-review"
@@ -56,6 +57,8 @@ function ValuationImpact({ valuation, onDownload }: { valuation: DocumentValuati
         {"quote" in source.anchor ? <blockquote>{source.anchor.quote}</blockquote> : null}
       </li>)}
     </ul></details> : null}
+    <PriceSensitivity key={JSON.stringify(valuation.cases.map(row => row.source.versionId))}
+      valuation={valuation} scope={valuation.scopeName} />
     {onDownload ? <button type="button" className="ct-answer__work-link" disabled={downloading} onClick={() => void download()}>
       {downloading ? "Preparing diligence brief…" : "Download diligence brief"}
     </button> : null}
@@ -225,7 +228,7 @@ export function AnswerCanvas({ result, sourceLink, onInspectWork, onDownloadBrie
         <dd>Inputs: {item.inputRefs.map(id => analysis.sources.find(source => source.id === id)?.label ?? id).join(", ")}</dd>
       </div>)}</dl></details> : null}
       {analysis.sources.length ? <details className="ct-answer__inspection"><summary>Inspect supplied sources</summary><ul className="ct-answer__sources">{analysis.sources.map(source => <li key={source.id}><strong>{source.label}</strong><blockquote>{source.quote}</blockquote></li>)}</ul></details> : null}
-    </> : review ? <DocumentReview review={review} onDownload={onDownloadBrief} /> : <DealEvidence result={result} sourceLink={sourceLink} />}
+    </> : review ? <DocumentReview key={result.asOf} review={review} onDownload={onDownloadBrief} /> : <DealEvidence result={result} sourceLink={sourceLink} />}
     <footer><button type="button" className="ct-answer__work-link" onClick={onInspectWork}>Inspect Work history</button></footer>
   </article>
 }
