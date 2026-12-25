@@ -323,7 +323,7 @@ export async function uploadWorkFile(scope: {workId:string; inputId:string; docu
 export async function centropyDownload(path: string, fileName: string, params: Record<string, string>, scope?: {
   isCurrent: () => boolean
   expectedSha256?: string
-  beforePublication?: (signal: AbortSignal) => Promise<void>
+  beforePublication?: (signal: AbortSignal, headers: Headers) => Promise<void>
 }): Promise<void> {
   const responseScope = captureResponseScope(() => {
     if (scope && !scope.isCurrent()) throw new CentropyApiError("Artifact selection changed. Download discarded.", 401, false)
@@ -349,6 +349,8 @@ export async function centropyDownload(path: string, fileName: string, params: R
         (params.export === "deal-memo" ? "wordprocessingml.document" : "presentationml.presentation")
       if (response.headers.get("content-type")?.split(";")[0] !== expected)
         throw new CentropyApiError("The server did not return the requested file.", 502, false)
+      if (!response.headers.has("x-finnor-document-sha256") || !response.headers.has("x-finnor-closing-query"))
+        throw new CentropyApiError("The closing file has no verifiable receipt.", 502, false)
     }
     const bytes = await response.blob()
     responseScope.assertCurrent()
@@ -374,7 +376,7 @@ export async function centropyDownload(path: string, fileName: string, params: R
         throw new CentropyApiError("The cited version could not be verified.", 409, false)
       }
     }
-    if (scope?.beforePublication) await scope.beforePublication(controller.signal)
+    if (scope?.beforePublication) await scope.beforePublication(controller.signal, response.headers)
     controller.signal.throwIfAborted()
     responseScope.assertCurrent()
     const href = URL.createObjectURL(bytes)

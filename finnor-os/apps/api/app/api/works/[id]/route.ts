@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { withRequestOwnedRead } from "../../../../lib/request-owned-read";
 import { readWorkFinancialEvidence } from "@finnor/private-equity/src/document-financial-review";
 import { coverageForWork } from "@finnor/private-equity/src/capital-formation/commercial-records";
@@ -152,6 +153,8 @@ async function readWork(req: Request, params: Promise<{ id: string }>, signal: A
         ...privateHeaders,
         "content-type": "application/vnd.openxmlformats-officedocument." + (memo ? "wordprocessingml.document" : "presentationml.presentation"),
         "content-disposition": 'attachment; filename="finnor-closing-' + deal.execution.id + (memo ? '.docx"' : '.pptx"'),
+        "x-finnor-document-sha256": createHash("sha256").update(bytes).digest("hex"),
+        "x-finnor-closing-query": deal.execution.id,
         "x-content-type-options": "nosniff",
       } });
     }

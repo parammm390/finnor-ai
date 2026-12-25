@@ -264,6 +264,13 @@ async function doForward(
     if (upstream.headers.get("retry-after")) headers.set("retry-after", upstream.headers.get("retry-after")!);
     if (connection) oauthResponseHeaders(req, connection, upstream, headers);
     const digest = upstream.headers.get("x-finnor-document-sha256");
+    if (method === "GET" && segments.length === 2 && segments[0] === "works" && upstream.status === 200 &&
+        ["deal-memo", "deal-deck"].includes(url.searchParams.get("export") ?? "")) {
+      const execution = upstream.headers.get("x-finnor-closing-query");
+      if (execution && /^[0-9a-f-]{36}$/i.test(execution)) headers.set("x-finnor-closing-query", execution);
+      if (digest && /^[a-f0-9]{64}$/.test(digest)) headers.set("x-finnor-document-sha256", digest);
+      headers.set("x-content-type-options", "nosniff");
+    }
     if (method === "GET" && segments.length === 2 && segments[0] === "documents" &&
         url.searchParams.has("versionId") && upstream.status === 200 && upstream.body && digest && /^[0-9a-f]{64}$/.test(digest)) {
       const reader = upstream.body.getReader();

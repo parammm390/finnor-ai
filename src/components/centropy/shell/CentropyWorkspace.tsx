@@ -251,6 +251,9 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   const settingsArea = viewChoice(searchParams, "settings", ["", ...settingsAreas], "")
   const [pickedLabel, setPickedLabel] = useState<{ id: string; label: string } | null>(null)
   const [dealPickerKey, setDealPickerKey] = useState<string | null>(null)
+  useEffect(() => {
+    if (dealPickerKey !== null && dealPickerKey !== selectionKey) setDealPickerKey(null)
+  }, [dealPickerKey, selectionKey])
   function showSettings(area: SettingsArea) {
     if (!document.querySelector("dialog[open]")) changeView({ settings: area })
   }
@@ -396,7 +399,8 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     asOf: requestedBasisAsOf && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3,6}Z$/.test(requestedBasisAsOf) && Number.isFinite(Date.parse(requestedBasisAsOf)) ? requestedBasisAsOf : null,
   } : null, [basisRequested, selectedIcCaseId, requestedBasisRunId, requestedBasisAsOf])
   const icReadCut = basisIntent ? basisIntent.caseId && basisIntent.runId && basisIntent.asOf ? basisIntent.asOf : false : null
-  const canvasReady = ready && canReadCanvas(threadId, investigation.loaded?.thread.id, Boolean(canvasRoot), worldMode)
+  // Selecting a deal on Home prepares a question. No canvas is mounted there.
+  const canvasReady = ready && view !== "home" && canReadCanvas(threadId, investigation.loaded?.thread.id, Boolean(canvasRoot), worldMode)
   // The saved answer contains its source references. A full graph, model
   // and committee packet are unnecessary until the user opens those views.
   const defaultAnswerView = !worldMode && !selectedIcCaseId && !draftArtifactInUrl &&
@@ -890,16 +894,16 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   function chooseDeal(root: PeWorldRootRef, label: string) {
     if (dealPickerKey !== selectionKey || root.entityType !== "pe_deal") return
     setPickedLabel({ id: root.entityId, label })
-    // Keep the modal in front of the composer until the router commits the
-    // new selection. Otherwise an immediate Enter can start a send under
-    // the previous URL, whose response must be discarded after navigation.
+    // Commit the pane and deal together. A separate pane push can cancel a
+    // pending route replacement and leave the picker over the previous deal.
     invalidateSelection()
     const next = new URLSearchParams(routeQuery)
     for (const field of ["object", "context", "icCaseId", "icBasisRunId", "icBasisAsOf", "replayWorkId"]) next.delete(field)
     next.set("root", JSON.stringify(root))
     if (next.toString() === routeQuery) setDealPickerKey(null)
-    else router.replace(`${pathname}?${next}`, { scroll: false })
-    focusCurrentComposer()
+    next.set("pane", "thread")
+    window.history.replaceState(null, "", `${pathname}?${next}`)
+    setComposerFocus({ key: draftKey, id: crypto.randomUUID() })
   }
 
   function openWorld() {
@@ -1068,7 +1072,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     onClearContext={focusedObject || canvasRoot ? clearOperatingContext : undefined}
     redirecting={redirecting}
     onRedirectToggle={activeWorkId && activeObjectiveId ? () => setRedirectScope(redirecting ? null : mutationScopeKey) : undefined}
-    focusRequest={composerFocus?.key === draftKey && mobilePane === "thread" ? composerFocus.id : undefined}
+    focusRequest={dealPickerKey !== selectionKey && composerFocus?.key === draftKey && mobilePane === "thread" ? composerFocus.id : undefined}
     prompt={draftBot || threadBot ? `Message ${(draftBot ?? threadBot)?.name}…` : view === "home" ? "Ask about a deal, paste a link, or describe what you need…" : undefined}
     onVoiceListeningChange={setVoiceListening}
     modelSelection={modelSelection}
@@ -1178,9 +1182,10 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
                       <span>{message.role === "user" ? "You" : threadBot?.name ?? "Centropy"}</span>
                     </div>
                     {text && (message.role === "assistant" ? <AssistantReplyText text={text} arriving={arrivingReply === message.id} /> : <p>{text}</p>)}
-                    {snapshot && workId && message.workInputId && (snapshot.formats.length > 0 || snapshot.evidence) ? <DealDownloads
+                    {snapshot && workId && message.workInputId && (snapshot.formats.length > 0 || snapshot.evidence ||
+                      (workId === activeWorkId && snapshot.executionId)) ? <DealDownloads
                       key={message.workInputId} workId={workId} input={message.workInputId} formats={snapshot.formats}
-                      asOf={snapshot.asOf} executionId={snapshot.evidence?.execution.id}
+                      asOf={snapshot.asOf} executionId={snapshot.evidence?.execution.id ?? snapshot.executionId}
                       onUnavailable={() => {
                         if (!mutationIsCurrent(mutationScopeKey)) return
                         setUnavailableThread(threadId)

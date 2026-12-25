@@ -33,6 +33,7 @@ export const ConversationMessageSchema = z.object({
   closingSnapshot: z.object({
     dealId: z.string().uuid(), name: z.string(), asOf: z.string().datetime({ offset: true }),
     formats: z.array(z.enum(["memo", "deck"])).max(2),
+    executionId: z.string().uuid().optional(),
     evidence: ClosingEvidenceSchema.optional().catch(undefined),
   }).nullish(),
   instructionId: z.string().uuid().nullable(),
