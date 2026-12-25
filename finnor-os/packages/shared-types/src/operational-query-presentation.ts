@@ -1,3 +1,4 @@
+import { closingReview, closingRiskIds, orderedClosingRisks } from "./closing-review";
 import type { OperationalQueryIntent, OperationalQueryResult } from "./operational-queries";
 
 export function dependencyLabel(ref: { entityType: string; entityId: string }, state: string | null, text?: string | null) {
@@ -61,7 +62,8 @@ export function operationalQueryPresentation(result: OperationalQueryResult) {
       ? "The AI workforce is unconfigured; no worker identities are being inferred."
       : `${result.workers.length} configured AI worker${result.workers.length === 1 ? " is" : "s are"} recorded with ${result.currentAssignments.length} current assignment${result.currentAssignments.length === 1 ? "" : "s"}.`;
   } else if (result.intent === "closing_readiness") {
-    facts.push({ label: "Eligible", value: result.eligible ? "Yes" : "No" });
+    const review = closingReview(result);
+    facts.push({ label: "Closing review", value: review.verdict });
     facts.push({ label: "Blocking conditions", value: String(result.blockingConditions.length) });
     const named = (rows: Record<string, unknown>[], field: string, kind: string) => rows
       .map((row) => {
@@ -71,25 +73,20 @@ export function operationalQueryPresentation(result: OperationalQueryResult) {
       })
       .filter(Boolean);
     const reasons = [
-      ...named(result.blockingConditions, "condition", "Unmet closing condition"),
       ...named(result.failedConditions, "condition", "Failed closing condition"),
+      ...named(result.invalidWaivers ?? [], "condition", "Invalid waiver for"),
+      ...named(result.blockingConditions, "condition", "Unmet closing condition"),
       ...named(result.unverifiedClosingItems, "item", "Unverified closing item"),
       ...result.integrityErrors.map((error) => `Integrity error: ${error}`),
     ];
-    const partial = result.status !== "ok" || result.truncated || result.page?.hasMore || result.coverage?.limited;
     const deal = result.dealName?.trim() || "The deal";
-    const verdict = partial ? "I can’t confirm closing readiness from this partial read."
-      : result.eligible ? deal + " is currently eligible to close under the verified controls."
-      : deal + " is not ready to close.";
     const detail = [...new Set(reasons)].slice(0, 3);
-    const lines = [verdict, ...detail.map(reason => "• " + reason)];
+    const lines = [deal + " · " + review.verdict + " as of " + result.asOf.slice(0, 10), ...detail.map(reason => "• " + reason)];
     if (reasons.length > detail.length) lines.push("Review the full record for the remaining checks.");
-    if (!result.eligible && !reasons.length) lines.push("Check the recorded dependencies, evidence and approvals. No named condition was returned.");
-    // Cite a finding as the basis for a blocking risk only when both edges
-    // exist in the snapshot. An unrelated critical risk is not a close gate.
-    const blockingRisk = result.relevantDealRisks?.find(risk => result.criticalDependencies?.some(d =>
-      !d.resolved && d.blocker.entityType === "pe_deal_risk" && d.blocker.entityId === risk.id &&
-      [...result.blockingConditions, ...result.failedConditions, ...result.unverifiedClosingItems].some(item => item.id === d.blocked.entityId)));
+    const dependencies = result.blockingDependencies?.length ?? 0;
+    if (dependencies) lines.push(dependencies + (dependencies === 1 ? " dependency blocks closing." : " dependencies block closing."));
+    const blockerIds = closingRiskIds(result);
+    const blockingRisk = orderedClosingRisks(result.relevantDealRisks ?? [], blockerIds).find(r => blockerIds.has(r.id));
     if (blockingRisk) {
       const finding = result.relevantFindings?.find(f => blockingRisk.findingRefs?.includes(f.id));
       const evidence = [finding?.statement, blockingRisk.statement].filter((x): x is string => typeof x === "string" && !!x.trim());
@@ -100,7 +97,7 @@ export function operationalQueryPresentation(result: OperationalQueryResult) {
     }
     if (result.targetClosingAt && Date.parse(result.targetClosingAt) < Date.parse(result.asOf))
       lines.push("", "The target close of " + result.targetClosingAt.slice(0, 10) + " has passed. Confirm the revised date.");
-    lines.push("", "This readiness check covers conditions required for closing. Optional open conditions are excluded.");
+    lines.push("", review.verification, review.next, "This check covers required closing controls only. It does not authorize execution.");
     summary = lines.join("\n");
   } else if (result.intent === "deal_context" && result.deal) {
     const overview = [result.deal.name, result.deal.status].filter((v): v is string => typeof v === "string").join(" — ") || summary;

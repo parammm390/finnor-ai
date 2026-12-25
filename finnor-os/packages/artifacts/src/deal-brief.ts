@@ -1,3 +1,4 @@
+import { closingReview, closingRiskIds, orderedClosingRisks } from "@finnor/shared-types/src/closing-review";
 import type { ClosingReadinessResult } from "@finnor/shared-types/src/operational-queries";
 import type { DealFormat } from "@finnor/shared-types/src/deal-turn";
 
@@ -15,28 +16,31 @@ const row = (label: string, text: string, ...refs: unknown[]): Row => ({
 /** Both renderers use a single, pinned query. Never supplement a historical
  * answer with today's graph or invent valuation, committee approval or owners. */
 export function buildDealBrief(r: ClosingReadinessResult) {
+  const { limited, verdict, next, verification } = closingReview(r);
+  const blockers = closingRiskIds(r);
+  const risks = orderedClosingRisks(r.relevantDealRisks, blockers);
   const sections: Section[] = [];
   const section = (title: string, rows: Row[]) => { if (rows.length) sections.push({ title, rows }); };
   const requirement = (value: unknown) => "Unmet requirement — “" + (plain(value) || "Description unavailable") + "”";
   const required = [
-    ...r.failedConditions.map(c => row("Failed condition", requirement(c.condition), c.id)),
+    ...r.failedConditions.map(c => row("Failed condition", [requirement(c.condition), plain(c.reason)].filter(Boolean).join(" · "), c.id)),
     ...r.blockingConditions.filter(c => !r.failedConditions.some(f => f.id === c.id))
       .map(c => row(label(c.state) || "Condition outstanding", requirement(c.condition), c.id)),
     ...r.unverifiedClosingItems.map(c => row("Verification due", requirement(c.item), c.id)),
-    ...r.invalidWaivers.map(c => row("Invalid waiver", plain(c.reason) || "Review the waiver and obtain valid approval.", c.id, c.conditionId)),
+    ...r.invalidWaivers.map(c => row("Invalid waiver", (plain(c.condition) || "Condition unavailable") + ". Obtain valid waiver approval or satisfy the condition.", c.id)),
     ...r.integrityErrors.map(c => row("Record needs review", c)),
   ];
-  const exposures = r.relevantDealRisks.map(risk => {
+  const exposures = risks.map(risk => {
     const findings = r.relevantFindings.filter(f => risk.findingRefs.includes(f.id));
-    const blocked = r.criticalDependencies.filter(d => !d.resolved && d.blocker.entityId === risk.id);
-    const linked = blocked.filter(d => r.blockingDependencies.some(b => b.dependencyId === d.dependencyId));
-    return row(label(risk.severity) || "Risk", [
-      ...findings.map(f => plain(f.statement)), plain(risk.statement),
-      linked.length ? "The closing review lists this risk as a blocker." : "",
-    ].filter(Boolean).join(" "), risk.id, ...risk.findingRefs, ...risk.evidenceRefs, ...blocked.map(d => d.dependencyId));
+    const blocked = r.criticalDependencies.filter(d => !d.resolved && d.blocker.entityType === "pe_deal_risk" && d.blocker.entityId === risk.id);
+    const severity = label(risk.severity) || "Risk";
+    return row(blockers.has(risk.id) ? "Closing blocker · " + severity : severity,
+      [plain(risk.statement), ...findings.map(f => plain(f.statement))].filter(Boolean).join(" "),
+      risk.id, ...risk.findingRefs, ...risk.evidenceRefs, ...findings.flatMap(f => f.evidenceRefs),
+      ...blocked.map(d => d.dependencyId));
   });
-  const actions = r.relevantDealRisks.filter(risk => plain(risk.response)).map(risk =>
-    row("Recorded response", plain(risk.response), risk.id, risk.ownerPartyId));
+  const actions = risks.filter(risk => plain(risk.response)).map(risk =>
+    row(blockers.has(risk.id) ? "Response to blocker" : "Recorded response", plain(risk.response), risk.id, risk.ownerPartyId));
   const gaps = r.epistemicWarnings.map(w => {
     const key = w.propositionId.split(":")[4];
     const index = required.findIndex(item => key && item.refs.includes(key));
@@ -52,13 +56,8 @@ export function buildDealBrief(r: ClosingReadinessResult) {
     return row(index >= 0 ? "Requirement " + (index + 1) + " · " + label(w.status) : label(w.status),
       body, w.propositionId, ...w.evidenceRefs);
   });
-  const limited = r.coverage?.limited || r.truncated || r.page?.hasMore || r.status !== "ok";
-  const verdict = limited ? "Review incomplete" : r.eligible ? "Eligible under recorded controls" : "Closing is blocked";
-  const scope = limited ? "The query reached a coverage limit. Check the full record before relying on these items."
+  const scope = limited ? "This snapshot has incomplete coverage. Counts and listed items may differ. Check the full record."
     : "This review covers required closing controls. Optional conditions, pricing and investment approval are outside its scope.";
-  const next = actions[0]?.text || (required.length ? "Resolve the outstanding requirements and rerun the readiness check."
-    : gaps.length ? "Obtain current evidence for the unresolved checks before relying on this review."
-    : r.eligible ? "Confirm the latest approvals and closing instructions before execution." : "Verify the closing mandate and source coverage with the deal lead.");
   section("Outstanding requirements", required.map((item, n) => ({ ...item, label: (n + 1) + ". " + item.label })));
   section("Downside exposure", exposures);
   section("Open findings", r.relevantFindings.filter(f => !r.relevantDealRisks.some(risk => risk.findingRefs.includes(f.id)))
@@ -68,33 +67,33 @@ export function buildDealBrief(r: ClosingReadinessResult) {
     const index = required.findIndex(item => item.refs.includes(ref.entityId));
     return index >= 0 ? "requirement " + (index + 1) : names.get(ref.entityId) || label(ref.entityType.replace(/^pe_/, ""));
   };
-  section("Dependencies", r.criticalDependencies.filter(d => !d.resolved).map(d => {
+  const dependencies = r.criticalDependencies.filter(d => !d.resolved);
+  section("Dependencies", [...dependencies.map(d => {
     const target = describe(d.blocked);
     const blocker = describe(d.blocker);
     const critical = r.blockingDependencies.some(b => b.dependencyId === d.dependencyId);
     return row(critical ? "Closing blocker" : "Open dependency",
       (target.startsWith("requirement ") ? "Resolve the following issue before clearing " + target + ". " + blocker
-        : "Open issue — " + blocker + " Affected record — " + target),
+        : "Open issue — " + blocker + " Affected record — " + target)
+      + (d.blockerDueAt ? " · Due " + day(d.blockerDueAt) : ""),
       d.dependencyId, d.blocker.entityId, d.blocked.entityId, ...d.ownerRefs.map(o => o.partyId));
-  }));
+  }), ...r.blockingDependencies.filter(b => !dependencies.some(d => d.dependencyId === b.dependencyId))
+    .map(b => row("Closing blocker", "Review this dependency in the full record. Its supporting detail is unavailable.", b.dependencyId))]);
   section("Evidence gaps", gaps);
   const pastDue = Boolean(r.targetClosingAt && Date.parse(r.targetClosingAt) < Date.parse(r.asOf));
   section("Next steps", [
-    ...(actions.length ? actions : [row("For review", next)]),
-    ...(pastDue && !r.eligible ? [row("Schedule", "Confirm a revised closing date with the deal lead. The target date has passed.")] : []),
-    ...(required.length && actions.length ? [row("Recheck", "Record the supporting evidence and repeat the closing check before proceeding.")] : []),
+    ...actions,
+    ...(pastDue && r.verifiedClosing?.status !== "CLOSED" ? [row("Schedule", "Confirm a revised closing date with the deal lead. The target date has passed.")] : []),
+    row("Review", next),
   ]);
-  const verification = r.verifiedClosing?.status;
-  const notes = [scope, verification === "NOT_REGISTERED" ? "No independently accepted closing specification is registered."
-    : verification === "UNAVAILABLE" ? "Independent closing verification was unavailable."
-    : verification ? "Independent closing status · " + label(verification) : "Independent verification was not recorded."];
+  const notes = [scope, verification, "This private draft confers no authority to close or commit capital."];
   const references = [...new Set(sections.flatMap(section => section.rows.flatMap(item => item.refs)))];
   const origin = (id: string) => required.some(item => item.refs.includes(id)) ? "Requirement"
     : r.relevantDealRisks.some(item => item.id === id) ? "Risk"
     : r.relevantFindings.some(item => item.id === id) ? "Finding"
     : r.criticalDependencies.some(item => item.dependencyId === id) ? "Dependency"
     : r.epistemicWarnings.some(item => item.propositionId === id) ? "Evidence check"
-    : r.criticalDependencies.some(item => item.ownerRefs.some(owner => owner.partyId === id)) ? "Owner"
+    : (risks.some(item => item.ownerPartyId === id) || r.criticalDependencies.some(item => item.ownerRefs.some(owner => owner.partyId === id))) ? "Owner"
     : r.relevantFindings.some(item => item.evidenceRefs.includes(id)) || r.relevantDealRisks.some(item => item.evidenceRefs.includes(id)) ? "Evidence"
     : "Record";
   const metrics = [
@@ -133,6 +132,7 @@ async function memo(b: Brief) {
           children: [new TextRun({ text: b.name, size: 44, bold: true, color: "000000", font: "Calibri" })] }),
         line("As of " + b.date + "     •     Target close    " + b.target, 20, slate),
         heading(b.verdict),
+        line(b.next, 23, ink, true), line(b.notes[1]!, 20, slate),
         line(b.metrics.map(m => m.title + "   " + m.value).join("      •      "), 19, spruce, true),
         ...b.sections.flatMap(section => [heading(section.title), ...section.rows.flatMap(item => [
           line(item.label.toUpperCase() + citation(item), 18, slate, true, true), line(item.text),
@@ -179,20 +179,26 @@ async function deck(b: Brief) {
     cover.text(String(m.value), 4.32, .95, 48, { x: .72 + i * 4.05, w: 3.7, bold: true });
     cover.text(m.title, 5.47, .52, 16, { x: .72 + i * 4.05, w: 3.72, color: mint });
   });
-  cover.s.addNotes([b.next, ...b.notes, ...b.sources].join("\n"));
+  cover.text(b.notes[1]!, 3.67, .42, 15, { color: mint });
+  cover.s.addNotes([b.name, b.next, ...b.notes, ...b.sources].join("\n"));
   for (const section of b.sections) {
-    // The deck is an executive selection. Full text and exact IDs for every
-    // highlighted point remain editable in the slide's speaker notes.
-    const subset = section.rows.slice(0, 6);
-    for (let i = 0; i < subset.length; i += 3) {
-      const group = subset.slice(i, i + 3);
-      const { s, text } = slide(section.title + (section.rows.length > 3
+    // Paginate every returned row. Keep long statements and all source
+    // identifiers together in the notes on the slide that cites them.
+    for (let i = 0; i < section.rows.length;) {
+      const group = [section.rows[i]!];
+      for (const item of section.rows.slice(i + 1, i + 3)) {
+        const limit = group.length === 1 ? 220 : 145;
+        if (item.text.length > limit || group.some(row => row.text.length > limit)) break;
+        group.push(item);
+      }
+      const { s, text } = slide(section.title + (section.rows.length > group.length
         ? "    /    " + (i + 1) + "–" + (i + group.length) + " of " + section.rows.length : ""));
+      i += group.length;
       const height = 4.1 / group.length;
       group.forEach((item, n) => {
         const y = 2.22 + height * n;
         text(item.label.toUpperCase(), y, height - .18, 14, { w: 2.5, bold: true, color: spruce });
-        text(concise(item.text, [0, 420, 240, 158][group.length]!), y, height - .18, group.length === 1 ? 26 : 18, { x: 3.44, w: 9 });
+        text(concise(item.text, [0, 420, 240, 158][group.length]!), y, height - .18, group.length === 1 && item.text.length < 180 ? 26 : 18, { x: 3.44, w: 9 });
       });
       text("Full text and source IDs in speaker notes", 6.29, .25, 11, { color: slate });
       s.addNotes(group.map(item => [item.label, item.text, ...item.refs].join("\n")).join("\n\n"));

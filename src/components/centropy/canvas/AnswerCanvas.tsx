@@ -6,6 +6,7 @@ import { useState } from "react"
 import {
   documentSourceLocation, formatDocumentAmount, type DocumentValuation,
 } from "../../../../finnor-os/packages/shared-types/src/document-financial-review"
+import { closingReview, closingRiskIds, orderedClosingRisks } from "../../../../finnor-os/packages/shared-types/src/closing-review"
 import { dependencyLabel, evidenceGap } from "../../../../finnor-os/packages/shared-types/src/operational-query-presentation"
 import type { AnswerResult } from "./answer-result"
 import { userMessage } from "../lib/user-message"
@@ -131,7 +132,10 @@ function DealEvidence({ result, sourceLink }: { result: AnswerResult; sourceLink
     </section>
   }
   if (record.intent === "closing_readiness") {
-    const conditions = [...record.blockingConditions, ...record.failedConditions]
+    const review = closingReview(record)
+    const blockers = closingRiskIds(record)
+    const conditions: Record<string, unknown>[] = [...record.failedConditions, ...record.blockingConditions,
+      ...(record.invalidWaivers ?? []).map(row => ({ ...row, state: "invalid waiver" }))]
     const links = [...conditions, ...record.unverifiedClosingItems].flatMap(row => {
       if (typeof row.id !== "string" || !z.string().uuid().safeParse(row.id).success) return []
       const condition = "condition" in row && typeof row.condition === "string"
@@ -144,34 +148,52 @@ function DealEvidence({ result, sourceLink }: { result: AnswerResult; sourceLink
     })
     const risks = Array.isArray(record.relevantDealRisks) ? record.relevantDealRisks : []
     const findings = Array.isArray(record.relevantFindings) ? record.relevantFindings : []
-    const limited = partial || record.coverage?.limited
+    const ordered = orderedClosingRisks<(typeof risks)[number]>(risks, blockers)
+    const otherFindings = findings.filter(f => !risks.some(risk => risk.findingRefs?.includes(f.id)))
     const target = typeof record.targetClosingAt === "string" ? record.targetClosingAt : null
     const warnings = Array.isArray(record.epistemicWarnings) ? record.epistemicWarnings : []
     return <section className="ct-evidence ct-closing" aria-label="Closing evidence">
-      <div className="ct-closing__signal" data-ready={Boolean(record.eligible && !limited)}>
-        <strong>{limited ? "Partial read" : record.eligible ? "Eligible under recorded controls" : "Not ready to close"}</strong>
+      <div className="ct-closing__signal" data-ready={review.ready}>
+        <strong>{review.verdict}</strong>
         {target && <span>Target {target.slice(0, 10)}{Date.parse(target) < Date.parse(record.asOf) && " · Past due"}</span>}
       </div>
       <p>{typeof record.dealName === "string" ? record.dealName : "Selected deal"} · Required closing controls</p>
-      {notice}
-      {links.length > 0 ? <article><small>Outstanding requirements</small>{[...new Map(links).values()]}</article> : prose}
-      {risks.slice(0, 5).map(risk => {
+      <p>{review.verification}</p>
+      <p>{review.next}</p>
+      {links.length > 0 && <article><small>Outstanding requirements</small>{[...new Map(links).values()]}</article>}
+      {record.integrityErrors?.length ? <article><small>Record errors</small>
+        {record.integrityErrors.map((error, i) => <p key={i}>{error}</p>)}</article> : null}
+      {record.blockingDependencies?.length ? <article><small>Dependencies blocking closing</small>
+        {record.blockingDependencies.map(({ dependencyId, blocker, blocked }) => {
+          if (typeof dependencyId !== "string" || !z.uuid().safeParse(dependencyId).success) return null
+          const row = record.criticalDependencies?.find(d => d.dependencyId === dependencyId)
+          const source = risks.find(r => r.id === row?.blocker.entityId && row?.blocker.entityType === "pe_deal_risk")
+          const describe = (ref: unknown) => typeof ref === "object" && ref && "entityType" in ref && typeof ref.entityType === "string"
+            ? ref.entityType.replace(/^pe_/, "").replaceAll("_", " ") : "record"
+          return <Link key={dependencyId} href={sourceLink(dealId, "pe_dependency", dependencyId)}>
+            {String(source?.statement || row?.blockerLabel || describe(blocker))} → {row?.blockedLabel || describe(blocked)}
+            {row?.blockerDueAt && " · Due " + row.blockerDueAt.slice(0, 10)}
+          </Link>
+        })}</article> : null}
+      {ordered.map(risk => {
         if (!z.string().uuid().safeParse(risk?.id).success || typeof risk?.statement !== "string") return null
         const connected = findings.filter(f => typeof f?.statement === "string" && Array.isArray(risk.findingRefs)
           && risk.findingRefs.includes(f.id) && z.string().uuid().safeParse(f.id).success)
         return <article key={risk.id}>
-          <small>{typeof risk.severity === "string" ? risk.severity + " risk" : "Deal risk"}</small>
+          <small>{blockers.has(risk.id) && "Closing blocker · "}{typeof risk.severity === "string" ? risk.severity + " risk" : "Deal risk"}</small>
           <h3>{risk.statement}</h3>
           {connected.map(f => <Link key={f.id} href={sourceLink(dealId, "pe_finding", f.id)}>{String(f.statement)} →</Link>)}
           {typeof risk.response === "string" && risk.response && <p>{risk.response}</p>}
           <Link href={sourceLink(dealId, "pe_deal_risk", risk.id)}>Review risk and owner →</Link>
         </article>
       })}
-      {risks.length > 5 && <p>{risks.length - 5} more risks are listed in the saved record.</p>}
-      {warnings.length > 0 && <article><small>Evidence gaps</small>
-        {warnings.slice(0, 6).map((w, i) => <p key={i}>{evidenceGap({ predicate: String(w.predicate), status: String(w.status), reason: String(w.reason) })}</p>)}
+      {otherFindings.length > 0 && <article><small>Other findings</small>
+        {otherFindings.map(f => z.uuid().safeParse(f.id).success && typeof f.statement === "string" &&
+          <Link key={f.id} href={sourceLink(dealId, "pe_finding", f.id)}>{f.statement} →</Link>)}
       </article>}
-      {record.verifiedClosing?.status === "NOT_REGISTERED" && <p>No independent closing specification is registered.</p>}
+      {warnings.length > 0 && <article><small>Evidence gaps · {warnings.length}</small>
+        {warnings.map((w, i) => <p key={i}>{evidenceGap(w)}</p>)}
+      </article>}
     </section>
   }
   return prose
