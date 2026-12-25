@@ -36,6 +36,11 @@ export const ClosingEvidenceSchema = z.object({
     id, dealId: id, statement: text, severity: z.string(), response: text.nullish(), findingRefs: z.array(id).max(100),
   })).max(100),
   relevantFindings: z.array(z.object({ id, dealId: id, statement: text })).max(100),
+  // Retain the decision needed to interpret eligibility. Omit the private
+  // acquisition options and unrelated decisions from the thread.
+  decisionReadiness: z.array(z.object({
+    decisionId: text, decisionType: z.string(), ready: z.boolean(), unresolvedPropositionIds: z.array(text),
+  })).max(100).transform(rows => rows.filter(row => row.decisionType === "deal_close")).optional(),
   epistemicWarnings: z.array(z.object({ predicate: text, status: text, reason: text })).max(100),
 }).refine(record => record.page.returned === record.count &&
   record.relevantDealRisks.every(row => row.dealId === record.dealId) &&

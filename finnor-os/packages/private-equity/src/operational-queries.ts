@@ -535,7 +535,7 @@ async function runQuery(
     coverage: {
       conditions: graph.closingConditions.length, items: graph.closingItems.length, dependencies: dependencies.length,
       findings: allFindings.length, risks: allRisks.length, warnings: epistemic.warnings.length,
-      limited: [dependencies, allFindings, allRisks, epistemic.warnings, eligibility.blockingConditions,
+      limited: [dependencies, allFindings, allRisks, epistemic.warnings, epistemic.decisions, eligibility.blockingConditions,
         eligibility.failedConditions, eligibility.unverifiedClosingItems, eligibility.blockingDependencies,
         eligibility.invalidWaivers, eligibility.integrityErrors].some(group => group.length > MAX_ROWS),
     },

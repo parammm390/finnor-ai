@@ -9,18 +9,22 @@ import { operationalQueryPresentation } from "@finnor/shared-types/src/operation
 import type { ClosingReadinessResult } from "@finnor/shared-types/src/operational-queries";
 
 function snapshot(): ClosingReadinessResult {
+  const dealId = uuid();
   const asOf = "2026-07-01T15:15:00.000Z";
   const source = { kind: "canonical_postgres" as const, tables: ["pe_deals"] };
   return {
     kind: "operational_query_result", intent: "closing_readiness", status: "ok", data: {}, version: 1, source, asOf,
     meta: { version: 1, asOf, source }, execution: { id: uuid(), workId: uuid(), workInputId: uuid(), executionKey: "hidden", status: "succeeded" },
-    dealId: uuid(), dealName: "Harbour Foods", eligible: true, eligibility: { graphVersion: 2 },
+    dealId, dealName: "Harbour Foods", eligible: true, eligibility: { graphVersion: 2 },
     count: 1, page: { returned: 1, hasMore: false, truncated: false, nextCursor: null, limit: 1, totalCount: 1, totalCountExact: true },
     coverage: { limited: false, conditions: 0, items: 0, risks: 0, findings: 0, dependencies: 0, warnings: 0 },
     verifiedClosing: { status: "READY_FOR_PUBLICATION", reasons: [], programme: null, specDigest: "private" },
     truncated: false, failedConditions: [], blockingConditions: [], invalidWaivers: [], integrityErrors: [],
     unverifiedClosingItems: [], blockingDependencies: [], criticalDependencies: [], relevantFindings: [],
-    relevantDealRisks: [], epistemicWarnings: [], decisionReadiness: [], queryTrace: ["closing_readiness"],
+    relevantDealRisks: [], epistemicWarnings: [], decisionReadiness: [{
+      decisionId: "pe:decision:deal-close:" + dealId, decisionType: "deal_close", ready: true,
+      unresolvedPropositionIds: [], acquisitionOptions: [],
+    }], queryTrace: ["closing_readiness"],
   };
 }
 
@@ -55,6 +59,10 @@ describe("one closing decision across the answer, evidence and editable exports"
     const baseline = snapshot();
     expect(closingReview(baseline).ready).toBe(true);
     for (const input of [
+      { decisionReadiness: [] }, { decisionReadiness: [...baseline.decisionReadiness, ...baseline.decisionReadiness] },
+      { decisionReadiness: [{ ...baseline.decisionReadiness[0]!, ready: false }] },
+      { decisionReadiness: [{ ...baseline.decisionReadiness[0]!, decisionId: "pe:decision:deal-close:" + uuid() }] },
+      { decisionReadiness: [{ ...baseline.decisionReadiness[0]!, unresolvedPropositionIds: ["funding"] }] },
       { truncated: true }, { page: { ...baseline.page, truncated: true } }, { count: 0, page: { ...baseline.page, returned: 0 } },
       { coverage: undefined }, { coverage: { ...baseline.coverage!, limited: true } },
       { coverage: { ...baseline.coverage!, warnings: 1 } }, { integrityErrors: ["Conflict"] },
@@ -129,6 +137,7 @@ describe("saved check comparisons", () => {
     const threadId = uuid();
     past.asOf = "2026-07-01T10:00:00.000Z";
     past.dealId = now.dealId;
+    past.decisionReadiness = now.decisionReadiness;
     const message = (r: ClosingReadinessResult, sequence: number) => ({
       id: uuid(), threadId, sequence, role: "assistant" as const, channel: "text" as const,
       originalText: "Previously shown", instructionId: uuid(), createdAt: r.asOf,

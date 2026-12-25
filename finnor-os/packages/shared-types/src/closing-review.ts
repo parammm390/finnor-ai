@@ -34,6 +34,13 @@ export function closingReview(r: Read) {
       : "Obtain the independent closing review before relying on this result.");
   if (!r.eligible || state !== "READY_FOR_PUBLICATION")
     return describe("Not ready to close", "Review the independent closing checks and outstanding approvals with the deal lead.");
+  const decisions = r.decisionReadiness?.filter(row => row.decisionType === "deal_close") ?? [];
+  const decision = decisions[0];
+  if (decisions.length !== 1 || decision?.decisionId !== "pe:decision:deal-close:" + r.dealId)
+    return describe("Closing evidence required", "Obtain the closing decision for this deal and repeat the check.");
+  if (!decision.ready || decision.unresolvedPropositionIds?.length !== 0 ||
+      r.epistemicWarnings.some(warning => warning.predicate === "deal.close_eligible"))
+    return describe("Conflicting closing records", "Resolve the evidence gaps in the deal closing decision before relying on eligibility.");
   return describe("Eligible under recorded controls", "Confirm current approvals and instructions with the deal lead before execution.", true);
 }
 
