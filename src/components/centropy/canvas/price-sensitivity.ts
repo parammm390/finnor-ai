@@ -83,15 +83,21 @@ export function priceSensitivity(input: Terms, reviewed?: CheckedDocumentValuati
       ? "The ask implies negative equity. Reconcile debt and the transaction structure."
       : "No positive enterprise price covers debt, fees and the downside within this cash limit. Revisit the structure." }
   const gap = max(asking - ceiling, zero)
-  // Along a sponsor-only funding path each extra unit of cash increases the
-  // feasible price by one, until the downside case or the ask is reached.
-  // Beyond that point a larger cheque alone cannot improve the decision.
+  // Solve for the full ask separately. Lifting the first constraint only
+  // buys room up to the second. Round each earnings requirement *up* at
+  // input precision so the stated amount never leaves the ask unsupported.
+  const precision = BigInt(10_000)
+  const requiredEarnings = (value: bigint) =>
+    ((value * precision + multiple - BigInt(1)) / multiple) * (factor / precision)
+  const downsideGap = max(asking - low, zero)
   const priceWithMoreCash = min(asking, low)
   const usefulCashIncrease = max(priceWithMoreCash - fundingLimit, zero)
   return {
     ...range, status: "calculated" as const,
     equity: print(equity), cash: print(cash), fundingLimit: print(fundingLimit),
-    headroom: print(budget - cash), downsideGap: print(max(asking - low, zero)),
+    headroom: print(budget - cash), downsideGap: print(downsideGap),
+    minimumEbitda: print(requiredEarnings(asking)), earningsShortfall: print(requiredEarnings(downsideGap)),
+    cashShortfall: print(max(cash - budget, zero)), aboveHigh: asking > high,
     usefulCashIncrease: print(usefulCashIncrease), priceWithMoreCash: print(priceWithMoreCash),
     cashAtSupportedPrice: print(priceWithMoreCash - debt + fees),
     binding: low === fundingLimit ? "Both constraints" : low < fundingLimit ? "Lower valuation" : "Sponsor cash",

@@ -190,11 +190,10 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     usePrivateRequestScope(`centropy-selection:${pathname}?${routeQuery}|${threadId ?? "home"}`)
   const [draftSend, setDraftSend] = useState<DraftSend | null>(null)
   const sending = draftSend?.scope === mutationScopeKey ? draftSend : null
-  // Start the authenticated read at acceptance, in parallel with navigation.
-  // The browser URL still owns visibility. Never render POST text in place of
-  // a rehydrated answer or carry a read into a different thread or login.
-  const threadRead = useInvestigation(threadId ?? sending?.destination ?? null, ready, refreshToken, readSequence, requestedWorkId)
-  const investigation = threadId ? threadRead : { ...threadRead, loaded: null }
+  // Home and the investigation are different route renderers. Starting a
+  // private read on the departing page cancels it midway through navigation
+  // and causes the destination to request the same evidence again.
+  const investigation = useInvestigation(threadId, ready, refreshToken, readSequence, requestedWorkId)
   const directory = useInvestigationDirectory(ready)
   const [openingThread, setOpeningThread] = useState<ConversationThreadSummary | null>(null)
   const threadSummary = investigation.loaded?.thread ?? (investigation.status === "loading"
@@ -580,7 +579,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   // only a matching turn read with the renewed credential. Never repeat a write
   // in an effect or move the user away from another selection.
   const [checkSend, setCheckSend] = useState(0)
-  const refreshThread = threadRead.refresh
+  const refreshThread = investigation.refresh
   const origin = `${pathname}?${routeQuery}`
   useEffect(() => {
     const attempt = sent.current.get(draftKey)
@@ -694,7 +693,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
       sent.current.delete(draftKey)
       acceptSend(draftKey, submitted, currentThreadId)
       if (createdThread) draftOrigin.current.delete(draftKey)
-      void directory.refresh()
+      else void directory.refresh()
       setSubmittedInstruction({ threadId: currentThreadId, instructionId, notice: response.conversationOnly ? watchAdmission(response.watch) : null })
       if (!response.conversationOnly) {
         setResponseWork({ threadId: currentThreadId, workId: response.workId,
@@ -704,9 +703,11 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
           for (const key of ["selectedWorkId", "reviewActionId", "replayWorkId", "artifactMode", "artifactDocumentId", "artifactVersionId", "artifactWorkId"]) next.delete(key)
           router.replace(`${pathname}${next.size ? `?${next}` : ""}`, { scroll: false })
         }
-        startTrace(response.instructionId)
+        // The destination starts its own trace from the authorized message.
+        // Keep live progress here for an existing investigation.
+        if (!createdThread) startTrace(response.instructionId)
         if (response.projectionWarnings?.length) setSubmissionError({ scope: currentThreadId, message: "Work was accepted, but part of its conversation projection needs a refresh." })
-        setRefreshToken((value) => value + 1)
+        if (!createdThread) setRefreshToken((value) => value + 1)
       } else {
         stopTrace()
         setTrace(null)
@@ -823,7 +824,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
       setRefreshToken((value) => value + 1)
       setCanvasRefresh((value) => value + 1)
       if (createdThread) draftOrigin.current.delete(draftKey)
-      void directory.refresh()
+      else void directory.refresh()
       if (createdThread) selectCreatedThread(currentThreadId)
     } catch (cause) {
       if (!current()) return

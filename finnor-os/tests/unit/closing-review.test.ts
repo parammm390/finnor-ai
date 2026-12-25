@@ -166,6 +166,20 @@ describe("saved check comparisons", () => {
     after.coverage!.dependencies = 2;
     expect(compareClosingChecks(before, after)).toContain("Duplicate records");
   });
+  it("tracks the downstream due date even if the prerequisite keeps its original date", () => {
+    const { r } = challenged();
+    Object.assign(r.criticalDependencies[0]!, {
+      blockerLabel: "Sign consent", blockedLabel: "Draw funding", blockedDueAt: "2026-07-01T16:00:00Z",
+    });
+    const before = ClosingEvidenceSchema.parse(r);
+    r.asOf = "2026-07-01T17:00:00Z";
+    r.execution!.id = uuid();
+    const elapsed = compareClosingChecks(before, ClosingEvidenceSchema.parse(r));
+    expect(elapsed).toContain("Draw funding");
+    expect(elapsed).toContain("past due");
+    r.criticalDependencies[0]!.blockedDueAt = "2026-07-03T12:00:00Z";
+    expect(compareClosingChecks(before, ClosingEvidenceSchema.parse(r))).toContain("2026-07-01T16:00:00Z → 2026-07-03T12:00:00Z");
+  });
   it("reports changed deal-close evidence even if the verdict and number of unresolved questions stay fixed", () => {
     const before = ClosingEvidenceSchema.parse(challenged().r);
     const decision = before.decisionReadiness![0]!;
@@ -221,7 +235,24 @@ describe("saved check comparisons", () => {
       messages: [message(past, 2), message(now, 4)],
     };
     const permitted = new Map([[past.execution!.workInputId!, past], [now.execution!.workInputId!, now]]);
+    const evidence = uuid(), other = uuid(), replacement = uuid(), id = uuid();
+    const finding = { id, dealId: now.dealId, statement: "Consent", state: "open", evidenceRefs: [evidence, other],
+      riskRefs: [], epistemicWarnings: [] };
+    past.relevantFindings.push(finding);
+    now.relevantFindings.push({ ...finding, evidenceRefs: [other, evidence] });
+    past.coverage!.findings = now.coverage!.findings = 1;
     const active = ClosingEvidenceSchema.parse(now);
+    expect(previousClosingComparison(loaded, permitted, active)).toContain("No differences");
+    now.relevantFindings[0]!.evidenceRefs = [replacement, other];
+    const change = previousClosingComparison(loaded, permitted, active);
+    expect(change).toContain("Sources changed");
+    expect(change).not.toContain("No differences");
+    for (const ref of [evidence, other, replacement]) expect(change + JSON.stringify(active)).not.toContain(ref);
+    now.relevantFindings[0]!.evidenceRefs = [evidence, other];
+    now.verifiedClosing.specDigest = "private-replacement";
+    const revised = previousClosingComparison(loaded, permitted, active);
+    expect(revised).toContain("Independent closing requirements changed");
+    expect(revised).not.toContain("private-replacement");
     expect(previousClosingComparison(loaded, permitted, active)).toContain(past.asOf);
     expect(previousClosingComparison(loaded, new Map([[past.execution!.workInputId!, past]]), active)).toBeNull();
     expect(previousClosingComparison(loaded, new Map(), active)).toBeNull();

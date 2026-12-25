@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "0dd04661cb4a88985bed58cccaf2f923a82a2a63373bc0659f87763cb07f9fc9"
+      "sha256": "6c0b5134ad5a19a07737224d17ef25c42181a7e670ce7829a012b0aa7036e688"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -916,7 +916,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/domain-plugins/web-research/index.ts",
-      "sha256": "6326b7bfa6faec38a329ae9ac66f64a1160173b40d33d87defd2417a79b1fc46"
+      "sha256": "3ac4d0df86c9ddfa5b8c1d6bfd2ae2b314364951c7730152f360897770d7d4c4"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/allocation-verifier.ts",
@@ -3572,7 +3572,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/tools/src/firecrawl.ts",
-      "sha256": "3df6832c76cd06f285ce6fd8dbedac15bb6ad52a3b2aa8e86954e25c48fb2536"
+      "sha256": "2da8633245f2bed18ae28fa45956bc5e6e963930a9a44b3d0a5dc035227b17ae"
     },
     {
       "path": "finnor-os/packages/tools/src/gmail-observation.ts",
@@ -4668,7 +4668,7 @@ export default {
     },
     {
       "path": "src/components/centropy/shell/CentropyWorkspace.tsx",
-      "sha256": "3c106cc21f414582434caa7ffc5676bf245c9ab269e66d958408c1b058ea3372"
+      "sha256": "ac7c2d79dac5f073e7921b0e324c7465d3f685c085cbe6818f3f9b6d9c5a95ae"
     },
     {
       "path": "src/components/centropy/shell/HomeCanvas.tsx",
@@ -6744,7 +6744,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/research-completion.ts",
-      "sha256": "0c317c88cd673553adca25488ad97e91d2bd7c4f8504491007d54a910d71d2a6"
+      "sha256": "0b418dc50af4d2317b8e0a7fb7247010ea737902f8f098ad7bd20308b3a0513e"
     },
     {
       "path": "src/components/centropy/thread/ResearchTools.tsx",
@@ -6828,7 +6828,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/shared-types/src/closing-evidence.ts",
-      "sha256": "eeb44ae46b9720d8bac2571b016ca528e31c27d09b1a11ae307be1bac4913984"
+      "sha256": "5e41ab7e10d9ab2ef2cff1dd888ce33b13a5075555c0b79b0a417bb9fc42522a"
     },
     {
       "path": "src/lib/centropy/workspace-timeout.ts",
@@ -6856,7 +6856,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/closing-comparison.ts",
-      "sha256": "15bba6e3a27af497cf3cefb7500566898fb96d92eefed2c66250bfd3670c9d66"
+      "sha256": "3a036e9dff40c17ebbfaa92ddaa73d1ba922eeb17cbd4f1a154659d89da5872e"
     },
     {
       "path": "finnor-os/packages/shared-types/src/closing-review.ts",
@@ -6864,7 +6864,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/PriceSensitivity.tsx",
-      "sha256": "465a566ffcaeef352cba9ccceae895c9d86a79ab91e556543bfca8641197c305"
+      "sha256": "69b72286185875d3f0b80931c1d74511409e2108be1cfa747bc020242bb1c3c1"
     },
     {
       "path": "src/components/centropy/canvas/price-sensitivity.css",
@@ -6872,7 +6872,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/price-sensitivity.ts",
-      "sha256": "b55a9d388a0a32402d89bbc50511b865a687b249c4dd5bfd2c59f5cf1b8c6896"
+      "sha256": "cc69e3951a873423f502529cb9ca17e013121541f73c30d019b9a82f3450a91a"
     },
     {
       "path": "finnor-os/apps/api/lib/company-brain-request.ts",
@@ -6903,5 +6903,5 @@ export default {
       "sha256": "1e881f02b14f0980587ef005028927e11fc0cfa2507ce1445bc4193605466057"
     }
   ],
-  "sourceDigest": "874c92143f115732440562a3f9b113aab5c401e5dfe02f5be3e72bb77ca70207"
+  "sourceDigest": "0f9660587e7024a63f2b94938ab8c5800bdd067d3bd3d5a4bb89dc76c076edf0"
 } as const;

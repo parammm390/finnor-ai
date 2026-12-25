@@ -720,8 +720,8 @@
     },
     {
       "file": "packages/domain-plugins/web-research/index.ts",
-      "bytes": 15183,
-      "sha256": "6326b7bfa6faec38a329ae9ac66f64a1160173b40d33d87defd2417a79b1fc46"
+      "bytes": 17168,
+      "sha256": "3ac4d0df86c9ddfa5b8c1d6bfd2ae2b314364951c7730152f360897770d7d4c4"
     },
     {
       "file": "packages/domain-plugins/web-research/package.json",
@@ -1535,8 +1535,8 @@
     },
     {
       "file": "packages/orchestration/src/closing-comparison.ts",
-      "bytes": 8073,
-      "sha256": "15bba6e3a27af497cf3cefb7500566898fb96d92eefed2c66250bfd3670c9d66"
+      "bytes": 9767,
+      "sha256": "3a036e9dff40c17ebbfaa92ddaa73d1ba922eeb17cbd4f1a154659d89da5872e"
     },
     {
       "file": "packages/orchestration/src/compiler.ts",
@@ -1910,8 +1910,8 @@
     },
     {
       "file": "packages/orchestration/src/research-completion.ts",
-      "bytes": 4548,
-      "sha256": "0c317c88cd673553adca25488ad97e91d2bd7c4f8504491007d54a910d71d2a6"
+      "bytes": 4817,
+      "sha256": "0b418dc50af4d2317b8e0a7fb7247010ea737902f8f098ad7bd20308b3a0513e"
     },
     {
       "file": "packages/orchestration/src/research-context.ts",
@@ -3911,7 +3911,7 @@
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
       "bytes": 300871,
-      "sha256": "1cb9d910abdec64a53834977659e93a489122dc75ba8c6307d014b8edfca7936"
+      "sha256": "3894e030b34b0d94ed88f2930eb64eeb339098e8115d03f513cc5d60ba13388f"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
@@ -4200,8 +4200,8 @@
     },
     {
       "file": "packages/shared-types/src/closing-evidence.ts",
-      "bytes": 3165,
-      "sha256": "eeb44ae46b9720d8bac2571b016ca528e31c27d09b1a11ae307be1bac4913984"
+      "bytes": 3193,
+      "sha256": "5e41ab7e10d9ab2ef2cff1dd888ce33b13a5075555c0b79b0a417bb9fc42522a"
     },
     {
       "file": "packages/shared-types/src/closing-review.ts",
@@ -4545,8 +4545,8 @@
     },
     {
       "file": "packages/tools/src/firecrawl.ts",
-      "bytes": 19878,
-      "sha256": "3df6832c76cd06f285ce6fd8dbedac15bb6ad52a3b2aa8e86954e25c48fb2536"
+      "bytes": 20228,
+      "sha256": "2da8633245f2bed18ae28fa45956bc5e6e963930a9a44b3d0a5dc035227b17ae"
     },
     {
       "file": "packages/tools/src/gmail-observation.ts",

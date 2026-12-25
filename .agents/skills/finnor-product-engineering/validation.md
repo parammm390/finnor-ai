@@ -62,3 +62,23 @@ Use the repository's pinned Node version and dependency locks. Follow the reposi
 * **I** and **U** mean `tests/integration/<name>.test.ts` and `tests/unit/<name>.test.ts` in `finnor-os`. Use that workspace’s Vitest installation. Check skips and inspect individual assertions. Set `FINNOR_RENDER_OFFICE=1` with LibreOffice and Poppler to inspect printed documents. Use `FINNOR_S7_CI_EVIDENCE_DIR` for native ledger results.
 
 Use the original programme if it is recovered. Compare the original acceptance criteria and evidence requirements one by one before relating any of these observations to them.
+
+## Run the local plan
+
+Start with a clean, committed checkout with both locked workspaces installed. Use a dedicated PostgreSQL and Redis fixture on loopback. Prepare the same migrations, seed, vertical fixture and LangGraph tables as the integration CI job. Set `DATABASE_URL` and `REDIS_URL` for those disposable services only. Install LibreOffice, Poppler, Python 3 and the pinned Node version.
+
+```sh
+node .agents/skills/finnor-product-engineering/run-local.mjs local-01
+```
+
+The runner uses the CI identity for database tests only. It runs the two native ledger suites separately and sets `FINNOR_RENDER_OFFICE=1`. Inspect each Vitest report, the filed terms, the S7 observations and `validation.json` under `.centropy-certification/local-01/`. A complete run means every expected file ran with passing assertions. It does not certify the product or measure a multiplier.
+
+For signed browser trials, install Chromium using the locked Playwright runner. Use `python3 scripts/project-z/install-isolated-auth.py --target "$AUTH_DIR"` once with a new absolute directory outside the checkout. Run each command separately from a fresh checkout at the same commit, with no Next.js caches or local environment files. Use different fixture names and leave the original deadlines in place.
+
+```sh
+node scripts/centropy/start-certification-stack.mjs --cold-review=desktop-chromium --auth-binary="$AUTH_DIR/auth" --name=desktop-01
+node scripts/centropy/start-certification-stack.mjs --cold-review=mobile-375 --auth-binary="$AUTH_DIR/auth" --name=mobile-01
+node scripts/centropy/start-certification-stack.mjs --cold-review=desktop-chromium --auth-binary="$AUTH_DIR/auth" --name=revoke-01 --revoke-first
+```
+
+Each run creates its own loopback Supabase Auth, PostgreSQL, owner, app and worker. Only the first test in the first spec starts on cold servers. The final command puts revocation first. Inspect `review.json`, test attachments, server errors and the actual downloaded files. Exclude dirty or changed revisions from comparisons. Retain failed runs. Keep the private fixture directory local. It contains credentials and database state.

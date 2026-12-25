@@ -62,7 +62,18 @@ export function PriceSensitivity({ valuation, scope }: { valuation?: CheckedDocu
             ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{money(value!)}</dd></div>)}
           </dl>
           <p>{result.binding} {result.binding === "Both constraints" ? "set" : "sets"} the ceiling. Use the lower of downside enterprise value and cash limit plus net debt less fees. Cash at ask equals price less net debt plus fees.</p>
-          {result.downsideGap !== "0" && <p>The ask needs {money(result.downsideGap)} of value beyond the lower case. Request an earnings bridge and verify the supporting contracts before crediting the difference.</p>}
+          {result.downsideGap !== "0" && <>
+            <strong>What would justify the full ask?</strong>
+            <p>The ask needs {money(result.downsideGap)} of value beyond the lower case. At {valuation?.entryMultiple ?? terms.multiple}×,
+              verify EBITDA of at least {money(result.minimumEbitda)}, up {money(result.earningsShortfall)} from the lower case.
+              Both figures round up to four decimal places.</p>
+            <p>{result.aboveHigh
+              ? "Even the higher case falls short. Require new earnings evidence or revisit the price."
+              : "Check the earnings bridge against signed contracts and recurring costs before relying on the higher case."}</p>
+            <p>{result.cashShortfall === "0"
+              ? "Current cash covers the ask and fees. The earnings gap remains."
+              : <>Even with that evidence, the sponsor would still need {money(result.cashShortfall)} more cash for the full ask and fees.</>}</p>
+          </>}
           <p>Internal scenario only. Closing checks and investment approvals remain separate. No offer has been made.</p>
         </> : <p>{result.reason}</p>}
       </div>

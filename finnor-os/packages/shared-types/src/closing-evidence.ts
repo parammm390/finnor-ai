@@ -30,7 +30,7 @@ export const ClosingEvidenceSchema = z.object({
   integrityErrors: z.array(text).max(100).optional(),
   blockingDependencies: z.array(dependency).max(100).optional(),
   criticalDependencies: z.array(dependency.extend({ resolved: z.boolean(),
-    blockerLabel: text.nullish(), blockedLabel: text.nullish(), blockerDueAt: at.nullish(),
+    blockerLabel: text.nullish(), blockedLabel: text.nullish(), blockerDueAt: at.nullish(), blockedDueAt: at.nullish(),
   })).max(100).optional(),
   relevantDealRisks: z.array(z.object({
     id, dealId: id, statement: text, severity: z.string(), response: text.nullish(), findingRefs: z.array(id).max(100),

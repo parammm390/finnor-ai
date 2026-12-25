@@ -13,11 +13,14 @@ test("from an empty workspace to two files from one saved decision", async ({ pa
   const times: Record<string, number> = {}
   const posts: string[] = []
   const traces: URL[] = []
+  const threadReads: string[] = []
+  const firstOpen = { threadReads: 0, streams: 0 }
   const failures: { path: string; status: number }[] = []
   const record = (step: string) => { times[step] = Math.round(performance.now() - started) }
   page.on("request", request => {
     const path = new URL(request.url()).pathname
     if (request.method() === "POST" && path.startsWith(api)) posts.push(path)
+    if (request.method() === "GET" && path.startsWith(api + "threads/")) threadReads.push(path)
     if (path === api + "stream") traces.push(new URL(request.url()))
   })
   page.on("response", response => {
@@ -44,6 +47,7 @@ test("from an empty workspace to two files from one saved decision", async ({ pa
     await expect(page.locator(".ct-composer__context")).toContainText("Atlas Software acquisition")
     expect(posts).not.toContain(api + "actions")
     expect(posts.filter(path => path === api + "company-brain/roots")).toHaveLength(1)
+    record("selected")
     const submitted = page.waitForResponse(r => new URL(r.url()).pathname === api + "actions" &&
       r.request().method() === "POST", { timeout: 85_000 })
     await draft.press("Enter")
@@ -71,7 +75,9 @@ test("from an empty workspace to two files from one saved decision", async ({ pa
       record(format)
     }
     const trace = traces.filter(url => url.searchParams.get("instructionId") === result.instructionId)
-    expect(trace.length).toBeGreaterThan(0)
+    firstOpen.streams = trace.length
+    firstOpen.threadReads = threadReads.filter(path => path === api + "threads/" + result.threadId).length
+    expect(firstOpen).toEqual({ threadReads: 1, streams: 1 })
     expect(trace.some(url => url.searchParams.has("awaitIntake"))).toBe(false)
     const thread = page.waitForResponse(r => new URL(r.url()).pathname === api + "threads/" + result.threadId && r.ok())
     await page.reload()
@@ -111,11 +117,15 @@ test("from an empty workspace to two files from one saved decision", async ({ pa
     await expect(resultBox).toContainText("Sponsor cash sets the ceiling")
     await expect(resultBox).toContainText("Increasing the cash limit by USD 4,000,000 to USD 48,000,000")
     await expect(resultBox).toContainText("The remaining USD 16,000,000 gap")
+    await expect(resultBox).toContainText("EBITDA of at least USD 10,750,000, up USD 2,000,000")
+    await expect(resultBox).toContainText("USD 20,000,000 more cash for the full ask")
     await scenario.getByLabel("Sponsor cash limit").fill("48000000")
     await expect(resultBox).toContainText("Both constraints")
+    await expect(resultBox).toContainText("USD 16,000,000 more cash for the full ask")
     await expect(resultBox).toContainText("More sponsor cash alone cannot lift the price ceiling")
     await scenario.getByLabel("Sponsor cash limit").fill("53000000")
     await expect(resultBox).toContainText("Lower valuation sets the ceiling")
+    await expect(resultBox).toContainText("USD 11,000,000 more cash for the full ask")
     await expect(resultBox).toContainText("More sponsor cash alone cannot lift the price ceiling")
     await expect(resultBox).toContainText("exceeds the tighter limit by USD 16,000,000")
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -130,7 +140,7 @@ test("from an empty workspace to two files from one saved decision", async ({ pa
     expect(posts.filter(path => path === api + "actions")).toHaveLength(2)
     expect(failures).toEqual([])
   } finally {
-    const measurement = { elapsedMs: times, failures, posts }
+    const measurement = { elapsedMs: times, failures, posts, firstOpen }
     console.log(JSON.stringify(measurement))
     await info.attach("closing-journey.json", { body: JSON.stringify(measurement), contentType: "application/json" })
   }

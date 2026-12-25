@@ -1,7 +1,7 @@
 import { ClosingEvidenceSchema, type ClosingEvidence } from "@finnor/shared-types/src/closing-evidence";
 import { closingReview } from "@finnor/shared-types/src/closing-review";
 import type { LoadedEmployeeConversationThread } from "@finnor/db";
-import type { OperationalQueryResult } from "@finnor/shared-types/src/operational-queries";
+import type { ClosingReadinessResult, OperationalQueryResult } from "@finnor/shared-types/src/operational-queries";
 
 type Item = { key: string; description: string; fields: unknown[] };
 function deadline(at: string | null | undefined, asOf: string) {
@@ -24,7 +24,7 @@ function checks(r: ClosingEvidence): Item[] {
     ...r.criticalDependencies!.map(d => item("dependency/" + d.dependencyId,
       (d.resolved ? "Resolved" : "Dependency") + " · " +
       (d.blockerLabel || d.blocker.entityType.replaceAll("_", " ")) + " → " +
-      (d.blockedLabel || d.blocked.entityType.replaceAll("_", " ")), d.blocker, d.blocked, d.blockerDueAt ?? null)),
+      (d.blockedLabel || d.blocked.entityType.replaceAll("_", " ")), d.blocker, d.blocked, d.blockerDueAt ?? null, d.blockedDueAt ?? null)),
     ...r.relevantDealRisks.map(c => item("risk/" + c.id, c.severity + " risk · " + c.statement, c.response, [...c.findingRefs].sort())),
     ...r.relevantFindings.map(c => item("finding/" + c.id, "Finding · " + c.statement)),
   ];
@@ -36,7 +36,7 @@ const decisionEvidence = (r: ClosingEvidence) => sorted((r.decisionReadiness ?? 
 
 /** The two receipts must have passed the same tenant, employee, instruction,
  * work and current-authorization checks within the same repeatable read. */
-export function compareClosingChecks(before: ClosingEvidence, after: ClosingEvidence) {
+export function compareClosingChecks(before: ClosingEvidence, after: ClosingEvidence, sourceChanges: string[] = []) {
   if (before.dealId !== after.dealId || before.execution.id === after.execution.id ||
       Date.parse(before.asOf) >= Date.parse(after.asOf)) return null;
   const prev = closingReview(before), next = closingReview(after);
@@ -58,17 +58,20 @@ export function compareClosingChecks(before: ClosingEvidence, after: ClosingEvid
     changes.push("Recorded eligibility · " + (after.eligible ? "no → yes" : "yes → no"));
   if (decisionEvidence(before) !== decisionEvidence(after))
     changes.push("Closing decision evidence changed. Recheck the outstanding questions before relying on eligibility.");
+  changes.push(...sourceChanges);
   const priorDependencies = new Map(before.criticalDependencies!.map(d => [d.dependencyId, d]));
   const reportedDeadlines = new Set<string>();
   for (const d of after.criticalDependencies!) {
     const previous = priorDependencies.get(d.dependencyId);
     if (!previous || previous.resolved || d.resolved) continue;
-    const from = deadline(previous.blockerDueAt, before.asOf);
-    const to = deadline(d.blockerDueAt, after.asOf);
-    if (from !== to) {
-      reportedDeadlines.add("dependency/" + d.dependencyId);
-      changes.push("Due · " + excerpt(d.blockerLabel || d.blocker.entityType.replaceAll("_", " ")) +
-        " · " + from + " → " + to);
+    for (const side of ["blocker", "blocked"] as const) {
+      const from = deadline(previous[`${side}DueAt`], before.asOf);
+      const to = deadline(d[`${side}DueAt`], after.asOf);
+      if (from !== to) {
+        reportedDeadlines.add("dependency/" + d.dependencyId);
+        changes.push("Due · " + excerpt(d[`${side}Label`] || d[side].entityType.replaceAll("_", " ")) +
+          " · " + from + " → " + to);
+      }
     }
   }
   if (sorted(before.integrityErrors!) !== sorted(after.integrityErrors!)) changes.push("Record errors changed. Review the current checks.");
@@ -93,6 +96,28 @@ export function compareClosingChecks(before: ClosingEvidence, after: ClosingEvid
   return lines.join("\n");
 }
 
+// Compare private references only on the authorized server-side results.
+// Neither the source IDs nor the specification digest belong in the thread.
+function sourceChanges(before: ClosingReadinessResult, after: ClosingReadinessResult) {
+  const changes: string[] = [];
+  if (before.verifiedClosing.specDigest !== after.verifiedClosing.specDigest)
+    changes.push("Independent closing requirements changed. Review the current requirements before relying on this check.");
+  for (const kind of ["relevantFindings", "relevantDealRisks"] as const) {
+    const prior = new Map(before[kind].map(row => [row.id, row.evidenceRefs] as const));
+    for (const row of after[kind]) {
+      if (!prior.has(row.id)) continue;
+      const refs = prior.get(row.id);
+      if (!Array.isArray(refs) || !Array.isArray(row.evidenceRefs)) {
+        changes.push("Source history is incomplete. Verify the underlying evidence.");
+        break;
+      }
+      if (sorted(refs) !== sorted(row.evidenceRefs))
+        changes.push("Sources changed · " + excerpt(String(row.statement)));
+    }
+  }
+  return changes;
+}
+
 export function previousClosingComparison(
   loaded: LoadedEmployeeConversationThread,
   permitted: ReadonlyMap<string, OperationalQueryResult>,
@@ -107,9 +132,14 @@ export function previousClosingComparison(
   // Do not cross a withheld, different or unverified answer to find a match.
   const earlier = loaded.messages.slice(0, -1).reverse().find(m => m.role === "assistant");
   if (!earlier?.workInputId || earlier.threadId !== loaded.thread.id || earlier.sequence >= last.sequence) return null;
-  const previous = ClosingEvidenceSchema.safeParse(permitted.get(earlier.workInputId));
+  const before = permitted.get(earlier.workInputId);
+  const after = permitted.get(current.execution.workInputId);
+  if (before?.intent !== "closing_readiness" || after?.intent !== "closing_readiness" ||
+      before.status !== "ok" || after.status !== "ok" || after.dealId !== current.dealId ||
+      after.asOf !== current.asOf || after.execution?.workId !== current.execution.workId) return null;
+  const previous = ClosingEvidenceSchema.safeParse(before);
   if (!previous.success || earlier.workId !== previous.data.execution.workId ||
       earlier.workInputId !== previous.data.execution.workInputId ||
       !earlier.outcomeRefs.some(ref => ref.kind === "work_query" && ref.intent === current.intent && ref.asOf === previous.data.asOf)) return null;
-  return compareClosingChecks(previous.data, current);
+  return compareClosingChecks(previous.data, current, sourceChanges(before, after));
 }

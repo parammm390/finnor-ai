@@ -21,6 +21,21 @@ describe("price and funding constraints", () => {
       })
     }
   })
+  it("separates the two requirements to meet the full ask even after the first constraint switches", () => {
+    for (const [budget, cashShortfall] of [["44", "20"], ["48", "16"], ["53", "11"], ["64", "0"]] as const) {
+      expect(priceSensitivity({ ...sample, budget })).toMatchObject({
+        status: "calculated", minimumEbitda: "10.75", earningsShortfall: "2", aboveHigh: false, cashShortfall,
+      })
+    }
+    // No loss recovery alone supports the premium over the higher case.
+    expect(priceSensitivity({ ...sample, asking: "96.0001", budget: "90" })).toMatchObject({
+      minimumEbitda: "12.0001", earningsShortfall: "3.2501", aboveHigh: true, cashShortfall: "0",
+    })
+    // Rounding to nearest would incorrectly let 8.3333 × 3 support 25.
+    expect(priceSensitivity({ ...sample, multiple: "3", asking: "25", loss: "4" })).toMatchObject({
+      minimumEbitda: "8.3334", earningsShortfall: "0.3334", aboveHigh: false,
+    })
+  })
   it("recomputes both limits with independent decimal arithmetic and preserves sub-cent differences", () => {
     const cases = [
       sample, { ...sample, budget: "44" }, { ...sample, debt: "-3", fees: "0", budget: "73" },
@@ -29,7 +44,7 @@ describe("price and funding constraints", () => {
       { ...sample, base: "2500000000000000", loss: "0.0001", budget: "19000000000000000.0012", asking: "19000000000000022.0013" },
     ]
     const expected = JSON.parse(execFileSync("python3", ["-c", `
-from decimal import Decimal as D, getcontext
+from decimal import Decimal as D, getcontext, ROUND_CEILING
 import json, sys
 getcontext().prec = 100
 def clean(x):
@@ -42,7 +57,9 @@ for d in json.load(sys.stdin):
     maximum = min(available, low)
     supported = min(price, low)
     required = supported - debt + fees
-    rows.append({k:clean(v) for k,v in dict(low=low, high=base*ratio, ceiling=maximum, spread=loss*ratio,
+    minimum = (price / ratio).quantize(D('0.0001'), rounding=ROUND_CEILING)
+    rows.append({k:clean(v) for k,v in dict(minimumEbitda=minimum, earningsShortfall=max(D(0),minimum-base+loss),
+      cashShortfall=max(D(0),price-debt+fees-limit),low=low, high=base*ratio, ceiling=maximum, spread=loss*ratio,
       cash=price-debt+fees, equity=price-debt, fundingLimit=available, headroom=available-price,
       usefulCashIncrease=max(D(0),required-limit), downsideGap=price-supported,
       priceWithMoreCash=supported, cashAtSupportedPrice=required,
@@ -71,7 +88,8 @@ print(json.dumps(rows))
         ebitda: String(n), enterpriseValue: String(n * 8),
         funding: { equityPrice: String(n * 8 - 19), sponsorCash: String(n * 8 - 16) } })),
     }
-    expect(priceSensitivity(sample, reviewed)).toMatchObject({ currency: "GBP", low: "64", ceiling: "64", cash: "70", reduction: "22" })
+    expect(priceSensitivity(sample, reviewed)).toMatchObject({ currency: "GBP", low: "64", ceiling: "64", cash: "70", reduction: "22",
+      minimumEbitda: "10.75", earningsShortfall: "2.75", cashShortfall: "17", aboveHigh: false })
     for (const field of ["enterpriseValue", "ebitda"] as const) {
       const changed = structuredClone(reviewed)
       changed.cases[1]![field] = "100"
