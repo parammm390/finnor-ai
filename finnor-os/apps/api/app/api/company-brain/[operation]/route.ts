@@ -37,16 +37,15 @@ import {
   handleDecisionSliceOperation,
   M1_OPERATIONS,
 } from "../../../../../../packages/private-equity/src/decision-slice/handler";
-import { DecisionSliceError } from "../../../../../../packages/private-equity/src/decision-slice/contracts";
 import {
   inM1Episode,
   m1TransportDeadline,
-  readM1BodyChunk,
 } from "../../../../../../packages/private-equity/src/decision-slice/budget";
 import { z } from "zod";
-import { IdentityAccessError } from "@finnor/security";
+import { companyBrainError, readCompanyBrainJson as json, companyBrainResponse as response } from "../../../../lib/company-brain-request";
+import { postCompanyBrainRoots, RootSearchSchema } from "../../../../lib/company-brain-roots";
 import { readCanvasCut } from "../../../../lib/canvas-cut";
-import { errorResponse, requireContext } from "../../../../lib/auth";
+import { requireContext } from "../../../../lib/auth";
 import {handleEvidenceOperation,EVIDENCE_OPERATIONS} from '@finnor/private-equity/src/evidence-execution/api';
 import {handlePrimaryOperation,PRIMARY_OPERATIONS} from '@finnor/private-equity/src/primary-diligence/api';
 import {handleBilateralOperation,BILATERAL_OPERATIONS} from '@finnor/private-equity/src/bilateral-opportunities/api';
@@ -158,7 +157,7 @@ const BeliefViewSchema = z.object({ root: RootSchema, validAt: TimestampSchema.o
 const BeliefPinSchema = z.object({ tenantId: UuidSchema, principalId: UuidSchema, root: RootSchema, validAt: TimestampSchema, knowledgeAt: TimestampSchema,
   dependencyDigest: z.string().regex(/^[a-f0-9]{64}$/), rightsRevision: z.number().int().positive().safe(), interpretationVersion: z.string().min(1).max(128) }).strict();
 const RootedRefSchema = z.object({ root: RootSchema, ref: RefSchema, ...TemporalFields }).strict();
-const SearchSchema = z.object({ query: z.string().trim().max(240).default(""), root: RootSchema.optional(), ...TemporalFields, limit: z.number().int().min(1).max(100).optional() }).strict();
+const SearchSchema = RootSearchSchema.extend({ root: RootSchema.optional(), ...TemporalFields });
 const TraverseSchema = z.object({
   root: RootSchema,
   ref: RefSchema,
@@ -174,10 +173,6 @@ const ContextSchema = z.object({
   workId: UuidSchema.nullable(),
 }).strict();
 
-function response(value: unknown, status = 200): Response {
-  return Response.json(value, { status, headers: { "cache-control": "private, no-store" } });
-}
-
 function requestError(error: unknown): Response {
   if(error instanceof StrategicFault)return response({code:error.code},error.status);
   if(error instanceof InteractionFault)return response({code:error.code},error.status);
@@ -188,49 +183,12 @@ function requestError(error: unknown): Response {
     return response({ error: error.message, code: error.code }, status);
   }
   if(error instanceof CapitalFormationError)return response({error:error.message,code:error.code},error.status);
-  if(error instanceof IdentityAccessError || error instanceof Error && error.name==="IdentityAccessError")
-    return response({error:"Permitted application context is unavailable",code:"PERMITTED_CONTEXT_UNAVAILABLE"},404);
   if(error instanceof LedgerFault)return response({error:error.code,code:error.code},error.status);
   if(error instanceof ApplicationProviderFault)return response({error:error.code,code:error.code},409);
   if(error instanceof ChallengeError){const status=error.code==='UNAVAILABLE'?404:['STALE_INPUT','CONFLICT','CANCELLED','PENDING_M3_READER'].includes(error.code)?409:error.code==='LIMIT_EXCEEDED'?413:error.code==='INVALID_REQUEST'?400:error.code==='CONFIGURATION_REQUIRED'?503:422;return response({error:error.message,code:error.code},status);}
   if(error instanceof DeliberationDeadlineError)return response({code:'M2_LIMIT_EXCEEDED',predicate:error.message},413);
   if(error instanceof Error&&error.message==='M2_INVALID_TRANSPORT_DEADLINE')return response({code:'M2_SCHEMA_INVALID',predicate:error.message},400);
-  if(error instanceof DecisionSliceError){const status=error.code==='UNAVAILABLE'?404:['STALE_INPUT','CONFLICT','CANCELLED'].includes(error.code)?409:error.code==='LIMIT_EXCEEDED'?413:error.code==='INVALID_REQUEST'?400:error.code==='CONFIGURATION_REQUIRED'?503:422;return response({error:error.message,code:error.code},status);}
-
-  if (error instanceof z.ZodError) return response({ error: "Invalid Company Brain request", code: "INVALID_REQUEST", issues: error.issues.slice(0, 20) }, 400);
-  if (error instanceof PeDomainError) {
-    const status = /NOT_FOUND/.test(error.code) ? 404 : /LIMIT/.test(error.code) ? 413 : /INVALID|UNSUPPORTED/.test(error.code) ? 400 : 422;
-    return response({ error: error.message, code: error.code, details: error.details }, status);
-  }
-  return errorResponse(error);
-}
-
-async function json(req: Request): Promise<unknown> {
-  const limit = 64 * 1024;
-  const length = Number(req.headers.get("content-length") ?? 0);
-  if (Number.isFinite(length) && length > limit) {
-    await req.body?.cancel().catch(() => undefined);
-    throw new PeDomainError("PE_BRAIN_LIMIT", "Company Brain request exceeds 64 KiB");
-  }
-  if (!req.body) throw new PeDomainError("PE_BRAIN_INVALID", "Company Brain request body must be JSON");
-  const reader = req.body.getReader();
-  const bytes = new Uint8Array(limit);
-  let size = 0;
-  try {
-    while (true) {
-      const chunk = await readM1BodyChunk(reader);
-      if (chunk.done) break;
-      if (chunk.value.byteLength > limit - size) {
-        await reader.cancel().catch(() => undefined);
-        throw new PeDomainError("PE_BRAIN_LIMIT", "Company Brain request exceeds 64 KiB");
-      }
-      bytes.set(chunk.value, size); size += chunk.value.byteLength;
-    }
-    return JSON.parse(new TextDecoder().decode(bytes.subarray(0, size)));
-  } catch (error) {
-    if (error instanceof PeDomainError || error instanceof DecisionSliceError) throw error;
-    throw new PeDomainError("PE_BRAIN_INVALID", "Company Brain request body must be JSON");
-  } finally { reader.releaseLock(); }
+  return companyBrainError(error);
 }
 
 function checkedRef(value: unknown): CompanyBrainObjectRef {
@@ -241,6 +199,9 @@ function checkedRef(value: unknown): CompanyBrainObjectRef {
 
 export async function POST(req: Request, { params }: { params: Promise<{ operation: string }> }): Promise<Response> {
   try {const route=await params;
+    // Direct route runners use this dispatcher. Next serves the same handler
+    // at the static path without compiling every Company Brain operation.
+    if (route.operation === "roots") return await postCompanyBrainRoots(req);
     if(SharedWorkOperations.some(operation=>operation===route.operation)){
       try{
         const auth=await requireContext(req),body=await readSharedWorkBody(req);
@@ -394,10 +355,6 @@ async function dispatchPost(req:Request,route:{operation:string}, onPrepared?: (
       }
       case "belief-pin": {
         return response(await validateBeliefViewPin(ctx, BeliefPinSchema.parse(body)));
-      }
-      case "roots": {
-        const input = SearchSchema.pick({ query: true, limit: true }).parse(body);
-        return response({ results: await listCompanyBrainRoots(ctx, input) });
       }
       case "canvas-cut": {
         const input = z.object({ root: RootSchema.nullable(), workId: UuidSchema.nullable(), icCaseId: UuidSchema.nullable(), icAsOf: z.union([TimestampSchema, z.literal(false)]).nullable().optional() }).strict().parse(body);

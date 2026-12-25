@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { DecisionSliceError } from './contracts';
+import { DecisionSliceError } from './error';
 import { DatabaseExecutionDeadlineError, withDatabaseExecutionDeadline, executionDeadlineMilliseconds } from '@finnor/db';
 const episode=new AsyncLocalStorage<{deadline:number;startedAt:number}>();
 export function episodeDeadline(fallback=30000):number{return episode.getStore()?.deadline??performance.now()+fallback;}

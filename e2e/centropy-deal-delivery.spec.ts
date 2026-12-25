@@ -115,15 +115,28 @@ test("a pasted deal question, follow-up, saved drafts and a stale download", asy
   const db = new Client({ connectionString: admin })
   await db.connect()
   const grant = randomUUID()
+  const search = (data: Record<string, unknown>) => page.request.post(prefix + "company-brain/roots", { headers, data })
+  const verifyLookup = async () => {
+    const result = await search({ query: deal, limit: 1 })
+    expect(result.status()).toBe(200)
+    expect(result.headers()["cache-control"]).toContain("no-store")
+    expect((await result.json()).results).toMatchObject([{ ref: { id: deal }, label: "Atlas Software acquisition" }])
+  }
   const downloads: string[] = []
   page.on("download", item => downloads.push(item.suggestedFilename()))
   try {
+    await verifyLookup()
+    expect((await search({ query: "Atlas", tenantId: tenant })).status()).toBe(400)
+    expect((await search({ limit: 101 })).status()).toBe(400)
     const inserted = await db.query(
       "INSERT INTO finnor_os.role_authority_grants(id,tenant_id,role_id,capability,resource_type,effect) " +
       "SELECT $1,r.tenant_id,r.id,'query:closing_readiness','pe_deal','deny' FROM finnor_os.employee_roles r " +
       "JOIN finnor_os.pe_deals d ON d.tenant_id=r.tenant_id WHERE r.tenant_id=$2 AND r.name='Owner' " +
       "AND d.id=$3 AND d.name='Atlas Software acquisition'", [grant, tenant, deal])
     expect(inserted.rowCount).toBe(1)
+    const withheld = await search({ query: deal })
+    expect(withheld.status()).toBe(404)
+    expect(await withheld.text()).not.toMatch(/Atlas|90000000-0000-4000-8000-000000000001/)
     await memo.click()
     await expect(page.getByRole("heading", { name: "This closing snapshot is unavailable" })).toBeVisible({ timeout: 25_000 })
     await expect(page.locator("body")).not.toContainText(privateFacts)
@@ -160,6 +173,7 @@ test("a pasted deal question, follow-up, saved drafts and a stale download", asy
     try { await db.query("DELETE FROM finnor_os.role_authority_grants WHERE id=$1 AND tenant_id=$2", [grant, tenant]) }
     finally { await db.end() }
   }
+  await verifyLookup()
   await page.getByRole("button", { name: "Check access again" }).last().click()
   await expect(memo).toBeVisible({ timeout: 45_000 })
   await expect(answer).toContainText("31%")

@@ -46,6 +46,7 @@ import { BotConversationSwitcher } from "../bots/BotConversationSwitcher"
 import { ThreadCanvasDivider } from "./ThreadCanvasDivider"
 import { botHref, botProfiles, bots, type BotProfile } from "../bots/bot-profiles"
 import { WorkspaceFrame, type WorkspaceView } from "./WorkspaceFrame"
+import { LoadingWorkspace, SignedOutWorkspace } from "./WorkspaceEntry"
 import { userMessage } from "../lib/user-message"
 import type { WorkspaceRenderers } from "./workspace-canvas-contract"
 import { useWorkspaceDrafts, type SubmittedDraft } from "./workspace-drafts"
@@ -97,7 +98,7 @@ export function CentropyWorkspace({ renderers }: { renderers: WorkspaceRenderers
   const auth = useCentropyAuth()
   // A streamed page can hydrate after the parent has already resolved the login.
   const hydrated = useSyncExternalStore(subscribeHydration, hydratedSnapshot, serverSnapshot)
-  if (!hydrated) return <div className="ct-auth-state" role="status">Loading workspace…</div>
+  if (!hydrated) return <LoadingWorkspace />
   if (auth.session && auth.role === "owner" && !scope.available)
     return <div className="ct-auth-state" data-private-workspace-state="unavailable" role="status">Offline or hidden view. Private workspace content is cleared. Reconnecting requires fresh authorized reads.</div>
   return <CentropyWorkspaceContent key={scope.key} renderers={renderers} />
@@ -980,9 +981,9 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     setMobilePane("thread")
   }
 
-  if (auth.loading || auth.roleLoading && !auth.role) return <div className="ct-auth-state" role="status">Loading workspace…</div>
+  if (auth.loading || auth.roleLoading && !auth.role) return <LoadingWorkspace />
   if (auth.authError || auth.roleError) return <div className="ct-auth-state"><LockKeyhole size={25} /><h1>Workspace unavailable</h1><p>{auth.authError ?? auth.roleError}</p><button type="button" onClick={auth.authError ? auth.retryAuth : auth.retryRole}>Retry</button><Link href="/centropy/login">Sign in again</Link>{auth.session ? <button type="button" onClick={() => void auth.signOut()}>Sign out</button> : null}</div>
-  if (!auth.session) return <div className="ct-auth-state"><LockKeyhole size={25} /><h1>Sign in to Centropy</h1><Link href="/centropy/login">Sign in <ArrowRight size={16} /></Link></div>
+  if (!auth.session) return <SignedOutWorkspace />
   if (auth.role !== "owner") return <IcParticipantWorkspace />
   if (threadId && unavailableThread === threadId) return <main className="ct-auth-state">
     <LockKeyhole size={24} /><h1>This closing snapshot is unavailable</h1>

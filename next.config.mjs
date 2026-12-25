@@ -45,7 +45,7 @@ const SECURITY_HEADERS = [
   { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" },
 ]
 
-import { withSentryConfig } from "@sentry/nextjs"
+import { withSentryConfig } from "@sentry/nextjs/config"
 import { createRequire } from "node:module"
 import { dirname, relative, sep } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -69,6 +69,9 @@ while (relative(dependencyRoot, nextPackageRoot) === ".." || relative(dependency
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Make the no-DSN case a compile-time constant too. The browser can
+  // otherwise retain an inactive monitoring SDK on every public route.
+  env: { NEXT_PUBLIC_SENTRY_DSN: process.env.NEXT_PUBLIC_SENTRY_DSN ?? "" },
   // The floating development badge covers the Home control on narrow screens.
   devIndicators: false,
   // Diagnostic production builds retain maps so the route boundary guard can

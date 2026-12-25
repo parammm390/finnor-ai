@@ -1,5 +1,6 @@
 import type { OperatingInteractionContext, TenantContext } from "@finnor/shared-types";
 import type { DealTurn } from "@finnor/shared-types/src/deal-turn";
+import { dealQuestion } from "@finnor/shared-types/src/workspace-questions";
 import { resolvePrivateEquityDealReference } from "@finnor/private-equity/src/operational-queries";
 import { OperatingInteractionContextError, interactionBusinessRoot, resolveOperatingInteractionContext } from "./interaction-context";
 import type { OperationalQueryDecision } from "./fast-read-lane";
@@ -25,6 +26,10 @@ export async function bindDealTurn(
     if (selection && match.dealId !== selection) throw conflict();
     dealId = match.dealId;
   }
+  // Unscoped workspace examples have a deterministic conversation reply.
+  // Retain the turn so conversation history cannot silently supply a deal.
+  if (!dealId && dealQuestion(text) && !context?.focusedEntity && !context?.selectedEntities.length
+      && !context?.excludedEntities.length) return context;
   if (!dealId) throw new OperatingInteractionContextError("Choose a deal to check its records.", 400, "deal_selection_required");
   if (context?.excludedEntities.some(ref => ref.entityType === "pe_deal" && ref.entityId === dealId)
     || [...(context?.selectedEntities ?? []), context?.focusedEntity].some(ref =>

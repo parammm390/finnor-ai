@@ -18,6 +18,7 @@ import {
 } from "@finnor/private-equity";
 import { migrate } from "../../packages/db/migrate";
 import { loadPrivateEquityWorldState } from "../../packages/private-equity/src/world-state";
+import { readCompanyBrainRoots } from "../../packages/private-equity/src/company-brain-roots";
 
 const databaseUrl = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
 
@@ -74,6 +75,10 @@ describe.skipIf(!available)("Company Brain tenant isolation", () => {
     await expect(loadCompanyBrainProjection(ctxA, { root: { entityType: "pe_strategy", entityId: strategyB } }))
       .rejects.toMatchObject({ code: "PE_ENTITY_NOT_FOUND" });
     expect(await listCompanyBrainRoots(ctxA, { query: uniqueB })).toEqual([]);
+    expect(await readCompanyBrainRoots(ctxA, { query: uniqueB })).toEqual([]);
+    const own = await readCompanyBrainRoots(ctxB, { query: uniqueB });
+    expect(own).toMatchObject([{ ref: { id: strategyB }, label: uniqueB }]);
+    expect(own).toEqual(await listCompanyBrainRoots(ctxB, { query: uniqueB }));
     await expect(loadSemanticActivity(ctxA, { root: { entityType: "pe_strategy", entityId: strategyB } }))
       .rejects.toMatchObject({ code: "PE_ENTITY_NOT_FOUND" });
   });

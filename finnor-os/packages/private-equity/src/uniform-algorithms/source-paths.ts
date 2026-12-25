@@ -1717,5 +1717,12 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/shared-types/src/closing-review.ts",
   "src/components/centropy/canvas/PriceSensitivity.tsx",
   "src/components/centropy/canvas/price-sensitivity.css",
-  "src/components/centropy/canvas/price-sensitivity.ts"
+  "src/components/centropy/canvas/price-sensitivity.ts",
+  "finnor-os/apps/api/lib/company-brain-request.ts",
+  "finnor-os/apps/api/lib/company-brain-roots.ts",
+  "finnor-os/packages/private-equity/src/belief-authorization.ts",
+  "finnor-os/packages/private-equity/src/company-brain-roots.ts",
+  "finnor-os/packages/private-equity/src/decision-slice/error.ts",
+  "finnor-os/packages/private-equity/src/read-scope.ts",
+  "src/components/centropy/shell/WorkspaceEntry.tsx"
 ] as const;

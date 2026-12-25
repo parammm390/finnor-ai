@@ -97,7 +97,7 @@ export function operationalQueryPresentation(result: OperationalQueryResult) {
     }
     if (result.targetClosingAt && Date.parse(result.targetClosingAt) < Date.parse(result.asOf))
       lines.push("", "The target close of " + result.targetClosingAt.slice(0, 10) + " has passed. Confirm the revised date.");
-    lines.push("", review.verification, review.next, "This check covers required closing controls only. It does not authorize execution.");
+    lines.push("", review.verification, review.next, "This check covers required closing controls only, so optional open conditions are not included. It does not authorize execution.");
     summary = lines.join("\n");
   } else if (result.intent === "deal_context" && result.deal) {
     const overview = [result.deal.name, result.deal.status].filter((v): v is string => typeof v === "string").join(" — ") || summary;
