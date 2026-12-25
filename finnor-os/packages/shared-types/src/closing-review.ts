@@ -13,7 +13,8 @@ export function closingReview(r: Read) {
     coverage.risks !== r.relevantDealRisks?.length || coverage.findings !== r.relevantFindings?.length ||
     coverage.dependencies !== r.criticalDependencies?.length || coverage.warnings !== r.epistemicWarnings?.length ||
     ![r.failedConditions, r.blockingConditions, r.unverifiedClosingItems, r.invalidWaivers,
-      r.integrityErrors, r.blockingDependencies].every(Array.isArray);
+      r.integrityErrors, r.blockingDependencies, r.relevantDealRisks, r.relevantFindings,
+      r.criticalDependencies, r.epistemicWarnings].every(Array.isArray);
   const blocked = [r.failedConditions, r.blockingConditions, r.unverifiedClosingItems,
     r.invalidWaivers, r.integrityErrors, r.blockingDependencies].some(rows => rows?.length);
   const verification = state === "NOT_REGISTERED" ? "No independent closing specification is registered."

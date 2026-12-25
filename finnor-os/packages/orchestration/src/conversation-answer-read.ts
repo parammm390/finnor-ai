@@ -1,6 +1,7 @@
 import { parseDealTurn } from "@finnor/shared-types/src/deal-turn";
 import { ClosingEvidenceSchema } from "@finnor/shared-types/src/closing-evidence";
 import { readableDealResults } from "./deal-result-access";
+import { previousClosingComparison } from "./closing-comparison";
 import { operationalQueryPresentation } from "@finnor/shared-types/src/operational-query-presentation";
 import { workspaceHelp } from "../../shared-types/src/workspace-questions";
 import { createHash } from "node:crypto";
@@ -225,14 +226,16 @@ export async function hydrateEmployeeConversationAnswers(
             const text = operationalQueryPresentation(deal).summary;
             const closingSnapshot = deal.intent === "closing_readiness" && deal.status === "ok"
               ? { dealId: deal.dealId, name: deal.dealName || "Deal " + deal.dealId.slice(0, 8),
-                asOf: deal.asOf, formats: parseDealTurn(candidate.instruction_text)?.formats ?? [] } : undefined;
+                asOf: deal.asOf, executionId: deal.execution?.id, formats: parseDealTurn(candidate.instruction_text)?.formats ?? [] } : undefined;
             // Only the current answer gets an inline panel. Older pages and
             // oversized or legacy snapshots keep their normal Work read.
             if (closingSnapshot && candidate.id === loaded.messages.at(-1)?.id &&
                 candidate.work_id === loaded.thread.activeWorkId) {
               const parsed = ClosingEvidenceSchema.safeParse(deal);
               if (parsed.success && Buffer.byteLength(JSON.stringify(parsed.data)) <= 64 * 1024) {
-                result.set(candidate.id, { text, closingSnapshot: { ...closingSnapshot, evidence: parsed.data } });
+                const comparison = previousClosingComparison(loaded, deals, parsed.data);
+                result.set(candidate.id, { text: comparison ? text + "\n\n" + comparison : text,
+                  closingSnapshot: { ...closingSnapshot, evidence: parsed.data } });
                 continue;
               }
             }

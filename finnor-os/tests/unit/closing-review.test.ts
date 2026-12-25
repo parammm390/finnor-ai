@@ -1,5 +1,6 @@
 import { randomUUID as uuid } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { compareClosingChecks, previousClosingComparison } from "../../packages/orchestration/src/closing-comparison";
 import { describe, expect, it } from "vitest";
 import { buildDealBrief, renderDealBrief } from "@finnor/artifacts/src/deal-brief";
 import { ClosingEvidenceSchema } from "@finnor/shared-types/src/closing-evidence";
@@ -99,4 +100,55 @@ with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as z:
         expect(body + notes).toContain(ref);
     }
   }, 20_000);
+});
+
+describe("saved check comparisons", () => {
+  it("separates a disappearing blocker from evidence of resolution and catches changes with unchanged totals", () => {
+    const { r } = challenged();
+    const before = ClosingEvidenceSchema.parse(r);
+    const after = structuredClone(before);
+    after.asOf = "2026-07-01T16:00:00.000Z";
+    after.execution.id = uuid();
+    expect(compareClosingChecks(before, after)).toContain("No differences");
+    after.targetClosingAt = "2026-07-19T10:00:00.000Z";
+    after.relevantDealRisks[7]!.response = "New deadline";
+    after.blockingConditions[1] = { id: uuid(), condition: "Lender C signed consent", state: "open" };
+    const changes = compareClosingChecks(before, after);
+    expect(changes).toContain("Target close");
+    expect(changes).toContain("Lender C signed consent");
+    expect(changes).toContain("No longer listed");
+    expect(changes).toContain("does not prove resolution");
+    expect(changes).toContain("Supporting details changed");
+    expect(compareClosingChecks(after, before)).toBeNull();
+    expect(compareClosingChecks(before, { ...after, dealId: uuid() })).toBeNull();
+    expect(compareClosingChecks(before, { ...after, truncated: true })).toContain("incomplete");
+    expect(compareClosingChecks(before, { ...after, execution: before.execution })).toBeNull();
+  });
+  it("will not step over denied, foreign or mismatched evidence", () => {
+    const now = snapshot(), past = snapshot();
+    const threadId = uuid();
+    past.asOf = "2026-07-01T10:00:00.000Z";
+    past.dealId = now.dealId;
+    const message = (r: ClosingReadinessResult, sequence: number) => ({
+      id: uuid(), threadId, sequence, role: "assistant" as const, channel: "text" as const,
+      originalText: "Previously shown", instructionId: uuid(), createdAt: r.asOf,
+      workId: r.execution!.workId, workInputId: r.execution!.workInputId,
+      outcomeRefs: [{ kind: "work_query", intent: r.intent, asOf: r.asOf }],
+    });
+    const loaded = {
+      thread: { id: threadId, revision: 2, title: null, summary: null, lastActivityAt: now.asOf, createdAt: past.asOf,
+        activeWorkId: now.execution!.workId, activeObjectiveLoopId: null, summaryThroughSequence: 0,
+        activeReferences: [], unresolvedReferences: [], outcomeRefs: [] },
+      messages: [message(past, 2), message(now, 4)],
+    };
+    const permitted = new Map([[past.execution!.workInputId!, past], [now.execution!.workInputId!, now]]);
+    const active = ClosingEvidenceSchema.parse(now);
+    expect(previousClosingComparison(loaded, permitted, active)).toContain(past.asOf);
+    expect(previousClosingComparison(loaded, new Map([[past.execution!.workInputId!, past]]), active)).toBeNull();
+    expect(previousClosingComparison(loaded, new Map(), active)).toBeNull();
+    for (const changes of [{ workId: uuid() }, { workInputId: uuid() }, { threadId: uuid() }, { outcomeRefs: [] }]) {
+      const earlier = { ...message(past, 3), ...changes };
+      expect(previousClosingComparison({ ...loaded, messages: [message(past, 2), earlier, message(now, 4)] }, permitted, active)).toBeNull();
+    }
+  });
 });
