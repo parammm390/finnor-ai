@@ -80,15 +80,23 @@ test("a pasted deal question, follow-up, saved drafts and a stale download", asy
     for (const fact of [deal, draft.data.query.metadata.queryId, "31%", "Top-customer renewal", "Require signed renewal"])
       expect(xml.includes(fact)).toBe(true)
   }
-  const programmeReads: string[] = []
+  const extraReads: string[] = []
   page.on("request", request => {
     const path = new URL(request.url()).pathname
-    if (path === prefix + "workforce/execution-programs" || path === prefix + "company-brain/institution-read")
-      programmeReads.push(path)
+    if (path === prefix + "workforce/execution-programs" || path === prefix + "company-brain/institution-read" ||
+      path === prefix + "company-brain/canvas-cut" || path === prefix + "threads/" + threadId + "/canvas")
+      extraReads.push(path)
   })
+  const freshRead = page.waitForResponse(response => new URL(response.url()).pathname === prefix + "threads/" + threadId && response.ok())
   await page.reload()
   await expect(memo).toBeVisible({ timeout: 45_000 })
   await expect(answer).toContainText("31%")
+  const turns = (await (await freshRead).json()).messages
+  const evidenceRecord = turns.at(-1).closingSnapshot.evidence
+  expect(evidenceRecord.execution).toEqual({ id: draft.data.query.metadata.queryId, workId, workInputId, status: "succeeded" })
+  expect(evidenceRecord.verifiedClosing).not.toHaveProperty("programme")
+  expect(evidenceRecord).not.toHaveProperty("eligibility")
+  expect(turns.slice(0, -1).some((turn: { closingSnapshot?: { evidence?: unknown } }) => turn.closingSnapshot?.evidence)).toBe(false)
   if (info.project.name === "desktop-chromium") {
     const evidence = page.getByRole("region", { name: "Closing evidence" })
     await expect(evidence).toContainText("31%", { timeout: 45_000 })
@@ -96,7 +104,7 @@ test("a pasted deal question, follow-up, saved drafts and a stale download", asy
   }
   await page.locator(".ct-execution__details summary").click()
   await expect(page.locator(".ct-execution__details")).toContainText("Checking required conditions")
-  expect(programmeReads).toEqual([])
+  expect(extraReads).toEqual([])
   expect(posts.filter(path => path === prefix + "actions")).toHaveLength(2)
   if (!admin) return
 
@@ -123,6 +131,9 @@ test("a pasted deal question, follow-up, saved drafts and a stale download", asy
     await expect(instruction).toBeEnabled({ timeout: 45_000 })
     await expect(memo).toHaveCount(0)
     await expect(page.locator("body")).not.toContainText(privateFacts)
+    const recheck = page.getByRole("button", { name: "Check access again" }).last()
+    await expect(recheck).toBeEnabled()
+    expect(extraReads).toEqual([])
     expect(downloads).toEqual([])
     const path = prefix + "works/" + workId
     const requests = [
@@ -149,4 +160,9 @@ test("a pasted deal question, follow-up, saved drafts and a stale download", asy
     try { await db.query("DELETE FROM finnor_os.role_authority_grants WHERE id=$1 AND tenant_id=$2", [grant, tenant]) }
     finally { await db.end() }
   }
+  await page.getByRole("button", { name: "Check access again" }).last().click()
+  await expect(memo).toBeVisible({ timeout: 45_000 })
+  await expect(answer).toContainText("31%")
+  expect(posts.filter(path => path === prefix + "actions")).toHaveLength(2)
+  expect(extraReads).toEqual([])
 })

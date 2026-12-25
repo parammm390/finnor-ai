@@ -15,6 +15,21 @@ import { getPrivateReadGeneration } from "./private-read-generation"
 
 afterEach(() => { vi.unstubAllGlobals(); rejectAccess.mockClear() })
 
+it("recovers a timed-out identity read and a first page, without replaying a submission or a refusal", async () => {
+  const send = vi.fn<typeof fetch>()
+  vi.stubGlobal("fetch", send)
+  for (const path of ["me", "threads"]) {
+    send.mockResolvedValueOnce(Response.json({ error: "Timeout" }, { status: 504 }))
+      .mockResolvedValueOnce(Response.json({ ready: path }))
+    await expect(centropyGet(path)).resolves.toEqual({ ready: path })
+  }
+  send.mockResolvedValueOnce(Response.json({}, { status: 403 }))
+    .mockResolvedValueOnce(Response.json({}, { status: 504 }))
+  await expect(centropyGet("threads")).rejects.toMatchObject({ status: 403 })
+  await expect(centropyPost("actions", {})).rejects.toMatchObject({ status: 504 })
+  expect(send).toHaveBeenCalledTimes(6)
+})
+
 it("binds Office bytes to the selected input, head, digest and returned version", async () => {
   const id = crypto.randomUUID(), next = crypto.randomUUID()
   const scope = {workId:crypto.randomUUID(),inputId:crypto.randomUUID(),documentId:id,expectedHead:crypto.randomUUID()}

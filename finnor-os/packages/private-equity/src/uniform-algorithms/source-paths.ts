@@ -1706,6 +1706,8 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/orchestration/src/deal-result-access.ts",
   "finnor-os/packages/orchestration/src/deal-turn.ts",
   "finnor-os/packages/shared-types/src/deal-turn.ts",
+  "finnor-os/packages/shared-types/src/closing-evidence.ts",
+  "src/lib/centropy/workspace-timeout.ts",
   "src/components/centropy/canvas/objective-activity.ts",
   "src/components/centropy/thread/DealDownloads.tsx",
   "src/components/centropy/thread/SourcePicker.tsx",

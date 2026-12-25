@@ -21,7 +21,7 @@ import { DealDownloads } from "../thread/DealDownloads"
 import { SourcePicker } from "../thread/SourcePicker"
 import { previewSource, type SourceReview } from "../thread/source-intent"
 import { readResearch, WebResearchResults } from "../thread/WebResearchResults"
-import { readAnswerResult } from "../canvas/answer-result"
+import { readAnswerResult, readThreadClosing } from "../canvas/answer-result"
 import { composeCanvasDocument, matchesCommitteeBasis } from "../canvas/canvas-compose"
 import { objectiveActivity } from "../canvas/objective-activity"
 import { canReadCanvas, completedInstructionForWork, failedModelReply, confirmedDeal, currentWait, investigationProgress, isAssignmentBlock, objectiveBlockForDisplay, watchAdmission } from "../canvas/investigation-progress"
@@ -32,7 +32,7 @@ import { useInvestigation } from "../thread/use-investigation"
 import { useInvestigationDirectory } from "../thread/use-investigation-directory"
 import { useThreadViewport, type ReadingPosition } from "../thread/use-thread-viewport"
 import { Composer, EMPTY_DRAFT, type ConversationDraft } from "../thread/Composer"
-import { investigationTitle, type ConversationThreadSummary } from "../thread/thread-contract"
+import { closingAnswerWithheld, investigationTitle, type ConversationThreadSummary } from "../thread/thread-contract"
 import { readStoredModelSelection, writeStoredModelSelection, type ModelSelection } from "../thread/model-catalog"
 import { ExecutionObject, inFlightStopId, readExecution } from "../thread/ExecutionObject"
 import { AssistantReplyText, useReplyArrival } from "../thread/AgentMotion"
@@ -73,6 +73,7 @@ interface SubmissionResponse {
   instructionId: string
   threadId: string
   workId: string
+  query?: { request?: { intent?: string } }
   conversationOnly?: boolean
   watch?: { status: string; objectiveLoopId?: string; workId?: string }
   objective?: { objectiveLoopId: string; state: string }
@@ -254,7 +255,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     if (!document.querySelector("dialog[open]")) changeView({ settings: area })
   }
   const [density, setDensity] = useState<"comfortable" | "compact">("comfortable")
-  const [responseWork, setResponseWork] = useState<{ threadId: string; workId: string } | null>(null)
+  const [responseWork, setResponseWork] = useState<{ threadId: string; workId: string; closingInstruction?: string } | null>(null)
   const redirecting = redirectScope === mutationScopeKey
   const editingKey = sending?.destination ?? draftKey
   const storedDraft = drafts.get(editingKey) ?? EMPTY_DRAFT
@@ -301,9 +302,12 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   useEffect(() => {
     if (!ready) return
     let active = true
-    void centropyGet<{ prefs: { density: string } }>("user-prefs").then((result) => {
-      if (active && ["comfortable", "compact"].includes(result.prefs.density)) setDensity(result.prefs.density as "comfortable" | "compact")
-    }).catch(() => undefined)
+    queueMicrotask(() => {
+      if (!active) return
+      void centropyGet<{ prefs: { density: string } }>("user-prefs").then((result) => {
+        if (active && ["comfortable", "compact"].includes(result.prefs.density)) setDensity(result.prefs.density as "comfortable" | "compact")
+      }).catch(() => undefined)
+    })
     return () => { active = false }
   }, [ready, refreshToken])
 
@@ -326,6 +330,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
 
   const messages = useMemo(() => investigation.loaded?.messages ?? [], [investigation.loaded?.messages])
   const latestInstructionMessage = [...messages].reverse().find((message) => message.instructionId)
+  const closingWithheld = closingAnswerWithheld(latestInstructionMessage)
   const latestInstructionId = latestInstructionMessage?.instructionId ?? null
   const visiblePending = pending?.threadId === threadId ? pending : null
   const timeline = useThreadViewport({
@@ -344,8 +349,9 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
       scopedTrace.instructionId === visiblePending?.instructionId)
   ) ? scopedTrace : null
   useEffect(() => {
+    if (closingWithheld && !visiblePending) { stopTrace(); return }
     if (latestInstructionId && latestInstructionMessage?.workId && !visiblePending) startTrace(latestInstructionId)
-  }, [latestInstructionId, latestInstructionMessage?.workId, visiblePending, startTrace])
+  }, [latestInstructionId, latestInstructionMessage?.workId, visiblePending, startTrace, closingWithheld, stopTrace])
   useEffect(() => {
     if (visiblePending && messages.some((message) => message.instructionId === visiblePending.instructionId && message.role === "user")) setPending(null)
   }, [messages, visiblePending])
@@ -378,7 +384,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     ? rootSelection.value : routeClearsContext ? null : explicitRoot ?? persistedRoot
   const workIdentityKnown = !threadId || responseWork?.threadId === threadId || investigation.loaded?.thread.id === threadId
   const rootIdentityKnown = rootSelection.key === selectionKey && rootSelection.explicit
-    || routeClearsContext || (activeWorkId ? restoredBusinessRoot?.key === workScopeKey : workIdentityKnown)
+    || routeClearsContext || (activeWorkId ? restoredBusinessRoot?.key === workScopeKey || Boolean(immediateRoot) : workIdentityKnown)
   useWorkspaceTargets(workIdentityKnown ? activeWorkId : undefined,
     rootIdentityKnown ? canvasRoot ? `${canvasRoot.entityType}:${canvasRoot.entityId}` : null : undefined)
   const routeSelectedObject = routeSelection.selectedObject
@@ -393,10 +399,23 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   const canvasReady = ready && canReadCanvas(threadId, investigation.loaded?.thread.id, Boolean(canvasRoot), worldMode)
   // The saved answer contains its source references. A full graph, model
   // and committee packet are unnecessary until the user opens those views.
-  const readingClosingAnswer = closing && !worldMode && !selectedIcCaseId && !draftArtifactInUrl &&
+  const defaultAnswerView = !worldMode && !selectedIcCaseId && !draftArtifactInUrl &&
     !basisRequested && !replayWorkId && !focusedObject && !requestedWorkId && answerWorkDetails !== activeWorkId
-    && canvasRoot?.entityType === "pe_deal" && canvasRoot.entityId === closing.dealId
-  const canvasSources = useCanvasSources(activeWorkId, readingClosingAnswer ? null : canvasRoot, canvasReady, canvasRefresh + refreshToken, underwritingRefresh, selectedIcCaseId, icReadCut, completedWorkInstructionId)
+  const withheldAnswer = defaultAnswerView && closingWithheld && latestInstructionMessage?.workId === activeWorkId &&
+    !explicitRoot && !(rootSelection.key === selectionKey && rootSelection.explicit)
+  const readingClosingAnswer = closing && defaultAnswerView && canvasRoot?.entityType === "pe_deal" && canvasRoot.entityId === closing.dealId
+  // The signed thread and its evidence were authorized in one database
+  // snapshot. Only open the heavier source views for an explicit inspection
+  // or an older answer without its own projection.
+  const threadAnswer = readingClosingAnswer && !investigation.error
+    ? readThreadClosing(investigation.loaded, activeWorkId) : null
+  const awaitingClosing = Boolean(investigation.readRevision !== refreshToken && !investigation.error && !worldMode && !requestedWorkId &&
+    !draftArtifactInUrl && !basisRequested && !replayWorkId && !focusedObject && !selectedIcCaseId &&
+    visiblePending && !visiblePending.failed && responseWork?.threadId === threadId &&
+    responseWork?.closingInstruction === visiblePending.instructionId && visiblePending.instructionId !== latestInstructionId)
+  const canvasSources = useCanvasSources(activeWorkId, readingClosingAnswer ? null : canvasRoot,
+    canvasReady && !threadAnswer && !awaitingClosing && !withheldAnswer && !(threadId && unavailableThread === threadId),
+    canvasRefresh + refreshToken, underwritingRefresh, selectedIcCaseId, icReadCut, completedWorkInstructionId)
   const canvasIc = basisIntent && !matchesCommitteeBasis(canvasSources.ic.data, basisIntent) ? null : canvasSources.ic.data
   let basisHref: string | null = null
   if (canvasIc?.case.primaryUnderwritingRunId && canvasRoot?.entityType === "pe_deal" && canvasSources.ic.status === "ready") {
@@ -449,7 +468,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     try { return composeCanvasDocument({ thread: investigation.loaded.thread, work: canvasWork, projection: canvasSources.projection.data, underwriting: canvasSources.underwriting.data, ic: canvasIc, basisIntent, cutSignature: canvasSources.signature, builtAt: canvasSources.checkedAt }) }
     catch { return null }
   }, [investigation.loaded, canvasWork, canvasSources.projection.data, canvasSources.underwriting.data, canvasIc, basisIntent, canvasSources.signature, canvasSources.checkedAt])
-  const answerResult = canvasSources.work.status === "ready" && canvasSources.work.data?.work.id === activeWorkId ? readAnswerResult(canvasSources.work.data) : null
+  const answerResult = threadAnswer ?? (canvasSources.work.status === "ready" && canvasSources.work.data?.work.id === activeWorkId ? readAnswerResult(canvasSources.work.data) : null)
   // A refresh moves a finished read back to "loading". Mounting the full
   // operations dashboard in that gap both replaces the answer and launches
   // unrelated programme reads. Wait for this input's own checked record.
@@ -660,7 +679,8 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
       void directory.refresh()
       setSubmittedInstruction({ threadId: currentThreadId, instructionId, notice: response.conversationOnly ? watchAdmission(response.watch) : null })
       if (!response.conversationOnly) {
-        setResponseWork({ threadId: currentThreadId, workId: response.workId })
+        setResponseWork({ threadId: currentThreadId, workId: response.workId,
+          closingInstruction: response.query?.request?.intent === "closing_readiness" && !response.projectionWarnings?.length ? response.instructionId : undefined })
         if (requestedWorkId && response.workId !== requestedWorkId && fromRoute === currentThreadId) {
           const next = new URLSearchParams(searchParams.toString())
           for (const key of ["selectedWorkId", "reviewActionId", "replayWorkId", "artifactMode", "artifactDocumentId", "artifactVersionId", "artifactWorkId"]) next.delete(key)
@@ -960,7 +980,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   const needsDeal = !redirecting && canvasRoot?.entityType !== "pe_deal" && draftTurn && !draftTurn.reference
   const simpleThread = Boolean(threadId && !requestedWorkId && !worldMode && !draftArtifactInUrl && !basisRequested && !replayWorkId &&
     !canvasRoot && !focusedObject && !activeWorkId && !latestInstructionMessage?.workId)
-  const threadOnly = simpleThread && mobilePane === "thread"
+  const threadOnly = (simpleThread || withheldAnswer) && mobilePane === "thread"
   const review = sourceReview?.scope === mutationScopeKey && sourceReview.text === draft.text.trim() ? sourceReview : null
   const showSources = ready && !redirecting && !replayWorkId
   function openSource(tool: SourceReview["tool"]) {
@@ -1127,7 +1147,10 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
                     && message.workInputId === canvasWork?.inputs?.at(-1)?.id
                   const reloadingDeal = message.role === "user" && message.workId === activeWorkId && !canvasWork
                     && directoryDeal && message.originalText === directoryDeal.id && !canvasSources.work.error
-                  const text = formats?.length && snapshot
+                  const withheld = closingAnswerWithheld(message)
+                  const text = withheld
+                    ? "I can’t verify this closing answer with your current access. Its evidence and files are hidden."
+                    : formats?.length && snapshot
                     ? "I used the closing records for " + snapshot.name + " as of " + new Date(snapshot.asOf).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })
                       + ". " + (formats.length === 2 ? "Both drafts include" : "The draft includes") + " the decision, next steps and source references. " + message.originalText.split("\n")[0]
                     : reloadingDeal ? "Selected " + directoryDeal.label
@@ -1167,7 +1190,9 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
                       Ask again as a deal question <ArrowRight size={13} /></button>}
                     {music ? <a className="ct-turn__link" target="_blank" rel="noopener noreferrer" href={`https://www.youtube.com/results?search_query=${encodeURIComponent(music)}`}>Search YouTube for {music} ↗</a> : null}
                     {question && /\b(?:meet|meeting|appointment|calendar event)\??$/i.test(question.trim()) ? <button className="ct-turn__link" type="button" onClick={() => showSettings("connections")}>Review connections <ArrowRight size={13} /></button> : null}
-                    {workId ? <button type="button" className="ct-turn__link" onClick={() => {
+                    {withheld ? <button type="button" className="ct-turn__link" disabled={investigation.status === "loading"}
+                      onClick={() => setRefreshToken(value => value + 1)}>Check access again</button>
+                    : workId ? <button type="button" className="ct-turn__link" onClick={() => {
                       if (activeWorkId !== workId) {
                         invalidateSelection()
                         setResponseWork(threadId ? { threadId, workId } : null)
@@ -1212,6 +1237,12 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
           {investigation.status === "ready" || investigation.status === "error"
             ? <><h2>Selected Work is unavailable</h2><Link href={pathname}>Open current Investigation</Link></>
             : <p role="status">Checking the selected Work…</p>}
+        </section> : withheldAnswer ? <section className="ct-investigation-progress">
+          <h2>Closing evidence unavailable</h2>
+          <button type="button" onClick={() => setMobilePane("thread")}>Return to conversation</button>
+        </section> : awaitingClosing ? <section className="ct-investigation-progress">
+          <h2>Closing readiness</h2>
+          <p role="status">Checking the saved answer and its supporting records…</p>
         </section> : checkingSavedAnswer ? <section className="ct-investigation-progress">
           <h2>{closing ? "Closing readiness" : "Supporting records"}</h2>
           {canvasSources.work.status === "loading" ? <p role="status">Checking access to the records behind this answer…</p> : <>

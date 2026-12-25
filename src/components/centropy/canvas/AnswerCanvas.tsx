@@ -103,7 +103,7 @@ function DealEvidence({ result, sourceLink }: { result: AnswerResult; sourceLink
   const { record, dealId } = result
   const prose = <div className="ct-answer__prose">{result.text}</div>
   if (!dealId || !record || record.status === "unavailable" || !["ok", "partial"].includes(record.status)) return prose
-  const partial = record.truncated || record.page?.hasMore || record.status === "partial"
+  const partial = record.truncated || record.page?.truncated || record.page?.hasMore || record.status === "partial"
   const notice = partial && <p role="status">This is a partial result. Other records may be missing.</p>
   if (record.intent === "open_requests" && record.rows.length) {
     return <section className="ct-evidence" aria-label="Open diligence requests">{notice}
@@ -134,8 +134,8 @@ function DealEvidence({ result, sourceLink }: { result: AnswerResult; sourceLink
     const conditions = [...record.blockingConditions, ...record.failedConditions]
     const links = [...conditions, ...record.unverifiedClosingItems].flatMap(row => {
       if (typeof row.id !== "string" || !z.string().uuid().safeParse(row.id).success) return []
-      const condition = typeof row.condition === "string"
-      const title = condition ? row.condition : row.item
+      const condition = "condition" in row && typeof row.condition === "string"
+      const title = condition ? row.condition : "item" in row ? row.item : null
       if (typeof title !== "string") return []
       const state = typeof row.state === "string" ? row.state.replaceAll("_", " ") : "Unverified"
       return [[row.id, <Link key={row.id} href={sourceLink(dealId, condition ? "pe_closing_condition" : "pe_closing_item", row.id)}>

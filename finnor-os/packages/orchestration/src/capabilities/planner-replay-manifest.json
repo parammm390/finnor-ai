@@ -1545,8 +1545,8 @@
     },
     {
       "file": "packages/orchestration/src/conversation-answer-read.ts",
-      "bytes": 17073,
-      "sha256": "47fab6ad072e266b33a55f0fe436cf5c932e5ef7c2f9d03e20760182314f5006"
+      "bytes": 17796,
+      "sha256": "5fa468bf819d0639f58cc3b1afbe229a094af6036bfecc89e29f681ddd2bec74"
     },
     {
       "file": "packages/orchestration/src/conversation-intent.ts",
@@ -3890,13 +3890,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 298526,
-      "sha256": "5a612fc578001d9386f7a874d99e6f0b0be1aab9306e6b888ce7192598b455c3"
+      "bytes": 298846,
+      "sha256": "d9809c9b441c0f7d3e52085986b507b7aed132ada20042b7bb1db85a932afdd4"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 113634,
-      "sha256": "e7d3e0a8cfa95316e2331ec2e9b7afa4afc860d5c692e8c675264a571bef5758"
+      "bytes": 113738,
+      "sha256": "f2330389998af604c3783d55d6980cf0d21bbbf157ea2ed91cedf143b8ce023f"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
@@ -4179,6 +4179,11 @@
       "sha256": "e5e195ae7b88d8175a54eeb64821869dd504abbfd84d0a72bfd4ccff4e4be5e7"
     },
     {
+      "file": "packages/shared-types/src/closing-evidence.ts",
+      "bytes": 1989,
+      "sha256": "5ed9704d517fa44f34e73221ad38469f3eedaa1e8d78b4e5459bc7f8c5c84469"
+    },
+    {
       "file": "packages/shared-types/src/closing.ts",
       "bytes": 14749,
       "sha256": "3e19299ba6e40951156c350bff910f65f7edeff3b3e34fc4045f427d09da7a2d"
@@ -4205,8 +4210,8 @@
     },
     {
       "file": "packages/shared-types/src/conversation-context.ts",
-      "bytes": 4167,
-      "sha256": "06fa2bab929e783f98cc0da63113514e008872cb6b1b81d8e7fc25734aab44dd"
+      "bytes": 4228,
+      "sha256": "5fbe5472756fae7b745a180e53eb009f6547b6210aaddc41961cd3f9388f14dd"
     },
     {
       "file": "packages/shared-types/src/conversation-memory.ts",

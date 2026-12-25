@@ -1,10 +1,42 @@
 import { describe, expect, it } from "vitest"
 import type { InstructionEvent } from "../product/instruction-event-model"
 import { permissionsForReview, assignmentBlock, canReadCanvas, completedInstructionForWork, failedModelReply, investigationProgress, objectiveBlockForDisplay, objectiveReasonForDisplay, watchAdmission } from "./investigation-progress"
-import { readAnswerResult } from "./answer-result"
+import { readAnswerResult, readThreadClosing } from "./answer-result"
+import { LoadedConversationThreadSchema } from "../thread/thread-contract"
 import { inFlightStopId, readExecution } from "../thread/ExecutionObject"
 
 const idle = { submitting: false, trace: null, workStatus: null, hasPendingReview: false }
+
+it("only displays the authenticated closing evidence for the exact active turn", () => {
+  const workId = crypto.randomUUID(), threadId = crypto.randomUUID(), dealId = crypto.randomUUID()
+  const workInputId = crypto.randomUUID(), asOf = "2026-03-21T10:00:00.000Z"
+  const execution = { id: crypto.randomUUID(), workId, workInputId, status: "succeeded", executionKey: "private" }
+  const evidence = {
+    kind: "operational_query_result", intent: "closing_readiness", status: "ok", dealId, asOf, execution,
+    source: { kind: "canonical_postgres" }, count: 1, page: { returned: 1, hasMore: false, truncated: false },
+    truncated: false, eligible: false, verifiedClosing: { status: "NOT_REGISTERED", programme: "private" },
+    blockingConditions: [{ id: crypto.randomUUID(), state: "pending", condition: "Get waiver" }],
+    failedConditions: [], unverifiedClosingItems: [], relevantFindings: [], relevantDealRisks: [], epistemicWarnings: [],
+  }
+  const thread = LoadedConversationThreadSchema.parse({
+    thread: { id: threadId, activeWorkId: workId, title: null, summary: null, revision: 1, activeObjectiveLoopId: null,
+      lastActivityAt: asOf, createdAt: asOf, summaryThroughSequence: 0, activeReferences: [], unresolvedReferences: [], outcomeRefs: [] },
+    messages: [{ id: crypto.randomUUID(), threadId, sequence: 2, role: "assistant", channel: "text", createdAt: asOf,
+      originalText: "Blocked", hydratedText: "Blocked", workId, workInputId, instructionId: crypto.randomUUID(),
+      resolutionSnapshot: null, resolutionProvenance: [], companyTruthSnapshot: null,
+      outcomeRefs: [{ kind: "work_query", intent: evidence.intent, asOf }],
+      closingSnapshot: { dealId, asOf, name: "Project", formats: [], evidence } }],
+  })
+  const result = readThreadClosing(thread, workId)
+  expect(result?.record.blockingConditions[0].condition).toBe("Get waiver")
+  expect(JSON.stringify(result)).not.toContain("private")
+  expect(readThreadClosing(thread, crypto.randomUUID())).toBeNull()
+  const turn = thread.messages[0]
+  for (const change of [{ workInputId: crypto.randomUUID() }, { hydratedText: null }, { outcomeRefs: [] },
+    { closingSnapshot: { ...turn.closingSnapshot!, dealId: crypto.randomUUID() } }]) {
+    expect(readThreadClosing({ ...thread, messages: [{ ...turn, ...change }] }, workId)).toBeNull()
+  }
+})
 
 it("reports separate watch admission without implying delivery or active monitoring", () => {
   expect(watchAdmission()).toBeNull()
