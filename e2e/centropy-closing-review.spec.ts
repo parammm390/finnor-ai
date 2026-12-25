@@ -145,7 +145,10 @@ test("one interrupted transfer retries the same receipt and an unrelated receipt
   page.on("request", request => {
     if (request.method() === "POST" && new URL(request.url()).pathname === api + "actions") actions++
   })
-  await page.getByRole("textbox", { name: "Message Centropy" }).press("Enter")
+  await expect(page.getByRole("dialog", { name: "Choose a deal" })).toHaveCount(0)
+  await expect(page.locator(".ct-composer__context")).toContainText("Atlas Software acquisition")
+  await expect(page.getByRole("textbox", { name: "Message Centropy" })).toHaveValue("What is the closing readiness for this deal?")
+  await page.getByRole("button", { name: "Send instruction", exact: true }).click()
   const turn = page.locator(".ct-turn[data-role=assistant]").last()
   await turn.getByRole("button", { name: "Get memo and deck" }).click({ timeout: 85_000 })
   await page.route("**/api/centropy/works/**", async route => {
