@@ -664,7 +664,14 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
         createdThread = true
       }
       setPending({ instructionId, threadId: currentThreadId, text: instruction, failed: false })
-      startTrace(instructionId, true)
+      // A direct closing check returns its saved read in the intake
+      // response. Show pending immediately, then read the authorized trace
+      // using that receipt. Polling before acceptance competes with the
+      // submission for a connection and can only see a missing instruction.
+      if (turn?.intent === "closing_readiness") {
+        stopTrace()
+        setTrace(null)
+      } else startTrace(instructionId, true)
       const contextRoot = canvasRoot
       const submission = retry ? { ...retry, submitted } : { submitted, threadId: currentThreadId, instructionId, origin, capturedAt: new Date().toISOString(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, text: instruction, channel, selection: target, model: selectedModel }
       sent.current.set(draftKey, submission)

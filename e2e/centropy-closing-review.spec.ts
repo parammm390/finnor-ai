@@ -1,5 +1,4 @@
 import { execFileSync } from "node:child_process"
-import { readFile } from "node:fs/promises"
 import { expect, test } from "@playwright/test"
 
 const api = "/api/centropy/"
@@ -13,11 +12,13 @@ test("from an empty workspace to two files from one saved decision", async ({ pa
   const started = performance.now()
   const times: Record<string, number> = {}
   const posts: string[] = []
+  const traces: URL[] = []
   const failures: { path: string; status: number }[] = []
   const record = (step: string) => { times[step] = Math.round(performance.now() - started) }
   page.on("request", request => {
     const path = new URL(request.url()).pathname
     if (request.method() === "POST" && path.startsWith(api)) posts.push(path)
+    if (path === api + "stream") traces.push(new URL(request.url()))
   })
   page.on("response", response => {
     const path = new URL(response.url()).pathname
@@ -40,6 +41,7 @@ test("from an empty workspace to two files from one saved decision", async ({ pa
     await expect(draft).toHaveValue("What is the closing readiness for this deal?")
     await expect(page.locator(".ct-composer__context")).toContainText("Atlas Software acquisition")
     expect(posts).not.toContain(api + "actions")
+    expect(posts.filter(path => path === api + "company-brain/roots")).toHaveLength(1)
     const submitted = page.waitForResponse(r => new URL(r.url()).pathname === api + "actions" &&
       r.request().method() === "POST", { timeout: 85_000 })
     await draft.press("Enter")
@@ -58,13 +60,17 @@ test("from an empty workspace to two files from one saved decision", async ({ pa
       const button = turn.getByRole("button", { name: "Download " + format })
       await expect(button).toBeEnabled()
       const [file] = await Promise.all([page.waitForEvent("download", { timeout: 45_000 }), button.click()])
-      const filePath = await file.path()
+      const filePath = info.outputPath("closing-" + format + (format === "memo" ? ".docx" : ".pptx"))
+      await file.saveAs(filePath)
       const xml = execFileSync("unzip", ["-p", filePath, path], { encoding: "utf8", maxBuffer: 10_000_000 })
       for (const fact of [deal, result.query.metadata.queryId, "31%", "Not ready to close", "Top-customer renewal", "Require signed renewal"])
         expect(xml.includes(fact), fact).toBe(true)
-      await info.attach(file.suggestedFilename(), { body: await readFile(filePath) })
+      await info.attach(file.suggestedFilename(), { path: filePath })
       record(format)
     }
+    const trace = traces.filter(url => url.searchParams.get("instructionId") === result.instructionId)
+    expect(trace.length).toBeGreaterThan(0)
+    expect(trace.some(url => url.searchParams.has("awaitIntake"))).toBe(false)
     const thread = page.waitForResponse(r => new URL(r.url()).pathname === api + "threads/" + result.threadId && r.ok())
     await page.reload()
     await expect(turn).toContainText("31%", { timeout: 45_000 })
@@ -105,11 +111,12 @@ test("from an empty workspace to two files from one saved decision", async ({ pa
     await expect(resultBox).toContainText("Lower valuation sets the ceiling")
     await expect(resultBox).toContainText("exceeds the tighter limit by USD 16,000,000")
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    record("priceSensitivity")
+    await scenario.screenshot({ path: info.outputPath("price-sensitivity.png") })
     await scenario.getByRole("button", { name: "Reset assumptions" }).click()
     await expect(resultBox).not.toContainText("USD")
     expect(posts.filter(path => path === api + "actions")).toHaveLength(2)
     expect(failures).toEqual([])
-    record("priceSensitivity")
   } finally {
     const measurement = { elapsedMs: times, failures, posts }
     console.log(JSON.stringify(measurement))

@@ -39,7 +39,7 @@ interface RetainedOptions<T> {
   enabled: boolean
   resourceKey: string
   tag?: ProjectionTag
-  load: () => Promise<T>
+  load: (signal: AbortSignal) => Promise<T>
   stateFor: (data: T) => ProductTruthState
   confirmedAt?: (data: T) => string | null
 }
@@ -86,8 +86,14 @@ function useRetainedResource<T>({ enabled: requestedEnabled, resourceKey: reques
     setStatus("loading")
     setError(null)
     setErrorValue(null)
-    void load()
-      .then((value) => {
+    const controller = new AbortController()
+    async function read() {
+      // A mount and immediate cleanup (including React's strict effects)
+      // must not send a second private read for a discarded picker.
+      await Promise.resolve()
+      if (!active || !isCurrent(resourceKey)) return
+      try {
+        const value = await load(controller.signal)
         if (!active || !isCurrent(resourceKey)) return
         dataRef.current = { key: resourceKey, value }
         setData(value)
@@ -95,8 +101,7 @@ function useRetainedResource<T>({ enabled: requestedEnabled, resourceKey: reques
         setStatus("ready")
         setTruthState(stateFor(value))
         setLastConfirmedAt(confirmedAt?.(value) ?? new Date().toISOString())
-      })
-      .catch((cause) => {
+      } catch (cause) {
         if (!active || !isCurrent(resourceKey)) return
         dataRef.current = null
         setData(null)
@@ -106,8 +111,10 @@ function useRetainedResource<T>({ enabled: requestedEnabled, resourceKey: reques
         setErrorValue(cause)
         setTruthState(unavailableState(cause, false))
         setLastConfirmedAt(null)
-      })
-    return () => { active = false }
+      }
+    }
+    void read()
+    return () => { active = false; controller.abort() }
   }, [confirmedAt, enabled, load, resourceKey, revision, stateFor, isCurrent])
 
   return useMemo(() => ({
@@ -144,8 +151,8 @@ const attentionState = (data: AttentionQueueResult): ProductTruthState => {
 
 export function useCompanyBrainRoots(query = ""): PeResource<CompanyBrainSearchResult[]> {
   const { session } = useCentropyAuth()
-  const load = useCallback(async () => {
-    const result = await centropyPost<{ results: CompanyBrainSearchResult[] }>("company-brain/roots", { query, limit: 50 })
+  const load = useCallback(async (signal: AbortSignal) => {
+    const result = await centropyPost<{ results: CompanyBrainSearchResult[] }>("company-brain/roots", { query, limit: 50 }, signal)
     return Array.isArray(result.results) ? result.results.filter(validRootResult) : []
   }, [query])
   return useRetainedResource({ enabled: Boolean(session), resourceKey: JSON.stringify([session?.user.id, query]), tag: "company-brain", load, stateFor: rootsState })
@@ -155,8 +162,8 @@ export function useCompanyBrainProjection(root: PeWorldRootRef | null): PeResour
   const { session } = useCentropyAuth()
   const rootType = root?.entityType ?? null
   const rootId = root?.entityId ?? null
-  const load = useCallback(async () => {
-    const result = await centropyPost<CompanyBrainProjection>("company-brain/projection", { root: { entityType: rootType, entityId: rootId } })
+  const load = useCallback(async (signal: AbortSignal) => {
+    const result = await centropyPost<CompanyBrainProjection>("company-brain/projection", { root: { entityType: rootType, entityId: rootId } }, signal)
     if (!isPeWorldRootRef(result.root) || result.root.entityType !== rootType || result.root.entityId !== rootId ||
       !Array.isArray(result.nodes) || !Array.isArray(result.edges) || !Array.isArray(result.sourceStatus) ||
       !result.temporal || !result.bounds || !Number.isFinite(Date.parse(result.asOf)) ||
@@ -178,8 +185,8 @@ export function useSemanticActivity(root: PeWorldRootRef | null, limit = 180): P
   const { session } = useCentropyAuth()
   const rootType = root?.entityType ?? null
   const rootId = root?.entityId ?? null
-  const load = useCallback(async () => {
-    const result = await centropyPost<SemanticActivityProjection>("semantic-activity", { root: { entityType: rootType, entityId: rootId }, limit })
+  const load = useCallback(async (signal: AbortSignal) => {
+    const result = await centropyPost<SemanticActivityProjection>("semantic-activity", { root: { entityType: rootType, entityId: rootId }, limit }, signal)
     if (result.schemaVersion !== "pe-semantic-activity.v1" || !Array.isArray(result.items) ||
       result.root?.entityType !== rootType || result.root.entityId !== rootId || !result.bounds ||
       !Array.isArray(result.sourceStatus) || !Number.isFinite(Date.parse(result.asOf)) ||
@@ -200,7 +207,7 @@ export function useSemanticActivity(root: PeWorldRootRef | null, limit = 180): P
 
 export function useWorkforceStatus(enabled: boolean): PeResource<WorkforceStatusProjection> {
   const { session } = useCentropyAuth()
-  const load = useCallback(async () => (await centropyGet<{ data: WorkforceStatusProjection }>("read-models/workforce-status")).data, [])
+  const load = useCallback(async (signal: AbortSignal) => (await centropyGet<{ data: WorkforceStatusProjection }>("read-models/workforce-status", undefined, signal)).data, [])
   const confirmedAt = useCallback((value: WorkforceStatusProjection) => value.asOf, [])
   return useRetainedResource({
     enabled: Boolean(session && enabled),
@@ -214,7 +221,7 @@ export function useWorkforceStatus(enabled: boolean): PeResource<WorkforceStatus
 
 export function useAttentionQueue(): PeResource<AttentionQueueResult> {
   const { session } = useCentropyAuth()
-  const load = useCallback(async () => (await centropyGet<{ data: AttentionQueueResult }>("read-models/attention", { limit: "100" })).data, [])
+  const load = useCallback(async (signal: AbortSignal) => (await centropyGet<{ data: AttentionQueueResult }>("read-models/attention", { limit: "100" }, signal)).data, [])
   const confirmedAt = useCallback((value: AttentionQueueResult) => value.asOf, [])
   return useRetainedResource({
     enabled: Boolean(session),
@@ -232,11 +239,11 @@ export function useFirmDealProjections(roots: CompanyBrainSearchResult[] | null)
     .filter((root) => root.entityType === "pe_deal")
     .map((root) => [root.entityId, root])).values()], [roots])
   const ids = dealRoots.map((root) => root.entityId).sort().join(",")
-  const load = useCallback(async (): Promise<FirmDealProjectionSet> => {
+  const load = useCallback(async (signal: AbortSignal): Promise<FirmDealProjectionSet> => {
     const results = await Promise.allSettled(dealRoots.map(async (root) => {
       const [projection, activity] = await Promise.allSettled([
-        centropyPost<CompanyBrainProjection>("company-brain/projection", { root }),
-        centropyPost<SemanticActivityProjection>("semantic-activity", { root, limit: 1 }),
+        centropyPost<CompanyBrainProjection>("company-brain/projection", { root }, signal),
+        centropyPost<SemanticActivityProjection>("semantic-activity", { root, limit: 1 }, signal),
       ])
       if (projection.status === "rejected") throw projection.reason
       return { root, projection: projection.value, activity: activity.status === "fulfilled" ? activity.value : null }
