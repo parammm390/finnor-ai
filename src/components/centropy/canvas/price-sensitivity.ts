@@ -83,10 +83,17 @@ export function priceSensitivity(input: Terms, reviewed?: CheckedDocumentValuati
       ? "The ask implies negative equity. Reconcile debt and the transaction structure."
       : "No positive enterprise price covers debt, fees and the downside within this cash limit. Revisit the structure." }
   const gap = max(asking - ceiling, zero)
+  // Along a sponsor-only funding path each extra unit of cash increases the
+  // feasible price by one, until the downside case or the ask is reached.
+  // Beyond that point a larger cheque alone cannot improve the decision.
+  const priceWithMoreCash = min(asking, low)
+  const usefulCashIncrease = max(priceWithMoreCash - fundingLimit, zero)
   return {
     ...range, status: "calculated" as const,
     equity: print(equity), cash: print(cash), fundingLimit: print(fundingLimit),
     headroom: print(budget - cash), downsideGap: print(max(asking - low, zero)),
+    usefulCashIncrease: print(usefulCashIncrease), priceWithMoreCash: print(priceWithMoreCash),
+    cashAtSupportedPrice: print(priceWithMoreCash - debt + fees),
     binding: low === fundingLimit ? "Both constraints" : low < fundingLimit ? "Lower valuation" : "Sponsor cash",
     ceiling: print(ceiling), reduction: print(gap), cashAtCeiling: print(ceiling - debt + fees),
   }

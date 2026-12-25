@@ -104,7 +104,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "sha256": "4da4e3247a9eba46dcdf0fa68452af2bcce7f57e3d1df57ed445bb2aefd4fc10"
+      "sha256": "6473d85c016ecc04833e06af15903de93243db52193d82633707daa298b32dfc"
     },
     {
       "path": "finnor-os/apps/api/lib/auth.ts",

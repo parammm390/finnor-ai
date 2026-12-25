@@ -22,7 +22,7 @@ export function worldRootObjectRef(root: PeWorldRootRef): CompanyBrainObjectRef 
 
 export async function readCompanyBrainRoots(
   ctx: PeMutationContext,
-  input: { query?: string; limit?: number },
+  input: { query?: string; limit?: number; entityType?: "pe_deal" },
   snapshot: (read: (client: PeClient) => Promise<SqlRow[]>) => Promise<SqlRow[]> = read => readPeSnapshot(ctx, read),
 ): Promise<CompanyBrainSearchResult[]> {
   const authorization = await authorizeBeliefResources(ctx, [{ type: "tenant", id: ctx.auth.tenantId }]);
@@ -46,9 +46,14 @@ export async function readCompanyBrainRoots(
          SELECT 'pe_portfolio_holding'::text entity_type,h.id::text,o.name||' holding' label,h.holding_status state,h.updated_at
            FROM finnor_os.pe_portfolio_holdings h JOIN finnor_os.external_organizations o ON o.tenant_id=h.tenant_id AND o.id=h.company_id WHERE h.tenant_id=$1
        ) roots
-       WHERE ($2='' OR roots.id ILIKE '%'||$2||'%' OR roots.label ILIKE '%'||$2||'%')
-       ORDER BY roots.updated_at DESC,roots.entity_type,roots.id LIMIT $3`,
-      [ctx.auth.tenantId, query, limit],
+       WHERE ($4::text IS NULL OR roots.entity_type = $4)
+         AND ($2='' OR CASE WHEN $4 IS NULL
+           THEN roots.id ILIKE '%'||$2||'%' OR roots.label ILIKE '%'||$2||'%'
+           ELSE strpos(lower(roots.id),lower($2)) > 0 OR strpos(lower(roots.label),lower($2)) > 0 END)
+       ORDER BY CASE WHEN $4 IS NULL OR $2='' THEN 0
+                     WHEN roots.id=lower($2) THEN 0 WHEN lower(roots.label)=lower($2) THEN 1 ELSE 2 END,
+                roots.updated_at DESC,roots.entity_type,roots.id LIMIT $3`,
+      [ctx.auth.tenantId, query, limit, input.entityType ?? null],
     );
     return result.rows;
   });

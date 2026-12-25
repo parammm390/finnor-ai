@@ -57,7 +57,7 @@ export default function DealComparison() {
   const [filter, setFilter] = useState("")
   const [query, setQuery] = useState("")
   const [selection, setSelection] = useState<Deal[]>([])
-  const roots = useCompanyBrainRoots(query)
+  const roots = useCompanyBrainRoots(query, "pe_deal")
   useEffect(() => {
     const timer = setTimeout(() => setQuery(filter.trim()), 180)
     return () => clearTimeout(timer)

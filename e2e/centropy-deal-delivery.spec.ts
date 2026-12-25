@@ -117,7 +117,7 @@ test("a pasted deal question, follow-up, saved drafts and a stale download", asy
   const grant = randomUUID()
   const search = (data: Record<string, unknown>) => page.request.post(prefix + "company-brain/roots", { headers, data })
   const verifyLookup = async () => {
-    const result = await search({ query: deal, limit: 1 })
+    const result = await search({ query: deal, limit: 1, entityType: "pe_deal" })
     expect(result.status()).toBe(200)
     expect(result.headers()["cache-control"]).toContain("no-store")
     expect((await result.json()).results).toMatchObject([{ ref: { id: deal }, label: "Atlas Software acquisition" }])
@@ -128,13 +128,14 @@ test("a pasted deal question, follow-up, saved drafts and a stale download", asy
     await verifyLookup()
     expect((await search({ query: "Atlas", tenantId: tenant })).status()).toBe(400)
     expect((await search({ limit: 101 })).status()).toBe(400)
+    expect((await search({ entityType: "unrecognized" })).status()).toBe(400)
     const inserted = await db.query(
       "INSERT INTO finnor_os.role_authority_grants(id,tenant_id,role_id,capability,resource_type,effect) " +
       "SELECT $1,r.tenant_id,r.id,'query:closing_readiness','pe_deal','deny' FROM finnor_os.employee_roles r " +
       "JOIN finnor_os.pe_deals d ON d.tenant_id=r.tenant_id WHERE r.tenant_id=$2 AND r.name='Owner' " +
       "AND d.id=$3 AND d.name='Atlas Software acquisition'", [grant, tenant, deal])
     expect(inserted.rowCount).toBe(1)
-    const withheld = await search({ query: deal })
+    const withheld = await search({ query: deal, entityType: "pe_deal" })
     expect(withheld.status()).toBe(404)
     expect(await withheld.text()).not.toMatch(/Atlas|90000000-0000-4000-8000-000000000001/)
     await memo.click()

@@ -145,6 +145,42 @@ with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as z:
 });
 
 describe("saved check comparisons", () => {
+  it("surfaces a moved dependency deadline even outside the blocking list and catches elapsed deadlines", () => {
+    const { r } = challenged();
+    const before = ClosingEvidenceSchema.parse(r);
+    before.blockingDependencies = [];
+    Object.assign(before.criticalDependencies![0]!, {
+      blockerLabel: "Facility extension", blockedLabel: "Funding", blockerDueAt: "2026-07-01T16:00:00Z",
+    });
+    const after = structuredClone(before);
+    after.asOf = "2026-07-01T17:00:00Z";
+    after.execution.id = uuid();
+    const elapsed = compareClosingChecks(before, after);
+    expect(elapsed).toContain("Facility extension");
+    expect(elapsed).toContain("past due");
+    after.criticalDependencies![0]!.blockerDueAt = "2026-07-08T16:00:00Z";
+    const moved = compareClosingChecks(before, after);
+    expect(moved).toContain("2026-07-01T16:00:00Z");
+    expect(moved).toContain("2026-07-08T16:00:00Z");
+    after.criticalDependencies!.push(after.criticalDependencies![0]!);
+    after.coverage!.dependencies = 2;
+    expect(compareClosingChecks(before, after)).toContain("Duplicate records");
+  });
+  it("reports changed deal-close evidence even if the verdict and number of unresolved questions stay fixed", () => {
+    const before = ClosingEvidenceSchema.parse(challenged().r);
+    const decision = before.decisionReadiness![0]!;
+    decision.ready = false;
+    decision.unresolvedPropositionIds = ["private-A", "private-B"];
+    const after = structuredClone(before);
+    after.asOf = "2026-07-01T17:00:00Z";
+    after.execution.id = uuid();
+    after.decisionReadiness![0]!.unresolvedPropositionIds.reverse();
+    expect(compareClosingChecks(before, after)).toContain("No differences");
+    after.decisionReadiness![0]!.unresolvedPropositionIds[0] = "private-C";
+    const delta = compareClosingChecks(before, after);
+    expect(delta).toContain("Closing decision evidence changed");
+    expect(delta).not.toContain("private-");
+  });
   it("separates a disappearing blocker from evidence of resolution and catches changes with unchanged totals", () => {
     const { r } = challenged();
     const before = ClosingEvidenceSchema.parse(r);

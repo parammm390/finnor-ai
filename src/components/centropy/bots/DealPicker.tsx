@@ -13,7 +13,7 @@ export function DealPicker({ onSelect, onClose, description }: {
   const dialog = useRef<HTMLDialogElement>(null)
   const [filter, setFilter] = useState("")
   const [query, setQuery] = useState("")
-  const roots = useCompanyBrainRoots(query)
+  const roots = useCompanyBrainRoots(query, "pe_deal")
   useEffect(() => {
     const element = dialog.current
     const previous = document.activeElement
@@ -29,7 +29,7 @@ export function DealPicker({ onSelect, onClose, description }: {
   }, [filter])
   const pending = query !== filter.trim() || roots.status === "loading" || roots.status === "idle"
   const deals = (roots.data ?? []).flatMap(item => item.rootRefs
-    .filter(root => root.entityType === "pe_deal" && root.entityId === item.ref.id)
+    .filter(root => root.entityType === "pe_deal" && item.ref.type === "pe_deal" && root.entityId === item.ref.id)
     .map(root => ({ root, label: item.label, state: item.state })))
   return <dialog ref={dialog} className="ct-picker" aria-labelledby="ct-picker-title" onCancel={event => { event.preventDefault(); onClose() }}>
     <header><h2 id="ct-picker-title">Choose a deal</h2><button type="button" aria-label="Close deal picker" onClick={onClose}><X size={18} /></button></header>

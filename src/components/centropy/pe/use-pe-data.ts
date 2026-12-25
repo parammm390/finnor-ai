@@ -149,13 +149,13 @@ const attentionState = (data: AttentionQueueResult): ProductTruthState => {
   return data.items.length ? "KNOWN" : "KNOWN_EMPTY"
 }
 
-export function useCompanyBrainRoots(query = ""): PeResource<CompanyBrainSearchResult[]> {
+export function useCompanyBrainRoots(query = "", entityType?: "pe_deal"): PeResource<CompanyBrainSearchResult[]> {
   const { session } = useCentropyAuth()
   const load = useCallback(async (signal: AbortSignal) => {
-    const result = await centropyPost<{ results: CompanyBrainSearchResult[] }>("company-brain/roots", { query, limit: 50 }, signal)
+    const result = await centropyPost<{ results: CompanyBrainSearchResult[] }>("company-brain/roots", { query, entityType, limit: 50 }, signal)
     return Array.isArray(result.results) ? result.results.filter(validRootResult) : []
-  }, [query])
-  return useRetainedResource({ enabled: Boolean(session), resourceKey: JSON.stringify([session?.user.id, query]), tag: "company-brain", load, stateFor: rootsState })
+  }, [query, entityType])
+  return useRetainedResource({ enabled: Boolean(session), resourceKey: JSON.stringify([session?.user.id, query, entityType]), tag: "company-brain", load, stateFor: rootsState })
 }
 
 export function useCompanyBrainProjection(root: PeWorldRootRef | null): PeResource<CompanyBrainProjection> {

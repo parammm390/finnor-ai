@@ -45,6 +45,13 @@ export function PriceSensitivity({ valuation, scope }: { valuation?: CheckedDocu
         {result.status === "calculated" ? <>
           <strong>{result.reduction === "0" ? "The ask fits both limits under these assumptions."
             : "The ask exceeds the tighter limit by " + money(result.reduction) + "."}</strong>
+          {result.reduction !== "0" && <p>
+            {result.usefulCashIncrease === "0"
+              ? "More sponsor cash alone cannot lift the price ceiling."
+              : <>Increasing the cash limit by {money(result.usefulCashIncrease)} to {money(result.cashAtSupportedPrice)} would
+                {result.downsideGap === "0" ? " cover the ask within the lower case."
+                  : <> support a price of {money(result.priceWithMoreCash)}. The remaining {money(result.downsideGap)} gap would still require a lower price or stronger earnings evidence.</>}</>}
+          </p>}
           <dl>
             {[
               ["Lower enterprise value", result.low], ["Higher enterprise value", result.high],
@@ -54,7 +61,7 @@ export function PriceSensitivity({ valuation, scope }: { valuation?: CheckedDocu
               ["Cash needed at ceiling", result.cashAtCeiling],
             ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{money(value!)}</dd></div>)}
           </dl>
-          <p>{result.binding} sets the ceiling. Use the lower of downside enterprise value and cash limit plus net debt less fees. Cash at ask equals price less net debt plus fees.</p>
+          <p>{result.binding} {result.binding === "Both constraints" ? "set" : "sets"} the ceiling. Use the lower of downside enterprise value and cash limit plus net debt less fees. Cash at ask equals price less net debt plus fees.</p>
           {result.downsideGap !== "0" && <p>The ask needs {money(result.downsideGap)} of value beyond the lower case. Request an earnings bridge and verify the supporting contracts before crediting the difference.</p>}
           <p>Internal scenario only. Closing checks and investment approvals remain separate. No offer has been made.</p>
         </> : <p>{result.reason}</p>}

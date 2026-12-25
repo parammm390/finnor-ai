@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-25T19:48:05.324Z",
-  "sourceBaseCommit": "b274b87ebea5dedae37e4513182a18250c2ee850",
+  "generatedAt": "2026-12-25T20:05:58.728Z",
+  "sourceBaseCommit": "cef604b52ba57009e513822406e87526aaf1a8ef",
   "manifestSha256": "90b159c7e31f3e6ac2604641823683feea1b8ff0b883ecc6591c7a79e9db73de",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1293,11 +1293,11 @@
       },
       {
         "file": "src/components/centropy/bots/DealPicker.tsx",
-        "sha256": "3c77b855711f15b4dd1f61b9a2d031266d8fc0dd2dddd86cfe4afb7ce39bd3ee"
+        "sha256": "b6a67bed07ae1e9c01be5d20807f1462b3a157f7ec3e163079b5427b612a426f"
       },
       {
         "file": "src/components/centropy/pe/use-pe-data.ts",
-        "sha256": "5865411b65ffff6aef89ec30aee63bd00703371ab1c41a8160dc1ed8fd5dc2ac"
+        "sha256": "f08f8e96abbc4401df71477b4d7e2c9c9f69bd723ce45ea90c6f79a46e71379d"
       },
       {
         "file": "src/components/centropy/lib/use-private-request-scope.ts",
@@ -1857,7 +1857,7 @@
       },
       {
         "file": "src/components/centropy/canvas/PriceSensitivity.tsx",
-        "sha256": "26d5c4cfcbff89934af8450492ca3b912291ee3df946915ea12857b817306c72"
+        "sha256": "465a566ffcaeef352cba9ccceae895c9d86a79ab91e556543bfca8641197c305"
       },
       {
         "file": "finnor-os/packages/shared-types/src/document-financial-review.ts",
@@ -1865,7 +1865,7 @@
       },
       {
         "file": "src/components/centropy/canvas/price-sensitivity.ts",
-        "sha256": "51b410480cb38dc47c5428db4b8ff1753dd9ae48695660d65a18dd2fafc0fad4"
+        "sha256": "b55a9d388a0a32402d89bbc50511b865a687b249c4dd5bfd2c59f5cf1b8c6896"
       },
       {
         "file": "src/components/centropy/thread/SourcePicker.tsx",
@@ -2153,7 +2153,7 @@
       },
       {
         "file": "src/components/centropy/pe/DealComparison.tsx",
-        "sha256": "98838c962e0bae5baf14fae3e87ed40cc619cc0bf1b0679553eb139ce9bd4dd0"
+        "sha256": "777b194693bc767e43e80a8f5f3e102c08b4e6d0b81b385688ebe3d65a8ce445"
       },
       {
         "file": "src/components/centropy/pe/DealEvidence.tsx",

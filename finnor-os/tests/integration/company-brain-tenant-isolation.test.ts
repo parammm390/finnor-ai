@@ -83,6 +83,33 @@ describe.skipIf(!available)("Company Brain tenant isolation", () => {
       .rejects.toMatchObject({ code: "PE_ENTITY_NOT_FOUND" });
   });
 
+  it("finds a specific deal behind a full page of more recent organizations", async () => {
+    const companyId = randomUUID();
+    const label = "North_10% acquisition";
+    await admin.query(
+      "INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind) VALUES ($1,$2,$3,'North target','other')",
+      [companyId, tenantB, randomUUID()],
+    );
+    const deal = await createDeal(ctxB, {
+      targetOrganizationId: companyId, name: label, dealLeadEmployeeId: ownerB,
+      signedLoiAt: new Date("2026-10-01T00:00:00Z"), targetClosingAt: new Date("2026-12-01T00:00:00Z"),
+    });
+    await admin.query(
+      `INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind)
+       SELECT gen_random_uuid(),$1,gen_random_uuid()::text,$2::text || ' ' || n,'other' FROM generate_series(1,51) AS n`,
+      [tenantB, label],
+    );
+    const expected = [{ ref: { type: "pe_deal", id: deal.row.id }, label }];
+    const mixed = await readCompanyBrainRoots(ctxB, { query: "North" });
+    expect(mixed).toHaveLength(50);
+    expect(mixed.some(row => row.ref.type === "pe_deal")).toBe(false);
+    for (const query of ["", "North", "_10%", String(deal.row.id)]) {
+      expect(await readCompanyBrainRoots(ctxB, { query, entityType: "pe_deal" })).toMatchObject(expected);
+    }
+    expect(await readCompanyBrainRoots(ctxB, { query: "North%a", entityType: "pe_deal" })).toEqual([]);
+    expect(await readCompanyBrainRoots(ctxA, { query: label, entityType: "pe_deal" })).toEqual([]);
+  });
+
   it("filters another employee's linked Work, instructions and evidence before Company Brain projection", async () => {
     // Two active employees can both inspect the same Deal, but sharing a Deal
     // is not permission to inspect each other's private Work attached to it.

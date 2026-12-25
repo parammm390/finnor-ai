@@ -42,8 +42,8 @@ import {
   m1TransportDeadline,
 } from "../../../../../../packages/private-equity/src/decision-slice/budget";
 import { z } from "zod";
-import { companyBrainError, readCompanyBrainJson as json, companyBrainResponse as response } from "../../../../lib/company-brain-request";
-import { postCompanyBrainRoots, RootSearchSchema } from "../../../../lib/company-brain-roots";
+import { SearchBounds, companyBrainError, readCompanyBrainJson as json, companyBrainResponse as response } from "../../../../lib/company-brain-request";
+import { POST as postCompanyBrainRoots } from "../roots/route";
 import { readCanvasCut } from "../../../../lib/canvas-cut";
 import { requireContext } from "../../../../lib/auth";
 import {handleEvidenceOperation,EVIDENCE_OPERATIONS} from '@finnor/private-equity/src/evidence-execution/api';
@@ -157,7 +157,7 @@ const BeliefViewSchema = z.object({ root: RootSchema, validAt: TimestampSchema.o
 const BeliefPinSchema = z.object({ tenantId: UuidSchema, principalId: UuidSchema, root: RootSchema, validAt: TimestampSchema, knowledgeAt: TimestampSchema,
   dependencyDigest: z.string().regex(/^[a-f0-9]{64}$/), rightsRevision: z.number().int().positive().safe(), interpretationVersion: z.string().min(1).max(128) }).strict();
 const RootedRefSchema = z.object({ root: RootSchema, ref: RefSchema, ...TemporalFields }).strict();
-const SearchSchema = RootSearchSchema.extend({ root: RootSchema.optional(), ...TemporalFields });
+const SearchSchema = SearchBounds.extend({ root: RootSchema.optional(), ...TemporalFields });
 const TraverseSchema = z.object({
   root: RootSchema,
   ref: RefSchema,

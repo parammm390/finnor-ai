@@ -57,6 +57,7 @@ const nextConfig = {
     // production tracing and Edge middleware on their existing paths.
     ...(process.env.NODE_ENV === "development" ? [
       "@sentry/node", "@supabase/supabase-js", "@aws-sdk/client-secrets-manager", "@aws-sdk/client-ssm",
+      "@opentelemetry/api", "drizzle-orm", "zod", "jose", "steel-sdk",
       "@aws-sdk/client-sts", "@aws-sdk/client-bedrock-runtime", "@langchain/langgraph",
       "@langchain/langgraph-checkpoint-postgres", "@modelcontextprotocol/sdk", "@getzep/zep-cloud", "nodemailer", "docx", "pptxgenjs", "pdf-lib",
     ] : []),
@@ -86,6 +87,12 @@ const nextConfig = {
       // disposable disk cache alongside the immutable function artifacts.
       // Development retains Next's bounded cache across repeated compilations.
       if (!dev) config.cache = { type: "memory" };
+      if (dev && config.cache?.type === "filesystem") {
+        // The next read (thread, trace or export) shares the action's graph.
+        // Keep unchanged module computations while the filesystem cache and
+        // Next's development memory collector still own eviction.
+        config.cache.memoryCacheUnaffected = true;
+      }
       if (dev && config.optimization.splitChunks && typeof config.optimization.splitChunks === "object") {
         // Next splits installed vendors in development but leaves workspace
         // owners copied into every route. These large repeated factory/source-map

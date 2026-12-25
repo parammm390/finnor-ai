@@ -4,24 +4,35 @@ import type { LoadedEmployeeConversationThread } from "@finnor/db";
 import type { OperationalQueryResult } from "@finnor/shared-types/src/operational-queries";
 
 type Item = { key: string; description: string; fields: unknown[] };
+function deadline(at: string | null | undefined, asOf: string) {
+  if (!at) return "unset";
+  return at + (Date.parse(at) < Date.parse(asOf) ? " (past due)" : "");
+}
+
 function checks(r: ClosingEvidence): Item[] {
   const item = (key: string, description: string, ...fields: unknown[]) => ({ key, description, fields });
+  const critical = new Map(r.criticalDependencies!.map(d => [d.dependencyId, d]));
   return [
     ...r.failedConditions.map(c => item("condition/" + c.id, "Failed · " + c.condition, c.state, c.reason)),
     ...r.invalidWaivers!.map(c => item("condition/" + c.id, "Invalid waiver · " + c.condition)),
     ...r.blockingConditions.map(c => item("condition/" + c.id, c.state.replaceAll("_", " ") + " · " + c.condition, c.reason)),
     ...r.unverifiedClosingItems.map(c => item("item/" + c.id, c.state.replaceAll("_", " ") + " · " + c.item)),
-    ...r.blockingDependencies!.map(d => {
-      const detail = r.criticalDependencies!.find(c => c.dependencyId === d.dependencyId);
-      return item("dependency/" + d.dependencyId, "Blocker · " + (detail?.blockedLabel || d.blocked.entityType.replaceAll("_", " ")),
-        d.blocker, d.blocked, detail?.blockerDueAt);
-    }),
+    // The eligibility engine and critical path have different membership.
+    // Keep both, including prerequisites that do not currently prevent close.
+    ...r.blockingDependencies!.map(d => item("blocking/" + d.dependencyId,
+      "Blocker · " + (critical.get(d.dependencyId)?.blockedLabel || d.blocked.entityType.replaceAll("_", " ")), d.blocker, d.blocked)),
+    ...r.criticalDependencies!.map(d => item("dependency/" + d.dependencyId,
+      (d.resolved ? "Resolved" : "Dependency") + " · " +
+      (d.blockerLabel || d.blocker.entityType.replaceAll("_", " ")) + " → " +
+      (d.blockedLabel || d.blocked.entityType.replaceAll("_", " ")), d.blocker, d.blocked, d.blockerDueAt ?? null)),
     ...r.relevantDealRisks.map(c => item("risk/" + c.id, c.severity + " risk · " + c.statement, c.response, [...c.findingRefs].sort())),
     ...r.relevantFindings.map(c => item("finding/" + c.id, "Finding · " + c.statement)),
   ];
 }
 const excerpt = (s: string) => s.length > 148 ? s.slice(0, 147).trimEnd() + "…" : s;
 const sorted = (rows: unknown[]) => JSON.stringify(rows.map(row => JSON.stringify(row)).sort());
+const decisionEvidence = (r: ClosingEvidence) => sorted((r.decisionReadiness ?? []).map(d =>
+  [d.decisionId, d.ready, [...d.unresolvedPropositionIds].sort()]));
 
 /** The two receipts must have passed the same tenant, employee, instruction,
  * work and current-authorization checks within the same repeatable read. */
@@ -39,22 +50,41 @@ export function compareClosingChecks(before: ClosingEvidence, after: ClosingEvid
   if (prev.verdict !== next.verdict) changes.push(prev.verdict + " → " + next.verdict);
   if (before.verifiedClosing.status !== after.verifiedClosing.status)
     changes.push("Independent check · " + before.verifiedClosing.status + " → " + after.verifiedClosing.status);
-  if (before.targetClosingAt !== after.targetClosingAt)
-    changes.push("Target close · " + (before.targetClosingAt || "unset") + " → " + (after.targetClosingAt || "unset"));
+  const recordedClosed = [before, after].some(r => r.verifiedClosing.status === "CLOSED");
+  const target = (r: ClosingEvidence) => recordedClosed
+    ? r.targetClosingAt || "unset" : deadline(r.targetClosingAt, r.asOf);
+  if (target(before) !== target(after)) changes.push("Target close · " + target(before) + " → " + target(after));
+  if (before.eligible !== after.eligible)
+    changes.push("Recorded eligibility · " + (after.eligible ? "no → yes" : "yes → no"));
+  if (decisionEvidence(before) !== decisionEvidence(after))
+    changes.push("Closing decision evidence changed. Recheck the outstanding questions before relying on eligibility.");
+  const priorDependencies = new Map(before.criticalDependencies!.map(d => [d.dependencyId, d]));
+  const reportedDeadlines = new Set<string>();
+  for (const d of after.criticalDependencies!) {
+    const previous = priorDependencies.get(d.dependencyId);
+    if (!previous || previous.resolved || d.resolved) continue;
+    const from = deadline(previous.blockerDueAt, before.asOf);
+    const to = deadline(d.blockerDueAt, after.asOf);
+    if (from !== to) {
+      reportedDeadlines.add("dependency/" + d.dependencyId);
+      changes.push("Due · " + excerpt(d.blockerLabel || d.blocker.entityType.replaceAll("_", " ")) +
+        " · " + from + " → " + to);
+    }
+  }
   if (sorted(before.integrityErrors!) !== sorted(after.integrityErrors!)) changes.push("Record errors changed. Review the current checks.");
   for (const [key, current] of now) {
     const earlier = old.get(key);
     if (!earlier) changes.push("New in this review · " + excerpt(current.description));
     else if (current.description !== earlier.description)
       changes.push(excerpt(earlier.description) + " → " + excerpt(current.description));
-    else if (JSON.stringify(current.fields) !== JSON.stringify(earlier.fields))
+    else if (!reportedDeadlines.has(key) && JSON.stringify(current.fields) !== JSON.stringify(earlier.fields))
       changes.push("Supporting details changed · " + excerpt(current.description));
   }
   for (const [key, earlier] of old) if (!now.has(key)) changes.push("No longer listed · " + excerpt(earlier.description));
   if (sorted(before.epistemicWarnings) !== sorted(after.epistemicWarnings))
     changes.push("Evidence warnings changed · " + before.epistemicWarnings.length + " before, " + after.epistemicWarnings.length + " now.");
   const lines = ["Compared with the check at " + before.asOf];
-  if (!changes.length) lines.push("No differences found in the displayed closing checks, risks, findings or target date.");
+  if (!changes.length) lines.push("No differences found in the displayed closing checks, dependencies, risks, findings or target date.");
   else {
     lines.push(...changes.slice(0, 5).map(change => "• " + change));
     if (changes.length > 5) lines.push((changes.length - 5) + " additional changes. Review both saved checks.");

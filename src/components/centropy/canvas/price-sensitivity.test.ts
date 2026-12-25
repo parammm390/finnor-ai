@@ -7,6 +7,20 @@ const sample: Terms = { currency: "USD", base: "12", loss: "3.25", multiple: "8"
   fees: "2", budget: "53", asking: "86", sponsorOnly: true }
 
 describe("price and funding constraints", () => {
+  it("separates the part of a price gap that cash can cover from the part requiring new earnings evidence", () => {
+    for (const [asking, budget, usefulCashIncrease, downsideGap, priceWithMoreCash, cashAtSupportedPrice] of [
+      ["86", "44", "4", "16", "70", "48"],
+      ["86", "48", "0", "16", "70", "48"],
+      ["86", "53", "0", "16", "70", "48"],
+      ["69", "44", "3", "0", "69", "47"],
+      ["66", "44", "0", "0", "66", "44"],
+      ["70.0001", "47.9999", "0.0001", "0.0001", "70", "48"],
+    ] as const) {
+      expect(priceSensitivity({ ...sample, asking, budget })).toMatchObject({
+        status: "calculated", usefulCashIncrease, downsideGap, priceWithMoreCash, cashAtSupportedPrice,
+      })
+    }
+  })
   it("recomputes both limits with independent decimal arithmetic and preserves sub-cent differences", () => {
     const cases = [
       sample, { ...sample, budget: "44" }, { ...sample, debt: "-3", fees: "0", budget: "73" },
@@ -26,8 +40,12 @@ for d in json.load(sys.stdin):
     low = base * ratio - loss * ratio
     available = limit - fees + debt
     maximum = min(available, low)
+    supported = min(price, low)
+    required = supported - debt + fees
     rows.append({k:clean(v) for k,v in dict(low=low, high=base*ratio, ceiling=maximum, spread=loss*ratio,
       cash=price-debt+fees, equity=price-debt, fundingLimit=available, headroom=available-price,
+      usefulCashIncrease=max(D(0),required-limit), downsideGap=price-supported,
+      priceWithMoreCash=supported, cashAtSupportedPrice=required,
       reduction=max(D(0),price-maximum), cashAtCeiling=maximum-debt+fees).items()})
 print(json.dumps(rows))
 `], { input: JSON.stringify(cases), encoding: "utf8" }))

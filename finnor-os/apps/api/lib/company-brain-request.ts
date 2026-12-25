@@ -5,6 +5,11 @@ import { readM1BodyChunk } from "@finnor/private-equity/src/decision-slice/budge
 import { IdentityAccessError } from "@finnor/security";
 import { errorResponse } from "./auth";
 
+export const SearchBounds = z.object({
+  query: z.string().trim().max(240).default(""),
+  limit: z.number().int().min(1).max(100).optional(),
+}).strict();
+
 export function companyBrainResponse(value: unknown, status = 200): Response {
   return Response.json(value, { status, headers: { "cache-control": "private, no-store" } });
 }
