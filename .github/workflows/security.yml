@@ -184,7 +184,7 @@ jobs:
       - name: Render complete findings for GitHub Code Scanning
         id: sarif
         if: ${{ !cancelled() && steps.scan.outcome == 'success' }}
-        uses: google/osv-scanner-action/osv-reporter-action@d3c1414ded37de590f207572e37a7d180f1d0ef7
+        uses: google/osv-scanner-action/osv-reporter-action@a2b667c3c1f146327c5e3ec33cc24173895ae77e
         with:
           scan-args: |-
             --output=osv-results.sarif
@@ -197,7 +197,7 @@ jobs:
         # retained artifact below do not depend on it.
         continue-on-error: true
         if: ${{ !cancelled() && steps.sarif.outcome == 'success' }}
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           sarif_file: osv-results.sarif
       - name: Retain full OSV evidence
