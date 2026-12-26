@@ -20,7 +20,9 @@ const navigation=join(directory,'navigation.mjs')
 await writeFile(navigation,`import {useSyncExternalStore} from 'react';
 const subscribe=fn=>{window.addEventListener('popstate',fn);return()=>window.removeEventListener('popstate',fn)};
 const current=()=>useSyncExternalStore(subscribe,()=>location.pathname+location.search,()=>location.pathname+location.search);
-window.__navigate=url=>{history.pushState({},'',url);window.dispatchEvent(new PopStateEvent('popstate'))};
+const push=history.pushState.bind(history)
+history.pushState=(...args)=>{push(...args);window.dispatchEvent(new PopStateEvent('popstate'))}
+window.__navigate=url=>history.pushState({},'',url);
 export const usePathname=()=>{current();return location.pathname};
 export const useSearchParams=()=>{current();return new URLSearchParams(location.search)};
 export const useRouter=()=>({push:window.__navigate,replace:window.__navigate});`)
@@ -133,7 +135,7 @@ const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[]
 page.on('pageerror',error=>errors.push(error.message.slice(0,160)))
 await page.addInitScript(()=>{window.IntersectionObserver=class{observe(){}unobserve(){}disconnect(){}takeRecords(){return[]}}})
 const control=async input=>{const r=await fetch(origin+'/__control',{method:'POST',body:JSON.stringify(input)});assert(r.ok)}
-const open=async()=>{await page.getByRole('navigation',{name:'Canvas instruments'}).getByRole('button',{name:/Work and verification$/}).click();
+const open=async()=>{await page.getByRole('combobox',{name:'Canvas section'}).selectOption({label:'Work and verification'});
  await page.locator('.ct-application-semantics[data-application-work="'+id(50)+'"]').waitFor({timeout:5000})}
 const refresh=()=>page.getByRole('button',{name:'Refresh Canvas sources',exact:true}).click()
 let stage='INITIAL_WORK'
@@ -221,15 +223,18 @@ try{
  await page.getByText('Independent Work update',{exact:true}).waitFor({timeout:5000})
  const details=page.getByRole('button',{name:'Details',exact:true})
  if(await details.isVisible())await details.click()
- await page.getByRole('navigation',{name:'Canvas instruments'}).getByRole('button',{name:/Work and verification$/}).click()
+ await page.getByRole('combobox',{name:'Canvas section'}).selectOption({label:'Work and verification'})
  await page.getByText(/Failure recorded: .*Independent Work update/).waitFor({timeout:5000})
  assert.equal(calls.filter(call=>call.path===workPath).length,previousWorkReads+1)
- assert.equal(page.url(),origin+route(40))
+ const expectedSelection = new URL(origin + route(40))
+ expectedSelection.searchParams.set('pane','canvas')
+ expectedSelection.searchParams.set('section',id(40)+'/'+id(50)+'/work:'+id(50))
+ assert.equal(page.url(),expectedSelection.href)
  rows.push({id:'mounted-canvas-observes-independent-work-update',status:'PASS',virtualMilliseconds:30_000,workReads:1})
  stage='WORK_SWITCH_AND_LATE_OLD_RESPONSE';await control({mode:'hold'});await refresh()
  await page.evaluate(url=>window.__navigate(url),route(41));await panel.waitFor({state:'detached'})
  await control({mode:'ok',release:true});
- await page.getByRole('navigation',{name:'Canvas instruments'}).getByRole('button',{name:/Work and verification$/}).click()
+ await page.getByRole('combobox',{name:'Canvas section'}).selectOption({label:'Work and verification'})
  await page.locator('.ct-application-semantics[data-application-work="'+id(51)+'"]').waitFor()
  assert.equal(await page.locator('.ct-application-semantics[data-application-work="'+id(50)+'"]').count(),0)
  rows.push({id:'work-switch-rejects-late-old-response',status:'PASS'})
@@ -299,16 +304,16 @@ try{
  rows.push({id:'actual-settings-remount-retains-operation-input-review-ack-and-caret',status:'PASS'})
  stage='MODEL_SELECTION_ROUTE_BACK_AND_FOCUS'
  await control({mode:'ok'});await page.goto(origin+route(40))
- const model=page.getByRole('combobox',{name:'Intelligence model',exact:true}),composer=page.getByRole('textbox',{name:'Message CENTROPY',exact:true})
+ const model=page.getByRole('combobox',{name:'Intelligence model',exact:true}),composer=page.getByRole('textbox',{name:'Message Centropy',exact:true})
  await model.waitFor();await model.selectOption('ergo');await composer.fill('Model selection retains the unsubmitted Investigation draft')
  assert.equal(await page.evaluate(()=>localStorage.getItem('centropy.modelSelection')),'ergo')
- const world=async()=>{await page.getByRole('button',{name:'Open WORLD',exact:true}).click();await page.getByRole('button',{name:'Open Canvas',exact:true}).waitFor()}
- const canvas=async()=>{await page.getByRole('button',{name:'Open Canvas',exact:true}).click();await page.getByRole('button',{name:'Open WORLD',exact:true}).waitFor()}
+ const world=async()=>{await page.getByRole('button',{name:'Open World',exact:true}).click();await page.getByRole('button',{name:'Open Canvas',exact:true}).waitFor()}
+ const canvas=async()=>{await page.getByRole('button',{name:'Open Canvas',exact:true}).click();await page.getByRole('button',{name:'Open World',exact:true}).waitFor()}
  await world();assert.equal(await model.inputValue(),'ergo');await canvas();assert.equal(await model.inputValue(),'ergo')
  await model.focus();await page.goBack();await page.getByRole('button',{name:'Open Canvas',exact:true}).waitFor()
  await page.waitForFunction(()=>document.activeElement===document.querySelector('[data-workspace-field="model"]'))
  assert.equal(await model.inputValue(),'ergo');assert.equal(await composer.inputValue(),'Model selection retains the unsubmitted Investigation draft')
- await page.goForward();await page.getByRole('button',{name:'Open WORLD',exact:true}).waitFor();assert.equal(await model.inputValue(),'ergo')
+ await page.goForward();await page.getByRole('button',{name:'Open World',exact:true}).waitFor();assert.equal(await model.inputValue(),'ergo')
  rows.push({id:'model-selection-route-back-retains-value-draft-and-picker-focus',status:'PASS',selection:'ergo'})
  stage='MODEL_SELECTION_BLOCKED_STORAGE'
  await page.goto(origin+route(40)+'&blockedStorage=1');await model.waitFor();assert.equal(await model.inputValue(),'auto')
@@ -316,7 +321,7 @@ try{
  await model.selectOption('sonnet');await world();assert.equal(await model.inputValue(),'sonnet');await canvas();assert.equal(await model.inputValue(),'sonnet')
  await model.focus();await page.goBack();await page.getByRole('button',{name:'Open Canvas',exact:true}).waitFor()
  await page.waitForFunction(()=>document.activeElement===document.querySelector('[data-workspace-field="model"]'))
- assert.equal(await model.inputValue(),'sonnet');await page.goForward();await page.getByRole('button',{name:'Open WORLD',exact:true}).waitFor()
+ assert.equal(await model.inputValue(),'sonnet');await page.goForward();await page.getByRole('button',{name:'Open World',exact:true}).waitFor()
  rows.push({id:'model-selection-survives-route-remount-when-storage-is-unavailable',status:'PASS',selection:'sonnet',storageDenied:true})
  stage='MODEL_SELECTION_EXACT_ACTION_PAYLOAD'
  const capture=async(selection,instruction)=>{
@@ -336,7 +341,11 @@ try{
  await page.goto(origin+route(40)+'&hydrateClosedShell=1');await open()
  const hydrated=await page.evaluate(()=>window.__workspaceHydration)
  assert.equal(hydrated.ownerResolvedBeforeHydration,true)
- assert(hydrated.serverMarkup.includes('Restoring your private workspace'))
+ const closedShell=await page.evaluate(markup=>{
+  const body=new DOMParser().parseFromString(markup,'text/html').body
+  return {elements:body.querySelectorAll('*').length,loading:!!body.querySelector('.ct-auth-state[role="status"]')?.textContent.trim()}
+ },hydrated.serverMarkup)
+ assert.deepEqual(closedShell,{elements:1,loading:true},'only a loading status may be rendered before hydration')
  assert(!hydrated.serverMarkup.includes('ct-app'))
  assert.deepEqual(hydrated.recoverableErrors,[],'closed server shell mismatched already-resolved owner hydration')
  const readsBeforeReconnect=calls.filter(call=>call.path==='/api/centropy/company-brain/canvas-cut').length

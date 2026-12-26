@@ -87,37 +87,37 @@ export function DocumentCapabilityDesk({ documentId, versionId }: { documentId: 
     <div className="ct-artifact__section-head"><h3>Document intelligence</h3><button type="button" disabled={busy} onClick={() => void refresh().catch(cause => setError(message(cause)))}>Refresh runs</button></div>
     <p>Run extraction or analysis against this exact version. Queued work and uncertain provider outcomes stay visible in the run record.</p>
     <div className="ct-artifact__nav">
-      <button type="button" disabled={busy} onClick={() => void start({ kind: "docling_extract", source, forceOcr: true })}>Extract PDF text and tables · Docling</button>
-      <button type="button" disabled={busy} onClick={() => void start({ kind: "pageindex_index", source })}>Build PDF page index · PageIndex</button>
+      <button type="button" disabled={busy} onClick={() => void start({ kind: "docling_extract", source, forceOcr: true })}><span className="ct-facts"><span>Extract PDF text and tables</span><span>Docling</span></span></button>
+      <button type="button" disabled={busy} onClick={() => void start({ kind: "pageindex_index", source })}><span className="ct-facts"><span>Build PDF page index</span><span>PageIndex</span></span></button>
     </div>
     <form onSubmit={event => { event.preventDefault(); if (index) void start({ kind: "pageindex_retrieve", indexRunIds: [index.id], question }) }}>
       <label>Question about this version<input value={question} onChange={event => setQuestion(event.target.value)} required maxLength={10_000} /></label>
       <button type="submit" disabled={busy || !index || !question.trim()}>Ask indexed document</button>
       {!index ? <p>Build the page index before asking a question.</p> : null}
     </form>
-    <details><summary>Analyze a tabular snapshot · DuckDB / PyWhy</summary>
+    <details><summary><span className="ct-facts"><span>Analyze a tabular snapshot</span><span>DuckDB / PyWhy</span></span></summary>
       <label>Snapshot format<select value={format} onChange={event => setFormat(z.enum(["csv", "json", "parquet"]).parse(event.target.value))}><option value="csv">CSV</option><option value="json">JSON</option><option value="parquet">Parquet</option></select></label>
       <form onSubmit={event => { event.preventDefault(); void start({ kind: "duckdb_query", datasets: [{ ...source, name: "source", format }], query, maxRows: 1000 }) }}>
-        <label>Read-only SQL · table name source<textarea value={query} onChange={event => setQuery(event.target.value)} required maxLength={50_000} /></label>
+        <label>Read-only SQL table name source<textarea value={query} onChange={event => setQuery(event.target.value)} required maxLength={50_000} /></label>
         <button type="submit" disabled={busy}>Run snapshot query</button>
       </form>
       <form onSubmit={event => { event.preventDefault(); void start({ kind: "pywhy_assess", dataset: { ...source, name: "source", format }, treatment, outcome, commonCauses: causes.split(",").map(value => value.trim()).filter(Boolean), effectModifiers: [], estimator: "double_ml", assumptions: [{ statement: assumption, evidenceRef }], seed: 13 }) }}>
         <label>Treatment column<input value={treatment} onChange={event => setTreatment(event.target.value)} required maxLength={128} /></label>
         <label>Outcome column<input value={outcome} onChange={event => setOutcome(event.target.value)} required maxLength={128} /></label>
-        <label>Common-cause columns · comma separated<input value={causes} onChange={event => setCauses(event.target.value)} required /></label>
+        <label>Common-cause columns comma separated<input value={causes} onChange={event => setCauses(event.target.value)} required /></label>
         <label>Identification assumption<textarea value={assumption} onChange={event => setAssumption(event.target.value)} required maxLength={2000} /></label>
         <label>Evidence reference for that assumption<input value={evidenceRef} onChange={event => setEvidenceRef(event.target.value)} required maxLength={1024} /></label>
-        <button type="submit" disabled={busy}>Assess conditional effect · PyWhy</button>
+        <button type="submit" disabled={busy}><span className="ct-facts"><span>Assess conditional effect</span><span>PyWhy</span></span></button>
       </form>
     </details>
     <details><summary>Evaluate a versioned optimization dataset</summary>
       <p>The selected JSON version must use the planner replay or allocation evolution dataset contract. Generated candidates retain their evaluation and require separate reviewed activation.</p>
-      <div className="ct-artifact__nav"><button type="button" disabled={busy} onClick={() => void start({ kind: "gepa_optimize", dataset: source, maxMetricCalls: 16, seed: 13 })}>Optimize planner candidate · GEPA</button><button type="button" disabled={busy} onClick={() => void start({ kind: "shinka_evolve", problemSet: source, generations: 2, seed: 13 })}>Evolve allocation candidate · Shinka</button></div>
+      <div className="ct-artifact__nav"><button type="button" disabled={busy} onClick={() => void start({ kind: "gepa_optimize", dataset: source, maxMetricCalls: 16, seed: 13 })}><span className="ct-facts"><span>Optimize planner candidate</span><span>GEPA</span></span></button><button type="button" disabled={busy} onClick={() => void start({ kind: "shinka_evolve", problemSet: source, generations: 2, seed: 13 })}><span className="ct-facts"><span>Evolve allocation candidate</span><span>Shinka</span></span></button></div>
     </details>
     {busy ? <p role="status">Submitting this request…</p> : null}
     {error ? <p role="alert" className="ct-artifact__error-text">{error}</p> : null}
     {selected?.kind === "gepa_optimize" && selected.status === "SUCCEEDED" && selected.result && selected.resultDigest ? <PlannerCandidateReview key={selected.id} runId={selected.id} resultDigest={selected.resultDigest} result={selected.result} /> : null}
-    {runs.length ? <ol>{runs.map(run => <li key={run.id}><button type="button" onClick={() => void inspect(run.id)}>{run.kind.replaceAll("_", " ")} · {run.status.replaceAll("_", " ")} · {run.id.slice(0, 8)}</button></li>)}</ol> : <p>No accessible runs are recorded for this version.</p>}
-    {selected ? <div aria-live="polite"><p><strong>{selected.status.replaceAll("_", " ")}</strong> · run {selected.id}{selected.failureCode ? ` · ${selected.failureCode.replaceAll("_", " ")}` : ""}</p>{ongoing(selected.status) && Date.now() >= Date.parse(selected.deadlineAt) ? <p>The execution deadline has passed. Refresh this run to inspect its recorded outcome.</p> : null}{selected.result ? <><p>Derived output for this document version. Its qualifications and source locations are retained below.</p><pre style={{ maxHeight: "32rem", overflow: "auto", whiteSpace: "pre-wrap" }}>{resultText.slice(0, 50_000)}</pre>{resultText.length > 50_000 ? <p>Showing the first 50,000 characters. The full result remains in the run record.</p> : null}</> : null}</div> : null}
+    {runs.length ? <ol>{runs.map(run => <li key={run.id}><button type="button" onClick={() => void inspect(run.id)}><span className="ct-facts"><span>{run.kind.replaceAll("_", " ")}</span><span>{run.status.replaceAll("_", " ")}</span><span>{run.id.slice(0, 8)}</span></span></button></li>)}</ol> : <p>No accessible runs are recorded for this version.</p>}
+    {selected ? <div aria-live="polite"><p><strong>{selected.status.replaceAll("_", " ")}</strong> run {selected.id}{selected.failureCode ? ` ${selected.failureCode.replaceAll("_", " ")}` : ""}</p>{ongoing(selected.status) && Date.now() >= Date.parse(selected.deadlineAt) ? <p>The execution deadline has passed. Refresh this run to inspect its recorded outcome.</p> : null}{selected.result ? <><p>Derived output for this document version. Its qualifications and source locations are retained below.</p><pre style={{ maxHeight: "32rem", overflow: "auto", whiteSpace: "pre-wrap" }}>{resultText.slice(0, 50_000)}</pre>{resultText.length > 50_000 ? <p>Showing the first 50,000 characters. The full result remains in the run record.</p> : null}</> : null}</div> : null}
   </section>
 }

@@ -6,6 +6,7 @@ import { z } from "zod"
 import { centropyGet, centropyPost } from "@/components/centropy/lib/api"
 import type { WorkAggregateView } from "@/components/centropy/product/contracts"
 import { userMessage } from "../lib/user-message"
+import { permissionsForReview } from "../canvas/investigation-progress"
 import { useWorkspaceOperation, useWorkspaceRecord, useWorkspaceSettlements } from "../shell/workspace-interaction"
 
 const UUID = z.string().uuid()
@@ -67,7 +68,7 @@ async function readWorkforce(workId: string): Promise<WorkforceRead> {
   return { assignments: [...assignments.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), workers: [...workers.values()], asOf, configured, partial: true, truncatedSources: [...new Set([...truncatedSources, "agent_profiles beyond page 3"])] }
 }
 
-export function WorkforceAssignments({ workId, aggregate, onChanged }: { workId: string; aggregate: WorkAggregateView | null; onChanged: () => void }) {
+export function WorkforceAssignments({ workId, aggregate, onChanged, onManage }: { onManage: () => void; workId: string; aggregate: WorkAggregateView | null; onChanged: () => void }) {
   const [revision, setRevision] = useState(0)
   const settledWrites = useWorkspaceSettlements("workforce:reassign", onChanged)
   const [state, setState] = useState<{ data: WorkforceRead | null; error: string | null; loading: boolean; settlement: number }>({ data: null, error: null, loading: true, settlement: -1 })
@@ -112,25 +113,47 @@ export function WorkforceAssignments({ workId, aggregate, onChanged }: { workId:
     } finally { operation.finish(request) }
   }
 
-  const workers = new Map(state.data?.workers.map((worker) => [worker.id, worker]) ?? [])
+  const tasks = aggregate?.work.id === workId && aggregate.read?.complete && aggregate.work.status === "blocked"
+    ? permissionsForReview(aggregate.objectiveSteps) : []
+  const [limit, setLimit] = useState(5)
+  const profiles = state.data?.workers ?? []
+  const workers = new Map(profiles.map(worker => [worker.id, worker]))
   return <section className="ct-workforce" data-workspace-control={`workforce:${workId}`} aria-label="Persisted specialist assignments">
-    <header><div><span className="ct-eyebrow">WORKFORCE / EXACT WORK</span><strong>Specialist assignments</strong></div><button type="button" aria-label="Refresh specialist assignments" onClick={() => setRevision((value) => value + 1)} disabled={state.loading}><RefreshCw size={14} /></button></header>
-    {state.loading ? <p role="status">Reading persisted assignments…</p> : null}
+    <header><div><strong>Specialist assignments</strong></div><button type="button" aria-label="Refresh specialist assignments" onClick={() => setRevision((value) => value + 1)} disabled={state.loading}><RefreshCw size={14} /></button></header>
+    {state.loading && !state.data ? <div className="ct-list-skeleton" role="status"><span className="ct-visually-hidden">Loading assignments…</span><i /><i /></div> : null}
     {state.error ? <p role="alert" className="ct-workforce__error">{state.error}</p> : null}
     {controlError ? <p role="alert" className="ct-workforce__error">{controlError}</p> : null}
     {controlNotice ? <p role="status">{controlNotice}</p> : null}
     {state.data ? <>
-      <p>{state.data.assignments.length} assignment{state.data.assignments.length === 1 ? "" : "s"} linked to this Work · as of {dateLabel(state.data.asOf)}{state.data.partial ? " · partial workforce read" : ""}</p>
-      {state.data.truncatedSources.length ? <p className="ct-workforce__caveat">Limited sources: {state.data.truncatedSources.map(label).join(", ")}.{state.data.truncatedSources.some((source) => /agent_profiles|workforce_assignments/.test(source)) ? " Additional assignments may exist." : " Assignment history is shown separately from those limited sources."}</p> : null}
-      {!state.data.configured ? <p>No agent profile is configured in the current tenant read.</p> : null}
-      {state.data.configured && !state.data.assignments.length ? <p>No specialist assignment is recorded for this Work within the loaded workforce scope.</p> : null}
-      <ol>{state.data.assignments.map((assignment) => {
+      {state.data.partial && <p className="ct-workforce__caveat" role="status">Some profiles or assignments may be missing.</p>}
+      {!state.data.configured && !state.data.partial && <p>No specialists are configured.</p>}
+      {!state.error && tasks.length > 0 && profiles.length > 0 && <section aria-label="Current specialist permissions">
+        <h4 title="A listed permission does not guarantee availability. Workspace policy and limits still apply.">Current permissions</h4>
+        <ul className="ct-workforce__permissions">
+          {tasks.map(({ capability, task }) => {
+            const matches = profiles.filter(worker =>
+              worker.activeRevision?.capabilityGrants.some(grant => grant.capability === capability))
+            return <li key={capability}>
+              <strong>{task[0].toUpperCase() + task.slice(1)}</strong>
+              {matches.length ? matches.map(worker => <span key={worker.id}>{worker.name} ({label(worker.profileStatus)})</span>)
+                : <span>No matching permission found.</span>}
+            </li>
+          })}
+        </ul>
+      </section>}
+      {currentRead && aggregate?.work.status === "blocked" && aggregate.work.id === workId &&
+        <button className="ct-session-more" type="button" onClick={onManage}>Manage specialist profiles</button>}
+      {state.data.configured && !tasks.length && !state.data.assignments.length && !state.data.partial &&
+        <p>No assignments for this investigation.</p>}
+      <ol>{state.data.assignments.slice(0, limit).map((assignment) => {
         const worker = workers.get(assignment.agentProfileId)
         const action = aggregate?.actions.find((item) => item.id === assignment.domainActionId)
         const effect = aggregate?.businessEffects.find((item) => item.domainActionId === assignment.domainActionId)
         const receipt = aggregate?.receipts.find((item) => item.domainActionId === assignment.domainActionId)
-        return <li key={assignment.id} data-state={assignment.state}><div><strong>{worker?.name ?? `Agent profile ${assignment.agentProfileId.slice(0, 8)}`}</strong><span>{label(assignment.state)}</span></div><p>{label(assignment.nodeKind)} · {label(assignment.capability)} · attempt {assignment.attempt}</p><p>Reason · {assignment.assignmentReason}</p><dl><div><dt>Profile</dt><dd>{worker ? `${worker.key} · ${label(worker.profileStatus)}` : "Outside loaded profile page"}</dd></div><div><dt>Revision</dt><dd>{worker?.activeRevision?.id === assignment.agentRevisionId ? worker.activeRevision.revision : assignment.agentRevisionId.slice(0, 8)}</dd></div><div><dt>Objective</dt><dd>{assignment.objectiveLoopId ?? "Not linked"}</dd></div><div><dt>Objective step</dt><dd>{assignment.objectiveStepId ?? "Not linked"}</dd></div><div><dt>Plan node</dt><dd>{assignment.planNodeId}</dd></div><div><dt>Started</dt><dd>{dateLabel(assignment.startedAt)}</dd></div></dl>{failureLabel(assignment.failure) ? <p className="ct-workforce__caveat">Failure · {failureLabel(assignment.failure)}</p> : null}{assignment.reassignmentReason ? <p className="ct-workforce__caveat">Reassignment · {assignment.reassignmentReason}</p> : null}{assignment.domainActionId ? <p>Linked action {assignment.domainActionId.slice(0, 8)} · {action ? label(action.status) : "not in loaded Work"} · effect {effect ? label(effect.status) : "not recorded"} · receipt {receipt ? receipt.finalizedAt ? "finalized" : "pending" : "not recorded"}</p> : <p>No domain action linked to this assignment.</p>}{worker?.activeRevision?.id === assignment.agentRevisionId ? <details open={draft.grants[assignment.id] ?? false} onToggle={event => { const open = event.currentTarget.open; if (open !== (draft.grants[assignment.id] ?? false)) setDraft(previous => ({ ...previous, grants: { ...previous.grants, [assignment.id]: open } })) }}><summary data-workspace-field={`grants:${assignment.id}`}>Capability grants · {worker.activeRevision.capabilityGrants.length}</summary><ul>{worker.activeRevision.capabilityGrants.map((grant) => <li key={`${grant.kind}:${grant.capability}`}>{label(grant.kind)} · {grant.capability}</li>)}</ul></details> : null}{["queued", "claimed", "running", "waiting"].includes(assignment.state) && workActive ? reviewingId === assignment.id ? <div className="ct-workforce__review"><p>Relinquish this exact assignment? The backend will retain it as reassigned and schedule the Objective to select an eligible specialist. An in-flight worker is fenced from completing this assignment.</p><button data-workspace-field={`cancel:${assignment.id}`} type="button" onClick={() => setReviewingId(null)} disabled={!currentRead || reassigningId === assignment.id}>Cancel</button><button data-workspace-field={`reassign:${assignment.id}`} type="button" onClick={() => void reassign(assignment)} disabled={!currentRead || reassigningId === assignment.id}><RotateCcw size={13} /> {reassigningId === assignment.id ? "Reassigning…" : "Confirm reassignment"}</button></div> : <button data-workspace-field={`review:${assignment.id}`} type="button" className="ct-workforce__reassign" disabled={!currentRead || Boolean(reassigningId)} onClick={() => { setReviewingId(assignment.id); setControlError(null) }}><RotateCcw size={13} /> Reassign specialist</button> : null}</li>
+        return <li key={assignment.id} data-state={assignment.state}><div><strong>{worker?.name ?? `Agent profile ${assignment.agentProfileId.slice(0, 8)}`}</strong><span>{label(assignment.state)}</span></div><p><span className="ct-facts"><span>{label(assignment.nodeKind)}</span><span>{label(assignment.capability)}</span><span>attempt {assignment.attempt}</span></span></p><p><span className="ct-facts"><span>Reason</span><span>{assignment.assignmentReason}</span></span></p><dl><div><dt>Profile</dt><dd>{worker ? `${worker.key} ${label(worker.profileStatus)}` : "Outside loaded profile page"}</dd></div><div><dt>Revision</dt><dd>{worker?.activeRevision?.id === assignment.agentRevisionId ? worker.activeRevision.revision : assignment.agentRevisionId.slice(0, 8)}</dd></div><div><dt>Objective</dt><dd>{assignment.objectiveLoopId ?? "Not linked"}</dd></div><div><dt>Objective step</dt><dd>{assignment.objectiveStepId ?? "Not linked"}</dd></div><div><dt>Plan node</dt><dd>{assignment.planNodeId}</dd></div><div><dt>Started</dt><dd>{dateLabel(assignment.startedAt)}</dd></div></dl>{failureLabel(assignment.failure) ? <p className="ct-workforce__caveat"><span className="ct-facts"><span>Failure</span><span>{failureLabel(assignment.failure)}</span></span></p> : null}{assignment.reassignmentReason ? <p className="ct-workforce__caveat"><span className="ct-facts"><span>Reassignment</span><span>{assignment.reassignmentReason}</span></span></p> : null}{assignment.domainActionId ? <p><span className="ct-facts"><span>Linked action {assignment.domainActionId.slice(0, 8)}</span><span>{action ? label(action.status) : "not in loaded Work"}</span><span>effect {effect ? label(effect.status) : "not recorded"}</span><span>receipt {receipt ? receipt.finalizedAt ? "finalized" : "pending" : "not recorded"}</span></span></p> : null}{worker?.activeRevision?.id === assignment.agentRevisionId ? <details open={draft.grants[assignment.id] ?? false} onToggle={event => { const open = event.currentTarget.open; if (open !== (draft.grants[assignment.id] ?? false)) setDraft(previous => ({ ...previous, grants: { ...previous.grants, [assignment.id]: open } })) }}><summary data-workspace-field={`grants:${assignment.id}`}>View permissions</summary><ul>{worker.activeRevision.capabilityGrants.map((grant) => <li key={`${grant.kind}:${grant.capability}`}><span className="ct-facts"><span>{label(grant.kind)}</span><span>{grant.capability}</span></span></li>)}</ul></details> : null}{["queued", "claimed", "running", "waiting"].includes(assignment.state) && workActive ? reviewingId === assignment.id ? <div className="ct-workforce__review"><p>Reassign this step? The current specialist can no longer finish it. Centropy will look for another eligible specialist.</p><button data-workspace-field={`cancel:${assignment.id}`} type="button" onClick={() => setReviewingId(null)} disabled={!currentRead || reassigningId === assignment.id}>Cancel</button><button data-workspace-field={`reassign:${assignment.id}`} type="button" onClick={() => void reassign(assignment)} disabled={!currentRead || reassigningId === assignment.id}><RotateCcw size={13} /> {reassigningId === assignment.id ? "Reassigning…" : "Confirm reassignment"}</button></div> : <button data-workspace-field={`review:${assignment.id}`} type="button" className="ct-workforce__reassign" disabled={!currentRead || Boolean(reassigningId)} onClick={() => { setReviewingId(assignment.id); setControlError(null) }}><RotateCcw size={13} /> Reassign specialist</button> : null}</li>
       })}</ol>
+      {state.data.assignments.length > limit &&
+        <button type="button" className="ct-session-more" onClick={() => setLimit(count => count + 10)}>Show more</button>}
     </> : null}
   </section>
 }

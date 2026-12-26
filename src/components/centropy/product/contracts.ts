@@ -378,7 +378,10 @@ export interface WorkAggregateView {
   planRevisions: Array<{ id: string; revision: number; parentRevisionId: string | null; reason: string; status: string; goalSpec: unknown; constraintSet: unknown; planningSnapshot: unknown; validation: unknown; planGraph: unknown; score: unknown; graphHash: string; semanticHash: string; completionProof: unknown; selectedAt: string; completedAt: string | null }>
   actions: Array<{ id: string; actionType: string; status: string; summary?: string | null; planRevisionId: string | null; planNodeId: string | null; payload?: unknown; groundedPayload: unknown; predictedReceipt: unknown; createdAt: string }>
   businessEffects: Array<{ id: string; domainActionId: string | null; status: string; effect: unknown; observedResult: unknown; verification: unknown; semanticHash: string }>
-  objectiveSteps: Array<{ id: string; stepNumber: number; phase: string; decisionKind: string | null; planRevisionId: string | null; planNodeId: string | null; observation: unknown; recoveryKind: string | null; failure: unknown; iterationOutcome: string | null; completedAt: string | null }>
+  objectiveSteps: Array<{
+    workId?: string; objectiveLoopId?: string; objectiveRevision?: number | null; executionState?: string | null;
+    decision?: unknown; queryExecutionId?: string | null; domainActionId?: string | null;
+    id: string; stepNumber: number; phase: string; decisionKind: string | null; planRevisionId: string | null; planNodeId: string | null; observation: unknown; recoveryKind: string | null; failure: unknown; iterationOutcome: string | null; completedAt: string | null }>
   queryExecutions: Array<{ id: string; status: string; intent: string; resultSummary: unknown }>
   eventWaits: Array<{ id: string; workId?: string; objectiveLoopId?: string; objectiveRevision?: number | null; planRevisionId?: string | null; status: string; expectedEventType: string; deadlineAt: string | null; matchedEventId: string | null }>
   receipts: Array<{ id: string; domainActionId: string | null; actualResult: unknown; failure: unknown; finalizedAt: string | null }>

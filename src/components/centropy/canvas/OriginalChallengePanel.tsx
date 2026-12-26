@@ -175,7 +175,7 @@ export function OriginalChallengePanel({ query, onRepair, onUnavailable }: {
       clear(); setError("Original challenge cancelled. Current values cleared; committed evidence remains with its owner.")
     })}>Cancel original challenge</button> : null}
     {error ? <p role="alert">{error}</p> : null}
-    <p role="status" aria-live="polite">{current ? `${current.status} · ${current.applicability.status}` : "No current original challenge."}</p>
+    <p role="status" aria-live="polite">{current ? `${current.status} ${current.applicability.status}` : "No current original challenge."}</p>
     {spent ? <p>The original construction or repair clock is spent. No new construction grant is issued.</p> : null}
     {current ? <p>Original search {current.searchId}. Deadline {current.deadlineAt}. Evidence retention {current.retainedUntil}.</p> : null}
     {report ? <>

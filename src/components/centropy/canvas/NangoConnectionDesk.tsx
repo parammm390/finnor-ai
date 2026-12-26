@@ -48,19 +48,19 @@ export function NangoConnectionDesk() {
     try {
       const parsed = z.object({ run: z.object({ id: z.string().uuid(), request: z.object({ kind: z.literal("nango_sync"), integrationId: z.literal(source.integration_id), sourceScopeId: z.literal(source.source_scope_id), model: z.literal(source.model) }) }) }).parse(await centropyPost<unknown>("capabilities/runs", { kind: "nango_sync", integrationId: source.integration_id, sourceScopeId: source.source_scope_id, model: source.model, idempotencyKey: key, timeoutMs: 300_000 }))
       syncKeys.current.delete(source.source_scope_id)
-      if (alive.current) setNotice(`Sync accepted · run ${parsed.run.id}. Refresh sources to read its checkpoint after processing.`)
+      if (alive.current) setNotice(`Sync accepted run ${parsed.run.id}. Refresh sources to read its checkpoint after processing.`)
     } catch (cause) { if (alive.current) setError(`${reason(cause)} Retrying this source reuses the submission key.`) }
     finally { if (alive.current) setBusy(false) }
   }
-  return <details><summary>Connect more read-only sources{!catalog && error && " · unavailable"}{catalog && ` · ${catalog.providers.length} available · ${catalog.sources.length} sources`}</summary><section className="ct-source-diagnostics" aria-label="Read-only connected sources">
-    <header><div><span className="ct-eyebrow">CONNECTED SOURCES / NANGO</span><h3>Read-only source connections</h3></div><button type="button" disabled={busy} onClick={() => setRefresh(value => value + 1)}>Refresh sources</button></header>
+  return <details><summary>Connect more read-only sources{!catalog && error && " unavailable"}{catalog && ` ${catalog.providers.length} available ${catalog.sources.length} sources`}</summary><section className="ct-source-diagnostics" aria-label="Read-only connected sources">
+    <header><div><h3>Read-only source connections</h3></div><button type="button" disabled={busy} onClick={() => setRefresh(value => value + 1)}>Refresh sources</button></header>
     <p>Connect an approved service, then sync its configured read-only models. Synced records retain their source and checkpoint.</p>
     {catalog && !catalog.providers.length && <p>No additional services have been configured for this workspace.</p>}
     {catalog?.providers.length ? <form onSubmit={event => { event.preventDefault(); void connect() }}><label>Service<select aria-label="Service" value={provider} onChange={event => setProvider(event.target.value)}>{catalog.providers.map(item => <option key={item.providerConfigKey} value={item.providerConfigKey}>{item.providerConfigKey}</option>)}</select></label><button type="submit" disabled={busy || !provider}>Create authorization link</button></form> : null}
-    {link ? <p><a href={link} target="_blank" rel="noopener noreferrer">Open secure authorization</a><small> · Return here and refresh sources after authorization.</small></p> : null}
+    {link ? <p><a href={link} target="_blank" rel="noopener noreferrer">Open secure authorization</a><small> Return here and refresh sources after authorization.</small></p> : null}
     {busy ? <p role="status">Processing connection request…</p> : null}
     {error ? <p role="alert" className="ct-source-diagnostics__error">{error}</p> : null}
     {notice ? <p role="status">{notice}</p> : null}
-    {catalog ? <ul>{catalog.sources.map(source => <li key={source.source_scope_id}><strong>{source.provider_config_key} · {source.model}</strong><p>{source.status.toLowerCase()} · checkpoint {source.revision}{source.history_limited ? " · provider history is limited" : ""}{source.cache_enumeration_completed ? " · cached enumeration completed" : ""}</p><button type="button" disabled={busy || source.status !== "ACTIVE"} onClick={() => void sync(source)}>Sync this source</button></li>)}{!catalog.sources.length ? <li>No connection has completed authorization yet.</li> : null}</ul> : null}
+    {catalog ? <ul>{catalog.sources.map(source => <li key={source.source_scope_id}><strong><span className="ct-facts"><span>{source.provider_config_key}</span><span>{source.model}</span></span></strong><p><span className="ct-facts"><span>{source.status.toLowerCase()}</span><span>checkpoint {source.revision}{source.history_limited ? " provider history is limited" : ""}{source.cache_enumeration_completed ? " cached enumeration completed" : ""}</span></span></p><button type="button" disabled={busy || source.status !== "ACTIVE"} onClick={() => void sync(source)}>Sync this source</button></li>)}{!catalog.sources.length ? <li>No connection has completed authorization yet.</li> : null}</ul> : null}
   </section></details>
 }

@@ -6,18 +6,20 @@
   "main": "src/index.ts",
   "types": "src/index.ts",
   "dependencies": {
-    "@finnor/ooxml": "*",
-    "@finnor/spreadsheet-ir": "*",
-    "@finnor/document-ir": "*",
-    "@finnor/presentation-ir": "*",
+    "@finnor/authority": "*",
     "@finnor/data-platform": "*",
     "@finnor/db": "*",
-    "@finnor/authority": "*",
+    "@finnor/document-ir": "*",
+    "@finnor/ooxml": "*",
+    "@finnor/presentation-ir": "*",
     "@finnor/provider-microsoft365": "*",
     "@finnor/security": "*",
-    "@finnor/tools": "*",
     "@finnor/shared-types": "*",
+    "@finnor/spreadsheet-ir": "*",
+    "@finnor/tools": "*",
+    "docx": "9.21.0",
     "drizzle-orm": "^0.45.2",
-    "pdf-parse": "^2.4.5"
+    "pdf-parse": "^2.4.5",
+    "pptxgenjs": "4.0.1"
   }
 }

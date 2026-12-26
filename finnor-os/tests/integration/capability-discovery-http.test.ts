@@ -1128,9 +1128,13 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
   it("keeps navigation in the thread and resolves the bot examples against the selected deal", async () => {
     const greeting = await submit("hi");
     const music = "help me find midnight trio song !! gimme link for it";
-    for (const question of [music, workspaceExamples.open_requests, workspaceExamples.objective_help, "when do i have my next meet?"]) {
+    const starters: string[] = [workspaceExamples.open_requests, workspaceExamples.closing_readiness, workspaceExamples.critical_dependencies];
+    for (const question of [music, ...starters, workspaceExamples.objective_help, "when do i have my next meet?"]) {
       const result = await submit(question, greeting.body.threadId);
       expectDiscovery(result);
+      if (starters.includes(question)) {
+        expect(result.body.answer.spokenSummary).toContain("Choose a deal first");
+      }
       expect(result.body.conversationOnly).toBe(true);
       const saved = await http.read("threads/" + result.body.threadId);
       expect(saved.body.messages.at(-1)).toMatchObject({ originalText: result.body.answer.spokenSummary, workId: null });
@@ -1150,11 +1154,19 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     const requestText = "Provide the signed lender waiver";
     await createRequest({ auth }, { dealId, workstreamId, owner, requestText, requestedFromDealPartyId: String(party.row.id), requiresAcceptedDeliverable: true });
     const selected = { entityType: "pe_deal", entityId: dealId };
+    const scoped = { version: 1, capturedAt: new Date().toISOString(), source: "text", selectedEntities: [selected],
+      businessRoot: selected, excludedEntities: [], filters: [], surface: { id: "home", spatialState: "canvas", route: "/centropy" } };
+    for (const instruction of ["Prepare an investment committee memo for Project Juniper",
+      "Prepare a memo for Project Juniper with valuation and leverage", "Draft a memo"]) {
+      const result = await submit(instruction, undefined, "actor", scoped);
+      expect(result.status, JSON.stringify(result.body)).toBe(202);
+      expect(result.body.objective?.route).toBe("OBJECTIVE");
+      expect(result.state).toMatchObject({ queries: [], loops: [expect.objectContaining({ state: "continue" })] });
+      expect(result.body.query).toBeUndefined();
+      expect(result.body.answer?.intent).not.toBe("closing_readiness");
+    }
     for (const intent of ["open_requests", "closing_readiness", "critical_dependencies"] as const) {
-      const result = await submit(workspaceExamples[intent], undefined, "actor", {
-        version: 1, capturedAt: new Date().toISOString(), source: "text", selectedEntities: [selected], businessRoot: selected,
-        excludedEntities: [], filters: [], surface: { id: "home", spatialState: "canvas", route: "/centropy" },
-      });
+      const result = await submit(workspaceExamples[intent], undefined, "actor", scoped);
       expect(result.status, JSON.stringify(result.body)).toBe(201);
       expect(result.state).toMatchObject({ work: { status: "completed" }, loops: [], actions: [], queries: [{ intent, status: "succeeded" }] });
       const saved = await http.read("works/" + result.body.workId);
@@ -1163,6 +1175,16 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
       if (intent === "open_requests") {
         expect(result.body.answer.spokenSummary).toContain(requestText);
         expect(result.body.answer.spokenSummary).toMatch(/accepted deliverable/i);
+      }
+      if (intent !== "critical_dependencies") {
+        const followUp = await submit("Draft a memo", result.body.threadId, "actor", scoped);
+        if (intent === "closing_readiness") {
+          expect(followUp.status, JSON.stringify(followUp.body)).toBe(201);
+          expect(followUp.state).toMatchObject({ queries: [{ intent, status: "succeeded" }], loops: [], actions: [] });
+        } else {
+          expect(followUp.status, JSON.stringify(followUp.body)).toBe(202);
+          expect(followUp.state).toMatchObject({ queries: [], loops: [expect.objectContaining({ state: "continue" })] });
+        }
       }
     }
   }, 60_000);

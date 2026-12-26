@@ -74,7 +74,14 @@ export function readInstructionTracePage(ctx: TenantContext, instructionId: stri
     await requireVisibleInstruction(ctx, instructionId, db);
     const lifecycle = await readInstructionLifecycle(db, tenantId, instructionId);
     const rows = await db.select({ seq: instructionEvents.seq, phase: instructionEvents.phase,
-      payload: instructionEvents.payload, createdAt: instructionEvents.createdAt,
+      // Older query completions embedded the entire answer. Replay only the
+      // receipt here. Authorized answer reads own all protected prose.
+      payload: sql<typeof instructionEvents.$inferSelect.payload>`CASE WHEN ${instructionEvents.phase}='completed' AND EXISTS (
+        SELECT 1 FROM finnor_os.work_query_executions q
+        WHERE q.tenant_id=${tenantId} AND q.work_id=${lifecycle.workId} AND q.request ? 'dealId'
+          AND q.id::text=${instructionEvents.payload}->>'actionId'
+      ) THEN jsonb_build_object('scope','instruction','queryId',${instructionEvents.payload}->>'actionId')
+        ELSE ${instructionEvents.payload} END`, createdAt: instructionEvents.createdAt,
     }).from(instructionEvents)
       .where(and(eq(instructionEvents.tenantId, tenantId), eq(instructionEvents.instructionId, instructionId), gt(instructionEvents.seq, after)))
       .orderBy(asc(instructionEvents.seq)).limit(limit + 1);

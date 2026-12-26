@@ -1,3 +1,8 @@
+import { parseDealTurn } from "@finnor/shared-types/src/deal-turn";
+import { ClosingEvidenceSchema } from "@finnor/shared-types/src/closing-evidence";
+import { readableDealResults } from "./deal-result-access";
+import { previousClosingComparison } from "./closing-comparison";
+import { operationalQueryPresentation } from "@finnor/shared-types/src/operational-query-presentation";
 import { workspaceHelp } from "../../shared-types/src/workspace-questions";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -161,9 +166,9 @@ export async function hydrateEmployeeConversationAnswers(
   // A previously rendered turn can be handed back after an owner change,
   // including one with stripped references. Never use its presentation as
   // the fallback text when the new read cannot prove the same source.
-  if (loaded.messages.some(m => m.hydratedText != null)) {
-    loaded = { ...loaded, messages: loaded.messages.map(m => m.hydratedText == null ? m :
-      { ...m, originalText: "Reopen this answer to check current access.", hydratedText: null }) };
+  if (loaded.messages.some(m => m.hydratedText != null || m.closingSnapshot)) {
+    loaded = { ...loaded, messages: loaded.messages.map(m => m.hydratedText == null && !m.closingSnapshot ? m :
+      { ...m, originalText: "Reopen this answer to check current access.", hydratedText: null, closingSnapshot: null }) };
   }
   const ids = loaded.messages.filter(message => message.role === "assistant" && message.workId
     && message.workInputId && message.instructionId && message.outcomeRefs.length > 0).map(message => message.id);
@@ -171,8 +176,12 @@ export async function hydrateEmployeeConversationAnswers(
   if (loaded.messages.length > 200 || !z.uuid().safeParse(principal).success) throw new Error("Invalid private Thread read scope");
   const summaries = await withTenantTransaction(ctx.tenantId,
     { userId: principal, isolation: "repeatable read", readOnly: true }, async (_db, client) => {
-      const candidates = await client.query<{ id: string; instruction_text: string; final_outcome: unknown }>(`
-        SELECT m.id,i.instruction_text,jsonb_build_object(
+      const candidates = await client.query<{ id: string; instruction_text: string; final_outcome: unknown;
+        work_id: string; work_input_id: string; deal_query: unknown }>(`
+        SELECT m.id,i.instruction_text,w.id AS work_id,i.id AS work_input_id,
+          CASE WHEN w.final_outcome->>'kind'='operational_query' AND w.final_outcome #> '{query,request}' ? 'dealId'
+            AND octet_length(w.final_outcome::text)<=1048576 AND m.id=ANY($9::uuid[])
+            THEN w.final_outcome->'query' END AS deal_query, jsonb_build_object(
           'kind',w.final_outcome->'kind','spokenSummary',w.final_outcome->'spokenSummary',
           'answer',jsonb_strip_nulls(jsonb_build_object(
             'kind',w.final_outcome #> '{answer,kind}','readOnly',w.final_outcome #> '{answer,readOnly}',
@@ -197,25 +206,54 @@ export async function hydrateEmployeeConversationAnswers(
               WHERE d.tenant_id=w.tenant_id AND d.principal_id=u.id AND d.session_id=$6
                 AND (d.revoked_at IS NOT NULL OR d.subject IS DISTINCT FROM $8 OR d.expires_at<=statement_timestamp()))))
           AND m.role='assistant' AND (w.created_by=u.id OR w.current_owner_id=u.id OR w.assigned_to=u.id)
-          AND octet_length(w.final_outcome #>> '{answer,spokenSummary}') BETWEEN 1 AND 60000
+          AND (octet_length(w.final_outcome #>> '{answer,spokenSummary}') BETWEEN 1 AND 60000
+            OR w.final_outcome->>'kind'='operational_query' AND m.id=ANY($9::uuid[]))
           AND NOT EXISTS (SELECT 1 FROM finnor_os.instruction_events e
             WHERE e.tenant_id=s.tenant_id AND e.instruction_id=s.id AND e.phase='cancelled'
               AND (jsonb_typeof(e.payload->'actionId') IS DISTINCT FROM 'string'
                 OR e.payload @> '{"fence":true}'::jsonb OR e.payload @> '{"canonical":true}'::jsonb))`,
       [ctx.tenantId, loaded.thread.id, principal, ids,ctx.role,ctx.deliverySession?.sessionId ?? null,
-        ctx.deliverySession?.expiresAt ?? null,ctx.deliverySession?.subject ?? null]);
-      const result = new Map<string, string>(), pins: PinEvidence = new Map();
+        ctx.deliverySession?.expiresAt ?? null,ctx.deliverySession?.subject ?? null, ids.slice(-12)]);
+      const deals = await readableDealResults(ctx, candidates.rows.filter(c => c.deal_query).map(c => ({
+        workId: c.work_id, workInputId: c.work_input_id, query: c.deal_query,
+      })), client);
+      const result = new Map<string, { text: string; closingSnapshot?: LoadedEmployeeConversationThread["messages"][number]["closingSnapshot"] }>(), pins: PinEvidence = new Map();
       for (const candidate of candidates.rows) {
         signal?.throwIfAborted();
+        const deal = deals.get(candidate.work_input_id);
+        if (deal) {
+          try {
+            const text = operationalQueryPresentation(deal).summary;
+            const closingSnapshot = deal.intent === "closing_readiness" && deal.status === "ok"
+              ? { dealId: deal.dealId, name: deal.dealName || "Deal " + deal.dealId.slice(0, 8),
+                asOf: deal.asOf, executionId: deal.execution?.id, formats: parseDealTurn(candidate.instruction_text, "closing")?.formats ?? [] } : undefined;
+            // Only the current answer gets an inline panel. Older pages and
+            // oversized or legacy snapshots keep their normal Work read.
+            if (closingSnapshot && candidate.id === loaded.messages.at(-1)?.id &&
+                candidate.work_id === loaded.thread.activeWorkId) {
+              const parsed = ClosingEvidenceSchema.safeParse(deal);
+              if (parsed.success && Buffer.byteLength(JSON.stringify(parsed.data)) <= 64 * 1024) {
+                const comparison = previousClosingComparison(loaded, deals, parsed.data);
+                result.set(candidate.id, { text: comparison ? text + "\n\n" + comparison : text,
+                  closingSnapshot: { ...closingSnapshot, evidence: parsed.data } });
+                continue;
+              }
+            }
+            result.set(candidate.id, { text, closingSnapshot });
+          }
+          catch { /* An incomplete historical result stays reference-only. */ }
+          continue;
+        }
         const summary = await currentAnswer(ctx, candidate, client, pins);
-        if (summary !== null) result.set(candidate.id, summary);
+        if (summary !== null) result.set(candidate.id, { text: summary });
       }
       return result;
     });
   signal?.throwIfAborted();
   return { ...loaded, messages: loaded.messages.map(message => {
     const summary = summaries.get(message.id);
-    const hydrated = summary === undefined ? message : { ...message, originalText: summary, hydratedText: summary };
+    const hydrated = summary === undefined ? message : { ...message, originalText: summary.text, hydratedText: summary.text,
+      ...(summary.closingSnapshot ? { closingSnapshot: summary.closingSnapshot } : {}) };
     return message.outcomeRefs.some(ref => ref.kind === "conversation_answer")
       ? { ...hydrated, workId: null, workInputId: null, outcomeRefs: [] }
       : hydrated;

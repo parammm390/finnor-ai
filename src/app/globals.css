@@ -4,6 +4,8 @@
 
 @layer base {
   :root {
+    --font-manrope: "Manrope Variable", Arial, sans-serif;
+    --font-mono: "IBM Plex Mono";
     --background: 40 47% 95%;
     --foreground: 210 55% 14%;
     --card: 0 0% 100%;
@@ -88,6 +90,7 @@
     overflow-y: visible;
   }
   body {
+    font-family: var(--font-manrope);
     background: #f8faf9;
     color: #081827;
   }

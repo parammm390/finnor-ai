@@ -1,29 +1,9 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Mono, Manrope, Outfit } from "next/font/google";
+import "@fontsource-variable/manrope";
+import "@fontsource/ibm-plex-mono/500.css";
 import localFont from "next/font/local";
-import { GeistSans } from "geist/font/sans";
-import { GeistMono } from "geist/font/mono";
 import { publicOrigin } from "@/config/public-metadata";
 import "./globals.css";
-
-const outfit = Outfit({
-  subsets: ["latin"],
-  variable: "--font-outfit",
-  display: "swap",
-});
-
-const manrope = Manrope({
-  subsets: ["latin"],
-  variable: "--font-manrope",
-  display: "swap",
-});
-
-const plexMono = IBM_Plex_Mono({
-  subsets: ["latin"],
-  variable: "--font-mono",
-  weight: "500",
-  display: "swap",
-});
 
 const satoshi = localFont({
   src: [
@@ -33,6 +13,7 @@ const satoshi = localFont({
   ],
   variable: "--font-satoshi",
   display: "swap",
+  preload: false,
   fallback: ["Arial", "sans-serif"],
 });
 
@@ -69,9 +50,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en-US">
-      <body
-        className={`${manrope.variable} ${outfit.variable} ${satoshi.variable} ${plexMono.variable} ${GeistSans.variable} ${GeistMono.variable} ${manrope.className} antialiased`}
-      >
+      <body className={`${satoshi.variable} antialiased`}>
         {children}
       </body>
     </html>

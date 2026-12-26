@@ -5,8 +5,8 @@
 .ct-participant a:hover { text-decoration:underline; }
 .ct-participant__body { max-width:800px; margin:clamp(24px,7vh,86px) auto 0; }
 .ct-participant h1 { font-size:clamp(30px,4vw,42px); letter-spacing:-.04em; line-height:1.18; margin:8px 0; font-weight:560; }
-.ct-participant small { color:#9fd8bd; font-size:12px; letter-spacing:.12em; }
-.ct-participant p { color:#bbbdbf; max-width:70ch; margin:8px 0 16px; }
+.ct-participant small { color:#9fd8bd; font-size:12px; }
+.ct-participant p { color:#bbbdbf; margin:8px 0 16px; }
 .ct-participant .ct-participant__tip { background:#232425; color:#ebebe9; padding:15px 19px; border-radius:10px; max-width:none; margin:24px 0; }
 .ct-participant h2 { margin:32px 0 10px; font-size:20px; letter-spacing:-.02em; }
 .ct-participant :is(summary,button) { cursor:pointer; }

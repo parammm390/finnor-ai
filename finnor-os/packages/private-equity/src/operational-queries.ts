@@ -1,3 +1,5 @@
+import { closingRiskIds, orderedClosingRisks } from "@finnor/shared-types/src/closing-review";
+import { parseDealTurn } from "@finnor/shared-types/src/deal-turn";
 import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import {
@@ -66,7 +68,7 @@ const DEFAULT_ROWS = 50;
 const MAX_DEPENDENCY_DEPTH = 16;
 
 interface PageCursor {
-  v: 1;
+  v: 1 | 2;
   intent: PrivateEquityOperationalQueryIntent;
   dealId: string;
   graphVersion: number;
@@ -116,6 +118,11 @@ function resultPage(limit: number, returned: number, total: number, offset: numb
   };
 }
 
+// Only restart pagination when the order of the underlying list changed.
+function cursorVersion(intent: PageCursor["intent"]) {
+  return intent === "open_requests" || intent === "open_findings" || intent === "open_deal_risks" ? 2 : 1;
+}
+
 function encodeCursor(cursor: PageCursor): string {
   return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
 }
@@ -124,7 +131,7 @@ function decodeCursor(value: string | undefined, request: DealScopedPrivateEquit
   if (!value) return 0;
   try {
     const decoded = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as PageCursor;
-    if (decoded.v !== 1 || decoded.intent !== request.intent || decoded.dealId !== request.dealId
+    if (decoded.v !== cursorVersion(request.intent) || decoded.intent !== request.intent || decoded.dealId !== request.dealId
         || decoded.graphVersion !== graphVersion || !Number.isInteger(decoded.offset) || decoded.offset < 0) {
       throw new Error("mismatch");
     }
@@ -144,7 +151,7 @@ function pageRows<T>(rows: T[], request: DealScopedPrivateEquityOperationalQuery
   const limit = Math.min(callerCap, Math.floor(requested));
   const offset = decodeCursor(request.page?.cursor, request, graphVersion);
   const selected = rows.slice(offset, offset + limit);
-  const nextCursor = encodeCursor({ v: 1, intent: request.intent, dealId: request.dealId, graphVersion, offset: offset + selected.length });
+  const nextCursor = encodeCursor({ v: cursorVersion(request.intent), intent: request.intent, dealId: request.dealId, graphVersion, offset: offset + selected.length });
   return { rows: selected, page: resultPage(limit, selected.length, rows.length, offset, nextCursor) };
 }
 
@@ -186,16 +193,6 @@ function authContext(tenantId: string, options: OperationalQueryOptions): PeMuta
   };
 }
 
-function entityState(graph: DealExecutionGraph): Map<string, string> {
-  const result = new Map<string, string>();
-  for (const [type, rows] of [
-    ["pe_workstream", graph.workstreams], ["pe_request", graph.requests], ["pe_deliverable", graph.deliverables],
-    ["pe_finding", graph.findings], ["pe_deal_risk", graph.dealRisks], ["pe_milestone", graph.milestones],
-    ["pe_closing_condition", graph.closingConditions], ["pe_closing_item", graph.closingItems],
-  ] as const) for (const row of rows) result.set(`${type}:${String(row.id)}`, String(row.state));
-  return result;
-}
-
 function isoOrNull(value: unknown): string | null {
   if (value instanceof Date) return value.toISOString();
   if (typeof value === "string" && !Number.isNaN(Date.parse(value))) return new Date(value).toISOString();
@@ -224,35 +221,46 @@ function entityMetadata(graph: DealExecutionGraph): Map<string, { state: string 
   return metadata;
 }
 
-function dependencyRows(graph: DealExecutionGraph, includeResolved: boolean): CriticalDependenciesResult["rows"] {
-  const states = entityState(graph);
+function dependencyRows(graph: DealExecutionGraph) {
   const metadata = entityMetadata(graph);
+  // Only the closing records already covered by this query may supply text.
+  // An edge to a different source is not permission to quote that source.
+  const closingLabels = new Map<string, string>();
+  for (const row of graph.closingConditions) {
+    const condition = row.conditionText ?? row.condition;
+    if (typeof condition === "string") closingLabels.set("pe_closing_condition:" + row.id, condition.trim().slice(0, 260));
+  }
+  for (const row of graph.closingItems) {
+    const item = row.itemText ?? row.item;
+    if (typeof item === "string") closingLabels.set("pe_closing_item:" + row.id, item.trim().slice(0, 260));
+  }
   const workByEntity = new Map<string, Array<{ workId: string; entityType: string; entityId: string }>>();
   for (const link of graph.workLinks) {
     const entityType = String(link.entityType);
     const entityId = String(link.entityId);
     const item = { workId: String(link.workId), entityType, entityId };
     const key = `${entityType}:${entityId}`;
-    workByEntity.set(key, [...(workByEntity.get(key) ?? []), item]);
+    addToGroup(workByEntity, key, item);
   }
   const dependencies = graph.dependencies.map((row) => {
     const blocker = { entityType: String(row.blockerType), entityId: String(row.blockerId) };
     const blocked = { entityType: String(row.blockedType), entityId: String(row.blockedId) };
-    const resolved = Boolean(row.removedAt) || isPositiveDependencyResolution(blocker.entityType, states.get(`${blocker.entityType}:${blocker.entityId}`) ?? "");
     const blockerMeta = metadata.get(`${blocker.entityType}:${blocker.entityId}`);
     const blockedMeta = metadata.get(`${blocked.entityType}:${blocked.entityId}`);
+    const resolved = Boolean(row.removedAt) || isPositiveDependencyResolution(blocker.entityType, blockerMeta?.state ?? "");
     const ownerRefs = [blockerMeta?.owner, blockedMeta?.owner]
       .filter((owner): owner is { partyType: string; partyId: string } => owner !== undefined
       && ["employee", "team", "location", "external_organization", "external_contact"].includes(owner.partyType))
       .map((owner) => ({ partyType: owner.partyType as PartyRef["partyType"], partyId: owner.partyId }));
-    const workRefs = [...(workByEntity.get(`${blocker.entityType}:${blocker.entityId}`) ?? []), ...(workByEntity.get(`${blocked.entityType}:${blocked.entityId}`) ?? [])]
-      .filter((item, index, all) => all.findIndex((candidate) => candidate.workId === item.workId && candidate.entityType === item.entityType && candidate.entityId === item.entityId) === index)
-      .slice(0, MAX_ROWS);
+    const refs = [...(workByEntity.get(`${blocker.entityType}:${blocker.entityId}`) ?? []), ...(workByEntity.get(`${blocked.entityType}:${blocked.entityId}`) ?? [])];
+    const workRefs = [...new Map(refs.map(ref => [ref.workId + ":" + ref.entityType + ":" + ref.entityId, ref])).values()].slice(0, MAX_ROWS);
     return {
       dependencyId: String(row.id),
       blocker,
       blocked,
       resolved,
+      blockerLabel: closingLabels.get(blocker.entityType + ":" + blocker.entityId) ?? null,
+      blockedLabel: closingLabels.get(blocked.entityType + ":" + blocked.entityId) ?? null,
       blockerState: blockerMeta?.state ?? null,
       blockedState: blockedMeta?.state ?? null,
       blockerDueAt: blockerMeta?.dueAt ?? null,
@@ -261,13 +269,20 @@ function dependencyRows(graph: DealExecutionGraph, includeResolved: boolean): Cr
       ownerRefs,
     };
   });
-  const active = dependencies.filter((row) => !row.resolved);
-  const outgoing = new Map<string, typeof active>();
-  for (const edge of active) {
+  return dependencies;
+}
+
+type DependencyRows = ReturnType<typeof dependencyRows>;
+
+// Paths need the complete graph, but only rows actually returned need paths.
+function withDependencyPaths(all: DependencyRows, selected: DependencyRows): CriticalDependenciesResult["rows"] {
+  const outgoing = new Map<string, DependencyRows>();
+  for (const edge of all) {
+    if (edge.resolved) continue;
     const key = `${edge.blocker.entityType}:${edge.blocker.entityId}`;
-    outgoing.set(key, [...(outgoing.get(key) ?? []), edge]);
+    addToGroup(outgoing, key, edge);
   }
-  const pathsFrom = (edge: typeof active[number]): Array<Array<{ entityType: string; entityId: string }>> => {
+  const pathsFrom = (edge: DependencyRows[number]): Array<Array<{ entityType: string; entityId: string }>> => {
     const first = [edge.blocker, edge.blocked];
     const paths: Array<Array<{ entityType: string; entityId: string }>> = [];
     const visit = (path: typeof first, seen: Set<string>): void => {
@@ -282,45 +297,53 @@ function dependencyRows(graph: DealExecutionGraph, includeResolved: boolean): Cr
         paths.push(path);
         return;
       }
-      for (const candidate of next.slice(0, MAX_ROWS)) visit([...path, candidate.blocked], new Set(seen).add(candidate.dependencyId));
+      // The result keeps the first MAX_ROWS paths. Stop traversing the
+      // graph once they are known, even in a dense or cyclic dependency graph.
+      for (const candidate of next) {
+        if (paths.length >= MAX_ROWS) break;
+        visit([...path, candidate.blocked], new Set(seen).add(candidate.dependencyId));
+      }
     };
     visit(first, new Set([edge.dependencyId]));
-    return paths.slice(0, MAX_ROWS);
+    return paths;
   };
-  return dependencies.filter((row) => includeResolved || !row.resolved).map((row) => ({ ...row, paths: row.resolved ? [] : pathsFrom(row) }));
+  return selected.map((row) => ({ ...row, paths: row.resolved ? [] : pathsFrom(row) }));
 }
 
-function warningsForEntity(
-  warnings: readonly PrivateEquityEpistemicWarning[],
-  dealId: string,
-  entityType: "pe_finding" | "pe_deal_risk",
-  entityId: string,
-  predicate: "finding.current" | "deal_risk.current",
-): PrivateEquityEpistemicWarning[] {
-  const propositionId = `pe:v1:${dealId}:${entityType}:${entityId}:${predicate}`;
-  return warnings.filter((warning) => warning.propositionId === propositionId).slice(0, MAX_ROWS);
+function addToGroup<T>(groups: Map<string, T[]>, key: string, value: T) {
+  const group = groups.get(key);
+  if (group) group.push(value);
+  else groups.set(key, [value]);
 }
 
-function findings(graph: DealExecutionGraph, warnings: readonly PrivateEquityEpistemicWarning[] = []): OpenFindingsResult["rows"] {
-  return graph.findings.filter((row) => row.state === "open").map((row) => ({
-    ...pick(row, FINDING_FIELDS),
-    id: String(row.id),
-    state: String(row.state),
-    evidenceRefs: graph.evidenceLinks.filter((link) => link.entityType === "pe_finding" && link.entityId === row.id && !link.archivedAt).map((link) => String(link.evidenceVersionId ?? link.evidenceSourceId)).sort(),
-    riskRefs: graph.findingRiskLinks.filter((link) => link.findingId === row.id).map((link) => String(link.dealRiskId)).sort(),
-    epistemicWarnings: warningsForEntity(warnings, String(graph.deal.id), "pe_finding", String(row.id), "finding.current"),
-  }));
-}
-
-function risks(graph: DealExecutionGraph, warnings: readonly PrivateEquityEpistemicWarning[] = []): OpenDealRisksResult["rows"] {
-  return graph.dealRisks.filter((row) => ["open", "mitigating"].includes(String(row.state))).map((row) => ({
-    ...pick(row, RISK_FIELDS),
-    id: String(row.id),
-    state: String(row.state),
-    evidenceRefs: graph.evidenceLinks.filter((link) => link.entityType === "pe_deal_risk" && link.entityId === row.id && !link.archivedAt).map((link) => String(link.evidenceVersionId ?? link.evidenceSourceId)).sort(),
-    findingRefs: graph.findingRiskLinks.filter((link) => link.dealRiskId === row.id).map((link) => String(link.findingId)).sort(),
-    epistemicWarnings: warningsForEntity(warnings, String(graph.deal.id), "pe_deal_risk", String(row.id), "deal_risk.current"),
-  }));
+// Build the join indexes once per authorized snapshot. Preserve ordering,
+// repeated links and the distinction between evidence versions and sources.
+function linkedRows(graph: DealExecutionGraph, warnings: readonly PrivateEquityEpistemicWarning[]) {
+  const evidence = new Map<string, string[]>();
+  const riskRefs = new Map<string, string[]>();
+  const findingRefs = new Map<string, string[]>();
+  const gaps = new Map<string, PrivateEquityEpistemicWarning[]>();
+  for (const link of graph.evidenceLinks) {
+    if (!link.archivedAt) addToGroup(evidence, link.entityType + ":" + link.entityId, String(link.evidenceVersionId ?? link.evidenceSourceId));
+  }
+  for (const link of graph.findingRiskLinks) {
+    addToGroup(riskRefs, String(link.findingId), String(link.dealRiskId));
+    addToGroup(findingRefs, String(link.dealRiskId), String(link.findingId));
+  }
+  for (const warning of warnings) addToGroup(gaps, warning.propositionId, warning);
+  function fields(row: Record<string, unknown>, type: "pe_finding" | "pe_deal_risk") {
+    const key = type + ":" + row.id;
+    const proposition = "pe:v1:" + graph.deal.id + ":" + key + ":" + type.slice(3) + ".current";
+    return { ...pick(row, type === "pe_finding" ? FINDING_FIELDS : RISK_FIELDS),
+      id: String(row.id), state: String(row.state), evidenceRefs: (evidence.get(key) ?? []).sort(),
+      epistemicWarnings: (gaps.get(proposition) ?? []).slice(0, MAX_ROWS) };
+  }
+  return {
+    findings: (): OpenFindingsResult["rows"] => graph.findings.filter(row => row.state === "open")
+      .map(row => ({ ...fields(row, "pe_finding"), riskRefs: (riskRefs.get(String(row.id)) ?? []).sort() })),
+    risks: (): OpenDealRisksResult["rows"] => graph.dealRisks.filter(row => ["open", "mitigating"].includes(String(row.state)))
+      .map(row => ({ ...fields(row, "pe_deal_risk"), findingRefs: (findingRefs.get(String(row.id)) ?? []).sort() })),
+  };
 }
 
 function filterRequest(request: PrivateEquityOperationalQueryRequest, graph: DealExecutionGraph, warnings: readonly PrivateEquityEpistemicWarning[] = []): Record<string, unknown>[] {
@@ -336,11 +359,11 @@ function filterRequest(request: PrivateEquityOperationalQueryRequest, graph: Dea
         && party.partyType === request.requestedFrom!.partyType && party.partyId === request.requestedFrom!.partyId)));
   }
   if (request.intent === "open_findings") {
-    return findings(graph, warnings).filter((row) => (!request.workstreamId || row.workstreamId === request.workstreamId)
+    return linkedRows(graph, warnings).findings().filter((row) => (!request.workstreamId || row.workstreamId === request.workstreamId)
       && (!request.severities?.length || request.severities.includes(row.severity as never)));
   }
   if (request.intent === "open_deal_risks") {
-    return risks(graph, warnings).filter((row) => (!request.workstreamId || row.workstreamId === request.workstreamId)
+    return linkedRows(graph, warnings).risks().filter((row) => (!request.workstreamId || row.workstreamId === request.workstreamId)
       && (!request.severities?.length || request.severities.includes(row.severity as never)));
   }
   return [];
@@ -452,7 +475,7 @@ async function runQuery(
     : null;
 
   if (request.intent === "deal_workstreams") {
-    const unresolved = new Set(dependencyRows(graph, false).flatMap((row) => [
+    const unresolved = new Set(dependencyRows(graph).filter(row => !row.resolved).flatMap((row) => [
       `${row.blocker.entityType}:${row.blocker.entityId}`,
       `${row.blocked.entityType}:${row.blocked.entityId}`,
     ]));
@@ -461,24 +484,26 @@ async function runQuery(
     return { ...base("deal_workstreams", ["pe_workstreams", "pe_dependencies"], asOf, selected.page), rows: selected.rows };
   }
   if (request.intent === "open_requests") {
-    const all = filterRequest(request, graph).map((row) => ({ ...pick(row, REQUEST_FIELDS), id: String(row.id), state: String(row.state), overdue: Boolean(row.overdue) }));
-    const selected = pageRows(all, request, graphVersion, options);
+    const all = filterRequest(request, graph).map((row) => ({ ...pick(row, REQUEST_FIELDS), id: String(row.id), state: String(row.state), dueAt: isoOrNull(row.dueAt), overdue: Boolean(row.overdue) }));
+    const ordered = all.sort((a, b) => Number(b.overdue) - Number(a.overdue) ||
+      (a.dueAt && b.dueAt ? a.dueAt.localeCompare(b.dueAt) : Number(!!b.dueAt) - Number(!!a.dueAt)));
+    const selected = pageRows(ordered, request, graphVersion, options);
     return { ...base("open_requests", ["pe_requests", "pe_deal_parties"], asOf, selected.page), rows: selected.rows };
   }
   if (request.intent === "open_findings") {
     const all = filterRequest(request, graph, epistemic?.warnings ?? []) as OpenFindingsResult["rows"];
-    const selected = pageRows(all, request, graphVersion, options);
+    const selected = pageRows(orderedClosingRisks(all, new Set()), request, graphVersion, options);
     return { ...base("open_findings", ["pe_findings", "pe_evidence_links", "pe_finding_risk_links"], asOf, selected.page), rows: selected.rows, epistemicWarnings: epistemic?.warnings.slice(0, MAX_ROWS) ?? [] };
   }
   if (request.intent === "open_deal_risks") {
     const all = filterRequest(request, graph, epistemic?.warnings ?? []) as OpenDealRisksResult["rows"];
-    const selected = pageRows(all, request, graphVersion, options);
+    const selected = pageRows(orderedClosingRisks(all, new Set()), request, graphVersion, options);
     return { ...base("open_deal_risks", ["pe_deal_risks", "pe_evidence_links", "pe_finding_risk_links"], asOf, selected.page), rows: selected.rows, epistemicWarnings: epistemic?.warnings.slice(0, MAX_ROWS) ?? [] };
   }
   if (request.intent === "critical_dependencies") {
-    const all = dependencyRows(graph, request.includeResolved ?? false);
-    const selected = pageRows(all, request, graphVersion, options);
-    return { ...base("critical_dependencies", ["pe_dependencies", "pe_closing_conditions", "pe_closing_items"], asOf, selected.page), rows: selected.rows };
+    const all = dependencyRows(graph);
+    const selected = pageRows(request.includeResolved ? all : all.filter(row => !row.resolved), request, graphVersion, options);
+    return { ...base("critical_dependencies", ["pe_dependencies", "pe_closing_conditions", "pe_closing_items"], asOf, selected.page), rows: withDependencyPaths(all, selected.rows) };
   }
 
   if (!epistemic) throw new Error("PE epistemic snapshot was not prepared for this query");
@@ -488,7 +513,7 @@ async function runQuery(
     const singleton = pageRows([graph.deal], request, graphVersion, options);
     return {
       ...base("deal_context", ["pe_deals", "pe_workstreams", "pe_requests", "pe_findings", "pe_deal_risks", "work_entity_links"], asOf, singleton.page),
-      deal: pick(graph.deal, DEAL_FIELDS),
+      deal: { ...pick(graph.deal, DEAL_FIELDS), targetClosingAt: isoOrNull(graph.deal.targetClosingAt) },
       ...identity,
       counts: {
         workstreams: groupCount(graph.workstreams, "state"),
@@ -504,9 +529,15 @@ async function runQuery(
     };
   }
   if (!eligibility) throw new Error("Closing readiness requires the canonical eligibility snapshot");
-  const critical = dependencyRows(graph, false).slice(0, MAX_ROWS);
-  const relevantFindings = findings(graph, epistemic?.warnings ?? []).slice(0, MAX_ROWS);
-  const relevantDealRisks = risks(graph, epistemic?.warnings ?? []).slice(0, MAX_ROWS);
+  const dependencies = dependencyRows(graph).filter(row => !row.resolved);
+  const linked = linkedRows(graph, epistemic.warnings);
+  const blockers = closingRiskIds(eligibility);
+  const allRisks = orderedClosingRisks(linked.risks(), blockers);
+  const linkedBlockers = new Set(allRisks.filter(row => blockers.has(row.id)).flatMap(row => row.findingRefs));
+  const allFindings = orderedClosingRisks(linked.findings(), linkedBlockers);
+  const critical = withDependencyPaths(dependencies, dependencies.slice(0, MAX_ROWS));
+  const relevantFindings = allFindings.slice(0, MAX_ROWS);
+  const relevantDealRisks = allRisks.slice(0, MAX_ROWS);
   const singleton = pageRows([eligibility], request, graphVersion, options);
   return {
     ...base("closing_readiness", [
@@ -514,6 +545,15 @@ async function runQuery(
       "pe_deal_risks", "pe_evidence_links", "evidence_source_versions",
     ], asOf, singleton.page),
     dealId: request.dealId,
+    dealName: String(graph.deal.name),
+    targetClosingAt: graph.deal.targetClosingAt ? new Date(String(graph.deal.targetClosingAt)).toISOString() : null,
+    coverage: {
+      conditions: graph.closingConditions.length, items: graph.closingItems.length, dependencies: dependencies.length,
+      findings: allFindings.length, risks: allRisks.length, warnings: epistemic.warnings.length,
+      limited: [dependencies, allFindings, allRisks, epistemic.warnings, epistemic.decisions, eligibility.blockingConditions,
+        eligibility.failedConditions, eligibility.unverifiedClosingItems, eligibility.blockingDependencies,
+        eligibility.invalidWaivers, eligibility.integrityErrors].some(group => group.length > MAX_ROWS),
+    },
     verifiedClosing: await closingProjection(ctx, request.dealId),
     eligible: eligibility.eligible,
     eligibility: asRecord(eligibility),
@@ -727,22 +767,17 @@ export async function interpretPrivateEquityQuestion(
     return { route: "planner", reason: "mutation_or_advice" };
   }
   const temporalQuestion = /^what changed since yesterday(?:,? and does it affect our recommendation)?\??$/i.test(normalized);
-  const peMention = /\b(?:deal|closing|close|workstream|request|deliverable|finding|risk|dependency|milestone|loi|lender|diligence|block|stop|waiting|readiness)\b/i.test(normalized);
-  // An exact Work attachment is stronger than NLP. This deliberately lets
-  // "what's still missing here?" resolve through its Deal/condition anchors.
-  if (!peMention && !temporalQuestion && !options.workId) return { route: "planner", reason: "not_pe_question" };
-  const resolution = await resolvePrivateEquityDealReference(tenantId, normalized, options);
+  const turn = parseDealTurn(normalized);
+  const anchoredQuestion = options.workId && /^what(?:'s| is) (?:still )?missing here[?!.]*$/i.test(normalized);
+  if (!temporalQuestion && !turn && !anchoredQuestion) return { route: "planner", reason: "not_pe_question" };
+  const resolution = await resolvePrivateEquityDealReference(tenantId, normalized, {
+    ...options, exactReference: turn?.reference, explicitOnly: true,
+  });
   if (resolution.status === "ambiguous") return { route: "clarify", reason: "ambiguous_deal", resolution };
   if (resolution.status === "not_found") return { route: "clarify", reason: "deal_not_found", resolution };
   const dealId = resolution.dealId;
-  let request: PrivateEquityOperationalQueryRequest;
-  if (temporalQuestion) request = { intent: "pe_world_state", root: { entityType: "pe_deal", entityId: dealId }, compareWindow: "previous_24h" };
-  else if (/\b(?:closing|close|readiness|block|stop|waiting|missing|lender)\b/i.test(normalized)) request = { intent: "closing_readiness", dealId };
-  else if (/\bdependenc/i.test(normalized)) request = { intent: "critical_dependencies", dealId };
-  else if (/\brequest/i.test(normalized)) request = { intent: "open_requests", dealId };
-  else if (/\bfinding/i.test(normalized)) request = { intent: "open_findings", dealId };
-  else if (/\brisk/i.test(normalized)) request = { intent: "open_deal_risks", dealId };
-  else if (/\bworkstream/i.test(normalized)) request = { intent: "deal_workstreams", dealId };
-  else request = { intent: "deal_context", dealId };
+  const request: PrivateEquityOperationalQueryRequest = temporalQuestion
+    ? { intent: "pe_world_state", root: { entityType: "pe_deal", entityId: dealId }, compareWindow: "previous_24h" }
+    : { intent: turn?.intent ?? "closing_readiness", dealId };
   return { route: "fast_read", request, resolution };
 }

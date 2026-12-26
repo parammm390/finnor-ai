@@ -1,5 +1,6 @@
 import {
   employeeRelationships,
+  employeeVisibleWork,
   employeeRoleAssignments,
   employeeRoles,
   orgUnitMemberships,
@@ -62,7 +63,7 @@ function summary(candidate: PartyCandidate): OperationalPartySummary {
 }
 
 function limitFor(request: { page?: { limit?: number } }, context: PartyReadExecutionContext): number {
-  return Math.min(MAX_ROWS, Math.max(1, Math.floor(context.maxRows ?? request.page?.limit ?? 50)));
+  return Math.min(MAX_ROWS, Math.max(1, Math.floor(Math.min(context.maxRows ?? MAX_ROWS, request.page?.limit ?? 50))));
 }
 
 function base<I extends "party_lookup" | "party_context" | "team_roster">(
@@ -71,9 +72,10 @@ function base<I extends "party_lookup" | "party_context" | "team_roster">(
   count: number,
   limit: number,
   now: Date,
+  hasMore = false,
 ) {
   const source = { kind: "canonical_postgres" as const, tables: [...SOURCE_TABLES] };
-  const page = { limit, returned: count, totalCount: count, totalCountExact: true, hasMore: false, nextCursor: null, truncated: false };
+  const page = { limit, returned: count, totalCount: hasMore ? null : count, totalCountExact: !hasMore, hasMore, nextCursor: null, truncated: hasMore };
   return {
     kind: "operational_query_result" as const,
     status: resolution === "exact" || resolution === "unique" ? "ok" as const : resolution,
@@ -83,7 +85,7 @@ function base<I extends "party_lookup" | "party_context" | "team_roster">(
     source,
     asOf: now.toISOString(),
     count,
-    truncated: false,
+    truncated: hasMore,
     page,
     meta: { version: 1 as const, source, asOf: now.toISOString() },
   };
@@ -94,7 +96,7 @@ function resolverContext(context: PartyReadExecutionContext) {
   return { ...(requesterEmployeeId ? { requesterEmployeeId } : {}), ...(context.workId ? { workId: context.workId } : {}) };
 }
 
-async function details(tenantId: string, ref: PartyRef): Promise<{
+async function details(tenantId: string, ref: PartyRef, viewer?: string): Promise<{
   teams: OperationalPartySummary[];
   locations: OperationalPartySummary[];
   relationships: PartyRelationshipRow[];
@@ -140,9 +142,9 @@ async function details(tenantId: string, ref: PartyRef): Promise<{
       status: nameById.get(row.related)?.status ?? null,
     }));
     const workRows = await db.select({ id: works.id, status: works.status, instruction: works.initialInstruction, updatedAt: works.updatedAt })
-      .from(works).where(and(eq(works.tenantId, tenantId), eq(works.assignedTo, ref.partyId)))
+      .from(works).where(and(eq(works.tenantId, tenantId), eq(works.assignedTo, ref.partyId), viewer ? employeeVisibleWork(viewer) : undefined))
       .orderBy(desc(works.updatedAt)).limit(20);
-    const taskRows = await db.select({
+    const taskRows = viewer && viewer !== ref.partyId ? [] : await db.select({
       id: tasks.id, title: tasks.title, status: tasks.status, dueAt: tasks.dueAt,
     }).from(tasks).where(and(
       eq(tasks.tenantId, tenantId),
@@ -188,9 +190,10 @@ export async function partyLookup(
   context: PartyReadExecutionContext = {},
 ): Promise<PartyLookupResult> {
   const resolution = await resolveParty(tenantId, { ...(request.ref ? { ref: request.ref } : {}), ...(request.query ? { query: request.query } : {}) }, resolverContext(context));
-  const rows = resolution.candidates.slice(0, limitFor(request, context)).map(summary);
+  const limit = limitFor(request, context);
+  const rows = resolution.candidates.slice(0, limit).map(summary);
   const value = publicResolution(resolution);
-  return { ...base("party_lookup", value, rows.length, limitFor(request, context), context.now ?? new Date()), resolution: value, rows, data: { rows } };
+  return { ...base("party_lookup", value, rows.length, limit, context.now ?? new Date(), resolution.candidates.length > limit), resolution: value, rows, data: { rows } };
 }
 
 export async function partyContext(
@@ -201,12 +204,13 @@ export async function partyContext(
   const resolution = await resolveParty(tenantId, { ...(request.ref ? { ref: request.ref } : {}), ...(request.query ? { query: request.query } : {}) }, resolverContext(context));
   const value = publicResolution(resolution);
   const selected = resolution.party ? summary(resolution.party) : null;
-  const candidates = resolution.candidates.slice(0, limitFor(request, context)).map(summary);
-  const related = resolution.party ? await details(tenantId, resolution.party.ref) : await Promise.resolve({
+  const limit = limitFor(request, context);
+  const candidates = resolution.candidates.slice(0, limit).map(summary);
+  const related = resolution.party ? await details(tenantId, resolution.party.ref, resolverContext(context).requesterEmployeeId) : await Promise.resolve({
     teams: [], locations: [], relationships: [], currentWork: [], currentTasks: [], authorityRoles: [],
   });
   return {
-    ...base("party_context", value, selected ? 1 : candidates.length, limitFor(request, context), context.now ?? new Date()),
+    ...base("party_context", value, selected ? 1 : candidates.length, limit, context.now ?? new Date(), resolution.candidates.length > limit),
     resolution: value,
     party: selected,
     candidates,
@@ -226,8 +230,9 @@ export async function teamRoster(
   }, resolverContext(context));
   const value = publicResolution(resolution);
   const team = resolution.party?.ref.partyType === "team" ? summary(resolution.party) : null;
-  const candidates = resolution.candidates.slice(0, limitFor(request, context)).map(summary);
-  const members = team ? await withTenant(tenantId, async (db) => {
+  const limit = limitFor(request, context);
+  const candidates = resolution.candidates.slice(0, limit).map(summary);
+  const matches = team ? await withTenant(tenantId, async (db) => {
     const rows = await db.select({
       id: users.id, name: users.displayName, status: users.status, role: users.role, membershipRole: orgUnitMemberships.membershipRole,
     }).from(orgUnitMemberships)
@@ -236,7 +241,7 @@ export async function teamRoster(
         eq(orgUnitMemberships.tenantId, tenantId),
         eq(orgUnitMemberships.orgUnitId, team.ref.partyId),
         eq(orgUnitMemberships.active, true),
-      )).orderBy(asc(users.displayName)).limit(limitFor(request, context));
+      )).orderBy(asc(users.displayName), asc(users.id)).limit(limit + 1);
     return rows.map((row): TeamRosterResult["members"][number] => ({
       ref: { partyType: "employee", partyId: row.id },
       displayName: row.name?.trim() || "Employee",
@@ -245,8 +250,9 @@ export async function teamRoster(
       membershipRole: row.membershipRole,
     }));
   }) : [];
+  const members = matches.slice(0, limit);
   return {
-    ...base("team_roster", value, members.length, limitFor(request, context), context.now ?? new Date()),
+    ...base("team_roster", value, members.length, limit, context.now ?? new Date(), matches.length > limit || resolution.candidates.length > limit),
     resolution: value,
     team,
     candidates,

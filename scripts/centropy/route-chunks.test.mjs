@@ -47,10 +47,13 @@ test("a direct emitted full catalogue JSON fails Desk without its TypeScript res
   assert.deepEqual(registrations[1].mappedModules, [catalogue])
   const clean = { unmappedChunks: [], forbiddenDeskModules: [], mappedModules: [], worldRendererModules: [], replayRendererModules: [] }
   const route = { ...clean, mappedModules: modules.map(module => module.path) }
-  const graph = { routes: { desk: route, deskWork: route, investigation: clean, world: { ...clean, worldRendererModules: [world] } }, replaySourceSha256: ["fixture"] }
+  const graph = { routes: { home: clean, desk: route, deskWork: route, investigation: clean, world: { ...clean, worldRendererModules: [world] } }, replaySourceSha256: ["fixture"] }
   const failures = assessGraph(graph).filter(item => !item.pass)
   assert.equal(failures.length, 2)
   for (const failure of failures) assert.deepEqual(failure.evidence, [catalogue])
+  const workspace = "src/components/centropy/shell/CentropyWorkspace.tsx"
+  graph.routes.home = { ...clean, mappedModules: [workspace] }
+  assert.deepEqual(assessGraph(graph).find(item => !item.pass && item.name.startsWith("home:"))?.evidence, [workspace])
 })
 
 test("async imports remain separate from eager dependencies in compiled registration", () => {

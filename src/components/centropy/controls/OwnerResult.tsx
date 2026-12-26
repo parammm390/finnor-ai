@@ -28,7 +28,7 @@ function Budget({ value }: { value: Record<string, unknown> }) {
       ? <ul>{value.budgets.map((entry, index) => {
         const { resourceId, remaining, unit } = record(entry)
         return <li key={index}>{typeof resourceId === "string" && typeof remaining === "string" && typeof unit === "string"
-          ? `${resourceId} · ${remaining} ${unit} remaining` : "Check the full budget record."}</li>
+          ? `${resourceId} ${remaining} ${unit} remaining` : "Check the full budget record."}</li>
       })}</ul>
       : <p>No compute or attention budgets were returned.</p>)}
     {record(value.costs).status === "UNMETERED" && <p>Cost is unmetered. The amount is unknown.</p>}
@@ -51,7 +51,7 @@ export function OwnerResult({ route, value, readOnly }: { route: string; value: 
     {data.executionAuthorityGranted === false && <p>No execution authority was granted.</p>}
     {data.settlementEstablished === false && <p>Settlement remains unconfirmed.</p>}
     {route === "allocations/resources" && Array.isArray(data.resources) && Array.isArray(data.outstanding) &&
-      <p>{data.resources.length ? `Resources recorded · ${data.resources.length}` : "No resources recorded"} · Outstanding commitments · {data.outstanding.length}</p>}
+      <p><span className="ct-facts"><span>{data.resources.length ? `Resources recorded ${data.resources.length}` : "No resources recorded"}</span><span>Outstanding commitments</span><span>{data.outstanding.length}</span></span></p>}
     {route === "obligations/budget-status" && <Budget value={data} />}
     {typeof data.threadId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(data.threadId) &&
       <p><Link href={`/centropy/investigations/${data.threadId}`}>Open this decision in its Investigation</Link></p>}

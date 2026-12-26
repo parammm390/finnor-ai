@@ -127,7 +127,7 @@ test("Atlas IC Work completes with an exact verified review citation", async ({ 
     await page.reload()
     const verifiedResult = page.getByRole("region", { name: "Verified Objective result" })
     await expect(verifiedResult.getByRole("heading", { name: "IC preparation completed" })).toBeVisible({ timeout: 30_000 })
-    await expect(verifiedResult.getByText("IC case · READY FOR REVIEW")).toBeVisible({ timeout: 30_000 })
+    await expect(verifiedResult.locator("strong .ct-facts > span")).toHaveText(["IC case", "READY FOR REVIEW"], { timeout: 30_000 })
     await expect(verifiedResult.getByText("Current recommendation: continue diligence.")).toBeVisible()
     await expect(verifiedResult.getByText("Selected memo is recorded on this IC case.")).toBeVisible()
     await expect.poll(() => restoredIcReads.some((url) => url.endsWith(`/private-equity/ic/cases/${caseId}`))).toBe(true)

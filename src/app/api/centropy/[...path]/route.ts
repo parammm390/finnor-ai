@@ -10,6 +10,7 @@ import { setTimeout as wait } from "node:timers/promises"
 import { NextRequest } from "next/server"
 import { z } from "zod"
 import { getServiceToken } from "@/lib/centropy/proxy-auth"
+import { startupReadTimeout } from "@/lib/centropy/workspace-timeout"
 import { resolveProductRoute, type ProductCapability } from "@/lib/centropy/capability-manifest"
 import { CENTROPY_PROXY_READ_TIMEOUT_MS, CENTROPY_PROXY_W3_WORK_READ_TIMEOUT_MS, CENTROPY_PROXY_WRITE_TIMEOUT_MS } from "./proxy-config"
 import { oauthRequestCookie, oauthResponseHeaders, oauthStartBody, oauthTransport } from "@/lib/centropy/oauth-transport"
@@ -84,7 +85,7 @@ function hasBearer(req: NextRequest): string | null {
 
 function hasTestKey(req: NextRequest): boolean {
   const configured = process.env.CENTROPY_ADMIN_KEY;
-  return process.env.CENTROPY_TEST_MODE === "1" && Boolean(configured) && req.headers.get("x-centropy-key") === configured;
+  return process.env.NODE_ENV !== "production" && process.env.CENTROPY_TEST_MODE === "1" && Boolean(configured) && req.headers.get("x-centropy-key") === configured;
 }
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
@@ -140,11 +141,12 @@ async function doForward(
     && (capability?.classification === "READ" || isPublicGet(segments));
   const ownedRead = capability?.classification === "READ" && isRequestOwnedRead(method, segments);
   const signal = cancelOnDisconnect || ownedRead ? AbortSignal.any([controller.signal, req.signal]) : controller.signal;
-  const timeoutMs = capability?.routePattern === "real-world-services/read" && capability.timeoutClass === "READ"
+  const localTimeout = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ? startupReadTimeout(method, segments.join("/")) : null
+  const timeoutMs = localTimeout ?? (capability?.routePattern === "real-world-services/read" && capability.timeoutClass === "READ"
     ? CENTROPY_PROXY_W3_WORK_READ_TIMEOUT_MS
     : capability
     ? capability.timeoutClass === "WRITE" ? CENTROPY_PROXY_WRITE_TIMEOUT_MS : CENTROPY_PROXY_READ_TIMEOUT_MS
-    : method === "GET" ? CENTROPY_PROXY_READ_TIMEOUT_MS : CENTROPY_PROXY_WRITE_TIMEOUT_MS;
+    : method === "GET" ? CENTROPY_PROXY_READ_TIMEOUT_MS : CENTROPY_PROXY_WRITE_TIMEOUT_MS);
   let handedOff = false;
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   const retryReadLock = ownedRead && (segments[0] === "works" || segments[1] === "projection");
@@ -262,6 +264,13 @@ async function doForward(
     if (upstream.headers.get("retry-after")) headers.set("retry-after", upstream.headers.get("retry-after")!);
     if (connection) oauthResponseHeaders(req, connection, upstream, headers);
     const digest = upstream.headers.get("x-finnor-document-sha256");
+    if (method === "GET" && segments.length === 2 && segments[0] === "works" && upstream.status === 200 &&
+        ["deal-memo", "deal-deck"].includes(url.searchParams.get("export") ?? "")) {
+      const execution = upstream.headers.get("x-finnor-closing-query");
+      if (execution && /^[0-9a-f-]{36}$/i.test(execution)) headers.set("x-finnor-closing-query", execution);
+      if (digest && /^[a-f0-9]{64}$/.test(digest)) headers.set("x-finnor-document-sha256", digest);
+      headers.set("x-content-type-options", "nosniff");
+    }
     if (method === "GET" && segments.length === 2 && segments[0] === "documents" &&
         url.searchParams.has("versionId") && upstream.status === 200 && upstream.body && digest && /^[0-9a-f]{64}$/.test(digest)) {
       const reader = upstream.body.getReader();

@@ -5,7 +5,10 @@ import type { DomainEnginePlugin } from "../shared/plugin-interface";
 import type { DraftAction, ExecutionResult, ValidationResult, DomainPolicy } from "@finnor/shared-types";
 import { resolveProviderForPurpose, type LLMChannel } from "@finnor/tools/llm";
 import { toolConfigured, type ToolRegistry } from "@finnor/tools/registry";
-import type { FirecrawlScrapeResult, WebCitation } from "@finnor/tools/firecrawl";
+import {
+  citationIdForSnapshot, hashSourceSnapshot, normalizeWebUrl, sourceIdForUrl,
+  type FirecrawlScrapeResult, type WebCitation,
+} from "@finnor/tools/firecrawl";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 
@@ -67,40 +70,60 @@ async function synthesizeVerifiedResearch(
   return trimmed.replace(/\[([^\]]+)\]\(https?:\/\/[^\s)]+\)/g, "$1");
 }
 
-function typedFirecrawlResult(output: Record<string, unknown>): FirecrawlScrapeResult | undefined {
+function typedFirecrawlResult(requested: string, output: Record<string, unknown>): FirecrawlScrapeResult | undefined {
   const candidate = output.result;
   if (!candidate || typeof candidate !== "object") return undefined;
   const value = candidate as Partial<FirecrawlScrapeResult>;
   const snapshot = value.snapshot;
   const citation = value.citation;
   if (
-    typeof value.url !== "string" ||
-    typeof value.title !== "string" ||
-    typeof value.content !== "string" ||
-    typeof value.excerpt !== "string" ||
+    value.provider !== "firecrawl" || value.url !== requested ||
+    typeof value.title !== "string" || !value.title.trim() ||
+    typeof value.content !== "string" || typeof value.excerpt !== "string" || typeof value.truncated !== "boolean" ||
+    !value.excerpt.trim() || !value.content.startsWith(value.excerpt) ||
     !snapshot ||
     typeof snapshot !== "object" ||
-    typeof snapshot.changeHash !== "string" ||
-    !citation ||
-    typeof citation !== "object" ||
-    typeof citation.citationId !== "string"
+    snapshot.provider !== value.provider || snapshot.url !== requested || snapshot.title !== value.title ||
+    snapshot.sourceId !== sourceIdForUrl(requested) ||
+    typeof snapshot.contentHash !== "string" || !/^[a-f0-9]{64}$/.test(snapshot.contentHash) ||
+    // Firecrawl hashes the complete markdown before limiting the returned text.
+    (!value.truncated && createHash("sha256").update(value.content).digest("hex") !== snapshot.contentHash) ||
+    snapshot.changeHash !== hashSourceSnapshot(snapshot) ||
+    !citation || typeof citation !== "object" ||
+    citation.citationId !== citationIdForSnapshot(requested, snapshot.changeHash) ||
+    citation.provider !== value.provider || citation.url !== requested || citation.title !== value.title ||
+    citation.contentHash !== snapshot.contentHash || citation.changeHash !== snapshot.changeHash ||
+    citation.retrievedAt !== snapshot.fetchedAt || !Number.isFinite(Date.parse(snapshot.fetchedAt))
   ) return undefined;
   return value as FirecrawlScrapeResult;
 }
 
-async function verifyDiscoveredResults(results: DiscoveryResult[], tools: ToolRegistry) {
-  const candidateUrls: string[] = [];
-  const seenUrls = new Set<string>();
-  for (const result of toolConfigured("firecrawl") ? results : []) {
-    if (!result.url || seenUrls.has(result.url) || candidateUrls.length >= MAX_DISCOVERY_VERIFICATIONS) continue;
-    seenUrls.add(result.url);
-    candidateUrls.push(result.url);
+// Deduplicate before spending a scrape credit or presenting corroboration.
+// URL fragments identify sections of the same page. Distinct queries can
+// identify different filings. Prefer actual page material over a title.
+function distinctPages(discoveries: DiscoveryResult[]) {
+  const pages = new Map<string, DiscoveryResult>();
+  for (const discovery of discoveries) {
+    let url: string;
+    try { url = normalizeWebUrl(discovery.url).href; }
+    catch { continue; } // Do not retain rejected links in the displayed results either.
+    const current = pages.get(url);
+    const hasText = discovery.contentRetrieved === true && typeof discovery.snippet === "string" && !!discovery.snippet.trim();
+    if (!current || (hasText && !current.contentRetrieved))
+      pages.set(url, { ...discovery, url, contentRetrieved: hasText });
   }
+  return [...pages.values()];
+}
+
+async function verifyDiscoveredResults(discoveries: DiscoveryResult[], tools: ToolRegistry) {
+  const results = distinctPages(discoveries);
+  const candidateUrls = toolConfigured("firecrawl")
+    ? results.slice(0, MAX_DISCOVERY_VERIFICATIONS).map(row => row.url) : [];
 
   const attempts = new Map<string, { result?: FirecrawlScrapeResult; error?: string }>();
   for (const url of candidateUrls) {
     const response = await tools.call("firecrawl_scrape", { url });
-    const verified = response.ok ? typedFirecrawlResult(response.output) : undefined;
+    const verified = response.ok ? typedFirecrawlResult(url, response.output) : undefined;
     attempts.set(url, verified
       ? { result: verified }
       : { error: response.error ?? "Firecrawl verification returned no typed source" });
@@ -181,8 +204,9 @@ async function verifyDiscoveredResults(results: DiscoveryResult[], tools: ToolRe
   const verificationStatus = sourceBackedCount === 0
     ? results.length === 0 ? "not_attempted" : "unavailable"
     : unverifiedCount === 0 ? "verified" : "partial";
-  const spokenSummary = results.length === 0
+  const spokenSummary = discoveries.length === 0
     ? "The web search came back empty."
+    : results.length === 0 ? "None of the returned links was suitable for public research. I couldn't verify an answer."
     : sourceBackedCount === 0
       ? `Search found ${results.length} candidate source${results.length === 1 ? "" : "s"}, but neither retrieved page content nor a Firecrawl snapshot was available. I won't summarize bare discovery as fact.`
       : `Retrieved ${sourceBackedCount} source-backed result${sourceBackedCount === 1 ? "" : "s"}. Top source: ${citedResults[0]!.title}. ${citedResults[0]!.excerpt.slice(0, 200)}${unverifiedCount > 0 ? ` ${unverifiedCount} discovery candidate${unverifiedCount === 1 ? " remains" : "s remain"} unverified and is not included as fact.` : ""}`;
@@ -313,7 +337,7 @@ export const webResearchPlugin: DomainEnginePlugin = {
         verification: verification.verification,
         spokenSummary,
         displaySafe: {
-          title: "Verified research",
+          title: verification.citedResults.length ? "Verified research" : "No verified sources",
           evidenceKind: "WEB",
           sourceCount: verification.citedResults.length,
           sources: verification.citedResults.map((result) => ({ title: result.title, url: result.url })),

@@ -16,7 +16,7 @@ export function ArtifactRecordControls({ documentId, versionId, kind, anchors }:
   const routes = ["artifact-templates", "documents/:id/artifact/bindings", "documents/:id/artifact/lineage", "documents/:id/artifact/publish", ...(["xlsx", "xlsm"].includes(kind) ? ["documents/:id/artifact/recalculate"] : [])]
   return <details className="ct-artifact__section"><summary>Manage exact artifact records</summary><section aria-label="Artifact source records">
     <p>Record source bindings, an explicit version relationship, or an exact template version. Registration records this version; it does not certify firm approval.</p>
-    <label htmlFor={`${id}-anchor`}>Exact loaded anchor<select id={`${id}-anchor`} value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>{anchors.map((node) => <option key={node.id} value={node.id}>{node.kind} · {node.id}</option>)}</select></label>
+    <label htmlFor={`${id}-anchor`}>Exact loaded anchor<select id={`${id}-anchor`} value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>{anchors.map((node) => <option key={node.id} value={node.id}>{node.kind} {node.id}</option>)}</select></label>
     <HumanControlDesk groups={["artifact-records"]} routePatterns={routes} paths={{ id: documentId }} context={{ documentId, versionId, targetVersionId: versionId, localVersionId: versionId, ...(selected ? { anchorId: selected.id, anchorHash: selected.hash } : {}) }} fixedFields={["documentId", "versionId", "targetVersionId", "localVersionId", "anchorId", "anchorHash"]} verify={async (form, response, body) => {
       if (form.routePattern.endsWith("/publish")) {
         const submitted = z.object({ id: z.string().uuid(), status: z.string() }).parse(response)

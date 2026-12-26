@@ -12,10 +12,37 @@ import {
   resolveProviderForPurpose,
   resolveProviderForRequest,
 } from "@finnor/tools";
-import { LLMProviderContextCapacityError, verifyLLMReadiness } from "@finnor/tools/llm";
+import { BedrockAnthropicProvider, BedrockConverseProvider, LLMProviderContextCapacityError, verifyLLMReadiness } from "@finnor/tools/llm";
 import { SubmitInstructionSchema } from "@finnor/policy-schema";
 
 describe("Centropy model routing", () => {
+  it.each(["length", "content_filter", null])("refuses incomplete JSON even if parseable (%s) and preserves usage", async finish_reason => {
+    vi.stubEnv("MISTRAL_API_KEY", "unit-test-only");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+      choices: [{ finish_reason, message: { content: '{"actions":[]}' } }], usage: { prompt_tokens: 8, completion_tokens: 7 },
+    }) }));
+    const complete = vi.fn(async () => "second charge");
+    const provider = new CompositeProvider([new MistralProvider(), { name: "fallback", complete }]);
+    await expect(provider.complete({ system: "s", user: "u", purpose: "planning" })).rejects.toMatchObject({ name: "IncompleteModelResponse" });
+    expect(complete).not.toHaveBeenCalled();
+    expect(provider.lastUsage).toMatchObject({ inputTokens: 8, outputTokens: 7 });
+    expect(provider.lastAttempts).toMatchObject([{ status: "FAILED", usage: { outputTokens: 7 } }]);
+  });
+
+  it("retains all visible Bedrock text and rejects unfinished responses on both adapters", async () => {
+    const content = [{ type: "text", text: "No." }, { type: "thinking", text: "hidden" }, { type: "text", text: " Consent expired." }];
+    const response = (reason: string) => ({ ok: true, json: async () => ({ stop_reason: reason, stopReason: reason, content,
+      output: { message: { content } }, usage: { input_tokens: 8, output_tokens: 7, inputTokens: 8, outputTokens: 7 } }) });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(response("end_turn")).mockResolvedValue(response("max_tokens")));
+    const invoke = new BedrockAnthropicProvider("fixture", "unit-test-only", "us-east-1");
+    const prompt = { system: "s", user: "u" };
+    await expect(invoke.complete(prompt)).resolves.toBe("No. Consent expired.");
+    for (const provider of [invoke, new BedrockConverseProvider("fixture", "unit-test-only", "us-east-1")]) {
+      await expect(provider.complete(prompt)).rejects.toMatchObject({ name: "IncompleteModelResponse" });
+      expect(provider.lastUsage).toMatchObject({ outputTokens: 7 });
+    }
+  });
+
   beforeEach(() => {
     vi.unstubAllEnvs();
     for (const name of ["MISTRAL_API_KEY", "DEEPSEEK_API_KEY", "AWS_BEDROCK_API_KEY", "GROQ_API_KEY"]) vi.stubEnv(name, "");

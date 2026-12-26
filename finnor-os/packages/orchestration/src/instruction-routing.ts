@@ -1,3 +1,4 @@
+import { parseDealTurn } from "../../shared-types/src/deal-turn";
 import { requestsMonitoring } from "./delegated-work";
 import { workspaceHelp } from "../../shared-types/src/workspace-questions";
 import type { DomainAction, EmployeeConversationMessage, OperatingInteractionContext, TenantContext } from "@finnor/shared-types";
@@ -85,6 +86,13 @@ export function classifyInstructionRoute(input: {
   activeContext?: OperatingInteractionContext | Record<string, unknown>;
   conversational?: boolean;
 }): InstructionRouteDecision {
+  const read = input.fastReadDecision;
+  if (read.route === "fast_read" && "dealId" in read.request) {
+    const turn = parseDealTurn(input.instruction, "closing");
+    if (turn && turn.intent === read.request.intent) return {
+      version: 1, route: "QUERY", reasonCodes: [turn.formats.length ? "private_deal_draft" : "deterministic_canonical_read"], queryDecision: read,
+    };
+  }
   if (isStandaloneText(input.instruction)) {
     return { version: 1, route: "CONVERSATION", reasonCodes: ["standalone_text"] };
   }

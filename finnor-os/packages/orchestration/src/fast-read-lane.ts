@@ -1,5 +1,6 @@
 import { operationalQueryPresentation, queryTitle } from "../../shared-types/src/operational-query-presentation";
-import { dealQuestion, workspaceHelp } from "../../shared-types/src/workspace-questions";
+import { dealReadSubject, parseDealTurn } from "../../shared-types/src/deal-turn";
+import { workspaceHelp } from "../../shared-types/src/workspace-questions";
 export { operationalQueryPresentation };
 import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
@@ -169,47 +170,19 @@ const WORLD_ROOT_NAMES: ReadonlyArray<readonly [RegExp, PeWorldRootRef["entityTy
 ];
 // A mention of "Work" can also describe the product or its replay semantics.
 // Claim a deterministic collection read only when the user asks for records.
-const WORK_RECORD = /(?:work(?:\s+items?)?|tasks?)/i;
-const WORK_LIST_REQUEST = new RegExp(`\\b(?:show|list|find|give(?:\\s+me)?|pull\\s+up)\\s+(?:me\\s+)?(?:the\\s+)?(?:my\\s+|our\\s+|all\\s+)?(?:open\\s+|active\\s+|pending\\s+|due\\s+|overdue\\s+)?${WORK_RECORD.source}\\b|\\bhow\\s+many\\s+(?:open\\s+|active\\s+|pending\\s+)?${WORK_RECORD.source}\\b|\\b(?:what|which)\\s+(?:open\\s+|active\\s+|pending\\s+|due\\s+|overdue\\s+)?${WORK_RECORD.source}\\s+(?:are|is|do|did|were|have|has)\\b|\\b(?:my|our)\\s+(?:open\\s+|active\\s+|pending\\s+|due\\s+|overdue\\s+)?${WORK_RECORD.source}\\s*\\??$`, "i");
+const WORK_LIST_REQUEST = /^(?:(?:please )?(?:(?:could|can|would) you )?(?:show(?: me)?|list|find|give me|pull up|how many) (?:the )?(?:(?:my|our|all) )?|(?:my|our) )(?:(open|active) )?(work(?: items?)?|tasks?)(?: (?:are there|do (?:i|we) have))?[.!?]*$/i;
 
 function cleanQuery(value: string): string {
   return value.replace(/\?/g, " ").replace(/\s+/g, " ").trim().slice(0, 500);
 }
 
-function dealRequest(
-  instruction: string,
-  intent: Extract<OperationalQueryIntent,
-    | "deal_context"
-    | "deal_workstreams"
-    | "open_requests"
-    | "open_findings"
-    | "open_deal_risks"
-    | "critical_dependencies"
-    | "closing_readiness">,
-  scopedDealId?: string,
-): OperationalQueryDecision {
-  const dealId = instruction.match(UUID)?.[0] ?? scopedDealId;
-  if (!dealId) return { route: "planner", reason: "external_or_ambiguous" };
-  return { route: "fast_read", confidence: "high", request: { intent, dealId } };
-}
-
-const DEAL_READ_SUBJECTS = [
-  ["closing_readiness", "(?:closing readiness|open closing conditions)"],
-  ["critical_dependencies", "critical dependenc(?:y|ies)"],
-  ["open_deal_risks", "(?:open )?deal risks?"],
-  ["open_findings", "(?:open )?findings?"],
-  ["open_requests", "(?:open )?requests?"],
-  ["deal_workstreams", "(?:deal )?workstreams?"],
-  ["deal_context", "deal (?:context|overview|status)"],
-] as const;
-
 export function interpretDealReadSubject(subject: string, dealId: string): OperationalQueryRequest | null {
-  const intent = DEAL_READ_SUBJECTS.find(([, pattern]) => new RegExp(`^${pattern}$`, "i").test(subject))?.[0];
+  const intent = dealReadSubject(subject);
   return intent ? { intent, dealId } : null;
 }
 
 export function interpretOperationalQuery(instruction: string, scope?: { businessRoot?: PeWorldRootRef | null; dealId?: string }): OperationalQueryDecision {
-  const text = instruction.trim();
+  const text = instruction.trim().replace(/\s+/g, " ");
   const economic = interpretEconomicRead(text);
   if (economic) return { route: "fast_read", confidence: "high", request: economic };
   if (/\b(?:revenue|quote|stock price|share price|trading at)\b/i.test(text) && requestsPositiveInstructionEffect(text))
@@ -217,9 +190,17 @@ export function interpretOperationalQuery(instruction: string, scope?: { busines
   const scopedDealId = scope?.dealId ?? (scope?.businessRoot?.entityType === "pe_deal" ? scope.businessRoot.entityId : undefined);
   const scopedRoot = scope?.businessRoot ?? (scopedDealId ? { entityType: "pe_deal" as const, entityId: scopedDealId } : undefined);
   if (!text) return { route: "planner", reason: "not_question" };
+  // Match the whole question, just as signed intake does. A name needs
+  // the authorized resolver; a selected deal cannot erase a different one.
+  const turn = parseDealTurn(text);
+  if (turn && !turn.formats.length) {
+    const id = turn.reference;
+    const dealId = id ?? scopedDealId;
+    if (!dealId || (id && (id.match(UUID)?.[0] !== id || (scopedDealId && id !== scopedDealId))))
+      return { route: "planner", reason: "external_or_ambiguous" };
+    return { route: "fast_read", confidence: "high", request: { intent: turn.intent, dealId } };
+  }
   if (MUTATION.test(text) || ANALYTICAL_REQUEST.test(text) || EXECUTION_COMMAND.test(text.replace(EXECUTION_NAME_LIST, "operation names"))) return { route: "planner", reason: "mutation_or_advice" };
-  const scopedQuestion = dealQuestion(text);
-  if (scopedQuestion) return dealRequest(text, scopedQuestion, scopedDealId);
   if (workspaceHelp(text)) return { route: "planner", reason: "unsupported" };
   if (!QUESTION.test(text)) return { route: "planner", reason: "not_question" };
 
@@ -241,43 +222,46 @@ export function interpretOperationalQuery(instruction: string, scope?: { busines
     return { route: "planner", reason: "external_or_ambiguous" };
   }
 
-  if (/^why\s+(?:is|are)\s+.{1,100}\s+blocked\??$/i.test(text)
-      || /\bwhat\s+is\s+blocking\s+(?:this\s+)?deal\b/i.test(text)) {
-    return dealRequest(text, "closing_readiness", scopedDealId);
-  }
-  for (const [intent, subject] of DEAL_READ_SUBJECTS) {
-    if (!new RegExp(`\\b${subject.replaceAll(" ", "\\s+")}\\b`, "i").test(text)) continue;
-    if (/\b(?:by|with|without|including|as of|since|sorted|grouped)\b/i.test(text)) {
-      return { route: "planner", reason: "external_or_ambiguous" };
-    }
-    return dealRequest(text, intent, scopedDealId);
-  }
+  if (/\b(?:closing (?:readiness|conditions|blockers)|deal (?:risks?|context|overview|status)|open (?:requests?|findings?)|critical dependencies|workstreams?)\b/i.test(text))
+    return { route: "planner", reason: "external_or_ambiguous" };
 
-  if (/\b(?:team\s+roster|members?\s+of\s+(?:the\s+)?team)\b/i.test(text)) {
-    return { route: "fast_read", confidence: "high", request: { intent: "team_roster", query: cleanQuery(text) } };
+  // Resolve only the requested name. Matching the whole instruction against
+  // the directory used to turn a precise name into a fuzzy substring match.
+  const subject = text.replace(/[?!.]+$/, "").replace(/^(?:please )?(?:(?:can|could|would) you )?(?:show(?: me)?|find|list|give me|pull up|what(?:'s| is| are)|who (?:is|are)) (?:the |our |my )?/i, "");
+  const roster = /^(?:team roster (?:for|of) |members? of (?:the )?team |on (?:the )?team )(.+)$/i.exec(subject);
+  const context = /^((?:company|organization) (?:context|graph|relationships?)|context|details?) (?:for|about|of) (.+)$/i.exec(subject);
+  if (roster || context) {
+    const name = (roster?.[1] ?? context![2]!).trim();
+    if (!name || name.length > 180 || /[?!;\n]|\b(?:then|and (?:what|who|where|why|how|show|list|explain|compare|include)|including|except|since|before|after|with|without)\b/i.test(name))
+      return { route: "planner", reason: "external_or_ambiguous" };
+    const intent = roster ? "team_roster" : /^(?:company|organization) /i.test(context![1]!) ? "company_context" : "party_context";
+    return { route: "fast_read", confidence: "high", request: { intent, query: name } };
   }
-  if (/\b(?:workforce\s+(?:status|activity)|ai\s+workers?|worker\s+(?:status|assignments?))\b/i.test(text)) {
+  if (/^(?:workforce (?:status|activity)|ai workers?|(?:ai )?workers? (?:status|assignments?))$/i.test(subject)) {
     return { route: "fast_read", confidence: "high", request: { intent: "workforce_status" } };
   }
-  if (/\b(?:agent|workflow|action)\s+activit(?:y|ies)\b/i.test(text)) {
-    return { route: "fast_read", confidence: "high", request: { intent: "agent_activity" } };
+  const activity = /^(agent|workflow|action) activit(?:y|ies)(?: (for (?:the )?(?:last|latest|most recent) (?:run|action)|(?:since|after) (?:the )?(?:start|launch)|for [a-z ,]+ events))?$/i.exec(subject);
+  if (activity) {
+    const kind = activity[1]!.toLowerCase();
+    const section = kind === "workflow" ? "workflows" : kind === "action" ? "actions" : undefined;
+    const focus = !activity[2] ? undefined : section && / (?:run|action)$/i.test(activity[2]) ? "latest" : "unresolved_event";
+    return { route: "fast_read", confidence: "high", request: { intent: "agent_activity", ...(section && { section }), ...(focus && { focus }) } };
   }
-  if (/\b(?:attention|what\s+(?:needs|requires)\s+(?:my\s+)?attention|what\s+should\s+i\s+do\s+next)\b/i.test(text)) {
+  if (/^(?:please )?(?:(?:show(?: me)?|list|open) (?:the |my )?attention(?: queue)?|what (?:needs|requires) (?:my )?attention(?: (?:now|today))?|what should i do next)[?!.]*$/i.test(text)) {
     return { route: "fast_read", confidence: "high", request: { intent: "attention_queue" } };
   }
   // Replay and trace are product concepts, not Work collection filters.
   if (/\b(?:work\s+replay|instruction\s+trace)\b/i.test(text)) {
     return { route: "planner", reason: "unsupported" };
   }
-  if (WORK_LIST_REQUEST.test(text)) {
-    return { route: "fast_read", confidence: "high", request: { intent: "work_list", openOnly: /\bopen\b/i.test(text) } };
+  const list = WORK_LIST_REQUEST.exec(text);
+  if (list) {
+    // An unqualified Work list includes both sections, including on replay.
+    const section = /^tasks?/i.test(list[2]!) ? "tasks" : /items?/i.test(list[2]!) ? "works" : undefined;
+    return { route: "fast_read", confidence: "high", request: { intent: "work_list", openOnly: Boolean(list[1]), ...(section && { section }) } };
   }
-  if (/\b(?:company|organization)\s+(?:context|graph|relationships?)\b/i.test(text)) {
-    return { route: "fast_read", confidence: "high", request: { intent: "company_context", query: cleanQuery(text) } };
-  }
-  if (/\b(?:context|details?)\s+(?:for|about)\s+\S+/i.test(text)) {
-    return { route: "fast_read", confidence: "high", request: { intent: "party_context", query: cleanQuery(text) } };
-  }
+  if (/\b(?:due|overdue|pending) (?:tasks?|work(?: items?)?)\b/i.test(text))
+    return { route: "planner", reason: "external_or_ambiguous" };
   if (/^(?:how\s+(?:does|do|is|are|can)\b|what\s+(?:is|are|does|can)\b|explain\b|show\s+me\s+how\b)/i.test(text)) {
     return { route: "planner", reason: "unsupported" };
   }
@@ -423,6 +407,9 @@ function answerOperationalQuery(execution: OperationalQueryExecution): AnswerEnv
   const { summary, facts } = operationalQueryPresentation(result);
   const source = result.source as OperationalQuerySource;
   const review = result.intent === "pe_world_state" ? result.temporalReview : undefined;
+  const incomplete = result.status !== "ok" || result.truncated || result.page?.hasMore || result.page?.truncated
+    || (result.intent === "closing_readiness" && result.coverage?.limited)
+    || (review && (review.baselineStatus !== "complete" || review.activityTruncated || review.activitySources.some(item => item.status !== "complete")));
   const temporalEvidence = review?.changes.flatMap((change) => change.sourceRefs.map((ref) => ({
     source: ref.table, ref: ref.id, timestamp: change.occurredAt, kind: "CANONICAL" as const,
   }))).slice(0, 30);
@@ -439,7 +426,7 @@ function answerOperationalQuery(execution: OperationalQueryExecution): AnswerEnv
       kind: "CANONICAL" as const,
     })),
     asOf: result.asOf,
-    freshness: { status: review && (review.baselineStatus !== "complete" || review.activityTruncated || review.activitySources.some((item) => item.status !== "complete")) ? "unknown" : "fresh", observedAt: result.asOf },
+    freshness: { status: incomplete ? "unknown" : "fresh", observedAt: result.asOf },
     query: execution,
   };
 }

@@ -92,6 +92,35 @@ export function mergeInstructionEvents(current: InstructionEvent[], incoming: In
   return { events: ordered.slice(-limit), omitted: ordered.length > limit }
 }
 
+// Progress uses emitted stages only. Keep arbitrary tool input, model output,
+// source content and internal identifiers out of the activity summary.
+const stages = new Map([
+  ["resolving_context", "Checking the conversation and selected records"],
+  ["rechecking_source_access", "Rechecking permission to read the sources"],
+  ["preparing_analysis", "Preparing the evidence for analysis"],
+  ["analysing_evidence", "Analyzing the evidence"],
+  ["reviewing_grounded_answer", "Checking the answer against its sources"],
+  ["researching_verified_external_sources", "Researching public sources"],
+  ["querying_grounded_sources", "Reading source records"],
+  ["awaiting_input", "Waiting for your input"],
+  ["input_may_have_left", "Checking whether the request reached the service"],
+])
+const querySteps = new Map([
+  ["closing_readiness", ["Closing readiness", "Checking required conditions, dependencies and waivers"]],
+  ["critical_dependencies", ["Critical dependencies", "Tracing what blocks each item"]],
+  ["open_requests", ["Diligence requests", "Checking open requests and due dates"]],
+  ["open_deal_risks", ["Deal risks", "Reading unresolved risks and responses"]],
+  ["open_findings", ["Diligence findings", "Reading unresolved findings"]],
+  ["deal_context", ["Deal overview", "Reading the deal record"]],
+  ["deal_workstreams", ["Workstreams", "Checking workstream status"]],
+  ["party_lookup", ["Directory", "Looking up matching names"]],
+  ["pe_world_state", ["Deal records", "Reading the selected deal"]],
+])
+
+export function queryActivityName(intent: string) {
+  return querySteps.get(intent)?.[0]
+}
+
 export function instructionEventDisplay(event: InstructionEvent): InstructionEventDisplay {
   const action = small(event.payload.actionType)
   const actionId = small(event.payload.actionId)
@@ -106,22 +135,28 @@ export function instructionEventDisplay(event: InstructionEvent): InstructionEve
   const answerTitle = small(object(result?.display)?.title)
   const count = typeof event.payload.count === "number" && Number.isFinite(event.payload.count) ? event.payload.count : null
   const actionDetail = action ? humanize(action) : actionId ? /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(actionId) ? `Action ${actionId.slice(0, 8)}` : humanize(actionId) : null
+  const query = querySteps.get(string(event.payload.intent) ?? "")
+  const rows = event.payload.rowCount
+  const checked = typeof rows === "number" && Number.isSafeInteger(rows) && rows >= 0
+    ? rows + (rows === 1 ? " record returned" : " records returned") : null
   switch (event.phase) {
     case "received": return { title: "Instruction received", detail: null, tone: "neutral" }
-    case "context_retrieved": return { title: "Context retrieved", detail: null, tone: "neutral" }
+    case "context_retrieved": return { title: "Source context selected", detail: null, tone: "neutral" }
     case "planning": return stage === "objective_accepted"
-      ? { title: "Work accepted", detail: "Waiting for the first inspection", tone: "active" }
+      ? { title: "Objective queued", detail: "Waiting for the first recorded step.", tone: "active" }
       : { title: "Planning", detail: route ? humanize(route) : null, tone: "active" }
     case "plan_ready": return { title: "Plan recorded", detail: count !== null ? `${count} action${count === 1 ? "" : "s"}` : route ? humanize(route) : null, tone: "active" }
     case "clarification_required": return { title: "Clarification required", detail: small(event.payload.question), tone: "waiting" }
     case "action_created": return { title: "Action drafted", detail: actionDetail, tone: "neutral" }
     case "action_gated": return { title: "Human approval required", detail: actionDetail, tone: "waiting" }
     case "dispatched": return { title: "Action dispatched", detail: actionDetail, tone: "active" }
-    case "executing": return { title: "Executing", detail: actionDetail, tone: "active" }
-    case "step_progress": return { title: "Tool progress", detail: stage ? humanize(stage) : actionDetail, tone: "active" }
-    case "verifying": return { title: "Checking result", detail: actionDetail, tone: "active" }
-    case "verified": return { title: "Verification event recorded", detail: actionDetail, tone: "success" }
-    case "completed": return answer
+    case "executing": return { title: query?.[1] ?? (action ? "Running " + humanize(action) : "Running the selected step"), detail: null, tone: "active" }
+    case "step_progress": return stage === "querying_business"
+      ? { title: "Reading workspace records", detail: query?.[0] ?? null, tone: "active" }
+      : { title: stages.get(stage ?? "") ?? "Checking the current step", detail: actionDetail, tone: "active" }
+    case "verifying": return { title: "Checking the result", detail: query?.[0] ?? actionDetail, tone: "active" }
+    case "verified": return { title: "Result checked", detail: checked ?? actionDetail, tone: "success" }
+    case "completed": return query ? { title: "Answer saved", detail: query[0] ?? null, tone: "success" } : answer
       ? { title: "Answer recorded", detail: answerTitle, tone: "success" }
       : { title: actionId ? "Action completed" : "Instruction completed", detail: actionDetail, tone: "success" }
     case "failed": return { title: actionId ? "Action failed" : "Instruction failed", detail: error ?? actionDetail, tone: "failure" }

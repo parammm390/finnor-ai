@@ -20,36 +20,14 @@
   font-weight: 500;
 }
 
-.statusDot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  margin-inline-start: 1px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
 .statusLabel {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.status[data-tone="active"] .statusDot {
-  color: var(--ct-accent);
-  animation: breathe 1.2s ease-in-out infinite;
-}
-
-.status[data-tone="active"] .statusLabel {
-  background: linear-gradient(100deg, var(--ct-muted) 23%, var(--ct-text) 50%, var(--ct-muted) 77%) 0 0 / 210% 100%;
-  background-clip: text;
-  color: transparent;
-  animation: sweep 1.55s linear infinite;
-}
-
-.status[data-tone="waiting"] .statusDot { color: var(--ct-amber); }
-.status[data-tone="done"] .statusDot { color: color-mix(in srgb, #9dd3b1, var(--ct-text) 15%); }
-.status[data-tone="failed"] .statusDot { color: var(--ct-red); }
+.status[data-tone="waiting"] { color: var(--ct-amber); }
+.status[data-tone="failed"] { color: var(--ct-red); }
 
 :global(.ct-composer) .send {
   position: relative;
@@ -85,8 +63,6 @@
   animation: signal 530ms ease-in-out infinite alternate;
 }
 
-@keyframes sweep { to { background-position: -210% 0; } }
-@keyframes breathe { 50% { opacity: .5; transform: scale(.7); } }
 @keyframes signal { from { transform: scaleY(.46); } to { transform: scaleY(1); } }
 
 @media (pointer: coarse) {
@@ -94,9 +70,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .status[data-tone="active"] .statusDot, .status[data-tone="active"] .statusLabel,
   .voiceSignal[data-speech="true"] > span { animation: none; }
-  .status[data-tone="active"] .statusLabel { background: none; color: var(--ct-muted); }
   .voiceSignal[data-speech="true"] > span { transform: scaleY(1); }
   .send, .voiceSignal > span { transition: none; }
   .send:active:not(:disabled) { transform: none; }

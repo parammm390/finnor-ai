@@ -151,8 +151,9 @@ export async function workforceStatus(
   request: { page?: { limit?: number; cursor?: string } } = {},
   now = new Date(),
   scopedDb?: import("@finnor/db").Db,
+  maxRows = MAX_LIMIT,
 ): Promise<WorkforceStatusResult> {
-  const limit = requestedLimit(request.page);
+  const limit = Math.min(requestedLimit(request.page), maxRows);
   const cursor = request.page?.cursor;
   if (cursor !== undefined && !UUID.test(cursor)) throw new Error("Workforce status cursor must be an AgentProfile UUID");
   const read = async (db: import("@finnor/db").Db) => {
