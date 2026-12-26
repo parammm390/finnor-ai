@@ -88,7 +88,7 @@ export function classifyInstructionRoute(input: {
 }): InstructionRouteDecision {
   const read = input.fastReadDecision;
   if (read.route === "fast_read" && "dealId" in read.request) {
-    const turn = parseDealTurn(input.instruction);
+    const turn = parseDealTurn(input.instruction, "closing");
     if (turn && turn.intent === read.request.intent) return {
       version: 1, route: "QUERY", reasonCodes: [turn.formats.length ? "private_deal_draft" : "deterministic_canonical_read"], queryDecision: read,
     };

@@ -1,3 +1,4 @@
+import { dealListEntries } from "../../../../finnor-os/packages/shared-types/src/operational-query-presentation"
 import { describe, expect, it } from "vitest"
 import type { InstructionEvent } from "../product/instruction-event-model"
 import { permissionsForReview, assignmentBlock, canReadCanvas, completedInstructionForWork, failedModelReply, investigationProgress, objectiveBlockForDisplay, objectiveReasonForDisplay, watchAdmission } from "./investigation-progress"
@@ -111,6 +112,31 @@ describe("Investigation Canvas progress", () => {
     expect(readAnswerResult({ ...saved, queryExecutions: [] })).toBeNull()
     expect(readAnswerResult({ ...saved, read: { ...saved.read, complete: false } })).toBeNull()
     result.rows[0]!.dealId = crypto.randomUUID()
+    expect(readAnswerResult(saved)).toBeNull()
+  })
+
+  it("preserves every saved risk, prioritizes the critical one and rejects rows from another deal", () => {
+    const id = crypto.randomUUID(), input = crypto.randomUUID(), dealId = crypto.randomUUID(), queryId = crypto.randomUUID()
+    const intent = "open_deal_risks", asOf = "2026-12-14T11:00:00Z"
+    const rows = Array.from({ length: 8 }, (_, i) => ({
+      id: crypto.randomUUID(), dealId, statement: "Exposure " + (i + 1), state: "open",
+      severity: i === 7 ? "critical" : "low", response: i === 7 ? "Obtain consent" : "", epistemicWarnings: [],
+    }))
+    const result = { kind: "operational_query_result", intent, asOf, count: rows.length, truncated: true, status: "ok",
+      page: { returned: rows.length, hasMore: true, truncated: true }, source: { kind: "canonical_postgres", tables: ["pe_deal_risks"] },
+      execution: { id: queryId, workId: id, workInputId: input, status: "succeeded" }, rows }
+    const finalOutcome = { kind: "operational_query", query: { request: { intent, dealId }, result, metadata: { queryId, source: "postgresql" } } }
+    const saved = { work: { id, status: "completed", updatedAt: asOf, finalOutcome },
+      inputs: [{ id: input, contextSnapshot: null }], read: { complete: true, truncatedTables: [], limit: 50 },
+      queryExecutions: [{ id: queryId, intent, status: "succeeded", resultSummary: null }] }
+    const answer = readAnswerResult(saved)
+    expect(answer?.text).toMatch(/Exposure 8[\s\S]*Obtain consent[\s\S]*Exposure 1/)
+    expect(answer?.text).toContain("3 more in the saved result")
+    expect(answer?.text).toContain("Only part of the source")
+    if (answer?.record?.intent !== "open_deal_risks") throw Error("Missing saved risks")
+    expect(dealListEntries(answer.record).map(e => e.label)).toEqual([8, 1, 2, 3, 4, 5, 6, 7].map(i => "Exposure " + i))
+    expect(rows[0]!.statement).toBe("Exposure 1")
+    rows[6]!.dealId = crypto.randomUUID()
     expect(readAnswerResult(saved)).toBeNull()
   })
 

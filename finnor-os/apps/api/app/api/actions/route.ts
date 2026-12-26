@@ -16,6 +16,7 @@ import { LLMConversationResponder, resolveCanonicalHumanPrincipal, startWorkObje
 import { privateWatchText, readPrivateWatches } from "../../../lib/private-watch";
 import { isUnboundedWatch, privateWatchDeadline } from "../../../lib/private-watch-deadline";
 import { parseDealTurn } from "@finnor/shared-types/src/deal-turn";
+import { hydrateEmployeeConversationAnswers } from "../../../../../packages/orchestration/src/conversation-answer-read";
 import { bindDealTurn, boundDealQuery } from "../../../../../packages/orchestration/src/deal-turn";
 import { workspaceHelp, dealQuestion } from "@finnor/shared-types/src/workspace-questions";
 import { arithmeticCorrection, exactArithmeticAnswer } from "../../../../../packages/orchestration/src/exact-arithmetic";
@@ -282,7 +283,19 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
       recordComputeLane("deterministic_read");
       return await runDeterministicRead(() => submitPrivateTurn(body.data, ctx, instructionId, req.signal, { exactAnswer }));
     }
-    const dealTurn = body.data.workId ? null : parseDealTurn(body.data.instruction);
+    let dealTurn = body.data.workId ? null : parseDealTurn(body.data.instruction);
+    const root = body.data.activeContext?.businessRoot;
+    if (!body.data.workId && !dealTurn && body.data.threadId && root?.entityType === "pe_deal") {
+      const followUp = parseDealTurn(body.data.instruction, "closing");
+      if (followUp?.formats.length && !followUp.reference) {
+        // Only a currently readable, immediately preceding check on this
+        // selection supplies a missing subject. The new read still binds it.
+        const prior = await loadEmployeeConversationThread({ tenantId: ctx.tenantId,
+          ownerEmployeeId: ctx.employeeId ?? ctx.userId, threadId: body.data.threadId, messageLimit: 1 });
+        const last = prior && (await hydrateEmployeeConversationAnswers(ctx, prior, req.signal)).messages.at(-1);
+        if (last?.closingSnapshot?.dealId === root.entityId && last.workId === prior?.thread.activeWorkId) dealTurn = followUp;
+      }
+    }
     const rewrite = !dealTurn && isSuppliedEdit(body.data.instruction);
     const draftAndWatch = privateDraftAndWatch.exec(body.data.instruction);
     const help = !dealTurn && !rewrite && !draftAndWatch && body.data.activeContext && (classifyConversationTurn(body.data.instruction) === "capability_discovery"

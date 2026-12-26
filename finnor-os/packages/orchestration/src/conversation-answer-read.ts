@@ -226,7 +226,7 @@ export async function hydrateEmployeeConversationAnswers(
             const text = operationalQueryPresentation(deal).summary;
             const closingSnapshot = deal.intent === "closing_readiness" && deal.status === "ok"
               ? { dealId: deal.dealId, name: deal.dealName || "Deal " + deal.dealId.slice(0, 8),
-                asOf: deal.asOf, executionId: deal.execution?.id, formats: parseDealTurn(candidate.instruction_text)?.formats ?? [] } : undefined;
+                asOf: deal.asOf, executionId: deal.execution?.id, formats: parseDealTurn(candidate.instruction_text, "closing")?.formats ?? [] } : undefined;
             // Only the current answer gets an inline panel. Older pages and
             // oversized or legacy snapshots keep their normal Work read.
             if (closingSnapshot && candidate.id === loaded.messages.at(-1)?.id &&

@@ -8,7 +8,7 @@ import {
   documentSourceLocation, formatDocumentAmount, type DocumentValuation,
 } from "../../../../finnor-os/packages/shared-types/src/document-financial-review"
 import { closingReview, closingRiskIds, orderedClosingRisks } from "../../../../finnor-os/packages/shared-types/src/closing-review"
-import { dependencyLabel, evidenceGap } from "../../../../finnor-os/packages/shared-types/src/operational-query-presentation"
+import { dealListEntries, dependencyLabel, evidenceGap, operationalQueryPresentation } from "../../../../finnor-os/packages/shared-types/src/operational-query-presentation"
 import type { AnswerResult } from "./answer-result"
 import { userMessage } from "../lib/user-message"
 import "./answer-canvas.css"
@@ -101,14 +101,27 @@ function DocumentReview({ review, onDownload }: { review: NonNullable<AnswerResu
   </>
 }
 
-type SourceLink = (dealId: string, type: "pe_request" | "pe_deal_risk" | "pe_finding" | "pe_dependency" | "pe_closing_condition" | "pe_closing_item", id: string) => string
+type SourceLink = (dealId: string, type: "pe_request" | "pe_workstream" | "pe_deal_risk" | "pe_finding" | "pe_dependency" | "pe_closing_condition" | "pe_closing_item", id: string) => string
 
 function DealEvidence({ result, sourceLink }: { result: AnswerResult; sourceLink: SourceLink }) {
   const { record, dealId } = result
-  const prose = <div className="ct-answer__prose">{result.text}</div>
-  if (!dealId || !record || record.status === "unavailable" || !["ok", "partial"].includes(record.status)) return prose
+  const prose = () => <div className="ct-answer__prose">{record && record.intent !== "closing_readiness" ? operationalQueryPresentation(record, "canvas").summary : result.text}</div>
+  if (!dealId || !record || record.status === "unavailable" || !["ok", "partial"].includes(record.status)) return prose()
   const partial = record.truncated || record.page?.truncated || record.page?.hasMore || record.status === "partial"
   const notice = partial && <p role="status">This is a partial result. Other records may be missing.</p>
+  if ((record.intent === "open_findings" || record.intent === "open_deal_risks" || record.intent === "deal_workstreams") && record.rows.length) {
+    const [type, noun] = record.intent === "open_findings" ? ["pe_finding", "finding"] as const
+      : record.intent === "open_deal_risks" ? ["pe_deal_risk", "risk"] as const : ["pe_workstream", "workstream"] as const
+    return <section className="ct-evidence" aria-label={result.title}>{notice}
+      {dealListEntries(record).map(entry => <article key={entry.id}>
+        <small>{entry.state}</small>
+        <h3>{entry.label}</h3>
+        {entry.response && <p>{entry.response}</p>}
+        {entry.warnings.map((warning, i) => <p key={i}>{warning}</p>)}
+        <Link href={sourceLink(dealId, type, entry.id)}>Open current {noun} in World →</Link>
+      </article>)}
+    </section>
+  }
   if (record.intent === "open_requests" && record.rows.length) {
     return <section className="ct-evidence" aria-label="Open diligence requests">{notice}
       {record.rows.map(row => <article key={row.id}>
@@ -199,7 +212,7 @@ function DealEvidence({ result, sourceLink }: { result: AnswerResult; sourceLink
       </article>}
     </section>
   }
-  return prose
+  return prose()
 }
 
 export function AnswerCanvas({ result, sourceLink, onInspectWork, onDownloadBrief }: {

@@ -192,3 +192,41 @@ test("one interrupted transfer retries the same receipt and an unrelated receipt
   expect(publications).toEqual([file.suggestedFilename()])
   expect(actions).toBe(1)
 })
+
+test("a reopened risk keeps its response and a committee memo stays a separate assignment", async ({ page, baseURL }) => {
+  test.setTimeout(180_000)
+  test.skip(process.env.CENTROPY_DISPOSABLE_E2E !== "1" || !baseURL ||
+    !["localhost", "127.0.0.1"].includes(new URL(baseURL).hostname), "Disposable P9 stack only")
+  await page.goto("/centropy/login")
+  await page.getByLabel("Email").fill(process.env.TEST_OWNER_EMAIL!)
+  await page.getByLabel("Password", { exact: true }).fill(process.env.TEST_OWNER_PASSWORD!)
+  await page.getByRole("button", { name: "Sign in", exact: true }).click()
+  const draft = page.getByRole("textbox", { name: "Message Centropy" })
+  const submit = async (instruction: string) => {
+    await draft.fill(instruction, { timeout: 45_000 })
+    const delivery = page.waitForResponse(r => new URL(r.url()).pathname === api + "actions" &&
+      r.request().method() === "POST", { timeout: 80_000 })
+    await draft.press("Enter")
+    return delivery
+  }
+  const response = await submit("Show the open deal risks for Atlas Software acquisition")
+  expect(response.status()).toBe(201)
+  const risk = await response.json()
+  expect(risk.query.request).toMatchObject({ intent: "open_deal_risks", dealId: deal })
+  const answer = page.locator(".ct-turn[data-role=assistant]").last()
+  await expect(answer).toContainText("Require signed renewal", { timeout: 45_000 })
+  await page.reload()
+  await expect(answer).toContainText("Customer concentration", { timeout: 45_000 })
+  await expect(answer).toContainText("critical")
+  await expect(answer).toContainText("Require signed renewal")
+  const instruction = "Prepare an investment committee memo for Atlas Software acquisition"
+  const next = await submit(instruction)
+  expect(next.status()).toBe(202)
+  const assignment = await next.json()
+  expect(assignment.objective.route).toBe("OBJECTIVE")
+  expect(assignment.query).toBeUndefined()
+  expect(assignment.threadId).toBe(risk.threadId)
+  expect(assignment.workId).not.toBe(risk.workId)
+  await expect(page.locator(".ct-turn[data-role=user]").last()).toContainText(instruction, { timeout: 45_000 })
+  await expect(page.getByRole("button", { name: "Download memo" })).toHaveCount(0)
+})

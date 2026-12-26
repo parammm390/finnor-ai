@@ -1,5 +1,5 @@
 import { closingReview, closingRiskIds, orderedClosingRisks } from "./closing-review";
-import type { OperationalQueryIntent, OperationalQueryResult } from "./operational-queries";
+import type { DealWorkstreamsResult, OpenDealRisksResult, OpenFindingsResult, OperationalPartySummary, OperationalQueryIntent, OperationalQueryResult } from "./operational-queries";
 
 export function dependencyLabel(ref: { entityType: string; entityId: string }, state: string | null, text?: string | null) {
   const type = ref.entityType.replace(/^pe_/, "").replaceAll("_", " ");
@@ -22,7 +22,31 @@ export function queryTitle(intent: OperationalQueryIntent): string {
   return intent.split("_").map((word) => word[0]!.toUpperCase() + word.slice(1)).join(" ");
 }
 
-export function operationalQueryPresentation(result: OperationalQueryResult) {
+function partyName(person: OperationalPartySummary & { membershipRole?: string | null }) {
+  return [person.displayName, person.organizationName, person.title, person.membershipRole,
+    person.status && person.status !== "active" ? person.status : null].filter(Boolean).join(" · ");
+}
+
+function when(value?: string | null) {
+  return value && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "";
+}
+
+export function dealListEntries(result: DealWorkstreamsResult | OpenFindingsResult | OpenDealRisksResult) {
+  const rows = result.intent === "deal_workstreams" ? result.rows : orderedClosingRisks<(typeof result.rows)[number]>(result.rows, new Set());
+  return rows.map(row => {
+    const label = [row.name, row.statement].find(value => typeof value === "string" && value.trim());
+    const state = [row.severity, row.state, row.blocking === true ? "blocking" : null,
+        row.requiredForClose === true ? "required for close" : null, typeof row.dueAt === "string" ? "due " + when(row.dueAt) : null]
+        .filter((x): x is string => typeof x === "string" && !!x).map(x => x.replaceAll("_", " ")).join(" · ");
+    const warnings = Array.isArray(row.epistemicWarnings) ? row.epistemicWarnings.map(evidenceGap) : [];
+    return { id: row.id, label: String(label ?? "Description unavailable"), state,
+      response: typeof row.response === "string" ? row.response : "", warnings };
+  });
+}
+
+// Both views describe the same saved page. Keep the chat short and expose
+// every returned item on the Canvas, without implying another page was read.
+export function operationalQueryPresentation(result: OperationalQueryResult, view: "chat" | "canvas" = "chat") {
   const facts: Array<{ label: string; value: string }> = [
     { label: "Status", value: result.status },
     { label: "Records", value: String(result.count) },
@@ -32,35 +56,69 @@ export function operationalQueryPresentation(result: OperationalQueryResult) {
   if (result.status === "unavailable") {
     return { summary: "The source was unavailable. I couldn’t verify any matches.", facts };
   }
-  if (result.intent === "party_lookup") {
-    const names = result.rows.map(row => [row.displayName, row.organizationName, row.title].filter(Boolean).join(" · "));
-    summary = result.resolution === "not_found" || !names.length
-      ? "No matching person or company was found in the workspace directory."
-      : [result.resolution === "ambiguous" ? "Several directory entries match. Which one did you mean?"
-        : result.resolution === "inactive" ? "This directory entry is inactive." : "Matching directory entries", ...names.slice(0, 5)].join("\n");
+  const partial = result.truncated || result.page?.truncated || result.page?.hasMore || result.status === "partial";
+  const show = (heading: string, rows: string[]) => {
+    const visible = view === "canvas" ? rows : rows.slice(0, 5);
+    return [heading, ...visible.map(row => "• " + (view === "chat" && row.length > 600 ? row.slice(0, 599) + "…" : row)),
+      ...(visible.length < rows.length ? [String(rows.length - visible.length) + " more in the saved result."]
+        : view === "chat" && visible.some(row => row.length > 600) ? ["See the saved result for full details."] : [])].join("\n");
+  };
+  if (result.intent === "party_lookup" || result.intent === "team_roster" || result.intent === "party_context") {
+    const matches = result.intent === "party_lookup" ? result.rows : result.candidates;
+    facts.push({ label: "Resolution", value: result.resolution });
+    if (result.resolution === "not_found") summary = "No matching person or company was found in the workspace directory.";
+    else if (result.resolution === "ambiguous") summary = show("Several directory entries match. Which one did you mean?", matches.map(partyName));
+    else if (result.resolution === "inactive") summary = show("This directory entry is inactive.", matches.map(partyName));
+    else if (result.intent === "team_roster" && result.team) {
+      const n = result.members.length;
+      summary = show(result.team.displayName + " · " + n + (n === 1 ? " member" : " members") + (partial ? " shown" : ""), result.members.map(partyName));
+    } else if (result.intent === "party_context" && result.party) {
+      summary = show(partyName(result.party), [
+        ...result.teams.map(team => "Team · " + partyName(team)),
+        ...result.locations.map(location => "Location · " + partyName(location)),
+        ...result.relationships.map(r => r.relationship.replaceAll("_", " ") + " · " + (r.label || "Name unavailable")),
+      ]);
+    } else summary = show("Matching directory entries", matches.map(partyName));
+  } else if (result.intent === "company_context") {
+    summary = result.context ? show("Company records", result.context.nodes.map(node =>
+      [node.label || node.entityType.replaceAll("_", " "), node.status].filter(Boolean).join(" · ")))
+      : result.resolution === "ambiguous" ? "Several records match. Specify the exact company name or ID."
+        : "No matching company record was available.";
   } else if (result.intent === "work_list") {
-    facts.push({ label: "Works", value: String(result.works.length) });
-    facts.push({ label: "Tasks", value: String(result.tasks.length) });
-    summary = `There are ${result.works.length} matching work items and ${result.tasks.length} matching tasks.`;
+    const { works, tasks } = result;
+    facts.push({ label: "Works", value: String(works.length) }, { label: "Tasks", value: String(tasks.length) });
+    const counts = [works.length && works.length + (works.length === 1 ? " work item" : " work items"),
+      tasks.length && tasks.length + (tasks.length === 1 ? " task" : " tasks")].filter(Boolean);
+    summary = show(counts.length ? counts.join(" and ") + (partial ? " shown" : "") : "No matching work or tasks were visible.", [
+      ...tasks.map(t => [t.title, t.status, t.priority && t.priority + " priority", t.dueAt && "due " + when(t.dueAt)].filter(Boolean).join(" · ")),
+      ...works.map(w => "Work " + w.id.slice(0, 8) + " · " + w.status.replaceAll("_", " ") + " · updated " + when(w.updatedAt)),
+    ]);
   } else if (result.intent === "attention_queue") {
-    facts.push({ label: "Source status", value: result.sourceStatus.status });
-    facts.push({ label: "Actionable items", value: String(result.items.length) });
-    summary = result.sourceStatus.status === "unavailable"
-      ? "The attention queue is unavailable; this is not a clear queue."
-      : result.sourceStatus.status === "partial"
-        ? `The attention queue is partial and contains ${result.items.length} verified actionable item${result.items.length === 1 ? "" : "s"}.`
-        : `There are ${result.items.length} verified actionable attention item${result.items.length === 1 ? "" : "s"}.`;
+    facts.push({ label: "Source status", value: result.sourceStatus.status }, { label: "Actionable items", value: String(result.items.length) });
+    summary = result.sourceStatus.status === "unavailable" ? "The attention queue is unavailable. I couldn’t check what needs you."
+      : !result.items.length && (partial || result.sourceStatus.status === "partial") ? "No items were visible in this partial queue."
+      : show((result.sourceStatus.status === "partial" ? "Partial queue · " : "") + result.items.length +
+        (result.items.length === 1 ? " item needs attention" : " items need attention"),
+        result.items.map(item => [item.reason, item.deadline && "Due " + when(item.deadline),
+          item.nextHumanBoundary.description].filter(Boolean).join("\n  ")));
   } else if (result.intent === "agent_activity") {
-    facts.push({ label: "Actions", value: String(result.actions.length) });
-    facts.push({ label: "Workflows", value: String(result.workflows.length) });
+    facts.push({ label: "Actions", value: String(result.actions.length) }, { label: "Workflows", value: String(result.workflows.length) });
+    const events = [...result.actions, ...result.workflows].sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt));
+    const range = result.range ? " · " + when(result.range.start) + " to " + when(result.range.end) : "";
+    const heading = result.focus === "latest" ? events.length ? "Latest visible event" : "No matching event was visible"
+      : (result.focus === "unresolved_event" ? "I couldn’t verify the requested event filter. Specify a date or run ID.\n" : "")
+        + (events.length ? "Recorded activity" : "No action or workflow events were visible") + range;
+    summary = show(heading,
+      events.map(row => [("actionType" in row ? row.actionType : row.workflowType).replaceAll("_", " "),
+        row.status.replaceAll("_", " "), when(row.occurredAt)].join(" · ")));
   } else if (result.intent === "workforce_status") {
     facts.push({ label: "Configuration", value: result.configurationState });
     facts.push({ label: "Current assignments", value: String(result.currentAssignments.length) });
     facts.push({ label: "Failed / reassigned", value: String(result.blockedOrFailedAssignments.length) });
     facts.push({ label: "Learning proposals", value: String(result.proposals.filter((proposal) => proposal.status === "proposed").length) });
-    summary = result.configurationState === "unconfigured"
-      ? "The AI workforce is unconfigured; no worker identities are being inferred."
-      : `${result.workers.length} configured AI worker${result.workers.length === 1 ? " is" : "s are"} recorded with ${result.currentAssignments.length} current assignment${result.currentAssignments.length === 1 ? "" : "s"}.`;
+    summary = result.configurationState === "unconfigured" ? "No AI workforce is configured."
+      : show(result.currentAssignments.length + " current assignments · " + result.blockedOrFailedAssignments.length + " blocked or failed",
+        result.workers.map(w => [w.name, w.runtimeStatus, w.profileStatus, "load " + w.currentLoad].join(" · ")));
   } else if (result.intent === "closing_readiness") {
     const review = closingReview(result);
     facts.push({ label: "Closing review", value: review.verdict });
@@ -105,14 +163,14 @@ export function operationalQueryPresentation(result: OperationalQueryResult) {
     if (result.target?.name) lines.push("Target · " + result.target.name);
     if (result.lead?.name) lines.push("Deal lead · " + result.lead.name);
     if (typeof result.deal.targetClosingAt === "string") lines.push("Target close · " + result.deal.targetClosingAt.slice(0, 10));
-    for (const [key, name] of [["requests", "Diligence requests"], ["dealRisks", "Risks"], ["closingConditions", "Closing conditions"]] as const) {
+    for (const [key, name] of [["requests", "Diligence requests"], ["dealRisks", "Risks"], ["findings", "Findings"], ["workstreams", "Workstreams"], ["deliverables", "Deliverables"], ["closingConditions", "Closing conditions"], ["closingItems", "Closing items"]] as const) {
       const counts = Object.entries(result.counts?.[key] ?? {}).filter(([, n]) => n > 0);
       if (counts.length) lines.push(name + " · " + counts.map(([state, n]) => n + " " + state.replaceAll("_", " ")).join(", "));
     }
-    if (result.truncated || result.page?.hasMore || result.status !== "ok") lines.push("Only part of the deal record was available.");
+    if (result.epistemicWarnings?.length) lines.push(result.epistemicWarnings.length + " evidence gaps recorded.");
     summary = lines.join("\n");
   } else if (result.intent === "critical_dependencies") {
-    const dependencies = result.rows.slice(0, 5).map(row => {
+    const dependencies = (view === "canvas" ? result.rows : result.rows.slice(0, 5)).map(row => {
       const from = dependencyLabel(row.blocker, row.blockerState, row.blockerLabel);
       const to = dependencyLabel(row.blocked, row.blockedState, row.blockedLabel);
       const owners = new Set(row.ownerRefs?.map(owner => owner.partyType + " " + owner.partyId));
@@ -123,41 +181,31 @@ export function operationalQueryPresentation(result: OperationalQueryResult) {
           + (row.blockerDueAt ? " · Due " + row.blockerDueAt.slice(0, 10) : "");
       return "• " + from + (row.resolved ? " previously blocked " : " blocks ") + to + "\n  " + attribution;
     });
-    const partial = result.truncated || result.status !== "ok" || result.page?.hasMore;
     if (dependencies.length) {
       summary = result.rows.length + (result.rows.length === 1 ? " critical dependency" : " critical dependencies")
         + (partial ? " in this partial read" : "") + "\n" + dependencies.join("\n");
       if (result.rows.length > dependencies.length) summary += "\n" + (result.rows.length - dependencies.length) + " more in the saved result.";
     } else summary = partial ? "No dependencies were visible in this partial read." : "No unresolved critical dependencies were recorded for this deal.";
   } else if (result.intent === "open_requests") {
-    const partial = result.truncated || result.status !== "ok" || result.page?.hasMore;
     summary = result.rows.length
       ? (partial ? "Open requests in this part of the record" : `${result.rows.length} open ${result.rows.length === 1 ? "request" : "requests"}`)
       : partial ? "No requests were visible in this partial read." : "No open or acknowledged requests were recorded for this deal.";
-    const items = result.rows.slice(0, 5).map(row => {
+    const items = (view === "canvas" ? result.rows : result.rows.slice(0, 5)).map(row => {
       const request = typeof row.requestText === "string" ? row.requestText.trim() : "";
       const requirement = row.requiresAcceptedDeliverable === true ? "An accepted deliverable is required."
         : row.requiresAcceptedDeliverable === false ? "Record fulfilment against the request."
         : "The acceptance requirement is unknown.";
       const due = typeof row.dueAt === "string" ? ` · ${row.overdue ? "overdue since" : "due"} ${row.dueAt.slice(0, 10)}` : "";
-      return `• ${request ? request.slice(0, 250) + (request.length > 250 ? "…" : "") : "Request text unavailable"} (${row.state}${due})\n  ${requirement}`;
+      return `• ${request ? view === "chat" && request.length > 250 ? request.slice(0, 250) + "…" : request : "Request text unavailable"} (${row.state}${due})\n  ${requirement}`;
     });
     if (items.length) summary += "\n" + items.join("\n");
     if (result.rows.length > items.length) summary += "\n" + (result.rows.length - items.length) + " more requests in this result.";
   } else if (result.intent === "deal_workstreams" || result.intent === "open_findings" || result.intent === "open_deal_risks") {
     const subject = result.intent === "open_findings" ? "open findings" : result.intent === "open_deal_risks" ? "open risks" : "workstreams";
-    const partial = result.truncated || result.page?.hasMore || result.status !== "ok";
     summary = result.rows.length ? queryTitle(result.intent) + " · " + result.rows.length + (partial ? " visible in this partial read" : "")
       : partial ? "No " + subject + " were visible in this partial read." : "No " + subject + " are recorded for this deal.";
-    const labels = result.rows.slice(0, 5).flatMap(row => {
-      const label = [row.name, row.statement, row.requestText].find(value => typeof value === "string" && value.trim());
-      if (typeof label !== "string") return [];
-      const state = [row.severity, row.state, row.blocking === true ? "blocking" : null]
-        .filter((x): x is string => typeof x === "string" && !!x).map(x => x.replaceAll("_", " ")).join(" · ");
-      const response = typeof row.response === "string" && row.response ? "\n  " + row.response.slice(0, 300) : "";
-      return [label.trim().slice(0, 250) + (state ? " (" + state + ")" : "") + response];
-    });
-    if (labels.length) summary += "\n" + labels.map(label => `• ${label}`).join("\n");
+    summary = show(summary, dealListEntries(result).map(({ label, state, response, warnings }) =>
+      [label + (state ? " (" + state + ")" : ""), response, ...warnings].filter(Boolean).join("\n  ")));
   } else if (result.intent === "pe_world_state") {
     facts.push({ label: "Temporal completeness", value: result.temporalCompleteness.status });
     facts.push({ label: "State at", value: result.stateAt });
@@ -218,7 +266,7 @@ export function operationalQueryPresentation(result: OperationalQueryResult) {
     facts.push({ label: "Resolution", value: String(result.resolution) });
   }
 
-  if (result.page?.hasMore || result.truncated || result.status === "partial") {
+  if (partial) {
     summary += "\nOnly part of the source is shown. Additional records may change this answer.";
   }
   return { summary, facts };

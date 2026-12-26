@@ -93,7 +93,7 @@ export async function runColdReview({ root, stateDir, project, child, env, admin
     const end = sourceState(root)
     const sourceUnchanged = end.revision === source.revision && end.changes === source.changes
     const passed = sourceUnchanged && code === 0 && !stats.unexpected && !stats.skipped && !stats.flaky &&
-      stats.expected === (test === "closing-review" ? 2 : 1)
+      stats.expected === (test === "closing-review" ? 3 : 1)
     rows.push({ test, firstOnColdServers: rows.length === 0, revoke, sourceUnchanged, passed, stats })
     writeFileSync(join(stateDir, "review.json"), JSON.stringify({ ...source, project, rows, complete: passed && rows.length === tests.length }, null, 2) + "\n")
     console.log(test, passed ? "passed" : "failed", stats)

@@ -56,6 +56,11 @@ function readQuery(work: AnswerWork) {
       !work.queryExecutions?.some(item => item.status === "succeeded" && item.id === execution.id && item.intent === intent)) return null
   if (["open_requests", "critical_dependencies", "open_findings", "open_deal_risks", "deal_workstreams", "party_lookup"].includes(intent)
     && (!Array.isArray(result.rows) || result.rows.length !== result.count)) return null
+  if (intent === "open_findings" || intent === "open_deal_risks" || intent === "deal_workstreams") {
+    if (!request.dealId || !Array.isArray(result.rows) || !result.rows.every(row =>
+      row?.dealId === request.dealId && z.string().uuid().safeParse(row.id).success &&
+      typeof (intent === "deal_workstreams" ? row.name : row.statement) === "string")) return null
+  }
   if (intent === "critical_dependencies" && (!request.dealId || !Dependencies.safeParse(result.rows).success)) return null
   if (intent === "closing_readiness" && (typeof result.eligible !== "boolean" || result.dealId !== request.dealId)) return null
   if (intent === "open_requests" && (!request.dealId || !Array.isArray(result.rows) || !result.rows.every(row =>

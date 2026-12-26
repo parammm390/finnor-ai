@@ -796,7 +796,7 @@ export class FinnorOrchestrator implements Orchestrator {
       const businessRoot = economicRead || standaloneText ? null : interactionBusinessRoot(interactionContext);
       const declaredRead = opts.fastReadDecision
         ?? (opts.expectedDeterministicRequestHash
-          ? boundDealQuery(parseDealTurn(instruction), interactionContext) ?? interpretOperationalQuery(instruction)
+          ? boundDealQuery(parseDealTurn(instruction, "closing"), interactionContext) ?? interpretOperationalQuery(instruction)
           : undefined);
       fastDecision = economicRead ? { route: "fast_read", confidence: "high", request: economicRead }
         : declaredRead ? interactionAwareOperationalDecision(declaredRead, interactionContext, instruction) : undefined;

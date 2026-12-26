@@ -46,7 +46,7 @@ export function closingReview(r: Read) {
 
 // The severity of a risk alone does not establish that it blocks a required
 // condition. Use the direct edge from the canonical eligibility calculation.
-export function closingRiskIds(r: Read) {
+export function closingRiskIds(r: Pick<Read, "blockingDependencies">) {
   const ids = new Set<string>();
   for (const edge of r.blockingDependencies ?? []) {
     const from = edge.blocker as { entityType?: string; entityId?: string } | undefined;

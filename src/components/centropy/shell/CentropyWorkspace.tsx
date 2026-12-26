@@ -625,7 +625,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
 
   async function submit(instruction: string, channel: "text" | "voice", selectedModel: ModelSelection = modelSelection, submitted = draft): Promise<boolean> {
     if (awaitingSend) return false
-    const turn = parseDealTurn(instruction)
+    const turn = parseDealTurn(instruction, closing && canvasRoot?.entityId === closing.dealId ? "closing" : "standalone")
     if (!redirecting && turn && !turn.reference && canvasRoot?.entityType !== "pe_deal") {
       setDealPickerKey(selectionKey)
       return false
@@ -1171,7 +1171,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
                     ? "I can’t verify this closing answer with your current access. Its evidence and files are hidden."
                     : formats?.length && snapshot
                     ? "I used the closing records for " + snapshot.name + " as of " + new Date(snapshot.asOf).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })
-                      + ". " + (formats.length === 2 ? "Both drafts include" : "The draft includes") + " the decision, next steps and source references. " + message.originalText.split("\n")[0]
+                      + ". " + (formats.length === 2 ? "Both drafts include" : "The draft includes") + " the decision, next steps and source references.\n\n" + message.originalText
                     : reloadingDeal ? "Selected " + directoryDeal.label
                     : confirmed ? "Monitor " + (canvasRoot?.entityId === clarifiedDeal.entityId && contextLabel
                     ? contextLabel : "deal " + clarifiedDeal.entityId.slice(0, 8))

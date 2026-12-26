@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-25T20:51:59.159Z",
-  "sourceBaseCommit": "6d106036a087215bb318ef7997e6d00955d64f9b",
+  "generatedAt": "2026-12-26T18:27:22.191Z",
+  "sourceBaseCommit": "e588e0cbb836305f35dfdcf0ed545f3ac33d0028",
   "manifestSha256": "0527caf1e149a6d736c9638c7a1cc145c571787cc04e0e5efb375f9297698374",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1285,7 +1285,7 @@
       },
       {
         "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
-        "sha256": "ac7c2d79dac5f073e7921b0e324c7465d3f685c085cbe6818f3f9b6d9c5a95ae"
+        "sha256": "13cd5305dd94749660df19c2734454352ea156e1ceab41d2b316686140615135"
       },
       {
         "file": "finnor-os/packages/shared-types/src/workspace-questions.ts",
@@ -1849,7 +1849,7 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/deal-turn.ts",
-        "sha256": "5534236728351867e80a0b27a7bc7ed4cd365342a63036e45c20dd74be15174f"
+        "sha256": "9a0d4315b611443db12acf8c00fbdef29822077b2eaa2656468411cae549857a"
       },
       {
         "file": "src/components/centropy/thread/DealDownloads.tsx",
@@ -1885,11 +1885,11 @@
       },
       {
         "file": "src/components/centropy/canvas/answer-result.ts",
-        "sha256": "62b32e82b2d206f2c75476193aec6cdb7259f80b3d5a57c86492b69aaf04a194"
+        "sha256": "83b4b1a3ea3cf7713ad15fb6b87e968cc5b30de033a6f2f463b0b3ec642ee22a"
       },
       {
         "file": "finnor-os/packages/shared-types/src/operational-queries.ts",
-        "sha256": "e7431c2ef2c1bc16e6039e20e99aa4069bce660e39fdbcf7211f8c0a2c54b68a"
+        "sha256": "628ebbb1b1fe384d3c4e306afc8c6f4ff430f1b2dc5c9979116ad1f25381277e"
       },
       {
         "file": "finnor-os/packages/shared-types/src/company-graph.ts",
@@ -1901,11 +1901,11 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/operational-query-presentation.ts",
-        "sha256": "05044e66a8aeea2b1c7af5cfa038fb28448590a5c0f48033af3aba20ab113038"
+        "sha256": "b65d9ec2ed466476d398d444a4e30f77c6723a1bc0efe211d000bac08b144076"
       },
       {
         "file": "finnor-os/packages/shared-types/src/closing-review.ts",
-        "sha256": "ae3651f90a52ddb26d212b0246564fe355ea4c96b55248a3797b15d03bc64ad6"
+        "sha256": "94ee4784b137b89fa45c481fecab48dc18ebb1b2defdc9c15383f560f8767311"
       },
       {
         "file": "finnor-os/packages/shared-types/src/closing-evidence.ts",
@@ -2049,7 +2049,7 @@
       },
       {
         "file": "src/components/centropy/canvas/AnswerCanvas.tsx",
-        "sha256": "dd24f1156859c9466c09d7a967df801ce703ce9bf989b73493ff354755c8b48a"
+        "sha256": "14a6d28da116a475dd66188cd702c19c031b853486089bff05241e4c11e146bd"
       },
       {
         "file": "src/components/centropy/canvas/CausalReplayPanel.tsx",
@@ -53197,6 +53197,7 @@
       "timeoutClass": "RUNTIME",
       "tests": [
         "e2e/phase9-institutional-workstation.spec.ts",
+        "finnor-os/tests/integration/employee-work-visibility.test.ts",
         "finnor-os/tests/integration/private-equity-phase3.test.ts"
       ],
       "source": "finnor-os/packages/orchestration/src/plugin-registry.ts",
@@ -54030,6 +54031,7 @@
       "invalidationTags": [],
       "timeoutClass": "RUNTIME",
       "tests": [
+        "e2e/centropy-closing-review.spec.ts",
         "e2e/centropy-controlled-recovery.spec.ts",
         "e2e/centropy-parallel-deal-recheck.spec.ts",
         "finnor-os/tests/integration/private-equity-phase3.test.ts"
@@ -54858,6 +54860,7 @@
       "timeoutClass": "RUNTIME",
       "tests": [
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
+        "finnor-os/tests/integration/employee-work-visibility.test.ts",
         "finnor-os/tests/integration/phase6-performance.test.ts",
         "finnor-os/tests/integration/phase6-plan-concurrency.test.ts",
         "finnor-os/tests/integration/phase6-plan-graph-runtime.test.ts",

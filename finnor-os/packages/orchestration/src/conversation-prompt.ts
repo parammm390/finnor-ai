@@ -38,15 +38,19 @@ export async function buildConversationModelInput(params: {
   conversation?: EmployeeConversationContext | null;
   outputTokens?: number;
 }): Promise<{ provider: LLMProvider; system: string; user: string; maxOutputTokens?: number }> {
-  if (!params.conversation) return { provider: params.provider, system: params.system, user: JSON.stringify(redactStructured(params.required)) };
-  let provider = params.provider.withContextWindow?.(1) ?? params.provider;
-  let budget = await resolveLLMContextBudget(provider, params.outputTokens ?? 1400);
+  const required = redactStructured(params.required);
+  if (!params.conversation) return { provider: params.provider, system: params.system, user: JSON.stringify(required),
+    ...(params.outputTokens !== undefined ? { maxOutputTokens: params.outputTokens } : {}) };
+  const reserve = params.outputTokens ?? 1400;
+  const framing = 1024;
+  let provider = params.provider.withContextWindow?.(reserve + framing + 1) ?? params.provider;
+  let budget = await resolveLLMContextBudget(provider, reserve);
   const system = params.system + "\n" + CONVERSATION_MEMORY_INSTRUCTIONS;
   const context = params.conversation;
   const binding = context.memory?.binding;
   const cut = binding?.throughSequence ?? Math.max(0, ...context.exactRecentMessages.map(message => message.sequence));
   const currentId = binding?.inputMessageId;
-  const history = context.exactRecentMessages.filter(message => message.id !== currentId && message.sequence <= cut);
+  const history = context.exactRecentMessages.filter(message => message.threadId === context.thread.id && message.id !== currentId && message.sequence <= cut);
   const newest = history.slice(-2);
   const active = (context.memory?.checkpoint?.items ?? []).filter(item => item.supersededBy === null);
   const requiredItems = active.filter(item => item.sources.some(source => source.role === "user")
@@ -57,7 +61,7 @@ export async function buildConversationModelInput(params: {
     .map(source => [source.messageId + ":" + source.quote, source])).values()]
     .sort((a, b) => a.sequence - b.sequence)
     .map(({ sequence, role, quote, recordedAt }) => ({ sequence, role, quote, recordedAt }));
-  const conversation = {
+  const conversation = redactStructured({
     threadId: context.thread.id, throughSequence: cut, checkpointId: context.memory?.checkpoint?.id ?? null,
     timezone: context.memory?.timezone ?? null,
     inputRecordedAt: context.exactRecentMessages.find(message => message.id === currentId)?.createdAt ?? null,
@@ -68,45 +72,50 @@ export async function buildConversationModelInput(params: {
     personalMemories: context.personalMemories,
     coverage: {
       source: context.memory?.sourceCoverage ?? null, semanticCompleteness: "not_guaranteed",
-      omittedLoadedMessages: 0, retrieval: context.memory?.retrieval ?? null,
+      omittedLoadedMessages: Math.max(0, history.length - newest.length), retrieval: context.memory?.retrieval ?? null,
       budget: { profileId: budget.profileId, countingBasis: budget.countingBasis, contextWindowTokens: budget.contextWindowTokens },
     },
-  };
-  const required = redactStructured(params.required);
-  const serialize = () => JSON.stringify(redactStructured({ ...required, conversation }));
-  // UTF-8 is a conservative text-token upper bound. Framing is reserved separately.
-  const fits = () => countPromptTokensUpperBound(system) + countPromptTokensUpperBound(serialize()) <= budget.inputTokens - 1024;
-  if (!fits() && provider.withContextWindow) {
-    const requiredCapacity = countPromptTokensUpperBound(system) + countPromptTokensUpperBound(serialize()) + budget.outputTokens + 1024 + 256;
-    provider = provider.withContextWindow(requiredCapacity);
-    budget = await resolveLLMContextBudget(provider, params.outputTokens ?? 1400);
-    conversation.coverage.budget = { profileId: budget.profileId, countingBasis: budget.countingBasis, contextWindowTokens: budget.contextWindowTokens };
+  });
+  // Size the redacted envelope once. In a JSON array an additional whole
+  // entry costs its encoded bytes plus a comma, regardless of its position.
+  const serialize = () => JSON.stringify({ ...required, conversation });
+  const fixed = countPromptTokensUpperBound(system) + framing + reserve;
+  let used = fixed + countPromptTokensUpperBound(serialize());
+  if (used > budget.contextWindowTokens && provider.withContextWindow) {
+    provider = provider.withContextWindow(used);
+    budget = await resolveLLMContextBudget(provider, reserve);
+    conversation.coverage.budget = redactStructured({
+      profileId: budget.profileId, countingBasis: budget.countingBasis, contextWindowTokens: budget.contextWindowTokens,
+    });
+    used = fixed + countPromptTokensUpperBound(serialize());
   }
-  if (!fits()) throw new ConversationContextCapacityError("required instructions, canonical state and active constraints exceed capacity");
+  if (used > budget.contextWindowTokens) throw new ConversationContextCapacityError("required instructions, canonical state and active constraints exceed capacity");
   const included = new Set(newest.map(message => message.id));
-  const recent = (message: EmployeeConversationMessage) => {
-    conversation.recentMessages.push(promptMessage(message));
-    conversation.recentMessages.sort((a, b) => a.sequence - b.sequence);
-    if (fits()) { included.add(message.id); return true; }
-    conversation.recentMessages = conversation.recentMessages.filter(item => item.sequence !== message.sequence);
-    return false;
+  const append = <T>(entries: T[], value: T) => {
+    const entry = redactStructured(value);
+    const size = countPromptTokensUpperBound(JSON.stringify(entry)) + Number(entries.length > 0);
+    if (used + size > budget.contextWindowTokens) return false;
+    entries.push(entry);
+    used += size;
+    return true;
   };
   for (const message of context.olderRelevantMessages) {
-    if (message.id === currentId || message.sequence > cut || included.has(message.id)) continue;
-    conversation.relevantEarlierMessages.push(promptMessage(message));
-    if (fits()) included.add(message.id);
-    else conversation.relevantEarlierMessages.pop();
+    if (message.threadId !== context.thread.id || message.id === currentId || message.sequence > cut || included.has(message.id)) continue;
+    if (append(conversation.relevantEarlierMessages, promptMessage(message))) included.add(message.id);
   }
   for (const message of [...history].reverse()) {
     if (included.has(message.id)) continue;
-    if (!recent(message)) break;
+    if (!append(conversation.recentMessages, promptMessage(message))) break;
+    included.add(message.id);
   }
+  conversation.recentMessages.sort((a, b) => a.sequence - b.sequence);
   const requiredIds = new Set(requiredItems.map(item => item.id));
-  for (const item of active.filter(item => !requiredIds.has(item.id))) {
-    conversation.retainedItems.push(promptItem(item));
-    if (!fits()) conversation.retainedItems.pop();
+  for (const item of active) {
+    if (!requiredIds.has(item.id)) append(conversation.retainedItems, promptItem(item));
   }
   conversation.coverage.omittedLoadedMessages = history.filter(message => !included.has(message.id)).length;
-  if (!fits()) throw new ConversationContextCapacityError("final request framing exceeds capacity");
-  return { provider, system, user: serialize(), maxOutputTokens: budget.outputTokens };
+  const user = serialize();
+  if (fixed + countPromptTokensUpperBound(user) > budget.contextWindowTokens)
+    throw new ConversationContextCapacityError("final request framing exceeds capacity");
+  return { provider, system, user, maxOutputTokens: budget.outputTokens };
 }

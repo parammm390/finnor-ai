@@ -97,6 +97,8 @@ export interface AttentionQueueRequest {
 
 export interface AgentActivityRequest {
   intent: "agent_activity";
+  section?: "actions" | "workflows";
+  focus?: "latest" | "unresolved_event";
   range?: OperationalQueryRange;
   localDateRange?: OperationalLocalDateRange;
   page?: OperationalQueryPageRequest;
@@ -403,6 +405,7 @@ export interface AttentionQueueResult extends OperationalQueryResultBase<"attent
 }
 
 export interface AgentActivityResult extends OperationalQueryResultBase<"agent_activity"> {
+  focus?: AgentActivityRequest["focus"];
   range: OperationalQueryRange;
   timeZone: string;
   localDateRange?: OperationalLocalDateRange;

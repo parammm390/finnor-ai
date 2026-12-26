@@ -196,7 +196,7 @@ export function interactionAwareOperationalDecision(
   // named request as an unscoped one here would lose that binding.
   if (instruction && decision.route === "fast_read" && "dealId" in decision.request
     && decision.request.dealId === exactDeal && root?.entityType === "pe_deal" && root.entityId === exactDeal
-    && parseDealTurn(instruction)?.intent === decision.request.intent) return decision;
+    && parseDealTurn(instruction, "closing")?.intent === decision.request.intent) return decision;
   const scoped = instruction ? interpretOperationalQuery(instruction, { businessRoot: root, dealId: exactDeal }) : decision;
   if (scoped.route === "fast_read" && "dealId" in scoped.request && scoped.request.dealId === exactDeal) {
     return scoped;
