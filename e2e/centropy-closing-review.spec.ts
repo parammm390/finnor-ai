@@ -209,10 +209,16 @@ test("a reopened risk keeps its response and a committee memo stays a separate a
     await draft.press("Enter")
     return delivery
   }
+  const earlyStreams: string[] = []
+  page.on("request", request => {
+    const url = new URL(request.url())
+    if (url.pathname === api + "stream" && url.searchParams.has("awaitIntake")) earlyStreams.push(url.searchParams.get("instructionId") ?? "")
+  })
   const response = await submit("Show the open deal risks for Atlas Software acquisition")
   expect(response.status()).toBe(201)
   const risk = await response.json()
   expect(risk.query.request).toMatchObject({ intent: "open_deal_risks", dealId: deal })
+  expect(earlyStreams).toEqual([])
   const answer = page.locator(".ct-turn[data-role=assistant]").last()
   await expect(answer).toContainText("Require signed renewal", { timeout: 45_000 })
   await page.reload()

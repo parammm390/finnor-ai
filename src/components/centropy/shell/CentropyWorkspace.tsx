@@ -664,11 +664,10 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
         createdThread = true
       }
       setPending({ instructionId, threadId: currentThreadId, text: instruction, failed: false })
-      // A direct closing check returns its saved read in the intake
-      // response. Show pending immediately, then read the authorized trace
-      // using that receipt. Polling before acceptance competes with the
-      // submission for a connection and can only see a missing instruction.
-      if (turn?.intent === "closing_readiness") {
+      // Direct deal reads return a saved receipt. Starting an event stream
+      // before intake can only race that receipt. Longer work still streams
+      // while the submission is in flight.
+      if (turn) {
         stopTrace()
         setTrace(null)
       } else startTrace(instructionId, true)

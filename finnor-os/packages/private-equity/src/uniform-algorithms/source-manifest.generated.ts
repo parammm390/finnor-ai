@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "ac7a35d6190b8c5fcb6d0b0fcbe3c48f16f711cc8935ef77cc51660ace0d9917"
+      "sha256": "25c73004988344abc3a7bb16b039a232b6093abfe7275110a9b78b40b6a6ef0c"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -4668,7 +4668,7 @@ export default {
     },
     {
       "path": "src/components/centropy/shell/CentropyWorkspace.tsx",
-      "sha256": "13cd5305dd94749660df19c2734454352ea156e1ceab41d2b316686140615135"
+      "sha256": "9f84781813df97399327bcef128d2d932ef5897d86c2b23aa93fc872ffe211a9"
     },
     {
       "path": "src/components/centropy/shell/HomeCanvas.tsx",
@@ -6903,5 +6903,5 @@ export default {
       "sha256": "1e881f02b14f0980587ef005028927e11fc0cfa2507ce1445bc4193605466057"
     }
   ],
-  "sourceDigest": "75e53cbe2297280a1cdf4ac1b623117fe0ed9723dd0c42ad7c37cb5b3ede23b4"
+  "sourceDigest": "3a1b2170adf05439e5089f87fd291d72f0fc31edcbeb9c8ebca4d9030bd324ff"
 } as const;
