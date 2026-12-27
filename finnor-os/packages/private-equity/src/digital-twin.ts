@@ -10,6 +10,7 @@ import {
   type SqlRow,
 } from "./repository";
 import { PeDomainError, type PeMutationContext, type PeMutationResult } from "./types";
+import { parseExact } from "./evidence-execution/exact";
 
 export const PE_COMPLETENESS_STATES = [
   "complete",
@@ -33,6 +34,22 @@ export interface PeValidInterval {
 type CanonicalRef = { entityType: string; entityId: string };
 
 const COMPLETENESS = new Set<string>(PE_COMPLETENESS_STATES);
+
+// PostgreSQL rounds to a numeric column's declared scale before applying
+// CHECK constraints. Reject changes in value instead of recording a rounded
+// source fact, while allowing extra trailing zeroes and equivalent notation.
+function exactStoredNumeric(value: string | null | undefined, label: string, scale: number, integerDigits: number): string | null {
+  if (value == null) return null;
+  let parsed: ReturnType<typeof parseExact>;
+  try { parsed = parseExact(value); }
+  catch { throw new PeDomainError("PE_INVALID_INPUT", `${label} must be a finite exact decimal`); }
+  const { n, s } = parsed;
+  const digits = (n < 0n ? -n : n).toString().length;
+  if (s > scale || (n !== 0n && Math.max(0, digits - s) > integerDigits)) {
+    throw new PeDomainError("PE_INVALID_INPUT", `${label} cannot be stored without rounding or overflow`);
+  }
+  return value;
+}
 
 function validDate(value: Date, label: string): Date {
   if (!(value instanceof Date) || !Number.isFinite(value.valueOf())) {
@@ -258,7 +275,7 @@ export function createDebtFacility(ctx: PeMutationContext, input: {
   assertPeText(input.facilityKey, "facilityKey"); assertPeText(input.name, "DebtFacility name");
   return createInTransaction(ctx, "pe_debt_facilities", {
     id: input.id, borrower_company_id: input.borrowerCompanyId, facility_key: input.facilityKey.trim(), name: input.name.trim(),
-    facility_type: input.facilityType, committed_amount: input.committedAmount ?? null,
+    facility_type: input.facilityType, committed_amount: exactStoredNumeric(input.committedAmount, "committedAmount", 12, 26),
     currency_code: input.currencyCode?.toUpperCase() || null, maturity_date: input.maturityDate ?? null,
     status: input.status ?? "active", ...interval(input), completeness: completeness(input.completeness), ...evidence(input.evidence),
   });
@@ -272,7 +289,7 @@ export function linkDebtFacilityLender(ctx: PeMutationContext, input: {
   return createInTransaction(ctx, "pe_debt_facility_lenders", {
     id: input.id, debt_facility_id: input.debtFacilityId, lender_party_type: input.lenderPartyType,
     lender_party_id: input.lenderPartyId, lender_role: input.lenderRole,
-    commitment_amount: input.commitmentAmount ?? null, currency_code: input.currencyCode?.toUpperCase() || null,
+    commitment_amount: exactStoredNumeric(input.commitmentAmount, "commitmentAmount", 12, 26), currency_code: input.currencyCode?.toUpperCase() || null,
     ...interval(input), completeness: completeness(input.completeness), ...evidence(input.evidence),
   });
 }
@@ -287,8 +304,9 @@ export interface OwnershipInterestInput extends PeValidInterval {
 function ownershipValues(input: OwnershipInterestInput): Record<string, unknown> {
   return {
     id: input.id, owner_type: input.ownerType, owner_id: input.ownerId, subject_type: input.subjectType, subject_id: input.subjectId,
-    economic_percentage: input.economicPercentage ?? null, voting_percentage: input.votingPercentage ?? null,
-    amount: input.amount ?? null, currency_code: input.currencyCode?.toUpperCase() || null,
+    economic_percentage: exactStoredNumeric(input.economicPercentage, "economicPercentage", 18, 2),
+    voting_percentage: exactStoredNumeric(input.votingPercentage, "votingPercentage", 18, 2),
+    amount: exactStoredNumeric(input.amount, "amount", 12, 26), currency_code: input.currencyCode?.toUpperCase() || null,
     ownership_class: input.ownershipClass?.trim() || null, ...interval(input),
     completeness: completeness(input.completeness), ...evidence(input.evidence),
   };
@@ -363,7 +381,7 @@ function metricPayload(input: Pick<MetricObservationInput, "id" | "value" | "evi
   return {
     id: input.id,
     value_type: input.value.type,
-    value_numeric: input.value.type === "number" ? input.value.value : null,
+    value_numeric: input.value.type === "number" ? exactStoredNumeric(input.value.value, "metric value", 12, 26) : null,
     value_text: input.value.type === "text" ? input.value.value : null,
     value_boolean: input.value.type === "boolean" ? input.value.value : null,
     ...evidence(input.evidence),
@@ -409,13 +427,14 @@ export function recordBenchmarkObservation(ctx: PeMutationContext, input: {
   if (input.periodEnd < input.periodStart) throw new PeDomainError("PE_INVALID_VALID_TIME", "periodEnd must be on or after periodStart");
   return createInTransaction(ctx, "pe_benchmark_observations", {
     id: input.id, benchmark_id: input.benchmarkId, period_start: input.periodStart, period_end: input.periodEnd,
-    value: input.value, ...evidence(input.evidence),
+    value: exactStoredNumeric(input.value, "benchmark value", 12, 26), ...evidence(input.evidence),
   });
 }
 
 export async function restateBenchmarkObservation(ctx: PeMutationContext, input: {
   priorObservationId: string; expectedVersion: number; id?: string; value: string; evidence: PeEvidenceRef;
 }): Promise<PeMutationResult> {
+  const value = exactStoredNumeric(input.value, "benchmark value", 12, 26);
   return peTransaction(ctx, async (_db, client) => {
     const prior = (await client.query<SqlRow>(
       // Round-trip the locked PostgreSQL instants as text. JavaScript Date
@@ -434,7 +453,7 @@ export async function restateBenchmarkObservation(ctx: PeMutationContext, input:
     if (changed.rowCount !== 1) throw new PeDomainError("PE_STALE_VERSION", "BenchmarkObservation changed concurrently");
     return createTwin(client, ctx, "pe_benchmark_observations", {
       id: input.id, benchmark_id: prior.benchmark_id, period_start: prior.period_start, period_end: prior.period_end,
-      value: input.value, revision: Number(prior.revision) + 1, supersedes_observation_id: input.priorObservationId,
+      value, revision: Number(prior.revision) + 1, supersedes_observation_id: input.priorObservationId,
       ...evidence(input.evidence),
     });
   });
@@ -462,6 +481,7 @@ export async function recordExit(ctx: PeMutationContext, input: {
   grossProceeds?: string; currencyCode?: string; observedAt: Date; evidence: PeEvidenceRef;
 }): Promise<PeMutationResult> {
   validDate(input.observedAt, "observedAt");
+  const grossProceeds = exactStoredNumeric(input.grossProceeds, "grossProceeds", 12, 26);
   return peTransaction(ctx, async (_db, client) => {
     if (input.status === "closed") {
       if (!input.closedAt) throw new PeDomainError("PE_INVALID_INPUT", "A closed Exit requires closedAt");
@@ -484,7 +504,7 @@ export async function recordExit(ctx: PeMutationContext, input: {
       buyer_company_id: input.buyerCompanyId ?? null, status: input.status,
       announced_at: input.announcedAt ?? null, signed_at: input.signedAt ?? null,
       closed_at: input.closedAt ?? null, cancelled_at: input.cancelledAt ?? null,
-      gross_proceeds: input.grossProceeds ?? null, currency_code: input.currencyCode?.toUpperCase() || null,
+      gross_proceeds: grossProceeds, currency_code: input.currencyCode?.toUpperCase() || null,
       ...evidence(input.evidence), observed_at: input.observedAt,
     });
   });

@@ -22,6 +22,7 @@ import {
   recordCompanyHierarchy,
   recordFactCoverage,
   recordIdentityResolution,
+  recordBenchmarkObservation,
   recordMetricObservation,
   recordOwnershipInterest,
   recordExit,
@@ -29,6 +30,7 @@ import {
   restateBenchmarkObservation,
   restateMetricObservation,
   reviseFactCoverage,
+  reviseOwnershipInterest,
   type PeMutationContext,
 } from "@finnor/private-equity";
 import { migrate } from "../../packages/db/migrate";
@@ -436,6 +438,112 @@ describe.skipIf(!databaseAvailable)("Scope 4 institutional PE Digital Twin", () 
     })));
     expect(identityRace.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     expect(identityRace.filter((result) => result.status === "rejected")).toHaveLength(1);
+  });
+
+  it("preserves exact portfolio observations and rejects corrections that would be rounded", async () => {
+    const seriesId = String((await createMetricSeries(ctxA, {
+      subjectType: "external_organization", subjectId: targetA, metricKey: "precision-regression",
+      name: "Exact metric", unit: "ratio", frequency: "annual",
+    })).row.id);
+    const periodStart = new Date("2022-01-01T00:00:00Z");
+    const periodEnd = new Date("2022-12-31T00:00:00Z");
+    const original = await recordMetricObservation(ctxA, {
+      metricSeriesId: seriesId, periodStart, periodEnd,
+      value: { type: "number", value: "0.1234567890120" }, evidence,
+    });
+    const originalId = String(original.row.id);
+    const rejectInvalid = (operation: () => unknown) =>
+      expect(Promise.resolve().then(operation)).rejects.toMatchObject({ code: "PE_INVALID_INPUT" });
+
+    await rejectInvalid(() => recordMetricObservation(ctxA, {
+      metricSeriesId: seriesId, periodStart: new Date("2021-01-01T00:00:00Z"), periodEnd: new Date("2021-12-31T00:00:00Z"),
+      value: { type: "number", value: "0.0000000000005" }, evidence,
+    }));
+    await rejectInvalid(() => restateMetricObservation(ctxA, {
+      priorObservationId: originalId, expectedVersion: 1,
+      replacement: { value: { type: "number", value: "-0.0000000000001" }, evidence },
+    }));
+    await rejectInvalid(() => recordMetricObservation(ctxA, {
+      metricSeriesId: seriesId, periodStart: new Date("2020-01-01T00:00:00Z"), periodEnd: new Date("2020-12-31T00:00:00Z"),
+      value: { type: "number", value: "100000000000000000000000000" }, evidence,
+    }));
+    const maximum = await recordMetricObservation(ctxA, {
+      metricSeriesId: seriesId, periodStart: new Date("2019-01-01T00:00:00Z"), periodEnd: new Date("2019-12-31T00:00:00Z"),
+      value: { type: "number", value: "99999999999999999999999999.9999999999990" }, evidence,
+    });
+    expect(maximum.row.valueNumeric).toBe("99999999999999999999999999.999999999999");
+    const exponent = await recordMetricObservation(ctxA, {
+      metricSeriesId: seriesId, periodStart: new Date("2018-01-01T00:00:00Z"), periodEnd: new Date("2018-12-31T00:00:00Z"),
+      value: { type: "number", value: "1e-12" }, evidence,
+    });
+    expect(exponent.row.valueNumeric).toBe("0.000000000001");
+    const metric = await admin.query(
+      `SELECT revision,value_numeric::text AS value,superseded_at FROM finnor_os.pe_metric_observations WHERE id=$1`, [originalId],
+    );
+    expect(metric.rows).toEqual([{ revision: 1, value: "0.123456789012", superseded_at: null }]);
+
+    const benchmarkId = String((await createBenchmark(ctxA, {
+      benchmarkKey: "precision-regression", name: "Exact benchmark", metricKey: "precision-regression", unit: "ratio",
+    })).row.id);
+    await rejectInvalid(() => recordBenchmarkObservation(ctxA, {
+      benchmarkId, periodStart: new Date("2020-01-01T00:00:00Z"), periodEnd: new Date("2020-12-31T00:00:00Z"),
+      value: "0.0000000000001", evidence,
+    }));
+    const benchmark = await recordBenchmarkObservation(ctxA, { benchmarkId, periodStart, periodEnd, value: "-0.0000000000010", evidence });
+    await rejectInvalid(() => restateBenchmarkObservation(ctxA, {
+      priorObservationId: String(benchmark.row.id), expectedVersion: 1, value: "0.0000000000001", evidence,
+    }));
+    const storedBenchmark = await admin.query(
+      `SELECT revision,value::text,superseded_at FROM finnor_os.pe_benchmark_observations WHERE id=$1`, [benchmark.row.id],
+    );
+    expect(storedBenchmark.rows).toEqual([{ revision: 1, value: "-0.000000000001", superseded_at: null }]);
+  });
+
+  it("rejects rounded invalid ownership and cash amounts without changing the original records", async () => {
+    const rejectInvalid = (operation: () => unknown) =>
+      expect(Promise.resolve().then(operation)).rejects.toMatchObject({ code: "PE_INVALID_INPUT" });
+    await rejectInvalid(() => createDebtFacility(ctxA, {
+      borrowerCompanyId: targetA, facilityKey: "PRECISION-BAD", name: "Invalid facility", facilityType: "term_loan",
+      committedAmount: "-0.0000000000001", currencyCode: "USD", validFrom, evidence,
+    }));
+    const facilityId = String((await createDebtFacility(ctxA, {
+      borrowerCompanyId: targetA, facilityKey: "PRECISION-GOOD", name: "Exact facility", facilityType: "term_loan",
+      committedAmount: "1.0000000000000", currencyCode: "USD", validFrom, evidence,
+    })).row.id);
+    await rejectInvalid(() => linkDebtFacilityLender(ctxA, {
+      debtFacilityId: facilityId, lenderPartyType: "external_organization", lenderPartyId: lenderA, lenderRole: "lender",
+      commitmentAmount: "-0.0000000000001", currencyCode: "USD", validFrom, evidence,
+    }));
+
+    await rejectInvalid(() => recordOwnershipInterest(ctxA, {
+      ownerType: "pe_fund", ownerId: fundId, subjectType: "external_organization", subjectId: buyerA,
+      votingPercentage: "-0.0000000000000000001", validFrom, evidence,
+    }));
+    await rejectInvalid(() => recordOwnershipInterest(ctxA, {
+      ownerType: "pe_fund", ownerId: fundId, subjectType: "external_organization", subjectId: buyerA,
+      amount: "0.0000000000001", currencyCode: "USD", validFrom, evidence,
+    }));
+    const interest = await recordOwnershipInterest(ctxA, {
+      ownerType: "pe_fund", ownerId: fundId, subjectType: "external_organization", subjectId: buyerA,
+      economicPercentage: "0.5000000000000000000", validFrom, evidence,
+    });
+    await rejectInvalid(() => reviseOwnershipInterest(ctxA, {
+      priorInterestId: String(interest.row.id), expectedVersion: 1, validFrom: new Date("2026-02-01T00:00:00Z"),
+      replacement: { ownerType: "pe_fund", ownerId: fundId, subjectType: "external_organization", subjectId: buyerA,
+        economicPercentage: "1.0000000000000000004", evidence },
+    }));
+    const storedInterest = await admin.query(
+      `SELECT version,economic_percentage::text,superseded_at FROM finnor_os.pe_ownership_interests WHERE id=$1`, [interest.row.id],
+    );
+    expect(storedInterest.rows).toEqual([{ version: 1, economic_percentage: "0.500000000000000000", superseded_at: null }]);
+
+    await rejectInvalid(() => recordExit(ctxA, {
+      portfolioHoldingId: holdingId, expectedHoldingVersion: 1, exitType: "strategic_sale", status: "closed",
+      closedAt: new Date("2027-09-20T12:00:00Z"), grossProceeds: "-0.0000000000001", currencyCode: "USD",
+      observedAt: new Date("2027-09-20T13:00:00Z"), evidence,
+    }));
+    const holding = await admin.query(`SELECT version,holding_status FROM finnor_os.pe_portfolio_holdings WHERE id=$1`, [holdingId]);
+    expect(holding.rows).toEqual([{ version: 1, holding_status: "active" }]);
   });
 
   it("preserves Deal to Holding to Exit lineage and does not replace canonical Company identity", async () => {
