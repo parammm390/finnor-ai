@@ -1,0 +1,123 @@
+import { z } from "zod";
+import { PE_WORLD_ROOT_TYPES } from "./private-equity";
+
+export const Instant = z.string().datetime({ offset: true }).refine(v => !/\.\d{4}/.test(v));
+export const Amount = z.string().max(48).regex(/^-?\d+(?:\.\d{1,12})?$/);
+export const MoneyRange = z.object({ lower: Amount, upper: Amount }).strict();
+const id = z.string().uuid();
+const label = z.string().min(1).max(256);
+const positive = Amount.refine(v => !v.startsWith("-") && /[1-9]/.test(v));
+const nonnegative = Amount.refine(v => !v.startsWith("-"));
+export const Root = z.object({ entityType: z.enum(PE_WORLD_ROOT_TYPES), entityId: id }).strict();
+export const Period = z.object({ startAt: Instant, endAt: Instant }).strict()
+  .refine(p => Date.parse(p.startAt) < Date.parse(p.endAt));
+export const EconomicReference = z.object({
+  owner: z.string().min(1).max(128), id: z.string().min(1).max(4096), version: label,
+  contentDigest: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict();
+// S7 keys are content addresses, never Work UUIDs.
+export const LedgerRef = EconomicReference.refine(r => r.owner === "S7" && r.version === "s7-economic-record-v2"
+  && r.id === "economic-record:" + r.contentDigest);
+
+export const MandateIntent = z.object({
+  metric: z.enum(["incremental_net_profit", "incremental_operating_profit", "unspecified"]),
+  target: positive.nullable(), currency: z.string().regex(/^[A-Z]{3}$/).nullable(),
+  horizon: z.enum(["rolling_months", "next_fiscal_year", "unspecified"]),
+  months: z.number().int().positive().max(120).nullable(),
+  multiple: positive.nullable(),
+}).strict();
+
+export const OperatingBasis = z.object({
+  companyId: id, reportingEntityId: label, perimeter: label, accountingBasis: label,
+  reportingEntityRef: EconomicReference.optional(), eligiblePopulationRef: EconomicReference.optional(),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  fiscalYears: z.array(Period).min(2).max(30).optional(),
+  baseline: z.object({ annualRevenue: positive, comparatorProtocolRef: EconomicReference,
+    matchedMetric: z.enum(["incremental_net_profit", "incremental_operating_profit"]),
+    withoutProgramme: Amount, period: Period }).strict().optional(),
+  incrementalCosts: label.optional(),
+  liquidityFloor: nonnegative.optional(), availableCash: nonnegative.optional(),
+  commitments: z.array(z.object({ dueAt: Instant, amount: nonnegative, obligation: label }).strict()).max(64).optional(),
+  fundingCap: nonnegative.optional(), approvalLimit: nonnegative.optional(),
+  reservedDecisions: z.array(label).max(64).optional(),
+  ledger: LedgerRef.optional(),
+}).strict();
+
+// A scoped owner record in tenant_operating_profiles.business_facts. Neither a
+// request parameter nor a grant. Estimates remain estimates after dispatch.
+export const MissionActivity = z.enum(["acquisitions","pricing","capacity","procurement","contact","other"]);
+export const CapacityFacts = z.object({
+  source: label, currency: z.string().regex(/^[A-Z]{3}$/),
+  slots: z.array(z.number().int().min(0).max(1_000_000)).min(2).max(7),
+  requests: z.array(z.object({ buyer: id, day: z.number().int().min(1), slots: z.number().int().positive().max(1_000_000),
+    contribution: positive }).strict()).min(1).max(12),
+  backup: z.object({ day: z.number().int().min(1), slots: z.number().int().positive().max(1_000_000),
+    useCost: nonnegative }).strict().nullable(),
+  test: z.object({ buyer: id, alternateDay: z.number().int().min(1), discount: nonnegative,
+    cost: nonnegative, probability: nonnegative }).strict(),
+}).strict().refine(x => x.requests.every(r => r.day <= x.slots.length) &&
+  new Set(x.requests.map(r => r.buyer)).size === x.requests.length &&
+  x.requests.some(r => r.buyer === x.test.buyer && r.day !== x.test.alternateDay) &&
+  (!x.backup || x.backup.day <= x.slots.length) && x.test.alternateDay <= x.slots.length &&
+  Number(x.test.probability) <= 1, "Capacity facts require a consistent buyer, calendar and probability");
+
+// References only. Actual amounts, identities and signatures come from
+// protected owner readbacks at inspection, including after a correction.
+export const ProgrammeReferences = z.object({
+  registration: LedgerRef, assessment: LedgerRef,
+  sources: z.object({
+    bank: EconomicReference, finance: EconomicReference, comparison: EconomicReference.optional(),
+    field: z.object({ destination: EconomicReference, allocation: EconomicReference }).strict(),
+    economics: z.object({ controller: EconomicReference, treasury: EconomicReference,
+      control: EconomicReference, evaluator: EconomicReference }).strict(),
+    cashBaseline: EconomicReference, cashAttribution: EconomicReference,
+  }).strict(),
+}).strict();
+export const StatementReferences = z.object({ finance: EconomicReference, witness: EconomicReference }).strict();
+export const MissionProfile = z.object({
+  version: z.literal(1), root: Root.nullable(), basis: OperatingBasis,
+  workInputId: id.optional(),
+  capacity: CapacityFacts.optional(),
+  programme: ProgrammeReferences.optional(),
+  operatingStatement: StatementReferences.optional(),
+  distributionStatement: StatementReferences.optional(),
+  opportunities: z.array(z.object({
+    activity: MissionActivity.optional(),
+    key: label, lever: label, exposure: label, contribution: Amount, cost: nonnegative,
+    cashRequired: nonnegative, evidence: label,
+  }).strict()).max(16).optional(),
+}).strict();
+
+// The caller supplies facts and native identifiers. Financial outcomes and
+// action grants are deliberately absent. Sequence fences edits between ticks.
+export const RecordMissionEvidence = z.object({
+  command: z.literal("record_evidence"),
+  expectedRevision: z.number().int().positive(),
+  expectedSequence: z.number().int().nonnegative().max(2147483646),
+  profile: MissionProfile.extend({ workInputId: id, root: Root }),
+}).strict();
+export type EvidenceSubmission = z.infer<typeof RecordMissionEvidence>;
+
+export const MandateV1 = z.object({
+  version: z.literal(1), tenantId: id, workId: id, loopId: id, workInputId: id, instructionId: id,
+  acceptedBy: id, wording: z.string().min(1).max(10_000), acceptedAt: Instant,
+  root: Root.nullable(), intent: MandateIntent,
+  reportingCurrency: z.string().regex(/^[A-Z]{3}$/).nullable(),
+  period: Period.nullable(), basis: OperatingBasis.nullable(),
+  grant: z.object({
+    maxSteps: z.number().int().positive(), maxQueries: z.number().int().nonnegative(),
+    maxActions: z.number().int().nonnegative(), maxEstimatedCostMicros: z.number().int().nonnegative(),
+    controllerDeadline: Instant,
+  }).strict(),
+}).strict();
+
+export const EconomicConditionV1 = z.object({
+  version: z.literal(1), kind: z.literal("independently_attributable"),
+  workInputId: id, ledgerVersion: z.literal("s7-field-test-net-profit-v1"),
+  intent: MandateIntent,
+}).strict();
+export type AcceptedMandate = z.infer<typeof MandateV1>;
+export type EconomicCondition = z.infer<typeof EconomicConditionV1>;
+export type ReportingBasis = z.infer<typeof OperatingBasis>;
+export type MissionRecords = z.infer<typeof MissionProfile>;
+export type Intent = z.infer<typeof MandateIntent>;

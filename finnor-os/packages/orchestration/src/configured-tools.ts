@@ -1,1 +1,1 @@
-export { actionConfigured, toolConfigured } from "@finnor/tools/registry";
+export { actionConfigured, toolConfigured } from "../../tools/src/tool-configuration";

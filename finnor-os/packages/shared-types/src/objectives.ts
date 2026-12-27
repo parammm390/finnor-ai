@@ -67,6 +67,7 @@ export interface ObjectiveSuccessCondition {
   statement: string;
   mode: "all";
   source: "explicit" | "objective_first_policy" | "legacy_backfill";
+  economic?: import('./mandate-v1').EconomicCondition;
   documentDecisionKind?: ObjectiveDocumentDecisionKind;
   criteria: ObjectiveSuccessCriterion[];
 }

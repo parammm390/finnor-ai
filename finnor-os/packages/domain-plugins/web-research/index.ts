@@ -3,8 +3,9 @@
 
 import type { DomainEnginePlugin } from "../shared/plugin-interface";
 import type { DraftAction, ExecutionResult, ValidationResult, DomainPolicy } from "@finnor/shared-types";
-import { resolveProviderForPurpose, type LLMChannel } from "@finnor/tools/llm";
-import { toolConfigured, type ToolRegistry } from "@finnor/tools/registry";
+import type { LLMChannel } from "@finnor/tools/llm";
+import type { ToolRegistry } from "@finnor/tools/registry";
+import { toolConfigured } from "../../tools/src/tool-configuration";
 import {
   citationIdForSnapshot, hashSourceSnapshot, normalizeWebUrl, sourceIdForUrl,
   type FirecrawlScrapeResult, type WebCitation,
@@ -34,6 +35,7 @@ async function synthesizeVerifiedResearch(
   tenantId: string,
   researchContext?: Record<string, unknown>,
 ): Promise<string> {
+  const { resolveProviderForPurpose } = await import("@finnor/tools/llm");
   const provider = resolveProviderForPurpose("answer", channel);
   const excerptLimit = channel === "voice" ? 520 : 1_500;
   const sourceProjection = sources.slice(0, 5).map((source) => ({

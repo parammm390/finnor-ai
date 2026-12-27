@@ -306,7 +306,8 @@ export async function reserveReadyPlanFrontier(params: {
         recoveryParentStepId: unit.recoveryParentStepId,
         resourceKeys: unit.resourceKeys,
         budgetReservationKind: reservationKind(unit.node),
-        estimatedCostReservationMicros: unit.reservation.estimatedCostMicros,
+        estimatedCostReservationMicros: unit.reservation.estimatedCostMicros +
+          (index === 0 && !controller?.planNodeId ? controller?.estimatedCostReservationMicros ?? 0 : 0),
         budgetReservedAt: new Date(),
         phase: "deciding" as const,
         idempotencyKey: `objective:${loop.id}:revision:${loop.revision}:plan:${plan.id}:node:${unit.node.id}:attempt:${unit.attemptNumber}`,

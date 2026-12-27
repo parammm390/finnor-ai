@@ -12,7 +12,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     await requireVisibleWork(ctx, id);
     const aggregate = await workAggregate(ctx.tenantId, id);
     if (!aggregate?.objectiveLoop) return Response.json({ error: "Work objective not found" }, { status: 404 });
-    return Response.json({ objective: aggregate.objectiveLoop, iterations: aggregate.objectiveSteps, plannerAttempts: aggregate.objectivePlannerAttempts }, { headers: { "cache-control": "private, no-store" } });
+    const mandateProgress = (aggregate.objectiveLoop.successCondition as { economic?: unknown } | undefined)?.economic
+      ? await (await import("../../../../../../../packages/orchestration/src/mandate-progress")).readMandateProgress(ctx, id)
+      : null;
+    return Response.json({ ...(mandateProgress ? { mandateProgress } : {}), objective: aggregate.objectiveLoop, iterations: aggregate.objectiveSteps, plannerAttempts: aggregate.objectivePlannerAttempts }, { headers: { "cache-control": "private, no-store" } });
   } catch (error) {
     return errorResponse(error);
   }
@@ -22,8 +25,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     const { id } = await params;
     const ctx = await requireContext(req);
-    const parsed = ControlObjectiveSchema.safeParse(await req.json().catch(() => ({})));
+    const parsed = ControlObjectiveSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return Response.json({ error: parsed.error.issues.map((issue) => issue.message).join("; ") }, { status: 400 });
+    if (parsed.data.command === "record_evidence") {
+      const { recordMissionEvidence } = await import("../../../../../../../packages/orchestration/src/mandate-progress");
+      const receipt = await recordMissionEvidence(ctx, id, parsed.data);
+      return Response.json(receipt, { status: receipt.duplicate ? 200 : 201, headers: { "cache-control": "private, no-store" } });
+    }
     const actorId = ctx.employeeId ?? ctx.userId;
     // Reject before an objective redirect can persist a foreign Work input.
     await assertCurrentEmployeeWorkOwner(ctx.tenantId, id, actorId);
@@ -36,6 +44,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         tenantId: ctx.tenantId,
         instruction: parsed.data.objective,
         expectedObjectiveRevision: parsed.data.expectedRevision,
+        objectiveRedirect: true,
         modelSelection: priorInput?.modelSelection ?? undefined,
         activeContext: priorContext.success ? priorContext.data : undefined,
         channel: parsed.data.channel,
@@ -58,7 +67,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       workId: id,
       command: parsed.data.command,
       redirectInputId,
-      expectedRevision: parsed.data.command === "redirect" ? parsed.data.expectedRevision : undefined,
+      expectedRevision: parsed.data.expectedRevision,
       actorId,
       requireCurrentEmployeeOwner: true,
       objective: parsed.data.command === "redirect" ? parsed.data.objective : undefined,

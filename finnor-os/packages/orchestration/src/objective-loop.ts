@@ -1,6 +1,12 @@
 import { analysisRequest } from "../../capability-evolution/src/analysis";
 import { AnalysisQuerySchema } from "@finnor/shared-types";
 import { profitTarget } from "./profit-objective";
+import type { PeWorldStateResult } from "../../shared-types/src/operational-queries";
+import { addMonths, economicIntent } from "./mandate-intake";
+import { mandateHeadTx } from "../../db/mandate-revisions";
+import { acceptMandateTx } from "./mandate-progress";
+import { advanceMission, fenceMissionNode, failMissionReservation, recordMissionReviewTx, recordMissionChildTx, recordMissionControlTx, recoverMissionSignals } from "./advance-mission";
+import { economicSuccessCondition } from "./objective-success";
 import { MISSING_MONITOR_SCOPE } from "../../shared-types/src/workspace-questions";
 import { decisionExceptions } from "./decision-evidence";
 import { economicCommitment, guardEconomicSuccess } from "./economic-mission";
@@ -449,6 +455,7 @@ export interface ObjectiveActionExecutor {
 }
 
 export interface ObjectiveBudgets {
+  maxEstimatedCostMicros?: number;
   maxSteps?: number;
   maxActions?: number;
   maxQueries?: number;
@@ -696,12 +703,20 @@ async function scheduleIterationTx(
         ORDER BY ${workObjectiveSteps.stepNumber} DESC LIMIT 1), ${loop.stepCount + 1}::integer) AS step_number
     ), matching_delivery AS NOT MATERIALIZED (
       SELECT ${jobs.id}, ${jobs.status}, ${jobs.completedAt}, ${jobs.startedAt}
-      FROM ${jobs} WHERE ${jobs.type} = 'run_objective_iteration'
+      FROM ${jobs} WHERE ${jobs.tenantId} = ${loop.tenantId} AND ${jobs.type} = 'run_objective_iteration'
+        AND ${jobs.payload}->>'tenantId' = ${loop.tenantId} AND ${jobs.payload}->>'workId' = ${loop.workId}
         AND ${jobs.payload}->>'objectiveLoopId' = ${loop.id}
         AND ${jobs.payload}->>'expectedRevision' = ${String(loop.revision)}
         AND ${jobs.payload}->>'expectedStepNumber' = (SELECT step_number::text FROM next_step)
     ), active_delivery AS MATERIALIZED (
-      SELECT EXISTS (SELECT 1 FROM matching_delivery WHERE status IN ('queued','running')) AS active
+      SELECT EXISTS (SELECT 1 FROM matching_delivery WHERE status IN ('queued','running'))
+        OR EXISTS (
+          SELECT 1 FROM finnor_os.work_mandate_watches w JOIN finnor_os.work_objective_steps s
+            ON s.tenant_id=w.tenant_id AND s.work_id=w.work_id
+          WHERE w.tenant_id=${loop.tenantId} AND w.work_id=${loop.workId} AND s.objective_loop_id=${loop.id}
+            AND s.objective_revision=${loop.revision} AND s.execution_role='node' AND s.completed_at IS NULL
+            AND s.execution_state IN ('scheduled','claimed','running')
+        ) AS active
     )
     SELECT step_number AS "nextStep", active,
       CASE WHEN NOT active THEN (SELECT id FROM matching_delivery
@@ -738,7 +753,8 @@ async function scheduleIteration(loop: SchedulableObjectiveLoop, runAt: Date, co
       eq(workObjectiveLoops.tenantId, loop.tenantId),
       eq(workObjectiveLoops.id, loop.id),
     )).limit(1).for("no key update");
-    if (!current || ["blocked", "completed", "failed", "cancelled"].includes(current.state)) return;
+    if (!current || current.revision !== loop.revision || current.stepCount !== loop.stepCount ||
+        ["blocked", "completed", "failed", "cancelled"].includes(current.state)) return;
     await scheduleIterationTx(db, current, runAt, correlationId);
   });
 }
@@ -813,7 +829,8 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
     vertical.verticalKey === "private_equity" && analysisRequest(objective) && interaction?.selectedEntities.length === 1 &&
     activeRefs.length === 1 && activeRefs[0]?.entityType === "document";
   const economic = economicCommitment(objective, acceptedInput.createdAt);
-  const financialAcceptance = options.successCondition?.criteria.some(criterion =>
+  const mandateIntent = !options.outcomePack && !options.deferInitialIteration ? economicIntent(objective) : null;
+  const financialAcceptance = !mandateIntent && options.successCondition?.criteria.some(criterion =>
     criterion.kind === "canonical_query" && isEconomicReadIntent(criterion.request.intent));
   const businessRoot = financialAcceptance ? null : await validateInteractionBusinessScope(ctx, interaction);
   const activeDeal = financialAcceptance ? undefined : businessRoot ? businessRoot.entityType === "pe_deal" ? businessRoot.entityId : null
@@ -830,7 +847,7 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
   if (!options.successCondition && vertical.verticalKey === "private_equity" && !activeDeal && requiresSelectedStandaloneReadDeal(objective)) {
     throw new StandaloneReadScopeError("Select the deal you want to summarize and try again.");
   }
-  const resolution = exactReference || (!selectedAnalysis && !economicTarget && !economic && !financialAcceptance && vertical.verticalKey === "private_equity" && !businessRoot && !activeDeal)
+  const resolution = !mandateIntent && (exactReference || (!selectedAnalysis && !economicTarget && !economic && !financialAcceptance && vertical.verticalKey === "private_equity" && !businessRoot && !activeDeal))
     ? await resolvePrivateEquityDealReference(ctx.tenantId, objective, { workId: input.workId, userId: ctx.userId, ...(exactReference ? { exactReference } : {}) })
     : null;
   if (exactReference && (resolution?.status !== "resolved" || (businessRoot && activeDeal !== resolution.dealId)
@@ -870,12 +887,17 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
   if (!selectedAnalysis && !economicTarget && vertical.verticalKey === "private_equity" && businessRoot?.entityType === "pe_fund" && !options.outcomePack) {
     successCondition = resolveCommercialIntake(objective, successCondition, Boolean(options.successCondition));
   }
-  successCondition = guardEconomicSuccess(objective, successCondition);
+  if (mandateIntent) successCondition = economicSuccessCondition(objective, input.workInputId, mandateIntent, options.successCondition);
+  else successCondition = guardEconomicSuccess(objective, successCondition);
   const documentWatch = monitoring && requestsDocumentWatch(objective);
   const fiscal = economicTarget?.period.kind === "next_fiscal"
     ? await (await import("./profit-records")).profitRecords(ctx, input.workId, input.workInputId, economicTarget).catch(() => null) : null;
   const acceptedEnd = fiscal ? new Date(fiscal.end) : economic?.period.endExclusive ? new Date(economic.period.endExclusive) : requestedDeadline(objective, acceptedInput.createdAt);
-  const deadlineAt = options.deadlineAt ?? acceptedEnd
+  // A finite controller authorization includes time for settlement. This
+  // clock never supplies the (possibly still unknown) financial close.
+  const deadlineAt = options.deadlineAt ?? (mandateIntent
+    ? addMonths(acceptedInput.createdAt, mandateIntent.months ? mandateIntent.months + 3 : 36)
+    : acceptedEnd)
     ?? new Date(acceptedInput.createdAt.getTime() + 7 * 86_400_000);
   // An initial wait costs two controller steps. Each revision consumes a wake,
   // a new plan and another wait. Reserve a weekly revision plus the next wait
@@ -980,13 +1002,14 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
       state: blocked ? "blocked" : options.initialNativeWait && options.deferInitialIteration ? "waiting" : "continue",
       createdBy: ctx.employeeId ?? (/^[0-9a-f-]{36}$/i.test(ctx.userId) ? ctx.userId : null),
       initialChannel: options.channel ?? "text",
-      maxSteps: options.maxSteps ?? (watchWaits ? 3 * watchWaits : scheduledReads ? Math.max(12, 4 * scheduledReads) : isIcPreparation ? 72 : 12),
+      maxEstimatedCostMicros: options.maxEstimatedCostMicros,
+      maxSteps: options.maxSteps ?? (mandateIntent ? 96 : watchWaits ? 3 * watchWaits : scheduledReads ? Math.max(12, 4 * scheduledReads) : isIcPreparation ? 72 : 12),
       ...(watchWaits ? { maxWaits: watchWaits } : scheduledReads ? { maxWaits: Math.max(12, scheduledReads) } : {}),
       // An IC Objective reserves action attempts for underwriting, case opening,
       // memo/deck preparation, exact-version selection, recommendation, and
       // review. The reservation budget includes safe failed attempts, not just
       // verified business effects.
-      maxActions: documentWatch || scheduledReads ? 0 : options.maxActions ?? (isIcPreparation ? 20 : 5),
+      maxActions: documentWatch || scheduledReads ? 0 : options.maxActions ?? (mandateIntent ? 0 : isIcPreparation ? 20 : 5),
       maxQueries: options.maxQueries ?? (isIcPreparation ? 16 : Math.max(12, scheduledReads)),
       maxPlannerFailures: options.maxPlannerFailures ?? 3,
       maxConsecutiveNoProgress: options.maxConsecutiveNoProgress ?? 3,
@@ -997,6 +1020,7 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
       nextStep: needsScope ? "Use Redirect and enter the exact deal name or ID." : missingVerifier ? "Review verifier setup and continue the same Work." : "Inspect current canonical business state.",
     }).returning();
     if (!created) throw new Error("Unable to persist Work objective loop");
+    if (mandateIntent) await acceptMandateTx(db, ctx, created, acceptedInput, businessRoot, mandateIntent);
     if (options.outcomePack) {
       await db.insert(outcomePackRuns).values({
         tenantId: ctx.tenantId,
@@ -1533,12 +1557,15 @@ async function expireObjectiveTx(db: Db, tenantId: string, loopId: string, workI
   return expired;
 }
 
-async function claimStep(tenantId: string, loopId: string, leaseOwner: string, expectedRevision?: number, expectedStepNumber?: number, controllerOnly = false, workforceRecoveryAssignmentId?: string) {
+async function claimStep(tenantId: string, loopId: string, leaseOwner: string, expectedRevision?: number, expectedStepNumber?: number, controllerOnly = false, workforceRecoveryAssignmentId?: string, expectedWorkId?: string) {
   return withTenant(tenantId, async (db) => {
     await lockTenantMaterialCutTx(db, tenantId);
     await db.execute(sql`SELECT id FROM ${workObjectiveLoops} WHERE ${workObjectiveLoops.id}=${loopId} AND ${workObjectiveLoops.tenantId}=${tenantId} FOR NO KEY UPDATE`);
     const [loop] = await db.select().from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, tenantId), eq(workObjectiveLoops.id, loopId))).limit(1);
-    if (!loop) throw new Error("Objective loop not found");
+    if (!loop || expectedWorkId && expectedWorkId !== loop.workId) throw new Error("Objective loop not found");
+    const mission = isRecord(loop.successCondition) && Boolean(loop.successCondition.economic);
+    if (mission && loop.state === "waiting" && loop.nextRunAt && loop.nextRunAt > new Date())
+      return { loop, step: null, terminal: true } as const;
     if (["blocked", "completed", "failed", "cancelled"].includes(loop.state)) return { loop, step: null, terminal: true } as const;
     // Recheck after lock contention, including nested financial node claims.
     if (new Date() >= loop.deadlineAt) {
@@ -1632,13 +1659,32 @@ async function claimStep(tenantId: string, loopId: string, leaseOwner: string, e
       const [leased] = await db.update(workObjectiveLoops).set({ leaseOwner, leaseUntil, updatedAt: new Date() }).where(eq(workObjectiveLoops.id, loop.id)).returning();
       return { loop: leased!, step: unfinished, terminal: false } as const;
     }
+    if (mission && (await transactionClient(db).query(`SELECT 1 FROM finnor_os.work_objective_steps
+      WHERE tenant_id=$1 AND objective_loop_id=$2 AND objective_revision=$3 AND execution_role='node'
+        AND completed_at IS NULL AND execution_state IN ('scheduled','claimed','running') LIMIT 1`,
+        [tenantId,loopId,loop.revision])).rowCount) return { loop, step: null, terminal: true } as const;
     const stepNumber = loop.stepCount + 1;
     if (expectedStepNumber !== undefined && stepNumber !== expectedStepNumber) return { loop, step: null, terminal: true } as const;
+    if (mission && stepNumber > loop.maxSteps) {
+      const [held] = await db.update(workObjectiveLoops).set({ state: "blocked", nextRunAt: null,
+        reason: "Controller step budget exhausted. The original mandate remains open.", updatedAt: new Date() })
+        .where(and(eq(workObjectiveLoops.tenantId,tenantId),eq(workObjectiveLoops.id,loop.id))).returning();
+      await transitionWorkTx(db, tenantId, loop.workId, "blocked", "objective_iteration_finished",
+        { objectiveLoopId: loop.id, outcome: "blocked", reason: held!.reason });
+      return { loop: held!, step: null, terminal: true } as const;
+    }
+    // Reserve one bounded share of the controller allowance at first claim.
+    // This is a ceiling held against future turns, never a booked expense.
+    // The unfinished-step takeover above reuses the same reservation.
+    const allocation = mission ? Math.floor((loop.maxEstimatedCostMicros - loop.reservedEstimatedCostMicros)
+      / Math.max(1, loop.maxSteps - loop.stepCount)) : 0;
     const [step] = await db.insert(workObjectiveSteps).values({
       tenantId,
       objectiveLoopId: loop.id,
       workId: loop.workId,
       stepNumber,
+      ...(mission ? { budgetReservationKind: "check" as const, budgetReservedAt: new Date(),
+        estimatedCostReservationMicros: allocation } : {}),
       idempotencyKey: `revision:${loop.revision}:step:${stepNumber}`,
       phase: "inspecting",
       objectiveRevision: loop.revision,
@@ -1647,7 +1693,8 @@ async function claimStep(tenantId: string, loopId: string, leaseOwner: string, e
       executionState: "running",
     }).returning();
     if (!step) throw new Error("Unable to persist objective iteration");
-    const [updated] = await db.update(workObjectiveLoops).set({ stepCount: stepNumber, state: "continue", nextRunAt: null, leaseOwner, leaseUntil, updatedAt: new Date() }).where(eq(workObjectiveLoops.id, loop.id)).returning();
+    const [updated] = await db.update(workObjectiveLoops).set({ stepCount: stepNumber, state: "continue", nextRunAt: null, leaseOwner, leaseUntil, updatedAt: new Date(),
+      ...(mission ? { reservedEstimatedCostMicros: loop.reservedEstimatedCostMicros + allocation } : {}) }).where(eq(workObjectiveLoops.id, loop.id)).returning();
     return { loop: updated!, step, terminal: false } as const;
   });
 }
@@ -1749,6 +1796,14 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
   let businessRoot = context.success ? await validateInteractionBusinessScope(ctx, context.data) : null;
   let businessRequest: OperationalQueryRequest;
   const success = parseObjectiveSuccessCondition(loop.successCondition);
+  if (success.economic) {
+    const head = await withTenant(tenantId, db => mandateHeadTx(transactionClient(db),tenantId,workId));
+    const scope = head?.current.mandate.root;
+    if (!scope || head?.current.ownerId !== ctx.userId || head.current.generation !== loop.revision ||
+        (businessRoot && planningHash(businessRoot) !== planningHash(scope)))
+      throw new StandaloneReadScopeError("The original mandate scope must be confirmed before another read.");
+    businessRoot = scope;
+  }
   const harnessOnly = success.criteria.every(c=>c.kind==="canonical_query"
     &&(c.request.intent==="harness_program_v1"||c.request.intent==="confidential_economic_computation_v1"||c.request.intent==="execution_proof_capsule_v1")&&c.request.workId===workId);
   const harnessRequest = harnessOnly && success.criteria[0]?.kind==="canonical_query" ? success.criteria[0].request : null;
@@ -1774,7 +1829,7 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
     // a deal-free company objective is never treated as IC readiness.
     businessRequest=harnessRequest;
   } else if (vertical.verticalKey === "private_equity") {
-    if (businessRoot && businessRoot.entityType !== "pe_deal") {
+    if (businessRoot && (success.economic || businessRoot.entityType !== "pe_deal")) {
       businessRequest = { intent: "pe_world_state", root: businessRoot };
     } else {
       const resolution = businessRoot?.entityType === "pe_deal" ? { status: "resolved" as const, dealId: businessRoot.entityId, matchedBy: "work" as const }
@@ -1798,7 +1853,7 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
     workId,
     userId: ctx.userId,
     employeeId: ctx.employeeId,
-    ...(harnessRequest ? {workInputId:harnessInput}:{}),
+    ...(success.economic ? { workInputId: success.economic.workInputId } : harnessRequest ? {workInputId:harnessInput}:{}),
     executionKey: `objective:${loop.id}:revision:${loop.revision}:step:${step.stepNumber}:inspect:business-state`,
   });
   const privateEquityIcBasis = businessRequest.intent === "closing_readiness"
@@ -2199,6 +2254,8 @@ async function finishIteration(params: {
   portfolioCompletionProof?: CompletionProof;
   authorize?: (db: Db) => Promise<boolean>;
   finishStandingDelivery?: FinishStandingDelivery;
+  missionReviewCriterion?: string;
+  missionRead?: PeWorldStateResult;
   economicReadBoundary?: boolean;
   underwritingVerification?: NonNullable<Awaited<ReturnType<typeof verifyRecurringUnderwritingCut>>>;
   // A native private read can finish only as the checked discriminated
@@ -2258,7 +2315,9 @@ async function finishIteration(params: {
         && Boolean(currentStep.claimUntil && currentStep.claimUntil > new Date())
       : current.leaseOwner === params.loop.leaseOwner;
     if (current.revision !== params.loop.revision || !ownsAttempt || !planCurrent || currentStep?.completedAt
-        || params.economicReadBoundary && current.state !== "continue") {
+        || params.economicReadBoundary && current.state !== "continue"
+        || isRecord(current.successCondition) && current.successCondition.economic &&
+          (current.state !== "continue" || (!nodeAttempt && (!current.leaseUntil || current.leaseUntil <= new Date())))) {
       return { outcome: current.state, loop: current, superseded: true as const };
     }
     if (params.underwritingVerification && params.outcome === "completed") {
@@ -2341,6 +2400,9 @@ async function finishIteration(params: {
         return { outcome: current.state, loop: current, superseded: true as const };
       }
     }
+    const mission = isRecord(current.successCondition) && Boolean(current.successCondition.economic);
+    if (mission && params.outcome === "completed") throw new Error("Only a current independent assessment can close a mandate");
+    const investigation = mission && params.decision?.kind === "query";
     let stepOutcome = params.outcome;
     let reason = params.reason;
     let nextStep = params.nextStep ?? null;
@@ -2450,10 +2512,19 @@ async function finishIteration(params: {
       claimUntil: null,
       completedAt: new Date(),
     }).where(and(eq(workObjectiveSteps.tenantId, params.tenantId), eq(workObjectiveSteps.id, params.step.id)));
+    if (mission && params.missionReviewCriterion) {
+      if (!activeAssignment || activeAssignment.capability !== "check:objective_success") throw new Error("A current verifier is required");
+      await recordMissionReviewTx(db, current, currentStep!, params.missionReviewCriterion);
+      outcome = "continue";
+    }
+    if (investigation) {
+      await recordMissionChildTx(db, current, currentStep!, params.queryExecutionId ?? null, params.missionRead);
+      outcome = "continue";
+    }
     const [updated] = await db.update(workObjectiveLoops).set({
       state: outcome,
       actionCount: current.actionCount + (currentStep?.budgetReservedAt ? 0 : (params.actionIncrement ?? 0)),
-      queryCount: current.queryCount + (currentStep?.budgetReservedAt ? 0 : (params.queryIncrement ?? 0)),
+      queryCount: current.queryCount + (currentStep?.budgetReservedAt && !(mission && !nodeAttempt) ? 0 : (params.queryIncrement ?? 0)),
       consecutiveNoProgress: nextNoProgress,
       nextRunAt: params.scheduledFor ?? null,
       reason,
@@ -2544,7 +2615,7 @@ async function finishIteration(params: {
       // Roll back every tentative terminal row if their final fence was lost.
       if (!live) throw new EconomicReadCompletionSuperseded();
     }
-    if (reinspectAction && outcome === "continue") await scheduleIterationTx(db, finalLoop, new Date(), current.workId);
+    if ((mission || reinspectAction) && outcome === "continue") await scheduleIterationTx(db, finalLoop, new Date(), current.workId);
     // The Work, its operational delta and the queue receipt must become visible together.
     let deliveryCommitted: (() => void) | undefined;
     if (params.finishStandingDelivery && params.portfolioCompletionProof && outcome === "completed") {
@@ -2566,7 +2637,7 @@ async function finishIteration(params: {
   if (result.superseded) return result;
   result.deliveryCommitted?.();
   if (result.wakeClaimedDuringWaitCreation) return result;
-  if (result.outcome === "continue" && !result.reinspectAction && !economicReadAcceptanceRequests(params.loop.successCondition)) await scheduleIteration(result.loop, new Date(), params.loop.workId);
+  if (result.outcome === "continue" && !result.reinspectAction && !(isRecord(params.loop.successCondition) && params.loop.successCondition.economic) && !economicReadAcceptanceRequests(params.loop.successCondition)) await scheduleIteration(result.loop, new Date(), params.loop.workId);
   if (result.finalizedAssignmentId) await recordLearningObservationForAssignment(params.tenantId, result.finalizedAssignmentId);
   return result;
 }
@@ -3287,7 +3358,7 @@ export class ObjectiveLoopRuntime {
       }
     }
     const claimed = await claimStep(params.tenantId, params.objectiveLoopId, leaseOwner, params.expectedRevision, expectedStepNumber,
-      controllerOnly, params.workforceRecoveryAssignmentId);
+      controllerOnly, params.workforceRecoveryAssignmentId, params.workId);
     if (claimed.terminal || !claimed.step) return claimed.loop.state;
     const loop = claimed.loop;
     const step = claimed.step;
@@ -3367,6 +3438,13 @@ export class ObjectiveLoopRuntime {
       observation: { code: "objective_owner_unavailable" },
     })).outcome;
     const { ctx, work } = execution;
+    const mandateCondition = parseObjectiveSuccessCondition(loop.successCondition).economic;
+    const isMission = Boolean(mandateCondition);
+    if (isMission && step.executionRole === "node" && await fenceMissionNode(ctx, loop, step, scheduleIterationTx, params.workforceAssignmentId))
+      return "continue";
+    const mission = isMission && step.executionRole !== "node"
+      ? await advanceMission(ctx, loop, step, scheduleIterationTx, params.signal) : null;
+    if (mission && mission.outcome !== "dispatch") return mission.outcome;
     let inspection: ObjectiveInspection;
     let inspectionHash: string;
     try {
@@ -3480,8 +3558,10 @@ export class ObjectiveLoopRuntime {
     let activeNode: PlanNode | null = null;
     let replanCause: PlanReplanCause = "observation";
     let prefetchedReservation: FrontierReservationResult | null = null;
-    const canonicalController = params.deferToWorkforceJob && !params.workforceAssignmentId
-      && !this.compatibilityPlanner && step.executionRole !== "node";
+    // Direct callers also need a real reserved node. A controller is not a
+    // physical generation, even when a compatibility planner was supplied.
+    const canonicalController = !params.workforceAssignmentId && step.executionRole !== "node"
+      && (isMission || params.deferToWorkforceJob && !this.compatibilityPlanner);
     if (active) {
       activeGraph = graphFromPersistence(active.planGraph);
       if (step.planRevisionId === active.id && step.planNodeId) {
@@ -3501,7 +3581,7 @@ export class ObjectiveLoopRuntime {
           expectedObjectiveRevision: loop.revision,
           planRevisionId: active.id,
           controllerStepId: step.id,
-          maxReady: loop.maxParallelNodes,
+          maxReady: isMission ? 1 : loop.maxParallelNodes,
         });
         if (reservation.state === "reserved") {
           prefetchedReservation = reservation;
@@ -3670,7 +3750,29 @@ export class ObjectiveLoopRuntime {
         let compatibilityDecision: ObjectiveDecision | undefined;
         let mission: PlannerMission;
         const monitoringSelectedSource = inputs.selectedDocument && loop.maxActions === 0 && requestsDocumentWatch(loop.objective);
-        if (!monitoringSelectedSource && eligibilityDecision?.method === PORTFOLIO_REBATE_METHOD && eligibilityDecision.recommendation === "switch_to_revised") {
+        if (mission?.outcome === "dispatch") {
+          if (planningHash(inputs.snapshot.businessRoot) !== planningHash(mission.request.root))
+            throw new SelectedDocumentUnavailable("The accepted investigation subject is no longer available.");
+          inputs.snapshot = buildPlanningWorldSnapshot({ ...inputs.snapshot, canonicalVersions: [
+            ...inputs.snapshot.canonicalVersions, { sourceRef: "objective.mandate", versionHash: "sha256:" + mission.evidenceDigest },
+          ] });
+          const review = mission.review;
+          const subject = mission.activity ?? "eligible_population";
+          const inspectKey = "inspect_" + subject;
+          const reviewKeys = ["recover", "learn", "invent"];
+          planning = await new LLMPlanner(this.plugins).compileCandidatePlans({
+            candidates: review ? [{ version: 1, candidateKey: review + "_failed_investigation",
+              nodes: inputs.goal.criteria.map((c, i) => {
+                const key = reviewKeys[i] ?? "requirement_" + i;
+                return { key, kind: "check" as const, criterionId: c.id, dependsOn: key === review ? [] : [review] };
+              }) }] : [{ version: 1, candidateKey: "investigate_" + subject, nodes: [
+              { key: inspectKey, kind: "query", request: mission.request, supports: inputs.goal.criteria.map(c => c.id) },
+              ...inputs.goal.criteria.map((c, i) => ({ key: "verify_" + i, kind: "check" as const,
+                criterionId: c.id, dependsOn: [inspectKey] })),
+            ] }], tenantContext: ctx, verticalKey: inputs.verticalKey, goal: inputs.goal,
+            constraints: inputs.constraints, snapshot: inputs.snapshot, useDatabase: true,
+          });
+        } else if (!monitoringSelectedSource && eligibilityDecision?.method === PORTFOLIO_REBATE_METHOD && eligibilityDecision.recommendation === "switch_to_revised") {
           planning = await new LLMPlanner(this.plugins).compileCandidatePlans({
             candidates: [{ version: 1, candidateKey: "verify_portfolio_rebate_credit",
               nodes: inputs.goal.criteria.map((criterion, index) => ({
@@ -3819,7 +3921,7 @@ export class ObjectiveLoopRuntime {
         decision = planNode.kind === "check" && compatibilityDecision && ["complete", "block", "fail"].includes(compatibilityDecision.kind)
           ? compatibilityDecision
           : planDecision(planNode);
-        if (!economicReadAcceptanceRequests(loop.successCondition) && (!params.deferToWorkforceJob || params.workforceAssignmentId || this.compatibilityPlanner)) {
+        if (!canonicalController && !economicReadAcceptanceRequests(loop.successCondition) && (!params.deferToWorkforceJob || params.workforceAssignmentId || this.compatibilityPlanner)) {
           await withTenant(params.tenantId, (db) => db.update(workObjectiveSteps).set({
             planRevisionId,
             planNodeId: planNode.id,
@@ -3883,7 +3985,7 @@ export class ObjectiveLoopRuntime {
       || graphFromPersistence(selectedEconomicPlan.planGraph).nodes.some(node => node.kind === "query" && isEconomicReadIntent(node.request.intent)))) {
       return this.runEconomicReadPlan(params, loop, step, selectedEconomicPlan, leaseOwner);
     }
-    if (params.deferToWorkforceJob && !params.workforceAssignmentId && !this.compatibilityPlanner && step.executionRole !== "node") {
+    if (canonicalController) {
       const reservation = prefetchedReservation ?? await reserveReadyPlanFrontier({
         tenantId: params.tenantId,
         workId: params.workId,
@@ -3891,7 +3993,7 @@ export class ObjectiveLoopRuntime {
         expectedObjectiveRevision: loop.revision,
         planRevisionId,
         controllerStepId: step.id,
-        maxReady: loop.maxParallelNodes,
+        maxReady: isMission ? 1 : loop.maxParallelNodes,
       });
       if (reservation.state === "reserved") {
         const [reservedLoop] = await withTenant(params.tenantId, (db) => db.select().from(workObjectiveLoops).where(and(
@@ -3913,8 +4015,19 @@ export class ObjectiveLoopRuntime {
             plugins: this.plugins,
           });
           if (requested.status === "assigned") {
+            if (isMission && !params.deferToWorkforceJob) {
+              // Preserve the synchronous API by claiming exactly the same
+              // persisted assignment as its retry delivery would claim.
+              return this.runIteration({ ...params, expectedRevision: reservedLoop.revision,
+                expectedStepNumber: item.step.stepNumber, workforceAssignmentId: requested.assignment.id,
+                workforceLeaseOwner: leaseOwner });
+            }
             assigned += 1;
             continue;
+          }
+          if (isMission) {
+            await failMissionReservation(reservedLoop, item.step.id, requested.reason, scheduleIterationTx);
+            return "continue";
           }
           if (requested.status === "human_required") humanRequired += 1;
           else {
@@ -4081,6 +4194,15 @@ export class ObjectiveLoopRuntime {
 
     await withTenant(params.tenantId, (db) => db.update(workObjectiveSteps).set({ phase: decision.kind === "query" || decision.kind === "action" ? "acting" : "observing", decisionKind: decision.kind, decision, decisionReason: decision.reason, planRevisionId, planNodeId: planNode.id }).where(eq(workObjectiveSteps.id, step.id)));
 
+    if (isMission && planNode.kind === "check" && decision.kind === "complete") {
+      params.signal?.throwIfAborted();
+      return (await finishIteration({
+        tenantId: params.tenantId, loop, step, outcome: "continue", decision,
+        missionReviewCriterion: planNode.criterionId, progressMade: true,
+        reason: "Review the failed investigation without marking any economic criterion satisfied.",
+        observation: { criterionId: planNode.criterionId, planNodeId: planNode.id, assignmentId },
+      })).outcome;
+    }
     if (decision.kind === "complete") {
       if (planNode.kind !== "check") {
         return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked", reason: "Completion may only be attempted by a selected PlanGraph check node.", decision, progressMade: false })).outcome;
@@ -4251,6 +4373,7 @@ export class ObjectiveLoopRuntime {
         return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked", reason: `Authority denied the selected query: ${authority.reasonCode}`, decision, authorityDecisionId: authority.id, observation: { authority }, progressMade: false })).outcome;
       }
       try {
+        if (isMission) params.signal?.throwIfAborted();
         if (!await workforceCurrency()) {
           await releaseLease(params.tenantId, loop.id, leaseOwner);
           return loop.state;
@@ -4260,6 +4383,7 @@ export class ObjectiveLoopRuntime {
           userId: ctx.userId,
           employeeId: ctx.employeeId,
           ...(validated.request.intent === "reviewed_analysis_v1" ? {workInputId:typeof inspection.work.workInputId === "string" ? inspection.work.workInputId : undefined} :
+            mandateCondition ? { workInputId: mandateCondition.workInputId } :
             ["harness_program_v1","confidential_economic_computation_v1","execution_proof_capsule_v1","organization_transformation_v1"].includes(validated.request.intent) ? {workInputId:active?.workInputId??undefined} : {}),
           executionKey: `objective:${loop.id}:revision:${loop.revision}:step:${step.stepNumber}:decision-query`,
         });
@@ -4270,6 +4394,7 @@ export class ObjectiveLoopRuntime {
         return (await finishIteration({
           tenantId: params.tenantId, loop, step, outcome: "continue", reason: decision.reason, nextStep: decision.nextStep,
           decision, authorityDecisionId: authority.id, queryExecutionId: executionId, observation,
+          missionRead: isMission && result.intent === "pe_world_state" ? result : undefined,
           progressMade: prior.semanticHash !== semanticHash, queryIncrement: 1,
         })).outcome;
       } catch (error) {
@@ -4390,13 +4515,16 @@ export async function controlWorkObjective(params: {
     await db.execute(sql`SELECT id FROM ${workObjectiveLoops} WHERE ${workObjectiveLoops.workId}=${params.workId} AND ${workObjectiveLoops.tenantId}=${params.tenantId} FOR NO KEY UPDATE`);
     const [current] = await db.select().from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, params.tenantId), eq(workObjectiveLoops.workId, params.workId))).limit(1);
     if (!current) throw new Error("Work has no objective loop");
+    const mission = isRecord(current.successCondition) && Boolean(current.successCondition.economic);
+    if (mission && params.command === "continue" && !params.recoveryClaim && params.expectedRevision === undefined)
+      throw new WorkTransitionConflictError("Review the current mandate revision before resuming.");
     if (params.command !== "cancel" && await underwritingAttemptTx(db, params.tenantId, current.id, current.workId)) {
       throw new UnderwritingResponsibilityError("Control this Work through its underwriting responsibility", 409);
     }
     // The authenticated HTTP control must still belong to the current employee
     // at the actual Objective transaction, after any concurrent handoff.
     // Service-originated controls continue through their existing authority path.
-    if (params.requireCurrentEmployeeOwner) {
+    if (mission || params.requireCurrentEmployeeOwner) {
       await assertCurrentEmployeeWorkOwnerTx(db, params.tenantId, params.workId, params.actorId);
     }
     if (params.command === "redirect" && params.redirectInputId) {
@@ -4411,6 +4539,10 @@ export async function controlWorkObjective(params: {
     if (params.expectedRevision !== undefined && current.revision !== params.expectedRevision) {
       throw new WorkTransitionConflictError("The objective changed. Review its current state.");
     }
+    if (mission && params.command === "continue" && !params.recoveryClaim && current.state !== "blocked")
+      throw new WorkTransitionConflictError("Only a paused mandate can be resumed.");
+    if (mission && current.revision > 1 && !params.recoveryClaim && params.expectedRevision === undefined)
+      throw new WorkTransitionConflictError("Review the current mandate revision before changing this Work.");
     const finishControl = async (updated: typeof workObjectiveLoops.$inferSelect) => {
       const workStatus = updated.state === "continue" ? "executing" : updated.state;
       // Commit the Objective and its parent Work together. A failed Work must be
@@ -4457,6 +4589,8 @@ export async function controlWorkObjective(params: {
         completedAt: params.command === "cancel" ? new Date() : null,
         updatedAt: new Date(),
       }).where(and(eq(outcomePackRuns.tenantId, params.tenantId), eq(outcomePackRuns.workId, params.workId)));
+      if (mission) await recordMissionControlTx(db, updated, params.actorId, params.command, params.redirectInputId);
+      if (updated.state === "continue") await scheduleIterationTx(db, updated, new Date(), params.correlationId);
       return updated;
     };
     if (current.state === "cancelled" && params.command === "cancel") {
@@ -4670,12 +4804,12 @@ export async function controlWorkObjective(params: {
       completedAt: new Date(),
     }).where(and(eq(workObjectiveSteps.tenantId, params.tenantId), eq(workObjectiveSteps.objectiveLoopId, current.id), sql`${workObjectiveSteps.completedAt} IS NULL`));
     if (params.command === "interrupt") {
-      const [updated] = await db.update(workObjectiveLoops).set({ state: "blocked", reason: `Interrupted by ${params.actorId}.`, nextStep: "Explicitly continue or redirect this objective.", nextRunAt: null, leaseOwner: null, leaseUntil: null, updatedAt: new Date() }).where(eq(workObjectiveLoops.id, current.id)).returning();
+      const [updated] = await db.update(workObjectiveLoops).set({ revision: mission ? current.revision + 1 : current.revision, state: "blocked", reason: `Interrupted by ${params.actorId}.`, nextStep: "Explicitly continue or redirect this objective.", nextRunAt: null, leaseOwner: null, leaseUntil: null, updatedAt: new Date() }).where(eq(workObjectiveLoops.id, current.id)).returning();
       return finishControl(updated!);
     }
     if (params.command === "cancel") {
       const [updated] = await db.update(workObjectiveLoops).set({
-        state: "cancelled", reason: `Responsibility explicitly cancelled by ${params.actorId}.`, nextStep: null,
+        revision: current.revision + 1, state: "cancelled", reason: `Responsibility explicitly cancelled by ${params.actorId}.`, nextStep: null,
         nextRunAt: null, leaseOwner: null, leaseUntil: null, completedAt: new Date(), cancelledAt: new Date(), updatedAt: new Date(),
       }).where(eq(workObjectiveLoops.id, current.id)).returning();
       return finishControl(updated!);
@@ -4686,8 +4820,9 @@ export async function controlWorkObjective(params: {
       .where(currentWorkInputMatch(params.tenantId, params.workId)) : [];
     const context = OperatingInteractionContextSchema.safeParse(latestInput?.contextSnapshot);
     const root = context.success ? interactionBusinessRoot(context.data) : null;
+    const remainPaused = mission && params.command === "redirect" && current.state === "blocked";
     const [updated] = await db.update(workObjectiveLoops).set({
-      ...(params.command === "redirect" ? {
+      ...(params.command === "redirect" && !mission ? {
         objective: redirected!,
         successCondition: guardEconomicSuccess(redirected!, root?.entityType === "pe_fund"
           ? resolveCommercialIntake(redirected!, params.successCondition
@@ -4707,21 +4842,73 @@ export async function controlWorkObjective(params: {
       // Planner failures and no-progress streaks are scoped to this scheduling
       // generation. An explicit recovery gets a fresh retry allowance while the
       // immutable attempts and cumulative action/step budgets remain intact.
-      plannerFailureCount: 0,
-      consecutiveNoProgress: 0,
-      state: "continue", reason: params.command === "redirect" ? `Objective redirected by ${params.actorId}.` : `Objective continued by ${params.actorId}.`,
-      nextStep: "Inspect current canonical business state.", nextRunAt: new Date(), completedAt: null, leaseOwner: null, leaseUntil: null, updatedAt: new Date(),
+      plannerFailureCount: mission ? current.plannerFailureCount : 0,
+      consecutiveNoProgress: mission ? current.consecutiveNoProgress : 0,
+      state: remainPaused ? "blocked" : "continue", reason: remainPaused ? "Instructions updated. Owner pause remains in force." : params.command === "redirect" ? `Objective redirected by ${params.actorId}.` : `Objective continued by ${params.actorId}.`,
+      nextStep: remainPaused ? "Await explicit continuation." : "Inspect current canonical business state.",
+      nextRunAt: remainPaused ? null : new Date(), completedAt: null, leaseOwner: null, leaseUntil: null, updatedAt: new Date(),
     }).where(eq(workObjectiveLoops.id, current.id)).returning();
     return finishControl(updated!);
   });
   if (cancellationAlreadyRecorded) return loop;
-  if (loop.state === "continue") await scheduleIteration(loop, new Date(), params.correlationId);
+
   return loop;
+}
+
+/** Recover the exact reserved logical node, including a crash after the
+ * reservation committed and before an assignment or its delivery existed. */
+async function recoverMissionNode(loop: typeof workObjectiveLoops.$inferSelect) {
+  const tenantId = loop.tenantId;
+  const pending = await withTenant(tenantId, db => db.select({ step: workObjectiveSteps, graph: workPlanRevisions.planGraph })
+    .from(workObjectiveSteps).innerJoin(workPlanRevisions, and(
+      eq(workPlanRevisions.tenantId, tenantId), eq(workPlanRevisions.id, workObjectiveSteps.planRevisionId),
+      eq(workPlanRevisions.workId, loop.workId), eq(workPlanRevisions.objectiveLoopId, loop.id), eq(workPlanRevisions.status, "active"),
+    )).where(and(eq(workObjectiveSteps.tenantId, tenantId), eq(workObjectiveSteps.workId, loop.workId),
+      eq(workObjectiveSteps.objectiveLoopId, loop.id), eq(workObjectiveSteps.objectiveRevision, loop.revision),
+      eq(workObjectiveSteps.executionRole, "node"), sql`${workObjectiveSteps.completedAt} IS NULL`)));
+  if (!pending.length) return false;
+  for (const { step, graph } of pending) {
+    const node = graphFromPersistence(graph).nodes.find(n => n.id === step.planNodeId);
+    if (!step.planRevisionId || !node || (node.kind !== "query" && node.kind !== "check") ||
+        (node.kind === "query" && node.request.intent !== "pe_world_state") ||
+        (step.claimUntil && step.claimUntil > new Date())) continue;
+    const { createDefaultPluginRegistry } = await import("./plugin-registry");
+    const result = await requestWorkforceAssignment({ tenantId, objectiveLoop: loop, objectiveStepId: step.id,
+      node, workId: loop.workId, planRevisionId: step.planRevisionId, plugins: createDefaultPluginRegistry() });
+    if (result.status !== "assigned") {
+      await failMissionReservation(loop, step.id, result.reason, scheduleIterationTx);
+      continue;
+    }
+    if (result.created || result.assignment.state !== "queued") continue;
+    await withTenant(tenantId, async db => {
+      const client = transactionClient(db);
+      const id = result.assignment.id;
+      const active = await client.query(`SELECT 1 FROM finnor_os.work_objective_loops l
+        JOIN finnor_os.workforce_assignments a ON a.tenant_id=l.tenant_id AND a.work_id=l.work_id AND a.objective_loop_id=l.id
+        WHERE l.tenant_id=$1 AND l.id=$2 AND l.revision=$3 AND l.state='continue' AND l.deadline_at>clock_timestamp()
+          AND a.objective_revision=l.revision AND a.objective_step_id=$4 AND a.id=$5 AND a.state='queued'
+        FOR NO KEY UPDATE OF l,a`, [tenantId, loop.id, loop.revision, step.id, id]);
+      if (!active.rowCount) return;
+      const prior = await client.query(`SELECT id,status FROM finnor_os.jobs WHERE tenant_id=$1 AND type='run_workforce_assignment'
+        AND payload->>'workforceAssignmentId'=$2 AND payload->>'workId'=$3 AND payload->>'tenantId'=$1::uuid::text
+        AND payload->>'objectiveLoopId'=$4 AND payload->>'expectedRevision'=$5 AND payload->>'expectedStepNumber'=$6
+        ORDER BY (status IN ('queued','running')) DESC, completed_at DESC NULLS LAST, id DESC LIMIT 1`,
+      [tenantId, id, loop.workId, loop.id, String(loop.revision), String(step.stepNumber)]);
+      if (["queued", "running"].includes(prior.rows[0]?.status)) return;
+      await db.insert(jobs).values({ tenantId, type: "run_workforce_assignment", lane: "interactive", priority: 20,
+        payload: { tenantId, workId: loop.workId, objectiveLoopId: loop.id, expectedRevision: loop.revision,
+          expectedStepNumber: step.stepNumber, workforceAssignmentId: id },
+        idempotencyKey: `workforce:${id}:recovery-after:${prior.rows[0]?.id ?? "missing"}`,
+      }).onConflictDoNothing();
+    });
+  }
+  return true;
 }
 
 /** Periodic restart/operation recovery. It only enqueues due work; the iteration job
  * performs the tenant-scoped inspection and all authority checks. */
 export async function recoverRunnableObjectives(tenantId: string): Promise<number> {
+  const missionWakes = await recoverMissionSignals(tenantId, scheduleIterationTx);
   // Close elapsed loops before a due event wait can wake them.
   const due = await withTenant(tenantId, db => db.select({ id: workObjectiveLoops.id, workId: workObjectiveLoops.workId })
     .from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, tenantId),
@@ -4730,11 +4917,12 @@ export async function recoverRunnableObjectives(tenantId: string): Promise<numbe
   for (const loop of due) {
     await withTenant(tenantId, db => expireObjectiveTx(db, tenantId, loop.id, loop.workId));
   }
-  let enqueued = await recoverDueWorkEventWaits(tenantId);
+  let enqueued = missionWakes + await recoverDueWorkEventWaits(tenantId);
   const loops = await withTenant(tenantId, db => db.select({
     id: workObjectiveLoops.id, tenantId: workObjectiveLoops.tenantId, workId: workObjectiveLoops.workId,
     stepCount: workObjectiveLoops.stepCount, revision: workObjectiveLoops.revision,
     state: workObjectiveLoops.state, nextRunAt: workObjectiveLoops.nextRunAt,
+    economic: sql<boolean>`${workObjectiveLoops.successCondition} ? 'economic'`,
   }).from(workObjectiveLoops).where(and(
     eq(workObjectiveLoops.tenantId, tenantId),
     sql`${workObjectiveLoops.state} IN ('continue','waiting','awaiting_approval')`,
@@ -4754,6 +4942,16 @@ export async function recoverRunnableObjectives(tenantId: string): Promise<numbe
     ))`,
   )));
   for (const loop of loops) {
+    if (loop.economic && loop.state === "continue") {
+      const [current] = await withTenant(tenantId, db => db.select().from(workObjectiveLoops).where(and(
+        eq(workObjectiveLoops.tenantId, tenantId), eq(workObjectiveLoops.id, loop.id),
+        eq(workObjectiveLoops.revision, loop.revision), eq(workObjectiveLoops.state, "continue"))));
+      if (!current || await recoverMissionNode(current)) continue;
+    }
+    if (loop.economic && loop.state === "waiting" && loop.nextRunAt && loop.nextRunAt > new Date()) {
+      await scheduleIteration(loop, loop.nextRunAt, loop.workId);
+      continue;
+    }
     if (loop.state !== "waiting" || !loop.nextRunAt || loop.nextRunAt <= new Date()) {
       await scheduleIteration(loop, new Date(), loop.workId);
       enqueued += 1;

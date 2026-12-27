@@ -227,6 +227,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   const [submittedInstruction, setSubmittedInstruction] = useState<{ threadId: string; instructionId: string; notice: string | null } | null>(null)
   const [submissionError, setSubmissionError] = useState<{ scope: string; message: string } | null>(null)
   const [controlNotice, setControlNotice] = useState<{ scope: string; message: string } | null>(null)
+  const pendingRedirect = useRef<{ workId: string; text: string; channel: string; id: string; revision: number } | null>(null)
   const [redirectScope, setRedirectScope] = useState<string | null>(null)
   const [voiceListening, setVoiceListening] = useState(false)
   const openTool = viewChoice(searchParams, "tool", ["", "search", "python", "browser", "pdf"], "")
@@ -646,13 +647,23 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     try {
       if (redirecting) {
         if (!activeWorkId || !activeObjectiveId) throw new Error("No durable Objective is selected for redirection")
-        const changed = await centropyPost<{ objective: { workId: string; state: string; revision: number; reason?: string } }>(`works/${activeWorkId}/objective`, { command: "redirect", objective: instruction, expectedRevision: canvasWork?.objectiveLoop?.revision, channel, instructionId, idempotencyKey: instructionId })
+        const revision = canvasWork?.objectiveLoop?.revision
+        if (revision === undefined) throw new Error("Refresh the current Work before redirecting.")
+        const prior = pendingRedirect.current
+        const attempt = prior?.workId === activeWorkId && prior.text === instruction && prior.channel === channel
+          ? prior : { workId: activeWorkId, text: instruction, channel, id: instructionId, revision }
+        pendingRedirect.current = attempt
+        const changed = await centropyPost<{ objective: { workId: string; state: string; revision: number; reason?: string } }>(
+          `works/${activeWorkId}/objective`, { command: "redirect", objective: instruction, expectedRevision: attempt.revision,
+            channel, instructionId: attempt.id, idempotencyKey: attempt.id })
         if (!current()) return false
         if (changed.objective?.workId !== activeWorkId) throw new Error("Objective redirect returned a different Work")
-        if (changed.objective.state === "blocked") throw new Error(changed.objective.reason ?? "The objective is still blocked.")
+        pendingRedirect.current = null
+        const keptPaused = canvasWork?.mandateProgress && changed.objective.state === "blocked"
+        if (changed.objective.state === "blocked" && !keptPaused) throw new Error(changed.objective.reason ?? "The objective is still blocked.")
         acceptSend(draftKey, submitted, draftKey)
         setRedirectScope(null)
-        setControlNotice({ scope: currentThreadId ?? noticeScope, message: `Objective redirected in Work revision ${changed.objective.revision}. Its updated state is linked to this Investigation.` })
+        setControlNotice({ scope: currentThreadId ?? noticeScope, message: keptPaused ? "Instructions recorded. This Work remains paused." : `Objective redirected in Work revision ${changed.objective.revision}. Its updated state is linked to this Investigation.` })
         setRefreshToken((value) => value + 1)
         setCanvasRefresh((value) => value + 1)
         return true
@@ -750,6 +761,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
         selectCreatedThread(currentThreadId)
       }
       const definitivelyRejected = !recoverableWork && cause instanceof CentropyApiError && [400, 401, 403, 404, 422].includes(cause.status)
+      if (redirecting && definitivelyRejected) pendingRedirect.current = null
       if (!redirecting && (recoverableWork || definitivelyRejected)) sent.current.delete(draftKey)
       if (recoverableWork && currentThreadId) acceptSend(draftKey, submitted, currentThreadId)
       else if (sent.current.get(draftKey)?.instructionId === instructionId) {
@@ -1241,7 +1253,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
                 href={`/centropy/desk/work?workId=${selectedWorkId}`}>Back to decision brief</Link> : null}
               {activeWorkId && canvasSources.work.data?.work.id === activeWorkId && pendingActionSignature ? <Suspense fallback={<p className="ct-thread__notice">Reading governed effects…</p>}><PendingEffects key={activeWorkId} initialReviewId={selectedWorkId ? reviewActionId : null} aggregate={canvasSources.work.data} current={canvasSources.work.status === "ready"} refreshKey={pendingActionSignature} onChanged={() => { setRefreshToken((value) => value + 1); setCanvasRefresh((value) => value + 1) }} /></Suspense> : null}
               {activeWorkId && !answerResult && !closing && !busy && canvasWork && (activeObjectiveId || canvasWork.work.status === "blocked") ? <><button type="button" id="ct-specialist-review" className="ct-workforce-toggle" aria-expanded={assignmentsOpen} onClick={() => setAssignmentsFor(assignmentsOpen ? null : detailsKey)}>{assignmentsOpen ? "Close specialist assignments" : "Inspect specialist assignments"}</button>{assignmentsOpen ? <Suspense fallback={<p className="ct-thread__notice">Opening specialist assignments…</p>}><WorkforceAssignments key={activeWorkId} workId={activeWorkId} onManage={() => showSettings("workforce")} aggregate={canvasSources.work.data?.work.id === activeWorkId ? canvasSources.work.data : null} onChanged={() => { setRefreshToken((value) => value + 1); setCanvasRefresh((value) => value + 1) }} /></Suspense> : null}</> : null}
-              {activeWorkId && activeObjectiveId && (!compactWork || objectiveNeedsInput || redirecting) ? <ObjectiveControl visibleReason={progress?.detail} key={activeWorkId} workId={activeWorkId} source={canvasSources.work} compact={compactWork} redirecting={redirecting} onRedirectToggle={() => setRedirectScope(redirecting ? null : mutationScopeKey)} onChanged={() => { setRefreshToken((value) => value + 1); setCanvasRefresh((value) => value + 1) }} /> : null}
+              {activeWorkId && activeObjectiveId && (!compactWork || canvasWork?.mandateProgress || objectiveNeedsInput || redirecting) ? <ObjectiveControl visibleReason={progress?.detail} key={activeWorkId} workId={activeWorkId} source={canvasSources.work} compact={compactWork} redirecting={redirecting} onRedirectToggle={() => setRedirectScope(redirecting ? null : mutationScopeKey)} onChanged={() => { setRefreshToken((value) => value + 1); setCanvasRefresh((value) => value + 1) }} /> : null}
               {controlNotice?.scope === noticeScope ? <p className="ct-thread__notice" role="status">{controlNotice.message}</p> : null}
               {submissionNotice}
             </div>

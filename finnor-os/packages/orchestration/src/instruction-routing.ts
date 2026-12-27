@@ -13,6 +13,7 @@ import { isConsequentialAction } from "./compiler";
 import { isStandaloneText, INFORMATIONAL_QUESTION, REQUESTED_WORK, businessParameterChangeClauses, hasRequestedBusinessEffect, isDocumentFinancialReviewQuestion, isReadOnlyConversationQuestion, isSuppliedAnalysisQuestion, textInterpretationInstruction } from "./conversation-intent";
 import { standaloneGreetingLocale } from "./standalone-greeting";
 import { ATOMIC_VERB } from "./instruction-effects";
+import { economicIntent } from "./mandate-intake";
 import { exactGrowthAndExitRequest } from "./objective-success";
 import { describeLLMRoute, isProviderConfigured, resolveProvider, type LLMChannel } from "./llm";
 import { parseModelJson } from "./model-json";
@@ -107,6 +108,7 @@ export function classifyInstructionRoute(input: {
     return { version: 1, route: "CONVERSATION", reasonCodes: ["standalone_text"] };
   }
   if (profitTarget(input.instruction)) return { version: 1, route: "OBJECTIVE", reasonCodes: ["incremental_profit_mandate"] };
+  if (economicIntent(input.instruction)) return { version: 1, route: "OBJECTIVE", reasonCodes: ["delegated_economic_objective"] };
   if (requestsMonitoring(input.instruction)) return { version: 1, route: "OBJECTIVE", reasonCodes: ["delegated_monitoring"] };
   if (requestsProfitMandate(input.instruction)) return { version: 1, route: "OBJECTIVE", reasonCodes: ["delegated_profit_target"] };
   if (selectedAnalysis(input)) return { version: 1, route: "OBJECTIVE", reasonCodes: ["selected_record_analysis"] };

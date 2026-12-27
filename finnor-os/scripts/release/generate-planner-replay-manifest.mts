@@ -14,7 +14,7 @@ const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, root);
 if (parsed.errors.length) throw new Error(parsed.errors.map(error => ts.flattenDiagnosticMessageText(error.messageText, "\n")).join("\n"));
 const roots = ["packages/orchestration/src/capabilities/planner-integrity.mjs",
   "packages/capability-evolution/src/planner-worker.py", "scripts/release/generate-planner-skill-catalog.mts",
-  "packages/orchestration/src/capabilities/execution.ts", "packages/db/migrations/0234_reviewed_analysis_query.sql",
+  "packages/orchestration/src/capabilities/execution.ts", "packages/db/migrations/0234a_reviewed_analysis_query.sql",
   "packages/orchestration/src/capabilities/gepa-execution.ts", "packages/orchestration/src/capabilities/planner-activation.ts",
   "apps/api/app/api/obligations/[operation]/route.ts", "apps/api/app/api/policies/[operation]/route.ts", "packages/epistemic-runtime/src/allocation-verifier-worker.mjs"];
 // Cache resolution only for this one invocation on the candidate checkout.

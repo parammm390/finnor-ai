@@ -2,12 +2,8 @@ import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
 import { jobs, withTenant, workflowSteps } from "@finnor/db";
 import { and, eq } from "drizzle-orm";
-import {
-  advanceWorkflow,
-  claimStep,
-  stepFence,
-  submitCommand,
-} from "@finnor/workflow-runtime";
+import { advanceWorkflow, claimStep, stepFence } from "@finnor/workflow-runtime/steps";
+import { submitCommand } from "@finnor/workflow-runtime/commands";
 import {
   claimExternalOperation,
   createDefaultRegistry,

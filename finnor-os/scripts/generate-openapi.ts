@@ -557,7 +557,8 @@ const paths = {
     post: {
       security: secured, parameters: [documentIdParameter], requestBody: { required: true, ...json(ControlObjectiveSchema) },
       responses: {
-        "200": { description: "Objective control recorded" },
+        "200": { description: "Objective control recorded or scoped evidence receipt replayed" },
+        "201": { description: "Evidence recorded against the original Work input" },
         "202": { description: "Objective control recorded; work continues asynchronously" },
         "400": { description: "Invalid Objective control request" },
         "404": { description: "Work unavailable to the current employee" },

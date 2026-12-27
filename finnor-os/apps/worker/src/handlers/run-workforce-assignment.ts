@@ -39,6 +39,7 @@ export const runWorkforceAssignment: JobHandler = async (payload, execution) => 
       objectiveLoopId,
       workforceAssignmentId,
       workforceLeaseOwner: leaseOwner,
+      signal: execution?.leaseLossSignal,
       finishStandingDelivery: execution?.finishStandingDelivery,
       prepareStandingDelivery: execution && ((step, revision, effectId, proof) =>
         preparePublication({ tenantId, workId }, execution, workforceAssignmentId, leaseOwner, step, revision, effectId, proof)),

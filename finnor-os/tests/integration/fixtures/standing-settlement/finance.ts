@@ -29,16 +29,11 @@ const route = async (signed: Signed, op: string, data: unknown) => {
   return result.body;
 };
 const iso = (t = Date.now()) => new Date(t).toISOString();
-export async function startSupplierFinanceFixture(p: {
-  signed: Signed; tenantId: string; principalId: string; workId: string; originalDeadlineAt: string;
-  /** Reuse scope only when callers already own an independent finance signer. */
-  shared?: {ledger: Ledger; financialPrincipal: string};
+// Provision only the independent service and keys. No Work, terms, posting,
+// approval or economic evidence exists until the signed journey below.
+export async function prepareSupplierAuthority(p: {
+  tenantId: string; principalId: string; shared?: {ledger: Ledger; financialPrincipal: string};
 }) {
-  // Independently prescribed journal facts, NOT numbers extracted from FINNOR's
-  // candidate decision. This single generated AP credit does not measure profit.
-  const gl = {journalId: 'supplier-ap-' + p.workId, lineId: 'fixture-invoice-credit-' + p.workId, amount: '32.00',
-    entity: 'portfolio-co', currency: 'USD', contract: 'vendor-service-rebate',
-    serviceFrom: '2025-01-01', serviceTo: '2025-04-01'};
   const prior = Object.fromEntries(['FINNOR_S6_OWNER_TRANSPORT_CONFIG', 'FINNOR_S6_OWNER_TRANSPORT_ROOT']
     .map((k) => [k, process.env[k]]));
   if (!p.shared && prior.FINNOR_S6_OWNER_TRANSPORT_CONFIG) throw new Error('Share the existing fixture ledger, do not overwrite its scope');
@@ -48,12 +43,30 @@ export async function startSupplierFinanceFixture(p: {
   const valuer = randomUUID();
   const extra = variant ? {treasuryPrincipal:randomUUID(),fieldPrincipals:{allocation:randomUUID(),destination:randomUUID()}} : null;
   const ledger = p.shared?.ledger ?? await createEconomicLedger(p.tenantId, p.principalId, valuer, {financialPrincipal: financial,...extra});
+  let closed = false;
   async function close() {
-    if (p.shared) return;
+    if (p.shared || closed) return;
+    closed = true;
     try { await ledger.stop(); } finally {
       for (const [k, value] of Object.entries(prior)) if (value === undefined) delete process.env[k]; else process.env[k] = value;
     }
   }
+  return { ledger, financial, valuer, variant, extra, close };
+}
+
+export async function startSupplierFinanceFixture(p: {
+  signed: Signed; tenantId: string; principalId: string; workId: string; originalDeadlineAt: string;
+  authority?: Awaited<ReturnType<typeof prepareSupplierAuthority>>;
+  onRegistered?: () => void;
+  /** Reuse scope only when callers already own an independent finance signer. */
+  shared?: {ledger: Ledger; financialPrincipal: string};
+}) {
+  // Independently prescribed journal facts, NOT numbers extracted from FINNOR's
+  // candidate decision. This single generated AP credit does not measure profit.
+  const gl = {journalId: 'supplier-ap-' + p.workId, lineId: 'fixture-invoice-credit-' + p.workId, amount: '32.00',
+    entity: 'portfolio-co', currency: 'USD', contract: 'vendor-service-rebate',
+    serviceFrom: '2025-01-01', serviceTo: '2025-04-01'};
+  const { ledger, financial, valuer, variant, extra, close } = p.authority ?? await prepareSupplierAuthority(p);
   const published: Array<{ref: EconomicRef; receipt: unknown}> = [];
   async function readProtected() {
     const scope = {semanticOwner: 'S7', tenantId: p.tenantId, principalId: p.principalId};
@@ -128,6 +141,7 @@ export async function startSupplierFinanceFixture(p: {
       incumbentPolicyRef: operating, comparatorRuleRef: operating, registeredAt, witnessedByRef: operating,
       expectedBaselineNetProfit: null,
     }, registeredAt, 'intended');
+    p.onRegistered?.();
     // Shadow is a real bound. Do not move the approval or original deadline.
     if (Date.now() < Date.parse(periodStartAt)) await delay(Date.parse(periodStartAt) - Date.now());
     let reversePosting: (() => Promise<{correction: EconomicRef; original: EconomicRef; line: FieldTestAccountingLine;

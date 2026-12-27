@@ -197,11 +197,14 @@ async function readWork(req: Request, params: Promise<{ id: string }>, signal: A
         ? Response.json({ error: "The source versions or coverage changed. Run the valuation again before exporting." }, { status: 409, headers: privateHeaders })
         : Response.json({ error: "No current valuation brief is available for this Work." }, { status: 404, headers: privateHeaders });
     }
+    const mandateProgress = work.objectiveLoop && (work.objectiveLoop.successCondition as { economic?: unknown } | undefined)?.economic
+      ? await (await import("../../../../../../packages/orchestration/src/mandate-progress")).readMandateProgress(ctx, id)
+      : null;
     const outcomePack = await withTenant(ctx.tenantId, db => readWorkOutcomePack(db, ctx.tenantId, id));
     const standingSettlement = await readStandingSettlement(ctx.tenantId, id, requestEmployee(ctx));
     await authorizeWorkAnswer(ctx, id, work);
     await assertCurrentWorkResponse(ctx, gate, purpose);
-    return Response.json({ work: { ...work, outcomePack, standingSettlement, ...(documentReview ? { documentReview } : {}) } },
+    return Response.json({ work: { ...work, outcomePack, standingSettlement, ...(mandateProgress ? { mandateProgress } : {}), ...(documentReview ? { documentReview } : {}) } },
       { headers: privateHeaders });
   } catch (err) {
     if (err instanceof PeDomainError && err.code === "PE_ENTITY_NOT_FOUND" || err instanceof AuthError && err.status === 404)
