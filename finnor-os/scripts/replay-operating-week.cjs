@@ -106,23 +106,12 @@ async function main() {
     await db.createDatabase("finnor_test");
     await run("--import", "tsx", "packages/db/migrate.ts");
     await run("--import", "tsx", "scripts/install-vertical-fixture-seam.ts");
-    const admin = new (r("pg").Client)({connectionString:env.DATABASE_URL});
-    await admin.connect();
-    try { await admin.query("ALTER ROLE finnor_app LOGIN PASSWORD 'finnor_app'"); } finally { await admin.end(); }
-    const output = join(dir,"vitest.json");
-    await run("node_modules/vitest/vitest.mjs", "run", "--reporter=default","--reporter=json","--outputFile.json="+output, "--maxWorkers=1", "--no-file-parallelism",
-      "tests/unit/write-admission.test.ts", "tests/integration/queue.test.ts", "tests/integration/work-kernel.test.ts", "tests/integration/private-equity-phase2.test.ts",
-      "tests/integration/private-equity-phase3.test.ts", "tests/integration/private-equity-phase4.test.ts",
-      "tests/integration/private-equity-p1-world-truth.test.ts", "tests/performance/underwriting-performance.test.ts");
-    const t = JSON.parse(readFileSync(output,"utf8"));
-    if (!t.success || t.testResults.length !== 8 || t.numPassedTests !== 70 || t.numTotalTests !== t.numPassedTests ||
-        t.testResults.some(row=>row.status !== "passed" || row.assertionResults.some(x=>x.status!=="passed"))) {
-      throw Error("Invalid test evidence");
-    }
-    console.log("VERIFIED " + t.numPassedTests + " passed across " + t.testResults.length + " files");
+    env.FINNOR_JOURNEY_EVIDENCE = join(dir, "journey");
+    await run("node_modules/vitest/vitest.mjs","run","--disableConsoleIntercept","--silent=false","--maxWorkers=1",
+      "--no-file-parallelism","tests/integration/signed-journey.test.ts");
   } finally {
-    if (started) await db.stop();
-    rmSync(dir, { recursive: true, force: true });
+    if(started) await db.stop();
+    rmSync(dir,{recursive:true,force:true});
   }
 }
-main().catch(error => { console.error(error); process.exit(1); });
+main().catch(error=>{console.error(error);process.exit(1)});

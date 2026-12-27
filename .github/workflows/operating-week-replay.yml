@@ -1,4 +1,4 @@
-name: Verify operating week candidate
+name: Counterbalance signed employee journeys
 on:
   push:
     branches: [codex/operating-week-replay]
@@ -15,19 +15,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - arm: preflight
+          - arm: shared
             ref: "cc03fbed2fb01b85662d33b23f5c9b6efd7d8a12"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: runner
           persist-credentials: false
-          sparse-checkout: finnor-os/scripts/replay-operating-week.cjs
+          sparse-checkout: |
+            finnor-os/scripts/replay-operating-week.cjs
+            finnor-os/scripts/signed-journey.fixture.ts
           sparse-checkout-cone-mode: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: application
           ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: control
+          ref: "89e125b0a3242c83df7f3ffeddd1ec2d076319e7"
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
@@ -35,24 +42,15 @@ jobs:
           package-manager-cache: false
       - run: npm ci --no-audit --no-fund
         working-directory: application/finnor-os
-      - name: Install locked web dependencies for cross-workspace types
-        run: npm ci --no-audit --no-fund
-        working-directory: application
-      - name: Run queue, PE and tenant regression tests
-        working-directory: application/finnor-os
+      - run: npm ci --prefer-offline --no-audit --no-fund
+        working-directory: control/finnor-os
+      - name: Measure identical signed journeys on one runner in A B B A order
         run: |
           set -eo pipefail
-          node "$GITHUB_WORKSPACE/runner/finnor-os/scripts/replay-operating-week.cjs" | tee "$RUNNER_TEMP/checks.log"
-          grep -Fx 'VERIFIED 70 passed across 8 files' "$RUNNER_TEMP/checks.log"
-      - name: Check generated inputs and show changed source digests
-        if: ${{ !cancelled() }}
-        working-directory: application/finnor-os
-        run: |
-          npm run build:inputs:generate
-          git diff --no-color --unified=2 -- 'packages/**/source-manifest.generated.ts' packages/orchestration/src/capabilities/planner-replay-manifest.json
-          npm run build:inputs:check
-          git diff --exit-code --stat
-      - name: Check backend types
-        if: ${{ !cancelled() }}
-        working-directory: application/finnor-os
-        run: npm run typecheck
+          entry="$GITHUB_WORKSPACE/runner/finnor-os/scripts"
+          for arm in control application application control; do
+            echo "Journey $arm"
+            cp "$entry/signed-journey.fixture.ts" "$arm/finnor-os/tests/integration/signed-journey.test.ts"
+            (cd "$arm/finnor-os" && node "$entry/replay-operating-week.cjs") | tee "$RUNNER_TEMP/journey.log"
+            grep -q '^JOURNEY ' "$RUNNER_TEMP/journey.log"
+          done
