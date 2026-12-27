@@ -1,74 +1,24 @@
-name: Verify response shape when grouping instruction events
+name: Check frontend unit tests and contrast against the PR revision
 on:
   push:
     branches: [codex/operating-week-replay]
-
 permissions:
   contents: read
-
 jobs:
-  replay:
-    name: "Operating week (${{ matrix.arm }})"
+  frontend:
+    name: Frontend unit and palette checks
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arm: shared
-            ref: "d7d688522357adb88a59ef0163b917484def4358"
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          path: runner
-          persist-credentials: false
-          sparse-checkout: |
-            finnor-os/scripts/replay-operating-week.cjs
-            finnor-os/scripts/signed-journey.fixture.ts
-            finnor-os/scripts/group-trial/index.ts
-            finnor-os/scripts/group-trial/instruction-trace.ts
-          sparse-checkout-cone-mode: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          path: application
-          ref: ${{ matrix.ref }}
+          ref: "d7d688522357adb88a59ef0163b917484def4358"
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
           package-manager-cache: false
-      - run: npm ci --no-audit --no-fund
-        working-directory: application/finnor-os
-      - name: Compare presentation event groups and assert phase and sequence parity
-        run: |
-          set -eo pipefail
-          entry="$GITHUB_WORKSPACE/runner/finnor-os/scripts"
-          cp "$entry/signed-journey.fixture.ts" application/finnor-os/tests/integration/signed-journey.test.ts
-          mkdir -p "$RUNNER_TEMP/original"
-          cd application/finnor-os
-          cp packages/orchestration/src/{index,instruction-trace}.ts "$RUNNER_TEMP/original"
-          for mode in serial grouped; do
-            if [[ $mode = serial ]]; then
-              cp "$RUNNER_TEMP/original/"*.ts packages/orchestration/src
-            else
-              cp "$entry/group-trial/"*.ts packages/orchestration/src
-            fi
-            echo "Mode $mode"
-            node "$entry/replay-operating-week.cjs" "$mode" | tee "$RUNNER_TEMP/journey.log"
-            grep '^TRACE ' "$RUNNER_TEMP/journey.log" > "$RUNNER_TEMP/observed"
-            if [[ ! -e "$RUNNER_TEMP/expected" ]]; then cp "$RUNNER_TEMP/observed" "$RUNNER_TEMP/expected"; fi
-            cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/observed"
-            grep -q '^JOURNEY ' "$RUNNER_TEMP/journey.log"
-          done
-          python3 - <<'PY'
-          import os,json,pathlib
-          root=pathlib.Path(os.environ["RUNNER_TEMP"])
-          files=sorted(root.glob("serial-*.json"))
-          assert len(files)==16, len(files)
-          for p in files:
-              q=root/p.name.replace("serial-","grouped-")
-              a,b=json.loads(p.read_text()),json.loads(q.read_text())
-              sizes=sorted([(k,a.get(k,[0,0])[1]-b.get(k,[0,0])[1]) for k in a.keys()|b.keys() if "." not in k])
-              diffs=[(k,a.get(k,[0])[0],b.get(k,[0])[0]) for k in sorted(a.keys()|b.keys()) if a.get(k,[0])[0]!=b.get(k,[0])[0]]
-              print("SHAPE",p.name,len(diffs),json.dumps(sizes),json.dumps(diffs[:10]))
-          PY
+      - run: test "$(git rev-parse HEAD)" = "d7d688522357adb88a59ef0163b917484def4358"
+      - run: bash scripts/release/ci-install-workspaces.sh
+      - run: npm run test:unit
+      - run: node scripts/contrast-audit.mjs
