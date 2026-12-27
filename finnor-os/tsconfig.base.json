@@ -106,6 +106,9 @@
       "@finnor/tools/*": [
         "./packages/tools/src/*.ts"
       ],
+      "@finnor/orchestration/strategies": [
+        "./packages/orchestration/src/strategies.ts"
+      ],
       "@finnor/orchestration": [
         "./packages/orchestration/src/index.ts"
       ],

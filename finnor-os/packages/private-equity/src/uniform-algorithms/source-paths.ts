@@ -1700,5 +1700,14 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/pe/DealComparison.tsx",
   "src/components/centropy/pe/DealEvidence.tsx",
   "src/lib/centropy/owner-forms.generated.json",
-  "src/components/centropy/controls/OwnerResult.tsx"
+  "src/components/centropy/controls/OwnerResult.tsx",
+  "finnor-os/packages/orchestration/src/strategies.ts",
+  "finnor-os/packages/orchestration/src/strategy-bounds.ts",
+  "finnor-os/packages/orchestration/src/strategy-native.ts",
+  "finnor-os/packages/orchestration/src/strategy-portfolio.ts",
+  "finnor-os/packages/orchestration/src/strategy-records.ts",
+  "finnor-os/packages/orchestration/src/strategy-search.ts",
+  "finnor-os/packages/orchestration/src/strategy-trade.ts",
+  "finnor-os/packages/orchestration/src/strategy-venture.ts",
+  "finnor-os/packages/orchestration/src/strategy-work.ts"
 ] as const;

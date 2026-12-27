@@ -104,7 +104,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "sha256": "159ebe59a3e41d8883b985ade3f4d678ac95ca8306f920133063a7182f81bbc9"
+      "sha256": "dc6462f81a86e0d54dd4fbd70602e9f82c6ac5dbf19834c5f3fd62d3d579d861"
     },
     {
       "path": "finnor-os/apps/api/lib/auth.ts",
@@ -240,7 +240,7 @@ export default {
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",
-      "sha256": "c157dead1800d75fed85c397b4151f06d1c37645475748711530be8df71ba633"
+      "sha256": "cf09b30d09246150ed6553dc908f8c08e842db4d989332668b6acdb30f13da7b"
     },
     {
       "path": "package-lock.json",

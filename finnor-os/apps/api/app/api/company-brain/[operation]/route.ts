@@ -377,7 +377,14 @@ async function dispatchPost(req:Request,route:{operation:string}, onPrepared?: (
     if(M1_OPERATIONS.has(route.operation))return response(await handleDecisionSliceOperation(ctx,route.operation,body));
     if((INTERFACE_OPERATIONS as readonly string[]).includes(route.operation)){const result=await handleInterfaceOperation(ctx,route.operation,body);return response(result.body,result.status);}
     if((DELIBERATION_OPERATIONS as readonly string[]).includes(route.operation)){const result=await handleDeliberationOperation(ctx,route.operation,body);return response(result.body,result.status);}
-    if((ECONOMIC_ORCHESTRATION_OPERATIONS as readonly string[]).includes(route.operation)){const result=await handleEconomicOrchestrationOperation(ctx,route.operation,body,{reconcileDependenciesTx:reconcileEconomicPolicyDependenciesTx});return response(result.body,result.status);}
+    if ((ECONOMIC_ORCHESTRATION_OPERATIONS as readonly string[]).includes(route.operation)) {
+      const result = await handleEconomicOrchestrationOperation(ctx, route.operation, body, {
+        reconcileDependenciesTx: reconcileEconomicPolicyDependenciesTx,
+        reviewStrategies: async (owner, request) =>
+          (await import("../../../../../../packages/orchestration/src/strategy-native")).readStrategyWork(owner, request, req.signal),
+      });
+      return response(result.body, result.status);
+    }
     if((COMPUTE_SEARCH_OPERATIONS as readonly string[]).includes(route.operation)){const result=await handleComputeSearchOperation(ctx,route.operation,body);return response(result.body,result.status);}
     if((INSTITUTION_OPERATIONS as readonly string[]).includes(route.operation)){const result=await handleInstitutionOperation(ctx,route.operation,body);return response(result.body,result.status);}
     if((PROGRAM_OPERATIONS as readonly string[]).includes(route.operation)){const result=await handleProgramOperation(ctx,route.operation,body);return response(result.body,result.status);}
