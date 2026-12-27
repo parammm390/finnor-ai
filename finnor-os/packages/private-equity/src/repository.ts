@@ -1,3 +1,4 @@
+import { createWriteAdmission } from "./write-admission";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomInt, randomUUID } from "node:crypto";
 import type pg from "pg";
@@ -152,6 +153,10 @@ export async function peClientTransaction<T>(
   return scopedPeTransaction(ctx, fn, options);
 }
 
+// Start competing serializable mutations with a fresher snapshot. No
+// connection is held by this gate and it has no role in authorization.
+const scheduleMutation = createWriteAdmission(2000, 64);
+
 async function scopedPeTransaction<T>(
   ctx: PeMutationContext,
   fn: (client: Client) => Promise<T>,
@@ -161,6 +166,17 @@ async function scopedPeTransaction<T>(
   if (mutationClient) return fn(mutationClient);
   const read = options.readOnly ? canvasReadScope.getStore() : undefined;
   if (read?.context === ctx) return fn(read.client);
+  const execute = () => executeScopedTransaction(ctx, fn, options);
+  return options.readOnly || (options.isolation && options.isolation !== "serializable")
+    ? execute()
+    : scheduleMutation(ctx.auth.tenantId, execute);
+}
+
+async function executeScopedTransaction<T>(
+  ctx: PeMutationContext,
+  fn: (client: Client) => Promise<T>,
+  options: PeTransactionOptions,
+): Promise<T> {
   const source = peProvenance(ctx);
   const maxAttempts = options.readOnly ? 1 : 3;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
