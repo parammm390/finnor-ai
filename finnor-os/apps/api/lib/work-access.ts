@@ -13,6 +13,10 @@ export function requestEmployee(ctx: TenantContext): string {
   return ctx.employeeId ?? ctx.userId;
 }
 
+export function isSignedWorkOwner(ctx: TenantContext): boolean {
+  return !!ctx.deliverySession && ctx.role === "owner" && requestEmployee(ctx) === ctx.userId;
+}
+
 export const workScopedApprovalActions = [ELIGIBILITY_ACTION, SOURCING_ACTION, "execute_closing_operation", "financing_draw"] as const;
 
 export async function canReadWorkScopedAction(
@@ -99,7 +103,7 @@ async function currentWork(ctx: TenantContext, workId: string, purpose: WorkRead
   const id = requestEmployee(ctx);
   if (!z.uuid().safeParse(id).success || !z.uuid().safeParse(workId).success) return null;
   const read = async (client: Db) => {
-    const finance = ctx.deliverySession && ctx.role === "owner" && id === ctx.userId &&
+    const finance = isSignedWorkOwner(ctx) &&
       (purpose === "desk" || purpose === "work") ? sql`
         EXISTS(SELECT 1 FROM finnor_os.s7_economic_records r
           WHERE r.tenant_id=${works.tenantId} AND r.principal_id=${id} AND r.kind='PREREGISTRATION'

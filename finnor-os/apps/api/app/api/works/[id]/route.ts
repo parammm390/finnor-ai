@@ -9,7 +9,7 @@ import { authorizeWorkAnswer, readWorkDocumentReview, readWorkOutcomePack } from
 import { PeDomainError } from "@finnor/private-equity/src/types";
 import { AuthError, errorResponse, requireContext } from "../../../../lib/auth";
 import { deskExhibitSelection, readEmployeeDesk } from "../../../../lib/employee-desk";
-import { assertCurrentWorkResponse, readWorkResponseVersion, requestEmployee, requireVisibleWork } from "../../../../lib/work-access";
+import { assertCurrentWorkResponse, isSignedWorkOwner, readWorkResponseVersion, requestEmployee, requireVisibleWork } from "../../../../lib/work-access";
 
 /** Canonical Work read: one tenant-scoped aggregate with every durable causal edge. */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
@@ -20,7 +20,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
  * Neither the journal nor a reviewer's private text belongs in these views. */
 async function financeDisposition(ctx: Awaited<ReturnType<typeof requireContext>>,
     gate: Awaited<ReturnType<typeof readWorkResponseVersion>>, signal: AbortSignal) {
-  if (!gate.hasFinanceMandate || !ctx.deliverySession || ctx.role !== "owner") return {};
+  if (!gate.hasFinanceMandate || !isSignedWorkOwner(ctx)) return {};
   const {readMandateFinance,isFinanceCurrent} = await import("../../../../../../packages/private-equity/src/mandate-finance");
   const {LedgerFault} = await import("../../../../../../packages/governed-execution/src/protocol");
   const purpose = "mandate-finance";

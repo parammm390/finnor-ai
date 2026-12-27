@@ -899,6 +899,21 @@
       "sha256": "eff523599bcfbf0150fec8c551ed7b5a390002462590ea02ec4d62a623740482"
     },
     {
+      "file": "packages/epistemic-runtime/src/field-programme-evidence.ts",
+      "bytes": 14909,
+      "sha256": "f4bff2e2a75dcc64962ce5d25edbc486723267e671c0f406e86250ee24c7dd88"
+    },
+    {
+      "file": "packages/epistemic-runtime/src/field-programme.ts",
+      "bytes": 27134,
+      "sha256": "e7bebafc814736692aa6dab4de3c503c1f5015204728d1e8f586dc2b0ad9f51f"
+    },
+    {
+      "file": "packages/epistemic-runtime/src/field-test-attribution.ts",
+      "bytes": 39599,
+      "sha256": "7a7601005f87bcf34d3f19a13039c77ae9c09737159136f22ecb0b9b07a5525f"
+    },
+    {
       "file": "packages/epistemic-runtime/src/identification.ts",
       "bytes": 13611,
       "sha256": "ca2309eceeed8e6af961f8020f6139af3f620a3298e1e7fcde55d5c2e2fd6229"
@@ -997,6 +1012,11 @@
       "file": "packages/epistemic-runtime/src/postz-w5-randomized-effect.ts",
       "bytes": 6099,
       "sha256": "6d4eda08e52b2c13dc82b97d50ec0e2893c12ed0664957f3146191d8c510293a"
+    },
+    {
+      "file": "packages/epistemic-runtime/src/price-leakage.ts",
+      "bytes": 15318,
+      "sha256": "69a66b1cc377626af626c2520f56e98f0ffa24f33aa1d8b216f27605831046d3"
     },
     {
       "file": "packages/epistemic-runtime/src/project-z/z1-shared-work/portfolio-population.ts",
@@ -1102,6 +1122,11 @@
       "file": "packages/epistemic-runtime/src/r2-rational.ts",
       "bytes": 2037,
       "sha256": "024b4fd94b1ed0743698eb92f4ca1a91e16fcae6135be3321a1d9ac291571116"
+    },
+    {
+      "file": "packages/epistemic-runtime/src/realized-economics.ts",
+      "bytes": 34879,
+      "sha256": "4742d0f4706a7b9060ff8778d798dce2eb358892cad718b22cb641cd596d26c7"
     },
     {
       "file": "packages/epistemic-runtime/src/source-precedence.ts",
@@ -1940,8 +1965,8 @@
     },
     {
       "file": "packages/orchestration/src/workforce-execution/contracts.ts",
-      "bytes": 6036,
-      "sha256": "282e938a6965efd9abcff825befe6a43c414fe8cea53250b600db022d5dc9c38"
+      "bytes": 7123,
+      "sha256": "c7a2734be6bf570382580464b6b31826d6e2e5f3d681a17737933f88d561c374"
     },
     {
       "file": "packages/orchestration/src/workforce-learning.ts",
@@ -2735,8 +2760,8 @@
     },
     {
       "file": "packages/private-equity/src/economic-store.ts",
-      "bytes": 19839,
-      "sha256": "b8d929f73c76c4006c48861538ea0ab9afc964b42716003279242fe0608a0e14"
+      "bytes": 28671,
+      "sha256": "f39272f0ed1c1d288f689940ef36f436b86d72d70725a66e49e395137b9fadb5"
     },
     {
       "file": "packages/private-equity/src/enterprise-allocation.ts",
@@ -2815,13 +2840,23 @@
     },
     {
       "file": "packages/private-equity/src/enterprise-economic-consumers.ts",
-      "bytes": 7466,
-      "sha256": "4aab994241d1b4e9a21bc118ae3ef8d7569b81f89465bd44912da5231de99df4"
+      "bytes": 12948,
+      "sha256": "51440f022190c2589570e6c52bd312b44d5a141de9f04182d8f4d7d1753fc3fd"
     },
     {
       "file": "packages/private-equity/src/enterprise-experiments.ts",
       "bytes": 20034,
       "sha256": "841c01fd3a8cab26d9d1ce443cee15aeadce97cbd2b92c5c0586a44e82a66be4"
+    },
+    {
+      "file": "packages/private-equity/src/enterprise-field-programme.ts",
+      "bytes": 68571,
+      "sha256": "6f4ca4e041d4ca7d6e2feb07e2d52552a668555d5cb199cd9251045d882493bc"
+    },
+    {
+      "file": "packages/private-equity/src/enterprise-field-test-ledger.ts",
+      "bytes": 28471,
+      "sha256": "5b1905c121ef1f7a5ce170ddb9d82969e3d688348ebdd2f09b2ea32ebb610e2b"
     },
     {
       "file": "packages/private-equity/src/enterprise-interventions.ts",
@@ -2832,6 +2867,11 @@
       "file": "packages/private-equity/src/enterprise-obligations.ts",
       "bytes": 40214,
       "sha256": "23fa82dce980bd99652a2312efebeaa71bbecca022236eb0a207e739cf57af18"
+    },
+    {
+      "file": "packages/private-equity/src/enterprise-supplier-credit-posting.ts",
+      "bytes": 28176,
+      "sha256": "e3e58f85d36cd24a440ebda4808eae8d6b2785d56267913fb7ec1a06ee19666f"
     },
     {
       "file": "packages/private-equity/src/epistemic.ts",
@@ -3107,6 +3147,11 @@
       "file": "packages/private-equity/src/live-recompilation/institution-dependencies.ts",
       "bytes": 9366,
       "sha256": "f2af61ac58d9008822aaeaf369ed50cb9f4224aebbe4ba4b3298f0650b065af3"
+    },
+    {
+      "file": "packages/private-equity/src/mandate-finance.ts",
+      "bytes": 32662,
+      "sha256": "07c86a1bbd1f34c9e9261a2cff0dc3080015c3c3fbea848fff9a2118d52bbc07"
     },
     {
       "file": "packages/private-equity/src/native-experience-transport.ts",
@@ -3880,13 +3925,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 296898,
-      "sha256": "c2fad578f357459c9f3ecf66bee54a5cee97f2e96f0bd56877d20f495b7c7bc1"
+      "bytes": 297423,
+      "sha256": "950d0e43e6857870d1d17042ea23793549a5e112da39971c7bab4044d3f813f1"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 113086,
-      "sha256": "ede11e59136ae2b3e4a837debf88a41a2bbc991539d4fa49e1a7de43ef9c958f"
+      "bytes": 113287,
+      "sha256": "cd05829a266e6a584c75317883b998f41151823dfe9afba7573a595b1bbb4a2a"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
@@ -4267,6 +4312,11 @@
       "file": "packages/shared-types/src/field-test-attribution.ts",
       "bytes": 12650,
       "sha256": "533d47bd0d4a43af064467348d4f7a2c29e32de75aea921cd199d90b40744738"
+    },
+    {
+      "file": "packages/shared-types/src/finance-projection-v1.ts",
+      "bytes": 3169,
+      "sha256": "fbeda26fbc1afb204e858cb51bec426a57a62f56e1f97c44d1523b22524096ae"
     },
     {
       "file": "packages/shared-types/src/financial-explanation.ts",

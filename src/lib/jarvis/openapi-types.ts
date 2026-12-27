@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 1f195ad8e495e87a02c3b275b7f3ac6ec4f0d5aae243f134448e174f187dbbf8.
+// Generated from finnor-os/openapi.json, SHA-256 85f8ce180e681576d22d64065c31fcbebe7ff9fbbf3a28944f9b0cfff6286951.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -10549,6 +10549,19 @@ export interface paths {
                                 kind: "PARTICIPANT_INPUT";
                                 prompt: string;
                             };
+                        };
+                        financeReassessment?: {
+                            workRevision: string;
+                            lineId: string;
+                            challengeKey: string;
+                            comparisonDigest: string;
+                        };
+                        financeChallenge?: {
+                            workRevision: string;
+                            lineId: string;
+                            /** @enum {string} */
+                            basis: "ORDINARY_COMPARISON" | "COST_COVERAGE" | "SERVICE_ACCEPTANCE";
+                            desiredEvidence: string;
                         };
                     };
                 };
