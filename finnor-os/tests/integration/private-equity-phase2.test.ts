@@ -1,3 +1,4 @@
+import { loadDealOperationalSnapshot } from "../../packages/private-equity/src/repository";
 import { historicalPeDatabase } from "../historical-pe-database";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
@@ -308,6 +309,13 @@ describe.skipIf(!databaseAvailable)("Private Equity Phase 2 canonical execution 
     let graph = await loadDealExecutionGraph(ctxA, dealId, new Date("2026-09-05T12:00:00Z"));
     expect(graph.requests.find((row) => row.id === request.row.id)).toMatchObject({ state: "acknowledged", overdue: true });
     expect(graph.taskLinks).toHaveLength(1);
+    const { graph: current, eligibility: skipped } = await loadDealOperationalSnapshot(
+      ctxA, dealId, new Date("2026-09-05T12:00:00Z"), false,
+    );
+    const { taskLinks, businessEvents, authorityDecisions, approvalRequests, decisionReceipts, asOf, ...operational } = graph;
+    expect(current).toEqual({ ...operational, asOf: current.asOf });
+    expect(skipped).toBeNull();
+    expect(businessEvents.length).toBeGreaterThan(0);
 
     const qoeRequest = await createRequest(ctxA, {
       dealId, workstreamId: String(streams.get("financial_diligence")?.id), requestedFromDealPartyId: String(qoeAdvisor.row.id),
@@ -430,6 +438,9 @@ describe.skipIf(!databaseAvailable)("Private Equity Phase 2 canonical execution 
     expect(graph.workLinks.filter((row) => row.workId === work.workId)).toHaveLength(3);
 
     eligibility = await evaluateDealCloseEligibility(ctxA, dealId);
+    const snapshot = await loadDealOperationalSnapshot(ctxA, dealId, new Date(), true);
+    expect(snapshot.eligibility).toEqual(eligibility);
+    expect(snapshot.graph.workLinks).toEqual(graph.workLinks);
     expect(eligibility).toMatchObject({ eligible: true, signedLoiPresent: true, blockingConditions: [], failedConditions: [], unverifiedClosingItems: [], blockingDependencies: [], invalidWaivers: [] });
     const closeProof = await allowedProof(tenantA, leadA, "private_equity:close_deal", "pe_deal", dealId);
     const closed = await declareDealClosed(ctxA, { dealId, governance: closeProof });
