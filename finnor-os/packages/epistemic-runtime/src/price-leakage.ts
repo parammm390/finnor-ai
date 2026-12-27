@@ -4,11 +4,30 @@ import type {
   FieldTestOpportunityItem,
   FieldTestReconciliationInput,
   PriceLeakageProof,
+  PriceLeakagePilot,
   PriceLeakageValidation,
 } from '../../shared-types/src/field-test-attribution';
 import { economicHash, sumEconomicIntervals } from './economic-attribution';
 
 export type { FieldTestReconciliationInput } from '../../shared-types/src/field-test-attribution';
+
+// Pre-intervention screen only. This cannot add a cohort member, post a line,
+// or substitute a hypothetical recovery for evaluatePriceLeakage's close.
+export function priceLeakagePotential(
+  line: Pick<PriceLeakagePilot['eligibleLines'][number], 'invoiceLineId' | 'arm'>,
+  facts: {
+    invoiceLineId: string; signed: boolean; superseded: boolean; concessionsComplete: boolean;
+    unitPriceMinor: string; eligibleUnits: string; fulfilled: string; invoicedMinor: string;
+    concessionsMinor: string; returnsMinor: string; lossesMinor: string; addedCostMinor: string;
+  },
+) {
+  if (line.invoiceLineId !== facts.invoiceLineId || !facts.concessionsComplete) return null;
+  if (line.arm !== 'FINNOR' || !facts.signed || facts.superseded || facts.fulfilled !== facts.eligibleUnits)
+    return { reason: 'control-or-ineligible-fulfillment', valueMinor: null };
+  const value = BigInt(facts.unitPriceMinor) * BigInt(facts.fulfilled) - BigInt(facts.invoicedMinor)
+    - BigInt(facts.concessionsMinor) - BigInt(facts.returnsMinor) - BigInt(facts.lossesMinor) - BigInt(facts.addedCostMinor);
+  return { reason: value > 0n ? 'unexplained-net-shortfall' : 'no-net-shortfall', valueMinor: String(value) };
+}
 
 const dayMs = 86_400_000;
 const time = Date.parse;

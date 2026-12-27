@@ -1,6 +1,7 @@
 import { assertAcquisitionBudget, informationActionFingerprint } from "../../epistemic-runtime/src/information-actions";
 import { z } from "zod";
 import { sha256 } from "@finnor/planning";
+import { discoverOpportunities, type DiscoveryInput } from "./mandate-discovery";
 import type { InformationAction, InformationObservation } from "../../epistemic-runtime/src/contracts";
 import { serviceMarket, servicePolicies } from "../../epistemic-runtime/src/commercial-service";
 import { completeNominationPolicies, examineObservation, nominationPolicies, proposedObservation, type InquiryScope } from "../../epistemic-runtime/src/commercial-inquiry";
@@ -135,7 +136,11 @@ function stress(t: Terms, offer: Offer, p: Payment, fee: bigint, otherCost: bigi
   };
 }
 
-type Scope = InquiryScope & { rightsRevision: string };
+type Scope = InquiryScope & { rightsRevision: string; observationFor?: string };
+function observationSubject(input: DiscoveryInput) {
+  const { workInputId, entityId, requiredOrigin, periodStart, periodEnd, commercialUnit, currency, scale } = input.mandate.scope;
+  return sha256({ workInputId, entityId, requiredOrigin, periodStart, periodEnd, commercialUnit, currency, scale });
+}
 type Inquiry = {
   method: string; action: InformationAction | null; cut: string; latest: number;
   required: readonly string[];
@@ -143,6 +148,8 @@ type Inquiry = {
 /** Owner ports are code dependencies. No evidence, permissions or callbacks
  * are deserialized from a workbook. Missing ports leave conditional gaps. */
 export type CommercialOwners = {
+  /** Only the owner of the bound Work may attach an operating observation. */
+  observation?: DiscoveryInput;
   current: (scope: Scope) => boolean;
   inquire: (request: Inquiry) => {
     authorizationRefs: string[];
@@ -259,15 +266,37 @@ export function proposeCommercialChoices(raw: unknown, scope: Scope, owners?: Co
       || usage.actions !== usage.selectedActionFingerprints.length || usage.actions > budget.maxActions
       || usage.latencyMs > budget.maxLatencyMs || usage.userInterruptions > budget.maxUserInterruptions
       || usage.costUnits > budget.maxCostUnits) return hold("invalid-usage");
-  // A partial enumeration would bias the decision toward earlier rows.
-  if (t.offers.reduce((n, o) => n + structures(t, o).length * (o.delivery === "all" ? 1 : t.methods.length + 1), 0) > 256) {
-    return hold("alternative-limit");
-  }
   if (!Number.isSafeInteger(scope.now) || !scope.purpose || !scope.basis || !scope.rightsRevision
       || !scope.scope.tenantId || !scope.scope.principalId || !scope.scope.workId || !scope.scope.decisionId
       || !(scope.now < Math.min(Date.parse(t.commitBy), Date.parse(scope.budget.deadline)))) return hold("scope-or-deadline");
   if (owners && !owners.current(scope)) return hold("source-or-consent-changed");
+  const observation = owners?.observation;
+  if (scope.observationFor !== undefined && (!observation || scope.observationFor !== observationSubject(observation)))
+    return hold("source-or-consent-changed");
+  // Count the complete denominator before invoking even the first inquiry.
+  const total = t.offers.reduce((n, o) => n + structures(t, o).length * (o.delivery === "all" ? 1 : t.methods.length + 1), 0);
+  const limit = 256;
+  let discovery = null;
+  if (observation) {
+    const { ctx, mandate, cut, signal } = observation;
+    const s = mandate.scope;
+    if (s.tenantId !== scope.scope.tenantId || s.principalId !== scope.scope.principalId ||
+        s.workId !== scope.scope.workId || s.decisionId !== scope.scope.decisionId ||
+        s.commercialUnit !== t.unit || s.currency !== t.currency || s.purpose !== scope.purpose ||
+        s.source !== scope.basis || String(s.rightsRevision) !== scope.rightsRevision ||
+        s.deadline !== Date.parse(budget.deadline) || mandate.now() < scope.now)
+      return hold("source-or-consent-changed");
+    discovery = discoverOpportunities(ctx, mandate, cut, signal);
+    if (!discovery || !owners.current(scope) || !(mandate.now() < Date.parse(t.commitBy)))
+      return hold("source-or-consent-changed");
+  }
+  if (total > limit) return { ...hold("alternative-limit"), ...(discovery && { discovery }),
+    coverage: { total, examined: 0, unresolved: total, limit, resume: "recheck-complete-book" as const } };
+  if (discovery && (discovery.coverage.cursor !== null ||
+      !discovery.rows.some(r => r.origin === observation?.mandate.scope.requiredOrigin && r.status === "eligible")))
+    return { ...hold("discovery-unresolved"), discovery };
   const basis = sha256({ source: scope.basis, terms: t, scope: scope.scope, purpose: scope.purpose,
+    ...(discovery && { opportunitySet: discovery.setDigest }),
     rights: scope.rightsRevision, deadline: scope.budget.deadline });
   const context = { ...scope, basis };
   let plans: ReturnType<typeof derivePolicies>;
@@ -347,6 +376,16 @@ export function proposeCommercialChoices(raw: unknown, scope: Scope, owners?: Co
     return a.missingRights.length - b.missingRights.length || a.reserve - b.reserve || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
   });
   if (owners && !owners.current(scope)) return hold("source-or-consent-changed");
+  if (observation && discovery) {
+    observation.signal.throwIfAborted();
+    if (sha256(observation.mandate.scope) !== discovery.scopeDigest ||
+        observation.mandate.current({ scope: structuredClone(observation.mandate.scope), rosterDigest: discovery.rosterDigest,
+          cutDigest: discovery.cutDigest, inputsDigest: discovery.inputsDigest,
+          previous: observation.mandate.previous?.setDigest ?? null }) !== true) return hold("source-or-consent-changed");
+    const at = observation.mandate.now();
+    if (!Number.isSafeInteger(at) || at < scope.now || at >= Math.min(Date.parse(t.commitBy), discovery.nextWake))
+      return hold("source-or-consent-changed");
+  }
   const choice = feasible[0] ?? null;
   const missing = (["acquisition", "partnership", "license", "smaller"] as const)
     .filter(kind => !t.offers.some(o => o.kind === kind));
@@ -362,6 +401,7 @@ export function proposeCommercialChoices(raw: unknown, scope: Scope, owners?: Co
   const initial = alternatives.filter(a => a.method === null && a.trigger === "at-entry");
   const selected = methods.find(m => m.method === choice?.method);
   const untilExclusive = Math.min(Date.parse(t.commitBy), Date.parse(budget.deadline),
+    discovery?.nextWake ?? Infinity,
     selected && "validUntil" in selected ? selected.validUntil : Infinity,
     selected && "exerciseBy" in selected && selected.exerciseBy ? Date.parse(selected.exerciseBy) : Infinity);
   const recommendation = unpriced ? "hold" : !choice ? "walk" : selected?.mechanism === "option" ? "wait"
@@ -369,7 +409,9 @@ export function proposeCommercialChoices(raw: unknown, scope: Scope, owners?: Co
     : choice.conditional ? "negotiate" : "pursue";
   return { status: "proposal" as const, authorityGranted: false as const, basis, unit: t.unit,
     currency: t.currency, deadline: scope.budget.deadline, asOf: scope.now,
+    coverage: { total, examined: alternatives.length, unresolved: 0, limit }, ...(discovery && { discovery }),
     assumptions: { terms: t, source: scope.basis, purpose: scope.purpose, rightsRevision: scope.rightsRevision,
+      ...(observation && { observationFor: observationSubject(observation) }),
       scope: scope.scope, usage: scope.usage, budget: scope.budget },
     comparison: {
       recommendation, permittedAction: "internal-review-only", untilExclusive,
@@ -437,6 +479,11 @@ export function resumeCommercialChoices(
       || previous.usage.latencyMs > scope.usage.latencyMs || previous.usage.costUnits > scope.usage.costUnits
       || previous.usage.userInterruptions > scope.usage.userInterruptions) {
     return { status: "hold" as const, reason: "incompatible-continuation", authorityGranted: false as const };
+  }
+  if (previous.observationFor !== undefined && previous.observationFor !== scope.observationFor) {
+    if (scope.observationFor !== undefined)
+      return { status: "hold" as const, reason: "incompatible-continuation", authorityGranted: false as const };
+    scope = { ...scope, observationFor: previous.observationFor };
   }
   return proposeCommercialChoices(raw, scope, owners);
 }

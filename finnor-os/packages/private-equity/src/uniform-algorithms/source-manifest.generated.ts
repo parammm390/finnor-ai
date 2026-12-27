@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "ede11e59136ae2b3e4a837debf88a41a2bbc991539d4fa49e1a7de43ef9c958f"
+      "sha256": "76b625a2df88ef0b7883dbbd29f05dabc875f31f9e4f6da8d28601e89716f0bd"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -6280,7 +6280,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/price-leakage.ts",
-      "sha256": "69a66b1cc377626af626c2520f56e98f0ffa24f33aa1d8b216f27605831046d3"
+      "sha256": "26fa703afd2ba6358fa258415437530d17a00c5213037a6e9c29da3282e182b0"
     },
     {
       "path": "finnor-os/packages/orchestration/src/installation-templates.ts",
@@ -6472,7 +6472,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/commercial-choices.ts",
-      "sha256": "439ceb4f1ebb362fbba1b641eeb24bfe7a74eab32a7fbd6ca653950a5e977bb4"
+      "sha256": "104c57f88b0530792eb8e9f583a5493c0e9d00a28369cfc0877b85d6c9b397c3"
     },
     {
       "path": "finnor-os/packages/orchestration/src/commercial-review.ts",
@@ -6596,7 +6596,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/commercial-origination.ts",
-      "sha256": "cd0637a761b6ab05fd2c2f1d7d82696fb6489a49c21b527bdde4143f2ba7de94"
+      "sha256": "573b59f59afc032896db2aab940fc483f22d7e104c967a70174c04e4436b64b1"
     },
     {
       "path": "finnor-os/packages/private-equity/src/capital-formation/commercial-records.ts",
@@ -6805,7 +6805,15 @@ export default {
     {
       "path": "src/components/centropy/controls/OwnerResult.tsx",
       "sha256": "e767f84cb7ebebd2f29d6a68225e50f272b75de1c091e13e7138b31705a059f1"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/mandate-discovery.ts",
+      "sha256": "8dac19825a6f9240160f9a945f49ed5e5dcf578ee46a9031085b4a86c0631f08"
+    },
+    {
+      "path": "finnor-os/packages/shared-types/src/opportunity-set-v1.ts",
+      "sha256": "12a6d2ac40da7d14e4a69796a1d922f498b3fb40ea57df6b038810f072d75bec"
     }
   ],
-  "sourceDigest": "632e7cc41c495a2703f503a12baf069256a9b3b63520c71377333253aa7343e6"
+  "sourceDigest": "c5d12ec03f28502f7e1d369c1982b5017423c50cdf036d643e8e67ded796731a"
 } as const;

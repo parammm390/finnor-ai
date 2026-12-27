@@ -91,7 +91,7 @@ export function reconcileOrigination(
 // These are private review assumptions, never a credit agreement interpretation.
 const amount = z.string().regex(/^(0|[1-9]\d{0,29})$/);
 const limits = z.object({ leverageBps: z.int().positive(), coverageBps: z.int().positive() }).strict();
-const financing = z.object({
+export const financing = z.object({
   grossDebt: amount, nettedCash: amount, baseEbitda: amount, supportedAdditions: amount, eligibleCharges: amount,
   addBackCapBps: z.int().min(0).max(9999), lender: limits, committee: limits,
   fundCash: amount, protectedCash: amount, priorOutflow: amount, otherwiseDue: amount,
