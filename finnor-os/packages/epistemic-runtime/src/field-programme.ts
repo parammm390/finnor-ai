@@ -25,7 +25,7 @@ export const programmeSources = z.object({
 }).strict().refine(v => Boolean(v.cashBaseline) === Boolean(v.cashAttribution), {
   message: 'Provide both the control cash record and the independent assessment, or neither.',
 });
-const headroomModel = z.object({
+export const headroomModel = z.object({
   schema:z.literal('finnor.field-headroom-upper.v1'),completeEligibleUniverseDigest:sha,
   // Consumption is a certified minimum; value is a post-ownership, net-of-
   // recognized-costs upper bound. Omitting a real shared constraint loosens

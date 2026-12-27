@@ -23,7 +23,14 @@ export const EconomicOrchestrationRequestSchema = ComputeSearchRequestSchema.omi
   schema: z.literal("finnor.economic-orchestration-request.v1"), orchestration: EconomicOrchestrationOptionsSchema,
 }).strict();
 export const EconomicOrchestrationProjectionSchema = z.object({ root: EvidenceRootSchema, workId: z.string().uuid() }).strict();
+export const StrategyReviewRequestSchema = z.strictObject({
+  root: EvidenceRootSchema, workId: z.uuid(), workInputId: z.uuid(), sourceId: z.uuid(),
+  observationSourceIds: z.array(z.uuid()).max(4).default([]),
+  deadlineAt: z.iso.datetime({ offset: true }), maxNodes: z.int().min(1).max(256).default(256),
+});
+export type StrategyReviewRequest = z.infer<typeof StrategyReviewRequestSchema>;
 export const ECONOMIC_ORCHESTRATION_OPERATION_SCHEMAS={
+  "economic-orchestration-strategies": StrategyReviewRequestSchema,
   "economic-orchestration-research": PrimaryResearchRequestSchema,
   "economic-orchestration-submit": EconomicOrchestrationRequestSchema,
   "economic-orchestration-read": SearchIdSchema,
@@ -70,12 +77,17 @@ export async function readEconomicOrchestration(ctx: PeMutationContext, id: stri
     protectedAdmission: false, productionActivated: false, authorityGranted: false };
 }
 export interface EconomicOwnerPorts {
+  reviewStrategies?(ctx: PeMutationContext, request: StrategyReviewRequest): Promise<unknown>;
   reconcileDependenciesTx(ctx: PeMutationContext, search: SearchRow, client: PoolClient): Promise<string[]>;
 }
 export async function handleEconomicOrchestrationOperation(ctx: PeMutationContext, operation: string, body: unknown,
   owners?: EconomicOwnerPorts): Promise<{ status: number; body: unknown }> {
   try {
     boundedDecode(body);
+    if (operation === "economic-orchestration-strategies") {
+      if (!owners?.reviewStrategies) throw unavailable();
+      return { status: 200, body: await owners.reviewStrategies(ctx, StrategyReviewRequestSchema.parse(body)) };
+    }
     if (operation === "economic-orchestration-research")
       return { status: 200, body: await readPrimaryResearch(ctx, body) };
     if (operation === "economic-orchestration-submit") {

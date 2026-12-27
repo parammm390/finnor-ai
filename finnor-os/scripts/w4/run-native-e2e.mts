@@ -121,7 +121,7 @@ const postgres = new EmbeddedPostgres({ databaseDir: pgDirectory, user: "w4_admi
 let admin: pg.Client | null = null, auth: Awaited<ReturnType<typeof authenticatedApiFixture>> | null = null;
 let recipient: Awaited<ReturnType<typeof growthRecipient>> | null = null;
 let worker: ReturnType<typeof createNativeWorkerClient> | undefined;
-let closePool: (() => Promise<void>) | undefined, result: unknown, failure: unknown;
+let closePool: (() => Promise<void>) | undefined, result: Awaited<ReturnType<ReturnType<typeof createNativeGrowthJourney>["run"]>> | undefined, failure: unknown;
 let diagnosticTenant: string | null = null;
 const numericalDiagnostics = captureNumericalProcesses(output);
 s1FailureChannel.subscribe(observeS1Failure);
@@ -167,6 +167,8 @@ try {
     createdBy: owner, sourceSystem: "w4:controlled-original" });
   await admin.query(`INSERT INTO finnor_os.external_organizations(tenant_id,id,organization_key,name,kind)
    VALUES($1,$2,$3,'W4 unseen controlled company','other')`, [tenant, companyId, "w4-original-" + randomUUID()]);
+  assert(!(process.env.FINNOR_W4_REFUND === "1" && process.env.FINNOR_W4_EDITOR === "1"),
+    "W4_EDITOR_REQUIRES_AN_UNREFUNDED_COMMITMENT");
   const frontendOrigin = process.env.FINNOR_W4_EDITOR === "1" ? "http://127.0.0.1:" + await localPort() : undefined;
   auth = await authenticatedApiFixture(repo, owner, row => traffic.push(row), { additionalActors: actors.slice(1), maximumActors: 8, frontendOrigin });
   assert.equal(auth.compiledPid, undefined, "W4_DIAGNOSTIC_REQUIRES_IN_PROCESS_SOURCE_API");
@@ -305,6 +307,20 @@ try {
         { capturedAt: new Date().toISOString(), originals: fitOriginals });
     } });
   result = await journey.run();
+  const sold = result.final.serviceEvidence;
+  assert.equal(sold.alternatives[0].acceptedAtPrice, 1);
+  assert.equal(sold.recognizedPortfolioProfitMinor, null);
+  assert.equal(sold.contactAuthorized, false);
+  assert.equal(sold.unmet, 1, "Synthetic acceptance cannot establish independent demand");
+  if (process.env.FINNOR_W4_REFUND === "1") {
+    const { state } = await journey.refund();
+    assert.equal(state.projection.accounting.collectedMinor, "0");
+    assert.equal(state.projection.accounting.recognizedMinor, "0");
+    assert.equal(state.projection.accounting.refundRequestedMinor, "0");
+    assert.equal(state.serviceEvidence.continuing, 1);
+    assert.equal(state.serviceEvidence.recognizedPortfolioProfitMinor, null);
+    await artifact("settled-refund.json", state);
+  }
   const canary = await ok("demand-to-business", "source", { workId: work.workId,
     purpose: journey.originalInput.permittedPurpose, protocolId: journey.evidenceProtocols.accountant,
     idempotencyKey: "w4-negative-wrong-buyer-invoice:" + work.workId,
@@ -367,6 +383,12 @@ try {
   assert.notEqual(restart.previousPid, restart.currentPid); assert.equal(restart.signal, "SIGKILL");
   assert.deepEqual(recipient.snapshot().records, original.records);
   const readback = await journey.read(); assert.equal(readback.request.nativeEffects.every((e: any) => e.state === "VERIFIED"), true);
+  if (process.env.FINNOR_W4_REFUND === "1") {
+    assert.equal(readback.request.projection.accounting.refundedMinor, "1");
+    assert.equal(readback.request.serviceEvidence.continuing, 1);
+    assert(readback.request.nativeEffects.some((e: any) => e.kind === "REFUND" && e.originalIdentityReadback));
+    await artifact("refund-readback.json", readback.request);
+  }
   numericalDiagnostics.assertComplete();
   checkBound();
   if (frontendOrigin) {
@@ -384,7 +406,7 @@ try {
       const exit = await new Promise<number | null>((resolve, reject) => {
         const child = spawn(process.execPath, ["node_modules/@playwright/test/cli.js", "test",
           "e2e/centropy-invitation-draft.spec.ts", "--project=desktop-chromium", "--workers=1", "--retries=0", "--reporter=line"],
-        { cwd: repo, stdio: "inherit", env: { PATH: process.env.PATH, HOME: process.env.HOME,
+        { cwd: repo, stdio: "inherit", env: { NODE_ENV: "test", PATH: process.env.PATH, HOME: process.env.HOME,
           CENTROPY_DISPOSABLE_E2E: "1", PLAYWRIGHT_BASE_URL: frontendOrigin, PLAYWRIGHT_OUTPUT_DIR: join(output, "editor"),
           CENTROPY_W4_WORK_ID: work.workId, TEST_PARTICIPANT_EMAIL: identity.email, TEST_PARTICIPANT_PASSWORD: identity.password,
           TEST_W4_BUYER_EMAIL: buyerIdentity.email, TEST_W4_BUYER_PASSWORD: buyerIdentity.password } });

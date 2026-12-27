@@ -68,6 +68,7 @@ export const ownerAreas = [
     ["deliberation-evidence-read", "Read a referenced piece of deliberation evidence"],
     ["deliberation-calibrate", "Calibrate against a versioned dataset"],
     ["economic-orchestration-read", "Read an economic search"],
+    ["economic-orchestration-strategies", "Compare feasible strategies for the original Work request"],
     ["economic-orchestration-research", "Start bounded economic research"],
     ["economic-orchestration-response-refresh", "Refresh an economic response"],
     ["economic-orchestration-invalidate", "Invalidate an economic search"],

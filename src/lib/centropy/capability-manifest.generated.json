@@ -8508,6 +8508,35 @@
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts"
     },
     {
+      "capabilityId": "http.post.company-brain.economic-orchestration-strategies",
+      "family": "company-brain",
+      "owner": "@finnor/private-equity",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "company-brain/economic-orchestration-strategies",
+      "routeDepth": 2,
+      "classification": "READ",
+      "kind": "read",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "query",
+      "effectClass": null,
+      "verificationClass": "canonical_read",
+      "presentationTargets": [
+        "WORLD",
+        "CANVAS"
+      ],
+      "invalidationTags": [],
+      "timeoutClass": "READ",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts"
+    },
+    {
       "capabilityId": "http.post.company-brain.economic-orchestration-submit",
       "family": "company-brain",
       "owner": "@finnor/private-equity",

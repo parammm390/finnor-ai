@@ -1751,5 +1751,14 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/orchestration/src/capabilities/planner-skill-catalog.json",
   "finnor-os/packages/orchestration/src/profit-objective.ts",
   "finnor-os/packages/orchestration/src/profit-records.ts",
-  "finnor-os/packages/shared-types/src/decision.ts"
+  "finnor-os/packages/shared-types/src/decision.ts",
+  "finnor-os/packages/orchestration/src/strategies.ts",
+  "finnor-os/packages/orchestration/src/strategy-bounds.ts",
+  "finnor-os/packages/orchestration/src/strategy-native.ts",
+  "finnor-os/packages/orchestration/src/strategy-portfolio.ts",
+  "finnor-os/packages/orchestration/src/strategy-records.ts",
+  "finnor-os/packages/orchestration/src/strategy-search.ts",
+  "finnor-os/packages/orchestration/src/strategy-trade.ts",
+  "finnor-os/packages/orchestration/src/strategy-venture.ts",
+  "finnor-os/packages/orchestration/src/strategy-work.ts"
 ] as const;

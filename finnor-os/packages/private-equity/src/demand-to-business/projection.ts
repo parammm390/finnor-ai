@@ -236,7 +236,9 @@ export function projectOperatingProgram(input: GrowthInput, program: MarketValid
     if (c.acceptedDeliveryQuantity < c.quantity) obligations.push("ORIGINAL_DELIVERY_ACCEPTANCE");
     if (now < Date.parse(c.supportUntil) || unresolvedSupport.some(s => s.key === k)) obligations.push("SUPPORT_WARRANTY");
     if ([...refundRequests.values()].some(r => r.key === k && r.amount > r.settled)) obligations.push("REFUND_REQUEST");
-    if ((recognizedByCommitment.get(k) ?? 0n) < BigInt(program.offers.find(o => o.id === c.offerId)!.unitPrice.minor) * BigInt(c.acceptedDeliveryQuantity))
+    const acceptedValue = BigInt(program.offers.find(o => o.id === c.offerId)!.unitPrice.minor) * BigInt(c.acceptedDeliveryQuantity);
+    if ((collectedByCommitment.get(k) ?? 0n) < acceptedValue) obligations.push("COLLECTION_RECONCILIATION");
+    if ((recognizedByCommitment.get(k) ?? 0n) < acceptedValue)
       obligations.push("REVENUE_ACCOUNTING_RECONCILIATION");
     c.continuingObligations = obligations;
     c.state = c.acceptedDeliveryQuantity < c.quantity ? "COMMITTED_DELIVERY_OPEN"
@@ -248,7 +250,7 @@ export function projectOperatingProgram(input: GrowthInput, program: MarketValid
   const responded = responses.size, closed = now >= Date.parse(input.test.closesAt);
   const decision: BusinessProjection["decision"] = !current ? "STOP_NEW_EXPOSURE_RETAIN_OBLIGATIONS"
     : net !== null && net < 0n ? "STOP" : closed && accepted < input.test.minimumCommitments ? "STOP"
-      : !program.offers.length ? "ITERATE" : accepted && (!allCostsKnown || !supportKnown) ? "HOLD_UNKNOWN"
+      : !program.search.complete ? "HOLD_UNKNOWN" : !program.offers.length ? "ITERATE" : accepted && (!allCostsKnown || !supportKnown) ? "HOLD_UNKNOWN"
         : accepted >= input.test.minimumCommitments && delivered >= input.test.minimumRepetitions
           ? "CONTINUE_WITHIN_ORIGINAL_LIMITS" : "TEST_WITHIN_ORIGINAL_LIMITS";
   if (!current) gaps.push("MARKET_SOURCE_RIGHTS_OR_MODEL_STALE_ORIGINAL_OBLIGATIONS_RETAINED");
@@ -276,4 +278,30 @@ export function projectOperatingProgram(input: GrowthInput, program: MarketValid
     qualification: "CONTROLLED_DEVELOPMENT_ONLY", fieldValidated: false, s7ProfitQualified: false,
     admissionGranted: false, executionAuthorityGranted: false,
   };
+}
+
+/** The same evidence drives the owner read and strategy comparison. A
+ * customer accepting the exact offer supplies a price observation only.
+ * Even a reconciled sale cannot establish portfolio-level attribution. */
+export function serviceEvidence(program: MarketValidatedOperatingProgram, observed: BusinessProjection) {
+  const stopped = observed.decision === "STOP" || observed.decision === "STOP_NEW_EXPOSURE_RETAIN_OBLIGATIONS";
+  const unmet = Math.max(0, program.protocol.minimumCommitments - observed.counts.independentEligibleAccepted);
+  const next = stopped ? "retain-obligations" : !program.search.complete ? "resume-search"
+    : observed.commitments.some(c => c.acceptedDeliveryQuantity < c.quantity) ? "verify-delivery"
+    : observed.accounting.refundRequestedMinor !== "0" ? "reconcile-refund"
+    : observed.accounting.receivableMinor !== "0" ? "reconcile-collection"
+    : observed.counts.accepted && observed.accounting.incrementalNetAfterTaxMinor === null ? "resolve-costs"
+    : unmet ? "verify-independent-demand" : "independent-attribution";
+  return { next, unmet, searchComplete: program.search.complete, stopped,
+    alternatives: program.offers.map(offer => {
+      const accepted = observed.commitments.filter(c => c.offerId === offer.id && c.termsDigest === offer.termsDigest);
+      return { demandId: offer.demandId, termsDigest: offer.termsDigest,
+        assigned: program.assignedExposure.filter(a => a.offerId === offer.id).length,
+        acceptedAtPrice: accepted.length, acceptedUnits: accepted.reduce((n, c) => n + c.quantity, 0),
+        currency: offer.unitPrice.currency, unitPriceMinor: offer.unitPrice.minor,
+        unitContributionBeforeOtherCostsMinor: String(BigInt(offer.unitPrice.minor) - BigInt(offer.unitLifecycleCost.minor)),
+        serviceHours: offer.deliveryLeadHours + offer.supportHours };
+    }),
+    continuing: observed.commitments.filter(c => c.continuingObligations.length).length,
+    contactAuthorized: false, recognizedPortfolioProfitMinor: null };
 }
