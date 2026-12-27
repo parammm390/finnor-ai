@@ -1,0 +1,29 @@
+{
+  "schema": "centropy.public-example.v1",
+  "scope": "Synthetic public example only. No customer, money, production effect, approval or independent field evidence.",
+  "mandate": "M-17",
+  "metric": "additional annual operating profit",
+  "goalUSD": 1000000000,
+  "crew": 1,
+  "slots": 3,
+  "extended": 5,
+  "jobs": [
+    {"id":"A","name":"Atlas activation","duration":2,"due":2,"usd":88000},
+    {"id":"B","name":"Beacon install","duration":1,"due":2,"usd":59000},
+    {"id":"C","name":"Beacon upgrade","duration":1,"due":2,"usd":58000},
+    {"id":"D","name":"Beacon repair","duration":1,"due":3,"usd":42000}
+  ],
+  "events": [
+    ["proposal","Signed order","A signed order creates a service obligation. Neither extra hours nor a later window has been granted."],
+    ["terms","Window amended","The company and customer accept the later service window. The original approval can no longer be used."],
+    ["capacity","Crew extended","A separate capacity owner grants hours four and five. The revised plan needs a fresh approval."],
+    ["revoke","Approval withdrawn","The signer withdraws before dispatch. Existing Beacon commitments continue."],
+    ["timeout","Reply lost","A fresh, scoped approval authorizes R-17. The controlled destination accepts the change. The worker loses its reply and restarts."],
+    ["observe","Readback matched","An independent read matches the original account, request, record, field and version. Only readiness is confirmed."],
+    ["settle","Cash arrives first","Treasury matches a $150,000 receipt. The activation evidence and controller decision are still missing."],
+    ["operate","Service accepted","Service telemetry and customer acceptance agree. The accounting review remains open."],
+    ["book","Controller records","The controller records a $150,000 service line. The illustrative comparison uses $50,000 ordinary revenue and $12,000 incremental costs."],
+    ["credit","Late credit","A $20,000 credit changes the original period. Earlier evidence remains visible to its permitted reviewers. Net settlement needs a fresh check."],
+    ["reject","Finance rejects","An independent reviewer disputes the ordinary comparison. Withdraw the dependent estimate while keeping the historical posting."]
+  ]
+}
