@@ -50,6 +50,7 @@ jobs:
       - name: Rebuild generated source inputs with repository tools
         working-directory: finnor-os
         run: |
+          (cd .. && node scripts/centropy/audit-capability-coverage.mjs)
           node --import=tsx scripts/postx/y5/generate-source.mts
           node --import=tsx scripts/release/generate-planner-replay-manifest.mts
           node --test ../scripts/guards/generated-source-manifests.e2e.test.mjs
@@ -57,11 +58,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           git diff --stat
-          git diff --no-color --unified=2 -- finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts finnor-os/packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts finnor-os/packages/orchestration/src/capabilities/planner-replay-manifest.json
+          git diff --no-color --unified=2 -- docs/centropy/capability-coverage.json finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts finnor-os/packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts finnor-os/packages/orchestration/src/capabilities/planner-replay-manifest.json
       - name: Check the complete release input chain
         run: npm run release:generated:check
-      - name: Identify any other necessary generated differences
-        if: ${{ failure() }}
-        run: |
-          node scripts/release/generate-release-inputs.mjs
-          git diff --no-color --unified=1 -- docs/centropy/capability-coverage.json infra/deployment/production.contract.json
