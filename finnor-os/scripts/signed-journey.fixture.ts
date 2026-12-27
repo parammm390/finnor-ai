@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
 import { expect, it } from "vitest";
-import { closePool, configureTenantVertical, getPool, withTenant } from "@finnor/db";
+import { withTenantClientTransaction, closePool, configureTenantVertical, getPool, withTenant } from "@finnor/db";
 import { assertDisposableDatabaseTarget } from "../../packages/db/production-target-guard";
 import { createDocument, appendDocumentVersion } from "@finnor/data-platform";
 import {
@@ -161,7 +161,42 @@ it.skipIf(!process.env.FINNOR_JOURNEY_EVIDENCE)("measures a signed employee jour
     const sqlIdentity = (await getPool().query("SELECT current_user,rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user")).rows[0];
     expect(sqlIdentity).toEqual({ current_user: sqlRole, rolsuper: false, rolbypassrls: false });
     expect((await signed.read("me","invalid")).status).toBe(401);
+    // Simulate losing the server response at three points on a real session.
+    const original=pg.Client.prototype.query;
+    const predicates=[/pg_catalog\.pg_advisory_lock\(/,/^COMMIT$/, /pg_catalog\.pg_advisory_unlock\(/];
+    let discarded=0;
+    for(const predicate of predicates){
+      let used=false, callback=false;
+      pg.Client.prototype.query=function(this: pg.Client,...args:unknown[]){
+        const r=Reflect.apply(original,this,args);
+        if(this!==admin&&!used&&typeof args[0]==="string"&&predicate.test(args[0])){
+          used=true;
+          return r.then(()=>{throw Error("synthetic lost response")});
+        }
+        return r;
+      } as typeof original;
+      try{
+        await expect(withTenantClientTransaction(tenant,{materialCutBeforeSnapshot:true,isolation:"serializable"},async()=>{callback=true})).rejects.toThrow("synthetic lost response");
+      }finally{pg.Client.prototype.query=original}
+      expect(used).toBe(true);
+      expect(callback).toBe(false);
+      let clear=false;
+      for(let i=0;i<100;i++){
+        const claim=await admin.query("SELECT pg_try_advisory_xact_lock(hashtextextended('v3-material-cut:' || $1::uuid::text,0)) AS ok",[tenant]);
+        if(claim.rows[0].ok){clear=true;break}
+        await delay(10);
+      }
+      expect(clear).toBe(true);
+      const context=await withTenantClientTransaction(tenant,{materialCutBeforeSnapshot:true,isolation:"serializable"},async client=>
+        (await client.query("SELECT current_setting('app.tenant_id') AS tenant, current_setting('transaction_isolation') AS isolation")).rows[0]);
+      expect(context).toEqual({tenant,isolation:"serializable"});
+      discarded++;
+    }
+    console.log("SESSION "+JSON.stringify({discarded,recovered:discarded}));
     let calls=0;
+    const origins=new Map<string,number>();
+    Error.stackTraceLimit=32;
+    let trace=false;
     let tracking = false, current = "";
     const counts = new Map<string,{calls:number,ms:number,verb:string,sites:Set<string>}>();
     const totals:Record<string,{ms:number,calls:number,serial:number,running:number,at:number}>={};
@@ -179,6 +214,11 @@ it.skipIf(!process.env.FINNOR_JOURNEY_EVIDENCE)("measures a signed employee jour
       const first=args[0] as string|{text:string};
       const sql=typeof first==="string"?first:first?.text??"";
       const key=sql.trim().replace(/\s+/g," ");
+      if(trace && /^COMMIT$/i.test(key)){
+        const frames=(new Error().stack??"").split("\n").map(line=>line.match(/\/(packages|apps)\/([a-zA-Z0-9-./_]+\.ts):(\d+)/)).filter(Boolean).filter(m=>!m![2]!.includes("node_modules")).map(m=>m![2]+":"+m![3]).slice(0,5);
+        const name=frames.join(" > ");
+        origins.set(name,(origins.get(name)??0)+1);
+      }
       let point=counts.get(key);
       if(!point){ point={calls:0,ms:0,verb:label(sql),sites:new Set()};counts.set(key,point); }
       point.calls++; point.sites.add(current);
@@ -199,6 +239,7 @@ it.skipIf(!process.env.FINNOR_JOURNEY_EVIDENCE)("measures a signed employee jour
     const measurements: Record<string,number[]>={};
     function keep(key:string, value:number){(measurements[key]??=[]).push(value)}
     for (let n=0;n<27;n++) {
+      trace=n===3;
       const at=performance.now(), start=calls;
       let totalBytes=0;
       async function sample(name:string,path:string,body?:unknown) {
@@ -239,6 +280,7 @@ it.skipIf(!process.env.FINNOR_JOURNEY_EVIDENCE)("measures a signed employee jour
     const report={revision,unique:sorted.length,top:sorted.slice(0,22).map(mapRow),frequency:sorted.toSorted((a,b)=>b.calls-a.calls).slice(0,12).map(mapRow),
       byEndpoint:Object.fromEntries(Object.entries(totals).map(([name,v])=>[name,[v.calls,Math.round(v.ms),Math.round(v.serial),v.running]]))};
     if (Object.values(totals).some(v=>v.running!==0)) throw new Error("Outstanding query not counted");
+    for(const row of Array.from(origins.entries()).sort((a,b)=>b[1]-a[1])) console.log("ORIGIN "+JSON.stringify(row));
     console.log("PROFILE "+JSON.stringify(report));
     console.log("DISTRIBUTION "+JSON.stringify({revision,totalMs:measurements.total.map(x=>+x.toFixed(3))}));
     console.log("JOURNEY "+JSON.stringify({revision,values}));

@@ -1,4 +1,4 @@
-name: Isolate the scheduling change and trace worker claim delays
+name: Verify lock handoff failures and identify transaction owners
 on:
   push:
     branches: [codex/operating-week-replay]
@@ -24,17 +24,12 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             finnor-os/scripts/replay-operating-week.cjs
-            finnor-os/scripts/main-queue.fixture.ts
+            finnor-os/scripts/signed-journey.fixture.ts
           sparse-checkout-cone-mode: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: application
           ref: ${{ matrix.ref }}
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          path: control
-          ref: "d7d688522357adb88a59ef0163b917484def4358"
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
@@ -44,26 +39,13 @@ jobs:
         working-directory: application/finnor-os
       - run: npm ci --prefer-offline --no-audit --no-fund
         working-directory: control/finnor-os
-      - name: Compare the two queue implementations on the same PR source
+      - name: Lose the lock reply on a disposable session and trace the signed journey
         run: |
-          set -eu
-          test "$(git -C application rev-parse HEAD)" = "$(git -C control rev-parse HEAD)"
-          cmp application/finnor-os/apps/worker/src/queue.ts control/finnor-os/apps/worker/src/queue.ts
-          cp runner/finnor-os/scripts/main-queue.fixture.ts control/finnor-os/apps/worker/src/queue.ts
-          test "$(git -C control diff --name-only)" = finnor-os/apps/worker/src/queue.ts
-          echo 'The control uses only queue.ts from 89e125b0a3242c83df7f3ffeddd1ec2d076319e7 on top of the candidate tree'
-          git -C control diff --stat
-          entry="$GITHUB_WORKSPACE/runner/finnor-os/scripts/replay-operating-week.cjs"
-          (cd control/finnor-os && node "$entry" control) > "$RUNNER_TEMP/control.log" 2>&1 &
-          control_pid=$!
-          (cd application/finnor-os && node "$entry" candidate) > "$RUNNER_TEMP/candidate.log" 2>&1 &
-          candidate_pid=$!
-          status=0
-          wait "$control_pid" || status=1
-          wait "$candidate_pid" || status=1
-          for arm in control candidate; do
-            echo "Report $arm (control uses main queue only, candidate uses the new queue)"
-            grep -Fx 'VERIFIED full operating week' "$RUNNER_TEMP/$arm.log" || status=1
-            grep -E '^(Run with|DELIVERIES |LOAD |WEEK |FLOW |SCANS |JOBS |PACK )' "$RUNNER_TEMP/$arm.log" || tail -60 "$RUNNER_TEMP/$arm.log"
+          set -eo pipefail
+          entry="$GITHUB_WORKSPACE/runner/finnor-os/scripts"
+          for arm in application; do
+            echo "Journey $arm"
+            cp "$entry/signed-journey.fixture.ts" "$arm/finnor-os/tests/integration/signed-journey.test.ts"
+            (cd "$arm/finnor-os" && node "$entry/replay-operating-week.cjs") | tee "$RUNNER_TEMP/journey.log"
+            grep -q '^SESSION ' "$RUNNER_TEMP/journey.log"
           done
-          exit "$status"
