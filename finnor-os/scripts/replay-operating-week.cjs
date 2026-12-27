@@ -106,8 +106,22 @@ async function main() {
     await db.createDatabase("finnor_test");
     await run("--import", "tsx", "packages/db/migrate.ts");
     await run("--import", "tsx", "scripts/install-vertical-fixture-seam.ts");
-    await run("node_modules/vitest/vitest.mjs", "run", "--maxWorkers=1", "--no-file-parallelism",
-      "tests/unit/write-admission.test.ts", "tests/integration/queue.test.ts", "tests/integration/work-kernel.test.ts");
+    env.FINNOR_OUTCOME_WEEK_EVIDENCE = join(dir, "week");
+    env.FINNOR_OUTCOME_WEEK_GATE = "1";
+    try {
+      await run("node_modules/vitest/vitest.mjs", "run", "--disableConsoleIntercept", "--silent=false",
+        "--maxWorkers=1", "--no-file-parallelism", "tests/integration/outcome-pack-week.test.ts");
+    } finally {
+      const report = join(dir, "week", "week.json");
+      const admin = new (r("pg").Client)({ connectionString: env.DATABASE_URL });
+      await admin.connect();
+      try {
+        const tables = await admin.query("SELECT relname,seq_scan,seq_tup_read,idx_scan,n_tup_ins,n_tup_upd FROM pg_stat_user_tables WHERE schemaname='finnor_os' ORDER BY seq_tup_read DESC LIMIT 12");
+        console.log("SCANS " + JSON.stringify(tables.rows));
+      } finally { await admin.end(); }
+      if (existsSync(report)) summarize(JSON.parse(readFileSync(report, "utf8")));
+      else throw Error("Missing week evidence");
+    }
   } finally {
     if (started) await db.stop();
     rmSync(dir, { recursive: true, force: true });

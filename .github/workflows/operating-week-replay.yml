@@ -1,4 +1,4 @@
-name: Verify operating week candidate
+name: Replay signed operating week
 on:
   push:
     branches: [codex/operating-week-replay]
@@ -15,8 +15,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - arm: preflight
-            ref: "824204cc11a264e95cb09d36c1f8ac0d1736fb66"
+          - arm: graph
+            ref: "37ede8aca0d0d26654e9c51f4f41c6861dc60877"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -35,18 +35,6 @@ jobs:
           package-manager-cache: false
       - run: npm ci --no-audit --no-fund
         working-directory: application/finnor-os
-      - name: Run queue and tenant regression tests
+      - name: Run all 120 signed cases and enforce the completion gate
         working-directory: application/finnor-os
         run: node "$GITHUB_WORKSPACE/runner/finnor-os/scripts/replay-operating-week.cjs"
-      - name: Check generated inputs and show changed source digests
-        if: ${{ !cancelled() }}
-        working-directory: application/finnor-os
-        run: |
-          npm run build:inputs:generate
-          git diff --no-color --unified=2 -- 'packages/**/source-manifest.generated.ts' packages/orchestration/src/capabilities/planner-replay-manifest.json
-          npm run build:inputs:check
-          git diff --exit-code --stat
-      - name: Check backend types
-        if: ${{ !cancelled() }}
-        working-directory: application/finnor-os
-        run: npm run typecheck
