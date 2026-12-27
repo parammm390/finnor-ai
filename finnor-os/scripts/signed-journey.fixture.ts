@@ -168,7 +168,6 @@ it.skipIf(!process.env.FINNOR_JOURNEY_EVIDENCE)("measures a signed employee jour
       return Reflect.apply(query, this, args);
     } as typeof query;
     uninstrument=()=>{pg.Client.prototype.query=query};
-    const parallel=process.env.FINNOR_JOURNEY_SCHEDULE==="overlap";
     const measurements: Record<string,number[]>={};
     function keep(key:string, value:number){(measurements[key]??=[]).push(value)}
     for (let n=0;n<27;n++) {
@@ -181,44 +180,49 @@ it.skipIf(!process.env.FINNOR_JOURNEY_EVIDENCE)("measures a signed employee jour
         expect(resp.status, name+" failed with "+resp.status).toBe(body?201:200);
         const bytes=Buffer.byteLength(JSON.stringify(resp.body));
         totalBytes+=bytes;
-        if(n>=3){keep(name,duration);if(!parallel)keep(name+"Calls",calls-count)}
+        if(n>=3){keep(name,duration);keep(name+"Calls",calls-count)}
         return resp.body;
       }
       await sample("me","me");
       await sample("desk","me/desk");
       const {dealId}=entries[n*3]!;
-      async function deal(){
-        const ctx=await sample("deal","queries",{intent:"deal_context",dealId});
-        expect(ctx.result.deal.id).toBe(dealId);
-        return ctx;
-      }
-      async function related(j:number){
+      const ctx=await sample("deal","queries",{intent:"deal_context",dealId});
+      expect(ctx.result.deal.id).toBe(dealId);
+      for(let j=0;j<3;j++){
         const e=entries[n*3+j]!;
         const current=await sample(e.intent,"queries",{intent:e.intent,dealId:e.dealId});
         expect(current.result.intent).toBe(e.intent);
         if(e.intent==="closing_readiness") expect(current.result.eligible).toBe(false);
         else expect(current.result.rows).toHaveLength(1);
       }
-      let ctx;
-      if(parallel){
-        [ctx]=await Promise.all([deal(),related(0),related(1),related(2)]);
-      }else{
-        ctx=await deal();
-        for(let j=0;j<3;j++)await related(j);
-      }
       expect(ctx.workId).toBeTruthy();
-      const work=()=>sample("work","works/"+ctx.workId);
-      const replay=()=>sample("replay","works/"+ctx.workId+"/replay");
-      const [,record]=parallel ? await Promise.all([work(),replay()]) : [await work(),await replay()];
-      expect(record.replay).toBeTruthy();
+      await sample("work","works/"+ctx.workId);
+      expect((await sample("replay","works/"+ctx.workId+"/replay")).replay).toBeTruthy();
       if(n>=3){keep("total",performance.now()-at);keep("pg",calls-start);keep("bytes",totalBytes)}
     }
     const values=Object.fromEntries(Object.entries(measurements).map(([key,vs])=>{
       const ordered=vs.sort((a,b)=>a-b);
       return [key,[vs.length,...[.50,.95,1].map(p=>+ordered[Math.ceil(p*vs.length)-1]!.toFixed(2))]]
     }));
-    console.log("DISTRIBUTION "+JSON.stringify({revision,parallel,totalMs:measurements.total.map(x=>+x.toFixed(3))}));
-    console.log("JOURNEY "+JSON.stringify({revision,parallel,values}));
+    const eventStats = await admin.query(`WITH sessions AS (
+        SELECT instruction_id,min(seq) AS low,max(seq) AS high,count(*) AS total,
+            array_agg(phase::text ORDER BY seq) AS phases,
+            array_agg(payload->>'scope' ORDER BY seq) AS scopes,
+            array_agg((SELECT string_agg(k,',' ORDER BY k) FROM jsonb_object_keys(payload) AS k) ORDER BY seq) AS keys
+          FROM finnor_os.instruction_events WHERE tenant_id=$1 GROUP BY instruction_id
+      )
+      SELECT count(*)::int AS n,phases,scopes,keys,
+        count(*) FILTER (WHERE low != 1 OR total != high)::int AS gaps
+        FROM sessions GROUP BY phases,scopes,keys ORDER BY phases,scopes,keys`,[tenant]);
+    expect(eventStats.rows.reduce((n,s)=>n+s.n,0)).toBe(27*4);
+    for(const group of eventStats.rows) {
+      expect(group.gaps).toBe(0);
+      expect(group.phases.filter(p=>["context_retrieved","step_progress","executing","verifying","verified","completed"].includes(p)))
+        .toEqual(["context_retrieved","step_progress","executing","verifying","verified","completed"]);
+    }
+    console.log("TRACE "+JSON.stringify(eventStats.rows));
+    console.log("DISTRIBUTION "+JSON.stringify({revision,totalMs:measurements.total.map(x=>+x.toFixed(3))}));
+    console.log("JOURNEY "+JSON.stringify({revision,values}));
   } finally {
     uninstrument?.();
     await http?.close();

@@ -1,4 +1,4 @@
-name: Check eight signed operations with and without request overlap
+name: Measure grouped query presentation events on the signed journey
 on:
   push:
     branches: [codex/operating-week-replay]
@@ -25,6 +25,8 @@ jobs:
           sparse-checkout: |
             finnor-os/scripts/replay-operating-week.cjs
             finnor-os/scripts/signed-journey.fixture.ts
+            finnor-os/scripts/group-trial/index.ts
+            finnor-os/scripts/group-trial/instruction-trace.ts
           sparse-checkout-cone-mode: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -37,14 +39,24 @@ jobs:
           package-manager-cache: false
       - run: npm ci --no-audit --no-fund
         working-directory: application/finnor-os
-      - name: Serial and overlapping requests on the same build in A B B A order
+      - name: Compare presentation event groups and assert phase and sequence parity
         run: |
           set -eo pipefail
           entry="$GITHUB_WORKSPACE/runner/finnor-os/scripts"
           cp "$entry/signed-journey.fixture.ts" application/finnor-os/tests/integration/signed-journey.test.ts
+          mkdir -p "$RUNNER_TEMP/original"
           cd application/finnor-os
-          for mode in serial overlap overlap serial; do
-            echo "Schedule $mode"
-            node "$entry/replay-operating-week.cjs" "$mode" | tee "$RUNNER_TEMP/journey.log"
+          cp packages/orchestration/src/{index,instruction-trace}.ts "$RUNNER_TEMP/original"
+          for mode in serial grouped grouped serial; do
+            if [[ $mode = serial ]]; then
+              cp "$RUNNER_TEMP/original/"*.ts packages/orchestration/src
+            else
+              cp "$entry/group-trial/"*.ts packages/orchestration/src
+            fi
+            echo "Mode $mode"
+            node "$entry/replay-operating-week.cjs" | tee "$RUNNER_TEMP/journey.log"
+            grep '^TRACE ' "$RUNNER_TEMP/journey.log" > "$RUNNER_TEMP/observed"
+            if [[ ! -e "$RUNNER_TEMP/expected" ]]; then cp "$RUNNER_TEMP/observed" "$RUNNER_TEMP/expected"; fi
+            cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/observed"
             grep -q '^JOURNEY ' "$RUNNER_TEMP/journey.log"
           done
