@@ -214,7 +214,7 @@ RUN test -x /usr/local/bin/python3.12 \
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends \
        libglib2.0-0 libgl1 libexpat1 zlib1g libffi8 libsqlite3-0 libbz2-1.0 liblzma5 libgomp1 \
-       libssl3 libreadline8 libncursesw6 libuuid1 libgfortran5 procps \
+       libseccomp2 libssl3 libreadline8 libncursesw6 libuuid1 libgfortran5 procps \
        bubblewrap=0.8.0-2+deb12u1 libcap2-bin openssl=3.0.22-1~deb12u2 libssl3=3.0.22-1~deb12u2 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=r4-scientific /usr/local/bin/python3.11 /usr/local/bin/python3.11
@@ -243,6 +243,8 @@ COPY --from=r2-scientific-build /opt/r2-build/mpfr.tar.xz /opt/finnor-r2/sources
 # scientific and platform layers above it, then seal the complete application.
 COPY --from=dependencies /app /app
 RUN node --import=tsx scripts/release/generate-planner-replay-manifest.mts --check
+# Fail the image build if the fixed S8 interpreter cannot install its syscall filter.
+RUN test "$(env -i /usr/bin/python3 -I -S -B packages/capability-evolution/src/planner-worker.py </dev/null)" = null
 # The builder publishes private staging directories by rename. Grant the
 # runtime group read and traversal only, keeping the bundles owned by root.
 RUN node scripts/release/build-bounded-worker.mjs \

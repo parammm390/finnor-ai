@@ -201,11 +201,19 @@ function actionRisk(actionType: string): Pick<PlanningCapabilityManifestEntry, "
   return { risk, irreversible };
 }
 
+// Zod schema builders return a new object on change. Share only the
+// reflection of that object. The registry, grants and availability stay live.
+const referenceFields = new WeakMap<z.ZodType, readonly string[]>();
 function requiredReferenceFields(registry: PluginRegistry, actionType: string): string[] {
   const schema = registry.resolve(actionType)?.payloadSchemas?.[actionType];
   if (!schema) return [];
-  const json = zodToJsonSchema(schema, { $refStrategy: "none" }) as { required?: string[] };
-  return (json.required ?? []).filter((field) => /(?:Id|Ref|recipient|target)$/i.test(field)).sort();
+  let fields = referenceFields.get(schema);
+  if (!fields) {
+    const json = zodToJsonSchema(schema, { $refStrategy: "none" }) as { required?: string[] };
+    fields = (json.required ?? []).filter((field) => /(?:Id|Ref|recipient|target)$/i.test(field)).sort();
+    referenceFields.set(schema, fields);
+  }
+  return [...fields];
 }
 
 function actionPlanningMetadata(registry: PluginRegistry, actionType: string): Omit<PlanningCapabilityManifestEntry,
@@ -259,7 +267,7 @@ export function planningCapabilitiesForVertical(registry: PluginRegistry, vertic
   return [
     ...actions,
     ...(verticalKey === PRIVATE_EQUITY_VERTICAL ? [economicNativeCapability()] : []),
-    ...queryUniverse.map((intent) => ({ capability: `query:${intent}`, kind: "query" as const, modelProposable: true, available: true, health: "available" as const, risk: "low" as const, irreversible: false, requiredReferences: intent === "pe_world_state" ? ["root"] : intent==="economic_programme_v1"?["workId","programmeId"]:intent==="harness_program_v1"?["workId","programId"]:intent==="organization_transformation_v1"?["workId","requestId"]:(intent==="confidential_economic_computation_v1"||intent==="execution_proof_capsule_v1")?["workId"]:PRIVATE_EQUITY_OPERATIONAL_QUERY_INTENTS.includes(intent as (typeof PRIVATE_EQUITY_OPERATIONAL_QUERY_INTENTS)[number]) ? ["dealId"] : [], effectClass: null, observationStrategy: "operational_query" as const, reversibility: "read_only" as const, supportedRecoveryModes: ["retry", "replan", "escalate"] as Array<"retry" | "replan" | "escalate">, externalSideEffect: false, authorityRequirement: "query" as const })),
+    ...queryUniverse.map((intent) => ({ capability: `query:${intent}`, kind: "query" as const, modelProposable: true, available: true, health: "available" as const, risk: "low" as const, irreversible: false, requiredReferences: intent === "pe_world_state" ? ["root"] : intent==="economic_programme_v1"?["workId","programmeId"]:intent==="harness_program_v1"?["workId","programId"]:intent==="organization_transformation_v1"?["workId","requestId"]:(intent==="confidential_economic_computation_v1"||intent==="execution_proof_capsule_v1"||intent==="reviewed_analysis_v1")?["workId"]:PRIVATE_EQUITY_OPERATIONAL_QUERY_INTENTS.includes(intent as (typeof PRIVATE_EQUITY_OPERATIONAL_QUERY_INTENTS)[number]) ? ["dealId"] : [], effectClass: null, observationStrategy: "operational_query" as const, reversibility: "read_only" as const, supportedRecoveryModes: ["retry", "replan", "escalate"] as Array<"retry" | "replan" | "escalate">, externalSideEffect: false, authorityRequirement: "query" as const })),
     { capability: "wait:event", kind: "wait", modelProposable: true, available: true, health: "available", risk: "medium", irreversible: false, requiredReferences: ["correlation"], effectClass: null, observationStrategy: "integration_event", reversibility: "read_only", supportedRecoveryModes: ["replan", "recover", "escalate"], externalSideEffect: false, authorityRequirement: "policy" },
     { capability: "check:objective_success", kind: "check", modelProposable: true, available: true, health: "available", risk: "low", irreversible: false, requiredReferences: ["criterionId"], effectClass: null, observationStrategy: "objective_success", reversibility: "read_only", supportedRecoveryModes: ["replan", "escalate"], externalSideEffect: false, authorityRequirement: "query" },
   ];

@@ -179,6 +179,13 @@ const nextConfig = {
       "../../scripts/project-z/z5/**/*.{mjs,ts,py}",
       "../../../scope-z/phase-evidence/z5/reconstruction/source-manifest.json",
       "../../scripts/release/action-hardening-spec.ts",
+      // Owner review rechecks the same replay source closure as the worker.
+      "../../packages/orchestration/src/capabilities/planner-*.json",
+      "../../scripts/release/generate-planner-*.mts",
+      "../../packages/tools/src/capabilities/python/requirements-*.lock.txt",
+      "../../packages/epistemic-runtime/src/intervention-requirements.txt",
+      "../../packages/epistemic-runtime/src/strategic-response/profile.json",
+      "../../apps/worker/tsconfig.json", "../../apps/worker/package.json", "./package.json", "./lib/rate-limit.ts",
       "../../../scripts/release/production-mutation-guard.mjs",
       "../../apps/worker/src/**/*.ts", "./app/api/**/*.ts",
       "../../node_modules/fs-ext/**/*", "../../node_modules/tsx/**/*", "../../node_modules/esbuild/**/*", "../../node_modules/zod/**/*",

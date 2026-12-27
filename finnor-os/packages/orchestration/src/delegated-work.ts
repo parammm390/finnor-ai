@@ -1,3 +1,4 @@
+import { profitTarget, rollingEnd } from "./profit-objective";
 import { isSuppliedEdit, textInterpretationInstruction, unquotedInstruction } from "./conversation-intent";
 
 const timing = /^(?:(?:for|over|during) (?:the )?(?:(?:next|coming) )?\d+[ -](?:minutes?|hours?|days?|weeks?)|(?:each|every) (?:business )?(?:morning|day|week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|daily|weekly|monthly)\b[,]?\s*/i;
@@ -28,6 +29,8 @@ export function requestsMonitoring(instruction: string): boolean {
 
 /** An execution horizon is distinct from a forecast period or a historical lookback. */
 export function requestedDeadline(instruction: string, acceptedAt: Date): Date | undefined {
+  const target = profitTarget(instruction);
+  if (target) return rollingEnd(target, acceptedAt);
   const text = unquotedInstruction(instruction).replace(/\s+/g, " ");
   const durations = [...text.matchAll(/\b(?:for|over|during) (?:the )?(?:next |coming )?([1-9]\d{0,3})[ -](minutes?|hours?|days?|weeks?)\b/gi)];
   if (durations.length !== 1) return;

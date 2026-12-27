@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
-import type { Db } from "@finnor/db";
+import { withTenantClientTransaction, type Db } from "@finnor/db";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { evaluateAuthority } from "@finnor/authority";
 import { CapabilityEngineError } from "@finnor/tools/capabilities/python-runner";
 import { documentSources, type CapabilityActor, type CapabilityRequest, type FrozenDocumentSource } from "./contracts";
@@ -12,15 +13,25 @@ export function capabilityDigest(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(canonical(value))).digest("hex");
 }
 
-export async function requireActiveCapabilityPrincipal(db: Db, actor: CapabilityActor): Promise<void> {
+// Only explicit SQL is used by these reads. Keep the same tenant, deadline,
+// RLS and transaction while avoiding the global relational query builders.
+type Statements = Pick<Db, "execute">;
+export function withCapabilitySql<T>(tenantId: string, fn: (db: Statements) => Promise<T>, userId: string) {
+  return withTenantClientTransaction(tenantId, { userId }, client => fn(drizzle(client)));
+}
+
+export async function requireActiveCapabilityPrincipal(db: Statements, actor: CapabilityActor): Promise<void> {
   const r = await db.execute(sql`SELECT id FROM finnor_os.users WHERE tenant_id=${actor.tenantId}::uuid AND id=${actor.userId}::uuid AND status='active' AND role='owner' FOR SHARE`);
   if (!r.rows.length) throw new CapabilityEngineError("CAPABILITY_PRINCIPAL_DENIED");
 }
 
 export async function authorizeCapability(actor: CapabilityActor, request: CapabilityRequest, frozenSources?: FrozenDocumentSource[]) {
   const sources = frozenSources ?? documentSources(request);
+  const incident = request.kind === "gepa_optimize" && "plannerAttemptId" in request.dataset ? request.dataset : null;
   const decision = await evaluateAuthority(actor, { operation: "execution", capability: `capability:${request.kind}`,
-    ...(sources.length ? { resources: sources.map(s => ({ type: "document", id: s.documentId })) }
+    ...(incident ? { workId: incident.workId, resources: [{ type: "work", id: incident.workId },
+      ...sources.map(s => ({ type: "document", id: s.documentId }))] }
+      : sources.length ? { resources: sources.map(s => ({ type: "document", id: s.documentId })) }
       : request.kind === "nango_sync" ? { resource: { type: "integration", id: request.integrationId } }
       : request.kind === "modal_control" ? { resource: { type: "capability_run", id: request.executionRunId } }
       : request.kind === "parallel_monitor_control" ? { resource: { type: "capability_run", id: request.monitorRunId } }
@@ -60,13 +71,13 @@ export async function authorizeCapability(actor: CapabilityActor, request: Capab
   return { ...decision, ownerValidUntil };
 }
 
-export async function assertCapabilityOwnerValidity(db: Db, validUntil: string | null): Promise<void> {
+export async function assertCapabilityOwnerValidity(db: Statements, validUntil: string | null): Promise<void> {
   if (validUntil === null) return;
   const result = await db.execute(sql`SELECT clock_timestamp() < ${validUntil}::timestamptz AS valid`);
   if (result.rows[0]?.valid !== true) throw new CapabilityEngineError("PYWHY_S3_CURRENT_MODEL_EXPIRED");
 }
 
-export async function assertCapabilityAuthorityRevision(db: Db, tenantId: string, expected: number): Promise<void> {
+export async function assertCapabilityAuthorityRevision(db: Statements, tenantId: string, expected: number): Promise<void> {
   const selected = await db.execute(sql`SELECT revision FROM finnor_os.authority_states WHERE tenant_id=${tenantId}::uuid FOR SHARE`);
   if (selected.rows.length !== 1 || Number(selected.rows[0]!.revision) !== expected) throw new CapabilityEngineError("CAPABILITY_AUTHORITY_REVOKED_OR_CHANGED");
 }

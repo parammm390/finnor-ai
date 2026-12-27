@@ -29,6 +29,7 @@ export type ObjectiveCompletionEvidence =
   | { kind: "computer_run"; computerRunId: string; evidenceRequired?: boolean };
 
 export type ObjectiveSuccessCriterion =
+  | { kind: "independently_attributed_net_profit" }
   | { kind: "verified_public_search" }
   | { kind: "no_open_execution" }
   | { kind: "all_objective_effects_verified"; minimumCount: number }

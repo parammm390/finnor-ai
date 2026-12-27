@@ -1,3 +1,6 @@
+import { analysisRequest } from "../../capability-evolution/src/analysis";
+import { AnalysisQuerySchema } from "@finnor/shared-types";
+import { profitTarget } from "./profit-objective";
 import { MISSING_MONITOR_SCOPE } from "../../shared-types/src/workspace-questions";
 import { decisionExceptions } from "./decision-evidence";
 import { recordReviewInterval, requestedDeadline, requestsMonitoring, requestsDocumentWatch } from "./delegated-work";
@@ -795,6 +798,10 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
   });
   const vertical = await resolveTenantVertical(ctx.tenantId);
   const activeRefs = effectiveInteractionTargets(interaction);
+  const economicTarget = profitTarget(objective);
+  const selectedAnalysis = !options.successCondition && process.env.FINNOR_GEPA_PLANNER_CANDIDATES_ENABLED === "1" &&
+    vertical.verticalKey === "private_equity" && analysisRequest(objective) && interaction?.selectedEntities.length === 1 &&
+    activeRefs.length === 1 && activeRefs[0]?.entityType === "document";
   const financialAcceptance = options.successCondition?.criteria.some(criterion =>
     criterion.kind === "canonical_query" && isEconomicReadIntent(criterion.request.intent));
   const businessRoot = financialAcceptance ? null : await validateInteractionBusinessScope(ctx, interaction);
@@ -812,7 +819,7 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
   if (!options.successCondition && vertical.verticalKey === "private_equity" && !activeDeal && requiresSelectedStandaloneReadDeal(objective)) {
     throw new StandaloneReadScopeError("Select the deal you want to summarize and try again.");
   }
-  const resolution = exactReference || (!financialAcceptance && vertical.verticalKey === "private_equity" && !businessRoot && !activeDeal)
+  const resolution = exactReference || (!selectedAnalysis && !economicTarget && !financialAcceptance && vertical.verticalKey === "private_equity" && !businessRoot && !activeDeal)
     ? await resolvePrivateEquityDealReference(ctx.tenantId, objective, { workId: input.workId, userId: ctx.userId, ...(exactReference ? { exactReference } : {}) })
     : null;
   if (exactReference && (resolution?.status !== "resolved" || (businessRoot && activeDeal !== resolution.dealId)
@@ -827,8 +834,18 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
     });
   }
   let successCondition: ObjectiveSuccessCondition;
-  if (options.successCondition) {
+  if (economicTarget) {
+    successCondition = defaultObjectiveSuccessCondition(objective);
+    if (options.successCondition) {
+      const supplied = parseObjectiveSuccessCondition(options.successCondition);
+      successCondition = parseObjectiveSuccessCondition({ ...supplied, statement: objective, criteria: [
+        ...supplied.criteria, ...successCondition.criteria.filter(c => !supplied.criteria.some(old => old.kind === c.kind)),
+      ] });
+    }
+  } else if (options.successCondition) {
     successCondition = parseObjectiveSuccessCondition(options.successCondition);
+  } else if (selectedAnalysis) {
+    successCondition = defaultObjectiveSuccessCondition(objective);
   } else {
     const subject = activeRefs.find((ref) => ["pe_request", "pe_finding", "pe_deal_risk", "pe_closing_condition", "pe_closing_item"].includes(ref.entityType));
     successCondition = vertical.verticalKey === "private_equity" && dealId
@@ -839,11 +856,14 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
         })
       : businessRoot ? privateEquityWorldObjectiveSuccessCondition(objective) : defaultObjectiveSuccessCondition(objective);
   }
-  if (vertical.verticalKey === "private_equity" && businessRoot?.entityType === "pe_fund" && !options.outcomePack) {
+  if (!selectedAnalysis && !economicTarget && vertical.verticalKey === "private_equity" && businessRoot?.entityType === "pe_fund" && !options.outcomePack) {
     successCondition = resolveCommercialIntake(objective, successCondition, Boolean(options.successCondition));
   }
   const documentWatch = monitoring && requestsDocumentWatch(objective);
-  const deadlineAt = options.deadlineAt ?? requestedDeadline(objective, acceptedInput.createdAt)
+  const fiscal = economicTarget?.period.kind === "next_fiscal"
+    ? await (await import("./profit-records")).profitRecords(ctx, input.workId, input.workInputId, economicTarget).catch(() => null) : null;
+  const acceptedEnd = fiscal ? new Date(fiscal.end) : requestedDeadline(objective, acceptedInput.createdAt);
+  const deadlineAt = options.deadlineAt ?? acceptedEnd
     ?? new Date(acceptedInput.createdAt.getTime() + 7 * 86_400_000);
   // An initial wait costs two controller steps. Each revision consumes a wake,
   // a new plan and another wait. Reserve a weekly revision plus the next wait
@@ -959,7 +979,9 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
       maxPlannerFailures: options.maxPlannerFailures ?? 3,
       maxConsecutiveNoProgress: options.maxConsecutiveNoProgress ?? 3,
       deadlineAt,
-      reason: needsScope ? MISSING_MONITOR_SCOPE : missingVerifier ? MISSING_COMPLETION_CHECK : "Objective accepted. Canonical inspection is next.",
+      reason: needsScope ? MISSING_MONITOR_SCOPE : missingVerifier ? MISSING_COMPLETION_CHECK
+        : economicTarget && !acceptedEnd ? "Reporting period unresolved. The controller deadline is a review checkpoint only."
+        : "Objective accepted. Canonical inspection is next.",
       nextStep: needsScope ? "Use Redirect and enter the exact deal name or ID." : missingVerifier ? "Review verifier setup and continue the same Work." : "Inspect current canonical business state.",
     }).returning();
     if (!created) throw new Error("Unable to persist Work objective loop");
@@ -1693,6 +1715,13 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
         throw new StandaloneReadScopeError();
       }
     }
+  } else if (process.env.FINNOR_GEPA_PLANNER_CANDIDATES_ENABLED === "1" && analysisRequest(loop.objective) &&
+      context.success && context.data.selectedEntities.length === 1 && effectiveInteractionTargets(context.data)[0]?.entityType === "document") {
+    // The analysis uses the selected record, never an inferred deal. The
+    // reader separately checks the exact content head and both query grants.
+    businessRequest = { intent: "work_list", recordId: workId };
+  } else if (profitTarget(loop.objective) && !businessRoot) {
+    businessRequest = { intent: "work_list", recordId: workId };
   } else if (harnessRequest) {
     // Analytical programme objectives have a registered current owner reader;
     // a deal-free company objective is never treated as IC readiness.
@@ -1826,7 +1855,8 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
   }));
   const inspection: ObjectiveInspection = {
     inspectedAt: new Date().toISOString(),
-    work: { id: workId, status: work.status, activeContext: context.success ? context.data : work.activeContext, businessRoot },
+    work: { id: workId, status: work.status, activeContext: context.success ? context.data : work.activeContext, businessRoot,
+      ...((analysisRequest(loop.objective) || profitTarget(loop.objective)) && input ? { workInputId:input.id } : {}) },
     objective: {
       id: loop.id, text: loop.objective, state: loop.state, revision: loop.revision,
       successCondition: loop.successCondition,
@@ -2689,6 +2719,12 @@ function completionEvidenceRefs(verification: ObjectiveSuccessVerification): Arr
     seen.add(key);
     return true;
   }).sort((left, right) => `${left.type}:${left.id}`.localeCompare(`${right.type}:${right.id}`));
+}
+
+function verifiedAnalysisSummary(verification: ObjectiveSuccessVerification) {
+  const observed = verification.results.find(result => result.kind === "decision_evidence" && result.satisfied)?.observed;
+  if (!Array.isArray(observed)) return undefined;
+  return observed.find(row => typeof row?.analysisSummary === "string")?.analysisSummary;
 }
 
 function verifiedCanonicalReadSummary(condition: unknown, verification: ObjectiveSuccessVerification): string | undefined {
@@ -3693,6 +3729,7 @@ export class ObjectiveLoopRuntime {
           });
           const memory = objectiveConversationMemory(conversation);
           planning = await this.canonicalPlanner.plan(loop.objective, ctx, memory, {
+            backgroundObjective: params.deferToWorkforceJob === true && !params.workforceAssignmentId,
             modelSelection: latestInput.modelSelection ?? undefined,
             workId: params.workId,
             workInputId: inputs.workInputId,
@@ -4015,7 +4052,14 @@ export class ObjectiveLoopRuntime {
             ? icReviewCompletionEvidence(completionInspection)
             : null
         : null;
-      const derivedEvidence = derivedEffect ?? (evidence.length === 0 && !standaloneCanonicalRead(condition)
+      // A selected calculation can be certified only by re-reading the exact
+      // query under current rights. Never use this as a financial outcome.
+      const calculation = activeGraph?.nodes.find(n => n.kind === "query" && n.request.intent === "reviewed_analysis_v1");
+      const reviewed = calculation?.kind === "query" && analysisRequest(loop.objective) &&
+        active?.id === planRevisionId && evidence.length === 0 ? AnalysisQuerySchema.parse(calculation.request) : null;
+      const analysisEvidence = reviewed ? { kind: "canonical_query" as const, request: reviewed,
+        assertion: { path: ["data", "answerDigest"], operator: "eq" as const, expected: reviewed.answerDigest } } : null;
+      const derivedEvidence = analysisEvidence ?? derivedEffect ?? (evidence.length === 0 && !standaloneCanonicalRead(condition)
         ? await standardClosingReadinessEvidence(params.tenantId, params.workId, loop.id, condition)
         : null);
       if (derivedEvidence) evidence.push(derivedEvidence);
@@ -4081,7 +4125,7 @@ export class ObjectiveLoopRuntime {
         }
         return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "completed", reason: decision.reason,
           decision: completionDecision, observation: { ...decision.outcome, successVerification, completionProof }, successVerification,
-          spokenSummary: verifiedCanonicalReadSummary(condition, successVerification),
+          spokenSummary: reviewed ? verifiedAnalysisSummary(successVerification) : verifiedCanonicalReadSummary(condition, successVerification),
           ...(isPortfolioRebate ? { portfolioCompletionProof: completionProof, finishStandingDelivery: params.finishStandingDelivery } : {}),
           progressMade: true, queryIncrement: successVerification.queryExecutionIds.length })).outcome;
       }
@@ -4169,7 +4213,8 @@ export class ObjectiveLoopRuntime {
           workId: params.workId,
           userId: ctx.userId,
           employeeId: ctx.employeeId,
-          ...(["harness_program_v1","confidential_economic_computation_v1","execution_proof_capsule_v1","organization_transformation_v1"].includes(validated.request.intent) ? {workInputId:active?.workInputId??undefined} : {}),
+          ...(validated.request.intent === "reviewed_analysis_v1" ? {workInputId:typeof inspection.work.workInputId === "string" ? inspection.work.workInputId : undefined} :
+            ["harness_program_v1","confidential_economic_computation_v1","execution_proof_capsule_v1","organization_transformation_v1"].includes(validated.request.intent) ? {workInputId:active?.workInputId??undefined} : {}),
           executionKey: `objective:${loop.id}:revision:${loop.revision}:step:${step.stepNumber}:decision-query`,
         });
         const executionId = result.execution?.id ?? null;

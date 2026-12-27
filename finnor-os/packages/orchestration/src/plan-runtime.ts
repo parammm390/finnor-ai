@@ -26,7 +26,7 @@ import type { PlanningResult } from "./planner";
 
 export class PlanCompilationError extends Error {
   readonly code = "PLAN_COMPILATION_REJECTED";
-  constructor(readonly violations: PlanViolation[]) {
+  constructor(readonly violations: PlanViolation[], readonly discoveryRunId: string | null = null) {
     super(violations.length > 0
       ? `No candidate plan satisfied hard constraints: ${violations.map((item) => `${item.code}${item.nodeKey ? `(${item.nodeKey})` : ""}`).join(", ")}`
       : "No candidate plan satisfied hard constraints");
@@ -127,11 +127,41 @@ export async function selectPlanRevision(params: {
       candidatePlans: params.planning.candidates,
       compilationResult: params.planning.compilation,
     });
+    if (params.tenantContext.role === "owner" && process.env.FINNOR_GEPA_ENABLED === "1" &&
+        process.env.FINNOR_GEPA_PLANNER_CANDIDATES_ENABLED === "1") {
+      if (params.planning.compilation.methodDecision?.reason === "ANALYSIS_OPERATION_UNAVAILABLE") {
+        const { verifiedAnalysisGap } = await import("./capabilities/analysis-runtime");
+        const { createCapabilityRun } = await import("./capabilities/repository");
+        const actor = { ...params.tenantContext, role: "owner" as const };
+        const binding = { workId: params.workId, workInputId: params.workInputId, plannerAttemptId: params.plannerAttemptId };
+        const gap = await verifiedAnalysisGap(actor, binding);
+        if (gap) {
+          const result = await createCapabilityRun(actor, { kind: "gepa_optimize", maxMetricCalls: 8, timeoutMs: 60000,
+            dataset: { ...binding, analysis: true, source: gap.input.source },
+            idempotencyKey: "analysis:" + binding.workInputId + ":" + gap.input.source.versionId });
+          throw new PlanCompilationError([], result.run.id);
+        }
+      }
+      const { diagnosedFailure, discoverPlannerGap } = await import("./capabilities/planner-incident");
+      if (diagnosedFailure(params.planning)) {
+        const runId = await discoverPlannerGap({ ...params.tenantContext, role: "owner" },
+          { workId: params.workId, workInputId: params.workInputId, plannerAttemptId: params.plannerAttemptId })
+          .catch(() => null);
+        throw new PlanCompilationError(params.planning.compilation.candidates.flatMap(c => c.violations), runId);
+      }
+    }
     throw new PlanCompilationError(params.planning.compilation.candidates.flatMap((candidate) => candidate.violations));
   }
 
   const graph = selected.graph;
+  if (graph.nodes.some(node => node.kind === "query" && node.request.intent === "reviewed_analysis_v1") &&
+      !params.planning.compilation.methodDecision?.family) throw new Error("ANALYSIS_REVIEW_REQUIRED");
   const revision = await withTenant(params.tenantContext.tenantId, async db => {
+    const pin = params.planning.compilation.methodDecision;
+    if (pin?.runId) {
+      if (params.tenantContext.role !== "owner") throw new Error("PLANNER_METHOD_PRINCIPAL_CHANGED");
+      await (await import("./capabilities/planner-activation")).assertMethodPinTx(db, { ...params.tenantContext, role: "owner" }, params.workId, params.workInputId, pin);
+    }
     const row = await persistSelectedWorkPlanTx(db, {
       tenantId: params.tenantContext.tenantId,
       workId: params.workId,
@@ -162,7 +192,7 @@ export async function selectPlanRevision(params: {
     if (canStage && params.sourcingDecision) await stageSourcingEffectTx(db, params.tenantContext.tenantId, params.workId, row.id, params.sourcingDecision);
     if (canStage && params.eligibilityDecision) await stageEligibilityEffectTx(db, params.tenantContext.tenantId, params.workId, row.id, params.eligibilityDecision);
     return row;
-  });
+  }, params.planning.compilation.methodDecision?.runId ? params.tenantContext.userId : undefined);
   return { planRevisionId: revision.id, planRevision: revision.revision, planSemanticHash: revision.semanticHash, graph };
 }
 

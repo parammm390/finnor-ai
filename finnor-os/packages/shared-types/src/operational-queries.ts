@@ -48,7 +48,28 @@ export interface ConfidentialComputationQueryRequest { intent:"confidential_econ
 export const EXECUTION_PROOF_OPERATIONAL_QUERY_INTENTS = ["execution_proof_capsule_v1"] as const;
 export interface ExecutionProofQueryRequest { intent:"execution_proof_capsule_v1"; workId:string }
 
+export const AnalysisQuerySchema = z.object({
+  intent: z.literal("reviewed_analysis_v1"), workId: z.uuid(), sourceVersionId: z.uuid(),
+  family: z.string().regex(/^[a-f0-9]{64}$/), answerDigest: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict();
+export type AnalysisQueryRequest = z.infer<typeof AnalysisQuerySchema>;
+export interface AnalysisQueryResult extends OperationalQueryResultBase<"reviewed_analysis_v1"> {
+  data: {
+    policy?: import("./decision").PolicyResult;
+    decision?: import("./decision").DecisionResult;
+    rows: Array<{ group: string; numerator: string; denominator: number; count: number }>;
+    examined: number;
+    matched: number;
+    sourceVersionId: string;
+    answerDigest: string;
+    methodVersion: string;
+    basis: "INFERRED_FROM_EXAMPLES" | "EXPLICIT_CALCULATION";
+    recognizedProfitMinor: null;
+  };
+}
+
 export const OPERATIONAL_QUERY_INTENTS = [
+  "reviewed_analysis_v1",
   ...CORE_OPERATIONAL_QUERY_INTENTS,
   ...PRIVATE_EQUITY_OPERATIONAL_QUERY_INTENTS,
   ...ECONOMIC_READ_QUERY_INTENTS,
@@ -194,6 +215,7 @@ export type CanonicalOperationalQueryRequest =
   | HarnessProgramQueryRequest
   | EconomicProgrammeQueryRequest
   | ConfidentialComputationQueryRequest
+  | AnalysisQueryRequest
   | ExecutionProofQueryRequest
   | OrganizationTransformationQueryRequest
   | CoreOperationalQueryRequest
@@ -793,6 +815,7 @@ export type OperationalQueryResult =
   | HarnessProgramQueryResult
   | EconomicProgrammeQueryResult
   | ConfidentialComputationQueryResult
+  | AnalysisQueryResult
   | ExecutionProofQueryResult
   | OrganizationTransformationQueryResult
   | WorkListResult
@@ -820,6 +843,7 @@ export type OperationalQueryResultFor<R extends OperationalQueryRequest> =
     : R extends EconomicProgrammeQueryRequest ? EconomicProgrammeQueryResult
     : R extends HarnessProgramQueryRequest ? HarnessProgramQueryResult
     : R extends ConfidentialComputationQueryRequest ? ConfidentialComputationQueryResult
+    : R extends AnalysisQueryRequest ? AnalysisQueryResult
     : R extends ExecutionProofQueryRequest ? ExecutionProofQueryResult
     : R extends OrganizationTransformationQueryRequest ? OrganizationTransformationQueryResult
     : R extends WorkListRequest ? WorkListResult

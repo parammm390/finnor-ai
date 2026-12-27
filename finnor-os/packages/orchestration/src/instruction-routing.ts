@@ -1,5 +1,7 @@
 import { parseDealTurn } from "../../shared-types/src/deal-turn";
 import { requestsMonitoring, requestsProfitMandate } from "./delegated-work";
+import { analysisRequest } from "../../capability-evolution/src/analysis";
+import { profitTarget } from "./profit-objective";
 import { workspaceHelp } from "../../shared-types/src/workspace-questions";
 import type { DomainAction, EmployeeConversationMessage, OperatingInteractionContext, TenantContext } from "@finnor/shared-types";
 import { ensureSecretsLoaded, redactStructured } from "@finnor/security";
@@ -70,6 +72,12 @@ function exactContextTarget(context: OperatingInteractionContext | Record<string
   return selected.length === 1 || Boolean(row.focusedEntity) || typeof row.dealId === "string" || typeof row.partyId === "string";
 }
 
+function selectedAnalysis(input: Parameters<typeof classifyInstructionRoute>[0]) {
+  const refs = input.activeContext?.selectedEntities;
+  return process.env.FINNOR_GEPA_PLANNER_CANDIDATES_ENABLED === "1" && input.fastReadDecision.route !== "fast_read" &&
+    analysisRequest(input.instruction.trim()) && Array.isArray(refs) && refs.length === 1 && refs[0]?.entityType === "document";
+}
+
 function strictAtomicCandidate(instruction: string, context?: OperatingInteractionContext | Record<string, unknown>): boolean {
   const value = instruction.replace(/\s+/g, " ").trim();
   if (!ATOMIC_VERB.test(value)) return false;
@@ -96,8 +104,10 @@ export function classifyInstructionRoute(input: {
   if (isStandaloneText(input.instruction)) {
     return { version: 1, route: "CONVERSATION", reasonCodes: ["standalone_text"] };
   }
+  if (profitTarget(input.instruction)) return { version: 1, route: "OBJECTIVE", reasonCodes: ["incremental_profit_mandate"] };
   if (requestsMonitoring(input.instruction)) return { version: 1, route: "OBJECTIVE", reasonCodes: ["delegated_monitoring"] };
   if (requestsProfitMandate(input.instruction)) return { version: 1, route: "OBJECTIVE", reasonCodes: ["delegated_profit_target"] };
+  if (selectedAnalysis(input)) return { version: 1, route: "OBJECTIVE", reasonCodes: ["selected_record_analysis"] };
   if (input.conversational) return { version: 1, route: "CONVERSATION", reasonCodes: ["non_business_conversation"] };
   const afterInterpretation = textInterpretationInstruction(input.instruction);
   if (isDocumentFinancialReviewQuestion(input.instruction)) return { version: 1, route: "CONVERSATION", reasonCodes: ["document_financial_review"] };
@@ -186,7 +196,7 @@ export async function resolveInstructionRoute(
   complete: (input: SemanticRouteInput, user: string) => Promise<string> = classifyIntentWithModel,
 ): Promise<InstructionRouteDecision> {
   const fallback = () => classifyInstructionRoute(input);
-  if (isStandaloneText(input.instruction) || requestsMonitoring(input.instruction) || requestsProfitMandate(input.instruction)
+  if (selectedAnalysis(input) || profitTarget(input.instruction) || isStandaloneText(input.instruction) || requestsMonitoring(input.instruction) || requestsProfitMandate(input.instruction)
     || isDocumentFinancialReviewQuestion(input.instruction) || workspaceHelp(input.instruction)) return fallback();
   if (input.conversational && standaloneGreetingLocale(input.instruction)) return fallback();
   if (/^\s*what\s+is\s+your\s+(?:understanding|interpretation)\s+of\s+(?:this|the)\s+(?:note|message|statement|passage)\b[^:.!?;\r\n]*:/i.test(input.instruction)) {

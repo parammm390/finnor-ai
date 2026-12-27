@@ -26,6 +26,9 @@ export async function executeGepa(actor: CapabilityActor, run: CapabilityRun): P
   if (request.kind !== "gepa_optimize") throw new CapabilityEngineError("GEPA_REQUEST_KIND_INVALID");
   if (process.env.FINNOR_GEPA_ENABLED !== "1") throw new CapabilityEngineError("GEPA_NOT_ENABLED");
   const environment = await plannerCandidateEnvironment(), environmentDigest = capabilityDigest(environment);
+  if ("plannerAttemptId" in request.dataset && request.dataset.analysis)
+    return (await import("./analysis-evaluation")).evaluateAnalysis(actor, run, environmentDigest);
+  if ("plannerAttemptId" in request.dataset) return (await import("./planner-evaluation")).evaluatePlannerIncident(actor, run, environmentDigest);
   if (!environment.route.providerIdentities.length || environment.route.providerIdentities.some(provider => provider.identity === null))
     throw new CapabilityEngineError("GEPA_PLANNER_ROUTE_IDENTITY_UNQUALIFIED");
   const source = run.sources[0]; if (!source) throw new CapabilityEngineError("CAPABILITY_FROZEN_SOURCE_MISSING");

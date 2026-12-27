@@ -56,6 +56,136 @@ export function operationalQueryPresentation(result: OperationalQueryResult, vie
   if (result.status === "unavailable") {
     return { summary: "The source was unavailable. I couldn’t verify any matches.", facts };
   }
+  if (result.intent === "reviewed_analysis_v1" && Array.isArray(result.data.rows)) {
+    const policy = result.data.policy;
+    if (policy) {
+      const root = policy.nodes[0]!;
+      const digits = new Intl.NumberFormat("en-US", {style:"currency", currency:policy.currency})
+        .resolvedOptions().maximumFractionDigits ?? 2;
+      // Every root expectation has denominator 10,000. Keep the smallest
+      // decisive difference, even if it is a fraction of one minor unit.
+      const money = (value:bigint|number|string, divisor=1) => {
+        const n=BigInt(value), d=BigInt(divisor);
+        const scale = BigInt(10) ** BigInt(digits);
+        const abs=n<BigInt(0)?-n:n;
+        const whole=abs/(d*scale);
+        const rem=abs%(d*scale);
+        const decimals=(rem*BigInt(10000)/d).toString().padStart(digits+4,"0");
+        const fraction=(decimals.slice(0,digits)+decimals.slice(digits).replace(/0+$/,""));
+        return (rem*BigInt(10000)%d===BigInt(0)?"":"≈ ")+(n<BigInt(0)?"−":"")+policy.currency+" "+whole.toLocaleString("en-US")+(fraction?"."+fraction:"");
+      };
+      const expected=(x:string)=>money(x,10000);
+      const name=(x:typeof policy.now)=>x.kind==="TEST"?"test "+x.id:x.id??"stand aside";
+      const advantage=BigInt(root.score)-BigInt(policy.now.score);
+      summary=root.kind==="TEST"?"Evaluate "+root.id+" first for "+money(root.costMinor)+"."
+        :root.kind==="ACT"?"Prefer "+root.id+" now. No eligible test improves expected net value."
+        :"Stand aside. No feasible strategy improves on preserving cash.";
+      summary+=" Expected net value after all listed costs is "+expected(root.score)+".";
+      if(advantage>BigInt(0))summary+=" That adds "+money(advantage,10000)+" over the best immediate choice ("+name(policy.now)+").";
+      summary+=" Worst modeled outcome is "+money(policy.downside.netMinor)+" in "+policy.downside.state+
+        ". Loss probability is "+policy.lossBps/100+"%.";
+      facts.push({label:"Immediate alternative",value:name(policy.now)+" at "+expected(policy.now.score)},
+        {label:"Liquidity check",value:"Peak outlay "+money(policy.peakMinor)+" within "+money(policy.cashLimitMinor)+
+          ". Required minimum net outcome "+money(policy.floorMinor)},
+        {label:"At most one test",value:name(policy.oneTest)+" at "+expected(policy.oneTest.score)+
+          ". Adaptive follow-up adds "+money(BigInt(root.score)-BigInt(policy.oneTest.score),10000)});
+      const byPath=new Map(policy.nodes.map(n=>[n.path,n]));
+      const label=(path:string)=>[...path].map((side,i)=>byPath.get(path.slice(0,i))!.id+(side==="Y"?" yes":" no")).join(" then ");
+      for(const node of policy.nodes){
+        const condition=node.path?"If "+label(node.path):"First decision";
+        let value=node.day+" · "+(node.kind==="TEST"?"test "+node.id+" for "+money(node.costMinor):
+          node.kind==="ACT"?"prefer "+node.id+" with outlay "+money(node.costMinor):"stop and preserve remaining cash");
+        if(node.gain!==undefined) value+=". Adds "+money(node.gain,node.weightBps)+" over "+(node.fallback??"standing aside");
+        else if(node.kind==="TEST")value+=". No immediate fallback satisfies the downside floor after fees";
+        if(node.path)value+=". Path probability "+node.weightBps/100+"%. Conditional net "+money(node.score,node.weightBps);
+        facts.push({label:condition,value});
+        // Keep the opening answer usable even for a full depth-four tree.
+        if(node.path && (node.path.length===1 || policy.nodes.length<=7)) {
+          const action=node.kind==="TEST"?"evaluate "+node.id+" for "+money(node.costMinor):node.kind==="ACT"?"prefer "+node.id:"stop";
+          summary+=" "+condition+", "+action+" on "+node.day+".";
+        }
+      }
+      if(policy.nodes.length>7)summary+=" See the decision paths for later outcomes.";
+      if(policy.rival){
+        const r=policy.reversal;
+        const rival=name(policy.rival)+" at "+expected(policy.rival.score);
+        const why=r?"Moving "+r.shiftBps/100+" percentage points to "+r.to+" from "+
+          r.from.map(s=>s.id+" ("+s.bps/100+" points)").join(", ")+" makes that fixed alternative strictly better"
+          :"Reweighting these scenarios alone cannot put that fixed alternative ahead";
+        facts.push({label:"Best different first move",value:rival},{label:"Forecast sensitivity",value:why});
+        summary+=" Next best first move is "+rival+". "+why+".";
+      }
+      const reasons={RESERVED:"reserved decision",EXPIRED:"outside the eligible dates",CASH:"exceeds available cash or approval limit",
+        DOWNSIDE:"breaches the loss limit",NO_INFORMATION:"does not distinguish any scenarios",NO_SAFE_BRANCH:"at least one outcome has no feasible continuation"};
+      if(policy.blocked.length)facts.push({label:"Excluded first moves",value:policy.blocked.map(s=>s.id+" ("+reasons[s.reason]+")").join(", ")});
+      facts.push({label:"Further research",value:"Even free, immediate, perfect information can add at most "+
+        money(BigInt(policy.perfectScore)-BigInt(root.score),10000)+" under this forecast"});
+      if(policy.blocked.length && root.kind==="ABSTAIN")summary+=" Excluded choices include "+
+         policy.blocked.slice(0,2).map(b=>b.id+" ("+reasons[b.reason]+")").join(", ")+".";
+      summary+=" Peak outlay is "+money(policy.peakMinor)+". Projections only. No test or purchase was authorized or executed. Verified cash and attributable profit remain unknown.";
+      return {summary,facts};
+    }
+    const d = result.data.decision;
+    if (d) {
+      const format = new Intl.NumberFormat("en-US", { style:"currency", currency:d.currency, currencyDisplay:"code" });
+      const scale = 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2);
+      const money = (minor:string,denominator=1) => format.format(Number(minor) / denominator / scale);
+      const plan = (p:typeof d.bestNow) => (p.selected.join(" + ") || "No allocation") +
+        (p.usesBackup ? " with backup" : "") + " at " + money(p.netMinor);
+      summary = ({ACT:"Prefer the current option.", ABSTAIN:"Keep capacity free.", TEST:"Testing has the higher expected value.",
+        REQUEST_AUTHORITY:"Request permission before contacting the counterparty."})[d.recommendation];
+      facts.push({ label:"Best now", value:plan(d.bestNow) });
+      if (d.outlayMinor !== undefined) facts.push({label:"Cash required now", value:money(d.outlayMinor)});
+      if (d.contingency) {
+        const c = d.contingency;
+        facts.push({label:"Scheduling cushion",value:c.slackDays+" day(s) beyond the minimum"},
+          {label:"If the winner is lost",value:plan(c.fallback)+". Net value at risk "+money(c.lostMinor)});
+      }
+      if (d.allocation) {
+        const a = d.allocation, x = a.expansion;
+        if (a.protected) facts.push({label:"Kept free",value:a.protected.units+" units of "+a.protected.id+" excluded from every mix"});
+        facts.push({label:(a.protected?"Additional capacity remaining on ":"Capacity remaining on ")+a.day, value:a.remaining.map(r=>r.id+" "+r.units).join(", ")});
+        if (a.runnerUp) facts.push({label:"Next feasible mix",value:plan(a.runnerUp)});
+        facts.push({label:"One-limit sensitivity",value:x?
+          "With "+x.extra+(x.extra===1?" more unit of ":" more units of ")+x.resource+", "+plan(x.proposal)+". Improvement requires an all-in fee below "+
+          money(x.upsideBeforeFeeMinor)+" and a fresh cash and authority check":
+          "Relaxing any one resource limit alone cannot improve net value"});
+      }
+      if (d.window) facts.push({ label:"Common window", value:d.window.from+" through "+d.window.through });
+      if (d.strongestRejected) {
+        const r = d.strongestRejected;
+        const reason = {RESERVED:"it requires a reserved decision",SPEND_LIMIT:"it exceeds available cash or the approval limit",NO_COMMON_WINDOW:"the prerequisites never coincide", INSUFFICIENT_DURATION:"the overlap is too short",
+          DOMINATED:"its net value does not beat the selected option"}[r.reason];
+        facts.push({label:"Strongest rejected option", value:r.id+" at "+money(r.netMinor)+" because "+reason});
+        if (r.reason === "NO_COMMON_WINDOW" || r.reason === "INSUFFICIENT_DURATION") facts.push({label:"Timing constraint",
+          value:"The last prerequisite starts "+r.latestStart+". The first expires "+r.earliestEnd+". "+r.requiredDays+" day(s) required"});
+      }
+      if (d.testBlocked) facts.push({ label:"Test excluded", value:{
+        RESERVED:"The test is a reserved decision", OUTSIDE_PERIOD:"The alternative date falls outside the mandate",
+        FALLBACK_AT_RISK:"The test would put the fallback beyond the spending limit"}[d.testBlocked] });
+      if (d.test) {
+        const test = d.test;
+        const threshold = test.breakEven ? Number(test.breakEven.numerator)/Number(test.breakEven.denominator) : null;
+        const moved = test.breakEven ? " with "+test.orderId+" moved to "+test.alternativeDay : "";
+        facts.push({label:"Signal", value: (test.probabilityBps/100)+"% acceptance for a discount of "+
+            money(String(test.discountMinor))+". Test fee "+money(String(test.costMinor))},
+          {label:"Break-even acceptance", value:threshold===null || threshold>1 ? "No profitable probability" : (threshold*100).toFixed(2)+"%"},
+          {label:"If accepted",value:plan(test.accepted)+moved}, {label:"If declined",value:plan(test.declined)},
+          {label:"Test after costs", value:money(test.expectedMinor.numerator, test.expectedMinor.denominator)},
+          {label:"Change from acting now", value:money(test.improvementMinor.numerator, test.improvementMinor.denominator)});
+      }
+      summary += facts.slice(2).map(row => " "+row.label+" — "+row.value+".").join("");
+      summary += " Projections only. No action was taken. Verified cash and attributable profit remain unknown.";
+      return { summary, facts };
+    }
+    const basis = result.data.basis === "INFERRED_FROM_EXAMPLES" ? "Inferred from worked examples" : "Calculated from the selected records";
+    summary = basis + ". " + result.data.matched + " of " + result.data.examined + " records matched.";
+    for (const row of result.data.rows) facts.push({ label: row.group, value: row.denominator === 1
+      ? row.numerator : row.numerator + " / " + row.denominator });
+    summary += facts.slice(2, 10).map(row => " " + row.label + " = " + row.value + ".").join("");
+    if (result.data.rows.length > 8) summary += " See the query result for all groups.";
+    return { summary, facts };
+  }
   const partial = result.truncated || result.page?.truncated || result.page?.hasMore || result.status === "partial";
   const show = (heading: string, rows: string[]) => {
     const visible = view === "canvas" ? rows : rows.slice(0, 5);

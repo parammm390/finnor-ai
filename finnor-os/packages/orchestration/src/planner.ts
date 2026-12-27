@@ -1,3 +1,9 @@
+import { decisionIntent } from "../../capability-evolution/src/decision";
+import { profitTarget } from "./profit-objective";
+import { noMethod, proposeWithMethods, type MethodDecision } from "./capabilities/planner-selector";
+import { isPurposeConfigured } from "@finnor/tools/llm";
+import { analysisRequest, analysisIntent } from "../../capability-evolution/src/analysis";
+import { taskIntent } from "../../capability-evolution/src/planner-skills";
 import { recordReviewInterval } from "./delegated-work";
 import { decisionExceptions } from "./decision-evidence";
 import { actionConfigured } from "./configured-tools";
@@ -6,6 +12,8 @@ import { buildConversationModelInput } from "./conversation-prompt";
 // PlanningWorldSnapshot -> CandidatePlan[] -> deterministic PlanCompiler result.
 // The model is a proposal source only. This file never inserts DomainAction rows.
 
+import { drizzle } from "drizzle-orm/node-postgres";
+import { withTenantClientTransaction } from "@finnor/db";
 import { and, desc, eq, inArray, lte } from "drizzle-orm";
 import { z } from "zod";
 import { EconomicReadRequestSchema, economicReadAcceptanceRequests, isEconomicReadIntent, redactEconomicReadPayload } from "@finnor/shared-types";
@@ -121,7 +129,7 @@ export interface PlanningResult {
   /** Raw proposals are retained so schema failures are compiler evidence rather
    * than parser exceptions or silently repaired model output. */
   candidates: unknown[];
-  compilation: PlanCompilationResult;
+  compilation: PlanCompilationResult & { methodDecision?: MethodDecision; profitAssessment?: Record<string, unknown> };
 }
 
 export interface Planner {
@@ -137,6 +145,11 @@ export interface PlannerOptions {
   /** The accepted request remains binding when the repair input is a receipt. */
   originalInstruction?: string;
   optimizationReplay?: boolean;
+  /** A caller can only narrow the reviewed method projection. */
+  methodContextBytes?: number;
+  /** A native objective job may consult reviewed structured methods while
+   * keeping the original conversation channel and model route intact. */
+  backgroundObjective?: boolean;
   instructionId?: string;
   workId?: string;
   workInputId?: string;
@@ -911,6 +924,18 @@ function sourceHealth(context: OperatingContext | undefined): "complete" | "part
   return context.health.errors.length > 0 && context.canonicalSummaries.length === 0 ? "unavailable" : "partial";
 }
 
+function recentPlannerFailure(feedback: PlannerOptions["proposalFeedback"]) {
+  if (!Array.isArray(feedback?.violations)) return;
+  for (const candidate of feedback.violations.slice(0, 8)) {
+    const issues = record(candidate).violations;
+    if (!Array.isArray(issues)) continue;
+    for (const issue of issues.slice(0, 32)) {
+      const { code } = record(issue);
+      if (code === "UNKNOWN_CAPABILITY" || code === "PAYLOAD_SCHEMA_INVALID") return code;
+    }
+  }
+}
+
 export class LLMPlanner implements Planner {
   private provider: LLMProvider | undefined;
   private routedProviders = new Map<string, LLMProvider>();
@@ -1021,7 +1046,7 @@ export class LLMPlanner implements Planner {
     const context = opts.operatingContext;
     const manifest = planningCapabilitiesForVertical(this.plugins, verticalKey);
     const policyRows = opts.workId && opts.workInputId && opts.plannerAttemptId
-      ? await withTenant(tenantContext.tenantId, (db) => db.select().from(domainPolicyRevisions).where(and(
+      ? await withTenantClientTransaction(tenantContext.tenantId, {readOnly:true}, client => drizzle(client).select().from(domainPolicyRevisions).where(and(
           eq(domainPolicyRevisions.tenantId, tenantContext.tenantId),
           inArray(domainPolicyRevisions.actionType, manifest.filter((item) => item.kind === "action" && item.available).map((item) => item.capability)),
           lte(domainPolicyRevisions.effectiveFrom, new Date()),
@@ -1124,7 +1149,8 @@ export class LLMPlanner implements Planner {
   }
 
   private async verticalKey(tenantContext: TenantContext, opts: PlannerOptions): Promise<string> {
-    const supplied = opts.operatingContext?.tenant.vertical?.verticalKey;
+    const supplied = opts.operatingContext?.tenant.vertical?.verticalKey ??
+      (opts.optimizationReplay && !opts.workId ? opts.planningSnapshot?.verticalKey : undefined);
     if (supplied) {
       if (supplied !== "none" && supplied !== PRIVATE_EQUITY_VERTICAL) throw new RetiredVerticalError(supplied);
       return supplied;
@@ -1237,7 +1263,13 @@ export class LLMPlanner implements Planner {
     if (continuation) return candidateForAction(continuation, goal, "deterministic-continuation");
     // Public/current/source-backed reads have one registered execution path. They
     // do not need a model to choose between capabilities.
-    const researchRead = safeReadFallbackForInstruction(planningInstruction, allowedActionTypes);
+    // A comparison of a research cost against a selected internal record
+    // must not be forwarded to public search merely for mentioning research.
+    // Explicit public reads and existing deterministic routes retain priority.
+    const valuation = decisionIntent(instruction) === "recommendation" &&
+      /\bresearch\b/i.test(instruction) && (opts.planningSnapshot?.activeObjective ||
+        opts.operatingContext?.interactionContext?.selectedEntities.some(e=>e.entityType==="document"));
+    const researchRead = valuation ? null : safeReadFallbackForInstruction(planningInstruction, allowedActionTypes);
     if (researchRead) return candidateForAction(researchRead, goal, "deterministic-research");
     return null;
   }
@@ -1379,7 +1411,7 @@ export class LLMPlanner implements Planner {
           const capability = manifest.get(capabilityKey);
           const validation = validateOperationalQueryRequest(node.request);
           const wrongVertical = validation.success
-            && (isEconomicReadIntent(validation.request.intent)
+            && (validation.request.intent === analysisIntent || isEconomicReadIntent(validation.request.intent)
               || PRIVATE_EQUITY_OPERATIONAL_QUERY_INTENTS.includes(validation.request.intent as (typeof PRIVATE_EQUITY_OPERATIONAL_QUERY_INTENTS)[number]))
             && params.verticalKey !== PRIVATE_EQUITY_VERTICAL;
           const financial = validation.success && isEconomicReadIntent(validation.request.intent);
@@ -1496,6 +1528,36 @@ export class LLMPlanner implements Planner {
     const allowedActionTypes = goal.criteria.some((criterion) => criterion.criterion.kind === "private_equity_ic_preparation")
       ? allActionTypes.filter((actionType) => IC_PREPARATION_PROPOSER_ACTIONS.has(actionType))
       : allActionTypes;
+    const proposeCalculation = async () => {
+      if (opts.optimizationReplay || tenantContext.role !== "owner" ||
+          process.env.FINNOR_GEPA_PLANNER_CANDIDATES_ENABLED !== "1" ||
+          !(opts.channel === "background" || opts.backgroundObjective || snapshot.activeObjective) ||
+          opts.originalInstruction || instruction.trim() !== goal.objective || !opts.workId || !opts.workInputId ||
+          !opts.plannerAttemptId) return null;
+      const binding = {workId:opts.workId,workInputId:opts.workInputId,plannerAttemptId:opts.plannerAttemptId};
+      const { proposeReviewedAnalysis } = await import("./capabilities/analysis-runtime");
+      const proposal = await proposeReviewedAnalysis({...tenantContext,role:"owner"}, {goal,constraints,snapshot}, binding,
+        Math.min(opts.deadlineAt ?? Infinity, Date.now() + (opts.deadlineMs ?? 5000),
+          constraints.deadlineAt ? Date.parse(constraints.deadlineAt) : Infinity), opts.signal,opts.methodContextBytes)
+        .catch(() => ({plan:null,decision:noMethod("ANALYSIS_UNAVAILABLE")}));
+      opts.signal?.throwIfAborted();
+      return proposal;
+    };
+    const target = profitTarget(goal.objective);
+    if (target && goal.criteria.some(c => c.criterion.kind === "independently_attributed_net_profit")) {
+      const useDatabase = Boolean(opts.workId && opts.workInputId && opts.plannerAttemptId);
+      const { plan, assessment, pendingDecision } = await (await import("./profit-records")).proposeProfitStep(tenantContext, target,
+        goal, constraints, snapshot, useDatabase && !opts.optimizationReplay);
+      const investigation = pendingDecision ? await proposeCalculation() : null;
+      const discovery = investigation?.decision.reason === "ANALYSIS_OPERATION_UNAVAILABLE";
+      const result = await this.compileCandidatePlans({ candidates: discovery ? [] : [investigation?.plan ?? plan],
+        tenantContext, verticalKey, goal, constraints, snapshot, useDatabase, operatingContext: opts.operatingContext,
+        planningContext: opts.planningContext });
+      if (investigation) result.compilation.methodDecision = investigation.decision;
+      result.compilation.profitAssessment = investigation?.plan
+        ? {...assessment, investigationId:investigation.decision.family} : assessment;
+      return result;
+    }
     const planningInstruction = plannerContinuationInstruction(instruction, memory.shortTerm);
     const deterministic = (standaloneCanonicalRead(goal.successCondition) ? {
       version: 1 as const, candidateKey: "verify-standalone-canonical-read",
@@ -1526,14 +1588,75 @@ export class LLMPlanner implements Planner {
       throw new Error("IC_PREPARATION_VERIFICATION_UNMET: the exact success check already failed; do not repeat a check-only plan without new canonical evidence");
     }
     let candidates: unknown[];
+    let decision = noMethod(deterministic ? "DETERMINISTIC_ROUTE" : opts.optimizationReplay ? "ISOLATED_REPLAY" : "NO_REVIEWED_METHOD");
 
     if (deterministic) {
       candidates = [this.normalizeCandidate(deterministic, new Map(), opts.channel ?? "text", opts.operatingContext?.interactionContext, opts.planningContext)];
     } else {
       const redacted = redactText(planningInstruction);
       try {
-        const heuristic = process.env.FINNOR_GEPA_PLANNER_CANDIDATES_ENABLED === "1" && !opts.optimizationReplay && opts.channel === "background" && tenantContext.role === "owner"
-          ? await (await import("./capabilities/planner-activation")).loadActivePlannerHeuristic({ ...tenantContext, role: "owner" }) : null;
+        const background = opts.channel === "background";
+        const eligible = !opts.optimizationReplay && tenantContext.role === "owner" &&
+          process.env.FINNOR_GEPA_PLANNER_CANDIDATES_ENABLED === "1";
+        const intent = taskIntent(goal.objective);
+        const actor = { ...tenantContext, role: "owner" as const };
+        if (eligible && (background || opts.backgroundObjective || snapshot.activeObjective) && !opts.originalInstruction &&
+            analysisRequest(goal.objective) && instruction.trim() === goal.objective &&
+            (snapshot.activeObjective || opts.operatingContext?.interactionContext?.selectedEntities.some(s => s.entityType === "document")) &&
+            opts.workId && opts.workInputId && opts.plannerAttemptId) {
+          const proposal = await proposeCalculation();
+          if (proposal) {
+            const result = await this.compileCandidatePlans({ candidates: proposal.plan ? [proposal.plan] : [],
+              tenantContext, verticalKey, goal, constraints, snapshot, useDatabase: true, operatingContext: opts.operatingContext,
+              planningContext: opts.planningContext });
+            result.compilation.methodDecision = proposal.decision;
+            return result;
+          }
+        }
+        const preference = eligible && (background || (opts.backgroundObjective && intent))
+          ? await (await import("./capabilities/planner-activation")).loadActivePlannerHeuristic(actor, opts.workId)
+            .catch(() => { decision = noMethod("PREFERENCE_UNAVAILABLE"); return null; }) : null;
+        const heuristic = background && preference?.instruction ? preference : null;
+        if (preference?.catalog && intent && opts.workId && opts.workInputId && opts.plannerAttemptId &&
+            !opts.originalInstruction && instruction.trim() === goal.objective && snapshot.authority.revision !== null) {
+          try {
+            const binding = { workId: opts.workId, workInputId: opts.workInputId, plannerAttemptId: opts.plannerAttemptId };
+            const source = await (await import("./capabilities/planner-incident")).readMethodInput(
+              actor, binding, goal.objective, snapshot.authority.revision);
+            if (!source) decision = noMethod("UNVERIFIED_INPUT");
+            else {
+              const proposed = await proposeWithMethods(preference.catalog, {
+                goal, snapshot, constraints, example: source.example, registry: this.plugins, principalId: actor.userId,
+                allowed: allowedActionTypes, signal: opts.signal, deadlineAt: Math.min(opts.deadlineAt ?? Infinity,
+                  Date.now() + (opts.deadlineMs ?? 1000), constraints.deadlineAt ? Date.parse(constraints.deadlineAt) : Infinity),
+                failure: recentPlannerFailure(opts.proposalFeedback), availableBytes:opts.methodContextBytes,
+              });
+              decision = proposed.decision;
+              if (proposed.plan) {
+                const guided = await this.compileCandidatePlans({ tenantContext, verticalKey, goal, constraints, snapshot,
+                  candidates: [proposed.plan], useDatabase: true, operatingContext: opts.operatingContext, planningContext: opts.planningContext });
+                if (guided.compilation.selected) {
+                  guided.compilation.methodDecision = { ...decision, activationRevision: preference.activationRevision,
+                    runId: preference.runId, ...(source.source && { sourceDocumentId: source.source.documentId, sourceVersionId: source.source.versionId }) };
+                  return guided;
+                }
+                decision = noMethod("METHOD_COMPILER_REJECTED");
+              }
+            }
+          } catch { decision = noMethod("METHOD_UNAVAILABLE"); }
+          opts.signal?.throwIfAborted();
+        }
+        // No model means no proposal. Persist the empty compiler result as
+        // such. Do not simulate a model error or issue a deliberately invalid action.
+        if (eligible && intent && !this.provider && (!opts.modelSelection || opts.modelSelection === "auto") &&
+            (background || opts.backgroundObjective) && opts.workId && opts.workInputId && opts.plannerAttemptId &&
+            !opts.originalInstruction && !opts.signal?.aborted && Date.now() < (opts.deadlineAt ?? Infinity) &&
+            !isPurposeConfigured("planning", opts.channel ?? "text") && process.env.FINNOR_GEPA_ENABLED === "1") {
+          const empty = await this.compileCandidatePlans({ candidates: [], tenantContext, verticalKey, goal, constraints,
+            snapshot, useDatabase: true, operatingContext: opts.operatingContext, planningContext: opts.planningContext });
+          empty.compilation.methodDecision = noMethod("NO_MODEL_UNRESOLVED_TASK");
+          return empty;
+        }
         const provider = this.routedProvider(opts.channel ?? "text", opts.modelSelection);
         const { provider: contextProvider, ...prompt } = await buildConversationModelInput({
           provider, conversation: opts.operatingContext?.conversationContext,
@@ -1566,7 +1689,8 @@ export class LLMPlanner implements Planner {
         }));
         const envelope = CandidateEnvelopeSchema.safeParse(parsed);
         candidates = envelope.success
-          ? envelope.data.candidates.map((candidate) => this.normalizeCandidate(candidate, redacted.tokens, opts.channel ?? "text", opts.operatingContext?.interactionContext, opts.planningContext))
+          ? envelope.data.candidates.filter(candidate => !CandidatePlanSchema.safeParse(candidate).data?.nodes.some(node =>
+              node.kind === "query" && node.request.intent === analysisIntent)).map((candidate) => this.normalizeCandidate(candidate, redacted.tokens, opts.channel ?? "text", opts.operatingContext?.interactionContext, opts.planningContext))
           // Preserve a bounded invalid proposal as compiler evidence. Replacing
           // it with a synthetic empty plan hid the actual provider defect from
           // both durable retry feedback and the Work failure record.
@@ -1599,6 +1723,8 @@ export class LLMPlanner implements Planner {
       planningContext: opts.planningContext,
     };
     const initial = await this.compileCandidatePlans(input);
+    if (!opts.optimizationReplay && process.env.FINNOR_GEPA_PLANNER_CANDIDATES_ENABLED === "1")
+      initial.compilation.methodDecision = decision;
     if (initial.compilation.selected) {
       const scheduled = opts.reviewAnchor && recurringRead(initial, opts.reviewAnchor);
       if (scheduled) return this.compileCandidatePlans({ ...input, candidates: [scheduled] });
