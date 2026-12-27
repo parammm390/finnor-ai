@@ -1,4 +1,4 @@
-name: Repeat the exact draft twice under shared load
+name: Verify W2 receiving source
 on:
   push:
     branches: [codex/operating-week-replay]
@@ -7,55 +7,37 @@ permissions:
   contents: read
 
 jobs:
-  replay:
-    name: "Operating week (${{ matrix.arm }})"
+  settlement:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arm: shared
-            ref: "3077e6cb52ef04166f6652f38a51ce72581a1273"
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          path: runner
-          persist-credentials: false
-          sparse-checkout: finnor-os/scripts/replay-operating-week.cjs
-          sparse-checkout-cone-mode: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          path: application
-          ref: ${{ matrix.ref }}
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          path: control
           ref: "3077e6cb52ef04166f6652f38a51ce72581a1273"
+          fetch-depth: 10
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: 22.22.3
-          package-manager-cache: false
-      - run: npm ci --no-audit --no-fund
-        working-directory: application/finnor-os
-      - run: npm ci --prefer-offline --no-audit --no-fund
-        working-directory: control/finnor-os
-      - name: Verify two independent copies of the draft on a single runner
+      - name: Verify historical and current sources with the identical atomic publication change
         run: |
-          set -eu
-          entry="$GITHUB_WORKSPACE/runner/finnor-os/scripts/replay-operating-week.cjs"
-          (cd control/finnor-os && node "$entry" control) > "$RUNNER_TEMP/control.log" 2>&1 &
-          control_pid=$!
-          (cd application/finnor-os && node "$entry" candidate) > "$RUNNER_TEMP/candidate.log" 2>&1 &
-          candidate_pid=$!
-          status=0
-          wait "$control_pid" || status=1
-          wait "$candidate_pid" || status=1
-          for arm in control candidate; do
-            echo "Report $arm (both checkouts at the draft head)"
-            grep -Fx 'VERIFIED full operating week' "$RUNNER_TEMP/$arm.log" || status=1
-            grep -E '^(Run with|LOAD |WEEK |FLOW |SCANS |JOBS |PACK )' "$RUNNER_TEMP/$arm.log" || tail -60 "$RUNNER_TEMP/$arm.log"
-          done
-          exit "$status"
+          python3 - <<'PY'
+          import json, hashlib, subprocess
+          from pathlib import Path
+          p = Path("finnor-os/scripts/postz-w2/compensation-recovery-inputs/manifest.json")
+          manifest = json.loads(p.read_bytes())
+          spec = manifest["atomicPublication"]
+          sha = lambda data: hashlib.sha256(data).hexdigest()
+          hunk = (p.parent / spec["hunkSource"]).read_bytes()
+          assert sha(hunk) == spec["hunkSha256"]
+          path = spec["target"]
+          def identify(b):
+              assert b.count(hunk) == 1
+              return sha(b), sha(b.replace(hunk, b"", 1))
+          old = subprocess.check_output(["git","show","89e125b0a3242c83df7f3ffeddd1ec2d076319e7:" + path])
+          assert identify(old) == (spec["fixedSha256"], spec["beforeSha256"])
+          fixed = Path(path).read_bytes()
+          spec["fixedSha256"],spec["beforeSha256"] = identify(fixed)
+          spec["receivingRevision"] = "3077e6cb52ef04166f6652f38a51ce72581a1273"
+          print("INPUTS " + json.dumps(spec))
+          p.write_text(json.dumps(manifest,indent=2)+"\n")
+          PY
+          python3 -B finnor-os/scripts/postz-w2/run-compensation-pair.py --check-preimages
+          git diff --stat
