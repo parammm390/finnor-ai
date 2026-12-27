@@ -925,7 +925,7 @@ export async function satisfyClosingCondition(ctx: PeMutationContext, input: {
     });
     return transitionTx({ client, ctx, lifecycle: "closing_condition", id: input.closingConditionId,
       expectedVersion: input.expectedVersion, targetState: "satisfied", updates: { satisfied_at: new Date() } });
-  });
+  }, { materialCutBeforeSnapshot: true });
 }
 
 export async function waiveClosingCondition(ctx: PeMutationContext, input: {
@@ -1048,7 +1048,8 @@ export async function attachWorkToDealGraph(ctx: PeMutationContext, input: {
   entities: Array<PeEntityRef & { relationship?: "about" | "target" | "result" }>;
 }): Promise<void> {
   if (input.entities.length === 0) throw new PeDomainError("PE_WORK_LINK_EMPTY", "At least one PE Work attachment is required");
-  await peTransaction(ctx, (db, client) => attachWorkToDealGraphTx(db, client, ctx, input));
+  await peTransaction(ctx, (db, client) => attachWorkToDealGraphTx(db, client, ctx, input),
+    { materialCutBeforeSnapshot: true });
 }
 
 export async function attachWorkToDealGraphTx(db: Db, client: Client, ctx: PeMutationContext,
