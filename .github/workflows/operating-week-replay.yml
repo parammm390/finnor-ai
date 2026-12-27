@@ -1,4 +1,4 @@
-name: Verify lock handoff failures and identify transaction owners
+name: Check eight signed operations with and without request overlap
 on:
   push:
     branches: [codex/operating-week-replay]
@@ -37,13 +37,14 @@ jobs:
           package-manager-cache: false
       - run: npm ci --no-audit --no-fund
         working-directory: application/finnor-os
-      - name: Lose the lock reply on a disposable session and trace the signed journey
+      - name: Serial and overlapping requests on the same build in A B B A order
         run: |
           set -eo pipefail
           entry="$GITHUB_WORKSPACE/runner/finnor-os/scripts"
-          for arm in application; do
-            echo "Journey $arm"
-            cp "$entry/signed-journey.fixture.ts" "$arm/finnor-os/tests/integration/signed-journey.test.ts"
-            (cd "$arm/finnor-os" && node "$entry/replay-operating-week.cjs") | tee "$RUNNER_TEMP/journey.log"
-            grep -q '^SESSION ' "$RUNNER_TEMP/journey.log"
+          cp "$entry/signed-journey.fixture.ts" application/finnor-os/tests/integration/signed-journey.test.ts
+          cd application/finnor-os
+          for mode in serial overlap overlap serial; do
+            echo "Schedule $mode"
+            node "$entry/replay-operating-week.cjs" "$mode" | tee "$RUNNER_TEMP/journey.log"
+            grep -q '^JOURNEY ' "$RUNNER_TEMP/journey.log"
           done
