@@ -103,7 +103,7 @@ function pgCode(error: unknown): string | undefined {
 }
 
 type PeTransactionOptions = { readOnly?: boolean; isolation?: "read committed" | "repeatable read" | "serializable";
-  contentionBackoff?: true; retryReadLock?: "snapshot" };
+  materialCutBeforeSnapshot?: true; contentionBackoff?: true; retryReadLock?: "snapshot" };
 const mutationClients = new WeakMap<PeMutationContext, Client>();
 const canvasReadScope = new AsyncLocalStorage<{ context: PeMutationContext; client: Client }>();
 
@@ -167,9 +167,7 @@ async function scopedPeTransaction<T>(
   const read = options.readOnly ? canvasReadScope.getStore() : undefined;
   if (read?.context === ctx) return fn(read.client);
   const execute = () => executeScopedTransaction(ctx, fn, options);
-  return options.readOnly || (options.isolation && options.isolation !== "serializable")
-    ? execute()
-    : scheduleMutation(ctx.auth.tenantId, execute);
+  return options.materialCutBeforeSnapshot ? scheduleMutation(ctx.auth.tenantId, execute) : execute();
 }
 
 async function executeScopedTransaction<T>(
@@ -186,6 +184,7 @@ async function executeScopedTransaction<T>(
         isolation: options.isolation ?? (options.readOnly ? "repeatable read" : "serializable"),
         readOnly: options.readOnly,
         retryReadLock: options.retryReadLock,
+        materialCutBeforeSnapshot: options.materialCutBeforeSnapshot,
       }, async (client) => {
         await client.query("SELECT set_config('app.pe_actor', $1, true), set_config('app.pe_source', $2, true)", [
           source.createdBy,
@@ -687,7 +686,7 @@ export async function receiveDeliverable(ctx: PeMutationContext, input: {
     return transitionTx({ client, ctx, lifecycle: "deliverable", id: input.deliverableId,
       expectedVersion: input.expectedVersion, targetState: "received",
       updates: { received_at: new Date(), rejected_at: null, rejection_reason: null } });
-  });
+  }, { materialCutBeforeSnapshot: true });
 }
 
 export async function acceptDeliverable(ctx: PeMutationContext, input: {
@@ -708,7 +707,7 @@ export async function acceptDeliverable(ctx: PeMutationContext, input: {
     }
     return transitionTx({ client, ctx, lifecycle: "deliverable", id: input.deliverableId,
       expectedVersion: input.expectedVersion, targetState: "accepted", updates: { accepted_at: new Date() } });
-  });
+  }, { materialCutBeforeSnapshot: true });
 }
 
 export const rejectDeliverable = (ctx: PeMutationContext, input: { deliverableId: string; expectedVersion: number; reason: string }) => {
@@ -999,7 +998,7 @@ export async function verifyClosingItem(ctx: PeMutationContext, input: {
         verified_at: new Date(), verified_by_employee_id: input.verifierEmployeeId ?? null,
         verification_source: input.verificationSource?.trim() || null,
       } });
-  });
+  }, { materialCutBeforeSnapshot: true });
 }
 
 export const cancelClosingItem = (ctx: PeMutationContext, input: { closingItemId: string; expectedVersion: number; reason: string }) => {

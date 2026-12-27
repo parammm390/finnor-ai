@@ -85,6 +85,8 @@ export type TenantTransactionIsolation = "read committed" | "repeatable read" | 
 export interface TenantTransactionOptions {
   userId?: string;
   isolation?: TenantTransactionIsolation;
+  /** For writers which must acquire the tenant material cut before their first read. */
+  materialCutBeforeSnapshot?: true;
   readOnly?: boolean;
   retryReadLock?: "work-events" | "snapshot";
 }
@@ -158,8 +160,37 @@ export async function withTenantClientTransaction<T>(
   const isolation = options.isolation ?? "read committed";
   const begin = `BEGIN ISOLATION LEVEL ${isolation.toUpperCase()}${options.readOnly ? " READ ONLY" : ""}`;
   const retryLock = options.readOnly && options.retryReadLock && requestCanRetryReadLock();
+  let discard = false;
   try {
+    if (options.materialCutBeforeSnapshot) {
+      // A serializable transaction freezes its snapshot at the first SELECT,
+      // even if that SELECT is still waiting for an advisory lock. Wait on
+      // this physical session first, then hand the SAME key to the real
+      // transaction. No business SQL runs in the admission transaction.
+      // Any uncertain handoff must close the session, including cancellation
+      // after the server granted the lock but before the reply arrived.
+      discard = true;
+      await client.query("BEGIN");
+      await client.query("SET LOCAL statement_timeout = 10000");
+      await client.query(
+        "SELECT pg_catalog.pg_advisory_lock(pg_catalog.hashtextextended('v3-material-cut:' || $1::uuid::text,0))",
+        [tenantId],
+      );
+      await client.query("COMMIT");
+    }
     await client.query(begin);
+    if (options.materialCutBeforeSnapshot) {
+      const result = await client.query<{ handed_off: boolean }>(
+        `WITH held AS MATERIALIZED (
+           SELECT pg_catalog.pg_advisory_xact_lock(k), k
+             FROM (SELECT pg_catalog.hashtextextended('v3-material-cut:' || $1::uuid::text,0) k) material_key
+         )
+         SELECT pg_catalog.pg_advisory_unlock(k) AS handed_off FROM held`,
+        [tenantId],
+      );
+      if (result.rows[0]?.handed_off !== true) throw new Error("Tenant material lock handoff failed");
+      discard = false;
+    }
     const userId = options.userId || null;
     const { rows: [context] } = await client.query<{ tenant_id: string; user_id: string | null }>(
       `SELECT pg_catalog.set_config('search_path', 'finnor_os, public', true),
@@ -186,7 +217,7 @@ export async function withTenantClientTransaction<T>(
     }
     throw err;
   } finally {
-    client.release();
+    client.release(discard);
   }
 }
 
