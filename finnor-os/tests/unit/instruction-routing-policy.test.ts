@@ -13,6 +13,21 @@ const query = {
 } as const;
 
 describe("semantic instruction intake", () => {
+  it("recognizes a bounded profit mandate without buying a classification", async () => {
+    const instruction = "Increase incremental net profit by $1T over the next twelve months. Protect liquidity, current obligations and reserved decisions. Show verified cash separately. Bring me only decisions that require my authority.";
+    const complete = vi.fn(async () => { throw Error("offline"); });
+    for (const text of [instruction, "Please increase operating profit by 8% within six months."]) {
+      const input = { instruction: text, fastReadDecision: interpretOperationalQuery(text), ctx: { tenantId: "tenant" } };
+      expect((await resolveInstructionRoute(input,complete)).route).toBe("OBJECTIVE");
+    }
+    expect(complete).not.toHaveBeenCalled();
+    for (const text of [`Translate: "${instruction}"`, "Do not increase profit by 10% over the next year.",
+      "Could we increase profit by 3% in two months?"]) {
+      expect(classifyInstructionRoute({ instruction: text, fastReadDecision: interpretOperationalQuery(text) })
+        .reasonCodes).not.toContain("delegated_profit_target");
+    }
+  });
+
   it.each(["write abcd till z", "List letters C through H", "count from 2 to 6", "Write a haiku about rain"])(
     "keeps self-contained writing out of business planning despite a selected deal: %s", async instruction => {
       const complete = vi.fn(async () => JSON.stringify({ route: "OBJECTIVE", confidence: "high",

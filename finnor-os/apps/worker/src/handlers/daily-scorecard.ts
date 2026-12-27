@@ -22,7 +22,7 @@ export const dailyScorecard: JobHandler = async (payload) => {
   const metrics = await reliability(tenantId, 1);
   const logDate = new Date().toISOString().slice(0, 10);
   const start = new Date(`${logDate}T00:00:00.000Z`);
-  const [llm] = await withTenant(tenantId, (db) => db.select({ calls: sql<number>`count(*)`, spend: sql<number | null>`sum(${llmCalls.costUsd})` }).from(llmCalls).where(and(eq(llmCalls.tenantId, tenantId), gte(llmCalls.createdAt, start))));
+  const [llm] = await withTenant(tenantId, (db) => db.select({ calls: sql<number>`count(*)`, spend: sql<number | null>`case when count(*) filter (where ${llmCalls.status} <> 'deferred' and ${llmCalls.costUsd} is null) > 0 then null else sum(${llmCalls.costUsd}) end` }).from(llmCalls).where(and(eq(llmCalls.tenantId, tenantId), gte(llmCalls.createdAt, start))));
 
   await withTenant(tenantId, (db) =>
     db

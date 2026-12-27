@@ -176,6 +176,15 @@ export async function releaseBudget(
         "SELECT count FROM api_rate_limits WHERE bucket_key=$1 AND window_started_at=$2 FOR UPDATE",
         [markerKey, windowStartedAt]);
       refundable = marker.rows[0]?.count ?? 0;
+      // The keyed API describes one final release per original reservation.
+      // Remember a partial release separately from the balance still spent.
+      if (refundable > 0 && amount > 0) {
+        const receipt = await client.query(
+          `INSERT INTO api_rate_limits(bucket_key,window_started_at,count) VALUES($1,$2,$3)
+             ON CONFLICT DO NOTHING RETURNING count`,
+          [`budget-release:${markerKey}`, windowStartedAt, Math.min(amount, refundable)]);
+        if (!receipt.rowCount) refundable = 0;
+      }
     } else {
       // Legacy anonymous refunds can touch only the unmarked remainder.
       // Resolve it under the same daily lock, including pre-upgrade markers.

@@ -3,6 +3,7 @@
 import { SubmitInstructionSchema, type ModelSelectionInput, type SubmitInstruction } from "@finnor/policy-schema";
 import { requireContext, errorResponse, enforceRouteRateLimit } from "../../../lib/auth";
 import { getOrchestrator } from "../../../lib/orchestrator";
+import { missionSummary } from "../../../lib/mission-summary";
 import { enforceBatchBackpressure } from "../../../lib/backpressure";
 import { requireInteractiveWorkerReady } from "../../../lib/worker-readiness";
 import { aiCapacityUnavailable, modelSelectionUnavailable, productionAiCapacityDisabled, unavailableModelResponse } from "../../../lib/ai-capacity";
@@ -137,6 +138,7 @@ function assistantText(result: Awaited<ReturnType<ReturnType<typeof getOrchestra
   const clarification = result.actions.find((action) => action.actionType === "clarification_request");
   if (clarification && typeof clarification.payload.question === "string") return clarification.payload.question;
   if (result.objective?.readinessGap) return result.objective.readinessGap;
+  if (result.objective?.compute) return missionSummary(result.objective.compute);
   if (result.objective) return "I started durable Work for this objective. I’ll report progress from verified outcomes and ask before any required approval.";
   if (result.query) return "I completed the current-data query. The structured result is linked to this thread.";
   if (result.actions.length > 0) return `I prepared ${result.actions.length} action${result.actions.length === 1 ? "" : "s"} in Work. Nothing is represented as completed unless its execution receipt verifies it.`;

@@ -5,6 +5,7 @@ import { DatabaseExecutionDeadlineError, connectWithExecutionDeadline, releaseOw
 import { parseWorkloadClass, type WorkloadClass } from "./compute-contract";
 
 import { ComputeCapacityUnavailableError } from "./compute-capacity-error";
+export * from "./model-budget";
 export { ComputeCapacityUnavailableError } from "./compute-capacity-error";
 
 export interface ComputeResourceLease {
