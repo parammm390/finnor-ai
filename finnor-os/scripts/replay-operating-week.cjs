@@ -106,6 +106,8 @@ async function main() {
     await db.createDatabase("finnor_test");
     await run("--import", "tsx", "packages/db/migrate.ts");
     await run("--import", "tsx", "scripts/install-vertical-fixture-seam.ts");
+    env.SHAPE_ROOT = process.env.RUNNER_TEMP;
+    env.SHAPE_TAG = process.argv[2];
     env.FINNOR_JOURNEY_EVIDENCE = join(dir, "journey");
     await run("node_modules/vitest/vitest.mjs","run","--disableConsoleIntercept","--silent=false","--maxWorkers=1",
       "--no-file-parallelism","tests/integration/signed-journey.test.ts");

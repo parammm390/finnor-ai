@@ -1,4 +1,4 @@
-name: Measure grouped query presentation events on the signed journey
+name: Verify response shape when grouping instruction events
 on:
   push:
     branches: [codex/operating-week-replay]
@@ -47,16 +47,28 @@ jobs:
           mkdir -p "$RUNNER_TEMP/original"
           cd application/finnor-os
           cp packages/orchestration/src/{index,instruction-trace}.ts "$RUNNER_TEMP/original"
-          for mode in serial grouped grouped serial; do
+          for mode in serial grouped; do
             if [[ $mode = serial ]]; then
               cp "$RUNNER_TEMP/original/"*.ts packages/orchestration/src
             else
               cp "$entry/group-trial/"*.ts packages/orchestration/src
             fi
             echo "Mode $mode"
-            node "$entry/replay-operating-week.cjs" | tee "$RUNNER_TEMP/journey.log"
+            node "$entry/replay-operating-week.cjs" "$mode" | tee "$RUNNER_TEMP/journey.log"
             grep '^TRACE ' "$RUNNER_TEMP/journey.log" > "$RUNNER_TEMP/observed"
             if [[ ! -e "$RUNNER_TEMP/expected" ]]; then cp "$RUNNER_TEMP/observed" "$RUNNER_TEMP/expected"; fi
             cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/observed"
             grep -q '^JOURNEY ' "$RUNNER_TEMP/journey.log"
           done
+          python3 - <<'PY'
+          import os,json,pathlib
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])
+          files=sorted(root.glob("serial-*.json"))
+          assert len(files)==16, len(files)
+          for p in files:
+              q=root/p.name.replace("serial-","grouped-")
+              a,b=json.loads(p.read_text()),json.loads(q.read_text())
+              sizes=sorted([(k,a.get(k,[0,0])[1]-b.get(k,[0,0])[1]) for k in a.keys()|b.keys() if "." not in k])
+              diffs=[(k,a.get(k,[0])[0],b.get(k,[0])[0]) for k in sorted(a.keys()|b.keys()) if a.get(k,[0])[0]!=b.get(k,[0])[0]]
+              print("SHAPE",p.name,len(diffs),json.dumps(sizes),json.dumps(diffs[:10]))
+          PY

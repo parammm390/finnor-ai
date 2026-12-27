@@ -179,6 +179,22 @@ it.skipIf(!process.env.FINNOR_JOURNEY_EVIDENCE)("measures a signed employee jour
         const duration=performance.now()-began;
         expect(resp.status, name+" failed with "+resp.status).toBe(body?201:200);
         const bytes=Buffer.byteLength(JSON.stringify(resp.body));
+        if(n===3 || n===6) {
+          const fields:Record<string,number[]>={};
+          function count(path:string, v:unknown) {
+            const type=v==null?"null":Array.isArray(v)?"list":typeof v;
+            const key=path+":"+type;
+            const r=fields[key]??=[0,0];
+            r[0]++;r[1]+=Buffer.byteLength(JSON.stringify(v));
+            if(Array.isArray(v)) v.forEach(x=>count(path+"[]",x));
+            else if(type==="object") for(const [k,x] of Object.entries(v as object)){
+              const part=/^[a-zA-Z_][a-zA-Z0-9_]{0,48}$/.test(k)?k:"id";
+              count(path+"."+part,x);
+            }
+          }
+          count(name,resp.body);
+          await writeFile(join(process.env.SHAPE_ROOT!,process.env.SHAPE_TAG!+"-"+n+"-"+name+".json"),JSON.stringify(fields));
+        }
         totalBytes+=bytes;
         if(n>=3){keep(name,duration);keep(name+"Calls",calls-count)}
         return resp.body;
