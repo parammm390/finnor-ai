@@ -6280,7 +6280,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/price-leakage.ts",
-      "sha256": "26fa703afd2ba6358fa258415437530d17a00c5213037a6e9c29da3282e182b0"
+      "sha256": "3c64fb97e6b09576fee05153aaa772f75d4f2103935f7ff95062cd785e909506"
     },
     {
       "path": "finnor-os/packages/orchestration/src/installation-templates.ts",
@@ -6472,7 +6472,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/commercial-choices.ts",
-      "sha256": "104c57f88b0530792eb8e9f583a5493c0e9d00a28369cfc0877b85d6c9b397c3"
+      "sha256": "c01ba662ed9e84b0462431e06f56bebc9c4602ed4177e40d4b6ee4f94c038abd"
     },
     {
       "path": "finnor-os/packages/orchestration/src/commercial-review.ts",
@@ -6596,7 +6596,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/commercial-origination.ts",
-      "sha256": "573b59f59afc032896db2aab940fc483f22d7e104c967a70174c04e4436b64b1"
+      "sha256": "c639c2818f9dbb24521d8778826aea17f0b2b1ad540a04ddd14eea229dfc8321"
     },
     {
       "path": "finnor-os/packages/private-equity/src/capital-formation/commercial-records.ts",
@@ -6808,12 +6808,12 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-discovery.ts",
-      "sha256": "8dac19825a6f9240160f9a945f49ed5e5dcf578ee46a9031085b4a86c0631f08"
+      "sha256": "78e49ae6f47c2faa59de5337a9b17415fdb6e00ec6ac4e258831574f5ac8be46"
     },
     {
       "path": "finnor-os/packages/shared-types/src/opportunity-set-v1.ts",
-      "sha256": "12a6d2ac40da7d14e4a69796a1d922f498b3fb40ea57df6b038810f072d75bec"
+      "sha256": "8e269dfea8326f120fb193691310dd4148912c499d3db4be8c03839ef2cf7e34"
     }
   ],
-  "sourceDigest": "c5d12ec03f28502f7e1d369c1982b5017423c50cdf036d643e8e67ded796731a"
+  "sourceDigest": "7569f2a51006667013d63852ffa024146f95fabc079c2351c3743fb88b4c36e5"
 } as const;

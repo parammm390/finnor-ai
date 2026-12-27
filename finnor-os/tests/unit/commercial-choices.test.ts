@@ -130,6 +130,22 @@ it("joins source occurrences to a distinct current mandate and prices the lost c
   expect(decision("900")?.recommendation).toBe("walk");
   expect(decision("901")).toMatchObject({ recommendation: "pursue", priorVoteApplies: false, authorityGranted: false,
     missing: ["funding-reservation", "fresh-vote", "destination-acceptance"] });
+  // The financing cut alone is constant across a withdrawal of a binding term.
+  const current = { ...link, revision: 3, mandateDigest: "a".repeat(64), mandate: { ...mandate,
+    economics: { ref: "owner-basis", netAfterCosts: "901", downsideWithinMandate: true } } };
+  const reopen = (withdrawn: boolean) => reviewFinancingChange(current, reads, { ...owners,
+    term: (kind, cut) => ({ ...term(kind, cut), enforceable: !withdrawn || kind !== "seller",
+      disposition: withdrawn && kind === "seller" ? "withdrawn" : "binding", revision: withdrawn ? 2 : 1,
+      digest: (withdrawn ? "f" : "b").repeat(64) }) })!;
+  const open = reopen(false), stop = reopen(true);
+  expect(open.discovery).toMatchObject({ authorityGranted: false, coverage: { eligible: 1, origins: 1 },
+    rows: [{ status: "eligible", range: { upperMinor: "100" } }] });
+  expect(open.discovery).toEqual(reopen(false).discovery);
+  expect(stop.cut).toBe(open.cut);
+  expect(stop.discovery).toMatchObject({ candidates: [], rows: [{ status: "pending", reason: "seller-withdrawn",
+    overlap: open.discovery!.rows[0]!.overlap, owner: "seller" }] });
+  expect(stop.discovery!.cutDigest).not.toBe(open.discovery!.cutDigest);
+  expect(stop.discovery!.rows[0]!.revision).not.toBe(open.discovery!.rows[0]!.revision);
   // Each altered fact, question and pin agrees with its own source. Only the
   // cross-metric policy can detect a mismatch here.
   for (const [metric, change] of [

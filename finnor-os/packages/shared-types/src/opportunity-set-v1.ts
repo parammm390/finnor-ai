@@ -9,6 +9,9 @@ export type ObservationGap = {
   check?: { method: string; waitMs: number; reviewMs: number; costMinor: string;
     breakEvenStrictlyAbove: { numerator: string; denominator: string } | null };
 };
+export type DiscoveryRequest = Required<ObservationGap> & {
+  origin: string; revision: string; decision: "verify-upside" | "resolve-coverage";
+};
 export type DiscoveryExplanation = {
   member: string; family: DiscoveryFamily; owner: string; reason: string;
   status: Exclude<DiscoveryDisposition, "duplicate">;
@@ -17,6 +20,9 @@ export type DiscoveryExplanation = {
   service?: {
     clause: string; obligation: "unknown" | "open" | "accepted"; due: number | null;
     slots: number[]; displacedMinor: string | null; creditExposureMinor: string | null;
+    // Incremental scheduling room after preserving every existing commitment.
+    interaction?: { ordinaryMinor: string; capacityOnlyMinor: string; termsOnlyMinor: string;
+      togetherMinor: string; jointOnly: boolean };
     options: { step: "wait" | "check-amendment" | "internal-readiness" | "stage" | "seek-extension";
       status: "blocked" | "review-only" | "conditional" | "covered"; condition: string }[];
   };
@@ -36,10 +42,29 @@ export type OpportunitySetV1 = {
   inputsDigest: string; knowledgeAt: number;
   basis: { currency: string; scale: number; periodStart: number; periodEnd: number };
   rows: DiscoveryRow[]; candidates: string[]; exclusions: string[];
+  evidenceRequests: DiscoveryRequest[];
   dispositions: { member: string; disposition: DiscoveryDisposition }[];
   coverage: { offered: number; origins: number; duplicates: number; investigated: number;
     eligible: number; excluded: number; outstanding: number; holes: string[];
     cursor: number | null; remainingMs: number; remainingReviews: number };
   withdrawn: { revision: string; pending: "cancel-dependent-only"; attempted: "reconcile" }[];
   nextWake: number; permittedAction: "internal-review-only"; authorityGranted: false;
+};
+
+/** Owner-resolved decision. Independent review clears consideration only. */
+export type OpportunityReview = {
+  scopeDigest: string; cutDigest: string; revision: string;
+  reviewedAt: number; expiresAt: number; receipt: EconomicRef;
+};
+
+export type OpportunityHandoffV1 = {
+  schema: "opportunity-handoff.v1"; setDigest: string; cutDigest: string; scopeDigest: string;
+  basis: OpportunitySetV1["basis"]; nextWake: number; authorityGranted: false;
+  selection: (Pick<DiscoveryRow, "origin" | "entityId" | "revision" | "overlap" | "range" | "stopRule"> & {
+    crewSlots: number[]; expiresAt: number; review: EconomicRef })[];
+  operator: (Pick<DiscoveryRow, "origin" | "revision" | "status" | "reason" | "owner"> & {
+    obligation: "open" | "accepted" | "unknown" | null; missing: ObservationGap | null })[];
+  comparison: (Pick<DiscoveryRow, "origin" | "revision" | "overlap" | "supersedes"> & {
+    estimate: DiscoveryRow["range"]; recognition: "unverified" })[];
+  withdrawn: OpportunitySetV1["withdrawn"];
 };

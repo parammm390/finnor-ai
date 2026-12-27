@@ -1,3 +1,6 @@
+import type { DiscoveryExplanation as Explanation, DiscoveryRequest, DiscoveryRow, OpportunitySetV1,
+  OpportunityHandoffV1, OpportunityReview }
+  from "../../shared-types/src/opportunity-set-v1";
 import type { readBilateral } from "@finnor/private-equity/src/bilateral-opportunities/api";
 import { sha256 } from "@finnor/planning";
 import { z } from "zod";
@@ -20,6 +23,8 @@ type Offer = {
   effort: Effort;
 };
 
+export class OriginationRosterError extends Error {}
+
 /** The outer roster (including missing reads) and canonical alias map must
  * come from the independent evaluator for ONE authorized mandate and window.
  * Neither a V1 artifact nor a model can supply the acceptance denominator. */
@@ -35,11 +40,11 @@ export function reconcileOrigination(
   const identity = new Map<string, string>();
   for (const offer of roster) {
     if (!offer.economicUnit || !offer.companyId || (identity.has(offer.companyId)
-        && identity.get(offer.companyId) !== offer.economicUnit)) throw new Error("Unresolved economic identity");
+        && identity.get(offer.companyId) !== offer.economicUnit)) throw new OriginationRosterError("Unresolved economic identity");
     identity.set(offer.companyId, offer.economicUnit);
     for (const field of Object.keys(effort) as (keyof Effort)[]) {
       const n = offer.effort[field];
-      if (!Number.isSafeInteger(n) || n < 0 || !Number.isSafeInteger(effort[field] + n)) throw new Error("Missing or invalid charge");
+      if (!Number.isSafeInteger(n) || n < 0 || !Number.isSafeInteger(effort[field] + n)) throw new OriginationRosterError("Missing or invalid charge");
       effort[field] += n;
     }
     const list = units.get(offer.economicUnit) ?? [];
@@ -51,7 +56,7 @@ export function reconcileOrigination(
   const candidates = new Map(read?.candidates.map(c => [c.company_id, c]));
   if (cut.size !== (read?.frozenCut?.eligibleCompanyIds.length ?? 0)
       || artifacts.size !== (read?.artifacts.length ?? 0) || [...cut].some(id => !identity.has(id)) || [...candidates.keys()].some(id => !cut.has(id))
-      || candidates.size !== (read?.candidates.length ?? 0)) throw new Error("Unreconciled roster");
+      || candidates.size !== (read?.candidates.length ?? 0)) throw new OriginationRosterError("Unreconciled roster");
   const seen = new Set<string>();
   const decisions = [...units].map(([unit, offers]) => {
     let receipt: string | null = null;
@@ -204,7 +209,7 @@ export function financingBasisGap(bases: Record<Field, FinancialSemantics>, now:
   return null;
 }
 type Pin = { metric: string; basis: FinancialSemantics; reviewBindingDigest: string };
-type Link = { mandate: Mandate; pins: Record<Field, Pin> };
+type Link = { mandate: Mandate; pins: Record<Field, Pin>; revision?: number; mandateDigest?: string };
 // A subset of the server's financial review. Older reads without the
 // review binding and occurrence basis are intentionally not admissible.
 const financialRead = z.object({
@@ -225,6 +230,7 @@ export function reviewFinancingChange(link: Link, reads: Record<Field, unknown>,
   current: (link: Link) => boolean;
   term: (kind: "seller" | "lender", cut: string) => {
     cut: string; ref: string; owner: string; effectiveAt: number; expires: number; enforceable: boolean;
+    revision?: number; digest?: string; disposition?: string;
   } | null;
   now: () => number;
 }) {
@@ -264,13 +270,15 @@ export function reviewFinancingChange(link: Link, reads: Record<Field, unknown>,
   const result = screenFinancing(financing.parse({ ...m.terms, ...facts }));
   if (!result) return null;
   const cut = sha256({ mandate: m, evidence, facts });
+  const sellerNeeded = m.terms.concession !== "0";
+  const heads = { seller: sellerNeeded ? owners.term("seller", cut) : null, lender: owners.term("lender", cut) };
   function read(kind: "seller" | "lender") {
-    const t = owners.term(kind, cut);
-    return t?.enforceable === true && t.cut === cut && t.owner.trim() && t.owner !== m.principalId
+    const t = heads[kind];
+    return t?.enforceable === true && (t.disposition === undefined || t.disposition === "binding")
+      && t.cut === cut && t.owner.trim() && t.owner !== m.principalId
       && t.ref.trim() && !occurrences.has(t.ref) && Number.isSafeInteger(t.effectiveAt) && Number.isSafeInteger(t.expires)
       && t.effectiveAt <= now && t.expires > deadline ? t : null;
   }
-  const sellerNeeded = m.terms.concession !== "0";
   const seller = sellerNeeded ? read("seller") : null, lender = read("lender");
   const missingSeller = sellerNeeded && !seller;
   const missingLender = !lender || seller?.owner === lender.owner || seller?.ref === lender.ref;
@@ -294,19 +302,222 @@ export function reviewFinancingChange(link: Link, reads: Record<Field, unknown>,
       { test: name + "-coverage", change: "additional-charges", room: String(BigInt(screen.maximumCharges) - BigInt(facts.eligibleCharges!)) },
     ]),
   ].map(f => ({ ...f, failsWith: String(aboveZero(BigInt(f.room) + 1n)) }));
+  const latestExclusive = recommendation === "walk" ? latest : Math.min(startBy, latest);
+  const winningFact = dominated ? "downside-or-displaced-return" : asOf >= startBy ? "confirmation-window-closed"
+    : result.screensClear ? "both-screens-and-funding" : !result.funded ? "fund-capacity" :
+      !result.lender.leveragePass || !result.lender.coveragePass ? "lender-screen" : "committee-screen";
+  // The signature target must stay stable while the seller and lender answer.
+  // The discovery revision, by contrast, includes independent term heads.
+  const discovery = (() => {
+    const { revision, mandateDigest } = link;
+    if (!revision || !Number.isSafeInteger(revision) || revision < 1 || !mandateDigest ||
+        !/^[0-9a-f]{64}$/.test(mandateDigest)) return null; // uncommitted pin issuance
+    const origin = sha256([m.tenantId, m.entityId, m.workId, m.evidenceWorkId, "financing"]);
+    const scopeDigest = sha256({ tenant: m.tenantId, principal: m.principalId, work: m.workId, input: m.workInputId,
+      entity: m.entityId, rights: m.rightsRevision, decision: m.decisionId, revision, mandateDigest, deadline });
+    const refs = [{ id: m.workId, owner: "mandate", version: String(revision), contentDigest: mandateDigest },
+      ...evidence.map(e => ({ id: e.fact.occurrence, owner: e.field, version: e.fact.versionId,
+        contentDigest: sha256(e).slice(7) }))];
+    const absent = [];
+    for (const kind of ["seller", "lender"] as const) {
+      if (kind === "seller" && !sellerNeeded) continue;
+      const t = heads[kind];
+      const pinned = t && t.cut === cut && t.digest && /^[a-f0-9]{64}$/.test(t.digest) &&
+        t.revision && Number.isSafeInteger(t.revision) && t.revision > 0;
+      if (pinned) refs.push({ id: t.ref, owner: kind, version: String(t.revision), contentDigest: t.digest! });
+      if (!pinned || (kind === "seller" ? missingSeller : missingLender)) {
+        const adverse = pinned && (t.disposition === "withdrawn" || t.disposition === "refused");
+        absent.push({ kind, reason: kind + "-" + (adverse ? t.disposition : "unconfirmed"),
+          start: kind === "seller" ? sellerStart : lenderStart, adverse });
+      }
+    }
+    const gap = absent.sort((a, b) => Number(b.adverse) - Number(a.adverse) || a.start - b.start)[0];
+    const excluded = recommendation === "walk" || recommendation === "restructure";
+    // The native mandate measures whole currency units. Only USD minor units
+    // have a confirmed conversion on this pathway. Never credit principal.
+    const unresolved = gap || !m.economics || m.currency !== "USD";
+    const status = excluded ? "excluded" : unresolved ? "pending" : "eligible";
+    const owner = excluded ? "treasury" : gap?.kind ?? (unresolved ? "controller" : "investment-committee");
+    const reason = excluded ? winningFact : gap?.reason ?? (!m.economics ? "returns-and-downside"
+      : m.currency !== "USD" ? "currency-scale" : "net-after-displacement");
+    const cutDigest = sha256({ cut, scopeDigest, heads });
+    const inputsDigest = sha256({ cutDigest, refs, result, status, reason });
+    const basis = { currency: m.currency, scale: m.currency === "USD" ? 2 : 0,
+      periodStart: Date.parse(bases.baseEbitda.periodStart), periodEnd: Date.parse(bases.baseEbitda.periodEnd) + 86_400_000 };
+    const row = priceOrigin(origin, { ...basis, entityId: m.entityId }, inputsDigest, [{
+      member: origin, family: "financing", status, owner, reason, evidence: refs, expiresAt: latestExclusive,
+      missing: status === "pending" ? { field: gap ? gap.kind + ".binding" : reason, owner,
+        permission: "read", expiresAt: latestExclusive } : null,
+      valueMinor: status === "eligible" && m.economics
+        ? String((BigInt(m.economics.netAfterCosts) - BigInt(m.displaced.net)) * 100n) : null,
+      downsideMinor: null,
+    }]);
+    return sealDiscovery({ scopeDigest, rosterDigest: sha256([origin]), cutDigest, inputsDigest,
+      knowledgeAt: asOf, rows: [row], withdrawn: [], basis, nextWake: latestExclusive },
+      new Set([origin]), null, latestExclusive - asOf, 0);
+  })();
   return {
     tenantId: m.tenantId, principalId: m.principalId, workId: m.workId, workInputId: m.workInputId,
     decisionId: m.decisionId, evidenceWorkId: m.evidenceWorkId, constraintsRef: m.constraintsRef,
     cut, evidence, asOf, deadline, completeBy, sellerStart, lenderStart, sequentialStart,
-    latestExclusive: recommendation === "walk" ? latest : Math.min(startBy, latest),
+    latestExclusive, discovery, handoff: discovery && projectDiscovery(discovery, [], asOf, m.principalId),
     startBy, recommendation, result, displaced: m.displaced, missing, assumptions: m.terms,
     nearestFailure: failures.reduce((a,b) => BigInt(a.failsWith) <= BigInt(b.failsWith) ? a : b), failures,
-    winningFact: dominated ? "downside-or-displaced-return" : asOf >= startBy ? "confirmation-window-closed"
-      : result.screensClear ? "both-screens-and-funding" : !result.funded ? "fund-capacity" :
-      !result.lender.leveragePass || !result.lender.coveragePass ? "lender-screen" : "committee-screen",
+    winningFact,
     terms: { seller: seller?.ref ?? null, lender: missingLender ? null : lender.ref },
     reversal: { lender: result.lender, committee: result.committee, fundCapacity: result.fundCapacity,
       netMustExceed: m.displaced.net, recheckOnSourceOrRightsChange: true },
     permittedAction: "internal-review-only", authorityGranted: false as const, priorVoteApplies: false as const,
   };
+}
+
+export function priceOrigin(origin: string, scope: { entityId: string; periodStart: number; periodEnd: number }, dependency: string, explanations: Explanation[], old?: DiscoveryRow): DiscoveryRow {
+  const positive = explanations.filter(e => e.status === "eligible");
+  // A positive label cannot override a correction or exclusion on another path.
+  const conflict = new Set(positive.map(e => e.valueMinor)).size > 1 ||
+    (positive.length > 0 && explanations.some(e => !["eligible", "pending", "unfinished"].includes(e.status)));
+  const blocked = explanations.find(e => e.status === "pending" || e.status === "unfinished");
+  const winner = positive[0], decisive = blocked ?? winner ?? explanations[0]!;
+  const status = conflict ? "pending" : decisive.status;
+  for (const explanation of explanations) {
+    const s = explanation.service;
+    if (!s) continue;
+    const covered = explanation.reason === "accepted-exception" || s.obligation === "accepted";
+    const stage = status === "eligible" && s.slots.length > 0;
+    s.options = [
+      { step: "wait", status: covered ? "covered" : "conditional",
+        condition: "Keep commitments. Check credit exposure before the last feasible start." },
+      { step: "check-amendment", status: s.due === null ? "review-only" : "covered",
+        condition: "Verify the successor, its scope and both acceptances." },
+      { step: "internal-readiness", status: s.obligation === "open" ? "review-only" : "blocked",
+        condition: "Check power, equipment and customer prerequisites without activation." },
+      { step: "stage", status: stage ? "review-only" : "blocked",
+        condition: "Requires consecutive free capacity, valid terms and separate fresh approval." },
+      { step: "seek-extension", status: covered || stage ? "covered" : "conditional",
+        condition: "No outreach. A proposed extension grants no additional time." },
+    ];
+  }
+  const value = status === "eligible" ? decisive.valueMinor : null;
+  const body = { origin, entityId: scope.entityId, overlap: sha256([scope.entityId, scope.periodStart, scope.periodEnd, origin]),
+    dependency, status, owner: decisive.owner, reason: conflict ? "conflicting-origin-values" : decisive.reason,
+    explanations, expiresAt: Math.min(...explanations.map(e => e.expiresAt)),
+    resourceUse: { crewSlots: decisive.service?.slots ?? [], reviewOnly: true as const },
+    stopRule: "Stop on expiry or changed rights, source, roster or commitment. Reconcile attempted effects.",
+    range: value === null ? null : { lowerMinor: "0", upperMinor: value } };
+  const revision = sha256(body);
+  return { ...body, revision, supersedes: old?.revision === revision ? old.supersedes : old?.revision ?? null };
+}
+
+export function immutable<T>(v: T): T {
+  if (v && typeof v === "object") {
+    for (const child of Object.values(v)) immutable(child);
+    Object.freeze(v);
+  }
+  return v;
+}
+
+type DiscoverySnapshot = Pick<OpportunitySetV1, "scopeDigest" | "rosterDigest" | "cutDigest" | "inputsDigest"
+  | "knowledgeAt" | "rows" | "withdrawn" | "basis" | "nextWake">;
+
+/** The same accounting applies to an installed single-mandate read and a multi-origin sweep. */
+export function sealDiscovery(snapshot: DiscoverySnapshot, offered: ReadonlySet<string>,
+  cursor: number | null, remainingMs: number, remainingReviews: number): OpportunitySetV1 {
+  const dispositions: OpportunitySetV1["dispositions"] = [];
+  const candidates: string[] = [], holes: string[] = [], exclusions: string[] = [];
+  const evidenceRequests: DiscoveryRequest[] = [];
+  let investigated = 0;
+  for (const row of snapshot.rows) {
+    if (row.status === "eligible") candidates.push(row.revision);
+    else if (row.status === "pending" || row.status === "unfinished") holes.push(row.origin);
+    else exclusions.push(row.revision);
+    if (row.explanations.some(e => offered.has(e.member) && e.reason !== "review-budget")) investigated++;
+    const primary = row.explanations.find(e => e.status === row.status) ?? row.explanations[0]!;
+    for (const e of row.explanations) {
+      dispositions.push({ member: e.member, disposition: e === primary ? row.status : "duplicate" });
+      const gap = e.missing;
+      if (row.status !== "pending" || !gap?.check) continue;
+      evidenceRequests.push({ ...gap, check: gap.check, origin: row.origin, revision: row.revision,
+        decision: gap.check.breakEvenStrictlyAbove === null ? "resolve-coverage" : "verify-upside" });
+    }
+  }
+  // No likelihood model. Prefer priced, decision-changing checks, then the
+  // earliest feasible last start. Break ties by full cost and stable identity.
+  evidenceRequests.sort((a, b) => {
+    if (a.decision !== b.decision) return a.decision === "verify-upside" ? -1 : 1;
+    if (a.expiresAt !== b.expiresAt) return a.expiresAt - b.expiresAt;
+    const delta = BigInt(a.check.costMinor) - BigInt(b.check.costMinor);
+    if (delta) return delta < 0n ? -1 : 1;
+    return a.revision < b.revision ? -1 : a.revision > b.revision ? 1 : 0;
+  });
+  const origins = snapshot.rows.length;
+  const body: Omit<OpportunitySetV1, "setDigest"> = {
+    schema: "opportunity-set.v1", model: "commercial-discovery.v1", ...snapshot,
+    dispositions, candidates, exclusions, evidenceRequests,
+    coverage: { offered: dispositions.length, origins, duplicates: dispositions.length - origins, investigated,
+      eligible: candidates.length, excluded: exclusions.length, outstanding: holes.length, holes, cursor,
+      remainingMs, remainingReviews },
+    permittedAction: "internal-review-only", authorityGranted: false,
+  };
+  return immutable({ ...body, setDigest: sha256(body) });
+}
+
+/** Replace each overlap by its current revision. A term can disappear even
+ * when the underlying financial workbook and its signing cut stay the same. */
+export function projectDiscovery(set: OpportunitySetV1, reviews: readonly OpportunityReview[],
+  at: number, principal: string, previous?: OpportunityHandoffV1): OpportunityHandoffV1 {
+  const result: OpportunityHandoffV1 = {
+    schema: "opportunity-handoff.v1", setDigest: set.setDigest, cutDigest: set.cutDigest,
+    scopeDigest: set.scopeDigest, basis: set.basis, nextWake: set.nextWake, authorityGranted: false,
+    selection: [], operator: [], comparison: [], withdrawn: [...set.withdrawn],
+  };
+  const approvals = new Map<string, OpportunityReview | null>();
+  const receipts = new Map<string, OpportunityReview>();
+  const prior = new Map(previous?.operator.map(item => [item.origin, item]));
+  for (const r of reviews) {
+    if (r.scopeDigest !== set.scopeDigest || r.cutDigest !== set.cutDigest || r.receipt.owner === principal ||
+        r.reviewedAt < set.knowledgeAt || r.reviewedAt > at || at >= r.expiresAt) continue;
+    const id = sha256([r.receipt.owner, r.receipt.id, r.receipt.version]);
+    const seen = receipts.get(id);
+    if (seen) {
+      if (sha256(seen) === sha256(r)) continue;
+      // Scope the conflict to the affected rows, even under reordered delivery.
+      approvals.set(seen.revision, null);
+      approvals.set(r.revision, null);
+      continue;
+    }
+    receipts.set(id, r);
+    approvals.set(r.revision, approvals.has(r.revision) ? null : r);
+  }
+  for (const row of set.rows) {
+    const { origin, entityId, revision, overlap, status, reason, owner, range, expiresAt, stopRule } = row;
+    const service = row.explanations.find(e => e.service)?.service;
+    const obligation = service?.obligation;
+    const open = prior.get(origin)?.obligation === "open" && obligation !== "accepted";
+    result.operator.push({ origin, revision, status, owner, reason, obligation: open ? "open" : obligation ?? null,
+      missing: row.explanations.find(e => e.missing)?.missing ?? null });
+    const review = approvals.get(revision);
+    // Research-only bilateral evidence cannot be selected as an investment.
+    const reviewed = review && status === "eligible" && at < expiresAt && at < set.nextWake &&
+      !row.explanations.some(e => e.family === "acquisition");
+    if (reviewed) {
+      const until = Math.min(expiresAt, review.expiresAt);
+      result.nextWake = Math.min(result.nextWake, until);
+      result.selection.push({ origin, entityId, revision, overlap, range, stopRule, expiresAt: until,
+        crewSlots: row.resourceUse.crewSlots, review: { ...review.receipt } });
+    }
+    result.comparison.push({ origin, revision, overlap, supersedes: row.supersedes,
+      estimate: reviewed ? range : null, recognition: "unverified" });
+  }
+  const retained = new Set([...result.selection, ...result.withdrawn].map(v => v.revision));
+  if (previous?.setDigest === set.setDigest) {
+    for (const w of previous.withdrawn) {
+      if (!retained.has(w.revision)) result.withdrawn.push({ ...w });
+    }
+  }
+  for (const old of previous?.selection ?? []) {
+    if (!retained.has(old.revision)) result.withdrawn.push({
+      revision: old.revision, pending: "cancel-dependent-only", attempted: "reconcile",
+    });
+  }
+  return immutable(result);
 }

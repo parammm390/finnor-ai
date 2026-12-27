@@ -1,10 +1,12 @@
 import { z } from "zod";
 import { sha256 } from "@finnor/planning";
 import type { TenantContext } from "@finnor/shared-types";
-import type { DiscoveryExplanation as Explanation, DiscoveryRow, ObservationGap, OpportunitySetV1 }
+import type { DiscoveryExplanation as Explanation, DiscoveryRow, ObservationGap, OpportunitySetV1,
+  OpportunityHandoffV1, OpportunityReview }
   from "../../shared-types/src/opportunity-set-v1";
 import { priceLeakagePotential } from "../../epistemic-runtime/src/price-leakage";
-import { financing, reconcileOrigination, screenFinancing } from "./commercial-origination";
+import { financing, reconcileOrigination, screenFinancing, sealDiscovery, priceOrigin, immutable,
+  projectDiscovery, OriginationRosterError } from "./commercial-origination";
 
 // Server-only slices pending MandateV1 and OperatingCutV1. Neither the roster,
 // the register nor any owner function is a commercial worksheet field.
@@ -41,6 +43,7 @@ const data = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("acceptance"), conditionsMet: z.boolean(), performedAt: ms.nullable() }),
   z.strictObject({ kind: z.literal("power"), ready: z.boolean() }),
   z.strictObject({ kind: z.literal("equipment"), ready: z.boolean() }),
+  z.strictObject({ kind: z.literal("prior-crew"), starts: z.array(ms).max(336) }),
   z.strictObject({ kind: z.literal("crew"), granted: z.boolean(), starts: z.array(ms).max(336),
     occupied: z.array(z.strictObject({ at: ms, valueMinor: minor })).max(336) }),
   z.strictObject({ kind: z.literal("revenue"), invoiceLineId: key, signed: z.boolean(), superseded: z.boolean(),
@@ -121,10 +124,11 @@ function serviceWindow(scope: Scope, rows: DiscoveryFact[], now: number, base: E
   service.due = due;
   service.creditExposureMinor = base.downsideMinor = order.data.creditMinor;
   const acceptance = at("acceptance");
-  if (!acceptance || (acceptance.data.performedAt !== null && acceptance.data.performedAt > now))
+  if (!acceptance || (acceptance.data.performedAt !== null && acceptance.data.performedAt > acceptance.knownAt))
     return missing("acceptance");
   const exclude = (reason: string): Explanation => ({ ...base, status: "excluded", reason });
   if (acceptance.data.performedAt !== null) {
+    if (!acceptance.data.conditionsMet) return missing("customer-conditions");
     service.obligation = "accepted";
     return exclude("service-already-performed");
   }
@@ -148,33 +152,54 @@ function serviceWindow(scope: Scope, rows: DiscoveryFact[], now: number, base: E
   const capacity = at("crew");
   if (!capacity?.data.granted || capacity.ref.owner === later.ref.owner) return missing("crew", "capacity");
   const { starts, occupied } = capacity.data;
+  const prior = at("prior-crew");
   if (!unique(starts) || !unique(occupied.map(r => r.at)) || !starts.length ||
-      [...starts, ...occupied.map(r => r.at)].some(t => (t - starts[0]!) % hour !== 0))
+      (prior && (!unique(prior.data.starts) || prior.knownAt > capacity.knownAt ||
+        prior.effectiveAt > capacity.effectiveAt || prior.ref.owner !== capacity.ref.owner)))
     return missing("crew-grid", "capacity");
-  const all = new Set(starts), locks = new Map(occupied.map(r => [r.at, BigInt(r.valueMinor)]));
-  let displaced: bigint | null = null;
-  for (const start of [...starts].sort((a, b) => a - b)) {
-    if (start < Math.max(now, scope.periodStart) || start + duration * hour > due) continue;
-    const slots = Array.from({ length: duration }, (_, i) => start + i * hour);
-    if (slots.some(t => !all.has(t))) continue;
-    const loss = slots.reduce((sum, t) => sum + (locks.get(t) ?? 0n), 0n);
-    if (displaced === null || loss < displaced) displaced = loss;
-    if (slots.some(t => locks.has(t))) continue; // Even a zero-value commitment is binding.
-    service.slots = slots;
+  // One incumbent may straddle two slots. Count it once, including a binding
+  // zero-value reservation. Endpoint contact alone is not a collision.
+  const span = duration * hour;
+  function fit(hours: number[], by: number) {
+    const all = new Set(hours);
+    let loss: bigint | null = null;
+    for (const start of [...hours].sort((a, b) => a - b)) {
+      if (start < Math.max(now, scope.periodStart) || start > by - span) continue;
+      const slots = Array.from({ length: duration }, (_, i) => start + i * hour);
+      if (slots.some(t => !all.has(t))) continue;
+      const blockers = occupied.filter(r => r.at < start + span && start < r.at + hour);
+      if (!blockers.length) return { slots, loss: 0n };
+      const cost = blockers.reduce((n, r) => n + BigInt(r.valueMinor), 0n);
+      if (loss === null || cost < loss) loss = cost;
+    }
+    return { slots: [], loss };
+  }
+  const current = fit(starts, due);
+  if (prior) {
+    const value = (fitResult: typeof current) => fitResult.slots.length ? order.data.valueMinor : "0";
+    const ordinaryMinor = value(fit(prior.data.starts, order.data.due));
+    const capacityOnlyMinor = value(fit(starts, order.data.due));
+    const termsOnlyMinor = value(fit(prior.data.starts, due));
+    const togetherMinor = value(current);
+    service.interaction = { ordinaryMinor, capacityOnlyMinor, termsOnlyMinor, togetherMinor,
+      jointOnly: togetherMinor !== "0" && [ordinaryMinor, capacityOnlyMinor, termsOnlyMinor].every(v => v === "0") };
+  }
+  if (current.slots.length) {
+    service.slots = current.slots;
     service.displacedMinor = "0";
-    base.expiresAt = Math.min(base.expiresAt, start + 1);
+    base.expiresAt = Math.min(base.expiresAt, current.slots[0]! + 1);
     return BigInt(order.data.valueMinor) > 0n
       ? { ...base, status: "eligible" as const, reason: "accepted-window-and-free-crew", valueMinor: order.data.valueMinor }
       : exclude("no-positive-value");
   }
-  service.displacedMinor = displaced === null ? null : String(displaced);
-  return missing(displaced === null ? "consecutive-crew" : "uncommitted-crew", "capacity");
+  service.displacedMinor = current.loss === null ? null : String(current.loss);
+  return missing(current.loss === null ? "consecutive-crew" : "uncommitted-crew", "capacity");
 }
 
 type Assessment = {
   scope: Scope; item: DiscoveryMember; rows: DiscoveryFact[]; register?: z.infer<typeof coverage>;
   now: number; horizon: number; knowledge: number; checks: Mandate["observations"]; bilateral?: Mandate["bilateral"];
-  receiptFor(unit: string): string | null;
+  receiptFor(unit: string): string | null | undefined;
 };
 function screen({ scope, item, rows, register, now, horizon, knowledge, checks, bilateral, receiptFor }: Assessment): Explanation {
   const { id, family, owner } = item;
@@ -205,7 +230,11 @@ function screen({ scope, item, rows, register, now, horizon, knowledge, checks, 
     const found = rows.find(f => f.data.kind === pin.kind);
     if (!found || sha256(found.ref) !== sha256(pin.ref) || sha256({ scope, fact: found }) !== pin.digest)
       return missing(pin.kind, pin.ref.owner);
-    if (found.knownAt > knowledge || found.effectiveAt > now) return missing(pin.kind, pin.ref.owner);
+    if (found.knownAt > knowledge) return missing(pin.kind, pin.ref.owner);
+    if (found.effectiveAt > now) {
+      base.expiresAt = Math.min(base.expiresAt, found.effectiveAt);
+      return missing(pin.kind, pin.ref.owner);
+    }
     if (found.expiresAt <= now) return expired("expired-" + pin.kind);
     base.expiresAt = Math.min(base.expiresAt, found.expiresAt);
     base.evidence.push(found.ref);
@@ -217,7 +246,7 @@ function screen({ scope, item, rows, register, now, horizon, knowledge, checks, 
   }
   if (rows.length !== expected.length) return missing("unlisted-source", "register");
   if (family === "service") {
-    if (rows.some(f => !["order", "amendment", "reversal", "exception", "power", "equipment", "crew", "acceptance"].includes(f.data.kind)))
+    if (rows.some(f => !["order", "amendment", "reversal", "exception", "power", "equipment", "crew", "prior-crew", "acceptance"].includes(f.data.kind)))
       return missing("unrecognized-clause", "register");
     return serviceWindow(scope, rows, now, base, missing);
   }
@@ -239,6 +268,7 @@ function screen({ scope, item, rows, register, now, horizon, knowledge, checks, 
         "unsettled-overpayment");
     }
     case "contract": {
+      if (item.line?.arm === "CONTROL") return excluded("control-line");
       if (now >= x.fileBy) return expired("claim-window-elapsed");
       base.expiresAt = Math.min(base.expiresAt, x.fileBy);
       if (x.periodStart !== scope.periodStart || x.periodEnd !== scope.periodEnd) return missing("tier-period");
@@ -289,57 +319,13 @@ function screen({ scope, item, rows, register, now, horizon, knowledge, checks, 
       if (offers.length !== 1 || offers[0]!.economicUnit !== item.origin || !offers[0]!.eligible ||
           offers[0]!.disposition !== "offered") return excluded("outside-bilateral-roster");
       const receipt = receiptFor(item.origin);
+      if (receipt === undefined) return missing("bilateral-roster");
       if (!receipt) return missing("independent-acceptance");
       base.acceptanceDigest = sha256(receipt);
       base.evidence.push(x.controllerReview);
       return net(BigInt(x.netMinor), "research-only");
     }
   }
-}
-
-function group(origin: string, scope: Scope, dependency: string, explanations: Explanation[], old?: DiscoveryRow): DiscoveryRow {
-  const positive = explanations.filter(e => e.status === "eligible");
-  // A positive label cannot override a correction or exclusion on another path.
-  const conflict = new Set(positive.map(e => e.valueMinor)).size > 1 ||
-    (positive.length > 0 && explanations.some(e => !["eligible", "pending", "unfinished"].includes(e.status)));
-  const blocked = explanations.find(e => e.status === "pending" || e.status === "unfinished");
-  const winner = positive[0], decisive = blocked ?? winner ?? explanations[0]!;
-  const status = conflict ? "pending" : decisive.status;
-  for (const explanation of explanations) {
-    const s = explanation.service;
-    if (!s) continue;
-    const covered = explanation.reason === "accepted-exception" || s.obligation === "accepted";
-    const stage = status === "eligible" && s.slots.length > 0;
-    s.options = [
-      { step: "wait", status: covered ? "covered" : "conditional",
-        condition: "Keep commitments. Check credit exposure before the last feasible start." },
-      { step: "check-amendment", status: s.due === null ? "review-only" : "covered",
-        condition: "Verify the successor, its scope and both acceptances." },
-      { step: "internal-readiness", status: s.obligation === "open" ? "review-only" : "blocked",
-        condition: "Check power, equipment and customer prerequisites without activation." },
-      { step: "stage", status: stage ? "review-only" : "blocked",
-        condition: "Requires consecutive free capacity, valid terms and separate fresh approval." },
-      { step: "seek-extension", status: covered || stage ? "covered" : "conditional",
-        condition: "No outreach. A proposed extension grants no additional time." },
-    ];
-  }
-  const value = status === "eligible" ? decisive.valueMinor : null;
-  const body = { origin, entityId: scope.entityId, overlap: sha256([scope.entityId, scope.periodStart, scope.periodEnd, origin]),
-    dependency, status, owner: decisive.owner, reason: conflict ? "conflicting-origin-values" : decisive.reason,
-    explanations, expiresAt: Math.min(...explanations.map(e => e.expiresAt)),
-    resourceUse: { crewSlots: decisive.service?.slots ?? [], reviewOnly: true as const },
-    stopRule: "Stop on expiry or changed rights, source, roster or commitment. Reconcile attempted effects.",
-    range: value === null ? null : { lowerMinor: "0", upperMinor: value } };
-  const revision = sha256(body);
-  return { ...body, revision, supersedes: old?.revision === revision ? old.supersedes : old?.revision ?? null };
-}
-
-function immutable<T>(v: T): T {
-  if (v && typeof v === "object") {
-    for (const child of Object.values(v)) immutable(child);
-    Object.freeze(v);
-  }
-  return v;
 }
 
 /** One server-resolved company per cut. A caller without a current signed
@@ -383,6 +369,11 @@ export function discoverOpportunities(ctx: TenantContext, mandate: Mandate, cut:
   }
   if (prev && prev.knowledgeAt > snapshot.knowledgeAt) return null;
   const groups = new Map<string, DiscoveryMember[]>(), sources = new Map<string, DiscoveryFact[]>();
+  const byMember = new Map<string, Mandate["observations"]>();
+  for (const q of sortedMethods) {
+    if (!byMember.has(q.member)) byMember.set(q.member, []);
+    byMember.get(q.member)!.push(q);
+  }
   const registers = new Map(snapshot.coverage.map(r => [r.member, r]));
   for (const item of roster) {
     if (!groups.has(item.origin)) groups.set(item.origin, []);
@@ -407,49 +398,59 @@ export function discoverOpportunities(ctx: TenantContext, mandate: Mandate, cut:
   // No candidate may borrow another company's independent acceptance.
   const bilateral = mandate.bilateral;
   const research = new Map(roster.filter(r => r.family === "acquisition" && offered.has(r.id)).map(r => [r.origin, r.id]));
-  let accepted: Map<string, string | null> | undefined;
+  let accepted: Map<string, string | null> | null | undefined;
   function receiptFor(unit: string) {
     if (!bilateral?.projection || !research.has(unit)) return null;
-    if (!accepted) {
+    if (accepted === null || !bilateral.roster.length || bilateral.roster.length > 4096) return undefined;
+    if (accepted === undefined) {
       const read = bilateral.projection;
       const companies = new Map(read.artifacts.map(a => [a.artifactId, a.terms.companyId]));
-      const result = reconcileOrigination(bilateral.roster, read, (...args) => {
-        if (!research.has(args[0]) || research.get(args[0]) !== companies.get(args[1])) return null;
-        const receipt = bilateral.acceptedByOwner(...args);
-        return receipt && Date.parse(receipt.acceptedAt) <= snapshot.knowledgeAt ? receipt : null;
-      });
-      accepted = new Map(result.decisions.map(d => [d.unit, d.receipt]));
+      try {
+        const result = reconcileOrigination(bilateral.roster, read, (...args) => {
+          if (!research.has(args[0]) || research.get(args[0]) !== companies.get(args[1])) return null;
+          const receipt = bilateral.acceptedByOwner(...args);
+          return receipt && Date.parse(receipt.acceptedAt) <= snapshot.knowledgeAt ? receipt : null;
+        });
+        accepted = new Map(result.decisions.map(d => [d.unit, d.receipt]));
+      } catch (error) {
+        if (!(error instanceof OriginationRosterError)) throw error;
+        // An unreconciled bilateral list cannot clear research or block billing.
+        accepted = null;
+        return undefined;
+      }
     }
     return accepted.get(unit) ?? null;
   }
   const researchDigest = bilateral && research.size
     ? sha256({ roster: bilateral.roster, projection: bilateral.projection }) : null;
   const prior = new Map(prev?.rows.map(row => [row.origin, row]));
-  const rows: DiscoveryRow[] = [], dispositions: OpportunitySetV1["dispositions"] = [];
+  const rows: DiscoveryRow[] = [];
   const withdrawn: OpportunitySetV1["withdrawn"] = [];
   let used = 0, cursor: number | null = null;
   for (const origin of [...groups.keys()].sort(compare)) {
     signal.throwIfAborted();
     const members = groups.get(origin)!, old = prior.get(origin);
     const inputs = members.map(item => ({ item, rows: sources.get(item.id) ?? [], register: registers.get(item.id),
-      checks: sortedMethods.filter(q => q.member === item.id) }));
-    const dependency = sha256({ scopeDigest, inputs, ...(research.has(origin) && { researchDigest }) });
+      checks: byMember.get(item.id) ?? [] }));
+    const visible = inputs.map(v => v.rows.map(f => f.knownAt <= snapshot.knowledgeAt && f.effectiveAt <= now));
+    const dependency = sha256({ scopeDigest, inputs, visible, ...(research.has(origin) && { researchDigest }) });
     // Never carry a prior acceptance across a changed source or a new right.
     // An unfinished group consumes its next review on resume, including aliases.
     const reusable = old && old.dependency === dependency && now < old.expiresAt && old.expiresAt <= horizon &&
       !old.explanations.some(e => e.reason === "review-budget" ||
-        (e.acceptanceDigest && e.acceptanceDigest !== sha256(receiptFor(origin))) ||
-        ((e.family === "acquisition" || e.status === "pending") && prev?.cutDigest !== snapshot.cutDigest));
+        (e.acceptanceDigest && e.acceptanceDigest !== sha256(receiptFor(origin) ?? null)) ||
+        (e.missing?.field === "independent-acceptance" && receiptFor(origin) !== null) ||
+        (e.family === "acquisition" && prev?.cutDigest !== snapshot.cutDigest));
     let row: DiscoveryRow;
     if (reusable) row = structuredClone(old);
     else if (members.every(m => m.disposition !== "offered") || (used < cap && mandate.now() < horizon)) {
       if (members.some(m => m.disposition === "offered")) used++;
       const explanations = inputs.map(v => screen({ ...v, scope, now, knowledge: snapshot.knowledgeAt,
         horizon, bilateral, receiptFor }));
-      row = group(origin, scope, dependency, explanations, old);
+      row = priceOrigin(origin, scope, dependency, explanations, old);
     } else {
       cursor ??= rows.length;
-      row = group(origin, scope, dependency, members.map(m => ({ member: m.id, family: m.family, owner: m.owner,
+      row = priceOrigin(origin, scope, dependency, members.map(m => ({ member: m.id, family: m.family, owner: m.owner,
         reason: m.disposition === "offered" ? "review-budget" : m.disposition,
         status: m.disposition === "offered" ? "unfinished" : m.disposition, evidence: [], expiresAt: horizon,
         missing: null, valueMinor: null, downsideMinor: null })), old);
@@ -457,30 +458,83 @@ export function discoverOpportunities(ctx: TenantContext, mandate: Mandate, cut:
     rows.push(row);
     if (old?.status === "eligible" && old.revision !== row.revision)
       withdrawn.push({ revision: old.revision, pending: "cancel-dependent-only", attempted: "reconcile" });
-    const primary = row.explanations.find(e => e.status === row.status) ?? row.explanations[0]!;
-    for (const e of row.explanations)
-      dispositions.push({ member: e.member, disposition: e === primary ? row.status : "duplicate" });
   }
-  const candidates = rows.filter(r => r.status === "eligible").map(r => r.revision);
-  const holes = rows.filter(r => r.status === "pending" || r.status === "unfinished").map(r => r.origin);
-  const exclusions = rows.filter(r => !["eligible", "pending", "unfinished"].includes(r.status)).map(r => r.revision);
   const until = Math.min(...rows.map(r => r.expiresAt));
   signal.throwIfAborted();
   if (mandate.current(structuredClone(pins)) !== true) return null;
   const end = mandate.now();
   if (!Number.isSafeInteger(end) || end < now || end >= until) return null;
-  const body: Omit<OpportunitySetV1, "setDigest"> = {
-    schema: "opportunity-set.v1", model: "commercial-discovery.v1", scopeDigest, rosterDigest,
-    cutDigest: snapshot.cutDigest, inputsDigest, knowledgeAt: snapshot.knowledgeAt, rows, dispositions, candidates, exclusions, withdrawn,
-    basis: { currency: scope.currency, scale: scope.scale, periodStart: scope.periodStart, periodEnd: scope.periodEnd },
-    coverage: { offered: roster.length, origins: rows.length, duplicates: roster.length - rows.length,
-      investigated: rows.filter(r => r.explanations.some(e => offered.has(e.member) && e.reason !== "review-budget")).length,
-      eligible: candidates.length, excluded: exclusions.length, outstanding: holes.length, holes, cursor,
-      remainingMs: until - end, remainingReviews: cap - used },
-    nextWake: cursor === null || cap === 0 ? until : end, permittedAction: "internal-review-only", authorityGranted: false,
-  };
   // Replaying an identical completed observation must not charge or append twice.
   if (prev && prev.cutDigest === snapshot.cutDigest && sha256(prev.rows) === sha256(rows) && end < prev.nextWake)
     return immutable(structuredClone(prev));
-  return immutable({ ...body, setDigest: sha256(body) });
+  return sealDiscovery({ scopeDigest, rosterDigest, cutDigest: snapshot.cutDigest, inputsDigest,
+    knowledgeAt: snapshot.knowledgeAt, rows, withdrawn,
+    basis: { currency: scope.currency, scale: scope.scale, periodStart: scope.periodStart, periodEnd: scope.periodEnd },
+    nextWake: cursor === null || cap === 0 ? until : end }, offered, cursor, until - end, cap - used);
+}
+
+type DiscoveryEvent = {
+  producer: "discovery"; type: "opportunity-set.v1"; eventKey: string;
+  predecessor: string | null; sourceRevision: number; observedAt: number;
+  set: OpportunitySetV1; handoff: OpportunityHandoffV1;
+};
+type Progress = { revision: number; predecessor: string | null; latest: DiscoveryEvent | null };
+
+/** Only server ports. The transaction owner must lock and revalidate the
+ * Work, grant, active input, source and review heads before comparing and
+ * appending. A change to any pin is a conflict, never a second attempt. */
+export type DiscoveryOwners = {
+  readMandateProgress(ctx: TenantContext, workId: string, signal: AbortSignal): Promise<Progress | null>;
+  readOperatingCut(ctx: TenantContext, scope: Scope, asOf: number, signal: AbortSignal):
+    Promise<{ cut: Cut; revision: number } | null>;
+  readReviews(ctx: TenantContext, set: OpportunitySetV1, signal: AbortSignal): Promise<OpportunityReview[]>;
+  appendMandateProgressTx(scope: Scope, expectedRevision: number, event: DiscoveryEvent,
+    signal: AbortSignal): Promise<"applied" | "reused" | "conflict">;
+};
+const review = z.strictObject({ scopeDigest: digest, cutDigest: digest, revision: digest,
+  reviewedAt: ms, expiresAt: ms, receipt: ref });
+
+/** A native source wake or scheduled sweep is a hint only. Read the latest
+ * authorized version, even following a redelivery or an ambiguous commit. */
+export async function observeDiscoveryWake(ctx: TenantContext, mandate: Omit<Mandate, "previous">,
+  owners: DiscoveryOwners, signal: AbortSignal): Promise<DiscoveryEvent | null> {
+  signal.throwIfAborted();
+  const parsed = binding.safeParse(mandate.scope);
+  if (!parsed.success || ctx.role !== "owner" || ctx.userId !== ctx.employeeId ||
+      ctx.tenantId !== parsed.data.tenantId || ctx.employeeId !== parsed.data.principalId ||
+      ctx.authorityRevision !== parsed.data.rightsRevision) return null;
+  const scope = parsed.data;
+  const start = mandate.now();
+  if (!ms.safeParse(start).success || start >= Math.min(scope.deadline, mandate.sweepAt)) return null;
+  const progress = await owners.readMandateProgress(ctx, scope.workId, signal);
+  signal.throwIfAborted();
+  if (!progress || !Number.isSafeInteger(progress.revision) || progress.revision < 0) return null;
+  const last = progress.latest;
+  if (last) {
+    const { eventKey, ...body } = last;
+    if (sha256(body) !== eventKey || last.set.scopeDigest !== sha256(scope) || last.observedAt > start ||
+        last.handoff.setDigest !== last.set.setDigest) return null;
+  }
+  const current = await owners.readOperatingCut(ctx, scope, start, signal);
+  signal.throwIfAborted();
+  if (!current || !Number.isSafeInteger(current.revision) || current.revision <= 0 ||
+      (last && (current.revision < last.sourceRevision ||
+        (current.revision === last.sourceRevision && current.cut.cutDigest !== last.set.cutDigest)))) return null;
+  const set = discoverOpportunities(ctx, { ...mandate, previous: last?.set }, current.cut, signal);
+  if (!set) return null;
+  const checked = z.array(review).max(4096).safeParse(await owners.readReviews(ctx, set, signal));
+  signal.throwIfAborted();
+  if (!checked.success || mandate.current({ scope: structuredClone(scope), cutDigest: set.cutDigest,
+    rosterDigest: set.rosterDigest, inputsDigest: set.inputsDigest, previous: last?.set.setDigest ?? null }) !== true) return null;
+  const observedAt = mandate.now();
+  if (!ms.safeParse(observedAt).success || observedAt < start || set.rows.some(r => observedAt >= r.expiresAt)) return null;
+  const handoff = projectDiscovery(set, checked.data, observedAt, scope.principalId, last?.handoff);
+  if (last && last.sourceRevision === current.revision && sha256(last.handoff) === sha256(handoff))
+    return immutable(last);
+  const body = { producer: "discovery", type: set.schema, predecessor: progress.predecessor,
+    sourceRevision: current.revision, observedAt, set, handoff } as const;
+  const event = immutable({ ...body, eventKey: sha256(body) });
+  const outcome = await owners.appendMandateProgressTx(scope, progress.revision, event, signal);
+  signal.throwIfAborted();
+  return outcome === "applied" || outcome === "reused" ? event : null;
 }
