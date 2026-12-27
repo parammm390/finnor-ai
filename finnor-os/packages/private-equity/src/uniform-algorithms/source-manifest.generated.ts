@@ -1476,11 +1476,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-loop.ts",
-      "sha256": "cde8519cc4b3452a7e8c55d5ff974475ebf41f3a431f831cfb363b8e17dc4007"
+      "sha256": "76b8edaa808f8bb89fcfe7a51f83008235f7d1f2624425cc95beaa7c4c180f94"
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-success.ts",
-      "sha256": "8e5d78bef08558b982f28535c6ed75ed03fb2b4750f0de92b1ca62d634076881"
+      "sha256": "98c1e7312724d40f22fbc4215f9640c51f077e296c517591a32f47a3822df355"
     },
     {
       "path": "finnor-os/packages/orchestration/src/operating-context.ts",
@@ -3296,7 +3296,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/read-models/src/operational-queries.ts",
-      "sha256": "80b1fb1ef7a7d9822b4f78cf2324c5249572b5ad449a68b43e98f2c307d2dc5e"
+      "sha256": "73c671e81a9b9264845cd57a9d644c3d5c386a947adaf9b08fa6caa545bb0f2d"
     },
     {
       "path": "finnor-os/packages/read-models/src/party-queries.ts",
@@ -7151,5 +7151,5 @@ export default {
       "sha256": "fbeda26fbc1afb204e858cb51bec426a57a62f56e1f97c44d1523b22524096ae"
     }
   ],
-  "sourceDigest": "0bc7ef75d1d369cb308459acbefa53e3dd9e96b9f91a24625985fe875f0fd112"
+  "sourceDigest": "3bcc9666b21fd9b444953af30f1990c6ed3281a3bd02496f35a17f541fc794bd"
 } as const;

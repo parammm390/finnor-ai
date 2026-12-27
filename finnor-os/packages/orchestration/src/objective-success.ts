@@ -790,10 +790,13 @@ export async function evaluateObjectiveQueryCriterion(params: {
     } catch { return { satisfied: false, basis: "The original native private query is unavailable under current custody or source rights.",
       evidenceRefs: [], observed: { predicate: "PRIVATE_ECONOMIC_QUERY_UNAVAILABLE" } }; }
   }
-  const identity: { userId?: string; employeeId?: string; workInputId?: string } | null = params.renderAnswer || params.request.intent === "economic_programme_v1" || params.request.intent === "harness_program_v1" || params.request.intent === "confidential_economic_computation_v1" || params.request.intent === "execution_proof_capsule_v1" || params.request.intent === "organization_transformation_v1" || params.request.intent === "closing_readiness" || params.request.intent === "pe_world_state" ? await withTenant(params.tenantId,async db=>{
+  const identity: { userId?: string; employeeId?: string; workInputId?: string } | null = params.renderAnswer || params.request.intent === "work_list" || params.request.intent === "economic_programme_v1" || params.request.intent === "harness_program_v1" || params.request.intent === "confidential_economic_computation_v1" || params.request.intent === "execution_proof_capsule_v1" || params.request.intent === "organization_transformation_v1" || params.request.intent === "closing_readiness" || params.request.intent === "pe_world_state" ? await withTenant(params.tenantId,async db=>{
     const [loop]=await db.select({createdBy:workObjectiveLoops.createdBy}).from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId,params.tenantId),eq(workObjectiveLoops.workId,params.workId),eq(workObjectiveLoops.id,params.loopId))).limit(1);
     const [input] = await db.select({ id: workInputs.id }).from(workInputs)
       .where(currentWorkInputMatch(params.tenantId, params.workId));
+    if (loop && !loop.createdBy && input && !params.renderAnswer && params.request.intent === "work_list") {
+      return { userId: "system:objective-loop" };
+    }
     if(!loop?.createdBy||!input)return null;
     if (params.request.intent === "reviewed_analysis_v1" || params.request.intent === "organization_transformation_v1") {
       const [plan] = await db.select({ workInputId: workPlanRevisions.workInputId }).from(workPlanRevisions).where(and(

@@ -212,6 +212,13 @@ describe.skipIf(!available)("Phase 6 PlanGraph + ObjectiveLoop runtime", () => {
       withTenant(tenantId, (db) => db.select().from(workPlanRevisions).where(eq(workPlanRevisions.workId, objective.workId)).orderBy(asc(workPlanRevisions.revision))),
       withTenant(tenantId, (db) => db.select().from(workObjectiveSteps).where(eq(workObjectiveSteps.objectiveLoopId, objective.objectiveLoopId)).orderBy(asc(workObjectiveSteps.stepNumber))),
     ]);
+    // The unfiltered completion query cannot see other Work in this tenant.
+    const { rows: reads } = await admin.query(
+      "SELECT row_count, status FROM finnor_os.work_query_executions WHERE tenant_id=$1 AND work_id=$2 AND intent='work_list'",
+      [tenantId, objective.workId],
+    );
+    expect(reads.length).toBeGreaterThanOrEqual(3);
+    for (const read of reads) expect(read).toMatchObject({ status: "succeeded", row_count: 1 });
     expect(plans).toHaveLength(1);
     expect(plans[0]).toMatchObject({ revision: 1, parentRevisionId: null, status: "completed", completionProof: { verified: true } });
     expect(new Set(steps.map((step) => step.planRevisionId))).toEqual(new Set([plans[0]!.id]));

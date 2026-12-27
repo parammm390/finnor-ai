@@ -141,7 +141,11 @@ function visibleTask(db: Db, tenantId: string, viewer: string) {
 
 async function workList(tenantId: string, request: WorkListRequest, options: OperationalQueryOptions, now: Date): Promise<WorkListResult> {
   const limit = limitFor(request.page, options);
-  const viewer = options.employeeId ?? options.userId;
+  // A service label is not an employee UUID. Ownerless objective inspections,
+  // plan nodes and completion checks share one scope, even for list requests.
+  const selfOnly = !options.employeeId && options.userId === "system:objective-loop";
+  if (selfOnly && !options.workId) throw new Error("Objective work_list requires its own Work");
+  const viewer = selfOnly ? undefined : options.employeeId ?? options.userId;
   const statuses = request.statuses?.length ? request.statuses : null;
   const result = await withTenant(tenantId, async (db) => {
     const workRows = request.section === "tasks" ? [] : await db.select({
@@ -149,12 +153,13 @@ async function workList(tenantId: string, request: WorkListRequest, options: Ope
       createdAt: works.createdAt, updatedAt: works.updatedAt,
     }).from(works).where(and(
       eq(works.tenantId, tenantId),
+      selfOnly ? eq(works.id, options.workId!) : undefined,
       viewer ? employeeVisibleWork(viewer) : undefined,
       request.recordId ? eq(works.id, request.recordId) : undefined,
       request.openOnly ? inArray(works.status, ["received", "understanding", "planning", "ready", "actionable", "awaiting_approval", "executing", "waiting", "blocked", "recovery"]) : undefined,
       statuses ? inArray(works.status, statuses as Array<(typeof works.$inferSelect)["status"]>) : undefined,
     )).orderBy(desc(works.updatedAt), desc(works.id)).limit(limit + 1);
-    const taskRows = request.section === "works" ? [] : await db.select({
+    const taskRows = selfOnly || request.section === "works" ? [] : await db.select({
       id: tasks.id, subjectType: tasks.subjectType, subjectId: tasks.subjectId, title: tasks.title,
       dueAt: tasks.dueAt, assignedPartyType: tasks.assignedPartyType, assignedPartyId: tasks.assignedPartyId,
       status: tasks.status, priority: tasks.priority, createdAt: tasks.createdAt,
