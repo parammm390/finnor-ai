@@ -336,6 +336,7 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/orchestration/src/capabilities/parallel-execution.ts",
   "finnor-os/packages/orchestration/src/capabilities/planner-activation.ts",
   "finnor-os/packages/orchestration/src/capabilities/planner-environment.ts",
+  "finnor-os/packages/orchestration/src/capabilities/planner-replay-limits.ts",
   "finnor-os/packages/orchestration/src/capabilities/policy.ts",
   "finnor-os/packages/orchestration/src/capabilities/provider-step.ts",
   "finnor-os/packages/orchestration/src/capabilities/repository.ts",

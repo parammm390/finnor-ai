@@ -93,8 +93,8 @@ async function enqueue(type: "purge_retention" | "process_instruction", afterMs 
 async function seedRetentionRecord(ageDays: number): Promise<string> {
   const id = randomUUID();
   await admin.query(
-    `INSERT INTO finnor_os.llm_calls(id,tenant_id,purpose,provider,model,status,created_at)
-     VALUES ($1,$2,'fixture','fixture','fixture','completed',now()-make_interval(days => $3))`,
+    `INSERT INTO finnor_os.llm_calls(id,tenant_id,purpose,provider,model,status,input_tokens,output_tokens,created_at)
+     VALUES ($1,$2,'fixture','fixture','fixture','completed',10,5,now()-make_interval(days => $3))`,
     [id, SEED_TENANT_ID, ageDays],
   );
   return id;
@@ -296,8 +296,8 @@ try {
     } });
   `);
   const leftIntact = randomUUID();
-  await admin.query(`INSERT INTO finnor_os.llm_calls(id,tenant_id,purpose,provider,model,status,created_at)
-    VALUES ($1,$2,'fixture','fixture','fixture','completed',now()-interval '365 days')`, [leftIntact, SEED_TENANT_ID]);
+  await admin.query(`INSERT INTO finnor_os.llm_calls(id,tenant_id,purpose,provider,model,status,input_tokens,output_tokens,created_at)
+    VALUES ($1,$2,'fixture','fixture','fixture','completed',10,5,now()-interval '365 days')`, [leftIntact, SEED_TENANT_ID]);
   const lostDuringLoad = await enqueue("purge_retention");
   const loadingWorker = worker("lost-during-load", drain, "HEAVY", preload);
   await waitFor(async () => {

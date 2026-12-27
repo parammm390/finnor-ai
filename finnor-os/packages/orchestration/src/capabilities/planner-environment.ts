@@ -5,6 +5,7 @@ import { Worker } from "node:worker_threads";
 import { describeLLMRoute } from "@finnor/tools/llm";
 import { CapabilityEngineError } from "@finnor/tools/capabilities/python-runner";
 import { z } from "zod";
+import { replayLimits } from "./planner-replay-limits";
 import { capabilityDigest } from "./policy";
 
 const manifestSchema = z
@@ -26,13 +27,13 @@ const manifestSchema = z
               .number()
               .int()
               .nonnegative()
-              .max(16 * 1024 * 1024),
+              .max(replayLimits.sourceBytes),
             sha256: z.string().regex(/^[a-f0-9]{64}$/),
           })
           .strict(),
       )
       .min(1)
-      .max(1024),
+      .max(replayLimits.files),
   })
   .strict();
 
@@ -50,7 +51,7 @@ function parseRelease(raw: string) {
   const { sources } = manifest;
   if (
     new Set(sources.map((s) => s.file)).size !== sources.length ||
-    sources.reduce((sum, s) => sum + s.bytes, 0) > 16 * 1024 * 1024
+    sources.reduce((sum, s) => sum + s.bytes, 0) > replayLimits.sourceBytes
   )
     limit();
   return { raw, manifestDigest: capabilityDigest(manifest), sources };
@@ -64,7 +65,7 @@ function readManifest() {
   const fd = openSync(new URL("./planner-replay-manifest.json", import.meta.url), flags);
   try {
     const info = fstatSync(fd);
-    if (!info.isFile() || info.size > 262144) limit();
+    if (!info.isFile() || info.size > replayLimits.manifestBytes) limit();
     return readFileSync(fd, "utf8");
   } finally {
     closeSync(fd);

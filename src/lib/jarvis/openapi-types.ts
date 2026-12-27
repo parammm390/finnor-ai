@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 9861b489010f0f009147de5535e473a413cac68154a42b6c9f7d58baf69a84a9.
+// Generated from finnor-os/openapi.json, SHA-256 f4a7d8876db44f6eb05e05ee4e10fbc2ee2ecee4b3431650c7549d9a2dfa8fe4.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -3745,7 +3745,7 @@ export interface paths {
                 query?: never;
                 header?: never;
                 path: {
-                    operation: "opportunity-promote" | "belief-view" | "belief-pin" | "roots" | "projection" | "canvas-cut" | "search" | "object" | "traverse" | "provenance" | "history" | "evidence-lineage" | "decision-lineage" | "available-actions" | "context" | "evidence-handles" | "evidence-submit" | "evidence-read" | "evidence-witness" | "evidence-replay" | "evidence-cancel" | "evidence-consume" | "program-submit" | "program-read" | "program-witness" | "program-module" | "program-projection" | "program-cancel" | "program-resume" | "program-artifact" | "program-ports" | "program-interface-module" | "compute-search-submit" | "compute-search-read" | "compute-search-projection" | "compute-search-cancel" | "compute-search-resume" | "compute-search-reconcile" | "interface-acquire" | "interface-read" | "interface-projection" | "interface-catalogue" | "interface-module" | "interface-cancel" | "interface-resume" | "interface-reconcile" | "interface-admission" | "interface-invoke" | "interface-ports" | "decision-slice-compile" | "decision-slice-read" | "decision-slice-context" | "decision-slice-patch" | "decision-slice-witness" | "decision-slice-consume" | "decision-slice-cancel" | "decision-slice-recompile" | "decision-slice-changes" | "decision-slice-view" | "continuation-submit" | "continuation-read" | "continuation-projection" | "procedure-experience" | "procedure-induce" | "procedure-induction-read" | "procedure-induction-cancel" | "procedure-read" | "procedure-component" | "procedure-counterexample" | "procedure-projection" | "procedure-admission-request" | "procedure-interface" | "procedure-costs" | "deliberation-submit" | "deliberation-read" | "deliberation-projection" | "deliberation-cancel" | "deliberation-resume" | "deliberation-reconcile" | "deliberation-calibrate" | "deliberation-evidence-read" | "deliberation-module-read" | "economic-orchestration-research" | "economic-orchestration-submit" | "economic-orchestration-read" | "economic-orchestration-projection" | "economic-orchestration-cancel" | "economic-orchestration-resume" | "economic-orchestration-reconcile" | "economic-orchestration-invalidate" | "economic-orchestration-response-refresh" | "capital-formation-submit" | "capital-formation-read" | "capital-formation-list" | "capital-formation-profiles" | "capital-formation-advance" | "capital-formation-event" | "capital-formation-proposal" | "capital-formation-cancel" | "capital-formation-draw-handoff" | "viability-submit" | "viability-read" | "viability-recover" | "z1-reserve-original-budget" | "z1-submit-shared-work" | "z1-read-shared-work" | "z1-admit-shared-work" | "z1-project-original-work" | "z1-cancel-shared-work" | "application-submit" | "application-maintain" | "application-command" | "application-read" | "application-record" | "application-list" | "application-history" | "application-asset" | "application-cancel" | "application-rollback" | "application-impact" | "application-upload" | "application-prepare-effect" | "application-s8-propose" | "application-admission" | "application-acquire" | "application-execute" | "application-projection" | "application-resume" | "institution-submit" | "institution-revise" | "institution-read" | "institution-status" | "institution-cancel" | "institution-resume" | "institution-witness" | "institution-sources" | "institution-inputs" | "institution-mandate" | "institution-register-source" | "institution-consent" | "learning-consent" | "learning-revoke-consent" | "learning-experience" | "learning-submit" | "learning-read" | "learning-list" | "learning-execute" | "learning-evaluate" | "learning-cancel" | "learning-invalidate" | "learning-retry" | "learning-rollback" | "learning-s8-propose" | "learning-admission" | "learning-register-assignment" | "learning-retrain" | "identification-targets" | "identification-consent" | "identification-revoke-consent" | "identification-submit" | "identification-read" | "identification-list" | "identification-history" | "identification-experiment" | "identification-replicate" | "identification-use" | "identification-cancel" | "identification-invalidate" | "identification-retry" | "identification-s8-propose" | "identification-admission" | "economic-theory-submit" | "economic-theory-read" | "economic-theory-list" | "economic-theory-admit" | "economic-theory-resume" | "economic-theory-cancel" | "economic-theory-artifact" | "economic-theory-compare" | "economic-programme-create" | "economic-programme-run" | "economic-programme-read" | "economic-programme-reconcile" | "economic-reservation-create" | "economic-reservation-read" | "response-model-submit" | "response-model-list" | "response-model-read" | "response-model-admit" | "response-model-resume" | "response-model-cancel" | "response-model-artifact" | "response-model-compare" | "response-forecast" | "response-programme" | "response-use-read" | "response-use-resume" | "response-use-cancel" | "interaction-submit" | "interaction-read" | "interaction-list" | "interaction-admit" | "interaction-resume" | "interaction-cancel" | "interaction-artifact" | "interaction-compare" | "interaction-terms" | "interaction-local" | "interaction-consent" | "interaction-start" | "interaction-run-read" | "interaction-observe" | "interaction-action" | "interaction-materialize" | "interaction-run" | "interaction-reconcile" | "coalition-submit" | "coalition-read" | "execution-proof-intake" | "execution-proof-plan" | "execution-proof-submit" | "execution-proof-read" | "execution-proof-list" | "execution-proof-audit" | "execution-proof-consume" | "execution-proof-cancel" | "confidential-intake" | "confidential-source-handle" | "confidential-plan" | "confidential-submit" | "confidential-read" | "confidential-list" | "confidential-consent" | "confidential-revoke" | "confidential-prepare" | "confidential-commit" | "confidential-import-release" | "confidential-cancel" | "confidential-invalidate" | "confidential-retry" | "confidential-reconcile" | "confidential-underwriting" | "confidential-control-choice" | "confidential-allocation" | "confidential-obligation" | "confidential-s8-propose" | "confidential-s8-current" | "institution-contract-register" | "institution-link-submit" | "institution-link-read" | "institution-link-projection" | "institution-link-cancel" | "institution-link-admit" | "institution-link-use" | "institution-contract-revoke";
+                    operation: "opportunity-promote" | "belief-view" | "belief-pin" | "roots" | "projection" | "canvas-cut" | "search" | "object" | "traverse" | "provenance" | "history" | "evidence-lineage" | "decision-lineage" | "available-actions" | "context" | "evidence-handles" | "evidence-submit" | "evidence-read" | "evidence-witness" | "evidence-replay" | "evidence-cancel" | "evidence-consume" | "program-submit" | "program-read" | "program-witness" | "program-module" | "program-projection" | "program-cancel" | "program-resume" | "program-artifact" | "program-ports" | "program-interface-module" | "compute-search-submit" | "compute-search-read" | "compute-search-projection" | "compute-search-cancel" | "compute-search-resume" | "compute-search-reconcile" | "interface-acquire" | "interface-read" | "interface-projection" | "interface-catalogue" | "interface-module" | "interface-cancel" | "interface-resume" | "interface-reconcile" | "interface-admission" | "interface-invoke" | "interface-ports" | "decision-slice-compile" | "decision-slice-read" | "decision-slice-context" | "decision-slice-patch" | "decision-slice-witness" | "decision-slice-consume" | "decision-slice-cancel" | "decision-slice-recompile" | "decision-slice-changes" | "decision-slice-view" | "continuation-submit" | "continuation-read" | "continuation-projection" | "procedure-experience" | "procedure-induce" | "procedure-induction-read" | "procedure-induction-cancel" | "procedure-read" | "procedure-component" | "procedure-counterexample" | "procedure-projection" | "procedure-admission-request" | "procedure-interface" | "procedure-costs" | "deliberation-submit" | "deliberation-read" | "deliberation-projection" | "deliberation-cancel" | "deliberation-resume" | "deliberation-reconcile" | "deliberation-calibrate" | "deliberation-evidence-read" | "deliberation-module-read" | "economic-orchestration-strategies" | "economic-orchestration-research" | "economic-orchestration-submit" | "economic-orchestration-read" | "economic-orchestration-projection" | "economic-orchestration-cancel" | "economic-orchestration-resume" | "economic-orchestration-reconcile" | "economic-orchestration-invalidate" | "economic-orchestration-response-refresh" | "capital-formation-submit" | "capital-formation-read" | "capital-formation-list" | "capital-formation-profiles" | "capital-formation-advance" | "capital-formation-event" | "capital-formation-proposal" | "capital-formation-cancel" | "capital-formation-draw-handoff" | "viability-submit" | "viability-read" | "viability-recover" | "z1-reserve-original-budget" | "z1-submit-shared-work" | "z1-read-shared-work" | "z1-admit-shared-work" | "z1-project-original-work" | "z1-cancel-shared-work" | "application-submit" | "application-maintain" | "application-command" | "application-read" | "application-record" | "application-list" | "application-history" | "application-asset" | "application-cancel" | "application-rollback" | "application-impact" | "application-upload" | "application-prepare-effect" | "application-s8-propose" | "application-admission" | "application-acquire" | "application-execute" | "application-projection" | "application-resume" | "institution-submit" | "institution-revise" | "institution-read" | "institution-status" | "institution-cancel" | "institution-resume" | "institution-witness" | "institution-sources" | "institution-inputs" | "institution-mandate" | "institution-register-source" | "institution-consent" | "learning-consent" | "learning-revoke-consent" | "learning-experience" | "learning-submit" | "learning-read" | "learning-list" | "learning-execute" | "learning-evaluate" | "learning-cancel" | "learning-invalidate" | "learning-retry" | "learning-rollback" | "learning-s8-propose" | "learning-admission" | "learning-register-assignment" | "learning-retrain" | "identification-targets" | "identification-consent" | "identification-revoke-consent" | "identification-submit" | "identification-read" | "identification-list" | "identification-history" | "identification-experiment" | "identification-replicate" | "identification-use" | "identification-cancel" | "identification-invalidate" | "identification-retry" | "identification-s8-propose" | "identification-admission" | "economic-theory-submit" | "economic-theory-read" | "economic-theory-list" | "economic-theory-admit" | "economic-theory-resume" | "economic-theory-cancel" | "economic-theory-artifact" | "economic-theory-compare" | "economic-programme-create" | "economic-programme-run" | "economic-programme-read" | "economic-programme-reconcile" | "economic-reservation-create" | "economic-reservation-read" | "response-model-submit" | "response-model-list" | "response-model-read" | "response-model-admit" | "response-model-resume" | "response-model-cancel" | "response-model-artifact" | "response-model-compare" | "response-forecast" | "response-programme" | "response-use-read" | "response-use-resume" | "response-use-cancel" | "interaction-submit" | "interaction-read" | "interaction-list" | "interaction-admit" | "interaction-resume" | "interaction-cancel" | "interaction-artifact" | "interaction-compare" | "interaction-terms" | "interaction-local" | "interaction-consent" | "interaction-start" | "interaction-run-read" | "interaction-observe" | "interaction-action" | "interaction-materialize" | "interaction-run" | "interaction-reconcile" | "coalition-submit" | "coalition-read" | "execution-proof-intake" | "execution-proof-plan" | "execution-proof-submit" | "execution-proof-read" | "execution-proof-list" | "execution-proof-audit" | "execution-proof-consume" | "execution-proof-cancel" | "confidential-intake" | "confidential-source-handle" | "confidential-plan" | "confidential-submit" | "confidential-read" | "confidential-list" | "confidential-consent" | "confidential-revoke" | "confidential-prepare" | "confidential-commit" | "confidential-import-release" | "confidential-cancel" | "confidential-invalidate" | "confidential-retry" | "confidential-reconcile" | "confidential-underwriting" | "confidential-control-choice" | "confidential-allocation" | "confidential-obligation" | "confidential-s8-propose" | "confidential-s8-current" | "institution-contract-register" | "institution-link-submit" | "institution-link-read" | "institution-link-projection" | "institution-link-cancel" | "institution-link-admit" | "institution-link-use" | "institution-contract-revoke";
                 };
                 cookie?: never;
             };
@@ -4968,13 +4968,245 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @constant */
+                        command: "record_evidence";
+                        expectedRevision: number;
+                        expectedSequence: number;
+                        profile: {
+                            /** @constant */
+                            version: 1;
+                            root: {
+                                /** @enum {string} */
+                                entityType: "pe_strategy" | "pe_opportunity" | "pe_deal" | "pe_fund" | "pe_vehicle" | "external_organization" | "pe_portfolio_holding";
+                                /** Format: uuid */
+                                entityId: string;
+                            };
+                            basis: {
+                                /** Format: uuid */
+                                companyId: string;
+                                reportingEntityId: string;
+                                perimeter: string;
+                                accountingBasis: string;
+                                reportingEntityRef?: {
+                                    owner: string;
+                                    id: string;
+                                    version: string;
+                                    contentDigest: string;
+                                };
+                                eligiblePopulationRef?: {
+                                    owner: string;
+                                    id: string;
+                                    version: string;
+                                    contentDigest: string;
+                                };
+                                currency: string;
+                                fiscalYears?: {
+                                    /** Format: date-time */
+                                    startAt: string;
+                                    /** Format: date-time */
+                                    endAt: string;
+                                }[];
+                                baseline?: {
+                                    annualRevenue: string;
+                                    comparatorProtocolRef: {
+                                        owner: string;
+                                        id: string;
+                                        version: string;
+                                        contentDigest: string;
+                                    };
+                                    /** @enum {string} */
+                                    matchedMetric: "incremental_net_profit" | "incremental_operating_profit";
+                                    withoutProgramme: string;
+                                    period: {
+                                        /** Format: date-time */
+                                        startAt: string;
+                                        /** Format: date-time */
+                                        endAt: string;
+                                    };
+                                };
+                                incrementalCosts?: string;
+                                liquidityFloor?: string;
+                                availableCash?: string;
+                                commitments?: {
+                                    /** Format: date-time */
+                                    dueAt: string;
+                                    amount: string;
+                                    obligation: string;
+                                }[];
+                                fundingCap?: string;
+                                approvalLimit?: string;
+                                reservedDecisions?: string[];
+                                ledger?: {
+                                    owner: string;
+                                    id: string;
+                                    version: string;
+                                    contentDigest: string;
+                                };
+                            };
+                            /** Format: uuid */
+                            workInputId: string;
+                            capacity?: {
+                                source: string;
+                                currency: string;
+                                slots: number[];
+                                requests: {
+                                    /** Format: uuid */
+                                    buyer: string;
+                                    day: number;
+                                    slots: number;
+                                    contribution: string;
+                                }[];
+                                backup: {
+                                    day: number;
+                                    slots: number;
+                                    useCost: string;
+                                } | null;
+                                test: {
+                                    /** Format: uuid */
+                                    buyer: string;
+                                    alternateDay: number;
+                                    discount: string;
+                                    cost: string;
+                                    probability: string;
+                                };
+                            };
+                            programme?: {
+                                registration: {
+                                    owner: string;
+                                    id: string;
+                                    version: string;
+                                    contentDigest: string;
+                                };
+                                assessment: {
+                                    owner: string;
+                                    id: string;
+                                    version: string;
+                                    contentDigest: string;
+                                };
+                                sources: {
+                                    bank: {
+                                        owner: string;
+                                        id: string;
+                                        version: string;
+                                        contentDigest: string;
+                                    };
+                                    finance: {
+                                        owner: string;
+                                        id: string;
+                                        version: string;
+                                        contentDigest: string;
+                                    };
+                                    comparison?: {
+                                        owner: string;
+                                        id: string;
+                                        version: string;
+                                        contentDigest: string;
+                                    };
+                                    field: {
+                                        destination: {
+                                            owner: string;
+                                            id: string;
+                                            version: string;
+                                            contentDigest: string;
+                                        };
+                                        allocation: {
+                                            owner: string;
+                                            id: string;
+                                            version: string;
+                                            contentDigest: string;
+                                        };
+                                    };
+                                    economics: {
+                                        controller: {
+                                            owner: string;
+                                            id: string;
+                                            version: string;
+                                            contentDigest: string;
+                                        };
+                                        treasury: {
+                                            owner: string;
+                                            id: string;
+                                            version: string;
+                                            contentDigest: string;
+                                        };
+                                        control: {
+                                            owner: string;
+                                            id: string;
+                                            version: string;
+                                            contentDigest: string;
+                                        };
+                                        evaluator: {
+                                            owner: string;
+                                            id: string;
+                                            version: string;
+                                            contentDigest: string;
+                                        };
+                                    };
+                                    cashBaseline: {
+                                        owner: string;
+                                        id: string;
+                                        version: string;
+                                        contentDigest: string;
+                                    };
+                                    cashAttribution: {
+                                        owner: string;
+                                        id: string;
+                                        version: string;
+                                        contentDigest: string;
+                                    };
+                                };
+                            };
+                            operatingStatement?: {
+                                finance: {
+                                    owner: string;
+                                    id: string;
+                                    version: string;
+                                    contentDigest: string;
+                                };
+                                witness: {
+                                    owner: string;
+                                    id: string;
+                                    version: string;
+                                    contentDigest: string;
+                                };
+                            };
+                            distributionStatement?: {
+                                finance: {
+                                    owner: string;
+                                    id: string;
+                                    version: string;
+                                    contentDigest: string;
+                                };
+                                witness: {
+                                    owner: string;
+                                    id: string;
+                                    version: string;
+                                    contentDigest: string;
+                                };
+                            };
+                            opportunities?: {
+                                /** @enum {string} */
+                                activity?: "acquisitions" | "pricing" | "capacity" | "procurement" | "contact" | "other";
+                                key: string;
+                                lever: string;
+                                exposure: string;
+                                contribution: string;
+                                cost: string;
+                                cashRequired: string;
+                                evidence: string;
+                            }[];
+                        };
+                    } | {
+                        /** @constant */
                         command: "continue";
+                        expectedRevision?: number;
                     } | {
                         /** @constant */
                         command: "interrupt";
+                        expectedRevision?: number;
                     } | {
                         /** @constant */
                         command: "cancel";
+                        expectedRevision?: number;
                     } | {
                         /** @constant */
                         command: "redirect";
@@ -5056,8 +5288,15 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Objective control recorded */
+                /** @description Objective control recorded or scoped evidence receipt replayed */
                 200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Evidence recorded against the original Work input */
+                201: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -8754,6 +8993,7 @@ export interface paths {
                             })[];
                         };
                         budgets?: {
+                            maxEstimatedCostMicros?: number;
                             maxSteps?: number;
                             maxActions?: number;
                             maxQueries?: number;
@@ -10564,6 +10804,19 @@ export interface paths {
                                 kind: "PARTICIPANT_INPUT";
                                 prompt: string;
                             };
+                        };
+                        financeReassessment?: {
+                            workRevision: string;
+                            lineId: string;
+                            challengeKey: string;
+                            comparisonDigest: string;
+                        };
+                        financeChallenge?: {
+                            workRevision: string;
+                            lineId: string;
+                            /** @enum {string} */
+                            basis: "ORDINARY_COMPARISON" | "COST_COVERAGE" | "SERVICE_ACCEPTANCE";
+                            desiredEvidence: string;
                         };
                     };
                 };
@@ -29903,6 +30156,107 @@ export interface paths {
                     content?: never;
                 };
                 /** @description Rights, currentness, grant or unsupported protected-port predicate unpassed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/company-brain/economic-orchestration-strategies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Existing shared whole-transport attenuation; no new Work deadline or compute grant */
+                    "x-deliberation-deadline-ms"?: number;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        root: {
+                            /** @enum {string} */
+                            entityType: "pe_strategy" | "pe_opportunity" | "pe_deal" | "pe_fund" | "pe_vehicle" | "external_organization" | "pe_portfolio_holding";
+                            /** Format: uuid */
+                            entityId: string;
+                        };
+                        /** Format: uuid */
+                        workId: string;
+                        /** Format: uuid */
+                        workInputId: string;
+                        /** Format: uuid */
+                        sourceId: string;
+                        /** @default [] */
+                        observationSourceIds?: string[];
+                        /** Format: date-time */
+                        deadlineAt: string;
+                        /** @default 256 */
+                        maxNodes?: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Authenticated principal-scoped native policy, measured response or lifecycle receipt; no protected authority */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Original P1/S4/S5-bound ordinary W1 work accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Strict bounded native contract rejected */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Authentication required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Absent or unauthorized private Work is indistinguishable */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Inherited whole-transport deadline exhausted */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Original owner, currentness, unsupported port or resource predicate unpassed */
                 422: {
                     headers: {
                         [name: string]: unknown;

@@ -3579,7 +3579,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const liveTimer = process.env.FINNOR_TIMED_MONITOR === "1";
     const workerUrl = new URL(SOURCE_DATABASE_URL!);
     const beforeUrl = process.env.DATABASE_URL!;
-    const prompts: Array<{ shortTermContext?: unknown; goal: { criteria: Array<{ id: string }> } }> = [];
+    const prompts: Array<{ conversation?: { recentMessages: Array<{ role: string; text: string }> }; shortTermContext?: unknown; goal: { criteria: Array<{ id: string }> } }> = [];
     const marker = "What is 73191 + 103?";
     const future = "What is 97863 + 901?";
     const otherThread = "What is 51284 + 819?";
@@ -3644,7 +3644,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       const current = await state(workId);
       await record("employee-model-continuity", { workId, requests: prompts.length, current });
       expect(prompts, JSON.stringify(current.loop)).toHaveLength(1);
-      expect(JSON.stringify(prompts[0]!.shortTermContext)).toContain("73191");
+      expect(prompts[0]!.shortTermContext).toBeNull();
+      expect(prompts[0]!.conversation?.recentMessages).toContainEqual(expect.objectContaining({ role: "user", text: marker }));
       for (const inaccessible of ["97863", "51284"]) expect(JSON.stringify(prompts)).not.toContain(inaccessible);
       expect(current.queries).toContainEqual(expect.objectContaining({ intent: "pe_world_state", status: "succeeded" }));
       expect(current.plans).toHaveLength(1);
@@ -3672,7 +3673,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         expect(resumed.loop.deadline_at).toEqual(current.loop.deadline_at);
         expect(resumed.plans.filter(p => p.status === "active")).toHaveLength(1);
         expect(prompts).toHaveLength(2);
-        expect(JSON.stringify(prompts[1]!.shortTermContext)).toContain("73191");
+        expect(prompts[1]!.shortTermContext).toBeNull();
+        expect(prompts[1]!.conversation?.recentMessages).toContainEqual(expect.objectContaining({ role: "user", text: marker }));
         for (const inaccessible of ["97863", "51284"]) expect(JSON.stringify(prompts)).not.toContain(inaccessible);
         const next = await waits();
         expect(next.map(wait => wait.status)).toEqual(["timed_out", "waiting"]);

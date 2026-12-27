@@ -1775,7 +1775,6 @@ export class LLMPlanner implements Planner {
     }
 
     if (!deterministic) {
-      assertMemoryProposal(opts.originalInstruction ?? instruction, candidates, opts.mission, !!conversation);
       if (opts.mission?.value.commitment.economic && candidates.length === 1) {
         const nodes = record(candidates[0]).nodes;
         if (Array.isArray(nodes) && nodes.some(n => record(n).actionType === "clarification_request")
@@ -1798,6 +1797,18 @@ export class LLMPlanner implements Planner {
       planningContext: opts.planningContext,
     };
     const initial = await this.compileCandidatePlans(input);
+    // Preserve a hard rejection as compiler evidence. It cannot be selected
+    // or retried through a fallback when the memory check also forbids it.
+    if (!deterministic) {
+      try {
+        assertMemoryProposal(opts.originalInstruction ?? instruction, candidates, opts.mission, !!conversation);
+      } catch (error) {
+        if (error instanceof Error && error.message === "mission_requires_independent_intent" &&
+            !initial.compilation.selected && initial.compilation.candidates.some(candidate =>
+              candidate.violations.some(violation => violation.code === "CAPABILITY_NOT_ALLOWED"))) return initial;
+        throw error;
+      }
+    }
     if (!opts.optimizationReplay && process.env.FINNOR_GEPA_PLANNER_CANDIDATES_ENABLED === "1")
       initial.compilation.methodDecision = decision;
     if (initial.compilation.selected) {

@@ -136,7 +136,8 @@ export async function POST(req: Request): Promise<Response> {
       }
       const { replayMandateAcceptance } = await import("../../../../../packages/orchestration/src/mandate-progress");
       const recovered = await replayMandateAcceptance(ctx, received.workId, received.workInputId);
-      if (recovered) {
+      if (recovered?.workId === received.workId && recovered.workInputId === received.workInputId
+          && recovered.instructionId === received.instructionId && recovered.objectiveLoopId) {
         await ensureObjectiveIterationDelivery(ctx.tenantId, recovered.objectiveLoopId, ctx.correlationId);
         return Response.json({ objective: recovered }, { status: 200 });
       }

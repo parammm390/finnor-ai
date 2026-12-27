@@ -91,6 +91,7 @@ export function explainCapacity(receipts: MissionDecisionReceipt[], historical: 
   return { ...(previous ? { previous: describe(previous) } : {}), ...(changes.length ? { change: changes.join(" ") } : {}),
     assessment: describe(current), reversal: current.decision.reversal, nextDuty: current.decision.nextDuty,
     dueAt: current.decision.dueAt, asKnownAt: current.decidedAt, historical };
+}
 
 type Capacity = NonNullable<MissionRecords["capacity"]>;
 

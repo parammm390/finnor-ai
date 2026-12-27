@@ -72,7 +72,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/authority/src/index.ts",
-      "sha256": "00972dd2356c0de3a02953d5c758622651aaa87de2580ab7b48b88bae633b018"
+      "sha256": "6e73fe80f9c366df66be4396afc75c4dc5b1f8f26774d8b2e3b0dbb7b71f834a"
     },
     {
       "path": "finnor-os/packages/private-equity/src/owner-context.ts",
@@ -96,7 +96,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/migration-head.ts",
-      "sha256": "15a25591c089edad7b5f2f7768500bf105b7b72b80eadd77a92568ddc0bcc1ca"
+      "sha256": "08ae718295fd32d2b5c03f6574e3000fd38da1b0264c1bd911d9b0ecc57a4130"
     },
     {
       "path": "finnor-os/packages/db/migrations/0189_x3_enterprise_applications.sql",
@@ -104,7 +104,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
-      "sha256": "c35735d35cd704cff2edf5fdeb7b6883b18fb28816a3fba895d1d66e7634905f"
+      "sha256": "27c2e880faea1de3bd87f8218a44d6cd29a2674ea65087162e5c21a400bb0f36"
     },
     {
       "path": "finnor-os/apps/api/lib/auth.ts",
@@ -116,7 +116,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/queue.ts",
-      "sha256": "81da2e5115defee82479a545ec93dc0e446d5e307bba02abf69cabef15fe241d"
+      "sha256": "36fa81e325d0b14d5aec8964e92d74255b5bcccd4c3d9fde1d956f31572a9dbe"
     },
     {
       "path": "finnor-os/apps/worker/src/persistent-worker.ts",
@@ -196,7 +196,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/index.ts",
-      "sha256": "ef986315f27b705fdc6978e2bfdf1bf9382e99867b5716e97388ac8d670476fe"
+      "sha256": "88ae8b259a5fb172c6196e6b23989b0d6bde087f83ced322f944ea14e5ecbcab"
     },
     {
       "path": "finnor-os/packages/security/src/auth.ts",
@@ -240,7 +240,7 @@ export default {
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",
-      "sha256": "0527caf1e149a6d736c9638c7a1cc145c571787cc04e0e5efb375f9297698374"
+      "sha256": "a78edea3f553431df2df3176c14a9bc72715937c10abcef83a22653272c9d48f"
     },
     {
       "path": "package-lock.json",

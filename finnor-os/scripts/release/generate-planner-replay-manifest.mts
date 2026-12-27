@@ -1,4 +1,5 @@
 import "./generate-planner-skill-catalog.mts";
+import { replayLimits } from "../../packages/orchestration/src/capabilities/planner-replay-limits";
 import ts from "typescript";
 import { createHash } from "node:crypto";
 import { readFile, writeFile, access, realpath } from "node:fs/promises";
@@ -65,8 +66,9 @@ for (const file of [...seen]) {
 const sources = await Promise.all([...seen].sort().map(async file => {
   const bytes = await readFile(file); return { file: relative(root, file), bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
 }));
-if (sources.length > 1024 || sources.reduce((total, source) => total + source.bytes, 0) > 16 * 1024 * 1024) throw new Error(`PLANNER_REPLAY_MANIFEST_LIMIT_EXCEEDED:${sources.length}:${sources.reduce((total, source) => total + source.bytes, 0)}`);
+if (sources.length > replayLimits.files || sources.reduce((total, source) => total + source.bytes, 0) > replayLimits.sourceBytes) throw new Error(`PLANNER_REPLAY_MANIFEST_LIMIT_EXCEEDED:${sources.length}:${sources.reduce((total, source) => total + source.bytes, 0)}`);
 const manifest = JSON.stringify({ schema: "finnor.planner-replay-source-manifest.v1", roots, sources }, null, 2) + "\n";
+if (Buffer.byteLength(manifest) > replayLimits.manifestBytes) throw new Error("PLANNER_REPLAY_MANIFEST_LIMIT_EXCEEDED");
 if (process.argv.includes("--check")) {
   if (await readFile(target, "utf8") !== manifest) throw new Error("PLANNER_REPLAY_MANIFEST_STALE: npm run capabilities:planner-manifest");
 } else await writeFile(target, manifest);

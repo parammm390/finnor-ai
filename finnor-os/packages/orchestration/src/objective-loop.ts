@@ -1849,9 +1849,14 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
     const [input]=await db.select({id:workInputs.id}).from(workInputs).where(currentWorkInputMatch(tenantId, workId));
     if(!input)throw Error("HARNESS_NATIVE_INSPECTION_INPUT_REQUIRED");return input.id;
   }):undefined;
-  const businessState = await executeTenantOperationalQuery(tenantId, businessRequest, {
+  // An ownerless controller has a system label, not an employee UUID. It
+  // can inspect its own Work only. Keep viewer filtering for every employee.
+  const selfInspection = !ctx.employeeId && ctx.userId === "system:objective-loop"
+    && businessRequest.intent === "work_list" && businessRequest.recordId === workId;
+  const businessState = await executeTenantOperationalQuery(tenantId,
+    selfInspection ? { intent: "work_list", section: "works", recordId: workId } : businessRequest, {
     workId,
-    userId: ctx.userId,
+    userId: selfInspection ? undefined : ctx.userId,
     employeeId: ctx.employeeId,
     ...(success.economic ? { workInputId: success.economic.workInputId } : harnessRequest ? {workInputId:harnessInput}:{}),
     executionKey: `objective:${loop.id}:revision:${loop.revision}:step:${step.stepNumber}:inspect:business-state`,
