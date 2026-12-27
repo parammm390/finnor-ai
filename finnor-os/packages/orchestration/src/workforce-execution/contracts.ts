@@ -64,7 +64,24 @@ export const recipientWorkforceActionSchema = z.object({
   replacementAssignmentId: z.string().min(1).max(256).optional(),
   revisedTerms: workforceTermsSchema.optional(),
   refinement: nativeWorkforceRefinementSchema.optional(),
-}).strict();
+  financeReassessment: z.object({
+    workRevision: z.string().regex(/^[a-f0-9]{64}$/), lineId: id,
+    challengeKey: z.string().regex(/^[a-f0-9]{64}$/),
+    comparisonDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  }).strict().optional(),
+  financeChallenge: z.object({
+    workRevision: z.string().regex(/^[a-f0-9]{64}$/),
+    lineId: id, basis: z.enum(["ORDINARY_COMPARISON", "COST_COVERAGE", "SERVICE_ACCEPTANCE"]),
+    desiredEvidence: z.string().trim().min(1).max(256),
+  }).strict().optional(),
+}).strict().refine(a => !a.financeChallenge || (
+  (a.action === "RETURN" || a.action === "DISPUTE") && !!a.reason?.trim() && a.value === undefined &&
+  !a.replacementActorId && !a.replacementAssignmentId && !a.revisedTerms && !a.refinement
+), "An evidence challenge requires a reason and an explicit return or dispute.")
+.refine(a => !a.financeReassessment || (
+  a.action === "DELIVER" && a.value === "REVIEWED_COMPARISON" && !a.financeChallenge &&
+  !a.replacementActorId && !a.replacementAssignmentId && !a.revisedTerms && !a.refinement
+), "A reassessment is an independent evidence delivery.");
 export type NativeWorkforceOriginal = z.infer<typeof nativeWorkforceOriginalSchema>;
 export type NativeWorkforceActorSource = z.infer<typeof nativeWorkforceActorSourceSchema>;
 export type RecipientWorkforceAction = z.infer<typeof recipientWorkforceActionSchema>;

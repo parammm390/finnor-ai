@@ -1783,5 +1783,7 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/private-equity/src/enterprise-field-programme.ts",
   "finnor-os/packages/shared-types/src/mandate-v1.ts",
   "finnor-os/packages/shared-types/src/mission-ports.ts",
-  "src/components/centropy/thread/MandateProgress.tsx"
+  "src/components/centropy/thread/MandateProgress.tsx",
+  "finnor-os/packages/private-equity/src/mandate-finance.ts",
+  "finnor-os/packages/shared-types/src/finance-projection-v1.ts"
 ] as const;

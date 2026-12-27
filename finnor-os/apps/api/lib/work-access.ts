@@ -13,6 +13,10 @@ export function requestEmployee(ctx: TenantContext): string {
   return ctx.employeeId ?? ctx.userId;
 }
 
+export function isSignedWorkOwner(ctx: TenantContext): boolean {
+  return !!ctx.deliverySession && ctx.role === "owner" && requestEmployee(ctx) === ctx.userId;
+}
+
 export const workScopedApprovalActions = [ELIGIBILITY_ACTION, SOURCING_ACTION, "execute_closing_operation", "financing_draw"] as const;
 
 export async function canReadWorkScopedAction(
@@ -53,7 +57,7 @@ export async function requireVisibleInstruction(ctx: TenantContext, instructionI
   if (!visible) throw new AuthError("Instruction not found", 404);
 }
 
-export type WorkReadPurpose = "work" | "desk" | "approval" | "valuation-brief" | "observation" | "financial-evidence" | "thread" | "execution" | "replay" | "objective" | "commercial-review" | "supplier-economic-history";
+export type WorkReadPurpose = "work" | "desk" | "approval" | "valuation-brief" | "observation" | "financial-evidence" | "thread" | "execution" | "replay" | "objective" | "commercial-review" | "supplier-economic-history" | "mandate-finance";
 /** Server-only identity of one outstanding wait. Null means the owner has
  * no scheduled check or named assignee. Never infer a replacement. */
 export interface StandingWorkObligation {
@@ -67,6 +71,8 @@ export interface StandingWorkObligation {
 export interface WorkAccessVersion {
   readonly workId: string;
   readonly purpose: WorkReadPurpose;
+  /** Server-side lookup hint only. Never a grant to read financial evidence. */
+  readonly hasFinanceMandate?: true;
   readonly version: string;
   readonly validBefore: string | null;
   readonly obligations: readonly StandingWorkObligation[];
@@ -97,11 +103,18 @@ async function currentWork(ctx: TenantContext, workId: string, purpose: WorkRead
   const id = requestEmployee(ctx);
   if (!z.uuid().safeParse(id).success || !z.uuid().safeParse(workId).success) return null;
   const read = async (client: Db) => {
+    const finance = isSignedWorkOwner(ctx) &&
+      (purpose === "desk" || purpose === "work") ? sql`
+        EXISTS(SELECT 1 FROM finnor_os.s7_economic_records r
+          WHERE r.tenant_id=${works.tenantId} AND r.principal_id=${id} AND r.kind='PREREGISTRATION'
+            AND ${works.currentOwnerId}=${id} AND ${works.createdBy}=${id}
+            AND r.body #>> '{payload,mandate,episodeId}'=finnor_os.current_work_input_id(${works.tenantId},${works.id})::text
+            AND r.body #>> '{payload,mandate,schema}'='finnor.field-test-mandate.v1') AS mandate,` : sql``;
     const row = (await client.execute<{
-      work_version: string; input: string | null; last_event: string | null; role: string; revision: number;
+      mandate?: boolean; work_version: string; input: string | null; last_event: string | null; role: string; revision: number;
       obligations: StandingWorkObligation[]; boundary: string | null; wake_id: string | null; cause: "event" | "deadline" | null;
     }>(sql`
-      SELECT ${works}.xmin::text AS work_version,u.role,coalesce(a.revision,1) AS revision,
+      SELECT ${finance} ${works}.xmin::text AS work_version,u.role,coalesce(a.revision,1) AS revision,
         finnor_os.current_work_input_id(${works.tenantId},${works.id}) AS input,
         (SELECT e.id FROM finnor_os.work_events e WHERE e.tenant_id=u.tenant_id AND e.work_id=${works.id}
           ORDER BY e.seq DESC LIMIT 1) AS last_event,
@@ -143,7 +156,7 @@ async function currentWork(ctx: TenantContext, workId: string, purpose: WorkRead
     const version = createHash("sha256").update(JSON.stringify([
       ctx.tenantId, id, ctx.deliverySession?.sessionId, ctx.deliverySession?.subject, purpose, workId, row,
     ])).digest("hex");
-    return { workId, purpose, version, validBefore: row.boundary, obligations: row.obligations, wakeCause: row.cause, executionAuthorityGranted: false as const };
+    return { workId, purpose, version, ...(row.mandate ? {hasFinanceMandate:true as const} : {}), validBefore: row.boundary, obligations: row.obligations, wakeCause: row.cause, executionAuthorityGranted: false as const };
   };
   return db ? read(db) : withTenant(ctx.tenantId, read, id);
 }

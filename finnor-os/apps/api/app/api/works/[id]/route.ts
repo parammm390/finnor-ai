@@ -12,11 +12,34 @@ import { authorizeWorkAnswer, readWorkDocumentReview, readWorkOutcomePack } from
 import { PeDomainError } from "@finnor/private-equity/src/types";
 import { AuthError, errorResponse, requireContext } from "../../../../lib/auth";
 import { deskExhibitSelection, readEmployeeDesk } from "../../../../lib/employee-desk";
-import { assertCurrentWorkResponse, readWorkResponseVersion, requestEmployee, requireVisibleWork } from "../../../../lib/work-access";
+import { assertCurrentWorkResponse, isSignedWorkOwner, readWorkResponseVersion, requestEmployee, requireVisibleWork } from "../../../../lib/work-access";
 
 /** Canonical Work read: one tenant-scoped aggregate with every durable causal edge. */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   return withRequestOwnedRead(req, signal => readWork(req, params, signal));
+}
+
+/** Share only current disposition with the signed owner's Desk and Work.
+ * Neither the journal nor a reviewer's private text belongs in these views. */
+async function financeDisposition(ctx: Awaited<ReturnType<typeof requireContext>>,
+    gate: Awaited<ReturnType<typeof readWorkResponseVersion>>, signal: AbortSignal) {
+  if (!gate.hasFinanceMandate || !isSignedWorkOwner(ctx)) return {};
+  const {readMandateFinance,isFinanceCurrent} = await import("../../../../../../packages/private-equity/src/mandate-finance");
+  const {LedgerFault} = await import("../../../../../../packages/governed-execution/src/protocol");
+  const purpose = "mandate-finance";
+  const access = await readWorkResponseVersion(ctx,gate.workId,purpose);
+  try {
+    const projection = await readMandateFinance({auth:ctx},gate.workId,signal);
+    if (!projection) return {};
+    await assertCurrentWorkResponse(ctx,access,purpose);
+    if (!await isFinanceCurrent({auth:ctx},projection,signal)) return {};
+    const {revision,phase,comparison,learningEligibility,nextStep,expiresAt} = projection;
+    return {financeStatus:{revision,phase,comparison,learningEligibility,nextStep,expiresAt,
+      executionAuthorityGranted:false,releaseAuthorityGranted:false}};
+  } catch (error) {
+    if (error instanceof LedgerFault && [403,404].includes(error.status)) return {};
+    throw error;
+  }
 }
 
 async function readWork(req: Request, params: Promise<{ id: string }>, signal: AbortSignal): Promise<Response> {
@@ -47,6 +70,27 @@ async function readWork(req: Request, params: Promise<{ id: string }>, signal: A
       if (!isDeepStrictEqual(mission, await read())) return missing();
       signal.throwIfAborted();
       return Response.json({ workInputId: input.id, mission }, { headers: privateHeaders });
+    }
+    if (searchParams.getAll("view").includes("mandate")) {
+      const missing = () => Response.json({ error: "Work not found" }, { status: 404, headers: privateHeaders });
+      if (searchParams.size !== 1 || !ctx.deliverySession) return missing();
+      const gate = await readWorkResponseVersion(ctx, id, "mandate-finance");
+      const { readMandateFinance, isFinanceCurrent } = await import("../../../../../../packages/private-equity/src/mandate-finance");
+      const { LedgerFault } = await import("../../../../../../packages/governed-execution/src/protocol");
+      try {
+        const finance = await readMandateFinance({ auth: ctx }, id, signal);
+        if (!finance) return missing();
+        await assertCurrentWorkResponse(ctx, gate, "mandate-finance");
+        if (!await isFinanceCurrent({ auth: ctx }, finance, signal)) return missing();
+        await assertCurrentWorkResponse(ctx, gate, "mandate-finance");
+        signal.throwIfAborted();
+        if (Date.parse(finance.expiresAt) <= Date.now()) return missing();
+        return Response.json({ finance }, { headers: privateHeaders });
+      } catch (error) {
+        if (signal.aborted) return new Response(null, { status: 499, headers: privateHeaders });
+        if (error instanceof LedgerFault && [403, 404].includes(error.status)) return missing();
+        throw error;
+      }
     }
     if (searchParams.get("view") === "supplier-economic-history") {
       const gate = await readWorkResponseVersion(ctx, id, "supplier-economic-history");
@@ -134,15 +178,18 @@ async function readWork(req: Request, params: Promise<{ id: string }>, signal: A
             return readSupplierEconomicHistory({ auth: ctx }, selection);
           },
         }, signal);
+        const disposition = await financeDisposition(ctx,gate,signal);
         await assertCurrentWorkResponse(ctx, gate, "desk");
         signal.throwIfAborted();
-        return Response.json({ work: { ...work, standingSettlement, review } }, { headers: privateHeaders });
+        return Response.json({ work: { ...work, standingSettlement, review, ...disposition } }, { headers: privateHeaders });
       }
+      const disposition = await financeDisposition(ctx,gate,signal);
       // Authenticated delivery has a principal revision or session. Preserve
       // the local snapshot reader's visibility check when neither is supplied.
       if (ctx.deliverySession || ctx.authorityRevision !== undefined) await assertCurrentWorkResponse(ctx, gate, "desk");
       else await requireVisibleWork(ctx, id);
-      return Response.json({ work: standingSettlement.length ? { ...work, standingSettlement } : work }, { headers: privateHeaders });
+      signal.throwIfAborted();
+      return Response.json({ work: { ...work, ...(standingSettlement.length ? {standingSettlement} : {}), ...disposition } }, { headers: privateHeaders });
     }
     await requireVisibleWork(ctx, id);
     await reconcileWorkStatus(ctx.tenantId, id);
@@ -202,9 +249,11 @@ async function readWork(req: Request, params: Promise<{ id: string }>, signal: A
       : null;
     const outcomePack = await withTenant(ctx.tenantId, db => readWorkOutcomePack(db, ctx.tenantId, id));
     const standingSettlement = await readStandingSettlement(ctx.tenantId, id, requestEmployee(ctx));
+    const disposition = await financeDisposition(ctx,gate,signal);
     await authorizeWorkAnswer(ctx, id, work);
     await assertCurrentWorkResponse(ctx, gate, purpose);
-    return Response.json({ work: { ...work, outcomePack, standingSettlement, ...(mandateProgress ? { mandateProgress } : {}), ...(documentReview ? { documentReview } : {}) } },
+    signal.throwIfAborted();
+    return Response.json({ work: { ...work, outcomePack, standingSettlement, ...disposition, ...(mandateProgress ? { mandateProgress } : {}), ...(documentReview ? { documentReview } : {}) } },
       { headers: privateHeaders });
   } catch (err) {
     if (err instanceof PeDomainError && err.code === "PE_ENTITY_NOT_FOUND" || err instanceof AuthError && err.status === 404)

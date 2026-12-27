@@ -23,7 +23,7 @@ import {
 import { LedgerFault } from '../../governed-execution/src/protocol';
 import { bindSupplierCreditPosting, readProtectedFieldSupplierPosting, readSupplierEconomicHistoryForReceipt,
   supplierJournalKey } from './enterprise-supplier-credit-posting';
-import { economicActor,listStoredEconomicHistory,persistEconomicRecord,readEconomicReplay,readStoredEconomicRecord } from './economic-store';
+import { economicActor,financeReviewTx,listStoredEconomicHistory,persistEconomicRecord,readEconomicReplay,readStoredEconomicRecord } from './economic-store';
 import { economicSourceContent,resolveEconomicSourceCut } from './enterprise-economic-attribution';
 import type { PeMutationContext } from './types';
 
@@ -39,7 +39,7 @@ function signedMicros(at:string) {
   return BigInt(Date.parse(at))*1000n + BigInt(digits.padEnd(6,'0').slice(3));
 }
 const unavailable=():never=>{throw new LedgerFault(404,'ECONOMIC_CONTEXT_UNAVAILABLE');};
-async function assertCurrentOwner(ctx:PeMutationContext) {
+export async function assertCurrentOwner(ctx:PeMutationContext) {
   if(ctx.auth.role!=='owner'||economicActor(ctx)!==ctx.auth.userId)return unavailable();
   await withTenantTransaction(ctx.auth.tenantId,{userId:economicActor(ctx),readOnly:true},async (_db,c)=>{
     const found=await c.query("SELECT 1 FROM finnor_os.users WHERE tenant_id=$1 AND id=$2 AND role='owner' AND status='active'",
@@ -505,6 +505,9 @@ async function resolveFieldProgramme(ctx:PeMutationContext,v:z.infer<typeof fiel
     reasons.add('S7_ASSESSMENT_OR_HISTORY_NEEDS_RECONCILIATION');
   await checkFieldWorkAccess(ctx, plan);
   await assertCurrentOwner(ctx);
+  const [objection] = await financeHolds(ctx,m.episodeId,mand.ref.id);
+  if (objection && (!objection.response || objection.successor !== assessment?.ref.id))
+    reasons.add('FINANCE_COMPARISON_CHALLENGED');
   const success = reasons.size === 0 && comparisonReasons.size === 0 && adjustedCandidate !== null &&
     comparison?.strongestUpperMinor != null;
   const measuredAdverseReasons = new Set([
@@ -898,4 +901,57 @@ export async function verifyFieldOperatingWork(tenantId: string, principalId: st
       }
       return true;
     });
+}
+
+/** W2 retains a reviewer's objection in the same transaction as the return.
+ * Read only the matching mandate's opaque hold. No authority to write S7, and
+ * no dependency on a successful protected delivery to withhold the claim. */
+export async function financeHolds(ctx: PeMutationContext, inputId: string, mandateId: string) {
+  if (!z.uuid().safeParse(inputId).success) return [];
+  return withTenantTransaction(ctx.auth.tenantId, {userId:economicActor(ctx),readOnly:true}, async (_, c) => {
+    const hold = await financeReviewTx(c,ctx.auth.tenantId,economicActor(ctx),inputId,mandateId);
+    return hold ? [hold] : [];
+  });
+}
+
+/** Required subset of the operating owner's cut. The pinned tree has no
+ * readOperatingCut. Never accept replacement evidence from an HTTP caller. */
+export interface FinanceOperatingScope {
+  tenantId: string; principalId: string; workId: string; inputId: string; entityId: string;
+  mandateId: string; rightsRef: string; policy: string; from: string; untilExclusive: string;
+  revision: string; purpose: 'mandate-finance'; currency: 'USD'; scale: 2;
+}
+export interface FinanceOperatingCut {
+  scope: FinanceOperatingScope;
+  knowledgeAt: string;
+  expiresAt: string;
+  cutDigest: string;
+  // An application is a separate bank observation. A credit is never itself a refund.
+  grossReceipt: { ref: string; minor: string; appliedMinor: string | null;
+    applicationRef?: string; reconciledAdjustmentRef?: string | null;
+    refunds?: { ref: string; minor: string }[]; refundsComplete?: boolean;
+  } | null;
+  programmeSources?: z.infer<typeof programmeSources>;
+  cashBasis?: {
+    costs: {ref:string; minor:string}[]; paidTax: {ref:string; minor:string};
+    ordinaryApplication: {ref:string; minor:string}; complete: boolean;
+  };
+  service: {
+    unitId: string; activationRef: string; acceptanceRef: string; controllerRef: string;
+    contractRef: string; policy: string; postingRef: string; adjustmentRef: string | null;
+  } | null;
+  comparison: {
+    ordinaryRef: string; ordinaryMinor: string; reviewerId: string;
+    roster: string[]; expenses: { ref: string; minor: string }[];
+    alternative?: {ref:string; ordinaryMinor:string; roster:string[]};
+    illustrativeTaxBps?: number;
+    costsComplete: boolean; controlComplete: boolean; exclusiveUnit: boolean;
+  } | null;
+}
+
+export async function readFinanceOperatingCut(_ctx: PeMutationContext, _scope: FinanceOperatingScope,
+  signal: AbortSignal): Promise<FinanceOperatingCut | null> {
+  signal.throwIfAborted();
+  // 02 owns source permission, accepted service, cost coverage and bank links.
+  return null;
 }

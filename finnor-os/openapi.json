@@ -51296,6 +51296,69 @@
                       "computation"
                     ],
                     "additionalProperties": false
+                  },
+                  "financeReassessment": {
+                    "type": "object",
+                    "properties": {
+                      "workRevision": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
+                      "lineId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "challengeKey": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
+                      "comparisonDigest": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      }
+                    },
+                    "required": [
+                      "workRevision",
+                      "lineId",
+                      "challengeKey",
+                      "comparisonDigest"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "financeChallenge": {
+                    "type": "object",
+                    "properties": {
+                      "workRevision": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
+                      "lineId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "basis": {
+                        "type": "string",
+                        "enum": [
+                          "ORDINARY_COMPARISON",
+                          "COST_COVERAGE",
+                          "SERVICE_ACCEPTANCE"
+                        ]
+                      },
+                      "desiredEvidence": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      }
+                    },
+                    "required": [
+                      "workRevision",
+                      "lineId",
+                      "basis",
+                      "desiredEvidence"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [

@@ -171,6 +171,28 @@ async function authorizeAction(authenticated: TenantContext, root: TenantContext
   return { bindings, recipient, delegator, criterion, task, actorId, actual };
 }
 
+// A scoped, original human review task can withhold a comparison only.
+// A title, ordinary recipient role or subdelegated task conveys no such right.
+async function reviewCitation(q: WorkforceProgramRow, assignment: WorkforceAssignment, binding: ResolvedActor,
+  c: PoolClient, lock: boolean, reassess = false) {
+  const purpose = reassess ? "finance-reassessment" : "finance-review";
+  const prefix = reassess ? "finance-reassessment:" : "finance-line:";
+  const task = q.original.outcome.tasks.find(t => t.id === assignment.taskId);
+  if (!task || task.parentTaskId !== null || task.context.includesCredentials ||
+      task.context.purposes.length !== 1 || task.context.purposes[0] !== purpose ||
+      task.context.dataScopes.length !== 1 || task.context.dataScopes[0] !== "work:self" ||
+      !task.id.startsWith(prefix) ||
+      binding.actor.kind !== "INTERNAL_HUMAN" || binding.actor.status !== "CURRENT" ||
+      binding.actor.id !== assignment.actorId || binding.actor.id !== binding.principalId ||
+      binding.principalId === q.principal_id || Date.parse(assignment.terms.expiresAt) <= Date.now()) return null;
+  const required = task.requiredCapabilities.filter(v => v.skill === purpose);
+  const scope = required[0]?.scope, line = task.id.slice(prefix.length);
+  if (!line || !scope || required.length !== 1 || !binding.actor.capabilities.some(v => v.skill === purpose &&
+      v.scope === scope && v.certainty === "OBSERVED" && Date.parse(v.validUntil) > Date.now())) return null;
+  const { financeReviewScopeTx } = await import("../../../private-equity/src/mandate-finance");
+  return financeReviewScopeTx(c,q,binding.principalId,scope,line,lock,reassess);
+}
+
 /** Authenticated participant input. The caller never supplies an authority,
  * disposition, verification or S6 reference for the checker to trust. */
 export async function actOnWorkforceAssignment(authenticated: TenantContext, programId: string, value: unknown) {
@@ -205,6 +227,30 @@ export async function actOnWorkforceAssignment(authenticated: TenantContext, pro
     if (!["RETURN", "DECLINE", "DISPUTE", "CANCEL", "CONFIRM_CANCEL", "EXPIRE", "RELEASE_LABOR", "CLOSE"].includes(input.action))
       await assertCurrentWorkforceAllocationAuthorityTx({ auth: root }, c, q.budget);
     const key = input.idempotencyKey, now = new Date().toISOString();
+    let challenge: Record<string, unknown> | undefined;
+    let reassessment: Record<string, unknown> | undefined;
+    const submitted = input.financeChallenge ?? input.financeReassessment;
+    if (submitted) {
+      const validState = input.financeReassessment ? assignment.state.kind === "IN_PROGRESS" :
+        input.action === "RETURN" ? ["ACCEPTED","IN_PROGRESS","BLOCKED"].includes(assignment.state.kind)
+        : assignment.state.kind === "DELIVERED";
+      if (!validState || auth.actual !== auth.recipient.principalId) reject("WORKFORCE_REVIEW_UNAVAILABLE", 403);
+      if (!await canExerciseAuthorityTx(authenticated, { operation: "query", capability: "query:work", workId: q.work_id,
+        resource: { type: "work", id: q.work_id }, risk: "low" }, c)) reject("WORKFORCE_REVIEW_UNAVAILABLE", 403);
+      const check = checkWorkforceExecutionProgram(program, await resolveCanonicalInput(root, q, c));
+      if (check.issues.some(issue => issue.assignmentId === null) || check.affectedAssignmentIds.includes(assignment.id))
+        reject("WORKFORCE_REVIEW_UNAVAILABLE", 403);
+      const citation = await reviewCitation(q, assignment, auth.recipient, c, true, !!input.financeReassessment);
+      if (!citation || citation.lineId !== submitted.lineId) reject("WORKFORCE_REVIEW_UNAVAILABLE", 403);
+      if (citation.workRevision !== submitted.workRevision ||
+          (input.financeReassessment && input.financeReassessment.challengeKey !== citation.challengeKey))
+        reject("WORKFORCE_REVIEW_REVISION_CHANGED");
+      const record = { ...submitted, ...citation, workId: q.work_id, inputId: q.work_input_id,
+        assignmentId: assignment.id, termsDigest: assignment.termsDigest, revision: program.revision,
+        signer: auth.actual, at: now };
+      if (input.financeReassessment) reassessment = record;
+      else challenge = { ...record, reason: input.reason };
+    }
     if (input.action === "RELEASE_LABOR") {
       if (auth.actual !== auth.recipient.principalId ||
           !["INTERNAL_HUMAN", "EXTERNAL_PROFESSIONAL", "PROVIDER"].includes(auth.recipient.actor.kind) ||
@@ -244,12 +290,18 @@ export async function actOnWorkforceAssignment(authenticated: TenantContext, pro
     } else if (input.action === "DELIVER") {
       if (!Object.prototype.hasOwnProperty.call(input, "value")) reject("WORKFORCE_DELIVERY_VALUE_REQUIRED");
       const ref = await evidence(root, q, key, { value: input.value, assignmentId: assignment.id, actorId: assignment.actorId,
-        authenticatedPrincipal: auth.actual, sourceClass: q.original.sourceClass, termsDigest: assignment.termsDigest }, c);
+        authenticatedPrincipal: auth.actual, sourceClass: q.original.sourceClass, termsDigest: assignment.termsDigest,
+        ...(reassessment ? {financeReassessment: reassessment} : {}) }, c);
       const body = { assignmentId: assignment.id, actorId: assignment.actorId, termsDigest: assignment.termsDigest,
         evidenceRefs: [ref], custodianActorId: auth.criterion.evidenceCustodianActorId, at: now };
       const deliveryRef = reference("S1", q.id + ":delivery:" + key, body);
-      await event(root, q, "DELIVERY", "delivery:" + key, { observation: { ...body, ref: deliveryRef },
-        value: input.value, authenticatedPrincipal: auth.actual }, c);
+      const delivery = await event(root, q, "DELIVERY", "delivery:" + key, { observation: { ...body, ref: deliveryRef },
+        value: input.value, authenticatedPrincipal: auth.actual,
+        ...(reassessment ? {financeReassessment: reassessment} : {}) }, c);
+      if (reassessment) {
+        const { publishFinanceRecheckTx } = await import("../../../private-equity/src/economic-store");
+        await publishFinanceRecheckTx(c,q.tenant_id,q.work_id,q.work_input_id,workforceDigest(delivery));
+      }
       action = { kind: "DELIVER", deliveryRef };
     } else if (input.action === "VERIFY") {
       const delivery = (await events(root, q, c)).filter(v => v.kind === "DELIVERY" &&
@@ -349,10 +401,16 @@ export async function actOnWorkforceAssignment(authenticated: TenantContext, pro
       action = { kind: "REVISE_TERMS", termChangeRef: ref };
     } else {
       const ref = reference("workforce-observation", q.id + ":" + key, { assignmentId: assignment.id,
-        action: input.action, reason: input.reason ?? null, authenticatedPrincipal: auth.actual, at: now });
-      await event(root, q, "STATUS_OBSERVATION", "status:" + key, { ref, authenticatedPrincipal: auth.actual, action: input.action }, c);
+        action: input.action, reason: input.reason ?? null, authenticatedPrincipal: auth.actual, at: now,
+        ...(challenge ? { financeChallenge: challenge } : {}) });
+      const observation = await event(root, q, "STATUS_OBSERVATION", "status:" + key, { ref, authenticatedPrincipal: auth.actual,
+        action: input.action, ...(challenge ? { financeChallenge: challenge } : {}) }, c);
+      if (challenge) {
+        const { publishFinanceRecheckTx } = await import("../../../private-equity/src/economic-store");
+        await publishFinanceRecheckTx(c,q.tenant_id,q.work_id,q.work_input_id,workforceDigest(observation));
+      }
       if (["BLOCK", "RETURN", "DISPUTE"].includes(input.action))
-        action = { kind: input.action as "BLOCK" | "RETURN" | "DISPUTE", observationRef: ref, reason: input.reason ?? "PARTICIPANT_REPORTED_OBSTACLE" };
+        action = { kind: input.action as "BLOCK" | "RETURN" | "DISPUTE", observationRef: ref, reason: challenge ? "FINANCE_EVIDENCE_REQUESTED" : input.reason ?? "PARTICIPANT_REPORTED_OBSTACLE" };
       else action = { kind: input.action as "START" | "CANCEL" | "CONFIRM_CANCEL" | "EXPIRE" | "CLOSE", observationRef: ref };
     }
     let changed = await applyNativeCommand(root, q, program, assignment, auth.actorId, action, key, c,
@@ -445,10 +503,25 @@ export async function readWorkforceExecution(ctx: TenantContext, id: string) {
         const definitions = await resolveNativeDefinitions(root, q, rootClient);
         const controls = await participantControls(ctx, q, assignments.map(value => value.assignment), bindings, definitions, rootClient);
         const reviews = await pendingReviews(ctx, q, check, bindings, rootClient);
+        const financeReviews: Array<{assignmentId:string; workRevision:string; lineId:string}> = [];
+        const financeReassessments: Array<{assignmentId:string; workRevision:string; lineId:string; challengeKey:string}> = [];
+        for (const {assignment} of assignments) {
+          const actions = controls[assignment.id];
+          if (!actions?.some(action => action === "RETURN" || action === "DISPUTE" || action === "DELIVER")) continue;
+          const binding = bindings.find(b => b.actor.id === assignment.actorId && b.principalId === principal(ctx));
+          const reassess = assignment.taskId.startsWith("finance-reassessment:");
+          if (reassess && !actions.includes("DELIVER")) continue;
+          const citation = binding && await reviewCitation(q, assignment, binding, rootClient, false, reassess);
+          if (!citation) continue;
+          const scoped = { assignmentId: assignment.id, workRevision: citation.workRevision, lineId: citation.lineId };
+          if (citation.challengeKey) financeReassessments.push({...scoped,challengeKey:citation.challengeKey});
+          else financeReviews.push(scoped);
+        }
         return { id: q.id, workId: q.work_id, status: globallyFenced || own.length !== assignments.length ? "FENCED" : q.status,
           revision: q.revision, assignments, reviews, view: "RECIPIENT_SCOPED", originalDeadline: q.original.outcome.deadline,
           requestedWork: await requestedWork(ctx, q, check, bindings, rootClient),
-          availableActions: controls,
+          availableActions: controls, ...(financeReviews.length ? {financeReviews} : {}),
+          ...(financeReassessments.length ? {financeReassessments} : {}),
           sourceQualification: "ORDINARY_NATIVE_RECORDS_UNADMITTED", protectedReceipt: null, executionAuthorityGranted: false,
           gates: { nativeRecords: true, protectedAdmission: false, genuineHumanQualified: false, fieldEconomics: "UNKNOWN" } };
     }
