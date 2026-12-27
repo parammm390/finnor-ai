@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
-import { and, eq } from "drizzle-orm";
+import { isWorkEvidenceProjection } from "@finnor/memory";
+import { and, eq, inArray, lte, or } from "drizzle-orm";
 import {
-  conversationSourceDigest, enqueueJob, findWorkInputConversation, loadEmployeeConversationThread,
+  conversationMessage, employeeConversationMessages, conversationSourceDigest, enqueueJob, findWorkInputConversation, loadEmployeeConversationThread,
   publishConversationCheckpoint, readConversationCheckpoint, readConversationMessages,
   searchConversationEvidence, tenants, updateEmployeeConversationMessageContext, users, workInputs, withTenant, type PrivateConversationCut,
 } from "@finnor/db";
@@ -72,7 +73,22 @@ function searchTerms(instruction: string): string[] {
   return [...new Set((instruction.toLocaleLowerCase().match(/[\p{L}\p{N}_@.-]{2,100}/gu) ?? []).filter(term => !STOP_WORDS.has(term)))].slice(0, 20);
 }
 
-async function retrieveEvidence(cut: PrivateConversationCut, instruction: string, lexicalOnly = false) {
+function gatedReply(message: EmployeeConversationMessage) {
+  return (message.role === "assistant" && (message.outcomeRefs.length > 0 || message.hydratedText != null))
+    || isWorkEvidenceProjection(message.originalText);
+}
+
+// A continuation can request the original answer again through the signed
+// reader. Neither cached display text nor an outcome pointer is prompt evidence.
+function advisory(message: EmployeeConversationMessage): EmployeeConversationMessage {
+  if (!gatedReply(message)) return message;
+  return { ...message, originalText: "Reopen the Work to review current evidence.", hydratedText: null,
+    instructionId: null, workId: null, workInputId: null, resolutionSnapshot: null,
+    companyTruthSnapshot: null, resolutionProvenance: [], outcomeRefs: [] };
+}
+
+async function retrieveEvidence(cut: PrivateConversationCut, instruction: string,
+  prior: EmployeeConversationMessage[], lexicalOnly = false) {
   let terms = searchTerms(instruction);
   let mode: "lexical" | "model_expanded" = "lexical";
   let degraded = false;
@@ -92,11 +108,17 @@ async function retrieveEvidence(cut: PrivateConversationCut, instruction: string
     } catch { degraded = true; }
   }
   const selected = await searchConversationEvidence({ ...cut, terms, limit: 12 });
-  const adjacent = await Promise.all(selected.map(message => readConversationMessages({
-    ...cut, afterSequence: Math.max(0, message.sequence - 2), throughSequence: Math.min(cut.throughSequence, message.sequence + 1), limit: 3,
-  })));
-  const messages = [...new Map([...selected, ...adjacent.flat()].map(message => [message.id, message])).values()]
-    .sort((a, b) => a.sequence - b.sequence);
+  // Prior hits are hints only. Resolve every ID under the canonical employee,
+  // thread and immutable upper sequence in the same query as lexical neighbours.
+  const ids = [...new Set(prior.slice(0, 200).map(m => m.id).filter(id => z.uuid().safeParse(id).success))];
+  const sequences = [...new Set(selected.flatMap(({ sequence: n }) => [n - 1, n, n + 1]))];
+  const m = employeeConversationMessages;
+  const messages = !ids.length && !sequences.length ? [] : await withTenant(cut.tenantId, async db => {
+    const rows = await db.select().from(m).where(and(eq(m.tenantId, cut.tenantId), eq(m.ownerEmployeeId, cut.ownerEmployeeId),
+      eq(m.threadId, cut.threadId), lte(m.sequence, cut.throughSequence),
+      or(inArray(m.id, ids), inArray(m.sequence, sequences)))).orderBy(m.sequence);
+    return rows.map(row => advisory(conversationMessage(row)));
+  }, cut.ownerEmployeeId);
   return { messages, mode, degraded };
 }
 
@@ -109,26 +131,44 @@ export async function hydrateConversationMemory(params: {
     inputMessageId: params.input.id, throughSequence: params.input.sequence,
   });
   const cut = { tenantId: params.tenantId, ...binding };
-  const [checkpoint, loaded, retrieval, tenant] = await Promise.all([
+  const [stored, loaded, tenant] = await Promise.all([
     readConversationCheckpoint(cut),
     loadEmployeeConversationThread({ ...cut, messageLimit: 200 }),
-    retrieveEvidence(cut, params.input.originalText, params.lexicalOnly),
     withTenant(params.tenantId, async db => {
       const [row] = await db.select({ timezone: tenants.timezone }).from(tenants).where(eq(tenants.id, params.tenantId)).limit(1);
       if (!row) throw new Error("conversation_tenant_unavailable");
       return row;
     }, binding.ownerEmployeeId),
   ]);
-  if (!loaded) throw new Error("conversation_thread_not_found");
-  const exactRecentMessages = loaded.messages.filter(message => message.sequence > (checkpoint?.throughSequence ?? 0));
+  const input = loaded?.messages.at(-1);
+  if (!loaded || !input || input.id !== binding.inputMessageId || input.sequence !== binding.throughSequence)
+    throw new Error("conversation_thread_not_found");
+  const retrieval = await retrieveEvidence(cut, advisory(input).originalText, params.context.olderRelevantMessages, params.lexicalOnly);
+  const checkpoint = stored && !isWorkEvidenceProjection(JSON.stringify(stored)) ? stored : null;
+  const exactRecentMessages = loaded.messages.filter(message => message.sequence > (checkpoint?.throughSequence ?? 0)).map(advisory);
   const first = exactRecentMessages[0]?.sequence ?? binding.throughSequence + 1;
   const missingRanges = first > (checkpoint?.throughSequence ?? 0) + 1
     ? [{ from: (checkpoint?.throughSequence ?? 0) + 1, through: first - 1 }] : [];
+  const [active] = await withTenant(cut.tenantId, db => db.select({ id: users.id }).from(users).where(and(
+    eq(users.id, cut.ownerEmployeeId), eq(users.tenantId, cut.tenantId), eq(users.status, "active"),
+  )).limit(1), cut.ownerEmployeeId);
+  if (!active) throw new Error("conversation_owner_not_active");
+  const { id, title, revision, activeWorkId, activeObjectiveLoopId, lastActivityAt, createdAt, botPackId } = loaded.thread;
+  const resolution = { ...params.context.resolution, originalInstruction: "" };
+  if (isWorkEvidenceProjection(JSON.stringify(resolution)))
+    throw new Error("conversation_resolution_revalidation_required");
   return {
-    ...params.context, exactRecentMessages,
+    version: 1, ownerEmployeeId: binding.ownerEmployeeId, exactRecentMessages,
+    resolution: { ...resolution, originalInstruction: input.role === "user" ? input.originalText : advisory(input).originalText },
+    thread: { id, title, revision, activeWorkId, activeObjectiveLoopId, lastActivityAt, createdAt, botPackId,
+      summary: checkpoint?.narrative ?? null },
+    // Graph summaries have no Work or rights epoch. Even an unmarked plain
+    // amount may be a paraphrase. Keep them out of a Work continuation.
+    zepFacts: input.workId || activeWorkId || loaded.messages.some(gatedReply) ? [] :
+      params.context.zepFacts.filter(f => !isWorkEvidenceProjection(JSON.stringify(f))),
+    personalMemories: params.context.personalMemories.filter(m => !isWorkEvidenceProjection(JSON.stringify(m))),
     summary: checkpoint ? { text: checkpoint.narrative, throughSequence: checkpoint.throughSequence } : null,
-    olderRelevantMessages: [...new Map([...params.context.olderRelevantMessages, ...retrieval.messages]
-      .filter(message => message.sequence <= binding.throughSequence).map(message => [message.id, message])).values()],
+    olderRelevantMessages: retrieval.messages,
     memory: { binding, checkpoint, timezone: tenant.timezone, sourceCoverage: { fromSequence: 1, throughSequence: binding.throughSequence, missingRanges },
       retrieval: { mode: retrieval.mode, messageIds: retrieval.messages.map(message => message.id), degraded: retrieval.degraded } },
   };
@@ -208,9 +248,12 @@ export async function compactEmployeeConversation(raw: unknown, options: { provi
   if (!messages.length) return { status: "awaiting_complete_exchange" as const };
   const provider = options.provider ?? resolveProviderForPurpose("answer", "background");
   const reviewer = options.reviewer ?? resolveProviderForPurpose("answer", "background");
+  if (previous && isWorkEvidenceProjection(JSON.stringify(previous))) throw new Error("conversation_checkpoint_revalidation_required");
   const activeItems = (previous?.items ?? []).filter(item => item.supersededBy === null);
   const sourceByReference = new Map<string, { message: EmployeeConversationMessage; quote: string }>();
   for (const [index, message] of messages.entries()) {
+    // Preserve the complete source seal and sequence, not the presentation.
+    if (gatedReply(message)) continue;
     const chunks: string[] = [];
     const numbers = [...message.originalText.matchAll(NUMERIC_LITERAL)];
     for (let offset = 0; offset < message.originalText.length;) {
@@ -249,6 +292,8 @@ export async function compactEmployeeConversation(raw: unknown, options: { provi
     return !copy.success || copy.data.sources.some(source => source.messageId !== undefined)
       || !activeItems.some(item => item.kind === copy.data.kind && item.subject === copy.data.subject && item.statement === copy.data.statement);
   }) });
+  if (isWorkEvidenceProjection(JSON.stringify(proposal))) throw new Error("conversation_compaction_protected_outcome");
+  if (messages.some(gatedReply)) proposal.narrative = "Reopen the Work to review current evidence.";
   const items: ConversationMemoryItem[] = (previous?.items ?? []).map(item => ({ ...item }));
   const additions: ConversationMemoryItem[] = [];
   for (const [ordinal, proposed] of proposal.items.entries()) {

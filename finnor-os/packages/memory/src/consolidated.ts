@@ -8,6 +8,12 @@
 import { ZepClient } from "@getzep/zep-cloud";
 import type { SemanticHit } from "./semantic";
 
+// These are projections with a live Work authorization boundary. The graph
+// cannot validate that boundary, even for the original employee.
+export function isWorkEvidenceProjection(text: string): boolean {
+  return /\b(?:operating-cut\.v1|operating\.(?:business|invoice-gap)\.v1|financial-evidence\.v1|Outcome recorded for Work\b)|[?&]view=financial-evidence\b|"operatingCut"\s*:/i.test(text);
+}
+
 let client: ZepClient | null = null;
 const ensuredThreads = new Set<string>();
 
@@ -74,7 +80,7 @@ export async function mirrorConversationMessageToZep(params: {
   content: string;
   createdAt: string;
 }): Promise<void> {
-  if (!zepConfigured()) return;
+  if (!zepConfigured() || isWorkEvidenceProjection(params.content)) return;
   try {
     await ensureHumanThread(params.tenantId, params.employeeId, params.threadId);
     await getZepClient().thread.addMessages(zepCanonicalThreadId(params.threadId), {
@@ -105,14 +111,14 @@ export async function queryConsolidatedFacts(
   query?: string,
   limit = 5,
 ): Promise<SemanticHit[]> {
-  if (!query || !zepConfigured()) return [];
+  if (!query || !zepConfigured() || isWorkEvidenceProjection(query)) return [];
   try {
     const results = await getZepClient().graph.search({
       userId: zepEmployeeUserId(tenantId, employeeId),
       query,
       limit: Math.max(1, Math.min(limit, 10)),
     }, { timeoutInSeconds: 5, maxRetries: 1 });
-    return (results.edges ?? []).map((edge) => ({
+    return (results.edges ?? []).filter(edge => !isWorkEvidenceProjection(edge.fact)).map((edge) => ({
       chunk: edge.fact,
       sourceDocId: edge.uuid ?? null,
       similarity: edge.score ?? edge.relevance ?? 0,
