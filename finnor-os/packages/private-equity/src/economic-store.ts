@@ -1,7 +1,7 @@
 import { canonicalEconomic } from '../../epistemic-runtime/src/economic-attribution';
 /** Ordinary S7 persistence: original bytes and prepared S6 delivery origins
  * commit together. No local SQL state establishes a protected receipt or H2. */
-import { withTenantTransaction } from '@finnor/db';
+import { ingestIntegrationEventTx, transactionDb, withTenantTransaction } from '@finnor/db';
 import type pg from 'pg';
 import { LedgerFault } from '../../governed-execution/src/protocol';
 import { ownerTransportHash } from '../../governed-execution/src/owner-transport';
@@ -134,7 +134,7 @@ export async function listStoredEconomicHistory(ctx: PeMutationContext, estimand
     const cut = knowledgeAt ?? new Date().toISOString();
     if (!Number.isFinite(Date.parse(cut)) || Date.parse(cut) > Date.now() + 1000)
         throw new LedgerFault(400, 'ECONOMIC_KNOWLEDGE_CUT_INVALID');
-    return withTenantTransaction(ctx.auth.tenantId, { userId: economicActor(ctx), readOnly: true }, async (_db, c) => {
+    const history = await withTenantTransaction(ctx.auth.tenantId, { userId: economicActor(ctx), readOnly: true }, async (_db, c) => {
         await authorizeEconomicActor(ctx, c, false);
         const tracking = (await c.query('SHOW track_commit_timestamp')).rows[0].track_commit_timestamp;
         if (tracking !== 'on')
@@ -146,8 +146,23 @@ export async function listStoredEconomicHistory(ctx: PeMutationContext, estimand
             ORDER BY knowledge_at,record_id LIMIT 4097`, [ctx.auth.tenantId, economicActor(ctx), estimandId, cut, fieldTestEntryCut ?? null]);
         if (rows.rows.length > 4096)
             throw new LedgerFault(413, 'ECONOMIC_HISTORY_LIMIT');
-        return { records: rows.rows.map(decode), knowledgeAt: cut, complete: gaps === 0, ...(gaps ? { reason: 'COMMIT_VISIBILITY_RETENTION_GAP' } : {}), ...(fieldTestEntryCut ? { hasFieldTestEntriesCommittedAfterCut: rows.rows.some(row => row.later_field_test_entry === true) } : {}), executionAuthorityGranted: false as const };
+        const records = rows.rows.map(decode);
+        const reason = gaps ? 'COMMIT_VISIBILITY_RETENTION_GAP' : undefined;
+        return { records, knowledgeAt: cut, complete: !reason, ...(reason ? {reason} : {}),
+            ...(fieldTestEntryCut ? { hasFieldTestEntriesCommittedAfterCut: rows.rows.some(row => row.later_field_test_entry === true) } : {}),
+            executionAuthorityGranted: false as const };
     });
+    // Preserve immutable history for audit. Only qualification against a
+    // particular field cut needs the live Work check, outside the transaction.
+    if (!fieldTestEntryCut || !history.complete) return history;
+    const origin = history.records.find(row => row.ref.id === estimandId);
+    const input = (origin?.payload.mandate as {episodeId?:string} | undefined)?.episodeId;
+    if (origin && input && /^[a-f0-9-]{36}$/i.test(input)) {
+        const { isWorkAssessmentCurrent } = await import('./mandate-finance');
+        if (!await isWorkAssessmentCurrent(ctx,origin,history.records,fieldTestEntryCut,input))
+            return {...history,complete:false,reason:'FIELD_REVIEW_OUTSTANDING'};
+    }
+    return history;
 }
 export interface EconomicRecordInput {
     kind: EconomicRecordKind;
@@ -188,12 +203,15 @@ export async function persistEconomicRecordTx(ctx: PeMutationContext, input: Eco
             throw new LedgerFault(409, 'ECONOMIC_IDEMPOTENCY_CONFLICT');
         return { record: decode(prior), semanticReplay: true };
     }
+    let financeInput: string | undefined;
     for (const id of [input.estimandId, input.revisionOf].filter((v): v is string => !!v)) {
         const row = (await c.query('SELECT * FROM finnor_os.s7_economic_records WHERE tenant_id=$1 AND principal_id=$2 AND record_id=$3', [ctx.auth.tenantId, economicActor(ctx), id])).rows[0];
         if (!row)
             denied();
         if (id === input.estimandId && row.kind !== 'PREREGISTRATION')
             throw new LedgerFault(400, 'ECONOMIC_ESTIMAND_REQUIRED');
+        if (id === input.estimandId && row.body.payload.mandate?.schema === 'finnor.field-test-mandate.v1')
+            financeInput = row.body.payload.mandate.episodeId;
         if (id === input.revisionOf && input.estimandId && row.estimand_id !== input.estimandId && row.record_id !== input.estimandId)
             throw new LedgerFault(409, 'ECONOMIC_REVISION_CONTEXT_MISMATCH');
     }
@@ -220,7 +238,35 @@ export async function persistEconomicRecordTx(ctx: PeMutationContext, input: Eco
     const identity = { semanticOwner: 'S7', tenantId: ctx.auth.tenantId, principalId: economicActor(ctx) };
     await enqueueOwnerDeliveryInTransaction(c, identity, { kind: 'REFERENCE', identity: ref.id, payload: { reference: { ...ref, content: encodedContent }, rightsRefs: [input.rightsRef], ...((cuts.length || computeReference) ? { relatedReferences: [...cuts, ...(computeReference ? [computeReference] : [])] } : {}) } });
     await enqueueOwnerDeliveryInTransaction(c, identity, { kind: 'EVENT', identity: event.eventId, payload: { event, references: [] } });
+    if (financeInput && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(financeInput) &&
+        (input.payload.entryKind || ['ASSESSMENT','COST','CORRECTION','INVALIDATION','VALUATION'].includes(input.kind))) {
+        const work = (await c.query(`SELECT w.id FROM finnor_os.works w JOIN finnor_os.work_inputs i
+            ON i.tenant_id=w.tenant_id AND i.work_id=w.id
+            WHERE w.tenant_id=$1 AND i.id=$2 AND i.created_by=$3 AND w.created_by=$3`,
+            [identity.tenantId,financeInput,identity.principalId])).rows[0];
+        if (work) await publishFinanceRecheckTx(c,identity.tenantId,work.id,financeInput,ref.contentDigest);
+    }
     return { record, semanticReplay: false };
+}
+
+/** The existing event fabric is a wake-up hint only. No reviewer text,
+ * financial data or authority passes to an ordinary Work subscriber.
+ * S7 and W2 each publish on their own transaction, so retries and rollbacks
+ * share the exact fate of the immutable observation. */
+export async function publishFinanceRecheckTx(c: pg.PoolClient, tenantId: string, workId: string,
+    inputId: string, digest: string) {
+    const source = 'mandate_finance', eventType = 'finance.recheck_required';
+    const result = await ingestIntegrationEventTx(transactionDb(c), {
+        tenantId,workId,source,sourceEventId:digest,eventType,resource:{type:'work',id:workId},correlationId:inputId,
+        trustClass:'trusted_runtime',payload:{executionAuthorityGranted:false},
+    });
+    if (result.duplicate) {
+        const same = await c.query(`SELECT 1 FROM finnor_os.integration_events WHERE tenant_id=$1 AND id=$2
+          AND work_id=$3 AND event_type=$4 AND resource_type='work' AND resource_id=$3 AND correlation_id=$5
+          AND trust_class='trusted_runtime' AND payload='{"executionAuthorityGranted":false}'::jsonb`,
+          [tenantId,result.eventId,workId,eventType,inputId]);
+        if (!same.rowCount) throw new LedgerFault(409,'FINANCE_EVENT_IDENTITY_CONFLICT');
+    }
 }
 /** Replays the original semantic request without recomputing a newer assessment. */
 export async function readEconomicReplay(ctx: PeMutationContext, kind: EconomicRecordKind, key: string, requestDigest: string) {
@@ -239,9 +285,95 @@ export function economicHistoryManifest(history: Awaited<ReturnType<typeof listS
 
 /** Monetary notices change current qualification without rewriting a historical score. */
 export const ECONOMIC_MONETARY_NOTICE_KINDS = new Set(['COST', 'CORRECTION', 'VALUATION']);
-export function economicAssessmentKnowledgeCut(record: StoredEconomicRecord): string {
-    return String((record.payload.nativeHistory as any)?.knowledgeAt ?? (record.payload.inputs as any)?.assessedAt ?? record.knowledgeAt);
+type NoticeMember = Pick<StoredEconomicRecord,'kind'|'knowledgeAt'|'ref'>;
+type NoticeCut = { knowledgeAt: string; complete: boolean; records: NoticeMember[] };
+
+/** The pinned benchmark passes this result directly to the notice check.
+ * Keep the actual visible membership with the timestamp across that call. */
+export function economicAssessmentKnowledgeCut(record: StoredEconomicRecord): NoticeCut {
+    const manifest = record.payload.nativeHistory as ReturnType<typeof economicHistoryManifest> | undefined;
+    const inputs = record.payload.inputs as {assessedAt?: string} | undefined;
+    return {
+        knowledgeAt: manifest?.knowledgeAt ?? inputs?.assessedAt ?? record.knowledgeAt,
+        complete: manifest?.complete !== false,
+        records: manifest?.records ?? [],
+    };
 }
-export function economicHistoryHasNewNotices(history: { records: Array<{ kind: string; knowledgeAt: string }> }, knowledgeCut: string): boolean {
-    return history.records.some(v => ECONOMIC_MONETARY_NOTICE_KINDS.has(v.kind) && Date.parse(v.knowledgeAt) > Date.parse(knowledgeCut));
+
+/** Compare both directions. Equal or backdated occurrence times cannot
+ * establish that an assessment actually saw an immutable cost or notice. */
+export function economicHistoryHasNewNotices(history: { records: NoticeMember[]; complete?: boolean },
+    assessment: StoredEconomicRecord | NoticeCut): boolean {
+    const original = 'payload' in assessment ? economicAssessmentKnowledgeCut(assessment) : assessment;
+    const cut = Date.parse(original.knowledgeAt);
+    if (history.complete === false || !original.complete || !Number.isFinite(cut)) return true;
+    const known = new Map<string,NoticeMember>();
+    for (const row of original.records) {
+        if (!ECONOMIC_MONETARY_NOTICE_KINDS.has(row.kind)) continue;
+        if (known.has(row.ref.id)) return true;
+        known.set(row.ref.id,row);
+    }
+    for (const row of history.records) {
+        if (!ECONOMIC_MONETARY_NOTICE_KINDS.has(row.kind)) continue;
+        const saved = known.get(row.ref.id);
+        if (!saved || saved.kind !== row.kind || saved.knowledgeAt !== row.knowledgeAt ||
+            !(Date.parse(row.knowledgeAt) <= cut) || saved.ref.contentDigest !== row.ref.contentDigest ||
+            saved.ref.owner !== row.ref.owner || saved.ref.version !== row.ref.version) return true;
+        known.delete(row.ref.id);
+    }
+    return known.size !== 0;
+}
+
+/** Read the original W2 observation and its separately signed response under
+ * the same RLS principal. No protected write can originate from this read.
+ * An ordinary response alone cannot qualify a ledger or grant S8 admission. */
+export async function financeReviewTx(c: pg.PoolClient, tenant: string, owner: string, input: string, subject: string) {
+    const { rows } = await c.query<{
+        key: string; basis: string; line: string; reason: string; desired: string; signer: string;
+        at: string; prior: string | null; successor: string | null; response: string | null;
+        reviewer: string | null; comparison: string | null;
+    }>(`SELECT e.request_digest AS key, x.obj->>'basis' AS basis, x.obj->>'lineId' AS line,
+        x.obj->>'reason' AS reason,x.obj->>'desiredEvidence' AS desired,x.obj->>'signer' AS signer,
+        x.obj->>'at' AS at,x.obj->>'assessmentId' AS prior, a.record_id AS successor,
+        d.request_digest AS response,d.body->>'authenticatedPrincipal' AS reviewer,
+        d.body #>> '{financeReassessment,comparisonDigest}' AS comparison
+      FROM finnor_os.w2_programs p
+      JOIN finnor_os.w2_events e ON e.tenant_id=p.tenant_id AND e.program_id=p.id AND e.principal_id=p.principal_id
+      CROSS JOIN LATERAL (SELECT e.body->'financeChallenge' AS obj) x
+      JOIN finnor_os.s7_economic_records r ON r.tenant_id=p.tenant_id AND r.principal_id=p.principal_id AND r.record_id=$4
+      LEFT JOIN finnor_os.s7_economic_records a ON a.tenant_id=r.tenant_id AND a.principal_id=r.principal_id
+        AND a.estimand_id=r.record_id AND a.kind='ASSESSMENT' AND a.revision_of=x.obj->>'assessmentId'
+        AND a.body #>> '{payload,reconciliation,priorReconciliationRef,id}'=a.revision_of
+        AND a.body #>> '{payload,reconciliation,mandateRef,id}'=r.record_id
+        AND a.body #>> '{payload,reconciliation,fieldAttributionLedger,claimCurrent}'='true'
+        AND a.event->>'rightsRef'=r.event->>'rightsRef'
+        AND (a.body #>> '{payload,historyKnowledgeAt}')::timestamptz >= pg_xact_commit_timestamp(e.xmin)
+        AND pg_xact_commit_timestamp(a.xmin) <= clock_timestamp()
+      LEFT JOIN LATERAL (
+        SELECT v.request_digest,v.body FROM finnor_os.w2_events v
+        JOIN finnor_os.w2_assignment_heads h ON h.tenant_id=v.tenant_id AND h.program_id=v.program_id
+          AND h.assignment_id=v.body #>> '{observation,assignmentId}' AND h.state IN ('DELIVERED','VERIFIED','CLOSED')
+          AND h.recipient_principal_id::text=v.body->>'authenticatedPrincipal'
+          AND h.body->>'termsDigest'=v.body #>> '{observation,termsDigest}'
+        JOIN finnor_os.users u ON u.tenant_id=p.tenant_id AND u.id=h.recipient_principal_id AND u.status='active'
+        WHERE v.tenant_id=p.tenant_id AND v.program_id=p.id AND v.principal_id=p.principal_id AND v.kind='DELIVERY'
+          AND v.body #>> '{financeReassessment,challengeKey}'=e.request_digest
+          AND v.body #>> '{financeReassessment,assessmentId}'=a.record_id
+          AND v.body #>> '{financeReassessment,lineId}'=x.obj->>'lineId'
+          AND v.body #>> '{financeReassessment,mandateId}'=r.record_id
+          AND v.body->>'authenticatedPrincipal'<>x.obj->>'signer'
+          AND EXISTS(SELECT 1 FROM jsonb_array_elements(r.body #> '{payload,mandate,priceLeakagePilot,sourceIssuers}') s
+            WHERE s->>'owner'='CONTROL_SOURCE' AND s->>'principalId'=u.id::text)
+          AND pg_xact_commit_timestamp(v.xmin) >= pg_xact_commit_timestamp(a.xmin)
+      ) d ON true
+      WHERE p.tenant_id=$1 AND p.principal_id=$2 AND p.work_input_id::text=$3
+        AND e.kind='STATUS_OBSERVATION' AND e.body->>'action' IN ('RETURN','DISPUTE')
+        AND x.obj->>'mandateId'=$4 AND x.obj->>'workId'=p.work_id::text AND x.obj->>'inputId'=$3
+        AND x.obj->>'signer'=e.body->>'authenticatedPrincipal'
+      ORDER BY (x.obj->>'basis'='SERVICE_ACCEPTANCE') DESC,e.created_at,e.event_id LIMIT 2`,[tenant,owner,input,subject]);
+    const first = rows[0];
+    if (!first) return null;
+    // Multiple objections or competing successors require independent resolution.
+    if (rows.length !== 1) return {...first, successor:null, response:null, reviewer:null, comparison:null};
+    return first;
 }
