@@ -153,4 +153,67 @@ describe.skipIf(!available)("Company Brain tenant isolation", () => {
     await expect(companyBrainHistory(ctxA, { root: projection.root, ref: foreignRef })).rejects.toMatchObject({ code: "PE_ENTITY_NOT_FOUND" });
     expect(() => resolvePeOperatingContext(projection, { root: projection.root, selectedObject: foreignRef, workId: null })).toThrow(/not related/);
   });
+  it("excludes stale Work projections from continuation and persisted checkpoints", async () => {
+    const { loadEmployeeConversationThread } = await import("@finnor/db");
+    const { hydrateConversationMemory, compactEmployeeConversation, loadWorkInputConversation } =
+      await import("../../packages/orchestration/src/conversation-memory");
+    const { createEmployeeConversationThread, appendEmployeeConversationMessage } = await import("@finnor/db");
+    const instruction = "Review the current evidence.";
+    const { workId, workInputId, instructionId } = await receiveWork({ tenantId:tenantA,userId:ownerA,channel:"text",instruction });
+    const { id:threadId } = await createEmployeeConversationThread({tenantId:tenantA,ownerEmployeeId:ownerA,title:"Review"});
+    const base = {tenantId:tenantA,ownerEmployeeId:ownerA,threadId,channel:"text" as const,workId,workInputId};
+    await appendEmployeeConversationMessage({...base,instructionId,role:"user",originalText:instruction,idempotencyKey:randomUUID()});
+    await appendEmployeeConversationMessage({...base,role:"assistant",originalText:"Outcome recorded for Work "+workId,
+      outcomeRefs:[{kind:"work",id:workId}],idempotencyKey:randomUUID()});
+    const link = {ctx:ctxA.auth,workId,workInputId};
+    const first = { documentId:randomUUID(),version:{id:randomUUID()} };
+    const beforeBusiness = {schema:"operating-cut.v1",cutDigest:randomUUID(),first};
+    const privateCut = {tenantId:tenantA,ownerEmployeeId:ownerA,threadId:threadId};
+    const thread = (await loadEmployeeConversationThread({...privateCut,messageLimit:10}))!;
+    const reply = thread.messages.at(-1)!;
+    expect(reply.role).toBe("assistant");
+    expect(reply.outcomeRefs.length).toBeGreaterThan(0);
+    const resume = (await loadWorkInputConversation(link))!;
+    const staleText = JSON.stringify(beforeBusiness);
+    const continued = () => hydrateConversationMemory({tenantId:tenantA,input:reply,lexicalOnly:true,context:{
+      ...resume,thread:{...thread.thread,summary:staleText},
+      olderRelevantMessages:[{...reply,originalText:staleText,hydratedText:staleText}],
+      zepFacts:[{fact:staleText,source:"prior"},{fact:"The earlier difference was $100.",source:"unverified"}],
+    }});
+    const checkPrivate = (body:string) => {
+      for (const secret of [first.documentId,first.version.id,beforeBusiness.cutDigest,"invoiceUnitPrice","operating-cut.v1"])
+        expect(body).not.toContain(secret);
+    };
+    const staleResume = await continued();
+    checkPrivate(JSON.stringify(staleResume));
+    expect(staleResume.zepFacts).toEqual([]);
+    const compacted = await compactEmployeeConversation({...privateCut,throughSequence:reply.sequence},{
+      provider:{name:"fixture-extract",contextWindowTokens:128000,async complete(request){
+        checkPrivate(request.user);
+        expect(request.user).not.toContain("Outcome recorded for Work");
+        return JSON.stringify({items:[],narrative:"Reopen the Work to review current evidence."});
+      }},
+      reviewer:{name:"fixture-review",contextWindowTokens:128000,async complete(request){
+        checkPrivate(request.user);
+        return JSON.stringify({approved:true,issues:[]});
+      }},
+    });
+    expect(compacted.status).toBe("published");
+    const stored = await admin.query(`SELECT state::text AS body FROM finnor_os.employee_conversation_checkpoints
+      WHERE tenant_id=$1 AND thread_id=$2 AND owner_employee_id=$3`,[tenantA,threadId,ownerA]);
+    expect(stored.rowCount).toBe(1);
+    checkPrivate(stored.rows[0].body);
+    expect(stored.rows[0].body).not.toContain("Outcome recorded for Work");
+    const reopened = await continued();
+    expect(reopened.memory?.checkpoint?.throughSequence).toBe(reply.sequence);
+    checkPrivate(JSON.stringify(reopened));
+    expect(reopened.zepFacts).toEqual([]);
+    try {
+      await admin.query("UPDATE finnor_os.users SET status='suspended' WHERE tenant_id=$1 AND id=$2",[tenantA,ownerA]);
+      await expect(loadWorkInputConversation(link)).rejects.toThrow("conversation_owner_not_active");
+      await expect(continued()).rejects.toThrow("conversation_owner_not_active");
+    } finally {
+      await admin.query("UPDATE finnor_os.users SET status='active' WHERE tenant_id=$1 AND id=$2",[tenantA,ownerA]);
+    }
+  }, 60000);
 });
