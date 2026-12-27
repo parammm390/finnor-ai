@@ -2139,6 +2139,11 @@
       "sha256": "6054428f4d9e0e1950149b5934f5ce2aae1ec312b1c73c1be5f4debdd6306a49"
     },
     {
+      "file": "packages/private-equity/src/capital-formation/commercial-records.ts",
+      "bytes": 12272,
+      "sha256": "1fc64e964c15aeb485f12e638613ff056a176f89d423d64c72d89f2c0eafd87d"
+    },
+    {
       "file": "packages/private-equity/src/capital-formation/contracts.ts",
       "bytes": 19786,
       "sha256": "339cc42686dd9355eca8b3bd2b85c34f74107b645fc9026246679e10e6032cde"
@@ -2870,8 +2875,8 @@
     },
     {
       "file": "packages/private-equity/src/financial-evidence.ts",
-      "bytes": 38941,
-      "sha256": "c9347665ec6db83bc29289f579377523dc0d700780b0b469649ba2e1c5f0cf68"
+      "bytes": 40396,
+      "sha256": "ca07d000d444b3854099a4736d25411f491ca82ec97610b65e011b2a2a67a7a2"
     },
     {
       "file": "packages/private-equity/src/financial-explanation.ts",
@@ -3117,6 +3122,11 @@
       "file": "packages/private-equity/src/obligation-contracts.ts",
       "bytes": 3709,
       "sha256": "e67e53f24c0068d7b1362e64bfd08d573e1acdfa55984cad04fe5ac388739005"
+    },
+    {
+      "file": "packages/private-equity/src/operating-cut.ts",
+      "bytes": 33778,
+      "sha256": "b3dda5991eaa7bbec9cd4d77300ffeb8bf9d66dadadfb2931b702aa9ea877704"
     },
     {
       "file": "packages/private-equity/src/operational-queries.ts",
@@ -3880,13 +3890,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 296898,
-      "sha256": "c2fad578f357459c9f3ecf66bee54a5cee97f2e96f0bd56877d20f495b7c7bc1"
+      "bytes": 297235,
+      "sha256": "452bfd735d782ea9a5af60586af5b5762debd4dae65552048a72202998434b70"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 113086,
-      "sha256": "ede11e59136ae2b3e4a837debf88a41a2bbc991539d4fa49e1a7de43ef9c958f"
+      "bytes": 113207,
+      "sha256": "409288aac3f3e2395be9420a996235c76c3c7830d6b71e86c2158a1d5f363182"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
@@ -4312,6 +4322,11 @@
       "file": "packages/shared-types/src/operating-context.ts",
       "bytes": 6932,
       "sha256": "8345492f0b39b7ceea082c68d3c6f92fe5a1a1db34d6cc6b77260ba0e59f26e6"
+    },
+    {
+      "file": "packages/shared-types/src/operating-cut-v1.ts",
+      "bytes": 6115,
+      "sha256": "e5366a41044f64a313f6b351d265e6207272ae7aef0d9f7ecad48ba46a38ac4d"
     },
     {
       "file": "packages/shared-types/src/operating-interaction.ts",
