@@ -31,14 +31,17 @@ export const processInstruction: JobHandler = async (payload) => {
     role: "owner",
     correlationId,
   };
-  if (economicReadForInput(instruction)) {
-    // A queued read carries the authenticated original input, never service-name
-    // or payload-supplied act_as authority. Normal current grants still apply.
+  if (economicReadForInput(instruction) || payload.workId || payload.workInputId) {
+    // A cached service never supplies authority for a bound Work. Validate
+    // the accepted input and live principal again on every queue delivery.
     const original = await withTenantTransaction(tenantId, { readOnly: true }, async (_db, client) =>
       (await client.query<{ role: Role; created_by: string; instruction_text: string }>(
         `SELECT u.role,i.created_by::text,i.instruction_text FROM finnor_os.work_inputs i
+           JOIN finnor_os.works w ON w.tenant_id=i.tenant_id AND w.id=i.work_id
+             AND coalesce(w.current_owner_id,w.created_by)=i.created_by
            JOIN finnor_os.users u ON u.tenant_id=i.tenant_id AND u.id=i.created_by AND u.status='active'
-         WHERE i.tenant_id=$1 AND i.work_id=$2 AND i.id=$3 AND i.instruction_id=$4`,
+         WHERE i.tenant_id=$1 AND i.work_id=$2 AND i.id=$3 AND i.instruction_id=$4
+           AND i.id=finnor_os.current_work_input_id(i.tenant_id,i.work_id)`,
         [tenantId, payload.workId, payload.workInputId, payload.instructionId])).rows[0]);
     if (!original || original.instruction_text !== instruction) throw Error("process_instruction: authenticated exact original read input is required");
     ctx = { tenantId, userId: original.created_by, employeeId: original.created_by, role: original.role, correlationId };

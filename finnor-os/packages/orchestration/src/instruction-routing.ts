@@ -1,3 +1,4 @@
+import { isEconomicDelegation } from "./economic-mission";
 import { requestsMonitoring } from "./delegated-work";
 import { workspaceHelp } from "../../shared-types/src/workspace-questions";
 import type { DomainAction, EmployeeConversationMessage, OperatingInteractionContext, TenantContext } from "@finnor/shared-types";
@@ -85,6 +86,7 @@ export function classifyInstructionRoute(input: {
   activeContext?: OperatingInteractionContext | Record<string, unknown>;
   conversational?: boolean;
 }): InstructionRouteDecision {
+  if (isEconomicDelegation(input.instruction)) return { version: 1, route: "OBJECTIVE", reasonCodes: ["business_work_detected"] };
   if (isStandaloneText(input.instruction)) {
     return { version: 1, route: "CONVERSATION", reasonCodes: ["standalone_text"] };
   }
@@ -177,7 +179,7 @@ export async function resolveInstructionRoute(
   complete: (input: SemanticRouteInput, user: string) => Promise<string> = classifyIntentWithModel,
 ): Promise<InstructionRouteDecision> {
   const fallback = () => classifyInstructionRoute(input);
-  if (isStandaloneText(input.instruction) || requestsMonitoring(input.instruction)
+  if (isEconomicDelegation(input.instruction) || isStandaloneText(input.instruction) || requestsMonitoring(input.instruction)
     || isDocumentFinancialReviewQuestion(input.instruction) || workspaceHelp(input.instruction)) return fallback();
   if (input.conversational && standaloneGreetingLocale(input.instruction)) return fallback();
   if (/^\s*what\s+is\s+your\s+(?:understanding|interpretation)\s+of\s+(?:this|the)\s+(?:note|message|statement|passage)\b[^:.!?;\r\n]*:/i.test(input.instruction)) {

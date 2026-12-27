@@ -14,6 +14,9 @@ export async function buildMemorySnapshot(opts: {
   semanticQuery?: string;
   semanticLimit?: number;
 }): Promise<MemorySnapshot> {
+  // A thread has its own authorized, sequence-bounded hydration. Session
+  // state, tenant-wide vectors and an employee-wide graph have no such cut.
+  if (opts.canonicalThreadId) return { shortTerm: null, longTerm: null, semantic: [], episodic: [], patterns: null };
   const { tenantId, employeeId, sessionId, semanticQuery } = opts;
   const semanticLimit = Math.max(0, Math.min(opts.semanticLimit ?? 5, 10));
   const [shortTerm, longTerm, pgvectorHits, zepHits, episodic, patterns] = await Promise.all([

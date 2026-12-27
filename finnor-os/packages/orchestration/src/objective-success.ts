@@ -1,3 +1,4 @@
+import { guardEconomicSuccess, isEconomicDelegation } from "./economic-mission";
 import { restrictsPublicResearch, requestsMonitoring, requestsDocumentWatch } from "./delegated-work";
 import type { PlanningCapabilityManifestEntry } from "./plugin-registry";
 import { checkWebResearch, standaloneWebResearch } from "./research-completion";
@@ -163,6 +164,10 @@ export function prohibitedForInstruction(instruction: string, manifest: readonly
  * completion decision must cite current business evidence. Response/delegation/
  * computer objectives additionally require the corresponding durable outcome. */
 export function defaultObjectiveSuccessCondition(objective: string): ObjectiveSuccessCondition {
+  if (isEconomicDelegation(objective)) return guardEconomicSuccess(objective, {
+    version: 1, statement: objective.trim(), mode: "all", source: "objective_first_policy",
+    criteria: [{ kind: "no_open_execution" }, { kind: "all_objective_effects_verified", minimumCount: 0 }],
+  });
   const read = !requestsMonitoring(objective) && canonicalReadSuccessCondition(objective);
   if (read) return read;
   const criteria: ObjectiveSuccessCriterion[] = [

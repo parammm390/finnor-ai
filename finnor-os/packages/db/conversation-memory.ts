@@ -128,6 +128,7 @@ export async function findWorkInputConversation(params: { tenantId: string; work
         eq(schema.employeeConversationMessages.workId, params.workId),
         eq(schema.workInputs.id, params.workInputId), eq(schema.workInputs.workId, params.workId),
         eq(schema.workInputs.createdBy, params.ownerEmployeeId), eq(schema.employeeConversationMessages.role, "user"),
+        eq(schema.workInputs.instructionId, schema.employeeConversationMessages.instructionId),
       )).limit(1);
     return row ? conversationMessage(row.message) : null;
   }, params.ownerEmployeeId);

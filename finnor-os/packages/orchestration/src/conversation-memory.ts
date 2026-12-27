@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
+import { canExerciseAuthority } from "@finnor/authority";
 import { and, eq } from "drizzle-orm";
 import {
   conversationSourceDigest, enqueueJob, findWorkInputConversation, loadEmployeeConversationThread,
@@ -61,10 +62,11 @@ export async function bindWorkInputConversation(params: {
 }): Promise<void> {
   const binding = params.conversation?.memory?.binding;
   if (!binding) return;
-  if (binding.ownerEmployeeId !== params.ctx.employeeId) throw new Error("conversation_binding_principal_mismatch");
+  if (binding.ownerEmployeeId !== params.ctx.employeeId || binding.ownerEmployeeId !== params.ctx.userId
+    || binding.threadId !== params.conversation?.thread.id || binding.ownerEmployeeId !== params.conversation.ownerEmployeeId) throw new Error("conversation_binding_principal_mismatch");
   await updateEmployeeConversationMessageContext({
     tenantId: params.ctx.tenantId, ownerEmployeeId: binding.ownerEmployeeId, threadId: binding.threadId,
-    messageId: binding.inputMessageId, workId: params.workId, workInputId: params.workInputId,
+    messageId: binding.inputMessageId, bindingSequence: binding.throughSequence, workId: params.workId, workInputId: params.workInputId,
   });
 }
 
@@ -110,7 +112,7 @@ export async function hydrateConversationMemory(params: {
   });
   const cut = { tenantId: params.tenantId, ...binding };
   const [checkpoint, loaded, retrieval, tenant] = await Promise.all([
-    readConversationCheckpoint(cut),
+    readConversationCheckpoint({ ...cut, throughSequence: binding.throughSequence - 1 }),
     loadEmployeeConversationThread({ ...cut, messageLimit: 200 }),
     retrieveEvidence(cut, params.input.originalText, params.lexicalOnly),
     withTenant(params.tenantId, async db => {
@@ -119,7 +121,13 @@ export async function hydrateConversationMemory(params: {
       return row;
     }, binding.ownerEmployeeId),
   ]);
-  if (!loaded) throw new Error("conversation_thread_not_found");
+  const bound = loaded?.messages.at(-1);
+  if (!bound || !loaded || bound.id !== binding.inputMessageId || bound.sequence !== binding.throughSequence
+    || bound.threadId !== binding.threadId || bound.role !== "user" || bound.originalText !== params.input.originalText
+    || checkpoint && (checkpoint.ownerEmployeeId !== binding.ownerEmployeeId || checkpoint.threadId !== binding.threadId
+      || checkpoint.tenantId !== params.tenantId || checkpoint.throughSequence >= binding.throughSequence)) {
+    throw new Error("conversation_binding_invalid");
+  }
   const exactRecentMessages = loaded.messages.filter(message => message.sequence > (checkpoint?.throughSequence ?? 0));
   const first = exactRecentMessages[0]?.sequence ?? binding.throughSequence + 1;
   const missingRanges = first > (checkpoint?.throughSequence ?? 0) + 1
@@ -128,30 +136,36 @@ export async function hydrateConversationMemory(params: {
     ...params.context, exactRecentMessages,
     summary: checkpoint ? { text: checkpoint.narrative, throughSequence: checkpoint.throughSequence } : null,
     olderRelevantMessages: [...new Map([...params.context.olderRelevantMessages, ...retrieval.messages]
-      .filter(message => message.sequence <= binding.throughSequence).map(message => [message.id, message])).values()],
+      .filter(message => message.threadId === binding.threadId && message.sequence <= binding.throughSequence).map(message => [message.id, message])).values()],
     memory: { binding, checkpoint, timezone: tenant.timezone, sourceCoverage: { fromSequence: 1, throughSequence: binding.throughSequence, missingRanges },
       retrieval: { mode: retrieval.mode, messageIds: retrieval.messages.map(message => message.id), degraded: retrieval.degraded } },
   };
 }
 
 export async function loadWorkInputConversation(params: {
-  ctx: TenantContext; workId: string; workInputId: string;
+  ctx: TenantContext; workId: string; workInputId: string; handoff?: boolean;
 }): Promise<EmployeeConversationContext | null> {
   const ownerEmployeeId = params.ctx.employeeId;
   if (!ownerEmployeeId) return null;
+  if (ownerEmployeeId !== params.ctx.userId) throw new Error("conversation_input_principal_changed");
   await requireOwner({ tenantId: params.ctx.tenantId, ownerEmployeeId });
   const [input] = await withTenant(params.ctx.tenantId, db => db.select({ createdBy: workInputs.createdBy }).from(workInputs).where(and(
     eq(workInputs.tenantId, params.ctx.tenantId), eq(workInputs.workId, params.workId), eq(workInputs.id, params.workInputId),
   )).limit(1));
   if (!input) throw new Error("conversation_work_input_not_found");
-  if (input.createdBy && input.createdBy !== ownerEmployeeId) throw new Error("conversation_input_principal_changed");
+  if (input.createdBy !== ownerEmployeeId) {
+    if (params.handoff) return null;
+    throw new Error("conversation_input_principal_changed");
+  }
+  if (!await canExerciseAuthority(params.ctx, { operation: "query", capability: "query:work",
+    resource: { type: "work", id: params.workId }, workId: params.workId, risk: "low" })) throw new Error("conversation_work_unavailable");
   const message = await findWorkInputConversation({ tenantId: params.ctx.tenantId, ownerEmployeeId,
     workId: params.workId, workInputId: params.workInputId });
   if (!message) return null;
   const loaded = await loadEmployeeConversationThread({ tenantId: params.ctx.tenantId, ownerEmployeeId,
     threadId: message.threadId, throughSequence: message.sequence, messageLimit: 1 });
   if (!loaded) throw new Error("conversation_thread_not_found");
-  return hydrateConversationMemory({ tenantId: params.ctx.tenantId, input: message, context: {
+  return hydrateConversationMemory({ tenantId: params.ctx.tenantId, input: message, lexicalOnly: true, context: {
     version: 1, ownerEmployeeId, thread: loaded.thread, exactRecentMessages: [],
     summary: null, olderRelevantMessages: [], personalMemories: [], zepFacts: [],
     resolution: { status: "none", originalInstruction: message.originalText, resolvedReferences: [], candidates: [],

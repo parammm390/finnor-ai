@@ -30,7 +30,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     let redirectInputId: string | undefined;
     if (parsed.data.command === "redirect") {
       const priorInput = await latestRoutedWorkInput(ctx.tenantId, id);
-      const priorConversation = priorInput ? await loadWorkInputConversation({ ctx, workId: id, workInputId: priorInput.id }) : null;
+      const priorConversation = priorInput ? await loadWorkInputConversation({ ctx, workId: id, workInputId: priorInput.id, handoff: true }) : null;
       const priorContext = OperatingInteractionContextSchema.safeParse(priorInput?.contextSnapshot);
       const accepted = await receiveWork({
         tenantId: ctx.tenantId,

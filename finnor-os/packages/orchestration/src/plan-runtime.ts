@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { and, desc, eq, inArray, lte, sql } from "drizzle-orm";
 import {
   currentWorkInputMatch,
+  type Db,
+  lockTenantMaterialCutTx,
   domainActions,
   domainPolicyRevisions,
   persistSelectedWorkPlanTx,
@@ -23,6 +25,7 @@ import type { evaluateDiligenceWake } from "@finnor/private-equity/src/economic-
 import { buildCommandGraph, groundEntitiesWithDb } from "./compiler";
 import { stageEligibilityEffectTx } from "./eligibility-effect";
 import type { PlanningResult } from "./planner";
+import { recordMissionDecisionTx } from "./mission-memory";
 
 export class PlanCompilationError extends Error {
   readonly code = "PLAN_COMPILATION_REJECTED";
@@ -101,6 +104,8 @@ export interface SelectedPlanRevision {
 /** The only CandidatePlan selection persistence boundary. */
 export async function selectPlanRevision(params: {
   planning: PlanningResult;
+  /** Runs under the material cut before any plan or derived effect can be selected. */
+  validateSelectionTx?: (db: Db) => Promise<void>;
   tenantContext: TenantContext;
   workId: string;
   workInputId: string;
@@ -132,6 +137,10 @@ export async function selectPlanRevision(params: {
 
   const graph = selected.graph;
   const revision = await withTenant(params.tenantContext.tenantId, async db => {
+    if (params.validateSelectionTx) {
+      await lockTenantMaterialCutTx(db, params.tenantContext.tenantId);
+      await params.validateSelectionTx(db);
+    }
     const row = await persistSelectedWorkPlanTx(db, {
       tenantId: params.tenantContext.tenantId,
       workId: params.workId,
@@ -156,6 +165,10 @@ export async function selectPlanRevision(params: {
       semanticHash: graph.semanticHash,
       compilerVersion: DETERMINISTIC_PLAN_COMPILER_VERSION,
     });
+    if (params.planning.missionDecision) {
+      await recordMissionDecisionTx(db, { ctx: params.tenantContext, workId: params.workId, workInputId: params.workInputId },
+        row.id, params.planning.missionDecision);
+    }
     const canStage = params.planning.constraints.budgets.maxActions > 0
       && !restrictsPublicResearch(params.planning.goal.objective)
       && !objectiveForbidsCommunication(params.planning.goal.objective);
