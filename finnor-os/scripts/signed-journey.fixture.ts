@@ -162,10 +162,38 @@ it.skipIf(!process.env.FINNOR_JOURNEY_EVIDENCE)("measures a signed employee jour
     expect(sqlIdentity).toEqual({ current_user: sqlRole, rolsuper: false, rolbypassrls: false });
     expect((await signed.read("me","invalid")).status).toBe(401);
     let calls=0;
+    let tracking = false, current = "";
+    const counts = new Map<string,{calls:number,ms:number,verb:string,sites:Set<string>}>();
+    const totals:Record<string,{ms:number,calls:number,serial:number,running:number,at:number}>={};
+    function label(t:string) {
+      const verb = t.trimStart().match(/^\w+/)?.[0].toUpperCase() ?? "OTHER";
+      if (/set_config\(/i.test(t)) return "set_config";
+      if (/pg_advisory/i.test(t)) return "advisory";
+      const table = t.match(/\b(?:FROM|INTO|UPDATE|JOIN)\s+(?:finnor_os\.)?"?([a-zA-Z_]\w*)/i)?.[1] ?? "";
+      return verb+" "+table;
+    }
     const query=pg.Client.prototype.query;
     pg.Client.prototype.query = function(this: pg.Client, ...args: unknown[]) {
       if (this!==admin) calls++;
-      return Reflect.apply(query, this, args);
+      if (this===admin || !tracking) return Reflect.apply(query,this,args);
+      const first=args[0] as string|{text:string};
+      const sql=typeof first==="string"?first:first?.text??"";
+      const key=sql.trim().replace(/\s+/g," ");
+      let point=counts.get(key);
+      if(!point){ point={calls:0,ms:0,verb:label(sql),sites:new Set()};counts.set(key,point); }
+      point.calls++; point.sites.add(current);
+      const rt=totals[current]??={ms:0,calls:0,serial:0,running:0,at:0};
+      const start=performance.now(); rt.calls++;
+      if(rt.running++===0)rt.at=start;
+      function end(){
+        const t=performance.now();
+        point!.ms+=t-start;
+        if(--rt.running===0)rt.serial+=t-rt.at;
+      }
+      const result=Reflect.apply(query,this,args);
+      if(result && typeof result.then==="function") result.then(end,end);
+      else end();
+      return result;
     } as typeof query;
     uninstrument=()=>{pg.Client.prototype.query=query};
     const measurements: Record<string,number[]>={};
@@ -174,9 +202,11 @@ it.skipIf(!process.env.FINNOR_JOURNEY_EVIDENCE)("measures a signed employee jour
       const at=performance.now(), start=calls;
       let totalBytes=0;
       async function sample(name:string,path:string,body?:unknown) {
+        current=name; tracking=n>=3;
         const began=performance.now(), count=calls;
         const resp=body ? await signed.request(path,body) : await signed.read(path);
         const duration=performance.now()-began;
+        if(tracking){totals[name]!.ms+=duration;tracking=false}
         expect(resp.status, name+" failed with "+resp.status).toBe(body?201:200);
         const bytes=Buffer.byteLength(JSON.stringify(resp.body));
         totalBytes+=bytes;
@@ -204,6 +234,12 @@ it.skipIf(!process.env.FINNOR_JOURNEY_EVIDENCE)("measures a signed employee jour
       const ordered=vs.sort((a,b)=>a-b);
       return [key,[vs.length,...[.50,.95,1].map(p=>+ordered[Math.ceil(p*vs.length)-1]!.toFixed(2))]]
     }));
+    const sorted=Array.from(counts.values()).sort((a,b)=>b.ms-a.ms);
+    const mapRow=(row:typeof sorted[number])=>[row.verb,row.calls,Math.round(row.ms),[...row.sites].join(",")];
+    const report={revision,unique:sorted.length,top:sorted.slice(0,22).map(mapRow),frequency:sorted.toSorted((a,b)=>b.calls-a.calls).slice(0,12).map(mapRow),
+      byEndpoint:Object.fromEntries(Object.entries(totals).map(([name,v])=>[name,[v.calls,Math.round(v.ms),Math.round(v.serial),v.running]]))};
+    if (Object.values(totals).some(v=>v.running!==0)) throw new Error("Outstanding query not counted");
+    console.log("PROFILE "+JSON.stringify(report));
     console.log("DISTRIBUTION "+JSON.stringify({revision,totalMs:measurements.total.map(x=>+x.toFixed(3))}));
     console.log("JOURNEY "+JSON.stringify({revision,values}));
   } finally {
