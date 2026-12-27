@@ -37,8 +37,6 @@ jobs:
           package-manager-cache: false
       - run: npm ci --no-audit --no-fund
         working-directory: application/finnor-os
-      - run: npm ci --prefer-offline --no-audit --no-fund
-        working-directory: control/finnor-os
       - name: Lose the lock reply on a disposable session and trace the signed journey
         run: |
           set -eo pipefail
