@@ -1,4 +1,4 @@
-name: Verify W2 receiving source
+name: Regenerate and check release inputs
 on:
   push:
     branches: [codex/operating-week-replay]
@@ -9,7 +9,7 @@ permissions:
 jobs:
   settlement:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -41,3 +41,18 @@ jobs:
           PY
           python3 -B finnor-os/scripts/postz-w2/run-compensation-pair.py --check-preimages
           git diff --stat
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22.22.3
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - run: npm ci --prefix finnor-os --no-audit --no-fund
+      - name: Rebuild generated source inputs with repository tools
+        run: node scripts/release/generate-release-inputs.mjs
+      - name: Identify changed source receipts
+        if: ${{ !cancelled() }}
+        run: |
+          git diff --stat
+          git diff --no-color --unified=2 -- finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts finnor-os/packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts finnor-os/packages/orchestration/src/capabilities/planner-replay-manifest.json
+      - name: Check the complete release input chain
+        run: npm run release:generated:check
