@@ -1476,11 +1476,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-loop.ts",
-      "sha256": "fdce4e75ca49b141c42abde64c30b846f2598432dcbfcbf40d33cd023a99b126"
+      "sha256": "cde8519cc4b3452a7e8c55d5ff974475ebf41f3a431f831cfb363b8e17dc4007"
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-success.ts",
-      "sha256": "321b50efccbe62d97c084912e9873a01b6533b4f4b7cda5e28ce3f40a762ab33"
+      "sha256": "8e5d78bef08558b982f28535c6ed75ed03fb2b4750f0de92b1ca62d634076881"
     },
     {
       "path": "finnor-os/packages/orchestration/src/operating-context.ts",
@@ -1580,7 +1580,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/workforce-runtime.ts",
-      "sha256": "bda37606f78f76da796a6b8b0a93a93b5c86591981122be1be2665eaa5d6cbcf"
+      "sha256": "d5530b96a169d5b656a90384c5755b84366afca14acfe554f16b67348c835ebe"
     },
     {
       "path": "finnor-os/packages/planning/src/builders.ts",
@@ -7151,5 +7151,5 @@ export default {
       "sha256": "fbeda26fbc1afb204e858cb51bec426a57a62f56e1f97c44d1523b22524096ae"
     }
   ],
-  "sourceDigest": "3f2c72ff753cb7adc0ac87640cdf21c7ae9db4eba3f53702380f2648a721211b"
+  "sourceDigest": "0bc7ef75d1d369cb308459acbefa53e3dd9e96b9f91a24625985fe875f0fd112"
 } as const;

@@ -707,8 +707,11 @@ export async function claimWorkforceAssignment(params: {
     // assignment transaction follows the same profile-before-assignment order.
     await db.execute(sql`SELECT id FROM ${agentProfiles} WHERE ${agentProfiles.tenantId}=${params.tenantId}
       AND ${agentProfiles.id}=${identity.agentProfileId} FOR NO KEY UPDATE`);
-    await db.execute(sql`SELECT id FROM ${workforceAssignments} WHERE ${workforceAssignments.tenantId}=${params.tenantId} AND ${workforceAssignments.id}=${params.assignmentId} FOR UPDATE`);
-    let [assignment] = await db.select().from(workforceAssignments).where(and(eq(workforceAssignments.tenantId, params.tenantId), eq(workforceAssignments.id, params.assignmentId))).limit(1);
+    // Read the current row under the same lock, after the profile lock.
+    let [assignment] = await db.select().from(workforceAssignments).where(and(
+      eq(workforceAssignments.tenantId, params.tenantId),
+      eq(workforceAssignments.id, params.assignmentId),
+    )).limit(1).for("update");
     if (!assignment) return { status: "invalid", reason: "Assignment is not in the authenticated tenant." };
     if (["completed", "failed", "cancelled", "reassigned"].includes(assignment.state)) return { status: "terminal", reason: `Assignment is ${assignment.state}.` };
     if ((assignment.state === "claimed" || assignment.state === "running") && assignment.leaseOwner !== owner) {

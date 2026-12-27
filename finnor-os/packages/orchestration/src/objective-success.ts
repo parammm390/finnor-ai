@@ -172,9 +172,9 @@ export function prohibitedForInstruction(instruction: string, manifest: readonly
  * completion decision must cite current business evidence. Response/delegation/
  * computer objectives additionally require the corresponding durable outcome. */
 export function defaultObjectiveSuccessCondition(objective: string): ObjectiveSuccessCondition {
-  if (profitTarget(objective)) return { version: 1, statement: objective, mode: "all", source: "objective_first_policy",
+  if (profitTarget(objective)) return guardEconomicSuccess(objective, { version: 1, statement: objective, mode: "all", source: "objective_first_policy",
     criteria: [{ kind: "no_open_execution" }, { kind: "all_objective_effects_verified", minimumCount: 0 },
-      { kind: "independently_attributed_net_profit" }] };
+      { kind: "independently_attributed_net_profit" }] });
   if (isEconomicDelegation(objective)) return guardEconomicSuccess(objective, {
     version: 1, statement: objective.trim(), mode: "all", source: "objective_first_policy",
     criteria: [{ kind: "no_open_execution" }, { kind: "all_objective_effects_verified", minimumCount: 0 }],

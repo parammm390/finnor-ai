@@ -60,6 +60,9 @@ try {
   await admin.query("INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required) VALUES($1,$2,'*','*','allow','high',false)",[tenant,role])
   const signed = await browserHttpFixture(admin, tenant, actor, peer)
   try {
+    // Load the real handler after the signed fixture configures auth. Keep the
+    // cold TS module graph inside the job budget, outside the HTTP deadline.
+    await import("../../apps/api/app/api/actions/route.ts")
     const base = await publish(0)
     const intake = await signed.request("actions", {
       instruction: "Identify conflicting financial figures across this company's documents. Show both values and their sources.",

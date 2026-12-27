@@ -3447,9 +3447,9 @@ export class ObjectiveLoopRuntime {
     const isMission = Boolean(mandateCondition);
     if (isMission && step.executionRole === "node" && await fenceMissionNode(ctx, loop, step, scheduleIterationTx, params.workforceAssignmentId))
       return "continue";
-    const mission = isMission && step.executionRole !== "node"
+    const mandateDispatch = isMission && step.executionRole !== "node"
       ? await advanceMission(ctx, loop, step, scheduleIterationTx, params.signal) : null;
-    if (mission && mission.outcome !== "dispatch") return mission.outcome;
+    if (mandateDispatch && mandateDispatch.outcome !== "dispatch") return mandateDispatch.outcome;
     let inspection: ObjectiveInspection;
     let inspectionHash: string;
     try {
@@ -3755,14 +3755,14 @@ export class ObjectiveLoopRuntime {
         let compatibilityDecision: ObjectiveDecision | undefined;
         let mission: PlannerMission;
         const monitoringSelectedSource = inputs.selectedDocument && loop.maxActions === 0 && requestsDocumentWatch(loop.objective);
-        if (mission?.outcome === "dispatch") {
-          if (planningHash(inputs.snapshot.businessRoot) !== planningHash(mission.request.root))
+        if (mandateDispatch?.outcome === "dispatch") {
+          if (planningHash(inputs.snapshot.businessRoot) !== planningHash(mandateDispatch.request.root))
             throw new SelectedDocumentUnavailable("The accepted investigation subject is no longer available.");
           inputs.snapshot = buildPlanningWorldSnapshot({ ...inputs.snapshot, canonicalVersions: [
-            ...inputs.snapshot.canonicalVersions, { sourceRef: "objective.mandate", versionHash: "sha256:" + mission.evidenceDigest },
+            ...inputs.snapshot.canonicalVersions, { sourceRef: "objective.mandate", versionHash: "sha256:" + mandateDispatch.evidenceDigest },
           ] });
-          const review = mission.review;
-          const subject = mission.activity ?? "eligible_population";
+          const review = mandateDispatch.review;
+          const subject = mandateDispatch.activity ?? "eligible_population";
           const inspectKey = "inspect_" + subject;
           const reviewKeys = ["recover", "learn", "invent"];
           planning = await new LLMPlanner(this.plugins).compileCandidatePlans({
@@ -3771,7 +3771,7 @@ export class ObjectiveLoopRuntime {
                 const key = reviewKeys[i] ?? "requirement_" + i;
                 return { key, kind: "check" as const, criterionId: c.id, dependsOn: key === review ? [] : [review] };
               }) }] : [{ version: 1, candidateKey: "investigate_" + subject, nodes: [
-              { key: inspectKey, kind: "query", request: mission.request, supports: inputs.goal.criteria.map(c => c.id) },
+              { key: inspectKey, kind: "query", request: mandateDispatch.request, supports: inputs.goal.criteria.map(c => c.id) },
               ...inputs.goal.criteria.map((c, i) => ({ key: "verify_" + i, kind: "check" as const,
                 criterionId: c.id, dependsOn: [inspectKey] })),
             ] }], tenantContext: ctx, verticalKey: inputs.verticalKey, goal: inputs.goal,
