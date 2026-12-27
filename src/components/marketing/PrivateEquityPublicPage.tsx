@@ -1,6 +1,7 @@
 import { Check, CircleDashed, FileSpreadsheet, FileText, LockKeyhole, Plus } from "lucide-react"
 import { DEPLOYMENT_START_USD, faqItems, productPillars } from "@/content/commercial-truth"
 import { MarketingChrome } from "../layout/MarketingChrome"
+import { reviewPath } from "@/content/transaction-forecasts"
 import { guidePath } from "@/content/deal-guides"
 import { DemoLink } from "./DemoLink"
 import { FieldGuides } from "./FieldGuides"
@@ -28,8 +29,8 @@ function Intro({ product = false }: { product?: boolean }) {
           </h1>
           <p>
             {product
-              ? "Explore Project Northstar. Compare two customer reports, check what’s holding up closing and bring your findings to committee."
-              : "Centropy helps your team verify deal figures, track diligence requests and write investment memos with links to the original documents."}
+              ? "Centropy by FINNOR helps US private equity teams check a deal against its sources. Explore Project Northstar and see which conditions still stand between the team and closing."
+              : "Finnor builds Centropy for US private equity teams. Analyze deals, track diligence requests, and draft investment memos with links to the source documents."}
           </p>
           <div className={s.actions}>
             <a className={s.primary} href="/northstar">Explore Northstar</a>
@@ -114,6 +115,9 @@ function UseCases() {
         </a>
         <a className={s.exampleLink} href={guidePath("comparison")}>
           Compare private equity software by workflow
+        </a>
+        <a className={s.exampleLink} href={reviewPath}>
+          Compare forecast revisions in three SEC filings
         </a>
       </div>
     </section>

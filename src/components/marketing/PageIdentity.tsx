@@ -1,4 +1,4 @@
-import { publicOrigin, type publicMetadata } from "@/config/public-metadata"
+import { publicOrigin, publicSiteName, type publicMetadata } from "@/config/public-metadata"
 import { siteConfig } from "@/config/site"
 import { faqItems, productCategory } from "@/content/commercial-truth"
 
@@ -13,9 +13,10 @@ export function PageIdentity({ metadata }: { metadata: PageMetadata }) {
   const productPage = url === publicOrigin || url === publicOrigin + "/product"
   const pageType = faq ? "FAQPage" : url === publicOrigin + "/resources" ? "CollectionPage" : "WebPage"
   const graph = [
-    { "@type": "Organization", ...organization, name: "FINNOR", url: publicOrigin, email: siteConfig.contactEmail },
-    { "@type": "WebSite", ...website, url: publicOrigin, name: siteConfig.name,
-      alternateName: "Centropy by FINNOR", publisher: organization, inLanguage: "en-US" },
+    { "@type": "Organization", ...organization, name: "FINNOR", url: publicOrigin,
+      description: "FINNOR builds Centropy, an AI workspace for US private equity teams.", email: siteConfig.contactEmail },
+    { "@type": "WebSite", ...website, url: publicOrigin, name: publicSiteName,
+      alternateName: "FINNOR", publisher: organization, inLanguage: "en-US" },
     {
       "@type": pageType,
       "@id": url + "#webpage",
@@ -36,6 +37,7 @@ export function PageIdentity({ metadata }: { metadata: PageMetadata }) {
       "@type": "SoftwareApplication",
       ...software,
       name: siteConfig.name,
+      alternateName: publicSiteName,
       url: publicOrigin + "/product",
       applicationCategory: "BusinessApplication",
       applicationSubCategory: productCategory,

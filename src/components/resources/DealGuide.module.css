@@ -131,3 +131,10 @@
   .products > div { grid-template-columns: 1fr; gap: 8px; }
   .sourceLabel { display: inline; }
 }
+
+.article tr[id], .article h3[id] { scroll-margin-top: 100px; }
+.article tr[id]:target, .article tr[id]:focus-visible {
+  background: #e7f0ff;
+  outline: 2px solid #2054ac;
+  outline-offset: -2px;
+}

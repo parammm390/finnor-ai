@@ -1,3 +1,4 @@
+import { changeExport, changeFile, extract, forecastExport } from "@/content/transaction-forecasts"
 import { guideKeys, guides } from "@/content/deal-guides"
 import { softwareSources } from "@/content/software-selection"
 import { approved, csvLink, juniperFiles, revision, shipmentSheet } from "./example-data"
@@ -18,6 +19,8 @@ export function resourceFiles() {
     ]))
     add(guide.slug + "-worksheet.csv", csvLink([guide.columns, ...guide.rows.map(([item]) => [item, "", "", ""])]))
   }
+  add(extract, csvLink(forecastExport()))
+  add(changeFile, csvLink(changeExport()))
   const juniper = juniperFiles()
   add("Juniper-ledger-v1.csv", juniper.ledger)
   add("Juniper-map-v2.csv", juniper.mapping)

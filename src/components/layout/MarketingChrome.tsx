@@ -1,5 +1,6 @@
 import { DemoLink } from "../marketing/DemoLink"
 import type { ReactNode } from "react"
+import { publicSiteName } from "@/config/public-metadata"
 import { siteConfig } from "@/config/site"
 import CentropyNavigation from "@/components/rebuild/CentropyNavigation"
 import { FinnorBrand } from "../marketing/FinnorBrand"
@@ -58,7 +59,7 @@ export function MarketingChrome({ children, closing = true }: { children: ReactN
       </main>
       <footer className={styles.footer}>
         <div className={styles.footerIntro}>
-          <a href="/" aria-label="Finnor AI home">
+          <a href="/" aria-label={publicSiteName + " home"}>
             <FinnorBrand />
           </a>
           <p>{productCategory}</p>
