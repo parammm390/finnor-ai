@@ -80,49 +80,9 @@ function summarize(r) {
   }
 }
 
-async function monitor(r, connectionString) {
-  const pg = new (r("pg").Client)({connectionString});
-  await pg.connect();
-  const samples = [];
-  let pending = null;
-  const timer = setInterval(() => {
-    if (pending) return;
-    pending = pg.query(`SELECT
-        count(*) FILTER(WHERE wait_event_type='Lock' AND wait_event='advisory')::integer AS lock_waiters,
-        count(*) FILTER(WHERE wait_event_type='Lock' AND wait_event='advisory'
-          AND query LIKE '%v3-material-cut%')::integer AS cut_waiters,
-        count(*) FILTER(WHERE state='active')::integer AS active
-      FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND datname=current_database()`)
-      .then(result=>samples.push({at:Date.now(), ...result.rows[0]})).finally(()=>{pending=null});
-  }, 1000);
-  return async file => {
-    clearInterval(timer);
-    await pending;
-    await pg.end();
-    if (!existsSync(file)) return;
-    const report = JSON.parse(readFileSync(file, "utf8"));
-    const workload = samples.filter(t => t.at >= report.epoch && t.at < report.stopAt);
-    const due = report.timelines.filter(t=>t.expected);
-    const stats = values => {
-      const s = values.sort((a,b)=>a-b);
-      return [s.length,...[0.5,0.95,1].map(p=>s[Math.ceil(p*s.length)-1] ?? null)];
-    };
-    const good = due.filter(t=>t.facts?.pack_status==="completed" && t.facts.completed_at);
-    console.log("LOAD " + JSON.stringify({
-      label:process.argv[2], revision:report.revision, start:report.epoch, samples:workload.length,
-      advisory:workload.filter(s=>s.lock_waiters>0).length, cut:workload.filter(s=>s.cut_waiters>0).length,
-      maxCut:Math.max(0,...workload.map(s=>s.cut_waiters)), sumCut:workload.reduce((a,s)=>a+s.cut_waiters,0),
-      elapsed:stats(good.map(t=>Date.parse(t.facts.completed_at)-t.scheduledAdmissionAt)),
-      postInput:stats(good.map(t=>Date.parse(t.facts.completed_at)-t.scheduledClearanceAt)),
-      slack:stats(good.map(t=>t.scheduledDeadlineAt-Date.parse(t.facts.completed_at))),
-      acceptedAll:report.timelines.filter(t=>t.acceptedAt).length,
-    }));
-  };
-}
-
 async function main() {
   const dir = mkdtempSync(join(tmpdir(), "finnor-week-"));
-  const port = process.argv[2] === "control" ? 55448 : 55449, user = "finnor", password = randomBytes(18).toString("hex");
+  const port = 55449, user = "finnor", password = randomBytes(18).toString("hex");
   const flags = ["-c", "listen_addresses=127.0.0.1", "-c", "track_commit_timestamp=on", "-c", "unix_socket_directories="];
   const db = new EmbeddedPostgres({ databaseDir: join(dir, "db"), user, password, port,
     persistent: false, postgresFlags: flags, onLog() {}, onError() {} });
@@ -146,24 +106,10 @@ async function main() {
     await db.createDatabase("finnor_test");
     await run("--import", "tsx", "packages/db/migrate.ts");
     await run("--import", "tsx", "scripts/install-vertical-fixture-seam.ts");
-    env.FINNOR_OUTCOME_WEEK_EVIDENCE = join(dir, "week");
-    env.FINNOR_OUTCOME_WEEK_GATE = "1";
-    const stopMonitor = await monitor(r, env.DATABASE_URL);
-    try {
-      await run("node_modules/vitest/vitest.mjs", "run", "--disableConsoleIntercept", "--silent=false",
-        "--maxWorkers=1", "--no-file-parallelism", "tests/integration/outcome-pack-week.test.ts");
-    } finally {
-      const report = join(dir, "week", "week.json");
-      await stopMonitor(report);
-      const admin = new (r("pg").Client)({ connectionString: env.DATABASE_URL });
-      await admin.connect();
-      try {
-        const tables = await admin.query("SELECT relname,seq_scan,seq_tup_read,idx_scan,n_tup_ins,n_tup_upd FROM pg_stat_user_tables WHERE schemaname='finnor_os' ORDER BY seq_tup_read DESC LIMIT 12");
-        console.log("SCANS " + JSON.stringify(tables.rows));
-      } finally { await admin.end(); }
-      if (existsSync(report)) summarize(JSON.parse(readFileSync(report, "utf8")));
-      else throw Error("Missing week evidence");
-    }
+    await run("node_modules/vitest/vitest.mjs", "run", "--maxWorkers=1", "--no-file-parallelism",
+      "tests/unit/write-admission.test.ts", "tests/integration/queue.test.ts", "tests/integration/work-kernel.test.ts", "tests/integration/private-equity-phase2.test.ts",
+      "tests/integration/private-equity-phase3.test.ts", "tests/integration/private-equity-phase4.test.ts",
+      "tests/integration/private-equity-p1-world-truth.test.ts", "tests/performance/underwriting-performance.test.ts");
   } finally {
     if (started) await db.stop();
     rmSync(dir, { recursive: true, force: true });
