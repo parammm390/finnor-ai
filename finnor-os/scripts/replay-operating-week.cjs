@@ -106,13 +106,12 @@ async function main() {
     await db.createDatabase("finnor_test");
     await run("--import", "tsx", "packages/db/migrate.ts");
     await run("--import", "tsx", "scripts/install-vertical-fixture-seam.ts");
-    await run("node_modules/vitest/vitest.mjs", "run", "--maxWorkers=1", "--no-file-parallelism",
-      "tests/unit/write-admission.test.ts", "tests/integration/queue.test.ts", "tests/integration/work-kernel.test.ts", "tests/integration/private-equity-phase2.test.ts",
-      "tests/integration/private-equity-phase3.test.ts", "tests/integration/private-equity-phase4.test.ts",
-      "tests/integration/private-equity-p1-world-truth.test.ts", "tests/performance/underwriting-performance.test.ts");
+    env.FINNOR_JOURNEY_EVIDENCE = join(dir, "journey");
+    await run("node_modules/vitest/vitest.mjs","run","--disableConsoleIntercept","--silent=false","--maxWorkers=1",
+      "--no-file-parallelism","tests/integration/signed-journey.test.ts");
   } finally {
-    if (started) await db.stop();
-    rmSync(dir, { recursive: true, force: true });
+    if(started) await db.stop();
+    rmSync(dir,{recursive:true,force:true});
   }
 }
-main().catch(error => { console.error(error); process.exitCode = 1; });
+main().catch(error=>{console.error(error);process.exitCode=1});
