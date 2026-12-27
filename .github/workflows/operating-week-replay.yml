@@ -46,20 +46,7 @@ jobs:
           set -eo pipefail
           node "$GITHUB_WORKSPACE/runner/finnor-os/scripts/replay-operating-week.cjs" "${{ matrix.arm }}" | tee "$RUNNER_TEMP/checks.log"
           if [ "${{ matrix.arm }}" = "world" ]; then
-            grep -E '^VERIFIED world [1-9][0-9]*
-      - name: Check generated inputs and show changed source digests
-        if: ${{ !cancelled() && matrix.arm == 'preflight' }}
-        working-directory: application/finnor-os
-        run: |
-          npm run build:inputs:generate
-          git diff --no-color --unified=2 -- 'packages/**/source-manifest.generated.ts' packages/orchestration/src/capabilities/planner-replay-manifest.json
-          npm run build:inputs:check
-          git diff --exit-code --stat
-      - name: Check backend types
-        if: ${{ !cancelled() && matrix.arm == 'preflight' }}
-        working-directory: application/finnor-os
-        run: npm run typecheck
- "$RUNNER_TEMP/checks.log"
+            grep -E '^VERIFIED world [1-9][0-9]*$' "$RUNNER_TEMP/checks.log"
           else
             grep -Fx 'VERIFIED 70 passed across 8 files' "$RUNNER_TEMP/checks.log"
           fi
