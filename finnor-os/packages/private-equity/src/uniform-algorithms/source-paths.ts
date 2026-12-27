@@ -1764,5 +1764,11 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/orchestration/src/mandate-discovery.ts",
   "finnor-os/packages/shared-types/src/opportunity-set-v1.ts",
   "finnor-os/packages/private-equity/src/operating-cut.ts",
-  "finnor-os/packages/shared-types/src/operating-cut-v1.ts"
+  "finnor-os/packages/shared-types/src/operating-cut-v1.ts",
+  "finnor-os/packages/db/mission-memory.ts",
+  "finnor-os/packages/memory/src/mission.ts",
+  "finnor-os/packages/orchestration/src/economic-mission.ts",
+  "finnor-os/packages/orchestration/src/mission-capacity.ts",
+  "finnor-os/packages/orchestration/src/mission-memory.ts",
+  "finnor-os/packages/private-equity/src/mission-basis.ts"
 ] as const;

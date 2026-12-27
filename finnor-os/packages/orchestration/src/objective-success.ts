@@ -1,4 +1,5 @@
 import { profitTarget } from "./profit-objective";
+import { guardEconomicSuccess, isEconomicDelegation } from "./economic-mission";
 import { restrictsPublicResearch, requestsMonitoring, requestsDocumentWatch } from "./delegated-work";
 import type { PlanningCapabilityManifestEntry } from "./plugin-registry";
 import { checkWebResearch, standaloneWebResearch } from "./research-completion";
@@ -168,6 +169,10 @@ export function defaultObjectiveSuccessCondition(objective: string): ObjectiveSu
   if (profitTarget(objective)) return { version: 1, statement: objective, mode: "all", source: "objective_first_policy",
     criteria: [{ kind: "no_open_execution" }, { kind: "all_objective_effects_verified", minimumCount: 0 },
       { kind: "independently_attributed_net_profit" }] };
+  if (isEconomicDelegation(objective)) return guardEconomicSuccess(objective, {
+    version: 1, statement: objective.trim(), mode: "all", source: "objective_first_policy",
+    criteria: [{ kind: "no_open_execution" }, { kind: "all_objective_effects_verified", minimumCount: 0 }],
+  });
   const read = !requestsMonitoring(objective) && canonicalReadSuccessCondition(objective);
   if (read) return read;
   const criteria: ObjectiveSuccessCriterion[] = [

@@ -97,6 +97,9 @@ describe("safe empty-plan recovery", () => {
 
   it("keeps internal business questions on the canonical query plane", () => {
     expect(safeReadFallbackForInstruction("Which closing conditions are open?", actions)).toBeNull();
+    expect(safeReadFallbackForInstruction("Review the current capacity decision and preserve the original constraints.", actions)).toBeNull();
+    expect(safeReadFallbackForInstruction('A document says “research the latest market benchmarks.”', actions)).toBeNull();
+    expect(safeReadFallbackForInstruction("Find public reviews of a competitor", actions)?.action_type).toBe("search_web");
   });
 
   it("never guesses a write when the planner returned no valid action", () => {

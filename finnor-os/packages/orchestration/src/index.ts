@@ -4,7 +4,9 @@ import { requestsMonitoring, requestsProfitMandate } from "./delegated-work";
 import { currentMissionCompute, type MissionComputeReader } from "./mission-compute";
 export * from "./compute-admission";
 export * from "./mission-compute";
-import { bindWorkInputConversation } from "./conversation-memory";
+import { plannerMission } from "./mission-memory";
+import { objectiveConversationMemory } from "./planner-memory";
+import { bindWorkInputConversation, loadWorkInputConversation } from "./conversation-memory";
 // Orchestration core (§9): Planner → confirmation gate → Executor → Reflection.
 // This module is the single entry point the API, webhooks, and workers all use.
 
@@ -718,6 +720,11 @@ export class FinnorOrchestrator implements Orchestrator {
           activeContext: undefined,
           authorityContext: intakeAuthorityContext(ctx),
         });
+    const resumedInput = Boolean(opts.workInputId && ctx.employeeId && ctx.role === "owner");
+    if (resumedInput && !opts.conversationContext) {
+      const restored = await loadWorkInputConversation({ ctx, workId: received.workId, workInputId: received.workInputId, handoff: true });
+      if (restored) opts = { ...opts, conversationContext: restored };
+    }
     await bindWorkInputConversation({ ctx, workId: received.workId, workInputId: received.workInputId, conversation: opts.conversationContext });
     let economicRead = economicReadForInput(instruction);
     if (!economicRead && /^Typed operational query:\s*(?:company_revenue|stock_quote)\b/.test(instruction)) {
@@ -1014,8 +1021,8 @@ export class FinnorOrchestrator implements Orchestrator {
         sessionId: opts.sessionId,
         activeContext: opts.activeContext,
         conversationContext: opts.conversationContext,
-        includeMemory: true,
-        includeSemanticMemory: plannerMemoryEnabled(),
+        includeMemory: !!ctx.employeeId && !resumedInput && !opts.conversationContext?.memory,
+        includeSemanticMemory: !!ctx.employeeId && !resumedInput && !opts.conversationContext?.memory && plannerMemoryEnabled(),
         includeCanonicalBusinessState: true,
       });
       operatingContext = assembled.context;
@@ -1060,8 +1067,10 @@ export class FinnorOrchestrator implements Orchestrator {
     await transitionWork(ctx.tenantId, workId, "planning", "planning_started", { plannerAttemptId: plannerAttempt.id }, { expectedWorkInputId: workInputId, expectedRecoveryAttemptKey: recoveryAttemptKey });
     let planning: PlanningResult;
     try {
+      const mission = resumedInput || opts.conversationContext?.memory
+        ? await plannerMission({ ctx, workId, workInputId }, instruction) : undefined;
       planning = await this.planner.plan(instruction, ctx, memory, {
-        instructionId,
+        mission, instructionId,
         workId,
         workInputId,
         plannerAttemptId: plannerAttempt.id,
@@ -1073,6 +1082,7 @@ export class FinnorOrchestrator implements Orchestrator {
         deadlineMs: opts.deadlineMs,
         operatingContext,
       });
+      await mission?.assertCurrent();
     } catch (err) {
       const failure = workFailure(err, "Planning failed");
       await finishWorkPlannerAttempt({ tenantId: ctx.tenantId, attemptId: plannerAttempt.id, status: failure.timeout ? "timed_out" : "failed", failure });
@@ -1709,9 +1719,14 @@ export class FinnorOrchestrator implements Orchestrator {
           ? [node.semanticHash]
           : [],
       );
-      // Recovery gets verified action state, never the tenant-wide conversation index.
-      const memory: MemorySnapshot = { shortTerm: null, longTerm: null, semantic: [], episodic: [], patterns: null };
+      // Re-open the accepted cut, including on a long-lived worker. Never
+      // inherit the prior owner's conversation or a transport session cache.
+      const scope = { ctx: recoveryContext, workId: sourceAction.workId, workInputId: input.id };
+      const mission = await plannerMission(scope, input.instructionText);
+      const recoveryConversation = await loadWorkInputConversation({ ...scope, handoff: true });
+      const memory = objectiveConversationMemory(recoveryConversation);
       const repaired = await this.planner.plan(instruction, recoveryContext, memory, {
+        mission, recoveryConversation,
         modelSelection: input.modelSelection ?? undefined,
         originalInstruction: input.instructionText,
         instructionId: sourceAction.instructionId ?? undefined,
@@ -1721,6 +1736,7 @@ export class FinnorOrchestrator implements Orchestrator {
         parentRevisionId: sourceAction.planRevisionId ?? undefined,
         priorVerifiedEffectHashes,
       });
+      await mission?.assertCurrent();
       const materialized = await selectAndMaterializePlan({
         planning: repaired,
         tenantContext: recoveryContext,
@@ -2231,3 +2247,5 @@ export function providerForPolicy(policy: DomainPolicy, channel: "voice" | "text
 }
 export * from "./workflow";
 export { compactEmployeeConversation, ConversationCompactionJobSchema, loadWorkInputConversation } from "./conversation-memory";
+
+export * from "./mission-memory";

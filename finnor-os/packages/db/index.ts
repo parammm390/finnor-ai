@@ -2516,7 +2516,7 @@ export async function readWorkObjectiveInspection(tenantId: string, workId: stri
     id: receipts.id, domainActionId: receipts.domainActionId, operationId: receipts.operationId, objective: receipts.objective,
     actualResult: receipts.actualResult, failure: receipts.failure, finalizedAt: receipts.finalizedAt, createdAt: receipts.createdAt,
   }, sql`FROM ${receipts} WHERE ${scope(receipts)} AND ${receipts.id} IN (${prefixTail(receipts, 12)})`, sql`"createdAt", id`);
-  const queryRows = orderedWorkJson({ id: queries.id, intent: queries.intent, status: queries.status, startedAt: queries.startedAt },
+  const queryRows = orderedWorkJson({ id: queries.id, workInputId: queries.workInputId, intent: queries.intent, status: queries.status, startedAt: queries.startedAt },
     sql`FROM ${queries} WHERE ${scope(queries)} ORDER BY started_at, id LIMIT ${MAX_WORK_AGGREGATE_ROWS}`, sql`"startedAt", id`);
   const linkRows = orderedWorkJson(getTableColumns(links),
     sql`FROM ${links} WHERE ${scope(links)} ORDER BY created_at, id LIMIT ${MAX_WORK_AGGREGATE_ROWS}`, sql`"createdAt", id`);
@@ -3444,6 +3444,7 @@ export async function updateEmployeeConversationMessageContext(params: {
   ownerEmployeeId: string;
   threadId: string;
   messageId: string;
+  bindingSequence?: number;
   workId?: string | null;
   workInputId?: string | null;
   resolutionSnapshot?: Record<string, unknown> | null;
@@ -3465,6 +3466,14 @@ export async function updateEmployeeConversationMessageContext(params: {
       eq(schema.employeeConversationMessages.ownerEmployeeId, params.ownerEmployeeId),
       eq(schema.employeeConversationMessages.threadId, params.threadId),
       eq(schema.employeeConversationMessages.id, params.messageId),
+      ...(params.workInputId ? [
+        or(isNull(schema.employeeConversationMessages.workInputId), eq(schema.employeeConversationMessages.workInputId, params.workInputId)),
+        sql`EXISTS (SELECT 1 FROM finnor_os.work_inputs i WHERE i.tenant_id=${params.tenantId}
+          AND i.work_id=${params.workId} AND i.id=${params.workInputId}
+          AND i.created_by=${params.ownerEmployeeId} AND i.instruction_id=${schema.employeeConversationMessages.instructionId})`,
+      ] : []),
+      ...(params.bindingSequence ? [eq(schema.employeeConversationMessages.sequence, params.bindingSequence),
+        eq(schema.employeeConversationMessages.role, "user")] : []),
     )).returning({ id: schema.employeeConversationMessages.id });
     if (!rows.length) throw new Error("conversation_message_not_found");
   }, params.ownerEmployeeId);
@@ -3565,3 +3574,5 @@ export async function rememberExplicitEmployeeMemory(params: {
 }
 
 export * from "./operational-deltas";
+
+export { invalidateMissionSourceTx } from "./mission-memory";

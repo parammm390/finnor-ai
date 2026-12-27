@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { z } from "zod";
 import { withRequestOwnedRead } from "../../../../lib/request-owned-read";
 import { readWorkFinancialEvidence } from "@finnor/private-equity/src/document-financial-review";
 import { coverageForWork } from "@finnor/private-equity/src/capital-formation/commercial-records";
 import { artifactErrorResponse, boundedJson } from "../../../../lib/artifacts";
 import { FinancialSemanticsSchema } from "@finnor/shared-types";
 import { readStandingSettlement } from "../../../../../../packages/db/standing-settlement";
-import { reconcileWorkStatus, withTenant, workAggregate } from "@finnor/db";
+import { latestWorkInput, reconcileWorkStatus, withTenant, workAggregate } from "@finnor/db";
 import { authorizeWorkAnswer, readWorkDocumentReview, readWorkOutcomePack } from "../../../../lib/work-presentation";
 import { PeDomainError } from "@finnor/private-equity/src/types";
 import { AuthError, errorResponse, requireContext } from "../../../../lib/auth";
@@ -25,6 +27,27 @@ async function readWork(req: Request, params: Promise<{ id: string }>, signal: A
   try {
     const { id } = await params;
     const ctx = await requireContext(req, deskView && searchParams.size === 1 ? "recipient" : undefined);
+    const view = searchParams.get("view");
+    if (view === "mission" || view === "mission-review") {
+      const missing = () => Response.json({ error: "Work not found" }, { status: 404, headers: privateHeaders });
+      const decision = searchParams.get("decision") ?? undefined;
+      const asKnownAt = searchParams.get("asKnownAt") ?? undefined;
+      if (searchParams.size !== 1 + Number(!!decision) + Number(!!asKnownAt)
+        || view === "mission-review" && searchParams.size !== 1 || (decision?.length ?? 0) > 1024
+        || asKnownAt && !z.iso.datetime({ offset: true }).safeParse(asKnownAt).success) return missing();
+      const gate = await readWorkResponseVersion(ctx, id, "work");
+      const input = await latestWorkInput(ctx.tenantId, id);
+      if (!input) return missing();
+      const scope = { ctx, workId: id, workInputId: input.id };
+      const { recallMission, reviewableMissionLessons } = await import("../../../../../../packages/orchestration/src/mission-memory");
+      const read = () => view === "mission" ? recallMission(scope, { decision, asKnownAt, includeDecisions: true }) : reviewableMissionLessons(scope);
+      const mission = await read();
+      if (!mission) return missing();
+      await assertCurrentWorkResponse(ctx, gate, "work");
+      if (!isDeepStrictEqual(mission, await read())) return missing();
+      signal.throwIfAborted();
+      return Response.json({ workInputId: input.id, mission }, { headers: privateHeaders });
+    }
     if (searchParams.get("view") === "supplier-economic-history") {
       const gate = await readWorkResponseVersion(ctx, id, "supplier-economic-history");
       const effectId = searchParams.get("effectId"), receiptDigest = searchParams.get("receiptDigest");
@@ -195,6 +218,32 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     const { id } = await params;
     const ctx = await requireContext(req);
+    if (new URL(req.url).search === "?view=mission") {
+      const missing = () => Response.json({ error: "Work not found" }, { status: 404, headers });
+      const gate = await readWorkResponseVersion(ctx, id, "work");
+      const fields = { workInputId: z.uuid(), recordId: z.uuid() };
+      const { MissionNoteSchema } = await import("@finnor/memory");
+      const request = z.discriminatedUnion("operation", [
+        z.strictObject({ ...fields, operation: z.literal("remember"), note: MissionNoteSchema }),
+        z.strictObject({ ...fields, operation: z.literal("promote") }),
+      ]).safeParse(await boundedJson(req, 65536));
+      if (!request.success) return Response.json({ error: "Invalid mission record" }, { status: 400, headers });
+      const command = request.data;
+      const scope = { ctx, workId: id, workInputId: command.workInputId };
+      const { rememberMission, promoteMissionLesson } = await import("../../../../../../packages/orchestration/src/mission-memory");
+      req.signal.throwIfAborted();
+      try {
+        const receipt = command.operation === "remember"
+          ? await rememberMission(scope, command.recordId, command.note)
+          : await promoteMissionLesson(scope, command.recordId);
+        await assertCurrentWorkResponse(ctx, gate, "work");
+        req.signal.throwIfAborted();
+        return Response.json(receipt, { headers });
+      } catch (error) {
+        if (error instanceof Error && error.message === "mission_unavailable") return missing();
+        throw error;
+      }
+    }
     if (!ctx.deliverySession || new URL(req.url).search) return unavailable();
     const gate = await readWorkResponseVersion(ctx, id, "commercial-review");
     const body = await boundedJson(req, 65536);

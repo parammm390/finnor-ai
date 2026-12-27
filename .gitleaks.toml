@@ -9,6 +9,13 @@ useDefault = true
 id = "generic-api-key"
 # Other attributes inherit the pinned scanner's default generic-api-key rule.
 
+[[rules.allowlists]]
+description = "Public strategy identifier for the capacity schedule"
+condition = "AND"
+paths = ['''(^|/)finnor-os/packages/orchestration/src/mission-capacity\.ts$''']
+regexTarget = "match"
+regexes = ['''^key: "capacity/schedule"$''']
+
 # The complete Z history contains these five reviewed public metadata shapes.
 # Every path, detector match and fixed value is exact; adjacent secrets and
 # different values remain covered by the default rule and policy fixtures.

@@ -3,7 +3,10 @@ import { AnalysisQuerySchema } from "@finnor/shared-types";
 import { profitTarget } from "./profit-objective";
 import { MISSING_MONITOR_SCOPE } from "../../shared-types/src/workspace-questions";
 import { decisionExceptions } from "./decision-evidence";
+import { economicCommitment, guardEconomicSuccess } from "./economic-mission";
 import { recordReviewInterval, requestedDeadline, requestsMonitoring, requestsDocumentWatch } from "./delegated-work";
+import { plannerMission, type PlannerMission } from "./mission-memory";
+import { assertMemoryProposal, objectiveConversationMemory } from "./planner-memory";
 import { buildConversationModelInput } from "./conversation-prompt";
 import { bindWorkInputConversation, loadWorkInputConversation } from "./conversation-memory";
 import type { EmployeeConversationContext } from "@finnor/shared-types";
@@ -61,7 +64,6 @@ import {
   receiveWork,
   tenantSettings,
   transactionClient,
-  transitionWork,
   transitionWorkTx,
   users,
   withTenant,
@@ -121,7 +123,7 @@ import { LLMContextBudgetError } from "@finnor/tools/model-context";
 import { ConversationContextCapacityError } from "./conversation-prompt";
 import { resolveProviderForPurpose, type LLMChannel, type LLMProvider } from "./llm";
 import { plannerActionTypesForVertical, planningCapabilitiesForVertical, type PluginRegistry } from "./plugin-registry";
-import { LLMPlanner, type Planner, type PlanningResult } from "./planner";
+import { assessSelectedMission, LLMPlanner, type Planner, type PlanningResult } from "./planner";
 import { InvalidPlannerOutputError, parseModelJson, readPlannerJson } from "./model-json";
 import { PlanCompilationError, deterministicPlanActionId, selectPlanRevision } from "./plan-runtime";
 import { ELIGIBILITY_ACTION } from "./eligibility-effect";
@@ -413,6 +415,7 @@ async function inspectPrivateEquityIcBasis(tenantId: string, dealId: string, wor
 
 export interface ObjectiveDecisionPlanner {
   decide(input: {
+    mission?: PlannerMission;
     conversationContext?: EmployeeConversationContext | null;
     objective: string;
     inspection: ObjectiveInspection;
@@ -622,8 +625,10 @@ export class LLMObjectiveDecisionPlanner implements ObjectiveDecisionPlanner {
 
   async decide(input: Parameters<ObjectiveDecisionPlanner["decide"]>[0]): Promise<ObjectiveDecision> {
     this.provider ??= resolveProviderForPurpose("planning", input.channel);
+    const retrySuffix = "\nReturn only one complete JSON object with quoted property names.";
     const { provider: contextProvider, ...prompt } = await buildConversationModelInput({
-      provider: this.provider, conversation: input.conversationContext,
+      retrySuffix,
+      provider: this.provider, conversation: input.conversationContext, mission: input.mission?.value,
       system: [
         "You are CENTROPY's governed objective-step decision maker.",
         "Choose exactly ONE bounded next step from the current canonical business inspection.",
@@ -647,19 +652,24 @@ export class LLMObjectiveDecisionPlanner implements ObjectiveDecisionPlanner {
       required: { objective: input.objective, remainingBudget: input.remaining, canonicalInspection: redactEconomicReadPayload(input.inspection) },
     });
     this.lastProvider = contextProvider;
-    const output = await readPlannerJson(retry => contextProvider.complete({
-      ...prompt,
-      system: retry ? `${prompt.system}\nReturn only one complete JSON object with quoted property names.` : prompt.system,
-      json: true,
-      tenantId: input.tenantId,
-      traceId: input.workId,
-      purpose: "planning",
-      channel: input.channel,
-      signal: input.signal,
-      deadlineAt: input.deadlineAt,
-    }));
+    const output = await readPlannerJson(async retry => {
+      await input.mission?.assertCurrent();
+      return contextProvider.complete({
+        ...prompt,
+        system: retry ? prompt.system + retrySuffix : prompt.system,
+        json: true,
+        tenantId: input.tenantId,
+        traceId: input.workId,
+        purpose: "planning",
+        channel: input.channel,
+        signal: input.signal,
+        deadlineAt: input.deadlineAt,
+      });
+    });
+    await input.mission?.assertCurrent();
     const parsed = DecisionSchema.safeParse(output);
     if (!parsed.success) throw new Error(`Objective decision failed schema validation: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`);
+    assertMemoryProposal(input.objective, [{ nodes: [parsed.data] }], input.mission, !!input.conversationContext);
     return parsed.data;
   }
 }
@@ -802,6 +812,7 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
   const selectedAnalysis = !options.successCondition && process.env.FINNOR_GEPA_PLANNER_CANDIDATES_ENABLED === "1" &&
     vertical.verticalKey === "private_equity" && analysisRequest(objective) && interaction?.selectedEntities.length === 1 &&
     activeRefs.length === 1 && activeRefs[0]?.entityType === "document";
+  const economic = economicCommitment(objective, acceptedInput.createdAt);
   const financialAcceptance = options.successCondition?.criteria.some(criterion =>
     criterion.kind === "canonical_query" && isEconomicReadIntent(criterion.request.intent));
   const businessRoot = financialAcceptance ? null : await validateInteractionBusinessScope(ctx, interaction);
@@ -819,7 +830,7 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
   if (!options.successCondition && vertical.verticalKey === "private_equity" && !activeDeal && requiresSelectedStandaloneReadDeal(objective)) {
     throw new StandaloneReadScopeError("Select the deal you want to summarize and try again.");
   }
-  const resolution = exactReference || (!selectedAnalysis && !economicTarget && !financialAcceptance && vertical.verticalKey === "private_equity" && !businessRoot && !activeDeal)
+  const resolution = exactReference || (!selectedAnalysis && !economicTarget && !economic && !financialAcceptance && vertical.verticalKey === "private_equity" && !businessRoot && !activeDeal)
     ? await resolvePrivateEquityDealReference(ctx.tenantId, objective, { workId: input.workId, userId: ctx.userId, ...(exactReference ? { exactReference } : {}) })
     : null;
   if (exactReference && (resolution?.status !== "resolved" || (businessRoot && activeDeal !== resolution.dealId)
@@ -859,10 +870,11 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
   if (!selectedAnalysis && !economicTarget && vertical.verticalKey === "private_equity" && businessRoot?.entityType === "pe_fund" && !options.outcomePack) {
     successCondition = resolveCommercialIntake(objective, successCondition, Boolean(options.successCondition));
   }
+  successCondition = guardEconomicSuccess(objective, successCondition);
   const documentWatch = monitoring && requestsDocumentWatch(objective);
   const fiscal = economicTarget?.period.kind === "next_fiscal"
     ? await (await import("./profit-records")).profitRecords(ctx, input.workId, input.workInputId, economicTarget).catch(() => null) : null;
-  const acceptedEnd = fiscal ? new Date(fiscal.end) : requestedDeadline(objective, acceptedInput.createdAt);
+  const acceptedEnd = fiscal ? new Date(fiscal.end) : economic?.period.endExclusive ? new Date(economic.period.endExclusive) : requestedDeadline(objective, acceptedInput.createdAt);
   const deadlineAt = options.deadlineAt ?? acceptedEnd
     ?? new Date(acceptedInput.createdAt.getTime() + 7 * 86_400_000);
   // An initial wait costs two controller steps. Each revision consumes a wake,
@@ -1651,15 +1663,50 @@ async function releaseLease(tenantId: string, loopId: string, leaseOwner: string
 }
 
 async function currentIterationState(tenantId: string, loopId: string, stepId: string, revision: number, leaseOwner: string): Promise<{ current: boolean; state: ObjectiveIterationOutcome }> {
-  return withTenant(tenantId, async (db) => {
-    const [loop] = await db.select({ state: workObjectiveLoops.state, revision: workObjectiveLoops.revision, leaseOwner: workObjectiveLoops.leaseOwner }).from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, tenantId), eq(workObjectiveLoops.id, loopId))).limit(1);
-    const [step] = await db.select({ completedAt: workObjectiveSteps.completedAt, executionRole: workObjectiveSteps.executionRole, objectiveRevision: workObjectiveSteps.objectiveRevision, claimOwner: workObjectiveSteps.claimOwner, claimUntil: workObjectiveSteps.claimUntil, planRevisionId: workObjectiveSteps.planRevisionId }).from(workObjectiveSteps).where(and(eq(workObjectiveSteps.tenantId, tenantId), eq(workObjectiveSteps.id, stepId))).limit(1);
-    if (!loop) throw new Error("Objective loop disappeared while checking its iteration lease");
-    const planCurrent = !step?.planRevisionId || Boolean((await db.select({ id: workPlanRevisions.id }).from(workPlanRevisions).where(and(eq(workPlanRevisions.tenantId, tenantId), eq(workPlanRevisions.id, step.planRevisionId), eq(workPlanRevisions.status, "active"))).limit(1))[0]);
-    const ownershipCurrent = step?.executionRole === "node"
-      ? step.objectiveRevision === revision && step.claimOwner === leaseOwner && Boolean(step.claimUntil && step.claimUntil > new Date())
-      : loop.leaseOwner === leaseOwner;
-    return { current: loop.revision === revision && ownershipCurrent && planCurrent && !step?.completedAt && !["blocked", "completed", "failed", "cancelled"].includes(loop.state), state: loop.state };
+  return withTenant(tenantId, db => currentIterationStateTx(db, tenantId, loopId, stepId, revision, leaseOwner));
+}
+
+async function currentIterationStateTx(db: Db, tenantId: string, loopId: string, stepId: string, revision: number, leaseOwner: string) {
+  const [loop] = await db.select({ state: workObjectiveLoops.state, revision: workObjectiveLoops.revision, leaseOwner: workObjectiveLoops.leaseOwner }).from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, tenantId), eq(workObjectiveLoops.id, loopId))).limit(1);
+  const [step] = await db.select({ completedAt: workObjectiveSteps.completedAt, executionRole: workObjectiveSteps.executionRole, objectiveRevision: workObjectiveSteps.objectiveRevision, claimOwner: workObjectiveSteps.claimOwner, claimUntil: workObjectiveSteps.claimUntil, planRevisionId: workObjectiveSteps.planRevisionId }).from(workObjectiveSteps).where(and(eq(workObjectiveSteps.tenantId, tenantId), eq(workObjectiveSteps.id, stepId))).limit(1);
+  if (!loop) throw new Error("Objective loop disappeared while checking its iteration lease");
+  const planCurrent = !step?.planRevisionId || Boolean((await db.select({ id: workPlanRevisions.id }).from(workPlanRevisions).where(and(eq(workPlanRevisions.tenantId, tenantId), eq(workPlanRevisions.id, step.planRevisionId), eq(workPlanRevisions.status, "active"))).limit(1))[0]);
+  const ownershipCurrent = step?.executionRole === "node"
+    ? step.objectiveRevision === revision && step.claimOwner === leaseOwner && Boolean(step.claimUntil && step.claimUntil > new Date())
+    : loop.leaseOwner === leaseOwner;
+  return { current: Boolean(step) && loop.revision === revision && ownershipCurrent && planCurrent && !step?.completedAt && !["blocked", "completed", "failed", "cancelled"].includes(loop.state), state: loop.state };
+}
+
+// Serialize a response (including a provider error) against redirect, retry,
+// interrupt and cancellation. The generation check and its writes must share
+// the material cut. An earlier attempt can finish its own audit record only.
+async function lockIterationTx(db: Db, loop: typeof workObjectiveLoops.$inferSelect, stepId: string, owner: string) {
+  await lockTenantMaterialCutTx(db, loop.tenantId);
+  await db.execute(sql`SELECT id FROM ${workObjectiveLoops}
+    WHERE ${workObjectiveLoops.tenantId}=${loop.tenantId} AND ${workObjectiveLoops.id}=${loop.id} FOR NO KEY UPDATE`);
+  return currentIterationStateTx(db, loop.tenantId, loop.id, stepId, loop.revision, owner);
+}
+
+async function recordIterationFailure(loop: typeof workObjectiveLoops.$inferSelect, stepId: string, owner: string,
+  failure: Record<string, unknown>, attempt?: number) {
+  const { tenantId, workId } = loop;
+  return withTenant(tenantId, async db => {
+    const check = await lockIterationTx(db, loop, stepId, owner);
+    if (!check.current) return { kind: "superseded", state: check.state } as const;
+    const inspection = attempt === undefined;
+    const [updated] = await db.update(workObjectiveLoops).set({
+      plannerFailureCount: sql`${workObjectiveLoops.plannerFailureCount} + 1`,
+      reason: (inspection ? "Canonical inspection failed: " : "") + String(failure.message),
+      updatedAt: new Date(),
+    }).where(and(eq(workObjectiveLoops.tenantId, tenantId), eq(workObjectiveLoops.id, loop.id))).returning();
+    if (!updated) throw new Error("Objective disappeared during recovery");
+    await db.update(workObjectiveSteps).set({ phase: inspection ? "inspecting" : "deciding", failure })
+      .where(and(eq(workObjectiveSteps.tenantId, tenantId), eq(workObjectiveSteps.id, stepId)));
+    if (updated.plannerFailureCount >= loop.maxPlannerFailures) return { kind: "exhausted" } as const;
+    await transitionWorkTx(db, tenantId, workId, "recovery",
+      inspection ? "objective_inspection_failed" : "objective_planner_attempt_failed",
+      { objectiveLoopId: loop.id, objectiveStepId: stepId, ...(inspection ? {} : { attempt }), failure });
+    return { kind: "retry" } as const;
   });
 }
 
@@ -1899,7 +1946,7 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
       trustClass: event.trustClass,
     })),
     queryExecutions: aggregate.queryExecutions.map((query) => ({
-      id: query.id, intent: query.intent, status: query.status,
+      id: query.id, intent: query.intent, status: query.status, workInputId: query.workInputId,
     })),
     businessState: boundedInspection(businessState, 40_000),
     ...(privateEquityIcBasis ? { privateEquityIcBasis: boundedInspection(privateEquityIcBasis, 16_000) } : {}),
@@ -2552,19 +2599,6 @@ async function latestActionObservation(tenantId: string, workId: string, actionI
 function operationStillRunning(observation: Record<string, unknown>): boolean {
   const operations = Array.isArray(observation.operations) ? observation.operations as Array<Record<string, unknown>> : [];
   return operations.some((operation) => ["awaiting_approval", "queued", "running"].includes(String(operation.status)));
-}
-
-function objectiveConversationMemory(conversation: EmployeeConversationContext | null): MemorySnapshot {
-  const cut = conversation?.memory?.binding;
-  const turns = conversation && cut ? conversation.exactRecentMessages
-    .filter(message => message.threadId === conversation.thread.id && message.role === "user"
-      && message.sequence < cut.throughSequence)
-    .map(message => ({ instruction: message.originalText, at: message.createdAt })) : [];
-  return {
-    shortTerm: turns.length ? { turns } : null,
-    longTerm: conversation?.summary ? { canonicalSummary: conversation.summary.text } : null,
-    semantic: [], episodic: [], patterns: null,
-  };
 }
 
 function objectiveStateProjection(inspection: ObjectiveInspection): Record<string, unknown> {
@@ -3344,16 +3378,11 @@ export class ObjectiveLoopRuntime {
       if (error instanceof StandaloneReadScopeError || /^Authority denied/i.test(String(failure.message))) {
         return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked", reason: String(failure.message), progressMade: false, failure })).outcome;
       }
-      const [updated] = await withTenant(params.tenantId, async (db) => {
-        await lockTenantMaterialCutTx(db, params.tenantId);
-        await db.update(workObjectiveSteps).set({ phase: "inspecting", failure }).where(eq(workObjectiveSteps.id, step.id));
-        return db.update(workObjectiveLoops).set({ plannerFailureCount: sql`${workObjectiveLoops.plannerFailureCount} + 1`, reason: `Canonical inspection failed: ${String(failure.message)}`, updatedAt: new Date() }).where(eq(workObjectiveLoops.id, loop.id)).returning();
-      });
-      const next = updated?.plannerFailureCount ?? loop.plannerFailureCount + 1;
-      if (next >= loop.maxPlannerFailures) {
-        return (await finishIteration({ tenantId: params.tenantId, loop: updated ?? loop, step, outcome: "failed", reason: "Canonical inspection exhausted its configured recovery attempts.", progressMade: false, failure })).outcome;
+      const recovery = await recordIterationFailure(loop, step.id, leaseOwner, failure);
+      if (recovery.kind === "superseded") return recovery.state;
+      if (recovery.kind === "exhausted") {
+        return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "failed", reason: "Canonical inspection exhausted its configured recovery attempts.", progressMade: false, failure })).outcome;
       }
-      await transitionWork(params.tenantId, params.workId, "recovery", "objective_inspection_failed", { objectiveLoopId: loop.id, objectiveStepId: step.id, failure });
       await releaseLease(params.tenantId, loop.id, leaseOwner);
       throw error;
     }
@@ -3634,9 +3663,12 @@ export class ObjectiveLoopRuntime {
         // transfers the creator's private thread. Consult it only in a branch
         // that explicitly consumes conversational context; that loader retains
         // its normal owner checks and failures.
-        const privateConversation = () => loadWorkInputConversation({ ctx, workId: params.workId, workInputId: inputs.workInputId });
+        const metadataOnly = economicReadAcceptanceRequests(loop.successCondition);
+        const scope = { ctx, workId: params.workId, workInputId: inputs.workInputId };
+        const privateConversation = () => loadWorkInputConversation({ ...scope, handoff: true });
         let planning: PlanningResult;
         let compatibilityDecision: ObjectiveDecision | undefined;
+        let mission: PlannerMission;
         const monitoringSelectedSource = inputs.selectedDocument && loop.maxActions === 0 && requestsDocumentWatch(loop.objective);
         if (!monitoringSelectedSource && eligibilityDecision?.method === PORTFOLIO_REBATE_METHOD && eligibilityDecision.recommendation === "switch_to_revised") {
           planning = await new LLMPlanner(this.plugins).compileCandidatePlans({
@@ -3670,8 +3702,11 @@ export class ObjectiveLoopRuntime {
         } else if (this.compatibilityPlanner) {
           const { plannerActionTypesForVertical } = await import("./plugin-registry");
           const allowedActionTypes = plannerActionTypesForVertical(this.plugins, inputs.verticalKey);
+          mission = metadataOnly ? undefined : await plannerMission(scope, loop.objective);
+          const conversationContext = metadataOnly ? null : await privateConversation();
           const proposed = await this.compatibilityPlanner.decide({
-            conversationContext: await privateConversation(),
+            mission,
+            conversationContext,
             objective: loop.objective,
             inspection,
             allowedActionTypes,
@@ -3686,6 +3721,7 @@ export class ObjectiveLoopRuntime {
           const parsed = DecisionSchema.safeParse(proposed);
           if (!parsed.success) throw new Error(`Scripted Objective proposal failed schema validation: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`);
           compatibilityDecision = parsed.data;
+          assertMemoryProposal(loop.objective, [{ nodes: [compatibilityDecision] }], mission, !!conversationContext);
           if (compatibilityDecision.kind === "complete") parseObjectiveCompletionEvidence(compatibilityDecision.evidence);
           planning = await new LLMPlanner(this.plugins).compileCandidatePlans({
             candidates: [compatibilityCandidate(compatibilityDecision, inputs.goal)],
@@ -3696,6 +3732,7 @@ export class ObjectiveLoopRuntime {
             snapshot: inputs.snapshot,
             useDatabase: true,
           });
+          planning = await assessSelectedMission(planning, mission);
         } else {
           // A retry with the same GoalSpec must learn from the compiler's
           // persisted rejection. The next proposal still passes every hard
@@ -3714,7 +3751,6 @@ export class ObjectiveLoopRuntime {
             isNotNull(workPlannerAttempts.candidatePlans),
           )).orderBy(desc(workPlannerAttempts.attempt)).limit(1));
           const previousCompilation = previousRejected?.compilationResult as { candidates?: Array<{ candidateKey?: string; violations?: unknown[] }> } | null | undefined;
-          const metadataOnly = economicReadAcceptanceRequests(loop.successCondition);
           const conversation = metadataOnly ? null : await privateConversation();
           const operating = metadataOnly ? null : await assembleOperatingContext(ctx, {
             conversationContext: conversation ?? undefined,
@@ -3727,9 +3763,11 @@ export class ObjectiveLoopRuntime {
             includeSemanticMemory: false,
             includeCanonicalBusinessState: false,
           });
+          mission = metadataOnly ? undefined : await plannerMission(scope, loop.objective);
           const memory = objectiveConversationMemory(conversation);
           planning = await this.canonicalPlanner.plan(loop.objective, ctx, memory, {
             backgroundObjective: params.deferToWorkforceJob === true && !params.workforceAssignmentId,
+            mission,
             modelSelection: latestInput.modelSelection ?? undefined,
             workId: params.workId,
             workInputId: inputs.workInputId,
@@ -3746,7 +3784,7 @@ export class ObjectiveLoopRuntime {
             planningSnapshot: inputs.snapshot,
             planningContext: inspection,
             operatingContext: operating?.context,
-            proposalFeedback: previousRejected ? {
+            proposalFeedback: previousRejected && !mission ? {
               candidates: previousRejected.candidatePlans,
               violations: previousCompilation?.candidates?.map((candidate) => ({ candidateKey: candidate.candidateKey, violations: candidate.violations })) ?? [],
             } : undefined,
@@ -3756,6 +3794,11 @@ export class ObjectiveLoopRuntime {
         }
         const selected = await selectPlanRevision({
           planning,
+          validateSelectionTx: async db => {
+            const check = await lockIterationTx(db, loop, step.id, leaseOwner);
+            if (!check.current) throw new Error("mission_unavailable");
+            await mission?.assertCurrent(db);
+          },
           tenantContext: ctx,
           workId: params.workId,
           workInputId: inputs.workInputId,
@@ -3801,6 +3844,10 @@ export class ObjectiveLoopRuntime {
         const failure = failureShape(error);
         if (canonicalAttempt) await finishCanonicalWorkPlannerAttempt({ tenantId: params.tenantId, attemptId: canonicalAttempt.id, status: failure.timeout ? "timed_out" : "failed", failure });
         await finishPlannerAttempt(params.tenantId, attempt.id, failure.timeout ? "timed_out" : "failed", this.compatibilityPlanner?.providerName ?? "canonical_candidate_planner", undefined, failure);
+        if (error instanceof Error && ["mission_unavailable", "conversation_work_unavailable", "mission_requires_independent_intent"].includes(error.message)) {
+          return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked",
+            reason: "The current evidence or authority cannot support this decision. Review the original Work before resuming.", progressMade: false, failure })).outcome;
+        }
         if (error instanceof SelectedDocumentUnavailable) {
           return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked",
             reason: error.message, progressMade: false, failure })).outcome;
@@ -3817,12 +3864,11 @@ export class ObjectiveLoopRuntime {
           return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked",
             reason: "Planning stopped because the model could not return a valid plan. Try again or choose another model.", progressMade: false, failure })).outcome;
         }
-        const [updated] = await withTenant(params.tenantId, (db) => db.update(workObjectiveLoops).set({ plannerFailureCount: sql`${workObjectiveLoops.plannerFailureCount} + 1`, reason: String(failure.message), updatedAt: new Date() }).where(eq(workObjectiveLoops.id, loop.id)).returning());
-        if ((updated?.plannerFailureCount ?? loop.plannerFailureCount + 1) >= loop.maxPlannerFailures) {
-          return (await finishIteration({ tenantId: params.tenantId, loop: updated ?? loop, step, outcome: "failed", reason: "Objective candidate planning exhausted its configured recovery attempts.", progressMade: false, failure })).outcome;
+        const recovery = await recordIterationFailure(loop, step.id, leaseOwner, failure, attempt.attempt);
+        if (recovery.kind === "superseded") return recovery.state;
+        if (recovery.kind === "exhausted") {
+          return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "failed", reason: "Objective candidate planning exhausted its configured recovery attempts.", progressMade: false, failure })).outcome;
         }
-        await withTenant(params.tenantId, (db) => db.update(workObjectiveSteps).set({ phase: "deciding", failure }).where(eq(workObjectiveSteps.id, step.id)));
-        await transitionWork(params.tenantId, params.workId, "recovery", "objective_planner_attempt_failed", { objectiveLoopId: loop.id, objectiveStepId: step.id, attempt: attempt.attempt, failure });
         await releaseLease(params.tenantId, loop.id, leaseOwner);
         throw error;
       }
@@ -4384,6 +4430,24 @@ export async function controlWorkObjective(params: {
           ? { finalOutcome: { kind: "objective", objectiveLoopId: updated.id, state: "cancelled", actorId: params.actorId } }
           : {}),
       });
+      // A queued controller retry has no claim to release. End it with its
+      // scheduling generation before it can consume a later worker's slot.
+      // The attempt ledger stays intact. In-flight claims and assignment
+      // recovery have their own fences and must finish through those paths.
+      await db.update(jobs).set({
+        status: "failed", completedAt: sql`clock_timestamp()`,
+        lastError: sql`coalesce(${jobs.lastError}, 'Objective iteration superseded by owner control')`,
+      }).where(and(
+        eq(jobs.tenantId, params.tenantId), eq(jobs.type, "run_objective_iteration"), eq(jobs.status, "queued"),
+        eq(jobs.protocolVersion, 1),
+        sql`${jobs.payload}->>'tenantId' = ${params.tenantId}`,
+        sql`${jobs.payload}->>'workId' = ${current.workId}`,
+        sql`${jobs.payload}->>'objectiveLoopId' = ${current.id}`,
+        sql`${jobs.payload}->>'expectedRevision' = ${String(current.revision)}`,
+        sql`jsonb_typeof(${jobs.payload}->'expectedRevision') = 'number'`,
+        sql`jsonb_typeof(${jobs.payload}->'expectedStepNumber') = 'number'`,
+        sql`NOT (${jobs.payload} ? 'workforceRecoveryAssignmentId')`,
+      ));
       await db.update(outcomePackRuns).set({
         status: params.command === "cancel" ? "cancelled"
           : params.command === "interrupt" ? "paused"
@@ -4625,13 +4689,14 @@ export async function controlWorkObjective(params: {
     const [updated] = await db.update(workObjectiveLoops).set({
       ...(params.command === "redirect" ? {
         objective: redirected!,
-        successCondition: root?.entityType === "pe_fund"
+        successCondition: guardEconomicSuccess(redirected!, root?.entityType === "pe_fund"
           ? resolveCommercialIntake(redirected!, params.successCondition
             ? parseObjectiveSuccessCondition(params.successCondition)
             : privateEquityWorldObjectiveSuccessCondition(redirected!), Boolean(params.successCondition))
           : params.successCondition ? parseObjectiveSuccessCondition(params.successCondition)
           : root && root.entityType !== "pe_deal" ? privateEquityWorldObjectiveSuccessCondition(redirected!)
           : redirectedObjectiveSuccessCondition(parseObjectiveSuccessCondition(current.successCondition), redirected!),
+          parseObjectiveSuccessCondition(current.successCondition)),
         successVerification: null,
         successVerifiedAt: null,
       } : {}),

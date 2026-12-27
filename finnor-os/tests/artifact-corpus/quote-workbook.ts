@@ -27,6 +27,11 @@ export function quoteWorkbook(commitBy: string, payable: string, edit: Edit = {}
   const records = edit.reversed ? [flexible, bid] : [bid, flexible];
   const grid = [Object.keys(bid), ...records.map(record => Object.values(record))];
   if (edit.extra) for (const row of grid) row.push("unmapped");
+  return operationsWorkbook(cash, grid, edit);
+}
+
+/** The same literal Field/Value sheet without any example offers. */
+export function operationsWorkbook(cash: Record<string, string>, grid: string[][] = [], edit: Edit = {}) {
   const sheet = (rows: string[][]) => {
     const body = rows.map((row, i) => {
       const cells = row.map((v, j) => {

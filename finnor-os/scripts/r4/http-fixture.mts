@@ -40,11 +40,11 @@ export async function httpFixture(admin: pg.Client) {
   process.env.SUPABASE_SERVICE_ROLE_KEY = "r4-disposable-auth-only";
   process.env.RATE_LIMIT_PER_MINUTE = "100000";
   process.env.RATE_LIMIT_IP_PER_MINUTE = "100000";
-  async function issue(tenant: string, id: string) {
+  async function issue(tenant: string, id: string, sessionId?: string) {
     const user = (await admin.query("SELECT id,email FROM finnor_os.users WHERE tenant_id=$1 AND id=$2", [tenant, id])).rows[0];
     if (!user) throw Error("DISPOSABLE_USER_NOT_FOUND");
     users.set(id, user);
-    return new SignJWT({ email: user.email, role: "authenticated" }).setProtectedHeader({ alg: "RS256", kid })
+    return new SignJWT({ email: user.email, role: "authenticated", ...(sessionId ? { session_id: sessionId } : {}) }).setProtectedHeader({ alg: "RS256", kid })
       .setSubject(id).setIssuer(authOrigin + "/auth/v1").setAudience("authenticated")
       .setIssuedAt().setExpirationTime("1h").sign(keys.privateKey);
   }
@@ -60,7 +60,8 @@ export async function httpFixture(admin: pg.Client) {
       const request = new Request("http://127.0.0.1/api/identification-plans/" + operation,
         { method: "POST", headers, body: Readable.toWeb(req), duplex: "half" } as RequestInit);
       const begin = performance.now(), response = await route.POST(request, { params: Promise.resolve({ operation }) });
-      res.writeHead(response.status, Object.fromEntries(response.headers.entries()));
+      response.headers.forEach((value, key) => res.setHeader(key, value));
+      res.writeHead(response.status);
       res.end(Buffer.from(await response.arrayBuffer()));
       observed.calls.push({ operation, status: response.status, elapsedMs: performance.now() - begin });
     } catch { res.writeHead(500); res.end('{"code":"R4_OWNED_HTTP_FIXTURE_FAILURE"}'); }

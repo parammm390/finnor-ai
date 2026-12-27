@@ -2,6 +2,7 @@ import { parseDealTurn } from "../../shared-types/src/deal-turn";
 import { requestsMonitoring, requestsProfitMandate } from "./delegated-work";
 import { analysisRequest } from "../../capability-evolution/src/analysis";
 import { profitTarget } from "./profit-objective";
+import { isEconomicDelegation } from "./economic-mission";
 import { workspaceHelp } from "../../shared-types/src/workspace-questions";
 import type { DomainAction, EmployeeConversationMessage, OperatingInteractionContext, TenantContext } from "@finnor/shared-types";
 import { ensureSecretsLoaded, redactStructured } from "@finnor/security";
@@ -94,6 +95,7 @@ export function classifyInstructionRoute(input: {
   activeContext?: OperatingInteractionContext | Record<string, unknown>;
   conversational?: boolean;
 }): InstructionRouteDecision {
+  if (isEconomicDelegation(input.instruction)) return { version: 1, route: "OBJECTIVE", reasonCodes: ["business_work_detected"] };
   const read = input.fastReadDecision;
   if (read.route === "fast_read" && "dealId" in read.request) {
     const turn = parseDealTurn(input.instruction, "closing");
@@ -196,7 +198,7 @@ export async function resolveInstructionRoute(
   complete: (input: SemanticRouteInput, user: string) => Promise<string> = classifyIntentWithModel,
 ): Promise<InstructionRouteDecision> {
   const fallback = () => classifyInstructionRoute(input);
-  if (selectedAnalysis(input) || profitTarget(input.instruction) || isStandaloneText(input.instruction) || requestsMonitoring(input.instruction) || requestsProfitMandate(input.instruction)
+  if (isEconomicDelegation(input.instruction) || selectedAnalysis(input) || profitTarget(input.instruction) || isStandaloneText(input.instruction) || requestsMonitoring(input.instruction) || requestsProfitMandate(input.instruction)
     || isDocumentFinancialReviewQuestion(input.instruction) || workspaceHelp(input.instruction)) return fallback();
   if (input.conversational && standaloneGreetingLocale(input.instruction)) return fallback();
   if (/^\s*what\s+is\s+your\s+(?:understanding|interpretation)\s+of\s+(?:this|the)\s+(?:note|message|statement|passage)\b[^:.!?;\r\n]*:/i.test(input.instruction)) {

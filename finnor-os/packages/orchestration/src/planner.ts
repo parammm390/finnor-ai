@@ -65,14 +65,17 @@ import { groundEntitiesWithDb, groundReservedActionWithDb } from "./compiler";
 import { validateOperationalQueryRequest } from "./fast-read-lane";
 import { authorityResourcesFromPayload, queryAuthorityRequest } from "./authority-runtime";
 import type { PluginRegistry } from "./plugin-registry";
-import { plannerContinuationInstruction, plannerMemoryContext, plannerShortTermContext } from "./planner-memory";
+import type { CapacityDecision, CapacityFacts } from "@finnor/memory";
+import { assessCapacity } from "./mission-capacity";
+import type { PlannerMission } from "./mission-memory";
+import { assertMemoryProposal, plannerContinuationInstruction, plannerMemoryContext, plannerShortTermContext } from "./planner-memory";
 import { clarificationContinuationAction, enforceExternalResearchRoute, safeReadFallbackForInstruction } from "./read-routing";
 import { resolveCompetitorResearch } from "./research-context";
 import { applyOperatingInteractionTargets } from "./interaction-targeting";
 import { interactionBusinessRoot } from "./interaction-context";
 import { defaultObjectiveSuccessCondition, growthRateLessBps, prohibitedForInstruction, standaloneCanonicalRead } from "./objective-success";
 import { planningHealthForAction } from "./planning-health";
-import { readPlannerJson } from "./model-json";
+import { InvalidPlannerOutputError, readPlannerJson } from "./model-json";
 
 export { clarificationContinuationAction, enforceExternalResearchRoute, safeReadFallbackForInstruction } from "./read-routing";
 
@@ -122,6 +125,7 @@ function recurringRead(result: PlanningResult, anchor: string): CandidatePlan | 
 }
 
 export interface PlanningResult {
+  missionDecision?: { facts: CapacityFacts; result: CapacityDecision };
   version: 1;
   goal: GoalSpec;
   constraints: ConstraintSet;
@@ -130,6 +134,23 @@ export interface PlanningResult {
    * than parser exceptions or silently repaired model output. */
   candidates: unknown[];
   compilation: PlanCompilationResult & { methodDecision?: MethodDecision; profitAssessment?: Record<string, unknown> };
+}
+
+/** A reviewed assessment may accompany either planner's selected read.
+ * Never attach it to a block, a malformed candidate, or a different root. */
+export async function assessSelectedMission(plan: PlanningResult, mission: PlannerMission): Promise<PlanningResult> {
+  const facts = mission?.value.capacity;
+  const entity = mission?.value.commitment.entity;
+  const graph = plan.compilation.selected?.graph;
+  if (!mission || !facts || !entity || mission.value.asKnownAt || !graph) return plan;
+  const scopedRead = graph.nodes.some(node => {
+    if (node.kind !== "query" || node.request.intent !== "pe_world_state") return false;
+    const root = record(node.request.root);
+    return root.entityId === entity.entityId && root.entityType === entity.entityType;
+  });
+  if (!scopedRead) return plan;
+  await mission.assertCurrent();
+  return { ...plan, missionDecision: { facts, result: assessCapacity(facts) } };
 }
 
 export interface Planner {
@@ -144,6 +165,8 @@ export interface Planner {
 export interface PlannerOptions {
   /** The accepted request remains binding when the repair input is a receipt. */
   originalInstruction?: string;
+  mission?: PlannerMission;
+  recoveryConversation?: OperatingContext["conversationContext"];
   optimizationReplay?: boolean;
   /** A caller can only narrow the reviewed method projection. */
   methodContextBytes?: number;
@@ -387,6 +410,28 @@ function candidateForAction(
       })),
     ],
   };
+}
+
+/** Try one already-advertised, local read before asking for unknowns.
+ * Use only the exact accepted root. The normal compiler, capability grant,
+ * workforce budget and execution fence still have to authorize this query. */
+function missionGroundingRead(goal: GoalSpec, snapshot: PlanningWorldSnapshot, opts: PlannerOptions): CandidatePlan | null {
+  const commitment = opts.mission?.value.commitment;
+  const capacity = opts.mission?.value.capacity;
+  if (!commitment?.economic || (!commitment.economic.missingBasis.length && !capacity) || !commitment.entity || !opts.constraints
+    || opts.constraints.budgets.maxQueries < 1 || !opts.constraints.allowedCapabilities.includes("query:pe_world_state")
+    || opts.constraints.prohibitedCapabilities.includes("query:pe_world_state")) return null;
+  const prior = record(opts.planningContext).queryExecutions;
+  if (!Array.isArray(prior) || prior.some(item => record(item).intent === "pe_world_state"
+    && (!capacity || !record(item).workInputId || record(item).workInputId === opts.workInputId))) return null;
+  const reads = plannerSnapshotContext(snapshot).availableReads as Array<{ request: Record<string, unknown> }>;
+  const read = reads.find(({ request }) => request.intent === "pe_world_state"
+    && record(request.root).entityId === commitment.entity!.entityId && record(request.root).entityType === commitment.entity!.entityType);
+  if (!read) return null;
+  return { version: 1, candidateKey: "inspect-mandate-basis", nodes: [
+    { key: "inspect_basis", kind: "query", request: read.request, supports: goal.criteria.map(c => c.id) },
+    ...goal.criteria.map((c, i): CandidatePlanNode => ({ key: "verify_" + i, kind: "check", criterionId: c.id, dependsOn: ["inspect_basis"] })),
+  ] };
 }
 
 function icGroundingReadCandidate(goal: GoalSpec, snapshot: PlanningWorldSnapshot, planningContext: unknown): CandidatePlan | null {
@@ -1251,6 +1296,9 @@ export class LLMPlanner implements Planner {
         return { version: 1, candidateKey: alreadyPrepared ? "inspect-governed-communication" : "prepare-grounded-information-request", nodes };
       }
     }
+    // A mandate to protect liquidity does not authorize disclosing a
+    // private research question to a web provider on the next redirect.
+    if (opts.mission?.value.commitment.economic) return null;
     if (opts.operatingContext) {
       const research = resolveCompetitorResearch(instruction, opts.operatingContext);
       if (research.route === "clarification" || research.route === "resolved") {
@@ -1558,7 +1606,9 @@ export class LLMPlanner implements Planner {
         ? {...assessment, investigationId:investigation.decision.family} : assessment;
       return result;
     }
-    const planningInstruction = plannerContinuationInstruction(instruction, memory.shortTerm);
+    const conversation = opts.operatingContext?.conversationContext ?? opts.recoveryConversation;
+    const bound = Boolean(opts.mission || conversation?.memory);
+    const planningInstruction = bound ? instruction : plannerContinuationInstruction(instruction, memory.shortTerm);
     const deterministic = (standaloneCanonicalRead(goal.successCondition) ? {
       version: 1 as const, candidateKey: "verify-standalone-canonical-read",
       nodes: goal.criteria.map((criterion, index) => ({
@@ -1658,37 +1708,48 @@ export class LLMPlanner implements Planner {
           return empty;
         }
         const provider = this.routedProvider(opts.channel ?? "text", opts.modelSelection);
+        const retrySuffix = "\nThe previous response was not valid JSON. Return only one complete JSON object, with quoted property names and no surrounding text.";
         const { provider: contextProvider, ...prompt } = await buildConversationModelInput({
-          provider, conversation: opts.operatingContext?.conversationContext,
-          system: `${this.systemPrompt(verticalKey, allowedActionTypes, goal)}${heuristic ? `\nReviewed planning heuristic (subordinate to every contract above):\n${heuristic.instruction}` : ""}`,
+          retrySuffix,
+          provider, conversation, mission: opts.mission?.value,
+          system: `${this.systemPrompt(verticalKey, allowedActionTypes, goal)}${opts.mission?.value.capacity
+            ? '\nFor reviewed capacity orders, return {"abstain":true} if you have no independently supported proposal.' : ""}${heuristic ? `\nReviewed planning heuristic (subordinate to every contract above):\n${heuristic.instruction}` : ""}`,
           required: {
             instruction: redacted.value,
             goal: boundedPromptValue(goal, 12_000),
             constraints: plannerConstraintContext(constraints),
             snapshot: plannerSnapshotContext(snapshot),
             operatingContext: plannerOperatingContext(opts.operatingContext),
-            shortTermContext: plannerShortTermContext(planningInstruction, memory.shortTerm),
-            memory: plannerMemoryContext(memory),
+            shortTermContext: bound ? null : plannerShortTermContext(planningInstruction, memory.shortTerm),
+            memory: bound ? {} : plannerMemoryContext(memory),
             planningContext: plannerInspectionContext(opts.planningContext),
             ...(heuristic ? { reviewedPlannerCandidate: { runId: heuristic.runId, candidateDigest: heuristic.candidateDigest, activationRevision: heuristic.activationRevision } } : {}),
             priorRejectedProposal: opts.proposalFeedback
               ? boundedPromptValue(redactStructured(opts.proposalFeedback), 12_000) : null,
           },
         });
-        const parsed = await readPlannerJson(retry => contextProvider.complete({
-          ...prompt,
-          system: retry ? `${prompt.system}\nThe previous response was not valid JSON. Return only one complete JSON object, with quoted property names and no surrounding text.` : prompt.system,
-          json: true,
-          tenantId: tenantContext.tenantId,
-          traceId: tenantContext.correlationId,
-          purpose: "planning",
-          channel: opts.channel ?? "text",
-          signal: opts.signal,
-          deadlineAt: opts.deadlineAt,
-          deadlineMs: opts.deadlineMs,
-        }));
+        const parsed = await readPlannerJson(async retry => {
+          await opts.mission?.assertCurrent();
+          return contextProvider.complete({
+            ...prompt,
+            system: retry ? prompt.system + retrySuffix : prompt.system,
+            json: true,
+            tenantId: tenantContext.tenantId,
+            traceId: tenantContext.correlationId,
+            purpose: "planning",
+            channel: opts.channel ?? "text",
+            signal: opts.signal,
+            deadlineAt: opts.deadlineAt,
+            deadlineMs: opts.deadlineMs,
+          });
+        });
+        await opts.mission?.assertCurrent();
         const envelope = CandidateEnvelopeSchema.safeParse(parsed);
-        candidates = envelope.success
+        // A proposer can abstain. Only the independently scoped native read
+        // may then proceed, still subject to the normal plan compiler.
+        const grounding = opts.mission?.value.capacity && z.strictObject({ abstain: z.literal(true) }).safeParse(parsed).success
+          ? missionGroundingRead(goal, snapshot, opts) : null;
+        candidates = grounding ? [grounding] : envelope.success
           ? envelope.data.candidates.filter(candidate => !CandidatePlanSchema.safeParse(candidate).data?.nodes.some(node =>
               node.kind === "query" && node.request.intent === analysisIntent)).map((candidate) => this.normalizeCandidate(candidate, redacted.tokens, opts.channel ?? "text", opts.operatingContext?.interactionContext, opts.planningContext))
           // Preserve a bounded invalid proposal as compiler evidence. Replacing
@@ -1696,20 +1757,34 @@ export class LLMPlanner implements Planner {
           // both durable retry feedback and the Work failure record.
           : [boundedPromptValue(redactStructured(parsed), 12_000)];
       } catch (error) {
-        const groundedIcStep = icRevenueSensitivityCandidate(goal, opts.planningContext)
-          ?? icGroundingReadCandidate(goal, snapshot, opts.planningContext);
-        if (groundedIcStep) {
+        if (error instanceof Error && error.message === "mission_unavailable") throw error;
+        const groundedStep = icRevenueSensitivityCandidate(goal, opts.planningContext)
+          ?? icGroundingReadCandidate(goal, snapshot, opts.planningContext)
+          ?? (error instanceof InvalidPlannerOutputError ? missionGroundingRead(goal, snapshot, opts) : null);
+        if (groundedStep) {
           // A malformed provider response must not prevent a separately grounded,
           // bounded read or scenario step from reaching the deterministic compiler.
-          candidates = [groundedIcStep];
+          candidates = [groundedStep];
         } else {
-        const fallback = safeReadFallbackForInstruction(planningInstruction, allowedActionTypes);
-        if (!fallback) throw error;
-        candidates = [candidateForAction(fallback, goal, "provider-fallback-research")];
+          if (opts.mission?.value.commitment.economic || conversation?.memory || opts.mission?.value.evidence.length) throw error;
+          const fallback = safeReadFallbackForInstruction(planningInstruction, allowedActionTypes);
+          if (!fallback) throw error;
+          candidates = [candidateForAction(fallback, goal, "provider-fallback-research")];
         }
       }
     }
 
+    if (!deterministic) {
+      assertMemoryProposal(opts.originalInstruction ?? instruction, candidates, opts.mission, !!conversation);
+      if (opts.mission?.value.commitment.economic && candidates.length === 1) {
+        const nodes = record(candidates[0]).nodes;
+        if (Array.isArray(nodes) && nodes.some(n => record(n).actionType === "clarification_request")
+          && nodes.every(n => record(n).kind === "check" || record(n).actionType === "clarification_request")) {
+          const read = missionGroundingRead(goal, snapshot, opts);
+          if (read) candidates = [read];
+        }
+      }
+    }
     const useDatabase = Boolean(opts.workId && opts.workInputId && opts.plannerAttemptId);
     const input = {
       candidates,
@@ -1726,9 +1801,11 @@ export class LLMPlanner implements Planner {
     if (!opts.optimizationReplay && process.env.FINNOR_GEPA_PLANNER_CANDIDATES_ENABLED === "1")
       initial.compilation.methodDecision = decision;
     if (initial.compilation.selected) {
+      // Score the reviewed opportunity in the native planner. The model
+      // sees facts only. The result is an assessment, never an effect.
       const scheduled = opts.reviewAnchor && recurringRead(initial, opts.reviewAnchor);
-      if (scheduled) return this.compileCandidatePlans({ ...input, candidates: [scheduled] });
-      return initial;
+      const selected = scheduled ? await this.compileCandidatePlans({ ...input, candidates: [scheduled] }) : initial;
+      return assessSelectedMission(selected, opts.mission);
     }
     const underwritingStep = icFirstUnderwritingCandidate(goal, opts.planningContext, candidates);
     if (underwritingStep) {
