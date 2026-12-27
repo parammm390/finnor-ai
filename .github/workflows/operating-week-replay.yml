@@ -1,4 +1,4 @@
-name: Measure eight signed operations
+name: Check class claims with 100001 queued jobs
 on:
   push:
     branches: [codex/operating-week-replay]
@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   replay:
-    name: "Operating week (${{ matrix.arm }})"
+    name: "Worker checks (${{ matrix.arm }})"
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -24,9 +24,7 @@ jobs:
         with:
           path: runner
           persist-credentials: false
-          sparse-checkout: |
-            finnor-os/scripts/replay-operating-week.cjs
-            finnor-os/scripts/signed-journey.fixture.ts
+          sparse-checkout: finnor-os/scripts/replay-operating-week.cjs
           sparse-checkout-cone-mode: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -39,8 +37,10 @@ jobs:
           package-manager-cache: false
       - run: npm ci --no-audit --no-fund
         working-directory: application/finnor-os
-      - name: Check and measure the same signed employee journey in both revisions
+      - name: Exercise all four worker classes with 100001 queued jobs
         working-directory: application/finnor-os
-        run: |
-          cp "$GITHUB_WORKSPACE/runner/finnor-os/scripts/signed-journey.fixture.ts" tests/integration/signed-journey.test.ts
-          node "$GITHUB_WORKSPACE/runner/finnor-os/scripts/replay-operating-week.cjs"
+        run: node --import tsx scripts/release/run-scope3-focused-tests.ts --load
+      - name: Verify class scheduling, lease and fairness cases
+        if: ${{ !cancelled() && matrix.arm == 'candidate' }}
+        working-directory: application/finnor-os
+        run: node --import tsx scripts/release/run-scope3-focused-tests.ts
