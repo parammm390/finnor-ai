@@ -1,6 +1,9 @@
 import { boundDealQuery } from "./deal-turn";
 import { parseDealTurn } from "@finnor/shared-types/src/deal-turn";
-import { requestsMonitoring } from "./delegated-work";
+import { requestsMonitoring, requestsProfitMandate } from "./delegated-work";
+import { currentMissionCompute, type MissionComputeReader } from "./mission-compute";
+export * from "./compute-admission";
+export * from "./mission-compute";
 import { bindWorkInputConversation } from "./conversation-memory";
 // Orchestration core (§9): Planner → confirmation gate → Executor → Reflection.
 // This module is the single entry point the API, webhooks, and workers all use.
@@ -160,7 +163,8 @@ export interface InstructionResult {
   workId?: string;
   workInputId?: string;
   instructionId?: string;
-  objective?: { objectiveLoopId: string; state: string; route: "OBJECTIVE"; readinessGap?: string };
+  objective?: { objectiveLoopId: string; state: string; route: "OBJECTIVE"; readinessGap?: string;
+    compute?: NonNullable<Awaited<ReturnType<typeof currentMissionCompute>>> };
 }
 
 export interface InstructionOptions {
@@ -332,7 +336,9 @@ export class FinnorOrchestrator implements Orchestrator {
     fastReadOnlyRouter?: FastReadOnlyRouter;
     conversationResponder?: ConversationResponder;
     objectiveDecisionPlanner?: ObjectiveDecisionPlanner;
+    missionComputeReader?: MissionComputeReader;
   }) {
+    this.missionComputeReader = deps?.missionComputeReader;
     this.plugins = deps?.plugins ?? createDefaultPluginRegistry();
     this.tools = deps?.tools ?? createDefaultRegistry();
     this.planner = deps?.planner ?? new LLMPlanner(this.plugins);
@@ -350,9 +356,15 @@ export class FinnorOrchestrator implements Orchestrator {
   }
 
   private readonly objectiveLoopRuntime: ObjectiveLoopRuntime;
+  private readonly missionComputeReader?: MissionComputeReader;
 
   async startObjective(objective: string, ctx: TenantContext, options: StartObjectiveOptions = {}) {
-    return startWorkObjective(objective, ctx, options);
+    const started = await startWorkObjective(objective, ctx, options);
+    // An optional quote cannot invalidate an already accepted Work or grant
+    // execution. No quote is issued on missing, expired or unauthorized input.
+    const compute = this.missionComputeReader && requestsProfitMandate(objective)
+      ? await currentMissionCompute(ctx, started, this.missionComputeReader).catch(() => null) : null;
+    return { ...started, ...(compute ? { compute } : {}) };
   }
 
   async runObjectiveIteration(params: {
@@ -963,7 +975,7 @@ export class FinnorOrchestrator implements Orchestrator {
       });
       await emitInstructionEvent(ctx.tenantId, instructionId, started.state === "blocked" ? "clarification_required" : "planning",
         { route: "objective", objectiveLoopId: started.objectiveLoopId, stage: "objective_accepted", question: started.readinessGap });
-      return { actions: [], workId, workInputId, instructionId, objective: { objectiveLoopId: started.objectiveLoopId, state: started.state, route: "OBJECTIVE", ...(started.readinessGap ? {readinessGap:started.readinessGap} : {}) } };
+      return { actions: [], workId, workInputId, instructionId, objective: { objectiveLoopId: started.objectiveLoopId, state: started.state, route: "OBJECTIVE", ...(started.compute ? { compute: started.compute } : {}), ...(started.readinessGap ? {readinessGap:started.readinessGap} : {}) } };
     }
 
     // Greetings and capability turns are conversational by contract. Keep them
@@ -1115,7 +1127,7 @@ export class FinnorOrchestrator implements Orchestrator {
       });
       await emitInstructionEvent(ctx.tenantId, instructionId, started.state === "blocked" ? "clarification_required" : "planning",
         { route: "objective", objectiveLoopId: started.objectiveLoopId, stage: "objective_accepted", question: started.readinessGap });
-      return { actions: [], workId, workInputId, instructionId, objective: { objectiveLoopId: started.objectiveLoopId, state: started.state, route: "OBJECTIVE", ...(started.readinessGap ? {readinessGap:started.readinessGap} : {}) } };
+      return { actions: [], workId, workInputId, instructionId, objective: { objectiveLoopId: started.objectiveLoopId, state: started.state, route: "OBJECTIVE", ...(started.compute ? { compute: started.compute } : {}), ...(started.readinessGap ? {readinessGap:started.readinessGap} : {}) } };
     }
     let materialized: Awaited<ReturnType<typeof selectAndMaterializePlan>>;
     try {

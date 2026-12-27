@@ -1,7 +1,7 @@
 import {env as runtimeEnvironment} from 'node:process';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
-import {DatabaseExecutionDeadlineError,lockTenantMaterialCutTx} from '@finnor/db';
+import {DatabaseExecutionDeadlineError,lockTenantMaterialCutTx,settleModelBudgetTx} from '@finnor/db';
 import type {PeMutationContext} from '../types';
 import {authorize,principal,sha,stable,tx,unavailable} from '../evidence-execution/store';
 import {requestRow,assertProgramCurrent,enqueueProgram} from '../program-synthesis/store';
@@ -84,7 +84,7 @@ export async function handleComputeSearchOperation(ctx:PeMutationContext,operati
   if(operation==='compute-search-reconcile'||operation==='compute-search-resume'){
    if(operation==='compute-search-resume'&&['CANCELLED','INVALIDATED','STOPPED'].includes(s.status))throw Error('P2_TERMINAL_SEARCH_CANNOT_RENEW');
    if(!['CANCELLED','INVALIDATED','STOPPED'].includes(s.status))await currentSearch(ctx,s,q);
-   const result=await tx(ctx,async c=>{const locked=await searchRow(ctx,id,c,true);const attempts=(await c.query('SELECT a.*,j.status job_status FROM finnor_os.p2_attempts a JOIN finnor_os.jobs j ON j.id=(a.body->>\'jobId\')::uuid WHERE a.tenant_id=$1 AND a.principal_id=$2 AND a.search_id=$3 ORDER BY a.created_at,a.id',[s.tenant_id,s.principal_id,s.id])).rows;
+   const result=await tx(ctx,async c=>{const locked=await searchRow(ctx,id,c,true);const attempts=(await c.query('SELECT a.*,j.status job_status FROM finnor_os.p2_attempts a JOIN finnor_os.jobs j ON j.id=(a.body->>\'jobId\')::uuid WHERE a.tenant_id=$1 AND a.principal_id=$2 AND a.search_id=$3 ORDER BY a.created_at,a.id FOR UPDATE OF a',[s.tenant_id,s.principal_id,s.id])).rows;
     let preAdmissionRecovered=false;
     if(locked.request.deliberation||locked.request.orchestration){
      // A failed actual queue delivery can precede admission itself. Prove the
@@ -134,6 +134,12 @@ export async function handleComputeSearchOperation(ctx:PeMutationContext,operati
      const unknown=a.status==='SUBMITTED',body={...a.body,recoveryObservedAt:new Date().toISOString(),physicalOutcome:unknown?'UNKNOWN':'PROVEN_NOT_SUBMITTED_DURABLE_CUT',liabilityRetained:true};
      await c.query('UPDATE finnor_os.p2_attempts SET status=$2,body=$3::jsonb,digest=$4 WHERE id=$1',[a.id,unknown?'UNKNOWN':'FAILED',stable(body),sha(body)]);
      if(!unknown&&a.endpoint_key)await c.query('UPDATE finnor_os.p2_endpoint_windows SET active=active-1 WHERE endpoint_key=$1 AND active>0',[a.endpoint_key]);
+     if (!unknown && a.body.spendHold) {
+       const hold = a.body.spendHold;
+       if (sha(a.body)!==a.digest || hold.tenantId!==s.tenant_id || hold.parent!==a.body.originalEpisode)
+         throw Error("P2_SPEND_PARENT_MISMATCH");
+       await settleModelBudgetTx(c,hold,{inputTokens:0,outputTokens:0,costUsd:0,status:"failed"});
+     }
      await c.query("UPDATE finnor_os.p2_units SET status=CASE WHEN $2 THEN 'UNKNOWN' WHEN attempts>=CASE WHEN kind='CONTROL_M2' THEN 32 WHEN kind='CONTROL_W1' THEN 1 ELSE 2 END THEN 'FAILED' ELSE 'PENDING' END,claim_token=NULL WHERE id=$1 AND status IN('RUNNING','QUEUED')",[a.unit_id,unknown]);
      await append(ctx,locked,'RECOVERY_RECONCILED',{attemptId:a.id,unitId:a.unit_id,unknown,grantChargesRetained:true,unsafeResubmission:false},c);
     }

@@ -103,10 +103,11 @@ program.semanticBindings=[{producer:'P4',id:d.id,schema:d.schema,resultDigest:d.
     const provider=resolveProviderForPurpose('planning','console'),sharedDeadline=Math.min(Date.parse(program.bounds.deadlineAt),Date.now()+route.deadlineMs);
     const counterexamples:unknown[]=[];
     for(let repair=0;repair<2&&Date.now()<sharedDeadline;repair++){
-     const begun=Date.now(),invocationId=randomUUID();let outcome:any,rawResponse:string|null=null;
+     const begun=Date.now(),invocationId=randomUUID();let outcome:any,rawResponse:string|null=null,requested=false;
      try{
       if(program.modules.length>=program.bounds.maxCandidates)throw Error('ORIGINAL_CANDIDATE_BOUND_EXHAUSTED');
       await reserve(ctx,q,1,1);await reserveCandidate(ctx,q);await assertProgramCurrent(ctx,q);
+      requested=true;
       rawResponse=await provider.complete({tenantId:q.tenant_id,traceId:invocationId,purpose:'planning',channel:'console',deadlineAt:sharedDeadline,json:true,
        system:'Generate an alternate finite analytical implementation or repair its supplied development counterexamples. Return only JSON {targets:[{key,expression,unit,currencyCode}]}. Allowed expression kinds input,literal,add,subtract,multiply,ratio,min,max,if. An if has condition {comparison:lt|lte|eq|gte|gt,left,right}, whenTrue and whenFalse. Keep every required source and exact target key/unit/currency. Acceptance, scope, clocks and constraints stay frozen. Never grant authority, reveal protected tests or request tools, code, URL or credentials.',
        user:stable({instruction:request.instruction,accepted:request.acceptance,sourceSchemas:request.sources,registeredCatalogue:'P1_BOUNDED_EXACT_V1',counterexamples,repair,acceptanceDigest:program.acceptanceDigest})});
@@ -123,8 +124,8 @@ program.semanticBindings=[{producer:'P4',id:d.id,schema:d.schema,resultDigest:d.
       await tx(ctx,c=>c.query('INSERT INTO finnor_os.p1_modules(tenant_id,principal_id,digest,body) VALUES($1,$2,$3,$4::jsonb) ON CONFLICT DO NOTHING',[q.tenant_id,q.principal_id,alternate.compiledDigest,stable(alternate)]));
       const evaluated=await evaluateCandidate(alternate);outcome={status:evaluated.status,moduleId:alternate.id,counterexamples:evaluated.counterexamples};counterexamples.push(...evaluated.counterexamples);
      }catch(error){outcome={status:'FAILED',predicate:safePredicate(error),remainingAcceptanceDigest:program.acceptanceDigest};counterexamples.push({predicate:outcome.predicate});}
-     const usage=provider.lastUsage??null;
-     const invocation={invocationId,route,actualProvider:provider.selectedProviderName??provider.name,physicalAttempts:provider.lastAttempts??null,usage,returnedModel:usage?.returnedModel??null,modelIdentityQualification:usage?.returnedModel?'ACTUAL_ADAPTER_RETURNED_MODEL_IDENTITY':'UNKNOWN',usageQualification:usage&&(usage.inputTokens!==null||usage.outputTokens!==null)?'ACTUAL_ADAPTER_RETURNED_TOKEN_COUNTS':'UNKNOWN',elapsedMs:Date.now()-begun,deadlineAt:sharedDeadline,responseDigest:rawResponse===null?null:sha(rawResponse),rawResponse,costUSD:null,...outcome};
+     const usage=requested?provider.lastUsage??null:null;
+     const invocation={invocationId,route,actualProvider:requested?provider.selectedProviderName??provider.name:null,physicalAttempts:requested?provider.lastAttempts??null:null,usage,returnedModel:usage?.returnedModel??null,modelIdentityQualification:usage?.returnedModel?'ACTUAL_ADAPTER_RETURNED_MODEL_IDENTITY':'UNKNOWN',usageQualification:usage&&(usage.inputTokens!==null||usage.outputTokens!==null)?'ACTUAL_ADAPTER_RETURNED_TOKEN_COUNTS':'UNKNOWN',elapsedMs:Date.now()-begun,deadlineAt:sharedDeadline,responseDigest:rawResponse===null?null:sha(rawResponse),rawResponse,costUSD:null,...outcome};
      program.costs.modelInvocations.push(invocation);await trace(ctx,q,'MODEL_PROPOSAL_ATTEMPT',invocation);
      if(outcome.status==='CHECKED'||outcome.predicate==='ORIGINAL_CANDIDATE_BOUND_EXHAUSTED'||outcome.predicate==='ORIGINAL_EPISODE_BUDGET_EXHAUSTED')break;
     }

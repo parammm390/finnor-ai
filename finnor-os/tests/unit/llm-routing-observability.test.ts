@@ -14,6 +14,16 @@ vi.mock("@finnor/db", async () => {
     insert: () => ({ values: async (values: Record<string, unknown>) => { state.ledgerRows.push(values); } }),
   };
   return {
+    withTenantClientTransaction: (_t: string, _o: unknown, cb: (c: unknown) => Promise<unknown>) => cb(db),
+    reserveModelBudgetTx: async (_c: unknown, intent: Record<string,unknown>) =>
+      ({ state: "held", hold: intent, envelope: {} }),
+    settleModelBudgetTx: async (_c: unknown, hold: Record<string,unknown>, debit: Record<string,unknown>) => {
+      state.ledgerRows.push({ ...hold, ...debit, model: debit.returnedModel ?? hold.model });
+      return "settled";
+    },
+    markModelUsageUnknownTx: async (_c: unknown, hold: Record<string,unknown>, completed: boolean) => {
+      state.ledgerRows.push({ ...hold, status: completed ? "completed" : "failed", inputTokens:null, outputTokens:null });
+    },
     withTenant: async (_tenantId: string, callback: (database: typeof db) => Promise<unknown>) => callback(db),
     decisionReceipts: {},
     llmCalls: {},
@@ -21,7 +31,7 @@ vi.mock("@finnor/db", async () => {
     ComputeCapacityUnavailableError: class extends Error {},
     outsideRequestRead,
     requestReadBudget,
-    withGovernedModelInvocation: (_input: unknown, invoke: () => Promise<unknown>) => invoke(),
+    withGovernedModelInvocation: (_input: unknown, invoke: (signal: AbortSignal, leases: never[]) => Promise<unknown>) => invoke(new AbortController().signal, []),
   };
 });
 
@@ -71,8 +81,9 @@ describe("LLM composite provenance", () => {
     })).resolves.toBe("ok");
 
     expect(provider.selectedProviderName).toBe("provenance-second");
-    expect(state.ledgerRows).toHaveLength(1);
-    expect(state.ledgerRows[0]).toMatchObject({ provider: "provenance-second", model: "selected-model" });
+    expect(state.ledgerRows).toHaveLength(2);
+    expect(state.ledgerRows[0]).toMatchObject({ provider: "provenance-first", status: "failed" });
+    expect(state.ledgerRows[1]).toMatchObject({ provider: "provenance-second", model: "selected-model", status: "completed" });
     expect(state.breadcrumbs).toContainEqual(expect.objectContaining({ category: "llm", message: "provenance-second" }));
     expect(healthSnapshot("provenance-first").window).toBe(1);
     expect(healthSnapshot("provenance-second").window).toBe(1);

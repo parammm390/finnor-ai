@@ -1725,5 +1725,9 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/private-equity/src/company-brain-roots.ts",
   "finnor-os/packages/private-equity/src/decision-slice/error.ts",
   "src/components/centropy/shell/WorkspaceEntry.tsx",
-  "finnor-os/packages/private-equity/src/write-admission.ts"
+  "finnor-os/packages/private-equity/src/write-admission.ts",
+  "finnor-os/apps/api/lib/mission-development.ts",
+  "finnor-os/packages/db/model-budget.ts",
+  "finnor-os/packages/orchestration/src/compute-admission.ts",
+  "finnor-os/packages/orchestration/src/mission-compute.ts"
 ] as const;

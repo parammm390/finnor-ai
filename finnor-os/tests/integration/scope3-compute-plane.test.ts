@@ -129,6 +129,7 @@ async function expectReleasedTenantContext(expectedBackend?: number): Promise<vo
 // run only against the disposable database created by the dedicated harness,
 // never concurrently with the repository's shared integration database.
 describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("Scope-3 real PostgreSQL compute plane", () => {
+  // A fresh database applies the full migration history before the first test.
   beforeAll(async () => {
     process.env.DATABASE_URL = DB_URL;
     await migrate(DB_URL);
@@ -150,7 +151,7 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
        WHERE singleton=true`,
       [COMPUTE_CUTOVER_EPOCH, RELEASE_SHA],
     );
-  });
+  }, 60_000);
 
   beforeEach(async () => {
     await getPool().query(
@@ -1398,6 +1399,17 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
     expect(await releaseBudget(SEED_TENANT_ID, provider, "calls", 1, day, "first")).toBe(1);
     expect(await take(denied)).toMatchObject({ granted: 0, used: 1, allowed: false });
     expect(await take("large", Number.MAX_SAFE_INTEGER)).toMatchObject({ granted: 1, used: 2, allowed: false });
+  });
+
+  it("returns unused keyed capacity once across concurrent partial settlement retries", async () => {
+    const provider = "scope3-" + randomUUID();
+    const day = "2026-01-31";
+    const take = (key: string, amount: number) => reserveBudget(SEED_TENANT_ID, provider, "calls", 120, amount, day, key);
+    expect((await take("original",90)).granted).toBe(90);
+    const release = () => releaseBudget(SEED_TENANT_ID,provider,"calls",30,day,"original");
+    expect(await Promise.all([release(),release()])).toEqual([60,60]);
+    expect((await take("next",90)).granted).toBe(60);
+    expect(await release()).toBe(120);
   });
 
   it("leaves even the first fence untouched when all slots belong to foreground", async () => {

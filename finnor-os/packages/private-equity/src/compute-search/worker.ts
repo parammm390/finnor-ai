@@ -18,6 +18,7 @@ import {checkNumericalAcceptance} from '../program-synthesis/checker';
 import {searchRow,currentSearch,units,append,snapshot} from './store';
 import {replan,addCandidateUnits} from './controller';
 import {readEndpointConfig} from './endpoints';
+import {settleModelBudgetTx} from "@finnor/db";
 import {admit,updateAttempt} from './admission';
 import type {UnitRow} from './contracts';
 import {executeMetacontroller} from '../deliberation/module';
@@ -83,7 +84,7 @@ async function runUnit(payload:UnitPayload,x:Readonly<JobExecutionContext>,deliv
   // Conservative byte ceiling for this local diagnostic protocol; actual
   // returned token counts must fit it. No general provider tokenizer is assumed.
   const providerBody=stable({instruction:request.instruction,accepted:request.acceptance,acceptanceDigest:s.context.acceptanceDigest,sourceSchemas:request.sources});
-  const inputTokens=endpoint?Buffer.byteLength(providerBody):0;const admission=await admit(ctx,s,u,x,steps,endpoint,inputTokens);if('w1Superseded' in admission)return;attempt=admission;
+  const inputTokens=endpoint?Buffer.byteLength(providerBody):0;const admission=await admit(ctx,s,u,x,steps,endpoint,inputTokens,originalDeadline);if('w1Superseded' in admission)return;attempt=admission;
   await updateAttempt(ctx,s,attempt.id,'SUBMITTED',{submittedAt:new Date().toISOString(),originalDeadlineAt:q.proposed.bounds.deadlineAt,deliveryDeadlineAt:new Date(originalDeadline).toISOString(),physicalDeadlineAt:new Date(Math.min(originalDeadline,Date.now()+10000)).toISOString(),leases:leases.map(l=>({resourceKey:l.resourceKey,fence:l.fence,token:l.token}))});
   if(s.request.orchestration)await tx(ctx,c=>assertEconomicUnitBoundaryTx(ctx,s,q,u!,'USE',c));
   if(u.kind==='CONTROL_W1'){
@@ -118,7 +119,8 @@ async function runUnit(payload:UnitPayload,x:Readonly<JobExecutionContext>,deliv
    },!s.request.orchestration);
    result={moduleId:parent.result.moduleId,values:parent.result.values,checks};if(checks.some(c=>c.status!=='PASS'))throw Object.assign(Error('P2_INDEPENDENT_ACCEPTANCE_CHECK_FAILED'),{checkResult:result});
   }else{
-   const controller=new AbortController(),deadline=Math.min(originalDeadline,Date.now()+8000),timer=setTimeout(()=>controller.abort(Error('P2_SHARED_PROVIDER_DEADLINE')),Math.max(1,deadline-Date.now()));
+   if (Date.now() >= Math.min(originalDeadline, Date.parse(endpoint.expiresAt))) throw Error("P2_SHARED_PROVIDER_DEADLINE");
+   const controller=new AbortController(),deadline=Math.min(originalDeadline,Date.parse(endpoint.expiresAt),Date.now()+8000),timer=setTimeout(()=>controller.abort(Error('P2_SHARED_PROVIDER_DEADLINE')),Math.max(1,deadline-Date.now()));
    let response:Response,raw:string;
    try{response=await fetch(endpoint.url,{method:'POST',headers:{'content-type':'application/json','x-finnor-attempt-id':attempt.id},body:providerBody,signal:controller.signal,redirect:'error'});raw=await boundedResponse(response,controller.signal);}finally{clearTimeout(timer);}
    physicalCompleted=true;
@@ -136,6 +138,13 @@ async function runUnit(payload:UnitPayload,x:Readonly<JobExecutionContext>,deliv
    if(!response.ok)throw Error('P2_PROVIDER_REJECTED');
    let decoded:unknown;try{decoded=JSON.parse(raw);}catch{throw Error('P2_PROVIDER_JSON_INVALID');}
    const parsed=replySchema.parse(decoded);if(parsed.model!==endpoint.model)throw Error('P2_RETURNED_MODEL_IDENTITY_MISMATCH');
+   // Meter verified transport usage independently of later acceptance,
+   // cancellation and publication. Missing usage keeps its original hold.
+   const hold = attempt.body.spendHold;
+   if (!hold || hold.tenantId !== s.tenant_id || hold.parent !== q.episode_id || hold.model !== endpoint.model)
+     throw Error("P2_SPEND_PARENT_MISMATCH");
+   await tx(ctx,c => settleModelBudgetTx(c,hold,{ ...parsed.usage, returnedModel:parsed.model,
+     status:"completed", costUsd:null }));
    if(parsed.usage.inputTokens>inputTokens||parsed.usage.outputTokens>endpoint.limits.maxOutputTokens)throw Error('P2_ACTUAL_USAGE_EXCEEDS_RESERVED_BOUND');
    const proposal=parseHarnessRequest({...request,acceptance:{...request.acceptance,targets:parsed.targets}});
    if(isInstitutionRequest(proposal))throw Error('P2_ANALYTICAL_HARNESS_REQUIRED');
