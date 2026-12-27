@@ -1,8 +1,10 @@
 import { expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
 import { sha256 } from "@finnor/planning";
 import { commercialFixture } from "../helpers/commercial-choices";
 import { proposeCommercialChoices, resumeCommercialChoices, type CommercialOwners } from "../../packages/orchestration/src/commercial-choices";
-import type { DiscoveryInput, DiscoveryFact, DiscoveryMember } from "../../packages/orchestration/src/mandate-discovery";
+import { discoverOpportunities, observeDiscoveryWake, type DiscoveryOwners, type DiscoveryInput, type DiscoveryFact,
+  type DiscoveryMember } from "../../packages/orchestration/src/mandate-discovery";
 
 // Generated owner inputs at the existing commercial boundary. No HTTP impersonation.
 const hour = 3_600_000, start = Date.UTC(2026, 8, 1);
@@ -23,7 +25,7 @@ const subject = { ...binding, workInputId: id(4), entityId: id(5), grant: "plann
 const service: DiscoveryMember = { entityId: subject.entityId, id: id(6), origin: "service-order", family: "service",
   owner: "planner", disposition: "offered" };
 function fact(data: DiscoveryFact["data"], member = service.id, version = "1"): DiscoveryFact {
-  const ref = { owner: data.kind === "crew" ? "capacity" : "terms", id: member + "-" + data.kind,
+  const ref = { owner: data.kind === "crew" || data.kind === "prior-crew" ? "capacity" : "terms", id: member + "-" + data.kind,
     version, contentDigest: sha256(data).slice(7) };
   return { member, ref, knownAt: h(2), effectiveAt: h(1), expiresAt: h(6), data };
 }
@@ -381,4 +383,253 @@ it("retains the amended duty on a capacity correction before review", () => {
   expect(observed(lost)).toMatchObject({ candidates: [], withdrawn: [{ revision: readySet.candidates[0] }],
     rows: [{ status: "pending", explanations: [{ missing: { owner: "capacity", field: "crew" },
       service: { obligation: "open", due: h(5), clause: "W2 §1" } }] }] });
+});
+
+it("finds the joint window and capacity gain and distinguishes overlapping off-grid commitments", () => {
+  if (crew.data.kind !== "crew" || order.data.kind !== "order" || amendment.data.kind !== "amendment") throw Error();
+  const prior = fact({ kind: "prior-crew", starts: [h(0), h(1), h(2)] });
+  const joint = observed(input([...restored, prior]));
+  expect(joint.rows[0]!.explanations[0]!.service?.interaction).toEqual({
+    ordinaryMinor: "0", capacityOnlyMinor: "0", termsOnlyMinor: "0", togetherMinor: "8800000", jointOnly: true });
+  const later = fact({ ...amendment.data, due: h(6) });
+  // Independently varied quotation with half-hour slot boundaries, one incumbent straddling two slots.
+  const different = fact({ ...order.data, clause: "North §9", valueMinor: "7135901" });
+  if (later.data.kind !== "amendment") throw Error();
+  const signed = fact({ ...later.data, parent: different.ref, clause: "Add. VII" });
+  const newCrew = { ...crew.data, starts: [h(3.5), h(4.5)], occupied: [] };
+  const blocked = { ...newCrew, occupied: [{ at: h(4), valueMinor: "1130000" }] };
+  const cases = [
+    { data: newCrew, eligible: true }, { data: blocked, eligible: false },
+    { data: { ...newCrew, starts: [h(3), h(5)] }, eligible: false },
+    { data: { ...newCrew, occupied: [{ at: h(2.5), valueMinor: "1130000" }] }, eligible: true },
+  ];
+  let simpleErrors = 0, checkedErrors = 0;
+  for (const { data, eligible } of cases) {
+    const pop = input([different, signed, ...ready, fact(data)]);
+    const naive = data.granted && data.starts.filter(t => t >= now && t + hour <= h(6)).length >= 2;
+    const checked = observed(pop);
+    simpleErrors += Number(naive !== eligible);
+    checkedErrors += Number((checked.candidates.length === 1) !== eligible);
+    if (data === blocked) expect(checked.rows[0]?.explanations[0]?.service?.displacedMinor).toBe("1130000");
+    if (eligible) expect(checked.rows[0]?.range?.upperMinor).toBe("7135901");
+  }
+  expect({ simpleErrors, checkedErrors }).toEqual({ simpleErrors: 2, checkedErrors: 0 });
+});
+
+it("prevents a covered invoice from re-entering through a contract and preserves unrelated work", () => {
+  const control = { ...contract, line: { ...line, arm: "CONTROL" as const } };
+  const o = input([fact(tier, contract.id), fact(positivePrice, billing.id)], [control, billing]);
+  expect(observed(o)).toMatchObject({ coverage: { eligible: 1, excluded: 1, outstanding: 0 },
+    rows: [{ status: "eligible" }, { status: "excluded", reason: "control-line" }] });
+});
+
+it("orders permissible checks by the decision, last start and net cost while preserving missing sources", () => {
+  const q = { member: spend.id, field: "spending.current", method: "archive", expiresAt: h(3.75),
+    waitMs: 1000, reviewMs: 1000, costMinor: "1500", reviewCostMinor: "500", delayCostMinor: "0", upsideMinor: "55000" };
+  const o = input([], [spend, billing, debt, service]);
+  o.mandate.observations = [q, { ...q, method: "premium", costMinor: "10000" },
+    { ...q, member: billing.id, field: "revenue.current", expiresAt: h(3.25), costMinor: "500" },
+    { ...q, member: debt.id, field: "financing.current", expiresAt: now + 1999 },
+    { ...q, member: service.id, field: "signed-order", upsideMinor: null, expiresAt: h(3.125) }];
+  const ordered = observed(o);
+  expect(ordered.evidenceRequests.map(r => [r.origin, r.check.method])).toEqual([
+    [billing.origin, "archive"], [spend.origin, "archive"], [service.origin, "archive"]]);
+  expect(ordered.coverage).toMatchObject({ outstanding: 4, investigated: 4, origins: 4 });
+  expect(ordered.evidenceRequests[0]!.check.costMinor).toBe("1000");
+  expect(ordered.candidates).toEqual([]);
+  o.mandate.observations.reverse();
+  expect(observed(o)).toEqual(ordered);
+});
+
+it("reconstructs a reversal in a new process, retains its duty, and suppresses the ordinary exception", () => {
+  const original = observed(input(restored));
+  const v3 = input([...restored, reversal]);
+  // The subprocess has no database, ambient credentials, module state or worker cache.
+  const child = spawnSync(process.execPath, ["--import", "tsx", "-e", `
+    const { discoverOpportunities } = require("./packages/orchestration/src/mandate-discovery.ts");
+    const { ctx, mandate, cut, now, previous } = JSON.parse(require("node:fs").readFileSync(0,"utf8"));
+    const set = discoverOpportunities(ctx, { ...mandate, previous, now: () => now,
+      current: p => p.cutDigest === cut.cutDigest && p.previous === previous.setDigest }, cut, new AbortController().signal);
+    process.stdout.write(JSON.stringify(set));
+  `], { input: JSON.stringify({ ctx, mandate: v3.mandate, cut: v3.cut, now, previous: original }),
+    encoding: "utf8", timeout: 10_000, env: { NODE_ENV: "test", TZ: "UTC" } });
+  expect(child.status, child.stderr).toBe(0);
+  v3.mandate.previous = original;
+  const v = observed(v3);
+  expect(JSON.parse(child.stdout)).toEqual(v);
+  expect(v.withdrawn.map(a => a.revision)).toEqual(original.candidates);
+  v3.mandate.previous = JSON.parse(child.stdout);
+  expect(observed(v3)).toEqual(v);
+  const ex = fact({ kind: "exception", clause: "Reinstatement §12", parent: order.ref, companyAccepted: true,
+    customerAccepted: true, excludesMiss: true, from: h(1), until: h(3.5) }, service.id, "4");
+  const v4 = input([reversal, ...restored, ex]);
+  v4.mandate.previous = v;
+  expect(observed(v4)).toMatchObject({ candidates: [], withdrawn: [], rows: [{ reason: "accepted-exception",
+    explanations: [{ service: { obligation: "open", clause: "Reinstatement §12" } }] }] });
+});
+
+it("publishes a reviewed origin once, then removes it from selection, operator and comparison after a lost reply", async () => {
+  // Only the missing operating-cut, progress and review owners are supplied.
+  const invoiced = fact(positivePrice, billing.id);
+  const roster = [service, billing];
+  const facts = [...restored, invoiced];
+  let source = input(facts, roster, facts.filter(f => f !== amendment));
+  let revision = 1;
+  let head: NonNullable<Awaited<ReturnType<DiscoveryOwners["readMandateProgress"]>>> =
+    { revision: 0, predecessor: null, latest: null };
+  let loseReply = false, approved = false, stale = false;
+  const ports: DiscoveryOwners = {
+    readOperatingCut: async () => ({ cut: source.cut, revision }),
+    readMandateProgress: async () => structuredClone(head),
+    readReviews: async (_ctx, set) => approved ? set.rows.filter(r => r.status === "eligible").map(r => ({
+      scopeDigest: set.scopeDigest, cutDigest: set.cutDigest, revision: stale ? sha256("older") : r.revision,
+      reviewedAt: now, expiresAt: h(4), receipt: { ...order.ref, owner: id(77), id: "review-" + r.origin,
+        contentDigest: sha256(r.revision).slice(7) },
+    })) : [],
+    appendMandateProgressTx: async (_scope, expected, event) => {
+      if (head.revision !== expected || event.predecessor !== head.predecessor) return "conflict";
+      head = { revision: expected + 1, predecessor: event.eventKey, latest: structuredClone(event) };
+      if (loseReply) throw Error("lost after append");
+      return "applied";
+    },
+  };
+  const wake = (p = ports) => observeDiscoveryWake(ctx, source.mandate, p, source.signal);
+  const first = await wake();
+  expect(first?.set.coverage).toMatchObject({ outstanding: 1, eligible: 1 });
+  expect(first?.handoff.selection).toEqual([]);
+  approved = true;
+  stale = true;
+  expect((await wake())?.handoff.selection).toEqual([]);
+  stale = false;
+  const independent = await wake();
+  expect(independent?.handoff.selection.map(r => r.origin)).toEqual([billing.origin]);
+  source = input(facts, roster);
+  revision++;
+  const opened = await wake();
+  expect(opened?.handoff.selection.map(r => r.origin)).toEqual([billing.origin, service.origin]);
+  const before = opened!.handoff.selection[1]!;
+  expect(before).toMatchObject({ range: { upperMinor: "8800000" }, crewSlots: [h(3),h(4)] });
+  expect(opened!.handoff.authorityGranted).toBe(false);
+  const oldHead = structuredClone(head);
+  source = input([...facts, reversal], roster);
+  revision++;
+  loseReply = true;
+  await expect(wake()).rejects.toThrow("lost after append");
+  loseReply = false;
+  const savedRevision = head.revision;
+  const after = await wake();
+  expect(after).toEqual(head.latest);
+  expect(head.revision).toBe(savedRevision);
+  expect(after?.handoff.selection.map(r => r.origin)).toEqual([billing.origin]);
+  expect(after?.handoff.operator.find(r => r.origin === service.origin)).toMatchObject({
+    reason: "extension-withdrawn", obligation: "open", status: "excluded" });
+  expect(after?.handoff.comparison.find(r => r.origin === service.origin)).toMatchObject({
+    estimate: null, supersedes: before.revision, recognition: "unverified" });
+  expect(after?.handoff.withdrawn).toEqual([{ revision: before.revision, pending: "cancel-dependent-only", attempted: "reconcile" }]);
+  expect(after?.handoff.selection[0]?.revision).toBe(independent?.handoff.selection[0]?.revision);
+  expect(await wake({ ...ports, readMandateProgress: async () => oldHead })).toBeNull();
+  expect(await wake({ ...ports, readOperatingCut: async () => null })).toBeNull();
+  const restoredSource = input(facts, roster);
+  expect(await wake({ ...ports, readOperatingCut: async () => ({ revision: revision-1, cut: restoredSource.cut }) })).toBeNull();
+  expect(await wake({ ...ports, readOperatingCut: async () => ({ revision, cut: restoredSource.cut }) })).toBeNull();
+  expect(head.revision).toBe(savedRevision);
+  approved = false;
+  const cancelled = await wake();
+  expect(cancelled!.handoff.selection).toEqual([]);
+  expect(cancelled!.handoff.withdrawn.some(w => w.revision === independent!.handoff.selection[0]!.revision)).toBe(true);
+  const revokedAt = head.revision;
+  expect(await wake()).toEqual(cancelled);
+  expect(head.revision).toBe(revokedAt);
+  // Disable observation while the service is still owed. Never rewrite history.
+  const held = JSON.stringify(head);
+  expect(await observeDiscoveryWake(ctx, { ...source.mandate, current: () => false }, ports, source.signal)).toBeNull();
+  expect(JSON.stringify(head)).toBe(held);
+});
+
+it("resumes a shuffled 257-origin sweep without inventing a winner or dropping the final invoice", () => {
+  const rows = Array.from({ length: 257 }, (_, i) => ({ ...billing, id: id(i + 201), origin: "lot" + (i + 1000),
+    line: { ...line, invoiceLineId: "L" + i } }));
+  const facts = rows.map(r => fact({ ...positivePrice, invoiceLineId: r.line.invoiceLineId }, r.id));
+  const o = input(facts, rows);
+  o.mandate.maxReviews = 256;
+  const first = observed(o);
+  expect(first.coverage).toMatchObject({ offered: 257, investigated: 256, eligible: 256,
+    outstanding: 1, cursor: 256, remainingReviews: 0, holes: ["lot1256"] });
+  const shuffled = input(facts, [...rows].reverse(), [...facts].reverse());
+  shuffled.cut.cutDigest = o.cut.cutDigest;
+  shuffled.mandate.maxReviews = 256;
+  expect(observed(shuffled)).toEqual(first);
+  shuffled.mandate.previous = first;
+  shuffled.mandate.maxReviews = 1;
+  const done = observed(shuffled);
+  expect(done.coverage).toMatchObject({ offered: 257, investigated: 257, eligible: 257, cursor: null,
+    outstanding: 0, excluded: 0, duplicates: 0, remainingReviews: 0 });
+  expect(new Set(done.candidates).size).toBe(257);
+  expect(done.candidates.slice(0, 256)).toEqual(first.candidates);
+  expect(done.dispositions.map(d => d.member).sort()).toEqual(rows.map(r => r.id).sort());
+});
+
+it("does not let unchanged coverage holes starve a new source cut", () => {
+  const first = input([fact(invoice, spend.id)], [billing, spend]);
+  first.mandate.maxReviews = 1;
+  const changed = input([fact({ ...invoice, creditedMinor: "2005000" }, spend.id, "2")], [billing, spend]);
+  changed.mandate.previous = observed(first);
+  changed.mandate.maxReviews = 1;
+  expect(observed(changed)).toMatchObject({ coverage: { cursor: null, investigated: 2, outstanding: 1, eligible: 1 },
+    rows: [{ status: "pending" }, { range: { upperMinor: "9995000" } }] });
+});
+
+it("retains the open duty if performance conflicts with customer acceptance or access changes during review", async () => {
+  const o = input([order, fact({ kind: "acceptance", conditionsMet: false, performedAt: h(1) })]);
+  expect(observed(o)).toMatchObject({ candidates: [], rows: [{ status: "pending", explanations: [{
+    missing: { field: "customer-conditions" }, service: { obligation: "open" } }] }] });
+  let allowed = true;
+  const ports: DiscoveryOwners = {
+    readMandateProgress: async () => ({ revision: 0, predecessor: null, latest: null }),
+    readOperatingCut: async () => ({ cut: o.cut, revision: 1 }),
+    readReviews: async () => { allowed = false; return []; },
+    appendMandateProgressTx: async () => { throw Error("must not append after revocation"); },
+  };
+  expect(await observeDiscoveryWake(ctx, { ...o.mandate, current: () => allowed }, ports, o.signal)).toBeNull();
+  expect(allowed).toBe(false);
+});
+
+it("reopens research on fresh independent acceptance and isolates a broken bilateral roster", () => {
+  const o = input([fact(research, target.id), fact(positivePrice, billing.id)], [target, billing]);
+  o.mandate.bilateral = { ...bilateral(), acceptedByOwner: () => null };
+  const waiting = observed(o);
+  expect(waiting.coverage).toMatchObject({ eligible: 1, outstanding: 1 });
+  o.mandate.previous = waiting;
+  o.mandate.bilateral = bilateral();
+  const cleared = observed(o);
+  expect(cleared.coverage).toMatchObject({ eligible: 2, outstanding: 0 });
+  expect(cleared.rows[0]).toEqual(waiting.rows[0]);
+  o.mandate.previous = cleared;
+  o.mandate.bilateral.projection!.frozenCut!.eligibleCompanyIds.push(id(75));
+  const blocked = observed(o);
+  expect(blocked.rows[0]).toEqual(waiting.rows[0]);
+  expect(blocked.rows[1]).toMatchObject({ status: "pending", explanations: [{
+    missing: { field: "bilateral-roster" } }] });
+  expect(blocked.withdrawn.map(x => x.revision)).toEqual([cleared.rows[1]!.revision]);
+});
+
+it("schedules the first known effective instant and rejects borrowed grants on resume", () => {
+  const future = { ...fact(positivePrice, billing.id), effectiveAt: h(3.25) };
+  const o = input([future], [billing]);
+  const early = observed(o);
+  expect(early).toMatchObject({ nextWake: future.effectiveAt, candidates: [] });
+  o.mandate.previous = early;
+  o.mandate.now = () => future.effectiveAt;
+  expect(discoverOpportunities(o.ctx, o.mandate, o.cut, o.signal)?.coverage.eligible).toBe(1);
+  // The independent commercial offer expired after ten seconds.
+  expect(present(o)).toMatchObject({ status: "hold", reason: "source-or-consent-changed" });
+  const result = present(input(restored));
+  if (result.status !== "proposal" || !result.discovery) throw Error("Expected scoped proposal");
+  for (const change of [{ grant: "other-basis" }, { mandateRevision: 2 }]) {
+    const observation = input(restored, [service], restored, { ...subject, ...change });
+    const resumed = resumeCommercialChoices(terms, review, {
+      observation, current: () => true, inquire: () => null, boundTerm: () => null,
+    }, () => ({ ...review, ...result.assumptions }));
+    expect(resumed).toMatchObject({ status: "hold", authorityGranted: false });
+  }
 });

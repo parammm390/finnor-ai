@@ -268,6 +268,10 @@ export function evaluatePriceLeakage(input: FieldTestReconciliationInput, candid
   }
 
   if (!completeEligibleCohort) reasons.add('PRICE_ELIGIBLE_COHORT_INCOMPLETE');
+  // A partial posting read may omit the notice register. It proves neither
+  // an unchallenged forecast nor a finance close.
+  const hasNotices = Array.isArray(input.restatementNotices);
+  if (!hasNotices) moneyReasons.add('PRICE_RESTATEMENT_HISTORY_UNAVAILABLE');
   const financeRecognized = moneyReasons.size === 0;
   for (const item of cases) {
     if (item.status === 'OPEN' && !item.reasons.includes('PRICE_CASE_OBSERVATION_MISSING')) {
@@ -276,7 +280,55 @@ export function evaluatePriceLeakage(input: FieldTestReconciliationInput, candid
     }
   }
   for (const reason of moneyReasons) reasons.add(reason);
-  const signedOpportunities = input.opportunities.filter((item) => inScope(item.interventionId) && corroborated(item.estimateRef));
+  // The pilot registers one intervention per invoice line. A second estimate
+  // id is not a second recovery. Preserve the signed inputs and booked lines.
+  const challenged = new Set<string>(reversed);
+  for (const notice of hasNotices ? input.restatementNotices : []) {
+    if (notice.resolvedByReconciliationRef || time(notice.recordedAt) > time(input.reconciledAt) ||
+        time(notice.effectiveAt) > at) continue;
+    for (const id of notice.affectedInterventionIds) challenged.add(id);
+    for (const lineId of notice.affectedLineIds) {
+      const id = linesById.get(lineId)?.interventionId;
+      if (id) challenged.add(id);
+    }
+  }
+  const estimates = new Map<string, FieldTestOpportunityItem[]>();
+  const signedOpportunities: FieldTestOpportunityItem[] = [];
+  for (const item of hasNotices ? input.opportunities : []) {
+    const id = item.interventionId;
+    if (!inScope(id) || !corroborated(item.estimateRef)) continue;
+    // Preserve signed programme-wide estimates and the reporting boundary
+    // check. Only estimates tied to an enrolled invoice share its identity.
+    if (id === null || item.reportingEntityId !== input.mandate.reportingEntityId ||
+        (item.stage !== 'PENDING' && item.stage !== 'HEADED_FOR_REALIZATION')) {
+      signedOpportunities.push(item);
+      continue;
+    }
+    if (!estimates.has(id)) estimates.set(id, []);
+    estimates.get(id)!.push(item);
+  }
+  for (const item of cases) {
+    const id = item.interventionId;
+    const group = estimates.get(id);
+    if (!group) continue;
+    if (item.arm === 'CONTROL' || challenged.has(id) ||
+        ['REVERSED', 'REFUSED', 'FAILED'].includes(item.status)) {
+      item.reasons.push('PRICE_ESTIMATE_WITHDRAWN');
+      continue;
+    }
+    if (group.length > 1) {
+      const claims = new Set(group.map(({stage, expectedNetProfitAfterCosts, knownCosts, dependencyIds,
+        serviceFloorPreserved, unknowns}) => economicHash({stage, expectedNetProfitAfterCosts, knownCosts,
+        dependencyIds: [...dependencyIds].sort(), serviceFloorPreserved, unknowns: [...unknowns].sort()})));
+      if (claims.size !== 1) {
+        item.reasons.push('PRICE_ESTIMATE_CONFLICT');
+        continue;
+      }
+      item.reasons.push('PRICE_DUPLICATE_ESTIMATE');
+      group.sort((a,b) => a.opportunityId < b.opportunityId ? -1 : a.opportunityId > b.opportunityId ? 1 : 0);
+    }
+    signedOpportunities.push(group[0]!);
+  }
   return {
     proof: { cases, financeRecognized, completeEligibleCohort, comparison, reasons: [...reasons] } satisfies PriceLeakageProof,
     recognizedLines: financeRecognized ? candidateLines : [],

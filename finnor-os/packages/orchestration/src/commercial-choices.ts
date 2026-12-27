@@ -138,8 +138,10 @@ function stress(t: Terms, offer: Offer, p: Payment, fee: bigint, otherCost: bigi
 
 type Scope = InquiryScope & { rightsRevision: string; observationFor?: string };
 function observationSubject(input: DiscoveryInput) {
-  const { workInputId, entityId, requiredOrigin, periodStart, periodEnd, commercialUnit, currency, scale } = input.mandate.scope;
-  return sha256({ workInputId, entityId, requiredOrigin, periodStart, periodEnd, commercialUnit, currency, scale });
+  const { workInputId, entityId, grant, mandateRevision, requiredOrigin, periodStart, periodEnd,
+    commercialUnit, currency, scale } = input.mandate.scope;
+  return sha256({ workInputId, entityId, grant, mandateRevision, requiredOrigin, periodStart, periodEnd,
+    commercialUnit, currency, scale });
 }
 type Inquiry = {
   method: string; action: InformationAction | null; cut: string; latest: number;
