@@ -30,7 +30,7 @@ import type {
   PrivateEquityEpistemicWarning,
 } from "@finnor/shared-types";
 import { isPositiveDependencyResolution } from "./state-machines";
-import type { DealCloseEligibility, DealExecutionGraph, PeEntityType } from "./types";
+import type { DealCloseEligibility, DealOperationalGraph, PeEntityType } from "./types";
 import type { PeWorldRootRef, PeWorldState } from "./types";
 
 export const PE_PROPOSITION_PREDICATES = [
@@ -154,7 +154,7 @@ export interface BuildPrivateEquityEpistemicInput {
   tenantId: string;
   principalId: string;
   dealId: string;
-  graph: DealExecutionGraph;
+  graph: DealOperationalGraph;
   eligibility: DealCloseEligibility;
   assertions?: readonly PrivateEquityAssertion[];
   declaredUnknowns?: Array<{

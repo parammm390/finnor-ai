@@ -29,13 +29,13 @@ import {
   type PartyRef,
 } from "@finnor/shared-types";
 import { buildPrivateEquityEpistemicSnapshot } from "./epistemic";
-import { loadDealExecutionGraph, loadDealExecutionGraphWithCloseEligibility } from "./repository";
+import { loadDealOperationalSnapshot } from "./repository";
 import { loadPrivateEquityWorldState } from "./world-state";
 import { loadSemanticActivity } from "./semantic-activity";
 import { loadTemporalBasisComparison } from "./temporal-basis";
 import { isPositiveDependencyResolution } from "./state-machines";
 import { loadPrivateEquityAssertions } from "./source-mapping";
-import { PeDomainError, type DealExecutionGraph, type PeMutationContext } from "./types";
+import { PeDomainError, type DealOperationalGraph, type PeMutationContext } from "./types";
 import { readVerifiedClosing } from "./closing/store";
 
 async function closingProjection(ctx: PeMutationContext, dealId: string) {
@@ -199,7 +199,7 @@ function isoOrNull(value: unknown): string | null {
   return null;
 }
 
-function entityMetadata(graph: DealExecutionGraph): Map<string, { state: string | null; dueAt: string | null; owner?: { partyType: string; partyId: string } }> {
+function entityMetadata(graph: DealOperationalGraph): Map<string, { state: string | null; dueAt: string | null; owner?: { partyType: string; partyId: string } }> {
   const metadata = new Map<string, { state: string | null; dueAt: string | null; owner?: { partyType: string; partyId: string } }>();
   const add = (entityType: string, rows: readonly Record<string, unknown>[], dueFields: readonly string[] = []) => {
     for (const row of rows) {
@@ -221,7 +221,7 @@ function entityMetadata(graph: DealExecutionGraph): Map<string, { state: string 
   return metadata;
 }
 
-function dependencyRows(graph: DealExecutionGraph) {
+function dependencyRows(graph: DealOperationalGraph) {
   const metadata = entityMetadata(graph);
   // Only the closing records already covered by this query may supply text.
   // An edge to a different source is not permission to quote that source.
@@ -318,7 +318,7 @@ function addToGroup<T>(groups: Map<string, T[]>, key: string, value: T) {
 
 // Build the join indexes once per authorized snapshot. Preserve ordering,
 // repeated links and the distinction between evidence versions and sources.
-function linkedRows(graph: DealExecutionGraph, warnings: readonly PrivateEquityEpistemicWarning[]) {
+function linkedRows(graph: DealOperationalGraph, warnings: readonly PrivateEquityEpistemicWarning[]) {
   const evidence = new Map<string, string[]>();
   const riskRefs = new Map<string, string[]>();
   const findingRefs = new Map<string, string[]>();
@@ -346,7 +346,7 @@ function linkedRows(graph: DealExecutionGraph, warnings: readonly PrivateEquityE
   };
 }
 
-function filterRequest(request: PrivateEquityOperationalQueryRequest, graph: DealExecutionGraph, warnings: readonly PrivateEquityEpistemicWarning[] = []): Record<string, unknown>[] {
+function filterRequest(request: PrivateEquityOperationalQueryRequest, graph: DealOperationalGraph, warnings: readonly PrivateEquityEpistemicWarning[] = []): Record<string, unknown>[] {
   if (request.intent === "deal_workstreams") {
     return graph.workstreams.filter((row) => (!request.states?.length || request.states.includes(String(row.state)))
       && (!request.owner || (row.ownerPartyType === request.owner.partyType && row.ownerPartyId === request.owner.partyId)));
@@ -369,7 +369,7 @@ function filterRequest(request: PrivateEquityOperationalQueryRequest, graph: Dea
   return [];
 }
 
-async function targetAndLead(tenantId: string, graph: DealExecutionGraph, options: OperationalQueryOptions) {
+async function targetAndLead(tenantId: string, graph: DealOperationalGraph, options: OperationalQueryOptions) {
   return withTenantTransaction(tenantId, { userId: options.userId, readOnly: true }, async (_db, client) => {
     const result = await client.query<{ target_id: string; target_name: string; lead_id: string; lead_name: string }>(
       `SELECT o.id::text target_id,o.name target_name,u.id::text lead_id,coalesce(u.display_name,u.email) lead_name
@@ -457,9 +457,7 @@ async function runQuery(
     || request.intent === "open_findings"
     || request.intent === "open_deal_risks"
     || request.intent === "closing_readiness";
-  const { graph, eligibility } = needsEpistemic
-    ? await loadDealExecutionGraphWithCloseEligibility(ctx, request.dealId, now)
-    : { graph: await loadDealExecutionGraph(ctx, request.dealId, now), eligibility: null };
+  const { graph, eligibility } = await loadDealOperationalSnapshot(ctx, request.dealId, now, needsEpistemic);
   const graphVersion = Number(graph.deal.graphVersion);
   const asOf = now.toISOString();
   const epistemic = eligibility

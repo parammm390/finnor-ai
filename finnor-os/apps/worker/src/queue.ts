@@ -151,6 +151,15 @@ function heavySlot(workload: string, tenant: string, type: string, limit: string
   ))`;
 }
 
+// Give a ready execution one normal polling interval of head start over
+// equal-priority intake. Subtract a bounded credit from the original due time
+// so a stream of new continuations cannot indefinitely overtake older work.
+// This never changes when a job becomes eligible, nor reads its payload.
+function executionOrder(alias: string): string {
+  return `${alias}.run_at - CASE WHEN ${alias}.type='run_workforce_assignment'
+    THEN interval '2 seconds' ELSE interval '0' END`;
+}
+
 function classClaimSql(scoped: boolean): string {
   const eligible = `
        WHERE eligible.workload_class=$2 AND eligible.tenant_key=s.tenant_key
@@ -189,7 +198,7 @@ function classClaimSql(scoped: boolean): string {
                 -- them every equal-priority tie can bury short work forever.
                 (eligible.type <> 'scan_approval_expiry' AND (eligible.type IN ${protectedTypes}
                   OR eligible.type IN ('run_workflow_step_v2','run_workflow_step_v3'))) DESC,
-                eligible.run_at,eligible.id LIMIT 1)
+                ${executionOrder("eligible")},eligible.id LIMIT 1)
     )])
    WHERE s.workload_class=$2
      ${scoped ? "AND s.tenant_key=$5::uuid::text" : ""}
@@ -546,7 +555,7 @@ export class JobQueue {
         }
         const { rows } = this.workloadClass
           ? await client.query({
-            name: scope ? "worker-scoped-ready-v2" : "worker-class-ready-v2",
+            name: scope ? "worker-scoped-ready-v3" : "worker-class-ready-v3",
             text: scope ? SCOPED_CLASS_CLAIM_SQL : CLASS_CLAIM_SQL,
             values: [compatibilityJson, this.workloadClass, this.priorityAgingSeconds, this.tenantInflightLimit,
               ...(scope ? [scope.tenantId, scope.jobId] : [])],
@@ -560,7 +569,7 @@ export class JobQueue {
                   SELECT 1 FROM jsonb_to_recordset($1::jsonb) AS supported(type text,"protocolVersion" integer)
                    WHERE supported.type=jobs.type AND supported."protocolVersion"=jobs.protocol_version
                 )
-              ORDER BY CASE lane WHEN 'interactive' THEN 0 ELSE 1 END,priority DESC,run_at,id
+              ORDER BY CASE lane WHEN 'interactive' THEN 0 ELSE 1 END,priority DESC,${executionOrder("jobs")},id
               FOR UPDATE SKIP LOCKED LIMIT 1`,
             [compatibilityJson],
           );
@@ -647,6 +656,10 @@ export class JobQueue {
         });
         if (claimed.rows[0]?.retired) {
           await client.query("COMMIT");
+          // Only the selected job was expired. The next eligible row may
+          // already be due, with no future INSERT to wake a sleeping slot.
+          // Preserve tick's "no handler ran" result for bounded consumers.
+          this.wake();
           return false;
         }
         if (claimed.rows.length !== 1 || !claimed.rows[0].id) {

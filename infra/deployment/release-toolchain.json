@@ -25,7 +25,7 @@
       "version": "2.3.8",
       "reusableWorkflowSha": "9a498708959aeaef5ef730655706c5a1df1edbc2",
       "scannerActionSha": "8dc09193bb540e09b23da07ad7e30bd33bf87018",
-      "reporterActionSha": "d3c1414ded37de590f207572e37a7d180f1d0ef7"
+      "reporterActionSha": "b063649de1d90608953d3544d68935524358a428"
     }
   },
   "actions": [
@@ -41,8 +41,8 @@
     },
     {
       "uses": "aws-actions/configure-aws-credentials",
-      "version": "v6.3.2",
-      "sha": "dc15517bef6b1d2dbba9c6871a971c61ecfbc08e"
+      "version": "v6.3.3",
+      "sha": "789683517d297d8e6dae7a179e3ab5483a61a739"
     },
     {
       "uses": "gitleaks/gitleaks-action",
@@ -51,13 +51,13 @@
     },
     {
       "uses": "google/osv-scanner-action/osv-reporter-action",
-      "version": "v2.7.1",
-      "sha": "d3c1414ded37de590f207572e37a7d180f1d0ef7"
+      "version": "v2.8.1",
+      "sha": "b063649de1d90608953d3544d68935524358a428"
     },
     {
       "uses": "github/codeql-action/upload-sarif",
-      "version": "v4.39.6",
-      "sha": "819595899d1cfe1cc8699600736abce75d59edb3"
+      "version": "v4.39.7",
+      "sha": "536ab0cf61cdc964bbc218ac93b5274e7c297b2c"
     },
     {
       "uses": "grafana/setup-k6-action",
