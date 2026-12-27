@@ -124,7 +124,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-obligations.ts",
-      "sha256": "23fa82dce980bd99652a2312efebeaa71bbecca022236eb0a207e739cf57af18"
+      "sha256": "2ac7858cff4c0a3096b5b9301677284d2d441f70d95c1eb46737c5f8b9409e34"
     },
     {
       "path": "finnor-os/packages/private-equity/src/allocation-store.ts",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "0f1bd9749e12c6b17528be1206c4e2945fd59ff3da3bd3c699402f9680a5f57e"
+      "sha256": "734b3c992700d1cf8607ccf6bab238f5c01098a525da8b61bc0ea940541c92de"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -2304,7 +2304,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "c433a59b079ee7350192308696a3ac186cd5e53f4f3186a93e21da2771d2baf5"
+      "sha256": "a13382fa3a67ed6fac277ea6a23439a25a101435bbcfd66b0b36e9d29dd9263c"
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -2748,7 +2748,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "92128f1374c1274e1af8a838e2e5065505df5c36f1263a29b55ff1a4a6147993"
+      "sha256": "09ac9017645a86821a416b84b73fc78d4a1c4047e2fe26d1d015d6f521664481"
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3168,7 +3168,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-manifest.generated.ts",
-      "sha256": "8d92503f42c4f705a279acb4c42a2bcd15bad45a30b06f3c7554ca13c5a4e9c3"
+      "sha256": "dc32dc32372a244254de6bb4713726b54722d7295733cac77d5b845f4d752f80"
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-paths.ts",
@@ -6807,5 +6807,5 @@ export default {
       "sha256": "e767f84cb7ebebd2f29d6a68225e50f272b75de1c091e13e7138b31705a059f1"
     }
   ],
-  "sourceDigest": "632e7cc41c495a2703f503a12baf069256a9b3b63520c71377333253aa7343e6"
+  "sourceDigest": "6d1b98839f5429376b80cb9093902d78b78b2057855c0baee9131d128c0ecb74"
 } as const;

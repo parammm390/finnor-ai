@@ -12,6 +12,8 @@ const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 // The setup estimate includes imports, teardown and reporter overhead.
 const isolatedFileSetupMs = 1_200;
 const suiteWeightsMs = new Map(Object.entries({
+  // Seven isolated queues, migrated databases, real workers and a replay after SIGKILL.
+  "tests/integration/mandate-destination.test.ts": 520_000,
   "tests/integration/pe-objective-world-scope.test.ts": 199_000,
   "tests/integration/economic-attribution-owner.e2e.test.ts": 58_000,
   "tests/integration/scope2-crash-matrix.test.ts": 29_000,

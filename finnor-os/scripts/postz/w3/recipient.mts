@@ -2,6 +2,7 @@
  * This exercises software egress/readback, not a person, meal, safety inspection
  * or money transfer. Production and field admission are never minted here. */
 import { strict as assert } from "node:assert";
+import { controlledWriteReceipts } from "../../s6/controlled-write-receipts.mts";
 import { createHash, generateKeyPairSync, sign, randomUUID, type KeyObject } from "node:crypto";
 import { readFile, writeFile, mkdir, chmod } from "node:fs/promises";
 import { createServer as httpsServer } from "node:https";
@@ -54,12 +55,15 @@ export async function serviceRecipient(input: {
         const body = JSON.parse(raw);
         assert.deepEqual(Object.keys(body).sort(), ["changes", "operationId"]);
         assert.deepEqual(body.changes, { serviceTransition: .15 }); assert.equal(typeof body.operationId, "string");
+        const beforeVersion = record.version;
         Object.assign(record, { version: '"v2"', fields: body.changes, lastOperationId: body.operationId });
+        receipts.accept(record, beforeVersion);
         killOnPatch?.(); killOnPatch = null;
         if (loseNext) { loseNext = false; req.socket.destroy(); return }
       }
       const observed = req.method === "GET" && wrongRead ? { ...record, recordKey: "wrong-original-record" } : record;
-      res.writeHead(200, { "content-type": "application/json", etag: record.version }); res.end(JSON.stringify(observed));
+      res.writeHead(200, { "content-type": "application/json", etag: record.version });
+      res.end(JSON.stringify(req.method === "GET" ? receipts.read(observed) : observed));
     } catch { res.writeHead(400); res.end('{"code":"CONTROLLED_RECIPIENT_REJECTED"}') }
   });
   const providerOrigin = "https://127.0.0.1:" + await listen(provider);
@@ -95,6 +99,8 @@ export async function serviceRecipient(input: {
     ] };
   const validAfter = new Date(Date.now() - 60000).toISOString();
   const validUntil = new Date(Date.now() + 3600000).toISOString();
+  const receipts = controlledWriteReceipts({ tenantId: input.tenantId, principalId: input.principalId,
+    providerOrigin, validUntil, releaseKey: release.privateKey });
   const releaseBody = { schema: "finnor.s6.ledger-release.v3", releaseId: "w3-disposable-" + randomUUID(),
     sourceDigests, runtime: { node: process.version, nodeAbi: process.versions.modules, platform: process.platform, arch: process.arch },
     policyDigest: hash(ledgerPolicy), validUntil };
@@ -121,7 +127,7 @@ export async function serviceRecipient(input: {
   const start = async () => {
     brokerLog = "";
     broker = spawn(process.execPath, ["--import=tsx", "packages/governed-execution/src/ledger-server.mts"], {
-      cwd: process.cwd(), env: { PATH: process.env.PATH, HOME: root, FINNOR_S6_LEDGER_CONFIG: path("ledger.json"),
+      cwd: process.cwd(), env: { PATH: process.env.PATH, HOME: root, NODE_ENV: "test", FINNOR_S6_LEDGER_CONFIG: path("ledger.json"),
         FINNOR_S6_LEDGER_RELEASE_ROOT: pub(release), FINNOR_S6_DISPATCH_RELEASE_ROOT: pub(release) },
       stdio: ["ignore", "pipe", "pipe"],
     });

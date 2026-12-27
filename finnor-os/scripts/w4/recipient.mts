@@ -2,6 +2,7 @@
  * owning-boundary transport fixture, but with declared W4 fields/units/doses.
  * These are durable software transactions, never real customers or payments. */
 import assert from "node:assert/strict";
+import { controlledWriteReceipts } from "../s6/controlled-write-receipts.mts";
 import { createHash, generateKeyPairSync, sign, randomUUID, type KeyObject } from "node:crypto";
 import { readFile, writeFile, mkdir, chmod, rename, open } from "node:fs/promises";
 import { createServer as httpsServer } from "node:https";
@@ -141,11 +142,13 @@ export async function growthRecipient(input: {
         const old = structuredClone(record);
         Object.assign(record, { version: '"v2"', fields: body.changes, lastOperationId: body.operationId });
         try { await persist() } catch (error) { records.set(identity, old); throw error }
+        receipts.accept(record, old.version);
         killOnPatch?.(); killOnPatch = null;
         if (loseNext) { loseNext = false; req.socket.destroy(); return }
       } else assert.equal(req.method, "GET");
       const observed = req.method === "GET" && wrongRead ? { ...record, recordKey: "wrong-original-identity" } : record;
-      res.writeHead(200, { "content-type": "application/json", etag: record.version }); res.end(JSON.stringify(observed));
+      res.writeHead(200, { "content-type": "application/json", etag: record.version });
+      res.end(JSON.stringify(req.method === "GET" ? receipts.read(observed) : observed));
     } catch { res.writeHead(400); res.end('{"code":"CONTROLLED_COMMERCIAL_RECORD_REFUSED"}') }
     finally { unlock?.() }
   });
@@ -176,6 +179,8 @@ export async function growthRecipient(input: {
       ...(owner === "S6" ? { dispatch: true } : {}) })),
       { ...base, owner: "S6", tokenHash: bytesHash(tokens.protected!), protectedExecution: true }] };
   const validAfter = new Date(Date.now() - 60000).toISOString(), validUntil = new Date(Date.now() + 3600000).toISOString();
+  const receipts = controlledWriteReceipts({ tenantId: input.tenantId, principalId: input.principalId,
+    providerOrigin, validUntil, releaseKey: release.privateKey });
   const releaseBody = { schema: "finnor.s6.ledger-release.v3", releaseId: "w4-disposable-" + randomUUID(), sourceDigests,
     runtime: { node: process.version, nodeAbi: process.versions.modules, platform: process.platform, arch: process.arch },
     policyDigest: hash(ledgerPolicy), validUntil };
