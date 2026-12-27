@@ -220,7 +220,14 @@ describe.skipIf(!available)("Company Brain tenant isolation", () => {
     expect(reply.outcomeRefs.length).toBeGreaterThan(0);
     const resume = (await loadWorkInputConversation(link))!;
     const staleText = JSON.stringify(beforeBusiness);
-    const continued = () => hydrateConversationMemory({tenantId:tenantA,input:reply,lexicalOnly:true,context:{
+    // A continuation is bound to a new employee input. A prior assistant
+    // response can be recalled only as history, never as the new instruction.
+    await expect(hydrateConversationMemory({tenantId:tenantA,input:reply,lexicalOnly:true,context:resume}))
+      .rejects.toThrow("conversation_binding_invalid");
+    const { message: followUp } = await appendEmployeeConversationMessage({
+      ...privateCut, workId, role:"user", channel:"text", originalText:"What changed since that review?", idempotencyKey:randomUUID(),
+    });
+    const continued = () => hydrateConversationMemory({tenantId:tenantA,input:followUp,lexicalOnly:true,context:{
       ...resume,thread:{...thread.thread,summary:staleText},
       olderRelevantMessages:[{...reply,originalText:staleText,hydratedText:staleText}],
       zepFacts:[{fact:staleText,source:"prior"},{fact:"The earlier difference was $100.",source:"unverified"}],
