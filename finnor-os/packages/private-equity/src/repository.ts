@@ -19,6 +19,7 @@ import {
   type ClosingItemState,
   type DealCloseEligibility,
   type DealExecutionGraph,
+  type DealOperationalGraph,
   type DealPartyRole,
   type DeliverableState,
   type FindingState,
@@ -1192,7 +1193,7 @@ async function getPeEntity(ctx: PeMutationContext, table: string, id: string): P
 
 export const getDeal = (ctx: PeMutationContext, dealId: string) => getPeEntity(ctx, "pe_deals", dealId);
 
-async function loadDealExecutionGraphTx(client: Client, ctx: PeMutationContext, dealId: string, now: Date): Promise<DealExecutionGraph> {
+async function loadDealOperationalGraphTx(client: Client, ctx: PeMutationContext, dealId: string, now: Date): Promise<DealOperationalGraph> {
     const dealResult = await client.query<SqlRow>("SELECT * FROM finnor_os.pe_deals WHERE tenant_id=$1 AND id=$2", [ctx.auth.tenantId, dealId]);
     const deal = dealResult.rows[0];
     if (!deal) throw new PeDomainError("PE_DEAL_NOT_FOUND", "Deal was not found in the authenticated tenant");
@@ -1213,6 +1214,36 @@ async function loadDealExecutionGraphTx(client: Client, ctx: PeMutationContext, 
     const closingItems = await table("pe_closing_items");
     const documentLinks = await table("pe_document_links");
     const evidenceLinks = await table("pe_evidence_links");
+    const work = await client.query<SqlRow>(
+      `SELECT l.* FROM finnor_os.work_entity_links l
+       JOIN finnor_os.canonical_truth_registry r ON r.entity_type=l.entity_type AND r.vertical_key='private_equity'
+       WHERE l.tenant_id=$1 AND CASE WHEN l.entity_type='pe_deal' THEN l.entity_id=$2::uuid
+              ELSE finnor_os.pe_entity_deal(l.entity_type,l.entity_id)=$2::uuid END
+       ORDER BY l.created_at,l.id`, [ctx.auth.tenantId, dealId],
+    );
+    const clock = await client.query<{ as_of: Date }>("SELECT transaction_timestamp() AS as_of");
+    return {
+      deal: shapePeRow(deal), dealParties, workstreams,
+      requests: requestsRaw.map((row) => ({ ...row, overdue: isRequestOverdue({ state: String(row.state), dueAt: row.dueAt as Date | null }, now) })),
+      deliverables, findings, dealRisks, findingRiskLinks, dependencies,
+      milestones: milestonesRaw.map((row) => ({ ...row, late: isMilestoneLate({ state: String(row.state), targetAt: row.targetAt as Date }, now) })),
+      closingConditions, closingItems, documentLinks, evidenceLinks,
+      workLinks: work.rows.map(shapePeRow),
+      asOf: (clock.rows[0]?.as_of ?? now).toISOString(),
+    };
+}
+
+// Current-state queries never need the historical event, approval, task
+// or receipt collections. Keep their absence explicit in the return type.
+export function loadDealOperationalSnapshot(ctx: PeMutationContext, dealId: string, now: Date, includeEligibility: boolean) {
+  return peClientTransaction(ctx, async client => ({
+    graph: await loadDealOperationalGraphTx(client, ctx, dealId, now),
+    eligibility: includeEligibility ? await evaluateDealCloseEligibilityTx(client, ctx.auth.tenantId, dealId) : null,
+  }), { readOnly: true, isolation: "repeatable read" });
+}
+
+async function loadDealExecutionGraphTx(client: Client, ctx: PeMutationContext, dealId: string, now: Date): Promise<DealExecutionGraph> {
+    const graph = await loadDealOperationalGraphTx(client, ctx, dealId, now);
     const businessEvents = await client.query<SqlRow>(
       `SELECT e.* FROM finnor_os.business_events e
        WHERE e.tenant_id=$1 AND e.entity_type LIKE 'pe\\_%' ESCAPE '\\'
@@ -1275,31 +1306,19 @@ async function loadDealExecutionGraphTx(client: Client, ctx: PeMutationContext, 
        )
        ORDER BY r.created_at,r.id`, [ctx.auth.tenantId, dealId],
     );
-    const work = await client.query<SqlRow>(
-      `SELECT l.* FROM finnor_os.work_entity_links l
-       JOIN finnor_os.canonical_truth_registry r ON r.entity_type=l.entity_type AND r.vertical_key='private_equity'
-       WHERE l.tenant_id=$1 AND finnor_os.pe_entity_deal(l.entity_type,l.entity_id)=$2::uuid
-       ORDER BY l.created_at,l.id`, [ctx.auth.tenantId, dealId],
-    );
     const tasks = await client.query<SqlRow>(
       `SELECT t.* FROM finnor_os.tasks t
        JOIN finnor_os.canonical_truth_registry r ON r.entity_type=t.subject_type AND r.vertical_key='private_equity'
        WHERE t.tenant_id=$1 AND finnor_os.pe_entity_deal(t.subject_type,t.subject_id)=$2::uuid
        ORDER BY t.created_at,t.id`, [ctx.auth.tenantId, dealId],
     );
-    const clock = await client.query<{ as_of: Date }>("SELECT transaction_timestamp() AS as_of");
     return {
-      deal: shapePeRow(deal), dealParties, workstreams,
-      requests: requestsRaw.map((row) => ({ ...row, overdue: isRequestOverdue({ state: String(row.state), dueAt: row.dueAt as Date | null }, now) })),
-      deliverables, findings, dealRisks, findingRiskLinks, dependencies,
-      milestones: milestonesRaw.map((row) => ({ ...row, late: isMilestoneLate({ state: String(row.state), targetAt: row.targetAt as Date }, now) })),
-      closingConditions, closingItems, documentLinks, evidenceLinks,
-      workLinks: work.rows.map(shapePeRow), taskLinks: tasks.rows.map(shapePeRow),
+      ...graph,
+      taskLinks: tasks.rows.map(shapePeRow),
       businessEvents: businessEvents.rows.map(shapePeRow),
       authorityDecisions: authorityDecisions.rows.map(shapePeRow),
       approvalRequests: approvalRequests.rows.map(shapePeRow),
       decisionReceipts: decisionReceipts.rows.map(shapePeRow),
-      asOf: (clock.rows[0]?.as_of ?? now).toISOString(),
     };
 }
 

@@ -213,7 +213,7 @@ export interface DealCloseEligibility {
   integrityErrors: string[];
 }
 
-export interface DealExecutionGraph {
+export interface DealOperationalGraph {
   deal: Record<string, unknown>;
   dealParties: Record<string, unknown>[];
   workstreams: Record<string, unknown>[];
@@ -229,13 +229,16 @@ export interface DealExecutionGraph {
   documentLinks: Record<string, unknown>[];
   evidenceLinks: Record<string, unknown>[];
   workLinks: Record<string, unknown>[];
+  asOf: string;
+}
+
+export interface DealExecutionGraph extends DealOperationalGraph {
   taskLinks: Record<string, unknown>[];
   /** Core temporal/governance rows associated with the PE graph. */
   businessEvents: Record<string, unknown>[];
   authorityDecisions: Record<string, unknown>[];
   approvalRequests: Record<string, unknown>[];
   decisionReceipts: Record<string, unknown>[];
-  asOf: string;
 }
 
 export type TemporalCompletenessStatus = "complete" | "partial" | "unavailable_before_baseline";

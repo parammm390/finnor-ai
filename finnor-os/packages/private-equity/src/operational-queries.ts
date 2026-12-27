@@ -27,13 +27,13 @@ import {
   type PartyRef,
 } from "@finnor/shared-types";
 import { buildPrivateEquityEpistemicSnapshot } from "./epistemic";
-import { loadDealExecutionGraph, loadDealExecutionGraphWithCloseEligibility } from "./repository";
+import { loadDealOperationalSnapshot } from "./repository";
 import { loadPrivateEquityWorldState } from "./world-state";
 import { loadSemanticActivity } from "./semantic-activity";
 import { loadTemporalBasisComparison } from "./temporal-basis";
 import { isPositiveDependencyResolution } from "./state-machines";
 import { loadPrivateEquityAssertions } from "./source-mapping";
-import { PeDomainError, type DealExecutionGraph, type PeMutationContext } from "./types";
+import { PeDomainError, type DealOperationalGraph, type PeMutationContext } from "./types";
 import { readVerifiedClosing } from "./closing/store";
 
 async function closingProjection(ctx: PeMutationContext, dealId: string) {
@@ -186,7 +186,7 @@ function authContext(tenantId: string, options: OperationalQueryOptions): PeMuta
   };
 }
 
-function entityState(graph: DealExecutionGraph): Map<string, string> {
+function entityState(graph: DealOperationalGraph): Map<string, string> {
   const result = new Map<string, string>();
   for (const [type, rows] of [
     ["pe_workstream", graph.workstreams], ["pe_request", graph.requests], ["pe_deliverable", graph.deliverables],
@@ -202,7 +202,7 @@ function isoOrNull(value: unknown): string | null {
   return null;
 }
 
-function entityMetadata(graph: DealExecutionGraph): Map<string, { state: string | null; dueAt: string | null; owner?: { partyType: string; partyId: string } }> {
+function entityMetadata(graph: DealOperationalGraph): Map<string, { state: string | null; dueAt: string | null; owner?: { partyType: string; partyId: string } }> {
   const metadata = new Map<string, { state: string | null; dueAt: string | null; owner?: { partyType: string; partyId: string } }>();
   const add = (entityType: string, rows: readonly Record<string, unknown>[], dueFields: readonly string[] = []) => {
     for (const row of rows) {
@@ -224,7 +224,7 @@ function entityMetadata(graph: DealExecutionGraph): Map<string, { state: string 
   return metadata;
 }
 
-function dependencyRows(graph: DealExecutionGraph, includeResolved: boolean): CriticalDependenciesResult["rows"] {
+function dependencyRows(graph: DealOperationalGraph, includeResolved: boolean): CriticalDependenciesResult["rows"] {
   const states = entityState(graph);
   const metadata = entityMetadata(graph);
   const workByEntity = new Map<string, Array<{ workId: string; entityType: string; entityId: string }>>();
@@ -301,7 +301,7 @@ function warningsForEntity(
   return warnings.filter((warning) => warning.propositionId === propositionId).slice(0, MAX_ROWS);
 }
 
-function findings(graph: DealExecutionGraph, warnings: readonly PrivateEquityEpistemicWarning[] = []): OpenFindingsResult["rows"] {
+function findings(graph: DealOperationalGraph, warnings: readonly PrivateEquityEpistemicWarning[] = []): OpenFindingsResult["rows"] {
   return graph.findings.filter((row) => row.state === "open").map((row) => ({
     ...pick(row, FINDING_FIELDS),
     id: String(row.id),
@@ -312,7 +312,7 @@ function findings(graph: DealExecutionGraph, warnings: readonly PrivateEquityEpi
   }));
 }
 
-function risks(graph: DealExecutionGraph, warnings: readonly PrivateEquityEpistemicWarning[] = []): OpenDealRisksResult["rows"] {
+function risks(graph: DealOperationalGraph, warnings: readonly PrivateEquityEpistemicWarning[] = []): OpenDealRisksResult["rows"] {
   return graph.dealRisks.filter((row) => ["open", "mitigating"].includes(String(row.state))).map((row) => ({
     ...pick(row, RISK_FIELDS),
     id: String(row.id),
@@ -323,7 +323,7 @@ function risks(graph: DealExecutionGraph, warnings: readonly PrivateEquityEpiste
   }));
 }
 
-function filterRequest(request: PrivateEquityOperationalQueryRequest, graph: DealExecutionGraph, warnings: readonly PrivateEquityEpistemicWarning[] = []): Record<string, unknown>[] {
+function filterRequest(request: PrivateEquityOperationalQueryRequest, graph: DealOperationalGraph, warnings: readonly PrivateEquityEpistemicWarning[] = []): Record<string, unknown>[] {
   if (request.intent === "deal_workstreams") {
     return graph.workstreams.filter((row) => (!request.states?.length || request.states.includes(String(row.state)))
       && (!request.owner || (row.ownerPartyType === request.owner.partyType && row.ownerPartyId === request.owner.partyId)));
@@ -346,7 +346,7 @@ function filterRequest(request: PrivateEquityOperationalQueryRequest, graph: Dea
   return [];
 }
 
-async function targetAndLead(tenantId: string, graph: DealExecutionGraph, options: OperationalQueryOptions) {
+async function targetAndLead(tenantId: string, graph: DealOperationalGraph, options: OperationalQueryOptions) {
   return withTenantTransaction(tenantId, { userId: options.userId, readOnly: true }, async (_db, client) => {
     const result = await client.query<{ target_id: string; target_name: string; lead_id: string; lead_name: string }>(
       `SELECT o.id::text target_id,o.name target_name,u.id::text lead_id,coalesce(u.display_name,u.email) lead_name
@@ -434,9 +434,7 @@ async function runQuery(
     || request.intent === "open_findings"
     || request.intent === "open_deal_risks"
     || request.intent === "closing_readiness";
-  const { graph, eligibility } = needsEpistemic
-    ? await loadDealExecutionGraphWithCloseEligibility(ctx, request.dealId, now)
-    : { graph: await loadDealExecutionGraph(ctx, request.dealId, now), eligibility: null };
+  const { graph, eligibility } = await loadDealOperationalSnapshot(ctx, request.dealId, now, needsEpistemic);
   const graphVersion = Number(graph.deal.graphVersion);
   const asOf = now.toISOString();
   const epistemic = eligibility
