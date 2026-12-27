@@ -1760,5 +1760,7 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/orchestration/src/strategy-search.ts",
   "finnor-os/packages/orchestration/src/strategy-trade.ts",
   "finnor-os/packages/orchestration/src/strategy-venture.ts",
-  "finnor-os/packages/orchestration/src/strategy-work.ts"
+  "finnor-os/packages/orchestration/src/strategy-work.ts",
+  "finnor-os/packages/orchestration/src/mandate-discovery.ts",
+  "finnor-os/packages/shared-types/src/opportunity-set-v1.ts"
 ] as const;

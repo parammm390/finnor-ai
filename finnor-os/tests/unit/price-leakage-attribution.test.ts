@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { EconomicRef } from '../../packages/shared-types/src/economic-attribution';
 import type { FieldTestReconciliationInput } from '../../packages/epistemic-runtime/src/price-leakage';
 import { parseFieldTestMandate, reconcileFieldTestAttribution } from '../../packages/epistemic-runtime/src/field-test-attribution';
-import { priceLeakageComparisonClaim, priceLeakageFinanceClaim } from '../../packages/epistemic-runtime/src/price-leakage';
+import { evaluatePriceLeakage, priceLeakageComparisonClaim, priceLeakageFinanceClaim } from '../../packages/epistemic-runtime/src/price-leakage';
 
 const ref = (id: string): EconomicRef => ({owner: 'SOURCE', id, version: 'v1', contentDigest: 'a'.repeat(64)});
 const date = (day: number) => `2026-01-${String(day).padStart(2, '0')}T00:00:00.000Z`;
@@ -292,4 +292,58 @@ describe('S7 first-year accounting through the registered field observation tail
       expect(result.fieldAttributionLedger.attributableNetProfitAfterCosts).toBeNull();
     },
   );
+});
+
+it('reconciles two estimates of one enrolled line and withdraws only its challenged comparison', () => {
+  const input = fixture();
+  const first = input.opportunities[0]!;
+  const alias = { ...first, opportunityId: 'second-import', estimateRef: ref('second-import'),
+    recognizabilityBasis: 'Same eligible invoice under a different explanation' };
+  input.evidence.push({ ...input.evidence.find(e => e.ref.id === 'estimate')!, ref: alias.estimateRef });
+  input.opportunities.push(alias);
+  for (const order of [[first, alias], [alias, first]]) {
+    const result = reconcileFieldTestAttribution({ ...input, opportunities: order });
+    expect(result.programmeOpportunityLedger.pending).toEqual(money('1000'));
+    expect(result.priceLeakage?.cases[0]?.reasons).toContain('PRICE_DUPLICATE_ESTIMATE');
+    expect(result.fieldAttributionLedger.recognizedNetProfitAfterCosts).toEqual(money('70'));
+  }
+  const correction = { ...alias, expectedNetProfitAfterCosts: money('900') };
+  const disputed = reconcileFieldTestAttribution({ ...input, opportunities: [first, correction] });
+  expect(disputed.programmeOpportunityLedger.pending).toEqual(money('0'));
+  expect(disputed.priceLeakage?.cases[0]?.reasons).toContain('PRICE_ESTIMATE_CONFLICT');
+  input.opportunities = [first];
+  input.restatementNotices.push({ noticeId: 'new-source', kind: 'INVALIDATION', affectedInterventionIds: ['treated'],
+    affectedLineIds: [], effectiveAt: date(10), recordedAt: date(18), reason: 'Reviewer withdrew comparison',
+    sourceRef: ref('reversal'), resolvedByReconciliationRef: null });
+  const withdrawn = reconcileFieldTestAttribution(input);
+  expect(withdrawn.programmeOpportunityLedger.pending).toEqual(money('0'));
+  expect(withdrawn.priceLeakage?.cases[0]?.reasons).toContain('PRICE_ESTIMATE_WITHDRAWN');
+  expect(withdrawn.fieldAttributionLedger.recognizedNetProfitAfterCosts).toEqual(money('70'));
+  expect(withdrawn.fieldAttributionLedger.attributableNetProfitAfterCosts).toBeNull();
+  const unrelated = structuredClone(input);
+  unrelated.restatementNotices[0]!.affectedInterventionIds = ['refused'];
+  expect(reconcileFieldTestAttribution(unrelated).programmeOpportunityLedger.pending).toEqual(money('1000'));
+});
+
+it('holds both forecasts and recognition if a direct posting read has no correction register', () => {
+  const input = fixture();
+  Reflect.deleteProperty(input, 'restatementNotices');
+  const result = evaluatePriceLeakage(input, input.accountingLines);
+  expect(result).toMatchObject({ signedOpportunities: [], recognizedLines: [], causalEligible: false,
+    proof: { financeRecognized: false, reasons: expect.arrayContaining(['PRICE_RESTATEMENT_HISTORY_UNAVAILABLE']) } });
+});
+
+it('separates programme estimates from declined, failed or control invoice opportunities', () => {
+  for (const id of ['refused', 'holdout', 'failed']) {
+    const input = fixture();
+    const first = input.opportunities[0]!;
+    if (id === 'failed') input.executionOutcomes[2]!.status = 'FAILED';
+    first.interventionId = id === 'failed' ? 'refused' : id;
+    input.opportunities.push({ ...first, interventionId: null, opportunityId: 'other-programme-estimate',
+      expectedNetProfitAfterCosts: money('275'), estimateRef: ref('late-cost') });
+    const result = reconcileFieldTestAttribution(input);
+    expect(result.programmeOpportunityLedger.pending).toEqual(money('275'));
+    expect(result.priceLeakage?.cases.find(c => c.interventionId === first.interventionId)?.reasons)
+      .toContain('PRICE_ESTIMATE_WITHDRAWN');
+  }
 });
