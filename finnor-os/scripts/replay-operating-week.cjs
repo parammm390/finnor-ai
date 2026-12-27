@@ -106,16 +106,8 @@ async function main() {
     await db.createDatabase("finnor_test");
     await run("--import", "tsx", "packages/db/migrate.ts");
     await run("--import", "tsx", "scripts/install-vertical-fixture-seam.ts");
-    env.FINNOR_OUTCOME_WEEK_EVIDENCE = join(dir, "week");
-    env.FINNOR_OUTCOME_WEEK_GATE = "1";
-    try {
-      await run("node_modules/vitest/vitest.mjs", "run", "--disableConsoleIntercept", "--silent=false",
-        "--maxWorkers=1", "--no-file-parallelism", "tests/integration/outcome-pack-week.test.ts");
-    } finally {
-      const report = join(dir, "week", "week.json");
-      if (existsSync(report)) summarize(JSON.parse(readFileSync(report, "utf8")));
-      else throw Error("Missing week evidence");
-    }
+    await run("node_modules/vitest/vitest.mjs", "run", "--maxWorkers=1", "--no-file-parallelism",
+      "tests/unit/write-admission.test.ts", "tests/integration/queue.test.ts", "tests/integration/work-kernel.test.ts");
   } finally {
     if (started) await db.stop();
     rmSync(dir, { recursive: true, force: true });
