@@ -14,8 +14,8 @@ const value = MissionRevision.parse({
     intent: { target: money.lower, currency: null, metric: "incremental_net_profit", multiple: null,
       horizon: "rolling_months", months: 12 }, period, basis: null, reportingCurrency: "USD",
     grant: { maxSteps: 20, maxActions: 0, maxQueries: 4, maxEstimatedCostMicros: 1000, controllerDeadline: "2027-03-04T00:00:00Z" } },
-  measures: { verifiedOperatingProfit: null, netProfit: null, collectedCash: money, ownerDistributions: null,
-    postings: money, projected: money, incrementalCosts: null, recognizedGrossBenefit: null, gap: money.lower },
+  measures: { verifiedOperatingProfit: null, netProfit: null, collectedCash: null, ownerDistributions: null,
+    postings: null, projected: money, incrementalCosts: null, recognizedGrossBenefit: null, gap: money.lower },
   source: null, unknowns: ["independent finance assessment"], proposals: [], selected: [], pending: [], readId: null,
   uncovered: money.lower, bindingConstraint: null,
   next: { kind: "review", reason: "Obtain independent finance assessment.", dueAt: "2026-01-10T00:00:00Z", root: null },
@@ -23,7 +23,28 @@ const value = MissionRevision.parse({
 
 describe("Current mandate on Work", () => {
   it("shows the full gap when only cash, postings and projections reach the target", () => {
-    const ui = renderToStaticMarkup(<MandateProgress value={value} />)
+    const ref = (owner: string, digit: string) => ({
+      owner, id: "economic-record:" + digit.repeat(64), contentDigest: digit.repeat(64), version: "s7-economic-record-v2",
+    })
+    const registration = ref("S7", "1"), assessment = ref("S7", "2")
+    const programme = { registration: ref("S7", "3"), assessment, sources: {
+      bank: ref("BANK_SOURCE", "4"), finance: ref("FINANCIAL_SOURCE", "5"),
+      field: { destination: ref("DESTINATION_SOURCE", "6"), allocation: ref("ALLOCATION_SOURCE", "7") },
+      economics: { controller: ref("FINANCIAL_SOURCE", "8"), treasury: ref("TREASURY_SOURCE", "9"),
+        control: ref("BUSINESS_OWNER", "a"), evaluator: ref("INDEPENDENT_VALUER", "b") },
+      cashBaseline: ref("TREASURY_SOURCE", "c"), cashAttribution: ref("INDEPENDENT_VALUER", "d"),
+    } }
+    const current = MissionRevision.parse({ ...value,
+      mandate: { ...value.mandate, basis: { companyId: id(8), reportingEntityId: "fund", perimeter: "fund only",
+        accountingBasis: "accrual", currency: "USD", ledger: registration } },
+      source: { tenantId: id(4), principalId: id(5), workId: id(1), loopId: id(2), workInputId: id(3), registration, assessment },
+      measures: { ...value.measures, programme, collectedCash: money, postings: money },
+    })
+    expect(MissionRevision.safeParse({ ...current, source: null }).success).toBe(false)
+    expect(MissionRevision.safeParse({ ...current, measures: { ...current.measures, programme: undefined } }).success).toBe(false)
+    const ui = renderToStaticMarkup(<MandateProgress value={current} />)
+    expect(ui).toContain(programme.sources.bank.id)
+    expect(ui).toContain(programme.sources.finance.id)
     expect(ui).toContain("Verified net profit · Unavailable")
     expect(ui).toContain("Gap to target</dt><dd>USD 100,000,000")
     expect(ui).toContain("independent finance assessment")
