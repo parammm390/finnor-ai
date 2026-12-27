@@ -937,11 +937,26 @@ export async function readAllocationReplay(ctx:PeMutationContext,request:Allocat
     }
     if(!r)await c.query('INSERT INTO finnor_os.s5_requests(tenant_id,principal_id,idempotency_key,request_digest) VALUES($1,$2,$3,$4)',[ctx.auth.tenantId,actor(ctx),request.idempotencyKey,digest]);return null;});
 }
+// Reserved keyspace. A signed generic consume/release request has no right
+// to spend a mandate hold. Only the scoped S4 owner call carries a verifier.
+// Object identity prevents ambient inheritance across requests or retries.
+export const mandateReservationPrefix = 'mandate-selection:v1:';
+type MandateConsumptionFence = (client: pg.PoolClient, held: AllocationReservation,
+  use: Omit<AllocationConsumption,'ref'>) => Promise<string>;
+const mandateConsumers = new WeakMap<PeMutationContext, MandateConsumptionFence>();
+export async function withMandateConsumptionFence<T>(ctx: PeMutationContext, fence: MandateConsumptionFence,
+  prepare: (scoped: PeMutationContext) => Promise<T>): Promise<T> {
+  const scoped = { ...ctx };
+  mandateConsumers.set(scoped, fence);
+  try { return await prepare(scoped); } finally { mandateConsumers.delete(scoped); }
+}
+
 export type AllocationCommitFence=(client:pg.PoolClient,problem:CanonicalAllocationProblem,certificate:AllocationCertificate)=>Promise<{
  authorityRequest:AuthorityRequest;approvalDecisionIds:string[];
 }>;
 export async function commitAllocationReservation(ctx:PeMutationContext,problem:CanonicalAllocationProblem,certificate:AllocationCertificate,key:string,digest:string,recheck:(resources:AllocationResource[],outstanding:AllocationOutstandingCommitment[])=>Promise<AllocationCheck>,deadlineAt:number,fence?:AllocationCommitFence):Promise<AllocationReservation>{
   return locked(ctx,async c=>{
+    if(key.startsWith(mandateReservationPrefix)&&!fence)throw denied();
     if(performance.now()>=deadlineAt)throw new AllocationContractError('LIMIT_EXCEEDED','Whole allocation decision deadline exhausted during commitment contention');
     const req=(await c.query('SELECT request_digest,allocation_digest FROM finnor_os.s5_requests WHERE tenant_id=$1 AND principal_id=$2 AND idempotency_key=$3',[ctx.auth.tenantId,actor(ctx),key])).rows[0];if(!req||req.request_digest!==digest)throw conflict();
     if(req.allocation_digest){const previous=await finiteStored(ctx,c,{owner:'S5',version:S5_VERSION,id:`allocation-certificate:${req.allocation_digest}`,contentDigest:req.allocation_digest});if(previous.reservation)return previous.reservation;throw denied();}
@@ -962,6 +977,7 @@ export async function commitAllocationReservation(ctx:PeMutationContext,problem:
     if(authority.outcome==='denied'||authority.outcome==='approval_required'&&!fence)throw new AllocationContractError('BLOCKED_AUTHORITY','Current exact S1 allocation authority is required');
     // The caller's owner fence runs under this same aggregate/authority cut.
     // No nested pool read, and no signed/approved preview becomes a reservation.
+    let reviewDeadline = Infinity;
     if(fence){
       const exact=await fence(c,problem,certificate);
       if(!exact.authorityRequest.controlBinding||exact.authorityRequest.capability!==nativeRequest.capability
@@ -971,6 +987,7 @@ export async function commitAllocationReservation(ctx:PeMutationContext,problem:
         throw new AllocationContractError('BLOCKED_AUTHORITY','Exact native allocation approval differs from current resources or quantities');
       // S1, not the caller callback, owns the standing/configured approval proof.
       await validateExactControlApprovalsTx(ctx.auth,exact.authorityRequest,exact.approvalDecisionIds,c);
+      if (key.startsWith(mandateReservationPrefix)) reviewDeadline = Date.parse(exact.authorityRequest.controlBinding.expiresAt);
     }
     if(!(Date.now()<Date.parse(certificate.validUntil)))throw new AllocationContractError('STALE_INPUT','Allocation backing expired during final exact check');
     if(performance.now()>=deadlineAt)throw new AllocationContractError('LIMIT_EXCEEDED','Whole allocation decision deadline exhausted during final exact check');
@@ -981,7 +998,7 @@ export async function commitAllocationReservation(ctx:PeMutationContext,problem:
     await c.query('UPDATE finnor_os.s5_requests SET allocation_digest=$4 WHERE tenant_id=$1 AND principal_id=$2 AND idempotency_key=$3',[ctx.auth.tenantId,actor(ctx),key,certificate.ref.contentDigest]);
     await enqueueAllocationOrigin(ctx,c,reservation,certificate.rightsRef);
     await appendExperience(ctx,c,[prepareS5Experience(problem.mandate,'RESERVATION',reservation.ref.id,{reservation,certificateRef:certificate.ref},[certificate.ref.id],'H0')]);
-    if(performance.now()>=deadlineAt||!(Date.now()<Date.parse(certificate.validUntil)))
+    if(performance.now()>=deadlineAt||!(Date.now()<Math.min(Date.parse(certificate.validUntil),reviewDeadline)))
       throw new AllocationContractError('STALE_INPUT','Allocation clock elapsed while recording the reservation');
     return reservation;
   });
@@ -1032,16 +1049,27 @@ export async function recordAllocationConsumption(ctx:PeMutationContext,reservat
     const current=await snapshot(c,ctx.auth.tenantId),check=await recheck(current.resources,current.outstanding);
     if(!check.feasible||!sameAllocationRef(check.envelopes,issued.certificate.check.envelopes)||check.objective!==issued.certificate.check.objective)throw new AllocationContractError('STALE_INPUT','Current resource check rejects consumption');
     if(!sameAllocationRef(body.reservationRef,reservation.ref)||!issued.certificate.policyBindings.some(p=>sameAllocationRef(p.policyRef,body.policyRef)&&p.demandDigest===body.demandDigest))throw denied();
+    let reviewDeadline = Infinity;
+    if (reservation.idempotencyKey.startsWith(mandateReservationPrefix)) {
+      const checkMandate = mandateConsumers.get(ctx);
+      if (!checkMandate || prior.length || reservation.status !== 'RESERVED') throw denied();
+      reviewDeadline = Math.min(Date.parse(await checkMandate(c, reservation, body)), Date.parse(issued.certificate.validUntil));
+      if (!(Date.now() < reviewDeadline)) throw denied();
+    }
     const consumption={...body,compatibleScenarioIds:[...compatible].sort(),ref:allocationRef('S5','allocation-consumption',{...body,compatibleScenarioIds:[...compatible].sort()})};bounded(consumption);
     await c.query('INSERT INTO finnor_os.s5_consumptions(tenant_id,principal_id,consumption_id,reservation_id,policy_id,node_id,idempotency_key,request_digest,body) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)',[ctx.auth.tenantId,actor(ctx),consumption.ref.id,reservation.ref.id,body.policyRef.id,body.nodeId,body.idempotencyKey,body.requestDigest,JSON.stringify(consumption)]);
     await c.query('INSERT INTO finnor_os.s5_consumption_states(tenant_id,consumption_id,status,revision) VALUES($1,$2,\'INTENDED_PENDING_S6\',1)',[ctx.auth.tenantId,consumption.ref.id]);
     await c.query("UPDATE finnor_os.s5_reservations SET status=CASE WHEN status='RESERVED' THEN 'CONSUMPTION_PENDING' ELSE status END,revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND reservation_id=$2",[ctx.auth.tenantId,reservation.ref.id]);
     await enqueueAllocationOrigin(ctx,c,consumption,issued.certificate.rightsRef);
-    await appendExperience(ctx,c,[prepareS5Experience(issued.problem.mandate,'CONSUMPTION',consumption.ref.id,{consumption,actualConsumption:'UNKNOWN_PENDING_QUALIFIED_S6_ENFORCEMENT',responsibilityRetained:true},[body.decisionRef.id,reservation.ref.id],'H0')]);return consumption;
+    await appendExperience(ctx,c,[prepareS5Experience(issued.problem.mandate,'CONSUMPTION',consumption.ref.id,{consumption,actualConsumption:'UNKNOWN_PENDING_QUALIFIED_S6_ENFORCEMENT',responsibilityRetained:true},[body.decisionRef.id,reservation.ref.id],'H0')]);
+    if (!(Date.now() < reviewDeadline)) throw new AllocationContractError('STALE_INPUT','Mandate expired during intent');
+    return consumption;
   });
 }
 export async function releaseUntouchedAllocation(ctx:PeMutationContext,ref:ExperimentRef,key:string):Promise<AllocationReservation>{
   return locked(ctx,async c=>{const issued=await finiteStored(ctx,c,ref),r=issued.reservation;if(!r)throw denied();
+    if (r.idempotencyKey.startsWith(mandateReservationPrefix))
+      throw new AllocationContractError('BLOCKED_AUTHORITY','Mandate responsibility retained until owner reconciliation');
     const digest=epistemicHash({operation:'RELEASE_UNTOUCHED',ref}),prior=(await c.query('SELECT request_digest,allocation_digest FROM finnor_os.s5_requests WHERE tenant_id=$1 AND principal_id=$2 AND idempotency_key=$3',[ctx.auth.tenantId,actor(ctx),key])).rows[0];if(prior&&prior.request_digest!==digest)throw conflict();
     const uses=await finiteConsumptions(ctx,c,issued.certificate);
     const primary=(await c.query('SELECT 1 FROM finnor_os.s5_primary_charges WHERE tenant_id=$1 AND reservation_id=$2 LIMIT 1',[ctx.auth.tenantId,r.ref.id])).rowCount;
@@ -1137,7 +1165,7 @@ export async function bindClosingAllocationAttempt(ctx:PeMutationContext,input:{
       "SELECT q.spec,q.spec_digest,e.semantic_hash,e.effect,e.domain_action_id FROM finnor_os.pe_closing_programmes q JOIN finnor_os.pe_closing_node_links l ON l.tenant_id=q.tenant_id AND l.programme_id=q.id JOIN finnor_os.business_effects e ON e.tenant_id=l.tenant_id AND e.id=l.business_effect_id WHERE q.tenant_id=$1 AND q.id=$2 AND l.node_key=$3 AND e.id=$4",
       [ctx.auth.tenantId,input.programmeId,input.nodeKey,input.effectId],
     )).rows[0];
-    if(!r||r.status==='RELEASED'||r.revocationReason||!use||!native)throw denied();
+    if(!r||r.idempotencyKey.startsWith(mandateReservationPrefix)||r.status==='RELEASED'||r.revocationReason||!use||!native)throw denied();
     const step=native.spec.steps.find((s:any)=>s.key===input.nodeKey);
     const strip=(ref:any)=>({owner:ref?.owner,id:ref?.id,version:ref?.version,contentDigest:ref?.contentDigest});
     if(!step||!sameAllocationRef(strip(step.allocationRef),input.allocationRef)
