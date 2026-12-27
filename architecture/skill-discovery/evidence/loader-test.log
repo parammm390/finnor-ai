@@ -1,0 +1,35 @@
+RUN  v4.1.12 /workspace/experiments/pi
+
+ ✓ packages/coding-agent/test/skills.test.ts > skills > loadSkillsFromDir > should load a valid skill 16ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > loadSkillsFromDir > should allow names that don't match parent directory 3ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > loadSkillsFromDir > should warn when name contains invalid characters 2ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > loadSkillsFromDir > should warn when name exceeds 64 characters 1ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > loadSkillsFromDir > should warn and skip skill when description is missing 2ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > loadSkillsFromDir > should ignore unknown frontmatter fields 2ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > loadSkillsFromDir > should load nested skills recursively 2ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > loadSkillsFromDir > should prefer a directory's root SKILL.md over nested SKILL.md files 2ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > loadSkillsFromDir > should skip files without frontmatter 2ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > loadSkillsFromDir > should warn and skip skill when YAML frontmatter is invalid 5ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > loadSkillsFromDir > should preserve multiline descriptions from YAML 3ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > loadSkillsFromDir > should warn when name contains consecutive hyphens 1ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > loadSkillsFromDir > should load all skills from fixture directory 12ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > loadSkillsFromDir > should return empty for non-existent directory 0ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > loadSkillsFromDir > should use parent directory name when name not in frontmatter 1ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > loadSkillsFromDir > should parse disable-model-invocation frontmatter field 1ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > loadSkillsFromDir > should default disableModelInvocation to false when not specified 0ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > formatSkillsForPrompt > should return empty string for no skills 0ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > formatSkillsForPrompt > should format skills as XML 0ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > formatSkillsForPrompt > should include intro text before XML 0ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > formatSkillsForPrompt > should escape XML special characters 0ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > formatSkillsForPrompt > should format multiple skills 0ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > formatSkillsForPrompt > should exclude skills with disableModelInvocation from prompt 0ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > formatSkillsForPrompt > should return empty string when all skills have disableModelInvocation 0ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > loadSkills with options > should load from explicit skillPaths 1ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > loadSkills with options > should warn when skill path does not exist 0ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > loadSkills with options > should expand ~ in skillPaths 0ms
+ ✓ packages/coding-agent/test/skills.test.ts > skills > collision handling > should detect name collisions and keep first skill 1ms
+
+ Test Files  1 passed (1)
+      Tests  28 passed (28)
+   Start at  01:48:15
+   Duration  814ms (transform 304ms, setup 0ms, import 451ms, tests 64ms, environment 0ms)

@@ -6,6 +6,7 @@ import { performance } from "node:perf_hooks";
 import { runDeterministicRead } from "@finnor/tools/provider-budget";
 import { canonicalJson } from "@finnor/planning";
 import {
+  AnalysisQuerySchema,
   OPERATIONAL_QUERY_INTENTS,
   EconomicReadRequestSchema,
   OrganizationTransformationQueryRequestSchema,
@@ -320,6 +321,10 @@ export function validateOperationalQueryRequest(
   if (intent === "harness_program_v1") {
     if (Object.keys(value!).some(key=>!["intent","programId","workId"].includes(key)) || typeof value?.programId!=="string" || !UUID.test(value.programId) || typeof value?.workId!=="string" || !UUID.test(value.workId)) return {success:false,error:"Harness query requires exact programme and Work IDs"};
     return {success:true,request:value as unknown as OperationalQueryRequest};
+  }
+  if (intent === "reviewed_analysis_v1") {
+    const result = AnalysisQuerySchema.safeParse(value);
+    return result.success ? { success: true, request: result.data } : { success: false, error: "Analysis requires an exact Work, method, source and result digest" };
   }
   if(intent==="execution_proof_capsule_v1"){
     if(Object.keys(value!).some(key=>!["intent","workId"].includes(key))||typeof value?.workId!=="string"||!UUID.test(value.workId))

@@ -172,7 +172,19 @@ export async function executeCapabilityRun(actor: CapabilityActor, runId: string
       : run.kind === "modal_control" ? await executeModalControlStep(actor, run, checkpoint)
       : run.kind === "gepa_optimize" ? await (async (): Promise<ProviderStep> => {
         await checkpoint({ provider: "gepa", phase: "dispatching", optimizerRunId: run.id, sourceDigest: run.sources[0]?.sha256 }, "PROVIDER_DISPATCH");
-        const result = await executeGepa(actor, run);
+        const result = await executeGepa(actor, run).catch(async error => {
+          // The budget reservation is retained. Only the typed disproof from
+          // the isolated preflight can prove a model call never started.
+          if (run.request.kind === "gepa_optimize" && "plannerAttemptId" in run.request.dataset &&
+              run.request.dataset.analysis && error instanceof CapabilityEngineError &&
+              error.dispatchDisposition === "NOT_DISPATCHED" &&
+              ["ANALYSIS_INDEPENDENT_LABEL_MISMATCH", "ANALYSIS_INDEPENDENT_CLASS_MISMATCH"].includes(error.code)) {
+            await checkpoint({ provider: "gepa", phase: "disproved_before_model", optimizerRunId: run.id,
+              reason: error.code }, "PROVIDER_OBSERVED");
+            progress.active = false;
+          }
+          throw error;
+        });
         await checkpoint({ provider: "gepa", phase: "accepted", optimizerRunId: run.id, candidateDigest: result.candidateDigest }, "PROVIDER_ACCEPTED");
         return { status: "complete", result };
       })()

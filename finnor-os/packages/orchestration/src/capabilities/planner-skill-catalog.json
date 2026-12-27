@@ -1,0 +1,19 @@
+{
+  "schema": "finnor.planner-compatibility.v1",
+  "actions": {
+    "create_task": "cf98fe29f7959d4f6c36d1cb3edc1fc5216b38415c69590ace6a147ef1a929b3"
+  },
+  "operations": {
+    "reviewed_analysis_v1": {
+      "input": "ababb19e67c70641b74d5e94f5e3ec1ffa9546f9279d49b757bd5fdd08bd89ed",
+      "bindings": "e5700c2dc4ae631695cc8624b2f8d5166e96e0c4b14f0d892459f1512400c8ac",
+      "output": "7d7b2c22e463a541fb338610be3750051b0699bb5853c73f33f7959c04d3447d",
+      "query": "42274b9443b737277e7c87fa3c10b5a3dd0670043deae96e26500f44990c8735",
+      "shape": "4fe120787831b853f74b4b6c391640c0b5b5810ea7d506ba9f34ecf183bafa23"
+    },
+    "canonical_volume_schedule": {
+      "input": "95f5952082f3d21082eb597c557ee8bc716fb70baa3bfa9fe746b33c5a171a5f",
+      "output": "416e7f549d8de712f8fd242621630364b1558d26f6ed097f043892f1c7f9af52"
+    }
+  }
+}

@@ -4,6 +4,10 @@ import { ExperimentRefSchema } from "../../../epistemic-runtime/src/experiments"
 const uuid = z.string().uuid();
 export const DocumentSourceSchema = z.object({ documentId: uuid, versionId: uuid }).strict();
 export const FrozenDocumentSourceSchema = DocumentSourceSchema.extend({ sha256: z.string().regex(/^[a-f0-9]{64}$/), mediaType: z.string(), sizeBytes: z.number().int().nonnegative() }).strict();
+export const PlannerIncidentSource = z.object({
+  workId: uuid, workInputId: uuid, plannerAttemptId: uuid, analysis: z.literal(true).optional(), source: DocumentSourceSchema.nullable(),
+}).strict();
+export type PlannerIncidentSource = z.infer<typeof PlannerIncidentSource>;
 const dataset = DocumentSourceSchema.extend({ name: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/), format: z.enum(["csv", "json", "parquet"]) }).strict();
 const envelope = { idempotencyKey: z.string().min(1).max(128), timeoutMs: z.number().int().min(100).max(300_000).default(60_000) };
 export const PywhyAssessmentRequestSchema = z.object({ ...envelope, kind: z.literal("pywhy_assess"), dataset, treatment: z.string().min(1).max(128), outcome: z.string().min(1).max(128), commonCauses: z.array(z.string().min(1).max(128)).min(1).max(32), effectModifiers: z.array(z.string().min(1).max(128)).max(16).default([]), estimator: z.enum(["linear", "double_ml", "causal_forest"]), assumptions: z.array(z.object({ statement: z.string().min(1).max(2000), evidenceRef: z.string().min(1).max(1024) }).strict()).min(1).max(32), seed: z.number().int().min(0).max(2_147_483_647).default(0), interventionModelRef: ExperimentRefSchema.optional() }).strict();
@@ -13,7 +17,7 @@ export const CapabilityRequestSchema = z.discriminatedUnion("kind", [
   z.object({ ...envelope, kind: z.literal("pageindex_index"), source: DocumentSourceSchema }).strict(),
   z.object({ ...envelope, kind: z.literal("pageindex_retrieve"), indexRunIds: z.array(uuid).min(1).max(8).refine(ids => new Set(ids).size === ids.length, "DUPLICATE_INDEX_RUN"), question: z.string().min(1).max(10_000) }).strict(),
   PywhyAssessmentRequestSchema,
-  z.object({ ...envelope, kind: z.literal("gepa_optimize"), dataset: DocumentSourceSchema, maxMetricCalls: z.number().int().min(4).max(256).default(16), seed: z.number().int().min(0).max(2_147_483_647).default(0) }).strict(),
+  z.object({ ...envelope, kind: z.literal("gepa_optimize"), dataset: z.union([DocumentSourceSchema, PlannerIncidentSource]), maxMetricCalls: z.number().int().min(4).max(256).default(16), seed: z.number().int().min(0).max(2_147_483_647).default(0) }).strict(),
   z.object({ ...envelope, kind: z.literal("shinka_evolve"), problemSet: DocumentSourceSchema, generations: z.number().int().min(1).max(32).default(4), seed: z.number().int().min(0).max(2_147_483_647).default(0) }).strict(),
   z.object({ ...envelope, kind: z.literal("modal_execute"), code: z.string().min(1).max(100_000), sources: z.array(DocumentSourceSchema).max(8).default([]), stdin: z.string().max(100_000).default("") }).strict(),
   z.object({ ...envelope, kind: z.literal("modal_control"), executionRunId: uuid, operation: z.enum(["status", "terminate"]) }).strict(),
@@ -61,7 +65,7 @@ export function documentSources(request: CapabilityRequest): Array<z.infer<typeo
     case "duckdb_query": return request.datasets;
     case "docling_extract": case "pageindex_index": return [request.source];
     case "pywhy_assess": return [request.dataset];
-    case "gepa_optimize": return [request.dataset];
+    case "gepa_optimize": return "plannerAttemptId" in request.dataset ? (request.dataset.source ? [request.dataset.source] : []) : [request.dataset];
     case "shinka_evolve": return [request.problemSet];
     case "modal_execute": return request.sources;
     case "public_browser": case "public_search": case "pageindex_retrieve": case "nango_sync": case "modal_control": case "parallel_task": case "parallel_find": case "parallel_monitor": case "parallel_monitor_control": return [];

@@ -1,0 +1,1132 @@
+{
+  "sourceRevision": "295ba95efc37a1096fe9aea1f6ee518447968008",
+  "scope": "Public local method loader, resource refresh and explicit invocation",
+  "rules": [
+    "Cite each observation and distinguish deduction from unknowns.",
+    "Name components by their responsibility.",
+    "Give each entity typed fields and ownership.",
+    "Record inputs, outputs, access and failure for each interface.",
+    "Draw sequences only from observed calls.",
+    "Rank open questions by impact and name a closing test.",
+    "Keep source text, product names and marks inside the evidence folder.",
+    "Require the rebuild to preserve every listed invariant.",
+    "Keep discovery, visibility and invocation distinct."
+  ],
+  "pieces": [
+    {
+      "title": "Boundary · Local method discovery",
+      "items": [
+        {
+          "statement": "The user or a resource extension supplies locations. The session advertises eligible metadata and can load the full body on demand.",
+          "evidence": [
+            "E-001",
+            "E-004",
+            "E-007",
+            "E-017",
+            "E-018"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "The trust boundary is the instruction file. Project content can direct script execution and file changes. Review precedes project trust in the published guidance.",
+          "evidence": [
+            "E-001"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "The loader ends at formatted context or expanded user text. Execution effects and economic results need separate evidence because neither interface returns an execution receipt.",
+          "evidence": [
+            "E-012",
+            "E-013",
+            "E-017",
+            "E-018"
+          ],
+          "status": "Inferred",
+          "confidence": "medium"
+        }
+      ]
+    },
+    {
+      "title": "Components · Responsibility map",
+      "items": [
+        {
+          "statement": "Settings reader → resolve configured paths and disabled defaults.",
+          "evidence": [
+            "E-004",
+            "E-020",
+            "E-028"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Extension bridge → merge additional paths and trigger a refresh.",
+          "evidence": [
+            "E-007"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Directory walker → apply nested exclusions and resolve local files.",
+          "evidence": [
+            "E-003",
+            "E-005",
+            "E-015"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Header reader → parse optional metadata and collect field warnings.",
+          "evidence": [
+            "E-008",
+            "E-011",
+            "E-016",
+            "E-023"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Identity index → suppress repeated paths and choose the first owner of a name.",
+          "evidence": [
+            "E-019",
+            "E-021"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "In-memory catalog → replace current entries and diagnostics after optional override.",
+          "evidence": [
+            "E-007",
+            "E-020"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Prompt formatter → serialize visible metadata and escape five reserved characters.",
+          "evidence": [
+            "E-018"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Session expander → intercept input, read the requested body and forward remaining arguments.",
+          "evidence": [
+            "E-017"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Diagnostic sink → emit expansion errors to the extension runner.",
+          "evidence": [
+            "E-022"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        }
+      ]
+    },
+    {
+      "title": "Data · Entity catalog",
+      "items": [
+        {
+          "statement": "Header · name and description are optional strings. Invocation opt-out is an optional boolean. Additional fields are unknown.",
+          "evidence": [
+            "E-008"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Method · name, description, file path and base directory are strings. Origin is a source record. Model opt-out is boolean.",
+          "evidence": [
+            "E-008",
+            "E-016"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Source · path and source are strings. Scope is user, project or temporary. Origin is package or top level. Base and changelog paths are optional strings.",
+          "evidence": [
+            "E-009"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Load result · method array and diagnostic array. Both may be empty.",
+          "evidence": [
+            "E-008",
+            "E-014"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Diagnostic · warning, error or collision plus a message string, optional path and optional conflict record.",
+          "evidence": [
+            "E-010"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Conflict · resource kind, name string, winning and losing path strings and two optional source strings.",
+          "evidence": [
+            "E-010"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Parsed invocation · name, location and content strings with optional trailing request.",
+          "evidence": [
+            "E-013"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        }
+      ]
+    },
+    {
+      "title": "Relationships · Ownership and cardinality",
+      "items": [
+        {
+          "statement": "One load → zero or more distinct canonical paths → at most one retained method per name.",
+          "evidence": [
+            "E-019",
+            "E-021"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "One retained method → one origin. One conflict → one previous winner and one rejected path.",
+          "evidence": [
+            "E-008",
+            "E-009",
+            "E-010",
+            "E-019"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "One resource loader → one current pair of arrays. A refresh replaces these references.",
+          "evidence": [
+            "E-014",
+            "E-020"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Removing a location can remove its entry on the next fresh enumeration because the map is created anew. External overrides can add it back.",
+          "evidence": [
+            "E-007",
+            "E-019",
+            "E-020"
+          ],
+          "status": "Inferred",
+          "confidence": "medium"
+        },
+        {
+          "statement": "Lifetime of previously returned arrays after refresh. Trace consumers holding old references.",
+          "evidence": [
+            "E-014",
+            "E-020"
+          ],
+          "status": "Unknown",
+          "confidence": "unrated"
+        }
+      ]
+    },
+    {
+      "title": "Interfaces · Contract register",
+      "items": [
+        {
+          "statement": "Directory import · local directory and source strings → arrays of methods and diagnostics. A missing directory yields empty arrays. Access uses process file permissions.",
+          "evidence": [
+            "E-012",
+            "E-015",
+            "E-027",
+            "E-043"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Batch import · working root, user root, ordered path strings and defaults flag → a load result. Unavailable explicit paths generate warnings.",
+          "evidence": [
+            "E-012",
+            "E-019",
+            "E-023",
+            "E-055"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Refresh and override · settings and enabled resource paths → new arrays. An optional caller transforms the load result before installation.",
+          "evidence": [
+            "E-007",
+            "E-014",
+            "E-028"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Catalog read · no arguments → current entries and diagnostics. No pagination parameter appears in this call.",
+          "evidence": [
+            "E-014"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Format · entries and one of three file-access hints → escaped index string. An empty visible set yields empty text.",
+          "evidence": [
+            "E-012",
+            "E-018",
+            "E-047",
+            "E-053"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Explicit command · user text and optional arguments → expanded text or original text on miss or read error. An input handler may consume the request first.",
+          "evidence": [
+            "E-013",
+            "E-017",
+            "E-022"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Block parser · text → parsed block or null. The pattern is anchored to the entire message.",
+          "evidence": [
+            "E-013"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Expansion error event · path, event kind and error string → extension runner. The input survives the failure.",
+          "evidence": [
+            "E-022"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "These contracts are process-local calls with file access. No wire authentication, query pagination or service quotas can be inferred from them.",
+          "evidence": [
+            "E-003",
+            "E-012",
+            "E-013",
+            "E-014",
+            "E-027"
+          ],
+          "status": "Inferred",
+          "confidence": "medium"
+        }
+      ]
+    },
+    {
+      "title": "Sequence · Explicit request",
+      "items": [
+        {
+          "statement": "User → input handlers · pass text, images, source and streaming option.",
+          "evidence": [
+            "E-017"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Input handlers → session · consumed input exits here. Otherwise return the possibly changed text.",
+          "evidence": [
+            "E-017"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Session → catalog · when expansion is enabled, find the name following the command prefix.",
+          "evidence": [
+            "E-013",
+            "E-017"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Catalog → session · return the first matching entry. A miss preserves the original text.",
+          "evidence": [
+            "E-017",
+            "E-025"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Session → file reader · open the recorded path and remove header metadata.",
+          "evidence": [
+            "E-017"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "File reader → session · include base directory, body and trailing arguments. A read failure emits a diagnostic and preserves text.",
+          "evidence": [
+            "E-017",
+            "E-022"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Session → template formatter → caller · return expanded text and images.",
+          "evidence": [
+            "E-017"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        }
+      ]
+    },
+    {
+      "title": "Sequence · System refresh",
+      "items": [
+        {
+          "statement": "Settings → resource resolver · reload settings for the retained trust state and resolve enabled resources.",
+          "evidence": [
+            "E-020",
+            "E-028"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Resolver → importer · merge configured, enabled and additional locations. Supply explicit roots with implicit defaults off.",
+          "evidence": [
+            "E-004",
+            "E-014",
+            "E-028"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Importer → walker · a root instruction file takes precedence. Otherwise recurse into eligible children.",
+          "evidence": [
+            "E-015",
+            "E-037"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Walker → metadata reader · parse the file, check the description and derive a fallback name.",
+          "evidence": [
+            "E-016",
+            "E-023",
+            "E-044"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Metadata reader → identity index · remove duplicates, record collisions, retain winners.",
+          "evidence": [
+            "E-019",
+            "E-057"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Index → resource loader · apply any override, associate provenance and replace diagnostics.",
+          "evidence": [
+            "E-007",
+            "E-020"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Resource loader → session → formatter · expose eligible names, descriptions and paths.",
+          "evidence": [
+            "E-001",
+            "E-006",
+            "E-018"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        }
+      ]
+    },
+    {
+      "title": "Control · State transitions",
+      "items": [
+        {
+          "statement": "Location · configured → missing with warning, directory walk, direct file or unsupported file warning.",
+          "evidence": [
+            "E-019",
+            "E-023"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Candidate · parsed → dropped for missing description, retained with field warnings or accepted.",
+          "evidence": [
+            "E-011",
+            "E-016",
+            "E-023",
+            "E-024"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Entry · unique → retained. Same canonical path → skipped. Conflicting name → diagnosed and rejected.",
+          "evidence": [
+            "E-019",
+            "E-021",
+            "E-057"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Visibility · retained → advertised or explicit-only. A hidden entry remains reachable by its command.",
+          "evidence": [
+            "E-001",
+            "E-017",
+            "E-018",
+            "E-052"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Invocation · intercepted → consumed, unchanged, expanded or failed with original text.",
+          "evidence": [
+            "E-017",
+            "E-022"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        }
+      ]
+    },
+    {
+      "title": "Lifecycle · Catalog and body",
+      "items": [
+        {
+          "statement": "Create · allocate empty arrays and build a fresh path set and name map per load.",
+          "evidence": [
+            "E-019",
+            "E-020"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Mutate · enrich accepted records with origin data after the optional override.",
+          "evidence": [
+            "E-007"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Keep · expose current in-memory arrays to session consumers.",
+          "evidence": [
+            "E-014",
+            "E-020"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Read · reread the body from the stored location when explicitly invoked.",
+          "evidence": [
+            "E-017"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Replace · an extension path update or a settings reload rebuilds the current view.",
+          "evidence": [
+            "E-007",
+            "E-020",
+            "E-028"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Physical deletion of instruction files is outside the observed read and refresh interfaces.",
+          "evidence": [
+            "E-012",
+            "E-027"
+          ],
+          "status": "Unknown",
+          "confidence": "unrated"
+        }
+      ]
+    },
+    {
+      "title": "Invariants · Admission and visibility",
+      "items": [
+        {
+          "statement": "Keep name diagnostics separate from exclusion. The 64-character length and syntax checks can warn while retaining the entry.",
+          "evidence": [
+            "E-011",
+            "E-016",
+            "E-023",
+            "E-032",
+            "E-033"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Require a nonblank description. A length above 1,024 produces a warning.",
+          "evidence": [
+            "E-011",
+            "E-016",
+            "E-034"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Use the directory name if the metadata omits a name. An explicitly different valid name is accepted.",
+          "evidence": [
+            "E-016",
+            "E-031",
+            "E-044"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Prefer a qualifying directory-root instruction file over nested entries. Preserve first-name precedence on collision.",
+          "evidence": [
+            "E-015",
+            "E-019",
+            "E-037",
+            "E-057"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Suppress opt-outs before formatting. Empty visibility emits zero index text. Escape names, descriptions and locations.",
+          "evidence": [
+            "E-018",
+            "E-047",
+            "E-050",
+            "E-052",
+            "E-053"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        }
+      ]
+    },
+    {
+      "title": "Failure · Consistency and concurrency",
+      "items": [
+        {
+          "statement": "Broken link checks can skip an entry. The directory scan also has a silent exception path. A missing explicit location follows a warning path.",
+          "evidence": [
+            "E-015",
+            "E-023",
+            "E-024"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Malformed declared metadata generates a warning and discards the entry. Unmarked files without descriptions can be silently dropped.",
+          "evidence": [
+            "E-016",
+            "E-023",
+            "E-024",
+            "E-039"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "There is a potential time gap between discovery and explicit body read. The catalog keeps a path and invocation opens that path again. No change was forced in the test run.",
+          "evidence": [
+            "E-008",
+            "E-016",
+            "E-017"
+          ],
+          "status": "Inferred",
+          "confidence": "medium"
+        },
+        {
+          "statement": "Concurrent refresh ordering, symbolic-link cycles and recovery after interruption require dedicated adversarial scheduling tests.",
+          "evidence": [
+            "E-015",
+            "E-020",
+            "E-024"
+          ],
+          "status": "Unknown",
+          "confidence": "unrated"
+        }
+      ]
+    },
+    {
+      "title": "Observability · What the tests establish",
+      "items": [
+        {
+          "statement": "Loader diagnostics distinguish invalid metadata, missing paths and collision details. The expansion error channel includes a specific event and location.",
+          "evidence": [
+            "E-010",
+            "E-022",
+            "E-023"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "The pinned loader suite passed 28 tests. Its cases cover loading, formatting, path configuration and collision behavior.",
+          "evidence": [
+            "E-029",
+            "E-030",
+            "E-047",
+            "E-054",
+            "E-057"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "Production alerting, latency distributions and selection quality require instrumented sessions and a labeled task set.",
+          "evidence": [
+            "E-022",
+            "E-029"
+          ],
+          "status": "Unknown",
+          "confidence": "unrated"
+        }
+      ]
+    },
+    {
+      "title": "Deployment · Process and storage",
+      "items": [
+        {
+          "statement": "The package declares a command-line entry, library export and versioned runtime requirement of at least 22.19.0.",
+          "evidence": [
+            "E-002",
+            "E-026"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "The scan and explicit expansion use synchronous local file reads. Settings reload is asynchronous.",
+          "evidence": [
+            "E-007",
+            "E-017",
+            "E-027",
+            "E-028"
+          ],
+          "status": "Observed",
+          "confidence": "high"
+        },
+        {
+          "statement": "This boundary can be modeled as an in-process library connected to local storage. No separate service is necessary to reproduce the observed loader tests.",
+          "evidence": [
+            "E-002",
+            "E-003",
+            "E-027",
+            "E-029"
+          ],
+          "status": "Inferred",
+          "confidence": "medium"
+        },
+        {
+          "statement": "Host topology, network listeners, worker pools and horizontal scaling require a deployed process inventory.",
+          "evidence": [
+            "E-026",
+            "E-028"
+          ],
+          "status": "Unknown",
+          "confidence": "unrated"
+        }
+      ]
+    },
+    {
+      "title": "Rebuild · Behavioral contract",
+      "items": [
+        {
+          "statement": "Rebuild an ordered file importer with root priority, exclusion rules, required descriptions, directory fallback, field warnings and a first-winner identity index.",
+          "evidence": [
+            "E-011",
+            "E-015",
+            "E-016",
+            "E-019",
+            "E-023"
+          ],
+          "status": "Inferred",
+          "confidence": "medium"
+        },
+        {
+          "statement": "Keep explicit lookup independent of automatic visibility. Format only escaped metadata, suppress the empty envelope and read the body on demand.",
+          "evidence": [
+            "E-017",
+            "E-018",
+            "E-047",
+            "E-050",
+            "E-052",
+            "E-053"
+          ],
+          "status": "Inferred",
+          "confidence": "medium"
+        },
+        {
+          "statement": "Replace the snapshot after provenance and override resolution. Preserve the incoming text and emit diagnostics when expansion fails.",
+          "evidence": [
+            "E-007",
+            "E-020",
+            "E-022"
+          ],
+          "status": "Inferred",
+          "confidence": "medium"
+        },
+        {
+          "statement": "Run the 28 discovery and formatting checks before evaluating decision quality separately. The test output establishes loader behavior only.",
+          "evidence": [
+            "E-029",
+            "E-030",
+            "E-047",
+            "E-050",
+            "E-057"
+          ],
+          "status": "Inferred",
+          "confidence": "medium"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "rank": 1,
+      "impact": "High",
+      "question": "Content changed between catalog load and invocation",
+      "close": "Replace a file in a controlled session after indexing. Capture the content identity consumed at expansion.",
+      "evidence": [
+        "E-008",
+        "E-017",
+        "E-025"
+      ]
+    },
+    {
+      "rank": 2,
+      "impact": "High",
+      "question": "Overlapping asynchronous reloads and read consistency",
+      "close": "Use two delayed settings providers. Observe the winning view and references held by old consumers.",
+      "evidence": [
+        "E-014",
+        "E-020",
+        "E-028"
+      ]
+    },
+    {
+      "rank": 3,
+      "impact": "High",
+      "question": "Filesystem boundary and cycle handling",
+      "close": "Place broken links, a loop and an outside link in an isolated fixture. Measure traversal limits and diagnostics.",
+      "evidence": [
+        "E-015",
+        "E-024"
+      ]
+    },
+    {
+      "rank": 4,
+      "impact": "High",
+      "question": "Effectiveness and safety of downstream use",
+      "close": "Freeze a split of unseen tasks. Compare executed, independently validated read results with guidance disabled and enabled.",
+      "evidence": [
+        "E-001",
+        "E-029"
+      ]
+    },
+    {
+      "rank": 5,
+      "impact": "Medium",
+      "question": "Retention of removed resources and old views",
+      "close": "Remove an indexed file and refresh. Track live references and inspect filesystem events.",
+      "evidence": [
+        "E-007",
+        "E-014",
+        "E-020"
+      ]
+    },
+    {
+      "rank": 6,
+      "impact": "Medium",
+      "question": "Service-level observability and deployment",
+      "close": "Obtain authorized process, socket, worker, alert and trace inventories. Run latency and concurrency load tests.",
+      "evidence": [
+        "E-022",
+        "E-026",
+        "E-028"
+      ]
+    }
+  ],
+  "evidence": {
+    "E-001": {
+      "file": "evidence/pass-0-inventory.md",
+      "location": "docs/skills.md:3,43,45,53,65"
+    },
+    "E-002": {
+      "file": "evidence/pass-0-inventory.md",
+      "location": "package.json:5-13,89,96"
+    },
+    "E-003": {
+      "file": "evidence/pass-0-inventory.md",
+      "location": "src/core/skills.ts:1-8,16,168,364,420"
+    },
+    "E-004": {
+      "file": "evidence/pass-0-inventory.md",
+      "location": "src/core/resource-loader.ts:185,555,645-650"
+    },
+    "E-005": {
+      "file": "evidence/pass-1-structure.md",
+      "location": "src/core/skills.ts:47,168-169,215,256,266,295,436"
+    },
+    "E-006": {
+      "file": "evidence/pass-1-structure.md",
+      "location": "src/core/agent-session.ts:1886,1891,2337-2338,2426,2430-2431"
+    },
+    "E-007": {
+      "file": "evidence/pass-1-structure.md",
+      "location": "src/core/resource-loader.ts:523-527,649-650,894,899,906-914"
+    },
+    "E-008": {
+      "file": "evidence/pass-2-models.md",
+      "location": "src/core/skills.ts:67-85"
+    },
+    "E-009": {
+      "file": "evidence/pass-2-models.md",
+      "location": "src/core/source-info.ts:4-18"
+    },
+    "E-010": {
+      "file": "evidence/pass-2-models.md",
+      "location": "src/core/diagnostics.ts:1-15"
+    },
+    "E-011": {
+      "file": "evidence/pass-2-models.md",
+      "location": "src/core/skills.ts:11,14,95,99,103,107,120-123"
+    },
+    "E-012": {
+      "file": "evidence/pass-3-interfaces.md",
+      "location": "src/core/skills.ts:129-134,168-169,364,405-413,420,507-510"
+    },
+    "E-013": {
+      "file": "evidence/pass-3-interfaces.md",
+      "location": "src/core/agent-session.ts:181-186,192-198,2314-2318,2341,2419-2427"
+    },
+    "E-014": {
+      "file": "evidence/pass-3-interfaces.md",
+      "location": "src/core/resource-loader.ts:185,336-340,475-476,555,896-904"
+    },
+    "E-015": {
+      "file": "evidence/pass-4-control.md",
+      "location": "src/core/skills.ts:183-185,188-189,194-196,202,211,215,220,224,229,238,251,255-256,262,266"
+    },
+    "E-016": {
+      "file": "evidence/pass-4-control.md",
+      "location": "src/core/skills.ts:286,295,304-307,320-321,330-331,336-341"
+    },
+    "E-017": {
+      "file": "evidence/pass-4-control.md",
+      "location": "src/core/agent-session.ts:2318,2322-2330,2332,2336-2338,2341,2420-2427,2430-2433"
+    },
+    "E-018": {
+      "file": "evidence/pass-4-control.md",
+      "location": "src/core/skills.ts:365-368,373-378,383-388,398-402"
+    },
+    "E-019": {
+      "file": "evidence/pass-5-dataflow.md",
+      "location": "src/core/skills.ts:427-430,433-440,443-448,452-453,457-458,463-465,479-480,507-510"
+    },
+    "E-020": {
+      "file": "evidence/pass-5-dataflow.md",
+      "location": "src/core/resource-loader.ts:452,461,475-476,569-570,583,645-650,906-914"
+    },
+    "E-021": {
+      "file": "evidence/pass-5-dataflow.md",
+      "location": "src/core/source-info.ts:45-49"
+    },
+    "E-022": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "src/core/agent-session.ts:2434-2441"
+    },
+    "E-023": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "src/core/skills.ts:288-290,297-301,315-316,325-326,481-483,499,502-503"
+    },
+    "E-024": {
+      "file": "evidence/pass-7-failure.md",
+      "location": "src/core/skills.ts:202-206,238-245,272,289-290,297-301,305-307,330-331"
+    },
+    "E-025": {
+      "file": "evidence/pass-7-failure.md",
+      "location": "src/core/agent-session.ts:2426-2431,2436-2441"
+    },
+    "E-026": {
+      "file": "evidence/pass-8-deployment.md",
+      "location": "package.json:9-18,26-29,34-35,57,66,96"
+    },
+    "E-027": {
+      "file": "evidence/pass-8-deployment.md",
+      "location": "src/core/skills.ts:1,55,286,425"
+    },
+    "E-028": {
+      "file": "evidence/pass-8-deployment.md",
+      "location": "src/core/resource-loader.ts:555,570,600,604,649-650,899-904"
+    },
+    "E-029": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "evidence/loader-test.log:33"
+    },
+    "E-030": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:31"
+    },
+    "E-031": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:44"
+    },
+    "E-032": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:57"
+    },
+    "E-033": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:67"
+    },
+    "E-034": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:77"
+    },
+    "E-035": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:87"
+    },
+    "E-036": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:97"
+    },
+    "E-037": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:108"
+    },
+    "E-038": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:120"
+    },
+    "E-039": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:131"
+    },
+    "E-040": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:141"
+    },
+    "E-041": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:153"
+    },
+    "E-042": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:163"
+    },
+    "E-043": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:175"
+    },
+    "E-044": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:185"
+    },
+    "E-045": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:198"
+    },
+    "E-046": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:213"
+    },
+    "E-047": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:225"
+    },
+    "E-048": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:230"
+    },
+    "E-049": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:250"
+    },
+    "E-050": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:268"
+    },
+    "E-051": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:285"
+    },
+    "E-052": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:308"
+    },
+    "E-053": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:332"
+    },
+    "E-054": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:352"
+    },
+    "E-055": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:364"
+    },
+    "E-056": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:375"
+    },
+    "E-057": {
+      "file": "evidence/pass-6-runtime.md",
+      "location": "test/skills.test.ts:394"
+    }
+  }
+}

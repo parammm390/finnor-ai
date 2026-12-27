@@ -1,7 +1,7 @@
 import { assertBrowserEnabled, publicReferenceUrl } from "./public-browser";
 import { evaluateAuthority, evaluateAuthorityTx } from "@finnor/authority";
 import { toolConfigured } from "../configured-tools";
-import { capabilityDigest, requireActiveCapabilityPrincipal, authorizeCapability, assertCapabilityAuthorityRevision, assertCapabilityOwnerValidity } from "./policy";
+import { withCapabilitySql, capabilityDigest, requireActiveCapabilityPrincipal, authorizeCapability, assertCapabilityAuthorityRevision, assertCapabilityOwnerValidity } from "./policy";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { sql } from "drizzle-orm";
@@ -141,14 +141,14 @@ export async function appendCapabilityEvent(db: Db, tenantId: string, runId: str
 }
 
 export async function readCapabilityRun(actor: CapabilityActor, id: string): Promise<CapabilityRun | null> {
-  const existing = await withTenant(actor.tenantId, async db => {
+  const existing = await withCapabilitySql(actor.tenantId, async db => {
     await requireActiveCapabilityPrincipal(db, actor);
     const result = await db.execute(sql`SELECT * FROM finnor_os.capability_runs WHERE tenant_id=${actor.tenantId}::uuid AND principal_id=${actor.userId}::uuid AND id=${id}::uuid`);
     return result.rows[0] ? rowToCapabilityRun(result.rows[0]) : null;
   }, actor.userId);
   if (!existing) return null;
   const decision = await authorizeCapability(actor, existing.request, existing.sources);
-  return withTenant(actor.tenantId, async db => {
+  return withCapabilitySql(actor.tenantId, async db => {
     await requireActiveCapabilityPrincipal(db, actor);
     await assertCapabilityAuthorityRevision(db, actor.tenantId, decision.authorityRevision);
     const result = await db.execute(sql`SELECT * FROM finnor_os.capability_runs WHERE tenant_id=${actor.tenantId}::uuid AND principal_id=${actor.userId}::uuid AND id=${id}::uuid`);

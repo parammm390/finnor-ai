@@ -90,6 +90,7 @@ type LoadedAuthority = {
 };
 
 type AuthorityReadDb = Pick<Db, "select">;
+type AuthorityDecisionDb = Pick<Db, "select" | "insert">;
 
 /** Explicit table reads need no relational-schema reconstruction. Each call
  * still reads current authority through Core's scoped, deadline-bound client. */
@@ -274,7 +275,7 @@ async function loadAuthority(db: AuthorityReadDb, tenantId: string, employeeId: 
 }
 
 async function eligibleApproversTx(
-  db: Db,
+  db: AuthorityReadDb,
   tenantId: string,
   chainId: string,
   actionType: string,
@@ -323,7 +324,7 @@ function decisionShape(row: typeof authorityDecisions.$inferSelect, eligibleAppr
   };
 }
 
-async function insertDecision(db: Db, params: {
+async function insertDecision(db: AuthorityDecisionDb, params: {
   ctx: TenantContext;
   request: AuthorityRequest;
   employeeId: string | null;
@@ -367,7 +368,7 @@ async function insertDecision(db: Db, params: {
 /** Deterministic, fail-closed authority evaluation. The result and exact grant/scope
  * evidence are appended in the same tenant transaction. */
 export async function evaluateAuthority(ctx: TenantContext, request: AuthorityRequest): Promise<AuthorityDecision> {
-  return withTenant(ctx.tenantId, (db) => evaluateAuthorityOnDb(ctx, request, db));
+  return withTenantClientTransaction(ctx.tenantId, {}, (client) => evaluateAuthorityOnDb(ctx, request, drizzle(client)));
 }
 
 export async function evaluateAuthorityTx(ctx: TenantContext, request: AuthorityRequest, client: PoolClient): Promise<AuthorityDecision> {
@@ -375,7 +376,7 @@ export async function evaluateAuthorityTx(ctx: TenantContext, request: Authority
   return evaluateAuthorityOnDb(ctx, request, transactionDb(client));
 }
 
-async function evaluateAuthorityOnDb(ctx: TenantContext, request: AuthorityRequest, db: Db): Promise<AuthorityDecision> {
+async function evaluateAuthorityOnDb(ctx: TenantContext, request: AuthorityRequest, db: AuthorityDecisionDb): Promise<AuthorityDecision> {
     if (ctx.role !== "owner") {
       const [state] = await db.select({ revision: authorityStates.revision }).from(authorityStates)
         .where(eq(authorityStates.tenantId, ctx.tenantId)).limit(1);
