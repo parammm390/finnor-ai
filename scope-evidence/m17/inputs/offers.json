@@ -1,0 +1,5 @@
+[
+  {"id":"B","deadline":2,"response":1},
+  {"id":"C","deadline":2,"response":2},
+  {"id":"D","deadline":3,"response":null}
+]
