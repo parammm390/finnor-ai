@@ -204,6 +204,7 @@ it.skipIf(!process.env.FINNOR_JOURNEY_EVIDENCE)("measures a signed employee jour
       const ordered=vs.sort((a,b)=>a-b);
       return [key,[vs.length,...[.50,.95,1].map(p=>+ordered[Math.ceil(p*vs.length)-1]!.toFixed(2))]]
     }));
+    console.log("DISTRIBUTION "+JSON.stringify({revision,totalMs:measurements.total.map(x=>+x.toFixed(3))}));
     console.log("JOURNEY "+JSON.stringify({revision,values}));
   } finally {
     uninstrument?.();
