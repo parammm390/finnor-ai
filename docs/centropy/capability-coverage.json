@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-22T16:05:49.724Z",
-  "sourceBaseCommit": "f3b7fdd14e34ade0531aafe73f55269540901632",
+  "generatedAt": "2026-12-27T18:41:05.095Z",
+  "sourceBaseCommit": "157fd8393cb5a46453e0bdcf91a75a60107d7749",
   "manifestSha256": "c157dead1800d75fed85c397b4151f06d1c37645475748711530be8df71ba633",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -2943,6 +2943,7 @@
         "finnor-os/tests/integration/private-equity-p4-underwriting.test.ts",
         "finnor-os/tests/integration/reliability.test.ts",
         "finnor-os/tests/integration/scope2-operator-controls.test.ts",
+        "finnor-os/tests/integration/source-truth-loop.test.ts",
         "finnor-os/tests/integration/water-retirement-forward-head.test.ts",
         "finnor-os/tests/integration/work-cases.test.ts"
       ],
@@ -4839,6 +4840,7 @@
         "finnor-os/tests/integration/retired-water-webhook-quarantine.test.ts",
         "finnor-os/tests/integration/scope1-orchestration-concurrency.test.ts",
         "finnor-os/tests/integration/scope3-compute-load.test.ts",
+        "finnor-os/tests/integration/source-truth-loop.test.ts",
         "finnor-os/tests/integration/sse-gateway.test.ts",
         "finnor-os/tests/integration/standing-work-currentness.test.ts",
         "finnor-os/tests/integration/stream-route.test.ts",
@@ -7950,6 +7952,7 @@
         "finnor-os/tests/integration/private-equity-phase3.test.ts",
         "finnor-os/tests/integration/private-equity-phase4.test.ts",
         "finnor-os/tests/integration/reviewed-rebate-review-fence.test.ts",
+        "finnor-os/tests/integration/source-truth-loop.test.ts",
         "finnor-os/tests/integration/sse-gateway.test.ts",
         "finnor-os/tests/integration/stream-route.test.ts"
       ],
@@ -8029,6 +8032,7 @@
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/phase6-conversation-context-kernel.test.ts",
         "finnor-os/tests/integration/private-equity-p4-underwriting.test.ts",
+        "finnor-os/tests/integration/source-truth-loop.test.ts",
         "finnor-os/tests/integration/threads-pagination.test.ts",
         "finnor-os/tests/integration/work-investigation-http.test.ts"
       ],
@@ -8100,6 +8104,7 @@
       "tests": [
         "finnor-os/tests/integration/historical-work.property.test.ts",
         "finnor-os/tests/integration/keyset-pagination.test.ts",
+        "finnor-os/tests/integration/source-truth-loop.test.ts",
         "finnor-os/tests/integration/threads-pagination.test.ts",
         "finnor-os/tests/integration/work-investigation-http.test.ts"
       ],
@@ -9264,6 +9269,7 @@
         "finnor-os/tests/integration/recovery-authority.test.ts",
         "finnor-os/tests/integration/run-controls.test.ts",
         "finnor-os/tests/integration/scope1-orchestration-concurrency.test.ts",
+        "finnor-os/tests/integration/source-truth-loop.test.ts",
         "finnor-os/tests/integration/sse-gateway.test.ts",
         "finnor-os/tests/integration/standing-work-currentness.test.ts",
         "finnor-os/tests/integration/standing-work-delivery.test.ts",
@@ -9346,6 +9352,7 @@
       "timeoutClass": "READ",
       "tests": [
         "finnor-os/tests/integration/employee-desk.test.ts",
+        "finnor-os/tests/integration/source-truth-loop.test.ts",
         "finnor-os/tests/integration/standing-work-delivery.test.ts",
         "finnor-os/tests/integration/work-routes.test.ts"
       ],
@@ -9820,6 +9827,7 @@
         "finnor-os/tests/integration/scope1-orchestration-concurrency.test.ts",
         "finnor-os/tests/integration/scope3-compute-plane.test.ts",
         "finnor-os/tests/integration/single-action-runtime-bridge.test.ts",
+        "finnor-os/tests/integration/source-truth-loop.test.ts",
         "finnor-os/tests/integration/sse-gateway.test.ts",
         "finnor-os/tests/integration/standing-work-currentness.test.ts",
         "finnor-os/tests/integration/standing-work-delivery.test.ts",
@@ -11569,6 +11577,7 @@
         "finnor-os/tests/integration/private-equity-p4-upgrade.test.ts",
         "finnor-os/tests/integration/private-equity-p5-ic-runtime.test.ts",
         "finnor-os/tests/integration/scope1-orchestration-concurrency.test.ts",
+        "finnor-os/tests/integration/source-truth-loop.test.ts",
         "finnor-os/tests/integration/work-kernel.test.ts",
         "finnor-os/tests/integration/workflow-runtime.test.ts"
       ],
@@ -45979,6 +45988,7 @@
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/phase6-conversation-context-kernel.test.ts",
         "finnor-os/tests/integration/private-equity-p4-underwriting.test.ts",
+        "finnor-os/tests/integration/source-truth-loop.test.ts",
         "finnor-os/tests/integration/threads-pagination.test.ts",
         "finnor-os/tests/integration/work-investigation-http.test.ts"
       ],
@@ -48942,6 +48952,7 @@
       "timeoutClass": "WRITE",
       "tests": [
         "finnor-os/tests/integration/employee-desk.test.ts",
+        "finnor-os/tests/integration/source-truth-loop.test.ts",
         "finnor-os/tests/integration/standing-work-delivery.test.ts",
         "finnor-os/tests/integration/work-routes.test.ts"
       ],
