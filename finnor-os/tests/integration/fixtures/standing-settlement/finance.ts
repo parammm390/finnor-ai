@@ -51,7 +51,7 @@ export async function prepareSupplierAuthority(p: {
       for (const [k, value] of Object.entries(prior)) if (value === undefined) delete process.env[k]; else process.env[k] = value;
     }
   }
-  return { ledger, financial, valuer, extra, close };
+  return { ledger, financial, valuer, variant, extra, close };
 }
 
 export async function startSupplierFinanceFixture(p: {
@@ -66,7 +66,7 @@ export async function startSupplierFinanceFixture(p: {
   const gl = {journalId: 'supplier-ap-' + p.workId, lineId: 'fixture-invoice-credit-' + p.workId, amount: '32.00',
     entity: 'portfolio-co', currency: 'USD', contract: 'vendor-service-rebate',
     serviceFrom: '2025-01-01', serviceTo: '2025-04-01'};
-  const { ledger, financial, valuer, extra, close } = p.authority ?? await prepareSupplierAuthority(p);
+  const { ledger, financial, valuer, variant, extra, close } = p.authority ?? await prepareSupplierAuthority(p);
   const published: Array<{ref: EconomicRef; receipt: unknown}> = [];
   async function readProtected() {
     const scope = {semanticOwner: 'S7', tenantId: p.tenantId, principalId: p.principalId};
