@@ -1480,7 +1480,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-success.ts",
-      "sha256": "98c1e7312724d40f22fbc4215f9640c51f077e296c517591a32f47a3822df355"
+      "sha256": "a8a81e34b5153485d68fefcb0085e7493aa8b8e4a41d3734bbf781c93f800b2b"
     },
     {
       "path": "finnor-os/packages/orchestration/src/operating-context.ts",
@@ -7076,7 +7076,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/economic-mission.ts",
-      "sha256": "41217140bb4282bdb624b797f4e43697d3930a7ecf67796402abf392f3ff9e4d"
+      "sha256": "29c4ec91c432f33d2dda0a2ad9e5946954627e626c3e9ef273c4350a04a03a71"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mission-capacity.ts",
@@ -7151,5 +7151,5 @@ export default {
       "sha256": "fbeda26fbc1afb204e858cb51bec426a57a62f56e1f97c44d1523b22524096ae"
     }
   ],
-  "sourceDigest": "3bcc9666b21fd9b444953af30f1990c6ed3281a3bd02496f35a17f541fc794bd"
+  "sourceDigest": "bd1c5e1e98b529449c566144f6bb96dde9b41231b77d49612edd2af995007ec1"
 } as const;

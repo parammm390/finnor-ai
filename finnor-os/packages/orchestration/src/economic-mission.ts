@@ -60,10 +60,14 @@ export function economicCommitment(input: string, accepted: Date): EconomicCommi
 
 const profitGate = "Require independently attributable incremental net profit for the accepted perimeter and period against the declared matched baseline and comparator, net of incremental costs and reversals. Verify liquidity, obligations and authority. A child result, signed contract, posted credit, financing inflow, collection or projection cannot establish profit. For an ambition, first declare its metric and matched baseline.";
 
+export function isProfitGate(criterion: ObjectiveSuccessCondition["criteria"][number]) {
+  return criterion.kind === "manual_verification" && criterion.reason === profitGate;
+}
+
 /** No child, read or effect proof can discharge a portfolio-level mandate.
  * Only a separately verified outcome can replace this unresolved criterion. */
 export function guardEconomicSuccess(input: string, condition: ObjectiveSuccessCondition, prior?: ObjectiveSuccessCondition): ObjectiveSuccessCondition {
-  const guarded = (value?: ObjectiveSuccessCondition) => value?.criteria.some(c => c.kind === "manual_verification" && c.reason === profitGate);
+  const guarded = (value?: ObjectiveSuccessCondition) => value?.criteria.some(isProfitGate);
   if (guarded(condition) || (!isEconomicDelegation(input) && !guarded(prior))) return condition;
   return { ...condition, criteria: [...condition.criteria, { kind: "manual_verification", reason: profitGate }] };
 }

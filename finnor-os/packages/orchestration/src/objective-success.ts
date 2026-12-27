@@ -1,5 +1,5 @@
 import { profitTarget } from "./profit-objective";
-import { guardEconomicSuccess, isEconomicDelegation } from "./economic-mission";
+import { guardEconomicSuccess, isEconomicDelegation, isProfitGate } from "./economic-mission";
 import { EconomicConditionV1, type Intent } from "../../shared-types/src/mandate-v1";
 import { restrictsPublicResearch, requestsMonitoring, requestsDocumentWatch } from "./delegated-work";
 import type { PlanningCapabilityManifestEntry } from "./plugin-registry";
@@ -1219,7 +1219,12 @@ export async function evaluateObjectiveSuccessCondition(params: {
       observed: rebateReadback,
     });
   }
-  const blocked = params.condition.criteria.some((criterion, index) => criterion.kind === "manual_verification" && !results[index]?.satisfied);
+  // Continue gathering independent attribution before requesting final manual
+  // review. Both requirements remain unsatisfied until their own proof exists.
+  const awaitingAttribution = results.some(row => row.kind === "independently_attributed_net_profit" && !row.satisfied);
+  const blocked = params.condition.criteria.some((criterion, index) =>
+    criterion.kind === "manual_verification" && !results[index]?.satisfied
+    && !(awaitingAttribution && isProfitGate(criterion)));
   return {
     version: 1,
     state: results.every((row) => row.satisfied) ? "verified" : blocked ? "blocked" : "unsatisfied",

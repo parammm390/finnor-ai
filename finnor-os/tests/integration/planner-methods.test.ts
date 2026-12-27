@@ -174,6 +174,10 @@ it("keeps the accepted mandate between sessions and cannot close it on an empty 
   const verification = await evaluateObjectiveSuccessCondition({ tenantId, workId, loopId, stepNumber: 1,
     condition: saved.success_condition, inspection: await inspectCurrentObjectiveSuccessState(tenantId, workId, loopId),
     evidence: [{ kind: "business_effect", businessEffectId: randomUUID() }] });
+  // It can still look for independent evidence, but neither requirement was discharged.
+  for (const kind of ["independently_attributed_net_profit", "manual_verification"]) {
+    expect(verification.results).toContainEqual(expect.objectContaining({ kind, satisfied: false }));
+  }
   expect(verification.state).toBe("unsatisfied");
 }, 30_000);
 
