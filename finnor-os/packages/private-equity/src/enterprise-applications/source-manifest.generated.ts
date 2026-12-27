@@ -180,7 +180,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-obligations.ts",
-      "sha256": "23fa82dce980bd99652a2312efebeaa71bbecca022236eb0a207e739cf57af18"
+      "sha256": "2ac7858cff4c0a3096b5b9301677284d2d441f70d95c1eb46737c5f8b9409e34"
     },
     {
       "path": "finnor-os/packages/capability-evolution/src/application-port.ts",

@@ -9,6 +9,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve,dirname} from 'node:path';
 import {createRequire} from 'node:module';
 import {z} from 'zod';
+import {brokerRequest} from '../../packages/governed-execution/src/broker-io.js';
 import {ownerTransportRoute,type OwnerTransportRoute} from '../../packages/governed-execution/src/owner-transport.js';
 
 const canonical=(v:any):string=>v===null||typeof v!=='object'?JSON.stringify(v):Array.isArray(v)?'['+v.map(canonical).join(',')+']':'{'+Object.keys(v).sort((a,b)=>a.localeCompare(b)).map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}';
@@ -43,8 +44,10 @@ async function observePhysicalProcess(pid:number|undefined,mustExist:boolean){
 }
 
 
-export async function proveGovernedDispatch(f:any,obligation:any,api:any,admin:any,artifact:any,revokeBeforeDispatch=false,workflowProof?:'delivery'|'cancel'|'crash'|'stale',recoveryBudgetProof=false,
+export async function proveGovernedDispatch(f:any,obligation:any,api:any,admin:any,artifact:any,revokeBeforeDispatch=false,workflowProof?:'delivery'|'cancel'|'crash'|'stale'|'killed'|'amended',recoveryBudgetProof=false,
  authenticatedFixture?:{ownerCall?:(operation:string,input:any)=>Promise<{status:number;body:any}>;workerDatabaseUrl?:string;
+  gateway?:'before'|'after';
+  challengeReadback?:(observe:(fault:'UNAVAILABLE'|'NO_RECEIPT'|'BAD_SIGNATURE'|'NONE')=>Promise<any>)=>Promise<void>;
   mapping?:{field:string;recordPrefix:string;dose:number;operation:string;unit:string};
   onUnresolved?:(context:any)=>Promise<void>;onTransportConfigured?:()=>Promise<void>;
   sharedCompany?:{companyId:string;originalWorkId:string};
@@ -73,29 +76,85 @@ export async function proveGovernedDispatch(f:any,obligation:any,api:any,admin:a
  const recordKeys=obligation.intervention.channels.map((channel:any,index:number)=>index===0?recordKey:channel.exposureId+'/'+f.root.entityId);
  const providerRecords=new Map<string,any>(recordKeys.map((key:string)=>[key,{applicationAccountId:account,recordKey:key,version:'"v1"',fields:{[mapping.field]:0},lastOperationId:null}]));
  let current=providerRecords.get(recordKey)!;
- let readFault:'NONE'|'WRONG_RECORD'|'NULL'='NONE',lostResponse=true,activeWorkerPid:number|undefined,killWorkerOnPatch=workflowProof==='crash',scheduledRunId:string|undefined;
+ const gateway=authenticatedFixture?.gateway;
+ const killAtWrite=workflowProof==='crash'||workflowProof==='killed';
+ let readFault:'NONE'|'WRONG_RECORD'|'NULL'|'UNAVAILABLE'|'NO_RECEIPT'|'BAD_SIGNATURE'='NONE';
+ let lostResponse=true,activeWorkerPid:number|undefined,killWorkerOnPatch=killAtWrite,scheduledRunId:string|undefined;
+ // The destination resolves the bearer independently. Its immutable journal is
+ // written at acceptance, before any response or worker failure. The reviewer
+ // binds the expected provider user, never a value supplied in the PATCH body.
+ const providerKey=generateKeyPairSync('ed25519'),actorId=randomUUID(),otherActor=randomUUID();
+ const otherToken=randomUUID()+randomUUID();
+ const providerUsers=new Map([['Bearer '+providerToken,actorId],['Bearer '+otherToken,otherActor]]);
+ const writes:Array<{recordKey:string;operationId:string;actorId:string;beforeVersion:string;resultVersion:string;
+  changesDigest:string;applicationAccountId:string;appliedAt:string;signature:string;schema:string}>=[];
+ const signStatement=<T extends object>(body:T,key:typeof providerKey)=>({
+  ...body,signature:sign(null,Buffer.from(canonical(body)),key.privateKey).toString('base64'),
+ });
  const provider=httpsServer({key:await readFile(pathOf('tls.key')),cert:ca},async(req,res)=>{
-  let raw='';for await(const chunk of req)raw+=chunk;requests.push({method:req.method,url:req.url,authorizationMatched:req.headers.authorization==='Bearer '+providerToken,ifMatch:req.headers['if-match'],body:raw?JSON.parse(raw):null,readFault,at:new Date().toISOString()});
-  const key=recordKeys.find((key:string)=>req.url===`/accounts/${account}/records/${encodeURIComponent(key)}`);let record=key?providerRecords.get(key):null;
-  if(req.headers.authorization!=='Bearer '+providerToken||!record){res.writeHead(403);res.end('{}');return;}
+  let raw='';for await(const chunk of req)raw+=chunk;
+  const actor=providerUsers.get(req.headers.authorization??'');
+  const entry={method:req.method,url:req.url,authorizationMatched:actor===actorId,actorId:actor,
+   ifMatch:req.headers['if-match'],body:raw?JSON.parse(raw):null,readFault,at:new Date().toISOString(),writesBefore:writes.length};
+  requests.push(entry);
+  const key=recordKeys.find((key:string)=>req.url===`/accounts/${account}/records/${encodeURIComponent(key)}`);
+  let record=key?providerRecords.get(key):null;
+  const reply=(status:number,value:unknown)=>{
+   Object.assign(entry,{status,writesAfter:writes.length});
+   res.writeHead(status,{'content-type':'application/json',...(record?{etag:record.version}:{}),'cache-control':'no-store'});
+   res.end(JSON.stringify(value));
+  };
+  if(!actor||!record){reply(403,{});return;}
   if(req.method==='PATCH'){
-   if(req.headers['if-match']!==record.version){res.writeHead(412);res.end('{}');return;}
-   const input=JSON.parse(raw);assert.deepEqual(Object.keys(input).sort(),['changes','operationId']);assert.deepEqual(input.changes,{[mapping.field]:mapping.dose});
-   record={...record,version:'"v2"',fields:{...record.fields,...input.changes},lastOperationId:input.operationId};providerRecords.set(key!,record);current=providerRecords.get(recordKey)!;
+   if(req.headers['if-match']!==record.version){reply(412,{});return;}
+   const input=entry.body;assert.deepEqual(Object.keys(input).sort(),['changes','operationId']);assert.deepEqual(input.changes,{[mapping.field]:mapping.dose});
+   if(actor===actorId&&gateway==='before'){reply(504,{});return;}
+   const beforeVersion=record.version;
+   const resultVersion='"v'+(2+writes.filter(w=>w.recordKey===key).length)+'"';
+   record={...record,version:resultVersion,fields:{...record.fields,...input.changes},lastOperationId:input.operationId};
+   writes.push(Object.freeze(signStatement({schema:'finnor.s6.provider-write.v1',actorId:actor,
+    applicationAccountId:account,recordKey:key!,operationId:input.operationId,beforeVersion,resultVersion,
+    changesDigest:hash(input.changes),appliedAt:new Date().toISOString()},providerKey)));
+   providerRecords.set(key!,record);current=providerRecords.get(recordKey)!;
    if(killWorkerOnPatch){assert(activeWorkerPid);process.kill(activeWorkerPid,'SIGKILL');if(recordKeys.length>1){assert(processHandle?.pid);processHandle.kill('SIGKILL');}killWorkerOnPatch=false;}
-   if(lostResponse){req.socket.destroy();return;}
+   if(actor===actorId&&gateway==='after'){reply(504,{});return;}
+   if(actor===actorId&&lostResponse){Object.assign(entry,{status:'SOCKET_LOST',writesAfter:writes.length});req.socket.destroy();return;}
+   reply(200,record);return;
   }
-  let value:any=record;if(req.method==='GET'&&readFault==='WRONG_RECORD')value={...record,recordKey:'unrelated-record'};
-  if(req.method==='GET'&&readFault==='NULL')value={...record,fields:{[mapping.field]:null}};
-  res.writeHead(200,{'content-type':'application/json','etag':record.version,'cache-control':'no-store'});res.end(JSON.stringify(value));
+  if(req.method!=='GET'){reply(405,{});return;}
+  if(readFault==='UNAVAILABLE'){reply(504,{});return;}
+  const value=readFault==='WRONG_RECORD'?{...record,recordKey:'unrelated-record'}
+   :readFault==='NULL'?{...record,fields:{[mapping.field]:null}}:record;
+  // An intervening edit can copy the marker. Look up the ORIGINAL receipt,
+  // independently of the record's current version and current field values.
+  const receipt=writes.find(w=>w.recordKey===key&&w.operationId===record.lastOperationId);
+  if(!receipt||readFault==='NO_RECEIPT'){reply(200,value);return;}
+  const supplied=readFault==='BAD_SIGNATURE'?{...receipt,signature:Buffer.alloc(64).toString('base64')}:receipt;
+  reply(200,{record:value,proof:{issuer,receipt:supplied}});
  });
  const providerPort=await listen(provider),origin=`https://127.0.0.1:${providerPort}`;
+ const issuer=signStatement({schema:'finnor.s6.provider-issuer.v1',domain:'DISPOSABLE_TEST_AUTHORITY',
+  tenantId:f.tenant,principalId:f.principal,providerOrigin:origin,applicationAccountId:account,actorId,
+  publicKey:publicPem(providerKey),validAfter:new Date(Date.now()-1000).toISOString(),
+  validUntil:obligation.deadline.authorityExpiresAt},reviewer);
  const {POST}=await import('../../apps/api/app/api/obligations/[operation]/route.js');
+ let legacyWorkChallenge=false;
  const authority=httpServer(async(req,res)=>{let raw='';for await(const chunk of req)raw+=chunk;const input=JSON.parse(raw),operation=req.url?.split('/').at(-1),call:any={input,operation,at:new Date().toISOString()};authorityCalls.push(call);if(req.headers.authorization!=='Bearer '+authorityToken){res.writeHead(401);res.end('{}');return;}if(!['check-dispatch','check-budget'].includes(operation??'')){res.writeHead(404);res.end('{}');return;}
   const answer=signedHttp?await authenticatedFixture!.ownerCall!(operation!,input):await (async()=>{
    const result=await POST(new Request('http://localhost/api/obligations/'+operation,{method:'POST',headers:{'content-type':'application/json','x-tenant-id':f.tenant,'x-user-id':f.principal},body:raw}),{params:Promise.resolve({operation:operation!})});
    return {status:result.status,body:await result.json()};
-  })();const bytes=JSON.stringify(answer.body);call.assessment=answer.body;call.authentication=signedHttp?'SIGNED_BEARER_REAL_HTTP':'LEGACY_DEVELOPMENT_HEADERS';if(input.delivery){call.leases=(await admin.query('SELECT s.lease_expires_at AS step_lease,j.lease_expires_at AS job_lease FROM finnor_os.workflow_steps s JOIN finnor_os.workflow_step_claims sc ON sc.tenant_id=s.tenant_id AND sc.workflow_step_id=s.id AND sc.claim_token=s.claim_token JOIN finnor_os.job_delivery_attempts a ON a.tenant_id=sc.tenant_id AND a.id=sc.job_delivery_attempt_id JOIN finnor_os.jobs j ON j.tenant_id=a.tenant_id AND j.id=a.job_id WHERE s.tenant_id=$1 AND s.id=$2',[f.tenant,input.delivery.workflowStepId])).rows[0];}
+  })();
+  // Only this negative probe removes the field to exercise the legacy
+  // signed response. Every positive uses the unmodified owner signature.
+  if(legacyWorkChallenge && operation==='check-dispatch' && answer.status===200 && answer.body.status==='CURRENT'){
+   const {signature,...assessment}=answer.body;
+   assert(verify(null,Buffer.from(canonical(assessment)),ownerKey.publicKey,Buffer.from(signature,'base64')));
+   assert.equal(assessment.nonce,input.nonce);
+   assert(assessment.workFence);
+   delete assessment.workFence;
+   answer.body=signStatement(assessment,ownerKey);
+  }
+  const bytes=JSON.stringify(answer.body);call.assessment=answer.body;call.authentication=signedHttp?'SIGNED_BEARER_REAL_HTTP':'LEGACY_DEVELOPMENT_HEADERS';if(input.delivery){call.leases=(await admin.query('SELECT s.lease_expires_at AS step_lease,j.lease_expires_at AS job_lease FROM finnor_os.workflow_steps s JOIN finnor_os.workflow_step_claims sc ON sc.tenant_id=s.tenant_id AND sc.workflow_step_id=s.id AND sc.claim_token=s.claim_token JOIN finnor_os.job_delivery_attempts a ON a.tenant_id=sc.tenant_id AND a.id=sc.job_delivery_attempt_id JOIN finnor_os.jobs j ON j.tenant_id=a.tenant_id AND j.id=a.job_id WHERE s.tenant_id=$1 AND s.id=$2',[f.tenant,input.delivery.workflowStepId])).rows[0];}
   if(input.delivery?.kind==='RECOVERY')call.leases=(await admin.query('SELECT s.lease_expires_at AS step_lease,j.lease_expires_at AS job_lease FROM finnor_os.workflow_steps s JOIN finnor_os.jobs j ON j.tenant_id=s.tenant_id AND j.id=$3 WHERE s.tenant_id=$1 AND s.id=$2',[f.tenant,input.delivery.workflowStepId,input.delivery.jobId])).rows[0];
   if(workflowProof==='stale'&&operation==='check-dispatch'&&authorityCalls.filter(c=>c.operation==='check-dispatch').length===1){assert.equal(call.assessment.status,'CURRENT');assert(scheduledRunId);call.cancellation=await api(f,'cancel-delivery',{obligationRef:obligation.ref,workflowRunId:scheduledRunId,expectedVersion:input.delivery.runVersion},POST);assert.equal(call.cancellation.status,200);assert.equal(call.cancellation.body.ok,true);}
   res.writeHead(answer.status,{'content-type':'application/json'});res.end(bytes);});
@@ -105,7 +164,7 @@ export async function proveGovernedDispatch(f:any,obligation:any,api:any,admin:a
  const fsExt=dirname(createRequire(import.meta.url).resolve('fs-ext/package.json'));
  const sourcePaths=['packages/governed-execution/src/ledger.ts','packages/governed-execution/src/ledger-server.mts','packages/governed-execution/src/protocol.ts','packages/governed-execution/src/request-verifier.ts','packages/governed-execution/src/adapter-contract.ts','packages/governed-execution/src/dispatch-broker.ts','packages/governed-execution/src/broker-io.ts',join(fsExt,'fs-ext.js'),join(fsExt,'build/Release/fs_ext.node'),join(fsExt,'package.json')];
  let processHandle:ChildProcess|undefined,base='',logs='';
- const start=async()=>{logs='';processHandle=spawn(process.execPath,['--import=tsx','packages/governed-execution/src/ledger-server.mts'],{cwd:process.cwd(),env:{NODE_ENV:'production',PATH:process.env.PATH!,HOME:root,FINNOR_S6_LEDGER_CONFIG:pathOf('ledger.json'),FINNOR_S6_LEDGER_RELEASE_ROOT:publicPem(reviewer),FINNOR_S6_DISPATCH_RELEASE_ROOT:publicPem(reviewer)},stdio:['ignore','pipe','pipe']});await new Promise<void>((done,no)=>{const timer=setTimeout(()=>{processHandle?.kill('SIGKILL');no(Error('BROKER_BOOT_TIMEOUT'));},15000);processHandle!.stdout!.on('data',bytes=>{logs+=bytes.toString();for(const line of logs.split('\n'))try{const parsed=JSON.parse(line);if(parsed.status==='READY'){base=`http://127.0.0.1:${parsed.port}`;clearTimeout(timer);done();}}catch{}});processHandle!.stderr!.on('data',bytes=>logs+=bytes.toString());processHandle!.once('exit',(code,signal)=>{clearTimeout(timer);no(Error(`BROKER_EXIT:${code}:${signal}:${logs}`));});});};
+ const start=async(observationOnly=false)=>{logs='';processHandle=spawn(process.execPath,['--import=tsx','packages/governed-execution/src/ledger-server.mts'],{cwd:process.cwd(),env:{NODE_ENV:'production',...(observationOnly?{FINNOR_S6_OBSERVATION_ONLY:'1'}:{}),PATH:process.env.PATH!,HOME:root,FINNOR_S6_LEDGER_CONFIG:pathOf('ledger.json'),FINNOR_S6_LEDGER_RELEASE_ROOT:publicPem(reviewer),FINNOR_S6_DISPATCH_RELEASE_ROOT:publicPem(reviewer)},stdio:['ignore','pipe','pipe']});await new Promise<void>((done,no)=>{const timer=setTimeout(()=>{processHandle?.kill('SIGKILL');no(Error('BROKER_BOOT_TIMEOUT'));},15000);processHandle!.stdout!.on('data',bytes=>{logs+=bytes.toString();for(const line of logs.split('\n'))try{const parsed=JSON.parse(line);if(parsed.status==='READY'){base=`http://127.0.0.1:${parsed.port}`;clearTimeout(timer);done();}}catch{}});processHandle!.stderr!.on('data',bytes=>logs+=bytes.toString());processHandle!.once('exit',(code,signal)=>{clearTimeout(timer);no(Error(`BROKER_EXIT:${code}:${signal}:${logs}`));});});};
  const stop=async(signal:NodeJS.Signals='SIGTERM')=>{const p=processHandle;if(!p||p.exitCode!==null||p.signalCode!==null)return;await new Promise<void>(done=>{p.once('exit',()=>done());p.kill(signal);});};
   const call=async(path:string,body?:any,token=controlToken)=>{const response=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:response.status,body:await response.json() as any};};
  const protectedHistory=async()=>{
@@ -193,7 +252,7 @@ export async function proveGovernedDispatch(f:any,obligation:any,api:any,admin:a
   await secret('broker.json',JSON.stringify({policy:brokerPolicy,signature:sign(null,Buffer.from(canonical(brokerPolicy)),reviewer.privateKey).toString('base64')}));
   await secret('ledger-key.pem',privatePem(ledgerKey));
   await secret('ledger.json',JSON.stringify({policy:ledgerPolicy,release:{...releaseBody,signature:sign(null,Buffer.from(canonical(releaseBody)),reviewer.privateKey).toString('base64')},signerPath:pathOf('ledger-key.pem'),protectedDirectory:pathOf('protected'),contentDirectory:pathOf('ordinary'),dispatchConfigPath:pathOf('broker.json'),port:0}));
-  await start();
+  await start(!!gateway);
   const {ref,...content}=obligation;const originReceipt=await call('/references',{reference:{...ref,content},rightsRefs:[obligation.rightsRef]});assert.equal(originReceipt.status,200,JSON.stringify(originReceipt));
   const channels=obligation.intervention.channels;for(const channel of channels){assert.equal(channel.doses[0],mapping.dose);assert.equal(channel.operation,mapping.operation);assert.equal(channel.unit,mapping.unit);}
   const proposalInput={obligationRef:ref,bindings:channels.map((channel:any,index:number)=>({exposureId:channel.exposureId,methodRef:{owner:'S8',id:'method:'+'1'.repeat(64),version:'json-field-replace-v1',contentDigest:'1'.repeat(64)},providerOrigin:origin,applicationAccountId:account,recordKey:recordKeys[index],field:mapping.field,expectedVersion:'"v1"'}))};
@@ -232,6 +291,68 @@ export async function proveGovernedDispatch(f:any,obligation:any,api:any,admin:a
   await secret('s5.token',s5Token);await secret('control.token',controlToken);
   const configureTransport=async()=>{const transportPolicy={schema:'finnor.s6.owner-transport-policy.v1',domain:'DISPOSABLE_TEST_AUTHORITY',validAfter:new Date(Date.now()-1000).toISOString(),validUntil:releaseBody.validUntil,routes:transportOwners.map((semanticOwner,index)=>({semanticOwner,tenantId:f.tenant,principalId:f.principal,rightsRefs:[obligation.rightsRef],...originAuthorities[index]!,tokenPath:pathOf(semanticOwner==='S6'?'control.token':'s5.token'),tokenSha256:bytesHash(semanticOwner==='S6'?controlToken:s5Token),ledger:{endpoint:base,acceptedReceipts:[{signerPublicKey:publicPem(ledgerKey),releaseId:releaseBody.releaseId,verifierDigest:hash(sourceDigests),policyDigest:hash(ledgerPolicy)},...((releaseBody as any).compatibleHistory??[]).map((pin:any)=>({...pin,signerPublicKey:publicPem(ledgerKey)}))]},requestTimeoutMs:10000,leaseMs:30000}))};await secret('transport.json',JSON.stringify({policy:transportPolicy,signature:sign(null,Buffer.from(canonical(transportPolicy)),reviewer.privateKey).toString('base64')}));process.env.FINNOR_S6_OWNER_TRANSPORT_CONFIG=pathOf('transport.json');process.env.FINNOR_S6_OWNER_TRANSPORT_ROOT=publicPem(reviewer);await authenticatedFixture?.onTransportConfigured?.();};
   await configureTransport();
+  const observe=async(fault:'UNAVAILABLE'|'NO_RECEIPT'|'BAD_SIGNATURE'|'NONE')=>{
+   readFault=fault;
+   try{return await api(f,'reconcile-request',input,POST);}
+   finally{readFault='NONE';}
+  };
+  if(gateway){
+   assert(signedHttp&&!workflowProof&&channels.length===1);
+   const disabled=await call('/dispatch',input);
+   assert.equal(disabled.status,409);assert.equal(disabled.body.error,'OBSERVATION_ONLY_NO_PRIOR_ATTEMPT');
+   assert.equal(requests.length,0);assert.equal(writes.length,0);assert.deepEqual(await protectedHistory(),[]);
+   await stop();await start();await configureTransport();
+   // A signed CURRENT without proof of live Work must stop before any charge
+   // or ATTEMPT. A later fully evidenced request keeps this exact intent.
+   legacyWorkChallenge=true;
+   const unfenced=await call('/dispatch',input);
+   legacyWorkChallenge=false;
+   assert.equal(unfenced.status,403);assert.equal(unfenced.body.error,'CURRENT_WORK_FENCE_UNPROVED');
+   assert.equal(requests.length,0);assert.equal(writes.length,0);
+   assert.deepEqual((await protectedHistory()).map((row:any)=>row.event.type),['INTENT']);
+   const answer=await api(f,'execute-request',input,POST);
+   assert.equal(answer.status,200,JSON.stringify(answer));assert.equal(answer.body.status,'UNRESOLVED');
+   assert.equal(requests.length,1);assert.equal(requests[0].status,504);
+   const expected=gateway==='before'?0:1;
+   assert.equal(writes.length,expected);
+   const initial=await protectedHistory();
+   const ack=initial.find(r=>r.event.type==='ACKNOWLEDGMENT').event.detail;
+   assert.equal(ack.httpStatus,504);assert.equal(ack.status,'UNKNOWN');
+   const first=await observe('UNAVAILABLE');
+   assert.equal(first.status,200);assert.equal(first.body.status,'UNRESOLVED');
+   assert.equal(writes.length,expected);
+   // A separate authenticated principal makes a real conditional edit using
+   // the original visible marker. It cannot supply the original actor proof.
+   const contender=await brokerRequest(new URL(requests[0].url,origin),{method:'PATCH',token:otherToken,
+    ca:Buffer.from(ca),ifMatch:current.version,body:requests[0].body,deadlineAt:Date.now()+5000});
+   assert.equal(contender.status,200);assert.equal(writes.length,expected+1);
+   assert.equal(writes.at(-1)?.actorId,otherActor);
+   const previous=processHandle!;
+   await stop('SIGKILL');assert.equal(previous.signalCode,'SIGKILL');await observePhysicalProcess(previous.pid,false);
+   // Roll back to observation only while exposure is still outstanding.
+   await start(true);await configureTransport();
+   const retry=await api(f,'execute-request',input,POST);
+   assert.equal(retry.status,200,JSON.stringify(retry));assert.equal(retry.body.status,'UNRESOLVED');
+   const again=await observe('NONE');
+   assert.equal(again.status,200);assert.equal(again.body.status,'UNRESOLVED');
+   const history=await protectedHistory();
+   const observations=history.filter(r=>r.event.type==='OBSERVATION');
+   assert.equal(observations.length,3);
+   const reason=gateway==='before'?'PROVIDER_ACTOR_MISMATCH':'REQUEST_RESULT_VERSION_MISMATCH';
+   for(const {event} of observations.slice(1)){
+    assert.equal(event.detail.recordMatched,true);assert.equal(event.detail.reason,reason);
+    assert.deepEqual(event.detail.observed,current);
+   }
+   assert.equal(history.filter(r=>r.event.type==='ATTEMPT').length,1);
+   assert.equal(history.filter(r=>r.event.type==='VERIFICATION').length,0);
+   assert.deepEqual(requests.map(r=>[r.writesBefore,r.writesAfter]),
+    [[0,expected],[expected,expected],[expected,expected+1],[expected+1,expected+1],[expected+1,expected+1]]);
+   assert.equal(requests.filter(r=>r.method==='PATCH'&&r.actorId===actorId).length,1);
+   assert.equal(writes.filter(w=>w.actorId===actorId).length,expected);
+   assert.equal(writes.length,expected+1);
+   const proof={requests,writes,current,actorId,history,observations,reason,rollback:disabled.body.error,unfenced:unfenced.body.error};
+   await artifact('gateway-'+gateway+'.json',proof);return proof;
+  }
   if(!workflowProof&&!revokeBeforeDispatch&&!recoveryBudgetProof){
    const budgets=await api(f,'budget-status',{obligationRef:obligation.ref},POST);
    const handoff=await call('/execution-handoff/'+encodeURIComponent(obligation.ref.id),undefined,consumerToken);
@@ -252,7 +373,7 @@ export async function proveGovernedDispatch(f:any,obligation:any,api:any,admin:a
    const workers:any[]=[];
    const worker=async(expectKilled=false,allowIdle=false)=>{
     const env:any={};for(const key of ['PATH','HOME','TMPDIR','NODE_ENV','DATABASE_URL','FINNOR_TEST_MANAGED_EXTENSIONS','FINNOR_S3_PYTHON','FINNOR_S4_POLICY_STORE','FINNOR_S3_MODEL_STORE','FINNOR_S5_PYTHON','FINNOR_S6_OWNER_TRANSPORT_CONFIG','FINNOR_S6_OWNER_TRANSPORT_ROOT'])if(process.env[key])env[key]=process.env[key];
-    env.LOG_LEVEL='silent';env.CI='1';env.FINNOR_S6_TEST_TENANT_ID=f.tenant;if(signedHttp){assert(authenticatedFixture!.workerDatabaseUrl);env.DATABASE_URL=authenticatedFixture!.workerDatabaseUrl;env.AUTH_DEV_BYPASS='0';}if(workflowProof==='crash'){env.FINNOR_STEP_LEASE_SECONDS='5';env.WORKER_JOB_LEASE_SECONDS='5';}
+    env.LOG_LEVEL='silent';env.CI='1';env.FINNOR_S6_TEST_TENANT_ID=f.tenant;if(signedHttp){assert(authenticatedFixture!.workerDatabaseUrl);env.DATABASE_URL=authenticatedFixture!.workerDatabaseUrl;env.AUTH_DEV_BYPASS='0';}if(killAtWrite){env.FINNOR_STEP_LEASE_SECONDS='5';env.WORKER_JOB_LEASE_SECONDS='5';}
     const p=spawn(process.execPath,['--import=tsx','scripts/s6/governed-workflow-worker.mts'],{cwd:process.cwd(),env,stdio:['ignore','pipe','pipe']});activeWorkerPid=p.pid;let log='';p.stdout!.on('data',b=>log+=b.toString());p.stderr!.on('data',b=>log+=b.toString());
     const terminal=await new Promise<any>((done,no)=>{const timer=setTimeout(()=>{p.kill('SIGKILL');no(Error('WORKFLOW_PROCESS_TIMEOUT:'+log));},60000);p.once('error',no);p.once('exit',(exitCode,signal)=>{clearTimeout(timer);done({pid:p.pid,exitCode,signal,log,role:allowIdle?'LEASE_SWEEPER':'DELIVERY'});});});workers.push(terminal);
     if(expectKilled){assert.equal(terminal.signal,'SIGKILL');const census=await observePhysicalProcess(p.pid,false);terminal.reaped=census;}
@@ -264,11 +385,22 @@ export async function proveGovernedDispatch(f:any,obligation:any,api:any,admin:a
     const bypass=await api(f,'execute-request',input,POST);assert(bypass.status>=400);assert.equal(requests.length,0);
     const liabilities=sharedCompany?await originalNative():(await admin.query('SELECT st.status,r.status AS reservation_status,r.envelopes FROM finnor_os.s5_consumption_states st JOIN finnor_os.s5_consumptions co USING(tenant_id,consumption_id) JOIN finnor_os.s5_reservations r USING(tenant_id,reservation_id) WHERE st.tenant_id=$1',[f.tenant])).rows;assert.deepEqual(liabilities[0].envelopes,obligation.resourceEnvelope);assert.notEqual(liabilities[0].reservation_status,'RELEASED');
     if(sharedCompany)assert.equal((await originalPopulation()).deliveries.length,1);
-    const proof={scheduled,replay,queued,conflict,cancelled,after,bypass,workers,liabilities,requests,authorityCalls,sourceDigests,qualification:'ACTUAL_QUEUE_AND_NATIVE_CANCELLATION; DISPOSABLE_LOCAL_TLS_AUTHORITY'};await artifact('workflow-cancel.json',proof);return proof;
+    assert.equal(writes.length,0);
+    const proof={scheduled,replay,queued,conflict,cancelled,after,bypass,workers,liabilities,writes,requests,authorityCalls,sourceDigests,qualification:'ACTUAL_QUEUE_AND_NATIVE_CANCELLATION; DISPOSABLE_LOCAL_TLS_AUTHORITY'};await artifact('workflow-cancel.json',proof);return proof;
    }
-   await worker(workflowProof==='crash');const waiting=await graph();
+   await worker(killAtWrite);const waiting=await graph();
+   if(workflowProof==='amended'){
+    const checks=authorityCalls.filter(c=>c.operation==='check-dispatch');
+    assert.equal(checks.length,2);assert.equal(checks[0].assessment.status,'CURRENT');
+    assert(checks[0].assessment.workFence);
+    assert.equal(checks[1].assessment.status,'STALE_INPUT');
+    assert(checks[1].assessment.reasons.includes('WORK_INPUT_PLAN_OR_ASSIGNMENT_NOT_CURRENT'));
+    assert.equal(requests.length,0);assert.equal(writes.length,0);assert.equal(waiting[0].status,'waiting_observation');
+    const proof={scheduled,queued,waiting,workers,requests,writes,authorityCalls};
+    await artifact('workflow-amended.json',proof);return proof;
+   }
    if(workflowProof==='stale'){assert.equal(authorityCalls.filter(c=>c.operation==='check-dispatch')[0].assessment.status,'CURRENT');assert.equal(authorityCalls.filter(c=>c.operation==='check-dispatch')[1].assessment.status,'STALE_INPUT');assert(authorityCalls.filter(c=>c.operation==='check-dispatch')[1].assessment.reasons.includes('WORKFLOW_DELIVERY_FENCE_NOT_CURRENT'));assert.equal(waiting[0].run_status,'cancelled');assert.equal(waiting[0].status,'waiting_observation');assert.equal(requests.length,0);if(sharedCompany)assert.equal((await originalPopulation()).deliveries.length,1);const proof={scheduled,replay,queued,conflict,waiting,workers,requests,authorityCalls,sourceDigests};await artifact('workflow-stale.json',proof);return proof;}
-   if(workflowProof==='crash'){
+   if(killAtWrite){
     await artifact('workflow-crash-before-recovery.json',{scheduled,waiting,workers,requests,authorityCalls,current});assert.equal(waiting[0].status,'leased');assert.equal(waiting[0].job_status,'running');assert(waiting[0].effect_commit_at);
     for(const a of authorityCalls.filter(a=>a.assessment.status==='CURRENT')){assert(a.leases);assert(Date.parse(a.assessment.validUntil)<=a.leases.step_lease.getTime(),'OWNER_ASSESSMENT_EXCEEDS_STEP_LEASE');assert(Date.parse(a.assessment.validUntil)<=a.leases.job_lease.getTime(),'OWNER_ASSESSMENT_EXCEEDS_JOB_LEASE');}
     await new Promise(done=>setTimeout(done,5600));const swept=await worker(false,true);assert.match(swept.log,/"recovered":1/);const parked=(await graph())[0];assert.equal(parked.status,'waiting_observation');assert.equal(parked.dispatch_generation,queued[0].dispatch_generation);assert.equal(parked.job_status,'queued');assert(parked.run_at.getTime()>Date.now());
@@ -285,18 +417,27 @@ export async function proveGovernedDispatch(f:any,obligation:any,api:any,admin:a
     const replaced=await api(f,'execute-request',{...input,delivery:{...staleDelivery,runVersion:staleDelivery.runVersion+1}},POST);assert.equal(replaced.status,200,JSON.stringify(replaced));assert(authorityCalls.filter(c=>c.operation==='check-dispatch').at(-1).assessment.reasons.includes('WORKFLOW_DELIVERY_FENCE_NOT_CURRENT'));assert.equal(requests.filter(r=>r.method==='PATCH').length,1);
     await artifact('workflow-partial-before-continuation.json',{input,before,partialRead,stale,replaced,staleDelivery,requests,providerRecords:[...providerRecords.values()],workers});
    }
-   for(const fault of ['WRONG_RECORD','NULL','NONE'] as const){readFault=fault;const next=(await graph())[0];await new Promise(done=>setTimeout(done,Math.max(1100,next.run_at.getTime()-Date.now()+100)));await worker();const row=(await graph())[0];assert.equal(requests.filter(r=>r.method==='PATCH').length,request.ir.members.length,'A never-attempted original member was stranded or a possibly attempted member replayed');if(fault!=='NONE'){assert.equal(row.status,'waiting_observation');assert.equal(row.run_status,'running');}else{assert.equal(row.status,'completed',JSON.stringify(row));assert.equal(row.run_status,'completed');}}
+   for(const fault of ['WRONG_RECORD','NULL','NONE'] as const){
+    if(fault==='NONE')await authenticatedFixture?.challengeReadback?.(observe);
+    readFault=fault;const next=(await graph())[0];await new Promise(done=>setTimeout(done,Math.max(1100,next.run_at.getTime()-Date.now()+100)));await worker();const row=(await graph())[0];assert.equal(requests.filter(r=>r.method==='PATCH').length,request.ir.members.length,'A never-attempted original member was stranded or a possibly attempted member replayed');if(fault!=='NONE'){assert.equal(row.status,'waiting_observation');assert.equal(row.run_status,'running');}else{assert.equal(row.status,'completed',JSON.stringify(row));assert.equal(row.run_status,'completed');}}
    const finalHistory=await protectedHistory();
+   assert.equal(writes.length,request.ir.members.length);
+   for(const w of writes){assert.equal(w.actorId,actorId);assert.equal(w.resultVersion,providerRecords.get(w.recordKey).version);}
    for(const member of request.ir.members){const attempts=finalHistory.filter((r:any)=>r.event.type==='ATTEMPT'&&r.event.detail.memberId===member.memberId),wire=requests.filter(r=>r.method==='PATCH'&&r.url.endsWith(encodeURIComponent(member.request.recordKey)));assert.equal(attempts.length,1);assert.equal(wire.length,1);assert.equal(providerRecords.get(member.request.recordKey).fields[mapping.field],mapping.dose);assert.equal(providerRecords.get(member.request.recordKey).lastOperationId,attempts[0].event.detail.operationId);}
+   const replacedGrant=structuredClone(input);
+   replacedGrant.authorization.body.validUntil=new Date(0).toISOString();
+   const rejectedReplay=await call('/reconcile',replacedGrant);
+   assert.equal(rejectedReplay.status,409);assert.equal(rejectedReplay.body.error,'BOUND_BUSINESS_GRANT_CHANGED');
+   assert.equal(requests.filter(r=>r.method==='PATCH').length,request.ir.members.length);
    const finalVerification=finalHistory.find((r:any)=>r.event.type==='VERIFICATION'&&r.event.detail.status==='VERIFIED');assert(finalVerification);assert.equal(finalVerification.event.detail.memberCount,request.ir.members.length);assert.equal(finalVerification.event.detail.observationEventIds.length,request.ir.members.length);
    if(workflowProof==='crash'){
     const continuation=finalHistory.find((r:any)=>r.event.type==='RECONCILIATION'&&r.event.detail.kind==='CURRENT_AUTHORITY'&&r.event.detail.memberId===request.ir.members[1].memberId);assert(continuation,'Continued member has no durable final current-authority witness');
     const assessment=continuation.event.detail.assessment,{signature,...body}=assessment;assert(verify(null,Buffer.from(canonical(body)),publicPem(ownerKey),Buffer.from(signature,'base64')));assert.equal(assessment.delivery.kind,'RECOVERY');assert.equal(assessment.reservationRevision,obligation.preconditions.reservationRevision+1);assert.equal(assessment.reservationAttemptEventId,finalHistory.find((r:any)=>r.event.type==='ATTEMPT').event.eventId);
     const call=authorityCalls.find(c=>c.assessment.nonce===assessment.nonce),wire=requests.find(r=>r.method==='PATCH'&&r.url.endsWith(encodeURIComponent(request.ir.members[1].request.recordKey)));assert(call?.leases?.job_lease);assert(Date.parse(assessment.validUntil)<=call.leases.job_lease.getTime());assert(Date.parse(continuation.receipt.appendAt)<=Date.parse(wire.at));assert(Date.parse(assessment.validUntil)>Date.parse(wire.at));
    }
-   const claims=sharedCompany?(await originalPopulation()).claims:(await admin.query('SELECT * FROM finnor_os.workflow_step_claims WHERE tenant_id=$1 AND workflow_step_id=$2',[f.tenant,scheduled.body.workflowStepId])).rows;assert.equal(claims.length,1);assert(claims[0].job_delivery_attempt_id);const deliveries=sharedCompany?(await originalPopulation()).deliveries:(await admin.query('SELECT * FROM finnor_os.job_delivery_attempts WHERE tenant_id=$1 ORDER BY started_at',[f.tenant])).rows;assert.equal(deliveries.length,4);assert.equal(new Set(workers.map(w=>w.pid)).size,workflowProof==='crash'?5:4);
+   const claims=sharedCompany?(await originalPopulation()).claims:(await admin.query('SELECT * FROM finnor_os.workflow_step_claims WHERE tenant_id=$1 AND workflow_step_id=$2',[f.tenant,scheduled.body.workflowStepId])).rows;assert.equal(claims.length,1);assert(claims[0].job_delivery_attempt_id);const deliveries=sharedCompany?(await originalPopulation()).deliveries:(await admin.query('SELECT * FROM finnor_os.job_delivery_attempts WHERE tenant_id=$1 ORDER BY started_at',[f.tenant])).rows;assert.equal(deliveries.length,4);assert.equal(new Set(workers.map(w=>w.pid)).size,killAtWrite?5:4);
    const native=sharedCompany?await originalNative():(await admin.query('SELECT st.status,r.status AS reservation_status,r.envelopes,e.status AS effect_status,d.status AS action_status FROM finnor_os.s5_consumption_states st JOIN finnor_os.s5_consumptions co USING(tenant_id,consumption_id) JOIN finnor_os.s5_reservations r USING(tenant_id,reservation_id) JOIN finnor_os.s6_obligation_origins o ON o.tenant_id=st.tenant_id AND o.consumption_id=st.consumption_id JOIN finnor_os.business_effects e ON e.tenant_id=o.tenant_id AND e.id=o.effect_id JOIN finnor_os.domain_actions d ON d.tenant_id=o.tenant_id AND d.id=o.domain_action_id WHERE st.tenant_id=$1',[f.tenant])).rows;assert.equal(native[0].status,'RECONCILED');assert.equal(native[0].effect_status,'verified');assert.equal(native[0].action_status,'completed');assert.notEqual(native[0].reservation_status,'RELEASED');assert.deepEqual(native[0].envelopes,obligation.resourceEnvelope);
-   const proof={scheduled,replay,queued,conflict,waiting,killedPid,reaped,restartedPid:processHandle!.pid,workers,claims,deliveries,after:await graph(),requests,authorityCalls,current,providerRecords:[...providerRecords.values()],partialRead,finalHistory,native,sourceDigests,qualification:'ACTUAL_NATIVE_QUEUE_WORKER_PROCESSES_AND_PROTECTED_READBACK; DISPOSABLE_LOCAL_TLS_PROVIDER_AND_AUTHORITY'};await artifact(`workflow-${workflowProof}.json`,proof);return proof;
+   const proof={writes,actorId,scheduled,replay,queued,conflict,waiting,killedPid,reaped,restartedPid:processHandle!.pid,workers,claims,deliveries,after:await graph(),requests,authorityCalls,current,providerRecords:[...providerRecords.values()],partialRead,finalHistory,native,sourceDigests,qualification:'ACTUAL_NATIVE_QUEUE_WORKER_PROCESSES_AND_PROTECTED_READBACK; DISPOSABLE_LOCAL_TLS_PROVIDER_AND_AUTHORITY'};await artifact(`workflow-${workflowProof}.json`,proof);return proof;
   }
   if(revokeBeforeDispatch){
    const mechanicallyVerified=await call('/verify-request',request);assert.equal(mechanicallyVerified.status,200,JSON.stringify(mechanicallyVerified));
