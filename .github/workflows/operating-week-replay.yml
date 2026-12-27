@@ -1,0 +1,42 @@
+name: Replay signed operating week
+on:
+  push:
+    branches: [codex/operating-week-replay]
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    name: "Operating week (${{ matrix.arm }})"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arm: control
+            ref: "89e125b0a3242c83df7f3ffeddd1ec2d076319e7"
+          - arm: admission
+            ref: "68257629d220fa087bb0d58ecba5e92ad3a1e602"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: runner
+          persist-credentials: false
+          sparse-checkout: finnor-os/scripts/replay-operating-week.cjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: application
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22.22.3
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+        working-directory: application/finnor-os
+      - name: Run all 120 signed cases and enforce the completion gate
+        working-directory: application/finnor-os
+        run: node "$GITHUB_WORKSPACE/runner/finnor-os/scripts/replay-operating-week.cjs"
