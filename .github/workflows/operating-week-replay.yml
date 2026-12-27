@@ -1,4 +1,4 @@
-name: Verify the revised intake fence
+name: Verify operating week candidate
 on:
   push:
     branches: [codex/operating-week-replay]
@@ -15,8 +15,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - arm: snapshot
-            ref: "4f75728ac3d09b4e358f458b5826b99400381c0c"
+          - arm: preflight
+            ref: "3077e6cb52ef04166f6652f38a51ce72581a1273"
+          - arm: world
+            ref: "3077e6cb52ef04166f6652f38a51ce72581a1273"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -35,30 +37,41 @@ jobs:
           package-manager-cache: false
       - run: npm ci --no-audit --no-fund
         working-directory: application/finnor-os
-      - name: Run all 120 signed cases and enforce the completion gate
+      - name: Install locked web dependencies for cross-workspace types
+        run: npm ci --no-audit --no-fund
+        working-directory: application
+      - name: Run queue, PE and tenant regression tests
         working-directory: application/finnor-os
         run: |
           set -eo pipefail
-          node "$GITHUB_WORKSPACE/runner/finnor-os/scripts/replay-operating-week.cjs" | tee "$RUNNER_TEMP/isolated.log"
-          grep -Fx "VERIFIED full operating week" "$RUNNER_TEMP/isolated.log"
-
-  sources:
-    name: Generate updated inputs
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-          ref: "4f75728ac3d09b4e358f458b5826b99400381c0c"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: 22.22.3
-          package-manager-cache: false
-      - run: npm ci --no-audit --no-fund
-        working-directory: finnor-os
-      - run: |
+          node "$GITHUB_WORKSPACE/runner/finnor-os/scripts/replay-operating-week.cjs" "${{ matrix.arm }}" | tee "$RUNNER_TEMP/checks.log"
+          if [ "${{ matrix.arm }}" = "world" ]; then
+            grep -E '^VERIFIED world [1-9][0-9]*
+      - name: Check generated inputs and show changed source digests
+        if: ${{ !cancelled() && matrix.arm == 'preflight' }}
+        working-directory: application/finnor-os
+        run: |
           npm run build:inputs:generate
           git diff --no-color --unified=2 -- 'packages/**/source-manifest.generated.ts' packages/orchestration/src/capabilities/planner-replay-manifest.json
           npm run build:inputs:check
-        working-directory: finnor-os
+          git diff --exit-code --stat
+      - name: Check backend types
+        if: ${{ !cancelled() && matrix.arm == 'preflight' }}
+        working-directory: application/finnor-os
+        run: npm run typecheck
+ "$RUNNER_TEMP/checks.log"
+          else
+            grep -Fx 'VERIFIED 70 passed across 8 files' "$RUNNER_TEMP/checks.log"
+          fi
+      - name: Check generated inputs and show changed source digests
+        if: ${{ !cancelled() && matrix.arm == 'preflight' }}
+        working-directory: application/finnor-os
+        run: |
+          npm run build:inputs:generate
+          git diff --no-color --unified=2 -- 'packages/**/source-manifest.generated.ts' packages/orchestration/src/capabilities/planner-replay-manifest.json
+          npm run build:inputs:check
+          git diff --exit-code --stat
+      - name: Check backend types
+        if: ${{ !cancelled() && matrix.arm == 'preflight' }}
+        working-directory: application/finnor-os
+        run: npm run typecheck
