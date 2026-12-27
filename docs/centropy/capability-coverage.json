@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-22T16:05:49.724Z",
-  "sourceBaseCommit": "f3b7fdd14e34ade0531aafe73f55269540901632",
+  "generatedAt": "2026-12-27T19:08:02.030Z",
+  "sourceBaseCommit": "89e125b0a3242c83df7f3ffeddd1ec2d076319e7",
   "manifestSha256": "c157dead1800d75fed85c397b4151f06d1c37645475748711530be8df71ba633",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -44,21 +44,21 @@
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "works/:ref/objective",
       "method": "POST",
-      "line": 588,
+      "line": 595,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "instructions/:ref/cancel",
       "method": "POST",
-      "line": 777,
+      "line": 789,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "works/:ref",
       "method": "GET",
-      "line": 1153,
+      "line": 1165,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -576,7 +576,7 @@
       "file": "src/components/centropy/thread/ObjectiveControl.tsx",
       "route": "works/:ref/objective",
       "method": "POST",
-      "line": 42,
+      "line": 43,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -836,6 +836,11 @@
     "finnor-os/packages/shared-types/src/economic-reads.ts:economicReadAcceptanceRequests",
     "finnor-os/packages/shared-types/src/economic-reads.ts:economicReadReplyKey",
     "finnor-os/packages/shared-types/src/economic-reads.ts:storedEconomicQuery",
+    "finnor-os/packages/shared-types/src/operating-context.ts:generalBusinessFacts",
+    "finnor-os/packages/shared-types/src/operating-context.ts:operatingEvidenceRank",
+    "finnor-os/packages/shared-types/src/request-read.ts:isRequestOwnedRead",
+    "finnor-os/packages/shared-types/src/universal-actions.ts:decideUniversalActionRoute",
+    "finnor-os/packages/shared-types/src/vertical-runtime.ts:assertExecutableVertical",
     "src/components/centropy/lib/api.ts:clearCentropyTestKey",
     "src/components/centropy/lib/api.ts:onCentropyRequest",
     "src/components/centropy/lib/api.ts:setCentropyTestKey",
@@ -896,28 +901,61 @@
       "finnor-os/packages/private-equity/src/ic-types.ts",
       "finnor-os/packages/private-equity/src/project-z/z1-shared-work/work-panel.tsx",
       "finnor-os/packages/private-equity/src/project-z/z4-execution-proof/ExecutionProofPanel.tsx",
+      "finnor-os/packages/shared-types/src/algorithm-theory.ts",
       "finnor-os/packages/shared-types/src/allocation.ts",
       "finnor-os/packages/shared-types/src/application-semantics.ts",
+      "finnor-os/packages/shared-types/src/bilateral-opportunities.ts",
       "finnor-os/packages/shared-types/src/business-effects.ts",
       "finnor-os/packages/shared-types/src/canvas-cut.ts",
       "finnor-os/packages/shared-types/src/capital-formation.ts",
+      "finnor-os/packages/shared-types/src/capital-program.ts",
+      "finnor-os/packages/shared-types/src/causal-replay.ts",
       "finnor-os/packages/shared-types/src/certified-state-reduction.ts",
       "finnor-os/packages/shared-types/src/closing.ts",
+      "finnor-os/packages/shared-types/src/coalition-programme.ts",
       "finnor-os/packages/shared-types/src/company-graph.ts",
+      "finnor-os/packages/shared-types/src/computer.ts",
       "finnor-os/packages/shared-types/src/contingent-control.ts",
+      "finnor-os/packages/shared-types/src/conversation-context.ts",
+      "finnor-os/packages/shared-types/src/conversation-memory.ts",
       "finnor-os/packages/shared-types/src/deal-mission.ts",
+      "finnor-os/packages/shared-types/src/decision-proof.ts",
       "finnor-os/packages/shared-types/src/document-financial-review.ts",
+      "finnor-os/packages/shared-types/src/durable-obligations.ts",
+      "finnor-os/packages/shared-types/src/economic-attribution.ts",
       "finnor-os/packages/shared-types/src/economic-reads.ts",
+      "finnor-os/packages/shared-types/src/elicitation-protocol.ts",
+      "finnor-os/packages/shared-types/src/enterprise-applications.ts",
       "finnor-os/packages/shared-types/src/enterprise-beliefs.ts",
       "finnor-os/packages/shared-types/src/evidence-execution.ts",
+      "finnor-os/packages/shared-types/src/execution-projection.ts",
       "finnor-os/packages/shared-types/src/experiments.ts",
+      "finnor-os/packages/shared-types/src/field-test-attribution.ts",
       "finnor-os/packages/shared-types/src/financial-explanation.ts",
+      "finnor-os/packages/shared-types/src/identified-system.ts",
+      "finnor-os/packages/shared-types/src/identity-access.ts",
+      "finnor-os/packages/shared-types/src/index.ts",
       "finnor-os/packages/shared-types/src/interventions.ts",
+      "finnor-os/packages/shared-types/src/learned-policy.ts",
+      "finnor-os/packages/shared-types/src/mandate-v1.ts",
+      "finnor-os/packages/shared-types/src/mission-ports.ts",
       "finnor-os/packages/shared-types/src/objectives.ts",
+      "finnor-os/packages/shared-types/src/operating-context.ts",
+      "finnor-os/packages/shared-types/src/operating-interaction.ts",
+      "finnor-os/packages/shared-types/src/operational-delta.ts",
       "finnor-os/packages/shared-types/src/operational-queries.ts",
       "finnor-os/packages/shared-types/src/operational-query-presentation.ts",
       "finnor-os/packages/shared-types/src/outcome-packs.ts",
+      "finnor-os/packages/shared-types/src/primary-diligence.ts",
       "finnor-os/packages/shared-types/src/private-equity.ts",
+      "finnor-os/packages/shared-types/src/request-read.ts",
+      "finnor-os/packages/shared-types/src/retired-water.ts",
+      "finnor-os/packages/shared-types/src/robust-programme-search.ts",
+      "finnor-os/packages/shared-types/src/source-truth.ts",
+      "finnor-os/packages/shared-types/src/strategic-response.ts",
+      "finnor-os/packages/shared-types/src/total-algorithm-theory.ts",
+      "finnor-os/packages/shared-types/src/universal-actions.ts",
+      "finnor-os/packages/shared-types/src/vertical-runtime.ts",
       "finnor-os/packages/shared-types/src/work-committee-links.ts",
       "finnor-os/packages/shared-types/src/workbook-recalculation.ts",
       "finnor-os/packages/shared-types/src/workspace-questions.ts",
@@ -1119,6 +1157,7 @@
       "src/components/centropy/thread/Composer.tsx",
       "src/components/centropy/thread/ComputeDesk.tsx",
       "src/components/centropy/thread/ExecutionObject.tsx",
+      "src/components/centropy/thread/MandateProgress.tsx",
       "src/components/centropy/thread/ObjectiveControl.tsx",
       "src/components/centropy/thread/OutcomePacks.tsx",
       "src/components/centropy/thread/PendingEffects.tsx",
@@ -1191,7 +1230,7 @@
       },
       {
         "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
-        "sha256": "376dcf1a8b0e9d3767b7059bc4d3cff58fc9e4624d3f640ada36d899159140b3"
+        "sha256": "636bce775273faba7f1680edef4bfdc8d35081bf10bb0161ec6e391f2ca803e9"
       },
       {
         "file": "finnor-os/packages/shared-types/src/workspace-questions.ts",
@@ -1271,7 +1310,7 @@
       },
       {
         "file": "src/components/centropy/product/contracts.ts",
-        "sha256": "6a393f8a5bf22de65843572399608cfa4bd0e9cfa7953156ba27acb63cda2a19"
+        "sha256": "5b24e307db6cb71c1fedc36377f4aee807516518a01ca34e35e23b2dfc65c7f2"
       },
       {
         "file": "src/components/centropy/product/source-health.ts",
@@ -1284,6 +1323,214 @@
       {
         "file": "finnor-os/packages/shared-types/src/canvas-cut.ts",
         "sha256": "702b33bf27c987294a15716e73085560137241a50b364f6f0974f4b5fc4e720e"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/mission-ports.ts",
+        "sha256": "c4ed71a64fa497be479a713a18458f18910f072034ffe2d3fd49cf6f6a29a2f9"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/index.ts",
+        "sha256": "5ce36ce1529038c5617e67f4f29a683d072e54bf244553aa1ce36a9d29ba9f8d"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/identified-system.ts",
+        "sha256": "3f2dc73f719f35fe183087e585274e08cf8cd4672bfa92065baaa6d3e55145b1"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/primary-diligence.ts",
+        "sha256": "1ab9d4e90dce434df78d2330dd9cae0d10b3cf81947b840833e0ed1d207a1aa9"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/evidence-execution.ts",
+        "sha256": "ce77140b4c82a61c5e9b0c160c9badee9bcbaf733acfb8d894f5ab7b42f9bc56"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/enterprise-beliefs.ts",
+        "sha256": "de95780b4a96361435ac150e8ee1a1318a0f225cca3cb90bc254dcb212c870a6"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/private-equity.ts",
+        "sha256": "56613407cc4cdaebf42b68f1a6322e72a799ecbf43df970dfb3b9faee05441a1"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/strategic-response.ts",
+        "sha256": "59fd8bc22b514a3d794074fdd32827b768f515d79265beebf8bf78b2ca41ae60"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/experiments.ts",
+        "sha256": "308d6be50377fd9e88e1abbc21c1f080cfb4d6ca7df0aa3269d5d31e126f15f6"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/allocation.ts",
+        "sha256": "faab5e2a2f300a1a251940943e36e63c4b6968ca886392cd9ebdd257e0b99ecb"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/contingent-control.ts",
+        "sha256": "9af172f67c8b8ba6865c0f9f3f1cd3ba029c8fcf56ff90cbcc3ad22a6a74db8f"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/interventions.ts",
+        "sha256": "37b182b453a63f562ecb38bd87752e8807cfeeeb15a432bd02a729043c85e3d3"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/certified-state-reduction.ts",
+        "sha256": "e5e195ae7b88d8175a54eeb64821869dd504abbfd84d0a72bfd4ccff4e4be5e7"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/algorithm-theory.ts",
+        "sha256": "443b89caa84ce338ce4642e7c8447230f7f780d905d0013701a2abc6cf6ac006"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/total-algorithm-theory.ts",
+        "sha256": "e8fabeade11687c4400211d52baaac078780a32255199832dd7966fe3f3ab240"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/learned-policy.ts",
+        "sha256": "45cf3e0cf48cd40b10ecde306faa6ef9f1cc0219dd4c05c5836b937c5131b698"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/enterprise-applications.ts",
+        "sha256": "b319072d735d93529b59bd55587256e39c6c0765521a472c4966d1644b040b2a"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/closing.ts",
+        "sha256": "3e19299ba6e40951156c350bff910f65f7edeff3b3e34fc4045f427d09da7a2d"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/operational-queries.ts",
+        "sha256": "3084429359aa9fe53706705f60a51ff841931ce3cf567d6a0e193c3ffe5ea6ff"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/company-graph.ts",
+        "sha256": "456f0ffa5eddb58d57dc64e3b06095bfc684f1e10145e478a06e5f8173e4504c"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/economic-reads.ts",
+        "sha256": "1e1aa934f81118e3eadb36d39f5338e09ef7afbfd849ea827d217c6eedbe7d80"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/operating-context.ts",
+        "sha256": "9b9a0a09aaef7a2dcf0a7fea7cbf43e4f69a1d1ef96607d9b833fbdfccf314e6"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/identity-access.ts",
+        "sha256": "3cb2d394adeef3f8c54ad9f173c509c53742fd3a1cc487d85d248e42d49dce0d"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/operating-interaction.ts",
+        "sha256": "b70e879eb7806b9f699aa5667ef39d4911faf77435da4cebef574b1fbe8d260a"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/conversation-context.ts",
+        "sha256": "d66df1f760acd71326924e2d8868f26c9e470e7b5e7d639b21391a4848d45eb5"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/conversation-memory.ts",
+        "sha256": "a6c03e14843b1753a96dd8f100f24129b9887477522b15f1d5d000ab4fb9b91d"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/outcome-packs.ts",
+        "sha256": "419cabed0d89967c3745e47d22cb4d2dbd26c45c345ff4ed243c6d5642a160a0"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/business-effects.ts",
+        "sha256": "7bdcc86b6925719a65a7fd7acf48a5ecce24bc07ebbde649dc95a2e130941d8a"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/objectives.ts",
+        "sha256": "61b82e652e67f7d4bc15afc144b20b895ae9e9a539b66a86e3828f85f5d0d32a"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/mandate-v1.ts",
+        "sha256": "9429ea2c1d2892d6342eaf5e00ce3cd208db88b6ed1b040c28599420e4599004"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/vertical-runtime.ts",
+        "sha256": "3313ec7d04b1b2421ee4964e6152c436dc5eb26c0fbe2a2240934983fb4c8a16"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/universal-actions.ts",
+        "sha256": "714d4449d608b68b3634820f3c1a9ca3c34011ab51a56c1f8ac2a76c610a0e6f"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/computer.ts",
+        "sha256": "6d169d70be4ce89f7941c3371933e30d197733b4ca080fd174aaa0c2d8129a3f"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/application-semantics.ts",
+        "sha256": "9d16d6ea6c3f02173378027bae6bc6fb231e9174fe7e46c0a3fac76c9cd1c08a"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/operational-delta.ts",
+        "sha256": "1912f0fa458a7d3949cc4a12e2ceed1dd59fa4f0402814df4573d122e3b0e379"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/execution-projection.ts",
+        "sha256": "9be125c351bb063399f3d91dd2cfe035cd61a8f16a2ae493a65217d5eb277bbd"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/causal-replay.ts",
+        "sha256": "2a4d804cb07cf2b7850ed7920fa7f87edcda7ee0c35298b433816eb0eee5e902"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/source-truth.ts",
+        "sha256": "90b8d8bbd90f65efd38113034b38b6df232fd5ce61d174fd6a6e8aaa28ace254"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/retired-water.ts",
+        "sha256": "67d262a9643f26828f8cce5bb83a9d33e0b58e7cf411037e4e2a217831240b9c"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/elicitation-protocol.ts",
+        "sha256": "1b94d8cf6af4aeb862f3db14ae9050f9cfd2848791e52ac420642471778c030f"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/bilateral-opportunities.ts",
+        "sha256": "85b1036fdc25758d498b47209982ff6122f0ca106f958814c226748c2dce5e6e"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/durable-obligations.ts",
+        "sha256": "51b43f6f41ad19372e1d159d3c2fc9c7646217efff895ee6b1dab02db93b400c"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/economic-attribution.ts",
+        "sha256": "0db198753dd84518af0e10e3c668fd3a954ea2696b577d45f88fe8473eb91670"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/field-test-attribution.ts",
+        "sha256": "533d47bd0d4a43af064467348d4f7a2c29e32de75aea921cd199d90b40744738"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/capital-program.ts",
+        "sha256": "94f03a7ed324ecaa95f8e3a3c164bf7f8ea4ee12538f6399fe69ca5a56f6d565"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/robust-programme-search.ts",
+        "sha256": "e22204291f2cdec7a8c704221faa010bfc79670836a6715ce909584c9d3953b8"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/coalition-programme.ts",
+        "sha256": "e23c7581a20a0f16713447fa3f38cc284c2372ef17f72258760d7e2f1a001a1c"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/decision-proof.ts",
+        "sha256": "81ca499d8cf02e97ab1f44acc7be77222c1d92b85f044751e2927d311d14fa61"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/capital-formation.ts",
+        "sha256": "06dc6dd44101cd824a58938ccbb9c60972da02b2a1c4a70d609e715e1be4a335"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/financial-explanation.ts",
+        "sha256": "d722705a444405b8a7e9eac7a091bd9de6ef79de15d5c03181cb6df5f959683d"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/document-financial-review.ts",
+        "sha256": "575a30675f028b868b4e72e6e50b052891b481c7149f6ac1924d952f54b19f02"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/request-read.ts",
+        "sha256": "63610241e757fc274f692b4db23a02ae61bb997970ba23fa83da5db3d5a71164"
       },
       {
         "file": "src/components/centropy/canvas/IcParticipantWorkspace.tsx",
@@ -1363,7 +1610,7 @@
       },
       {
         "file": "src/lib/centropy/openapi-types.ts",
-        "sha256": "25b4a4be52eaa8c83ce0a17d3b03897fc67d6cd5bab32d0484433c10a2b396d4"
+        "sha256": "a495695611a2535ddbd825219b398cf469c5292505973ebc12eece66c2557d5a"
       },
       {
         "file": "src/components/centropy/controls/OwnerResult.tsx",
@@ -1395,15 +1642,11 @@
       },
       {
         "file": "src/components/centropy/canvas/canvas-read-cut.ts",
-        "sha256": "2735cf0d4d7b4f5365300ddbb0d31de66e267cd81029be5d0929b1e11c9f37e0"
+        "sha256": "47f82c068b0a1a927fb1b40ab6a985d78881ad17f3d26aa01f19282929cda98f"
       },
       {
         "file": "finnor-os/apps/api/lib/canvas-choices.ts",
         "sha256": "44a2b93df9b46769384640c0d3ab572ad7158707b81c54c731f89d645f873e40"
-      },
-      {
-        "file": "finnor-os/packages/shared-types/src/enterprise-beliefs.ts",
-        "sha256": "de95780b4a96361435ac150e8ee1a1318a0f225cca3cb90bc254dcb212c870a6"
       },
       {
         "file": "src/components/centropy/canvas/work-deck-model.ts",
@@ -1460,10 +1703,6 @@
       {
         "file": "src/components/centropy/canvas/capital-formation-view.ts",
         "sha256": "7aac45e915943900af7e48b3d2fa86b35e6bbd88f037175f5a4790b46dcddb95"
-      },
-      {
-        "file": "finnor-os/packages/shared-types/src/capital-formation.ts",
-        "sha256": "06dc6dd44101cd824a58938ccbb9c60972da02b2a1c4a70d609e715e1be4a335"
       },
       {
         "file": "src/components/centropy/canvas/SupplierFinanceHistory.tsx",
@@ -1583,7 +1822,7 @@
       },
       {
         "file": "src/lib/jarvis/openapi-types.ts",
-        "sha256": "25b4a4be52eaa8c83ce0a17d3b03897fc67d6cd5bab32d0484433c10a2b396d4"
+        "sha256": "a495695611a2535ddbd825219b398cf469c5292505973ebc12eece66c2557d5a"
       },
       {
         "file": "src/components/centropy/canvas/ProgramSynthesisPanel.tsx",
@@ -1630,14 +1869,6 @@
         "sha256": "85fb8877ce25277c0a4510504f99ef8c9a887028b8d35ccd1f58b472279edf0c"
       },
       {
-        "file": "finnor-os/packages/shared-types/src/evidence-execution.ts",
-        "sha256": "ce77140b4c82a61c5e9b0c160c9badee9bcbaf733acfb8d894f5ab7b42f9bc56"
-      },
-      {
-        "file": "finnor-os/packages/shared-types/src/private-equity.ts",
-        "sha256": "56613407cc4cdaebf42b68f1a6322e72a799ecbf43df970dfb3b9faee05441a1"
-      },
-      {
         "file": "src/components/centropy/canvas/PrimaryDiligencePanel.tsx",
         "sha256": "066da3effd352607073200a84642e8c4caea98d60f29da88099ee3397a78140e"
       },
@@ -1652,30 +1883,6 @@
       {
         "file": "src/components/centropy/canvas/application-semantics-client.ts",
         "sha256": "4bbcdc6d22ed6308e3d23bdb655aa29ccf3d77f19a7b2a5e85047d5d816f8cbb"
-      },
-      {
-        "file": "finnor-os/packages/shared-types/src/application-semantics.ts",
-        "sha256": "9d16d6ea6c3f02173378027bae6bc6fb231e9174fe7e46c0a3fac76c9cd1c08a"
-      },
-      {
-        "file": "finnor-os/packages/shared-types/src/experiments.ts",
-        "sha256": "308d6be50377fd9e88e1abbc21c1f080cfb4d6ca7df0aa3269d5d31e126f15f6"
-      },
-      {
-        "file": "finnor-os/packages/shared-types/src/allocation.ts",
-        "sha256": "faab5e2a2f300a1a251940943e36e63c4b6968ca886392cd9ebdd257e0b99ecb"
-      },
-      {
-        "file": "finnor-os/packages/shared-types/src/contingent-control.ts",
-        "sha256": "9af172f67c8b8ba6865c0f9f3f1cd3ba029c8fcf56ff90cbcc3ad22a6a74db8f"
-      },
-      {
-        "file": "finnor-os/packages/shared-types/src/interventions.ts",
-        "sha256": "37b182b453a63f562ecb38bd87752e8807cfeeeb15a432bd02a729043c85e3d3"
-      },
-      {
-        "file": "finnor-os/packages/shared-types/src/certified-state-reduction.ts",
-        "sha256": "e5e195ae7b88d8175a54eeb64821869dd504abbfd84d0a72bfd4ccff4e4be5e7"
       },
       {
         "file": "src/components/centropy/canvas/UnderwritingScenarioLab.tsx",
@@ -1806,10 +2013,6 @@
         "sha256": "deeff543ee4f4b12dc8db27f3a0c6c3e3645cca763c9726f12682decd758215b"
       },
       {
-        "file": "finnor-os/packages/shared-types/src/closing.ts",
-        "sha256": "3e19299ba6e40951156c350bff910f65f7edeff3b3e34fc4045f427d09da7a2d"
-      },
-      {
         "file": "src/components/centropy/thread/public-search-intent.ts",
         "sha256": "aef6003494857663eab1bd01633f1217695cbb31d6dfb089e634678d79c81c5d"
       },
@@ -1822,28 +2025,8 @@
         "sha256": "ef33eeaea39647908ae77458fdcbb34a8d7de6d387639712bec0f1fa92da1f7c"
       },
       {
-        "file": "finnor-os/packages/shared-types/src/operational-queries.ts",
-        "sha256": "3084429359aa9fe53706705f60a51ff841931ce3cf567d6a0e193c3ffe5ea6ff"
-      },
-      {
-        "file": "finnor-os/packages/shared-types/src/company-graph.ts",
-        "sha256": "456f0ffa5eddb58d57dc64e3b06095bfc684f1e10145e478a06e5f8173e4504c"
-      },
-      {
-        "file": "finnor-os/packages/shared-types/src/economic-reads.ts",
-        "sha256": "1e1aa934f81118e3eadb36d39f5338e09ef7afbfd849ea827d217c6eedbe7d80"
-      },
-      {
         "file": "finnor-os/packages/shared-types/src/operational-query-presentation.ts",
         "sha256": "50605557ff236489bd0232d16dc031ff8ca0b8aebf6e7308fd5e55c07f8700b1"
-      },
-      {
-        "file": "finnor-os/packages/shared-types/src/financial-explanation.ts",
-        "sha256": "d722705a444405b8a7e9eac7a091bd9de6ef79de15d5c03181cb6df5f959683d"
-      },
-      {
-        "file": "finnor-os/packages/shared-types/src/document-financial-review.ts",
-        "sha256": "575a30675f028b868b4e72e6e50b052891b481c7149f6ac1924d952f54b19f02"
       },
       {
         "file": "src/components/centropy/canvas/canvas-compose.ts",
@@ -1852,18 +2035,6 @@
       {
         "file": "src/components/centropy/thread/thread-contract.ts",
         "sha256": "9899c1b95879cfbaba76c11e9c322cb23fe23828779e127c7601488146eec8cd"
-      },
-      {
-        "file": "finnor-os/packages/shared-types/src/outcome-packs.ts",
-        "sha256": "419cabed0d89967c3745e47d22cb4d2dbd26c45c345ff4ed243c6d5642a160a0"
-      },
-      {
-        "file": "finnor-os/packages/shared-types/src/business-effects.ts",
-        "sha256": "7bdcc86b6925719a65a7fd7acf48a5ecce24bc07ebbde649dc95a2e130941d8a"
-      },
-      {
-        "file": "finnor-os/packages/shared-types/src/objectives.ts",
-        "sha256": "39d3572b51aa93d45ce9f16c66be1bec1c808bf1d717de54c60f8cc50973643a"
       },
       {
         "file": "src/components/centropy/canvas/investigation-progress.ts",
@@ -1911,7 +2082,11 @@
       },
       {
         "file": "src/components/centropy/thread/ObjectiveControl.tsx",
-        "sha256": "35ccf3dd146c0e351796749e6e72284962dabc0365fe42d5df2ac37f23f2b956"
+        "sha256": "e92a01de538b7f44ac8b3a7f7c4a762192a4e31a78027a6070ea345d2012cd53"
+      },
+      {
+        "file": "src/components/centropy/thread/MandateProgress.tsx",
+        "sha256": "17a72e7946e9df080e8e661b7e375c7efbc95234409cb5742b3ec0c2b01dc850"
       },
       {
         "file": "src/components/centropy/thread/PublicResearchSetup.tsx",
@@ -8654,7 +8829,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "user-prefs",
           "method": "GET",
-          "line": 300,
+          "line": 301,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -9131,7 +9306,7 @@
           "file": "src/components/centropy/thread/ObjectiveControl.tsx",
           "route": "workforce/profiles",
           "method": "GET",
-          "line": 110,
+          "line": 112,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -9357,7 +9532,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "works/:ref",
           "method": "GET",
-          "line": 1153,
+          "line": 1165,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -9839,7 +10014,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "actions",
           "method": "POST",
-          "line": 610,
+          "line": 621,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -38098,7 +38273,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "instructions/:ref/cancel",
           "method": "POST",
-          "line": 777,
+          "line": 789,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -40960,7 +41135,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "outcome-packs",
           "method": "POST",
-          "line": 718,
+          "line": 730,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -48798,7 +48973,7 @@
           "file": "src/components/centropy/thread/ObjectiveControl.tsx",
           "route": "workforce/profiles",
           "method": "POST",
-          "line": 117,
+          "line": 119,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -49095,14 +49270,14 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "works/:ref/objective",
           "method": "POST",
-          "line": 588,
+          "line": 595,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
           "file": "src/components/centropy/thread/ObjectiveControl.tsx",
           "route": "works/:ref/objective",
           "method": "POST",
-          "line": 42,
+          "line": 43,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],

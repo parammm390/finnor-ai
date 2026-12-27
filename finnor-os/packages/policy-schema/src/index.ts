@@ -2,6 +2,7 @@
 // Business rule CONTENT never lives here; only its shape does.
 
 import { z } from "zod";
+import { RecordMissionEvidence } from "../../shared-types/src/mandate-v1";
 import { OBJECTIVE_DOCUMENT_DECISION_KINDS, OUTCOME_PACK_IDS, PE_WORLD_ROOT_TYPES, isRetiredWaterCanonicalEntity } from "@finnor/shared-types";
 
 export const RoleSchema = z.enum(["owner"]);
@@ -177,6 +178,7 @@ export const StartObjectiveSchema = z.object({
   activeContext: OperatingInteractionContextSchema.optional(),
   successCondition: ObjectiveSuccessConditionInputSchema.optional(),
   budgets: z.object({
+    maxEstimatedCostMicros: z.number().int().min(0).max(5_000_000).optional(),
     maxSteps: z.number().int().min(1).max(96).optional(),
     maxActions: z.number().int().min(0).max(25).optional(),
     maxQueries: z.number().int().min(1).max(50).optional(),
@@ -187,9 +189,10 @@ export const StartObjectiveSchema = z.object({
 });
 
 export const ControlObjectiveSchema = z.discriminatedUnion("command", [
-  z.object({ command: z.literal("continue") }),
-  z.object({ command: z.literal("interrupt") }),
-  z.object({ command: z.literal("cancel") }),
+  RecordMissionEvidence,
+  z.object({ command: z.literal("continue"), expectedRevision: z.number().int().positive().optional() }),
+  z.object({ command: z.literal("interrupt"), expectedRevision: z.number().int().positive().optional() }),
+  z.object({ command: z.literal("cancel"), expectedRevision: z.number().int().positive().optional() }),
   z.object({ command: z.literal("redirect"), expectedRevision: z.number().int().positive().optional(), objective: z.string().min(1).max(10_000), channel: z.enum(["voice", "text", "console"]).default("text"), instructionId: z.string().uuid().optional(), idempotencyKey: z.string().min(1).max(200).optional(), successCondition: ObjectiveSuccessConditionInputSchema.optional() }),
 ]);
 

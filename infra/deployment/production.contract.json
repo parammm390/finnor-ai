@@ -10,7 +10,7 @@
     "requireCleanWorktree": true
   },
   "release": {
-    "requiredMigrationHead": "postz_zzzzzzzzzzzzzzzzzz_0230_ic_artifact_packets.sql",
+    "requiredMigrationHead": "postz_zzzzzzzzzzzzzzzzzzzzz_0236_mission_evidence.sql",
     "deliveryProfiles": {
       "ec2": {
         "accountId": "147192460071",

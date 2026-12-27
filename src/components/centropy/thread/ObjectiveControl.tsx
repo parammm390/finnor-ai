@@ -1,6 +1,7 @@
 "use client"
 
 import { MISSING_MONITOR_SCOPE } from "../../../../finnor-os/packages/shared-types/src/workspace-questions"
+import { MandateProgress } from "./MandateProgress"
 import { DealPicker } from "../bots/DealPicker"
 import { PublicResearchSetup } from "./PublicResearchSetup"
 import { useState } from "react"
@@ -38,7 +39,7 @@ export function ObjectiveControl({ workId, source, compact = false, redirecting,
     try {
       const body = command === "redirect" && choice
         ? { command, objective: choice.id, expectedRevision: choice.revision, instructionId: choice.requestId, idempotencyKey: choice.requestId }
-        : { command }
+        : { command, expectedRevision: source.data?.objectiveLoop?.revision }
       const response = await centropyPost<{ objective: NonNullable<WorkAggregateView["objectiveLoop"]> }>(`works/${workId}/objective`, body)
       if (command === "redirect" && response.objective?.reason === MISSING_MONITOR_SCOPE) {
         setError("That deal is unavailable. Choose an active deal to resume monitoring.")
@@ -67,6 +68,7 @@ export function ObjectiveControl({ workId, source, compact = false, redirecting,
   return <section className="ct-objective" aria-label="Durable Objective controls">
     <div className="ct-objective__top"><span>{compact ? "WORK" : `OBJECTIVE · REVISION ${objective.revision}`}</span><strong>{objective.state.replaceAll("_", " ")}</strong></div>
     {!compact ? <p>{objective.objective}</p> : null}
+    {work.mandateProgress ? <MandateProgress value={work.mandateProgress} compact={compact} /> : null}
     {reason ? <small>{reason}</small> : null}
     {workStatus === "blocked" && objective.state === "blocked" && work.read?.complete === true &&
       (canReviewVerifier || objective.reason?.startsWith("This Work needs an active verifier with check:objective_success.")) ?

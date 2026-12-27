@@ -23,6 +23,7 @@ import {
   users,
   works,
   transitionWork,
+  transactionClient,
   WorkTransitionConflictError,
   withTenant,
   workAggregate,
@@ -255,6 +256,37 @@ describe.skipIf(!available)("Upgrade 2 durable Work kernel", () => {
     const resume = { ...command, recoveryClaim: { workInputId: newer.workInputId, attemptKey: currentKey } };
     await expect(orchestrator.controlObjective(resume)).resolves.toMatchObject({ revision: before!.objectiveLoop!.revision + 1 });
     await expect(orchestrator.controlObjective(resume)).rejects.toBeInstanceOf(WorkTransitionConflictError);
+  });
+
+  it("preserves an accepted economic instruction and its restriction across a single recovery lease", async () => {
+    const { mandateHeadTx } = await import("../../packages/db/mandate-revisions");
+    const orchestrator = new FinnorOrchestrator();
+    const actorId = RECOVERY_OWNER_ID;
+    const objective = await orchestrator.startObjective("Generate $20B in additional net profit next financial year.",
+      { tenantId: TENANT_ID, userId: actorId, employeeId: actorId, role: "owner" });
+    const { workId,workInputId } = objective;
+    const head = () => withTenant(TENANT_ID, async db => (await mandateHeadTx(transactionClient(db), TENANT_ID, workId))!.current);
+    const first = await head();
+    const instruction = "Freeze acquisitions. Continue permitted pricing work.";
+    const redirect = await receiveWork({ tenantId: TENANT_ID,workId,userId: actorId,channel:"text",instruction,
+      expectedObjectiveRevision: 1,objectiveRedirect:true,requireCurrentEmployeeOwner:true });
+    await orchestrator.controlObjective({ tenantId:TENANT_ID,workId,actorId,command:"redirect",objective:instruction,
+      redirectInputId:redirect.workInputId,expectedRevision:1,requireCurrentEmployeeOwner:true });
+    await transitionWork(TENANT_ID, workId, "failed", "test_economic_failure");
+    const attemptKey = "retry:economic:" + workId;
+    const claim = await claimWorkRecovery({ tenantId: TENANT_ID, workId, requestedBy: actorId, attemptKey });
+    expect(claim).toMatchObject({ claimed: true, input: { id: redirect.workInputId } });
+    const resume = { tenantId: TENANT_ID, workId, actorId, command: "continue" as const, requireCurrentEmployeeOwner: true,
+      recoveryClaim: { workInputId: redirect.workInputId, attemptKey } };
+    await expect(orchestrator.controlObjective({ ...resume, recoveryClaim: { workInputId,attemptKey } })).rejects.toBeInstanceOf(WorkTransitionConflictError);
+    await expect(orchestrator.controlObjective(resume)).resolves.toMatchObject({ revision: 3 });
+    const current = await head();
+    expect(current.mandate).toEqual(first.mandate);
+    expect(current.policy).toMatchObject({ instruction,inputId:redirect.workInputId,epoch:2,frozen:["acquisitions"] });
+    expect(current.next).toMatchObject({ kind:"observe",ownerId:actorId,expiresAt:first.mandate.grant.controllerDeadline });
+    expect(current.measures).toMatchObject({ gap:"20000000000",netProfit:null });
+    await expect(orchestrator.controlObjective(resume)).rejects.toBeInstanceOf(WorkTransitionConflictError);
+    expect(await head()).toEqual(current);
   });
 
   it("claims intake exactly once and lets typed and voice inputs continue the same Work/context", async () => {

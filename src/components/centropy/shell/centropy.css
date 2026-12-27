@@ -1015,3 +1015,10 @@
 .ct-public article li { padding: 10px; }
 .ct-compute .ct-source-diagnostics { display: grid; gap: 10px; margin: 0 0 8px; padding: 14px; }
 .ct-compute textarea { display: block; margin-top: 6px; padding: 8px; color: inherit; background: transparent; border: 1px solid var(--ct-line); }
+
+.ct-mandate { margin: 12px 0; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.ct-mandate summary { cursor: pointer; font-weight: 600; }
+.ct-mandate dl { display: grid; grid-template-columns: minmax(7em, 1fr) minmax(0, 1.3fr); gap: 4px 12px; }
+.ct-mandate dt, .ct-mandate p { color: var(--ct-muted); }
+.ct-mandate dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.ct-mandate pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }

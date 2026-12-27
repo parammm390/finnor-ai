@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 1f195ad8e495e87a02c3b275b7f3ac6ec4f0d5aae243f134448e174f187dbbf8.
+// Generated from finnor-os/openapi.json, SHA-256 0db6c5329d21bc7f888f2130f2b4e49cd5b1a234922dfb94a2956009114e7400.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -4953,13 +4953,245 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @constant */
+                        command: "record_evidence";
+                        expectedRevision: number;
+                        expectedSequence: number;
+                        profile: {
+                            /** @constant */
+                            version: 1;
+                            root: {
+                                /** @enum {string} */
+                                entityType: "pe_strategy" | "pe_opportunity" | "pe_deal" | "pe_fund" | "pe_vehicle" | "external_organization" | "pe_portfolio_holding";
+                                /** Format: uuid */
+                                entityId: string;
+                            };
+                            basis: {
+                                /** Format: uuid */
+                                companyId: string;
+                                reportingEntityId: string;
+                                perimeter: string;
+                                accountingBasis: string;
+                                reportingEntityRef?: {
+                                    owner: string;
+                                    id: string;
+                                    version: string;
+                                    contentDigest: string;
+                                };
+                                eligiblePopulationRef?: {
+                                    owner: string;
+                                    id: string;
+                                    version: string;
+                                    contentDigest: string;
+                                };
+                                currency: string;
+                                fiscalYears?: {
+                                    /** Format: date-time */
+                                    startAt: string;
+                                    /** Format: date-time */
+                                    endAt: string;
+                                }[];
+                                baseline?: {
+                                    annualRevenue: string;
+                                    comparatorProtocolRef: {
+                                        owner: string;
+                                        id: string;
+                                        version: string;
+                                        contentDigest: string;
+                                    };
+                                    /** @enum {string} */
+                                    matchedMetric: "incremental_net_profit" | "incremental_operating_profit";
+                                    withoutProgramme: string;
+                                    period: {
+                                        /** Format: date-time */
+                                        startAt: string;
+                                        /** Format: date-time */
+                                        endAt: string;
+                                    };
+                                };
+                                incrementalCosts?: string;
+                                liquidityFloor?: string;
+                                availableCash?: string;
+                                commitments?: {
+                                    /** Format: date-time */
+                                    dueAt: string;
+                                    amount: string;
+                                    obligation: string;
+                                }[];
+                                fundingCap?: string;
+                                approvalLimit?: string;
+                                reservedDecisions?: string[];
+                                ledger?: {
+                                    owner: string;
+                                    id: string;
+                                    version: string;
+                                    contentDigest: string;
+                                };
+                            };
+                            /** Format: uuid */
+                            workInputId: string;
+                            capacity?: {
+                                source: string;
+                                currency: string;
+                                slots: number[];
+                                requests: {
+                                    /** Format: uuid */
+                                    buyer: string;
+                                    day: number;
+                                    slots: number;
+                                    contribution: string;
+                                }[];
+                                backup: {
+                                    day: number;
+                                    slots: number;
+                                    useCost: string;
+                                } | null;
+                                test: {
+                                    /** Format: uuid */
+                                    buyer: string;
+                                    alternateDay: number;
+                                    discount: string;
+                                    cost: string;
+                                    probability: string;
+                                };
+                            };
+                            programme?: {
+                                registration: {
+                                    owner: string;
+                                    id: string;
+                                    version: string;
+                                    contentDigest: string;
+                                };
+                                assessment: {
+                                    owner: string;
+                                    id: string;
+                                    version: string;
+                                    contentDigest: string;
+                                };
+                                sources: {
+                                    bank: {
+                                        owner: string;
+                                        id: string;
+                                        version: string;
+                                        contentDigest: string;
+                                    };
+                                    finance: {
+                                        owner: string;
+                                        id: string;
+                                        version: string;
+                                        contentDigest: string;
+                                    };
+                                    comparison?: {
+                                        owner: string;
+                                        id: string;
+                                        version: string;
+                                        contentDigest: string;
+                                    };
+                                    field: {
+                                        destination: {
+                                            owner: string;
+                                            id: string;
+                                            version: string;
+                                            contentDigest: string;
+                                        };
+                                        allocation: {
+                                            owner: string;
+                                            id: string;
+                                            version: string;
+                                            contentDigest: string;
+                                        };
+                                    };
+                                    economics: {
+                                        controller: {
+                                            owner: string;
+                                            id: string;
+                                            version: string;
+                                            contentDigest: string;
+                                        };
+                                        treasury: {
+                                            owner: string;
+                                            id: string;
+                                            version: string;
+                                            contentDigest: string;
+                                        };
+                                        control: {
+                                            owner: string;
+                                            id: string;
+                                            version: string;
+                                            contentDigest: string;
+                                        };
+                                        evaluator: {
+                                            owner: string;
+                                            id: string;
+                                            version: string;
+                                            contentDigest: string;
+                                        };
+                                    };
+                                    cashBaseline: {
+                                        owner: string;
+                                        id: string;
+                                        version: string;
+                                        contentDigest: string;
+                                    };
+                                    cashAttribution: {
+                                        owner: string;
+                                        id: string;
+                                        version: string;
+                                        contentDigest: string;
+                                    };
+                                };
+                            };
+                            operatingStatement?: {
+                                finance: {
+                                    owner: string;
+                                    id: string;
+                                    version: string;
+                                    contentDigest: string;
+                                };
+                                witness: {
+                                    owner: string;
+                                    id: string;
+                                    version: string;
+                                    contentDigest: string;
+                                };
+                            };
+                            distributionStatement?: {
+                                finance: {
+                                    owner: string;
+                                    id: string;
+                                    version: string;
+                                    contentDigest: string;
+                                };
+                                witness: {
+                                    owner: string;
+                                    id: string;
+                                    version: string;
+                                    contentDigest: string;
+                                };
+                            };
+                            opportunities?: {
+                                /** @enum {string} */
+                                activity?: "acquisitions" | "pricing" | "capacity" | "procurement" | "contact" | "other";
+                                key: string;
+                                lever: string;
+                                exposure: string;
+                                contribution: string;
+                                cost: string;
+                                cashRequired: string;
+                                evidence: string;
+                            }[];
+                        };
+                    } | {
+                        /** @constant */
                         command: "continue";
+                        expectedRevision?: number;
                     } | {
                         /** @constant */
                         command: "interrupt";
+                        expectedRevision?: number;
                     } | {
                         /** @constant */
                         command: "cancel";
+                        expectedRevision?: number;
                     } | {
                         /** @constant */
                         command: "redirect";
@@ -5041,8 +5273,15 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Objective control recorded */
+                /** @description Objective control recorded or scoped evidence receipt replayed */
                 200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Evidence recorded against the original Work input */
+                201: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -8739,6 +8978,7 @@ export interface paths {
                             })[];
                         };
                         budgets?: {
+                            maxEstimatedCostMicros?: number;
                             maxSteps?: number;
                             maxActions?: number;
                             maxQueries?: number;

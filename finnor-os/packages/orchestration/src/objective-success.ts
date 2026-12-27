@@ -1,3 +1,4 @@
+import { EconomicConditionV1, type Intent } from "../../shared-types/src/mandate-v1";
 import { restrictsPublicResearch, requestsMonitoring, requestsDocumentWatch } from "./delegated-work";
 import type { PlanningCapabilityManifestEntry } from "./plugin-registry";
 import { checkWebResearch, standaloneWebResearch } from "./research-completion";
@@ -95,6 +96,7 @@ export const ObjectiveSuccessConditionSchema = z.object({
   statement: z.string().min(1).max(10_000),
   mode: z.literal("all"),
   source: z.enum(["explicit", "objective_first_policy", "legacy_backfill"]),
+  economic: EconomicConditionV1.optional(),
   documentDecisionKind: z.enum(OBJECTIVE_DOCUMENT_DECISION_KINDS).optional(),
   criteria: z.array(CriterionSchema).min(1).max(20),
 }).strict();
@@ -114,6 +116,10 @@ function record(value: unknown): Record<string, unknown> {
 
 function hash(value: unknown): string {
   return createHash("sha256").update(canonical(value)).digest("hex");
+}
+
+export function objectiveConditionHash(condition: ObjectiveSuccessCondition): string {
+  return hash(condition);
 }
 
 function validateQueries(condition: ObjectiveSuccessCondition): ObjectiveSuccessCondition {
@@ -1190,9 +1196,25 @@ export async function evaluateObjectiveSuccessCondition(params: {
     version: 1,
     state: results.every((row) => row.satisfied) ? "verified" : blocked ? "blocked" : "unsatisfied",
     checkedAt: new Date().toISOString(),
-    conditionHash: hash(params.condition),
+    conditionHash: objectiveConditionHash(params.condition),
     results,
     evidence,
     queryExecutionIds,
   };
+}
+
+/** Server-owned discriminator. The public success-condition input cannot
+ * mint it, and the general planner cannot satisfy the manual criterion. */
+export function economicSuccessCondition(wording: string, workInputId: string, intent: Intent,
+  explicit?: ObjectiveSuccessCondition): ObjectiveSuccessCondition {
+  return parseObjectiveSuccessCondition({
+    version: 1, mode: "all", source: "objective_first_policy", statement: wording,
+    economic: { version: 1, kind: "independently_attributable", workInputId,
+      ledgerVersion: "s7-field-test-net-profit-v1", intent },
+    criteria: [
+      { kind: "no_open_execution" }, { kind: "all_objective_effects_verified", minimumCount: 0 },
+      { kind: "manual_verification", reason: "Require current independent finance and causal review against the original mandate and matched baseline." },
+      ...(explicit?.criteria ?? []),
+    ],
+  });
 }

@@ -575,6 +575,7 @@ export interface ReceiveWorkParams {
   employeeThreadContext?: { threadId: string; expectedRevision: number };
   requireExactIntake?: boolean;
   expectedObjectiveRevision?: number;
+  objectiveRedirect?: boolean;
   /** Human objective redirect: do not append an input to another employee's Work. */
   requireCurrentEmployeeOwner?: boolean;
 }
@@ -912,6 +913,15 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
         eq(schema.works.id, input.workId),
       )).limit(1);
       if (!canonicalWork) throw new Error("Durable Work input references a missing Work");
+      if ((canonicalWork.currentOwnerId ?? canonicalWork.createdBy) !== requesterId ||
+          input.instructionText !== params.instruction || (requestedWorkId && requestedWorkId !== input.workId)) {
+        const mission = await transactionClient(db).query("SELECT 1 FROM finnor_os.work_mandate_watches WHERE tenant_id=$1 AND work_id=$2",
+          [params.tenantId, canonicalWork.id]);
+        if (mission.rowCount) {
+          if ((canonicalWork.currentOwnerId ?? canonicalWork.createdBy) !== requesterId) throw new WorkControlAuthorizationError();
+          throw new WorkTransitionConflictError("Retry the original mandate input with its original key.");
+        }
+      }
       if (employeeThread && (employeeThread.activeWorkId !== canonicalWork.id ||
         jsonObject(input.contextSnapshot).employeeThreadId !== employeeThread.id ||
         input.instructionText !== params.instruction)) throw new Error("WORK_THREAD_IDEMPOTENCY_SCOPE_CONFLICT");
@@ -949,6 +959,11 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
       throw new Error("Work input idempotency claims resolve to different canonical inputs");
     }
     if (distinctInputs[0]) return duplicateForInput(distinctInputs[0]);
+    if (params.objectiveRedirect && params.expectedObjectiveRevision === undefined && requestedWorkId) {
+      const stale = await transactionClient(db).query(`SELECT 1 FROM finnor_os.work_objective_loops
+        WHERE tenant_id=$1 AND work_id=$2 AND success_condition ? 'economic' AND revision>1`, [params.tenantId, requestedWorkId]);
+      if (stale.rowCount) throw new WorkTransitionConflictError("Review the current mandate before redirecting it.");
+    }
     if (params.expectedObjectiveRevision !== undefined) {
       const [current] = requestedWorkId ? await db.select({ revision: schema.workObjectiveLoops.revision })
         .from(schema.workObjectiveLoops).where(and(eq(schema.workObjectiveLoops.tenantId, params.tenantId),
@@ -1387,7 +1402,15 @@ export async function transitionWorkTx(
       await assertInstitutionPlanContinuationTx(db,{tenantId,workId,workInputId:patch.expectedWorkInputId!,
         compilerRequestId:patch.institutionCompilerRequestId!,priorPlanRevisionId:priorPlan.id});
     }
-    if (!explicitlyContinued&&!standingContinuation) {
+    // A current, linked withdrawal is the only non-input economic reopen.
+    const withdrawal = eventType === "mandate_credit_withdrawn" && work.status === "completed" && toStatus === "executing" &&
+      (await transactionClient(db).query(`SELECT 1 FROM finnor_os.work_mandate_watches w
+        JOIN finnor_os.work_mandate_revisions r USING(tenant_id,work_id,revision)
+        JOIN finnor_os.work_mandate_revisions p ON p.tenant_id=w.tenant_id AND p.work_id=w.work_id AND p.revision=w.revision-1
+        JOIN finnor_os.work_objective_loops l ON l.tenant_id=w.tenant_id AND l.work_id=w.work_id AND l.id=r.loop_id
+        WHERE w.tenant_id=$1 AND w.work_id=$2 AND w.dirty AND r.body->>'event'='withdrawn'
+          AND p.body->>'event'='verified' AND l.state='continue' AND l.success_verification IS NULL`, [tenantId,workId])).rowCount === 1;
+    if (!explicitlyContinued&&!standingContinuation&&!withdrawal) {
       throw new WorkTransitionConflictError(`Terminal Work ${workId} cannot transition from ${work.status} to ${toStatus} without a newer active input`);
     }
   }

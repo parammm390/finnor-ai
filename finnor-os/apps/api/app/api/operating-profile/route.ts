@@ -1,5 +1,6 @@
 import { tenantOperatingProfiles, userOperatingProfiles, withTenant } from "@finnor/db";
-import { eq } from "drizzle-orm";
+import { generalBusinessFacts } from "../../../../../packages/shared-types/src/operating-context";
+import { eq, sql } from "drizzle-orm";
 import { OperatingProfileUpdateSchema } from "../../../lib/operating-profile";
 import { errorResponse, requireContext } from "../../../lib/auth";
 
@@ -11,7 +12,7 @@ function companyResponse(row: typeof tenantOperatingProfiles.$inferSelect | unde
     primaryGeographies: Array.isArray(row?.primaryGeographies) ? row.primaryGeographies : [],
     foundedYear: row?.foundedYear ?? null,
     idealCustomerProfile: row?.idealCustomerProfile ?? {},
-    businessFacts: row?.businessFacts ?? {},
+    businessFacts: generalBusinessFacts(row?.businessFacts),
     comparisonDefaults: row?.comparisonDefaults ?? {},
     updatedAt: row?.updatedAt?.toISOString() ?? null,
   };
@@ -59,7 +60,13 @@ export async function PUT(req: Request): Promise<Response> {
       if (parsed.data.company) {
         [company] = await db.insert(tenantOperatingProfiles)
           .values({ tenantId: ctx.tenantId, ...parsed.data.company, updatedAt: new Date() })
-          .onConflictDoUpdate({ target: tenantOperatingProfiles.tenantId, set: { ...parsed.data.company, updatedAt: new Date() } })
+          .onConflictDoUpdate({ target: tenantOperatingProfiles.tenantId, set: {
+            ...parsed.data.company, updatedAt: new Date(),
+            businessFacts: sql`excluded.business_facts ||
+              (SELECT coalesce(jsonb_object_agg(key,value),'{}'::jsonb)
+                 FROM jsonb_each(${tenantOperatingProfiles.businessFacts})
+                 WHERE key IN ('mandatesByInput','mandateV1'))`,
+          } })
           .returning();
       } else {
         [company] = await db.select().from(tenantOperatingProfiles).where(eq(tenantOperatingProfiles.tenantId, ctx.tenantId)).limit(1);

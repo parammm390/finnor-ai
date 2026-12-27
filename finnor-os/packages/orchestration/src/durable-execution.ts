@@ -31,7 +31,7 @@ import {
   type Db,
 } from "@finnor/db";
 import { createHash } from "node:crypto";
-import { sha256 } from "@finnor/planning";
+import { sha256 } from "../../planning/src/canonical";
 import type { ProviderDispatchWindow } from "../../tools/src/idempotent-call";
 import { revalidateActionExecution, employeeAuthoritySnapshotTx, evaluateAuthorityTx } from "@finnor/authority";
 import {
@@ -51,7 +51,6 @@ import { openReconciliationCase } from "@finnor/workflow-runtime/reconciliation"
 import { and, desc, eq, lte, sql } from "drizzle-orm";
 import type { PoolClient } from "pg";
 import { isClosingProviderAction, type BusinessEffectSet, type DomainAction, type DraftAction, type ExecutionResult, type ErrorKind } from "@finnor/shared-types";
-import { createDefaultPluginRegistry } from "./plugin-registry";
 import {
   BusinessEffectBoundaryError,
   recordBusinessEffectOutcome,
@@ -64,13 +63,19 @@ import { eligibilityTestCapacityForEffect } from "./eligibility-effect";
 import { appendEpisode } from "@finnor/memory/episodic";
 import { advanceWorkflowForActionRequired } from "./workflow";
 import { emitInstructionEvent } from "./instruction-trace";
-import { resumeObjectiveForAction } from "./objective-loop";
 import { demoteAutonomyForWorkRegression, evaluateEffectAutonomy } from "./autonomy";
 import { redactStructured, redactText } from "@finnor/security";
 import { resolveCommunicationTargets } from "../../domain-plugins/universal-actions/endpoint-resolver";
 import type { PartyRef } from "@finnor/shared-types";
 import {withRelationshipDispatch} from '../../authority/src/relationship-policy';
 import {validateStandingContactTx} from '../../authority/src/standing-contact';
+
+// A dispatch worker need not initialize every planner and evidence reader
+// before it has even claimed the existing authorized step. Load the resume
+// path when the effect has a durable observation to report.
+async function resumeObjectiveForAction(tenantId: string, actionId: string) {
+  return (await import("./objective-loop")).resumeObjectiveForAction(tenantId, actionId);
+}
 
 class DurableExecutionBlocked extends Error {
   constructor(readonly reason: string, readonly afterPossibleEffect = false) {
@@ -149,6 +154,14 @@ async function orchestrationGenerationViolationTx(
       eq(works.id, action.workId),
     )).limit(1);
     if (!work) return "The Work disappeared before the effect commit point";
+    // Mission v1 can reserve reads and independent checks only. Even a
+    // detached DomainAction or stale approval cannot turn those into a write.
+    // Readback of an already attempted effect has its own observation path.
+    const [mission] = await db.select({ id: workObjectiveLoops.id }).from(workObjectiveLoops).where(and(
+      eq(workObjectiveLoops.tenantId, tenantId), eq(workObjectiveLoops.workId, action.workId),
+      sql`${workObjectiveLoops.successCondition} ? 'economic'`,
+    )).limit(1);
+    if (mission) return "No authorized economic mandate effect reservation";
     if (["cancelled", "completed", "failed"].includes(work.status)) return `Work is ${work.status}`;
   }
   if (!action.planRevisionId) return null;

@@ -65,7 +65,7 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
         const value = await workAggregate(tenantId, workId, db);
         if (!value) return withheld("work");
         await authorizeWorkAnswer(auth, workId, value, client);
-        return { ...value, canvasChoices: undefined as CanvasChoices | undefined, standingSettlement: await readStandingSettlement(tenantId, workId, requestEmployee(auth), db), documentReview: undefined as Awaited<ReturnType<typeof readWorkDocumentReview>>["documentReview"], outcomePack: await readWorkOutcomePack(db, tenantId, workId) };
+        return { ...value, mandateProgress: undefined as import("../../../packages/shared-types/src/mission-ports").MandateRevision | undefined, canvasChoices: undefined as CanvasChoices | undefined, standingSettlement: await readStandingSettlement(tenantId, workId, requestEmployee(auth), db), documentReview: undefined as Awaited<ReturnType<typeof readWorkDocumentReview>>["documentReview"], outcomePack: await readWorkOutcomePack(db, tenantId, workId) };
       }).catch(error => withheld("work", error)) : null;
       const workHead = work && work.read.complete ? work.events.at(-1)?.seq ?? null
         : work ? (await client.query<{ seq: number }>(
@@ -167,6 +167,9 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
   // Recheck live committee dependencies and the selected Work head as well.
   // This is a read fence. The mutation owner must still compare the packet.
   signal.throwIfAborted();
+  const mission = !past && workId && (snapshot.work?.objectiveLoop?.successCondition as { economic?: unknown } | undefined)?.economic
+    ? await (await import("../../../packages/orchestration/src/mandate-progress")).readMandateProgress(auth, workId).catch(() => null)
+    : null;
   const { work, workReview, graph, underwriting, committee } = await withTenantTransaction(tenantId,
     { userId: auth.userId, isolation: "repeatable read", readOnly: true }, async (db, client) => {
       let work = snapshot.work;
@@ -176,7 +179,16 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
         work = await withReadSavepoint(client, async () => {
           await requireVisibleWork(auth, candidate.work.id, db);
           await authorizeWorkAnswer(auth, candidate.work.id, candidate, client);
-          if (snapshot.decision?.committee || proposed) {
+          if (mission) {
+            const binding = await client.query(`SELECT 1 FROM finnor_os.work_mandate_watches m
+              JOIN finnor_os.works w ON w.tenant_id=m.tenant_id AND w.id=m.work_id
+              WHERE m.tenant_id=$1 AND m.work_id=$2 AND m.revision=$3 AND NOT m.dirty
+                AND coalesce(w.current_owner_id,w.created_by)=$4`,
+              [tenantId, candidate.work.id, mission.revision, requestEmployee(auth)]);
+            if (!binding.rowCount) return withheld("work");
+            candidate.mandateProgress = mission;
+          }
+          if (snapshot.decision?.committee || proposed || mission) {
             const head = await client.query<{ seq: number }>(
               "SELECT seq FROM finnor_os.work_events WHERE tenant_id=$1 AND work_id=$2 ORDER BY seq DESC LIMIT 1",
               [tenantId, candidate.work.id]);

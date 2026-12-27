@@ -110,6 +110,13 @@ export async function stageCanvasCut(raw: unknown, selection: CanvasSelection, v
       link.workId === work.work.id && typeof tenant === "string" && link.tenantId === tenant))
   }
   if (work) {
+    if (work.mandateProgress !== undefined) {
+      const { MissionRevision } = await import("../../../../finnor-os/packages/shared-types/src/mission-ports")
+      const result = MissionRevision.safeParse(work.mandateProgress)
+      check(!past && result.success && result.data.mandate.tenantId === tenant &&
+        result.data.ownerId === employee && result.data.mandate.workId === work.work.id &&
+        result.data.mandate.loopId === work.objectiveLoop?.id && result.data.generation === work.objectiveLoop?.revision)
+    }
     if (work.standingSettlement !== undefined) {
       check(Array.isArray(work.standingSettlement) && work.standingSettlement.every(item => standingSettlementView.safeParse(item).success))
       unique(work.standingSettlement.map(item => item.effectId))

@@ -1700,5 +1700,19 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/pe/DealComparison.tsx",
   "src/components/centropy/pe/DealEvidence.tsx",
   "src/lib/centropy/owner-forms.generated.json",
-  "src/components/centropy/controls/OwnerResult.tsx"
+  "src/components/centropy/controls/OwnerResult.tsx",
+  "finnor-os/packages/db/mandate-revisions.ts",
+  "finnor-os/packages/orchestration/src/advance-mission.ts",
+  "finnor-os/packages/orchestration/src/mandate-finance.ts",
+  "finnor-os/packages/orchestration/src/mandate-intake.ts",
+  "finnor-os/packages/orchestration/src/mandate-measures.ts",
+  "finnor-os/packages/orchestration/src/mandate-progress.ts",
+  "finnor-os/packages/orchestration/src/mandate-research.ts",
+  "finnor-os/packages/orchestration/src/mandate-strategy.ts",
+  "finnor-os/packages/orchestration/src/mission-capacity.ts",
+  "finnor-os/packages/orchestration/src/mission-policy.ts",
+  "finnor-os/packages/private-equity/src/enterprise-field-programme.ts",
+  "finnor-os/packages/shared-types/src/mandate-v1.ts",
+  "finnor-os/packages/shared-types/src/mission-ports.ts",
+  "src/components/centropy/thread/MandateProgress.tsx"
 ] as const;
