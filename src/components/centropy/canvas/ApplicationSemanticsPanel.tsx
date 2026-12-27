@@ -67,7 +67,7 @@ const activeStatuses = new Set<ApplicationSession["status"]>([
 
 function Reference({ value }: { value: ApplicationReference }) {
   return <code style={{ overflowWrap: "anywhere" }}>
-    {value.owner} / {value.id} @ {value.version} · {value.contentDigest}
+    {value.owner} / {value.id} @ {value.version} {value.contentDigest}
   </code>
 }
 
@@ -77,7 +77,7 @@ function ReferenceList({ title, values, claimClass }: {
   claimClass?: "observed" | "inferred" | "predicted"
 }) {
   return <details data-claim-class={claimClass}>
-    <summary>{title} · {values.length} supplied reference{values.length === 1 ? "" : "s"}</summary>
+    <summary><span className="ct-facts"><span>{title}</span><span>{values.length} supplied reference{values.length === 1 ? "" : "s"}</span></span></summary>
     {values.length ? <ul>{values.map((value, index) =>
       <li key={`${index}:${value.owner}:${value.id}`}><Reference value={value}/></li>,
     )}</ul> : <p>No reference supplied. This is missing evidence, not a verified absence or a completed check.</p>}
@@ -99,9 +99,8 @@ function ScalarValue({ value }: { value: ApplicationScalar }) {
     Identity: {value.application} / {value.account} / {value.entity} / {value.id}
   </span>
   return <span>
-    <strong>{value.decimal}</strong> · currency {value.currency} · entity {value.entity}
-    {" · "}unit {value.unit} · time {value.time} · basis {value.basis}
-  </span>
+    <strong>{value.decimal}</strong><span className="ct-facts"><span>currency {value.currency}</span><span>entity {value.entity}
+    {" "}unit {value.unit}</span><span>time {value.time}</span><span>basis {value.basis}</span></span></span>
 }
 
 function StateValues({ value }: { value: ApplicationState }) {
@@ -122,8 +121,8 @@ function OperationCard({ operation, accepted }: { operation: LearnedApplicationO
     {operation.parameters.length ? <details>
       <summary>Parameter signatures, exact context and schema evidence</summary>
       {operation.parameters.map((parameter, index) => <article key={`${index}:${parameter.name}`}>
-        <p><code>{parameter.name}</code> · {parameter.kind} · {parameter.required ? "required" : "optional"}
-          {" · "}declared maximum length {parameter.maxLength}</p>
+        <p><code>{parameter.name}</code><span className="ct-facts"><span>{parameter.kind}</span><span>{parameter.required ? "required" : "optional"}
+          {" "}declared maximum length {parameter.maxLength}</span></span></p>
         {parameter.values.length ? <ul>{parameter.values.map((value, valueIndex) =>
           <li key={valueIndex}><ScalarValue value={value}/></li>,
         )}</ul> : <p>No enumerated values supplied; do not infer unconstrained permission.</p>}
@@ -177,7 +176,7 @@ function ModelEvidence({ model, check, now }: {
   return <>
     <section>
       <h4>Logical model and declared supported domain</h4>
-      <p>Application {model.scope.application} · application account {model.scope.account} · bound role {model.scope.role}</p>
+      <p><span className="ct-facts"><span>Application {model.scope.application}</span><span>application account {model.scope.account}</span><span>bound role {model.scope.role}</span></span></p>
       <p>Model: <Reference value={model.ref}/></p>
       <p>Native rights reference: {model.scope.rightsRef}. Artifact rights revision: {envelope.rights_revision}.</p>
       <p>Current role/grant, target, private binding and resource authority are revalidated by native owners, not granted here.</p>
@@ -205,7 +204,7 @@ function ModelEvidence({ model, check, now }: {
     <section>
       <h4>Independent evidence and model checks</h4>
       {check ? <>
-        <p>Check disposition: {check.disposition} · checked at {check.checkedAt}.</p>
+        <p><span className="ct-facts"><span>Check disposition: {check.disposition}</span><span>checked at {check.checkedAt}.</span></span></p>
         <p>Checker-reported false-valid count: {check.falseValid}; false-invalid count: {check.falseInvalid}.
           {" "}These are retained finite-check counts, not universal correctness rates.</p>
         <p>Accepted operation IDs: {check.acceptedOperationIds.length ? check.acceptedOperationIds.join(", ") : "none supplied"}.</p>
@@ -221,10 +220,10 @@ function ModelEvidence({ model, check, now }: {
       <ReferenceList title="Inferred claims" values={envelope.inferred_claims} claimClass="inferred"/>
       <ReferenceList title="Predicted claims" values={envelope.predicted_claims} claimClass="predicted"/>
       <details data-claim-class="unresolved">
-        <summary>Unresolved claims · {envelope.unresolved_claims.length}</summary>
+        <summary><span className="ct-facts"><span>Unresolved claims</span><span>{envelope.unresolved_claims.length}</span></span></summary>
         {envelope.unresolved_claims.length ? <ul>{envelope.unresolved_claims.map(({ code, reference }, index) => (
           <li key={`${code}:${index}`}>
-            <code>{code}</code>{reference ? <> · <Reference value={reference}/></> : null}
+            <code>{code}</code>{reference ? <> <Reference value={reference}/></> : null}
           </li>
         ))}</ul> : <p>No unresolved claims supplied.</p>}
       </details>
@@ -305,13 +304,13 @@ function SessionEvidence({ session, now }: { session: ApplicationSession; now: n
   return <>
     <section>
       <h4>{sessionLabels[session.status]}</h4>
-      <p>Session {session.id} · native generation {session.generation} · parent session {session.parentId}.
-        {" "}{session.id === session.parentId ? "Acquisition parent." : "Fresh execution child; original allocation is retained."}</p>
+      <p><span className="ct-facts"><span>Session {session.id}</span><span>native generation {session.generation}</span><span>parent session {session.parentId}.
+        {" "}{session.id === session.parentId ? "Acquisition parent." : "Fresh execution child; original allocation is retained."}</span></span></p>
       <p>Reason: {session.reason ?? "No reason supplied."}</p>
       {nextAction ? <p data-application-next-action>{nextAction}</p> : null}
       <p>Original parent: <Reference value={session.originalParentRef}/></p>
       <p>Original deadline: {session.deadlineAt}
-        {now >= Date.parse(session.deadlineAt) ? " · expired; no fresh work is implied" : " · this is not a renewed allocation"}.</p>
+        {now >= Date.parse(session.deadlineAt) ? " expired; no fresh work is implied" : " this is not a renewed allocation"}.</p>
       {session.cancelledAt ? <p>Cancellation requested at {session.cancelledAt}; this is not rollback or resource release.</p> : null}
     </section>
     {session.acquisition ? <details>
@@ -327,8 +326,8 @@ function SessionEvidence({ session, now }: { session: ApplicationSession; now: n
       <h4>Original institutional responsibility</h4>
       <p>Original Work: {session.institutional.originalWorkId}. Input: {session.institutional.originalWorkInputId}.</p>
       <p>Original compiler request: {session.institutional.compilerRequestId}.</p>
-      <p>Original P1: {session.institutional.programId} · {session.institutional.programmeStatus}.
-        Responsibility: <code>{session.institutional.responsibilityIdentity}</code>.</p>
+      <p><span className="ct-facts"><span>Original P1: {session.institutional.programId}</span><span>{session.institutional.programmeStatus}.
+        Responsibility:</span></span><code>{session.institutional.responsibilityIdentity}</code>.</p>
       <p>Institution artifact: <Reference value={session.institutional.institutionalProgramRef}/></p>
       <p>Same original S5 reservation: <Reference value={session.institutional.originalReservationRef}/></p>
       <p>Original deadline: {session.institutional.originalDeadlineAt}. Wall deadline: {session.institutional.wallDeadlineAt}.
@@ -356,7 +355,7 @@ function SessionEvidence({ session, now }: { session: ApplicationSession; now: n
         <h5>Requested goal</h5><StateValues value={composition.goal}/>
         <ol>{composition.steps.map((step, index) => <li key={`${index}:${step.id}`}>
           <article>
-            <h5>Step {step.id} · operation {step.operationId}</h5>
+            <h5>Step {step.id} operation {step.operationId}</h5>
             <details><summary>Exact step parameters</summary><StateValues value={step.parameters}/></details>
             <details><summary>Fresh-parameter observation bindings</summary><JsonEvidence value={step.parameterObservations}/></details>
             <details><summary>Expected state — prediction only</summary><StateValues value={step.expectedState}/></details>
@@ -366,9 +365,7 @@ function SessionEvidence({ session, now }: { session: ApplicationSession; now: n
         </li>)}</ol>
         {composition.gaps.length ? <>
           <p>Unresolved composition gaps; these are not completed steps:</p>
-          <ul>{composition.gaps.map((gap, index) => <li key={`${index}:${gap.stepId}`}>
-            Step {gap.stepId} · {gap.code} · independent observation required
-          </li>)}</ul>
+          <ul>{composition.gaps.map((gap, index) => <li key={`${index}:${gap.stepId}`}><span className="ct-facts"><span>Step {gap.stepId}</span><span>{gap.code}</span><span>independent observation required</span></span></li>)}</ul>
         </> : <p>No gaps supplied by the plan. This does not establish the external goal or remove required observations.</p>}
       </> : <p>No checked composition supplied. Planned steps, fresh binding and goal coverage remain unestablished.</p>}
     </section>
@@ -387,7 +384,7 @@ function SessionEvidence({ session, now }: { session: ApplicationSession; now: n
         {effect.observation_ref ? <p>Observation: <Reference value={effect.observation_ref}/></p>
           : <p>No independent observation reference supplied. Outcome coverage remains UNKNOWN, even if a status label says VERIFIED.</p>}
         {effect.verification ? <details><summary>Independent native verification — separate from the response</summary>
-          <p>{effect.verification.state} · {effect.verification.qualification} · checked at {effect.verification.checkedAt}.</p>
+          <p><span className="ct-facts"><span>{effect.verification.state}</span><span>{effect.verification.qualification}</span><span>checked at {effect.verification.checkedAt}.</span></span></p>
           <p>Basis: {effect.verification.basis}</p>
           <p>Evidence: <Reference value={effect.verification.evidenceRef}/></p>
           {effect.verification.requestObservationRef ? <p>Request observation: <Reference value={effect.verification.requestObservationRef}/></p>
@@ -405,13 +402,13 @@ function SessionEvidence({ session, now }: { session: ApplicationSession; now: n
       <p>Billing: {session.billing}. Original resource release: {session.resourceReleaseGranted ? "granted" : "not granted"}.</p>
       <p>These S5 charges cover this application allocation and its children. The remaining resources above include all charges on the original reservation.</p>
       <dl className="ct-evidence__values">
-        <div><dt>Money / currency-qualified billing</dt><dd data-application-cost="money">UNKNOWN</dd></div>
-        <div><dt>Complete attributable human work</dt><dd data-application-cost="humanSeconds">UNKNOWN</dd></div>
-        <div><dt>Aggregate simultaneous peak bytes</dt><dd data-application-cost="aggregatePeakBytes">UNKNOWN</dd></div>
+        <div><dt>Money / currency-qualified billing</dt><dd data-application-cost="money">Unknown</dd></div>
+        <div><dt>Complete attributable human work</dt><dd data-application-cost="humanSeconds">Unknown</dd></div>
+        <div><dt>Aggregate simultaneous peak bytes</dt><dd data-application-cost="aggregatePeakBytes">Unknown</dd></div>
       </dl>
-      <details><summary>Original resource charges · {session.charges.length} supplied records</summary>
+      <details><summary><span className="ct-facts"><span>Original resource charges</span><span>{session.charges.length} supplied records</span></span></summary>
         {session.charges.length ? session.charges.map(charge => <article key={charge.chargeKey}>
-          <h5>{charge.phase} · resource {charge.resourceId}</h5>
+          <h5>{charge.phase} resource {charge.resourceId}</h5>
           <p>Charged units: {charge.units} {charge.unit}. Original limit: <code>{charge.limit}</code>.
             {" "}Cumulative original occupation after this charge: <code>{charge.usedAfter}</code> {charge.unit}.</p>
           <p>Recorded at {charge.createdAt}. Qualification: {charge.qualification}. Money: UNKNOWN — {charge.costs.status}.</p>
@@ -1004,7 +1001,7 @@ export function ApplicationSemanticsPanel(props: ApplicationSemanticsPanelProps)
     data-application-status={selected?.status ?? "none"}
     aria-busy={Boolean(busy || currentNotice?.phase === "reading" || currentNotice?.phase === "retrying")}
   >
-    <h3>Application operations · FRONTIER5.X2</h3>
+    <h3>Application operations FRONTIER5.X2</h3>
     <p>Learned logical software semantics in maintained native Work. Acquisition, evidence, fresh binding, independent effects, admission and production activation are separate.</p>
     <p>References are supplied commitments, not signatures or grants. This panel checks scope and reference linkage; native owners verify the referenced evidence.</p>
     <p role={currentNotice?.phase === "error" ? "alert" : "status"} aria-live="polite">
@@ -1018,19 +1015,19 @@ export function ApplicationSemanticsPanel(props: ApplicationSemanticsPanelProps)
         onClick={() => void control("cancel")}>Request stop of new work for this Work — not rollback</button> : null}
     </div>
     {visible ? <>
-      <p>Canonical Work {visible.workId} · root {visible.root.entityType} / {visible.root.entityId}.</p>
-      <p>Tenant {visible.tenantId} · native principal {visible.principalId}.
-        {" "}Last successful scope read: {snapshot?.readAt}. No resolved transport response is cached.</p>
+      <p><span className="ct-facts"><span>Canonical Work {visible.workId}</span><span>root {visible.root.entityType} / {visible.root.entityId}.</span></span></p>
+      <p><span className="ct-facts"><span>Tenant {visible.tenantId}</span><span>native principal {visible.principalId}.
+        {" "}Last successful scope read: {snapshot?.readAt}. No resolved transport response is cached.</span></span></p>
       <p>Neither an admission nor a production-activation receipt is supplied by this projection.</p>
       {recordedWork?.stamp === stamp && props.onSelectWork ? <button type="button" disabled={busy || currentNotice?.phase === "reading"}
         onClick={() => {
           if (fence.current?.stamp === stamp && getCurrentSessionKey() === sessionKey && navigator.onLine) props.onSelectWork?.(recordedWork.id)
-        }}>Open recorded fresh Work · {recordedWork.id} — outcome still requires independent evidence</button> : null}
+        }}><span className="ct-facts"><span>Open recorded fresh Work</span><span>{recordedWork.id} — outcome still requires independent evidence</span></span></button> : null}
       {visible.sessions.length > 1 ? <label>Native application session
         <select value={selected?.id ?? ""} disabled={busy || currentNotice?.phase === "reading"}
           onChange={event => setSelection({ stamp, id: event.target.value })}>
           {visible.sessions.map(candidate => <option key={candidate.id} value={candidate.id}>
-            {candidate.id} · {candidate.status}
+            {candidate.id} {candidate.status}
           </option>)}
         </select>
       </label> : null}

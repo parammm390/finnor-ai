@@ -1,5 +1,5 @@
 import { readableEmployeeWorkIds, withTenantTransaction } from "@finnor/db"
-import { authorizeBeliefResources } from "@finnor/private-equity/src/enterprise-beliefs"
+import { authorizeBeliefResources } from "@finnor/private-equity/src/belief-authorization"
 import { PeDomainError, type PeMutationContext } from "@finnor/private-equity/src/types"
 
 // Resolve the current owner-visible links in one page read. Keep deal names

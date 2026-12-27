@@ -40,7 +40,7 @@ export function IcRecusalControl({ workspace, onRefresh, isLive }: {
     <label>Committee member <select value={selected} disabled={!!notice} onChange={event => select(event.target.value)}>
       <option value="">Choose a member</option>
       {members.map(row => <option key={String(row.employeeId)} value={String(row.employeeId)}>
-        {String(row.memberRole)} · {String(row.employeeId)} · {row.recused ? "Recused" : "Not recused"}
+        {String(row.memberRole)} {String(row.employeeId)} {row.recused ? "Recused" : "Not recused"}
       </option>)}
     </select></label>
     {member && <button type="button" disabled={!!notice} onClick={() => void submit()}>

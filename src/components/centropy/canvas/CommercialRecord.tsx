@@ -61,7 +61,7 @@ export function CommercialRecord({ view, live }: { view: CanvasChoices; live: ()
       const result = receipt.parse(await centropyPost("works/" + pending.target, pending.original))
       if (result.workId !== pending.target || result.kind !== pending.record.source.kind || result.revision !== pending.record.revision)
         throw new Error("The receipt did not match this statement.")
-      if (scope.isCurrent(scope.key)) setMessage("Statement recorded · " + result.kind + " · revision " + result.revision + ". No payment authority was granted.")
+      if (scope.isCurrent(scope.key)) setMessage("Statement recorded " + result.kind + " revision " + result.revision + ". No payment authority was granted.")
     } catch (cause) {
       if (scope.isCurrent(scope.key)) setError(userMessage(cause, "Could not confirm the statement.") + " Refresh the evidence before retrying.")
     } finally {
@@ -77,8 +77,8 @@ export function CommercialRecord({ view, live }: { view: CanvasChoices; live: ()
     {error && <p role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
     {pending && <div>
-      <strong>{pending.record.source.kind} · revision {pending.record.revision}</strong>
-      <p>Record on Work {pending.target} · expires {new Date(pending.record.expires).toLocaleString()}</p>
+      <strong><span className="ct-facts"><span>{pending.record.source.kind}</span><span>revision {pending.record.revision}</span></span></strong>
+      <p><span className="ct-facts"><span>Record on Work {pending.target}</span><span>expires {new Date(pending.record.expires).toLocaleString()}</span></span></p>
       <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: "20rem", overflowY: "auto" }}>{JSON.stringify(pending.original.statement, null, 2)}</pre>
       <button type="button" disabled={busy} onClick={() => setPending(null)}>Cancel</button>
       <button type="button" disabled={busy} onClick={() => void submit()}>{busy ? "Checking…" : "Confirm and record statement"}</button>

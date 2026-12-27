@@ -146,7 +146,7 @@ export function ArtifactPublicationDesk({ documentId, versionId, semanticHash, t
         setNotice(`Microsoft 365 returned and verified version ${persisted.readbackVersionId}. Inspect and review that exact version before selecting it into IC.`)
       } else {
         setUncertain(true)
-        setNotice(`Publication ${persisted.id} is ${persisted.status.replaceAll("_", " ")}${persisted.failure ? ` · ${persisted.failure}` : ""}. Inspect the recorded operation before another attempt.`)
+        setNotice(`Publication ${persisted.id} is ${persisted.status.replaceAll("_", " ")}${persisted.failure ? ` ${persisted.failure}` : ""}. Inspect the recorded operation before another attempt.`)
       }
     } catch (cause) {
       setUncertain(true)
@@ -156,26 +156,26 @@ export function ArtifactPublicationDesk({ documentId, versionId, semanticHash, t
   }
 
   return <section className="ct-artifact__section ct-artifact-publication" aria-label="Publish exact presentation version">
-    <header><div><span className="ct-eyebrow">ARTIFACT → MICROSOFT 365</span><h3>Publish and verify this presentation</h3></div><ShieldCheck size={20} aria-hidden="true" /></header>
+    <header><div><h3>Publish and verify this presentation</h3></div><ShieldCheck size={20} aria-hidden="true" /></header>
     <p>Publication creates a file in the selected SharePoint folder and records the provider readback as a new exact version. IC selection and committee approval remain separate actions.</p>
     {recorded.length ? <div className="ct-artifact-publication__history"><strong>Recorded publication attempts for this version</strong>{recorded.map((row, index) => {
       const id = rowField(row, "id")
       const status = rowField(row, "status") ?? "unknown"
       const readbackId = rowField(row, "readbackVersionId")
-      return <div key={id ?? index}><span>{status.replaceAll("_", " ")} · {id ?? "record unavailable"}</span>{readbackId ? <button type="button" onClick={() => onVersionChange(readbackId)}>Open provider readback <ExternalLink size={12} /></button> : null}</div>
+      return <div key={id ?? index}><span><span className="ct-facts"><span>{status.replaceAll("_", " ")}</span><span>{id ?? "record unavailable"}</span></span></span>{readbackId ? <button type="button" onClick={() => onVersionChange(readbackId)}>Open provider readback <ExternalLink size={12} /></button> : null}</div>
     })}</div> : null}
     {unresolvedHistory ? <p role="alert">A prior provider creation for this version has no terminal verification. Inspect its recorded status before starting another publication.</p> : null}
     {!approved ? <p role="status">The latest review of this exact version must be approved before publication. {reviews.length >= 200 ? "The review history has reached its verification limit." : "The current review is not approved."}</p> : null}
     {catalogLoading ? <p role="status">Reading configured Microsoft destinations…</p> : null}
-    {catalogError ? <p role="alert">Destination catalog unavailable · {catalogError}</p> : null}
+    {catalogError ? <p role="alert"><span className="ct-facts"><span>Destination catalog unavailable</span><span>{catalogError}</span></span></p> : null}
     {catalog && !ready.length ? <p role="status">No configured SharePoint folder has verified permission for this Deal. Register a Microsoft connection and a SharePoint drive scope with a destination folder before publishing.</p> : null}
     {catalog?.partial ? <p>Destination catalog spans multiple pages or reached its read limit. Confirm the selected folder before publishing.</p> : null}
     {ready.length ? <div className="ct-artifact-publication__fields">
-      <label>Destination folder<select value={scopeId} disabled={busy || !!intent || uncertain} onChange={(event) => setScopeId(event.target.value)}><option value="">Choose a verified destination</option>{ready.map((scope) => <option key={scope.sourceScopeId} value={scope.sourceScopeId}>{scope.scopeKey} · {scope.rootBinding ? "Deal scoped" : "Tenant scope"} · {scope.integrationHealth.health}</option>)}</select></label>
+      <label>Destination folder<select value={scopeId} disabled={busy || !!intent || uncertain} onChange={(event) => setScopeId(event.target.value)}><option value="">Choose a verified destination</option>{ready.map((scope) => <option key={scope.sourceScopeId} value={scope.sourceScopeId}>{scope.scopeKey} {scope.rootBinding ? "Deal scoped" : "Tenant scope"} {scope.integrationHealth.health}</option>)}</select></label>
       <label>Published file name<input value={name} maxLength={255} disabled={busy || !!intent || uncertain} onChange={(event) => setName(event.target.value)} /></label>
       <label>Microsoft access<select value={mode} disabled={busy || !!intent || uncertain} onChange={(event) => setMode(event.target.value as Mode)}><option value="APP_ONLY_FILE_CREATE">Connected service</option><option value="DELEGATED_FILE_CREATE">My Microsoft connection</option></select></label>
     </div> : null}
-    {selected ? <p>Selected drive {selected.configuration.driveId} · folder {selected.configuration.rootItemId} · permission verified {selected.permission.verifiedAt}. The backend checks authority and provider scope again before any write.</p> : null}
+    {selected ? <p><span className="ct-facts"><span>Selected drive {selected.configuration.driveId}</span><span>folder {selected.configuration.rootItemId}</span><span>permission verified {selected.permission.verifiedAt}. The backend checks authority and provider scope again before any write.</span></span></p> : null}
     {!intent && ready.length ? <button type="button" disabled={!approved || !selected || !validFileName(name.trim()) || busy || uncertain || unresolvedHistory} onClick={prepare}>Review exact publication <ArrowRight size={14} /></button> : null}
     {intent ? <div className="ct-artifact-publication__review"><strong>Confirm the provider write</strong><dl><div><dt>Artifact version</dt><dd>{intent.localVersionId}</dd></div><div><dt>Semantic hash</dt><dd>{intent.semanticHash}</dd></div><div><dt>Destination</dt><dd>{intent.driveId} / {intent.parentItemId}</dd></div><div><dt>File</dt><dd>{intent.name}</dd></div><div><dt>Access</dt><dd>{intent.mode === "APP_ONLY_FILE_CREATE" ? "Connected service" : "My Microsoft connection"}</dd></div></dl><p>The file will be created only if the target name is available. The returned provider item and exact readback version will be verified.</p><div><button type="button" disabled={busy || uncertain} onClick={() => setIntent(null)}>Back</button><button type="button" disabled={busy || uncertain || unresolvedHistory} onClick={() => void publish()}>{busy ? "Publishing…" : "Publish to Microsoft 365"}</button></div></div> : null}
     {notice ? <p role={uncertain ? "alert" : "status"} className="ct-artifact-publication__notice">{notice}</p> : null}

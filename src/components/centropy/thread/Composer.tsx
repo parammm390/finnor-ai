@@ -1,7 +1,7 @@
 "use client"
 
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
-import { CornerDownLeft, Globe2, Mic, RotateCcw, Sparkles, X } from "lucide-react"
+import { useEffect, useRef, useState, type ReactNode, type FormEvent, type KeyboardEvent } from "react"
+import { Mic, RotateCcw, X } from "lucide-react"
 import { userMessage } from "../lib/user-message"
 import { isModelSelection, MODEL_OPTIONS_WITH_USAGE_OFF, modelOptionById, modelOptions, type ModelSelection } from "./model-catalog"
 import { PromptField, PromptSendButton, PromptStatusLine, PromptVoiceSignal, type PromptRunStatus } from "./PromptBoxMotion"
@@ -25,8 +25,9 @@ function browserRecognition(): RecognitionConstructor | null {
 export type ConversationDraft = { text: string; channel: "text" | "voice" }
 export const EMPTY_DRAFT: ConversationDraft = { text: "", channel: "text" }
 
-export function Composer({ modifiedEnter = false, onSubmit, draft, onDraftChange, busy, available = true, contextLabel, onClearContext, redirecting, onRedirectToggle, focusRequest, prompt, onVoiceListeningChange, modelSelection = "auto", modelTransport, onModelSelectionChange, runStatus = null, stop }: {
+export function Composer({ sources, modifiedEnter = false, onSubmit, draft, onDraftChange, busy, available = true, contextLabel, onClearContext, redirecting, onRedirectToggle, focusRequest, prompt, onVoiceListeningChange, modelSelection = "auto", modelTransport, onModelSelectionChange, runStatus = null, stop }: {
   modifiedEnter?: boolean
+  sources?: ReactNode
   onSubmit: (instruction: string, channel: "text" | "voice", modelSelection: ModelSelection) => Promise<boolean>
   draft: ConversationDraft
   onDraftChange: (update: (current: ConversationDraft) => ConversationDraft) => void
@@ -165,22 +166,23 @@ export function Composer({ modifiedEnter = false, onSubmit, draft, onDraftChange
     <div className="ct-composer__well">
     {redirecting ? <p className="ct-composer__mode">Redirecting the current Objective through its durable control route.</p> : null}
     <PromptStatusLine status={runStatus} />
-    <label className="ct-visually-hidden" htmlFor="centropy-instruction">Message CENTROPY</label>
+    <label className="ct-visually-hidden" htmlFor="centropy-instruction">Message Centropy</label>
     <PromptField fieldRef={input} id="centropy-instruction" value={value} onChange={(event) => {
       const text = event.target.value
       onDraftChange(previous => ({ ...previous, text }))
     }} onKeyDown={keyDown}
+      title={modifiedEnter ? "Press Command or Control and Enter to send" : "Press Enter to send and Shift and Enter for a new line"}
       placeholder={busy ? "Draft a follow-up…" : redirecting ? "What should this Objective do instead?" : prompt ?? "Ask a question or state an objective…"} />
     {partial ? <p className="ct-composer__partial" aria-live="polite">Hearing: {partial}</p> : null}
     {voiceState === "final" ? <p className="ct-composer__partial" role="status">Voice draft ready. Review it before sending to this Investigation.</p> : null}
     {voiceError ? <p className="ct-composer__voice-error" role="alert">{voiceError}</p> : null}
     <footer>
       <div className="ct-composer__tools">
+        {sources}
         <label className="ct-composer__model" title={selectedModel?.description}>
-          <Sparkles size={13} aria-hidden />
           <span className="ct-visually-hidden">Intelligence model</span>
           <select
-            data-workspace-field="model" aria-label="Intelligence model"
+            data-workspace-field="model"
             value={selectedModel ? modelSelection : ""}
             disabled={busy || !available}
             onChange={(event) => {
@@ -189,7 +191,7 @@ export function Composer({ modifiedEnter = false, onSubmit, draft, onDraftChange
           >
             {!selectedModel ? <option value="" disabled>Choose another model</option> : null}
             {modelOptions(modelTransport).map((option) => (
-              <option key={option.id} value={option.id}>{option.label}</option>
+              <option key={option.id} value={option.id}>{option.shortLabel}</option>
             ))}
             <optgroup label="Usage off">
               {MODEL_OPTIONS_WITH_USAGE_OFF.map((option) => (
@@ -206,8 +208,11 @@ export function Composer({ modifiedEnter = false, onSubmit, draft, onDraftChange
     </footer>
     </div>
     <div className="ct-composer__band">
-      <div className="ct-composer__context" data-bound={contextLabel ? "true" : undefined}><Globe2 size={14} aria-hidden /><span>{contextLabel ?? "Workspace context"}</span>{contextLabel && onClearContext ? <button type="button" onClick={onClearContext} aria-label="Clear selected context"><X size={13} aria-hidden /></button> : null}</div>
-      <span className="ct-composer__draft">{busy ? hasDraft ? "Private draft · Send after reply" : "Sending…" : !available ? "Restoring…" : hasDraft ? <><i aria-hidden /> Private draft</> : stop ? null : <><CornerDownLeft size={12} aria-hidden /> {modifiedEnter ? "⌘ / Ctrl + Enter" : "Enter"} to send</>}</span>
+      {contextLabel && <div className="ct-composer__context" data-bound="true">
+        <span>{contextLabel}</span>
+        {onClearContext && <button type="button" onClick={onClearContext} aria-label="Clear selected context"><X size={13} aria-hidden /></button>}
+      </div>}
+      <span className="ct-composer__draft" role="status">{busy ? hasDraft ? "Send after reply" : "Sending…" : !available ? "Restoring…" : null}</span>
     </div>
   </form>
 }

@@ -25,6 +25,7 @@ export function isCanonicalAnalysisRead(instruction: string): boolean {
   const text = instruction.replace(/\s+/g, " ").trim()
     .replace(/^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?/i, "");
   if (compileMetricRequest(text)) return true;
+  if (/^(?:should|would) (?:we|i|you) (?:buy|acquire|invest in|sell|pass on) (?:it|this|that)(?: deal| company| target)?[?!.]*$/i.test(text)) return true;
   if (!INFORMATIONAL_QUESTION.test(text)
     && !/^(?:analy[sz]e|assess|compare|evaluate|identify|quantify|rank|recommend|separate|prove)\b/i.test(text)) return false;
   // A selected Deal is context, not a license to answer unrelated questions

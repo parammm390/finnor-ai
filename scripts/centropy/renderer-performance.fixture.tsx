@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client"
 import { CanvasDocument } from "../../src/components/centropy/canvas/CanvasDocument"
 import { CanvasDocumentSchema, type CanvasBlock } from "../../src/components/centropy/canvas/canvas-contract"
 import { WorldRelationships } from "../../src/components/centropy/world/WorldRelationships"
-import { CentropyPresence } from "../../src/components/centropy/shell/CentropyPresence"
+import { CentropyPresence } from "./renderer-presence.fixture"
 import type { CompanyBrainEdge, CompanyBrainNode } from "../../src/components/centropy/pe/contracts"
 
 type Mode = "blocks" | "underwriting" | "relationships" | "orb"

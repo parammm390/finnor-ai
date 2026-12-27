@@ -1,4 +1,5 @@
-import { autonomyEvaluations, outcomePackRuns, type Db, type WorkAggregate } from "@finnor/db";
+import { requireDealResultAccess } from "../../../packages/orchestration/src/deal-result-access";
+import { workAggregate, autonomyEvaluations, outcomePackRuns, type Db, type WorkAggregate } from "@finnor/db";
 import { FinancialDocumentReviewReceiptSchema, type FinancialDocumentReview, type TenantContext } from "@finnor/shared-types";
 import { and, desc, eq } from "drizzle-orm";
 import type { PoolClient } from "pg";
@@ -15,11 +16,20 @@ const ReviewWork = z.object({
   }),
 });
 
+export async function authorizedAggregate(ctx: TenantContext, id: string) {
+  const work = await workAggregate(ctx.tenantId, id);
+  if (work) await authorizeWorkAnswer(ctx, id, work);
+  return work;
+}
+
 export async function authorizeWorkAnswer(ctx: TenantContext, id: string, work: WorkAggregate, client?: PoolClient) {
   const outcome = work.work.finalOutcome;
+  const deal = await requireDealResultAccess(ctx, { workId: id, workInputId: work.inputs?.at(-1)?.id ?? "",
+    query: (outcome as { query?: unknown } | null)?.query }, client);
   await assertPrivateAnswerReadAccess(ctx,
     outcome && typeof outcome === "object" && !Array.isArray(outcome) ? (outcome as Record<string, unknown>).answer : undefined,
     { workId: id }, client);
+  return deal;
 }
 
 export async function readWorkOutcomePack(db: Db, tenantId: string, id: string) {

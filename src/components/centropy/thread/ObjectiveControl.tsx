@@ -11,10 +11,11 @@ import { userMessage } from "../lib/user-message"
 import { missingSearchPermission, objectiveBlockForDisplay } from "../canvas/investigation-progress"
 import { useWorkspaceOperation, useWorkspaceSettlements } from "../shell/workspace-interaction"
 
-export function ObjectiveControl({ workId, source, compact = false, redirecting, onRedirectToggle, onChanged }: {
+export function ObjectiveControl({ workId, source, compact = false, visibleReason, redirecting, onRedirectToggle, onChanged }: {
   workId: string
   source: { data: WorkAggregateView | null; status: "idle" | "loading" | "ready" | "error"; error: string | null }
   compact?: boolean
+  visibleReason?: string
   redirecting: boolean
   onRedirectToggle: () => void
   onChanged: () => void
@@ -65,9 +66,9 @@ export function ObjectiveControl({ workId, source, compact = false, redirecting,
   const needsWorkRecovery = workStatus === "failed" || workStatus === "recovery"
   const { detail: reason, canReviewVerifier } = objectiveBlockForDisplay(objective.reason, work.objectiveSteps)
   return <section className="ct-objective" aria-label="Durable Objective controls">
-    <div className="ct-objective__top"><span>{compact ? "WORK" : `OBJECTIVE · REVISION ${objective.revision}`}</span><strong>{objective.state.replaceAll("_", " ")}</strong></div>
+    <div className="ct-objective__top"><span>Objective</span><strong>{objective.state.replaceAll("_", " ")}</strong></div>
     {!compact ? <p>{objective.objective}</p> : null}
-    {reason ? <small>{reason}</small> : null}
+    {reason ? <small className={reason === visibleReason ? "ct-objective__mobile-reason" : undefined}>{reason}</small> : null}
     {workStatus === "blocked" && objective.state === "blocked" && work.read?.complete === true &&
       (canReviewVerifier || objective.reason?.startsWith("This Work needs an active verifier with check:objective_success.")) ?
       verifierSetup : null}
@@ -86,9 +87,7 @@ export function ObjectiveControl({ workId, source, compact = false, redirecting,
             setChoosing(false)
             setError(null)
           }} /> : null}
-        {choice?.revision === objective.revision ? <button type="button" disabled={busy} onClick={() => void control("redirect")}>
-          Monitor {choice.label} · {choice.id.slice(0, 8)}
-        </button> : null}
+        {choice?.revision === objective.revision ? <button type="button" disabled={busy} onClick={() => void control("redirect")}><span className="ct-facts"><span>Monitor {choice.label}</span><span>{choice.id.slice(0, 8)}</span></span></button> : null}
         <button type="button" disabled={busy} onClick={() => setChoosing(true)}>Choose a deal</button>
       </> : blocked ? <button type="button" onClick={() => void control("continue")} disabled={busy}><Play size={14} /> Continue</button> : <button type="button" onClick={() => void control("interrupt")} disabled={busy}><Pause size={14} /> Interrupt</button>}
       <button type="button" onClick={onRedirectToggle} aria-pressed={redirecting} disabled={busy}><RotateCcw size={14} /> Redirect</button>

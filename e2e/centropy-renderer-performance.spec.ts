@@ -48,7 +48,7 @@ test("large authored inputs and Orb gating produce repeatable renderer measureme
     await measure("underwriting")
     await page.getByRole("button", { name: "Large relationship view", exact: true }).click()
     await ready("relationships")
-    await expect(page.locator(".ct-world__detail-count")).toContainText("10000 objects · 20000 links")
+    await expect(page.locator(".ct-world__detail-count .ct-facts > span")).toHaveText(["10000 objects", "20000 links"])
     await expect(page.locator(".ct-world__related")).toHaveCount(60)
     await expect(page.getByText("Showing the first 60 of 9999 linked objects.", { exact: false })).toBeVisible()
     await measure("relationships")

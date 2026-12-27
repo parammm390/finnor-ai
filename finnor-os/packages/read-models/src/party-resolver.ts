@@ -1,5 +1,6 @@
 import {
   employeeRelationships,
+  employeeVisibleWork,
   externalContacts,
   externalOrganizations,
   orgUnitMemberships,
@@ -29,7 +30,7 @@ const DIRECTORY_CAP = 200;
 
 export function normalizePartyName(value: string): string {
   return value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
 function key(ref: PartyRef): string {
@@ -84,60 +85,52 @@ export async function resolveAffiliatedContact(tenantId: string, name: string, o
   });
 }
 
-async function directory(tenantId: string): Promise<PartyCandidate[]> {
-  return withTenant(tenantId, async (db) => {
-    // withTenant provides one transaction client; pg does not support concurrent
-    // queries on that client and pg@9 removes the deprecated implicit queue.
-    const employeeRows = await db.select({ id: users.id, name: users.displayName, status: users.status, role: users.role })
-      .from(users).where(eq(users.tenantId, tenantId)).limit(DIRECTORY_CAP);
-    const teamRows = await db.select({ id: orgUnits.id, name: orgUnits.name, active: orgUnits.active, description: orgUnits.description })
-      .from(orgUnits).where(eq(orgUnits.tenantId, tenantId)).limit(DIRECTORY_CAP);
-    const locationRows = await db.select({ id: tenantLocations.id, name: tenantLocations.name, active: tenantLocations.active, address: tenantLocations.address })
-      .from(tenantLocations).where(eq(tenantLocations.tenantId, tenantId)).limit(DIRECTORY_CAP);
-    const organizationRows = await db.select({ id: externalOrganizations.id, name: externalOrganizations.name, active: externalOrganizations.active, kind: externalOrganizations.kind })
-      .from(externalOrganizations).where(eq(externalOrganizations.tenantId, tenantId)).limit(DIRECTORY_CAP);
-    const contactRows = await db.select({ id: externalContacts.id, name: externalContacts.name, active: externalContacts.active, title: externalContacts.title })
-      .from(externalContacts).where(eq(externalContacts.tenantId, tenantId)).limit(DIRECTORY_CAP);
-    return [
-      ...employeeRows.map((row): PartyCandidate => ({
-        ref: { partyType: "employee", partyId: row.id },
-        displayName: row.name?.trim() || "Employee",
-        status: row.status === "active" ? "active" : "suspended",
-        description: row.role,
-      })),
-      ...teamRows.map((row): PartyCandidate => ({
-        ref: { partyType: "team", partyId: row.id },
-        displayName: row.name,
-        status: row.active ? "active" : "inactive",
-        description: row.description,
-      })),
-      ...locationRows.map((row): PartyCandidate => ({
-        ref: { partyType: "location", partyId: row.id },
-        displayName: row.name,
-        status: row.active ? "active" : "inactive",
-        description: row.address,
-      })),
-      ...organizationRows.map((row): PartyCandidate => ({
-        ref: { partyType: "external_organization", partyId: row.id },
-        displayName: row.name,
-        status: row.active ? "active" : "inactive",
-        description: row.kind,
-      })),
-      ...contactRows.map((row): PartyCandidate => ({
-        ref: { partyType: "external_contact", partyId: row.id },
-        displayName: row.name,
-        status: row.active ? "active" : "inactive",
-        description: row.title,
-      })),
-    ];
-  });
+// A page is a limit on matches, never on the population searched. Resolve
+// references by type and ID, and rank exact names before any fuzzy matches.
+type DirectorySearch = { refs: PartyRef[] } | { id: string } | { name: string };
+async function directory(tenantId: string, search: DirectorySearch): Promise<PartyCandidate[]> {
+  const ids = "refs" in search ? search.refs.map(ref => ref.partyId) : "id" in search ? [search.id] : null;
+  if (ids && !ids.length) return [];
+  const name = "name" in search ? search.name : "";
+  const filter = "refs" in search
+    ? sql`(kind, id) IN (SELECT * FROM unnest(${sql.param(search.refs.map(ref => ref.partyType))}::text[], ${sql.param(ids)}::uuid[]))`
+    : "id" in search ? sql`id = ${search.id}::uuid`
+    : sql`normalized = ${name} OR (${name.length} >= 3 AND normalized <> ''
+        AND (strpos(normalized, ${name}) > 0 OR strpos(${name}, normalized) > 0))`;
+  const result = await withTenant(tenantId, db => db.execute<{
+    kind: PartyType; id: string; label: string; status: PartyCandidate["status"]; description: string | null;
+  }>(sql`
+    WITH people(kind, id, label, status, description) AS (
+      SELECT 'employee', ${users.id}, coalesce(nullif(trim(${users.displayName}), ''), 'Employee'),
+        CASE WHEN ${users.status} = 'active' THEN 'active' ELSE 'suspended' END, ${users.role}
+        FROM ${users} WHERE ${users.tenantId}=${tenantId}
+      UNION ALL SELECT 'team', ${orgUnits.id}, ${orgUnits.name},
+        CASE WHEN ${orgUnits.active} THEN 'active' ELSE 'inactive' END, ${orgUnits.description}
+        FROM ${orgUnits} WHERE ${orgUnits.tenantId}=${tenantId}
+      UNION ALL SELECT 'location', ${tenantLocations.id}, ${tenantLocations.name},
+        CASE WHEN ${tenantLocations.active} THEN 'active' ELSE 'inactive' END, ${tenantLocations.address}
+        FROM ${tenantLocations} WHERE ${tenantLocations.tenantId}=${tenantId}
+      UNION ALL SELECT 'external_organization', ${externalOrganizations.id}, ${externalOrganizations.name},
+        CASE WHEN ${externalOrganizations.active} THEN 'active' ELSE 'inactive' END, ${externalOrganizations.kind}
+        FROM ${externalOrganizations} WHERE ${externalOrganizations.tenantId}=${tenantId}
+      UNION ALL SELECT 'external_contact', ${externalContacts.id}, ${externalContacts.name},
+        CASE WHEN ${externalContacts.active} THEN 'active' ELSE 'inactive' END, ${externalContacts.title}
+        FROM ${externalContacts} WHERE ${externalContacts.tenantId}=${tenantId}
+    ), candidates AS (
+      SELECT *, trim(regexp_replace(lower(regexp_replace(normalize(label, NFKD), '[\u0300-\u036f]', '', 'g')),
+        '[^[:alnum:]]+', ' ', 'g')) AS normalized FROM people
+    )
+    SELECT kind, id, label, status, description FROM candidates WHERE ${filter}
+    ORDER BY ${ids ? sql`label` : sql`(normalized = ${name}) DESC, label`}, id, kind LIMIT ${DIRECTORY_CAP}
+  `));
+  return result.rows.map(row => ({ ref: { partyType: row.kind, partyId: row.id },
+    displayName: row.label, status: row.status, description: row.description }));
 }
 
 async function relationshipCandidates(
   tenantId: string,
   query: string,
   context: PartyResolverContext,
-  all: PartyCandidate[],
 ): Promise<PartyCandidate[]> {
   const normalized = normalizePartyName(query);
   const requester = context.requesterEmployeeId;
@@ -159,7 +152,7 @@ async function relationshipCandidates(
         eq(employeeRelationships.active, true),
       ))).map((row) => row.id);
     });
-    return all.filter((row) => row.ref.partyType === "employee" && ids.includes(row.ref.partyId));
+    return directory(tenantId, { refs: ids.map(partyId => ({ partyType: "employee", partyId })) });
   }
   if (requester && normalized === "my team") {
     const ids = await withTenant(tenantId, async (db) =>
@@ -169,7 +162,7 @@ async function relationshipCandidates(
         eq(orgUnitMemberships.active, true),
       ))).map((row) => row.id),
     );
-    return all.filter((row) => row.ref.partyType === "team" && ids.includes(row.ref.partyId));
+    return directory(tenantId, { refs: ids.map(partyId => ({ partyType: "team", partyId })) });
   }
   return [];
 }
@@ -177,12 +170,14 @@ async function relationshipCandidates(
 async function workCandidates(
   tenantId: string,
   workId: string | undefined,
-  all: PartyCandidate[],
+  requesterEmployeeId?: string,
 ): Promise<PartyCandidate[]> {
   if (!workId) return [];
   const refs = await withTenant(tenantId, async (db) => {
     const [work] = await db.select({ assignedTo: works.assignedTo }).from(works)
-      .where(and(eq(works.tenantId, tenantId), eq(works.id, workId))).limit(1);
+      .where(and(eq(works.tenantId, tenantId), eq(works.id, workId),
+        requesterEmployeeId ? employeeVisibleWork(requesterEmployeeId) : undefined)).limit(1);
+    if (!work) return [];
     const links = await db.select({ entityType: workEntityLinks.entityType, entityId: workEntityLinks.entityId })
       .from(workEntityLinks).where(and(eq(workEntityLinks.tenantId, tenantId), eq(workEntityLinks.workId, workId)));
     return [
@@ -197,8 +192,7 @@ async function workCandidates(
       }),
     ];
   });
-  const wanted = new Set(refs.map(key));
-  return all.filter((row) => wanted.has(key(row.ref)));
+  return directory(tenantId, { refs });
 }
 
 /** Resolve only active Core PartyRefs. A forged historical party type is refused
@@ -218,19 +212,19 @@ export async function resolveParty(
   if (input.ref && (isRetiredWaterParty(input.ref.partyType) || !PARTY_TYPE_SET.has(input.ref.partyType))) {
     throw new Error("Party type is unavailable in the active runtime");
   }
-  const all = await directory(tenantId);
   const query = input.query?.trim() || null;
-  if (input.ref) return finish(query, "explicit_ref", all.filter((row) => key(row.ref) === key(input.ref!)));
-  if (input.partyId) return finish(query, "explicit_ref", all.filter((row) => row.ref.partyId === input.partyId));
+  if (input.ref) return finish(query, "explicit_ref", await directory(tenantId, { refs: [input.ref] }));
+  if (input.partyId) return finish(query, "explicit_ref", await directory(tenantId, { id: input.partyId }));
   if (!query) return { status: "not_found", method: null, query: null, party: null, candidates: [] };
 
-  const relationship = await relationshipCandidates(tenantId, query, context, all);
+  const relationship = await relationshipCandidates(tenantId, query, context);
   if (relationship.length > 0) return finish(query, "relationship", relationship);
   const normalized = normalizePartyName(query);
   if (normalized === "this work" || normalized === "current work") {
-    return finish(query, "work_context", await workCandidates(tenantId, context.workId, all));
+    return finish(query, "work_context", await workCandidates(tenantId, context.workId, context.requesterEmployeeId));
   }
 
+  if (!normalized) return finish(query, null, []);
   const aliases = await withTenant(tenantId, async (db) =>
     db.select({ partyType: partyAliases.partyType, partyId: partyAliases.partyId })
       .from(partyAliases).where(and(
@@ -239,18 +233,15 @@ export async function resolveParty(
         eq(partyAliases.active, true),
       )).limit(DIRECTORY_CAP),
   );
-  const activeAliasRefs = new Set(aliases
-    .filter((row) => PARTY_TYPE_SET.has(row.partyType) && !isRetiredWaterParty(row.partyType))
-    .map((row) => `${row.partyType}:${row.partyId}`));
-  if (activeAliasRefs.size > 0) return finish(query, "alias", all.filter((row) => activeAliasRefs.has(key(row.ref))));
-
-  const exact = all.filter((row) => normalizePartyName(row.displayName) === normalized);
-  if (exact.length > 0) return finish(query, "exact_name", exact);
-  const fuzzy = all.filter((row) => {
+  const refs = aliases.flatMap(({ partyType, partyId }): PartyRef[] => isActivePartyType(partyType) ? [{ partyType, partyId }] : []);
+  if (refs.length) return finish(query, "alias", await directory(tenantId, { refs }));
+  const matches = await directory(tenantId, { name: normalized });
+  const exact = matches.filter(row => normalizePartyName(row.displayName) === normalized);
+  if (exact.length) return finish(query, "exact_name", exact);
+  return finish(query, "fuzzy", matches.filter(row => {
     const name = normalizePartyName(row.displayName);
-    return normalized.length >= 3 && (name.includes(normalized) || normalized.includes(name));
-  });
-  return finish(query, "fuzzy", fuzzy);
+    return name && normalized.length >= 3 && (name.includes(normalized) || normalized.includes(name));
+  }));
 }
 
 export function isActivePartyType(value: string): value is PartyType {

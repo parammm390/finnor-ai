@@ -76,7 +76,7 @@ export function ArtifactDocumentEditor({ documentId, versionId, pinnedVersionId,
   }
 
   return <section className="ct-artifact__section ct-artifact__editor">
-    <span className="ct-eyebrow">ARTIFACT OS / DOCUMENT DRAFT</span>
+
     <h3>Edit a paragraph</h3>
     <p>Changes create a new persisted version. {pinnedVersionId ? `The IC case remains pinned to ${pinnedVersionId}.` : "This draft is not pinned to an IC decision."}</p>
     {options.length ? <>

@@ -1,3 +1,5 @@
+import { buildConversationModelInput } from "../../packages/orchestration/src/conversation-prompt";
+import type { EmployeeConversationContext } from "@finnor/shared-types";
 import { exactArithmeticAnswer } from "../../packages/orchestration/src/conversation-intent";
 import { describe, expect, it, vi } from "vitest";
 import type { LLMProvider } from "../../packages/orchestration/src/llm";
@@ -126,4 +128,40 @@ describe("complete arithmetic requests", () => {
     "does not treat %s as standalone arithmetic", input => expect(exactArithmeticAnswer(input)).toBeUndefined());
   it.each(["1 2 + 3", "(2 * 3", "2+2 then send it", "2.2.3 + 4", "1 / 3 of EBITDA", "4+4 and transfer 2", "7 / 0 invoice", "1 plus 2 and the whole 3", "1 + 2%","1+".repeat(40)+"1", "1234567890123456789+1"])(
     "leaves %s to normal routing", input => expect(exactArithmeticAnswer("Calculate " + input)).toBeUndefined());
+});
+
+describe("model request capacity", () => {
+  it("reserves enough output for a long supplied edit even without thread history", async () => {
+    const complete = vi.fn(async () => "Edited text.");
+    const model = new LLMConversationResponder({ name: "fixture", contextWindowTokens: 32768, complete });
+    await model.answer("Rewrite this privately. " + "Keep these terms. ".repeat(500),
+      { tenantId: "test", userId: "author", role: "owner" }, memory, { privateWriting: true, capabilityManifest: [] });
+    expect(complete).toHaveBeenCalledWith(expect.objectContaining({ maxOutputTokens: 4096 }));
+  });
+
+  it("counts whole redacted messages including escapes and UTF-8, with the real output reserve", async () => {
+    const messages = Array.from({ length: 32 }, (_, i) => ({
+      id: String(i + 1), sequence: i + 1, role: i % 2 ? "assistant" : "user", threadId: "thread",
+      createdAt: "2026-12-01T00:00:00Z", originalText: '“募集” "€"\n'.repeat(25) + "user@example.org", outcomeRefs: [],
+    }));
+    const conversation = {
+      thread: { id: "thread" }, exactRecentMessages: messages, personalMemories: [],
+      olderRelevantMessages: [messages[0], messages[0], { ...messages[1], threadId: "other", originalText: "private" },
+        { ...messages[2], sequence: 50, originalText: "future" }, messages[31]],
+      memory: { binding: { throughSequence: 31, inputMessageId: "32" } },
+    } as unknown as EmployeeConversationContext;
+    const input = { provider: { name: "fixture", contextWindowTokens: 8300, complete: vi.fn() },
+      system: "System", required: { instruction: "What changed?" }, outputTokens: 2500, conversation };
+    const packed = await buildConversationModelInput(input);
+    expect(packed.maxOutputTokens).toBe(2500);
+    expect(Buffer.byteLength(packed.system + packed.user) + 1024 + 2500).toBeLessThanOrEqual(8300);
+    expect(packed.user).not.toMatch(/example\.org|private|future/);
+    const { relevantEarlierMessages, recentMessages, coverage } = JSON.parse(packed.user).conversation;
+    expect(relevantEarlierMessages).toMatchObject([{ sequence: 1 }]);
+    expect(recentMessages.slice(-2)).toMatchObject([{ sequence: 30 }, { sequence: 31 }]);
+    expect(coverage.omittedLoadedMessages).toBe(30 - recentMessages.length);
+    expect(coverage.omittedLoadedMessages).toBeGreaterThan(10);
+    await expect(buildConversationModelInput({ ...input, provider: { ...input.provider, contextWindowTokens: 4600 } }))
+      .rejects.toThrow(/required instructions/);
+  });
 });

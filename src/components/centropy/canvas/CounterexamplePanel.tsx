@@ -172,35 +172,35 @@ export function CounterexamplePanel({ workId, sliceRef, candidateId, writable }:
         onClick={() => void submit(true)}>Request linked diagnostic repair</button> : null}
     </div>
     {error ? <p role="alert">{error}</p> : null}
-    <p role="status" aria-live="polite">{current ? `${current.status} · ${current.applicability.status}` : busy ? "Resolving exact current owner inputs…" : "No search has been issued."}</p>
-    {current ? <p>Search {current.searchId} · deadline {current.deadlineAt} · encrypted evidence retention {current.retainedUntil}. One parent episode includes queue waiting, retries, reduction and repair.</p> : null}
+    <p role="status" aria-live="polite">{current ? `${current.status} ${current.applicability.status}` : busy ? "Resolving exact current owner inputs…" : "No search has been issued."}</p>
+    {current ? <p><span className="ct-facts"><span>Search {current.searchId}</span><span>deadline {current.deadlineAt}</span><span>encrypted evidence retention {current.retainedUntil}. One parent episode includes queue waiting, retries, reduction and repair.</span></span></p> : null}
     {report ? <>
       <h5>{report.result}</h5>
       <p>{report.result === "NO_WITNESS_WITHIN_BUDGET" ? "No observed witness in this checked region, not a safety certificate." : report.result === "BLOCKED" ? "Required checking or coverage is unavailable, not clean." : "An independently checked material failure is retained."}</p>
-      <p>Owner slice {report.target.sliceRef.id} · version {report.target.sliceRef.version} · Work input {report.identity.workInputId}</p>
+      <p><span className="ct-facts"><span>Owner slice {report.target.sliceRef.id}</span><span>version {report.target.sliceRef.version}</span><span>Work input {report.identity.workInputId}</span></span></p>
       <ul>{report.claims.map(c => <li key={c.ref.id}><strong>{c.kind}</strong><pre>{show(c.evaluation)}</pre><small>{c.qualification}</small><p>Affected regions: {c.regionIds.join(", ") || "No supported region binding"}</p></li>)}</ul>
-      <p>Checked {report.coverage.checkedCells}/{report.coverage.totalDeclaredCells} cells · predicate-holding hypotheses {report.coverage.invalidCells} · unresolved {report.coverage.unresolvedCells} · untested {report.coverage.untestedCells}</p>
+      <p><span className="ct-facts"><span>Checked {report.coverage.checkedCells}/{report.coverage.totalDeclaredCells} cells</span><span>predicate-holding hypotheses {report.coverage.invalidCells}</span><span>unresolved {report.coverage.unresolvedCells}</span><span>untested {report.coverage.untestedCells}</span></span></p>
       <details><summary>Exact searched domain</summary><pre>{show(report.searchedDomain.definition)}</pre></details>
       {report.witnesses.map(w => <article key={w.ref.id} data-witness-id={w.ref.id}>
-        <h5>{w.class}</h5><p>Claim {w.claimRef.id} · {w.validation.status} · {w.validation.qualification}</p>
+        <h5>{w.class}</h5><p><span className="ct-facts"><span>Claim {w.claimRef.id}</span><span>{w.validation.status}</span><span>{w.validation.qualification}</span></span></p>
         <p>Exact predicate: {w.validation.predicate.location} {w.validation.predicate.relation} {show(w.validation.predicate.expected)} {w.validation.predicate.unit}</p>
         <dl><dt>Native observation</dt><dd><pre>{show(w.validation.native.observed)}</pre></dd><dt>Independent observation</dt><dd><pre>{show(w.validation.independent.observed)}</pre></dd></dl>
-        <p>{w.validation.independent.checker} · reduction {w.minimization.status}, not globally smallest.</p>
+        <p><span className="ct-facts"><span>{w.validation.independent.checker}</span><span>reduction {w.minimization.status}, not globally smallest.</span></span></p>
         <details><summary>Original input, reduced witness and independent trace</summary><pre>{show({ original: w.original, minimized: w.minimized, reduction: w.minimization, native: w.validation.native, independent: w.validation.independent })}</pre></details>
         <button type="button" disabled={busy || current?.applicability.status !== "CURRENT"} onClick={() => void act(async () => {
           await jarvisPost("company-brain/counterexample-witness-replay", { searchId: current!.searchId, witnessRef: w.ref })
         })}>Recheck witness (effects are read-only)</button>
       </article>)}
-      <h5>Unresolved coverage</h5><ul>{report.unresolved.map(g => <li key={g.ref.id}><strong>{g.reason}</strong> · {g.requiredOwner}<p>{g.detail}</p></li>)}</ul>
+      <h5>Unresolved coverage</h5><ul>{report.unresolved.map(g => <li key={g.ref.id}><strong>{g.reason}</strong> {g.requiredOwner}<p>{g.detail}</p></li>)}</ul>
       <details><summary>Affected owner repair or S4 fallback request</summary><pre>{show(report.repairDependencies)}</pre><p>M4 does not modify owner policy, reserve capital or dispatch a correction.</p></details>
-      <p>{report.ledger.trials} parent debits · {report.ledger.attempts} attempts · {Math.round(report.ledger.wallMs)} ms including queue wait. Dollars unmetered; aggregate physical enforcement unqualified.</p>
+      <p><span className="ct-facts"><span>{report.ledger.trials} parent debits</span><span>{report.ledger.attempts} attempts</span><span>{Math.round(report.ledger.wallMs)} ms including queue wait. Dollars unmetered; aggregate physical enforcement unqualified.</span></span></p>
       {report.ledger.unknownAttemptCosts ? <p>Earlier failed attempt costs are unresolved, not free.</p> : null}
       {report.parentResultRef ? <details><summary>Earlier failure retained, explicit repair scope changes</summary><p>{report.parentResultRef.id}</p><pre>{show(report.repairReplay)}</pre></details> : null}
     </> : null}
     {current?.partialEvidence ? <section aria-label="Retained partial challenge evidence">
       <h5>Retained partial {current.partialEvidence.result}</h5>
       <p>No final report was published. Committed original checks remain visible, but coverage, reduction and costs are incomplete. Current dependent use is refused.</p>
-      <p>Candidate identity {current.partialEvidence.candidateIdentity} · context {current.partialEvidence.contextDigest}</p>
+      <p><span className="ct-facts"><span>Candidate identity {current.partialEvidence.candidateIdentity}</span><span>context {current.partialEvidence.contextDigest}</span></span></p>
       <details><summary>Committed original inputs and independent checks</summary><pre>{show(current.partialEvidence.acceptedChecks)}</pre></details>
       <details><summary>Incomplete coverage and publication limits</summary><pre>{show(current.partialEvidence.unresolved)}</pre></details>
       <p>Read-only reconstruction. No effect is re-executed and no business responsibility is released.</p>

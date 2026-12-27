@@ -4,6 +4,7 @@ import {
   actionLog,
   beginWorkQueryExecution,
   domainActions,
+  employeeVisibleWork,
   externalContacts,
   externalOrganizations,
   finishWorkQueryExecution,
@@ -16,12 +17,12 @@ import {
   withTenant,
   workflowRuns,
   works,
+  type Db,
   type WorkQueryIntent,
 } from "@finnor/db";
 import {
   CANONICAL_ENTITY_TYPES,
   OPERATIONAL_QUERY_VERSION,
-  canonicalEntityRefToPartyRef,
   isRetiredWaterCanonicalEntity,
   isRetiredWaterQuery,
   partyRefToCanonicalEntityRef,
@@ -47,7 +48,7 @@ import {
   type WorkListRequest,
   type WorkListResult,
 } from "@finnor/shared-types";
-import { and, asc, desc, eq, gte, inArray, lt } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, or } from "drizzle-orm";
 import { executePartyOperationalQuery, type PartyReadExecutionContext } from "./party-queries";
 import { resolveParty } from "./party-resolver";
 import { executeAttentionQueueQuery } from "./attention-query";
@@ -83,11 +84,12 @@ function nowFor(options: OperationalQueryOptions): Date {
 function limitFor(page: { limit?: number } | undefined, options: OperationalQueryOptions): number {
   const requested = page?.limit ?? DEFAULT_PAGE_SIZE;
   if (!Number.isFinite(requested) || requested < 1) throw new Error("Operational query page limit must be positive");
-  return Math.min(MAX_PAGE_SIZE, Math.max(1, Math.floor(options.maxRows ?? requested)));
+  return Math.min(MAX_PAGE_SIZE, Math.max(1, Math.floor(Math.min(options.maxRows ?? requested, requested))));
 }
 
-function page(limit: number, returned: number): OperationalQueryPageInfo {
-  return { limit, returned, totalCount: returned, totalCountExact: true, hasMore: false, nextCursor: null, truncated: false };
+function page(limit: number, returned: number, hasMore = false): OperationalQueryPageInfo {
+  return { limit, returned, totalCount: hasMore ? null : returned, totalCountExact: !hasMore,
+    hasMore, nextCursor: null, truncated: hasMore };
 }
 
 function base<I extends CoreOperationalQueryRequest["intent"]>(
@@ -96,9 +98,10 @@ function base<I extends CoreOperationalQueryRequest["intent"]>(
   limit: number,
   returned: number,
   asOf: string,
+  sections: Record<string, OperationalQueryPageInfo> = {},
 ) {
   const source = { kind: "canonical_postgres" as const, tables: [...new Set(tables)].sort() };
-  const pageInfo = page(limit, returned);
+  const pageInfo = page(limit, returned, Object.values(sections).some(part => part.hasMore));
   return {
     kind: "operational_query_result" as const,
     status: "ok" as const,
@@ -108,7 +111,7 @@ function base<I extends CoreOperationalQueryRequest["intent"]>(
     source,
     asOf,
     count: returned,
-    truncated: false,
+    truncated: pageInfo.truncated,
     page: pageInfo,
     meta: { version: OPERATIONAL_QUERY_VERSION, source, asOf },
   };
@@ -121,8 +124,24 @@ function toDateRange(request: AgentActivityRequest, now: Date): { start: Date; e
   return { start, end, range: { start: start.toISOString(), end: end.toISOString() } };
 }
 
+function visibleWorkIds(db: Db, tenantId: string, viewer: string) {
+  return db.select({ id: works.id }).from(works).where(and(eq(works.tenantId, tenantId), employeeVisibleWork(viewer)));
+}
+
+function visibleTask(db: Db, tenantId: string, viewer: string) {
+  return or(
+    and(eq(tasks.assignedPartyType, "employee"), eq(tasks.assignedPartyId, viewer)),
+    and(isNull(tasks.assignedPartyType), eq(tasks.assigneeType, "user"), eq(tasks.assigneeId, viewer)),
+    and(eq(tasks.assignedPartyType, "team"), inArray(tasks.assignedPartyId, db.select({ id: orgUnitMemberships.orgUnitId })
+      .from(orgUnitMemberships).where(and(eq(orgUnitMemberships.tenantId, tenantId),
+        eq(orgUnitMemberships.employeeId, viewer), eq(orgUnitMemberships.active, true))))),
+    inArray(tasks.workId, visibleWorkIds(db, tenantId, viewer)),
+  );
+}
+
 async function workList(tenantId: string, request: WorkListRequest, options: OperationalQueryOptions, now: Date): Promise<WorkListResult> {
   const limit = limitFor(request.page, options);
+  const viewer = options.employeeId ?? options.userId;
   const statuses = request.statuses?.length ? request.statuses : null;
   const result = await withTenant(tenantId, async (db) => {
     const workRows = request.section === "tasks" ? [] : await db.select({
@@ -130,72 +149,83 @@ async function workList(tenantId: string, request: WorkListRequest, options: Ope
       createdAt: works.createdAt, updatedAt: works.updatedAt,
     }).from(works).where(and(
       eq(works.tenantId, tenantId),
+      viewer ? employeeVisibleWork(viewer) : undefined,
       request.recordId ? eq(works.id, request.recordId) : undefined,
       request.openOnly ? inArray(works.status, ["received", "understanding", "planning", "ready", "actionable", "awaiting_approval", "executing", "waiting", "blocked", "recovery"]) : undefined,
       statuses ? inArray(works.status, statuses as Array<(typeof works.$inferSelect)["status"]>) : undefined,
-    )).orderBy(desc(works.updatedAt)).limit(limit);
+    )).orderBy(desc(works.updatedAt), desc(works.id)).limit(limit + 1);
     const taskRows = request.section === "works" ? [] : await db.select({
       id: tasks.id, subjectType: tasks.subjectType, subjectId: tasks.subjectId, title: tasks.title,
       dueAt: tasks.dueAt, assignedPartyType: tasks.assignedPartyType, assignedPartyId: tasks.assignedPartyId,
       status: tasks.status, priority: tasks.priority, createdAt: tasks.createdAt,
     }).from(tasks).where(and(
-      eq(tasks.tenantId, tenantId),
+      eq(tasks.tenantId, tenantId), isNull(tasks.archivedAt),
+      viewer ? visibleTask(db, tenantId, viewer) : undefined,
       request.recordId ? eq(tasks.id, request.recordId) : undefined,
       request.openOnly ? eq(tasks.status, "open") : undefined,
       statuses ? inArray(tasks.status, statuses as Array<(typeof tasks.$inferSelect)["status"]>) : undefined,
-    )).orderBy(desc(tasks.createdAt)).limit(limit);
+    )).orderBy(desc(tasks.createdAt), desc(tasks.id)).limit(limit + 1);
     return { workRows, taskRows };
   });
-  const worksResult = result.workRows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() }));
-  const tasksResult = result.taskRows.map((row) => ({ ...row, dueAt: row.dueAt?.toISOString() ?? null, createdAt: row.createdAt.toISOString() }));
+  const worksResult = result.workRows.slice(0, limit).map((row) => ({ ...row, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() }));
+  const tasksResult = result.taskRows.slice(0, limit).map((row) => ({ ...row, dueAt: row.dueAt?.toISOString() ?? null, createdAt: row.createdAt.toISOString() }));
   const total = worksResult.length + tasksResult.length;
-  const value = base("work_list", ["works", "tasks"], limit, total, now.toISOString());
+  const sectionPages = { works: page(limit, worksResult.length, result.workRows.length > limit),
+    tasks: page(limit, tasksResult.length, result.taskRows.length > limit) };
+  const value = base("work_list", ["works", "tasks"], limit, total, now.toISOString(), sectionPages);
   return {
     ...value,
     works: worksResult,
     tasks: tasksResult,
-    sectionPages: { works: page(limit, worksResult.length), tasks: page(limit, tasksResult.length) },
+    sectionPages,
     data: { works: worksResult, tasks: tasksResult },
   };
 }
 
 async function agentActivity(tenantId: string, request: AgentActivityRequest, options: OperationalQueryOptions, now: Date): Promise<AgentActivityResult> {
-  const limit = limitFor(request.page, options);
+  const latest = request.focus === "latest" && !!request.section;
+  const limit = latest ? 1 : limitFor(request.page, options);
+  const tables = request.section === "workflows" ? ["workflow_runs"] : request.section === "actions"
+    ? ["action_log", "domain_actions"] : ["users", "action_log", "domain_actions", "workflow_runs"];
   const { start, end, range } = toDateRange(request, now);
+  const viewer = options.employeeId ?? options.userId;
   const [tenant] = await withTenant(tenantId, (db) => db.select({ timezone: tenants.timezone }).from(tenants).where(eq(tenants.id, tenantId)).limit(1));
   const rows = await withTenant(tenantId, async (db) => {
-    const [employeeRows, actionRows, workflowRows] = await Promise.all([
-      db.select({ id: users.id, displayName: users.displayName, role: users.role, createdAt: users.createdAt }).from(users)
-        .where(and(eq(users.tenantId, tenantId), gte(users.createdAt, start), lt(users.createdAt, end))).orderBy(desc(users.createdAt)).limit(limit),
-      db.select({ id: actionLog.id, actionType: domainActions.actionType, status: domainActions.status, step: actionLog.step, occurredAt: actionLog.timestamp })
+    const visible = viewer ? visibleWorkIds(db, tenantId, viewer) : null;
+    const employeeRows = request.section ? [] : await db.select({ id: users.id, displayName: users.displayName, role: users.role, createdAt: users.createdAt }).from(users)
+        .where(and(eq(users.tenantId, tenantId), gte(users.createdAt, start), lt(users.createdAt, end))).orderBy(desc(users.createdAt), desc(users.id)).limit(limit + 1);
+    const actionRows = request.section === "workflows" ? [] : await db.select({ id: actionLog.id, actionType: domainActions.actionType, status: domainActions.status, step: actionLog.step, occurredAt: actionLog.timestamp })
         .from(actionLog).innerJoin(domainActions, and(eq(domainActions.tenantId, actionLog.tenantId), eq(domainActions.id, actionLog.domainActionId)))
-        .where(and(eq(actionLog.tenantId, tenantId), gte(actionLog.timestamp, start), lt(actionLog.timestamp, end)))
-        .orderBy(desc(actionLog.timestamp)).limit(limit),
-      db.select({ id: workflowRuns.id, workflowType: workflowRuns.workflowType, status: workflowRuns.status, occurredAt: workflowRuns.createdAt })
-        .from(workflowRuns).where(and(eq(workflowRuns.tenantId, tenantId), gte(workflowRuns.createdAt, start), lt(workflowRuns.createdAt, end)))
-        .orderBy(desc(workflowRuns.createdAt)).limit(limit),
-    ]);
+        .where(and(eq(actionLog.tenantId, tenantId), visible ? or(isNull(domainActions.workId), inArray(domainActions.workId, visible)) : undefined, latest && !request.range ? undefined : gte(actionLog.timestamp, start), lt(actionLog.timestamp, end)))
+        .orderBy(desc(actionLog.timestamp), desc(actionLog.id)).limit(latest ? 1 : limit + 1);
+    const workflowRows = request.section === "actions" ? [] : await db.select({ id: workflowRuns.id, workflowType: workflowRuns.workflowType, status: workflowRuns.status, occurredAt: workflowRuns.createdAt })
+        .from(workflowRuns).where(and(eq(workflowRuns.tenantId, tenantId), visible ? or(isNull(workflowRuns.workId), inArray(workflowRuns.workId, visible)) : undefined, latest && !request.range ? undefined : gte(workflowRuns.createdAt, start), lt(workflowRuns.createdAt, end)))
+        .orderBy(desc(workflowRuns.createdAt), desc(workflowRuns.id)).limit(latest ? 1 : limit + 1);
     return { employeeRows, actionRows, workflowRows };
   });
-  const employeeRows = rows.employeeRows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
-  const actionRows = rows.actionRows.map((row) => ({ ...row, occurredAt: row.occurredAt.toISOString() }));
-  const workflowRows = rows.workflowRows.map((row) => ({ ...row, occurredAt: row.occurredAt.toISOString() }));
+  const employeeRows = rows.employeeRows.slice(0, limit).map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
+  const actionRows = rows.actionRows.slice(0, limit).map((row) => ({ ...row, occurredAt: row.occurredAt.toISOString() }));
+  const workflowRows = rows.workflowRows.slice(0, limit).map((row) => ({ ...row, occurredAt: row.occurredAt.toISOString() }));
   const total = employeeRows.length + actionRows.length + workflowRows.length;
-  const value = base("agent_activity", ["users", "action_log", "domain_actions", "workflow_runs"], limit, total, now.toISOString());
+  const sectionPages = { users: page(limit, employeeRows.length, rows.employeeRows.length > limit),
+    actions: page(limit, actionRows.length, rows.actionRows.length > limit),
+    workflows: page(limit, workflowRows.length, rows.workflowRows.length > limit) };
+  const value = base("agent_activity", tables, limit, total, now.toISOString(), sectionPages);
   return {
     ...value,
-    range,
+    ...(request.focus === "unresolved_event" ? { status: "partial" as const, focus: request.focus } : latest ? { focus: request.focus } : {}),
+    range: latest && !request.range ? { ...range, start: (actionRows[0] ?? workflowRows[0])?.occurredAt ?? range.start } : range,
     timeZone: tenant?.timezone ?? "UTC",
     ...(request.localDateRange ? { localDateRange: request.localDateRange as OperationalLocalDateRange } : {}),
     users: employeeRows,
     actions: actionRows,
     workflows: workflowRows,
-    sectionPages: { users: page(limit, employeeRows.length), actions: page(limit, actionRows.length), workflows: page(limit, workflowRows.length) },
+    sectionPages,
     data: { users: employeeRows, actions: actionRows, workflows: workflowRows },
   };
 }
 
-async function nodeFor(tenantId: string, ref: CanonicalEntityRef): Promise<CanonicalEntityNode | null> {
+async function nodeFor(tenantId: string, ref: CanonicalEntityRef, viewer?: string): Promise<CanonicalEntityNode | null> {
   if (isRetiredWaterCanonicalEntity(ref.entityType) || !ACTIVE_ENTITY_TYPES.has(ref.entityType)) {
     throw new Error("Canonical entity type is unavailable in the active runtime");
   }
@@ -227,30 +257,30 @@ async function nodeFor(tenantId: string, ref: CanonicalEntityRef): Promise<Canon
     }
     if (ref.entityType === "work") {
       const [row] = await db.select({ id: works.id, status: works.status, at: works.updatedAt }).from(works)
-        .where(and(eq(works.tenantId, tenantId), eq(works.id, ref.entityId))).limit(1);
+        .where(and(eq(works.tenantId, tenantId), eq(works.id, ref.entityId), viewer ? employeeVisibleWork(viewer) : undefined)).limit(1);
       return row ? { entityType: ref.entityType, entityId: row.id, label: "Work", status: row.status, occurredAt: row.at.toISOString() } : null;
     }
     if (ref.entityType === "task") {
       const [row] = await db.select({ id: tasks.id, label: tasks.title, status: tasks.status, at: tasks.createdAt }).from(tasks)
-        .where(and(eq(tasks.tenantId, tenantId), eq(tasks.id, ref.entityId))).limit(1);
+        .where(and(eq(tasks.tenantId, tenantId), eq(tasks.id, ref.entityId), isNull(tasks.archivedAt),
+          viewer ? visibleTask(db, tenantId, viewer) : undefined)).limit(1);
       return row ? { entityType: ref.entityType, entityId: row.id, label: row.label, status: row.status, occurredAt: row.at.toISOString() } : null;
     }
     if (ref.entityType === "domain_action") {
       const [row] = await db.select({ id: domainActions.id, label: domainActions.actionType, status: domainActions.status, at: domainActions.createdAt }).from(domainActions)
-        .where(and(eq(domainActions.tenantId, tenantId), eq(domainActions.id, ref.entityId))).limit(1);
+        .where(and(eq(domainActions.tenantId, tenantId), eq(domainActions.id, ref.entityId),
+          viewer ? or(isNull(domainActions.workId), inArray(domainActions.workId, visibleWorkIds(db, tenantId, viewer))) : undefined)).limit(1);
       return row ? { entityType: ref.entityType, entityId: row.id, label: row.label, status: row.status, occurredAt: row.at.toISOString() } : null;
     }
     return { entityType: ref.entityType, entityId: ref.entityId, label: null, status: null, occurredAt: null };
   });
 }
 
-export async function companyContext(tenantId: string, anchor: CompanyContextRequest["anchor"]): Promise<CompanyContext | null> {
+export async function companyContext(tenantId: string, anchor: CompanyContextRequest["anchor"], viewer?: string): Promise<CompanyContext | null> {
   if (!anchor) return null;
   const canonical = "partyType" in anchor ? partyRefToCanonicalEntityRef(anchor) : anchor;
-  const node = await nodeFor(tenantId, canonical);
+  const node = await nodeFor(tenantId, canonical, viewer);
   if (!node) return null;
-  const party = canonicalEntityRefToPartyRef(canonical);
-  const related = party ? await resolveParty(tenantId, { ref: party }) : null;
   const sourceTables = canonical.entityType === "user" ? ["users"]
     : canonical.entityType === "org_unit" ? ["org_units", "org_unit_memberships"]
       : canonical.entityType === "tenant_location" ? ["tenant_locations"]
@@ -264,7 +294,6 @@ export async function companyContext(tenantId: string, anchor: CompanyContextReq
     truncated: false,
     source: { kind: "canonical_postgres", tables: sourceTables },
     asOf: new Date().toISOString(),
-    ...(related ? {} : {}),
   };
 }
 
@@ -276,7 +305,7 @@ async function companyContextQuery(tenantId: string, request: CompanyContextRequ
     resolution = party.status === "resolved" ? "unique" : party.status;
     anchor = party.party?.ref;
   }
-  const context = anchor ? await companyContext(tenantId, anchor) : null;
+  const context = anchor ? await companyContext(tenantId, anchor, options.employeeId ?? options.userId) : null;
   if (anchor && !context) resolution = "not_found";
   const value = base("company_context", context?.source.tables ?? [], 1, context ? 1 : 0, now.toISOString());
   return {
@@ -297,7 +326,7 @@ async function runCoreQuery(
   if (request.intent === "work_list") return workList(tenantId, request, options, now);
   if (request.intent === "attention_queue") return executeAttentionQueueQuery(tenantId, request as AttentionQueueRequest, options, now);
   if (request.intent === "agent_activity") return agentActivity(tenantId, request, options, now);
-  if (request.intent === "workforce_status") return workforceStatus(tenantId, request as WorkforceStatusRequest, now);
+  if (request.intent === "workforce_status") return workforceStatus(tenantId, request as WorkforceStatusRequest, now, undefined, options.maxRows);
   if (request.intent === "company_context") return companyContextQuery(tenantId, request, options, now);
   const context: PartyReadExecutionContext = {
     employeeId: options.employeeId,

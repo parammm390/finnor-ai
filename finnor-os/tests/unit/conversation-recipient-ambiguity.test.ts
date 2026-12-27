@@ -16,6 +16,7 @@ const { employeeId, thread, message, contacts } = vi.hoisted(() => ({
 vi.mock("@finnor/db", async (importOriginal) => {
   const db = await importOriginal<typeof import("@finnor/db")>();
   const fixture = {
+    execute: async () => ({ rows: contacts.map(({ id, name }) => ({ kind: "external_contact", id, label: name, status: "active", description: null })) }),
     select: () => ({
       from: (table: unknown) => ({
         where: () => ({

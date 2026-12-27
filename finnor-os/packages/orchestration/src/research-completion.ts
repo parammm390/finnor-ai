@@ -1,3 +1,4 @@
+import { normalizeWebUrl } from "@finnor/tools/firecrawl";
 import { withTenant } from "@finnor/db";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
@@ -24,19 +25,22 @@ const receipt = z.object({
       title: z.string().trim().min(1),
       provider: z.enum(["firecrawl", "parallel", "exa"]),
       evidenceKind: z.literal("WEB"),
-      url: z.string().url().refine(value => {
-        try {
-          const url = new URL(value);
-          return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password;
-        } catch { return false; }
-      }),
+      url: z.string().url(),
     })).min(1).max(10),
   }),
 });
 
 export function verifiedWebReceipt(value: unknown) {
   const result = receipt.safeParse(value);
-  return result.success && result.data.output.verification.verified === result.data.output.citations.length;
+  if (!result.success) return false;
+  const { citations, verification } = result.data.output;
+  if (verification.verified !== citations.length) return false;
+  // Recheck persisted results as well as newly produced ones. A duplicated
+  // source or a reused citation ID is not evidence for an additional page.
+  try {
+    return new Set(citations.map(row => row.citationId)).size === citations.length &&
+      new Set(citations.map(row => normalizeWebUrl(row.url).href)).size === citations.length;
+  } catch { return false; }
 }
 
 export async function checkWebResearch(params: {

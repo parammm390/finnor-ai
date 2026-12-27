@@ -49,8 +49,8 @@ export function ResearchAnswer({ spokenSummary, citations, relevance }: { spoken
       {relevance?.status === "unavailable" && <small>Source comparison unavailable. Showing the search results in their original order.</small>}
       {relevance?.status === "insufficient_sources" && <small>Source comparison needs at least two verified sources.</small>}
       {citations.length > 0 && <ol>{citations.map((citation, i) => <li key={citation.citationId + i}>
-        {relevance?.status === "ranked" && relevance.citationId === citation.citationId && <strong>Closest title match · </strong>}
-        <a className="ct-turn__link" href={citation.url} target="_blank" rel="noopener noreferrer">{citation.title} · {new URL(citation.url).hostname}</a>
+        {relevance?.status === "ranked" && relevance.citationId === citation.citationId && <strong>Closest title match </strong>}
+        <a className="ct-turn__link" href={citation.url} target="_blank" rel="noopener noreferrer"><span className="ct-facts"><span>{citation.title}</span><span>{new URL(citation.url).hostname}</span></span></a>
       </li>)}</ol>}
   </>
 }

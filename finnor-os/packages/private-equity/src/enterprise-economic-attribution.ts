@@ -4,7 +4,7 @@ import type { EconomicRef, OutcomeEstimand, EconomicAssignment, EconomicAccounti
 import { parseOutcomeEstimand, parseEconomicAccountingSubmission, parseEconomicBenchmarkRegistration, assessEconomicAttribution, assessEconomicBenchmark, collectEconomicRefs, economicHash, EconomicContractError, parseEconomicAssessmentInput, parseEconomicBenchmarkInput, immutableEconomic } from '../../epistemic-runtime/src/economic-attribution';
 import { resolveEconomicOwnerReference, ownerTransportRoute, readOwnerTransportEvent, readOwnerTransportExecutionHandoff } from '../../governed-execution/src/owner-transport';
 import { LedgerFault } from '../../governed-execution/src/protocol';
-import { economicActor, persistEconomicRecord, readEconomicReplay, readStoredEconomicRecord, listStoredEconomicHistory, economicHistoryManifest, ECONOMIC_MONETARY_NOTICE_KINDS, economicAssessmentKnowledgeCut, economicHistoryHasNewNotices, type EconomicRecordKind } from './economic-store';
+import { economicActor, persistEconomicRecord, readEconomicReplay, readStoredEconomicRecord, listStoredEconomicHistory, economicHistoryManifest, ECONOMIC_MONETARY_NOTICE_KINDS, economicHistoryHasNewNotices, type EconomicRecordKind } from './economic-store';
 import type { PeMutationContext } from './types';
 const same = (a: unknown, b: unknown) => economicHash(a) === economicHash(b);
 const fail = (code: string): never => { throw new EconomicContractError(code); };
@@ -347,7 +347,7 @@ export async function assessEnterpriseEconomicBenchmark(ctx: PeMutationContext, 
     const comparisonHistory = await listStoredEconomicHistory(ctx, registration.estimandRef.id, assessedAt);
     for (const record of assessmentRecords) {
         const history = comparisonHistory;
-        if (!history.complete || history.records.some(v => v.kind === 'INVALIDATION') || economicHistoryHasNewNotices(history, economicAssessmentKnowledgeCut(record))) {
+        if (!history.complete || history.records.some(v => v.kind === 'INVALIDATION') || economicHistoryHasNewNotices(history, record)) {
             for (const a of assessments.filter(v => same(v.assessment.ref, (record.payload.assessment as EconomicAssessment).ref))) {
                 const descriptor = cut.evidence.find(v => same(v.ref, a.independentEvaluatorRef));
                 if (descriptor) descriptor.status = 'UNVERIFIED';
@@ -355,5 +355,5 @@ export async function assessEnterpriseEconomicBenchmark(ctx: PeMutationContext, 
         }
     }
     const assessment = assessEconomicBenchmark({ ...request, evidence: cut.evidence });
-    return persistEconomicRecord(ctx, { kind: 'BENCHMARK_ASSESSMENT', estimandId: registration.estimandRef.id, semanticRequestDigest, payload: { assessment, inputs: request, sourceCut: cut.evidence }, rightsRef: String(stored.event.rightsRef), idempotencyKey: input.idempotencyKey, validAt: assessedAt, horizon: 'H1', uncertainty: 'SOURCE_OR_COST_GAPS', dependencies: benchmarkRefs });
+    return persistEconomicRecord(ctx, { kind: 'BENCHMARK_ASSESSMENT', estimandId: registration.estimandRef.id, semanticRequestDigest, payload: { assessment, inputs: request, sourceCut: cut.evidence, nativeHistory: economicHistoryManifest(comparisonHistory) }, rightsRef: String(stored.event.rightsRef), idempotencyKey: input.idempotencyKey, validAt: assessedAt, horizon: 'H1', uncertainty: 'SOURCE_OR_COST_GAPS', dependencies: benchmarkRefs });
 }

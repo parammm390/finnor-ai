@@ -97,6 +97,8 @@ export interface AttentionQueueRequest {
 
 export interface AgentActivityRequest {
   intent: "agent_activity";
+  section?: "actions" | "workflows";
+  focus?: "latest" | "unresolved_event";
   range?: OperationalQueryRange;
   localDateRange?: OperationalLocalDateRange;
   page?: OperationalQueryPageRequest;
@@ -403,6 +405,7 @@ export interface AttentionQueueResult extends OperationalQueryResultBase<"attent
 }
 
 export interface AgentActivityResult extends OperationalQueryResultBase<"agent_activity"> {
+  focus?: AgentActivityRequest["focus"];
   range: OperationalQueryRange;
   timeZone: string;
   localDateRange?: OperationalLocalDateRange;
@@ -635,6 +638,8 @@ export interface CriticalDependenciesResult extends OperationalQueryResultBase<"
     blocker: CanonicalEntityRef<string>;
     blocked: CanonicalEntityRef<string>;
     resolved: boolean;
+    blockerLabel?: string | null;
+    blockedLabel?: string | null;
     blockerState: string | null;
     blockedState: string | null;
     blockerDueAt: string | null;
@@ -646,6 +651,9 @@ export interface CriticalDependenciesResult extends OperationalQueryResultBase<"
 }
 export interface ClosingReadinessResult extends OperationalQueryResultBase<"closing_readiness"> {
   dealId: string;
+  dealName?: string;
+  targetClosingAt?: string | null;
+  coverage?: { conditions: number; items: number; dependencies: number; findings: number; risks: number; warnings: number; limited: boolean };
   verifiedClosing: {
     status: import("./closing").ClosingDisposition | "NOT_REGISTERED" | "UNAVAILABLE";
     specDigest: string | null; programme: import("./closing").ClosingProjection | null; reasons: string[];

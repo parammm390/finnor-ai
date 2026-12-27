@@ -20,7 +20,15 @@
           "bucket": "finnor-virginia-ec2-release-artifacts-eijhrfn7f0zm"
         },
         "providerProfile": "bedrock-mantle",
-        "enabledTools": ["parallel_search", "firecrawl", "steel", "embeddings", "langfuse", "modal", "pageindex"],
+        "enabledTools": [
+          "parallel_search",
+          "firecrawl",
+          "steel",
+          "embeddings",
+          "langfuse",
+          "modal",
+          "pageindex"
+        ],
         "steelProjectId": "0b0c01f6-172b-44c6-a2f2-5f8ea62df465",
         "toolParameterVersions": {
           "PARALLEL_API_KEY": 1,

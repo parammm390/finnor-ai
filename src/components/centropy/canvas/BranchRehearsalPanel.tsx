@@ -42,13 +42,14 @@ export function BranchRehearsalPanel({ workId, rootId }: { workId: string; rootI
     } catch (e) { if (version === generation.current) { setBranches([]); setSelected([]); setDetail(null); setNotice(userMessage(e, 'BRANCH_UNAVAILABLE')) } }
   }
   useEffect(() => {
-    activeWork.current = workId; activeRoot.current = rootId; generation.current++; mutation.current = null; setBranches([]); setSelected([]); setDetail(null); setPending(false); setConfirmation(null); setRecoveryRequired(false)
+    const cancelRead = () => { generation.current++ }
+    activeWork.current = workId; activeRoot.current = rootId; cancelRead(); mutation.current = null; setBranches([]); setSelected([]); setDetail(null); setPending(false); setConfirmation(null); setRecoveryRequired(false)
     identity.current = getCurrentAccessToken()
     setNotice(session ? 'Signed in. Registered development branches remain non-isolated and unadmitted.' : 'Sign in to rehearse registered native programmes.')
     if (loading || !session) return
     void reload()
     const timer = setInterval(() => { if (mutation.current === null) void reload() }, 750)
-    return () => { clearInterval(timer); generation.current++ }
+    return () => { clearInterval(timer); cancelRead() }
     // Work is an authoritative boundary, not a numerical cache key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workId, rootId, session?.user.id, session?.access_token, loading])
@@ -101,10 +102,10 @@ export function BranchRehearsalPanel({ workId, rootId }: { workId: string; rootI
     <p role="status" aria-live="polite">{scopeCurrent ? notice : 'Checking the current signed-in Work scope…'}</p>
     <ul className="space-y-4">{currentBranches.map(branch => <li key={branch.branchId} className="rounded border border-white/15 p-4">
       <label><input type="checkbox" disabled={!selected.includes(branch.branchId) && selected.length >= 8} checked={selected.includes(branch.branchId)} onChange={e => setSelected(ids => e.target.checked ? [...ids, branch.branchId] : ids.filter(id => id !== branch.branchId))} /> Compare {branch.branchId}</label>
-      <p>{branch.status} · {branch.currentness ?? 'currentness unresolved'} · {branch.kind} · {branch.profile}</p>
-      {branch.checkpoint ? <p>Saved checkpoint {branch.checkpoint.checkpointId}: {branch.checkpoint.status.toLowerCase()}{branch.checkpoint.expiresAt ? ` · expires ${branch.checkpoint.expiresAt}` : ''}. Restore requires current owner checks and the original episode.</p> : null}
+      <p><span className="ct-facts"><span>{branch.status}</span><span>{branch.currentness ?? 'currentness unresolved'}</span><span>{branch.kind}</span><span>{branch.profile}</span></span></p>
+      {branch.checkpoint ? <p>Saved checkpoint {branch.checkpoint.checkpointId}: {branch.checkpoint.status.toLowerCase()}{branch.checkpoint.expiresAt ? ` expires ${branch.checkpoint.expiresAt}` : ''}. Restore requires current owner checks and the original episode.</p> : null}
       {branch.result && branch.status === 'COMPLETE' && <div>
-        <p>{branch.result.evidenceClass} · independent checks {branch.result.check.passed ? 'passed in registered domain' : 'unresolved'} · costs {branch.result.cost.reconciliation}</p>
+        <p><span className="ct-facts"><span>{branch.result.evidenceClass}</span><span>independent checks {branch.result.check.passed ? 'passed in registered domain' : 'unresolved'}</span><span>costs {branch.result.cost.reconciliation}</span></span></p>
         <pre className="overflow-auto whitespace-pre-wrap" data-testid="branch-result">{JSON.stringify(branch.result.result, null, 2)}</pre>
       </div>}
       <fieldset disabled={pending || recoveryRequired || !scopeCurrent} aria-label="Branch controls" className="flex flex-wrap gap-2">

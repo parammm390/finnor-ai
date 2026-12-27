@@ -168,14 +168,14 @@ export function StrategicResponsePanel({root,workId}:{root:{entityType:string;en
     <button disabled={busy} onClick={()=>{originals.delete(actor!.scope);pending.current=null;setMessage('Stopped retrying locally. Server work and prior commitments remain.')}}>Stop retrying, retain commitments</button></div>:null}
    {rows?.identity===identity&&rows.items.length?<label>Response model<select value={visible?.modelId??selected.current} disabled={busy||!!pending.current}
     onChange={event=>{selected.current=event.target.value;inspected.current='';setDisplay(null);setUse(null);setResponse(null);setForecast('');setDecision('');void refresh(++epoch.current,event.target.value)}}>
-    {rows.items.map(row=><option key={row.id} value={row.id}>{row.id} · {row.status}</option>)}</select></label>:null}
+    {rows.items.map(row=><option key={row.id} value={row.id}>{row.id} {row.status}</option>)}</select></label>:null}
    <details><summary>Learn from canonical joint evidence</summary><form onSubmit={e=>form(e,'submit',problem)}>
     <label>Response problem and evidence pin JSON<textarea value={problem} onChange={e=>setProblem(e.target.value)} required rows={8} maxLength={1900000} spellCheck={false}/></label>
     <p>Supply problem and evidence. Canonical source version must bind private-information boundaries, observations, public rules, payoff dimensions and transport assumptions. Requested experiments are not observations.</p>
     <button disabled={busy}>Queue response learning{visible?', original episode':''}</button>
    </form></details>
   </>:null}
-  {visible?<><p>{visible.status} · {visible.current?'current':'not current'} · fit attempts {visible.counters.attempts}/{visible.counters.maxAttempts} · uses {visible.counters.uses}/{visible.counters.maxUses}. Original deadline {visible.counters.deadlineAt}.</p>
+  {visible?<><p><span className="ct-facts"><span>{visible.status}</span><span>{visible.current?'current':'not current'}</span><span>fit attempts {visible.counters.attempts}/{visible.counters.maxAttempts}</span><span>uses {visible.counters.uses}/{visible.counters.maxUses}. Original deadline {visible.counters.deadlineAt}.</span></span></p>
    <details><summary>Learned alternatives, independent checks and envelope</summary><pre>{pretty(visible.artifact)}</pre></details>
    <details><summary>Response attempts, invalidation and cost history</summary><pre>{pretty(visible.events)}</pre></details>
    {enabled?<><button disabled={busy} onClick={()=>void act('cancel',{modelId:visible.modelId})}>Cancel new response use, retain commitments</button>
@@ -191,7 +191,7 @@ export function StrategicResponsePanel({root,workId}:{root:{entityType:string;en
       <button disabled={busy}>Queue checked S4 strategic programme</button></form>
     </>:null}
     <button disabled={busy} onClick={()=>void act('compare',{modelId:visible.modelId},false)}>Inspect executable response fallback</button>
-    {visible.uses.filter(u=>u.requested_model_id===visible.modelId).map(u=><button key={u.id} disabled={busy} onClick={()=>void act('use',{modelId:visible.modelId,useId:u.id},false)}>Inspect {u.kind.toLowerCase()} {u.id} · {u.status}</button>)}
+    {visible.uses.filter(u=>u.requested_model_id===visible.modelId).map(u=><button key={u.id} disabled={busy} onClick={()=>void act('use',{modelId:visible.modelId,useId:u.id},false)}><span className="ct-facts"><span>Inspect {u.kind.toLowerCase()} {u.id}</span><span>{u.status}</span></span></button>)}
    </>:null}
   </>:null}
   {visibleUse?<div><p>Original {visibleUse.kind.toLowerCase()} use: {visibleUse.status}. No external effect authority.</p>

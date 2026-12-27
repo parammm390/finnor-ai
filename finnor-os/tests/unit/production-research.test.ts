@@ -17,7 +17,13 @@ it("rejects incomplete citations, failed results and unsafe links", () => {
   const output = { spokenSummary: "Answer", verification: { status: "partial", verified: 1 }, citations: [citation] };
   expect(verifiedWebReceipt({ status: "success", output })).toBe(true);
   expect(verifiedWebReceipt({ status: "failed", output })).toBe(false);
-  for (const citations of [[], [citation, citation], [{ ...citation, url: "javascript:bad()" }], [{ ...citation, url: "https://secret@example.org/" }]])
+  // A matching count alone does not establish two independent sources.
+  for (const second of [citation, { ...citation, url: "https://example.org/other" },
+    { ...citation, citationId: "b", url: "https://EXAMPLE.org:443/#other" }]) {
+    expect(verifiedWebReceipt({ status: "success", output: { ...output, verification: { status: "verified", verified: 2 },
+      citations: [citation, second] } })).toBe(false);
+  }
+  for (const citations of [[], [citation, citation], [{ ...citation, url: "http://127.0.0.1/" }], [{ ...citation, url: "javascript:bad()" }], [{ ...citation, url: "https://secret@example.org/" }]])
     expect(verifiedWebReceipt({ status: "success", output: { ...output, citations } })).toBe(false);
 });
 

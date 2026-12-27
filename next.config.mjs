@@ -1,6 +1,12 @@
 // Phase 1.4: security headers on the Centropy app + its API proxy. Deployment-hosted
 // Supabase and monitoring endpoints vary, so connect-src accepts HTTPS/WSS origins.
 // The page routes and higher-risk embedding directives remain first-party only.
+if (process.env.NODE_ENV === "production" && [
+  process.env.CENTROPY_TEST_MODE, process.env.NEXT_PUBLIC_CENTROPY_TEST_MODE, process.env.NEXT_PUBLIC_JARVIS_TEST_MODE,
+].includes("1")) {
+  throw new Error("Centropy shared-key test mode is disabled in production")
+}
+
 const DEVELOPMENT_AUTH_ORIGIN = (() => {
   if (process.env.NODE_ENV !== "development" && process.env.FINNOR_X1_FRONTEND_INSTALL !== "1" &&
     !(process.env.FINNOR_Z1_INSTALLED_DEVELOPMENT === "1" &&
@@ -39,7 +45,7 @@ const SECURITY_HEADERS = [
   { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" },
 ]
 
-import { withSentryConfig } from "@sentry/nextjs"
+import { withSentryConfig } from "@sentry/nextjs/config"
 import { createRequire } from "node:module"
 import { dirname, relative, sep } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -63,6 +69,11 @@ while (relative(dependencyRoot, nextPackageRoot) === ".." || relative(dependency
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Make the no-DSN case a compile-time constant too. The browser can
+  // otherwise retain an inactive monitoring SDK on every public route.
+  env: { NEXT_PUBLIC_SENTRY_DSN: process.env.NEXT_PUBLIC_SENTRY_DSN ?? "" },
+  // The floating development badge covers the Home control on narrow screens.
+  devIndicators: false,
   // Diagnostic production builds retain maps so the route boundary guard can
   // prove module membership in the emitted chunks. Release defaults stay off.
   productionBrowserSourceMaps: process.env.CENTROPY_ROUTE_CHUNK_PROOF === "1",

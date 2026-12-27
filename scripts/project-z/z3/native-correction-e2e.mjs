@@ -96,7 +96,7 @@ async function main() {
   await page.getByLabel("Email").fill(process.env.TEST_OWNER_EMAIL);
   await page.getByLabel("Password").fill(process.env.TEST_OWNER_PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.getByRole("heading", { name: "What needs to move forward?" }).waitFor();
+  await page.getByRole("heading", { name: "New investigation" }).waitFor();
   const meResponse = await context.request.get("/api/centropy/me"), me = await meResponse.json();
   if (meResponse.status() !== 200 || me.role !== "owner" || me.userId !== permission.principalId
     || me.tenantId !== permission.tenantId || me.employeeId && me.employeeId !== me.userId) throw Error("EXACT_REAL_NATIVE_OWNER_REQUIRED");
@@ -340,7 +340,7 @@ async function main() {
     await foreignPage.getByLabel("Email").fill(process.env.TEST_FOREIGN_OWNER_EMAIL);
     await foreignPage.getByLabel("Password").fill(process.env.TEST_FOREIGN_OWNER_PASSWORD);
     await foreignPage.getByRole("button", { name: "Sign in", exact: true }).click();
-    await foreignPage.getByRole("heading", { name: "What needs to move forward?" }).waitFor();
+    await foreignPage.getByRole("heading", { name: "New investigation" }).waitFor();
     const response = await foreignContext.request.get("/api/centropy/me"), foreign = await response.json();
     if (response.status() !== 200 || foreign.role !== "owner"
       || foreign.tenantId !== permission.foreignOwner.tenantId

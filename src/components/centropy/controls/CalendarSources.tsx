@@ -39,9 +39,8 @@ export function CalendarSources() {
   return <section className="ct-calendar" aria-label="Calendar connections">
     <h4>Outlook Calendar</h4>
     {error ? <p role="alert">{error}</p> : !snapshot ? <p role="status">Checking calendar connections…</p> :
-      snapshot.sourceScopes.length ? snapshot.sourceScopes.map(item => <p key={item.sourceScopeId}>
-        {item.enabled ? item.freshness.state.replaceAll("_", " ") : "Disabled"} · {item.freshness.lastSuccessfulSyncAt
-          ? `Last synced ${new Date(item.freshness.lastSuccessfulSyncAt).toLocaleString()}` : "No successful sync recorded"}</p>)
+      snapshot.sourceScopes.length ? snapshot.sourceScopes.map(item => <p key={item.sourceScopeId}><span className="ct-facts"><span>{item.enabled ? item.freshness.state.replaceAll("_", " ") : "Disabled"}</span><span>{item.freshness.lastSuccessfulSyncAt
+          ? `Last synced ${new Date(item.freshness.lastSuccessfulSyncAt).toLocaleString()}` : "No successful sync recorded"}</span></span></p>)
         : <p>No calendar source appeared in the accessible records.</p>}
     {snapshot?.nextCursor && <p>Only the first 500 sources were checked.</p>}
     <p>These are workspace connections. Chat cannot verify your next meeting from these settings.</p>

@@ -97,7 +97,7 @@ function sourceLimit(limit: number): number {
 }
 
 function pageLimit(request: AttentionQueueRequest, options: OperationalQueryOptions): number {
-  const raw = options.maxRows ?? request.page?.limit ?? DEFAULT_LIMIT;
+  const raw = Math.min(request.page?.limit ?? DEFAULT_LIMIT, options.maxRows ?? MAX_LIMIT);
   if (!Number.isFinite(raw) || raw < 1) throw new Error("Attention queue limit must be positive");
   return Math.min(MAX_LIMIT, Math.floor(raw));
 }

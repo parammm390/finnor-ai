@@ -40,7 +40,7 @@ test("exact Sarah instruction executes one reviewed governed email and survives 
     observed.fixtureProfile = await configuredProfile.json()
     await page.goto(`/centropy?root=${encodeURIComponent(JSON.stringify({ entityType: "pe_deal", entityId: dealId }))}`)
     await expect(page.locator(".ct-composer__context")).toContainText(/Atlas|Deal/i, { timeout: 30_000 })
-    await page.getByLabel("Message CENTROPY").fill(instruction)
+    await page.getByLabel("Message Centropy").fill(instruction)
     const submitPromise = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/centropy/actions" && r.request().method() === "POST")
     await page.getByRole("button", { name: "Send instruction" }).click()
     const submitted = await submitPromise

@@ -70,14 +70,14 @@ export function ArtifactPacketPrep({ caseId, caseVersion, documentId, versionId,
       {queue?.length === 0 ? <p role="status">There are no staged edits for this exact Work deck.</p> : null}
       {selected ? <>
         <label>Workbook version<select value={index} disabled={busy} onChange={(event) => setIndex(Number(event.target.value))}>
-          {queue?.map((group, item) => <option key={group.basis.workbook.versionId} value={item}>{group.basis.workbook.versionId} · {group.editIds.length} edit sets</option>)}
+          {queue?.map((group, item) => <option key={group.basis.workbook.versionId} value={item}>{group.basis.workbook.versionId} {group.editIds.length} edit sets</option>)}
         </select></label>
         <p>Prepare {selected.editIds.length} edit sets in staging order for one exact workbook and deck review.</p>
         <button type="button" disabled={busy} onClick={() => void prepare()}>Prepare packet</button>
       </> : null}
     </> : <>
       <p role="status">{packet.outcomes.length - conflicts.length} edit sets included. {conflicts.length} require attention.</p>
-      {conflicts.length ? <ul>{conflicts.map((edit) => <li key={edit.id}>{conflictMessage[edit.code ?? ""] ?? "Edit requires attention"} · {edit.id}</li>)}</ul> : null}
+      {conflicts.length ? <ul>{conflicts.map((edit) => <li key={edit.id}><span className="ct-facts"><span>{conflictMessage[edit.code ?? ""] ?? "Edit requires attention"}</span><span>{edit.id}</span></span></li>)}</ul> : null}
       {packet.workbook ? <button type="button" onClick={() => void downloadWorkbook()}>Download exact paired workbook</button> : null}
       {packet.deck ? <button type="button" onClick={() => onOpenDeck(packet.deck!.versionId)}>Open deck for exact review</button> : null}
     </>}

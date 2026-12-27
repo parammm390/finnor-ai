@@ -31,7 +31,7 @@ test("Atlas exact growth instruction produces a grounded durable underwriting ac
     const root = encodeURIComponent(JSON.stringify({ entityType: "pe_deal", entityId: dealId }))
     await page.goto(`/centropy?root=${root}`)
     await expect(page.locator(".ct-composer__context")).toContainText(/Atlas|Deal/i, { timeout: 35_000 })
-    await page.getByLabel("Message CENTROPY").fill(instruction)
+    await page.getByLabel("Message Centropy").fill(instruction)
     const submitPromise = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === "/api/centropy/actions")
     await page.getByRole("button", { name: "Send instruction" }).click()
     const submitted = await submitPromise

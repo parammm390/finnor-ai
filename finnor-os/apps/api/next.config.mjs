@@ -24,6 +24,10 @@ const z1TraceFiles = (() => {
 })();
 
 const nextConfig = {
+  // A single investigation switches among identity, thread, action, event,
+  // Work and Canvas routes. Cycling two hot entries forces recompilation
+  // on each turn and exhausts the signed proxy's read deadline in dev.
+  onDemandEntries: { maxInactiveAge: 10 * 60_000, pagesBufferLength: 16 },
   // This repository has no ESLint build contract. Recovery worktrees can be nested
   // below unrelated checkouts with an ESLint config, which Next would otherwise
   // discover and execute. TypeScript validation remains enabled below by default.
@@ -44,7 +48,20 @@ const nextConfig = {
   // transport starts a thread-stream worker for structured logs. Bundling either
   // rewrites its worker path into `.next/server/chunks/lib/worker.js`, which does not
   // exist at static-generation time. Keep the Node-only stacks external.
-  serverExternalPackages: ["pg", "ioredis", "groq-sdk", "pdf-parse", "pino", "thread-stream", "pino-pretty", "@axiomhq/pino", "tsx", "esbuild", "fs-ext", "@finnor/source-custody"],
+  serverExternalPackages: [
+    "pg", "ioredis", "groq-sdk", "pdf-parse", "pino", "thread-stream", "pino-pretty", "@axiomhq/pino",
+    "tsx", "esbuild", "fs-ext", "@finnor/source-custody",
+    // A cold /me used to compile the monitoring, cloud and auth SDKs from
+    // source. Let Node load the installed server libraries directly in dev.
+    // Workspace code stays in webpack for HMR and source identity. Leave
+    // production tracing and Edge middleware on their existing paths.
+    ...(process.env.NODE_ENV === "development" ? [
+      "@sentry/node", "@supabase/supabase-js", "@aws-sdk/client-secrets-manager", "@aws-sdk/client-ssm",
+      "@opentelemetry/api", "drizzle-orm", "zod", "jose", "steel-sdk",
+      "@aws-sdk/client-sts", "@aws-sdk/client-bedrock-runtime", "@langchain/langgraph",
+      "@langchain/langgraph-checkpoint-postgres", "@modelcontextprotocol/sdk", "@getzep/zep-cloud", "nodemailer", "docx", "pptxgenjs", "pdf-lib",
+    ] : []),
+  ],
   // The separately compiled S6 runtime uses Node ESM .js specifiers. Resolve
   // those same imports to original TS when bundling the ordinary API client.
   experimental: { cpus: 2, extensionAlias: { ".js": [".ts", ".tsx", ".js"] },
@@ -70,6 +87,12 @@ const nextConfig = {
       // disposable disk cache alongside the immutable function artifacts.
       // Development retains Next's bounded cache across repeated compilations.
       if (!dev) config.cache = { type: "memory" };
+      if (dev && config.cache?.type === "filesystem") {
+        // The next read (thread, trace or export) shares the action's graph.
+        // Keep unchanged module computations while the filesystem cache and
+        // Next's development memory collector still own eviction.
+        config.cache.memoryCacheUnaffected = true;
+      }
       if (dev && config.optimization.splitChunks && typeof config.optimization.splitChunks === "object") {
         // Next splits installed vendors in development but leaves workspace
         // owners copied into every route. These large repeated factory/source-map
@@ -107,7 +130,9 @@ const nextConfig = {
           return `require("@finnor/source-custody").${method}(${JSON.stringify(path)})`;
         }
         return JSON.stringify(source ? original(source) : "");
-      }, true);
+      // The expression depends only on this module's own path. Marking each
+      // import.meta user uncacheable recompiles it on every new dev route.
+      }, { version: "finnor-source-path-v1" });
       config.plugins.push(new webpack.DefinePlugin({
         "process.env.FINNOR_V4_BUILD_SOURCE_FILES_DIGEST": webpack.DefinePlugin.runtimeValue(() => {
           const manifest = new URL("../../packages/private-equity/src/capital-formation/method-files.json", import.meta.url);

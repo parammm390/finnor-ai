@@ -92,7 +92,7 @@ function EvidenceValue({ evidence, label }: { evidence: Evidence; label: string 
     <details><summary>Source details</summary>
       <p>Version <code>{evidence.versionId}</code></p>
       <p>Document <code>{evidence.byteSha256}</code></p>
-      <p>{node.part} · {node.id}</p>
+      <p><span className="ct-facts"><span>{node.part}</span><span>{node.id}</span></span></p>
       <p>Anchor <code>{node.hash}</code></p>
     </details>
   </section>
@@ -130,7 +130,7 @@ export function CitationReader({ citation, live }: { citation: Citation; live?: 
   const canCompare = citation.historical && citation.comparison && cell
   return <article aria-label="Verified citation">
     <strong>{result.title}</strong>
-    <p>{citation.context} · {cell ? cell.sheet + " · " + cell.address : result.node.kind}</p>
+    <p><span className="ct-facts"><span>{citation.context}</span><span>{cell ? cell.sheet + " " + cell.address : result.node.kind}</span></span></p>
     {canCompare && <button type="button" aria-expanded={compare} onClick={() => {
       if (!live || live()) show(value => !value)
     }}>{compare ? "Hide comparison" : "Compare the same cell"}</button>}

@@ -2,13 +2,13 @@
 // reach captureException on their own (Sentry's own recommended pattern).
 "use client"
 
-import * as Sentry from "@sentry/nextjs"
+import { browserMonitoring as Sentry } from "@/lib/browser-monitoring"
 import NextError from "next/error"
 import { useEffect } from "react"
 
 export default function GlobalError({ error }: { error: Error & { digest?: string } }) {
   useEffect(() => {
-    Sentry.captureException(error)
+    Sentry?.captureException(error)
   }, [error])
 
   return (

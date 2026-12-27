@@ -31,6 +31,7 @@ import {
   redactEconomicReadPayload,
   storedEconomicQuery,
   assertExecutableVertical,
+  PRIVATE_EQUITY_OPERATIONAL_QUERY_INTENTS,
   isRetiredWaterAction,
   isRetiredWaterJob,
   RetiredVerticalError,
@@ -711,11 +712,16 @@ export interface ReceivedWork {
 
 /** Historical API response caches contain employee conversation data. Shared
  * Work readers expose lifecycle evidence only; exact input replay owns replies. */
-export function workLifecycleOutcome(value: unknown): unknown {
+export function workLifecycleOutcome(value: unknown, includeDealResult = false): unknown {
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
   const { response: _response, ...outcome } = value as Record<string, unknown>;
   const query = jsonObject(outcome.query), request = jsonObject(query.request), result = jsonObject(query.result);
   const financial = (intent: unknown) => intent === "company_revenue" || intent === "stock_quote";
+  // Lists and lifecycle projections have no per-query authorization step.
+  if (!includeDealResult && PRIVATE_EQUITY_OPERATIONAL_QUERY_INTENTS.some(intent =>
+    intent === request.intent || intent === result.intent)) {
+    return { kind: "operational_query", intent: request.intent, queryId: jsonObject(query.metadata).queryId };
+  }
   if (financial(request.intent) || financial(result.intent) || result.economicRead !== undefined) {
     // Historical full-query convenience outcomes are not a current financial
     // disclosure grant. Shared projections get an allowlisted receipt reference.
@@ -2301,6 +2307,7 @@ export type WorkGraphRead = {
 };
 
 export type WorkAggregate = Record<string, unknown> & WorkGraphRead & {
+  inputs: Array<typeof schema.workInputs.$inferSelect>;
   events: Array<typeof schema.workEvents.$inferSelect>;
   entityLinks: Array<typeof schema.workEntityLinks.$inferSelect>;
   queryExecutions: Array<typeof schema.workQueryExecutions.$inferSelect>;
@@ -2419,7 +2426,7 @@ export async function workAggregate(tenantId: string, workId: string, db?: Db): 
         verificationResult: redactEconomicReadPayload(row.verificationResult),
       };
     });
-    return { work: { ...work, finalOutcome: workLifecycleOutcome(work.finalOutcome) }, inputs,
+    return { work: { ...work, finalOutcome: workLifecycleOutcome(work.finalOutcome, true) }, inputs,
       plannerAttempts: plannerAttempts.map(row => ({ ...row, decisionContextSnapshot: redactEconomicReadPayload(row.decisionContextSnapshot),
         planningSnapshot: redactEconomicReadPayload(row.planningSnapshot), plannerResult: redactEconomicReadPayload(row.plannerResult),
         compilationResult: redactEconomicReadPayload(row.compilationResult), failure: redactEconomicReadPayload(row.failure) })),

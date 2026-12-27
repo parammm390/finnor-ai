@@ -40,9 +40,9 @@ export function PlannerCandidateReview({ runId, resultDigest, result }: { runId:
   const holdout = qualification.data.holdout, improved = holdout.candidate > holdout.baseline && holdout.tasks >= 2 && holdout.disposition === "IMPROVED_ON_THIS_HELDOUT_CUT"
   return <details><summary>Review planner candidate for background use</summary>
     <p>Heldout replay score: {holdout.baseline} → {holdout.candidate} across {holdout.tasks} tasks. This qualification applies to this dataset and model route.</p>
-    <blockquote>{qualification.data.candidate.instruction}</blockquote><p>Result digest · {resultDigest}</p>
+    <blockquote>{qualification.data.candidate.instruction}</blockquote><p><span className="ct-facts"><span>Result digest</span><span>{resultDigest}</span></span></p>
     <p>Activation applies this heuristic to your background planning proposals. FINNOR&apos;s compiler, source permissions and business-action authority still apply.</p>
-    {preference ? <p>Current preference revision {preference.revision} · {preference.operation === "activate" ? `candidate ${preference.runId}` : "incumbent planner"}</p> : null}
+    {preference ? <p><span className="ct-facts"><span>Current preference revision {preference.revision}</span><span>{preference.operation === "activate" ? `candidate ${preference.runId}` : "incumbent planner"}</span></span></p> : null}
     <label>Review note<textarea value={note} onChange={event => setNote(event.target.value)} minLength={16} maxLength={4000} /></label>
     <button type="button" disabled={busy || !preference || !improved || note.trim().length < 16} onClick={() => void change("activate")}>Activate this reviewed candidate</button>
     <button type="button" disabled={busy || !preference || preference.operation !== "activate" || note.trim().length < 16} onClick={() => void change("disable")}>Restore incumbent planner</button>

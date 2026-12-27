@@ -1,3 +1,4 @@
+import { authorizedAggregate } from "../../../../../lib/work-presentation";
 import { handoffWork, workAggregate } from "@finnor/db";
 import { employeeAuthoritySnapshot, evaluateAuthority } from "@finnor/authority";
 import { HandoffWorkSchema } from "@finnor/policy-schema";
@@ -54,7 +55,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           handedOffBy: actorId,
         },
       });
-      return Response.json({ handoff, work: await workAggregate(ctx.tenantId, id) }, { status: handoff.duplicate ? 200 : 202 });
+      return Response.json({ handoff, work: await authorizedAggregate(ctx, id) }, { status: handoff.duplicate ? 200 : 202 });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Work handoff failed";
       if (/owner changed/i.test(message)) return Response.json({ error: message }, { status: 409 });

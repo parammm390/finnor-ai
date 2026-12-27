@@ -36,7 +36,7 @@ test("the released host has exact metadata and the real owner signs in through C
     expect(identity).toMatchObject({ role: "owner", tenantId: "00000000-0000-4000-8000-000000000001" })
     expect(identity.employeeId).toMatch(/^[0-9a-f-]{36}$/)
     observed.identity = { userId: identity.userId, employeeId: identity.employeeId, tenantId: identity.tenantId, role: identity.role }
-    await expect(page.getByLabel("Message CENTROPY", { exact: true })).toBeVisible()
+    await expect(page.getByLabel("Message Centropy", { exact: true })).toBeVisible()
     await expect(page).toHaveURL(/\/centropy(?:\?|$)/)
     const authorization = (await identityResponse.request().headerValue("authorization"))!
     expect(authorization.startsWith("Bearer ")).toBe(true)
@@ -51,7 +51,7 @@ test("the released host has exact metadata and the real owner signs in through C
     expect(restored.status()).toBe(200)
     const restoredIdentity = await restored.json()
     expect({ userId: restoredIdentity.userId, employeeId: restoredIdentity.employeeId, tenantId: restoredIdentity.tenantId, role: restoredIdentity.role }).toEqual(observed.identity)
-    await expect(page.getByLabel("Message CENTROPY", { exact: true })).toBeVisible()
+    await expect(page.getByLabel("Message Centropy", { exact: true })).toBeVisible()
     observed.reloadRestoredSameIdentity = true
     expect(errors).toEqual([])
     verified = true

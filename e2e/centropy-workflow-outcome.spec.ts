@@ -37,10 +37,11 @@ test("recorded workflow recovery preserves partial evidence and a bounded shadow
     expect(await identity.json()).toMatchObject({ tenantId: fixture.tenantId, employeeId: fixture.ownerId })
     console.info("Actual owner and tenant verified; opening recorded recovery")
     headers = { authorization: (await identity.request().headerValue("authorization"))! }
-    await page.getByText("Inspect workflow recovery", { exact: true }).click()
+    await page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: "Work", exact: true }).click()
+    await page.getByText("Recover a workflow", { exact: true }).click()
     const desk = page.getByRole("region", { name: "Durable workflow recovery" })
     await desk.getByLabel("Exact workflow run").selectOption(fixture.workflowRunId)
-    await expect(desk).toContainText(`Recorded state: failed · version ${fixture.run.version}`)
+    await expect(desk.locator(".ct-facts").filter({ hasText: "Recorded state:" }).locator(":scope > span")).toHaveText(["Recorded state: failed", `version ${fixture.run.version}`])
     await desk.getByLabel("Record operation").selectOption("http.post.workflows.runs.$id.retry")
     await desk.getByRole("button", { name: "Review record change", exact: true }).click()
     await desk.getByRole("checkbox", { name: "I reviewed this exact record change." }).check()
@@ -49,7 +50,7 @@ test("recorded workflow recovery preserves partial evidence and a bounded shadow
     const retry = await retried
     expect(retry.status(), await retry.text()).toBe(200)
     observed.retry = await retry.json()
-    await expect(desk).toContainText(`Recorded state: running · version ${fixture.run.version + 1}`)
+    await expect(desk.locator(".ct-facts").filter({ hasText: "Recorded state:" }).locator(":scope > span")).toHaveText(["Recorded state: running", `version ${fixture.run.version + 1}`])
     const stale = await page.request.post(`/api/centropy/workflows/runs/${fixture.workflowRunId}/retry`, { headers, data: { expectedVersion: fixture.run.version } })
     expect(stale.status()).toBe(409)
     observed.staleVersionStatus = stale.status()
@@ -68,7 +69,7 @@ test("recorded workflow recovery preserves partial evidence and a bounded shadow
     const cancel = await cancelled
     expect(cancel.status(), await cancel.text()).toBe(200)
     observed.cancel = await cancel.json()
-    await expect(desk).toContainText(`Recorded state: cancelled · version ${fixture.run.version + 2}`)
+    await expect(desk.locator(".ct-facts").filter({ hasText: "Recorded state:" }).locator(":scope > span")).toHaveText(["Recorded state: cancelled", `version ${fixture.run.version + 2}`])
     await client.query("BEGIN")
     await client.query("SELECT set_config('app.tenant_id',$1,true)", [fixture.tenantId])
     const receipts = (await client.query("SELECT id,objective,approval,actual_result,finalized_at FROM finnor_os.decision_receipts WHERE tenant_id=$1 AND workflow_run_id=$2 AND workflow_step_id IS NULL ORDER BY created_at", [fixture.tenantId, fixture.workflowRunId])).rows
@@ -113,10 +114,10 @@ test("recorded workflow recovery preserves partial evidence and a bounded shadow
       if (!(await mission.isVisible())) await details.click()
     }
     await openMissionDetails()
-    await expect(page.locator(".ct-missions__current")).toContainText("BOUND MISSION · shadow", { timeout: 30_000 })
+    await expect(page.locator(".ct-missions__current > span").first()).toHaveText("shadow", { timeout: 30_000 })
     await page.reload()
     await openMissionDetails()
-    await expect(page.locator(".ct-missions__current")).toContainText("BOUND MISSION · shadow")
+    await expect(page.locator(".ct-missions__current > span").first()).toHaveText("shadow")
     const repeated = await page.request.post("/api/centropy/outcome-packs", { headers, data: input })
     expect(repeated.status(), await repeated.text()).toBeLessThan(300)
     expect((await repeated.json()).outcomePack.workId).toBe(accepted.outcomePack.workId)

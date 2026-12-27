@@ -45,7 +45,7 @@ test("CENTROPY owner signs in and restores the same session after reload", async
       observed.credentialStatus = response.status()
     }
   })
-  const homeHeading = page.getByRole("heading", { name: "What needs to move forward?", exact: true })
+  const homeHeading = page.getByRole("heading", { name: "New investigation", exact: true })
   const screenshotPath = testInfo.outputPath("centropy-owner-login.png")
   const proofPath = testInfo.outputPath("centropy-owner-login.proof.json")
   try {

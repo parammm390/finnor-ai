@@ -172,7 +172,7 @@ export function InstitutionProgramPanel({ workId }: { workId: string }) {
   const observed = new Map(program?.observedPostconditions.map(p => [p.stableIdentity, p]) ?? [])
   return <section className="ct-canvas-block ct-institution" aria-label="Institution responsibility"
     aria-busy={busy || phase === "reading"} data-institution-read-state={phase} data-institution-work={workId}>
-    <header><div><span className="ct-eyebrow">STANDING RESPONSIBILITY</span><h3>Institution programme</h3></div>
+    <header><div><h3>Institution programme</h3></div>
       <button type="button" onClick={() => void refresh()} disabled={busy}>Refresh current owners</button></header>
     <p>Compile this Work’s authorized sources into checked responsibilities and continue the permitted operations.</p>
     <button type="button" onClick={() => setConfigure(value => !value)} disabled={busy}>{configure ? "Close input configuration" : "Configure responsibility inputs"}</button>
@@ -185,7 +185,7 @@ export function InstitutionProgramPanel({ workId }: { workId: string }) {
       {visible && visible.status !== "CANCELLED"
         ? <button type="button" disabled={busy} onClick={() => void control("cancel")}>Cancel future continuation</button> : null}</div>
     <p role="status" aria-live="polite">{phase === "reading" && !visible && !busy ? "Reading standing responsibility…"
-      : message ?? (visible ? `Revision ${visible.revision} · ${visible.status.toLowerCase()}`
+      : message ?? (visible ? `Revision ${visible.revision} ${visible.status.toLowerCase()}`
         : visibleSources?.grants.length ? `${visibleSources.grants.length} current source bindings` : "Attach authorized sources and a standing responsibility to this Work.")}</p>
     {visible?.status === "INVALIDATED" ? <p role="alert">The previous assumptions are invalid. Current readiness has been withdrawn; prior effects and costs remain retained.</p> : null}
     {visible?.reason ? <p>{intervention(visible.reason)}</p> : null}
@@ -196,12 +196,12 @@ export function InstitutionProgramPanel({ workId }: { workId: string }) {
       <div className="ct-institution__table"><table><caption>Responsibilities and independent completion</caption>
         <thead><tr><th scope="col">Responsibility</th><th scope="col">Deadline</th><th scope="col">State</th></tr></thead>
         <tbody>{artifact.obligation_derivation_rules.map(duty => <tr key={duty.stableIdentity}>
-          <td>{operation(duty.permissibleOperationClass)} · {duty.materiality}</td><td>{date(duty.originalDeadline)}</td>
+          <td><span className="ct-facts"><span>{operation(duty.permissibleOperationClass)}</span><span>{duty.materiality}</span></span></td><td>{date(duty.originalDeadline)}</td>
           <td>{observed.has(duty.stableIdentity) ? "Independently observed creation"
             : program?.nodes.find(n => n.stableIdentity === duty.stableIdentity)?.action ? "Prepared intent; awaiting observation" : "Exact decision required"}</td></tr>)}</tbody></table></div>
       {artifact.temporal_and_unit_constraints.length ? <details><summary>Amounts, periods and contradictions</summary>
-        {artifact.temporal_and_unit_constraints.map((item, index) => <p key={index}>{item.quantity
-          ? `${item.quantity.decimal} ${item.quantity.currency} · ${item.quantity.unit} · ${item.quantity.period} · ${item.quantity.accountingBasis}` : "Temporal constraint"} · {item.disposition}</p>)}</details> : null}
+        {artifact.temporal_and_unit_constraints.map((item, index) => <p key={index}><span className="ct-facts"><span>{item.quantity
+          ? `${item.quantity.decimal} ${item.quantity.currency} ${item.quantity.unit} ${item.quantity.period} ${item.quantity.accountingBasis}` : "Temporal constraint"}</span><span>{item.disposition}</span></span></p>)}</details> : null}
       {artifact.unresolved_interpretations.length ? <div><h4>Required interpretation or authority</h4><ul>{artifact.unresolved_interpretations.map((gap, i) =>
         <li key={i}>{intervention(gap.reason ?? gap.statement)} <span>{gap.requiredOwnerOrInput}</span>
           {gap.alternatives?.length ? <p>{gap.alternatives.map(choice => choice.replace(/([a-z])([A-Z])/g, "$1 $2")).join("; ")}</p> : null}</li>)}</ul></div> : null}

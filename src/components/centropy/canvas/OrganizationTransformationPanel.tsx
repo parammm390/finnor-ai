@@ -435,12 +435,12 @@ export function OrganizationTransformationPanel({ workId, onChanged, workRefresh
     estimate.improvementSeconds !== null && estimate.lowerConfidenceBoundSeconds !== null
   if (!allowed || view && !owner && !view.original?.originalInput && !view.offers.length && !view.packets.packets.length) return null
   return <section className="ct-canvas-block" aria-label="Organization transformation programme" data-organization-work={workId}>
-    <header><div><span className="ct-eyebrow">ORIGINAL ORGANIZATION</span><h3>Organization transformation</h3></div>
+    <header><div><h3>Organization transformation</h3></div>
       <button type="button" disabled={working} onClick={() => void refresh()}>Refresh current original terms</button></header>
     <p>Improve evidence and coordination without changing employment, mandatory controls, original Work, deadlines or resource ceilings.
       Selection, self-adoption, actual use and business benefit are separate.</p>
     <p role="status">{message?.key === scope.key ? message.value : working ? "Submitting one authenticated request…" :
-      owner ? `Revision ${owner.revision} · ${label(owner.status)}${owner.pendingNativeWork ? " · native work pending" : ""}` :
+      owner ? `Revision ${owner.revision} ${label(owner.status)}${owner.pendingNativeWork ? " native work pending" : ""}` :
         view ? "Your currently authorized contracts only." : "Reading current authorized organization…"}</p>
     {view?.original?.originalInput && !owner && isOwner ? <div>
       <p>{view.original.originalInput.purpose}. Original deadline {date(view.original.originalInput.originalDeadline)}.</p>
@@ -455,14 +455,14 @@ export function OrganizationTransformationPanel({ workId, onChanged, workRefresh
       <p>Original deadline {date(graph.originalDeadline)}. No new execution authority or protected admission is granted.</p>
       <section aria-label="Alternative operating processes"><h4>Retain or change the operating process</h4>
         {graph.alternatives.map(item => <details key={item.id}><summary>{label(item.kind)}
-          {item.id === graph.recommendedAlternativeId ? " · unqualified compiler recommendation" : ""}
-          {item.id === graph.selectedAlternativeId ? " · selected" : ""}</summary>
+          {item.id === graph.recommendedAlternativeId ? " unqualified compiler recommendation" : ""}
+          {item.id === graph.selectedAlternativeId ? " selected" : ""}</summary>
           <p>Migration effort hypothesis {item.migrationHumanSeconds} seconds; added operating effort hypothesis {item.addedOperationHumanSeconds} seconds.
             Migration money {item.migrationCostMinor === null ? "unknown" : `${item.migrationCostMinor} original minor units`}.
             Prediction: {label(item.predictionBasis)}, not causal gain or cash savings.</p>
-          {item.processes.map(process => <table key={process.id}><caption>{process.id} · {label(process.family)} · service {process.serviceId}</caption>
+          {item.processes.map(process => <table key={process.id}><caption>{process.id} {label(process.family)} service {process.serviceId}</caption>
             <thead><tr><th scope="col">Node</th><th scope="col">Accountable role</th><th scope="col">Original control and dependencies</th></tr></thead>
-            <tbody>{process.nodes.map(step => <tr key={step.id}><td>{step.id}<p>{label(step.kind)} · {step.operation}</p></td>
+            <tbody>{process.nodes.map(step => <tr key={step.id}><td>{step.id}<p><span className="ct-facts"><span>{label(step.kind)}</span><span>{step.operation}</span></span></p></td>
               <td>{step.roleId}</td><td>{step.mandatory ? "Mandatory control retained" : "No approval authority"}
                 <p>After {step.after.join(", ") || "original entry"}. Evidence: {step.requiredEvidence.join(", ") || "none declared"}.</p></td></tr>)}</tbody></table>)}
           <details><summary>Exact role protections and authority references</summary><pre>{JSON.stringify(item.roles, null, 2)}</pre></details>
@@ -474,11 +474,10 @@ export function OrganizationTransformationPanel({ workId, onChanged, workRefresh
       <section aria-label="Retained original responsibilities"><h4>Original responsibilities stay with their owners</h4>
         <p>{graph.originalObligations.length} original obligation records; {graph.originalResourceConstraints.length} existing S5 constraints.
           Resource quantities, attempts and salaried time are not cash observations.</p>
-        {graph.originalObligations.map(item => <p key={item.id}>{item.id} · {label(item.state)} · original Work {item.workId} · deadline {date(item.deadline)}.
-          Consumed money {item.consumedMinor ?? "unknown"}; unresolved money {item.unresolvedMinor ?? "unknown"}; currency {item.currency ?? "unknown"}.</p>)}
-        {graph.originalResourceConstraints.map(item => <p key={item.id}>{item.id} · {label(item.reservationStatus)} · deadline {date(item.originalDeadline)}.
-          {item.originalWorks.length ? ` ${item.originalWorks.length} genuine original Work links.` : " Company hold, no invented Work."}
-          {item.nativeOwners?.length ? ` ${item.nativeOwners.map(value => value.owner).join(", ")} original owner bindings retained.` : ""}
+        {graph.originalObligations.map(item => <p key={item.id}><span className="ct-facts"><span>{item.id}</span><span>{label(item.state)}</span><span>original Work {item.workId}</span><span>deadline {date(item.deadline)}.
+          Consumed money {item.consumedMinor ?? "unknown"}; unresolved money {item.unresolvedMinor ?? "unknown"}; currency {item.currency ?? "unknown"}.</span></span></p>)}
+        {graph.originalResourceConstraints.map(item => <p key={item.id}><span className="ct-facts"><span>{item.id}</span><span>{label(item.reservationStatus)}</span><span>deadline {date(item.originalDeadline)}.
+          {item.originalWorks.length ? ` ${item.originalWorks.length} genuine original Work links.` : " Company hold, no invented Work."}</span></span>{item.nativeOwners?.length ? ` ${item.nativeOwners.map(value => value.owner).join(", ")} original owner bindings retained.` : ""}
           {" "}Monetary exposure unknown.</p>)}
       </section>
       <section aria-label="Owner transition requests"><h4>Request a native checked transition</h4>
@@ -559,8 +558,8 @@ export function OrganizationTransformationPanel({ workId, onChanged, workRefresh
     {view?.offers.map(item => <article key={item.request_id + ":" + item.role_id} aria-label={`Your organization role ${item.role_id}`}>
       <h4>Your exact role: {item.role_id}</h4>
       {item.disclosure ? <>
-        <p>{label(item.disclosure.role.kind)} · team {item.disclosure.role.teamId}. Original deadline {date(item.disclosure.originalDeadline)}.
-          Required services: {item.disclosure.originalServiceIds.join(", ")}. Your latest decision: {label(decisionFor(item) ?? "UNOBSERVED")}.</p>
+        <p><span className="ct-facts"><span>{label(item.disclosure.role.kind)}</span><span>team {item.disclosure.role.teamId}. Original deadline {date(item.disclosure.originalDeadline)}.
+          Required services: {item.disclosure.originalServiceIds.join(", ")}. Your latest decision: {label(decisionFor(item) ?? "UNOBSERVED")}.</span></span></p>
         <details><summary>Read exact role terms and unchanged protections</summary><pre>{JSON.stringify(item.disclosure.role, null, 2)}</pre>
           <p>Exact terms digest {item.terms_digest}. Employment and original liabilities are unchanged.</p></details>
       </> : <p role="alert">Current original terms were withdrawn. Only revocation of your own historical decision remains available.</p>}
@@ -585,7 +584,7 @@ export function OrganizationTransformationPanel({ workId, onChanged, workRefresh
           view?.selfTrial?.currentness !== "INVALIDATED" && (!assignments.length || transformed.length > 0)
         const activeDraft = currentDraft?.offer === item.role_id && currentDraft.process === process.id ? currentDraft : null
         const text = activeDraft?.text ?? ""
-        return <div key={process.id}><p>{process.id} · required current evidence fields: {
+        return <div key={process.id}><p><span className="ct-facts"><span>{process.id}</span><span>required current evidence fields:</span></span>{
           [...new Set(process.constructedAssets.flatMap(value => value.inputFields))].join(", ")}.</p>
           {canPrepare ? <>
             {assignments.length ? <label>Your immutable transformed operating unit
@@ -626,8 +625,8 @@ export function OrganizationTransformationPanel({ workId, onChanged, workRefresh
     {view ? <section aria-label="Observed operation and qualification"><h4>Observed use is not business benefit</h4>
       <p>{(owner?.nativeUses ?? view.participant?.selfUses ?? []).length} visible native process-use records.
         Causal business value, complete monetary cost, human supervision, assistance and field benefit are not established by this panel.</p>
-      {(owner?.nativeUses ?? view.participant?.selfUses ?? []).map(item => <p key={item.use_key}>{item.process_id} · {label(item.result.behavior)}.
-        Original approval remains required; full costs {label(item.result.fullCostStatus)}.</p>)}
+      {(owner?.nativeUses ?? view.participant?.selfUses ?? []).map(item => <p key={item.use_key}><span className="ct-facts"><span>{item.process_id}</span><span>{label(item.result.behavior)}.
+        Original approval remains required; full costs {label(item.result.fullCostStatus)}.</span></span></p>)}
     </section> : null}
   </section>
 }

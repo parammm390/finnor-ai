@@ -46,7 +46,7 @@ test("one Atlas instruction completes sourced IC preparation and restores across
     expect(await me.json()).toMatchObject({ tenantId: "00000000-0000-4000-8000-000000000001", role: "owner" })
     headers = { authorization: (await me.request().headerValue("authorization"))! }
     expect(headers.authorization).toMatch(/^Bearer /)
-    await expect(target.getByRole("heading", { name: "What needs to move forward?" })).toBeVisible({ timeout: 30_000 })
+    await expect(target.getByRole("heading", { name: "New investigation" })).toBeVisible({ timeout: 30_000 })
   }
   const get = async <T,>(path: string): Promise<T> => {
     let response = await page.request.get(`/api/centropy/${path}`, { headers, timeout: 30_000 })
@@ -120,7 +120,7 @@ test("one Atlas instruction completes sourced IC preparation and restores across
         steps.push("Recover the exact stranded queued specialist through actual owner reassignment, independently read its retained history, and continue the same Work without replaying verified effects")
       }
     } else {
-      await page.getByLabel("Message CENTROPY").fill(instruction)
+      await page.getByLabel("Message Centropy").fill(instruction)
       const response = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/centropy/actions" && r.request().method() === "POST", { timeout: 60_000 })
       await page.getByRole("button", { name: "Send instruction" }).click()
       const accepted = await response

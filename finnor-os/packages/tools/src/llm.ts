@@ -469,9 +469,10 @@ async function enforceBudget(opts: LLMCallOptions): Promise<void> {
   const budget = await withTenant(opts.tenantId, async (db) => {
     const [row] = await db.select().from(tenantLlmBudgets).where(eq(tenantLlmBudgets.tenantId, opts.tenantId!));
     if (!row) return null;
+    const billed = sql`(${llmCalls.status}='completed' OR ${llmCalls.detail}->>'incompleteResponse'='true')`;
     const [usage] = await db.select({
-      tokens: sql<number>`coalesce(sum(${llmCalls.inputTokens} + ${llmCalls.outputTokens}) FILTER (WHERE ${llmCalls.status}='completed'), 0)`,
-      unknown: sql<number>`count(*) FILTER (WHERE ${llmCalls.status}='completed' AND (${llmCalls.inputTokens} IS NULL OR ${llmCalls.outputTokens} IS NULL))`,
+      tokens: sql<number>`coalesce(sum(${llmCalls.inputTokens} + ${llmCalls.outputTokens}) FILTER (WHERE ${billed}), 0)`,
+      unknown: sql<number>`count(*) FILTER (WHERE ${billed} AND (${llmCalls.inputTokens} IS NULL OR ${llmCalls.outputTokens} IS NULL))`,
     })
       .from(llmCalls).where(and(eq(llmCalls.tenantId, opts.tenantId!), gte(llmCalls.createdAt, start)));
     return { ...row, used: Number(usage?.tokens ?? 0), unknown: Number(usage?.unknown ?? 0) };
@@ -541,13 +542,29 @@ async function recordCall(provider: LLMProvider, opts: LLMCallOptions, status: "
   });
 }
 
+// A valid-looking prefix can omit a qualification or a later action.
+// Check after metering. A provider stop must not trigger another charge.
+class IncompleteModelResponse extends Error {
+  constructor() {
+    super("The model stopped before completing its response. The partial output was not used.");
+    this.name = "IncompleteModelResponse";
+  }
+}
+
+function checkStop(reason: string | null | undefined) {
+  // Older compatible endpoints may omit the field altogether.
+  if (reason !== undefined && reason !== "stop" && reason !== "end_turn" && reason !== "stop_sequence")
+    throw new IncompleteModelResponse();
+}
+
 interface OpenAICompatibleResponse {
   model?: string;
-  choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
+  choices?: Array<{ finish_reason?: string | null; message?: { content?: string | Array<{ text?: string }> } }>;
   usage?: { prompt_tokens?: number; completion_tokens?: number; input_tokens?: number; output_tokens?: number };
 }
 
 function chatContent(data: OpenAICompatibleResponse): string {
+  checkStop(data.choices?.[0]?.finish_reason);
   const content = data.choices?.[0]?.message?.content;
   if (typeof content === "string") return content;
   return content?.map((part) => part.text ?? "").join("") ?? "";
@@ -634,8 +651,8 @@ class OpenAICompatibleProvider implements LLMProvider {
     };
     this.lastUsage = attemptUsage = usage;
     opts.onBoundedUsage?.(Object.freeze({ ...usage }));
-    return chatContent(data);
-    }, () => attemptUsage, boundedOptions(opts));
+    return data;
+    }, () => attemptUsage, boundedOptions(opts)).then(chatContent);
   }
 }
 
@@ -707,10 +724,13 @@ export class BedrockAnthropicProvider implements LLMProvider {
       const body = await res.text().catch(() => "");
       throw new Error(`Bedrock (${this.modelId}) failed (${res.status}): ${body.slice(0, 300)}`);
     }
-    const data = (await res.json()) as { content?: Array<{ text?: string }>; usage?: { input_tokens?: number; output_tokens?: number } };
+    const data = (await res.json()) as { stop_reason?: string; content?: Array<{ type?: string; text?: string }>; usage?: { input_tokens?: number; output_tokens?: number } };
     this.lastUsage = attemptUsage = { model: this.modelId, inputTokens: data.usage?.input_tokens ?? null, outputTokens: data.usage?.output_tokens ?? null };
-    return data.content?.[0]?.text ?? "";
-    }, () => attemptUsage);
+    return data;
+    }, () => attemptUsage).then(data => {
+      checkStop(data.stop_reason);
+      return data.content?.filter(block => !block.type || block.type === "text").map(block => block.text ?? "").join("") ?? "";
+    });
   }
 }
 
@@ -833,8 +853,11 @@ export class BedrockConverseProvider implements LLMProvider {
         await opts.onBoundedResponse({ text, usage: Object.freeze({ ...usage }), signal: boundedSignal, leases });
         boundedSignal.throwIfAborted();
       }
+      return { text, reason: data.stopReason };
+    }, () => attemptUsage, boundedOptions(opts)).then(({ text, reason }) => {
+      checkStop(reason);
       return text;
-    }, () => attemptUsage, boundedOptions(opts));
+    });
   }
 }
 // Capture the loaded methods, not mutable prototype properties at assertion time.
@@ -919,7 +942,11 @@ export class CompositeProvider implements LLMProvider {
         if (!p.recordsHealthInternally) recordOutcome(selectedName, true, Date.now() - start);
         return text;
       } catch (err) {
-        this.lastAttempts.push(...(p.lastAttempts?.length ? p.lastAttempts : [{ invocationId: randomUUID(), provider: selectedName, status: "FAILED", predicate: (err as Error).name, elapsedMs: Date.now() - start, deadlineAt: sharedOpts.deadlineAt, scope: "ADAPTER_CALL_PHYSICAL_DELIVERY_UNKNOWN", costUSD: null }]));
+        this.lastAttempts.push(...(p.lastAttempts?.length ? p.lastAttempts : [{ invocationId: randomUUID(), provider: selectedName, status: "FAILED", usage: err instanceof IncompleteModelResponse ? p.lastUsage : undefined, predicate: (err as Error).name, elapsedMs: Date.now() - start, deadlineAt: sharedOpts.deadlineAt, scope: "ADAPTER_CALL_PHYSICAL_DELIVERY_UNKNOWN", costUSD: null }]));
+        if (err instanceof IncompleteModelResponse) {
+          this.lastUsage = p.lastUsage;
+          throw err;
+        }
         if (!sharedOpts.signal?.aborted && !(err instanceof ComputeCapacityUnavailableError) && !p.recordsHealthInternally) recordOutcome(selectedName, false, Date.now() - start);
         lastError = err as Error;
         if (err instanceof ComputeCapacityUnavailableError && err.resourceKey === "model:global") throw err;
@@ -988,14 +1015,15 @@ export class GroqProvider implements LLMProvider {
           );
         }, result => ({ model, inputTokens: result.usage?.prompt_tokens ?? null, outputTokens: result.usage?.completion_tokens ?? null }));
         this.lastUsage = { model, returnedModel: res.model ?? null, inputTokens: res.usage?.prompt_tokens ?? null, outputTokens: res.usage?.completion_tokens ?? null };
+        checkStop(res.choices[0]?.finish_reason);
         this.lastAttempts.push({ invocationId, provider: this.name, requestedModel: model, returnedModel: res.model ?? null, status: "COMPLETED", invoked, usage: this.lastUsage, elapsedMs: Date.now() - begun, deadlineAt: sharedOpts.deadlineAt, outputTokenBound: sharedOpts.maxOutputTokens ?? 700, costUSD: null });
         return res.choices[0]?.message?.content ?? "";
       } catch (err) {
         const credential = process.env.GROQ_API_KEY;
         const detail = credential ? String((err as Error).message).split(credential).join("[REDACTED_CREDENTIAL]") : String((err as Error).message);
-        this.lastAttempts.push({ invocationId, provider: this.name, requestedModel: model, returnedModel: null, status: "FAILED", invoked, statusCode: (err as { status?: number }).status ?? null, predicate: (err as Error).name, detail: detail.slice(0, 500), elapsedMs: Date.now() - begun, deadlineAt: sharedOpts.deadlineAt, outputTokenBound: sharedOpts.maxOutputTokens ?? 700, costUSD: null });
+        this.lastAttempts.push({ invocationId, provider: this.name, requestedModel: model, returnedModel: this.lastUsage?.returnedModel ?? null, usage: this.lastUsage, status: "FAILED", invoked, statusCode: (err as { status?: number }).status ?? null, predicate: (err as Error).name, detail: detail.slice(0, 500), elapsedMs: Date.now() - begun, deadlineAt: sharedOpts.deadlineAt, outputTokenBound: sharedOpts.maxOutputTokens ?? 700, costUSD: null });
         lastError = err as Error;
-        if (err instanceof ComputeCapacityUnavailableError) throw err;
+        if (err instanceof ComputeCapacityUnavailableError || err instanceof IncompleteModelResponse) throw err;
         if (sharedOpts.signal?.aborted || isAbortLike(err)) throw err;
         // 429 / 5xx / timeout → next model, next bucket. Hard auth errors don't retry.
         const status = (err as { status?: number }).status;
@@ -1154,10 +1182,10 @@ function withObservability(provider: LLMProvider): LLMProvider {
         const deferred = err instanceof LLMBudgetDeferredError
           || err instanceof LLMBudgetUnknownUsageError
           || err instanceof ComputeCapacityUnavailableError;
-        if (!cancelled && !deferred && !provider.recordsHealthInternally) recordOutcome(providerName, false, ms);
+        if (!cancelled && !deferred && !(err instanceof IncompleteModelResponse) && !provider.recordsHealthInternally) recordOutcome(providerName, false, ms);
         if (!cancelled || startedProvider) {
           await outsideRequestRead(() => recordCall(provider, sharedOpts, deferred ? "deferred" : "failed",
-            { error: (err as Error).message }, bounded, startedProvider)).catch(() => undefined);
+            { error: (err as Error).message, ...(err instanceof IncompleteModelResponse ? { incompleteResponse: true } : {}) }, bounded, startedProvider)).catch(() => undefined);
         }
         throw err;
       }

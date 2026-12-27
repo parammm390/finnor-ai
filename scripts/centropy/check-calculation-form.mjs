@@ -88,7 +88,7 @@ try{
    if(key==='partial'){
     await expect(area.getByRole('status')).toContainText('1 of 47 formula cells')
     await area.getByText('Requested range observations (1)',{exact:true}).click()
-    await expect(area.getByText('Summary · D5',{exact:true})).toBeVisible()
+    await expect(area.locator('strong .ct-facts').filter({hasText:'Summary'}).locator(':scope > span')).toHaveText(['Summary','D5'])
     await expect(area.getByText(String(wire.outputs[0].value.values[0][0]),{exact:true})).toBeVisible()
    }
    if(key==='unavailable-contract')await expect(area.getByRole('status')).toContainText('No current provider values were substituted')

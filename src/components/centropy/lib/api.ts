@@ -10,11 +10,12 @@
 import { getCurrentAccessToken, getCurrentSessionKey, getCurrentAccessGeneration, rejectCurrentWorkspaceAccess } from "./centropy-auth"
 import { businessInvalidationRevision, mutationProjectionTags, publishBusinessInvalidation } from "./business-invalidation"
 import { resolveBrowserRouteDecision } from "@/lib/centropy/browser-route-decisions"
+import { startupReadTimeout } from "@/lib/centropy/workspace-timeout"
 import { advancePrivateReadGeneration, getPrivateReadGeneration } from "./private-read-generation"
 
 const TEST_KEY_STORAGE = "centropy_admin_key"
 const LEGACY_TEST_KEY_STORAGE = "jarvis_admin_key"
-const TEST_MODE = (process.env.NEXT_PUBLIC_CENTROPY_TEST_MODE || process.env.NEXT_PUBLIC_JARVIS_TEST_MODE) === "1"
+const TEST_MODE = process.env.NODE_ENV !== "production" && (process.env.NEXT_PUBLIC_CENTROPY_TEST_MODE || process.env.NEXT_PUBLIC_JARVIS_TEST_MODE) === "1"
 
 export function getCentropyTestKey(): string | null {
   if (!TEST_MODE || typeof window === "undefined") return null
@@ -142,7 +143,8 @@ async function centropyRequest<T>(method: CentropyMethod, path: string, body?: u
   const started = performance.now()
   let status = 0
   const controller = new AbortController()
-  const timeoutMs = method === "GET" ? CENTROPY_GET_TIMEOUT_MS : CENTROPY_MUTATION_TIMEOUT_MS
+  const startup = startupReadTimeout(method, path)
+  const timeoutMs = startup ? startup + 2_000 : method === "GET" ? CENTROPY_GET_TIMEOUT_MS : CENTROPY_MUTATION_TIMEOUT_MS
   const timeoutId = globalThis.setTimeout(() => controller.abort(), timeoutMs)
   const cancel = () => controller.abort(signal?.reason)
   signal?.addEventListener("abort", cancel, { once: true })
@@ -252,7 +254,17 @@ function sharedRead<T>(method: "GET" | "POST", path: string, body?: unknown, par
 }
 
 export async function centropyGet<T>(path: string, params?: Record<string, string>, signal?: AbortSignal): Promise<T> {
-  return sharedRead<T>("GET", path, undefined, params, signal)
+  const session = getCurrentSessionKey()
+  try {
+    return await sharedRead<T>("GET", path, undefined, params, signal)
+  } catch (error) {
+    // A cold first read can exceed the proxy deadline. Limit recovery to the
+    // two startup GETs. Never repeat a write or carry a read across sessions.
+    if (!(error instanceof CentropyApiError) || error.status !== 504 || !error.retryable ||
+        !(path === "me" || (path === "threads" && !params?.cursor)) ||
+        !session || session !== getCurrentSessionKey() || signal?.aborted) throw error
+    return sharedRead<T>("GET", path, undefined, params, signal)
+  }
 }
 
 export async function centropyPost<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
@@ -311,7 +323,7 @@ export async function uploadWorkFile(scope: {workId:string; inputId:string; docu
 export async function centropyDownload(path: string, fileName: string, params: Record<string, string>, scope?: {
   isCurrent: () => boolean
   expectedSha256?: string
-  beforePublication?: (signal: AbortSignal) => Promise<void>
+  beforePublication?: (signal: AbortSignal, headers: Headers) => Promise<void>
 }): Promise<void> {
   const responseScope = captureResponseScope(() => {
     if (scope && !scope.isCurrent()) throw new CentropyApiError("Artifact selection changed. Download discarded.", 401, false)
@@ -331,6 +343,14 @@ export async function centropyDownload(path: string, fileName: string, params: R
       const text = await response.text()
       responseScope.assertCurrent()
       parseJsonResponse(response, text, "GET", path)
+    }
+    if (params.export === "deal-memo" || params.export === "deal-deck") {
+      const expected = "application/vnd.openxmlformats-officedocument." +
+        (params.export === "deal-memo" ? "wordprocessingml.document" : "presentationml.presentation")
+      if (response.headers.get("content-type")?.split(";")[0] !== expected)
+        throw new CentropyApiError("The server did not return the requested file.", 502, false)
+      if (!response.headers.has("x-finnor-document-sha256") || !response.headers.has("x-finnor-closing-query"))
+        throw new CentropyApiError("The closing file has no verifiable receipt.", 502, false)
     }
     const bytes = await response.blob()
     responseScope.assertCurrent()
@@ -356,7 +376,7 @@ export async function centropyDownload(path: string, fileName: string, params: R
         throw new CentropyApiError("The cited version could not be verified.", 409, false)
       }
     }
-    if (scope?.beforePublication) await scope.beforePublication(controller.signal)
+    if (scope?.beforePublication) await scope.beforePublication(controller.signal, response.headers)
     controller.signal.throwIfAborted()
     responseScope.assertCurrent()
     const href = URL.createObjectURL(bytes)

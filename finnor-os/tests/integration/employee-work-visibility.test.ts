@@ -7,7 +7,7 @@ import { join, relative } from "node:path";
 import pg from "pg";
 import { eq, sql } from "drizzle-orm";
 import { migrate } from "../../packages/db/migrate";
-import { closePool, domainActions, receiveWork, tenants, users, withTenant, works } from "@finnor/db";
+import { closePool, domainActions, externalOrganizations, receiveWork, tenants, users, withTenant, works } from "@finnor/db";
 import { ELIGIBILITY_ACTION } from "../../packages/orchestration/src/eligibility-effect";
 
 const DB_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
@@ -128,6 +128,38 @@ describe.skipIf(!available)("a Work or instruction id is not access to it", () =
       expect(await poll(OWNER)).toMatchObject({ actions: [{ id, payload: { contractId: "private" } }] });
       expect(await poll(PEER)).toEqual({ actions: [], page: { limit: 1, hasMore: false, complete: true, nextCursor: null } });
     }
+  });
+
+  it("finds exact names, duplicate names and typed references beyond the first 200 organizations", async () => {
+    const { resolveParty } = await import("@finnor/read-models");
+    const target = randomUUID();
+    await withTenant(TENANT, db => db.insert(externalOrganizations).values([
+      ...Array.from({ length: 220 }, (_, n) => ({ tenantId: TENANT, organizationKey: "research-" + n, name: "Andes Group " + n })),
+      { tenantId: TENANT, id: target, organizationKey: "andes", name: "Ándes" },
+      { tenantId: TENANT, organizationKey: "research-duplicate", name: "Andes Group 0" },
+    ]));
+    expect(await resolveParty(TENANT, { query: "Andes" })).toMatchObject({
+      status: "resolved", method: "exact_name", party: { ref: { partyId: target } },
+    });
+    expect(await resolveParty(TENANT, { query: "Andes Group 0" })).toMatchObject({ status: "ambiguous" });
+    expect((await resolveParty(TENANT, { ref: { partyType: "external_organization", partyId: target } })).party?.displayName).toBe("Ándes");
+    expect((await resolveParty(TENANT, { ref: { partyType: "employee", partyId: target } })).status).toBe("not_found");
+  });
+
+  it("filters the work list before limiting it and reports additional matches", async () => {
+    const { executeOperationalQuery } = await import("@finnor/read-models");
+    const work = await receiveWork({ tenantId: TENANT, instruction: "Second work", instructionId: randomUUID(), channel: "text", userId: OWNER });
+    const request = { intent: "work_list", section: "works", page: { limit: 1 } } as const;
+    const owner = await executeOperationalQuery(TENANT, request, { employeeId: OWNER, maxRows: 20 });
+    expect(owner.works).toHaveLength(1);
+    expect(owner.page).toMatchObject({ returned: 1, hasMore: true, truncated: true, totalCountExact: false });
+    expect(owner.truncated).toBe(true);
+    const peer = await executeOperationalQuery(TENANT, request, { userId: PEER });
+    expect(peer.works.some(w => w.id === owned.workId || w.id === work.workId)).toBe(false);
+    expect(peer.page).toMatchObject({ returned: 0, hasMore: false, totalCountExact: true });
+    const anchored = { intent: "company_context", anchor: { entityType: "work", entityId: work.workId } } as const;
+    expect((await executeOperationalQuery(TENANT, anchored, { employeeId: OWNER })).context?.nodes[0]?.entityId).toBe(work.workId);
+    expect((await executeOperationalQuery(TENANT, anchored, { employeeId: PEER })).context).toBeNull();
   });
 
   it("hides private delegated closing actions in both approval queues and direct decisions", async () => {
