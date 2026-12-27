@@ -8,7 +8,37 @@ const { randomBytes } = require("node:crypto");
 const r = createRequire(join(process.cwd(), "package.json"));
 const { default: EmbeddedPostgres } = r("embedded-postgres");
 
+function details(r) {
+  const all = r.timelines;
+  const per = (vs, p) => vs.sort((a,b) => a-b)[Math.ceil(p * vs.length) - 1] ?? null;
+  const describe = vs => [vs.length, per(vs, 0.50), per(vs, 0.95), per(vs, 1)];
+  const count = vs => Object.fromEntries(Object.entries(Object.groupBy(vs, String)).map(([k,v]) => [k, v.length]));
+  const jobs = all.flatMap(t => t.facts?.jobs ?? []);
+  for (const [type, rows] of Object.entries(Object.groupBy(jobs, j => j.type))) {
+    console.log("JOBS " + type + " " + JSON.stringify({
+      statuses: count(rows.map(j => j.status)),
+      retired: rows.filter(j => j.last_error === "Objective deadline expired").length,
+      delay: describe(rows.filter(j=>j.started_at).map(j=>Date.parse(j.started_at)-Date.parse(j.run_at))),
+      service: describe(rows.filter(j=>j.started_at && j.completed_at).map(j=>Date.parse(j.completed_at)-Date.parse(j.started_at))),
+    }));
+  }
+  const due = all.filter(t => t.expected);
+  console.log("FLOW " + JSON.stringify({
+    states: count(due.map(t => t.facts?.state)), steps: count(due.map(t => t.facts?.steps?.length)),
+    last: count(due.map(t => t.facts?.steps?.at(-1)?.decision_kind)),
+    retries: count(r.retries.map(t => t.operation)),
+    planning: r.providerCalls.length,
+    db: r.dbWork,
+    verified: due.filter(t => t.facts?.final_verification != null).length,
+    writeMs: describe(r.businessSourceWrites.filter(w=>w.changed).map(w=>w.returnedAt-w.beganAt)),
+    clearanceMs: describe(due.filter(t=>t.clearanceAt).map(t=>t.clearanceAt-t.scheduledClearanceAt)),
+    reads: describe(r.employeeReads.map(e => e.finishedAt-e.startedAt)),
+    days: [0,1,2,3,4].map(d=>count(due.filter(t=>Math.floor(t.admission/8)===d).map(t=>t.facts?.state)))
+  }));
+}
+
 function summarize(r) {
+  details(r);
   const all = r.timelines;
   const due = all.filter(t => t.expected);
   const completed = t => t.facts?.pack_status === "completed";
@@ -25,7 +55,7 @@ function summarize(r) {
     p50AcceptMs: percentile(ts.filter(t => t.acceptedAt).map(t => t.acceptedAt - t.scheduledAdmissionAt), 0.5),
     p95AcceptMs: percentile(ts.filter(t => t.acceptedAt).map(t => t.acceptedAt - t.scheduledAdmissionAt), 0.95),
     lastEvent: histogram(ts.filter(t => !onTime(t)).map(t => t.facts?.events?.at(-1)?.event_type ?? t.facts?.state ?? "missing")),
-    jobs: histogram(ts.flatMap(t => (t.facts?.jobs ?? []).map(j => j.kind + "/" + j.status))),
+    jobs: histogram(ts.flatMap(t => (t.facts?.jobs ?? []).map(j => j.type + "/" + j.status))),
   });
   console.log("WEEK " + JSON.stringify({
     revision: r.revision, freeze: r.freezeSha256, checker: r.checkerDigest, cases: all.length,
