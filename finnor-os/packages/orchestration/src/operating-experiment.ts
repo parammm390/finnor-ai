@@ -24,7 +24,7 @@ type Cut = { feature: number; above: number };
 type Domain = { values: number[] } | { min: number; max: number };
 type Stratum = { value: number; side: "all" | "below" | "above"; boundary: number };
 type Segments = { group: number; scale: number; routes: Stratum[] };
-export type OperatingRule = { domain: Domain[]; cuts: Cut[]; mask: number; segments?: Segments };
+export type OperatingRule = { domain: Domain[]; combinations: string[]; cuts: Cut[]; mask: number; segments?: Segments };
 
 function cell(row: Pair, cuts: Cut[]) {
   let k = 0;
@@ -33,12 +33,17 @@ function cell(row: Pair, cuts: Cut[]) {
   return k;
 }
 
+// Marginal support can be identical even when the set of operating
+// combinations changes completely. Never assume a Cartesian product.
+const combination = (domain: Domain[], x: number[]) =>
+  domain.flatMap((d, i) => "values" in d ? [x[i]!] : []).join(",");
+
 /** Run the emitted truth table on pre-action attributes only. */
 export function useAlternative(rule: OperatingRule, x: number[]) {
   if (x.length !== rule.domain.length || !rule.domain.every((d, i) => {
     const value = x[i]!;
     return Number.isSafeInteger(value) && ("values" in d ? d.values.includes(value) : value >= d.min && value <= d.max);
-  })) return false;
+  }) || !rule.combinations.includes(combination(rule.domain, x))) return false;
   if (rule.segments) {
     const { group, scale, routes } = rule.segments;
     const row = routes.find(r => r.value === x[group]);
@@ -145,7 +150,8 @@ export function designOperatingTest(rawTerms: unknown, history: unknown, questio
   let best = 0, partitions = 0;
   const ranges = terms.features.map((_, i) => [...new Set(rows.map(r => r.x[i]!))].sort((a, b) => a - b));
   const domain = ranges.map(values => values.length <= 8 ? { values } : { min: values[0]!, max: values.at(-1)! });
-  let rule: OperatingRule = { domain, cuts: [], mask: 0 };
+  const combinations = [...new Set(rows.map(r => combination(domain, r.x)))].sort();
+  let rule: OperatingRule = { domain, combinations, cuts: [], mask: 0 };
   function compete(cuts: Cut[]) {
     partitions++;
     const amounts = [0, 0, 0, 0], count = [0, 0, 0, 0];
@@ -163,7 +169,7 @@ export function designOperatingTest(rawTerms: unknown, history: unknown, questio
         gain += amounts[k]!;
       }
     }
-    if (gain > best) { best = gain; rule = { domain, cuts, mask } }
+    if (gain > best) { best = gain; rule = { domain, combinations, cuts, mask } }
   }
   compete([]);
   const joint: Cut[] = [];
@@ -187,7 +193,7 @@ export function designOperatingTest(rawTerms: unknown, history: unknown, questio
       partitions += trial.partitions;
       if (trial.gain > best) {
         best = trial.gain;
-        rule = { domain, cuts: [], mask: 1, segments: trial.segments };
+        rule = { domain, combinations, cuts: [], mask: 1, segments: trial.segments };
       }
     }
   }
