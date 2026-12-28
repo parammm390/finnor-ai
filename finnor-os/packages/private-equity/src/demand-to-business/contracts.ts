@@ -189,6 +189,9 @@ export interface BusinessProjection {
     deferredMinor: string; receivableMinor: string; refundedMinor: string; refundRequestedMinor: string;
     expenseMinor: string | null; cashCostMinor: string | null; additionalTerminalLiabilityMinor: string | null;
     incrementalNetAfterTaxMinor: string | null; missingCostCategories: string[]; canonicalAccountingRefs: NativeRef[] };
+  economics?: { beforeDisplacementMinor: string | null; displacedMinor: string | null;
+    deliveryShortfallMinor: string | null; laborAndAcquisitionPriced: boolean;
+    cashAfterCostsMinor: string | null; observerClosed: boolean; reconciled: boolean };
   decision: "TEST_WITHIN_ORIGINAL_LIMITS" | "CONTINUE_WITHIN_ORIGINAL_LIMITS" | "HOLD_UNKNOWN" | "ITERATE" | "STOP"
     | "STOP_NEW_EXPOSURE_RETAIN_OBLIGATIONS";
   gaps: string[]; originalFailures: string[]; causalStatus: "UNIDENTIFIED" | "PROVISIONAL_S3_REFERENCE";

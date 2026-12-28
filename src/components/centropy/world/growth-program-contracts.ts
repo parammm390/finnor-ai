@@ -40,7 +40,16 @@ const projection = z.object({
   fieldValidated: z.literal(false), s7ProfitQualified: z.literal(false), admissionGranted: z.literal(false),
   executionAuthorityGranted: z.literal(false),
 }).passthrough()
+const scenario = z.string().regex(/^-?\d{1,32}$/).nullable()
 export const growthViewSchema = z.object({
+  serviceHistory: z.object({
+    decision: z.enum(["reconcile", "stop", "test-independence", "review-expansion"]),
+    currency: z.string().regex(/^[A-Z]{3}$/), assigned: z.int().nonnegative(), accepted: z.int().nonnegative(),
+    open: z.int().nonnegative(), returningAccounts: z.int().nonnegative().nullable(),
+    repeatOrdersWithNewOperators: z.int().nonnegative().nullable(),
+    deliveryShortfallMinor: scenario, netBeforeDisplacementMinor: scenario, groupScenarioMinor: scenario, cashScenarioMinor: scenario,
+    controlledOnly: z.literal(true), executionAuthorityGranted: z.literal(false), recognizedPortfolioProfitMinor: z.null(),
+  }).nullable().optional(),
   scope: z.object({ tenantId: growthId, principalId: growthId, workId: growthId }),
   preparedOutcomes: z.array(z.object({ source: growthSource, workInputId: growthId,
     budgetObligationRef: growthNativeRef, scope: growthScope, originalMeaning: z.string(),

@@ -383,6 +383,15 @@ try {
   assert.notEqual(restart.previousPid, restart.currentPid); assert.equal(restart.signal, "SIGKILL");
   assert.deepEqual(recipient.snapshot().records, original.records);
   const readback = await journey.read(); assert.equal(readback.request.nativeEffects.every((e: any) => e.state === "VERIFIED"), true);
+  const history = readback.answer.serviceHistory;
+  assert.equal(history?.assigned, 1);
+  assert.equal(history.accepted, 1);
+  assert.equal(history.open, 1);
+  assert.equal(history.decision, "reconcile");
+  assert.equal(history.groupScenarioMinor, null);
+  assert.equal(history.returningAccounts, null);
+  assert.equal(history.executionAuthorityGranted, false);
+  await artifact("service-history-readback.json", history);
   if (process.env.FINNOR_W4_REFUND === "1") {
     assert.equal(readback.request.projection.accounting.refundedMinor, "1");
     assert.equal(readback.request.serviceEvidence.continuing, 1);
