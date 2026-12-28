@@ -67,7 +67,7 @@ export type Requirement = z.infer<typeof EvidenceRequirement>;
 export const ResearchEvidence = z.object({
   volume: z.strictObject({
     committed: z.int().positive(), additional: z.int().positive(), threshold: z.int().positive(), firstEligible: z.int().positive(),
-    versions: z.array(uuid).length(4), deadline: Instant, gain: Amount, cost: Amount, standalone: Amount,
+    versions: z.array(uuid).min(4).max(5), deadline: Instant, gain: Amount, cost: Amount, standalone: Amount,
     contribution: Amount, net: Amount,
   }).optional(),
   sourceId: uuid, versionId: uuid, contentHash: digest, topics: z.array(key).max(4),

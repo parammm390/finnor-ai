@@ -4068,7 +4068,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const schedule = await write(rate+"retroactive to all units. "+terms);
     await write("Next fiscal year tariff P7, complete list of firm orders. Factory A 28 panels. Factory B 20 panels.");
     await write("Tariff P7. Handling costs are USD 3 per unit. No other incremental costs.");
-    await write("Next fiscal year on tariff P7. Request for two extra panels, prepaid USD 9 per unit nonrefundable. Two spare slots. Accept before "+day(70)+". Delivery "+day(72)+".");
+    const demand = "Next fiscal year on tariff P7. Request for two extra panels, prepaid USD 9 per unit nonrefundable. Two spare slots. Accept before "+day(70)+". Delivery "+day(72)+".";
+    const customer = await write(demand);
     const accepted = await http.request("actions",{instruction:"Earn USD 135 in additional net profit next fiscal year.",
       channel:"text",activeContext:context(root,"businessRoot"),idempotencyKey:randomUUID()});
     expect(accepted.status).toBe(202);
@@ -4091,14 +4092,24 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect(original.selected).toEqual(["volume/"+schedule.versionId]);
     expect(original.decisionRead).toMatchObject({proposalKey:original.selected[0],activity:"procurement"});
     expect(original.proposals.find((p:{key:string})=>p.key===original.selected[0])).toMatchObject({projectedNet:"46.5",cashRequired:"34"});
+    await write(demand+" Correction. The order was cancelled.",customer.sourceId);
+    const cancelled=await review();
+    expect(cancelled.selected).toEqual(["record/rates"]);
+    expect(cancelled.proposals.some((p:{key:string})=>p.key.startsWith("volume/"))).toBe(false);
+    expect(cancelled.decisionRead.activity).toBe("pricing");
+    await write(demand.replace("Accept before","New request. Accept before"),customer.sourceId);
+    const restored=await review();
+    expect(restored.selected).toEqual(original.selected);
+    expect(restored.decisionRead.activity).toBe("procurement");
+    expect(restored.decisionRead.executionId).not.toBe(original.decisionRead.executionId);
     await write(rate+"from unit 50 onward. "+terms,schedule.sourceId);
     const revised=await review();
     expect(revised.selected).toEqual(["record/rates"]);
     expect(revised.decisionRead.activity).toBe("pricing");
     expect(revised.decisionRead.executionId).not.toBe(original.decisionRead.executionId);
     expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2",[tenantId,workId])).rows).toEqual([]);
-    await record("changed-marginal-credit",{original,revised});
-  },120_000);
+    await record("changed-marginal-credit",{original,cancelled,restored,revised});
+  },180_000);
 
   it("protects a refusal outlet before choosing early work on a pending license", async () => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
