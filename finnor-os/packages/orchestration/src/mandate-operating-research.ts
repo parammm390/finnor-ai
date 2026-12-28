@@ -81,7 +81,10 @@ export async function operatingCutTx(client: PoolClient, ctx: TenantContext, m: 
         AND s.scope='tenant' AND v.scope='tenant' AND v.as_of<=statement_timestamp()
         AND v.retrieved_at<=statement_timestamp() AND octet_length(v.snapshot::text)<=256
         AND EXISTS (SELECT 1 FROM finnor_os.evidence_chunks c WHERE c.tenant_id=s.tenant_id
-          AND c.source_id=s.id AND c.version_id=v.id AND c.scope='tenant' AND c.entity_refs @> $3::jsonb)
+          AND c.source_id=s.id AND c.version_id=v.id AND c.scope='tenant' AND c.entity_refs=$3::jsonb)
+        AND NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks c WHERE c.tenant_id=s.tenant_id
+          AND c.source_id=s.id AND c.version_id=v.id
+          AND (c.scope IS DISTINCT FROM 'tenant' OR c.entity_refs IS DISTINCT FROM $3::jsonb))
       ORDER BY s.id`, [m.tenantId, allowed, JSON.stringify([{ type: m.root.entityType, id: m.root.entityId }])]);
   const witnesses = new Map<string, Witness>();
   const origins = new Map<string, string | undefined>();
@@ -204,7 +207,7 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
     let input: unknown = "measurements" in original ? original.measurements : null;
     if (transfers) {
       const history = transfers.panels[0]!.frame.cases;
-      const fee = pilot(history.length * transfers.probeCharge, original.terms.ticksPerUnit);
+      const fee = pilot(transfers.discovery.length * transfers.probeCharge, original.terms.ticksPerUnit);
       const upper = history.reduce((n, row) => n + BigInt(Math.max(0, row.control - transfers.minAlternative)), 0n)
         * BigInt(transfers.terms.volume) / BigInt(history.length);
       const ceiling = (upper - BigInt(transfers.terms.fixedCost)) * fixed("1") / unit;

@@ -311,7 +311,7 @@ function replay(test: OperatingTest, batch: CostBatch, seen: Set<string>) {
     : !signGate(wins, active, test.signDenominator) ? "insufficient positive signs"
     : stressed <= BigInt(terms.fixedCost) + BigInt(terms.materiality) ? "below materiality after costs"
     : [...groups.values()].some(n => n <= 0) ? "unconfirmed operating context"
-    : (rule.cuts.length || rule.segments || rule.lookup || rule.branches) && universalSafe && total <= universal ? "unconditional switch is as good or better" : null;
+    : (active < rows.length || rule.cuts.length || rule.segments || rule.lookup || rule.branches) && universalSafe && total <= universal ? "unconditional switch is as good or better" : null;
   return { pairs: rows.length, active, wins, damage, placebo, error, repeated,
     global: universalSafe ? gross(universal, rows.length, terms).toString() : null,
     gross: gross(total, rows.length, terms).toString(), stressed: stressed.toString(), failure };

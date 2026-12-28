@@ -145,7 +145,7 @@ export function runActiveTest(test: OperatingTest, validation: ProbeCut, replica
       const remainingActive = panel === a ? b.routed.length : 0;
       if (best <= threshold + cost() + BigInt(remainingActive) * BigInt(probeCost))
         return refuse("below materiality after measurement and conversion costs");
-      if (selective && rival >= 0n) {
+      if ((selective || outside.length) && rival >= 0n) {
         // Attack the largest unresolved contribution first. Smaller batches
         // near the boundary avoid paying for an already settled contest.
         outside.sort((i, j) => frame.cases[j]!.control - frame.cases[i]!.control);

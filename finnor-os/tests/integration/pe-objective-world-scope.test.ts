@@ -4211,11 +4211,11 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       createHash("sha256").update(JSON.stringify([i, i % 2 ? j : 0])).digest())).subarray(0, 220 + i).toString("base64"));
     const source = await withTenant(tenantId, db => createEvidenceSourceTx(db, tenantId,
       { sourceType: "tenant_observation", sourceKey: randomUUID(), title: "Transfer archive" }));
-    const revise = (conversionCharge: number, adoptionMs = 1000) => withTenant(tenantId, db =>
+    const revise = (conversionCharge: number, adoptionMs = 1000, probeCharge = 0) => withTenant(tenantId, db =>
       appendEvidenceVersionTx(db, tenantId, source.id, { entityRefs: [{ type: fund.entityType, id: fund.entityId }],
         snapshot: { usableUntil: new Date(Date.now() + 3_600_000).toISOString(), adoptionMs },
         content: JSON.stringify({ schema: "finnor.transfer-costs.v1", workInputId, opportunity: "delivery", unit: "USD",
-          ticksPerUnit: 100, volume: 1000, fixedCost: 500, materiality: 100, byteCharge: 2, conversionCharge, files }) }));
+          ticksPerUnit: 100, volume: 1000, fixedCost: 500, materiality: 100, byteCharge: 2, conversionCharge, probeCharge, files }) }));
     const raw = await revise(70);
     const smaller = await withTenant(tenantId, async db => {
       const other = await createEvidenceSourceTx(db, tenantId,
@@ -4280,8 +4280,29 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     } finally {
       await admin.query("DELETE FROM finnor_os.role_authority_grants WHERE tenant_id=$1 AND id=$2", [tenantId, blocked]);
     }
-    for (const [charge, lead] of [[10000, 1000], [71, 7200000]] as const) {
-      await revise(charge, lead);
+    // The price of a measurement is part of the economic decision.
+    // Reuse the pilot within validation and include the losing studies.
+    const repriced = await revise(70, 1000, 2);
+    await recoverRunnableObjectives(tenantId);
+    await driveMission(workId);
+    const priced = (await missionRows(workId)).at(-1);
+    expect(priced.method.content).toContain(repriced.versionId);
+    expect(priced.method.content).toContain("Pilot byte counts");
+    expect(priced.method.content).toContain("mandatory literals");
+    const probes = Number(/Reserved probes (\d+) of 64/.exec(priced.method.content)?.[1]);
+    expect(probes).toBeGreaterThanOrEqual(32);
+    expect(probes).toBeLessThan(64);
+    expect(priced.method.content).toContain("Discovery measured 16 of 64");
+    const metering = 2 * (16 + probes);
+    expect(priced.method.content).toContain("Total metering cost including pilots " + metering + " ticks");
+    expect(Number(priced.proposals[0].projectedNet)).toBe((160187 - metering) / 100);
+    expect(Number(priced.proposals[0].estimate.incrementalCost)).toBe((500 + metering) / 100);
+    expect(priced.decisionRead.proposalKey).toBe("record/delivery");
+    expect(priced.measures.netProfit).toBeNull();
+    expect(priced.measures.collectedCash).toBeNull();
+    await record("transfer-priced", { priced, state: await state(workId), jobs: await missionJobs(workId) });
+    for (const [charge, lead, probe] of [[70, 1000, 3200], [10000, 1000, 0], [71, 7200000, 0]] as const) {
+      await revise(charge, lead, probe);
       await recoverRunnableObjectives(tenantId);
       await driveMission(workId);
       const next = (await missionRows(workId)).at(-1);

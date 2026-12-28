@@ -28,9 +28,17 @@ export function minimumGzipBytes(bytes: Uint8Array) {
     seen.add(key);
   }
   const literals = bytes.filter((_, i) => !marked[i]);
+  // Bound work for large members. A block that crosses an artificial
+  // boundary can continue in the next tile for free. Its header is
+  // counted only where the actual block began. Round only once.
+  let bits = 0;
+  for (let i = 0; i < literals.length; i += limit)
+    bits += literalBits(literals.subarray(i, i + limit), i > 0);
+  return 18 + Math.ceil(bits / 8);
+}
+
+function literalBits(literals: Uint8Array, continuation: boolean) {
   const n = literals.length;
-  // Every literal needs at least one bit. Cap the quadratic calculation.
-  if (n > limit) return 18 + Math.ceil(n / 8);
   // Any choice of block boundaries partitions this subsequence into
   // consecutive runs. A stored or fixed block costs >=8 bits per literal.
   // A dynamic block needs >=29 header bits before the code lengths.
@@ -57,9 +65,16 @@ export function minimumGzipBytes(bytes: Uint8Array) {
         sums[k] = next;
         lower = Math.max(lower, next);
       }
-      best = Math.min(best, dp[start]! + Math.min(8 * m, 29 + Math.ceil(distinct / 2) + lower));
+      // The order of the transmitted code-length alphabet is
+      // 16,17,18,0,8,7,9,6,10,5,... . A literal length <=5 requires
+      // at least ten entries, even if later repeated with symbol 16.
+      // Likewise <=6 requires eight and <=7 requires six. Otherwise
+      // each literal itself costs at least eight bits.
+      const dynamic = !start && continuation ? lower : Math.ceil(distinct / 2) + Math.min(
+        47 + lower, 41 + Math.max(lower, 6 * m), 35 + Math.max(lower, 7 * m), 29 + Math.max(lower, 8 * m));
+      best = Math.min(best, dp[start]! + Math.min(8 * m, dynamic));
     }
     dp[end] = best;
   }
-  return 18 + Math.ceil(dp[n]! / 8);
+  return dp[n]!;
 }

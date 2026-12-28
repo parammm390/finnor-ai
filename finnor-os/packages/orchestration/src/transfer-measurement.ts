@@ -20,12 +20,31 @@ const originals = z.strictObject({
   files: z.array(z.string().min(4).max(16384)).min(64).max(192),
 });
 
-function attributes(bytes: Buffer) {
-  // With equal lengths even the alphabet can be identical. A repeated
-  // four-byte word is a cheap observable proxy for a dictionary match.
-  const seen = new Set<number>();
-  for (let i = 0; i + 4 <= bytes.length; i++) seen.add(bytes.readUInt32BE(i));
-  return [bytes.length, new Set(bytes).size, Math.max(0, bytes.length - 3 - seen.size)];
+// This is a hypothesis about compressibility, never a billed saving or
+// a physical floor. Ask if a literal code at empirical entropy plus a
+// dictionary description, or estimated copying of repeated four-byte
+// windows, would pay for the actual conversion. Retain only its sign as
+// the operating class. The experiment can contradict either prediction.
+function modelSurplus(bytes: Buffer, byteCharge: number, conversionCharge: number) {
+  const seen = new Set<number>(), counts = new Uint32Array(256);
+  for (let i = 0; i < bytes.length; i++) {
+    const c = bytes[i]!;
+    counts[c] = counts[c]! + 1;
+    if (i + 4 <= bytes.length) seen.add(bytes.readUInt32BE(i));
+  }
+  let bits = 0, alphabet = 0;
+  for (const f of counts) if (f) {
+    alphabet++;
+    bits += f * Math.log2(bytes.length / f);
+  }
+  const literal = Math.ceil(bits / 8) + Math.ceil(alphabet / 2) + 12;
+  const repeated = Math.max(0, bytes.length - 3 - seen.size);
+  const copied = bytes.length - repeated + 5 * Math.ceil(repeated / 258) + 8;
+  return (bytes.length - 18 - Math.min(literal, copied)) * byteCharge - conversionCharge;
+}
+
+export function transferClass(bytes: Buffer, byteCharge: number, conversionCharge: number) {
+  return Number(modelSurplus(bytes, byteCharge, conversionCharge) > 0);
 }
 
 export function prepareTransfers(input: unknown) {
@@ -39,7 +58,7 @@ export function prepareTransfers(input: unknown) {
     return { id: createHash("sha256").update(bytes).digest("hex").slice(0, 48), bytes };
   });
   if (materials.includes(null) || new Set(materials.map(m => m?.id)).size !== files.length) return null;
-  const terms: OperatingTerms = { id: "gzip", features: ["bytes", "alphabet", "repeatedWords"],
+  const terms: OperatingTerms = { id: "gzip", features: ["modelPays"],
     unit, ticksPerUnit, volume, fixedCost, materiality };
   // Commit membership before computing a single alternative. A control
   // charge is observable from the source bytes. It costs no compression.
@@ -49,7 +68,7 @@ export function prepareTransfers(input: unknown) {
     const items = materials.filter((_, i) => [0, 1, 0, 2][i % 4] === stage).map(item => item!);
     const frame: ProbeFrame = {
       operator: "local", instrument: repeat ? "fflate" : "zlib", error: 0,
-      cases: items.map(({ id, bytes }) => ({ id, x: attributes(bytes), control: byteCharge * bytes.length })),
+      cases: items.map(({ id, bytes }) => ({ id, x: [transferClass(bytes, byteCharge, conversionCharge)], control: byteCharge * bytes.length })),
     };
     const meter: Meter = indices => indices.map(i => {
       const bytes = items[i]!.bytes;
@@ -58,14 +77,24 @@ export function prepareTransfers(input: unknown) {
       return { intact: bytes.equals(decoded), placebo: 0, alternative: conversionCharge + byteCharge * encoded.length };
     });
     const minimum = (i: number) => conversionCharge + byteCharge * minimumGzipBytes(items[i]!.bytes);
-    return { frame, meter, minimum };
+    const order = stage === 0 ? items.map(({ bytes }, index) =>
+      ({ index, score: modelSurplus(bytes, byteCharge, conversionCharge) })).sort((a, b) => a.score - b.score) : [];
+    return { frame, meter, minimum, order };
   });
+  // One actual measurement per equal-mass rank stratum. Membership
+  // depends on no paid outcome. All verification rows remain untouched.
+  const { order } = panels[0]!;
+  const discovery = parsed.data.probeCharge
+    ? Array.from({ length: 16 }, (_, i) => order[Math.floor((i + 0.5) * order.length / 16)]!.index).sort((a, b) => a - b)
+    : order.map(row => row.index).sort((a, b) => a - b);
   return {
-    workInputId, opportunity, terms, panels, byteCharge, conversionCharge, probeCharge: parsed.data.probeCharge,
+    workInputId, opportunity, terms, panels, discovery, byteCharge, conversionCharge, probeCharge: parsed.data.probeCharge,
     // RFC 1952 requires at least a ten-byte header and eight-byte trailer.
     // The actual compressed body can only raise this physical floor.
     minAlternative: conversionCharge + 18 * byteCharge,
     protocol: "Compare identity and gzip level 6 on hash halves/quarters. Cross-decode zlib and fflate. " +
+      "modelPays = 1 if entropy or repeated windows predict savings. Discovery measured " + discovery.length +
+      " of " + order.length + " by predicted rank. " +
       byteCharge + " ticks/byte, " + conversionCharge + " per conversion, " + parsed.data.probeCharge +
       " per local probe. Clock time outside tariff. Pilot extremes may veto. Check every routed output before forecasting. Bound other cases by framing and mandatory literals.",
   };
@@ -93,13 +122,20 @@ export function measureTransfers(input: unknown, stage: number) {
 // lengths in original hash order so a different worker can reconstruct
 // discovery without re-running the codec or moving validation rows.
 export function discoveryPanel(plan: Transfers, locked?: string) {
-  const { cases, ...description } = plan.panels[0]!.frame;
-  const measured = locked === undefined ? measurePanel(plan, 0) : null;
-  if (locked === undefined && (!measured || measured.measurements.rows.some(r => !r.intact))) return null;
-  const { byteCharge, conversionCharge } = plan;
-  const lengths = measured
-    ? measured.measurements.rows.map(row => (row.alternative - conversionCharge) / byteCharge)
-    : locked!.split(",").map(Number);
+  const { cases: population, ...description } = plan.panels[0]!.frame;
+  const { discovery, byteCharge, conversionCharge } = plan;
+  const cases = discovery.map(i => population[i]!);
+  let lengths: number[];
+  if (locked !== undefined) {
+    if (!/^\d+(,\d+)*$/.test(locked)) return null;
+    lengths = locked.split(",").map(Number);
+  } else {
+    try {
+      const measured = plan.panels[0]!.meter(discovery.slice());
+      if (measured.some(row => !row.intact)) return null;
+      lengths = measured.map(row => (row.alternative - conversionCharge) / byteCharge);
+    } catch { return null }
+  }
   if (lengths.length !== cases.length || lengths.some(n => !Number.isSafeInteger(n) || n < 18 || n > 16384)) return null;
   const measurements: CostBatch = { ...description, rows: cases.map((row, i) => ({
     ...row, placebo: 0, intact: true, alternative: conversionCharge + byteCharge * lengths[i]!,
