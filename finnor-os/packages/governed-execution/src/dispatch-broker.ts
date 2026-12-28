@@ -68,12 +68,18 @@ function originalWrite(
    || receipt.beforeVersion !== request.expectedVersion || receipt.changesDigest !== hash(request.changes))
   return missing('ORIGINAL_REQUEST_MISMATCH');
  if (receipt.actorId !== issuer.actorId) return missing('PROVIDER_ACTOR_MISMATCH');
- if (receipt.resultVersion !== version) return missing('REQUEST_RESULT_VERSION_MISMATCH');
+ if (typeof receipt.resultVersion !== 'string' || !/^"[^"\r\n]{1,500}"$/.test(receipt.resultVersion)
+   || receipt.resultVersion === request.expectedVersion) return missing('ORIGINAL_REQUEST_MISMATCH');
  const applied = instant(receipt.appliedAt);
  if (!(sent <= applied && applied < instant(wire.wireAuthorityUntil) && applied <= Date.now()))
   return missing('ORIGINAL_WRITE_TIME_UNPROVED');
- return { status: 'MATCHED' as const, observationContract: proofContract, originalWrite: proof,
-  proofDigest: hash(proof), authorityEventId: witness.event.eventId, expiresAt: issuer.validUntil };
+ // An intervening writer can copy our operation marker. Preserve proof of
+ // the earlier application without certifying the version now in service.
+ const appliedWrite = { observationContract: proofContract, originalWrite: proof, proofDigest: hash(proof),
+  authorityEventId: witness.event.eventId, expiresAt: issuer.validUntil };
+ if (receipt.resultVersion !== version)
+  return { ...missing('REQUEST_RESULT_VERSION_MISMATCH'), ...appliedWrite };
+ return { status: 'MATCHED' as const, ...appliedWrite };
 }
 
 export class GovernedDispatchBroker {
