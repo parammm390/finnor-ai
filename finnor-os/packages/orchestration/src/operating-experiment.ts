@@ -89,9 +89,9 @@ export function describeRule(rule: OperatingRule, features: string[]) {
 // A negative placebo is not a credit. Require the advantage under BOTH
 // no drift transfer and full additive transfer. Their minimum also bounds
 // every convex mixture. Drift beyond this interval remains unidentified.
-const lower = (r: Pair, error: number) =>
+export const lower = (r: Pair, error: number) =>
   r.control - r.alternative - Math.max(2 * error, r.placebo + 4 * error);
-const signature = (r: Pair) => JSON.stringify([r.x, r.control, r.alternative, r.placebo, r.intact]);
+export const signature = (r: Pair) => JSON.stringify([r.x, r.control, r.alternative, r.placebo, r.intact]);
 function gross(sum: number, n: number, t: OperatingTerms) {
   const value = BigInt(sum) * BigInt(t.volume);
   return (value < 0n ? value - BigInt(n - 1) : value) / BigInt(n);
@@ -254,10 +254,16 @@ export type OperatingTest = NonNullable<ReturnType<typeof designOperatingTest>>;
 // switching. Selection on the separate discovery sample spends no test
 // alpha. Allocate .05 across both cuts and every eligible question.
 // This is a sign check, never a confidence interval for a monetary mean.
-function signGate(wins: number, n: number, denominator: number) {
+export function signGate(wins: number, n: number, denominator: number) {
+  if (wins * 2 <= n) return false;
+  if (wins === n) return BigInt(denominator) <= (1n << BigInt(n));
+  // For large exact frames first use Hoeffding only in the direction
+  // that proves the original inequality. e^k > 2^k, no float rounding.
+  if ((2 * wins - n) ** 2 >= 2 * n * Math.ceil(Math.log2(denominator))) return true;
   let ways = 1n, tail = 0n;
-  for (let i = 0; i <= n; i++) {
-    if (i >= wins) tail += ways;
+  // Symmetry avoids constructing coefficients beyond the smaller tail.
+  for (let i = 0; i <= n - wins; i++) {
+    tail += ways;
     ways = ways * BigInt(n - i) / BigInt(i + 1);
   }
   return tail * BigInt(denominator) <= (1n << BigInt(n));
