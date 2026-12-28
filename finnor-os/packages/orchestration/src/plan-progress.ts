@@ -45,6 +45,9 @@ export interface ReadyFrontierLimits {
   deadlineAt: Date | string | null;
   objectiveRevision?: number;
   activeResourceKeys?: string[];
+  /** Resolved by the kernel from the locked economic revision. Only
+   * non-sealing sensitivity checks can occupy separate resources. */
+  reviewResources?: ReadonlyMap<string, string>;
   invalidPreconditionRefs?: string[];
   forbiddenEffectHashes?: string[];
   /** Canonical cross-revision effect evidence. A VERIFIED irreversible effect is
@@ -353,7 +356,8 @@ export function resolvePlanFrontier(graph: PlanGraph, steps: PlanProgressStep[],
       const effectHash = text((node.expectedEffects.find((effect) => effect.kind === "business_effect")?.assertion as Record<string, unknown> | undefined)?.semanticHash);
       if (forbidden.has(node.semanticHash) || (effectHash && forbidden.has(effectHash))) { deferred.push({ nodeId: node.id, reason: "a verified irreversible BusinessEffect forbids replay" }); continue; }
     }
-    const keys = resourceKeys(node);
+    const review = node.kind === "check" && limits.reviewResources?.get(node.id);
+    const keys = review ? [review] : resourceKeys(node);
     if (keys.some((key) => occupied.has(key))) { deferred.push({ nodeId: node.id, reason: "resource conflict with an earlier deterministic frontier member" }); continue; }
     for (const key of keys) occupied.add(key);
     const history = nodeSteps(steps, node.id);

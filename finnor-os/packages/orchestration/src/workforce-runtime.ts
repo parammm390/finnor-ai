@@ -114,25 +114,34 @@ function revisionShape(row: typeof agentProfileRevisions.$inferSelect): AgentPro
 // Standalone summaries compile exclusively to check nodes. Reject structural
 // gaps before reserving queries or planning work. Occupied slots may free up,
 // so load, assignment history and live authority stay with the scheduler.
-export async function completionCheckReady(tenantId: string, tx?: Db) {
+export async function completionCheckSlots(tenantId: string, tx?: Db, availableOnly = false) {
   const inspect = async (db: Db) => {
     const rows = await db.select({revision:agentProfileRevisions}).from(agentProfiles)
       .innerJoin(agentProfileRevisions, and(eq(agentProfileRevisions.agentProfileId,agentProfiles.id),
         eq(agentProfileRevisions.tenantId,agentProfiles.tenantId)))
       .where(and(eq(agentProfiles.tenantId,tenantId), eq(agentProfiles.status,"enabled"),eq(agentProfileRevisions.status,"active")));
-    return rows.some(({revision}) => {
+    const loads = availableOnly ? await db.select({
+      id: workforceAssignments.agentProfileId, count: sql<number>`count(*)::int`,
+    }).from(workforceAssignments).where(and(eq(workforceAssignments.tenantId, tenantId),
+      inArray(workforceAssignments.state, [...RUNNING_ASSIGNMENT_STATES]))).groupBy(workforceAssignments.agentProfileId) : [];
+    const occupied = new Map(loads.map(r => [r.id, r.count]));
+    return rows.filter(({revision}) => {
       const profile = revisionShape(revision);
       const limits = profile.autonomyLimits;
       return profile.capabilityGrants.some(grant => grant.kind === "check" && grant.capability === "check:objective_success")
-        && profile.maxConcurrentAssignments > 0 && limits.maxReplans > 0 && limits.maxPlannerCalls > 0
+        && profile.maxConcurrentAssignments > (occupied.get(profile.agentProfileId) ?? 0) && limits.maxReplans > 0 && limits.maxPlannerCalls > 0
         && limits.maxWallClockMs > 0 && (limits.maxKnownCostUsd == null || limits.maxKnownCostUsd > 0)
         && (limits.maxKnownTokens == null || limits.maxKnownTokens > 0) && routeAvailable(profile.modelRoute);
-    });
+    }).length;
   };
   return tx ? inspect(tx) : withTenant(tenantId, inspect);
 }
 
 export const MISSING_COMPLETION_CHECK = "This Work needs an active verifier with check:objective_success. Ask a workspace owner to enable completion checks, then continue this Work.";
+
+export async function completionCheckReady(tenantId: string, tx?: Db) {
+  return (await completionCheckSlots(tenantId, tx)) > 0;
+}
 
 function observationShape(row: typeof learningObservations.$inferSelect): LearningObservation {
   return {
@@ -180,6 +189,31 @@ export const DEFAULT_AGENT_AUTONOMY_LIMITS: AgentAutonomyLimits = Object.freeze(
   maxKnownCostUsd: null,
   maxKnownTokens: null,
 });
+
+/** An admission hint only. No operator name, document or estimated amount
+ * crosses into a profile. Normal ranking and claims remain authoritative. */
+export async function missionReadStaffing(db: Db, tenantId: string, kind: "query" | "check" = "query") {
+  const rows = await db.select({ revision: agentProfileRevisions }).from(agentProfiles)
+    .innerJoin(agentProfileRevisions, and(eq(agentProfileRevisions.agentProfileId,agentProfiles.id),
+      eq(agentProfileRevisions.tenantId,agentProfiles.tenantId)))
+    .where(and(eq(agentProfiles.tenantId,tenantId), eq(agentProfiles.status,"enabled"),eq(agentProfileRevisions.status,"active")))
+    .orderBy(asc(agentProfileRevisions.id));
+  const ids = rows.flatMap(({ revision }) => {
+    const profile = revisionShape(revision);
+    const capability = kind === "check" ? "check:objective_success" : "query:pe_world_state";
+    const limit = kind === "check" ? profile.autonomyLimits.maxReplans : profile.autonomyLimits.maxQueries;
+    return limit > 0 && routeAvailable(profile.modelRoute) &&
+      profile.capabilityGrants.some(g => g.kind === kind && g.capability === capability) ? [revision.id] : [];
+  });
+  return { ready: ids.length > 0, digest: workforceHash(ids).slice(7) };
+}
+
+async function signalMissionStaffing(db: Db, tenantId: string) {
+  await transactionClient(db).query(`UPDATE finnor_os.work_mandate_watches w SET dirty=true
+    FROM finnor_os.work_mandate_revisions r
+    WHERE w.tenant_id=$1 AND r.tenant_id=w.tenant_id AND r.work_id=w.work_id AND r.revision=w.revision
+      AND (r.body ? 'missingRead' OR r.body->'organization' ? 'missingVerifierDigest') AND NOT w.dirty`, [tenantId]);
+}
 
 /** Human-governed configuration entry point. It validates grants against the
  * existing P6 registry and creates immutable revisions instead of patching one. */
@@ -261,7 +295,12 @@ export async function configureAgentProfile(
     const [same] = await db.select().from(agentProfileRevisions).where(and(
       eq(agentProfileRevisions.tenantId, tenantId), eq(agentProfileRevisions.agentProfileId, profile.id), eq(agentProfileRevisions.configHash, configHash),
     )).limit(1);
-    if (same) return { profile, revision: same };
+    const canInspect = profile.status === "enabled" && grants.some(g =>
+      g.capability === "query:pe_world_state" || g.capability === "check:objective_success");
+    if (same) {
+      if (canInspect && same.status === "active") await signalMissionStaffing(db, tenantId);
+      return { profile, revision: same };
+    }
     const [latest] = await db.select().from(agentProfileRevisions).where(and(eq(agentProfileRevisions.tenantId, tenantId), eq(agentProfileRevisions.agentProfileId, profile.id)))
       .orderBy(desc(agentProfileRevisions.revision)).limit(1);
     if (latest?.status === "active") await db.update(agentProfileRevisions).set({ status: "superseded" }).where(eq(agentProfileRevisions.id, latest.id));
@@ -280,6 +319,7 @@ export async function configureAgentProfile(
       createdBy: actorId,
     }).returning();
     if (!revision) throw new Error("Unable to persist AgentProfileRevision");
+    if (canInspect) await signalMissionStaffing(db, tenantId);
     return { profile, revision };
   });
 }

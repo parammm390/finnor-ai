@@ -120,7 +120,7 @@ describe("mission v1 caller contract", () => {
     const mandate = { period:{startAt:"2024-01-01T00:00:00Z",endAt:"2025-01-01T00:00:00Z"},reportingCurrency:"USD",
       basis:{reservedDecisions:[]} } as unknown as AcceptedMandate;
     expect(compareCapacity(facts,mandate,fixed("5"),true)).toMatchObject({ choice:"act", fallback:"15.65", expected:"15.65", usesBackup:true });
-    const valuable = { ...facts,test:{...facts.test,probability:"0.8"} };
+    const valuable = { ...facts,test:{...facts.test!,probability:"0.8"} };
     expect(compareCapacity(valuable,mandate,fixed("4"),true).choice).toBe("act");
     expect(compareCapacity(valuable,mandate,fixed("5"),true).choice).toBe("test");
     expect(compareCapacity(valuable,mandate,fixed("5"),false).choice).toBe("permission");

@@ -1,3 +1,4 @@
+import { hydrateMandateAnswers } from "./mandate-conversation";
 import { parseDealTurn } from "@finnor/shared-types/src/deal-turn";
 import { ClosingEvidenceSchema } from "@finnor/shared-types/src/closing-evidence";
 import { readableDealResults } from "./deal-result-access";
@@ -170,6 +171,7 @@ export async function hydrateEmployeeConversationAnswers(
     loaded = { ...loaded, messages: loaded.messages.map(m => m.hydratedText == null && !m.closingSnapshot ? m :
       { ...m, originalText: "Reopen this answer to check current access.", hydratedText: null, closingSnapshot: null }) };
   }
+  loaded = await hydrateMandateAnswers(ctx, loaded);
   const ids = loaded.messages.filter(message => message.role === "assistant" && message.workId
     && message.workInputId && message.instructionId && message.outcomeRefs.length > 0).map(message => message.id);
   if (!ids.length) return loaded;

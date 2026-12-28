@@ -1,0 +1,172 @@
+import type { AcceptedMandate, MissionRecords } from "../../shared-types/src/mandate-v1";
+import type { StrategyProposal } from "../../shared-types/src/mission-ports";
+import { sha256 } from "../../planning/src/canonical";
+import { decimal, fixed } from "./mandate-intake";
+
+type Opportunity = NonNullable<MissionRecords["opportunities"]>[number];
+type Window = Pick<Opportunity, "expiresAt" | "leadTimeMs">;
+
+const canonical = (s: string) => s.normalize("NFKC").toLowerCase().trim().replace(/\s+/g, " ").replace(/ *\/ */g, "/");
+const ref = (s: string) => sha256(s).slice(7);
+
+// A valid pair of amounts can have a difference outside Amount's 48-character
+// envelope. A forecast must not strand the entire durable revision on parse.
+export function projectedNet(contribution: string, cost: string) {
+  const expense = fixed(cost);
+  const result = decimal(fixed(contribution) - expense);
+  return result.length > 48 || decimal(-expense).length > 48 ? null : result;
+}
+
+// Compare opaque references, never transfer resource names to a worker.
+// Exact identifiers bind conditions; normalizing can only add conflicts.
+export function opportunityTerms(item: Opportunity) {
+  return {
+    ...(item.expiresAt && { expiresAt: item.expiresAt }),
+    ...(item.leadTimeMs !== undefined && { leadTimeMs: item.leadTimeMs }),
+    ...(item.resourceKeys && { resourceRefs: item.resourceKeys.map(k => ref(canonical(k))) }),
+    ...(item.requires && { requiredRefs: item.requires.map(k => ref("record/" + k)) }),
+  };
+}
+
+/** Exclusive boundary. Starting at this instant would consume the entire
+ * remaining window before completion could be verified. */
+export function latestOpportunityStart(item: Window, mandate: AcceptedMandate): number | null {
+  const bounds = [item.expiresAt, mandate.period?.endAt, mandate.grant?.controllerDeadline]
+    .filter((date): date is string => !!date).map(Date.parse);
+  return bounds.length ? Math.min(...bounds) - (item.leadTimeMs ?? 0) : null;
+}
+
+/** Stress one lost exposure without adding new substitutes. Remove every
+ * gain which can no longer be supported. Do not assume a related cost
+ * disappears just because the forecast failed. */
+export function largestExposureLoss(chosen: StrategyProposal[]) {
+  const rows = chosen.map(p => ({ id: ref(p.key), required: p.requiredRefs, net: fixed(p.projectedNet!) }));
+  let worst = 0n;
+  for (const seed of rows) {
+    const lost = new Set([seed.id]);
+    // Set iteration also visits newly inserted dependents. Each key is
+    // visited once even for a mutual co-funding condition.
+    for (const key of lost) {
+      for (const row of rows) if (row.required?.includes(key)) lost.add(row.id);
+    }
+    const loss = rows.reduce((sum, row) => lost.has(row.id) && row.net > 0n ? sum + row.net : sum, 0n);
+    if (loss > worst) worst = loss;
+  }
+  return worst;
+}
+
+type Bundle = { mask: number; count: number; net: bigint; cash: bigint };
+
+function better(a: Bundle, b: Bundle) {
+  if (a.net !== b.net) return a.net > b.net;
+  if (a.cash !== b.cash) return a.cash < b.cash;
+  return a.count < b.count;
+}
+
+const keyOrder = (a: StrategyProposal, b: StrategyProposal) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+
+/** One traversal of the admitted cut computes both the best feasible bundle
+ * and the best substitute for every lead. Losing one lead may strand other
+ * work or free enough capital for an entirely different combination. */
+export function allocateInvestigations(checked: StrategyProposal[], headroom: bigint | null, mandate: AcceptedMandate,
+  now: Date, gap: string | null) {
+  for (const p of checked) {
+    delete p.allocation; // never carry the previous cut's sensitivities into a correction
+    const last = latestOpportunityStart(p, mandate);
+    if (last !== null && !(+now < last)) p.objections.push("Insufficient time before expiry");
+    if (p.key.startsWith("record/") && !canonical(p.key.slice(7))) p.objections.push("Missing opportunity identity");
+    if (!canonical(p.exposure)) p.objections.push("Missing exposure identity");
+    if ((p.resourceRefs && new Set(p.resourceRefs).size !== p.resourceRefs.length) ||
+        (p.requiredRefs && new Set(p.requiredRefs).size !== p.requiredRefs.length))
+      p.objections.push("Repeated resource or required input");
+    if (checked.some(other => other !== p && canonical(other.key) === canonical(p.key)))
+      p.objections.push("Ambiguous opportunity");
+    if (p.cashRequired !== null && fixed(p.cashRequired) < 0n) p.objections.push("Invalid cash requirement");
+  }
+  const admitted = checked.filter(p => !p.objections.length).sort(keyOrder);
+  const empty = { mask: 0, count: 0, cash: 0n, net: 0n };
+  // The source contract admits 16 records plus two mutually exclusive capacity options.
+  // Never truncate a larger problem and imply that the remainder was priced.
+  function hold(reason: string) {
+    for (const p of admitted) p.objections.push(reason);
+    return { selected: [] as string[], best: 0n };
+  }
+  if (headroom === null) return hold("Liquidity or funding proof missing");
+  if (admitted.length > 18 || (admitted.length === 18 &&
+      !["capacity/internal", "capacity/schedule"].every(k => admitted.some(p => p.key === k && p.exposure === "capacity")))) return hold("Review the allocation scope before comparing this many quotes");
+  const cap = headroom;
+  const resources = admitted.map(p => new Set([ref(canonical(p.exposure)), ...(p.resourceRefs ?? [])]));
+  const indexes = new Map(admitted.map((p, i) => [ref(p.key), i]));
+  const entries = admitted.map((p, i) => {
+    let conflicts = 0, required = 0;
+    for (let j = 0; j < i; j++) {
+      if ([...resources[i]!].some(id => resources[j]!.has(id))) conflicts |= 1 << j;
+    }
+    for (const id of p.requiredRefs ?? []) {
+      const j = indexes.get(id);
+      // A missing, frozen or self-referential input can never be supplied.
+      required |= 1 << (j === undefined || j === i ? admitted.length : j);
+    }
+    return { conflicts, required, net: fixed(p.projectedNet!), cash: fixed(p.cashRequired!), last: latestOpportunityStart(p, mandate) };
+  });
+  let best: Bundle = empty, feasible = 0;
+  const without = entries.map((): Bundle => empty);
+  function search(start: number, current: Bundle, required: number) {
+    if ((required & current.mask) === required) {
+      feasible |= current.mask;
+      if (better(current, best)) best = current;
+      for (let i = 0; i < entries.length; i++) {
+        if (!(current.mask & (1 << i)) && better(current, without[i]!)) without[i] = current;
+      }
+    }
+    for (let i = start; i < entries.length; i++) {
+      const item = entries[i]!, cash = current.cash + item.cash;
+      if (cash > cap || (current.mask & item.conflicts)) continue;
+      search(i + 1, { mask: current.mask | (1 << i), net: current.net + item.net,
+        cash, count: current.count + 1 }, required | item.required);
+    }
+  }
+  search(0, empty, 0);
+  const members = (mask: number) => admitted.filter((_, i) => mask & (1 << i));
+  const picked = members(best.mask);
+  const afterLoss = best.net - largestExposureLoss(picked);
+  const amounts = [best.net, afterLoss];
+  if (gap !== null) {
+    const target = fixed(gap);
+    if (target > best.net) amounts.push(target - best.net);
+    if (target > afterLoss) amounts.push(target - afterLoss);
+  }
+  let used = best.mask;
+  for (const [i, alt] of without.entries()) {
+    if (!(best.mask & (1 << i))) continue;
+    amounts.push(alt.net, best.net - alt.net);
+    used |= alt.mask;
+  }
+  if (amounts.some(n => decimal(n).length > 48)) return hold("Bundle exceeds the supported amount range");
+  for (const [i, p] of admitted.entries()) {
+    if (!(feasible & (1 << i))) p.objections.push("No feasible bundle with all required inputs");
+    if (!(best.mask & (1 << i))) {
+      if (!(used & (1 << i)) && entries[i]!.net <= 0n) p.objections.push("Nonpositive contribution after costs");
+      continue;
+    }
+    const alt = without[i]!, last = entries[i]!.last;
+    p.allocation = { foregoneNet: decimal(best.net - alt.net), alternativeNet: decimal(alt.net),
+      alternative: members(alt.mask).map(item => checked.indexOf(item)),
+      ...(last !== null && { latestStartAt: new Date(last).toISOString() }) };
+  }
+  return { selected: picked.map(p => p.key), best: best.net };
+}
+
+/** Dispatch heuristic, not a forecast of the cost of delay. Use remaining
+ * actionable time, never the date of the eventual finance review. */
+export function rankedInvestigations(proposals: StrategyProposal[], selected: string[], now = new Date()) {
+  const remaining = (p: StrategyProposal) => p.allocation?.latestStartAt
+    ? Date.parse(p.allocation.latestStartAt) - +now : Number.MAX_SAFE_INTEGER;
+  return proposals.filter(p => !p.objections.length && p.cashRequired !== null && selected.includes(p.key)
+    && remaining(p) > 0).sort((a, b) => {
+    const left = fixed(a.allocation?.foregoneNet ?? "0"), right = fixed(b.allocation?.foregoneNet ?? "0");
+    const urgency = left * BigInt(remaining(b)) - right * BigInt(remaining(a));
+    const difference = urgency || left - right || fixed(b.cashRequired!) - fixed(a.cashRequired!);
+    return difference > 0n ? -1 : difference < 0n ? 1 : keyOrder(a, b);
+  });
+}

@@ -4,6 +4,7 @@ import type { TenantContext } from "../../shared-types/src/index";
 import type { AcceptedMandate } from "../../shared-types/src/mandate-v1";
 import type { ResearchSignal, StrategyProposal } from "../../shared-types/src/mission-ports";
 import { sha256 } from "../../planning/src/canonical";
+import { largestExposureLoss } from "./mission-allocation";
 import { decimal, fixed } from "./mandate-intake";
 
 // Work-scoped, lexical recall. Keep untrusted document text out of decision
@@ -47,7 +48,7 @@ export function stressBundle(proposals: StrategyProposal[], selected: string[], 
   const chosen = proposals.filter(p => selected.includes(p.key) && p.projectedNet !== null && !p.objections.length);
   const amounts = chosen.map(p => fixed(p.projectedNet!));
   const contribution = amounts.reduce((a,b) => a+b, 0n);
-  const worstLoss = amounts.reduce((a,b) => a>b ? a : b, 0n);
+  const worstLoss = largestExposureLoss(chosen);
   const after = contribution - worstLoss;
   const required = gap === null ? null : fixed(gap) - after;
   return { version: 1 as const, scenario: "largest_exposure_lost" as const,

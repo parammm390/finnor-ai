@@ -16,6 +16,7 @@ import { isPeWorldRootRef, type CompanyBrainNode, type CompanyBrainObjectRef, ty
 import { InstructionTraceRuntime, type InstructionTraceSnapshot } from "../runtime/instruction-events"
 import { changeView, selectionQuery, settingsAreas, viewChoice, type SettingsArea } from "./workspace-view"
 import type { CanvasSourceError } from "../canvas/CanvasDocument"
+import { mandateQuestion } from "../../../../finnor-os/packages/shared-types/src/mandate-question"
 import { parseDealTurn } from "../../../../finnor-os/packages/shared-types/src/deal-turn"
 import { DealDownloads } from "../thread/DealDownloads"
 import { PriceSensitivity } from "../canvas/PriceSensitivity"
@@ -675,10 +676,11 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
         createdThread = true
       }
       setPending({ instructionId, threadId: currentThreadId, text: instruction, failed: false })
-      // Direct deal reads return a saved receipt. Starting an event stream
+      // Direct deal and mandate reads return a saved receipt. Starting an event stream
       // before intake can only race that receipt. Longer work still streams
       // while the submission is in flight.
-      if (turn) {
+      const mandateRead = activeWorkId && activeObjectiveId && mandateQuestion(instruction)
+      if (turn || mandateRead) {
         stopTrace()
         setTrace(null)
       } else startTrace(instructionId, true)
@@ -691,6 +693,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
         activeContext: {
           version: 1, capturedAt: submission.capturedAt, source: channel,
           ...selection,
+          ...(mandateRead ? { activeWork: { workId: activeWorkId } } : {}),
           timeContext: { timezone: submission.timezone },
           // Preserve an explicit empty selection for unscoped questions so the
           // validated context can be frozen on the Work input before planning.
@@ -1242,7 +1245,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
               {!basisRequested && activeWorkId && canvasSources.work.data?.work.id === activeWorkId ? <VerifiedIcOutcome work={canvasSources.work.data} ic={canvasSources.ic.data} dealId={canvasRoot?.entityType === "pe_deal" ? canvasRoot.entityId : null} onOpenCanvas={() => setMobilePane("canvas")} /> : null}
               {activeWorkId && canvasSources.work.data?.work.id === activeWorkId ? <VerifiedUnderwritingOutcome work={canvasSources.work.data} underwriting={canvasSources.underwriting.data} dealId={canvasRoot?.entityType === "pe_deal" ? canvasRoot.entityId : null} onOpenCanvas={() => setMobilePane("canvas")} /> : null}
               {visiblePending && !messages.some((message) => message.instructionId === visiblePending.instructionId && message.role === "user") ? <article className="ct-turn" data-role="user" data-pending="true"><div className="ct-turn__identity"><span>You</span><span>{visiblePending.failed ? "Submission needs attention" : "Submitting"}</span></div><p>{visiblePending.text}</p></article> : null}
-              {visibleTrace ? <ExecutionObject key={visibleTrace.instructionId} trace={visibleTrace} activity={traceCanonicalWorkStatus ? activity : undefined} stopping={stopping} onStop={() => void stopInstruction()} canonicalWorkStatus={traceCanonicalWorkStatus} wait={traceCanonicalWorkStatus ? waiting : null} restoringHistory={restoringTrace} stopInComposer={composeAvailable && Boolean(composerStop)} /> : null}
+              {visibleTrace ? <ExecutionObject key={`trace:${visibleTrace.instructionId}`} trace={visibleTrace} activity={traceCanonicalWorkStatus ? activity : undefined} stopping={stopping} onStop={() => void stopInstruction()} canonicalWorkStatus={traceCanonicalWorkStatus} wait={traceCanonicalWorkStatus ? waiting : null} restoringHistory={restoringTrace} stopInComposer={composeAvailable && Boolean(composerStop)} /> : null}
               {waiting?.document && activeWorkId && auth.role === "owner" ? <Link className="ct-turn__link"
                 href={`/centropy/desk/work?workId=${activeWorkId}`}>Open decision brief <ArrowRight size={13} aria-hidden /></Link> : null}
               {failedQuestion && !redirecting && !awaitingSend && !voiceListening && !draft.text ? <button type="button"

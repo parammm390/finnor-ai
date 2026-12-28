@@ -16,6 +16,8 @@ import { linkEmployeeConversationTurnToWork, persistEmployeeAssistantTurn, prepa
 import { LLMConversationResponder, resolveCanonicalHumanPrincipal, startWorkObjective } from "@finnor/orchestration";
 import { privateWatchText, readPrivateWatches } from "../../../lib/private-watch";
 import { isUnboundedWatch, privateWatchDeadline } from "../../../lib/private-watch-deadline";
+import { mandateQuestion } from "@finnor/shared-types/src/mandate-question";
+import { submitMandateTurn } from "../../../lib/mandate-turn";
 import { parseDealTurn } from "@finnor/shared-types/src/deal-turn";
 import { hydrateEmployeeConversationAnswers } from "../../../../../packages/orchestration/src/conversation-answer-read";
 import { bindDealTurn, boundDealQuery } from "../../../../../packages/orchestration/src/deal-turn";
@@ -296,6 +298,16 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
           ownerEmployeeId: ctx.employeeId ?? ctx.userId, threadId: body.data.threadId, messageLimit: 1 });
         const last = prior && (await hydrateEmployeeConversationAnswers(ctx, prior, req.signal)).messages.at(-1);
         if (last?.closingSnapshot?.dealId === root.entityId && last.workId === prior?.thread.activeWorkId) dealTurn = followUp;
+      }
+    }
+    const topic = !dealTurn && body.data.threadId && mandateQuestion(body.data.instruction);
+    if (topic) {
+      const response = await runDeterministicRead(() => submitMandateTurn(body.data, ctx, instructionId, topic));
+      if (response) {
+        compute.selectedLane = "deterministic_read";
+        compute.workerStarted = false;
+        recordComputeLane("deterministic_read");
+        return response;
       }
     }
     const rewrite = !dealTurn && isSuppliedEdit(body.data.instruction);

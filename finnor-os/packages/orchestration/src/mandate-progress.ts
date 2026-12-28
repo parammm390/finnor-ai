@@ -16,6 +16,7 @@ import { validateInteractionBusinessScope } from "./interaction-context";
 import { recallMissionEvidenceTx } from "./mandate-research";
 import { revisePolicy } from "./mission-policy";
 import { compareCapacity } from "./mission-capacity";
+import { latestOpportunityStart } from "./mission-allocation";
 import { availableHeadroom } from "./mandate-strategy";
 import { queryAuthorityRequest } from "./authority-runtime";
 
@@ -244,13 +245,18 @@ export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, h
   if (facts) {
     // A planning feasibility check only. Dispatch still requires the native
     // effect, recipient, approval and standing-contact controls.
-    const contact = facts.currency === "USD" &&
+    const contact = !!facts.test && facts.currency === "USD" &&
       await canExerciseAuthorityTx(ctx, { operation: "action", capability: "action:send_message",
         resource: { type: "external_organization", id: facts.test.buyer }, workId: original.workId,
         exactAmountUsd: decimal(fixed(facts.test.cost)), risk: "high" }, client);
     capacity = compareCapacity(facts, mandate, availableHeadroom(mandate), contact, head.policy);
   }
-  const evidenceDigest = sha256({ supplementary: finance?.supplementary ?? null, capacity: capacity ?? null, principal: ctx.userId, policy: head.policy ?? null, authority, fingerprint, readable, source, unknowns, research, fund }).slice(7);
+  // A clock boundary is material even if no source writes a new row. Include
+  // displaced options too, since they can change the cost of losing a winner.
+  const now = Date.now();
+  const expired = profile?.opportunities?.flatMap((p,i) =>
+    (latestOpportunityStart(p, mandate) ?? Infinity) <= now ? [i] : []) ?? [];
+  const evidenceDigest = sha256({ ...(expired.length && { expired }), supplementary: finance?.supplementary ?? null, capacity: capacity ?? null, principal: ctx.userId, policy: head.policy ?? null, authority, fingerprint, readable, source, unknowns, research, fund }).slice(7);
   const current: MandateRevision = { ...head, evidenceSequence: sequence, mandate, research, fund, capacity, authorityRevision: authority, ownerId: ctx.userId, evidenceDigest, source, unknowns,
     measures: emptyMeasures(mandate.intent.target) };
   if (finance) {
@@ -263,33 +269,53 @@ export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, h
   return { evidenceDigest, current, finance, profile: conflict ? null : profile, readable };
 }
 
-/** Read-only projection. The GET never acknowledges a signal or schedules work. */
+/** Read-only projection. The GET never acknowledges a signal or schedules work.
+ * Thread, canvas and Work reads all use the same current-owner and source checks. */
 export async function readMandateProgress(ctx: TenantContext, workId: string, financeRead?: FinanceRead): Promise<MandateRevision | null> {
   if (ctx.role !== "owner" || ctx.employeeId !== ctx.userId) return null;
-  return withTenant(ctx.tenantId, async db => {
-    const client = transactionClient(db);
-    const head = await mandateHeadTx(client, ctx.tenantId, workId);
-    if (!head) return null;
-    const { rows: [owner] } = await client.query(`SELECT coalesce(current_owner_id,created_by) AS id FROM finnor_os.works
-      WHERE tenant_id=$1 AND id=$2`, [ctx.tenantId, workId]);
-    if (owner?.id !== ctx.userId) return null;
-    const { current, readable, profile } = await inspectMissionTx(client, ctx, head.current, financeRead);
-    if (!readable || !profile && current.mandate.basis) return null;
-    if (head.dirty || head.current.evidenceDigest !== current.evidenceDigest) {
-      current.proposals = [];
-      delete current.stress;
-      delete current.method;
-      current.readId = null;
-      delete current.decisionRead;
-      current.selected = [];
-      current.uncovered = current.measures.gap;
-      if (current.event === "verified" && !same(current.source, head.current.source)) {
-        current.event = "withdrawn";
-        current.next = duty("review", "Reassess the corrected finance record.", current.mandate.root, new Date());
-      }
-    }
-    await assertCurrentEmployeeWorkOwnerTx(db, ctx.tenantId, workId, ctx.userId);
-    current.evidenceDuties = evidenceDutiesFor(current);
-    return current;
-  }, ctx.userId);
+  return withTenant(ctx.tenantId, db => readMandateProgressTx(db, ctx, workId, financeRead), ctx.userId);
+}
+
+export async function readMandateProgressTx(db: Db, ctx: TenantContext, workId: string, financeRead?: FinanceRead) {
+  if (ctx.role !== "owner" || ctx.employeeId !== ctx.userId) return null;
+  const client = transactionClient(db);
+  const head = await mandateHeadTx(client, ctx.tenantId, workId);
+  if (!head || head.current.ownerId !== ctx.userId) return null;
+  const { rows: [owner] } = await client.query(`SELECT coalesce(w.current_owner_id,w.created_by) AS id
+    FROM finnor_os.works w JOIN finnor_os.work_objective_loops l ON l.tenant_id=w.tenant_id AND l.work_id=w.id
+    WHERE w.tenant_id=$1 AND w.id=$2 AND l.id=$3 AND l.revision=$4
+      AND l.success_condition#>>'{economic,workInputId}'=$5`,
+    [ctx.tenantId, workId, head.current.mandate.loopId, head.current.generation, head.current.mandate.workInputId]);
+  if (owner?.id !== ctx.userId) return null;
+  const { current, readable, profile } = await inspectMissionTx(client, ctx, head.current, financeRead);
+  if (!readable || !profile && current.mandate.basis) return null;
+  const expired = current.proposals.some(p => current.selected.includes(p.key) &&
+    p.allocation?.latestStartAt && Date.parse(p.allocation.latestStartAt) <= Date.now());
+  if (head.dirty || head.current.evidenceDigest !== current.evidenceDigest || expired) {
+    current.proposals = [];
+    delete current.organization;
+    delete current.stress;
+    delete current.method;
+    delete current.lesson;
+    delete current.incident;
+    current.readId = null;
+    delete current.decisionRead;
+    current.selected = [];
+    current.uncovered = current.measures.gap;
+    current.bindingConstraint = current.unknowns[0] ?? null;
+    // A changed source may revoke access to the names, rationale and
+    // estimates behind the old plan. Keep the duty, never its stale prose.
+    const redact = (d: EvidenceDuty): EvidenceDuty => ({
+      kind: d.kind, ownerId: current.ownerId, root: current.mandate.root, dueAt: d.dueAt, expiresAt: d.expiresAt,
+      reason: expired ? "A start window closed. Review remaining options." : "Recheck the plan against current evidence.",
+    });
+    current.pending = current.pending.map(redact);
+    if (current.event === "verified" && !same(current.source, head.current.source)) {
+      current.event = "withdrawn";
+      current.next = duty("review", "Reassess the corrected finance record.", current.mandate.root, null);
+    } else if (!["paused", "complete", "cancelled"].includes(current.next.kind)) current.next = redact(current.next);
+  }
+  await assertCurrentEmployeeWorkOwnerTx(db, ctx.tenantId, workId, ctx.userId);
+  current.evidenceDuties = evidenceDutiesFor(current);
+  return current;
 }

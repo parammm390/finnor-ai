@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 f4a7d8876db44f6eb05e05ee4e10fbc2ee2ecee4b3431650c7549d9a2dfa8fe4.
+// Generated from finnor-os/openapi.json, SHA-256 0c4fe4252ff4f920d3b38308caa624678451c6e90d1df2c7d61e02e197e9aafd.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -5060,7 +5060,7 @@ export interface paths {
                                     slots: number;
                                     useCost: string;
                                 } | null;
-                                test: {
+                                test?: {
                                     /** Format: uuid */
                                     buyer: string;
                                     alternateDay: number;
@@ -5193,6 +5193,11 @@ export interface paths {
                                 cost: string;
                                 cashRequired: string;
                                 evidence: string;
+                                resourceKeys?: string[];
+                                requires?: string[];
+                                /** Format: date-time */
+                                expiresAt?: string;
+                                leadTimeMs?: number;
                             }[];
                         };
                     } | {

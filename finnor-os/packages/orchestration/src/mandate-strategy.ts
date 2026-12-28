@@ -2,6 +2,7 @@ import type { PeWorldStateResult } from "../../shared-types/src/operational-quer
 import type { AcceptedMandate, MissionRecords } from "../../shared-types/src/mandate-v1";
 import { activityFor, restriction } from "./mission-policy";
 import type { MissionPolicyState, ResearchSignal, StrategyProposal } from "../../shared-types/src/mission-ports";
+import { allocateInvestigations, opportunityTerms, projectedNet, rankedInvestigations } from "./mission-allocation";
 import { decimal, fixed } from "./mandate-intake";
 
 function topicActivity(topic: string | undefined) {
@@ -36,10 +37,11 @@ export function proposeStrategies(records: MissionRecords | null, priorRead: str
   ].map(([key, lever, experiment]) => ({ key: "hypothesis/" + key, activity: topicActivity(key), lever: lever!, experiment: experiment!, source,
     exposure: "unverified", projectedNet: null, cashRequired: null, objections: [] }));
   return [...(records?.opportunities ?? []).map(item => ({
+    ...opportunityTerms(item),
     activity: activityFor(item.lever, item.activity), key: "record/" + item.key, lever: item.lever, exposure: item.exposure, source: item.evidence,
     experiment: "Reconcile the eligible cohort, displacement, dated cash outflows and all incremental costs against the control.",
     estimate: { contribution: item.contribution, incrementalCost: item.cost },
-    projectedNet: decimal(fixed(item.contribution) - fixed(item.cost)), cashRequired: item.cashRequired, objections: [],
+    projectedNet: projectedNet(item.contribution, item.cost), cashRequired: item.cashRequired, objections: [],
   })), ...recalled, ...hypotheses];
 }
 
@@ -86,43 +88,22 @@ export function availableHeadroom(m: AcceptedMandate) {
 
 /** Exact bounded subset search. Conservatively hold back every dated obligation
  * before using any cash. No netting against possible future receipts. */
-export function challengeStrategies(m: AcceptedMandate, proposals: StrategyProposal[], gap: string | null, unknowns: string[], policy?: MissionPolicyState) {
+export function challengeStrategies(m: AcceptedMandate, proposals: StrategyProposal[], gap: string | null, unknowns: string[], policy?: MissionPolicyState, now = new Date()) {
   const headroom = availableHeadroom(m);
   const b = m.basis;
   const checked = proposals.map(p => {
     const objections: string[] = [];
-    if (p.projectedNet === null) objections.push("No costed eligible cohort");
-    else if (fixed(p.projectedNet) <= 0n) objections.push("Nonpositive contribution after costs");
+    if (p.projectedNet === null) objections.push(p.estimate ? "Net estimate exceeds the supported amount range" : "No costed eligible cohort");
+    // A cost-only input can be justified only inside a profitable joint bundle.
     if (headroom === null || !p.cashRequired) objections.push("Liquidity or funding proof missing");
     else if (fixed(p.cashRequired) > headroom) objections.push("Dated liquidity or funding limit");
     const reason = restriction(activityFor(p.lever, p.activity), b?.reservedDecisions, policy);
     if (reason) objections.push(reason);
     if (unknowns.some(x => !["independent finance assessment", "prospective field ledger registration",
       "registered reporting entity and eligible population"].includes(x))) objections.push("Incomplete mandate evidence");
-    if (proposals.filter(q => q.key === p.key).length > 1) objections.push("Ambiguous opportunity");
     return { ...p, objections };
   });
-  const eligible = checked.filter(p => !p.objections.length);
-  let best = 0n, cost = 0n, selected: string[] = [];
-  const exposure = new Set<string>(), keys: string[] = [];
-  function search(index: number, cash: bigint, net: bigint) {
-    if (net > best || (net === best && cash < cost)) {
-      best = net;
-      cost = cash;
-      selected = [...keys];
-    }
-    for (let i = index; i < eligible.length; i++) {
-      const p = eligible[i]!;
-      const spend = cash + fixed(p.cashRequired!);
-      if (headroom === null || spend > headroom || exposure.has(p.exposure)) continue;
-      keys.push(p.key);
-      exposure.add(p.exposure);
-      search(i + 1, spend, net + fixed(p.projectedNet!));
-      exposure.delete(p.exposure);
-      keys.pop();
-    }
-  }
-  search(0, 0n, 0n);
+  const { selected, best } = allocateInvestigations(checked, headroom, m, now, gap);
   const uncovered = gap === null ? null : decimal(fixed(gap) > best ? fixed(gap) - best : 0n);
   const constraint = unknowns.find(x => x !== "independent finance assessment") ??
     (uncovered !== "0" ? checked.find(p => p.projectedNet && p.objections.length)?.objections[0] ??
@@ -132,12 +113,8 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
 
 /** A proposal may cover the forecast gap while none of its profit has been
  * earned. Only verified credit can retire the need for an investigation. */
-export function chooseInvestigation(verifiedGap: string | null, proposals: StrategyProposal[], selected: string[]) {
+export function chooseInvestigation(verifiedGap: string | null, proposals: StrategyProposal[], selected: string[], now = new Date()) {
   if (verifiedGap === "0") return { kind: "review" as const };
-  const proposal = proposals.filter(p => !p.objections.length && p.cashRequired !== null && selected.includes(p.key))
-    .sort((a,b) => {
-      const diff = fixed(a.cashRequired!) - fixed(b.cashRequired!);
-      return diff === 0n ? a.key.localeCompare(b.key) : diff > 0n ? 1 : -1;
-    })[0];
+  const proposal = rankedInvestigations(proposals, selected, now)[0];
   return { kind: "investigate" as const, proposal };
 }

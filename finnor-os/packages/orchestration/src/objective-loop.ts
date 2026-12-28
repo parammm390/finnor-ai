@@ -5,6 +5,7 @@ import type { PeWorldStateResult } from "../../shared-types/src/operational-quer
 import { addMonths, economicIntent } from "./mandate-intake";
 import { mandateHeadTx } from "../../db/mandate-revisions";
 import { acceptMandateTx } from "./mandate-progress";
+import { reviewAssertion, sensitivityReceipt } from "./mission-organization";
 import { advanceMission, fenceMissionNode, failMissionReservation, recordMissionReviewTx, recordMissionChildTx, recordMissionControlTx, recoverMissionSignals } from "./advance-mission";
 import { economicSuccessCondition } from "./objective-success";
 import { MISSING_MONITOR_SCOPE } from "../../shared-types/src/workspace-questions";
@@ -3440,8 +3441,14 @@ export class ObjectiveLoopRuntime {
     const { ctx, work } = execution;
     const mandateCondition = parseObjectiveSuccessCondition(loop.successCondition).economic;
     const isMission = Boolean(mandateCondition);
-    if (isMission && step.executionRole === "node" && await fenceMissionNode(ctx, loop, step, scheduleIterationTx, params.workforceAssignmentId))
-      return "continue";
+    if (isMission && step.executionRole === "node") {
+      const fence = await fenceMissionNode(ctx, loop, step, scheduleIterationTx, params.workforceAssignmentId);
+      if (fence === "restaff") {
+        await releaseLease(params.tenantId, loop.id, leaseOwner);
+        await recoverMissionNode(loop);
+      }
+      if (fence) return "continue";
+    }
     const mandateDispatch = isMission && step.executionRole !== "node"
       ? await advanceMission(ctx, loop, step, scheduleIterationTx, params.signal) : null;
     if (mandateDispatch && mandateDispatch.outcome !== "dispatch") return mandateDispatch.outcome;
@@ -3525,6 +3532,12 @@ export class ObjectiveLoopRuntime {
         ? await inspectCurrentObjectiveSuccessState(params.tenantId, params.workId, loop.id) : null;
       const unresolved = unresolvedEffect(rebateInspection ?? inspection);
       if (!unresolved) return null;
+      // The signed economic controller can compile only scoped observation
+      // or non-sealing checks. A pending transaction keeps its owner, wait,
+      // approval and replay fence. Never displace a live effect plan.
+      if (mandateDispatch?.outcome === "dispatch" && (!active ||
+          graphFromPersistence(active.planGraph).nodes.every(n => n.kind === "check" ||
+            n.kind === "query" && n.request.intent === "pe_world_state"))) return null;
       const rebateReadback = rebateInspection
         ? portfolioRebateReadback(rebateInspection.businessEffects,
           { tenantId: params.tenantId, planRevisionId: planId, loopId: loop.id, workId: params.workId })
@@ -3581,7 +3594,7 @@ export class ObjectiveLoopRuntime {
           expectedObjectiveRevision: loop.revision,
           planRevisionId: active.id,
           controllerStepId: step.id,
-          maxReady: isMission ? 1 : loop.maxParallelNodes,
+          maxReady: isMission ? mandateDispatch?.reviewGroups?.length || 1 : loop.maxParallelNodes,
         });
         if (reservation.state === "reserved") {
           prefetchedReservation = reservation;
@@ -3760,8 +3773,16 @@ export class ObjectiveLoopRuntime {
           const subject = mandateDispatch.activity ?? "eligible_population";
           const inspectKey = "inspect_" + subject;
           const reviewKeys = ["recover", "learn", "invent"];
+          const probes = (mandateDispatch.reviewGroups ?? []).map(i => ({
+            kind: "check" as const, key: "exposure_" + i,
+            criterionId: inputs.goal.criteria.find(c => c.criterion.kind === "manual_verification")!.id,
+            observation: reviewAssertion(mandateDispatch.evidenceDigest, i),
+          }));
           planning = await new LLMPlanner(this.plugins).compileCandidatePlans({
-            candidates: review ? [{ version: 1, candidateKey: review + "_failed_investigation",
+            candidates: probes.length ? [{ version: 1, candidateKey: "test_independent_exposures",
+              nodes: [...probes, ...inputs.goal.criteria.map((c,i) => ({
+                key: "guard_" + i, kind: "check" as const, criterionId: c.id, dependsOn: probes.map(p => p.key),
+              }))] }] : review ? [{ version: 1, candidateKey: review + "_failed_investigation",
               nodes: inputs.goal.criteria.map((c, i) => {
                 const key = reviewKeys[i] ?? "requirement_" + i;
                 return { key, kind: "check" as const, criterionId: c.id, dependsOn: key === review ? [] : [review] };
@@ -3993,7 +4014,7 @@ export class ObjectiveLoopRuntime {
         expectedObjectiveRevision: loop.revision,
         planRevisionId,
         controllerStepId: step.id,
-        maxReady: isMission ? 1 : loop.maxParallelNodes,
+        maxReady: isMission ? mandateDispatch?.reviewGroups?.length || 1 : loop.maxParallelNodes,
       });
       if (reservation.state === "reserved") {
         const [reservedLoop] = await withTenant(params.tenantId, (db) => db.select().from(workObjectiveLoops).where(and(
@@ -4015,7 +4036,7 @@ export class ObjectiveLoopRuntime {
             plugins: this.plugins,
           });
           if (requested.status === "assigned") {
-            if (isMission && !params.deferToWorkforceJob) {
+            if (isMission && !params.deferToWorkforceJob && reservation.reservations.length === 1) {
               // Preserve the synchronous API by claiming exactly the same
               // persisted assignment as its retry delivery would claim.
               return this.runIteration({ ...params, expectedRevision: reservedLoop.revision,
@@ -4027,6 +4048,7 @@ export class ObjectiveLoopRuntime {
           }
           if (isMission) {
             await failMissionReservation(reservedLoop, item.step.id, requested.reason, scheduleIterationTx);
+            if (reservation.reservations.length > 1) continue;
             return "continue";
           }
           if (requested.status === "human_required") humanRequired += 1;
@@ -4165,7 +4187,12 @@ export class ObjectiveLoopRuntime {
     if (workforceClaim.status !== "claimed") {
       await releaseLease(params.tenantId, loop.id, leaseOwner);
       if (workforceClaim.status === "capacity") throw new ComputeCapacityUnavailableError("workforce_profile_slots", 100);
-      if (workforceClaim.status === "expired" || workforceClaim.status === "reassigned") {
+      // A profile can be withdrawn between reservation and claim. Reuse
+      // the paid read/check attempt under fresh eligibility. Recovery
+      // rechecks the active plan and refuses action nodes and stale work.
+      if (isMission && workforceClaim.status === "invalid" && (planNode.kind === "query" || planNode.kind === "check")) {
+        await recoverMissionNode(loop);
+      } else if (workforceClaim.status === "expired" || workforceClaim.status === "reassigned") {
         await enqueueAssignmentRecovery(params.tenantId, assignmentId);
       }
       return loop.state;
@@ -4196,11 +4223,23 @@ export class ObjectiveLoopRuntime {
 
     if (isMission && planNode.kind === "check" && decision.kind === "complete") {
       params.signal?.throwIfAborted();
+      // Compute outside the join lock. The join independently reproduces
+      // every result using the bound revision and checks the physical lease.
+      const assertion = planNode.assertion;
+      const sensitivity = assertion.review === "portfolio_sensitivity" && typeof assertion.index === "number"
+        ? await withTenant(ctx.tenantId, async db => {
+          const head = await mandateHeadTx(transactionClient(db), ctx.tenantId, loop.workId);
+          if (!head || head.dirty || head.current.ownerId !== ctx.userId ||
+              head.current.evidenceDigest !== assertion.evidence || head.current.generation !== loop.revision) return;
+          return sensitivityReceipt(head.current, Number(assertion.index));
+        }, ctx.userId) : undefined;
+      params.signal?.throwIfAborted();
       return (await finishIteration({
         tenantId: params.tenantId, loop, step, outcome: "continue", decision,
         missionReviewCriterion: planNode.criterionId, progressMade: true,
-        reason: "Review the failed investigation without marking any economic criterion satisfied.",
-        observation: { criterionId: planNode.criterionId, planNodeId: planNode.id, assignmentId },
+        reason: sensitivity ? "Compare the funded fallback after withdrawing one evidence group."
+          : "Review the failed investigation without marking any economic criterion satisfied.",
+        observation: { criterionId: planNode.criterionId, planNodeId: planNode.id, assignmentId, sensitivity },
       })).outcome;
     }
     if (decision.kind === "complete") {

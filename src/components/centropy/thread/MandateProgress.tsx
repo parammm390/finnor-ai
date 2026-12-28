@@ -1,7 +1,7 @@
 import type { WorkAggregateView } from "../product/contracts"
 
 export function MandateProgress({ value, compact = false }: { value: NonNullable<WorkAggregateView["mandateProgress"]>; compact?: boolean }) {
-  const { mandate, measures, next, unknowns, capacity, policy, decisionRead } = value
+  const { mandate, measures, next, unknowns, capacity, policy, decisionRead, organization } = value
   const money = (n: string | null) => {
     if (n === null) return "Unavailable"
     const [whole, fraction] = n.split(".")
@@ -9,6 +9,10 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
     return [mandate.reportingCurrency, grouped].filter(Boolean).join(" ")
   }
   const interval = (v: typeof measures.netProfit) => !v || v.lower === v.upper ? money(v?.lower ?? null) : money(v.lower) + " to " + money(v.upper)
+  const displayKey = (key: string) => value.proposals.find(p => p.key === key)?.lever ?? key
+  const internal = value.selected.includes("capacity/internal") ? capacity?.internal : undefined
+  const flexibility = internal?.flexibility ?? capacity?.flexibility
+  const compared = internal ? value.proposals.find(p => p.key === "capacity/internal") : undefined
   return <details className="ct-mandate" open={!compact}>
     <summary>Verified net profit · {interval(measures.netProfit)}
       {compact && <small> · Gap {money(measures.gap)}{policy?.frozen.length ? " · Restrictions in force" : ""}</small>}
@@ -19,20 +23,45 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
       <p>{policy.instruction}</p>
       {policy.frozen.length > 0 && <p>Frozen · {policy.frozen.map(a => a === "other" ? "Unclear scope requires review" : a).join(", ")}</p>}
     </section>}
+    {organization && <section aria-label="Current investigation">
+      <strong>{organization.mode === "parallel" ? "Independent reviews" : "Shared review"}</strong>
+      <p>{organization.reason}</p>
+      {organization.groups.map(group => <details key={group.keys[0]}>
+        <summary>{group.keys.map(displayKey).join(" + ")} · {group.status === "checked" ? "Analysis ready" :
+          group.status === "pending" ? "Pending" : "Reviewer needed"}</summary>
+        <p>Start before {group.latestStartAt} · Fallback · {group.fallback}</p>
+        {group.exposedNet !== undefined && group.substituteNet !== undefined && <p>
+          If this evidence is lost, {money(group.exposedNet)} of the forecast is at risk.
+          The best substitute is {group.substitute?.map(i => value.proposals[i]?.lever).join(" + ") || "to hold"} at {money(group.substituteNet)}.
+        </p>}
+        {group.findings?.map(f => <section key={f.key}>
+          <strong>{displayKey(f.key)}</strong>
+          {f.downside !== null && <p>Without the expected benefit · {money(f.downside)}</p>}
+          {f.breakEvenBps !== null && <p>Break-even · {f.breakEvenBps / 100}% of forecast benefit</p>}
+          {f.switchBps !== null && <p>To match the alternative if only this quote changes · {f.switchBps / 100}% of gross benefit</p>}
+          <p>{f.nextEvidence}</p>
+        </section>)}
+        {group.stepId && <small>Review {group.stepId}</small>}
+      </details>)}
+    </section>}
     {decisionRead && <p>Completed {decisionRead.activity} investigation · {decisionRead.observed}</p>}
     {decisionRead?.pricing && <p>Pricing breaks even if at least {decisionRead.pricing.breakEvenRealizationBps / 100}% of the estimated uplift survives.
       Without an uplift the estimated result is {money(decisionRead.pricing.downsideIfNoUplift)}. {decisionRead.pricing.nextEvidence}</p>}
     {capacity && <section aria-label="Capacity decision">
-      <strong>{({ act: "Keep the fallback", test: "Test the alternate day", permission: "Contact permission needed", hold: "Capacity decision on hold" })[capacity.choice]}</strong>
-      <p>{capacity.rationale}</p>
+      <strong>{internal ? "Use internal slots for the comparison" : capacity.flexibility ? "Capacity under current terms" : ({ act: "Keep the fallback", test: "Test the alternate day", permission: "Contact permission needed", hold: "Capacity decision on hold" })[capacity.choice]}</strong>
+      <p>{compared?.experiment ?? capacity.rationale}</p>
       <dl>
+        {internal && <><dt>Without buying extra slots</dt><dd>{money(internal.contribution)}</dd></>}
         <dt>Fallback contribution</dt><dd>{money(capacity.fallback)}{capacity.usesBackup && " with backup"}</dd>
+        {capacity.expected === null ? flexibility && <><dt>Upper bound from one date change</dt>
+          <dd>{money(flexibility.incrementalCeiling)} before concessions · {flexibility.movesCompared} changes tested</dd></> : <>
         <dt>Expected after test cost</dt><dd>{money(capacity.expected)}</dd>
         <dt>Before test cost if accepted</dt><dd>{money(capacity.ifAccepted)}</dd>
-        <dt>Before test cost if declined</dt><dd>{money(capacity.ifRejected)}</dd>
+        <dt>Before test cost if declined</dt><dd>{money(capacity.ifRejected)}</dd></> }
       </dl>
       <small>Estimates from {capacity.source}. No buyer contact or sale recorded by this comparison.</small>
     </section>}
+    {value.incident && <p>{({ disputed: "Evidence disputed", read_failed: "Investigation interrupted", evidence_changed: "Evidence changed" })[value.incident.reason]} · Reassessment {value.incident.stepId}</p>}
     <dl>
       <dt>Target</dt><dd>{money(mandate.intent.target)}{mandate.intent.multiple && " · " + mandate.intent.multiple + "×"}</dd>
       <dt>Metric</dt><dd>{mandate.intent.metric.replaceAll("_", " ")}</dd>
@@ -97,6 +126,13 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
       {value.proposals.map((item, index) => <div key={index}>
         <p><strong>{item.lever}</strong> {value.selected.includes(item.key) ? "Selected for review. " : ""}{item.experiment}</p>
         {item.projectedNet !== null && <p>Projected net contribution · {money(item.projectedNet)}. Cash required · {money(item.cashRequired)}.</p>}
+        {item.allocation && value.selected.includes(item.key) && <details>
+          <summary>Forecast at stake · {money(item.allocation.foregoneNet)}</summary>
+          {item.estimate && <p>Contribution {money(item.estimate.contribution)} less incremental costs {money(item.estimate.incrementalCost)}.</p>}
+          <p>Best plan without this option · {item.allocation.alternative.map(i => value.proposals[i]?.lever).join(" + ") || "Hold"} · {money(item.allocation.alternativeNet)}</p>
+          {item.allocation.latestStartAt && <p>Start before {item.allocation.latestStartAt}</p>}
+          <small>Mandate revision {value.revision} · Authority revision {value.authorityRevision ?? "unavailable"}. Forecast only.</small>
+        </details>}
         {item.objections.length > 0 && <p>{item.objections.join(". ")}</p>}
         <small>Source · {item.source}</small>
       </div>)}

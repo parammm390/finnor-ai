@@ -10,13 +10,34 @@ import type { ObjectiveSuccessVerification } from "../../shared-types/src/object
 import { duty, emptyMeasures, inspectMissionTx, type MissionLoop } from "./mandate-progress";
 import { draftInvestigationMethod, stressBundle } from "./mandate-research";
 import type { PeWorldStateResult } from "../../shared-types/src/operational-queries";
-import { capacityProposal } from "./mission-capacity";
+import { completionCheckSlots, missionReadStaffing } from "./workforce-runtime";
+import { examineGroup, expiredDuringAttempt, noticeDue, organizeInvestigations, pendingGroups, reviewAssertion, reviewWindow, sensitivityReceipt } from "./mission-organization";
+import { capacityAlternatives } from "./mission-capacity";
 import { revisePolicy, restriction } from "./mission-policy";
 import { chooseInvestigation, investigatePricing, challengeStrategies, proposeStrategies, proposeFromRead } from "./mandate-strategy";
 import { objectiveConditionHash, parseObjectiveSuccessCondition } from "./objective-success";
 
 type Wake = (db: Db, loop: MissionLoop, runAt: Date, correlationId?: string) => Promise<boolean>;
 type Step = typeof workObjectiveSteps.$inferSelect;
+
+async function canResumeRead(db: Db, r: MandateRevision, loop: MissionLoop) {
+  if (!r.missingRead || loop.queryCount >= loop.maxQueries || loop.stepCount + 3 >= loop.maxSteps ||
+      loop.nodeAttemptCount >= loop.maxNodeAttempts || loop.reservedEstimatedCostMicros >= loop.maxEstimatedCostMicros ||
+      !r.pending.some(d => d.kind === "investigate")) return false;
+  const pool = await missionReadStaffing(db, loop.tenantId);
+  return pool.ready && pool.digest !== r.missingRead.staffingDigest;
+}
+
+async function canResumeChecks(db: Db, r: MandateRevision, loop: MissionLoop) {
+  const o = r.organization;
+  if (!o?.missingVerifierDigest) return false;
+  const remaining = o.groups.filter(g => g.status === "unassigned").length;
+  if (!remaining || loop.stepCount + remaining + 1 >= loop.maxSteps ||
+      loop.nodeAttemptCount + remaining > loop.maxNodeAttempts ||
+      loop.reservedEstimatedCostMicros + remaining >= loop.maxEstimatedCostMicros) return false;
+  const pool = await missionReadStaffing(db, loop.tenantId, "check");
+  return pool.ready && pool.digest !== o.missingVerifierDigest;
+}
 
 function reviewDuty(r: MandateRevision, loop: MissionLoop, now: Date) {
   // Budget the remaining calendar, leaving room for event-driven replanning.
@@ -25,7 +46,14 @@ function reviewDuty(r: MandateRevision, loop: MissionLoop, now: Date) {
   const remaining = Math.max(1, loop.maxSteps - loop.stepCount - 6);
   const interval = Math.max(86_400_000, Math.ceil((horizon - +now) / remaining));
   const obligations = (r.mandate.basis?.commitments ?? []).map(c => Date.parse(c.dueAt)).filter(date => date > +now);
-  const dueAt = new Date(Math.min(horizon, +now + interval, ...obligations));
+  const window = reviewWindow(r, now);
+  const dueAt = new Date(Math.min(horizon, +now + interval, window, ...obligations));
+  if (+dueAt === window)
+    return duty("review", "Recheck the expiring option and its funded substitute. Hold all commitments until authorized.", r.mandate.root, dueAt);
+  if (r.missingRead)
+    return duty("review", "No eligible reader could inspect the business record. Recheck when a qualified reader becomes available.", r.mandate.root, dueAt);
+  if (r.organization?.groups.some(g => g.status === "unassigned"))
+    return duty("review", "Restore an eligible verifier for the remaining exposure. Retain the completed checks.", r.mandate.root, dueAt);
   if (r.capacity?.choice === "permission")
     return duty("review", r.capacity.rationale, r.mandate.root, dueAt);
   const reason = r.unknowns[0] ?? (r.measures.gap !== "0" ? "additional independently attributable profit or a revised feasible plan"
@@ -90,10 +118,12 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
     const inspect = await inspectMissionTx(client, ctx, prior);
     const { current: r, profile, readable } = inspect;
     const now = new Date(), root = r.mandate.root;
-    const changed = prior.evidenceDigest !== r.evidenceDigest;
+    const changed = prior.evidenceDigest !== r.evidenceDigest || expiredDuringAttempt(prior, now);
     const verification = await verifiedTx(db, loop, inspect);
     let outcome: "completed" | "continue" | "waiting" | "blocked" = "continue";
-    const stage = changed ? "observe" : prior.next.kind;
+    // Reopen the funded comparison once before the start window closes.
+    // A delayed delivery past the cutoff takes the normal invalidation path.
+    const stage = changed ? "observe" : noticeDue(prior, now) ? "challenge" : prior.next.kind;
     if (changed && prior.next.kind !== "observe") {
       // Discard any plan prepared under an obsolete material snapshot. An
       // in-flight node is fenced separately at its own claim and finish.
@@ -107,6 +137,8 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
     if (verification) {
       outcome = "completed";
       r.event = "verified";
+      delete r.missingRead;
+      delete r.organization;
       r.uncovered = "0";
       r.selected = [];
       r.proposals = [];
@@ -116,6 +148,7 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
       r.next = duty("complete", verification.results[2]!.basis, root, null);
       r.pending = [];
     } else if (stage === "observe") {
+      delete r.organization;
       r.event = prior.source && !r.source ? "withdrawn" : "observed";
       const disputed = prior.event === "withdrawn" || Boolean(prior.source && !same(prior.source, r.source));
       const reversal = prior.capacity && prior.capacity.choice !== r.capacity?.choice;
@@ -141,15 +174,15 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
     } else if (stage === "propose") {
       r.event = "proposed";
       r.proposals = proposeStrategies(profile, r.readId, r.research);
-      if (r.capacity) r.proposals.push(capacityProposal(r.capacity));
+      if (r.capacity) r.proposals.push(...capacityAlternatives(r.capacity));
       r.next = duty("challenge", "Challenge displacement, overlap, liquidity and the comparison basis.", root, now);
     } else if (stage === "challenge") {
       r.event = "challenged";
-      Object.assign(r, challengeStrategies(r.mandate, r.proposals, r.measures.gap, r.unknowns, r.policy));
+      Object.assign(r, challengeStrategies(r.mandate, r.proposals, r.measures.gap, r.unknowns, r.policy, now));
       r.stress = stressBundle(r.proposals, r.selected, r.measures.gap);
       if (r.uncovered !== "0" && r.bindingConstraint && r.evidenceDigest)
         r.method = draftInvestigationMethod(r.mandate.workInputId, r.bindingConstraint, r.evidenceDigest);
-      const choice = chooseInvestigation(r.measures.gap, r.proposals, r.selected);
+      const choice = chooseInvestigation(r.measures.gap, r.proposals, r.selected, now);
       if (readable && root && loop.queryCount < loop.maxQueries && loop.stepCount + 2 < loop.maxSteps &&
           loop.reservedEstimatedCostMicros < loop.maxEstimatedCostMicros && choice.kind === "investigate") {
         const first = choice.proposal;
@@ -172,10 +205,22 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
       return { outcome: "dispatch", review: null, activity: prior.next.activity, request: { intent: "pe_world_state", root }, evidenceDigest: r.evidenceDigest! };
     } else if (stage === "recover" || stage === "learn" || stage === "invent") {
       if (readable && root && loop.stepCount < loop.maxSteps && loop.reservedEstimatedCostMicros < loop.maxEstimatedCostMicros)
-        return { outcome: "dispatch", review: stage, request: { intent: "pe_world_state", root }, evidenceDigest: r.evidenceDigest! };
+        return { outcome: "dispatch", review: stage, reviewGroups: pendingGroups(r), request: { intent: "pe_world_state", root }, evidenceDigest: r.evidenceDigest! };
       r.pending = [r.next, ...r.pending];
       r.next = reviewDuty(r, loop, now);
       outcome = "waiting";
+    } else if (root && readable && r.organization && await canResumeChecks(db, r, loop)) {
+      for (const g of r.organization.groups) if (g.status === "unassigned") g.status = "pending";
+      delete r.organization.missingVerifierDigest;
+      r.event = "recovery";
+      r.next = duty("learn", "Reassign the outstanding checks. Retain completed findings on the same evidence.", root, now);
+    } else if (root && readable && await canResumeRead(db, r, loop)) {
+      // Re-price from current evidence. The old request cannot carry a
+      // withdrawn option, frozen activity or a stale operator into the retry.
+      r.event = "recovery";
+      r.pending = r.pending.filter(d => d.kind !== "investigate");
+      delete r.missingRead;
+      r.next = duty("challenge", "A qualified reader is available. Recheck eligibility and current limits.", root, now);
     } else {
       r.event = "review";
       const deferred = r.pending[0];
@@ -229,11 +274,11 @@ export async function recordMissionChildTx(db: Db, loop: MissionLoop, step: Step
   if (!head || head.current.generation !== loop.revision || head.current.next.kind !== "investigate")
     throw new Error("Stale investigation");
   const r = head.current, now = new Date(), root = r.mandate.root;
-  if (head.dirty || work.owner !== r.ownerId) {
+  if (head.dirty || work.owner !== r.ownerId || expiredDuringAttempt(r, now)) {
     if (step.planRevisionId) await client.query(`UPDATE finnor_os.work_plan_revisions SET status='superseded'
       WHERE tenant_id=$1 AND work_id=$2 AND id=$3 AND status='active'`, [loop.tenantId, loop.workId, step.planRevisionId]);
     await appendMandateRevisionTx(client, { ...r, event: "observed", ownerId: work.owner, source: null,
-      measures: emptyMeasures(r.mandate.intent.target), proposals: [], selected: [], readId: null, decisionRead: undefined, capacity: undefined, research: [],
+      measures: emptyMeasures(r.mandate.intent.target), proposals: [], selected: [], readId: null, organization: undefined, decisionRead: undefined, capacity: undefined, research: [],
       evidenceDigest: null, observedAt: now.toISOString(), revision: r.revision+1,
       next: duty("observe", "Recheck changed evidence before using the previous result.", root, now) });
     return;
@@ -269,20 +314,33 @@ export async function recordMissionChildTx(db: Db, loop: MissionLoop, step: Step
         policyEpoch: r.policy?.epoch ?? 1, observed: observed.experiment, pricing: investigatePricing(proposal, result) };
     }
     const proposals = [...r.proposals.filter(p => !p.key.startsWith("read/")), observed];
-    Object.assign(r, challengeStrategies(r.mandate, proposals, r.measures.gap, r.unknowns, r.policy));
+    Object.assign(r, challengeStrategies(r.mandate, proposals, r.measures.gap, r.unknowns, r.policy, now));
     r.stress = stressBundle(r.proposals, r.selected, r.measures.gap);
+    delete r.missingRead;
+    r.readId = readId;
+    const slots = r.selected.length > 1 ? await completionCheckSlots(loop.tenantId, db, true) : 1;
+    r.organization = organizeInvestigations(r, loop, slots, now);
+    if (r.organization?.mode === "pooled") {
+      for (const group of r.organization.groups) {
+        Object.assign(group, examineGroup(r, group, now), { stepId: step.id, status: "checked" });
+      }
+    }
   }
   if (step.planRevisionId) await client.query(`UPDATE finnor_os.work_plan_revisions SET status=$4 WHERE
     tenant_id=$1 AND work_id=$2 AND id=$3 AND status='active'`,
     [loop.tenantId, loop.workId, step.planRevisionId, success ? "superseded" : "failed"]);
   if (!success) {
+    if (!readId && !step.queryExecutionId && step.executionState === "failed" &&
+        (step.failure as {code?:string} | null)?.code === "WORKFORCE_ASSIGNMENT_UNAVAILABLE")
+      r.missingRead = { failedStepId: step.id, staffingDigest: (await missionReadStaffing(db, loop.tenantId)).digest };
     delete r.decisionRead;
     r.incident = { version: 1, reason: "read_failed", stepId: step.id, generation: loop.revision, evidenceDigest: r.evidenceDigest };
   }
   const review = duty("review", "Check the investigation against the original mandate.", root, now);
   await appendMandateRevisionTx(client, { ...r, event: success ? "read" : "failure", revision: r.revision + 1,
     observedAt: now.toISOString(), readId: success ? read.id : null,
-    next: success ? review : duty("recover", "Inspect the failed assignment before any retry.", root, now),
+    next: success && r.organization?.mode === "parallel" ? duty("learn", r.organization.reason, root, now)
+      : success ? review : duty("recover", "Inspect the failed assignment before any retry.", root, now),
     pending: success ? [] : [duty("learn", "Review the failed approach and retain its cost.", root, now),
       duty("invent", "Find an alternative source or comparison method.", root, now), review, r.next] });
 }
@@ -293,6 +351,7 @@ export async function recordMissionControlTx(db: Db, loop: MissionLoop, actorId:
   const head = await mandateHeadTx(client, loop.tenantId, loop.workId, true);
   if (!head) throw new Error("Missing mandate origin");
   const r = head.current;
+  delete r.organization;
   const stopped = loop.state === "blocked" || command === "cancel";
   if (command === "redirect") {
     const { rows: [input] } = await client.query(`SELECT instruction_text FROM finnor_os.work_inputs
@@ -354,7 +413,7 @@ export async function recoverMissionSignals(tenantId: string, wake: Wake) {
         const fresh = await inspectMissionTx(client, ctx, r);
         const unchanged = loop.state === "completed"
           ? same(fresh.current.source, r.source) && Boolean(await verifiedTx(db, loop, fresh))
-          : fresh.evidenceDigest === r.evidenceDigest;
+          : fresh.evidenceDigest === r.evidenceDigest && !(await canResumeRead(db, r, loop)) && !(await canResumeChecks(db, r, loop));
         if (unchanged) {
           await client.query("UPDATE finnor_os.work_mandate_watches SET dirty=false WHERE tenant_id=$1 AND work_id=$2", [tenantId,workId]);
           return false;
@@ -362,7 +421,7 @@ export async function recoverMissionSignals(tenantId: string, wake: Wake) {
       }
       if (loop.state === "completed") {
         await appendMandateRevisionTx(client, { ...r, revision: r.revision + 1, event: "withdrawn", source: null,
-          proposals: [], selected: [], readId: null, decisionRead: undefined, capacity: undefined, research: [], unknowns: ["current independent finance assessment"],
+          proposals: [], selected: [], readId: null, organization: undefined, decisionRead: undefined, capacity: undefined, research: [], unknowns: ["current independent finance assessment"],
           evidenceDigest: null, uncovered: r.mandate.intent.target,
           measures: emptyMeasures(r.mandate.intent.target), observedAt: new Date().toISOString(), ownerId: work.owner,
           next: duty("observe", "Recheck the current independent assessment.", r.mandate.root, new Date()) });
@@ -409,6 +468,11 @@ export async function failMissionReservation(loop: MissionLoop, stepId: string, 
     const head = await mandateHeadTx(client, loop.tenantId, loop.workId, true);
     if (!head || head.current.ownerId !== work.owner) throw new Error("Review owner changed");
     const r = head.current;
+    if (pendingGroups(r).length) {
+      await joinSensitivityTx(db, current, step, r, head.dirty);
+      await wake(db, current, new Date(), current.workId);
+      return;
+    }
     const now = new Date();
     const next = reviewDuty(r, current, now);
     next.reason = "Restore an authorized verifier to review the failed assignment.";
@@ -432,6 +496,10 @@ export async function recordMissionReviewTx(db: Db, loop: MissionLoop, step: Ste
   const head = await mandateHeadTx(client, loop.tenantId, loop.workId, true);
   if (!head || head.current.generation !== loop.revision) throw new Error("Superseded review");
   const r = head.current;
+  if (pendingGroups(r).length) {
+    await joinSensitivityTx(db, loop, step, r, head.dirty);
+    return;
+  }
   const { rows: [check] } = await client.query(`SELECT criterion->'criterion'->>'kind' AS kind,
         coalesce(w.current_owner_id,w.created_by) AS owner
       FROM finnor_os.work_plan_revisions p JOIN finnor_os.works w ON w.tenant_id=p.tenant_id AND w.id=p.work_id,
@@ -451,7 +519,7 @@ export async function recordMissionReviewTx(db: Db, loop: MissionLoop, step: Ste
       [loop.tenantId,step.planRevisionId]);
     await appendMandateRevisionTx(client, { ...r, revision: r.revision+1, observedAt: now.toISOString(), event: "observed",
       ownerId: check.owner, source: null, measures: emptyMeasures(r.mandate.intent.target), proposals: [], research: [],
-      selected: [], readId: null, decisionRead: undefined, capacity: undefined, evidenceDigest: null, pending: duties, next: duty("observe", "Review changed authority or evidence.", r.mandate.root, now) });
+      selected: [], readId: null, organization: undefined, decisionRead: undefined, capacity: undefined, evidenceDigest: null, pending: duties, next: duty("observe", "Review changed authority or evidence.", r.mandate.root, now) });
     return;
   }
   const { rows: [failed] } = await client.query(`SELECT s.id, l.id AS observation, l.outcome_class,
@@ -497,7 +565,7 @@ export async function recordMissionReviewTx(db: Db, loop: MissionLoop, step: Ste
 
 /** Fence a queued decision at the worker boundary if the owner changed or
  * evidence arrived during dispatch. Earlier reads remain in their own rows. */
-export async function fenceMissionNode(ctx: TenantContext, claimed: MissionLoop, step: Step, wake: Wake, assignmentId?: string): Promise<boolean> {
+export async function fenceMissionNode(ctx: TenantContext, claimed: MissionLoop, step: Step, wake: Wake, assignmentId?: string): Promise<boolean | "restaff"> {
   return withTenant(ctx.tenantId, async db => {
     const { loop, work } = await lockedLoop(db, ctx.tenantId, claimed.workId);
     if (!loop || loop.id !== claimed.id || loop.state !== "continue" || loop.revision !== claimed.revision) return true;
@@ -514,17 +582,23 @@ export async function fenceMissionNode(ctx: TenantContext, claimed: MissionLoop,
         head.dirty = false;
       }
     }
-    const { rows: [bound] } = await client.query(`SELECT 1 FROM finnor_os.work_mandate_attempts m
+    const { rows: [bound] } = await client.query(`SELECT a.state FROM finnor_os.work_mandate_attempts m
         JOIN finnor_os.workforce_assignments a ON a.tenant_id=m.tenant_id AND a.id=m.assignment_id
         WHERE m.tenant_id=$1 AND m.work_id=$2 AND m.step_id=$3 AND m.revision=$4 AND m.generation=$5
           AND m.policy_epoch=$6 AND m.evidence_digest=$7 AND m.plan_id=$8 AND m.node_id=$9
-          AND a.agent_revision_id=m.agent_revision_id AND a.state IN ('queued','claimed','running')
+          AND a.agent_revision_id=m.agent_revision_id
+          AND (a.state IN ('queued','claimed','running') OR (a.state='reassigned' AND a.id=$10))
           AND m.deadline_at>clock_timestamp() AND ($10::uuid IS NULL OR a.id=$10)
           AND m.activity=$11 AND m.proposal_key IS NOT DISTINCT FROM $12`,
       [ctx.tenantId,loop.workId,step.id,r.revision,r.generation,r.policy?.epoch ?? 1,r.evidenceDigest,
         step.planRevisionId,step.planNodeId,assignmentId,r.next.activity ?? r.next.kind,r.next.proposalKey ?? null]);
     const allowed = !r.next.activity || !restriction(r.next.activity, r.mandate.basis?.reservedDecisions, r.policy);
-    if (bound && allowed && work.owner === ctx.userId && r.ownerId === ctx.userId && !head.dirty) return false;
+    if (bound && allowed && !expiredDuringAttempt(r, new Date()) && work.owner === ctx.userId && r.ownerId === ctx.userId && !head.dirty) {
+      // The profile trigger relinquishes a physical assignment immediately.
+      // Its stale delivery may only request another governed owner for the
+      // same attempt. A changed decision still retires the entire comparison.
+      return bound.state === "reassigned" ? "restaff" as const : false;
+    }
     const now = new Date();
     const retired = await client.query(`UPDATE finnor_os.work_objective_steps SET execution_state='superseded', phase='finished',
         iteration_outcome='continue', completed_at=now(), claim_owner=NULL,claim_until=NULL,
@@ -533,6 +607,7 @@ export async function fenceMissionNode(ctx: TenantContext, claimed: MissionLoop,
         AND completed_at IS NULL AND claim_owner=$6 AND claim_until>clock_timestamp()`,
     [ctx.tenantId, loop.workId, step.id, loop.id, loop.revision, claimed.leaseOwner]);
     if (!retired.rowCount) return true;
+    if (pendingGroups(r).length) await retirePeerChecks(db, loop, step);
     await client.query(`UPDATE finnor_os.workforce_assignments SET state='cancelled', completed_at=now(),
         lease_owner=NULL,lease_until=NULL WHERE tenant_id=$1 AND work_id=$2 AND objective_step_id=$3 AND state IN ('queued','claimed')`,
     [ctx.tenantId, loop.workId, step.id]);
@@ -540,8 +615,81 @@ export async function fenceMissionNode(ctx: TenantContext, claimed: MissionLoop,
       [ctx.tenantId, step.planRevisionId]);
     await appendMandateRevisionTx(client, { ...r, revision: r.revision+1, observedAt: now.toISOString(), event: "observed",
       ownerId: work.owner, source: null, measures: emptyMeasures(r.mandate.intent.target), proposals: [], research: [],
-      selected: [], readId: null, decisionRead: undefined, capacity: undefined, evidenceDigest: null, next: duty("observe", "Review changed evidence or authority.", r.mandate.root, now) });
+      selected: [], readId: null, organization: undefined, decisionRead: undefined, capacity: undefined, evidenceDigest: null, next: duty("observe", "Review changed evidence or authority.", r.mandate.root, now) });
     await wake(db, loop, now, loop.workId);
     return true;
   }, ctx.userId);
+}
+
+// A cut change invalidates the whole comparison. Retire only the read-only
+// siblings of this exact plan. Never touch an effect or an approval wait.
+async function retirePeerChecks(db: Db, loop: MissionLoop, step: Step) {
+  const client = transactionClient(db);
+  const args = [loop.tenantId, loop.workId, loop.id, loop.revision, step.planRevisionId];
+  await client.query(`UPDATE finnor_os.work_objective_steps SET phase='finished',execution_state='superseded',
+    completed_at=now(),claim_owner=NULL,claim_until=NULL,iteration_outcome='continue',
+    decision_reason='Reassess the shared evidence before comparing alternatives.'
+    WHERE tenant_id=$1 AND work_id=$2 AND objective_loop_id=$3 AND objective_revision=$4
+      AND plan_revision_id=$5 AND execution_role='node' AND budget_reservation_kind='check' AND completed_at IS NULL`,args);
+  await client.query(`UPDATE finnor_os.workforce_assignments SET state='cancelled',completed_at=now(),
+    lease_owner=NULL,lease_until=NULL,updated_at=now()
+    WHERE tenant_id=$1 AND work_id=$2 AND objective_loop_id=$3 AND objective_revision=$4
+      AND plan_revision_id=$5 AND node_kind='check' AND state IN ('queued','claimed','running')`,args);
+}
+
+// finishIteration holds the loop and Work locks. The first finisher stores
+// only its own receipt. It must not move the revision cursor out from under
+// its peers. The last finisher joins by logical node, never arrival order.
+async function joinSensitivityTx(db: Db, loop: MissionLoop, step: Step, r: MandateRevision, dirty: boolean) {
+  const client = transactionClient(db);
+  const now = new Date();
+  const { rows: [work] } = await client.query(`SELECT coalesce(current_owner_id,created_by) AS owner
+    FROM finnor_os.works WHERE tenant_id=$1 AND id=$2`, [loop.tenantId,loop.workId]);
+  const stale = dirty || work.owner !== r.ownerId || expiredDuringAttempt(r, now);
+  if (stale) {
+    await retirePeerChecks(db, loop, step);
+    Object.assign(r, { ownerId: work.owner, organization: undefined, proposals: [], selected: [], readId: null,
+      decisionRead: undefined, stress: undefined, method: undefined, capacity: undefined, source: null, research: [],
+      evidenceDigest: null, measures: emptyMeasures(r.mandate.intent.target), uncovered: r.mandate.intent.target });
+    r.event = "observed";
+    r.next = duty("observe", "Recheck changed inputs before comparing the remaining options.", r.mandate.root, now);
+  } else {
+    const { rows } = await client.query(`SELECT s.id,s.completed_at,n->'assertion' AS assertion,
+        s.observation->>'sensitivity' AS receipt, a.id AS verified_assignment
+      FROM finnor_os.work_objective_steps s
+      JOIN finnor_os.work_plan_revisions p ON p.tenant_id=s.tenant_id AND p.id=s.plan_revision_id
+        AND p.work_id=s.work_id AND p.objective_loop_id=s.objective_loop_id AND p.status='active'
+      CROSS JOIN LATERAL jsonb_array_elements(p.plan_graph->'nodes') n
+      LEFT JOIN finnor_os.work_mandate_attempts m ON m.tenant_id=s.tenant_id AND m.work_id=s.work_id
+        AND m.step_id=s.id AND m.plan_id=p.id AND m.node_id=s.plan_node_id AND m.generation=s.objective_revision
+        AND m.revision=$6 AND m.evidence_digest=$7 AND m.policy_epoch=$8 AND m.activity='learn'
+      LEFT JOIN finnor_os.workforce_assignments a ON a.tenant_id=m.tenant_id AND a.id=m.assignment_id
+        AND a.agent_revision_id=m.agent_revision_id AND a.state='completed'
+        AND a.id::text=s.observation->>'assignmentId' AND a.capability='check:objective_success'
+        AND EXISTS (SELECT 1 FROM finnor_os.agent_profiles ap JOIN finnor_os.agent_profile_revisions ar
+          ON ar.tenant_id=ap.tenant_id AND ar.agent_profile_id=ap.id
+          WHERE ap.tenant_id=a.tenant_id AND ap.id=a.agent_profile_id AND ar.id=a.agent_revision_id
+            AND ap.status='enabled' AND ar.status='active')
+      WHERE s.tenant_id=$1 AND s.work_id=$2 AND s.objective_loop_id=$3 AND s.objective_revision=$4
+        AND s.plan_revision_id=$5 AND s.execution_role='node' AND n->>'id'=s.plan_node_id AND n->>'kind'='check'`,
+    [loop.tenantId,loop.workId,loop.id,loop.revision,step.planRevisionId,r.revision,r.evidenceDigest,r.policy?.epoch ?? 1]);
+    if (rows.some(row => !row.completed_at)) return;
+    const groups = r.organization!.groups;
+    for (const [i, group] of groups.entries()) {
+      if (group.status !== "pending") continue;
+      const matches = rows.filter(row => row.verified_assignment && same(row.assertion, reviewAssertion(r.evidenceDigest!, i)));
+      const result = examineGroup(r, group, new Date(r.observedAt));
+      const joined = matches.length === 1 && matches[0].receipt === sensitivityReceipt(r, i, result);
+      if (joined) Object.assign(group, result, { status: "checked", stepId: matches[0].id });
+      else group.status = "unassigned";
+    }
+    r.event = groups.every(g => g.status === "checked") ? "learning" : "failure";
+    if (r.event === "failure")
+      r.organization!.missingVerifierDigest = (await missionReadStaffing(db, loop.tenantId, "check")).digest;
+    r.next = duty("review", r.event === "learning" ? "Reconcile the largest remaining exposure against the original target."
+      : "An exposure still lacks a current verifier. Preserve its fallback.", r.mandate.root, now);
+  }
+  await client.query(`UPDATE finnor_os.work_plan_revisions SET status='superseded'
+    WHERE tenant_id=$1 AND id=$2 AND work_id=$3 AND status='active'`, [loop.tenantId,step.planRevisionId,loop.workId]);
+  await appendMandateRevisionTx(client, { ...r, revision: r.revision + 1, observedAt: now.toISOString() });
 }
