@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MissionEvidence } from "./mission-evidence";
 import type { TenantContext } from "./index";
 import type { EconomicRef } from "./economic-attribution";
 import type { FieldTestReconciliationResult } from "./field-test-attribution";
@@ -88,6 +89,7 @@ export const MissionRevision = z.object({
   lesson: z.object({ stepId: uuid, observationId: uuid.nullable(), reservedMicros: z.number().int().nonnegative(),
     recommendation: key }).strict().optional(),
   fund: z.object({ id: uuid, version: z.number().int().positive(), baseCurrency: z.string().regex(/^[A-Z]{3}$/) }).strict().nullable().default(null),
+  fieldEvidence: MissionEvidence.optional(),
   research: z.array(ResearchEvidence).max(8).default([]),
   method: z.object({ file: z.literal("SKILL.md"), version: z.literal(1), status: z.literal("draft"),
     content: z.string().max(4096), digest: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict().optional(),
