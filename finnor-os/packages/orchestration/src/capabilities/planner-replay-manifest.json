@@ -1995,13 +1995,13 @@
     },
     {
       "file": "packages/orchestration/src/mandate-research.ts",
-      "bytes": 4734,
-      "sha256": "0770579638b2235cc46bebf59aed2175497d790be0fde9aa980f7e4e2262a9d4"
+      "bytes": 7099,
+      "sha256": "3761bf1cb80d17d6c530483edcb27b4c248abb87cad0a8ab513954d4573f0687"
     },
     {
       "file": "packages/orchestration/src/mandate-strategy.ts",
-      "bytes": 9841,
-      "sha256": "febb992882d90d3a748ae160f9d30525f940c6ef384671abe8038f22a59b18f6"
+      "bytes": 9965,
+      "sha256": "8fc3c9d294b0c2de49c2d1e25d05595666d5a08a3adc9a9868ab56fad057d8d2"
     },
     {
       "file": "packages/orchestration/src/mission-capacity.ts",
@@ -2227,6 +2227,11 @@
       "file": "packages/orchestration/src/underwriting-responsibility.ts",
       "bytes": 14552,
       "sha256": "9011c45a55addf11a9e8b42885effeca4c3384afb67091ed760015cf774a705b"
+    },
+    {
+      "file": "packages/orchestration/src/venture-repair.ts",
+      "bytes": 12618,
+      "sha256": "f8e299ecadc3bde58d25f0d920f85b960e0639caedc9ec5a74da01f8a7746a8f"
     },
     {
       "file": "packages/orchestration/src/voice.ts",
@@ -2850,13 +2855,13 @@
     },
     {
       "file": "packages/private-equity/src/demand-to-business/consumer.ts",
-      "bytes": 25056,
-      "sha256": "abecd36109ddede0509258b315c1ef8be113ef69a8b123b7822949674d3d3aa0"
+      "bytes": 25532,
+      "sha256": "20ca607f40bece614f72e6b72047e189b984c5fc4879ca67f6e0ecc47fe651d7"
     },
     {
       "file": "packages/private-equity/src/demand-to-business/contracts.ts",
-      "bytes": 16226,
-      "sha256": "85de160d1a333aaf2dd386dac063b5118738c3203b1b1ad9be16c83cd845e0ff"
+      "bytes": 16480,
+      "sha256": "888fa2f4a4868ad95df3b3e8c62702991964c75b894381ba3b8b4991aa77acd4"
     },
     {
       "file": "packages/private-equity/src/demand-to-business/identity.ts",
@@ -2875,8 +2880,8 @@
     },
     {
       "file": "packages/private-equity/src/demand-to-business/projection.ts",
-      "bytes": 22450,
-      "sha256": "6245e4d9ac5a5d325706154d1ff7abc5b0f163d6783575ece2b657498543e1f8"
+      "bytes": 31892,
+      "sha256": "b524a69b793624ffa2e49dbdec7c0acba76d16e48e1e54133b055b8ac550cf75"
     },
     {
       "file": "packages/private-equity/src/demand-to-business/store.ts",
@@ -4230,13 +4235,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 311396,
-      "sha256": "fb19f41dc3db01906c925eb975d7db41bbc37105462d8f21a1516ffb1f1b93b2"
+      "bytes": 311728,
+      "sha256": "4c4f203e9b7cf3f0ec6731a349bf7f1b404b2f967369b8806659eccce053b600"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 118296,
-      "sha256": "1c592d0598f3036465ac2b2bb550e14abc83fc7ce2127722b8db9ac59f6ccca0"
+      "bytes": 118412,
+      "sha256": "13753d8550dbb15733f27d0d30ba9223e3eb2d355dc396de03a82d2a06a17eb2"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
@@ -4690,8 +4695,8 @@
     },
     {
       "file": "packages/shared-types/src/mission-ports.ts",
-      "bytes": 9344,
-      "sha256": "c4ed71a64fa497be479a713a18458f18910f072034ffe2d3fd49cf6f6a29a2f9"
+      "bytes": 9423,
+      "sha256": "8867ce717b2d9c64386c8b94b352ac3e27805f9e3e5c34977ffbd44aa035c68f"
     },
     {
       "file": "packages/shared-types/src/objectives.ts",
@@ -4742,6 +4747,11 @@
       "file": "packages/shared-types/src/private-equity.ts",
       "bytes": 415,
       "sha256": "56613407cc4cdaebf42b68f1a6322e72a799ecbf43df970dfb3b9faee05441a1"
+    },
+    {
+      "file": "packages/shared-types/src/repair-rule.ts",
+      "bytes": 5442,
+      "sha256": "dc541cd94179d1731a862fa131821daa81a287ee58e7712a2b11cfc57810b7f9"
     },
     {
       "file": "packages/shared-types/src/request-read.ts",

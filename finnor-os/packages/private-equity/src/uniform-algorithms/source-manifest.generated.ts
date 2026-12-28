@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "1c592d0598f3036465ac2b2bb550e14abc83fc7ce2127722b8db9ac59f6ccca0"
+      "sha256": "13753d8550dbb15733f27d0d30ba9223e3eb2d355dc396de03a82d2a06a17eb2"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "286aa87938adf07a54d67bc336acc34f1b3854748fe13d67fa2f9f3a2ce5e24a"
+      "sha256": "0909c7f8569c4f3f521633b8d856fb5272afb052715e5b307d372c02aa931cd8"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -5168,11 +5168,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/demand-to-business/consumer.ts",
-      "sha256": "abecd36109ddede0509258b315c1ef8be113ef69a8b123b7822949674d3d3aa0"
+      "sha256": "20ca607f40bece614f72e6b72047e189b984c5fc4879ca67f6e0ecc47fe651d7"
     },
     {
       "path": "finnor-os/packages/private-equity/src/demand-to-business/contracts.ts",
-      "sha256": "85de160d1a333aaf2dd386dac063b5118738c3203b1b1ad9be16c83cd845e0ff"
+      "sha256": "888fa2f4a4868ad95df3b3e8c62702991964c75b894381ba3b8b4991aa77acd4"
     },
     {
       "path": "finnor-os/packages/private-equity/src/demand-to-business/identity.ts",
@@ -5196,7 +5196,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/demand-to-business/projection.ts",
-      "sha256": "6245e4d9ac5a5d325706154d1ff7abc5b0f163d6783575ece2b657498543e1f8"
+      "sha256": "b524a69b793624ffa2e49dbdec7c0acba76d16e48e1e54133b055b8ac550cf75"
     },
     {
       "path": "finnor-os/packages/private-equity/src/demand-to-business/store.ts",
@@ -5500,7 +5500,7 @@ export default {
     },
     {
       "path": "src/components/centropy/world/GrowthOperatingProgramPanel.tsx",
-      "sha256": "07976d81cdd90d32af388493388686619a72ce67f92305444d5ab94e5a371d56"
+      "sha256": "da12014460d449ed801207e142ce3a1cea88399d3331333e224c761afdb94567"
     },
     {
       "path": "src/components/centropy/world/GrowthOwnerControls.tsx",
@@ -5516,7 +5516,7 @@ export default {
     },
     {
       "path": "src/components/centropy/world/growth-program-contracts.ts",
-      "sha256": "3bebe634b151cbe9bf4e8e7d6f78902b5a84943c08d12787d01a3f9df9cfdd6b"
+      "sha256": "e583d6c512cc6a3ec1c30f8199cef114c6f18789e5b32fcd166bc6e0bfea1cb5"
     },
     {
       "path": "scope-frontier5/x1-institutional-programme-compiler/verification-plan.json",
@@ -7044,7 +7044,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/strategy-venture.ts",
-      "sha256": "1eb6c782bd8330f07c495481adcfdb85ecb9107cdf4d9beaa69fba84c1b45ed8"
+      "sha256": "8f64e203e64f3f17c0f01a3f20e61c53d018997d299c5812fd79d472157a3f53"
     },
     {
       "path": "finnor-os/packages/orchestration/src/strategy-work.ts",
@@ -7116,11 +7116,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-research.ts",
-      "sha256": "0770579638b2235cc46bebf59aed2175497d790be0fde9aa980f7e4e2262a9d4"
+      "sha256": "3761bf1cb80d17d6c530483edcb27b4c248abb87cad0a8ab513954d4573f0687"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-strategy.ts",
-      "sha256": "febb992882d90d3a748ae160f9d30525f940c6ef384671abe8038f22a59b18f6"
+      "sha256": "8fc3c9d294b0c2de49c2d1e25d05595666d5a08a3adc9a9868ab56fad057d8d2"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mission-policy.ts",
@@ -7136,11 +7136,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/shared-types/src/mission-ports.ts",
-      "sha256": "c4ed71a64fa497be479a713a18458f18910f072034ffe2d3fd49cf6f6a29a2f9"
+      "sha256": "8867ce717b2d9c64386c8b94b352ac3e27805f9e3e5c34977ffbd44aa035c68f"
     },
     {
       "path": "src/components/centropy/thread/MandateProgress.tsx",
-      "sha256": "17a72e7946e9df080e8e661b7e375c7efbc95234409cb5742b3ec0c2b01dc850"
+      "sha256": "debd2ebc75113f7bf0c308408bd68f19c849570bcaac1f62fcaf52eb374a9237"
     },
     {
       "path": "finnor-os/packages/private-equity/src/mandate-finance.ts",
@@ -7149,7 +7149,15 @@ export default {
     {
       "path": "finnor-os/packages/shared-types/src/finance-projection-v1.ts",
       "sha256": "fbeda26fbc1afb204e858cb51bec426a57a62f56e1f97c44d1523b22524096ae"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/venture-repair.ts",
+      "sha256": "f8e299ecadc3bde58d25f0d920f85b960e0639caedc9ec5a74da01f8a7746a8f"
+    },
+    {
+      "path": "finnor-os/packages/shared-types/src/repair-rule.ts",
+      "sha256": "dc541cd94179d1731a862fa131821daa81a287ee58e7712a2b11cfc57810b7f9"
     }
   ],
-  "sourceDigest": "fd0c00cdcec6867fca862b0000c65b7892fd7708c334d79eb73a9d5748fafcf5"
+  "sourceDigest": "d442172f47ffab98a938ebf0c92bb74937a8a8d4fbe550dd116fecc3c5b68095"
 } as const;

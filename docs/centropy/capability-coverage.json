@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-28T02:08:28.683Z",
-  "sourceBaseCommit": "f12cbaea16ad2d9d75c50e87abe552de4c182af9",
+  "generatedAt": "2026-12-28T05:32:50.203Z",
+  "sourceBaseCommit": "bfb1dc42ac00f6c2f2dab5774f50c9ef23b3bbee",
   "manifestSha256": "a78edea3f553431df2df3176c14a9bc72715937c10abcef83a22653272c9d48f",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -966,6 +966,7 @@
       "finnor-os/packages/shared-types/src/outcome-packs.ts",
       "finnor-os/packages/shared-types/src/primary-diligence.ts",
       "finnor-os/packages/shared-types/src/private-equity.ts",
+      "finnor-os/packages/shared-types/src/repair-rule.ts",
       "finnor-os/packages/shared-types/src/request-read.ts",
       "finnor-os/packages/shared-types/src/retired-water.ts",
       "finnor-os/packages/shared-types/src/robust-programme-search.ts",
@@ -1365,7 +1366,11 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/mission-ports.ts",
-        "sha256": "c4ed71a64fa497be479a713a18458f18910f072034ffe2d3fd49cf6f6a29a2f9"
+        "sha256": "8867ce717b2d9c64386c8b94b352ac3e27805f9e3e5c34977ffbd44aa035c68f"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/repair-rule.ts",
+        "sha256": "dc541cd94179d1731a862fa131821daa81a287ee58e7712a2b11cfc57810b7f9"
       },
       {
         "file": "finnor-os/packages/shared-types/src/index.ts",
@@ -2165,7 +2170,7 @@
       },
       {
         "file": "src/components/centropy/thread/MandateProgress.tsx",
-        "sha256": "17a72e7946e9df080e8e661b7e375c7efbc95234409cb5742b3ec0c2b01dc850"
+        "sha256": "debd2ebc75113f7bf0c308408bd68f19c849570bcaac1f62fcaf52eb374a9237"
       },
       {
         "file": "src/components/centropy/thread/PublicResearchSetup.tsx",
@@ -2245,7 +2250,7 @@
       },
       {
         "file": "src/components/centropy/world/GrowthOperatingProgramPanel.tsx",
-        "sha256": "07976d81cdd90d32af388493388686619a72ce67f92305444d5ab94e5a371d56"
+        "sha256": "da12014460d449ed801207e142ce3a1cea88399d3331333e224c761afdb94567"
       },
       {
         "file": "src/components/centropy/world/GrowthOwnerControls.tsx",
@@ -2253,7 +2258,7 @@
       },
       {
         "file": "src/components/centropy/world/growth-program-contracts.ts",
-        "sha256": "3bebe634b151cbe9bf4e8e7d6f78902b5a84943c08d12787d01a3f9df9cfdd6b"
+        "sha256": "e583d6c512cc6a3ec1c30f8199cef114c6f18789e5b32fcd166bc6e0bfea1cb5"
       },
       {
         "file": "src/components/centropy/world/GrowthParticipantControls.tsx",
@@ -34561,14 +34566,14 @@
           "file": "src/components/centropy/world/GrowthOperatingProgramPanel.tsx",
           "route": "demand-to-business/consent",
           "method": "POST",
-          "line": 227,
+          "line": 240,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
           "file": "src/components/centropy/world/GrowthOperatingProgramPanel.tsx",
           "route": "demand-to-business/consent",
           "method": "POST",
-          "line": 231,
+          "line": 244,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
