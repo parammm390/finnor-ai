@@ -87,7 +87,7 @@ function checkBatch(terms: OperatingTerms, raw: unknown) {
   if (!parsed.success) return null;
   const { rows } = parsed.data;
   if (rows.some(r => r.x.length !== terms.features.length) || new Set(rows.map(r => r.id)).size !== rows.length ||
-      new Set(rows.map(signature)).size !== rows.length) return null;
+      new Set(rows.map(signature)).size < 2) return null;
   return parsed.data;
 }
 
@@ -217,13 +217,20 @@ function signGate(wins: number, n: number, denominator: number) {
   return tail * BigInt(denominator) <= (1n << BigInt(n));
 }
 
-function replay(test: OperatingTest, batch: CostBatch) {
+function replay(test: OperatingTest, batch: CostBatch, seen: Set<string>) {
   const { terms, rule } = test;
   const { rows, error } = batch;
   let active = 0, wins = 0, total = 0, largest = 0, universal = 0, damage = 0, placebo = 0;
-  let universalSafe = true;
+  let universalSafe = true, repeated = 0;
   for (const r of rows) {
-    const gain = lower(r, error);
+    // Distinct originals can legitimately quantize to the same readings.
+    // Repetitions stay in all denominators and can hurt, but a repeated
+    // favourable tuple cannot buy another win, even under a new row ID.
+    const key = signature(r), duplicate = seen.has(key);
+    seen.add(key);
+    if (duplicate) repeated++;
+    const value = lower(r, error);
+    const gain = duplicate ? Math.min(0, value) : value;
     universal += gain;
     universalSafe &&= r.intact;
     if (!useAlternative(rule, r.x)) continue;
@@ -241,7 +248,7 @@ function replay(test: OperatingTest, batch: CostBatch) {
     : !signGate(wins, active, test.signDenominator) ? "insufficient positive signs"
     : stressed <= BigInt(terms.fixedCost) + BigInt(terms.materiality) ? "below materiality after costs"
     : (rule.cuts.length || rule.segments) && universalSafe && total <= universal ? "unconditional switch is as good or better" : null;
-  return { pairs: rows.length, active, wins, damage, placebo, error,
+  return { pairs: rows.length, active, wins, damage, placebo, error, repeated,
     global: universalSafe ? gross(universal, rows.length, terms).toString() : null,
     gross: gross(total, rows.length, terms).toString(), stressed: stressed.toString(), failure };
 }
@@ -250,10 +257,12 @@ export function evaluateOperatingTest(test: OperatingTest, first: unknown, secon
   const a = checkBatch(test.terms, first), b = checkBatch(test.terms, second);
   if (!a || !b || !test.viable) return { status: "hold" as const, reason: "missing or invalid pairs or no viable test" };
   const ids = [...test.history.ids, ...a.rows.map(r => r.id), ...b.rows.map(r => r.id)];
-  const readings = [...test.history.readings, ...a.rows.map(signature), ...b.rows.map(signature)];
-  if (new Set(readings).size !== readings.length || new Set(ids).size !== ids.length || a.instrument === b.instrument || b.instrument === test.history.instrument)
+  if (new Set(ids).size !== ids.length || a.instrument === b.instrument || b.instrument === test.history.instrument)
     return { status: "hold" as const, reason: "overlapping cases or repeated instrument" };
-  const validation = replay(test, a), replication = replay(test, b);
+  const seen = new Set(test.history.readings);
+  const validation = replay(test, a, seen), replication = replay(test, b, seen);
+  if (validation.repeated === a.rows.length || replication.repeated === b.rows.length)
+    return { status: "hold" as const, reason: "no new measurements" };
   const distinctOperatorLabels = b.operator !== a.operator && b.operator !== test.history.operator;
   const smaller = BigInt(validation.stressed) < BigInt(replication.stressed) ? validation : replication;
   const failure = validation.failure ?? replication.failure;
