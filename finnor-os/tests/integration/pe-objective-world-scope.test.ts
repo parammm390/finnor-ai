@@ -3836,113 +3836,6 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       ORDER BY j.run_at`, [tenantId, workId])).rows;
   }
 
-  // The UI is closed. Only the ordinary worker SQL role, queue claim, registered
-  // handlers and transactionally scheduled successors may advance this Work.
-  async function driveMission(workId: string, crash = false, beforeAssignment?: () => Promise<void | "stop">, staleJobId?: string, calculation = false) {
-    const worker = new URL(SOURCE_DATABASE_URL!);
-    worker.username = "finnor_worker";
-    worker.password = "finnor_worker";
-    await admin.query("ALTER ROLE finnor_worker LOGIN PASSWORD 'finnor_worker'");
-    const before = process.env.DATABASE_URL, env = process.env.FINNOR_ENVIRONMENT;
-    await closePool();
-    process.env.DATABASE_URL = worker.toString();
-    process.env.FINNOR_ENVIRONMENT = "staging";
-    const { rows: [cut] } = await admin.query("SELECT * FROM finnor_os.compute_plane_cutover WHERE singleton");
-    try {
-      await admin.query(`UPDATE finnor_os.compute_plane_cutover SET state='authoritative',accepted_job_epoch=$1,
-        minimum_claim_epoch=$1,enforce_known_job_types=true,activated_release_sha=repeat('a',40),activated_at=now()
-        WHERE singleton`, [COMPUTE_CUTOVER_EPOCH]);
-      let lostAssignment = false;
-      for (let i = 0; i < 30; i++) {
-        // Deliberately deliver an obsolete physical assignment first.
-        const jobs = (await missionJobs(workId)).filter(job => !staleJobId || job.id === staleJobId);
-        staleJobId = undefined;
-        if (!jobs.length && (await state(workId)).loop.state === "completed") return;
-        if (!jobs.length && calculation && (await state(workId)).loop.state === "blocked") {
-          const { rows: [pending] } = await admin.query(`SELECT id,workload_class FROM finnor_os.jobs
-            WHERE tenant_id=$1 AND type='run_capability_provider_v1' AND status='queued'
-              AND payload->>'runId'=$2`, [tenantId, /[0-9a-f-]{36}/.exec((await state(workId)).loop.reason)?.[0]]);
-          if (pending) {
-            const provider = new JobQueue("qualification-" + randomUUID(), 60, pending.workload_class, { tenantId, jobId: pending.id });
-            provider.register("run_capability_provider_v1", runCapabilityProvider, PRODUCTION_JOB_CONTRACTS.run_capability_provider_v1);
-            expect(await provider.tick()).toBe(true);
-          }
-          return;
-        }
-        expect(jobs, JSON.stringify({ jobs, loop: (await state(workId)).loop })).toHaveLength(1);
-        const job = jobs[0]!;
-        if (job.run_at > new Date()) return;
-        if (beforeAssignment && job.type === "run_workforce_assignment") {
-          if (await beforeAssignment() === "stop") return;
-          beforeAssignment = undefined;
-        }
-        if (crash && !lostAssignment && job.type === "run_workforce_assignment") {
-          lostAssignment = true;
-          await admin.query("UPDATE finnor_os.jobs SET status='dead_letter', completed_at=now() WHERE id=$1", [job.id]);
-          const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
-          await Promise.all([recoverRunnableObjectives(tenantId), recoverRunnableObjectives(tenantId)]);
-          const recovered = await missionJobs(workId);
-          expect(recovered).toHaveLength(1);
-          expect(recovered[0].payload.workforceAssignmentId).toBe(job.payload.workforceAssignmentId);
-          await record("mission-worker-redelivery", { workId,assignmentId: job.payload.workforceAssignmentId,
-            lostId: job.id, recoveredId: recovered[0].id });
-          continue;
-        }
-        const queue = new JobQueue("replacement-" + randomUUID(), 30, job.workload_class, { tenantId, jobId: job.id });
-        queue.register("run_objective_iteration", runObjectiveIteration, PRODUCTION_JOB_CONTRACTS.run_objective_iteration);
-        queue.register("run_workforce_assignment", runWorkforceAssignment, PRODUCTION_JOB_CONTRACTS.run_workforce_assignment);
-        if (i === 0 && crash) {
-          const child = spawn(process.execPath, [workers.mission, tenantId, job.id],
-            { stdio: ["ignore", "pipe", "pipe", "ipc"] });
-          let log = "";
-          child.stderr!.on("data", chunk => log += chunk);
-          child.stdout!.on("data", chunk => log += chunk);
-          const exited = new Promise(resolve => child.once("exit", (_code, signal) => resolve(signal)));
-          let locked = false;
-          let claimed: Record<string, unknown> | undefined;
-          try {
-            const started = new Promise(resolve => child.once("message", resolve));
-            expect(await Promise.race([started,exited]), log).toBe("ready");
-            await admin.query("BEGIN");
-            locked = true;
-            await admin.query("SELECT 1 FROM finnor_os.work_mandate_watches WHERE tenant_id=$1 AND work_id=$2 FOR UPDATE", [tenantId, workId]);
-            child.send("claim");
-            await vi.waitFor(async () => {
-              if (child.exitCode !== null) return;
-              claimed = (await admin.query(`SELECT l.lease_owner,l.step_count,l.revision,l.reserved_estimated_cost_micros,
-                  s.id AS step_id,s.step_number,l.deadline_at FROM finnor_os.work_objective_loops l
-                JOIN finnor_os.work_objective_steps s ON s.tenant_id=l.tenant_id AND s.objective_loop_id=l.id
-                WHERE l.tenant_id=$1 AND l.work_id=$2 AND s.completed_at IS NULL AND s.step_number=l.step_count`, [tenantId,workId])).rows[0];
-              expect(claimed?.lease_owner, log).toBeTruthy();
-            }, { interval: 100, timeout: 60_000 });
-            expect(child.exitCode, log).toBeNull();
-          } finally {
-            child.kill("SIGKILL");
-            if (locked) await admin.query("ROLLBACK");
-          }
-          expect(await exited).toBe("SIGKILL");
-          await record("mission-worker-killed", { workId,jobId:job.id,signal:"SIGKILL",claimed });
-          await admin.query("UPDATE finnor_os.jobs SET lease_expires_at=now()-interval '1 second' WHERE id=$1 AND status='running'", [job.id]);
-          await admin.query("UPDATE finnor_os.work_objective_loops SET lease_until=now()-interval '1 second' WHERE work_id=$1", [workId]);
-          expect(await queue.recoverExpiredRunningJobs()).toBe(1);
-          await admin.query("UPDATE finnor_os.jobs SET run_at=now() WHERE id=$1 AND status='queued'", [job.id]);
-        }
-        expect(await queue.tick()).toBe(true);
-        const done = (await admin.query("SELECT status,last_error FROM finnor_os.jobs WHERE id=$1", [job.id])).rows[0];
-        expect(done.status, JSON.stringify(done)).toBe("completed");
-      }
-      throw Error("Continuous polling without a bounded duty");
-    } finally {
-      await admin.query(`UPDATE finnor_os.compute_plane_cutover SET state=$1,accepted_job_epoch=$2,minimum_claim_epoch=$3,
-        enforce_known_job_types=$4,activated_release_sha=$5,activated_at=$6 WHERE singleton`,
-      [cut.state, cut.accepted_job_epoch, cut.minimum_claim_epoch, cut.enforce_known_job_types, cut.activated_release_sha, cut.activated_at]);
-      await closePool();
-      process.env.DATABASE_URL = before;
-      if (env === undefined) delete process.env.FINNOR_ENVIRONMENT;
-      else process.env.FINNOR_ENVIRONMENT = env;
-    }
-  }
-
   it("reopens a reviewed calculation after a signed request and a later worker claim", async () => {
     vi.stubEnv("FINNOR_GEPA_ENABLED", "1");
     vi.stubEnv("FINNOR_GEPA_PLANNER_CANDIDATES_ENABLED", "1");
@@ -4066,6 +3959,113 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       expect((await http.read(`works/${next.workId}`)).status).toBe(404);
     } finally { vi.unstubAllEnvs(); }
   }, 150_000);
+
+  // The UI is closed. Only the ordinary worker SQL role, queue claim, registered
+  // handlers and transactionally scheduled successors may advance this Work.
+  async function driveMission(workId: string, crash = false, beforeAssignment?: () => Promise<void | "stop">, staleJobId?: string, calculation = false) {
+    const worker = new URL(SOURCE_DATABASE_URL!);
+    worker.username = "finnor_worker";
+    worker.password = "finnor_worker";
+    await admin.query("ALTER ROLE finnor_worker LOGIN PASSWORD 'finnor_worker'");
+    const before = process.env.DATABASE_URL, env = process.env.FINNOR_ENVIRONMENT;
+    await closePool();
+    process.env.DATABASE_URL = worker.toString();
+    process.env.FINNOR_ENVIRONMENT = "staging";
+    const { rows: [cut] } = await admin.query("SELECT * FROM finnor_os.compute_plane_cutover WHERE singleton");
+    try {
+      await admin.query(`UPDATE finnor_os.compute_plane_cutover SET state='authoritative',accepted_job_epoch=$1,
+        minimum_claim_epoch=$1,enforce_known_job_types=true,activated_release_sha=repeat('a',40),activated_at=now()
+        WHERE singleton`, [COMPUTE_CUTOVER_EPOCH]);
+      let lostAssignment = false;
+      for (let i = 0; i < 30; i++) {
+        // Deliberately deliver an obsolete physical assignment first.
+        const jobs = (await missionJobs(workId)).filter(job => !staleJobId || job.id === staleJobId);
+        staleJobId = undefined;
+        if (!jobs.length && (await state(workId)).loop.state === "completed") return;
+        if (!jobs.length && calculation && (await state(workId)).loop.state === "blocked") {
+          const { rows: [pending] } = await admin.query(`SELECT id,workload_class FROM finnor_os.jobs
+            WHERE tenant_id=$1 AND type='run_capability_provider_v1' AND status='queued'
+              AND payload->>'runId'=$2`, [tenantId, /[0-9a-f-]{36}/.exec((await state(workId)).loop.reason)?.[0]]);
+          if (pending) {
+            const provider = new JobQueue("qualification-" + randomUUID(), 60, pending.workload_class, { tenantId, jobId: pending.id });
+            provider.register("run_capability_provider_v1", runCapabilityProvider, PRODUCTION_JOB_CONTRACTS.run_capability_provider_v1);
+            expect(await provider.tick()).toBe(true);
+          }
+          return;
+        }
+        expect(jobs, JSON.stringify({ jobs, loop: (await state(workId)).loop })).toHaveLength(1);
+        const job = jobs[0]!;
+        if (job.run_at > new Date()) return;
+        if (beforeAssignment && job.type === "run_workforce_assignment") {
+          if (await beforeAssignment() === "stop") return;
+          beforeAssignment = undefined;
+        }
+        if (crash && !lostAssignment && job.type === "run_workforce_assignment") {
+          lostAssignment = true;
+          await admin.query("UPDATE finnor_os.jobs SET status='dead_letter', completed_at=now() WHERE id=$1", [job.id]);
+          const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+          await Promise.all([recoverRunnableObjectives(tenantId), recoverRunnableObjectives(tenantId)]);
+          const recovered = await missionJobs(workId);
+          expect(recovered).toHaveLength(1);
+          expect(recovered[0].payload.workforceAssignmentId).toBe(job.payload.workforceAssignmentId);
+          await record("mission-worker-redelivery", { workId,assignmentId: job.payload.workforceAssignmentId,
+            lostId: job.id, recoveredId: recovered[0].id });
+          continue;
+        }
+        const queue = new JobQueue("replacement-" + randomUUID(), 30, job.workload_class, { tenantId, jobId: job.id });
+        queue.register("run_objective_iteration", runObjectiveIteration, PRODUCTION_JOB_CONTRACTS.run_objective_iteration);
+        queue.register("run_workforce_assignment", runWorkforceAssignment, PRODUCTION_JOB_CONTRACTS.run_workforce_assignment);
+        if (i === 0 && crash) {
+          const child = spawn(process.execPath, [workers.mission, tenantId, job.id],
+            { stdio: ["ignore", "pipe", "pipe", "ipc"] });
+          let log = "";
+          child.stderr!.on("data", chunk => log += chunk);
+          child.stdout!.on("data", chunk => log += chunk);
+          const exited = new Promise(resolve => child.once("exit", (_code, signal) => resolve(signal)));
+          let locked = false;
+          let claimed: Record<string, unknown> | undefined;
+          try {
+            const started = new Promise(resolve => child.once("message", resolve));
+            expect(await Promise.race([started,exited]), log).toBe("ready");
+            await admin.query("BEGIN");
+            locked = true;
+            await admin.query("SELECT 1 FROM finnor_os.work_mandate_watches WHERE tenant_id=$1 AND work_id=$2 FOR UPDATE", [tenantId, workId]);
+            child.send("claim");
+            await vi.waitFor(async () => {
+              if (child.exitCode !== null) return;
+              claimed = (await admin.query(`SELECT l.lease_owner,l.step_count,l.revision,l.reserved_estimated_cost_micros,
+                  s.id AS step_id,s.step_number,l.deadline_at FROM finnor_os.work_objective_loops l
+                JOIN finnor_os.work_objective_steps s ON s.tenant_id=l.tenant_id AND s.objective_loop_id=l.id
+                WHERE l.tenant_id=$1 AND l.work_id=$2 AND s.completed_at IS NULL AND s.step_number=l.step_count`, [tenantId,workId])).rows[0];
+              expect(claimed?.lease_owner, log).toBeTruthy();
+            }, { interval: 100, timeout: 60_000 });
+            expect(child.exitCode, log).toBeNull();
+          } finally {
+            child.kill("SIGKILL");
+            if (locked) await admin.query("ROLLBACK");
+          }
+          expect(await exited).toBe("SIGKILL");
+          await record("mission-worker-killed", { workId,jobId:job.id,signal:"SIGKILL",claimed });
+          await admin.query("UPDATE finnor_os.jobs SET lease_expires_at=now()-interval '1 second' WHERE id=$1 AND status='running'", [job.id]);
+          await admin.query("UPDATE finnor_os.work_objective_loops SET lease_until=now()-interval '1 second' WHERE work_id=$1", [workId]);
+          expect(await queue.recoverExpiredRunningJobs()).toBe(1);
+          await admin.query("UPDATE finnor_os.jobs SET run_at=now() WHERE id=$1 AND status='queued'", [job.id]);
+        }
+        expect(await queue.tick()).toBe(true);
+        const done = (await admin.query("SELECT status,last_error FROM finnor_os.jobs WHERE id=$1", [job.id])).rows[0];
+        expect(done.status, JSON.stringify(done)).toBe("completed");
+      }
+      throw Error("Continuous polling without a bounded duty");
+    } finally {
+      await admin.query(`UPDATE finnor_os.compute_plane_cutover SET state=$1,accepted_job_epoch=$2,minimum_claim_epoch=$3,
+        enforce_known_job_types=$4,activated_release_sha=$5,activated_at=$6 WHERE singleton`,
+      [cut.state, cut.accepted_job_epoch, cut.minimum_claim_epoch, cut.enforce_known_job_types, cut.activated_release_sha, cut.activated_at]);
+      await closePool();
+      process.env.DATABASE_URL = before;
+      if (env === undefined) delete process.env.FINNOR_ENVIRONMENT;
+      else process.env.FINNOR_ENVIRONMENT = env;
+    }
+  }
 
   it("advances the signed portfolio mandate after worker death with no UI or second prompt", async () => {
     const accepted = await http.request("actions", { instruction: portfolioSentence,
