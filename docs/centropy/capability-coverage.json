@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-28T02:08:28.683Z",
-  "sourceBaseCommit": "f12cbaea16ad2d9d75c50e87abe552de4c182af9",
+  "generatedAt": "2026-12-28T05:35:21.160Z",
+  "sourceBaseCommit": "f598b4b0683670073cd141c0e7fbc308d8f01e40",
   "manifestSha256": "a78edea3f553431df2df3176c14a9bc72715937c10abcef83a22653272c9d48f",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1325,7 +1325,7 @@
       },
       {
         "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
-        "sha256": "75a20159b740dc8eda0de9d1a8ea2eb5f4b9e27964fc29f3e22ed723a30ab25c"
+        "sha256": "2e4f2365a39cc3f45d6cb7de44173a590c3819a7fdf19b08ef8677e479837609"
       },
       {
         "file": "finnor-os/packages/shared-types/src/workspace-questions.ts",
