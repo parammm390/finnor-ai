@@ -47,7 +47,7 @@ export const MissionMeasures = z.object({
 }).strict();
 export const Proposal = z.object({
   activity: MissionActivity.optional(), key, lever: key, experiment: key, exposure: key,
-  production: ProductionComparison.optional(),
+  production: ProductionComparison.optional(), expiresAt: Instant.optional(),
   estimate: z.object({ contribution: Amount, incrementalCost: Amount }).strict().optional(),
   projectedNet: Amount.nullable(), cashRequired: Amount.nullable(),
   source: key, objections: z.array(key).max(16),
@@ -65,6 +65,11 @@ export const EvidenceRequirement = z.object({
 }).strict();
 export type Requirement = z.infer<typeof EvidenceRequirement>;
 export const ResearchEvidence = z.object({
+  volume: z.strictObject({
+    committed: z.int().positive(), additional: z.int().positive(), threshold: z.int().positive(), firstEligible: z.int().positive(),
+    versions: z.array(uuid).length(4), deadline: Instant, gain: Amount, cost: Amount, standalone: Amount,
+    contribution: Amount, net: Amount,
+  }).optional(),
   sourceId: uuid, versionId: uuid, contentHash: digest, topics: z.array(key).max(4),
 }).strict();
 export type ResearchSignal = z.infer<typeof ResearchEvidence>;

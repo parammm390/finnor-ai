@@ -1,3 +1,4 @@
+import { creditProposal } from "./strategy-credit";
 import type { PeWorldStateResult } from "../../shared-types/src/operational-queries";
 import type { AcceptedMandate, MissionRecords } from "../../shared-types/src/mandate-v1";
 import { activityFor, restriction } from "./mission-policy";
@@ -44,7 +45,7 @@ export function proposeStrategies(records: MissionRecords | null, priorRead: str
     experiment: "Reconcile the eligible cohort, displacement, dated cash outflows and all incremental costs against the control.",
     estimate: { contribution: item.contribution, incrementalCost: item.cost },
     projectedNet: decimal(fixed(item.contribution) - fixed(item.cost)), cashRequired: item.cashRequired, objections: [],
-  })), ...recalled, ...hypotheses, ...(plan ? [plan] : [])];
+  })), ...research.flatMap(s => s.volume ? [creditProposal(s.volume)] : []), ...recalled, ...hypotheses, ...(plan ? [plan] : [])];
 }
 
 /** How much of the quoted price improvement must survive concessions,
@@ -103,6 +104,9 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
     else if (fixed(p.cashRequired) > headroom) objections.push("Dated liquidity or funding limit");
     const reason = restriction(activityFor(p.lever, p.activity), b?.reservedDecisions, policy);
     if (reason) objections.push(reason);
+    if (p.key.startsWith("volume/") && (restriction("pricing",b?.reservedDecisions,policy) ||
+        restriction("capacity",b?.reservedDecisions,policy))) objections.push("Restricted sale or capacity");
+    if (p.expiresAt && Date.parse(p.expiresAt) <= Date.now()) objections.push("Offer expired");
     if (unknowns.some(x => !["independent finance assessment", "prospective field ledger registration",
       "registered reporting entity and eligible population"].includes(x))) objections.push("Incomplete mandate evidence");
     if (proposals.filter(q => q.key === p.key).length > 1) objections.push("Ambiguous opportunity");
@@ -111,7 +115,7 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
   // A whole production schedule may displace ANY prepared exposure. Do
   // not add its receipts to a separately scoped book with no proof of
   // independence. Keep the exact legacy solution as the competing plan.
-  const eligible = checked.filter(p => !p.objections.length && !p.production);
+  const eligible = checked.filter(p => !p.objections.length && !p.production && !p.key.startsWith("volume/"));
   let best = 0n, cost = 0n, selected: string[] = [];
   const exposure = new Set<string>(), keys: string[] = [];
   function search(index: number, cash: bigint, net: bigint) {
@@ -134,7 +138,7 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
   search(0, 0n, 0n);
   const incumbent = { net: decimal(best), selected };
   for (const p of checked) {
-    if (!p.production || p.objections.length || !p.projectedNet || fixed(p.projectedNet) <= best) continue;
+    if ((!p.production && !p.key.startsWith("volume/")) || p.objections.length || !p.projectedNet || fixed(p.projectedNet) <= best) continue;
     best = fixed(p.projectedNet);
     selected = [p.key];
   }
