@@ -54,3 +54,45 @@ it("separates unrelated spreadsheets without throwing away an invalid operating 
   expect(unrelatedTable({rows:[{color:"red"},{gross_outlay:"unknown"}]})).toBe(false);
   expect(unrelatedTable({rows:[{color:"red"}],orders:[]})).toBe(false);
 });
+
+// Regression property
+it("withdraws the estimate on contradictory terms even if the earlier wording remains in the same document", () => {
+  for (const [at, correction] of [
+    [0,"The credit is not guaranteed."], [1,"Factory B cancelled."], [2,"An additional fee applies."],
+    [3,"The customer withdrew."], [3,"Payment was refunded."], [3,"The hold is no longer valid."],
+    [3,"The customer is not committed."], [3,"The order was canceled."], [3,"All slots are unavailable."],
+  ] as const) {
+    const changed = records.map((r,i) => i !== at ? r : {versionId:randomUUID(), content:r.content+" "+correction});
+    expect(volumeChange(m,changed,now),correction).toBeUndefined();
+  }
+  const changed = (s:string,t:string) => records.map(r=>({...r,content:r.content.replace(s,t)}));
+  expect(volumeChange(m,changed("2034-03-02","2034-02-30"),now)).toBeUndefined();
+  expect(volumeChange(m,changed("tariff P7,","tariff P7 and contract A92,"),now)).toBeUndefined();
+  expect(volumeChange(m,changed("20 panels.","20 panels. Total 48 panels."),now)).toBeUndefined();
+});
+
+// Regression property
+it("requires the complete set of disjoint locations before pooling orders", () => {
+  const order = (location:string,n:number) => ({versionId:randomUUID(),
+    content:"Next fiscal year on tariff P7. Factory "+location+" complete list of firm orders. "+n+" panels."});
+  const rates = {...records[0]!, content:records[0]!.content+" Both factories count together."};
+  const a=order("A",28), b=order("B",20), rest=[rates,...records.slice(2)];
+  const split = [b,...rest,a];
+  const combined=volumeChange(m,split,now)!;
+  expect(combined).toMatchObject({net:"46.5",cost:"34",committed:48});
+  expect(new Set(combined.versions)).toEqual(new Set(split.map(x=>x.versionId)));
+  expect(Proposal.parse(creditProposal(combined)).source).toContain(a.versionId);
+  expect(volumeChange(m,[...rest,order("A",49)],now)).toBeUndefined();
+  expect(volumeChange(m,[...rest,a,order("A",20)],now)).toBeUndefined();
+  expect(volumeChange(m,[...rest,a,b,order("C",1)],now)).toBeUndefined();
+  expect(volumeChange(m,[...rest,a,{...b,content:b.content.replace("P7","P8")}],now)).toBeUndefined();
+  expect(volumeChange(m,[...records.slice(2), records[0]!, a,b],now)).toBeUndefined();
+});
+
+// Regression property
+it("recognizes noncommercial activity columns without ignoring a malformed position or a status correction", () => {
+  expect(unrelatedTable({rows:[{member:"guest",status:"present",start:"noon"}]})).toBe(true);
+  expect(unrelatedTable({rows:[{status:"revoked"}]})).toBe(false);
+  expect(unrelatedTable({rows:[{member:"guest",status:"present"},{order:"A"}]})).toBe(false);
+  expect(unrelatedTable({rows:[{contract:"A",status:"unknown"}]})).toBe(false);
+});

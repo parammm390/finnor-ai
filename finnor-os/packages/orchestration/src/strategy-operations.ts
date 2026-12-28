@@ -54,9 +54,17 @@ export function unrelatedTable(raw: unknown) {
   if (!raw || typeof raw !== "object" || !("rows" in raw) || !Array.isArray(raw.rows) || !raw.rows.length ||
       ["stock","movements","batches","orders","terms"].some(k => Object.hasOwn(raw,k))) return false;
   const operational = new Set([...columnMap.keys(), "sku","order","batch","term","free","quantity","units","allocated",
-    "ship","settle","proceeds","cost","outlay","start","finish","status","expires","contract","inventory"]);
-  return raw.rows.every(row => !!row && typeof row === "object" && !Array.isArray(row) && Object.keys(row).length &&
-    !Object.keys(row).some(k => operational.has(k.replace(/[ _-]/g, "").toLowerCase())));
+    "ship","settle","proceeds","cost","outlay","expires","contract","inventory"]);
+  // Workflow timestamps and status occur in unrelated sheets too. Preserve
+  // every partial register, bare status update and recognizable grant state.
+  const shared = new Set(["start","finish","status","id","note","comment"]);
+  return raw.rows.every(row => {
+    if (!row || typeof row !== "object" || Array.isArray(row)) return false;
+    const fields = Object.entries(row).map(([k,v]) => [k.replace(/[ _-]/g, "").toLowerCase(),v] as const);
+    if (fields.some(([k,v]) => operational.has(k) ||
+        k === "status" && typeof v === "string" && /^(open|pending|revoked)$/i.test(v.trim()))) return false;
+    return fields.some(([k]) => !shared.has(k));
+  });
 }
 
 function flatRegister(raw: unknown) {

@@ -37,7 +37,43 @@ const unit = "([a-z][a-z-]{1,32})";
 const date = "(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z)";
 const singular = (s: string) => s.toLowerCase().replace(/s$/, "");
 const normalize = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
-const link = (s: string) => s.match(/\b(?:contract|agreement|tariff|under|reference|ref\.?)\s+(?:no\.?\s+|#)?((?=[a-z0-9/-]*\d)[a-z0-9][a-z0-9/-]{0,28})\b/i)?.[1]?.toLowerCase();
+const links = (s: string) => [...s.matchAll(/\b(?:contract|agreement|tariff|under|reference|ref\.?)\s+(?:no\.?\s+|#)?((?=[a-z0-9/-]*\d)[a-z0-9][a-z0-9/-]{0,28})\b/gi)].map(x=>x[1]!.toLowerCase());
+
+const link = (s: string) => unique([...new Set(links(s))]);
+const nextYear = /\bnext (?:fiscal|financial) year\b/;
+const location = "(?:site|plant|factory|branch|location|depot|outlet|warehouse|facility|store|office|campus)";
+const place = new RegExp("\\b(?:"+location+"\\s+([a-z0-9-]+)|([a-z0-9-]+)\\s+"+location+")\\b","g");
+const pooled = /\b(?:both|two|2) (?:sites|plants|factories|branches|locations|depots|outlets|warehouses|facilities|stores|offices|campuses)\b/;
+
+// Reconcile the roster population before pricing. A fragment that already
+// crosses the threshold could still overstate the incremental credit.
+function population(records: string[], item: string, rate: string) {
+  const names = new Set<string>();
+  let total = 0;
+  for (const text of records) {
+    if (!nextYear.test(text) || !/\b(?:no other|only|complete|exhaustive|final|entire)\b/.test(text) ||
+        /\b(?:subtotal|total[: ]+(?:of )?\d+|grand total|including|of which|combined total|forecast of|expected|provisional)\b/.test(text)) return;
+    const lines = [...text.matchAll(new RegExp("\\b(\\d{1,9}) "+item+"s?\\b","g"))];
+    if (!lines.length || lines.length > 64 || (records.length > 1 && lines.length !== 1)) return;
+    const sites = [...text.matchAll(place)].map(x => x[1] ?? x[2]!).filter(x =>
+      !/^(?:a[n]?other|each|every|the|for|per|all|both|by|at|this|of|from|our|orders?|totals?|only|complete|roster|final)$/.test(x));
+    if (records.length > 1 && sites.length !== 1) return;
+    for (const name of sites) {
+      if (names.has(name)) return;
+      names.add(name);
+    }
+    total += lines.reduce((n,x) => n + Number(x[1]), 0);
+  }
+  if (pooled.test(rate) ? names.size !== 2 : records.length > 1) return;
+  return total;
+}
+
+// Dates in ordinary notes must name an actual instant. Date.parse alone
+// rolls e.g. the 30th of February into March.
+function instant(value: string) {
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0,19) === value.slice(0,19) ? ms : NaN;
+}
 
 // This is a bounded extractor, not an interpretation of arbitrary contracts.
 // Require a firm baseline, supplier schedule, incremental cost and expiring
@@ -51,33 +87,35 @@ export function volumeChange(m: AcceptedMandate, inputs: RecordText[], now: numb
   const rows = inputs.map(x => ({ ...x, text: normalize(x.content) }));
   const find = (p: RegExp) => unique(rows.filter(r => p.test(r.text)));
   const rate = find(/\b(?:rebate|credit|discount)\b/);
-  const base = find(/\b(?:committed|non[- ]?cancel+l?able|binding orders?|guaranteed volume|firm orders?)\b/);
+  const bases = rows.filter(r => /\b(?:committed|non[- ]?cancel+l?able|binding orders?|guaranteed volume|firm orders?)\b/.test(r.text));
   const offer = find(/\b(?:prepaid|pre[- ]?payment|paid upfront|pays? in advance)\b/);
   const service = find(/\b(?:incremental costs?|service costs?|handling costs?|variable costs?|additional costs?)\b/);
-  if (!rate || !base || !offer || !service) return;
-  const parts = [rate,base,offer,service], versions = parts.map(x => x.versionId);
-  if (new Set(versions).size !== 4) return;
-  const contract = link(base.text);
-  if (!contract || link(offer.text) !== contract || link(service.text) !== contract) return;
+  if (!rate || !bases.length || bases.length > 2 || !offer || !service) return;
+  const parts = [rate,...bases,offer,service], versions = parts.map(x => x.versionId);
+  if (new Set(versions).size !== parts.length) return;
+  const contract = link(bases[0]!.text);
+  if (!contract || bases.some(b => link(b.text) !== contract) || link(offer.text) !== contract || link(service.text) !== contract) return;
   // Either the agreement ID or an explicit common supplier must bind the
   // rate sheet. Reject a competing version or a contradictory side letter.
   const supplier = rate.text.match(/\b(?:with|from|by) ([a-z][a-z &'-]{2,65})[.,;]/)?.[1]?.trim();
-  if (link(rate.text) ? link(rate.text) !== contract :
-      !supplier || !supplier.includes(" ") || !base.text.includes(supplier)) return;
+  if (links(rate.text).length ? link(rate.text) !== contract :
+      !supplier || !supplier.includes(" ") || bases.some(b => !b.text.includes(supplier))) return;
   if (rows.some(x => !versions.includes(x.versionId) &&
-      (link(x.text) === contract || (supplier && x.text.includes(supplier))))) return;
-  if (parts.some(x => /\b(?:revoked|suspended|terminated|void|nonbinding|proposed|draft|tentative|except|unless|estimated|estimate|excluded|may change|subject to|up to|ignore|instead|override|amendment|not eligible)\b/.test(x.text) ||
+      (links(x.text).includes(contract) || (supplier && x.text.includes(supplier))))) return;
+  // A correction often retains the initial quote verbatim. A match to
+  // that quote cannot give it precedence over a withdrawal or condition.
+  if (parts.some(x => /\b(?:not|never|no longer|no (?:buyer|payment|replacement|capacity left|remaining|available)|cancel(?:s|led|ed|lation)?|withdraw(?:n|s|al)?|withdrew|refund(?:s|ed)?|rescinded|rejected|expired|unavailable|invalid|retracted|refused|disputed|waived|conditional|contingent|replacement|additional fees?|surcharge|revoked|suspended|terminated|void|nonbinding|proposed|draft|tentative|except|unless|estimated|estimate|excluded|may change|subject to|up to|ignore|instead|override|amendment|not eligible)\b/.test(x.text) ||
       [...x.content.matchAll(/\b([A-Z]{3})\s+\d/g)].some(a => a[1] !== currency))) return;
-  if (![base,rate,offer].every(r => /\bnext (?:fiscal|financial) year\b/.test(r.text)) ||
+  if (![rate,offer].every(r => nextYear.test(r.text)) ||
       !/\b(?:same|combined|aggregate|pool(?:ed)?|together)\b/.test(rate.text) ||
       !/\b(?:irrevocable|guaranteed|binding)\b/.test(rate.text) ||
       !/\b(?:within|same|during|in that) (?:the )?(?:same )?(?:financial|fiscal) year\b/.test(rate.text) ||
-      !/\b(?:no other|only|all)\b/.test(service.text) || !/\b(?:no other|only|complete|exhaustive)\b/.test(base.text) ||
+      !/\b(?:no other|only|all)\b/.test(service.text) ||
       !/\b(?:non[- ]?refundable|irrevocable)\b/.test(offer.text)) return;
   const money = (r: typeof rate) => [...r.text.matchAll(new RegExp("\\b"+currency+"\\s+(\\d{1,15}(?:\\.\\d{1,12})?)(?![\\d,]|\\.\\d)","gi"))].map(x=>x[1]!);
   const price = unique(money(offer)), serviceCost = unique(money(service));
   const amounts = money(rate);
-  if (!price || !serviceCost || amounts.length !== 2 || money(base).length) return;
+  if (!price || !serviceCost || amounts.length !== 2 || bases.some(b=>money(b).length)) return;
   const [unitCost,credit] = amounts;
   if (!unitCost || !credit || !/\b(?:costs?|price|per unit)\b[^.]{0,65}\b[a-z]{3} \d/.test(rate.text) ||
       !/\b(?:rebate|credit|discount) (?:of |is )?[a-z]{3} \d/.test(rate.text) ||
@@ -89,12 +127,10 @@ export function volumeChange(m: AcceptedMandate, inputs: RecordText[], now: numb
   const period = only(offer.content,new RegExp("\\b(?:before|until|expires? at) "+date,"gi"));
   const delivery = only(offer.content,new RegExp("\\b(?:day|delivery|service|deliver on|service on|due on) "+date,"gi"));
   if (!period || !delivery) return;
-  const cutoff = Date.parse(period[1]!), use = Date.parse(delivery[1]!);
+  const cutoff = instant(period[1]!), use = instant(delivery[1]!);
   if (!(cutoff > now && use >= cutoff && use >= Date.parse(m.period.startAt) && use < Date.parse(m.period.endAt))) return;
   const item = singular(amount[2]!);
-  const lines = [...base.text.matchAll(new RegExp("\\b(\\d{1,9}) "+item+"s?\\b","g"))];
-  if (!lines.length || lines.length > 64 || /\b(?:subtotal|grand total|including|of which)\b/.test(base.text)) return;
-  const committed = lines.reduce((n,x) => n + Number(x[1]), 0);
+  const committed = population(bases.map(r=>r.text), item, rate.text);
   const additional = qty(amount[1]!), threshold = qty(trigger[1]!);
   if (!committed || additional < 1 || (additional > 1 && ![offer,service].every(r => /\b(?:per (?:unit|item|piece)|each)\b/.test(r.text)))) return;
   const retrospective = /\b(?:retroactive(?:ly)?|back to (?:the )?first|all (?:purchases|units|eligible units)|from (?:the )?first unit)\b/.test(rate.text);
