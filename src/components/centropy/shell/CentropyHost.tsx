@@ -1,5 +1,6 @@
 "use client"
 
+import { InstallProvider } from "../bots/InstallCentropy"
 import { usePathname } from "next/navigation"
 import type { ReactNode } from "react"
 import { usePrivateRequestScope } from "../lib/use-private-request-scope"
@@ -18,5 +19,5 @@ export function CentropyHost({ children }: { children: ReactNode }) {
   const pathname = usePathname()
   if (pathname === "/centropy/login" || pathname === "/centropy/reset-password"
     || pathname === "/centropy/workforce" || pathname === "/centropy/desk" || pathname === "/centropy/desk/work") return children
-  return <WorkspaceDraftProvider><WorkspaceInteractionBoundary>{children}</WorkspaceInteractionBoundary></WorkspaceDraftProvider>
+  return <InstallProvider><WorkspaceDraftProvider><WorkspaceInteractionBoundary>{children}</WorkspaceInteractionBoundary></WorkspaceDraftProvider></InstallProvider>
 }

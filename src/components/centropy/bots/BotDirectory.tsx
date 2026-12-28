@@ -1,14 +1,15 @@
 "use client"
 
 import Link from "next/link"
-import { ArrowRight, ChevronDown, Globe2, MessageSquare, Pause, Play, SlidersHorizontal } from "lucide-react"
+import { ArrowLeft, ArrowRight, ChevronDown, Globe2, LayoutGrid, MessageSquare, Orbit, Pause, Play, SlidersHorizontal } from "lucide-react"
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
+import { BotSwarm, type SwarmProps } from "./BotSwarm"
+import { InstallCentropy } from "./InstallCentropy"
 import { BotAvatar } from "./BotAvatar"
 import { BotConversations } from "./BotConversations"
 import { botCasings, botFinishes, bots, type BotAppearance, type BotFinish, type BotProfile } from "./bot-profiles"
-import type { ConversationDraft } from "../thread/Composer"
-import type { ConversationThreadSummary } from "../thread/thread-contract"
 import "./bots.css"
+import "./swarm.css"
 
 type Appearances = Partial<Record<BotProfile["packId"], BotAppearance>>
 const preferenceKey = "centropy:bot-appearance"
@@ -61,20 +62,21 @@ export function BotShelf({ appearance, hrefFor }: { appearance: BotAppearanceCon
 }
 
 export function BotDirectory({
-  selected, hrefFor, appearance, onOpen, onExample, onChooseDeal, hasDeal, composer, mission, drafts, threads,
-}: {
+  selected, hrefFor, homeHref, dealLabel, appearance, onOpen, onExample, onChooseDeal, hasDeal, composer, mission, drafts, directory, setup,
+}: SwarmProps & {
   selected: BotProfile | null
-  hrefFor: (profile: BotProfile) => string
-  appearance: BotAppearanceControls
-  onOpen: (id: string, summary?: ConversationThreadSummary) => void
+  homeHref: string
+  dealLabel: string | null
+  setup: boolean
   onExample: () => void
   onChooseDeal: () => void
   hasDeal: boolean
   composer: ReactNode
   mission: ReactNode
-  drafts: ReadonlyMap<string, ConversationDraft>
-  threads: readonly ConversationThreadSummary[]
 }) {
+  const [grid, setGrid] = useState(false)
+  const swarm = !selected && !grid
+  const { threads } = directory
   const look = selected && appearance.appearance(selected)
   const nextSelection = useRef<string | null>(null)
   const page = useRef<HTMLElement>(null)
@@ -84,20 +86,31 @@ export function BotDirectory({
     nextSelection.current = null
     page.current?.scrollTo({ top: 0, behavior: "instant" })
   }, [slug])
-  return <main ref={page} className="ct-bots-page" data-selected={selected ? "true" : undefined} data-motion={appearance.paused ? "paused" : undefined} aria-labelledby="ct-bots-title">
+  return <main ref={page} className="ct-bots-page" data-swarm={swarm || undefined} data-selected={selected ? "true" : undefined} data-motion={appearance.paused ? "paused" : undefined} aria-labelledby="ct-bots-title">
     <div className="ct-bots-page__content">
-      <header className="ct-bots-page__header"><div><h1 id="ct-bots-title">Bots</h1></div>
-        <button className="ct-workspace-action" type="button" onClick={() => appearance.setPaused(!appearance.paused)} aria-pressed={appearance.paused}>
-          {appearance.paused ? <Play size={15} aria-hidden /> : <Pause size={15} aria-hidden />}
-          {appearance.paused ? "Resume motion" : "Pause motion"}
-        </button>
+      <header className="ct-bots-page__header">
+        <h1 id="ct-bots-title">Bots</h1>
+        {selected ? <Link className="ct-workspace-action" href={homeHref} onNavigate={() => setGrid(false)}>
+          <ArrowLeft size={15} aria-hidden />Swarm
+        </Link> : <div role="group" aria-label="Bot view" className="ct-swarm-switch">
+          <button type="button" aria-pressed={!grid} onClick={() => setGrid(false)}><Orbit size={15} aria-hidden />Swarm</button>
+          <button type="button" aria-pressed={grid} onClick={() => setGrid(true)}><LayoutGrid size={15} aria-hidden />Directory</button>
+        </div>}
+        <div className="ct-swarm-controls">
+          <button className="ct-swarm-motion" type="button" onClick={() => appearance.setPaused(!appearance.paused)}
+            aria-pressed={appearance.paused} aria-label={appearance.paused ? "Resume motion" : "Pause motion"}
+            title={appearance.paused ? "Resume motion" : "Pause motion"}>
+            {appearance.paused ? <Play size={15} aria-hidden /> : <Pause size={15} aria-hidden />}
+          </button>
+          <InstallCentropy />
+        </div>
       </header>
-      <ul className="ct-bots-grid" aria-label="Bot responsibilities">
+      {swarm ? <BotSwarm appearance={appearance} directory={directory} hrefFor={hrefFor} drafts={drafts} onOpen={onOpen} /> : <ul className="ct-bots-grid" aria-label="Bot responsibilities">
         {bots.map(profile => {
           const look = appearance.appearance(profile)
           const recent = selected ? undefined : threads.find(thread => thread.botPackId === profile.packId)
           return <li key={profile.packId} style={botTint(look)}>
-            <Link href={hrefFor(profile)} title={profile.responsibility} scroll={false} onNavigate={() => { nextSelection.current = profile.slug }}
+            <Link href={hrefFor(profile) + (setup ? "&setup=1" : "")} title={profile.responsibility} scroll={false} onNavigate={() => { nextSelection.current = profile.slug }}
               aria-current={profile === selected ? "page" : undefined}>
               <BotAvatar profile={profile} appearance={look} mode="tile" paused={appearance.paused} />
               <span className="ct-bots-grid__label"><strong>{profile.name}</strong><ArrowRight size={15} aria-hidden />
@@ -111,10 +124,15 @@ export function BotDirectory({
             </button> : null}
           </li>
         })}
-      </ul>
+      </ul>}
       {selected && look ? <div className="ct-bot-profile" style={botTint(look)}>
         <section className="ct-bot-profile__main" aria-labelledby="ct-bot-profile-title">
-          <div className="ct-bot-profile__console">
+          {setup ? <div className="ct-swarm-setup">
+            <h2 id="ct-bot-profile-title">Set up {selected.name}</h2>
+            <p>{selected.responsibility}</p>
+            {hasDeal && <button type="button" className="ct-workspace-action" onClick={onChooseDeal}><Globe2 size={15} aria-hidden /> {dealLabel} · Change deal</button>}
+            <Link className="ct-workspace-action" href={hrefFor(selected)}>Open bot <ArrowRight size={15} aria-hidden /></Link>
+          </div> : <div className="ct-bot-profile__console">
             <div className="ct-bot-profile__identity">
               <div className="ct-bot-profile__intro" key={selected.packId}>
                 <h2 id="ct-bot-profile-title">{selected.name}</h2>
@@ -125,8 +143,8 @@ export function BotDirectory({
             </div>
             <p>Messages can start individual tasks. To run this Bot’s mission, select a deal and use the mission controls below.</p>
             <div className="ct-bot-profile__draft">{composer}</div>
-          </div>
-          {hasDeal ? mission : <button type="button" className="ct-bot-profile__deal ct-workspace-action" onClick={onChooseDeal}><Globe2 size={16} aria-hidden /> Choose a deal for a mission <ArrowRight size={14} aria-hidden /></button>}
+          </div>}
+          {hasDeal ? mission : <button type="button" className="ct-bot-profile__deal ct-workspace-action" onClick={onChooseDeal}><Globe2 size={16} aria-hidden /> {setup ? "Choose a deal to review installation" : "Choose a deal for a mission"} <ArrowRight size={14} aria-hidden /></button>}
           <details className="ct-bot-appearance" key={selected.packId}>
             <summary><SlidersHorizontal size={15} aria-hidden /> Appearance <ChevronDown size={14} aria-hidden /></summary>
             <div className="ct-bot-appearance__controls">

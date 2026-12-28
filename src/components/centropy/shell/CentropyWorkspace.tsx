@@ -142,6 +142,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   const botsMode = pathname === "/centropy/bots"
   const requestedBot = bots.find(profile => profile.slug === searchParams.get("bot")) ?? null
   const draftBot = botsMode ? requestedBot : null
+  const botSetup = Boolean(draftBot && searchParams.get("setup") === "1")
   const worldThreadId = worldMode && UUID.test(searchParams.get("threadId") ?? "") ? searchParams.get("threadId") : null
   const draftArtifactInUrl = searchParams.get("artifactMode") === "draft" && UUID.test(searchParams.get("artifactDocumentId") ?? "") && UUID.test(searchParams.get("artifactVersionId") ?? "")
   const requestedReplayWorkId = UUID.test(searchParams.get("replayWorkId") ?? "") ? searchParams.get("replayWorkId") : null
@@ -906,10 +907,11 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     router.push("/centropy")
   }
 
-  function botHrefWithRoot(profile: BotProfile) {
-    if (!canvasRoot) return botHref(profile)
+  function botHrefWithRoot(profile?: BotProfile) {
+    const href = profile ? botHref(profile) : "/centropy/bots"
+    if (!canvasRoot) return href
     const { entityType, entityId } = canvasRoot
-    return `${botHref(profile)}&root=${encodeURIComponent(JSON.stringify({ entityType, entityId }))}`
+    return `${href}${profile ? "&" : "?"}root=${encodeURIComponent(JSON.stringify({ entityType, entityId }))}`
   }
 
   function chooseDeal(root: PeWorldRootRef, label: string) {
@@ -1107,11 +1109,12 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     directory={directory} threadId={threadId} email={auth.session.user.email} onNew={startInvestigation}
     appearance={appearance.appearance} drafts={drafts}
     onOpen={openInvestigation} onWorld={openWorld} onCanvas={openCanvas} onSettings={() => showSettings("preferences")} onSignOut={() => void auth.signOut()}>
-    {view === "bots" ? <BotDirectory selected={draftBot} hrefFor={botHrefWithRoot} appearance={appearance} drafts={drafts} threads={directory.threads}
+    {view === "bots" ? <BotDirectory selected={draftBot} hrefFor={botHrefWithRoot} homeHref={botHrefWithRoot()} setup={botSetup} dealLabel={contextLabel}
+      appearance={appearance} drafts={drafts} directory={directory}
       onOpen={openInvestigation} onExample={() => { if (draftBot) insertPrompt(draftBot.example) }}
       onChooseDeal={() => setDealPickerKey(selectionKey)} hasDeal={canvasRoot?.entityType === "pe_deal"}
       composer={<>{composer}{submissionNotice}</>}
-      mission={draftBot ? <Suspense fallback={<p role="status">Opening mission review…</p>}><OutcomePacks key={draftBot.packId}
+      mission={draftBot ? <Suspense fallback={<p role="status">Opening mission review…</p>}><OutcomePacks key={draftBot.packId + (botSetup ? "-setup-" + canvasRoot?.entityId : "")} setup={botSetup}
         root={canvasRoot} run={null} onStart={aiCapacityDisabled === false ? startOutcomePack : undefined} preferredPack={draftBot.packId} /></Suspense> : null} />
       : view === "home" ? <main className="ct-home-stage" aria-label="Centropy Home">
         <div className="ct-home-stage__inner">
@@ -1328,7 +1331,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
         </>}
       </main> : null}
     </div>}
-    {dealPickerKey === selectionKey ? <DealPicker onClose={() => setDealPickerKey(null)} onSelect={chooseDeal} /> : null}
+    {dealPickerKey === selectionKey ? <DealPicker description={botSetup ? "Select the deal whose sources and permissions you want to review." : undefined} onClose={() => setDealPickerKey(null)} onSelect={chooseDeal} /> : null}
     {settingsArea && dealPickerKey !== selectionKey ? <Suspense fallback={<p role="status">Opening Settings…</p>}><SettingsDialog browser={browserSettings} area={settingsArea} onClose={() => { interaction.clearRecordGroup("settings:"); changeView({ settings: null }, "replace") }} onChanged={() => { setCanvasRefresh((value) => value + 1); setRefreshToken((value) => value + 1) }} /></Suspense> : null}
 
   </WorkspaceFrame>
