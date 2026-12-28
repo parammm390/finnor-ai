@@ -1789,5 +1789,8 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/shared-types/src/finance-projection-v1.ts",
   "finnor-os/packages/orchestration/src/mandate-operating-research.ts",
   "finnor-os/packages/orchestration/src/operating-experiment.ts",
-  "finnor-os/packages/orchestration/src/transfer-measurement.ts"
+  "finnor-os/packages/orchestration/src/transfer-measurement.ts",
+  "finnor-os/packages/orchestration/src/active-measurement.ts",
+  "finnor-os/packages/orchestration/src/deflate-floor.ts",
+  "finnor-os/packages/orchestration/src/research-screen.ts"
 ] as const;

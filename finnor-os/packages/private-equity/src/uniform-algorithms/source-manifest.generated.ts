@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "6620082b55a8176df7857b5c361e71b92d568b1660703166a1f26e752999ec50"
+      "sha256": "19cb107f760622e8a61cd9ef291b0709800a85e1e54477abc150f5f1405d27fb"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -7152,16 +7152,28 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-operating-research.ts",
-      "sha256": "b3b799da7fe45f403e5a53f2f59b3d40731fdfd37383a32de11b7cb98d5918f9"
+      "sha256": "35cdf54521a82e77b5f135f8b54ce00c73f201230a3e71a13abcf87a867802c4"
     },
     {
       "path": "finnor-os/packages/orchestration/src/operating-experiment.ts",
-      "sha256": "062398b92b60b754ff8867c4bb9acf13dd55edaddf20867ebc3c899707f1fc4e"
+      "sha256": "ae50e1137217f8c79ee2a9cf0d7a9058fe9ed4e6dc9c1a7648d68a5f25c13033"
     },
     {
       "path": "finnor-os/packages/orchestration/src/transfer-measurement.ts",
-      "sha256": "29020ab49d9ba6e8f9198982c2f7f5518d471bb9a15dfd99d018cbc7d5d70243"
+      "sha256": "ea27c11b30e2cba8f98efe18a589c443b684bc78d7d3d6bc216be20467d4d301"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/active-measurement.ts",
+      "sha256": "250037630947a25cdc5c30af30d7d85e0823c1999bb796f3306698fa2aa6e0c9"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/deflate-floor.ts",
+      "sha256": "d0712e378e605c33321a80a63b1886dda186e1efd2282c32ca0b28ccf5d59ea4"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/research-screen.ts",
+      "sha256": "c37660776ec7949d4adfe05ace169e03c4c040aafac67cc35a4dd059ae3c2f3c"
     }
   ],
-  "sourceDigest": "1264362bfb7b9edc7a391cf4f8e0c8b16d9d63eb207d2725ccccce7b38bac062"
+  "sourceDigest": "d9e087b39f8a2cc68182931e2e856dc51cd9b3fd579928fa187235e37a7a8759"
 } as const;
