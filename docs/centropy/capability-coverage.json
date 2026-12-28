@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-27T23:16:07.626Z",
-  "sourceBaseCommit": "c26b3a030e2050c31bc663e4bfbb12dfe36f9c2f",
+  "generatedAt": "2026-12-28T02:08:28.683Z",
+  "sourceBaseCommit": "f12cbaea16ad2d9d75c50e87abe552de4c182af9",
   "manifestSha256": "a78edea3f553431df2df3176c14a9bc72715937c10abcef83a22653272c9d48f",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -54987,7 +54987,8 @@
         "finnor-os/tests/integration/planner-allocation.test.ts",
         "finnor-os/tests/integration/planner-decisions.test.ts",
         "finnor-os/tests/integration/planner-mandate.test.ts",
-        "finnor-os/tests/integration/planner-transfer.test.ts"
+        "finnor-os/tests/integration/planner-transfer.test.ts",
+        "finnor-os/tests/integration/production-query-surface.test.ts"
       ],
       "source": "finnor-os/packages/orchestration/src/plugin-registry.ts",
       "planning": {
