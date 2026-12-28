@@ -4049,6 +4049,100 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         comparatorProtocolRef: { owner: "development", version: "1", id: randomUUID(), contentDigest: "5".repeat(64) } } };
   }
 
+  it("finds recurring repairs in a scoped register during an ordinary fund review and retracts stale options", async () => {
+    const { createEvidenceSource, appendEvidenceVersion } = await import("../../packages/memory/src/evidence");
+    const source = await createEvidenceSource(tenantId, { sourceKey: randomUUID(), sourceType: "export", title: "May exceptions" });
+    const { workId, threadId } = (await http.request("actions", { instruction: portfolioSentence,
+      channel: "text", idempotencyKey: randomUUID(), activeContext: context(fund) })).body;
+    const origin = (await missionRows(workId))[0].mandate;
+    const profile = { version: 1, workInputId: origin.workInputId, root: fund,
+      basis: { companyId, ...operatingFacts(origin.period) } };
+    const saved = await http.request("works/" + workId + "/objective", { command: "record_evidence",
+      expectedRevision: 1, expectedSequence: 0, profile });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(201);
+    const supplier = randomUUID(), east = randomUUID(), west = randomUUID();
+    for (const id of [supplier, east, west]) await admin.query(
+      "INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name) VALUES ($1,$2,$3,$4)",
+      [id, tenantId, randomUUID(), "Dispatch office"]);
+    const content = [
+      "ticket,queue,payer,controller,supplier,before,after,paidMinor,currency",
+      ...[["returns",companyId,"ny/0031","31-NY","300"], ["returns",companyId,"ca/0002","2-CA","200"],
+        ["returns",companyId,"ma/0123","123-MA","100"], ["transport",companyId,"a","b","900000"],
+        ["inbound",east,"pa/0071","71-PA","1200"], ["packing",west,"va/0440","440-VA","1350"],
+        ["returns",companyId,"az/0058","","0"]]
+        .map(([queue, id, before, after, paid], i) => [i,queue,id,id,supplier,before,after,paid,"USD"].join(",")),
+    ].join("\n");
+    const entityRefs = [{ type: fund.entityType, id: fund.entityId }];
+    const version = await appendEvidenceVersion(tenantId, source.id, { content, entityRefs });
+    await driveMission(workId, true);
+    const head = (await missionRows(workId)).at(-1);
+    await record("register", { head, jobs: await missionJobs(workId), state: await state(workId) });
+    const thread = await http.read("threads/" + threadId);
+    expect(thread.status).toBe(200);
+    expect(JSON.stringify(thread.body)).toContain(workId);
+    const view = (await http.read("works/" + workId)).body.work.mandateProgress;
+    const option = view.proposals.find((p: { source: string }) => p.source === "evidence_source_version:" + version.versionId);
+    expect(option).toMatchObject({ activity: "contact", projectedNet: null, cashRequired: null });
+    expect(view.selected).not.toContain(option.key);
+    expect(view.measures.netProfit).toBeNull();
+    expect(view.next.kind).toBe("review");
+    expect(view.research[0].repair).toMatchObject({ internalJobs: 3, internalMinor: "600", outsideGroups: 2, uses: 2,
+      priceMinor: "1199", ceilingMinor: "2398", previews: [{ line: 8, result: "58-AZ" }] });
+    expect(view.mandate.workInputId).toBe(origin.workInputId);
+    expect(view.mandate.period).toEqual(origin.period);
+    expect(view.mandate.grant).toEqual(origin.grant);
+    expect(JSON.stringify(view)).not.toContain("ny/0031");
+    expect((await http.read("works/" + workId, "other")).status).toBe(404);
+    // Lose access to one organization. A partial outside sample could
+    // conceal common control. Do not expose prices through aggregates.
+    await admin.query("UPDATE finnor_os.external_organizations SET active=false WHERE tenant_id=$1 AND id=$2", [tenantId, west]);
+    const narrowed = (await http.read("works/" + workId)).body.work.mandateProgress;
+    expect(narrowed.research[0].repair).toMatchObject({ outsideGroups: 0, tested: 0, internalMinor: "600" });
+    expect(JSON.stringify(narrowed)).not.toContain("one switch");
+    await admin.query("UPDATE finnor_os.external_organizations SET active=true WHERE tenant_id=$1 AND id=$2", [tenantId, west]);
+    // Keep every internal job fixed. The same charges at controlled
+    // affiliates cannot be used to suggest an outside market.
+    const captive = content.replace(east + "," + east, east + "," + companyId)
+      .replace(west + "," + west, west + "," + companyId);
+    await appendEvidenceVersion(tenantId, source.id, { content: captive, entityRefs });
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    await recoverRunnableObjectives(tenantId);
+    await driveMission(workId);
+    const local = (await http.read("works/" + workId)).body.work.mandateProgress;
+    expect(local.research[0].repair).toMatchObject({ outsideGroups: 0, internalMinor: "600", priceMinor: null });
+    expect(local.proposals).toContainEqual(expect.objectContaining({ activity: "other", key: expect.stringMatching(/^repair\//) }));
+    expect(local.proposals.some((p: { key: string }) => p.key === option.key)).toBe(false);
+    await record("internal-only", { local, jobs: await missionJobs(workId) });
+    const denial = randomUUID();
+    await admin.query(`INSERT INTO finnor_os.role_authority_grants
+      (id,tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required)
+      VALUES ($1,$2,$3,'query:evidence_source','evidence_source','deny','high',false)`, [denial, tenantId, roleId]);
+    try {
+      const restricted = (await http.read("works/" + workId)).body.work.mandateProgress;
+      expect(restricted.research).toEqual([]);
+      expect(JSON.stringify(restricted)).not.toContain("58-AZ");
+    } finally {
+      await admin.query("DELETE FROM finnor_os.role_authority_grants WHERE tenant_id=$1 AND id=$2", [tenantId, denial]);
+    }
+    const batches = ["job_id,payer,vendor_id,controller,desk,c17,c29,paid_minor,currency",
+      ...[11, 12, 13, 17, 18, 19, 14].map((n, i) =>
+        [i,companyId,supplier,companyId,"stores",n,i < 6 ? Math.ceil(n / 6) : "",i < 6 ? 80 : 0,"USD"].join(","))];
+    await appendEvidenceVersion(tenantId, source.id, { content: batches.join("\n"), entityRefs });
+    await recoverRunnableObjectives(tenantId);
+    await driveMission(workId);
+    const changed = (await http.read("works/" + workId)).body.work.mandateProgress;
+    expect(changed.research[0].repair).toMatchObject({ rule: { divideBy: 6, rounding: "up" },
+      previews: [{ line: 8, result: "3" }], priceMinor: null });
+    expect(changed.proposals).toContainEqual(expect.objectContaining({ lever: expect.stringContaining("divide by 6") }));
+    expect(JSON.stringify(changed)).not.toContain("58-AZ");
+    await record("batches", { changed });
+    await appendEvidenceVersion(tenantId, source.id, { content: "Register withdrawn", entityRefs });
+    const after = (await http.read("works/" + workId)).body.work.mandateProgress;
+    expect(after.research).toEqual([]);
+    expect(after.proposals).toEqual([]);
+    expect((await admin.query("SELECT 1 FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2", [tenantId,workId])).rowCount).toBe(0);
+  }, 90_000);
+
   it("enforces a signed selective freeze through a dead worker, lost deliveries, pause and stale assignment", async () => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const body = { objective: trillionSentence, activeContext: context(fund), channel: "text", idempotencyKey: randomUUID(),

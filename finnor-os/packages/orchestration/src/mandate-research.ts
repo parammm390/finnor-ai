@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { correctionRegister, discoverRepair } from "./venture-repair";
 import type { PoolClient } from "pg";
 import { canExerciseAuthorityTx } from "../../authority/src/index";
 import type { TenantContext } from "../../shared-types/src/index";
@@ -22,13 +24,48 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
           AND newer.as_of<=statement_timestamp())
     ORDER BY c.source_id,c.version_id LIMIT 8`, [m.tenantId, JSON.stringify([{ type: m.root.entityType, id: m.root.entityId }])]);
   const signals: ResearchSignal[] = [];
+  // Share authorization reads only inside this locked inspection. Never combine
+  // evidence versions or learn from a source tagged to another business.
+  const checked = new Map<string, boolean>();
+  const visible = async (id: string) => {
+    if (!checked.has(id)) {
+      if (checked.size >= 32) return false;
+      checked.set(id, await canExerciseAuthorityTx(ctx, { operation: "query", capability: "query:company_context",
+        resource: { type: "external_organization", id }, risk: "low", workId: m.workId }, client));
+    }
+    return checked.get(id)!;
+  };
   for (const row of rows) {
     if (!await canExerciseAuthorityTx(ctx, { operation: "query", capability: "query:evidence_source",
       resource: { type: "evidence_source", id: row.source_id }, risk: "low", workId: m.workId }, client)) continue;
-    const { rows: [version] } = await client.query<{ excerpt: string }>(`SELECT left(content,8192) AS excerpt
+    const { rows: [version] } = await client.query<{ excerpt: string; single_root: boolean }>(`
+      SELECT left(content,8192) AS excerpt, NOT EXISTS (
+        SELECT 1 FROM finnor_os.evidence_chunks x WHERE x.tenant_id=$1 AND x.source_id=$2 AND x.version_id=$3
+          AND x.entity_refs <> $5::jsonb) AS single_root
       FROM finnor_os.evidence_source_versions WHERE tenant_id=$1 AND source_id=$2 AND id=$3 AND content_hash=$4`,
-    [m.tenantId, row.source_id, row.version_id, row.content_hash]);
+    [m.tenantId, row.source_id, row.version_id, row.content_hash,
+      JSON.stringify([{ type: m.root.entityType, id: m.root.entityId }])]);
     if (!version) continue;
+    const register = correctionRegister(version.excerpt, m.basis?.companyId);
+    if (register) {
+      if (!m.basis || m.reportingCurrency !== m.basis.currency || !version.single_root ||
+        createHash("sha256").update(version.excerpt).digest("hex") !== row.content_hash) continue;
+      const ids = [...new Set(register.flatMap(r => [r.payer, r.controller, r.supplier]))].sort();
+      if (ids.length > 32) continue;
+      const permitted = new Set<string>();
+      for (const id of ids) if (await visible(id)) permitted.add(id);
+      const active = await client.query<{ id: string }>(`SELECT id FROM finnor_os.external_organizations
+        WHERE tenant_id=$1 AND active AND id=ANY($2::uuid[])`, [m.tenantId, [...permitted]]);
+      const allowed = new Set(active.rows.map(r => r.id));
+      // A missing link can hide common control or a cheaper incumbent.
+      // Keep only the local repair in that case. Never pool partial groups.
+      const usable = allowed.size === ids.length ? register : register.filter(r => r.payer === m.basis!.companyId
+        && allowed.has(r.payer) && allowed.has(r.controller) && allowed.has(r.supplier));
+      const repair = discoverRepair(usable, m.basis.companyId, m.basis.currency);
+      if (repair) signals.push({ sourceId: row.source_id, versionId: row.version_id,
+        contentHash: row.content_hash, topics: [], repair });
+      continue;
+    }
     const flags = {
       price: /\b(invoice|billing|discount|refund|pricing|invoiced)\b/i,
       cost: /\b(procurement|suppl(?:ier|y)|rebate|purchasing|freight)\b/i,

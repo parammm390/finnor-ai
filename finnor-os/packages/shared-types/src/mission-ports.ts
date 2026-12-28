@@ -1,3 +1,4 @@
+import { RepairReview } from "./repair-rule";
 import { z } from "zod";
 import type { TenantContext } from "./index";
 import type { EconomicRef } from "./economic-attribution";
@@ -63,7 +64,7 @@ export const EvidenceRequirement = z.object({
 }).strict();
 export type Requirement = z.infer<typeof EvidenceRequirement>;
 export const ResearchEvidence = z.object({
-  sourceId: uuid, versionId: uuid, contentHash: digest, topics: z.array(key).max(4),
+  sourceId: uuid, versionId: uuid, contentHash: digest, topics: z.array(key).max(4), repair: RepairReview.optional(),
 }).strict();
 export type ResearchSignal = z.infer<typeof ResearchEvidence>;
 export const MissionRevision = z.object({

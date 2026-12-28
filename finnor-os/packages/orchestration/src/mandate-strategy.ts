@@ -1,3 +1,4 @@
+import { repairProposal } from "./venture-repair";
 import type { PeWorldStateResult } from "../../shared-types/src/operational-queries";
 import type { AcceptedMandate, MissionRecords } from "../../shared-types/src/mandate-v1";
 import { activityFor, restriction } from "./mission-policy";
@@ -40,7 +41,7 @@ export function proposeStrategies(records: MissionRecords | null, priorRead: str
     experiment: "Reconcile the eligible cohort, displacement, dated cash outflows and all incremental costs against the control.",
     estimate: { contribution: item.contribution, incrementalCost: item.cost },
     projectedNet: decimal(fixed(item.contribution) - fixed(item.cost)), cashRequired: item.cashRequired, objections: [],
-  })), ...recalled, ...hypotheses];
+  })), ...research.flatMap(r => r.repair ? [repairProposal(r, r.repair)] : []), ...recalled, ...hypotheses];
 }
 
 /** How much of the quoted price improvement must survive concessions,

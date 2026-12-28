@@ -1,4 +1,46 @@
+import { useState } from "react"
+import { replayRepair, switchScenarios, type RepairFinding } from "../../../../finnor-os/packages/shared-types/src/repair-rule"
 import type { WorkAggregateView } from "../product/contracts"
+
+function SwitchCosts({ finding }: { finding: RepairFinding }) {
+  const [friction, setFriction] = useState("0")
+  const [cost, setCost] = useState("0")
+  const analysis = switchScenarios(finding.incumbentMinor ?? [], friction, cost)
+  return <fieldset>
+    <legend>What if buyers switch? · {finding.currency} minor units</legend>
+    <label>Buyer switching cost per job
+      <input value={friction} inputMode="numeric" maxLength={18} onChange={e => setFriction(e.target.value)} />
+    </label>
+    <label>Our cost per job including acquisition and support
+      <input value={cost} inputMode="numeric" maxLength={18} onChange={e => setCost(e.target.value)} />
+    </label>
+    <p aria-live="polite">{!analysis ? "Enter nonnegative whole amounts."
+      : !analysis.best.groups ? "No price beats the incumbent and covers delivery."
+      : <>At {String(analysis.best.price)} each, {analysis.best.groups} possible switches leave {String(analysis.best.contribution)} before fixed costs.
+        {" "}After losing one, {String(analysis.best.retained)} remains against {finding.internalMinor} of internal work.
+        {analysis.full.price !== analysis.best.price && <> The highest total, {String(analysis.full.contribution)} at {String(analysis.full.price)} each,
+          drops to {String(analysis.full.retained)} after one loss.</>}</>}</p>
+    <small>Assumes one job per group at a strictly lower total price. Both cost inputs start at zero for comparison.</small>
+  </fieldset>
+}
+
+function RepairSample({ finding }: { finding: RepairFinding }) {
+  const [sample, setSample] = useState("")
+  const result = sample && replayRepair(finding.rule, sample)
+  return <details>
+    <summary>Try the repair · {finding.previews.length} drafts from {finding.pending} pending rows</summary>
+    <p>Examples from lines {finding.training.join(", ")}.
+      {finding.alternatives.length > 0 && " Outside prices from lines " + finding.alternatives.join(", ") + "."}</p>
+    {finding.previews.map(p => <p key={p.line}>Line {p.line} → <code>{p.result}</code></p>)}
+    <label>Test one {"divideBy" in finding.rule ? "quantity" : "identifier"} locally
+      <input value={sample} maxLength={128} autoComplete="off" spellCheck={false}
+        onChange={event => setSample(event.target.value)} />
+    </label>
+    <p aria-live="polite">{sample ? result ?? "Format differs. Keep this job for manual review." : "Enter a sample to preview the result."}</p>
+    {!!finding.incumbentMinor?.length && <SwitchCosts finding={finding} />}
+    <small>Draft only. No record changed and no message sent.</small>
+  </details>
+}
 
 export function MandateProgress({ value, compact = false }: { value: NonNullable<WorkAggregateView["mandateProgress"]>; compact?: boolean }) {
   const { mandate, measures, next, unknowns, capacity, policy, decisionRead } = value
@@ -98,6 +140,9 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
         <p><strong>{item.lever}</strong> {value.selected.includes(item.key) ? "Selected for review. " : ""}{item.experiment}</p>
         {item.projectedNet !== null && <p>Projected net contribution · {money(item.projectedNet)}. Cash required · {money(item.cashRequired)}.</p>}
         {item.objections.length > 0 && <p>{item.objections.join(". ")}</p>}
+        {(value.research ?? []).map(r => r.repair && item.key === "repair/" + r.versionId &&
+          item.source === "evidence_source_version:" + r.versionId
+          ? <RepairSample key={value.mandate.workInputId + r.versionId} finding={r.repair} /> : null)}
         <small>Source · {item.source}</small>
       </div>)}
     </details>}
