@@ -4061,7 +4061,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       expectedRevision: 1, expectedSequence: 0, profile });
     expect(saved.status, JSON.stringify(saved.body)).toBe(201);
     const supplier = randomUUID(), east = randomUUID(), west = randomUUID();
-    for (const id of [supplier, east, west]) await admin.query(
+    const north = randomUUID(), south = randomUUID();
+    for (const id of [supplier, east, west, north, south]) await admin.query(
       "INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name) VALUES ($1,$2,$3,$4)",
       [id, tenantId, randomUUID(), "Dispatch office"]);
     const content = [
@@ -4136,10 +4137,61 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect(changed.proposals).toContainEqual(expect.objectContaining({ lever: expect.stringContaining("divide by 6") }));
     expect(JSON.stringify(changed)).not.toContain("58-AZ");
     await record("batches", { changed });
+    // No desk has done the outside job end to end. The only link is what
+    // happens to identifiers in three unrelated kinds of paid corrections.
+    const { archivedJobs } = await import("../../scripts/w4/inspection-fixture");
+    const { replayRecipe } = await import("../../packages/shared-types/src/repair-rule");
+    const entries = ["ticket,queue,payer,controller,supplier,before,after,paidMinor,currency",
+      ...archivedJobs(east).jobs.map((r, i) =>
+        [i, r.desk, companyId, companyId, supplier, r.before, r.after, 50, "USD"].join(",")),
+      ["E", "returns", east, east, supplier, "ru/0062", "62.RU", 1200, "USD"].join(","),
+      ["W", "loans", west, west, supplier, "wa/0152", "152.WA", 1400, "USD"].join(","),
+      ["N", "intake", companyId, companyId, supplier, "pq/0078", "", 0, "USD"].join(",")];
+    await appendEvidenceVersion(tenantId, source.id, { content: entries.join("\n"), entityRefs });
+    await recoverRunnableObjectives(tenantId);
+    await driveMission(workId);
+    const combined = (await http.read("works/" + workId)).body.work.mandateProgress;
+    const candidate = combined.research[0].repair;
+    expect(candidate).toMatchObject({ outsideGroups: 2, internalMinor: "450", priceMinor: "1199",
+      previews: [{ result: "0078:PQ" }] });
+    expect(candidate.continuation).toHaveLength(2);
+    expect(replayRecipe([candidate.rule, ...candidate.continuation], "jq/0016")).toBe("16.JQ");
+    expect(combined.proposals).toContainEqual(expect.objectContaining({
+      activity: "contact", projectedNet: null, lever: expect.stringContaining("combine 3") }));
+    expect(combined.mandate.workInputId).toBe(origin.workInputId);
+    expect(combined.selected).toEqual([]);
+    expect(combined.measures.netProfit).toBeNull();
+    await record("composed", { combined, state: await state(workId) });
+    // The same first step now feeds two different procedures. Both
+    // specialty markets separately fail the lost-account cost hurdle.
+    const menu = [entries[0], ...archivedJobs(east).jobs.map((r, i) => {
+      if (r.desk === "dispatch") {
+        const [code, number] = r.before.split("_");
+        return [i, r.desk, companyId, companyId, supplier, number + ":" + code!.toUpperCase(), r.after.split(".").reverse().join("."), 50, "USD"].join(",");
+      }
+      return [i, r.desk, companyId, companyId, supplier, r.before, r.after, 50, "USD"].join(",");
+    }), entries.at(-1),
+    ...[["returns", east, "ru/0062", "ru_62"], ["returns", west, "wa/0152", "wa_152"],
+      ["loans", north, "pe/0068", "PE.0068"], ["loans", south, "mi/0305", "MI.0305"]]
+      .map(([desk, id, x, y], i) => [20 + i, desk, id, id, supplier, x, y, 240, "USD"].join(","))];
+    await appendEvidenceVersion(tenantId, source.id, { content: menu.join("\n"), entityRefs });
+    await recoverRunnableObjectives(tenantId);
+    await driveMission(workId);
+    const pair = (await http.read("works/" + workId)).body.work.mandateProgress;
+    const both = pair.research[0].repair;
+    expect(both).toMatchObject({ outsideGroups: 4, internalMinor: "450", priceMinor: "239", ceilingMinor: "956",
+      previews: [{ result: "0078:PQ" }], secondUse: { groups: 2 } });
+    expect(replayRecipe([both.rule, ...both.continuation], "km/0098")).toBe("km_98");
+    expect(replayRecipe([both.rule, ...both.secondUse.continuation], "km/0098")).toBe("KM.0098");
+    expect(pair.proposals).toContainEqual(expect.objectContaining({
+      activity: "contact", projectedNet: null, lever: expect.stringContaining("two different services") }));
+    expect(pair.selected).toEqual([]);
+    await record("two-uses", { pair });
     await appendEvidenceVersion(tenantId, source.id, { content: "Register withdrawn", entityRefs });
     const after = (await http.read("works/" + workId)).body.work.mandateProgress;
     expect(after.research).toEqual([]);
     expect(after.proposals).toEqual([]);
+    await record("retired", { after });
     expect((await admin.query("SELECT 1 FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2", [tenantId,workId])).rowCount).toBe(0);
   }, 90_000);
 

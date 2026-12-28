@@ -1,5 +1,6 @@
 import { useState } from "react"
-import { replayRepair, switchScenarios, type RepairFinding } from "../../../../finnor-os/packages/shared-types/src/repair-rule"
+import { replayRecipe, switchScenarios, type RepairFinding } from "../../../../finnor-os/packages/shared-types/src/repair-rule"
+import type { ResearchSignal } from "../../../../finnor-os/packages/shared-types/src/mission-ports"
 import type { WorkAggregateView } from "../product/contracts"
 
 function SwitchCosts({ finding }: { finding: RepairFinding }) {
@@ -24,19 +25,24 @@ function SwitchCosts({ finding }: { finding: RepairFinding }) {
   </fieldset>
 }
 
-function RepairSample({ finding }: { finding: RepairFinding }) {
+function RepairSample({ finding }: { finding: NonNullable<ResearchSignal["repair"]> }) {
   const [sample, setSample] = useState("")
-  const result = sample && replayRepair(finding.rule, sample)
+  const second = finding.secondUse
+  const alternate = second && sample && replayRecipe([finding.rule, ...second.continuation], sample)
+  const result = sample && replayRecipe([finding.rule, ...finding.continuation ?? []], sample)
   return <details>
     <summary>Try the repair · {finding.previews.length} drafts from {finding.pending} pending rows</summary>
     <p>Examples from lines {finding.training.join(", ")}.
       {finding.alternatives.length > 0 && " Outside prices from lines " + finding.alternatives.join(", ") + "."}</p>
+    {finding.continuation && <p>The trial combines {1 + finding.continuation.length} operations. Pending drafts use the first desk’s original procedure only.</p>}
+    {second && <p>Two services share the first step. The second fits {second.groups} groups on lines {second.alternatives.join(", ")}. Check both results before approaching anyone.</p>}
     {finding.previews.map(p => <p key={p.line}>Line {p.line} → <code>{p.result}</code></p>)}
     <label>Test one {"divideBy" in finding.rule ? "quantity" : "identifier"} locally
       <input value={sample} maxLength={128} autoComplete="off" spellCheck={false}
         onChange={event => setSample(event.target.value)} />
     </label>
-    <p aria-live="polite">{sample ? result ?? "Format differs. Keep this job for manual review." : "Enter a sample to preview the result."}</p>
+    <p aria-live="polite">{second && "First use · "}{sample ? result ?? "Format differs. Keep this job for manual review." : "Enter a sample to preview the result."}</p>
+    {second && sample && <p aria-live="polite">Second use · {alternate ?? "Keep this job for manual review."}</p>}
     {!!finding.incumbentMinor?.length && <SwitchCosts finding={finding} />}
     <small>Draft only. No record changed and no message sent.</small>
   </details>
