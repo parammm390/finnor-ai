@@ -278,3 +278,30 @@ it("keeps independently earned deliveries before the answer and charges their sh
     wait:{common:{orders:["early"],costs:"9"},ifRefused:{net:"99"},ifAccepted:{net:"139"},stopAll:"72"},
   }});
 });
+
+// Regression property
+it("retains the runner-up and the affordable tail of a full book within the shared budget", () => {
+  const book = { ...ledger(), batches: [], movements: [], stock: [{ sku: "desk", free: 16 }],
+    orders: Array.from({length: 32}, (_, i) => order("job" + i, "desk", 1, String(i + 2), "1")) };
+  const result = run(book)!;
+  // Best 16 margins are 17 through 32. Replacing 17 by 16 is the next best.
+  expect(result).toMatchObject({projectedNet:"392",production:{ complete:true, alternative:{net:"391"},
+    threshold:{sku:"desk",units:16,atRisk:"17",ifShort:{net:"375"}} }});
+  expect(result.production!.visited + (result.production?.inputSearch?.visited ?? 0)).toBeLessThanOrEqual(32768);
+  const tight = {...book,orders:book.orders.map((o,i)=>i<30?o:{...o,outlay:"149"})};
+  expect(run(tight)).toMatchObject({projectedNet:"360",production:{complete:true,alternative:{net:"359"}}});
+  expect(run({...tight, orders:tight.orders.slice().reverse()})).toEqual(run(tight));
+  expect(run(book, 12)?.production?.complete).toBe(false);
+});
+
+it("keeps dated sales and more liquid alternatives distinct when the same stock serves both responses", () => {
+  const book = { ...ledger(), batches: [], movements: [], stock: [{ sku:"stage",free:2 }],
+    terms:[{id:"sales",status:"open",expires:at(10)},{id:"late",status:"pending",decisionAt:at(2),
+      expires:at(10),checkCost:"1",passBps:8000}],
+    orders:[...["38","37","36","35"].map((v,i) => ({...order("early"+i,"stage",1,v,"0"),
+        outlay:i<3?"140":"1",ship:at(1)})),order("reuse","stage",1,"30","1"),
+        {...order("premium","stage",1,"100","12"),term:"late"}] };
+  const result = run(book)!;
+  expect(result).toMatchObject({projectedNet:"110.2",production:{complete:true,immediate:{net:"73"},
+    wait:{common:{orders:["early3"]},ifRefused:{net:"64"},ifAccepted:{net:"123"}}}});
+});

@@ -50,6 +50,54 @@ function unmatchedOutputs(data: Operations) {
   return bySale;
 }
 
+type Choice = { mask: number; count: number; net: bigint; outlay: bigint };
+
+// Replacing a set of deliveries by the same number on the same terms,
+// dates and physical draw leaves all subsequent jobs possible. The swap
+// also works in BOTH branches if these deliveries precede an answer.
+// Keep the best two at every affordable outlay to preserve the runner-up.
+// Never group conversions, or sales with different timing or rights.
+function deliveryChoices(jobs: Job[], cash: bigint, spendNode: () => boolean) {
+  const groups = new Map<string, number[]>();
+  jobs.forEach((j, i) => {
+    if (!("ship" in j)) return;
+    const key = JSON.stringify([j.sku, j.units, j.term, j.ship, j.settle]);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(i);
+  });
+  const cuts = new Map<number, { mask: number; keep: Set<number> }>();
+  for (const indices of groups.values()) {
+    if (indices.length < 3) continue;
+    let mask = 0;
+    let choices: Choice[] = [{ mask, count: 0, net: 0n, outlay: 0n }];
+    for (const i of indices) {
+      const job = jobs[i] as Order;
+      const net = fixed(job.proceeds) - fixed(job.cost), cost = fixed(job.outlay);
+      mask |= 1 << i;
+      const next = [...choices];
+      for (const p of choices) {
+        if (!spendNode()) return cuts;
+        if (p.outlay + cost <= cash) next.push({ mask: p.mask | (1 << i), count: p.count + 1,
+          net: p.net + net, outlay: p.outlay + cost });
+      }
+      next.sort((a,b) => a.count - b.count || (a.net !== b.net ? a.net > b.net ? -1 : 1
+        : a.outlay === b.outlay ? 0 : a.outlay < b.outlay ? -1 : 1));
+      let count = -1, first = cash + 1n, second = cash + 1n;
+      choices = next.filter(p => {
+        if (p.count !== count) { count = p.count; first = second = cash + 1n; }
+        // Two distinct predecessors at no greater cost dominate this set.
+        // A lower-margin, more liquid set may still win under a cash limit.
+        if (second <= p.outlay) return false;
+        if (p.outlay < first) { second = first; first = p.outlay; }
+        else second = p.outlay;
+        return true;
+      });
+      cuts.set(i, { mask, keep: new Set(choices.map(p => p.mask)) });
+    }
+  }
+  return cuts;
+}
+
 // Enumerate decisions at the time of issue, never at the time of receipt.
 // A run may consume several lots, create multiple *different* goods and feed
 // later runs. It incurs its full charge once, even if only one output sells.
@@ -94,12 +142,16 @@ function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: big
     for (const j of p.jobs) if ("ship" in j && market.has(j.sku)) return market.get(j.sku);
   }
   let visited = 0, complete = true;
+  function spendNode() {
+    if (visited >= nodeLimit) { complete = false; return false; }
+    visited++;
+    return true;
+  }
+  const cuts = deliveryChoices(jobs, cash, spendNode);
   // Balance is relative to opening stock. Retain the peak draw, even when
   // subsequent production replenishes the lot. This is the falsifiable count.
   function visit(index: number, p: Plan, balance: Map<string,number>, running: typeof steps) {
-    if (index === steps.length || !complete) return;
-    if (visited >= nodeLimit) { complete = false; return; }
-    visited++;
+    if (index === steps.length || !complete || !spendNode()) return;
     const step = steps[index]!, { job, issues, costs, proceeds, outlay, pending } = step;
     const available = new Map(balance);
     const later = running.filter(run => {
@@ -108,7 +160,10 @@ function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: big
       return false;
     });
     // Explore the direct sale and the unmodified fallback first.
-    visit(index + 1, p, available, later);
+    const cut = cuts.get(index);
+    if (!cut || cut.keep.has(p.mask & cut.mask)) visit(index + 1, p, available, later);
+    const mask = p.mask | (1 << index);
+    if (cut && !cut.keep.has(mask & cut.mask)) return;
     const fee = step.fee && !p.jobs.some(j => j.term === job.term) ? step.fee : 0n;
     if (!complete || p.outlay + outlay + fee > cash || (p.pending && pending && p.pending !== pending)) return;
     if (testInput && pending) return;
@@ -128,7 +183,7 @@ function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: big
       if (-left > (needs.get(x.sku) ?? 0)) needs.set(x.sku, -left);
       available.set(x.sku, left);
     }
-    const next = { jobs: [...p.jobs, job], mask: p.mask | (1 << index), needs, shortage, net: p.net + proceeds - costs - fee,
+    const next = { jobs: [...p.jobs, job], mask, needs, shortage, net: p.net + proceeds - costs - fee,
       costs: p.costs + costs + fee, outlay: p.outlay + outlay + fee, pending: p.pending ?? pending };
     // Refusal can strand earlier costs even if no customer takes delivery.
     // Every open prefix can be the best available damage control. In the
