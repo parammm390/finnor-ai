@@ -1,0 +1,185 @@
+import { z } from "zod";
+
+// Paired digital replays only. No model output, script, reported "pass",
+// price of an effect, grant or physical claim enters the search space.
+const token = z.string().regex(/^[A-Za-z0-9_.-]{1,48}$/);
+const integer = z.number().int().min(-1e12).max(1e12);
+const ticks = integer.nonnegative();
+export const pairedCosts = z.strictObject({
+  instrument: token, operator: token, error: ticks,
+  rows: z.array(z.strictObject({
+    id: token, x: z.array(integer).min(1).max(6),
+    control: ticks, alternative: ticks, placebo: integer, intact: z.boolean(),
+  })).min(16).max(256),
+});
+export const operatingTerms = z.strictObject({
+  id: token, features: z.array(token).min(1).max(6), unit: token,
+  ticksPerUnit: ticks.positive(), volume: ticks.positive().max(1e6),
+  fixedCost: ticks, materiality: ticks,
+}).refine(t => new Set(t.features).size === t.features.length);
+export type OperatingTerms = z.infer<typeof operatingTerms>;
+export type CostBatch = z.infer<typeof pairedCosts>;
+type Pair = CostBatch["rows"][number];
+type Cut = { feature: number; above: number };
+export type OperatingRule = { cuts: Cut[]; mask: number };
+
+function cell(row: Pair, cuts: Cut[]) {
+  let k = 0;
+  for (let i = 0; i < cuts.length; i++)
+    if (row.x[cuts[i]!.feature]! > cuts[i]!.above) k |= 1 << i;
+  return k;
+}
+
+/** Run the emitted truth table on pre-action attributes only. */
+export function useAlternative(rule: OperatingRule, x: number[]) {
+  let k = 0;
+  for (const [i, cut] of rule.cuts.entries()) {
+    if (!Number.isSafeInteger(x[cut.feature])) return false;
+    if (x[cut.feature]! > cut.above) k += 2 ** i;
+  }
+  return Boolean(rule.mask & (1 << k));
+}
+
+export function describeRule(rule: OperatingRule, features: string[]) {
+  if (!rule.mask) return "retain the control";
+  if (!rule.cuts.length) return "switch every case";
+  const clauses: string[] = [];
+  for (let i = 0; i < 2 ** rule.cuts.length; i++) {
+    if (rule.mask & (1 << i)) clauses.push(rule.cuts.map((c, j) =>
+      features[c.feature] + (i & (1 << j) ? " > " : " <= ") + c.above).join(" and "));
+  }
+  return "switch only when " + clauses.join(" or ");
+}
+
+// The placebo is a paired difference on identical material. Two readings
+// per pair plus two per placebo. Add absolute bounds even for shared errors.
+// At the schema limits, 256 * 7e12 and every partial sum are safe integers.
+// Scale by the operating volume only after switching to integer arithmetic.
+const lower = (r: Pair, error: number) => r.control - r.alternative - r.placebo - 4 * error;
+function gross(sum: number, n: number, t: OperatingTerms) {
+  const value = BigInt(sum) * BigInt(t.volume);
+  return (value < 0n ? value - BigInt(n - 1) : value) / BigInt(n);
+}
+function checkBatch(terms: OperatingTerms, raw: unknown) {
+  const parsed = pairedCosts.safeParse(raw);
+  if (!parsed.success) return null;
+  const { rows } = parsed.data;
+  if (rows.some(r => r.x.length !== terms.features.length) || new Set(rows.map(r => r.id)).size !== rows.length) return null;
+  return parsed.data;
+}
+
+/** Learn from one cut only. The constant decision is the simplest rival.
+ * A single threshold cannot explain all sign reversals (including XOR).
+ * Search two-cut partitions jointly without greedy first-split pruning.
+ * There are at most 1 + 6*255 + C(48,2) partitions, 256 pairs each. */
+export function designOperatingTest(rawTerms: unknown, history: unknown, questions = 1) {
+  const parsed = operatingTerms.safeParse(rawTerms);
+  if (!parsed.success || !Number.isInteger(questions) || questions < 1 || questions > 16) return null;
+  const terms = parsed.data, batch = checkBatch(terms, history);
+  if (!batch) return null;
+  const { rows, error } = batch;
+  const savings = rows.map(r => lower(r, error));
+  const simple = rows.every(r => r.intact) ? savings.reduce((s, x) => s + x, 0) : null;
+  let best = 0, partitions = 0;
+  let rule: OperatingRule = { cuts: [], mask: 0 };
+  function compete(cuts: Cut[]) {
+    partitions++;
+    const amounts = [0, 0, 0, 0], count = [0, 0, 0, 0];
+    let unsafe = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i]!, k = cell(r, cuts);
+      amounts[k] = amounts[k]! + savings[i]!;
+      count[k] = count[k]! + 1;
+      if (!r.intact) unsafe |= 1 << k;
+    }
+    let mask = 0, gain = 0;
+    for (let k = 0; k < 1 << cuts.length; k++) {
+      if (count[k]! >= 3 && amounts[k]! > 0 && !(unsafe & (1 << k))) {
+        mask |= 1 << k;
+        gain += amounts[k]!;
+      }
+    }
+    if (gain > best) { best = gain; rule = { cuts, mask } }
+  }
+  compete([]);
+  const joint: Cut[] = [];
+  for (let feature = 0; feature < terms.features.length; feature++) {
+    const values = [...new Set(rows.map(r => r.x[feature]!))].sort((a, b) => a - b);
+    const cuts = values.slice(0, -1).map(above => ({ feature, above }));
+    for (const c of cuts) compete([c]);
+    for (let i = 1; i <= 8 && cuts.length; i++) {
+      const cut = cuts[Math.ceil(i * cuts.length / 9) - 1]!;
+      if (joint.at(-1) !== cut) joint.push(cut);
+    }
+  }
+  const oneCut = { rule, gross: gross(best, rows.length, terms).toString() };
+  for (let i = 0; i < joint.length; i++) for (let j = i + 1; j < joint.length; j++) compete([joint[i]!, joint[j]!]);
+  const predicted = gross(best, rows.length, terms);
+  const floor = BigInt(terms.fixedCost) + BigInt(terms.materiality);
+  return {
+    terms, rule, partitions, oneCut, questions, signDenominator: 40 * questions,
+    predicted: predicted.toString(), viable: predicted > floor && Boolean(rule.mask),
+    global: simple === null ? null : gross(simple, rows.length, terms).toString(),
+    residuals: rows.filter((r, i) => !r.intact || (savings[i]! > 0) !== (simple !== null && simple > 0)).length,
+    placebo: rows.reduce((s, r) => s + Math.abs(r.placebo), 0),
+    history: { ids: rows.map(r => r.id), instrument: batch.instrument, operator: batch.operator },
+  };
+}
+export type OperatingTest = NonNullable<ReturnType<typeof designOperatingTest>>;
+
+// Exact upper binomial tail under independent fair signs, ties against
+// switching. Selection on the separate discovery sample spends no test
+// alpha. Allocate .05 across both cuts and every eligible question.
+// This is a sign check, never a confidence interval for a monetary mean.
+function signGate(wins: number, n: number, denominator: number) {
+  let ways = 1n, tail = 0n;
+  for (let i = 0; i <= n; i++) {
+    if (i >= wins) tail += ways;
+    ways = ways * BigInt(n - i) / BigInt(i + 1);
+  }
+  return tail * BigInt(denominator) <= (1n << BigInt(n));
+}
+
+function replay(test: OperatingTest, batch: CostBatch) {
+  const { terms, rule } = test;
+  const { rows, error } = batch;
+  let active = 0, wins = 0, total = 0, largest = 0, universal = 0, damage = 0, placebo = 0;
+  let universalSafe = true;
+  for (const r of rows) {
+    const gain = lower(r, error);
+    universal += gain;
+    universalSafe &&= r.intact;
+    if (!useAlternative(rule, r.x)) continue;
+    active++;
+    if (!r.intact) damage++;
+    if (gain > 0) wins++;
+    total += gain;
+    largest = Math.max(largest, gain);
+    placebo += Math.abs(r.placebo);
+  }
+  // Include inactive cases at zero and remove the largest favourable
+  // observation without shrinking the denominator. No outlier deletion.
+  const stressed = gross(total - largest, rows.length, terms);
+  const failure = damage ? "output mismatch"
+    : !signGate(wins, active, test.signDenominator) ? "insufficient positive signs"
+    : stressed <= BigInt(terms.fixedCost) + BigInt(terms.materiality) ? "below materiality after costs"
+    : rule.cuts.length && universalSafe && total <= universal ? "unconditional switch is as good or better" : null;
+  return { pairs: rows.length, active, wins, damage, placebo, error,
+    global: universalSafe ? gross(universal, rows.length, terms).toString() : null,
+    gross: gross(total, rows.length, terms).toString(), stressed: stressed.toString(), failure };
+}
+
+export function evaluateOperatingTest(test: OperatingTest, first: unknown, second: unknown) {
+  const a = checkBatch(test.terms, first), b = checkBatch(test.terms, second);
+  if (!a || !b || !test.viable) return { status: "hold" as const, reason: "missing or invalid pairs or no viable test" };
+  const ids = [...test.history.ids, ...a.rows.map(r => r.id), ...b.rows.map(r => r.id)];
+  if (new Set(ids).size !== ids.length || a.instrument === b.instrument || b.instrument === test.history.instrument)
+    return { status: "hold" as const, reason: "overlapping cases or repeated instrument" };
+  const validation = replay(test, a), replication = replay(test, b);
+  const distinctOperatorLabels = b.operator !== a.operator && b.operator !== test.history.operator;
+  const smaller = BigInt(validation.stressed) < BigInt(replication.stressed) ? validation : replication;
+  const failure = validation.failure ?? replication.failure;
+  return { status: failure ? "rejected" as const : "supported" as const,
+    validation, replication, distinctOperatorLabels, reason: failure,
+    forecastTicks: failure ? null : (BigInt(smaller.stressed) - BigInt(test.terms.fixedCost)).toString() };
+}
