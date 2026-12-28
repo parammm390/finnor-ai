@@ -2,6 +2,7 @@
  * unrelated migrations remain unchanged. Used by disk, bundle and discovery. */
 export const migrationDependencies: Readonly<Record<string, readonly string[]>> = {
   "0234a_reviewed_analysis_query.sql": ["0205_postz_w5_organization_transformation_query_history.sql", "0233_owner_public_browser.sql", "postz_z4_execution_proof.sql"],
+  "postz_zzzzzzzzzzzzzzzzzzzzzz_0242_mandate_settlement.sql": ["postz_zzzzzzzzzzzzzzzzzzzzz_0236_mission_evidence.sql"],
   "postz_zzzzzzzzzzzzzzzzzzzzz_0236_mission_evidence.sql": ["postz_zzzzzzzzzzzzzzzzzzzz_0235_mission_policy.sql"],
   "postz_zzzzzzzzzzzzzzzzzzzz_0235_mission_policy.sql": ["postz_zzzzzzzzzzzzzzzzzzz_0234_mandates.sql"],
   "postz_zzzzzzzzzzzzzzzzzzz_0234_mandates.sql": ["postz_zzzzzzzzzzzzzzzzzz_0230_ic_artifact_packets.sql", "0233_owner_public_browser.sql"],
