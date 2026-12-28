@@ -4468,6 +4468,68 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect((await state(workId)).loop.query_count).toBe(1);
   }, 60_000);
 
+  it("holds the signed review when a later register drops omitted requests, then accepts full coverage again", async () => {
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const root = { entityType: "pe_fund" as const,
+      entityId: String((await createFund(ctx, { name: "Returns desk", baseCurrency: "USD" })).row.id) };
+    const accepted = await http.request("actions", { instruction: "Earn USD 15000 in additional net profit over the next eight months.",
+      channel: "text", activeContext: context(root, "businessRoot"), idempotencyKey: randomUUID() });
+    expect(accepted.status).toBe(202);
+    const { workId, workInputId } = accepted.body;
+    const path = "works/" + workId;
+    const entityRefs = [{ type: root.entityType, id: root.entityId }, { type: "external_organization", id: companyId }];
+    const store = (rows: unknown[], sourceId?: string) => withTenant(tenantId, async db => {
+      const id = sourceId ?? (await createEvidenceSourceTx(db, tenantId, {
+        sourceType: "tenant_observation", sourceKey: randomUUID(), title: "Desk activity" })).id;
+      return appendEvidenceVersionTx(db, tenantId, id, { content: JSON.stringify(rows), entityRefs });
+    });
+    const jobs = [], requests = [], results = [];
+    for (const day of ["2025-04-01","2025-04-02"]) for (const route of ["A","B"]) for (const i of [0,1,2]) {
+      const key = { caseId: [day,route,i].join("-"), process: "returns" };
+      const at = (h: number) => day + "T1" + h + ":" + i + "0:00Z";
+      requests.push({ ...key, route, requestedAt: at(0), currency: "USD", maxContribution: "50" });
+      if (i < 2) jobs.push({ ...key, route, startedAt: at(1), finishedAt: at(route === "A" ? 2 : 3), operatorId: "desk" + i });
+      results.push({ ...key, occurredAt: at(4), currency: "USD", status: i === 2 && route === "A" ? "refused" : "delivered",
+        contribution: i === 2 ? (route === "A" ? "0" : "50") : (route === "A" ? "30" : "20") });
+    }
+    const log = await store(jobs);
+    const register = await store(requests);
+    const witness = await store(results);
+    const period = (await missionRows(workId))[0].mandate.period;
+    const profile = { version: 1, workInputId, root, basis: { companyId, ...operatingFacts(period) },
+      opportunities: [
+        { key: "short", lever: "Capacity", activity: "capacity", exposure: "A", cost: "2", contribution: "100",
+          cashRequired: "10", evidence: "evidence_source_version:" + log.versionId },
+        { key: "price", lever: "Pricing", exposure: "A", cost: "2", contribution: "25", cashRequired: "10", evidence: "Signed rate" },
+      ] };
+    expect((await http.request(path + "/objective", { command: "record_evidence", profile, expectedRevision: 1, expectedSequence: 0 })).status).toBe(201);
+    const inspect = async () => {
+      await recoverRunnableObjectives(tenantId);
+      await driveMission(workId);
+      const progress = (await http.read(path)).body.work.mandateProgress;
+      return { selected: progress.selected, comparison: progress.fieldEvidence.journeys[0] };
+    };
+    const before = await inspect();
+    expect(before).toMatchObject({ selected: ["record/price"], comparison: { choice: "protect_access", upper: "-60" } });
+    const filtered = (row: { caseId: string }) => !row.caseId.endsWith("-2");
+    await store(requests.filter(filtered), register.sourceId);
+    await store(results.filter(filtered), witness.sourceId);
+    const narrower = await inspect();
+    expect(narrower).toMatchObject({ selected: ["record/price"], comparison: { choice: "measure", lower: null, upper: null } });
+    // The next inspection has only a narrowed decision as its direct parent.
+    await store(results.filter(filtered).reverse(), witness.sourceId);
+    const repeated = await inspect();
+    expect(repeated).toMatchObject({ selected: ["record/price"], comparison: { choice: "measure", lower: null } });
+    await store(requests.reverse(), register.sourceId);
+    await store(results.reverse(), witness.sourceId);
+    const restored = await inspect();
+    expect(restored).toMatchObject({ selected: ["record/price"], comparison: { choice: "protect_access", upper: "-60" } });
+    expect((await http.read(path, "other")).status).toBe(404);
+    const actions = await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2", [tenantId,workId]);
+    expect(actions.rows).toEqual([]);
+    await record("intake-coverage", { before, narrower, repeated, restored });
+  }, 150_000);
+
   it("changes a signed investigation when omitted requests reverse the apparent throughput gain", async () => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const root = { entityType: "pe_fund" as const,

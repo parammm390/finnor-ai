@@ -13,7 +13,7 @@ import type { MandateRevision, ResearchSignal, StrategyProposal } from "../../sh
 import { sha256 } from "../../planning/src/canonical";
 import { decimal, fixed } from "./mandate-intake";
 import type { SplitContext } from "./mandate-split";
-import { compareJourneys, type ActivitySource } from "./mandate-journeys";
+import { compareJourneys, type ActivitySource, type IntakeGuard } from "./mandate-journeys";
 
 const flags = {
   price: /\b(invoice|billing|discount|refund|pricing|invoiced)\b/i,
@@ -231,9 +231,30 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
   }
   const previous = head.ownerId === ctx.userId ? head.fieldEvidence?.journeys ?? [] : [];
   const locks: SplitContext["locks"] = new Map();
+  const intake = new Map<string, IntakeGuard>();
   if (activity.length) {
-    // Read only the one-shot fence from this Work. No historical outcomes,
-    // old assignment list or former source text can enter a fresh answer.
+    // An empty or narrower inspection cannot erase an existing coverage
+    // duty. Read only the source identities and lane counts of this Work.
+    // Do not load old evidence bodies, customer keys, amounts or choices.
+    const companiesInView = [...new Set(activity.map(a => a.companyId))];
+    const required = await client.query<{ company: string; process: string; route: string; minimum: number; sources: string[] }>(`
+      SELECT j->>'companyId' AS company, j->>'process' AS process, lane->>'route' AS route,
+        max((lane->>'arrivals')::int) AS minimum, array_agg(DISTINCT o->>'sourceId') AS sources
+      FROM finnor_os.work_mandate_revisions r
+      CROSS JOIN LATERAL jsonb_array_elements(r.body#>'{fieldEvidence,journeys}') j
+      CROSS JOIN LATERAL jsonb_array_elements(j->'routes') lane
+      CROSS JOIN LATERAL jsonb_array_elements(r.body#>'{fieldEvidence,origins}') o
+      WHERE r.tenant_id=$1 AND r.work_id=$2 AND j->>'companyId'=ANY($3::text[])
+        AND (j->'registers') ? (o->>'versionId') AND lane->>'arrivals' IS NOT NULL
+      GROUP BY 1,2,3`, [ctx.tenantId, m.workId, companiesInView]);
+    for (const r of required.rows) {
+      const key = r.company + "/" + r.process;
+      const prior = intake.get(key) ?? { sources: [], minimum: new Map<string, number>() };
+      prior.sources = [...new Set([...prior.sources, ...r.sources])];
+      prior.minimum.set(r.route, r.minimum);
+      intake.set(key, prior);
+    }
+    // Keep the one-shot assignment fence across the same interruptions.
     const prior = await client.query<{ company: string; process: string; revision: number; committed_at: Date | null;
       dispatch: string | null; result: string | null }>(`
       WITH recorded AS (
@@ -248,14 +269,14 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
         (array_agg(committed_at ORDER BY revision))[1] AS committed_at,
         (array_agg(dispatch ORDER BY revision) FILTER (WHERE dispatch IS NOT NULL))[1] AS dispatch,
         (array_agg(result ORDER BY revision) FILTER (WHERE result IS NOT NULL))[1] AS result
-      FROM recorded GROUP BY company, process`, [ctx.tenantId, m.workId, [...new Set(activity.map(a => a.companyId))]]);
+      FROM recorded GROUP BY company, process`, [ctx.tenantId, m.workId, companiesInView]);
     for (const r of prior.rows) locks.set(r.company+"/"+r.process, { revision: Number(r.revision),
       committedAt: r.committed_at?.toISOString() ?? null, dispatch: r.dispatch, result: r.result });
   }
   const until = [m.grant.controllerDeadline, m.period?.endAt, ...(m.basis?.commitments?.map(c => c.dueAt) ?? [])]
     .filter((d): d is string => !!d).reduce((a,b) => Date.parse(a) < Date.parse(b) ? a : b);
   const comparison = compareJourneys(activity, m.reportingCurrency, previous, head.revision, {
-    workId: m.workId, now: rows[0]?.checked_at.toISOString() ?? head.observedAt, until, locks,
+    workId: m.workId, now: rows[0]?.checked_at.toISOString() ?? head.observedAt, until, locks, intake,
     draw: recordSplit ? () => randomInt(2) === 1 : undefined,
   });
   if (comparison.limited) return truncated();

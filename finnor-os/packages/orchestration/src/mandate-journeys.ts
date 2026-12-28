@@ -23,6 +23,10 @@ type Outcome = z.infer<typeof Outcome>;
 type Route = Journey["routes"][number];
 export type ActivitySource = { committedAt?: string; versionNumber?: number; origin: Origin; companyId: string; content: string };
 export type Raw = Pick<ActivitySource, "committedAt" | "versionNumber"> & { origin: Origin; rows: Record<string, unknown>[]; positions: Map<object, number> };
+// An earlier admission is a coverage requirement, never a usable outcome.
+// These internal guards are not serialized with a new decision.
+export type IntakeGuard = { sources: string[]; minimum: Map<string, number> };
+type Inspection = SplitContext & { intake?: Map<string, IntakeGuard> };
 type Group = SplitSources & { companyId: string; process: string; logs: Raw[]; arrivals: Raw[]; outcomes: Raw[]; controls: Raw[]; disputed: Raw[] };
 const iso = (ms: number) => new Date(ms).toISOString();
 const versions = (logs: Raw[]) => [...new Set(logs.map(x => x.origin.versionId))].sort();
@@ -68,7 +72,7 @@ function routeSummary(route: string, work: Ticket[]): Route {
 // The first pass depends exclusively on job records. A subsequent controller
 // inspection must find this forecast on the immutable preceding Work revision
 // before it may evaluate either prediction against the other two exports.
-function forecast(g: Group, currency: string, previous: Journey[], revision: number, context?: SplitContext) {
+function forecast(g: Group, currency: string, previous: Journey[], revision: number, context?: Inspection) {
   const jobs = index<Ticket>(g.logs, Ticket, (t, at) => Date.parse(t.startedAt) <= Date.parse(t.finishedAt) && Date.parse(t.finishedAt) <= at);
   if (!jobs?.size) return;
   const rows = [...jobs.values()];
@@ -94,7 +98,7 @@ function forecast(g: Group, currency: string, previous: Journey[], revision: num
   if (fast.medianServiceMs === slow.medianServiceMs || Math.min(fast.tickets, slow.tickets) < 2) {
     decision.reason = "Too few distinct tickets or no separation in median service time.";
   } else if (locked) {
-    const uneven = reconcile(decision, g, jobs);
+    const uneven = reconcile(decision, g, jobs, locked, context?.intake?.get(g.companyId + "/" + g.process));
     compareSplit(decision, g, locked, revision, context, uneven === true);
   }
   return decision;
@@ -171,7 +175,7 @@ function staffingCheck(jobs: Map<string, Ticket>, intake: Map<string, Arrival>, 
   return { uneven, unmatched, shared: shared.size, check: { operators: workers.size, days: days.size, better, worse, tied } };
 }
 
-function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>) {
+function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>, previous: Journey, guard?: IntakeGuard) {
   d.registers = versions(g.arrivals);
   d.outcomes = versions(g.outcomes);
   if (g.controls.length) d.controls = versions(g.controls);
@@ -185,6 +189,18 @@ function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>) {
   const final = index<Outcome>(g.outcomes, Outcome, (r, at) => r.currency === d.currency && Date.parse(r.occurredAt) <= at &&
     (r.status === "delivered" || fixed(r.contribution) === 0n));
   if (!intake || !final) return conflict("Check conflicting case records, reporting currency and the business dates of each observation.");
+  // Losing both an intake and its closing tape can leave a perfect
+  // but selected join. Do not price that subset. A new authorized
+  // version of the same register can restore coverage.
+  const counts = new Map<string,number>();
+  for (const row of intake.values()) counts.set(row.route, (counts.get(row.route) ?? 0) + 1);
+  const present = new Set(g.arrivals.map(a => a.origin.sourceId));
+  if (previous.routes.some(r => (r.arrivals ?? 0) > (counts.get(r.route) ?? 0)) ||
+      guard?.sources.some(id => !present.has(id)) ||
+      (guard && [...guard.minimum].some(([route,n]) => n > (counts.get(route) ?? 0)))) {
+    d.reason = "Reconcile the original intake population on both routes before relying on the available records.";
+    return;
+  }
   if (!intake.size) return;
   const lanes = new Map(d.routes.map(r => [r.route, r]));
   for (const [id, job] of jobs) {
@@ -392,7 +408,7 @@ function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>) {
 }
 
 export function compareJourneys(sources: ActivitySource[], currency: string | null, previous: Journey[], revision: number,
-  context?: SplitContext) {
+  context?: Inspection) {
   const groups = new Map<string, Group>();
   let remaining = 4096;
   const overflow = { limited: true, journeys: [] as Journey[] };

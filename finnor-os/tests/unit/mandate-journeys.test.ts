@@ -330,3 +330,23 @@ it("challenges unmatched shifts even with two other operators on both routes", (
   }
   expect(compare(h)).toMatchObject({ choice: "measure", staffing: { operators: 2 }, lower: "390" });
 });
+
+it("requires the intake population to survive a narrower comparison", () => {
+  const h = history();
+  const log = source(h.work), intake = source(h.requests), end = source(h.results);
+  const extra = h.requests.slice(0,4).map(r => ({ ...r, caseId: "late-" + r.caseId }));
+  const lost = extra.map(r => ({ process: r.process, caseId: r.caseId, occurredAt: at, currency: "GBP",
+    status: r.route === "west" ? "refused" : "delivered", contribution: r.route === "west" ? "0" : "90" }));
+  const register = source(extra), witness = source(lost);
+  const core = [log, intake, end], full = [...core, register, witness];
+  const first = compareJourneys(core,"GBP",[],1).journeys;
+  const original = compareJourneys(core,"GBP",first,2).journeys;
+  expect(original[0]?.choice).toBe("test_faster");
+  const observed = compareJourneys(full,"GBP",original,3).journeys;
+  expect(observed[0]?.choice).toBe("protect_access");
+  const now = compareJourneys(core,"GBP",observed,4).journeys;
+  expect(now[0]).toMatchObject({ choice: "measure", lower: null, upper: null });
+  expect(JSON.stringify(now)).not.toContain(register.origin.versionId);
+  expect(JSON.stringify(now)).not.toContain(witness.origin.versionId);
+  expect(compareJourneys(full,"GBP",now,5).journeys[0]?.choice).toBe("protect_access");
+});
