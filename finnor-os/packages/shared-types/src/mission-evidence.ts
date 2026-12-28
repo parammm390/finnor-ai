@@ -24,10 +24,27 @@ const Forecast = z.object({
   basis: digest, revision: count, faster: code, alternative: code,
   throughput: text, selection: text, check: text,
 }).strict();
+// Positions address the immutable intake version, never people or accounts.
+const Split = z.object({
+  queues: z.array(id).max(32), dispatches: z.array(id).max(32), returns: z.array(id).max(32),
+  plan: z.object({ revision: count, basis: digest, until: Instant, rule: text.optional(),
+    pairs: z.array(z.tuple([count.positive(), count.positive()])).min(8).max(64),
+  }).strict().optional(),
+  lockedAt: Instant.optional(),
+  result: z.object({
+    lower: Amount, upper: Amount, missing: count, crossovers: count,
+    better: count, worse: count, ties: count, uncertain: count,
+    refused: z.tuple([count,count]), lostToRival: z.tuple([count,count]),
+    randomizationBound: z.string().regex(/^0\.\d{6}$|^1\.000000$/),
+  }).strict().optional(),
+}).strict();
+
 export const JourneyComparison = z.object({
   companyId: id, process: code, currency: z.string().regex(/^[A-Z]{3}$/),
   forecast: Forecast, tickets: z.array(id).min(1).max(32), registers: z.array(id).max(32), outcomes: z.array(id).max(32),
   staffing: z.object({ operators: count, days: count, better: count, worse: count, tied: count }).strict().optional(),
+  split: Split.optional(),
+  controls: z.array(id).max(32).optional(),
   disputed: z.array(id).max(32).optional(),
   routes: z.tuple([Route, Route]),
   choice: z.enum(["measure", "test_faster", "protect_access", "recheck"]),
