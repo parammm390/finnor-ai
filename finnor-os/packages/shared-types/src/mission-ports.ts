@@ -1,3 +1,4 @@
+import { ProductionComparison } from "./production-comparison";
 import { z } from "zod";
 import type { TenantContext } from "./index";
 import type { EconomicRef } from "./economic-attribution";
@@ -46,6 +47,7 @@ export const MissionMeasures = z.object({
 }).strict();
 export const Proposal = z.object({
   activity: MissionActivity.optional(), key, lever: key, experiment: key, exposure: key,
+  production: ProductionComparison.optional(),
   estimate: z.object({ contribution: Amount, incrementalCost: Amount }).strict().optional(),
   projectedNet: Amount.nullable(), cashRequired: Amount.nullable(),
   source: key, objections: z.array(key).max(16),
