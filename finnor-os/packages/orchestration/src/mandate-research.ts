@@ -8,7 +8,7 @@ import { decimal, fixed } from "./mandate-intake";
 
 // Work-scoped, lexical recall. Keep untrusted document text out of decision
 // instructions. No external embedding, cross-employee thread or model call.
-export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantContext, m: AcceptedMandate): Promise<ResearchSignal[]> {
+export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantContext, m: AcceptedMandate, sealed: string[] = []): Promise<ResearchSignal[]> {
   if (!m.root) return [];
   const { rows } = await client.query<{ source_id: string; version_id: string; content_hash: string }>(`
     SELECT DISTINCT c.source_id, c.version_id, v.content_hash
@@ -16,11 +16,11 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
     JOIN finnor_os.evidence_sources s ON s.tenant_id=c.tenant_id AND s.id=c.source_id
     JOIN finnor_os.evidence_source_versions v ON v.tenant_id=c.tenant_id AND v.id=c.version_id AND v.source_id=c.source_id
     WHERE c.tenant_id=$1 AND c.scope='tenant' AND s.scope='tenant' AND v.scope='tenant'
-      AND s.source_type <> 'primary_record' AND c.entity_refs @> $2::jsonb AND v.as_of<=statement_timestamp()
+      AND s.source_type <> 'primary_record' AND NOT (s.id=ANY($3::uuid[])) AND c.entity_refs @> $2::jsonb AND v.as_of<=statement_timestamp()
       AND NOT EXISTS (SELECT 1 FROM finnor_os.evidence_source_versions newer
         WHERE newer.tenant_id=c.tenant_id AND newer.source_id=c.source_id AND newer.version_number>v.version_number
           AND newer.as_of<=statement_timestamp())
-    ORDER BY c.source_id,c.version_id LIMIT 8`, [m.tenantId, JSON.stringify([{ type: m.root.entityType, id: m.root.entityId }])]);
+    ORDER BY c.source_id,c.version_id LIMIT 8`, [m.tenantId, JSON.stringify([{ type: m.root.entityType, id: m.root.entityId }]), sealed]);
   const signals: ResearchSignal[] = [];
   for (const row of rows) {
     if (!await canExerciseAuthorityTx(ctx, { operation: "query", capability: "query:evidence_source",
