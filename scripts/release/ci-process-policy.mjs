@@ -198,6 +198,10 @@ function verifyWorkflowSet(workflows, workflowJob, productionConcurrencyGroup) {
     && tests.slice(actualTestsAt, verificationAt).includes('--outputFile.json="$FINNOR_CI_PROCESS_EVIDENCE_DIR/vitest.json" || test_status=$?')
     && tests.indexOf('exit "$test_status"', verificationAt) > verificationAt,
     "each shard must verify the observed Vitest results against the installed execution plan")
+  const setup = tests.slice(inventoryAt, actualTestsAt)
+  require(setup.includes("tests/integration/mandate-selection.test.ts")
+    && ["FINNOR_04_S3_PYTHON=", "FINNOR_04_S5_PYTHON=", "FINNOR_04_EMBEDDED=1"].every(flag => setup.includes("export " + flag)),
+    "provision the signed mandate selection fixture before backend tests")
   require(tests.includes("services:") && tests.includes("postgres:") && tests.includes("redis:"), "each backend shard must own its disposable database and Redis")
   require(!tests.includes("release:pe-p7-workforce-learning") && workflowJob(ci, "phase7").includes("release:pe-p7-workforce-learning"), "P7 certification must run once, outside the shard matrix")
   const certification = workflowJob(production, "post-merge-certification")

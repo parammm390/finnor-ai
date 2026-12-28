@@ -947,6 +947,7 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["overlapping-production-mutations", "production-release.yml", "production mutations share a non-cancelling lock", text => editJob(text, "ec2-deploy", "group: finnor-production-release", "group: finnor-production-RELEASE")],
     ["delivery-dispatch-off-main", "production-release.yml", "production delivery must check certification and deployment", text => editJob(text, "production-delivery", "always() && github.ref == 'refs/heads/main'", "always()")],
     ["production-cancelled", "production-release.yml", "production mutations must not be cancelled", text => text.replace("cancel-in-progress: false", "cancel-in-progress: true")],
+    ["missing-selection-fixture", "ci.yml", "signed mandate selection fixture", text => text.replace("export FINNOR_04_EMBEDDED=1", "export FINNOR_04_EMBEDDED=0")],
     ["missing-test-shard", "ci.yml", "all three independent test shards", text => text.replace("shard: [1, 2, 3]", "shard: [1, 2]")],
     ["s4-unpinned-interpreter", "ci.yml", "pinned interpreter and complete hash-locked scientific runtime", text => text.replaceAll("3.12.13", "3.14.4")],
     ["s4-unhashed-dependencies", "ci.yml", "pinned interpreter and complete hash-locked scientific runtime", text => text.replace("pip sync --require-hashes --only-binary :all:", "pip sync --only-binary :all:")],

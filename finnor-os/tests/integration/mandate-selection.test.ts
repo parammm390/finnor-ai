@@ -1,11 +1,16 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import EmbeddedPostgres from 'embedded-postgres';
+import { migrate } from '../../packages/db/migrate';
 import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
-import { expect, it, vi } from 'vitest';
-import { withTenantTransaction } from '@finnor/db';
+import { beforeAll, expect, it, vi } from 'vitest';
+import { closePool, withTenantTransaction } from '@finnor/db';
 import { POST } from '../../apps/api/app/api/allocations/[operation]/route';
 import { requireContext } from '../../apps/api/lib/auth';
 import { createUpstreamFixtureSupport } from '../../scripts/s5/owner-fixture.mts';
@@ -27,9 +32,57 @@ function disposable(variable: string, role: string) {
   return url.href;
 }
 
+// The shared CI database runs with auth bypass. Keep this signed journey on
+// its own loopback cluster, with a separate non-owner application connection.
+beforeAll(async () => {
+  if (process.env.FINNOR_04_EMBEDDED !== '1') return;
+  const root = await mkdtemp(join(tmpdir(), 'mandate-selection-'));
+  const password = randomUUID();
+  const cluster = new EmbeddedPostgres({
+    databaseDir: join(root, 'db'), user: 'postgres', password, port: 55404, persistent: false,
+    postgresFlags: ['-c', 'listen_addresses=127.0.0.1', '-c', 'unix_socket_directories=', '-c', 'track_commit_timestamp=on'],
+    onLog: () => undefined,
+  });
+  let started = false;
+  async function cleanup() {
+    await closePool();
+    if (started) await cluster.stop();
+    await rm(root, { recursive: true, force: true });
+    vi.unstubAllEnvs();
+  }
+  try {
+    await closePool();
+    vi.stubEnv('AUTH_DEV_BYPASS', undefined);
+    vi.stubEnv('FINNOR_TEST_MANAGED_EXTENSIONS', 'omit');
+    vi.stubEnv('FINNOR_S3_MODEL_STORE', join(root, 'models'));
+    vi.stubEnv('FINNOR_S4_POLICY_STORE', join(root, 'policies'));
+    vi.stubEnv('FINNOR_S3_PYTHON', process.env.FINNOR_04_S3_PYTHON);
+    vi.stubEnv('FINNOR_S5_PYTHON', process.env.FINNOR_04_S5_PYTHON);
+    const target = '127.0.0.1:55404/m17_04_test';
+    vi.stubEnv('ADMIN_DATABASE_URL', `postgres://postgres:${password}@${target}`);
+    vi.stubEnv('DATABASE_URL', `postgres://finnor_app:${password}@${target}`);
+    await cluster.initialise();
+    await cluster.start();
+    started = true;
+    await cluster.createDatabase('m17_04_test');
+    await migrate(disposable('ADMIN_DATABASE_URL', 'postgres'));
+    const owner = cluster.getPgClient('m17_04_test', '127.0.0.1');
+    await owner.connect();
+    try {
+      await owner.query(`ALTER ROLE finnor_app LOGIN PASSWORD '${password}'`);
+    } finally {
+      await owner.end();
+    }
+    return cleanup;
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
+}, 90000);
+
 // The issuer is ephemeral. Only its public key is served. Every handler,
 // including readback, verifies the token and resolves its actor from the DB.
-it.skipIf(process.env.FINNOR_04_DISPOSABLE !== '1')('serializes two signed S5 claims for one unit and invalidates the losing plan', async () => {
+it.skipIf(process.env.FINNOR_04_DISPOSABLE !== '1' && process.env.FINNOR_04_EMBEDDED !== '1')('serializes two signed S5 claims for one unit and invalidates the losing plan', async () => {
   disposable('DATABASE_URL', 'finnor_app');
   const admin = new pg.Client({ connectionString: disposable('ADMIN_DATABASE_URL', 'postgres') });
   const name = 'crew-' + randomUUID().slice(0, 8);
