@@ -44,8 +44,11 @@ export function isEconomicDelegation(input: string) {
 export function economicCommitment(input: string, accepted: Date): EconomicCommitment | undefined {
   if (!isEconomicDelegation(input)) return;
   const text = unquotedInstruction(input).replace(/\s+/g, " ");
-  const metric = /\b(?:additional|incremental|extra)\s+net profit\b|\b(?:increase|grow|add)\b.*\bnet profit\b/i.test(text) ? "incremental_net_profit" as const : null;
   const money = monetaryTarget(text);
+  // Keep the modifier when the amount separates it from the metric.
+  const qualified = money && /\b(?:additional|incremental|extra)\s+(?:[$€£]|[A-Z]{3}\s+)\s*[\d,.]+\s*(?:thousand|million|billion|trillion|[kmbt])?\s+(?:in\s+)?net profit\b/i.test(text);
+  const metric = qualified || /\b(?:additional|incremental|extra)\s+net profit\b|\b(?:increase|grow|add)\b.*\bnet profit\b/i.test(text)
+    ? "incremental_net_profit" as const : null;
   const scale = /\b(?:a |one )?(thousand|million|billion|trillion)[- ]dollar\b/i.exec(text)?.[1];
   const target = money?.amount ?? (scale && !/\d/.test(text) ? "1" + "0".repeat(scales[scale.toLowerCase()]!) : null);
   const multiplier = /\b([1-9]\d*(?:\.\d+)?)\s*(?:×|x\b)/i.exec(text)?.[1] ?? null;

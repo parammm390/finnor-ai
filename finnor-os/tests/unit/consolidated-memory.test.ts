@@ -104,6 +104,8 @@ describe("durable Work memory", () => {
     const commitment = economicCommitment(delegated, accepted);
     expect(commitment).toMatchObject({ metric: "incremental_net_profit", target: "100000000", currency: null,
       period: { kind: "rolling_months", start: immutable.knownAt, endExclusive: "2029-02-28T15:17:10.123Z" }, proof: "unavailable" });
+    expect(economicCommitment("Earn an additional $37 million in net profit over the next 7 months.", accepted))
+      .toMatchObject({ target: "37000000", currency: null, metric: "incremental_net_profit", period: { kind: "rolling_months" } });
     expect(economicCommitment("Earn $20B in additional net profit next financial year.", accepted)).toMatchObject({
       target: "20000000000", period: { kind: "next_financial_year", start: null, endExclusive: null }, proof: "unavailable" });
     expect(economicCommitment("Pursue the trillion-dollar ambition.", accepted)).toMatchObject({ target: "1000000000000", metric: null, proof: "unavailable" });
