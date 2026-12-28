@@ -131,6 +131,7 @@ import { resolveProviderForPurpose, type LLMChannel, type LLMProvider } from "./
 import { plannerActionTypesForVertical, planningCapabilitiesForVertical, type PluginRegistry } from "./plugin-registry";
 import { assessSelectedMission, LLMPlanner, type Planner, type PlanningResult } from "./planner";
 import { InvalidPlannerOutputError, parseModelJson, readPlannerJson } from "./model-json";
+import { pendingReview } from "./capabilities/planner-basis";
 import { PlanCompilationError, deterministicPlanActionId, selectPlanRevision } from "./plan-runtime";
 import { ELIGIBILITY_ACTION } from "./eligibility-effect";
 import { reserveObjectiveActionTx } from "./objective-action-budget";
@@ -3946,6 +3947,11 @@ export class ObjectiveLoopRuntime {
         const failure = failureShape(error);
         if (canonicalAttempt) await finishCanonicalWorkPlannerAttempt({ tenantId: params.tenantId, attemptId: canonicalAttempt.id, status: failure.timeout ? "timed_out" : "failed", failure });
         await finishPlannerAttempt(params.tenantId, attempt.id, failure.timeout ? "timed_out" : "failed", this.compatibilityPlanner?.providerName ?? "canonical_candidate_planner", undefined, failure);
+        if (error instanceof PlanCompilationError && error.discoveryRunId && analysisRequest(loop.objective)) {
+          return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked",
+            reason: pendingReview(error.discoveryRunId),
+            progressMade: false, failure })).outcome;
+        }
         if (error instanceof Error && ["mission_unavailable", "conversation_work_unavailable", "mission_requires_independent_intent"].includes(error.message)) {
           return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked",
             reason: "The current evidence or authority cannot support this decision. Review the original Work before resuming.", progressMade: false, failure })).outcome;

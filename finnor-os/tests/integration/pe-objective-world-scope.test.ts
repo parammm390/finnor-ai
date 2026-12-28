@@ -34,6 +34,7 @@ import { COMPUTE_CUTOVER_EPOCH } from "../../packages/db/compute-contract";
 import { JobQueue } from "../../apps/worker/src/queue";
 import { PRODUCTION_JOB_CONTRACTS } from "../../apps/worker/src/job-contracts";
 import { runObjectiveIteration } from "../../apps/worker/src/handlers/run-objective-iteration";
+import { runCapabilityProvider } from "../../apps/worker/src/handlers/run-capability-provider";
 import { runWorkforceAssignment } from "../../apps/worker/src/handlers/run-workforce-assignment";
 import { readWorkerFleetReadiness } from "../../apps/api/lib/worker-readiness";
 import { browserHttpFixture } from "../../scripts/v2/browser-http-fixture.mjs";
@@ -3837,7 +3838,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
 
   // The UI is closed. Only the ordinary worker SQL role, queue claim, registered
   // handlers and transactionally scheduled successors may advance this Work.
-  async function driveMission(workId: string, crash = false, beforeAssignment?: () => Promise<void | "stop">, staleJobId?: string) {
+  async function driveMission(workId: string, crash = false, beforeAssignment?: () => Promise<void | "stop">, staleJobId?: string, calculation = false) {
     const worker = new URL(SOURCE_DATABASE_URL!);
     worker.username = "finnor_worker";
     worker.password = "finnor_worker";
@@ -3857,6 +3858,17 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         const jobs = (await missionJobs(workId)).filter(job => !staleJobId || job.id === staleJobId);
         staleJobId = undefined;
         if (!jobs.length && (await state(workId)).loop.state === "completed") return;
+        if (!jobs.length && calculation && (await state(workId)).loop.state === "blocked") {
+          const { rows: [pending] } = await admin.query(`SELECT id,workload_class FROM finnor_os.jobs
+            WHERE tenant_id=$1 AND type='run_capability_provider_v1' AND status='queued'
+              AND payload->>'runId'=$2`, [tenantId, /[0-9a-f-]{36}/.exec((await state(workId)).loop.reason)?.[0]]);
+          if (pending) {
+            const provider = new JobQueue("qualification-" + randomUUID(), 60, pending.workload_class, { tenantId, jobId: pending.id });
+            provider.register("run_capability_provider_v1", runCapabilityProvider, PRODUCTION_JOB_CONTRACTS.run_capability_provider_v1);
+            expect(await provider.tick()).toBe(true);
+          }
+          return;
+        }
         expect(jobs, JSON.stringify({ jobs, loop: (await state(workId)).loop })).toHaveLength(1);
         const job = jobs[0]!;
         if (job.run_at > new Date()) return;
@@ -3930,6 +3942,130 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       else process.env.FINNOR_ENVIRONMENT = env;
     }
   }
+
+  it("reopens a reviewed calculation after a signed request and a later worker claim", async () => {
+    vi.stubEnv("FINNOR_GEPA_ENABLED", "1");
+    vi.stubEnv("FINNOR_GEPA_PLANNER_CANDIDATES_ENABLED", "1");
+    vi.stubEnv("FINNOR_GEPA_MAX_RUNS_PER_TENANT_DAY", "15");
+    vi.stubEnv("LLM_PROVIDER_PLANNING_BACKGROUND", "");
+    try {
+      await configureAgentProfile(tenantId, createDefaultPluginRegistry(), {
+        key: `analysis-${runId}`, name: "Restricted calculation worker", actor: ctx.auth,
+        capabilityGrants: [{ kind: "query", capability: "query:reviewed_analysis_v1" },
+          { kind: "check", capability: "check:objective_success" }],
+        autonomyLimits: { maxActions: 1, maxQueries: 11, maxReplans: 8, maxPlannerCalls: 8, maxWallClockMs: 120_000 },
+      });
+      const create = (data: unknown) => withTenant(tenantId, async db => {
+        const { documentId } = await createDocument(db, { tenantId, kind: "tabular_evidence", title: "Operations",
+          provenance: { sourceSystem: "manual_upload", createdBy: actorId } });
+        await appendDocumentVersion(db, { tenantId, documentId, origin: "manual_upload", actor: actorId, format: "unknown",
+          head: { kind: "current", key: "default", expectedVersionId: null },
+          mediaType: "application/json", bytes: Buffer.from(JSON.stringify(data)) });
+        return documentId;
+      }, actorId);
+      const submit = async (entityId: string) => {
+        const accepted = await http.request("actions", { instruction: "Which line has the highest total yield?",
+          channel: "text", idempotencyKey: randomUUID(), activeContext: { ...context(fund),
+            selectedEntities: [{ entityType: "document", entityId }] } });
+        expect(accepted.status, JSON.stringify(accepted.body)).toBe(202);
+        return accepted.body;
+      };
+      const source = await create([
+        { line: "Oak", price: 17, cost: 9, units: 20 },
+        ...[[4,3,2],[21,5,6],[2,9,4],[9,4,8],[7,0,3],[3,8,7],[8,10,2],[6,12,0],
+          [11,4,9],[12,2,8],[0,4,7],[7,9,11],[1,1,10],[25,3,4],[16,9,2],[7,12,6]].map(([p,c,u], i) => ({
+            line: "Elm", observed_at: new Date(Date.UTC(2022, 2, i + 1)).toISOString(),
+            price: p, cost: c, units: u, yield: Math.max(0, p! - c!) * u!,
+          })),
+      ]);
+      const first = await submit(source);
+      await driveMission(first.workId, false, undefined, undefined, true);
+      const blocked = (await state(first.workId)).loop;
+      expect(blocked.state, JSON.stringify(blocked)).toBe("blocked");
+      const id = /[0-9a-f-]{36}/.exec(blocked.reason)?.[0];
+      expect(id, blocked.reason).toBeTruthy();
+      const read = await http.read(`capabilities/runs/${id}`);
+      const run = read.body.run;
+      expect(run?.status, JSON.stringify(read.body).slice(0,900)).toBe("SUCCEEDED");
+      const grant = { operation: "activate", runId: id, expectedRevision: 0, reviewedResultDigest: run.resultDigest,
+        idempotencyKey: randomUUID(), reviewNote: "Verified withheld observations and calculation limits." };
+      expect((await http.request("capabilities/planner/activation", grant, "other")).status).toBeGreaterThanOrEqual(400);
+      expect((await http.read(`capabilities/runs/${id}`, "other")).status).toBeGreaterThanOrEqual(400);
+      const tampered = await http.request("capabilities/planner/activation", { ...grant, reviewedResultDigest: "0".repeat(64) });
+      expect(tampered.status).toBeGreaterThanOrEqual(400);
+      const accepted = await http.request("capabilities/planner/activation", grant);
+      expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
+      expect(await missionJobs(first.workId)).toHaveLength(1);
+      await driveMission(first.workId, false, undefined, undefined, true);
+      const prior = await http.read(`threads/${first.threadId}`);
+      expect(JSON.stringify(prior.body)).toContain("Oak = 160");
+      const retry = await http.request("capabilities/planner/activation", grant);
+      expect(retry.body.replayed).toBe(true);
+      expect(await missionJobs(first.workId)).toHaveLength(0);
+      const lines = [
+        { line: "Aspen", price: 23, cost: 16, units: 2 },
+        { line: "Birch", price: 10, cost: 7, units: 7 },
+        { line: "Birch", price: 1, cost: 13, units: 4 },
+      ];
+      const recipient = await create({ records: lines });
+      const next = await submit(recipient);
+      await driveMission(next.workId, false, undefined, undefined, true);
+      const after = (await state(next.workId)).loop;
+      const thread = await http.read(`threads/${next.threadId}`);
+      const view = await http.read(`works/${next.workId}`);
+      await record("signed-calculation", { first, blocked, comparison: run.result.comparison, after, thread, view });
+      expect(after.state, JSON.stringify(after)).toBe("completed");
+      expect(JSON.stringify(thread.body)).toContain("Birch = 21");
+      expect((await http.read(`threads/${next.threadId}`, "other")).status).toBe(404);
+      expect(view.status).toBe(200);
+      // An external route change invalidates the old environment proof.
+      // A saved answer must never be reconstructed by prompting that model.
+      const substitute = "unqualified-" + randomUUID();
+      let calls = 0;
+      registerProvider(substitute, () => ({ name: substitute,
+        qualificationIdentity: { transport: "custom", name: substitute, revision: "unreviewed" },
+        async complete() { calls++; return "An unsupported claim of positive earnings."; },
+      }));
+      vi.stubEnv("LLM_PROVIDER_PLANNING_BACKGROUND", substitute);
+      const changed = await http.read(`threads/${next.threadId}`);
+      expect(changed.status).toBe(200);
+      expect(JSON.stringify(changed.body)).not.toContain("Birch = 21");
+      expect(calls).toBe(0);
+      vi.stubEnv("LLM_PROVIDER_PLANNING_BACKGROUND", "");
+      expect(JSON.stringify((await http.read(`threads/${next.threadId}`)).body)).toContain("Birch = 21");
+      const outcomes = async () => (await http.read(`capabilities/runs/${id}`)).body.feedback;
+      expect(await outcomes()).toMatchObject({ pending: 1, results: [], unconfirmed: 0 });
+      const report = async (birch: number) => withTenant(tenantId, async db => {
+        const { rows: [head] } = await admin.query("SELECT version_id FROM finnor_os.document_version_heads WHERE tenant_id=$1 AND document_id=$2 AND kind='current'", [tenantId, recipient]);
+        await appendDocumentVersion(db, { tenantId, documentId: recipient, origin: "manual_upload", actor: actorId,
+          format: "unknown", head: { kind: "current", key: "default", expectedVersionId: head.version_id },
+          mediaType: "application/json", bytes: Buffer.from(JSON.stringify({ records: lines.map((line, i) => ({
+            ...line, yield: [14, birch, 0][i],
+          })).reverse() })) });
+      }, actorId);
+      await report(21);
+      const observed = await outcomes();
+      expect(observed).toMatchObject({ pending: 0, eligible: true, results: [{ misses: 0, rows: 3, onTime: true }] });
+      expect(observed.results[0].brier).toBeCloseTo(0.01);
+      await report(-12);
+      const corrected = await outcomes();
+      expect(corrected).toMatchObject({ disposition: "CONTRADICTED", eligible: false,
+        results: [{ misses: 1, totalAbsoluteError: "33" }] });
+      expect(corrected.results[0].brier).toBeGreaterThan(0.25);
+      expect((await http.read("capabilities/planner/activation")).body.evidenceStatus).toBe("UNAVAILABLE");
+      expect(JSON.stringify((await http.read(`threads/${first.threadId}`)).body)).not.toContain("Oak = 160");
+      await record("reported-correction", { observed, corrected });
+      await withTenant(tenantId, async db => {
+        await appendDocumentVersion(db, { tenantId, documentId: source, origin: "manual_upload", actor: actorId,
+          format: "unknown", head: { kind: "current", key: "default", expectedVersionId: run.request.dataset.source.versionId },
+          mediaType: "application/json", bytes: Buffer.from(JSON.stringify({ records: [] })) });
+      }, actorId);
+      const stale = await http.read(`threads/${next.threadId}`);
+      expect(stale.status).toBe(200);
+      expect(JSON.stringify(stale.body)).not.toContain("Birch = 21");
+      expect((await http.read(`works/${next.workId}`)).status).toBe(404);
+    } finally { vi.unstubAllEnvs(); }
+  }, 150_000);
 
   it("advances the signed portfolio mandate after worker death with no UI or second prompt", async () => {
     const accepted = await http.request("actions", { instruction: portfolioSentence,
