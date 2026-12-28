@@ -24,7 +24,7 @@ type Cut = { feature: number; above: number };
 type Domain = { values: number[] } | { min: number; max: number };
 type Stratum = { value: number; side: "all" | "below" | "above"; boundary: number };
 type Segments = { group: number; scale: number; routes: Stratum[] };
-export type OperatingRule = { domain: Domain[]; combinations: string[]; cuts: Cut[]; mask: number; segments?: Segments };
+export type OperatingRule = { domain: Domain[]; combinations: string[]; cuts: Cut[]; mask: number; segments?: Segments; lookup?: string[] };
 
 function cell(row: Pair, cuts: Cut[]) {
   let k = 0;
@@ -44,6 +44,7 @@ export function useAlternative(rule: OperatingRule, x: number[]) {
     const value = x[i]!;
     return Number.isSafeInteger(value) && ("values" in d ? d.values.includes(value) : value >= d.min && value <= d.max);
   }) || !rule.combinations.includes(combination(rule.domain, x))) return false;
+  if (rule.lookup) return rule.lookup.includes(x.join(","));
   if (rule.segments) {
     const { group, scale, routes } = rule.segments;
     const row = routes.find(r => r.value === x[group]);
@@ -58,6 +59,8 @@ export function useAlternative(rule: OperatingRule, x: number[]) {
 }
 
 export function describeRule(rule: OperatingRule, features: string[]) {
+  if (rule.lookup) return "switch only for combinations " + rule.lookup.map(k => "(" + k + ")").join(", ") +
+    " in original feature order";
   if (rule.segments) {
     const { group, scale, routes } = rule.segments;
     return "switch by " + features[group] + " at these values of " + features[scale] + " — " +
@@ -197,6 +200,26 @@ export function designOperatingTest(rawTerms: unknown, history: unknown, questio
       }
     }
   }
+  // If small, repeated discrete contexts are fully observable, compare
+  // against the operator's direct lookup. A smooth threshold can pool a
+  // systematically unprofitable exception with a more profitable neighbour.
+  if (domain.every(d => "values" in d) && combinations.length <= 16) {
+    const lookup: string[] = [];
+    let gain = 0;
+    for (const key of combinations) {
+      const group = rows.filter(r => r.x.join(",") === key);
+      const total = group.reduce((n, r) => n + lower(r, error), 0);
+      if (group.length >= 3 && group.every(r => r.intact) && total > 0) {
+        gain += total;
+        lookup.push(key);
+      }
+    }
+    partitions++;
+    if (gain > best && lookup.join().length <= 260) {
+      best = gain;
+      rule = { domain, combinations, cuts: [], mask: 1, lookup };
+    }
+  }
   const predicted = gross(best, rows.length, terms);
   const floor = BigInt(terms.fixedCost) + BigInt(terms.materiality);
   return {
@@ -228,6 +251,10 @@ function replay(test: OperatingTest, batch: CostBatch, seen: Set<string>) {
   const { rows, error } = batch;
   let active = 0, wins = 0, total = 0, largest = 0, universal = 0, damage = 0, placebo = 0;
   let universalSafe = true, repeated = 0;
+  const groups = new Map<string, number>();
+  if (rule.domain.every(d => "values" in d)) {
+    for (const key of rule.combinations) if (useAlternative(rule, key.split(",").map(Number))) groups.set(key, 0);
+  }
   for (const r of rows) {
     // Distinct originals can legitimately quantize to the same readings.
     // Repetitions stay in all denominators and can hurt, but a repeated
@@ -241,6 +268,8 @@ function replay(test: OperatingTest, batch: CostBatch, seen: Set<string>) {
     universalSafe &&= r.intact;
     if (!useAlternative(rule, r.x)) continue;
     active++;
+    const keyX = r.x.join(",");
+    if (groups.has(keyX)) groups.set(keyX, groups.get(keyX)! + gain);
     if (!r.intact) damage++;
     if (gain > 0) wins++;
     total += gain;
@@ -253,7 +282,8 @@ function replay(test: OperatingTest, batch: CostBatch, seen: Set<string>) {
   const failure = damage ? "output mismatch"
     : !signGate(wins, active, test.signDenominator) ? "insufficient positive signs"
     : stressed <= BigInt(terms.fixedCost) + BigInt(terms.materiality) ? "below materiality after costs"
-    : (rule.cuts.length || rule.segments) && universalSafe && total <= universal ? "unconditional switch is as good or better" : null;
+    : [...groups.values()].some(n => n <= 0) ? "unconfirmed operating context"
+    : (rule.cuts.length || rule.segments || rule.lookup) && universalSafe && total <= universal ? "unconditional switch is as good or better" : null;
   return { pairs: rows.length, active, wins, damage, placebo, error, repeated,
     global: universalSafe ? gross(universal, rows.length, terms).toString() : null,
     gross: gross(total, rows.length, terms).toString(), stressed: stressed.toString(), failure };
@@ -275,4 +305,25 @@ export function evaluateOperatingTest(test: OperatingTest, first: unknown, secon
   return { status: failure ? "rejected" as const : "supported" as const,
     validation, replication, distinctOperatorLabels, reason: failure,
     forecastTicks: failure ? null : (BigInt(smaller.stressed) - BigInt(test.terms.fixedCost)).toString() };
+}
+
+/** After a failed prediction use the original validation sample to look
+ * for a different mechanism. This spends the sample. A single new result
+ * on the repeat instrument can only inform the next investigation. */
+export function reviseOperatingTest(test: OperatingTest, first: unknown) {
+  const a = checkBatch(test.terms, first);
+  if (!a || a.rows.some(r => test.history.ids.includes(r.id))) return null;
+  const observed = replay(test, a, new Set(test.history.readings));
+  if (!observed.failure || observed.repeated || observed.damage) return null;
+  const next = designOperatingTest(test.terms, a, test.questions);
+  if (!next?.viable || !a.rows.some(r => useAlternative(next.rule, r.x) !== useAlternative(test.rule, r.x))) return null;
+  return { next, failed: observed.failure };
+}
+
+export function testRevision(original: OperatingTest, revised: OperatingTest, second: unknown) {
+  const b = checkBatch(revised.terms, second);
+  const ids = new Set([...original.history.ids, ...revised.history.ids]);
+  if (!b || b.instrument === original.history.instrument || b.instrument === revised.history.instrument ||
+      b.rows.some(r => ids.has(r.id))) return null;
+  return replay(revised, b, new Set([...original.history.readings, ...revised.history.readings]));
 }
