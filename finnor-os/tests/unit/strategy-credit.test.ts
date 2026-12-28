@@ -96,3 +96,17 @@ it("recognizes noncommercial activity columns without ignoring a malformed posit
   expect(unrelatedTable({rows:[{member:"guest",status:"present"},{order:"A"}]})).toBe(false);
   expect(unrelatedTable({rows:[{contract:"A",status:"unknown"}]})).toBe(false);
 });
+
+// Regression property
+it("resolves the common contract identity independently of label order and distinguishes firm prices from refusal", () => {
+  const forms = ["P7 contract", "P7", "reference P7", "P7 agreement"];
+  const byCode = records.map((r,i)=>({...r,content:r.content.replace(/tariff P7/i,forms[i]!) +
+    (i===3 ? " The price is not negotiable." : "")}));
+  expect(volumeChange(m,byCode,now)).toMatchObject({net:"46.5"});
+  const update=(i:number,text:string) => volumeChange(m,byCode.map((r,k)=>k===i?{...r,content:r.content+text}:r),now);
+  expect(update(1," Also under tariff AB9.")).toBeUndefined();
+  expect(update(3," This buyer will not pay.")).toBeUndefined();
+  expect(update(3," Payment is not guaranteed.")).toBeUndefined();
+  expect(update(2," Payment was withdrawn.")).toBeUndefined();
+  expect(volumeChange(m,byCode.map(r=>({...r,content:r.content.replace(/P7/g,"P7 or A1")})),now)).toBeUndefined();
+});
