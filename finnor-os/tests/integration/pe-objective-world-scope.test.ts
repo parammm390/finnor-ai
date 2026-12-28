@@ -4050,10 +4050,55 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   }
 
   it.each(["actions", "objectives"])("learns a conditional cost reduction and withdraws it on conflicting originals via %s", async entry => {
-    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const instruction = "Increase incremental net profit by USD 80000 over the next twelve months while preserving liquidity.";
+    if (entry === "actions" && process.env.FINNOR_MOUNTED_OPERATING_STUDY === "1") {
+      const { signIn, withMountedWorkspace } = await import("../../scripts/transformation/mounted-financial-explanation");
+      await withMountedWorkspace({ output: evidenceDirectory, authOrigin: http.authOrigin, apiOrigin: http.origin,
+        email: http.loginEmail }, async ({ page, origin, steps, pageErrors }) => {
+        const conflicts: string[] = [];
+        page.on("console", message => {
+          if (message.text().includes("two children with the same key")) conflicts.push(message.text());
+        });
+        await signIn(page, origin, http.loginEmail);
+        const pending = page.waitForResponse(r => r.url() === origin + "/api/centropy/actions" && r.request().method() === "POST");
+        await page.getByRole("textbox", { name: "Message Centropy" }).fill(instruction);
+        await page.getByRole("button", { name: "Send instruction" }).click();
+        const response = await pending;
+        const accepted = { status: response.status(), body: await response.json() };
+        expect(response.request().postDataJSON().instruction).toBe(instruction);
+        await page.goto("about:blank");
+        await checkOperatingDecision(entry, accepted, async (net, expected) => {
+          await page.goto(origin + "/centropy/investigations/" + accepted.body.threadId);
+          const panel = page.locator(".ct-mandate:visible").first();
+          await panel.waitFor();
+          await page.reload();
+          await panel.waitFor();
+          if (await panel.getAttribute("open") === null) await panel.locator("summary").first().click();
+          for (const name of ["Investigation method", "Options reviewed"]) {
+            const summary = panel.locator("summary").filter({ hasText: name }).first();
+            if (await summary.locator("..").getAttribute("open") === null) await summary.click();
+          }
+          const visible = await panel.innerText();
+          expect(visible).toContain("Verified net profit · Unavailable");
+          expect(visible).toContain("Projected net contribution · USD " + net);
+          expect(visible).toContain(expected);
+          await record("operating-review-visible", { net, visible });
+          steps.push("Restored the current measurement and projected contribution of USD " + net);
+          await page.goto("about:blank");
+        });
+        expect(conflicts).toEqual([]);
+        expect(pageErrors).toEqual([]);
+      });
+      return;
+    }
     const accepted = await http.request(entry, { [entry === "actions" ? "instruction" : "objective"]: instruction,
       activeContext: context(fund, "businessRoot"), channel: "text", idempotencyKey: randomUUID() });
+    await checkOperatingDecision(entry, accepted);
+  }, 210_000);
+
+  async function checkOperatingDecision(entry: string, accepted: Pick<Awaited<ReturnType<typeof http.request>>, "status" | "body">,
+    reopen?: (net: string, expected: string) => Promise<void>) {
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     expect(accepted.status, JSON.stringify(accepted.body)).toBe(202);
     const { workId, workInputId } = entry === "actions" ? accepted.body : accepted.body.objective;
     const origin = (await missionRows(workId))[0].mandate;
@@ -4116,6 +4161,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       expect(JSON.stringify(thread.body)).toContain(workId);
       expect((await http.read("threads/" + accepted.body.threadId, "other")).status).toBe(404);
     }
+    await reopen?.("330", "Both digital samples");
     await write("replication", sources[2]!.sourceId, true);
     const withdrawn = (await http.read(path)).body.work.mandateProgress;
     expect(withdrawn.selected).toEqual([]);
@@ -4132,6 +4178,9 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect(changed.next.kind).toBe("review");
     expect(await missionJobs(workId)).toHaveLength(1);
     await record("paired-cost-correction", { changed, state: await state(workId), jobs: await missionJobs(workId) });
+    await reopen?.("200", "Replication failed");
+    const effects = await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2", [tenantId, workId]);
+    expect(effects.rows).toEqual([]);
     if (entry === "objectives") {
       await write("validation", sources[1]!.sourceId, "invert");
       await write("replication", sources[2]!.sourceId, "invert");
@@ -4149,7 +4198,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       expect(last.selected).toEqual(["record/existing"]);
       await record("revised-diagnostic", { later, state: await state(workId) });
     }
-  }, 120_000);
+  }
 
   it("meters raw transfer originals inside the signed Work and retires a switch when the tariff changes", async () => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
