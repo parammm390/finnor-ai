@@ -681,8 +681,8 @@ async function prerequisites(migrations: MigrationFile[]): Promise<Record<string
   assert(PHASE5_DISPOSITION_LEDGER_VERSION === 2 && PHASE5_DISPOSITION_LEDGER.length === PHASE5_DISPOSITION_COUNTS.total,
     "PE0 -> P1 -> P5 disposition ledger is incomplete");
   assert(EXECUTABLE_VERTICALS.join(",") === "none,private_equity", "PE1 executable vertical boundary is wrong");
-  assert(OPERATIONAL_QUERY_INTENTS.length === 23 && OPERATIONAL_QUERY_INTENTS.includes("execution_proof_capsule_v1") && OPERATIONAL_QUERY_INTENTS.includes("organization_transformation_v1"),
-    "Active query contract must include the Z4 execution proof and W5 organization readers");
+  assert(OPERATIONAL_QUERY_INTENTS.length === 24 && OPERATIONAL_QUERY_INTENTS.includes("reviewed_analysis_v1") && OPERATIONAL_QUERY_INTENTS.includes("execution_proof_capsule_v1") && OPERATIONAL_QUERY_INTENTS.includes("organization_transformation_v1"),
+    "Active query contract must include the Z4 execution proof, W5 organization and reviewed analysis readers");
   return {
     status: "PASS",
     pe0: {

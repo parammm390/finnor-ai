@@ -81,7 +81,13 @@ export function useThreadViewport({
       if (!element.clientHeight) return
       const position = positions.current.get(threadId)
       if (!position || position.kind === "latest") {
-        element.scrollTop = element.scrollHeight
+        // Keep the verdict visible on tall replies. Scrolling down and
+        // explicit "latest" navigation remain under the reader's control.
+        const newest = !pendingId && lastTurn ? element.querySelector<HTMLElement>(`[data-turn-id="${CSS.escape(lastTurn)}"]`) : null
+        const top = newest && newest.dataset.role === "assistant"
+          ? element.scrollTop + newest.getBoundingClientRect().top - element.getBoundingClientRect().top - 10
+          : element.scrollHeight
+        element.scrollTop = Math.min(element.scrollHeight - element.clientHeight, top)
       } else if (position.kind === "turn") {
         const anchor = element.querySelector<HTMLElement>(`[data-turn-id="${CSS.escape(position.id)}"]`)
         if (anchor) element.scrollTop += anchor.getBoundingClientRect().top - element.getBoundingClientRect().top - position.inset

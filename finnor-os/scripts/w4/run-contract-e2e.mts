@@ -1,53 +1,18 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { marketFixture, deadlineMarket } from "./market-fixture";
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { compileOperatingProgram } from "../../packages/private-equity/src/demand-to-business/compiler";
 import { checkOperatingProgram } from "../../packages/private-equity/src/demand-to-business/checker";
 import { projectOperatingProgram } from "../../packages/private-equity/src/demand-to-business/projection";
-import { hash, W4_VERSION, COST_CATEGORIES, type GrowthInput, type EventOriginal,
+import { hash, W4_VERSION, COST_CATEGORIES, type EventOriginal,
   type CommercialEvent, type EffectObservation } from "../../packages/private-equity/src/demand-to-business/contracts";
 
 const out = resolve(process.env.FINNOR_W4_EVIDENCE_DIR ?? "/tmp/finnor-w4-contract-evidence-" + Date.now());
 await mkdir(out, { recursive: true });
-const startedAt = new Date().toISOString(), now = Date.now(), iso = (hours: number) => new Date(now + hours * 3600000).toISOString();
-const source = () => ({ sourceId: randomUUID(), versionId: randomUUID(), contentDigest: "a".repeat(64) });
-const ref = (owner = "S5") => ({ owner, id: randomUUID(), version: "v1", contentDigest: "b".repeat(64) });
-const scope = { tenantId: randomUUID(), principalId: randomUUID(), companyId: randomUUID(), workId: randomUUID(), businessAssignmentId: "unseen-adjacent-workflow" };
-const buyers = [randomUUID(), randomUUID()], operator = randomUUID(), accountant = randomUUID(), observer = randomUUID();
-const money = (minor: string) => ({ currency: "USD", minor });
-const input: GrowthInput = {
-  schema: "finnor.growth-outcome.v1", scope, originalMeaning: "Investigate an adjacent workflow and stop if it is not viable",
-  mandateSource: source(), validFrom: iso(-1), originalDeadlineAt: iso(240), marketRevision: "market-a",
-  currency: "USD", parentPolicy: ref("S4"), parentAllocation: ref(), budgetObligation: ref("S6"),
-  question: "Will consenting customers commit to a complete supported workflow at viable terms?", permittedPurpose: "adjacent-workflow",
-  permittedCapabilityIds: ["ingest", "reconcile"],
-  capabilities: ["ingest", "reconcile"].map((id, i) => ({
-    id, name: id, outcomeIds: [i === 0 ? "accepted-input" : "checked-reconciliation"],
-    prerequisites: i === 0 ? [] : ["ingest"], source: source(), validUntil: iso(241),
-    capacityUnits: 6, committedUnits: 1, supportCapacityUnits: 6, committedSupportUnits: 1,
-    unitCost: money(i === 0 ? "200" : "300"), unitSupportCost: money("50"),
-    deliveryLeadHours: 12, supportHours: 24, permittedClaims: [id + " within the registered domain"],
-    operatorId: operator, operationRef: ref("S6"),
-  })),
-  demands: [{ id: "month-end", description: "A source-backed unseen reconciliation problem", source: source(),
-    outcomeIds: ["accepted-input", "checked-reconciliation"], buyerIds: buyers, existingAlternatives: ["manual reconciliation"],
-    selectionBias: ["Existing consenting customers are not a random market sample"], validUntil: iso(241) }],
-  population: buyers.map(buyerId => ({ buyerId, customerRef: ref("external_contact"), consentSource: source(),
-    affiliation: "UNAFFILIATED_ASSERTED", consentValidUntil: iso(241), permittedPurpose: "adjacent-workflow" })),
-  test: { populationSource: source(), protocolSource: source(), independentObservationOwnerId: observer,
-    design: "OBSERVATIONAL", causalStatus: "UNIDENTIFIED", s2ProtocolRef: ref("S2"), s3ModelRef: null,
-    maxContacts: 2, maxMoney: money("10000"), maxHumanSeconds: 300, closesAt: iso(36),
-    minimumCommitments: 2, minimumRepetitions: 2, stopOnIncrementalLoss: true,
-    nonresponse: "RETAIN_IN_ORIGINAL_DENOMINATOR", offeredExposure: "ASSIGNED_ONCE_BEFORE_CONTACT", allowedChanges: ["NO_NEW_EXPOSURE"] },
-  terms: { revision: "original", minimumContributionMinor: "400", maximumUnitPrice: money("2000"),
-    maximumUnitsPerBuyer: 1, refunds: "Refund undelivered value", warranty: "Correct defects during the support window",
-    exclusions: ["No regulated or unadmitted operations"], disclosure: "Controlled test, no actual field validation",
-    accountingPolicySource: source(), accountingCalendar: "UTC-daily", taxTreatment: "Actual accrual tax expense retained",
-    recognition: "DELIVERED_AND_INDEPENDENTLY_ACCEPTED_ACCRUAL" },
-  reservedDecisions: [],
-};
-const identity = { methodDigest: "c".repeat(64), checkerDigest: "d".repeat(64), runtimeDigest: "e".repeat(64) };
+const startedAt = new Date().toISOString(), now = Date.now();
+const { source, ref, scope, buyers, operator, accountant, money, input, identity, iso } = marketFixture(now);
 const cases: Array<{ id: string; title: string; status: string }> = [];
 const check = (id: string, title: string, run: () => void) => { run(); cases.push({ id, title, status: "PASS" }) };
 try {
@@ -65,6 +30,29 @@ try {
     assert.equal(checkOperatingProgram(input, altered, identity, now).disposition, "REJECTED");
     const populationSwap = structuredClone(program); populationSwap.population[0]!.buyerId = randomUUID();
     assert.equal(checkOperatingProgram(input, populationSwap, identity, now).disposition, "REJECTED");
+  });
+  check("W4-05", "Disprove omissions and inferior full assignments against the original calendar", () => {
+    const { input: raw, identity:build, iso:stamp } = deadlineMarket(now);
+    const cut = (hours:number) => {
+      raw.originalDeadlineAt=stamp(1+hours);
+      const plan=compileOperatingProgram(raw,build,now);
+      assert.equal(checkOperatingProgram(raw,plan,build,now).disposition,"CHECKED_DEVELOPMENT");
+      return plan;
+    };
+    const fast=cut(7);
+    assert.equal(fast.offers[0]?.unitLifecycleCost.minor,"400");
+    assert.equal(cut(6).offers.length,1);
+    raw.capabilities[2]!.validUntil=stamp(7);
+    assert.equal(cut(6).offers.length,0);
+    raw.capabilities[2]!.validUntil=stamp(200);
+    assert.equal(cut(9).offers[0]?.unitLifecycleCost.minor,"300");
+    const cheap=cut(10);
+    assert.equal(cheap.offers[0]?.unitLifecycleCost.minor,"300");
+    for(const forged of [{...cheap, offers:[],assignedExposure:[]},
+        {...cheap,assignedExposure:cheap.assignedExposure.slice(0,1)},
+        {...cheap,offers:fast.offers,assignedExposure:fast.assignedExposure},
+        {...cheap,search:{...cheap.search,visited:20000}}])
+      assert.equal(checkOperatingProgram(raw,forged,build,now).disposition,"REJECTED");
   });
   const events: EventOriginal[] = [], effects: EffectObservation[] = [];
   const record = (body: CommercialEvent, authorId: string, role: EventOriginal["role"], at = iso(1)) => {

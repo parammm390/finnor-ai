@@ -29,6 +29,7 @@ export type ObjectiveCompletionEvidence =
   | { kind: "computer_run"; computerRunId: string; evidenceRequired?: boolean };
 
 export type ObjectiveSuccessCriterion =
+  | { kind: "independently_attributed_net_profit" }
   | { kind: "verified_public_search" }
   | { kind: "no_open_execution" }
   | { kind: "all_objective_effects_verified"; minimumCount: number }
@@ -66,6 +67,7 @@ export interface ObjectiveSuccessCondition {
   statement: string;
   mode: "all";
   source: "explicit" | "objective_first_policy" | "legacy_backfill";
+  economic?: import('./mandate-v1').EconomicCondition;
   documentDecisionKind?: ObjectiveDocumentDecisionKind;
   criteria: ObjectiveSuccessCriterion[];
 }

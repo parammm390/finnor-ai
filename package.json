@@ -42,6 +42,8 @@
     "release:p0-p6-lineage": "npm run release:p0-p4-lineage && npm --prefix finnor-os run release:p8-runtime-contract && npm run centropy:manifest:check"
   },
   "dependencies": {
+    "@fontsource-variable/manrope": "6.0.0",
+    "@fontsource/ibm-plex-mono": "6.0.0",
     "@gsap/react": "^2.1.2",
     "@sentry/nextjs": "^10.75.2",
     "@supabase/supabase-js": "^2.45.1",

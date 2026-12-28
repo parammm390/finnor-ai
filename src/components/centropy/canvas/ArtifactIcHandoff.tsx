@@ -71,7 +71,7 @@ export function ArtifactIcHandoff({ documentId, versionId, format, reviews, bind
       const persisted = await centropyGet<IcWorkspace>(`private-equity/ic/cases/${review.caseId}`)
       if (persisted.deck?.id !== selectedVersion.memo.id || persisted.deck.documentId !== review.documentId || persisted.deck.documentVersionId !== review.versionId) throw new Error("The IC readback did not select this exact deck version.")
       setReview(null)
-      setNotice(`Exact deck version selected into IC · ${selectedVersion.memo.id}`)
+      setNotice(`Exact deck version selected into IC ${selectedVersion.memo.id}`)
       onIcRefresh()
     } catch (cause) {
       setUncertain(true)
@@ -81,8 +81,8 @@ export function ArtifactIcHandoff({ documentId, versionId, format, reviews, bind
   }
 
   return <section className="ct-artifact__section ct-artifact-ic" aria-label="Artifact to IC handoff">
-    <header><div><span className="ct-eyebrow">ARTIFACT → INVESTMENT COMMITTEE</span><h3>Select an exact reviewed deck</h3></div><ShieldCheck size={20} aria-hidden="true" /></header>
-    <p>Document {documentId} · version {versionId}. This version has {bindingCount} source binding{bindingCount === 1 ? "" : "s"}, {publications.length} replacement publication{publications.length === 1 ? "" : "s"}, and {providerCreations.length} provider file creation{providerCreations.length === 1 ? "" : "s"} in its recorded context.</p>
+    <header><div><h3>Select an exact reviewed deck</h3></div><ShieldCheck size={20} aria-hidden="true" /></header>
+    <p><span className="ct-facts"><span>Document {documentId}</span><span>version {versionId}. This version has {bindingCount} source binding{bindingCount === 1 ? "" : "s"}, {publications.length} replacement publication{publications.length === 1 ? "" : "s"}, and {providerCreations.length} provider file creation{providerCreations.length === 1 ? "" : "s"} in its recorded context.</span></span></p>
     {selected ? <p className="ct-artifact-ic__success" role="status">This exact version is selected in IC case {ic?.case.id}. {exactProviderReadback ? "A verified Microsoft provider readback matches this selected version." : "No verified provider readback matches this selected version; inspect the publication record separately."}</p> : null}
     {!ic ? <p role="status">No IC case is loaded for this Investigation. Return to the committee instrument and refresh its source.</p> : null}
     {ic && !eligible && onSelectIcCase ? <IcCaseContinuation workspace={ic} onSelectCase={onSelectIcCase} /> : null}
@@ -90,7 +90,7 @@ export function ArtifactIcHandoff({ documentId, versionId, format, reviews, bind
       {!approved ? <p role="status">The latest recorded review for this exact version must be approved before it can be linked. Review history is {reviews.length >= 200 ? "at its verification limit" : "currently not approved"}.</p> : null}
       <label className="ct-artifact-ic__field">Source completeness recorded in IC<select value={sourceCompleteness} disabled={busy || !!review || uncertain} onChange={(event) => setSourceCompleteness(event.target.value as Completeness)}>{COMPLETENESS.map((value) => <option key={value} value={value}>{value.replaceAll("_", " ").toLowerCase()}</option>)}</select></label>
       <p>Choose COMPLETE only after checking the deck’s source bindings and missing evidence. This selection does not publish the presentation or authorize a committee vote.</p>
-      {!review ? <button type="button" disabled={!writable || !approved || format !== "pptx" || busy || uncertain} onClick={prepare}>Review exact IC selection <ArrowRight size={14} /></button> : <div className="ct-artifact-ic__review"><strong>Confirm the immutable basis</strong><dl><div><dt>IC case · version</dt><dd>{review.caseId} · {review.caseVersion}</dd></div><div><dt>Deal</dt><dd>{review.dealId}</dd></div><div><dt>Deck version</dt><dd>{review.versionId}</dd></div><div><dt>Artifact approval</dt><dd>{review.reviewId}</dd></div><div><dt>Source status</dt><dd>{review.sourceCompleteness}</dd></div><div><dt>Evidence cutoff</dt><dd>{review.evidenceCutoffAt}</dd></div></dl><p>The deck will be linked to this Deal and selected into this active IC case. Its exact version will be read back before this control reports success.</p><div><button type="button" disabled={busy} onClick={() => setReview(null)}>Back</button><button type="button" disabled={busy} onClick={() => void select()}>{busy ? "Selecting…" : "Select reviewed deck"}</button></div></div>}
+      {!review ? <button type="button" disabled={!writable || !approved || format !== "pptx" || busy || uncertain} onClick={prepare}>Review exact IC selection <ArrowRight size={14} /></button> : <div className="ct-artifact-ic__review"><strong>Confirm the immutable basis</strong><dl><div><dt>IC case version</dt><dd><span className="ct-facts"><span>{review.caseId}</span><span>{review.caseVersion}</span></span></dd></div><div><dt>Deal</dt><dd>{review.dealId}</dd></div><div><dt>Deck version</dt><dd>{review.versionId}</dd></div><div><dt>Artifact approval</dt><dd>{review.reviewId}</dd></div><div><dt>Source status</dt><dd>{review.sourceCompleteness}</dd></div><div><dt>Evidence cutoff</dt><dd>{review.evidenceCutoffAt}</dd></div></dl><p>The deck will be linked to this Deal and selected into this active IC case. Its exact version will be read back before this control reports success.</p><div><button type="button" disabled={busy} onClick={() => setReview(null)}>Back</button><button type="button" disabled={busy} onClick={() => void select()}>{busy ? "Selecting…" : "Select reviewed deck"}</button></div></div>}
     </> : null}
     {notice ? <p role={uncertain ? "alert" : "status"} className="ct-artifact-ic__notice">{notice}</p> : null}
   </section>

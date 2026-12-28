@@ -24,6 +24,7 @@ export function ProcedureInductionPanel({root,workId,threadId,onSelect}:{root:Ro
  const notice=useRef<{fingerprint:string;key:string}|null>(null)
  const visible=reading?.identity===identity?reading.value:null
  const clear=useCallback(()=>{setReading(null);setProof(null);onSelect(null)},[onSelect])
+ const invalidateRead=useCallback(()=>{epoch.current++},[])
  const refresh=useCallback(async(sequence:number,id?:string)=>{
   if(!session||!workId||active.current)return
   const expected=identity;active.current=true
@@ -45,13 +46,13 @@ export function ProcedureInductionPanel({root,workId,threadId,onSelect}:{root:Ro
    setMessage(value?value.state==='INVALIDATED'?'Invalidated. Historical module bytes and failures are retained.':'Executable proposal available for disposable evaluation only.':'No procedure has been induced for this Work.')
   }catch(error){if(sequence===epoch.current&&current.current===expected){clear();setBusy(false);setMessage(error instanceof CentropyApiError&&[401,403,404].includes(error.status)?'Procedure unavailable in the current access scope.':'The current procedure could not be verified. No ready claim is shown.')}}
   finally{active.current=false}
- },[identity,session,workId,root.entityType,root.entityId,onSelect,clear])
+ },[identity,session,workId,root,onSelect,clear])
  useEffect(()=>{
   const sequence=++epoch.current;clear();setBusy(false);induction.current=null;inspected.current=null;pending.current=null;notice.current=null
   setProgrammes('');setLookup('');setCorrection('');setCut(new Date().toISOString())
   if(document.visibilityState==='visible')void refresh(sequence)
-  return()=>{epoch.current++}
- },[identity,refresh,clear])
+  return invalidateRead
+ },[identity,refresh,clear,invalidateRead])
  useEffect(()=>{
   if(!session||!workId)return
   const timer=setInterval(()=>{if(document.visibilityState==='visible')void refresh(epoch.current)},3000)
@@ -101,7 +102,7 @@ export function ProcedureInductionPanel({root,workId,threadId,onSelect}:{root:Ro
    <label>Exact procedure identifier<input value={lookup} onChange={e=>setLookup(e.target.value)} required pattern={uuid.source}/></label>
    <button type="submit" disabled={busy}>Read authorized procedure</button>
   </form></>:null}
-  {visible?<><p>Procedure {visible.capsule.id} · {visible.state.toLowerCase()} · {visible.capsule.support.episodes.length} original episodes · {visible.capsule.support.adverseRecords.length} adverse records retained.</p>
+  {visible?<><p><span className="ct-facts"><span>Procedure {visible.capsule.id}</span><span>{visible.state.toLowerCase()}</span><span>{visible.capsule.support.episodes.length} original episodes</span><span>{visible.capsule.support.adverseRecords.length} adverse records retained.</span></span></p>
    <p>USD cost remains unknown. Induction, checking, failed use, fallback, corrections and maintenance are not free.</p>
    <button type="button" onClick={()=>void inspect()}>Inspect procedure evidence</button>
    {visible.state==='PROPOSED'?<button type="button" onClick={()=>onSelect(visible.capsule.id)}>Select for disposable execution</button>:null}

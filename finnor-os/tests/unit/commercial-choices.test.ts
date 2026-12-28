@@ -130,6 +130,22 @@ it("joins source occurrences to a distinct current mandate and prices the lost c
   expect(decision("900")?.recommendation).toBe("walk");
   expect(decision("901")).toMatchObject({ recommendation: "pursue", priorVoteApplies: false, authorityGranted: false,
     missing: ["funding-reservation", "fresh-vote", "destination-acceptance"] });
+  // The financing cut alone is constant across a withdrawal of a binding term.
+  const current = { ...link, revision: 3, mandateDigest: "a".repeat(64), mandate: { ...mandate,
+    economics: { ref: "owner-basis", netAfterCosts: "901", downsideWithinMandate: true } } };
+  const reopen = (withdrawn: boolean) => reviewFinancingChange(current, reads, { ...owners,
+    term: (kind, cut) => ({ ...term(kind, cut), enforceable: !withdrawn || kind !== "seller",
+      disposition: withdrawn && kind === "seller" ? "withdrawn" : "binding", revision: withdrawn ? 2 : 1,
+      digest: (withdrawn ? "f" : "b").repeat(64) }) })!;
+  const open = reopen(false), stop = reopen(true);
+  expect(open.discovery).toMatchObject({ authorityGranted: false, coverage: { eligible: 1, origins: 1 },
+    rows: [{ status: "eligible", range: { upperMinor: "100" } }] });
+  expect(open.discovery).toEqual(reopen(false).discovery);
+  expect(stop.cut).toBe(open.cut);
+  expect(stop.discovery).toMatchObject({ candidates: [], rows: [{ status: "pending", reason: "seller-withdrawn",
+    overlap: open.discovery!.rows[0]!.overlap, owner: "seller" }] });
+  expect(stop.discovery!.cutDigest).not.toBe(open.discovery!.cutDigest);
+  expect(stop.discovery!.rows[0]!.revision).not.toBe(open.discovery!.rows[0]!.revision);
   // Each altered fact, question and pin agrees with its own source. Only the
   // cross-metric policy can detect a mismatch here.
   for (const [metric, change] of [
@@ -601,4 +617,30 @@ describe("ordinary quote and cash schedules", () => {
     }
     expect(inspectSourcingRevision(previous, current, terms.commitBy).quotes).toBeNull();
   });
+});
+
+it("accounts for every variant on overflow and never ranks a truncated book", () => {
+  const { terms, scope, at, quote } = commercialFixture();
+  const methods = Array.from({ length: 7 }, (_, i) =>
+    ({ ...quote, kind: "option", id: "option" + i, exerciseBy: at(15), feeMinor: "1" }));
+  const select = (id: string, n: number) => ({
+    id, kind: "license", delivery: "select", price: "100", displaced: "0", expiresAt: at(25),
+    flexibility: { reductions: Array.from({ length: n }, (_, i) => String(i + 1)),
+      premium: "1", allowReceiptCondition: true, reserveRegardless: false },
+  });
+  const offers = [select("east", 8), select("west", 7)];
+  const tail = { id: "tail", kind: "smaller", delivery: "all", price: "1", displaced: "0", expiresAt: at(25) };
+  const book = { ...terms, start: "500", held: "0", reliefAvailable: 1, reliefUnitCost: "0", spendingLimit: "500", lossLimit: "500",
+    collection: { ...terms.collection, amount: "300" }, methods, offers };
+  // Independently show feasibility of every row, including the cheaper last one.
+  const prefix = propose(book, scope), extra = propose({ ...book, offers: [tail] }, scope);
+  expect(prefix.alternatives.filter(a => !a.reasons.length)).toHaveLength(256);
+  expect(extra.alternatives.filter(a => !a.reasons.length)).toHaveLength(1);
+  expect([prefix.comparison.winningFact?.surplus, extra.comparison.winningFact?.surplus]).toEqual(["200", "299"]);
+  for (const order of [[...offers, tail], [tail, ...offers.reverse()]]) {
+    const result = proposeCommercialChoices({ ...book, offers: order }, scope);
+    expect(result).toEqual({ status: "hold", reason: "alternative-limit", authorityGranted: false,
+      coverage: { total: 257, examined: 0, unresolved: 257, limit: 256, resume: "recheck-complete-book" } });
+  }
+  expect(prefix).toMatchObject({ coverage: { total: 256, examined: 256, unresolved: 0, limit: 256 } });
 });

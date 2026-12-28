@@ -18,6 +18,7 @@ import {
 } from "@finnor/private-equity";
 import { migrate } from "../../packages/db/migrate";
 import { loadPrivateEquityWorldState } from "../../packages/private-equity/src/world-state";
+import { readCompanyBrainRoots } from "../../packages/private-equity/src/company-brain-roots";
 
 const databaseUrl = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
 
@@ -74,8 +75,52 @@ describe.skipIf(!available)("Company Brain tenant isolation", () => {
     await expect(loadCompanyBrainProjection(ctxA, { root: { entityType: "pe_strategy", entityId: strategyB } }))
       .rejects.toMatchObject({ code: "PE_ENTITY_NOT_FOUND" });
     expect(await listCompanyBrainRoots(ctxA, { query: uniqueB })).toEqual([]);
+    expect(await readCompanyBrainRoots(ctxA, { query: uniqueB })).toEqual([]);
+    const own = await readCompanyBrainRoots(ctxB, { query: uniqueB });
+    expect(own).toMatchObject([{ ref: { id: strategyB }, label: uniqueB }]);
+    expect(own).toEqual(await listCompanyBrainRoots(ctxB, { query: uniqueB }));
     await expect(loadSemanticActivity(ctxA, { root: { entityType: "pe_strategy", entityId: strategyB } }))
       .rejects.toMatchObject({ code: "PE_ENTITY_NOT_FOUND" });
+  });
+
+  it("refuses both standalone and repository searches when the tenant has no active PE vertical", async () => {
+    const tenantId = randomUUID();
+    const userId = randomUUID();
+    const owner: PeMutationContext = { auth: { tenantId, userId, employeeId: userId, role: "owner" } };
+    await admin.query("INSERT INTO finnor_os.tenants(id,client_key,name) VALUES ($1,$2,'Unconfigured')", [tenantId, tenantId]);
+    await admin.query(
+      "INSERT INTO finnor_os.users(id,tenant_id,email,role,status,display_name) VALUES ($1,$2,$3,'owner','active','Owner')",
+      [userId, tenantId, userId + "@test.invalid"],
+    );
+    await expect(listCompanyBrainRoots(owner)).rejects.toMatchObject({ code: "PE_VERTICAL_INACTIVE" });
+    await expect(readCompanyBrainRoots(owner, { entityType: "pe_deal" })).rejects.toMatchObject({ code: "PE_VERTICAL_INACTIVE" });
+  });
+
+  it("finds a specific deal behind a full page of more recent organizations", async () => {
+    const companyId = randomUUID();
+    const label = "North_10% acquisition";
+    await admin.query(
+      "INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind) VALUES ($1,$2,$3,'North target','other')",
+      [companyId, tenantB, randomUUID()],
+    );
+    const deal = await createDeal(ctxB, {
+      targetOrganizationId: companyId, name: label, dealLeadEmployeeId: ownerB,
+      signedLoiAt: new Date("2026-10-01T00:00:00Z"), targetClosingAt: new Date("2026-12-01T00:00:00Z"),
+    });
+    await admin.query(
+      `INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind)
+       SELECT gen_random_uuid(),$1,gen_random_uuid()::text,$2::text || ' ' || n,'other' FROM generate_series(1,51) AS n`,
+      [tenantB, label],
+    );
+    const expected = [{ ref: { type: "pe_deal", id: deal.row.id }, label }];
+    const mixed = await readCompanyBrainRoots(ctxB, { query: "North" });
+    expect(mixed).toHaveLength(50);
+    expect(mixed.some(row => row.ref.type === "pe_deal")).toBe(false);
+    for (const query of ["", "North", "_10%", String(deal.row.id)]) {
+      expect(await readCompanyBrainRoots(ctxB, { query, entityType: "pe_deal" })).toMatchObject(expected);
+    }
+    expect(await readCompanyBrainRoots(ctxB, { query: "North%a", entityType: "pe_deal" })).toEqual([]);
+    expect(await readCompanyBrainRoots(ctxA, { query: label, entityType: "pe_deal" })).toEqual([]);
   });
 
   it("filters another employee's linked Work, instructions and evidence before Company Brain projection", async () => {
@@ -153,4 +198,74 @@ describe.skipIf(!available)("Company Brain tenant isolation", () => {
     await expect(companyBrainHistory(ctxA, { root: projection.root, ref: foreignRef })).rejects.toMatchObject({ code: "PE_ENTITY_NOT_FOUND" });
     expect(() => resolvePeOperatingContext(projection, { root: projection.root, selectedObject: foreignRef, workId: null })).toThrow(/not related/);
   });
+  it("excludes stale Work projections from continuation and persisted checkpoints", async () => {
+    const { loadEmployeeConversationThread } = await import("@finnor/db");
+    const { hydrateConversationMemory, compactEmployeeConversation, loadWorkInputConversation } =
+      await import("../../packages/orchestration/src/conversation-memory");
+    const { createEmployeeConversationThread, appendEmployeeConversationMessage } = await import("@finnor/db");
+    const instruction = "Review the current evidence.";
+    const { workId, workInputId, instructionId } = await receiveWork({ tenantId:tenantA,userId:ownerA,channel:"text",instruction });
+    const { id:threadId } = await createEmployeeConversationThread({tenantId:tenantA,ownerEmployeeId:ownerA,title:"Review"});
+    const base = {tenantId:tenantA,ownerEmployeeId:ownerA,threadId,channel:"text" as const,workId,workInputId};
+    await appendEmployeeConversationMessage({...base,instructionId,role:"user",originalText:instruction,idempotencyKey:randomUUID()});
+    await appendEmployeeConversationMessage({...base,role:"assistant",originalText:"Outcome recorded for Work "+workId,
+      outcomeRefs:[{kind:"work",id:workId}],idempotencyKey:randomUUID()});
+    const link = {ctx:ctxA.auth,workId,workInputId};
+    const first = { documentId:randomUUID(),version:{id:randomUUID()} };
+    const beforeBusiness = {schema:"operating-cut.v1",cutDigest:randomUUID(),first};
+    const privateCut = {tenantId:tenantA,ownerEmployeeId:ownerA,threadId:threadId};
+    const thread = (await loadEmployeeConversationThread({...privateCut,messageLimit:10}))!;
+    const reply = thread.messages.at(-1)!;
+    expect(reply.role).toBe("assistant");
+    expect(reply.outcomeRefs.length).toBeGreaterThan(0);
+    const resume = (await loadWorkInputConversation(link))!;
+    const staleText = JSON.stringify(beforeBusiness);
+    // A continuation is bound to a new employee input. A prior assistant
+    // response can be recalled only as history, never as the new instruction.
+    await expect(hydrateConversationMemory({tenantId:tenantA,input:reply,lexicalOnly:true,context:resume}))
+      .rejects.toThrow("conversation_binding_invalid");
+    const { message: followUp } = await appendEmployeeConversationMessage({
+      ...privateCut, workId, role:"user", channel:"text", originalText:"What changed since that review?", idempotencyKey:randomUUID(),
+    });
+    const continued = () => hydrateConversationMemory({tenantId:tenantA,input:followUp,lexicalOnly:true,context:{
+      ...resume,thread:{...thread.thread,summary:staleText},
+      olderRelevantMessages:[{...reply,originalText:staleText,hydratedText:staleText}],
+      zepFacts:[{fact:staleText,source:"prior"},{fact:"The earlier difference was $100.",source:"unverified"}],
+    }});
+    const checkPrivate = (body:string) => {
+      for (const secret of [first.documentId,first.version.id,beforeBusiness.cutDigest,"invoiceUnitPrice","operating-cut.v1"])
+        expect(body).not.toContain(secret);
+    };
+    const staleResume = await continued();
+    checkPrivate(JSON.stringify(staleResume));
+    expect(staleResume.zepFacts).toEqual([]);
+    const compacted = await compactEmployeeConversation({...privateCut,throughSequence:reply.sequence},{
+      provider:{name:"fixture-extract",contextWindowTokens:128000,async complete(request){
+        checkPrivate(request.user);
+        expect(request.user).not.toContain("Outcome recorded for Work");
+        return JSON.stringify({items:[],narrative:"Reopen the Work to review current evidence."});
+      }},
+      reviewer:{name:"fixture-review",contextWindowTokens:128000,async complete(request){
+        checkPrivate(request.user);
+        return JSON.stringify({approved:true,issues:[]});
+      }},
+    });
+    expect(compacted.status).toBe("published");
+    const stored = await admin.query(`SELECT state::text AS body FROM finnor_os.employee_conversation_checkpoints
+      WHERE tenant_id=$1 AND thread_id=$2 AND owner_employee_id=$3`,[tenantA,threadId,ownerA]);
+    expect(stored.rowCount).toBe(1);
+    checkPrivate(stored.rows[0].body);
+    expect(stored.rows[0].body).not.toContain("Outcome recorded for Work");
+    const reopened = await continued();
+    expect(reopened.memory?.checkpoint?.throughSequence).toBe(reply.sequence);
+    checkPrivate(JSON.stringify(reopened));
+    expect(reopened.zepFacts).toEqual([]);
+    try {
+      await admin.query("UPDATE finnor_os.users SET status='suspended' WHERE tenant_id=$1 AND id=$2",[tenantA,ownerA]);
+      await expect(loadWorkInputConversation(link)).rejects.toThrow("conversation_owner_not_active");
+      await expect(continued()).rejects.toThrow("conversation_owner_not_active");
+    } finally {
+      await admin.query("UPDATE finnor_os.users SET status='active' WHERE tenant_id=$1 AND id=$2",[tenantA,ownerA]);
+    }
+  }, 60000);
 });

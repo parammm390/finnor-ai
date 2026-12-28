@@ -113,7 +113,10 @@ try{
  assert.equal(queue.identity.identity.role,'finnor_worker');assert.equal(queue.identity.authBypass,'0');
  await writeFile(join(evidence,'actual-api-worker-role-boundary.json'),JSON.stringify({applicationRole,worker:queue.identity,registeredTypes:queue.registeredTypes()},null,2)+'\n');
  const environment={admin,queue,createQueue:createPhysicalQueue,evidence,repo,api,request,create,complete,ctx,tenant,actor,foreignTenant,foreignActor,companies,sourceRef,periodStart,periodEnd,validAt,...(selectedW1Story==='internal-pressure'?{disposablePostgres:disposable}:{})};
- if(selectedW1Story==='internal-read-standing'){
+ if(process.env.FINNOR_STRATEGY_NATIVE==='1' && !selectedW1Story){
+  await test('strategy-owner-review',{},'Current Work, independent source probe, real S5 read and signed bearer isolation',
+    async()=> (await import('./strategy-story.mjs')).strategyStory(environment));
+ }else if(selectedW1Story==='internal-read-standing'){
   let primary:Awaited<ReturnType<typeof import('../postz-w1/native-research-stories.mjs').nativeResearchStory>>|undefined;
   await test('W1-internal-primary-research',{},'W003/W012/W013 actual signed primary-source breadth, original withheld denominator, repeated wrong premise, canonical correction race and independent original-fact oracle',
    async()=>primary=await (await import('../postz-w1/native-research-stories.mjs')).nativeResearchStory(environment));

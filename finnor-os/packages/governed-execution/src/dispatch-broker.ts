@@ -1,6 +1,6 @@
 /** Protected mechanical dispatch. The ordinary native owners supply current facts.
  * ATTEMPT persistence precedes possible egress; recovery never repeats a mutation. */
-import {verify,randomUUID} from 'node:crypto';
+import {createPublicKey,verify,randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {canonical,LedgerFault} from './protocol.js';
 import type {ExperienceLedger} from './ledger.js';
@@ -20,7 +20,66 @@ const sourcePaths=['enterprise-obligations.ts','enterprise-allocation.ts','enter
  'demand-to-business/contracts.ts','demand-to-business/checker.ts','demand-to-business/projection.ts',
  'demand-to-business/participants.ts','demand-to-business/identity.ts'].map(name=>fileURLToPath(new URL('../../private-equity/src/'+name,import.meta.url))).concat(fileURLToPath(new URL('../../../apps/api/app/api/obligations/[operation]/route.ts',import.meta.url)));
 
+// V1's operation marker is public. It identifies the intended member, not the writer.
+// The same pinned GET may additionally return an original write receipt. A reviewer
+// binds its independent signer and provider actor to this route and native owner.
+// Never use a response-supplied key without that delegation.
+const proofContract = 'SIGNED_ORIGINAL_WRITE_AND_CURRENT_RECORD_V1';
+const instant = (v: unknown) => {
+ if (typeof v !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(v)) return NaN;
+ const ms = Date.parse(v);
+ return Number.isFinite(ms) && new Date(ms).toISOString() === v ? ms : NaN;
+};
+function originalWrite(
+ evidence: unknown, root: string, policy: ObjectValue, obligation: ObjectValue, attempt: ObjectValue,
+ witness: ObjectValue | undefined, version: string,
+) {
+ const missing = (reason: string) => ({ status: 'UNRESOLVED' as const, reason });
+ if (!evidence || !witness || attempt.event.detail.reviewerDigest !== hash(root))
+  return missing('ORIGINAL_REQUEST_ACTOR_AND_RESULT_VERSION_UNPROVED');
+ const proof = object(evidence);
+ exact(proof, ['issuer','receipt']);
+ const issuer = signature(object(proof.issuer), root);
+ exact(issuer, ['schema','domain','tenantId','principalId','providerOrigin','applicationAccountId',
+  'actorId','publicKey','validAfter','validUntil']);
+ const {providerRequest: request, operationId} = attempt.event.detail;
+ const wire = witness.event.detail;
+ const sent = instant(witness.receipt.appendAt), expires = instant(issuer.validUntil);
+ if (issuer.schema !== 'finnor.s6.provider-issuer.v1' || issuer.domain !== policy.domain
+   || issuer.tenantId !== obligation.tenantId || issuer.principalId !== obligation.principalId
+   || issuer.providerOrigin !== request.providerOrigin || issuer.applicationAccountId !== request.applicationAccountId
+   || typeof issuer.actorId !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(issuer.actorId)
+   || typeof issuer.publicKey !== 'string' || issuer.publicKey.length > 256
+   || [root,policy.authority.publicKey,policy.businessOwnerPublicKey].includes(issuer.publicKey)
+   || !(instant(issuer.validAfter) <= sent && sent <= Date.now() && Date.now() < expires)
+   || (obligation.workLineage && (!wire.assessment?.workFence || !same(wire.assessment.workFence,attempt.event.detail.workFence)
+     || wire.assessment.workFence.lineageDigest!==hash(obligation.workLineage)))
+   || witness.receipt.sequence <= attempt.receipt.sequence || wire.assessment?.principalId !== issuer.principalId
+   || wire.status !== 'CURRENT_BEFORE_POSSIBLE_WIRE' || wire.operationId !== operationId)
+  return missing('PROVIDER_ISSUER_UNPROVED');
+ const key = createPublicKey(issuer.publicKey);
+ if (key.asymmetricKeyType !== 'ed25519' || key.export({format:'pem',type:'spki'}) !== issuer.publicKey)
+  return missing('PROVIDER_ISSUER_UNPROVED');
+ const receipt = signature(object(proof.receipt), issuer.publicKey);
+ exact(receipt, ['schema','operationId','actorId','applicationAccountId','recordKey','beforeVersion',
+  'resultVersion','changesDigest','appliedAt']);
+ if (receipt.schema !== 'finnor.s6.provider-write.v1' || receipt.operationId !== operationId
+   || receipt.applicationAccountId !== request.applicationAccountId || receipt.recordKey !== request.recordKey
+   || receipt.beforeVersion !== request.expectedVersion || receipt.changesDigest !== hash(request.changes))
+  return missing('ORIGINAL_REQUEST_MISMATCH');
+ if (receipt.actorId !== issuer.actorId) return missing('PROVIDER_ACTOR_MISMATCH');
+ if (receipt.resultVersion !== version) return missing('REQUEST_RESULT_VERSION_MISMATCH');
+ const applied = instant(receipt.appliedAt);
+ if (!(sent <= applied && applied < instant(wire.wireAuthorityUntil) && applied <= Date.now()))
+  return missing('ORIGINAL_WRITE_TIME_UNPROVED');
+ return { status: 'MATCHED' as const, observationContract: proofContract, originalWrite: proof,
+  proofDigest: hash(proof), authorityEventId: witness.event.eventId, expiresAt: issuer.validUntil };
+}
+
 export class GovernedDispatchBroker {
+ // A rollback deployment can only remove egress. This process-local brake
+ // never grants permission or invalidates the original observation path.
+ private readonly observationOnly = process.env.FINNOR_S6_OBSERVATION_ONLY !== undefined;
  private queue:Promise<unknown>=Promise.resolve();private queued=0;
  private constructor(private ledger:ExperienceLedger,private path:string,private root:string,private policy:ObjectValue,private owner:any){}
  static async open(ledger:ExperienceLedger,path:string,root:string){
@@ -44,7 +103,17 @@ export class GovernedDispatchBroker {
   if(reply.status!==200)fail(403,'CURRENT_OWNER_REFUSED');const assessment=object(reply.body),body=signature(assessment,authority.publicKey);
   const now=Date.now(),checked=Date.parse(body.checkedAt),until=Date.parse(body.validUntil);
   if(body.schema!=='finnor.s6.current-owner-assessment.v1'||body.status!=='CURRENT'||body.nonce!==nonce||body.tenantId!==obligation.tenantId||body.principalId!==obligation.principalId||body.rightsRef!==obligation.rightsRef||!same(body.obligationRef,obligation.ref)||!same(body.requestRef,requestRef)||body.memberId!==memberId||!same(body.effectRef,obligation.effectRef)||!same(body.allocationRef,obligation.allocationRef)||!same(body.consumptionRef,obligation.consumptionRef)||!same(body.sourceDigests,authority.sourceDigests)||!Number.isFinite(checked)||!Number.isFinite(until)||checked>now||until<=now||until-checked>5000||now-checked>5000)fail(403,'CURRENT_OWNER_ASSESSMENT_INVALID');
-  if(!same(body.delivery??null,delivery??null))fail(403,'CURRENT_OWNER_DELIVERY_SUBSTITUTION');return assessment;
+  if(!same(body.delivery??null,delivery??null))fail(403,'CURRENT_OWNER_DELIVERY_SUBSTITUTION');
+  // A request digest pins the original Work. A current physical queue claim
+  // alone says nothing about a later input, plan revision or reassignment.
+  if(obligation.workLineage){
+   const fence=body.workFence;
+   if(!obligation.workLineage.workInputId || !fence || fence.ownerId!==obligation.principalId
+     || fence.lineageDigest!==hash(obligation.workLineage) || typeof fence.assignmentDigest!=='string'
+     || !/^[a-f0-9]{64}$/.test(fence.assignmentDigest) || body.executionAuthorityGranted!==false
+     || !Array.isArray(body.reasons) || body.reasons.length!==0)fail(403,'CURRENT_WORK_FENCE_UNPROVED');
+  }
+  return assessment;
  }
  private async reserveUnits(obligation:any,requestRef:any,memberId:string,phase:'EXECUTION'|'RECOVERY'|'HUMAN',ordinal:number,units:number,deadlineAt:number){
   const nonce=randomUUID(),authority=this.policy.authority;
@@ -67,7 +136,7 @@ export class GovernedDispatchBroker {
   const now=new Date().toISOString(),body={schema:'finnor.s6.experience.v1',semanticOwner:'S6',tenantId:obligation.tenantId,principalId:obligation.principalId,rightsRef:obligation.rightsRef,episodeId:obligation.episodeId,type,revisionRef:obligation.ref.id,contentDigest:hash(detail),knowledgeAt:now,validAt:now,preparedParentRefs:parent?[parent.event.eventId]:[],causalParents:parent?[parent.event.eventId]:[],dependencyRefs:[obligation.ref.id,requestRef.id],horizon:'H0',uncertainty:'EXECUTION_EVIDENCE_NOT_CAUSAL_OR_ECONOMIC_ATTRIBUTION',detail,protectedReceipt:null,appendAuthorityGranted:false};
   const event={...body,eventId:'s6-event:'+hash(body)},answer=await this.ledger.append(this.owner,{event,parents:parent?[parent.receipt]:[],references:[]});return {event,receipt:answer.receipt};
  }
- private base(obligation:any,requestRef:any){return {schema:'finnor.s6.protected-execution.v1',executorContract:s6AdapterContract('CONDITIONAL_JSON_RECORD_V1'),obligationRef:obligation.ref,requestRef,effectRef:obligation.effectRef,allocationRef:obligation.allocationRef,reservationRef:obligation.reservationRef,consumptionRef:obligation.consumptionRef,resourceEnvelope:obligation.resourceEnvelope,costs:{money:null,pricebookRef:null,status:'UNMETERED',billingBound:'UNKNOWN',releaseSufficient:false}};}
+ private base(obligation:any,requestRef:any){return {schema:'finnor.s6.protected-execution.v1',executorContract:s6AdapterContract('CONDITIONAL_JSON_RECORD_V1'),obligationRef:obligation.ref,requestRef,effectRef:obligation.effectRef,allocationRef:obligation.allocationRef,reservationRef:obligation.reservationRef,consumptionRef:obligation.consumptionRef,resourceEnvelope:obligation.resourceEnvelope,reconciliationOwner:'S6',reconciliationDueAt:obligation.deadline.businessPeriodEndAt,attributionGranted:false,costs:{money:null,pricebookRef:null,status:'UNMETERED',billingBound:'UNKNOWN',releaseSufficient:false}};}
  takeover(caller:any,input:unknown){
   if(caller.owner!=='S6'||caller.dispatch!==true||caller.tenantId!==this.owner.tenantId||caller.principalId!==this.owner.principalId||caller.rightsRefs.some((r:string)=>!this.owner.rightsRefs.includes(r)))return Promise.reject(new LedgerFault(403,'OPERATOR_TAKEOVER_NOT_AUTHORIZED'));
   return this.serialized(async()=>{
@@ -102,20 +171,29 @@ export class GovernedDispatchBroker {
    let history=await this.ledger.readObligationHistory(this.owner,obligation.ref.id);
    if(history.some(row=>!same(row.event.detail.requestRef,request.ref)))fail(409,'OBLIGATION_CONCRETE_REQUEST_ALREADY_BOUND');
    const intent=history.find(row=>row.event.type==='INTENT');
+   if(this.observationOnly&&!history.some(row=>row.event.type==='ATTEMPT'))fail(409,'OBSERVATION_ONLY_NO_PRIOR_ATTEMPT');
    if(intent&&!same(intent.event.detail.request,request))fail(409,'BOUND_EXECUTION_REQUEST_CHANGED');
    if(intent&&(!same(intent.event.detail.executorContract,s6AdapterContract('CONDITIONAL_JSON_RECORD_V1'))||intent.event.detail.executorContract.version!==S6_EXECUTOR_CONTRACT_VERSION))fail(409,'EXECUTOR_VERSION_INCOMPATIBLE_RESPONSIBILITY_RETAINED');
    const verified=history.find(row=>row.event.type==='VERIFICATION'&&row.event.detail.status==='VERIFIED');
-   if(verified)return {status:'VERIFIED',receipt:verified.receipt,settlement:verified.event.detail,semanticReplay:true};
+   if(intent?.event.detail.grantDigest && intent.event.detail.grantDigest!==hash(value.authorization))
+    fail(409,'BOUND_BUSINESS_GRANT_CHANGED');
+   if(verified){
+    // Old checkpoints remain readable. Never upgrade a record-only verification
+    // to request proof, even when an old workflow is redelivered after rollout.
+    if(verified.event.detail.observationContract!==proofContract)
+     return {status:'UNRESOLVED',receipt:verified.receipt,responsibilityRetained:true,automaticMutationRetry:false,semanticReplay:true};
+    return {status:'VERIFIED',receipt:verified.receipt,settlement:verified.event.detail,semanticReplay:true};
+   }
    if(!intent){
     if(reconcile)fail(409,'NO_PROTECTED_ATTEMPT_RECORDED');
     await this.ledger.verifyRequest(this.owner,request);const authorization=this.authorization(value.authorization,request,obligation);
     if(Date.now()<Date.parse(obligation.deadline.businessStartAt)||Date.now()>=Date.parse(obligation.deadline.businessPeriodEndAt))fail(409,'S4_BUSINESS_TIME_NOT_CURRENT');
     for(const member of request.ir.members){if(!this.policy.routes.some((route:any)=>route.providerOrigin===member.request.providerOrigin&&route.applicationAccountId===member.request.applicationAccountId))fail(403,'EXACT_PROVIDER_ROUTE_UNADMITTED');if(!/^"[^"\r\n]{1,500}"$/.test(member.request.expectedVersion))fail(400,'STRONG_PROVIDER_VERSION_REQUIRED');}
     await this.ledger.registerReference(this.owner,{reference:{...request.ref,content:request.ir},rightsRefs:[obligation.rightsRef]});
-    history.push(await this.append(obligation,request.ref,'INTENT',{...this.base(obligation,request.ref),request,authorization,status:'RESPONSIBILITY_RETAINED'}));
+    history.push(await this.append(obligation,request.ref,'INTENT',{...this.base(obligation,request.ref),request,authorization,grantDigest:hash(value.authorization),status:'RESPONSIBILITY_RETAINED'}));
    }
    const attempts=history.filter(row=>row.event.type==='ATTEMPT');
-   if(!reconcile&&history.filter(row=>row.event.type==='RECONCILIATION'&&row.event.detail.kind==='OBSERVATION_ATTEMPT').length<64){
+   if(!reconcile&&!this.observationOnly&&history.filter(row=>row.event.type==='RECONCILIATION'&&row.event.detail.kind==='OBSERVATION_ATTEMPT').length<64){
     let dispatched=false;
     for(const member of request.ir.members){
      // An immutable possible-delivery marker is sticky across every restart,
@@ -124,26 +202,35 @@ export class GovernedDispatchBroker {
      if(Date.now()>=deadlineAt)break;
      const route=this.policy.routes.find((route:any)=>route.providerOrigin===member.request.providerOrigin&&route.applicationAccountId===member.request.applicationAccountId);
      if(!route)fail(503,'RECOVERY_PROVIDER_ROUTE_UNAVAILABLE');
-     try{await this.ledger.verifyRequest(this.owner,request);this.authorization(value.authorization,request,obligation);await this.currentOwner(obligation,request.ref,member.memberId,deadlineAt,delivery);}
+     let admitted:ObjectValue;
+     try{await this.ledger.verifyRequest(this.owner,request);this.authorization(value.authorization,request,obligation);admitted=await this.currentOwner(obligation,request.ref,member.memberId,deadlineAt,delivery);}
      catch(error){
       if(!attempts.length)throw error;
       return {status:'UNRESOLVED',receipt:history.at(-1)!.receipt,responsibilityRetained:true,automaticMutationRetry:false,continuationRefused:error instanceof LedgerFault?error.code:'CURRENT_CONTINUATION_UNAVAILABLE'};
      }
+     // Reserve the first observation before taking the one-use write. The S5
+     // key is stable across restart. The actual GET rechecks this same charge.
+     const firstRead=history.filter(r=>r.event.type==='RECONCILIATION'&&r.event.detail.kind==='OBSERVATION_ATTEMPT').length+attempts.length+1;
+     if(firstRead>64)fail(409,'FIRST_OBSERVATION_BUDGET_EXHAUSTED');
      const funding=await this.reserveUnits(obligation,request.ref,member.memberId,'EXECUTION',1,1,deadlineAt);
+     const recovery=await this.reserveUnits(obligation,request.ref,member.memberId,'RECOVERY',firstRead,1,deadlineAt);
      // Credentials are confined to this protected process and fixed signed route.
      const token=brokerToken(await brokerPrivateFile(route.tokenPath,route.tokenSha256)),ca=await brokerPrivateFile(route.caPath,route.caSha256);
      const mechanical=await this.ledger.verifyRequest(this.owner,request),grant=this.authorization(value.authorization,request,obligation);
      const operationId='effect-member:'+hash([obligation.ref,request.ref,member.memberId]);
-     const attempt=await this.append(obligation,request.ref,'ATTEMPT',{...this.base(obligation,request.ref),funding,memberId:member.memberId,operationId,status:'MAY_HAVE_LEFT',providerRequest:member.request,automaticMutationRetry:false},history.at(-1));history.push(attempt);attempts.push(attempt);dispatched=true;
+     const attempt=await this.append(obligation,request.ref,'ATTEMPT',{...this.base(obligation,request.ref),funding,firstReadCharge:recovery.charge.ref,reviewerDigest:hash(this.root),...(obligation.workLineage?{workFence:admitted.workFence}:{}),memberId:member.memberId,operationId,status:'MAY_HAVE_LEFT',providerRequest:member.request,automaticMutationRetry:false},history.at(-1));history.push(attempt);attempts.push(attempt);dispatched=true;
      let outcome:any;
      try{
       await this.ledger.health(this.owner);const current=await this.currentOwner(obligation,request.ref,member.memberId,deadlineAt,delivery);
+      if(obligation.workLineage && !same(admitted.workFence,current.workFence))fail(403,'WORK_ASSIGNMENT_CHANGED_BEFORE_WIRE');
       const authorityExpiresAt=Math.min(Date.parse(current.validUntil),Date.parse(mechanical.assessment.validUntil),Date.parse(grant.validUntil),Date.parse(this.policy.validUntil),Date.parse(obligation.deadline.businessPeriodEndAt));
       history.push(await this.append(obligation,request.ref,'RECONCILIATION',{...this.base(obligation,request.ref),kind:'CURRENT_AUTHORITY',memberId:member.memberId,operationId,assessment:current,methodAssessment:mechanical.assessment,authorizationValidUntil:grant.validUntil,wireAuthorityUntil:new Date(authorityExpiresAt).toISOString(),status:'CURRENT_BEFORE_POSSIBLE_WIRE'},history.at(-1)));
+      await this.currentPolicy();
       if(Date.now()>=authorityExpiresAt)fail(403,'CURRENT_AUTHORITY_EXPIRED_BEFORE_WIRE');
       const url=new URL(`/accounts/${encodeURIComponent(member.request.applicationAccountId)}/records/${encodeURIComponent(member.request.recordKey)}`,route.providerOrigin);
       const result=await brokerRequest(url,{method:'PATCH',token,ca,deadlineAt:Math.min(deadlineAt,authorityExpiresAt),ifMatch:member.request.expectedVersion,body:{changes:member.request.changes,operationId}});
-      outcome={status:'ACKNOWLEDGED_UNSETTLED',httpStatus:result.status,responseDigest:result.responseDigest,compute:{schema:'finnor.model-compute-invocation.v1',semanticOwner:'S6',id:'model-compute:'+hash([attempt.event.eventId,result.responseDigest]),tenantId:obligation.tenantId,principalId:obligation.principalId,rightsRef:obligation.rightsRef,inputRef:request.ref,outputRefs:[result.responseDigest],requestedRoute:route.providerOrigin,actualRoute:route.providerOrigin,fallbacks:[],model:null,backend:{name:'CONDITIONAL_JSON_RECORD_V1',version:S6_EXECUTOR_CONTRACT_VERSION,sourceDigests:this.ledger.releaseIdentity().sourceDigests,identityBasis:'SIGNED_RELEASE_SOURCE_AND_TLS_ACCOUNT_BINDINGS_DOMAIN_QUALIFIED'},harness:{nodeVersion:process.version,platform:process.platform,architecture:process.arch,deterministicReplayClaimed:false},attempts:[{startedAt:attempt.receipt.appendAt,finishedAt:new Date().toISOString(),status:'ACKNOWLEDGED_UNSETTLED'}],usage:{externalCalls:1,accountingScope:'ONE_PHYSICAL_REQUEST_OBSERVED_NO_PROVIDER_CPU_MEMORY_OR_BILLING_MEASUREMENT'},cost:{money:null,pricebookRef:null,status:'UNMETERED'},admission:{domain:this.policy.domain,productionEstablished:false}}};
+      const acknowledged=result.status>=200&&result.status<300;
+      outcome={status:acknowledged?'ACKNOWLEDGED_UNSETTLED':'UNKNOWN',...(acknowledged?{}:{reason:'PROVIDER_HTTP_ERROR'}),httpStatus:result.status,responseDigest:result.responseDigest,compute:{schema:'finnor.model-compute-invocation.v1',semanticOwner:'S6',id:'model-compute:'+hash([attempt.event.eventId,result.responseDigest]),tenantId:obligation.tenantId,principalId:obligation.principalId,rightsRef:obligation.rightsRef,inputRef:request.ref,outputRefs:[result.responseDigest],requestedRoute:route.providerOrigin,actualRoute:route.providerOrigin,fallbacks:[],model:null,backend:{name:'CONDITIONAL_JSON_RECORD_V1',version:S6_EXECUTOR_CONTRACT_VERSION,sourceDigests:this.ledger.releaseIdentity().sourceDigests,identityBasis:'SIGNED_RELEASE_SOURCE_AND_TLS_ACCOUNT_BINDINGS_DOMAIN_QUALIFIED'},harness:{nodeVersion:process.version,platform:process.platform,architecture:process.arch,deterministicReplayClaimed:false},attempts:[{startedAt:attempt.receipt.appendAt,finishedAt:new Date().toISOString(),status:acknowledged?'ACKNOWLEDGED_UNSETTLED':'UNKNOWN'}],usage:{externalCalls:1,accountingScope:'ONE_PHYSICAL_REQUEST_OBSERVED_NO_PROVIDER_CPU_MEMORY_OR_BILLING_MEASUREMENT'},cost:{money:null,pricebookRef:null,status:'UNMETERED'},admission:{domain:this.policy.domain,productionEstablished:false}}};
      }catch(error){outcome={status:'UNKNOWN',reason:error instanceof LedgerFault?error.code:'TRANSPORT_OR_OWNER_UNAVAILABLE'};}
      if(!outcome.compute){const computeBody={schema:'finnor.model-compute-invocation.v1',semanticOwner:'S6',tenantId:obligation.tenantId,principalId:obligation.principalId,rightsRef:obligation.rightsRef,inputRef:request.ref,outputRefs:[],requestedRoute:route.providerOrigin,actualRoute:null,fallbacks:[],model:null,backend:{name:'CONDITIONAL_JSON_RECORD_V1',version:S6_EXECUTOR_CONTRACT_VERSION,sourceDigests:this.ledger.releaseIdentity().sourceDigests,identityBasis:'SIGNED_RELEASE_SOURCE_ROUTE_ACCOUNT_BINDING_PHYSICAL_OUTCOME_UNKNOWN'},harness:{nodeVersion:process.version,platform:process.platform,architecture:process.arch,deterministicReplayClaimed:false},attempts:[{startedAt:attempt.receipt.appendAt,finishedAt:new Date().toISOString(),status:'UNKNOWN',reason:outcome.reason}],usage:{externalCalls:null,possibleExternalCalls:1,accountingScope:'POSSIBLE_EGRESS_NO_CONFIRMED_PROVIDER_USAGE_OR_BILLING'},cost:{money:null,pricebookRef:null,status:'UNMETERED'},admission:{domain:this.policy.domain,productionEstablished:false}};outcome.compute={...computeBody,id:'model-compute:'+hash(computeBody)};}
      history.push(await this.append(obligation,request.ref,'ACKNOWLEDGMENT',{...this.base(obligation,request.ref),memberId:member.memberId,operationId,...outcome},history.at(-1)));
@@ -167,16 +254,27 @@ export class GovernedDispatchBroker {
     const claim=await this.append(obligation,request.ref,'RECONCILIATION',{...this.base(obligation,request.ref),funding,kind:'OBSERVATION_ATTEMPT',memberId:member.memberId,operationId:attempt.event.detail.operationId,observationOrdinal:++observationCount,observationLimit:64,status:'READ_MAY_HAVE_LEFT'},history.at(-1));history.push(claim);
     let detail:any;
     try{
+     await this.currentPolicy();
+     if(!(Date.now()<instant(funding.validUntil)))fail(403,'RECOVERY_AUTHORITY_EXPIRED');
      const url=new URL(`/accounts/${encodeURIComponent(member.request.applicationAccountId)}/records/${encodeURIComponent(member.request.recordKey)}`,route.providerOrigin);
-     const result=await brokerRequest(url,{method:'GET',token:brokerToken(await brokerPrivateFile(route.tokenPath,route.tokenSha256)),ca:await brokerPrivateFile(route.caPath,route.caSha256),deadlineAt});
-     const record=result.body,fields=record?.fields,shape=record&&typeof record==='object'&&!Array.isArray(record)&&same(Object.keys(record).sort(),['applicationAccountId','fields','lastOperationId','recordKey','version'])&&fields&&typeof fields==='object'&&!Array.isArray(fields)&&same(Object.keys(fields).sort(),Object.keys(member.request.changes).sort());
+     const result=await brokerRequest(url,{method:'GET',token:brokerToken(await brokerPrivateFile(route.tokenPath,route.tokenSha256)),ca:await brokerPrivateFile(route.caPath,route.caSha256),deadlineAt:Math.min(deadlineAt,instant(funding.validUntil))});
+     const envelope=result.body && Object.hasOwn(result.body,'record') ? object(result.body) : null;
+     if(envelope)exact(envelope,['record','proof']);
+     const record=envelope?envelope.record:result.body,fields=record?.fields,shape=record&&typeof record==='object'&&!Array.isArray(record)&&same(Object.keys(record).sort(),['applicationAccountId','fields','lastOperationId','recordKey','version'])&&fields&&typeof fields==='object'&&!Array.isArray(fields)&&same(Object.keys(fields).sort(),Object.keys(member.request.changes).sort());
      const matched=result.status===200&&shape&&record.applicationAccountId===member.request.applicationAccountId&&record.recordKey===member.request.recordKey&&typeof record.version==='string'&&/^"[^"\r\n]{1,500}"$/.test(record.version)&&record.version!==member.request.expectedVersion&&result.etag===record.version&&record.lastOperationId===attempt.event.detail.operationId&&same(fields,member.request.changes);
-     detail={status:matched?'MATCHED':'UNRESOLVED',httpStatus:result.status,responseDigest:result.responseDigest,...(shape?{observed:record}:{}),observationContract:'EXACT_RECORD_ACCOUNT_FIELDS_OPERATION_AND_STRONG_VERSION'};
+     const wire=history.find(r=>r.event.type==='RECONCILIATION'&&r.event.detail.kind==='CURRENT_AUTHORITY'
+       &&r.event.detail.memberId===member.memberId&&r.event.detail.operationId===attempt.event.detail.operationId);
+     const binding=matched
+       ? originalWrite(envelope?.proof,this.root,this.policy,obligation,attempt,wire,record.version)
+       : {status:'UNRESOLVED',reason:'EXACT_RECORD_UNPROVED'};
+     detail={httpStatus:result.status,responseDigest:result.responseDigest,...(shape?{observed:record}:{}),
+       recordMatched:!!matched,...binding};
     }catch(error){detail={status:'UNRESOLVED',reason:error instanceof LedgerFault?error.code:'OBSERVATION_UNAVAILABLE'};}
     const observation=await this.append(obligation,request.ref,'OBSERVATION',{...this.base(obligation,request.ref),memberId:member.memberId,operationId:attempt.event.detail.operationId,...detail},history.at(-1));history.push(observation);observations.push(observation);
    }
-   if(observations.length===request.ir.members.length&&observations.every(row=>row.event.detail.status==='MATCHED')){
-    const settlement=await this.append(obligation,request.ref,'VERIFICATION',{...this.base(obligation,request.ref),status:'VERIFIED',memberCount:request.ir.members.length,intentEventId:history.find(row=>row.event.type==='INTENT')!.event.eventId,observationEventIds:observations.map(row=>row.event.eventId),providerAcknowledgmentSufficient:false,executorSuccessSufficient:false,releaseGranted:false},history.at(-1));return {status:'VERIFIED',receipt:settlement.receipt,settlement:settlement.event.detail,semanticReplay:false};
+   if(observations.length===request.ir.members.length&&observations.every(row=>row.event.detail.status==='MATCHED'
+    &&row.event.detail.observationContract===proofContract&&instant(row.event.detail.expiresAt)>Date.now())){
+    const settlement=await this.append(obligation,request.ref,'VERIFICATION',{...this.base(obligation,request.ref),status:'VERIFIED',observationContract:proofContract,memberCount:request.ir.members.length,intentEventId:history.find(row=>row.event.type==='INTENT')!.event.eventId,observationEventIds:observations.map(row=>row.event.eventId),providerAcknowledgmentSufficient:false,executorSuccessSufficient:false,releaseGranted:false},history.at(-1));return {status:'VERIFIED',receipt:settlement.receipt,settlement:settlement.event.detail,semanticReplay:false};
    }
    return {status:'UNRESOLVED',receipt:history.at(-1)?.receipt??null,responsibilityRetained:true,automaticMutationRetry:false};
   });

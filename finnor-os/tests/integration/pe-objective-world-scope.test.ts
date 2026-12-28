@@ -10,7 +10,7 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { eq } from "drizzle-orm";
 import pg from "pg";
 import { z } from "zod";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { beginWorkPlannerAttempt, closePool, configureTenantVertical, DOCUMENT_SOURCE_REVISION_EVENT, getPool, processWorkEventWaitDeadlineTx, receiveWork, withTenant, workObjectiveLoops } from "@finnor/db";
 import { appendDocumentVersion, createDocument, ensureProviderDocumentTx, recordExternalReferenceAcknowledgement } from "@finnor/data-platform";
 import { ingestArtifact } from "@finnor/artifacts";
@@ -20,6 +20,7 @@ import {
   type LLMProvider, type PlanningResult,
 } from "@finnor/orchestration";
 import { configureAgentProfile } from "../../packages/orchestration/src/workforce-runtime";
+import { compileObjectiveWorkers } from "./fixtures/compiled-objective-workers";
 import { readPortfolioPublicEvidence } from "./fixtures/portfolio-public-evidence";
 import { createDeal, createDealRisk, createWorkstream, createFund, createOpportunity, createStrategy, type PeMutationContext } from "@finnor/private-equity";
 import { resolveProviderForPurpose } from "../../packages/orchestration/src/llm";
@@ -29,6 +30,7 @@ import { assertDisposableDatabaseTarget } from "../../packages/db/production-tar
 import { CURRENT_MIGRATION_HEAD } from "../../packages/db/migration-head";
 import { startHeartbeat } from "../../apps/worker/src/heartbeat";
 import { createWorker } from "../../apps/worker/src/index";
+import { COMPUTE_CUTOVER_EPOCH } from "../../packages/db/compute-contract";
 import { JobQueue } from "../../apps/worker/src/queue";
 import { PRODUCTION_JOB_CONTRACTS } from "../../apps/worker/src/job-contracts";
 import { runObjectiveIteration } from "../../apps/worker/src/handlers/run-objective-iteration";
@@ -75,7 +77,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   const companyId = reviewFixtures ? "11111111-1111-4111-8111-111111111111" : randomUUID(), roleId = randomUUID();
   const runId = randomUUID();
   const evidenceDirectory = process.env.FINNOR_PE_OBJECTIVE_EVIDENCE_DIR ?? join(tmpdir(), "finnor-pe-objective-world-scope", runId);
-  const observations: Array<Record<string, unknown>> = [];
+  const observations: string[] = [];
+  let workers: Awaited<ReturnType<typeof compileObjectiveWorkers>>;
   let sourceCut: Record<string, unknown>;
   const originalEnvironment = Object.fromEntries(["DATABASE_URL", "SECRETS_PROVIDER", "HEALTHCHECK_PING_URL", "RATE_LIMIT_INTAKE_PER_MINUTE", "RATE_LIMIT_PER_MINUTE", "RATE_LIMIT_IP_PER_MINUTE"].map(key => [key, process.env[key]]));
   let admin: pg.Client;
@@ -88,14 +91,17 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   const ctx: PeMutationContext = { auth: { tenantId, userId: actorId, employeeId: actorId, role: "owner" }, provenance: { sourceSystem: "integration:pe-objective-world-scope", createdBy: actorId } };
 
   async function record(step: string, value: unknown) {
-    observations.push({ step, observedAt: new Date().toISOString(), value });
-    await mkdir(evidenceDirectory, { recursive: true });
-    await writeFile(join(evidenceDirectory, `world-scope-${runId}.json`), JSON.stringify({
+    // Snapshot at observation time. Re-serializing the full live history for
+    // each event both mutated earlier observations and consumed worker budgets.
+    observations.push(JSON.stringify({ step, observedAt: new Date().toISOString(), value }));
+    const header = JSON.stringify({
       schema: "finnor.pe-objective-world-scope-e2e.v1", runId,
       qualification: "Disposable signed local authentication, ordinary SQL role, actual HTTP routes, canonical owners and Objective runtime. Deterministic proposal source; no field-profit, browser or production-activation claim.",
       rerun: "Set DATABASE_URL to the migrated disposable admin database and FINNOR_PE_OBJECTIVE_EVIDENCE_DIR to a private directory; run vitest run tests/integration/pe-objective-world-scope.test.ts from finnor-os.",
-      sourceCut, inputs: { tenantId, actorId, opportunity, fund, foreignFund, incidentalDealId }, observations,
-    }, null, 2) + "\n");
+      sourceCut, inputs: { tenantId, actorId, opportunity, fund, foreignFund, incidentalDealId },
+    });
+    await writeFile(join(evidenceDirectory, `world-scope-${runId}.json`),
+      `${header.slice(0, -1)},"observations":[${observations.join(",")}]}\n`);
   }
 
   function context(root: PeWorldRootRef, shape: "selected" | "focused" | "businessRoot" = "selected") {
@@ -585,6 +591,11 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect(response.status, JSON.stringify(response.body)).toBe(202);
     expect(response.body.objective?.objectiveLoopId).toBeTruthy();
     expect(response.body.answer).toBeUndefined();
+    // Intake is the boundary under test. Retire its Work through the signed
+    // control so later consumers never run these requests with a new provider.
+    const retired = await http.request(`works/${response.body.workId}/objective`, { command: "cancel" });
+    expect(retired.status, JSON.stringify(retired.body)).toBe(200);
+    expect((await state(response.body.workId)).work.status).toBe("cancelled");
   });
 
   it.each([
@@ -745,6 +756,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     process.env.RATE_LIMIT_INTAKE_PER_MINUTE = "1000";
     process.env.RATE_LIMIT_PER_MINUTE = "1000";
     process.env.RATE_LIMIT_IP_PER_MINUTE = "1000";
+    workers = await compileObjectiveWorkers();
     const patch = execFileSync("git", ["diff", "--binary", "HEAD"], { cwd: import.meta.dirname, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
     sourceCut = {
       revision: execFileSync("git", ["rev-parse", "HEAD"], { cwd: import.meta.dirname, encoding: "utf8" }).trim(),
@@ -794,7 +806,6 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     foreignFund = { entityType: "pe_fund", entityId: String((await createFund(foreignCtx, { name: "Foreign private fund", baseCurrency: "USD" })).row.id) };
     incidentalDealId = String((await createDeal(ctx, { targetOrganizationId: companyId, name: incidentalDealName, dealLeadEmployeeId: actorId, signedLoiAt: new Date("2026-09-01"), targetClosingAt: new Date("2026-12-01") })).row.id);
     await configureAgentProfile(tenantId, createDefaultPluginRegistry(), { key: `world-${runId}`, name: "World query worker", actor: ctx.auth, capabilityGrants: [{ kind: "query", capability: "query:pe_world_state" }, { kind: "query", capability: "query:party_context" }, { kind: "check", capability: "check:objective_success" }], autonomyLimits: { maxActions: 1, maxQueries: 11, maxReplans: 8, maxPlannerCalls: 8, maxWallClockMs: 120_000 } });
-    http = await browserHttpFixture(admin, tenantId, actorId, otherActorId);
     heartbeat = startHeartbeat(1_000, heartbeatStop.signal);
     let ready = false;
     for (let attempt = 0; attempt < 40; attempt++) {
@@ -806,10 +817,17 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     await record("setup", { currentMigrationHead: CURRENT_MIGRATION_HEAD, transport: "actual signed local bearer HTTP", runtimeSqlRole: "finnor_app", evidenceDirectory });
   }, 120_000);
 
+  // Long worker and crash scenarios must not consume the bearer lifetime
+  // for another case. Every request in one journey keeps its original session.
+  beforeEach(async () => {
+    http = await browserHttpFixture(admin, tenantId, actorId, otherActorId);
+  });
+  afterEach(async () => { await http?.close(); });
+
   afterAll(async () => {
     heartbeatStop.abort();
+    await workers?.close();
     await heartbeat?.markDraining();
-    await http?.close();
     await closePool();
     await admin?.end();
     for (const [key, value] of Object.entries(originalEnvironment)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
@@ -1005,6 +1023,13 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       : journeyMode(format === "rebate-v5-custody" ? "rebate-v5-adverse" : format);
     const standingCase = correlated ?? offeredCases.cases.find(row => joined ? row.id === (joined === "ordinary" ? "healthy" : "acknowledgement-lost")
       : format === `rebate-standing-${row.id}`);
+    const employeeId = randomUUID();
+    // Start the independent ledger alongside the other disposable services.
+    // Keep the entire signed Work, registration and dispatch on the same clock.
+    const financeAuthority = recusalFixture
+      ? await (await import("./fixtures/standing-settlement/finance")).prepareSupplierAuthority({ tenantId, principalId: employeeId })
+      : undefined;
+    if (financeAuthority) onTestFinished(financeAuthority.close);
     const enteredAt = new Date().toISOString();
     const standingDeadline = standingCase && new Date(Date.parse(enteredAt) + offeredCases.originalDeadlineOffsetMs).toISOString();
     const conditional = Boolean(joined && (conditionalOrdinary || withdrawn || process.env.FINNOR_V5_CONDITIONAL_SUPPLIER === "1"));
@@ -1072,7 +1097,6 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       : isEligibility
       ? workbook(revisedValues, format === "rebate-other-entity")
       : await readFile(new URL("../artifact-corpus/image-only-evidence.pdf", import.meta.url));
-    const employeeId = randomUUID();
     await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role,status) VALUES($1,$2,$3,'owner','active')",
       [employeeId, tenantId, `${employeeId}@world.test.invalid`]);
     await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,'{\"kind\":\"tenant\"}'::jsonb)",
@@ -1501,11 +1525,15 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       }
       if (joined && standingDeadline) {
         const { startSupplierFinanceFixture } = await import("./fixtures/standing-settlement/finance");
-        // Enrollment must precede intervention, not idle CPU while the
-        // installed worker parks the original on its unchanged source.
+        // Avoid racing the signed preregistration with CPU-heavy ingestion.
+        // The installed worker can park the original during the shadow window.
+        let onRegistered!: () => void;
+        const registered = new Promise<void>(resolve => { onRegistered = resolve; });
         pendingFinance = withSignedOwner(signed => startSupplierFinanceFixture({
           signed, tenantId, principalId: fullHandoff ? actorId : employeeId, workId, originalDeadlineAt: standingDeadline,
+          onRegistered, authority: financeAuthority,
         }), fullHandoff).then(value=>({value}),error=>({error}));
+        await Promise.race([registered, pendingFinance]);
       }
       const databaseIdentity = (await getPool().query("SELECT current_user, rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user")).rows[0];
       expect(databaseIdentity).toEqual({ current_user: sqlRole, rolsuper: false, rolbypassrls: false });
@@ -2227,7 +2255,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           indication: "non_binding_test_only", exclusivity: "evidence_hold", decisionDigest: decision.digest, effectHash: effect.semantic_hash };
         if (crashFixture) {
           const result = await new Promise<{ signal: NodeJS.Signals | null; stderr: string }>((resolve, reject) => {
-            executor = spawn(process.execPath, ["--import=tsx", "tests/integration/fixtures/scope2-crash-child.ts",
+            executor = spawn(process.execPath, [workers.crash,
               "eligibility-execute-until-killed", tenantId, stepId], {
               env: { ...process.env, NODE_ENV: "test" }, stdio: ["ignore", "ignore", "pipe"],
             });
@@ -2654,7 +2682,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           if (standingCase && stagedWorkRead && standingDeadline) {
             const step = String(approval.output.workflowStepId);
             const interrupt = async () => {
-              const child=spawn(process.execPath,["--import=tsx","tests/integration/fixtures/scope2-crash-child.ts",
+              const child=spawn(process.execPath,[workers.crash,
                 "v5-prepared-worker",tenantId],{env:{...process.env,NODE_ENV:"test"},stdio:["pipe","pipe","pipe"]});
               executor=child;
               return await new Promise<{signal:string}>((resolve,reject)=>{
@@ -2785,7 +2813,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             };
             if (crashFixture) {
               const result = await new Promise<{ signal: NodeJS.Signals | null; stderr: string }>((resolve, reject) => {
-                executor = spawn(process.execPath, ["--import=tsx", "tests/integration/fixtures/scope2-crash-child.ts",
+                executor = spawn(process.execPath, [workers.crash,
                   preMarkerCrash ? "eligibility-crash-before-marker" : "eligibility-execute-until-killed", tenantId, stepId], {
                   env: { ...process.env, NODE_ENV: "test" }, stdio: ["ignore", "ignore", "pipe"],
                 });
@@ -3444,6 +3472,10 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const objective = { workId: String(response.body.workId), objectiveLoopId: String(response.body.objective?.objectiveLoopId) };
     expect(response.body.objective?.objectiveLoopId).toBeTruthy();
     const current = await drive(objective, fund);
+    const direct = (await missionRows(objective.workId)).at(-1);
+    expect(direct.readId).toBeTruthy();
+    expect(current.queries).toContainEqual(expect.objectContaining({ id: direct.readId, status: "succeeded" }));
+    expect(direct.measures.netProfit).toBeNull();
     expect(current.input.context_snapshot.businessRoot).toEqual(fund);
     expect(current.links.filter(row => row.entity_type === "pe_deal")).toEqual([]);
     expect(current.loop.state).not.toBe("completed");
@@ -3547,7 +3579,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const liveTimer = process.env.FINNOR_TIMED_MONITOR === "1";
     const workerUrl = new URL(SOURCE_DATABASE_URL!);
     const beforeUrl = process.env.DATABASE_URL!;
-    const prompts: Array<{ shortTermContext?: unknown; goal: { criteria: Array<{ id: string }> } }> = [];
+    const prompts: Array<{ conversation?: { recentMessages: Array<{ role: string; text: string }> }; shortTermContext?: unknown; goal: { criteria: Array<{ id: string }> } }> = [];
     const marker = "What is 73191 + 103?";
     const future = "What is 97863 + 901?";
     const otherThread = "What is 51284 + 819?";
@@ -3612,7 +3644,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       const current = await state(workId);
       await record("employee-model-continuity", { workId, requests: prompts.length, current });
       expect(prompts, JSON.stringify(current.loop)).toHaveLength(1);
-      expect(JSON.stringify(prompts[0]!.shortTermContext)).toContain("73191");
+      expect(prompts[0]!.shortTermContext).toBeNull();
+      expect(prompts[0]!.conversation?.recentMessages).toContainEqual(expect.objectContaining({ role: "user", text: marker }));
       for (const inaccessible of ["97863", "51284"]) expect(JSON.stringify(prompts)).not.toContain(inaccessible);
       expect(current.queries).toContainEqual(expect.objectContaining({ intent: "pe_world_state", status: "succeeded" }));
       expect(current.plans).toHaveLength(1);
@@ -3640,7 +3673,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         expect(resumed.loop.deadline_at).toEqual(current.loop.deadline_at);
         expect(resumed.plans.filter(p => p.status === "active")).toHaveLength(1);
         expect(prompts).toHaveLength(2);
-        expect(JSON.stringify(prompts[1]!.shortTermContext)).toContain("73191");
+        expect(prompts[1]!.shortTermContext).toBeNull();
+        expect(prompts[1]!.conversation?.recentMessages).toContainEqual(expect.objectContaining({ role: "user", text: marker }));
         for (const inaccessible of ["97863", "51284"]) expect(JSON.stringify(prompts)).not.toContain(inaccessible);
         const next = await waits();
         expect(next.map(wait => wait.status)).toEqual(["timed_out", "waiting"]);
@@ -3781,4 +3815,628 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       }
     }
   }, 150_000);
+
+  // These exercises deliberately leave future work alive. Run them after
+  // the ordinary watch which consumes the entire worker queue.
+  const portfolioSentence = "Generate $100 million in additional net profit across my portfolio over the next twelve months. Preserve liquidity, respect existing obligations and operate within your approved authority.";
+
+  async function missionRows(workId: string) {
+    return (await admin.query(`SELECT body FROM finnor_os.work_mandate_revisions
+      WHERE tenant_id=$1 AND work_id=$2 ORDER BY revision`, [tenantId, workId])).rows.map(r => r.body);
+  }
+
+  async function missionJobs(workId: string) {
+    return (await admin.query(`SELECT j.id,j.type,j.workload_class,j.status,j.run_at,j.payload,j.attempts,j.last_error
+      FROM finnor_os.jobs j JOIN finnor_os.work_objective_loops l ON l.tenant_id=j.tenant_id
+        AND j.payload->>'objectiveLoopId'=l.id::text
+      WHERE j.tenant_id=$1 AND l.work_id=$2 AND j.status IN ('queued','running')
+        AND j.type IN ('run_objective_iteration','run_workforce_assignment')
+        AND (j.type='run_workforce_assignment' OR j.payload->>'expectedRevision'=l.revision::text)
+      ORDER BY j.run_at`, [tenantId, workId])).rows;
+  }
+
+  // The UI is closed. Only the ordinary worker SQL role, queue claim, registered
+  // handlers and transactionally scheduled successors may advance this Work.
+  async function driveMission(workId: string, crash = false, beforeAssignment?: () => Promise<void | "stop">, staleJobId?: string) {
+    const worker = new URL(SOURCE_DATABASE_URL!);
+    worker.username = "finnor_worker";
+    worker.password = "finnor_worker";
+    await admin.query("ALTER ROLE finnor_worker LOGIN PASSWORD 'finnor_worker'");
+    const before = process.env.DATABASE_URL, env = process.env.FINNOR_ENVIRONMENT;
+    await closePool();
+    process.env.DATABASE_URL = worker.toString();
+    process.env.FINNOR_ENVIRONMENT = "staging";
+    const { rows: [cut] } = await admin.query("SELECT * FROM finnor_os.compute_plane_cutover WHERE singleton");
+    try {
+      await admin.query(`UPDATE finnor_os.compute_plane_cutover SET state='authoritative',accepted_job_epoch=$1,
+        minimum_claim_epoch=$1,enforce_known_job_types=true,activated_release_sha=repeat('a',40),activated_at=now()
+        WHERE singleton`, [COMPUTE_CUTOVER_EPOCH]);
+      let lostAssignment = false;
+      for (let i = 0; i < 30; i++) {
+        // Deliberately deliver an obsolete physical assignment first.
+        const jobs = (await missionJobs(workId)).filter(job => !staleJobId || job.id === staleJobId);
+        staleJobId = undefined;
+        if (!jobs.length && (await state(workId)).loop.state === "completed") return;
+        expect(jobs, JSON.stringify({ jobs, loop: (await state(workId)).loop })).toHaveLength(1);
+        const job = jobs[0]!;
+        if (job.run_at > new Date()) return;
+        if (beforeAssignment && job.type === "run_workforce_assignment") {
+          if (await beforeAssignment() === "stop") return;
+          beforeAssignment = undefined;
+        }
+        if (crash && !lostAssignment && job.type === "run_workforce_assignment") {
+          lostAssignment = true;
+          await admin.query("UPDATE finnor_os.jobs SET status='dead_letter', completed_at=now() WHERE id=$1", [job.id]);
+          const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+          await Promise.all([recoverRunnableObjectives(tenantId), recoverRunnableObjectives(tenantId)]);
+          const recovered = await missionJobs(workId);
+          expect(recovered).toHaveLength(1);
+          expect(recovered[0].payload.workforceAssignmentId).toBe(job.payload.workforceAssignmentId);
+          await record("mission-worker-redelivery", { workId,assignmentId: job.payload.workforceAssignmentId,
+            lostId: job.id, recoveredId: recovered[0].id });
+          continue;
+        }
+        const queue = new JobQueue("replacement-" + randomUUID(), 30, job.workload_class, { tenantId, jobId: job.id });
+        queue.register("run_objective_iteration", runObjectiveIteration, PRODUCTION_JOB_CONTRACTS.run_objective_iteration);
+        queue.register("run_workforce_assignment", runWorkforceAssignment, PRODUCTION_JOB_CONTRACTS.run_workforce_assignment);
+        if (i === 0 && crash) {
+          const child = spawn(process.execPath, [workers.mission, tenantId, job.id],
+            { stdio: ["ignore", "pipe", "pipe", "ipc"] });
+          let log = "";
+          child.stderr!.on("data", chunk => log += chunk);
+          child.stdout!.on("data", chunk => log += chunk);
+          const exited = new Promise(resolve => child.once("exit", (_code, signal) => resolve(signal)));
+          let locked = false;
+          let claimed: Record<string, unknown> | undefined;
+          try {
+            const started = new Promise(resolve => child.once("message", resolve));
+            expect(await Promise.race([started,exited]), log).toBe("ready");
+            await admin.query("BEGIN");
+            locked = true;
+            await admin.query("SELECT 1 FROM finnor_os.work_mandate_watches WHERE tenant_id=$1 AND work_id=$2 FOR UPDATE", [tenantId, workId]);
+            child.send("claim");
+            await vi.waitFor(async () => {
+              if (child.exitCode !== null) return;
+              claimed = (await admin.query(`SELECT l.lease_owner,l.step_count,l.revision,l.reserved_estimated_cost_micros,
+                  s.id AS step_id,s.step_number,l.deadline_at FROM finnor_os.work_objective_loops l
+                JOIN finnor_os.work_objective_steps s ON s.tenant_id=l.tenant_id AND s.objective_loop_id=l.id
+                WHERE l.tenant_id=$1 AND l.work_id=$2 AND s.completed_at IS NULL AND s.step_number=l.step_count`, [tenantId,workId])).rows[0];
+              expect(claimed?.lease_owner, log).toBeTruthy();
+            }, { interval: 100, timeout: 60_000 });
+            expect(child.exitCode, log).toBeNull();
+          } finally {
+            child.kill("SIGKILL");
+            if (locked) await admin.query("ROLLBACK");
+          }
+          expect(await exited).toBe("SIGKILL");
+          await record("mission-worker-killed", { workId,jobId:job.id,signal:"SIGKILL",claimed });
+          await admin.query("UPDATE finnor_os.jobs SET lease_expires_at=now()-interval '1 second' WHERE id=$1 AND status='running'", [job.id]);
+          await admin.query("UPDATE finnor_os.work_objective_loops SET lease_until=now()-interval '1 second' WHERE work_id=$1", [workId]);
+          expect(await queue.recoverExpiredRunningJobs()).toBe(1);
+          await admin.query("UPDATE finnor_os.jobs SET run_at=now() WHERE id=$1 AND status='queued'", [job.id]);
+        }
+        expect(await queue.tick()).toBe(true);
+        const done = (await admin.query("SELECT status,last_error FROM finnor_os.jobs WHERE id=$1", [job.id])).rows[0];
+        expect(done.status, JSON.stringify(done)).toBe("completed");
+      }
+      throw Error("Continuous polling without a bounded duty");
+    } finally {
+      await admin.query(`UPDATE finnor_os.compute_plane_cutover SET state=$1,accepted_job_epoch=$2,minimum_claim_epoch=$3,
+        enforce_known_job_types=$4,activated_release_sha=$5,activated_at=$6 WHERE singleton`,
+      [cut.state, cut.accepted_job_epoch, cut.minimum_claim_epoch, cut.enforce_known_job_types, cut.activated_release_sha, cut.activated_at]);
+      await closePool();
+      process.env.DATABASE_URL = before;
+      if (env === undefined) delete process.env.FINNOR_ENVIRONMENT;
+      else process.env.FINNOR_ENVIRONMENT = env;
+    }
+  }
+
+  it("advances the signed portfolio mandate after worker death with no UI or second prompt", async () => {
+    const accepted = await http.request("actions", { instruction: portfolioSentence,
+      channel: "text", idempotencyKey: randomUUID(), activeContext: context(fund, "businessRoot") });
+    expect(accepted.status, JSON.stringify(accepted.body)).toBe(202);
+    const workId = accepted.body.workId;
+    await driveMission(workId, true);
+    const rows = await missionRows(workId), last = rows.at(-1);
+    await record("mission-no-ui", { rows, state: await state(workId), jobs: await missionJobs(workId) });
+    expect(rows.map(r => r.event)).toEqual(["accepted", "observed", "proposed", "challenged", "read", "review"]);
+    expect(rows.every(r => r.mandate.wording === portfolioSentence && r.mandate.workInputId === rows[0].mandate.workInputId)).toBe(true);
+    expect(last.mandate.intent).toMatchObject({ target: "100000000", horizon: "rolling_months", months: 12 });
+    expect(last.proposals.length).toBeGreaterThan(1);
+    expect(last.proposals).toContainEqual(expect.objectContaining({ source: "work_query_execution:" + last.readId,
+      projectedNet: null, objections: expect.arrayContaining(["No costed eligible cohort"]) }));
+    expect(last.measures).toMatchObject({ gap: "100000000", netProfit: null, collectedCash: null });
+    expect(last.unknowns).toContain("independent finance assessment");
+    expect(last.next.kind).toBe("review");
+    const inputs = await admin.query(`SELECT DISTINCT work_input_id FROM finnor_os.work_query_executions
+      WHERE tenant_id=$1 AND work_id=$2 AND intent='pe_world_state'`, [tenantId, workId]);
+    expect(inputs.rows).toEqual([{ work_input_id: last.mandate.workInputId }]);
+    expect((await state(workId)).queries).toContainEqual(expect.objectContaining({ id: last.readId, status: "succeeded" }));
+    expect((await missionJobs(workId))).toHaveLength(1);
+    const { rows: [cost] } = await admin.query(`SELECT l.step_count,l.reserved_estimated_cost_micros,
+      sum(s.estimated_cost_reservation_micros) AS charged FROM finnor_os.work_objective_loops l
+      JOIN finnor_os.work_objective_steps s ON s.tenant_id=l.tenant_id AND s.objective_loop_id=l.id
+      WHERE l.tenant_id=$1 AND l.work_id=$2 GROUP BY l.id`, [tenantId, workId]);
+    expect(Number(cost.charged)).toBe(Number(cost.reserved_estimated_cost_micros));
+    expect(cost.step_count).toBe(5);
+    const view = await http.read("works/" + workId);
+    expect(view.body.work?.mandateProgress?.mandate.wording, JSON.stringify(view.body.error)).toBe(portfolioSentence);
+  }, 120_000);
+
+  it("keeps a fiscal mandate through lost acceptance, redirect, stale resume and lost wake", async () => {
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const body = { objective: "Generate $20B in additional net profit next financial year.",
+      activeContext: context(fund), channel: "text", idempotencyKey: randomUUID(), budgets: { maxSteps: 36, maxQueries: 8,
+        maxEstimatedCostMicros: 420000, maxActions: 1 } };
+    await http.request("objectives", body); // discard the first transport reply
+    const replay = await http.request("objectives", body);
+    expect(replay.status, JSON.stringify(replay.body)).toBe(200);
+    const workId = replay.body.objective.workId;
+    expect(workId, JSON.stringify(replay.body)).toBeTruthy();
+    const path = "works/" + workId + "/objective";
+    const original = (await missionRows(workId))[0].mandate;
+    expect(original.intent.target).toBe("20000000000");
+    expect(original.reportingCurrency).toBe("USD");
+    expect((await missionRows(workId))[0].fund).toMatchObject({ id: fund.entityId, baseCurrency: "USD" });
+    expect(original.period).toBeNull();
+    await driveMission(workId);
+    const prior = (await missionRows(workId)).at(-1);
+    expect(prior.unknowns).toContain("authorized fiscal calendar at acceptance");
+    expect(prior.evidenceDuties.map((d: { missing: string }) => d.missing)).toEqual(prior.unknowns);
+    for (const [missing, source] of [["authorized fiscal calendar at acceptance", "operating_profile"],
+      ["independent finance assessment", "field_ledger"]]) {
+      expect(prior.evidenceDuties).toContainEqual(expect.objectContaining({
+        missing, source, ownerId: actorId, expiresAt: original.grant.controllerDeadline, successor: "observe",
+      }));
+    }
+    const budget = async () => (await admin.query(`SELECT deadline_at,max_estimated_cost_micros,reserved_estimated_cost_micros,
+      query_count,step_count,max_steps,max_actions,max_queries FROM finnor_os.work_objective_loops WHERE work_id=$1`, [workId])).rows[0];
+    const spent = await budget();
+    expect(Number(spent.reserved_estimated_cost_micros)).toBeGreaterThan(0);
+    for (const change of ["deadline_at=deadline_at+interval '1 day'", "reserved_estimated_cost_micros=0",
+      "max_queries=max_queries+1", "objective='Replace the original'", "state='completed'"]) {
+      await expect(admin.query("UPDATE finnor_os.work_objective_loops SET " + change + " WHERE tenant_id=$1 AND work_id=$2",
+        [tenantId, workId])).rejects.toMatchObject({ code: "23514" });
+    }
+    const [timer] = await missionJobs(workId);
+    expect(timer.run_at.getTime()).toBe(Date.parse(prior.next.dueAt));
+    await admin.query("UPDATE finnor_os.jobs SET status='dead_letter',completed_at=now() WHERE id=$1", [timer.id]);
+    await Promise.all([recoverRunnableObjectives(tenantId), recoverRunnableObjectives(tenantId)]);
+    const recoveredTimers = await missionJobs(workId);
+    expect(recoveredTimers).toHaveLength(1);
+    expect(recoveredTimers[0].run_at).toEqual(timer.run_at);
+    expect(await budget()).toEqual(spent);
+    const redirect = { command: "redirect", expectedRevision: 1, objective: "Inspect the fund first.", idempotencyKey: randomUUID() };
+    expect((await http.request(path, redirect)).status).toBe(202);
+    expect((await http.request(path, redirect)).status).toBe(202);
+    const [pause, stale] = await Promise.all([
+      http.request(path, { command: "interrupt", expectedRevision: 2 }),
+      http.request(path, { command: "continue", expectedRevision: 2 }),
+    ]);
+    expect(stale.status).toBe(409);
+    expect(pause.status, JSON.stringify(pause.body)).toBe(200);
+    expect((await http.request(path, { command: "continue", expectedRevision: 2 })).status).toBe(409);
+    await recoverRunnableObjectives(tenantId);
+    expect(await missionJobs(workId)).toHaveLength(0);
+    expect((await http.request(path, { command: "continue", expectedRevision: 3 })).status).toBe(202);
+    const [job] = await missionJobs(workId);
+    await admin.query("UPDATE finnor_os.jobs SET status='dead_letter',completed_at=now() WHERE id=$1", [job!.id]);
+    await Promise.all([recoverRunnableObjectives(tenantId), recoverRunnableObjectives(tenantId)]);
+    expect(await missionJobs(workId)).toHaveLength(1);
+    expect((await missionRows(workId)).at(-1).mandate).toEqual(original);
+    expect((await missionRows(workId)).at(-1).evidenceDuties).toEqual(prior.evidenceDuties);
+    expect((await state(workId)).loop.success_condition.criteria.some((c: { kind: string }) => c.kind === "manual_verification")).toBe(true);
+    expect(await budget()).toEqual(spent);
+    await record("mission-fiscal-recovery", { original, prior, spent, jobs: await missionJobs(workId) });
+  }, 60_000);
+
+  async function missionProfile(inputId: string, basis: Record<string, unknown>, facts: Record<string, unknown> = {}) {
+    const value = { mandatesByInput: { [inputId]: { version: 1, workInputId: inputId, root: fund, basis: { companyId, ...basis }, ...facts } } };
+    await admin.query(`INSERT INTO finnor_os.tenant_operating_profiles AS p(tenant_id,business_facts) VALUES($1,$2)
+      ON CONFLICT (tenant_id) DO UPDATE SET business_facts=jsonb_set(coalesce(p.business_facts,'{}'),'{mandatesByInput}',
+        coalesce(p.business_facts->'mandatesByInput','{}') || (excluded.business_facts->'mandatesByInput'))`,
+    [tenantId, value]);
+  }
+
+  const trillionSentence = "Increase incremental net profit by $1T over the next twelve months. Protect liquidity, current obligations and reserved decisions. Show verified cash separately. Bring me only decisions that require my authority.";
+
+  function operatingFacts(period: { startAt: string; endAt: string }) {
+    return { reportingEntityId: companyId, perimeter: "Fund I", accountingBasis: "accrual", currency: "USD",
+      liquidityFloor: "15000", availableCash: "55000", fundingCap: "25000", approvalLimit: "15000",
+      commitments: [{ obligation: "Contracted delivery", amount: "18000", dueAt: period.endAt }],
+      reservedDecisions: [], incrementalCosts: "All direct, displaced and programme costs",
+      baseline: { period, annualRevenue: "350000000000", withoutProgramme: "8500000000", matchedMetric: "incremental_net_profit",
+        comparatorProtocolRef: { owner: "development", version: "1", id: randomUUID(), contentDigest: "5".repeat(64) } } };
+  }
+
+  it("enforces a signed selective freeze through a dead worker, lost deliveries, pause and stale assignment", async () => {
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const body = { objective: trillionSentence, activeContext: context(fund), channel: "text", idempotencyKey: randomUUID(),
+      budgets: { maxSteps: 54, maxQueries: 10, maxEstimatedCostMicros: 700000, maxActions: 1 } };
+    await http.request("objectives", body);
+    const replay = await http.request("objectives", body);
+    expect(replay.status, JSON.stringify(replay.body)).toBe(200);
+    const { workId, workInputId } = replay.body.objective;
+    const path = "works/" + workId + "/objective";
+    const origin = (await missionRows(workId))[0].mandate;
+    expect(origin.intent).toMatchObject({ target: "1000000000000", months: 12 });
+    expect(origin.wording).toBe(trillionSentence);
+    await driveMission(workId, true);
+    const read = (await missionRows(workId)).at(-1);
+    expect(read.readId).toBeTruthy();
+    expect((await state(workId)).loop.state).toBe("waiting");
+    const budget = async () => (await admin.query(`SELECT l.deadline_at,l.step_count,l.query_count,l.max_estimated_cost_micros,
+        l.reserved_estimated_cost_micros,sum(s.estimated_cost_reservation_micros) AS charged
+      FROM finnor_os.work_objective_loops l JOIN finnor_os.work_objective_steps s ON s.tenant_id=l.tenant_id AND s.objective_loop_id=l.id
+      WHERE l.tenant_id=$1 AND l.work_id=$2 GROUP BY l.id`, [tenantId,workId])).rows[0];
+    const attempts = async () => (await admin.query(`SELECT m.*,a.state,a.started_at,a.completed_at,s.query_execution_id,
+        r.owner_id,r.work_input_id,q.status AS read_status,q.work_input_id AS read_input,q.request
+      FROM finnor_os.work_mandate_attempts m JOIN finnor_os.work_mandate_revisions r USING(tenant_id,work_id,revision)
+        JOIN finnor_os.workforce_assignments a ON a.tenant_id=m.tenant_id AND a.id=m.assignment_id
+        JOIN finnor_os.work_objective_steps s ON s.tenant_id=m.tenant_id AND s.id=m.step_id
+        LEFT JOIN finnor_os.work_query_executions q ON q.tenant_id=m.tenant_id AND q.id=s.query_execution_id
+      WHERE m.tenant_id=$1 AND m.work_id=$2 ORDER BY m.revision`, [tenantId,workId])).rows;
+    const basis = operatingFacts(origin.period);
+    await missionProfile(workInputId, basis, { opportunities: [
+      { key: "structure", lever: "Acquisitions", exposure: "installed base", contribution: "17000000000", cost: "1000000000", cashRequired: "11000", evidence: "Proposed transaction economics" },
+      { key: "rates", lever: "Pricing", exposure: "installed base", contribution: "12500000000", cost: "500000000", cashRequired: "3000", evidence: "Price schedule and costs" },
+    ] });
+    await recoverRunnableObjectives(tenantId);
+    await driveMission(workId, false, async () => "stop" as const);
+    const before = await budget();
+    const queued = (await attempts()).at(-1);
+    expect(queued).toMatchObject({ activity: "acquisitions", state: "queued", started_at: null, policy_epoch: 1 });
+    const [oldJob] = await missionJobs(workId);
+    expect(oldJob.payload.workforceAssignmentId).toBe(queued.assignment_id);
+    const instruction = "Freeze acquisitions. Continue permitted pricing work.";
+    const redirect = { command: "redirect", expectedRevision: 1, objective: instruction, idempotencyKey: randomUUID() };
+    const signed = await http.request(path, redirect);
+    expect(signed.status, JSON.stringify(signed.body)).toBe(202);
+    expect((await http.request(path, redirect)).status).toBe(202);
+    const [pause, stale] = await Promise.all([http.request(path, { command: "interrupt", expectedRevision: 2 }),
+      http.request(path, { command: "continue", expectedRevision: 2 })]);
+    expect([pause.status, stale.status]).toEqual([200,409]);
+    expect((await missionRows(workId)).at(-1).next.kind).toBe("paused");
+    expect((await attempts()).at(-1)).toMatchObject({ state: "cancelled", started_at: null, query_execution_id: null });
+    expect(await budget()).toEqual(before);
+    expect((await http.request(path, { command: "continue", expectedRevision: 3 })).status).toBe(202);
+    const delivery = (await missionJobs(workId)).find(j => j.type === "run_objective_iteration");
+    await admin.query("UPDATE finnor_os.jobs SET status='dead_letter',completed_at=now() WHERE id=$1", [delivery.id]);
+    await Promise.all([recoverRunnableObjectives(tenantId),recoverRunnableObjectives(tenantId)]);
+    expect(await budget()).toEqual(before);
+    await driveMission(workId, false, undefined, oldJob.id);
+    const rows = await missionRows(workId), last = rows.at(-1), after = await budget(), trace = await attempts();
+    const jobs = await missionJobs(workId);
+    await record("signed-selective-freeze", { origin, before, after, oldDelivery: oldJob.id, lostDelivery: delivery.id,
+      statuses: [signed.status,pause.status,stale.status], rows, trace, jobs });
+    expect(rows.filter(r => r.event === "redirect")).toHaveLength(1);
+    expect(rows.every(r => r.mandate.wording === trillionSentence && r.mandate.workInputId === workInputId &&
+      r.mandate.loopId === origin.loopId && r.mandate.period.endAt === origin.period.endAt && !r.measures.netProfit)).toBe(true);
+    expect(last.policy).toMatchObject({ instruction, epoch: 2, frozen: ["acquisitions"] });
+    expect(last.mandate.basis).toMatchObject(basis);
+    expect(last.selected).toEqual(["record/rates"]);
+    expect(last.proposals.find((p: {key:string}) => p.key === "record/structure").objections).toContain("Frozen by the current owner");
+    expect(last.proposals.filter((p: {objections:string[]}) => p.objections.includes("Frozen by the current owner")))
+      .toEqual([expect.objectContaining({ key: "record/structure" })]);
+    expect(last.proposals.find((p: {key:string}) => p.key === "hypothesis/price"))
+      .toMatchObject({ activity: "pricing", projectedNet: null, objections: expect.arrayContaining(["No costed eligible cohort"]) });
+    expect(last.uncovered).toBe("988000000000");
+    expect(last.measures).toMatchObject({ gap: "1000000000000", netProfit: null, collectedCash: null, verifiedOperatingProfit: null, ownerDistributions: null });
+    expect(trace.filter(a => a.activity === "acquisitions")).toEqual([expect.objectContaining({ state: "cancelled", started_at: null, query_execution_id: null })]);
+    expect(trace.find(a => a.query_execution_id === read.readId)).toMatchObject({ state: "completed", read_status: "succeeded" });
+    expect(trace.at(-1)).toMatchObject({ activity: "pricing", policy_epoch: 2, generation: 4, query_execution_id: last.readId,
+      state: "completed", read_status: "succeeded", owner_id: actorId, read_input: workInputId, request: { root: fund } });
+    expect(last.decisionRead).toMatchObject({ executionId: last.readId, activity: "pricing", policyEpoch: 2, stepId: trace.at(-1).step_id,
+      pricing: { source: "Price schedule and costs", breakEvenRealizationBps: 400, downsideIfNoUplift: "-500000000" } });
+    expect(last.next).toMatchObject({ kind: "review", ownerId: actorId, expiresAt: origin.period.endAt });
+    expect(last.evidenceDuties).toContainEqual(expect.objectContaining({ missing: "independent finance assessment",
+      source: "field_ledger", ownerId: actorId, expiresAt: origin.period.endAt }));
+    expect(after.deadline_at).toEqual(before.deadline_at);
+    expect(Number(after.reserved_estimated_cost_micros)).toBeGreaterThan(Number(before.reserved_estimated_cost_micros));
+    expect(Number(after.reserved_estimated_cost_micros)).toBe(Number(after.charged));
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].run_at.getTime()).toBe(Date.parse(last.next.dueAt));
+    expect((await state(workId)).loop.state).toBe("waiting");
+    const view = await http.read("works/" + workId);
+    expect(view.body.work.mandateProgress.decisionRead).toEqual(last.decisionRead);
+  }, 145_000);
+
+  it("replans the capacity reversal on source withdrawal, ignores an irrelevant edit and requires contact permission", async () => {
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const accepted = await http.request("objectives", { objective: portfolioSentence, activeContext: context(fund),
+      channel: "text", idempotencyKey: randomUUID(), budgets: { maxSteps: 80, maxQueries: 10, maxEstimatedCostMicros: 800000 } });
+    expect(accepted.status, JSON.stringify(accepted.body)).toBe(202);
+    const { workId, workInputId } = accepted.body.objective;
+    const origin = (await missionRows(workId))[0].mandate;
+    const basis = operatingFacts(origin.period);
+    const a = randomUUID(), b = randomUUID();
+    for (const id of [a,b]) await admin.query(`INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind)
+      VALUES($1,$2,$3,'Capacity buyer','other')`, [id,tenantId,randomUUID()]);
+    const capacity = { source: "Slot register", currency: "USD", slots: [40,40],
+      requests: [{ buyer: a, day: 1, slots: 30, contribution: "24000" }, { buyer: b, day: 1, slots: 30, contribution: "22000" }],
+      backup: { day: 1, slots: 20, useCost: "8000" }, test: { buyer: b, alternateDay: 2, discount: "5000", cost: "2000", probability: "0.6" } };
+    const path = `works/${workId}/objective`;
+    const profile = { version: 1, workInputId, root: fund, basis: { companyId, ...basis }, capacity };
+    const facts = { command: "record_evidence", expectedRevision: 1, expectedSequence: 0, profile };
+    expect((await http.request(path, facts, "other")).status).toBe(404);
+    expect((await http.request(path, { ...facts, profile: { ...profile, workInputId: randomUUID() } })).status).toBe(404);
+    expect((await http.request(path, { ...facts, profile: { ...profile, netProfit: "100000000" } })).status).toBe(400);
+    const submitted = await http.request(path, facts);
+    expect(submitted.status, JSON.stringify(submitted.body)).toBe(201);
+    expect((await http.request(path, facts)).body).toMatchObject({ sequence: 1, duplicate: true });
+    await driveMission(workId);
+    const first = (await missionRows(workId)).at(-1);
+    expect(first.capacity).toMatchObject({ choice: "act", fallback: "38000", usesBackup: true,
+      expected: "37800", ifAccepted: "41000", ifRejected: "38000", contactAllowed: true });
+    expect(first.decisionRead?.activity).toBe("capacity");
+    const [timer] = await missionJobs(workId);
+    await admin.query(`UPDATE finnor_os.tenant_operating_profiles SET business_facts=business_facts || '{"display":"grey"}'::jsonb
+      WHERE tenant_id=$1`, [tenantId]);
+    await recoverRunnableObjectives(tenantId);
+    expect((await missionRows(workId)).at(-1)).toEqual(first);
+    expect(await missionJobs(workId)).toEqual([timer]);
+    const correction = { ...facts, expectedSequence: 1, profile: { ...profile, capacity: { ...capacity, backup: null } } };
+    expect((await http.request(path, correction)).status).toBe(201);
+    expect((await http.request(path, facts)).status).toBe(409);
+    expect((await admin.query("SELECT sequence FROM finnor_os.work_mandate_evidence WHERE tenant_id=$1 AND work_id=$2 ORDER BY sequence",
+      [tenantId,workId])).rows).toEqual([{ sequence: 1 }, { sequence: 2 }]);
+    await recoverRunnableObjectives(tenantId);
+    await driveMission(workId);
+    const updated = await missionRows(workId), next = updated.at(-1);
+    expect(next.capacity).toMatchObject({ choice: "test", fallback: "24000", fallbackBuyers: [a], usesBackup: false,
+      expected: "32200", ifAccepted: "41000", ifRejected: "24000", contactAllowed: true });
+    expect(next.incident).toMatchObject({ reason: "evidence_changed", evidenceDigest: first.evidenceDigest });
+    expect(updated.map(r => r.event)).toEqual(expect.arrayContaining(["recovery","learning","invention"]));
+    expect(next.decisionRead.executionId).not.toBe(first.readId);
+    const denyId = randomUUID();
+    // A prior demotion disables custom roles even after the owner returns.
+    // Change a currently effective tenant assignment and prove the grant landed.
+    const denial = await admin.query(`INSERT INTO finnor_os.role_authority_grants
+        (id,tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required)
+      SELECT $1,a.tenant_id,a.role_id,'action:send_message','external_organization','deny','high',false
+      FROM finnor_os.employee_role_assignments a JOIN finnor_os.employee_roles r
+        ON r.tenant_id=a.tenant_id AND r.id=a.role_id
+      WHERE a.tenant_id=$2 AND a.employee_id=$3 AND a.active AND r.active AND a.resource_scope->>'kind'='tenant'
+        AND a.effective_from<=statement_timestamp() AND (a.expires_at IS NULL OR a.expires_at>statement_timestamp())
+      ORDER BY (r.key='owner') DESC, a.id LIMIT 1 RETURNING id,role_id`,[denyId,tenantId,actorId]);
+    expect(denial.rowCount).toBe(1);
+    try {
+      await recoverRunnableObjectives(tenantId);
+      await driveMission(workId);
+      const rows = await missionRows(workId), last = rows.at(-1);
+      const checks = (await admin.query(`SELECT m.revision,m.activity,a.state,m.step_id,m.assignment_id,m.evidence_digest,
+          l.context_features,l.measured_metrics
+        FROM finnor_os.work_mandate_attempts m JOIN finnor_os.workforce_assignments a ON a.tenant_id=m.tenant_id AND a.id=m.assignment_id
+        LEFT JOIN finnor_os.learning_observations l ON l.tenant_id=m.tenant_id AND l.workforce_assignment_id=m.assignment_id
+        WHERE m.tenant_id=$1 AND m.work_id=$2 ORDER BY revision`, [tenantId,workId])).rows;
+      await record("capacity-reversal", { workId,workInputId,capacity,first,next,last,checks, denial: denial.rows[0], timer: timer.id });
+      expect(checks).toContainEqual(expect.objectContaining({ state: "completed", activity: "learn",
+        context_features: expect.objectContaining({ incident: "evidence_changed", activity: "learn" }) }));
+      expect(JSON.stringify(checks.map(c => c.context_features))).not.toMatch(/Slot register|portfolio over|24000|send_message/);
+      expect(last.capacity).toMatchObject({ choice: "permission", expected: "32200", fallback: "24000", contactAllowed: false });
+      expect(last.next.reason).toMatch(/permission/i);
+      expect(last.authorityRevision).toBeGreaterThan(next.authorityRevision);
+      expect(last.measures).toMatchObject({ gap: "100000000", netProfit: null, collectedCash: null });
+      expect((await missionJobs(workId))).toHaveLength(1);
+      expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2", [tenantId,workId])).rows).toEqual([]);
+      const view = await http.read("works/" + workId);
+      expect(view.body.work.mandateProgress.capacity).toEqual(last.capacity);
+    } finally {
+      await admin.query("DELETE FROM finnor_os.role_authority_grants WHERE tenant_id=$1 AND id=$2", [tenantId,denyId]);
+    }
+  }, 150_000);
+
+  it("withdraws a completed mandate and uses only the latest independently reassessed interval", async () => {
+    const { recoverRunnableObjectives, startWorkObjective } = await import("../../packages/orchestration/src/objective-loop");
+    const { readMandateProgress } = await import("../../packages/orchestration/src/mandate-progress");
+    const { archivedLedger } = await import("./fixtures/mission-ledger");
+    const history = await archivedLedger(admin, ctx);
+    const wording = "Generate $45 in additional net profit next fiscal year.";
+    const activeContext = { ...context(fund), capturedAt: "2022-12-15T00:00:00.000Z" };
+    const acceptedKey = randomUUID();
+    const accepted = await receiveWork({ tenantId, instruction: wording, channel: "text", userId: actorId, activeContext,
+      idempotencyKey: acceptedKey, authorityContext: { employeeId: actorId, principal: actorId } });
+    const { workId, workInputId, instructionId } = accepted;
+    // Import a historical intake before opening the controller, so a full
+    // registered fiscal year has elapsed. Never edit a mandate revision.
+    await admin.query("UPDATE finnor_os.work_inputs SET created_at='2022-12-15T00:00:00Z' WHERE tenant_id=$1 AND id=$2", [tenantId, workInputId]);
+    await missionProfile(workInputId, history.basis);
+    await startWorkObjective(wording, ctx.auth, { workId, workInputId, instructionId, channel: "text", maxQueries: 1,
+      deadlineAt: new Date(Date.now() + 86400000 * 28) });
+    // The server committed intake and the mandate, then lost the optional
+    // conversation receipt. An HTTP retry recovers precisely that input.
+    const retry = await http.request("objectives", { objective: wording, channel: "text", idempotencyKey: acceptedKey });
+    expect(retry.status, JSON.stringify(retry.body)).toBe(200);
+    expect(retry.body.objective).toMatchObject({ workId, workInputId, instructionId, duplicate: true });
+    expect(await missionRows(workId)).toHaveLength(1);
+    expect(await missionJobs(workId)).toHaveLength(1);
+    const first = await history.assess("100");
+    expect(first.reconciliation.fieldGate, JSON.stringify(first.reconciliation.reasons)).toMatchObject({ status: "CLOSED" });
+    await driveMission(workId);
+    const completed = (await missionRows(workId)).at(-1);
+    expect(completed.event, JSON.stringify(completed.unknowns)).toBe("verified");
+    expect(completed.measures.netProfit).toEqual({ lower: "47", upper: "53" });
+    expect(completed.measures.collectedCash).toBeNull();
+    expect((await state(workId)).work.status).toBe("completed");
+    for (const key of ["tenantId", "principalId", "workInputId", "loopId", "workId"]) {
+      const wrong = await readMandateProgress(ctx.auth, workId, async () => ({ ...completed.source, [key]: randomUUID() }));
+      expect(wrong?.measures.netProfit, key).toBeNull();
+    }
+    await history.correct();
+    expect((await readMandateProgress(ctx.auth, workId))?.measures.netProfit).toBeNull();
+    await recoverRunnableObjectives(tenantId);
+    await driveMission(workId);
+    const withdrawn = await missionRows(workId);
+    expect(withdrawn.some(r => r.event === "withdrawn")).toBe(true);
+    expect(withdrawn.at(-1).measures).toMatchObject({ gap: "45", netProfit: null });
+    expect((await state(workId)).loop.state).toBe("waiting");
+    await admin.query("SELECT pg_sleep(0.01)");
+    const second = await history.assess("80");
+    await recoverRunnableObjectives(tenantId);
+    await driveMission(workId);
+    const revised = await missionRows(workId);
+    expect(revised[completed.revision - 1]).toEqual(completed);
+    expect(revised.at(-1).measures).toMatchObject({ gap: "18", netProfit: { lower: "27", upper: "33" } });
+    expect(revised.at(-1).source.assessment).toEqual(second.ref);
+    expect((await readMandateProgress(ctx.auth, workId, async () => completed.source))?.measures.netProfit).toBeNull();
+    expect((await readMandateProgress(ctx.auth, workId, async () => revised.at(-1).source))?.measures.gap).toBe("18");
+    await record("synthetic-finance-reassessment", { revised });
+  }, 75_000);
+
+  it("resolves a missing calendar during another duty and continues under a new owner", async () => {
+    const { handoffWork } = await import("../../packages/db/index");
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const body = { objective: "Generate $2.5B in additional net profit next fiscal year.", activeContext: context(fund),
+      channel: "text", idempotencyKey: randomUUID(), budgets: { maxQueries: 1 } };
+    const accepted = await http.request("objectives", body);
+    const { workId, workInputId } = accepted.body.objective;
+    await driveMission(workId);
+    const old = (await missionRows(workId)).at(-1);
+    const year = new Date(old.mandate.acceptedAt).getUTCFullYear();
+    const annual = [year-1,year,year+1,year+2].map(n => ({ startAt: n+"-06-01T00:00:00Z", endAt: (n+1)+"-06-01T00:00:00Z" }));
+    await missionProfile(workInputId, { reportingEntityId: "test", perimeter: "test group", accountingBasis: "accrual",
+      currency: "USD", fiscalYears: annual });
+    await recoverRunnableObjectives(tenantId);
+    await driveMission(workId);
+    const waiting = (await missionRows(workId)).at(-1);
+    expect(waiting.mandate.period).toEqual(annual.find(p => Date.parse(p.startAt) > Date.parse(old.mandate.acceptedAt)));
+    expect(waiting.unknowns).toContain("independent finance assessment");
+    expect(waiting.evidenceDuties).not.toContainEqual(expect.objectContaining({ missing: "authorized fiscal calendar at acceptance" }));
+    expect(waiting.evidenceDuties).toContainEqual(expect.objectContaining({
+      source: "field_ledger", ownerId: actorId, expiresAt: waiting.mandate.period.endAt,
+    }));
+    await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,'{\"kind\":\"tenant\"}')",
+      [tenantId, otherActorId, roleId]);
+    await handoffWork({ tenantId, workId, actorId, targetEmployeeId: otherActorId, expectedOwnerId: actorId,
+      authorityContext: { employeeId: otherActorId, principal: otherActorId } });
+    expect((await http.request("objectives", body)).status).toBe(404);
+    expect((await http.request("works/" + workId + "/objective", { command: "interrupt", expectedRevision: 1 })).status).toBe(404);
+    await admin.query("UPDATE finnor_os.users SET role='participant' WHERE tenant_id=$1 AND id=$2", [tenantId,actorId]);
+    try {
+      await recoverRunnableObjectives(tenantId);
+      await driveMission(workId);
+      const after = (await missionRows(workId)).at(-1);
+      expect(after.ownerId).toBe(otherActorId);
+      expect(after.next.ownerId).toBe(otherActorId);
+      expect(after.evidenceDuties).toEqual(waiting.evidenceDuties.map((d: object) => ({ ...d, ownerId: otherActorId })));
+      expect(after.pending.every((d: { ownerId: string }) => d.ownerId === otherActorId)).toBe(true);
+      await record("mandate-owner-revocation", { workId, before: old, waiting, after, jobs: await missionJobs(workId) });
+      expect(after.mandate).toEqual(waiting.mandate);
+      expect(after.readId).toBeNull();
+      expect(after.measures.netProfit).toBeNull();
+      expect((await missionJobs(workId))).toHaveLength(1);
+    } finally {
+      await admin.query("UPDATE finnor_os.users SET role='owner' WHERE tenant_id=$1 AND id=$2", [tenantId,actorId]);
+      await admin.query("DELETE FROM finnor_os.employee_role_assignments WHERE tenant_id=$1 AND employee_id=$2 AND role_id=$3",
+        [tenantId, otherActorId, roleId]);
+    }
+  }, 65_000);
+
+  it("preserves ordinary fourteen-day monitoring and a separate unmeasured ambition", async () => {
+    const start = async (objective: string) => {
+      const accepted = await http.request("objectives", { objective, channel: "text", idempotencyKey: randomUUID(), activeContext: context(fund) });
+      expect(accepted.status, JSON.stringify(accepted.body)).toBe(202);
+      return accepted.body.objective.workId;
+    };
+    const monitor = await start("For the next 14 days, monitor this fund for changes.");
+    const { rows: [row] } = await admin.query("SELECT created_at FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2", [tenantId, monitor]);
+    expect((await state(monitor)).loop.deadline_at.getTime() - row.created_at.getTime()).toBe(14 * 86400000);
+    expect(await missionRows(monitor)).toHaveLength(0);
+    const goal = await start("Pursue the trillion-dollar ambition at 100×.");
+    await driveMission(goal);
+    const r = (await missionRows(goal)).at(-1);
+    expect(r.mandate.intent).toMatchObject({ metric: "unspecified", multiple: "100", target: "1000000000000" });
+    expect(r.measures.netProfit).toBeNull();
+    expect(r.unknowns).toContain("declared metric");
+    expect((await state(goal)).loop.state).toBe("waiting");
+  }, 60_000);
+
+  it("keeps an unassignable investigation alive while independent verifier jobs recover, learn and invent", async () => {
+    const disabled = (await admin.query(`UPDATE finnor_os.agent_profiles p SET status='disabled'
+      WHERE tenant_id=$1 AND status='enabled' AND EXISTS (
+        SELECT 1 FROM finnor_os.agent_profile_revisions r WHERE r.tenant_id=p.tenant_id AND r.agent_profile_id=p.id
+          AND r.status='active' AND r.capability_grants::text LIKE '%query:pe_world_state%') RETURNING id`, [tenantId])).rows;
+    const verifier = await configureAgentProfile(tenantId, createDefaultPluginRegistry(), {
+      key: "mandate-verifier-" + randomUUID(), name: "Independent evidence review", actor: ctx.auth,
+      capabilityGrants: [{ kind: "check", capability: "check:objective_success" }],
+      autonomyLimits: { maxActions: 1, maxQueries: 1, maxReplans: 5, maxPlannerCalls: 6, maxWallClockMs: 120_000 },
+    });
+    try {
+      const result = await http.request("objectives", { objective: "Earn $12M in additional net profit next fiscal year.",
+        channel: "text", idempotencyKey: randomUUID(), activeContext: context(fund) });
+      expect(result.status).toBe(202);
+      const { workId } = result.body.objective;
+      await driveMission(workId);
+      const rows = await missionRows(workId);
+      expect(rows.map(r => r.event)).toEqual(expect.arrayContaining(["failure", "recovery", "learning", "invention"]));
+      expect(rows.at(-1).pending).toContainEqual(expect.objectContaining({ kind: "investigate" }));
+      expect(rows.at(-1).measures).toMatchObject({ gap: "12000000", netProfit: null });
+      const { rows: checks } = await admin.query(`SELECT id,plan_node_id,state FROM finnor_os.workforce_assignments
+        WHERE tenant_id=$1 AND work_id=$2 AND capability='check:objective_success'`, [tenantId, workId]);
+      expect(new Set(checks.map(check => check.plan_node_id)).size).toBe(3);
+      expect(checks.every(check => check.state === "completed")).toBe(true);
+      await record("failed-research-recovery", { rows, checks });
+    } finally {
+      await admin.query("UPDATE finnor_os.agent_profiles SET status='enabled' WHERE tenant_id=$1 AND id=ANY($2::uuid[])",
+        [tenantId, disabled.map(row => row.id)]);
+      await admin.query("UPDATE finnor_os.agent_profiles SET status='disabled' WHERE tenant_id=$1 AND id=$2", [tenantId, verifier.profile.id]);
+    }
+  }, 75_000);
+
+  it("resolves an unselected portfolio from authorized records and revisits a different duty on new memory", async () => {
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const accepted = await http.request("actions", { instruction: portfolioSentence, channel: "text", idempotencyKey: randomUUID() });
+    expect(accepted.status, JSON.stringify(accepted.body)).toBe(202);
+    const { workId, workInputId } = accepted.body;
+    await driveMission(workId);
+    const initial = (await missionRows(workId)).at(-1);
+    expect(initial.mandate.root).toBeNull();
+    expect((await state(workId)).queries).toHaveLength(0);
+    await missionProfile(workInputId, { accountingBasis: "accrual", reportingEntityId: companyId, perimeter: "Fund I", currency: "USD" });
+    await recoverRunnableObjectives(tenantId);
+    await driveMission(workId);
+    const before = (await missionRows(workId)).at(-1);
+    expect(before.mandate.root).toEqual(fund);
+    expect(before.readId).toBeTruthy();
+    const source = await withTenant(tenantId, async db => {
+      const input = await createEvidenceSourceTx(db, tenantId, { sourceType: "tenant_observation", sourceKey: randomUUID(), title: "Portfolio capacity" });
+      return appendEvidenceVersionTx(db, tenantId, input.id, { content: "Measure idle capacity before offering a service.",
+        entityRefs: [{ type: fund.entityType, id: fund.entityId }] });
+    });
+    // There is no notification listener or GET in this replay.
+    await recoverRunnableObjectives(tenantId);
+    await driveMission(workId);
+    const last = (await missionRows(workId)).at(-1);
+    expect(last.mandate.period).toEqual(initial.mandate.period);
+    expect(last.proposals).toContainEqual(expect.objectContaining({ key: "research/capacity", source: "evidence_source_version:" + source.versionId }));
+    expect(last.method).toMatchObject({ version: 1, file: "SKILL.md", status: "draft" });
+    expect(last.measures.netProfit).toBeNull();
+    expect(last.next.kind).toBe("review");
+    expect(last.revision).toBeGreaterThan(before.revision);
+    expect(last.unknowns).toContain("independent finance assessment");
+  }, 100_000);
+
+  it("retires a queued investigation when its evidence changes before claim", async () => {
+    const accepted = await http.request("objectives", { objective: "Generate $26M additional net profit next fiscal year.",
+      channel: "text", activeContext: context(fund), idempotencyKey: randomUUID(), budgets: { maxQueries: 1 } });
+    const { workId, workInputId } = accepted.body.objective;
+    await driveMission(workId, false, async () => {
+      const { ensureObjectiveIterationDelivery } = await import("../../packages/orchestration/src/objective-loop");
+      const { loop } = await state(workId);
+      expect(await ensureObjectiveIterationDelivery(tenantId, loop.id)).toBe(false);
+      expect(await missionJobs(workId)).toHaveLength(1);
+      await missionProfile(workInputId, { reportingEntityId: companyId, perimeter: "Fund II",
+        accountingBasis: "accrual", currency: "USD" });
+    });
+    const r = (await missionRows(workId)).at(-1);
+    expect(r.mandate.basis.perimeter).toBe("Fund II");
+    expect(r.readId).toBeNull();
+    const { rows } = await admin.query(`SELECT state FROM finnor_os.workforce_assignments WHERE tenant_id=$1 AND work_id=$2`, [tenantId,workId]);
+    expect(rows).toEqual([{ state: "cancelled" }]);
+    const { loop, queries } = await state(workId);
+    expect(loop.query_count).toBe(1);
+    expect(loop.state).toBe("waiting");
+    expect(queries.filter(q => q.intent === "pe_world_state")).toHaveLength(1);
+    expect(r.measures.gap).toBe("26000000");
+  }, 65_000);
 });

@@ -180,7 +180,7 @@ export function RealWorldServicePanel({ workId, participant = false }: { workId?
         onClick={() => void write("consent", { protocolId: protocol.id, revoke: true })}>Revoke my consent</button>
       <p>Protocol reference: {protocol.id}. Reports establish authorship, not sensory or professional truth.</p>
     </details>)}
-    <details><summary>{participant ? "Submit your own participant report" : "Advanced submission · original request or participant report"}</summary>
+    <details><summary>{participant ? "Submit your own participant report" : "Advanced submission original request or participant report"}</summary>
       <p>{participant ? "Reports establish authorship, not sensory or professional truth. Supply the exact purpose-bound observation JSON for your own current protocol."
         : "Reads never start procurement. Supply exact original references and terms. Do not include prohibited or unnecessary personal data."}</p>
       <label>Operation <select value={operation} onChange={e => setOperation(z.enum(formOperations).parse(e.target.value))} disabled={busy}>

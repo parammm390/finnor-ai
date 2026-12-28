@@ -72,6 +72,10 @@ export function useInvestigationDirectory(enabled: boolean, botPackId?: OutcomeP
     }
   }, [botPackId, cursor, enabled, isCurrent, key])
 
-  useEffect(() => { void refresh() }, [refresh])
+  useEffect(() => {
+    let active = true
+    queueMicrotask(() => { if (active) void refresh() })
+    return () => { active = false }
+  }, [refresh])
   return { ...visible, refresh, loadOlder }
 }

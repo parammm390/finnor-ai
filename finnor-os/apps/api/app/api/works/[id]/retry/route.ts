@@ -1,3 +1,4 @@
+import { authorizeWorkAnswer, authorizedAggregate } from "../../../../../lib/work-presentation";
 import { assertCurrentEmployeeWorkOwner, WorkControlAuthorizationError, WorkRecoveryAuthorizationError, claimWorkRecovery, WorkTransitionConflictError, WorkQueryInProgressError, workAggregate, latestRoutedWorkInput, readWorkInputResponse } from "@finnor/db";
 import { z } from "zod";
 import { errorResponse, requireContext } from "../../../../../lib/auth";
@@ -67,6 +68,9 @@ async function retry(req: Request, params: Promise<{ id: string }>, compute: Com
         ?? (prior.work as { createdBy?: string | null }).createdBy
       : null;
     if (!prior || currentOwner !== actorId) return Response.json({ error: "Work not found" }, { status: 404 });
+    if ((prior.work.finalOutcome as { query?: unknown } | null)?.query) {
+      await authorizeWorkAnswer(ctx, id, prior);
+    }
     const latest = await latestRoutedWorkInput(ctx.tenantId, id);
     const economic = latest && (economicReadForInput(latest.instructionText)
       || /^Typed (?:economic query v1:|operational query:\s*(?:company_revenue|stock_quote)\b)/.test(latest.instructionText));
@@ -125,7 +129,7 @@ async function retry(req: Request, params: Promise<{ id: string }>, compute: Com
       expectedWorkInputId: latest?.id ?? null,
     });
     if (!claim.claimed) return Response.json({
-      work: await workAggregate(ctx.tenantId, id),
+      work: await authorizedAggregate(ctx, id),
       duplicate: true,
       activeAttemptKey: claim.activeAttemptKey,
     }, { status: claim.status === "planning" ? 202 : 200 });
@@ -200,6 +204,9 @@ async function retry(req: Request, params: Promise<{ id: string }>, compute: Com
       { status: 409, headers: { "Cache-Control": "no-store" } });
     if (err instanceof WorkRecoveryAuthorizationError || err instanceof WorkControlAuthorizationError)
       return Response.json({ error: "Work not found" }, { status: 404 });
+    if (err instanceof PeDomainError && err.code === "PE_ENTITY_NOT_FOUND" && err.details === "deal_read")
+      return Response.json({ code: "READ_UNAVAILABLE", error: "This saved deal answer is unavailable under current permissions." },
+        { status: 404, headers: { "Cache-Control": "no-store" } });
     if (err instanceof PeDomainError && err.code === "PE_ENTITY_NOT_FOUND") return Response.json({
       code: "ECONOMIC_READ_UNAVAILABLE", error: "The original economic read is unavailable under current source and permissions; request a new read.",
     }, { status: 404, headers: { "Cache-Control": "no-store" } });
@@ -214,14 +221,14 @@ async function retry(req: Request, params: Promise<{ id: string }>, compute: Com
         if (authError instanceof WorkControlAuthorizationError) return Response.json({ error: "Work not found" }, { status: 404 });
         throw authError;
       }
-      return Response.json({ work: await workAggregate(requestContext.tenantId, workId), duplicate: true }, { status: 202 });
+      return Response.json({ work: await authorizedAggregate(requestContext, workId), duplicate: true }, { status: 202 });
     }
     if (err instanceof WorkTransitionConflictError) {
       // An Objective may already have left recovery after this same request key
       // was accepted. Replay its canonical state instead of encouraging a new
       // retry claim that could schedule duplicate work.
       if (requestContext && workId && attemptKey) {
-        const aggregate = await workAggregate(requestContext.tenantId, workId);
+        const aggregate = await authorizedAggregate(requestContext, workId);
         if (objectiveRecoveryKey(aggregate) === attemptKey) {
           try {
             await assertCurrentEmployeeWorkOwner(requestContext.tenantId, workId, requestContext.employeeId ?? requestContext.userId);

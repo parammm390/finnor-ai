@@ -357,6 +357,7 @@
         "scripts/release/run-capability-ui-e2e.mjs",
         "finnor-os/scripts/release/create-scanned-pdf-fixture.py",
         "finnor-os/scripts/release/generate-planner-replay-manifest.mts",
+        "finnor-os/scripts/release/generate-planner-skill-catalog.mts",
         "finnor-os/scripts/release/modal-protocol-fixture.py",
         "finnor-os/scripts/release/probe-capability-claim.mts",
         "finnor-os/scripts/release/run-capability-causal-e2e.mts",

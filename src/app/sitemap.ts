@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next"
 import { publicOrigin } from "@/config/public-metadata"
+import { reviewPath } from "@/content/transaction-forecasts"
 import { guideKeys, guidePath } from "@/content/deal-guides"
 
 export default function sitemap(): MetadataRoute.Sitemap {
@@ -11,6 +12,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/pricing",
     "/faq",
     "/resources",
+    reviewPath,
     ...guideKeys.map(guidePath),
     "/resources/operational-drag-estimator",
     "/resources/deployment-readiness-checklist",

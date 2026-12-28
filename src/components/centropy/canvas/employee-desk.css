@@ -13,7 +13,7 @@
 .ed-bar { border-bottom: 1px solid var(--ct-line); background: var(--ct-thread); }
 .ed-bar-inner, .ed-content { width: min(100% - 64px, 984px); margin-inline: auto; }
 .ed-bar-inner { display: flex; min-height: 60px; align-items: center; justify-content: space-between; gap: 12px; }
-.ed-brand { display: flex; align-items: center; gap: 11px; font-size: 11px; font-weight: 700; letter-spacing: .16em; }
+.ed-brand { display: flex; align-items: center; gap: 11px; font-size: 11px; font-weight: 700; }
 .ed-brand > span:last-child { color: var(--ct-muted); font-size: 12px; font-weight: 450; letter-spacing: 0; }
 .ed-brand-mark { width: 13px; height: 13px; border: 3px solid #45423b; border-radius: 4px; transform: rotate(45deg); background: var(--taste-action); }
 .ed-bar-divider { height: 15px; width: 1px; background: var(--ct-line); }
@@ -32,7 +32,6 @@
 .ed-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 16px; min-height: 50px; padding: 10px 15px; border: 1px solid #62d8ff33; border-radius: 10px; background: var(--ct-panel); }
 .ed-summary .ed-actions { flex-wrap: wrap; max-width: 100%; }
 .ed-summary button[aria-pressed="true"] { color: var(--ct-text); background: var(--ct-raised); border-color: var(--ct-accent); }
-.ed-summary-mark { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--ct-accent); box-shadow: 0 0 12px #62d8ff66; }
 .ed-summary h2 { font-size: 13px; font-weight: 650; }
 .ed-summary p { color: var(--ct-muted); font-size: 13px; }
 .ed-summary p + p { border-inline-start: 1px solid var(--ct-line); padding-inline-start: 10px; }
@@ -41,7 +40,7 @@
 .ed-review-group { gap: 8px; }
 .ed-review-group > h2 { color: var(--ct-muted); font-size: 13px; font-weight: 650; }
 
-.ed-card { min-width: 0; border: 1px solid var(--ct-line); border-radius: 13px; background: var(--ct-thread); box-shadow: 0 12px 29px #0003; }
+.ed-card { min-width: 0; border: 1px solid var(--ct-line); border-radius: 13px; background: var(--ct-thread); }
 .ed-card-head { display: flex; justify-content: space-between; align-items: start; gap: 12px 24px; padding: 20px 22px 17px; }
 .ed-card-head h2, .ed-empty h2 { margin-top: 3px; font-size: clamp(1.24rem, 2.5vw, 1.64rem); line-height: 1.22; font-weight: 580; letter-spacing: -.035em; overflow-wrap: anywhere; }
 .ed-card-meta { display: flex; flex-wrap: wrap; gap: 7px 12px; align-items: center; justify-content: end; }

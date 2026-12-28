@@ -19,6 +19,7 @@ import {
   works,
   withTenant,
   resolveTenantVertical,
+  transactionClient,
   type Db,
 } from "@finnor/db";
 import type { PlanNode, PlanningWorldSnapshot } from "@finnor/planning";
@@ -706,8 +707,11 @@ export async function claimWorkforceAssignment(params: {
     // assignment transaction follows the same profile-before-assignment order.
     await db.execute(sql`SELECT id FROM ${agentProfiles} WHERE ${agentProfiles.tenantId}=${params.tenantId}
       AND ${agentProfiles.id}=${identity.agentProfileId} FOR NO KEY UPDATE`);
-    await db.execute(sql`SELECT id FROM ${workforceAssignments} WHERE ${workforceAssignments.tenantId}=${params.tenantId} AND ${workforceAssignments.id}=${params.assignmentId} FOR UPDATE`);
-    let [assignment] = await db.select().from(workforceAssignments).where(and(eq(workforceAssignments.tenantId, params.tenantId), eq(workforceAssignments.id, params.assignmentId))).limit(1);
+    // Read the current row under the same lock, after the profile lock.
+    let [assignment] = await db.select().from(workforceAssignments).where(and(
+      eq(workforceAssignments.tenantId, params.tenantId),
+      eq(workforceAssignments.id, params.assignmentId),
+    )).limit(1).for("update");
     if (!assignment) return { status: "invalid", reason: "Assignment is not in the authenticated tenant." };
     if (["completed", "failed", "cancelled", "reassigned"].includes(assignment.state)) return { status: "terminal", reason: `Assignment is ${assignment.state}.` };
     if ((assignment.state === "claimed" || assignment.state === "running") && assignment.leaseOwner !== owner) {
@@ -1078,6 +1082,14 @@ export async function recordLearningObservationForAssignment(tenantId: string, a
     const occurredAt = assignment.completedAt ?? step.completedAt;
     const latencyMs = assignment.startedAt ? Math.max(0, occurredAt.getTime() - assignment.startedAt.getTime()) : null;
     const knownCosts = receiptRows.map((receipt) => receipt.llmCostUsd).filter((cost): cost is number => typeof cost === "number" && Number.isFinite(cost));
+    // Resolve the decision bound at assignment time. Never send the owner
+    // instruction, buyer, amounts or retrieved text to the learning corpus.
+    const { rows: [mission] } = await transactionClient(db).query(`
+      SELECT m.revision,m.activity,r.body#>>'{incident,reason}' AS reason
+        FROM finnor_os.work_mandate_attempts m
+        JOIN finnor_os.work_mandate_revisions r USING(tenant_id,work_id,revision)
+        WHERE m.tenant_id=$1 AND m.assignment_id=$2 AND m.step_id=$3 AND m.work_id=$4`,
+      [tenantId, assignment.id, step.id, assignment.workId]);
     const observationBody: Omit<LearningObservation, "id" | "observationHash"> = {
       tenantId,
       agentProfileId: assignment.agentProfileId,
@@ -1096,7 +1108,8 @@ export async function recordLearningObservationForAssignment(tenantId: string, a
         verticalKey: typeof snapshot.verticalKey === "string" ? snapshot.verticalKey : "unknown",
         nodeKind: assignment.nodeKind,
         capability: assignment.capability,
-        planReason: plan.reason,
+        ...(mission ? { mandateRevision: Number(mission.revision),
+          activity: String(mission.activity), incident: mission.reason === null ? null : String(mission.reason) } : { planReason: plan.reason }),
       },
       measuredMetrics: {
         latencyMs,

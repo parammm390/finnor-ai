@@ -46,7 +46,9 @@ export async function purgeTenantRetention(tenantId: string): Promise<RetentionP
         OR EXISTS (SELECT 1 FROM messages WHERE tenant_id=$1 AND sent_at<deadlines.cutoff)
         OR EXISTS (SELECT 1 FROM jobs WHERE payload->>'tenantId'=$2::text AND status='completed' AND completed_at<deadlines.cutoff)
         OR EXISTS (SELECT 1 FROM computer_artifacts WHERE tenant_id=$1 AND created_at<deadlines.cutoff)
-        OR EXISTS (SELECT 1 FROM llm_calls WHERE tenant_id=$1 AND created_at<deadlines.cutoff)
+        OR EXISTS (SELECT 1 FROM llm_calls WHERE tenant_id=$1 AND created_at<deadlines.cutoff
+          AND detail->>'spendState' IS DISTINCT FROM 'HELD'
+          AND NOT (status='completed' AND (input_tokens IS NULL OR output_tokens IS NULL)))
         OR EXISTS (SELECT 1 FROM operational_deltas WHERE tenant_id=$1 AND occurred_at<clock_timestamp()-interval '168 hours')
       ) END AS any_due FROM deadlines`, [tenantId,tenantId]);
     const { retention_days: retentionDays, classes, any_due: anyDue } = settings.rows[0]!;
@@ -83,7 +85,9 @@ export async function purgeTenantRetention(tenantId: string): Promise<RetentionP
       [tenantId, cutoff("computer_artifact_content")],
     );
     const modelRecords = held("model_records") ? { rowCount: 0 } : await client.query(
-      `DELETE FROM llm_calls WHERE tenant_id=$1 AND created_at<$2`,
+      `DELETE FROM llm_calls WHERE tenant_id=$1 AND created_at<$2
+          AND detail->>'spendState' IS DISTINCT FROM 'HELD'
+          AND NOT (status='completed' AND (input_tokens IS NULL OR output_tokens IS NULL))`,
       [tenantId, cutoff("model_records")],
     );
     // Realtime invalidations contain refs/tags only and have a fixed, bounded replay

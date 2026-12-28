@@ -270,11 +270,11 @@ test("a Work instruction creates one governed IC deck draft and a verified Deal 
     await expect.poll(() => new URL(page.url()).searchParams.get("artifactDocumentId")).toBe(link.documentId)
     await expect.poll(() => new URL(page.url()).searchParams.get("artifactVersionId")).toBe(link.documentVersionId)
     await expect(page.getByRole("heading", { name: "Presentation slides" })).toBeVisible({ timeout: 30_000 })
-    await expect(page.locator(".ct-artifact__intro")).toContainText(`Document ${link.documentId} · version ${link.documentVersionId}`)
+    await expect(page.locator(".ct-artifact__intro .ct-facts > span")).toHaveText([`Document ${link.documentId}`, `version ${link.documentVersionId}`])
     observed.draftSlidesVisible = true
     await page.reload()
     await expect(page.getByRole("heading", { name: "Presentation slides" })).toBeVisible({ timeout: 30_000 })
-    await expect(page.locator(".ct-artifact__intro")).toContainText(`Document ${link.documentId} · version ${link.documentVersionId}`)
+    await expect(page.locator(".ct-artifact__intro .ct-facts > span")).toHaveText([`Document ${link.documentId}`, `version ${link.documentVersionId}`])
     observed.draftDeepLinkVerified = true
     const downloadPromise = page.waitForEvent("download")
     await page.getByRole("button", { name: "Download exact version", exact: true }).click()
@@ -324,7 +324,7 @@ test("a Work instruction creates one governed IC deck draft and a verified Deal 
     await page.getByRole("button", { name: "Back to Investigation Canvas" }).click()
     await expect(workDraft).toBeVisible({ timeout: 30_000 })
     if (testInfo.project.name.startsWith("mobile")) await page.getByRole("group", { name: "Workspace view" }).getByRole("button", { name: "Thread" }).click()
-    await expect(page.getByRole("region", { name: "CENTROPY conversation" })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole("region", { name: "Centropy conversation" })).toBeVisible({ timeout: 30_000 })
     await expect(page.getByRole("heading", { name: instruction, exact: true }).first()).toBeVisible()
     observed.reloadUiVisible = true
     const restored = await get<{ version: { id: string }; semantic: { semanticHash: string } }>(`documents/${link.documentId}/artifact?versionId=${link.documentVersionId}`)

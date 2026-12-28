@@ -1,3 +1,4 @@
+import { parseDealTurn } from "../../shared-types/src/deal-turn";
 import { sql } from "drizzle-orm";
 import { canonicalTruthRegistry, resolveTenantVertical, withTenant } from "@finnor/db";
 import { OperatingInteractionContextSchema } from "@finnor/policy-schema";
@@ -191,6 +192,11 @@ export function interactionAwareOperationalDecision(
   if (!root && targets.length === 0) return decision;
   const exactDeal = targets.length === 1 && targets[0]?.entityType === "pe_deal" ? targets[0].entityId
     : root?.entityType === "pe_deal" ? root.entityId : undefined;
+  // The signed intake already resolved this exact reference. Re-parsing a
+  // named request as an unscoped one here would lose that binding.
+  if (instruction && decision.route === "fast_read" && "dealId" in decision.request
+    && decision.request.dealId === exactDeal && root?.entityType === "pe_deal" && root.entityId === exactDeal
+    && parseDealTurn(instruction, "closing")?.intent === decision.request.intent) return decision;
   const scoped = instruction ? interpretOperationalQuery(instruction, { businessRoot: root, dealId: exactDeal }) : decision;
   if (scoped.route === "fast_read" && "dealId" in scoped.request && scoped.request.dealId === exactDeal) {
     return scoped;

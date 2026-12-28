@@ -3,9 +3,12 @@
 import Link from "next/link"
 import { z } from "zod"
 import { useState } from "react"
+import { PriceSensitivity } from "./PriceSensitivity"
 import {
   documentSourceLocation, formatDocumentAmount, type DocumentValuation,
 } from "../../../../finnor-os/packages/shared-types/src/document-financial-review"
+import { closingReview, closingRiskIds, orderedClosingRisks } from "../../../../finnor-os/packages/shared-types/src/closing-review"
+import { dealListEntries, dependencyLabel, evidenceGap, operationalQueryPresentation } from "../../../../finnor-os/packages/shared-types/src/operational-query-presentation"
 import type { AnswerResult } from "./answer-result"
 import { userMessage } from "../lib/user-message"
 import "./answer-canvas.css"
@@ -40,7 +43,7 @@ function ValuationImpact({ valuation, onDownload }: { valuation: DocumentValuati
         <th scope="col">Equity price</th><th scope="col">Sponsor cash</th>
       </> : null}</tr></thead>
       <tbody>{valuation.cases.map(({ source, ebitda, enterpriseValue, funding: row }, index) => <tr key={index}>
-        <th scope="row">{source.vintage ?? source.title} · {documentSourceLocation(source.anchor)}</th>
+        <th scope="row">{source.vintage ?? source.title} {documentSourceLocation(source.anchor)}</th>
         {forecast ? <td data-column="Forecast adjusted EBITDA">{amount(ebitda)}</td> : null}
         <td data-column="Enterprise value">{amount(enterpriseValue)}</td>{row ? <><td data-column="Equity price">{amount(row.equityPrice)}</td><td data-column="Sponsor cash">{amount(row.sponsorCash)}</td></> : null}
       </tr>)}</tbody>
@@ -50,10 +53,12 @@ function ValuationImpact({ valuation, onDownload }: { valuation: DocumentValuati
       : <p>{funding.reason}</p>}
     {forecast ? <details className="ct-answer__inspection"><summary>Inspect exact forecast sources</summary><ul className="ct-answer__sources">
       {valuation.cases.map(({ source }) => <li key={documentSourceLocation(source.anchor)}>
-        <strong>{source.title} · {documentSourceLocation(source.anchor)}</strong><p>Version {source.versionId}</p>
+        <strong><span className="ct-facts"><span>{source.title}</span><span>{documentSourceLocation(source.anchor)}</span></span></strong><p>Version {source.versionId}</p>
         {"quote" in source.anchor ? <blockquote>{source.anchor.quote}</blockquote> : null}
       </li>)}
     </ul></details> : null}
+    <PriceSensitivity key={JSON.stringify(valuation.cases.map(row => row.source.versionId))}
+      valuation={valuation} scope={valuation.scopeName} />
     {onDownload ? <button type="button" className="ct-answer__work-link" disabled={downloading} onClick={() => void download()}>
       {downloading ? "Preparing diligence brief…" : "Download diligence brief"}
     </button> : null}
@@ -74,13 +79,13 @@ function DocumentReview({ review, onDownload }: { review: NonNullable<AnswerResu
     {review.findings.map((finding, index) => {
       const unit = finding.currency ?? finding.unit
       return <section key={index} aria-label={`${finding.metric} disagreement`}>
-        <h3>{finding.metric} · {finding.periodStart.slice(0, 10)} to {finding.periodEnd.slice(0, 10)}</h3>
-        <p>{finding.frequency} · {finding.consolidation.replaceAll("_", " ").toLowerCase()} · {finding.calendar.replaceAll("_", " ").toLowerCase()}{finding.instrument !== "UNSPECIFIED" ? ` · ${finding.instrument}` : ""}</p>
+        <h3>{finding.metric} {finding.periodStart.slice(0, 10)} to {finding.periodEnd.slice(0, 10)}</h3>
+        <p><span className="ct-facts"><span>{finding.frequency}</span><span>{finding.consolidation.replaceAll("_", " ").toLowerCase()}</span><span>{finding.calendar.replaceAll("_", " ").toLowerCase()}{finding.instrument !== "UNSPECIFIED" ? ` ${finding.instrument}` : ""}</span></span></p>
         <div className="ct-answer__table"><table>
           <caption>Conflicting source assertions</caption>
           <thead><tr><th scope="col">Source and location</th><th scope="col">Reported value</th></tr></thead>
           <tbody>{finding.assertions.map(({ value, source }, assertionIndex) => <tr key={assertionIndex}>
-            <th scope="row">{source.title} · {documentSourceLocation(source.anchor)}</th>
+            <th scope="row">{source.title} {documentSourceLocation(source.anchor)}</th>
             <td>{formatDocumentAmount(value, unit)}</td>
           </tr>)}</tbody>
         </table></div>
@@ -96,51 +101,118 @@ function DocumentReview({ review, onDownload }: { review: NonNullable<AnswerResu
   </>
 }
 
-type SourceLink = (dealId: string, type: "pe_request" | "pe_dependency" | "pe_closing_condition" | "pe_closing_item", id: string) => string
+type SourceLink = (dealId: string, type: "pe_request" | "pe_workstream" | "pe_deal_risk" | "pe_finding" | "pe_dependency" | "pe_closing_condition" | "pe_closing_item", id: string) => string
 
 function DealEvidence({ result, sourceLink }: { result: AnswerResult; sourceLink: SourceLink }) {
   const { record, dealId } = result
-  const prose = <div className="ct-answer__prose">{result.text}</div>
-  if (!dealId || !record || record.status === "unavailable" || !["ok", "partial"].includes(record.status)) return prose
-  const partial = record.truncated || record.page?.hasMore || record.status === "partial"
+  const prose = () => <div className="ct-answer__prose">{record && record.intent !== "closing_readiness" ? operationalQueryPresentation(record, "canvas").summary : result.text}</div>
+  if (!dealId || !record || record.status === "unavailable" || !["ok", "partial"].includes(record.status)) return prose()
+  const partial = record.truncated || record.page?.truncated || record.page?.hasMore || record.status === "partial"
   const notice = partial && <p role="status">This is a partial result. Other records may be missing.</p>
+  if ((record.intent === "open_findings" || record.intent === "open_deal_risks" || record.intent === "deal_workstreams") && record.rows.length) {
+    const [type, noun] = record.intent === "open_findings" ? ["pe_finding", "finding"] as const
+      : record.intent === "open_deal_risks" ? ["pe_deal_risk", "risk"] as const : ["pe_workstream", "workstream"] as const
+    return <section className="ct-evidence" aria-label={result.title}>{notice}
+      {dealListEntries(record).map(entry => <article key={entry.id}>
+        <small>{entry.state}</small>
+        <h3>{entry.label}</h3>
+        {entry.response && <p>{entry.response}</p>}
+        {entry.warnings.map((warning, i) => <p key={i}>{warning}</p>)}
+        <Link href={sourceLink(dealId, type, entry.id)}>Open current {noun} in World →</Link>
+      </article>)}
+    </section>
+  }
   if (record.intent === "open_requests" && record.rows.length) {
     return <section className="ct-evidence" aria-label="Open diligence requests">{notice}
       {record.rows.map(row => <article key={row.id}>
-        <small>{row.state}{typeof row.dueAt === "string" ? ` · ${row.overdue ? "Overdue since" : "Due"} ${row.dueAt.slice(0, 10)}` : " · No due date recorded"}</small>
+        <small>{row.state}{typeof row.dueAt === "string" ? ` ${row.overdue ? "Overdue since" : "Due"} ${row.dueAt.slice(0, 10)}` : " No due date recorded"}</small>
         <h3>{String(row.requestText)}</h3>
         <p>{row.requiresAcceptedDeliverable ? "An accepted deliverable is required." : "Record fulfilment against the request."}</p>
         <p>{typeof row.ownerPartyId === "string" && typeof row.ownerPartyType === "string"
-          ? <span title={row.ownerPartyId}>Owner · {row.ownerPartyType.replaceAll("_", " ")} {row.ownerPartyId.slice(0, 8)}</span> : "No owner recorded in this result."}</p>
-        <Link href={sourceLink(dealId, "pe_request", row.id)}>Open current request in WORLD →</Link>
+          ? <span title={row.ownerPartyId}><span className="ct-facts"><span>Owner</span><span>{row.ownerPartyType.replaceAll("_", " ")} {row.ownerPartyId.slice(0, 8)}</span></span></span> : "No owner recorded in this result."}</p>
+        <Link href={sourceLink(dealId, "pe_request", row.id)}>Open current request in World →</Link>
       </article>)}
     </section>
   }
   if (record.intent === "critical_dependencies" && record.rows.length) {
-    const label = (ref: { entityId: string; entityType: string }, state: string | null) =>
-      `${ref.entityType.replace(/^pe_/, "").replaceAll("_", " ")} · ${ref.entityId.slice(0, 8)}${state ? " · " + state.replaceAll("_", " ") : ""}`
     return <section className="ct-evidence" aria-label="Critical dependencies">{notice}
       {record.rows.map(row => <article key={row.dependencyId}>
-        <small>{row.resolved ? "Resolved" : "Blocking"}{row.blockerDueAt ? ` · Due ${row.blockerDueAt.slice(0, 10)}` : ""}</small>
-        <h3>{label(row.blocker, row.blockerState)}</h3>
-        <p>{row.resolved ? "Previously blocked" : "Blocks"} {label(row.blocked, row.blockedState)}</p>
-        <p>Related owners · {row.ownerRefs.map(owner => `${owner.partyType} ${owner.partyId}`).join(", ") || "None recorded"}</p>
-        <Link href={sourceLink(dealId, "pe_dependency", row.dependencyId)}>Open current dependency in WORLD →</Link>
+        <small>{row.resolved ? "Resolved" : "Blocking"}{row.blockerDueAt ? ` Due ${row.blockerDueAt.slice(0, 10)}` : ""}</small>
+        <h3>{dependencyLabel(row.blocker, row.blockerState, row.blockerLabel)}</h3>
+        <p>{row.resolved ? "Previously blocked" : "Blocks"} {dependencyLabel(row.blocked, row.blockedState, row.blockedLabel)}</p>
+        {row.ownerRefs.length ? <details><summary>Owner references</summary>
+          {[...new Set(row.ownerRefs.map(owner => owner.partyType + " " + owner.partyId))].map(ref => <p key={ref}>{ref}</p>)}
+        </details> : <p>No owner recorded</p>}
+        <Link href={sourceLink(dealId, "pe_dependency", row.dependencyId)}>Open current dependency in World →</Link>
       </article>)}
     </section>
   }
   if (record.intent === "closing_readiness") {
-    const conditions = [...record.blockingConditions, ...record.failedConditions]
+    const review = closingReview(record)
+    const blockers = closingRiskIds(record)
+    const conditions: Record<string, unknown>[] = [...record.failedConditions, ...record.blockingConditions,
+      ...(record.invalidWaivers ?? []).map(row => ({ ...row, state: "invalid waiver" }))]
     const links = [...conditions, ...record.unverifiedClosingItems].flatMap(row => {
       if (typeof row.id !== "string" || !z.string().uuid().safeParse(row.id).success) return []
-      const condition = typeof row.condition === "string"
-      const title = condition ? row.condition : row.item
+      const condition = "condition" in row && typeof row.condition === "string"
+      const title = condition ? row.condition : "item" in row ? row.item : null
       if (typeof title !== "string") return []
-      return [[row.id, <Link key={row.id} href={sourceLink(dealId, condition ? "pe_closing_condition" : "pe_closing_item", row.id)}>{title} →</Link>] as const]
+      const state = typeof row.state === "string" ? row.state.replaceAll("_", " ") : "Unverified"
+      return [[row.id, <Link key={row.id} href={sourceLink(dealId, condition ? "pe_closing_condition" : "pe_closing_item", row.id)}>
+        {state.charAt(0).toUpperCase() + state.slice(1)} · “{title}” →
+      </Link>] as const]
     })
-    return <>{prose}{links.length > 0 && <section className="ct-evidence"><h3>Current records in WORLD</h3>{[...new Map(links).values()]}</section>}</>
+    const risks = Array.isArray(record.relevantDealRisks) ? record.relevantDealRisks : []
+    const findings = Array.isArray(record.relevantFindings) ? record.relevantFindings : []
+    const ordered = orderedClosingRisks<(typeof risks)[number]>(risks, blockers)
+    const otherFindings = findings.filter(f => !risks.some(risk => risk.findingRefs?.includes(f.id)))
+    const target = typeof record.targetClosingAt === "string" ? record.targetClosingAt : null
+    const warnings = Array.isArray(record.epistemicWarnings) ? record.epistemicWarnings : []
+    return <section className="ct-evidence ct-closing" aria-label="Closing evidence">
+      <div className="ct-closing__signal" data-ready={review.ready}>
+        <strong>{review.verdict}</strong>
+        {target && <span>Target {target.slice(0, 10)}{record.verifiedClosing?.status !== "CLOSED" && Date.parse(target) < Date.parse(record.asOf) && " · Past due"}</span>}
+      </div>
+      <p>{typeof record.dealName === "string" ? record.dealName : "Selected deal"} · Required closing controls</p>
+      <p>{review.verification}</p>
+      <p>{review.next}</p>
+      {links.length > 0 && <article><small>Outstanding requirements</small>{[...new Map(links).values()]}</article>}
+      {record.integrityErrors?.length ? <article><small>Record errors</small>
+        {record.integrityErrors.map((error, i) => <p key={i}>{error}</p>)}</article> : null}
+      {record.blockingDependencies?.length ? <article><small>Dependencies blocking closing</small>
+        {record.blockingDependencies.map(({ dependencyId, blocker, blocked }) => {
+          if (typeof dependencyId !== "string" || !z.uuid().safeParse(dependencyId).success) return null
+          const row = record.criticalDependencies?.find(d => d.dependencyId === dependencyId)
+          const source = risks.find(r => r.id === row?.blocker.entityId && row?.blocker.entityType === "pe_deal_risk")
+          const describe = (ref: unknown) => typeof ref === "object" && ref && "entityType" in ref && typeof ref.entityType === "string"
+            ? ref.entityType.replace(/^pe_/, "").replaceAll("_", " ") : "record"
+          return <Link key={dependencyId} href={sourceLink(dealId, "pe_dependency", dependencyId)}>
+            {String(source?.statement || row?.blockerLabel || describe(blocker))} → {row?.blockedLabel || describe(blocked)}
+            {row?.blockerDueAt && " · Due " + row.blockerDueAt.slice(0, 10)}
+          </Link>
+        })}</article> : null}
+      {ordered.map(risk => {
+        if (!z.string().uuid().safeParse(risk?.id).success || typeof risk?.statement !== "string") return null
+        const connected = findings.filter(f => typeof f?.statement === "string" && Array.isArray(risk.findingRefs)
+          && risk.findingRefs.includes(f.id) && z.string().uuid().safeParse(f.id).success)
+        return <article key={risk.id}>
+          <small>{blockers.has(risk.id) && "Closing blocker · "}{typeof risk.severity === "string" ? risk.severity + " risk" : "Deal risk"}</small>
+          <h3>{risk.statement}</h3>
+          {connected.map(f => <Link key={f.id} href={sourceLink(dealId, "pe_finding", f.id)}>{String(f.statement)} →</Link>)}
+          {typeof risk.response === "string" && risk.response && <p>{risk.response}</p>}
+          <Link href={sourceLink(dealId, "pe_deal_risk", risk.id)}>Review risk and owner →</Link>
+        </article>
+      })}
+      {otherFindings.length > 0 && <article><small>Other findings</small>
+        {otherFindings.map(f => z.uuid().safeParse(f.id).success && typeof f.statement === "string" &&
+          <Link key={f.id} href={sourceLink(dealId, "pe_finding", f.id)}>{f.statement} →</Link>)}
+      </article>}
+      {warnings.length > 0 && <article><small>Evidence gaps · {warnings.length}</small>
+        {warnings.map((w, i) => <p key={i}>{evidenceGap(w)}</p>)}
+      </article>}
+    </section>
   }
-  return prose
+  return prose()
 }
 
 export function AnswerCanvas({ result, sourceLink, onInspectWork, onDownloadBrief }: {
@@ -151,7 +223,7 @@ export function AnswerCanvas({ result, sourceLink, onInspectWork, onDownloadBrie
   const review = result.documentReview
   return <article className="ct-answer" aria-label="Answer and supporting calculations">
     <header className="ct-answer__header">
-      <span className="ct-eyebrow">{analysis ? "FINANCIAL EXPLANATION" : review ? "DOCUMENT EVIDENCE" : "ANSWER"}</span>
+
       <h2>{result.title}</h2>
       <div className="ct-answer__meta"><span>{analysis?.status === "checked" ? "Arithmetic checked" : analysis ? "Inputs needed" : review?.status === "reviewed" ? "Source versions checked" : review ? "Review unavailable" : result.record ? (result.record.status === "unavailable" ? "Source unavailable" : "Saved read") : "Response delivered"}</span><time dateTime={result.asOf}>{new Date(result.asOf).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</time></div>
     </header>
@@ -169,7 +241,7 @@ export function AnswerCanvas({ result, sourceLink, onInspectWork, onDownloadBrie
         <dd>Inputs: {item.inputRefs.map(id => analysis.sources.find(source => source.id === id)?.label ?? id).join(", ")}</dd>
       </div>)}</dl></details> : null}
       {analysis.sources.length ? <details className="ct-answer__inspection"><summary>Inspect supplied sources</summary><ul className="ct-answer__sources">{analysis.sources.map(source => <li key={source.id}><strong>{source.label}</strong><blockquote>{source.quote}</blockquote></li>)}</ul></details> : null}
-    </> : review ? <DocumentReview review={review} onDownload={onDownloadBrief} /> : <DealEvidence result={result} sourceLink={sourceLink} />}
+    </> : review ? <DocumentReview key={result.asOf} review={review} onDownload={onDownloadBrief} /> : <DealEvidence result={result} sourceLink={sourceLink} />}
     <footer><button type="button" className="ct-answer__work-link" onClick={onInspectWork}>Inspect Work history</button></footer>
   </article>
 }

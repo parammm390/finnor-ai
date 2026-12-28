@@ -217,6 +217,37 @@ export async function cancelEnterpriseDurableObligationDelivery(ctx:PeMutationCo
 
 /** Ordinary owner facts, separately signed for a protected nonce challenge.
  * This is not method admission, business authorization or a settlement assertion. */
+// The authority's nonce must cover current Work as well as the physical job.
+// The immutable obligation supplies the expected input and plan. Lock the
+// assignment, compare the latest revision and sign only a current assessment.
+async function readDispatchWorkFenceTx(ctx: PeMutationContext, client: pg.PoolClient, obligation: DurableObligation) {
+ const { auth } = ctx;
+ const lineage = obligation.workLineage;
+ if (!lineage?.workInputId || auth.role !== 'owner' || auth.userId !== obligation.principalId
+   || actor(ctx) !== auth.userId || auth.tenantId !== obligation.tenantId
+   || !await canExerciseAuthorityTx(auth, { operation: 'query', capability: 'query:pe_world_state',
+     resource: { type: 'work', id: lineage.workId }, risk: 'low' }, client)) return null;
+ const {rows:[assignment]} = await client.query(`SELECT w.current_owner_id, w.assigned_to,
+     extract(epoch FROM w.updated_at)::text AS revision
+   FROM finnor_os.works w
+   JOIN finnor_os.users u ON u.tenant_id=w.tenant_id AND u.id=w.current_owner_id
+     AND u.id=$3 AND u.status='active' AND u.role='owner'
+   WHERE w.tenant_id=$1 AND w.id=$2 AND (w.assigned_to IS NULL OR w.assigned_to=u.id)
+     AND w.status NOT IN ('cancelled','failed','blocked','completed')
+     AND finnor_os.current_work_input_id(w.tenant_id,w.id)=$4
+   FOR SHARE OF w,u`, [auth.tenantId,lineage.workId,auth.userId,lineage.workInputId]);
+ if (!assignment) return null;
+ const {rows:[plan]} = await client.query(`SELECT id,revision,semantic_hash,status,work_input_id
+   FROM finnor_os.work_plan_revisions WHERE tenant_id=$1 AND work_id=$2
+   ORDER BY revision DESC LIMIT 1 FOR SHARE`, [auth.tenantId,lineage.workId]);
+ if (plan) {
+   const {work_input_id,...basis} = plan;
+   if (work_input_id !== lineage.workInputId || basis.status !== 'active' || basis.id !== lineage.planRevisionId
+     || epistemicHash(basis) !== lineage.planDigest) return null;
+ } else if (lineage.planRevisionId !== null || lineage.planDigest !== null) return null;
+ return {lineageDigest:epistemicHash(lineage),assignmentDigest:epistemicHash(assignment),ownerId:auth.userId};
+}
+
 export async function assessEnterpriseDurableObligationDispatch(ctx:PeMutationContext,input:unknown){
  const parsed=ObligationOperationSchemas['check-dispatch'].parse(input),obligation=await readEnterpriseDurableObligation(ctx,parsed.obligationRef);
  if(!obligation.intervention.channels.some(channel=>parsed.memberId===`request-member:${epistemicHash([obligation.ref,channel.exposureId])}`))throw denied();
@@ -229,6 +260,7 @@ export async function assessEnterpriseDurableObligationDispatch(ctx:PeMutationCo
    reservationRevision=retained.reservationRevision;reservationAttemptEventId=retained.attemptEventId;
   }catch{reasons.push('S5_RETAINED_MEMBER_CONTINUATION_NOT_CURRENT');}
  };
+ let workFence: Awaited<ReturnType<typeof readDispatchWorkFenceTx>> = null;
  let physicalClaimExpiresAt=Number.POSITIVE_INFINITY;
  let growthOwned=false;
  try{const growth=await (await import('./demand-to-business/consumer')).growthDispatchAssessment(ctx,obligation,parsed.requestRef);
@@ -259,6 +291,10 @@ export async function assessEnterpriseDurableObligationDispatch(ctx:PeMutationCo
   await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`s5-portfolio:${ctx.auth.tenantId}`]);await authorize(ctx,c);
   const held=(await c.query('SELECT revision,status,revocation_reason FROM finnor_os.s5_reservations WHERE tenant_id=$1 AND reservation_id=$2 FOR SHARE',[ctx.auth.tenantId,obligation.reservationRef.id])).rows[0];
   const consumed=(await c.query('SELECT co.body,st.status,st.effect_ref FROM finnor_os.s5_consumptions co JOIN finnor_os.s5_consumption_states st USING(tenant_id,consumption_id) WHERE co.tenant_id=$1 AND co.consumption_id=$2 FOR SHARE',[ctx.auth.tenantId,obligation.consumptionRef.id])).rows[0];
+  if (obligation.workLineage) {
+    workFence = await readDispatchWorkFenceTx(ctx, c, obligation);
+    if (!workFence) reasons.push('WORK_INPUT_PLAN_OR_ASSIGNMENT_NOT_CURRENT');
+  }
   const native=(await c.query('SELECT e.status AS effect_status,e.semantic_hash,d.status AS action_status FROM finnor_os.business_effects e JOIN finnor_os.domain_actions d ON d.tenant_id=e.tenant_id AND d.id=e.domain_action_id WHERE e.tenant_id=$1 AND e.id=$2 AND d.id=$3 FOR SHARE',[ctx.auth.tenantId,obligation.effectRef.id,obligation.domainActionId])).rows[0];
   if(!held||held.revision!==reservationRevision||held.revocation_reason||held.status==='RELEASED'||!consumed||!same(consumed.body.ref,obligation.consumptionRef)||consumed.effect_ref?.id!==obligation.effectRef.id||consumed.effect_ref?.contentDigest!==obligation.effectRef.semanticHash||consumed.status==='RECONCILED')reasons.push('S5_CURRENT_RESERVATION_CONSUMPTION_FENCE_CHANGED');
   if(!native||native.semantic_hash!==obligation.effectRef.semanticHash||native.effect_status!=='compiled'||native.action_status!=='draft')reasons.push('NATIVE_EFFECT_STATE_NOT_ELIGIBLE');
@@ -282,5 +318,5 @@ export async function assessEnterpriseDurableObligationDispatch(ctx:PeMutationCo
  const sourceDigests=await brokerSourceDigests(paths),checkedAt=new Date().toISOString();
  if(physicalClaimExpiresAt<=Date.parse(checkedAt))reasons.push('PHYSICAL_CLAIM_EXPIRED_BEFORE_ASSESSMENT');
  const body={schema:'finnor.s6.current-owner-assessment.v1',status:reasons.length?'STALE_INPUT':'CURRENT',reasons,tenantId:obligation.tenantId,principalId:obligation.principalId,rightsRef:obligation.rightsRef,obligationRef:obligation.ref,requestRef:parsed.requestRef,memberId:parsed.memberId,nonce:parsed.nonce,effectRef:obligation.effectRef,allocationRef:obligation.allocationRef,consumptionRef:obligation.consumptionRef,reservationRevision,reservationAttemptEventId,delivery:parsed.delivery??null,checkedAt,validUntil:new Date(Math.min(Date.parse(checkedAt)+5000,Date.parse(obligation.deadline.authorityExpiresAt),physicalClaimExpiresAt)).toISOString(),sourceDigests,executionAuthorityGranted:false};
- return signOwnerAssessment(body);
+ return signOwnerAssessment(workFence && !reasons.length ? { ...body, workFence } : body);
 }

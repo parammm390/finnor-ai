@@ -30,6 +30,8 @@ const candidatePath = "finnor-os/packages/private-equity/src/capital-program/v2-
 const r2AuthPath = "finnor-os/scripts/r2/run-owner.mts"
 const r6ModelPath = "finnor-os/scripts/r6/run-e2e.mts"
 const r8OwnerPath = "finnor-os/scripts/r8/run-owner.mts"
+const schedulePath = "finnor-os/packages/orchestration/src/mission-capacity.ts"
+const scheduleKey = ["capacity", "schedule"].join("/")
 const y3CheckerPath = "finnor-os/packages/private-equity/src/interaction-synthesis/checker.py"
 const y3ContinuationPremise = ["Y3", "CONTINUATION", "ORDER", "PREMISE"].join("_")
 const y3ContinuationCheck = `need(key in choices, "${y3ContinuationPremise}")\n`
@@ -93,6 +95,7 @@ const metadata = [
     bytes: objectFixture("candidate", "candidateKey", x1PlanIdentity) },
   { name: "y3-continuation-premise", path: y3CheckerPath, fields: ["key in choices"], baselineCount: 1, bytes: y3ContinuationCheck },
   { name: "y5-release-digest", path: y5PreparationPath, fields: [y5DigestField], baselineCount: 1, bytes: json({ [y5DigestField]: y5ReleaseDigest }) },
+  { name: "capacity-schedule", path: schedulePath, fields: ["key"], baselineCount: 1, bytes: `return { key: "${scheduleKey}", activity: "capacity" }` },
   ...zMetadata,
 ]
 const scans = []
@@ -195,6 +198,8 @@ try {
     const sameLine = fixture.bytes.trimEnd().replaceAll("\n", " ") + " " + credential()
     scan(`${fixture.name}-same-line-credential`, fixture.path, sameLine, "configured", 1, [...fixture.fields, "apiKey"])
   }
+  scan("capacity-altered-value", schedulePath, credential("key"), "configured", 1, ["key"])
+  scan("capacity-wrong-field", schedulePath, credential("apiKey", scheduleKey), "configured", 1, ["apiKey"])
   scan("y3-continuation-altered-value", y3CheckerPath, `need(key in choices, "${authoredNegative}")\n`, "configured", 1, ["key in choices"])
   scan("y3-continuation-wrong-field", y3CheckerPath, credential("apiKey", y3ContinuationPremise), "configured", 1, ["apiKey"])
   for (const path of [m1Path, p4Path]) scan(`model-value-${path === m1Path ? "m1" : "p4"}`, path, credential("modelKey"), "configured", 1, ["modelKey"])

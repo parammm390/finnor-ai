@@ -136,7 +136,7 @@ export function SettlementCommitments({ commitments, workId, isCurrent, onWorkUn
         <p>{disputed ? <>Original exposure {amount(commitment.exposureMinor)}</> :
           <><strong>{amount(commitment.outstandingMinor)}</strong> outstanding of {amount(commitment.exposureMinor)}</>}
           {commitment.outstandingAtDeadlineMinor !== null
-            ? <> · {amount(commitment.outstandingAtDeadlineMinor)} outstanding at the deadline</> : null}</p>
+            ? <> {amount(commitment.outstandingAtDeadlineMinor)} outstanding at the deadline</> : null}</p>
         {commitment.verifiedReceipt != null && <CreditReceipt key={JSON.stringify([commitment.effectId, commitment.verifiedReceipt])} workId={workId} commitment={commitment} isCurrent={isCurrent} onWorkUnavailable={onWorkUnavailable} />}
         {commitment.stepFailure ? <p>{commitment.stepFailure}</p> : null}
         <details>
@@ -145,22 +145,20 @@ export function SettlementCommitments({ commitments, workId, isCurrent, onWorkUn
             <small>Effect <code>{commitment.effectId}</code></small>
             <small>Authorized effect hash <code>{commitment.effectHash}</code></small>
             {commitment.materialEventId ? <small>Material event <code>{commitment.materialEventId}</code>
-              {commitment.materialEventAt ? <> · {readableTime(commitment.materialEventAt)}</> : null}</small> : null}
+              {commitment.materialEventAt ? <> {readableTime(commitment.materialEventAt)}</> : null}</small> : null}
             {commitment.approvedAt ? <small>Approved {readableTime(commitment.approvedAt)}</small> : null}
             <small>Original owner <code>{commitment.originalOwnerId}</code></small>
             {commitment.currentOwnerId !== commitment.originalOwnerId
               ? <small>Current owner <code>{commitment.currentOwnerId}</code></small> : null}
-            {commitment.attempts.map(attempt => <small key={attempt.invocationId ?? attempt.attemptId}>
-              Attempt {attempt.ordinal} · {label(attempt.outcome ?? "prepared")} · <code>{attempt.invocationId ?? attempt.attemptId}</code>
+            {commitment.attempts.map(attempt => <small key={attempt.invocationId ?? attempt.attemptId}><span className="ct-facts"><span>Attempt {attempt.ordinal}</span><span>{label(attempt.outcome ?? "prepared")}</span></span><code>{attempt.invocationId ?? attempt.attemptId}</code>
               <br />Operation <code>{attempt.operationId}</code>
-              {attempt.requestMayHaveLeftAt ? <> · dispatch marked {readableTime(attempt.requestMayHaveLeftAt)}</> : null}
+              {attempt.requestMayHaveLeftAt ? <> dispatch marked {readableTime(attempt.requestMayHaveLeftAt)}</> : null}
             </small>)}
-            {commitment.readbacks.map(readback => <small key={`${readback.operationId}:${readback.checkedAt}:${readback.classification}`}>
-              Independent readback · {label(readback.classification)} · <time dateTime={readback.checkedAt} title={readback.checkedAt}>{readableTime(readback.checkedAt)}</time>
+            {commitment.readbacks.map(readback => <small key={`${readback.operationId}:${readback.checkedAt}:${readback.classification}`}><span className="ct-facts"><span>Independent readback</span><span>{label(readback.classification)}</span></span><time dateTime={readback.checkedAt} title={readback.checkedAt}>{readableTime(readback.checkedAt)}</time>
               {typeof readback.evidence.observed?.postedCreditMinor === "string"
-                ? <> · {amount(readback.evidence.observed.postedCreditMinor)} observed</> : null}
+                ? <> {amount(readback.evidence.observed.postedCreditMinor)} observed</> : null}
               {readback.evidence.mismatches?.length
-                ? <> · Differences in {readback.evidence.mismatches.map(field => field.path).join(", ")}</> : null}
+                ? <> Differences in {readback.evidence.mismatches.map(field => field.path).join(", ")}</> : null}
             </small>)}
             {commitment.settledAt ? <small>Settlement recorded {readableTime(commitment.settledAt)}</small> : null}
           </div>

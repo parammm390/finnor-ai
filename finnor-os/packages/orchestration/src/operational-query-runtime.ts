@@ -38,7 +38,7 @@ export function operationalQueryIntentsForVertical(verticalKey: string): Canonic
   assertExecutableVertical(verticalKey);
   return [
     ...CORE_OPERATIONAL_QUERY_INTENTS,
-    ...(verticalKey === PRIVATE_EQUITY_VERTICAL ? [...PRIVATE_EQUITY_OPERATIONAL_QUERY_INTENTS,...PROGRAM_OPERATIONAL_QUERY_INTENTS,...CONFIDENTIAL_OPERATIONAL_QUERY_INTENTS,...EXECUTION_PROOF_OPERATIONAL_QUERY_INTENTS,...ORGANIZATION_OPERATIONAL_QUERY_INTENTS,...ECONOMIC_READ_QUERY_INTENTS] : []),
+    ...(verticalKey === PRIVATE_EQUITY_VERTICAL ? ["reviewed_analysis_v1" as const,...PRIVATE_EQUITY_OPERATIONAL_QUERY_INTENTS,...PROGRAM_OPERATIONAL_QUERY_INTENTS,...CONFIDENTIAL_OPERATIONAL_QUERY_INTENTS,...EXECUTION_PROOF_OPERATIONAL_QUERY_INTENTS,...ORGANIZATION_OPERATIONAL_QUERY_INTENTS,...ECONOMIC_READ_QUERY_INTENTS] : []),
   ];
 }
 
@@ -53,6 +53,10 @@ export async function executeTenantOperationalQuery<T extends CanonicalOperation
   const vertical = await resolveTenantVertical(tenantId);
   const allowed = operationalQueryIntentsForVertical(vertical.verticalKey);
   if (!allowed.includes(request.intent)) throw new Error("Operational query intent is unavailable for this tenant vertical");
+  if (request.intent === "reviewed_analysis_v1") {
+    const { readAnalysis } = await import("./capabilities/analysis-runtime");
+    return readAnalysis(tenantId, request, options) as Promise<OperationalQueryResultFor<T>>;
+  }
   if (request.intent === "company_revenue" || request.intent === "stock_quote") return executeEconomicReadQuery(tenantId, request, options) as Promise<OperationalQueryResultFor<T>>;
   if (request.intent === "harness_program_v1") return executeHarnessProgramQuery(tenantId, request, options) as Promise<OperationalQueryResultFor<T>>;
   if (request.intent === "economic_programme_v1") return executeEconomicProgrammeQuery(tenantId, request, options) as Promise<OperationalQueryResultFor<T>>;

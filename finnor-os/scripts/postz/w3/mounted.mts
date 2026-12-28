@@ -190,7 +190,7 @@ export async function mountedServiceProof(input: MountedInput) {
         : auth.getAttribute("role") === "status" ? "AUTH_BOOTSTRAP"
         : authTitle === "Workspace unavailable" ? "AUTH_OR_ROLE_ERROR"
         : authTitle === "Participant workspace" ? "PARTICIPANT_SCOPE"
-        : authTitle === "Your investment context stays private." ? "SESSION_MISSING"
+        : authTitle === "Sign in to Centropy" ? "SESSION_MISSING"
         : "UNKNOWN_CLOSED_SCOPE";
       const authRejection = !!auth?.textContent?.includes("Your workspace access is no longer available.");
       return {
@@ -204,7 +204,7 @@ export async function mountedServiceProof(input: MountedInput) {
         workspaceError: Boolean(document.querySelector(".ct-auth-state")),
         workspaceUnavailable: Boolean(document.querySelector('[data-private-workspace-state="unavailable"]')),
         nextErrorOverlay: Boolean(document.querySelector("nextjs-portal")),
-        mainMounted: Boolean(document.querySelector('main[aria-label="WORLD explorer"]')),
+        mainMounted: Boolean(document.querySelector('main[aria-label="World explorer"]')),
         visibleRoot: Boolean(visibleRoot),
         loginScreen: Boolean(document.querySelector("#centropy-login-email")),
         worldExplorer: Boolean(document.querySelector(".ct-world")),
@@ -216,7 +216,7 @@ export async function mountedServiceProof(input: MountedInput) {
         serviceStatus: Boolean(service?.querySelector('[role="status"]')),
         servicePanelCount: contextPanels.length,
         otherServicePanelCount: contextPanels.filter(p => p !== service).length,
-        worldRootSelected: Boolean(document.querySelector('select[aria-label="Choose WORLD root"]')?.getAttribute("value")),
+        worldRootSelected: Boolean(document.querySelector<HTMLSelectElement>('select[aria-label="Choose record"]')?.value),
         workRecordTab: Boolean(document.querySelector('button[aria-current="page"]')),
       };
     }, panel).catch(() => ({ browserProbeUnavailable: true }));
@@ -300,7 +300,7 @@ export async function mountedServiceProof(input: MountedInput) {
   assert.equal(origin, input.descriptor.frontend.origin);
   const chooseRoot = async (companyId: string, selectWork: boolean) => {
     const key = "external_organization:" + companyId;
-    const selector = 'select[aria-label="Choose WORLD root"]';
+    const selector = 'select[aria-label="Choose record"]';
     await wait(({ selector, key }) => Array.from(document.querySelector<HTMLSelectElement>(selector)?.options ?? [])
       .some(option => option.value === key), { selector, key });
     const control = currentPage().locator(selector);

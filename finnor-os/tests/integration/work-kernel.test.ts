@@ -1,3 +1,5 @@
+import { JobQueue } from "../../apps/worker/src/queue";
+import { PRODUCTION_JOB_CONTRACTS } from "../../apps/worker/src/job-contracts";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -12,6 +14,8 @@ import {
   MAX_WORK_AGGREGATE_ROWS,
   WorkRecoveryAuthorizationError,
   closePool,
+  getPool,
+  withTenantClientTransaction,
   domainActions,
   finishWorkPlannerAttempt,
   latestWorkInput,
@@ -23,6 +27,7 @@ import {
   users,
   works,
   transitionWork,
+  transactionClient,
   WorkTransitionConflictError,
   withTenant,
   workAggregate,
@@ -255,6 +260,37 @@ describe.skipIf(!available)("Upgrade 2 durable Work kernel", () => {
     const resume = { ...command, recoveryClaim: { workInputId: newer.workInputId, attemptKey: currentKey } };
     await expect(orchestrator.controlObjective(resume)).resolves.toMatchObject({ revision: before!.objectiveLoop!.revision + 1 });
     await expect(orchestrator.controlObjective(resume)).rejects.toBeInstanceOf(WorkTransitionConflictError);
+  });
+
+  it("preserves an accepted economic instruction and its restriction across a single recovery lease", async () => {
+    const { mandateHeadTx } = await import("../../packages/db/mandate-revisions");
+    const orchestrator = new FinnorOrchestrator();
+    const actorId = RECOVERY_OWNER_ID;
+    const objective = await orchestrator.startObjective("Generate $20B in additional net profit next financial year.",
+      { tenantId: TENANT_ID, userId: actorId, employeeId: actorId, role: "owner" });
+    const { workId,workInputId } = objective;
+    const head = () => withTenant(TENANT_ID, async db => (await mandateHeadTx(transactionClient(db), TENANT_ID, workId))!.current);
+    const first = await head();
+    const instruction = "Freeze acquisitions. Continue permitted pricing work.";
+    const redirect = await receiveWork({ tenantId: TENANT_ID,workId,userId: actorId,channel:"text",instruction,
+      expectedObjectiveRevision: 1,objectiveRedirect:true,requireCurrentEmployeeOwner:true });
+    await orchestrator.controlObjective({ tenantId:TENANT_ID,workId,actorId,command:"redirect",objective:instruction,
+      redirectInputId:redirect.workInputId,expectedRevision:1,requireCurrentEmployeeOwner:true });
+    await transitionWork(TENANT_ID, workId, "failed", "test_economic_failure");
+    const attemptKey = "retry:economic:" + workId;
+    const claim = await claimWorkRecovery({ tenantId: TENANT_ID, workId, requestedBy: actorId, attemptKey });
+    expect(claim).toMatchObject({ claimed: true, input: { id: redirect.workInputId } });
+    const resume = { tenantId: TENANT_ID, workId, actorId, command: "continue" as const, requireCurrentEmployeeOwner: true,
+      recoveryClaim: { workInputId: redirect.workInputId, attemptKey } };
+    await expect(orchestrator.controlObjective({ ...resume, recoveryClaim: { workInputId,attemptKey } })).rejects.toBeInstanceOf(WorkTransitionConflictError);
+    await expect(orchestrator.controlObjective(resume)).resolves.toMatchObject({ revision: 3 });
+    const current = await head();
+    expect(current.mandate).toEqual(first.mandate);
+    expect(current.policy).toMatchObject({ instruction,inputId:redirect.workInputId,epoch:2,frozen:["acquisitions"] });
+    expect(current.next).toMatchObject({ kind:"observe",ownerId:actorId,expiresAt:first.mandate.grant.controllerDeadline });
+    expect(current.measures).toMatchObject({ gap:"20000000000",netProfit:null });
+    await expect(orchestrator.controlObjective(resume)).rejects.toBeInstanceOf(WorkTransitionConflictError);
+    expect(await head()).toEqual(current);
   });
 
   it("claims intake exactly once and lets typed and voice inputs continue the same Work/context", async () => {
@@ -547,6 +583,108 @@ describe.skipIf(!available)("Upgrade 2 durable Work kernel", () => {
     expect(await reconcileWorkStatus(TENANT_ID, first.workId)).toBe("executing");
     await withTenant(TENANT_ID, db => db.update(domainActions).set({ status: "completed" }).where(eq(domainActions.id, originalActionId)));
     expect(await reconcileWorkStatus(TENANT_ID, first.workId)).toBe("cancelled");
+  });
+
+  it("takes a serializable snapshot after waiting for the material writer and releases the cut on rollback", async () => {
+    const other = new pg.Client({ connectionString: DB_URL });
+    const key = "hashtextextended('v3-material-cut:' || $1::uuid::text,0)";
+    const name = "Writer " + randomUUID();
+    await other.connect();
+    let pending: Promise<void> | undefined;
+    try {
+      await other.query("BEGIN");
+      await other.query("SELECT set_config('app.tenant_id',$1,true)", [TENANT_ID]);
+      await other.query(`SELECT pg_advisory_xact_lock(${key})`, [TENANT_ID]);
+      await other.query("UPDATE finnor_os.tenants SET name=$2 WHERE id=$1", [TENANT_ID, name]);
+      pending = withTenantClientTransaction(TENANT_ID, {
+        isolation: "serializable", materialCutBeforeSnapshot: true,
+      }, async client => {
+        const result = await client.query(
+          "SELECT name,current_setting('transaction_isolation') AS isolation FROM finnor_os.tenants WHERE id=$1",
+          [TENANT_ID],
+        );
+        expect(result.rows).toEqual([{ name, isolation: "serializable" }]);
+        const contest = await other.query(`SELECT pg_try_advisory_xact_lock(${key}) AS acquired`, [TENANT_ID]);
+        expect(contest.rows[0].acquired).toBe(false);
+        throw new Error("intentional writer rollback");
+      });
+      // Observe a real wait before releasing the first writer. Without the
+      // pre-snapshot fence the callback can read the previous committed name.
+      const rejected = expect(pending).rejects.toThrow("intentional writer rollback");
+      let waiting = false;
+      for (let i = 0; i < 200 && !waiting; i++) {
+        const result = await other.query(`SELECT EXISTS (
+          SELECT FROM pg_locks w JOIN pg_locks h USING (locktype, database, classid, objid, objsubid)
+          WHERE h.pid=pg_backend_pid() AND h.locktype='advisory' AND h.granted AND NOT w.granted
+        ) AS waiting`);
+        waiting = result.rows[0].waiting;
+        if (!waiting) await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      await other.query("COMMIT");
+      await rejected;
+      expect(waiting).toBe(true);
+      const released = await other.query(`SELECT pg_try_advisory_xact_lock(${key}) AS acquired`, [TENANT_ID]);
+      expect(released.rows[0].acquired).toBe(true);
+    } finally {
+      await other.query("ROLLBACK").catch(() => {});
+      await pending?.catch(() => {});
+      await other.end();
+    }
+  });
+
+  it("prefers a ready assignment within one polling interval while preserving higher priority and older work", async () => {
+    const worker = new JobQueue();
+    const order: unknown[] = [];
+    const labels = ["recent", "old", "assignment", "urgent"];
+    const prefix = "execution-order:" + randomUUID() + ":";
+    for (const type of ["run_objective_iteration", "run_workforce_assignment"] as const) {
+      worker.register(type, async payload => { order.push(payload.label); }, PRODUCTION_JOB_CONTRACTS[type]);
+    }
+    for (const label of labels) {
+      await worker.enqueue(label === "assignment" ? "run_workforce_assignment" : "run_objective_iteration",
+        { tenantId: TENANT_ID, label }, prefix + label, "interactive", label === "urgent" ? 10001 : 10000);
+    }
+    await getPool().query(`UPDATE jobs SET run_at=now()-CASE payload->>'label'
+        WHEN 'old' THEN interval '4 seconds' WHEN 'recent' THEN interval '1 second' ELSE interval '0' END
+      WHERE idempotency_key=ANY($1::text[])`, [labels.map(label => prefix + label)]);
+    for (const _ of labels) expect(await worker.tick()).toBe(true);
+    expect(order).toEqual(["urgent", "old", "assignment", "recent"]);
+  });
+
+  it("drains live objective work behind an expired job without a new notification", async () => {
+    const queue = new JobQueue();
+    const stop = new AbortController();
+    const ran: unknown[] = [];
+    queue.register("run_objective_iteration", async payload => {
+      ran.push(payload.workId);
+      stop.abort();
+    }, PRODUCTION_JOB_CONTRACTS.run_objective_iteration);
+    const entries: string[] = [];
+    for (const expired of [true, false]) {
+      const { workId } = await receiveWork({ tenantId: TENANT_ID, instruction: "Inspect the latest evidence", channel: "text" });
+      entries.push(workId);
+      const objectiveLoopId = randomUUID();
+      await withTenant(TENANT_ID, db => db.insert(workObjectiveLoops).values({
+        id: objectiveLoopId, tenantId: TENANT_ID, workId, objective: "Inspect evidence", initialChannel: "text",
+        successCondition: {}, deadlineAt: new Date(Date.now() + (expired ? -60_000 : 60_000)),
+      }));
+      await queue.enqueue("run_objective_iteration", { tenantId: TENANT_ID, workId, objectiveLoopId },
+        "deadline-drain:" + workId, "interactive", expired ? 10002 : 10001);
+    }
+    const watchdog = setTimeout(() => stop.abort(), 5_000);
+    try {
+      // Both commits precede LISTEN. No later producer will send a hint.
+      await queue.runLoop(60_000, stop.signal, 1);
+      expect(ran).toEqual([entries[1]]);
+      const rows = await getPool().query(
+        "SELECT status, attempts FROM jobs WHERE idempotency_key=ANY($1::text[]) ORDER BY priority DESC",
+        [entries.map(id => "deadline-drain:" + id)],
+      );
+      expect(rows.rows).toEqual([{ status: "failed", attempts: 0 }, { status: "completed", attempts: 1 }]);
+    } finally {
+      clearTimeout(watchdog);
+      stop.abort();
+    }
   });
 
   it("keeps the original Work prefix and economic redaction in a bounded Objective inspection", async () => {

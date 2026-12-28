@@ -216,3 +216,13 @@ export interface OperatingContext {
 export function operatingEvidenceRank(kind: OperatingEvidenceKind): number {
   return OPERATING_TRUTH_PRECEDENCE.indexOf(kind);
 }
+
+// Legacy mission records can contain buyer terms, cash positions and record
+// references. The general company profile and agent prompts have no Work scope.
+export function generalBusinessFacts(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const facts = { ...value } as Record<string, unknown>;
+  delete facts.mandatesByInput;
+  delete facts.mandateV1;
+  return facts;
+}

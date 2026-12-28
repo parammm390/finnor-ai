@@ -1,7 +1,9 @@
 "use client"
 
 import Link from "next/link"
-import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, Copy, FileText, History, Inbox, ListChecks, LockKeyhole, LogOut, RefreshCw } from "lucide-react"
+import { useSearchParams } from "next/navigation"
+import { changeView, viewChoice } from "../shell/workspace-view"
+import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, Copy, FileText, History, ListChecks, LogOut, RefreshCw } from "lucide-react"
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react"
 import { z } from "zod"
 import { onBusinessInvalidation } from "../lib/business-invalidation"
@@ -76,7 +78,7 @@ function DeskFrame({ title, role, actions, children, back = false }: {
   return <main className="ct-app ct-employee-desk">
     <header className="ed-bar">
       <div className="ed-bar-inner">
-        <div className="ed-brand"><span className="ed-brand-mark" aria-hidden="true" />CENTROPY<span className="ed-bar-divider" /> <span>Employee workspace</span></div>
+        <div className="ed-brand"><span className="ed-brand-mark" aria-hidden="true" />Centropy<span className="ed-bar-divider" /> <span>Employee workspace</span></div>
         {role === "owner" ? <Link className="ed-back" href="/centropy"><ArrowLeft size={16} aria-hidden /> Back to Centropy</Link>
           : <Link className="ed-back" href="/centropy/workforce">Workforce</Link>}
       </div>
@@ -84,8 +86,8 @@ function DeskFrame({ title, role, actions, children, back = false }: {
     <div className="ed-content">
       {back && <Link className="ed-back" href="/centropy/desk"><ArrowLeft size={16} aria-hidden="true" /> Back to desk</Link>}
       <div className="ed-intro">
-        <div><p className="ct-eyebrow">{back ? "READ-ONLY WORK" : "PERSONAL WORKSPACE"}</p><h1>{title}</h1>
-          <p className="ed-muted">{role ? `${label(role)} · ` : ""}{back ? "Review context from this Work only" : "Work assigned to or owned by you"}</p></div>
+        <div><h1>{title}</h1>
+          <p className="ed-muted">{role ? `${label(role)} ` : ""}{back ? "Review context from this Work only" : "Work assigned to or owned by you"}</p></div>
         {actions && <div className="ed-actions">{actions}</div>}
       </div>
       {children}
@@ -161,9 +163,9 @@ function Change({ items, complete }: { items: Evidence[]; complete: boolean }) {
         <span className="ed-detail-icon ed-change-icon"><ArrowUpRight size={17} aria-hidden="true" /></span>
         <div><h3>What changed</h3>
           {items.length ? <ul>{items.map(item => <li key={item.sourceId}>
-            <strong>Exhibit · {item.changed ? <>v{item.cited.versionNumber} <span className="ed-version-arrow">→</span> v{item.current.versionNumber}</> : <>v{item.cited.versionNumber}</>}</strong>
+            <strong>Exhibit {item.changed ? <>v{item.cited.versionNumber} <span className="ed-version-arrow">→</span> v{item.current.versionNumber}</> : <>v{item.cited.versionNumber}</>}</strong>
             <p>Cited <time dateTime={item.cited.asOf} title={item.cited.asOf}>{utcDate.format(new Date(item.cited.asOf))}</time>
-              {item.changed ? <> <span aria-hidden="true">·</span> Latest <time dateTime={item.current.asOf} title={item.current.asOf}>{utcDate.format(new Date(item.current.asOf))}</time></> : " · No newer version recorded"}</p>
+              {item.changed ? <> <span aria-hidden="true"> </span> Latest <time dateTime={item.current.asOf} title={item.current.asOf}>{utcDate.format(new Date(item.current.asOf))}</time></> : " No newer version recorded"}</p>
           </li>)}</ul> : <p>{complete ? "No cited exhibit versions recorded on this Work." : "The complete cited exhibit history is unavailable."}</p>}
           {!complete && items.length > 0 ? <p>The cited exhibit history is incomplete; additional sources or invalid records may be omitted.</p> : null}
         </div>
@@ -188,7 +190,7 @@ function AffectedReview({ reviews, brief = false }: { reviews: Review[]; brief?:
         <div><h3>Affected review</h3>
           {reviews.length ? <ul>{reviews.map(review => <li key={review.actionId}>
             <strong>{reviewTitle(review)}</strong>
-            <p>{review.sequence === null ? "Direct approval · Awaiting review" : `Step ${review.sequence} · Awaiting review`}</p>
+            <p>{review.sequence === null ? "Direct approval Awaiting review" : `Step ${review.sequence} Awaiting review`}</p>
             {!brief && <p className={review.actorCanReview ? "ed-can-review" : undefined}>
               {review.actorCanReview ? "You can review this in the approval flow." : waitingOn(review)}
             </p>}
@@ -218,7 +220,7 @@ function NextActions({ work, headingRef }: { work: WorkItem; headingRef?: Ref<HT
       const reviewHref = review.actorCanReview ? investigationHref(work, review) : null
       return <li key={review.actionId}>
         <strong>{reviewTitle(review)}</strong>
-        <p>{review.sequence === null ? "Direct approval" : `Step ${review.sequence}`} · Awaiting review</p>
+        <p><span className="ct-facts"><span>{review.sequence === null ? "Direct approval" : `Step ${review.sequence}`}</span><span>Awaiting review</span></span></p>
         {reviewHref ? <Link className="ed-link" href={reviewHref} prefetch={false}>Open approval review <ArrowRight size={14} aria-hidden="true" /></Link>
           : <p>{review.actorCanReview ? "You’re eligible to review. This Work has no approval link on the desk." : `Waiting for ${reviewerName(review)}.`}</p>}
       </li>
@@ -235,7 +237,7 @@ function ResumeWork({ work }: { work: WorkItem }) {
       const query = new URLSearchParams({ artifactMode: "draft", artifactDocumentId: draft.documentId,
         artifactVersionId: draft.versionId, artifactWorkId: work.id })
       return <li key={draft.versionId}><Link className="ed-link" prefetch={false}
-        href={`${href}&${query}`}>Resume {draft.title} · draft v{draft.ordinal} <ArrowRight size={14} aria-hidden="true" /></Link></li>
+        href={`${href}&${query}`}><span className="ct-facts"><span>Resume {draft.title}</span><span>draft v{draft.ordinal}</span></span><ArrowRight size={14} aria-hidden="true" /></Link></li>
     })}</ul> : null}
     <Link className="ed-link" href={href} prefetch={false}>Resume Investigation <ArrowRight size={14} aria-hidden="true" /></Link>
   </section>
@@ -305,7 +307,7 @@ function Exhibit({ work, selection, headingRef }: {
 }
 
 function WorkHeading({ work }: { work: WorkItem }) {
-  return <header className="ed-card-head"><div><span className="ed-caption">WORK ITEM</span><h2>{work.instruction}</h2></div>
+  return <header className="ed-card-head"><div><h2>{work.instruction}</h2></div>
     <div className="ed-card-meta"><Status status={work.status} /><Updated value={work.updatedAt} /></div>
   </header>
 }
@@ -316,12 +318,12 @@ function SupplierExceptions({ item }: { item: z.infer<typeof supplierExceptions>
     <span className="ed-detail-icon" aria-hidden="true"><ListChecks size={17} /></span>
     <div>
       <h3>Supplier credits to review</h3>
-      {item.disputed > 0 && <p><strong>{item.disputed} disputed</strong> · Compare the destination posting with the approved claim before recognizing a credit.</p>}
-      {item.superseded > 0 && <p>{item.superseded} with changed or unavailable terms · Recheck the source before approval.</p>}
-      {item.transferred > 0 && <p>{item.transferred} reassigned · Check the new owner’s authority.</p>}
+      {item.disputed > 0 && <p><strong>{item.disputed} disputed</strong> Compare the destination posting with the approved claim before recognizing a credit.</p>}
+      {item.superseded > 0 && <p><span className="ct-facts"><span>{item.superseded} with changed or unavailable terms</span><span>Recheck the source before approval.</span></span></p>}
+      {item.transferred > 0 && <p><span className="ct-facts"><span>{item.transferred} reassigned</span><span>Check the new owner’s authority.</span></span></p>}
       {item.approval > 0 && <p>{item.approval} awaiting approval</p>}
-      {item.waiting > 0 && <p>{item.waiting} awaiting confirmation · Check the original operation before retrying.</p>}
-      <p>{item.overdue > 0 && <strong>{item.overdue} past due · </strong>}Earliest cutoff <time dateTime={item.deadline}>{utcTime.format(deadline)} UTC</time></p>
+      {item.waiting > 0 && <p><span className="ct-facts"><span>{item.waiting} awaiting confirmation</span><span>Check the original operation before retrying.</span></span></p>}
+      <p>{item.overdue > 0 && <strong>{item.overdue} past due </strong>}Earliest cutoff <time dateTime={item.deadline}>{utcTime.format(deadline)} UTC</time></p>
     </div>
   </section>
 }
@@ -355,7 +357,9 @@ function DeskOverview({ works, owner, scope, revision }: {
   revision: number
 }) {
   const { key, isCurrent } = scope
-  const [pages, setPages] = useState<QueueCursor[] | null>(null)
+  const tab = viewChoice(useSearchParams(), "deskTab", ["recent", "supplier"], "recent")
+  const [cursors, setPages] = useState<QueueCursor[]>([])
+  const pages = tab === "supplier" && owner ? cursors : null
   const [response, setResponse] = useState<{ pages: QueueCursor[]; data: z.infer<typeof supplierPage> | null }>()
   useEffect(() => {
     if (!owner || !pages) return
@@ -374,10 +378,9 @@ function DeskOverview({ works, owner, scope, revision }: {
   return <>
     <nav className="ed-summary" aria-label="Work lists">
       <div className="ed-actions">
-        <button type="button" aria-pressed={!pages} onClick={() => setPages(null)}>Recent Work</button>
-        <button type="button" aria-pressed={!!pages} onClick={() => setPages([])}>Supplier follow-up</button>
+        <button type="button" aria-pressed={!pages} onClick={() => changeView({ deskTab: null })}>Recent Work</button>
+        <button type="button" aria-pressed={!!pages} onClick={() => changeView({ deskTab: "supplier" })}>Supplier follow-up</button>
       </div>
-      {pages && <p>All assigned credits in cutoff order</p>}
     </nav>
     {!pages ? <DeskItems works={works} /> :
       page === undefined ? <Skeleton message="Loading supplier credits…" /> :
@@ -401,9 +404,7 @@ function DeskOverview({ works, owner, scope, revision }: {
 }
 
 function DeskItems({ works }: { works: WorkItem[] }) {
-  const changed = works.filter(work => work.evidence.some(item => item.changed)).length
-  const reviews = works.flatMap(work => work.approvals)
-  const actionable = reviews.filter(review => review.actorCanReview).length
+  const [limit, setLimit] = useState(5)
   const exceptions = works.filter(work => work.supplierExceptions).sort((a, b) =>
     Number(Boolean(b.supplierExceptions?.disputed)) - Number(Boolean(a.supplierExceptions?.disputed))
     || a.supplierExceptions!.deadline.localeCompare(b.supplierExceptions!.deadline))
@@ -414,23 +415,15 @@ function DeskItems({ works }: { works: WorkItem[] }) {
     { title: "Waiting on someone else", works: routine.filter(work => work.approvals.length > 0 && !work.approvals.some(review => review.actorCanReview)) },
     { title: "No pending review", works: routine.filter(work => !work.approvals.length) },
   ]
-  return <>
-    <section className="ed-summary" aria-label="Review status"><span className="ed-summary-mark" aria-hidden="true" />
-      <h2>Review status</h2>
-      <p>{changed} {changed === 1 ? "item" : "items"} changed</p>
-      <p><strong>{actionable}</strong> you can act on</p>
-      <p><strong>{reviews.length - actionable}</strong> waiting on someone else</p>
-    </section>
-    <section className="ed-items" aria-label="Your Work">
-      {works.length ? groups.filter(group => group.works.length).map(group => <section className="ed-items ed-review-group" aria-label={group.title} key={group.title}>
-        <h3>{group.title}</h3>{group.works.map(work => <WorkCard key={work.id} work={work} />)}
-      </section>) :
-        <div className="ed-card ed-empty"><span className="ed-detail-icon"><Inbox size={21} aria-hidden="true" /></span>
-          <h2>No Work on your desk yet</h2><p>Work will show up here when it’s assigned to you or you become its owner.</p>
-        </div>}
-    </section>
-    <p className="ed-boundary"><LockKeyhole size={14} aria-hidden="true" /> Exhibit content opens under your existing authority.</p>
-  </>
+  if (!works.length) return <h2 className="ed-muted">No work assigned</h2>
+  return <section className="ed-items" aria-label="Your Work">
+    {groups.filter(group => group.works.length).map(group => <section className="ed-items ed-review-group" aria-label={group.title} key={group.title}>
+      <h3>{group.title}</h3>
+      {group.works.slice(0, limit).map(work => <WorkCard key={work.id} work={work} />)}
+    </section>)}
+    {groups.some(group => group.works.length > limit) &&
+      <button type="button" onClick={() => setLimit(value => value + 10)}>Show more</button>}
+  </section>
 }
 
 function DecisionDetail({ workId, isCurrent, revision }: { workId: string; isCurrent: () => boolean; revision: number }) {

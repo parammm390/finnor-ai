@@ -8,9 +8,10 @@ import { defaults, type BrowserSettings } from "./browser-preferences"
 import { GROUP_NAMES, HumanControlDesk } from "./HumanControlDesk"
 import { RecordedFields } from "./StructuredFields"
 import { userMessage } from "../lib/user-message"
+import { changeView, settingsAreas, type SettingsArea } from "../shell/workspace-view"
 import { useWorkspaceInteraction, useWorkspaceRecord, useWorkspaceSettlements } from "../shell/workspace-interaction"
 
-const sections: Record<string, string> = {
+const sections: Record<SettingsArea, string> = {
   preferences: "Change how you read and send messages on this browser.",
   connections: "Check available apps, permissions and sync history.",
   microsoft: "Manage Microsoft 365 sources and their access.",
@@ -40,10 +41,17 @@ function ReadingPreferences({ browser }: { browser: BrowserSettings }) {
   </section>
 }
 
-export function SettingsDialog({ browser, initialArea, onClose, onChanged }: {
-  browser: BrowserSettings; initialArea: string; onClose: () => void; onChanged: () => void
+export function SettingsDialog({ browser, initialArea, area: selectedArea, onClose, onChanged }: {
+  browser: BrowserSettings; initialArea?: SettingsArea; area?: SettingsArea; onClose: () => void; onChanged: () => void
 }) {
-  const [area, setArea] = useWorkspaceRecord("settings:area", initialArea, { kind: "session" }, () => initialArea)
+  const [savedArea, saveArea] = useWorkspaceRecord("settings:area", "settings", { kind: "session" }, () => initialArea ?? "preferences")
+  const area = selectedArea ?? savedArea
+  function setArea(value: string) {
+    const settings = settingsAreas.find(item => item === value)
+    if (!settings) return
+    if (selectedArea) changeView({ settings }, "replace")
+    else saveArea(settings)
+  }
   const dialog = useRef<HTMLDialogElement>(null)
   const [preferences, setPreferences] = useState<Record<string, unknown> | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -64,14 +72,13 @@ export function SettingsDialog({ browser, initialArea, onClose, onChanged }: {
     return () => { active = false }
   }, [revision, settledWrites])
   return <dialog ref={dialog} className="ct-settings" data-workspace-control="settings-dialog" aria-labelledby="ct-settings-title" onCancel={(e) => { e.preventDefault(); onClose() }}>
-    <header><div><span className="ct-eyebrow">YOUR WORKSPACE</span><h2 id="ct-settings-title">Settings</h2></div><button data-workspace-field="close" type="button" aria-label="Close Settings" onClick={onClose}>×</button></header>
+    <header><div><h2 id="ct-settings-title">Settings</h2></div><button data-workspace-field="close" type="button" aria-label="Close Settings" onClick={onClose}>×</button></header>
     <div className="ct-settings__layout">
-      <nav aria-label="Settings sections">{Object.keys(sections).map(key => <button key={key} type="button" aria-current={key === area ? "page" : undefined} onClick={() => setArea(key)}>{GROUP_NAMES[key]}</button>)}</nav>
+      <nav aria-label="Settings sections">{settingsAreas.map(key => <button key={key} type="button" title={sections[key]} aria-current={key === area ? "page" : undefined} onClick={() => setArea(key)}>{GROUP_NAMES[key]}</button>)}</nav>
       <section className="ct-settings__body">
-        <select data-workspace-field="group" aria-label="Record area" value={area} onChange={e => setArea(e.target.value)}>
-          {Object.keys(sections).map(key => <option key={key} value={key}>{GROUP_NAMES[key]}</option>)}
+        <select title={sections[area]} data-workspace-field="group" aria-label="Record area" value={area} onChange={e => setArea(e.target.value)}>
+          {settingsAreas.map(key => <option key={key} value={key}>{GROUP_NAMES[key]}</option>)}
         </select>
-        <p>{sections[area]}</p>
         {area === "preferences" && <ReadingPreferences browser={browser} />}
         {area === "connections" && <><CalendarSources /><NangoConnectionDesk /></>}
         <h3>{area === "preferences" ? "Account preferences" : "Review a change"}</h3>

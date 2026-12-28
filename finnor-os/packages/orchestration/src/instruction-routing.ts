@@ -1,4 +1,8 @@
-import { requestsMonitoring } from "./delegated-work";
+import { parseDealTurn } from "../../shared-types/src/deal-turn";
+import { requestsMonitoring, requestsProfitMandate } from "./delegated-work";
+import { analysisRequest } from "../../capability-evolution/src/analysis";
+import { profitTarget } from "./profit-objective";
+import { isEconomicDelegation } from "./economic-mission";
 import { workspaceHelp } from "../../shared-types/src/workspace-questions";
 import type { DomainAction, EmployeeConversationMessage, OperatingInteractionContext, TenantContext } from "@finnor/shared-types";
 import { ensureSecretsLoaded, redactStructured } from "@finnor/security";
@@ -9,6 +13,7 @@ import { isConsequentialAction } from "./compiler";
 import { isStandaloneText, INFORMATIONAL_QUESTION, REQUESTED_WORK, businessParameterChangeClauses, hasRequestedBusinessEffect, isDocumentFinancialReviewQuestion, isReadOnlyConversationQuestion, isSuppliedAnalysisQuestion, textInterpretationInstruction } from "./conversation-intent";
 import { standaloneGreetingLocale } from "./standalone-greeting";
 import { ATOMIC_VERB } from "./instruction-effects";
+import { economicIntent } from "./mandate-intake";
 import { exactGrowthAndExitRequest } from "./objective-success";
 import { describeLLMRoute, isProviderConfigured, resolveProvider, type LLMChannel } from "./llm";
 import { parseModelJson } from "./model-json";
@@ -69,6 +74,12 @@ function exactContextTarget(context: OperatingInteractionContext | Record<string
   return selected.length === 1 || Boolean(row.focusedEntity) || typeof row.dealId === "string" || typeof row.partyId === "string";
 }
 
+function selectedAnalysis(input: Parameters<typeof classifyInstructionRoute>[0]) {
+  const refs = input.activeContext?.selectedEntities;
+  return process.env.FINNOR_GEPA_PLANNER_CANDIDATES_ENABLED === "1" && input.fastReadDecision.route !== "fast_read" &&
+    analysisRequest(input.instruction.trim()) && Array.isArray(refs) && refs.length === 1 && refs[0]?.entityType === "document";
+}
+
 function strictAtomicCandidate(instruction: string, context?: OperatingInteractionContext | Record<string, unknown>): boolean {
   const value = instruction.replace(/\s+/g, " ").trim();
   if (!ATOMIC_VERB.test(value)) return false;
@@ -85,10 +96,22 @@ export function classifyInstructionRoute(input: {
   activeContext?: OperatingInteractionContext | Record<string, unknown>;
   conversational?: boolean;
 }): InstructionRouteDecision {
+  if (isEconomicDelegation(input.instruction)) return { version: 1, route: "OBJECTIVE", reasonCodes: ["business_work_detected"] };
+  const read = input.fastReadDecision;
+  if (read.route === "fast_read" && "dealId" in read.request) {
+    const turn = parseDealTurn(input.instruction, "closing");
+    if (turn && turn.intent === read.request.intent) return {
+      version: 1, route: "QUERY", reasonCodes: [turn.formats.length ? "private_deal_draft" : "deterministic_canonical_read"], queryDecision: read,
+    };
+  }
   if (isStandaloneText(input.instruction)) {
     return { version: 1, route: "CONVERSATION", reasonCodes: ["standalone_text"] };
   }
+  if (profitTarget(input.instruction)) return { version: 1, route: "OBJECTIVE", reasonCodes: ["incremental_profit_mandate"] };
+  if (economicIntent(input.instruction)) return { version: 1, route: "OBJECTIVE", reasonCodes: ["delegated_economic_objective"] };
   if (requestsMonitoring(input.instruction)) return { version: 1, route: "OBJECTIVE", reasonCodes: ["delegated_monitoring"] };
+  if (requestsProfitMandate(input.instruction)) return { version: 1, route: "OBJECTIVE", reasonCodes: ["delegated_profit_target"] };
+  if (selectedAnalysis(input)) return { version: 1, route: "OBJECTIVE", reasonCodes: ["selected_record_analysis"] };
   if (input.conversational) return { version: 1, route: "CONVERSATION", reasonCodes: ["non_business_conversation"] };
   const afterInterpretation = textInterpretationInstruction(input.instruction);
   if (isDocumentFinancialReviewQuestion(input.instruction)) return { version: 1, route: "CONVERSATION", reasonCodes: ["document_financial_review"] };
@@ -177,7 +200,7 @@ export async function resolveInstructionRoute(
   complete: (input: SemanticRouteInput, user: string) => Promise<string> = classifyIntentWithModel,
 ): Promise<InstructionRouteDecision> {
   const fallback = () => classifyInstructionRoute(input);
-  if (isStandaloneText(input.instruction) || requestsMonitoring(input.instruction)
+  if (isEconomicDelegation(input.instruction) || selectedAnalysis(input) || profitTarget(input.instruction) || isStandaloneText(input.instruction) || requestsMonitoring(input.instruction) || requestsProfitMandate(input.instruction)
     || isDocumentFinancialReviewQuestion(input.instruction) || workspaceHelp(input.instruction)) return fallback();
   if (input.conversational && standaloneGreetingLocale(input.instruction)) return fallback();
   if (/^\s*what\s+is\s+your\s+(?:understanding|interpretation)\s+of\s+(?:this|the)\s+(?:note|message|statement|passage)\b[^:.!?;\r\n]*:/i.test(input.instruction)) {

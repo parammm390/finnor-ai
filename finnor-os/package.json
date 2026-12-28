@@ -70,6 +70,8 @@
     "eval:planner:live": "tsx scripts/evaluate-current-planner.ts",
     "verify:planner-eval": "node --import=tsx scripts/audits/verify-planner-eval.mts",
     "verify:tenant-probe": "node --import=tsx scripts/audits/verify-tenant-probe.mts",
+    "verify:memory-workers": "node --import=tsx scripts/memory/run-worker-stress.mts",
+    "verify:mission-memory": "node --import=tsx scripts/memory/run-mission.mts",
     "verify:memory": "node --import=tsx scripts/audits/verify-short-term-memory.mts",
     "verify:job-heartbeats": "node --import=tsx scripts/audits/verify-job-heartbeats.mts",
     "verify:oauth-proxy": "node --import=tsx ../scripts/audits/verify-oauth-proxy.mjs",
@@ -103,6 +105,9 @@
   },
   "overrides": {
     "picomatch": "$picomatch",
+    "pptxgenjs": {
+      "image-size": "2.0.3"
+    },
     "@swc/core": "1.10.18",
     "@hono/node-server": "2.1.6",
     "fast-uri": "3.1.9",

@@ -106,7 +106,7 @@ test("assigned Work, exact exhibit, current review and saved draft from signed e
       log("Enter password", "Password")
       await activate(target.getByRole("button", { name: "Sign in", exact: true }), "Sign in")
     } else await target.getByRole("button", { name: "Sign in", exact: true }).click()
-    const name = actor.role === "owner" ? "What needs to move forward?" : "Committee assignments"
+    const name = actor.role === "owner" ? "New investigation" : "Committee assignments"
     await expect(target.getByRole("heading", { name })).toBeVisible({ timeout: 30_000 })
   }
   async function openBrief() {
@@ -135,7 +135,8 @@ test("assigned Work, exact exhibit, current review and saved draft from signed e
     } else {
       const next = page.getByRole("region", { name: "Next action" })
       await expect(next).toContainText(answer.summary)
-      await expect(next).toContainText(`Step ${answer.sequence} · Awaiting review`)
+      const review = next.getByRole("listitem").filter({ hasText: answer.summary })
+      await expect(review.locator(".ct-facts > span")).toHaveText([`Step ${answer.sequence}`, "Awaiting review"])
       await expect(next.getByRole("link", { name: "Open approval review" })).toBeVisible()
       await expect(next.getByRole("heading")).toBeFocused()
     }
@@ -277,7 +278,7 @@ test("assigned Work, exact exhibit, current review and saved draft from signed e
         await expect(memberPage.getByText("Exact source content is unavailable for this brief.")).toBeVisible()
         await signIn(foreignPage, other)
         await foreignPage.getByRole("link", { name: "Employee desk" }).click()
-        await expect(foreignPage.getByText("No Work on your desk yet")).toBeVisible()
+        await expect(foreignPage.getByText("No work assigned")).toBeVisible()
         await foreignPage.goto(brief)
         await expect(foreignPage.getByRole("alert").filter({ hasText: "Work not found or unavailable" })).toHaveText("Work not found or unavailable. You can refresh the brief.")
         await expect(foreignPage.getByText(answer.brief, { exact: true })).toHaveCount(0)

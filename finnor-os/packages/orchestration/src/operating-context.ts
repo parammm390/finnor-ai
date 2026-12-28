@@ -1,3 +1,4 @@
+import { generalBusinessFacts } from "../../shared-types/src/operating-context";
 import { toolConfigured } from "./configured-tools";
 import {
   CANONICAL_ENTITY_TYPES,
@@ -506,7 +507,7 @@ export async function assembleOperatingContext(
         primaryGeographies: stringArray(tenantProfile?.primaryGeographies),
         foundedYear: tenantProfile?.foundedYear ?? null,
         idealCustomerProfile: record(tenantProfile?.idealCustomerProfile),
-        businessFacts: record(tenantProfile?.businessFacts),
+        businessFacts: generalBusinessFacts(tenantProfile?.businessFacts),
         comparisonDefaults: {
           ...(typeof comparisonDefaults.scaleMetric === "string" ? { scaleMetric: comparisonDefaults.scaleMetric } : {}),
           ...(typeof comparisonDefaults.performanceMetric === "string" ? { performanceMetric: comparisonDefaults.performanceMetric } : {}),

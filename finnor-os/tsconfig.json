@@ -16,6 +16,10 @@
     "scripts/**/*.ts",
     "scripts/audits/**/*.mts",
     "scripts/recovery/**/*.mts",
+    "scripts/memory/run-mission.mts",
+    "scripts/memory/run-worker-stress.mts",
+    "scripts/memory/worker-once.mts",
+    "scripts/memory/run-boundaries.mts",
     "scripts/qualification-fork/*.mts",
     "scripts/postx/y5/**/*.mts"
   ],

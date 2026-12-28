@@ -147,7 +147,7 @@ export function ArtifactInspection({
           <div role="row" aria-rowindex={1}><strong role="columnheader">Cell</strong><strong role="columnheader">Stored value or formula</strong></div>
           {page.records.map((cell, index) => <div role="row" aria-rowindex={page.offset + index + 2} key={`${cell.id}:${index}`} {...position(index)}>
             <span role="cell">{scalar(cell.data.address)}</span><span role="cell">{cell.data.formula != null
-              ? `=${scalar(cell.data.formula)} · cached ${scalar(cell.data.cached)} · ${scalar(cell.data.calculation)}` : scalar(cell.data.value)}</span>
+              ? `=${scalar(cell.data.formula)} cached ${scalar(cell.data.cached)} ${scalar(cell.data.calculation)}` : scalar(cell.data.value)}</span>
           </div>)}
         </div> : selected.kind === "slide" ? <div className="ct-artifact__slide">
           <span>{selected.title.toUpperCase()}</span>{page.records.length ? page.records.map((node, index) => <p key={node.id} {...position(index)}>{scalar(node.data.text)}</p>) : <p>No text shapes are recorded for this slide.</p>}
@@ -155,7 +155,7 @@ export function ArtifactInspection({
           {page.records.map((node, index) => <p key={`${node.id}:${index}`} data-style={scalar(node.data.style)} {...position(index)}>{scalar(node.data.text)}</p>)}
         </div> : selected.kind === "pdf" ? <div className="ct-artifact__document">
           {page.records.map((node, index) => <section key={node.id} {...position(index)}><h4>Page {scalar(node.data.page)}</h4><p>{String(node.data.text || node.data.status || "No text recorded")}</p></section>)}
-        </div> : <ul>{page.records.map((node, index) => <li key={`${node.id}:${index}`} {...position(index)}>{node.kind} · {node.id}</li>)}</ul>}
+        </div> : <ul>{page.records.map((node, index) => <li key={`${node.id}:${index}`} {...position(index)}><span className="ct-facts"><span>{node.kind}</span><span>{node.id}</span></span></li>)}</ul>}
       </InspectionWindow>
     </section>
     {!readOnly && selected.kind === "worksheet" ? <ArtifactSpreadsheetEditor key={selected.id} documentId={documentId} versionId={versionId} cells={cells} onVersionCreated={versionCreated} /> : null}

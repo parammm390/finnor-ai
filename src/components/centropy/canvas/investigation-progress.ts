@@ -56,10 +56,12 @@ export function assignmentBlock(reason: string | null, observation: unknown) {
   const task = check ? "verify completion"
     : capability === "wait:event" ? "schedule the next check or watch for changes"
     : capability === "search_web" ? "search the public web"
+    : capability === "query:pe_world_state" ? "read the selected deal’s records"
     : capability === "computer_task" ? "use the browser"
     : typeof capability === "string" && /^query:[a-z0-9_]{1,90}$/.test(capability)
     ? "read " + capability.slice(6).replaceAll("_", " ") : "perform this step"
   if (!rows.length) return {
+    task, capability, missingPermission: false,
     canReviewVerifier: check && (!reason || legacy === capability),
     detail: `No active specialist was available to ${task}. Review specialist access before continuing this Work.`,
   }
@@ -71,7 +73,7 @@ export function assignmentBlock(reason: string | null, observation: unknown) {
     : causes.has("AUTONOMY_BUDGET_EXHAUSTED") ? "A specialist reached a work limit. Review the remaining budget and deadline before continuing."
     : causes.has("MODEL_ROUTE_UNAVAILABLE") ? "The required model route was unavailable. Check the specialist’s model connection."
     : "The step could not be assigned. Review the current plan and specialist access."
-  return { canReviewVerifier: false, detail }
+  return { canReviewVerifier: false, detail, task, capability, missingPermission: !matching.length }
 }
 
 export function objectiveReasonForDisplay(reason: string | null, failure?: unknown, observation?: unknown): string | null {
@@ -91,21 +93,44 @@ export function objectiveBlockForDisplay(reason: string | null, steps: readonly 
   }
   if (!last?.planRevisionId || !isAssignmentBlock(reason, last.failure)) return fallback
 
-  // Only collect consecutive assignment failures on this revision. A successful
-  // retry or a replan ends the evidence for the previous attempt.
-  const details = new Set<string>()
+  const records = recentAssignmentBlocks(steps)
+  if (!records.length) return { ...fallback, canReviewVerifier: false }
+  const details = new Set(records.map(block => block.detail))
+  if (details.size < 2) return fallback
+  const missing = new Set(records.filter(block => block.missingPermission).map(block => block.task))
+  if (missing.size > 1) {
+    const tasks = new Intl.ListFormat("en", { type: "conjunction" }).format(missing)
+    const other = new Set(records.filter(block => !block.missingPermission).map(block => block.detail))
+    return { detail: ["Specialists need permission to " + tasks + ".", ...other].join(" "), canReviewVerifier: false }
+  }
+  return { detail: [...details].join(" "), canReviewVerifier: false }
+}
+
+// Evidence is valid only for the uninterrupted failure sequence on this plan.
+// A replan, a successful retry or malformed evidence ends the comparison.
+function recentAssignmentBlocks(steps: readonly AssignmentStep[]) {
+  const revision = steps.at(-1)?.planRevisionId
+  const blocks: NonNullable<ReturnType<typeof assignmentBlock>>[] = []
+  if (!revision) return blocks
   for (let i = steps.length - 1; i >= 0; i--) {
     const step = steps[i]
-    if (step?.planRevisionId !== last.planRevisionId || !isAssignmentBlock(null, step.failure)) break
+    if (step?.planRevisionId !== revision || !isAssignmentBlock(null, step.failure)) break
     const failure = step.failure
-    const recorded = failure && typeof failure === "object" && "reason" in failure && typeof failure.reason === "string"
+    const reason = failure && typeof failure === "object" && "reason" in failure && typeof failure.reason === "string"
       ? failure.reason : null
-    const block = assignmentBlock(recorded, step.observation)
-    if (!block) return { ...fallback, canReviewVerifier: false }
-    details.add(block.detail)
+    const block = assignmentBlock(reason, step.observation)
+    if (!block) return []
+    blocks.push(block)
   }
-  if (details.size < 2) return fallback
-  return { detail: Array.from(details).reverse().join(" "), canReviewVerifier: false }
+  return blocks.reverse()
+}
+
+export function permissionsForReview(steps: readonly AssignmentStep[]) {
+  const tasks = new Map<string, string>()
+  for (const block of recentAssignmentBlocks(steps)) {
+    if (block.capability && block.task !== "perform this step") tasks.set(block.capability, block.task)
+  }
+  return [...tasks].map(([capability, task]) => ({ capability, task }))
 }
 
 // A clarified scope can be newer than the input's original selection. Only
@@ -141,15 +166,16 @@ export function currentWait(work: WorkAggregateView | null) {
   return { title: "Check scheduled", detail: "Scheduled for " + when + ". You can keep working in this thread.", document: false }
 }
 
-export function investigationProgress({ submitting, trace, workStatus, hasPendingReview, blockedReason, waiting }: {
+export function investigationProgress({ submitting, trace, workStatus, hasPendingReview, blockedReason, waiting, latestStep }: {
   submitting: boolean
   trace: InstructionTraceSnapshot | null
   workStatus: string | null
   hasPendingReview: boolean
   blockedReason?: string | null
   waiting?: ReturnType<typeof currentWait>
+  latestStep?: { title: string; detail: string }
 }): { title: string; detail: string } | null {
-  if (submitting) return { title: "Sending your request", detail: "Progress will appear here once your request is received." }
+  if (submitting && !trace?.events.length) return { title: "Sending your request", detail: "Waiting for the workspace to confirm receipt." }
   const status = workStatus ?? trace?.lifecycle?.status
   const terminal = instructionTerminalPhase(status)
   if (terminal && terminal !== "failed") return null
@@ -166,11 +192,15 @@ export function investigationProgress({ submitting, trace, workStatus, hasPendin
   if (latest?.phase === "clarification_required")
     return { title: "Needs your input", detail: instructionEventDisplay(latest).detail ?? "Open the Thread to see what’s needed." }
   if (status === "waiting") return { title: "Work is waiting", detail: "Check the Thread or open work details to see what’s needed." }
-  if (latest?.phase === "verifying") return { title: "Checking the result", detail: "CENTROPY is verifying the work before reporting back." }
-  if (status === "executing" || (latest && ["dispatched", "executing", "step_progress"].includes(latest.phase)))
-    return { title: "Working on your request", detail: latest?.phase === "step_progress" ? instructionEventDisplay(latest).detail ?? "Results will appear when they’re available." : "Results will appear when they’re available." }
-  if (preparing.includes(status ?? "") || latest)
-    return { title: "Preparing your request", detail: "CENTROPY is determining the next step." }
+  if (latestStep) return { title: latestStep.title, detail: latestStep.detail }
+  if (latest) {
+    const step = instructionEventDisplay(latest)
+    return { title: step.title, detail: step.detail ?? "Last update at " + new Date(latest.createdAt).toLocaleTimeString() }
+  }
+  if (status === "executing")
+    return { title: "Waiting for the next update", detail: "The current run is active. No new step has been recorded yet." }
+  if (preparing.includes(status ?? ""))
+    return { title: status === "planning" ? "Planning the next step" : "Request received", detail: "Waiting for the first recorded step." }
   return null
 }
 

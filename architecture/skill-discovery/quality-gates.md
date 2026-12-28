@@ -1,0 +1,21 @@
+# Structural and evidence checks
+
+- PASS · 01 Boundary · Local method discovery · 3 cited entries
+- PASS · 02 Components · Responsibility map · 9 cited entries
+- PASS · 03 Data · Entity catalog · 7 cited entries
+- PASS · 04 Relationships · Ownership and cardinality · 5 cited entries
+- PASS · 05 Interfaces · Contract register · 9 cited entries
+- PASS · 06 Sequence · Explicit request · 7 cited entries
+- PASS · 07 Sequence · System refresh · 7 cited entries
+- PASS · 08 Control · State transitions · 5 cited entries
+- PASS · 09 Lifecycle · Catalog and body · 6 cited entries
+- PASS · 10 Invariants · Admission and visibility · 5 cited entries
+- PASS · 11 Failure · Consistency and concurrency · 4 cited entries
+- PASS · 12 Observability · What the tests establish · 3 cited entries
+- PASS · 13 Deployment · Process and storage · 4 cited entries
+- PASS · 14 Rebuild · Behavioral contract · 4 cited entries
+- PASS · All nine measurement passes have raw observations with a source location and confidence.
+- PASS · 28 named loader checks matched the passing run [E-029] through [E-057].
+- PASS · Every section has a location in the offline canvas and a matching entry in the specification.
+- LIMIT · The supplied protocol ends mid-item 9. Items 10–14 cover the remaining named pass requirements and the rebuild. Their exact intended titles are unknown.
+- LIMIT · The review covers the local loader boundary. Deployed hosts, actual model behavior, concurrent file changes and economic results remain unverified.

@@ -28,7 +28,7 @@ export async function signIn(page: Page, origin: string, email: string) {
   await page.getByLabel("Email", { exact: true }).fill(email)
   await page.getByLabel("Password", { exact: true }).fill("local-disposable-no-authority")
   await page.getByRole("button", { name: "Sign in", exact: true }).click()
-  await expect(page.getByRole("textbox", { name: "Message CENTROPY" })).toBeVisible()
+  await expect(page.getByRole("textbox", { name: "Message Centropy" })).toBeVisible()
 }
 
 export async function withMountedWorkspace<T>(
@@ -136,7 +136,7 @@ export async function verifyMountedFinancialExplanation(fixture: MountedFixture)
       const figures = ["USD 160,000,000", "USD 100,000,000", "USD 105,000,000", "USD 144,000,000", "USD 84,000,000", "USD 89,000,000", "USD 16,000,000"]
       const actionResponse = () => page.waitForResponse(response => response.url() === origin + "/api/centropy/actions" && response.request().method() === "POST")
       const submit = async () => {
-        await page.getByRole("textbox", { name: "Message CENTROPY" }).fill(fixture.instruction)
+        await page.getByRole("textbox", { name: "Message Centropy" }).fill(fixture.instruction)
         await page.getByRole("button", { name: "Send instruction" }).click()
       }
       const received = actionResponse()
@@ -231,9 +231,8 @@ export function verifyMountedCommitteeMemo(fixture: MountedWorkspace & {
       icCaseId: fixture.caseId,
     })
     await page.goto(`${origin}/centropy/investigations/${fixture.threadId}?${query}`)
-    const committee = page.getByRole("navigation", { name: "Canvas instruments" })
-      .getByRole("button", { name: /Committee governance/ })
-    await committee.click()
+    const committee = page.getByRole("combobox", { name: "Canvas section", exact: true })
+    await committee.selectOption({ label: "Committee governance" })
     const pinned = page.getByRole("button", { name: `Open memo, pinned version ${fixture.versionId}` })
     await expect(page.getByText("Source evidence is conflicting.", { exact: false })).toBeVisible()
     await expect(pinned).toBeVisible()
@@ -285,12 +284,12 @@ export function verifyMountedCommitteeMemo(fixture: MountedWorkspace & {
     }, null, 2) + "\n", { mode: 0o600 })
     steps.push("opened the pinned artifact, inspected both alternatives, and verified the bytes handed to the browser download")
     await page.reload()
-    await committee.click()
+    await committee.selectOption({ label: "Committee governance" })
     await expect(pinned).toBeVisible()
     steps.push("reloaded the Investigation and restored the same pinned memo")
     await fixture.archiveSource()
     await page.reload()
-    await committee.click()
+    await committee.selectOption({ label: "Committee governance" })
     await expect(page.getByText("The pinned memo is unavailable in this workspace.", { exact: true })).toBeVisible()
     await expect(pinned).toHaveCount(0)
     await expect(paragraphs).toHaveCount(0)
@@ -315,7 +314,7 @@ export function verifyMountedDocumentReview(fixture: MountedWorkspace & {
     await page.goto(origin + "/centropy?" + query)
     const submitted = page.waitForResponse(response =>
       response.url() === origin + "/api/centropy/actions" && response.request().method() === "POST")
-    await page.getByRole("textbox", { name: "Message CENTROPY" }).fill(fixture.valuationRequest.instruction)
+    await page.getByRole("textbox", { name: "Message Centropy" }).fill(fixture.valuationRequest.instruction)
     await page.getByRole("button", { name: "Send instruction" }).click()
     const accepted = await submitted
     expect(accepted.status()).toBe(201)
@@ -424,7 +423,7 @@ export async function verifyMountedMonitorScope(fixture: MountedWorkspace & {
   return withMountedWorkspace(fixture, async ({ page, origin, steps, pageErrors }) => {
     await signIn(page, origin, fixture.email)
     const accepted = page.waitForResponse(r => r.url() === origin + "/api/centropy/actions" && r.request().method() === "POST")
-    await page.getByRole("textbox", { name: "Message CENTROPY" }).fill(fixture.instruction)
+    await page.getByRole("textbox", { name: "Message Centropy" }).fill(fixture.instruction)
     await page.getByRole("button", { name: "Send instruction" }).click()
     const response = await accepted
     expect(response.status()).toBe(202)
@@ -482,15 +481,15 @@ export async function verifyMountedMonitorScope(fixture: MountedWorkspace & {
       for (const [label, id] of fixture.deals) {
         const thread = threads.find(item => item.activeWorkId === fixture.inspected.get(id))
         expect(thread?.activeDeal, label).toEqual({ id, label })
-        await expect(page.locator('[data-thread-option]:visible').getByText(label + " · " + id.slice(0, 8), { exact: false }).first()).toBeVisible()
+        await expect(page.locator('[data-thread-option]:visible').getByText(label, { exact: true }).first()).toBeVisible()
       }
       await page.getByRole("button", { name: "Investigations", exact: true }).first().click()
       const finder = page.getByRole("dialog", { name: "Recent Investigations" })
       const filter = finder.getByLabel("Filter loaded Investigations")
       await filter.fill("Cedar")
       const cedarwood = fixture.deals.find(([label]) => label === "Project Cedarwood")![1]
-      await expect(finder.getByText("Project Cedar · " + fixture.dealId.slice(0, 8), { exact: false }).first()).toBeVisible()
-      await expect(finder.getByText("Project Cedarwood · " + cedarwood.slice(0, 8), { exact: false })).toBeVisible()
+      await expect(finder.getByText("Project Cedar", { exact: true }).first()).toBeVisible()
+      await expect(finder.getByText("Project Cedarwood", { exact: true })).toBeVisible()
       await page.screenshot({ path: resolve(fixture.output, "mounted-finder.png"), animations: "disabled" })
       await filter.fill("Cedarwood")
       const options = finder.locator("[data-thread-option]")
@@ -544,8 +543,8 @@ export async function verifyMountedMonitorScope(fixture: MountedWorkspace & {
     const { epistemicHash } = await import("../../packages/epistemic-runtime/src/source-precedence")
     expect(snapshotDigest).toBe(epistemicHash({ resources: registered, outstanding }))
     const capacity = desk.getByRole("status")
-    const availability = registered.length ? "Resources recorded · " + registered.length : "No resources recorded"
-    await expect(capacity).toContainText(availability + " · Outstanding commitments · " + outstanding.length)
+    const availability = registered.length ? "Resources recorded " + registered.length : "No resources recorded"
+    await expect(capacity.locator(".ct-facts > span")).toHaveText([availability, "Outstanding commitments", String(outstanding.length)])
     await expect(capacity).toBeInViewport()
     await capacity.getByText("View full record").click()
     await expect(capacity.getByText("snapshot Digest")).toBeVisible()
@@ -580,7 +579,7 @@ export async function verifyMountedMonitorScope(fixture: MountedWorkspace & {
     steps.push("Confirmed cancellation of one synthetic unclaimed approval and received its pending status.")
     await panel.click()
     steps.push("Read capacity through the owner form, rejected an unrelated delivery file locally and cancelled a pending action review.")
-    await page.getByText("Inspect supporting canonical records", { exact: true }).click()
+    await page.getByText("Review supporting records", { exact: true }).click()
     const supporting = page.getByRole("region", { name: "Supporting canonical records" })
     await supporting.getByRole("combobox").selectOption("works/:id/objective")
     await supporting.getByRole("textbox").fill(workId)
@@ -590,7 +589,7 @@ export async function verifyMountedMonitorScope(fixture: MountedWorkspace & {
     expect(objectiveRead.status()).toBe(200)
     expect((await objectiveRead.json()).objective.id).toBe(objective.objectiveLoopId)
     await expect(supporting.getByRole("status")).toContainText(objective.objectiveLoopId)
-    await page.getByText("Inspect supporting canonical records", { exact: true }).click()
+    await page.getByText("Review supporting records", { exact: true }).click()
     steps.push("Reread the exact objective from Work and matched the persisted responsibility identifier.")
     await page.getByText("Compare deals", { exact: true }).click()
     for (const [name, id] of fixture.deals) {
@@ -598,7 +597,7 @@ export async function verifyMountedMonitorScope(fixture: MountedWorkspace & {
       const reads = ["company-brain/projection", "semantic-activity"].map(path => page.waitForResponse(
         r => r.url() === origin + "/api/centropy/" + path && r.request().method() === "POST" &&
           r.request().postDataJSON().root.entityId === id))
-      await page.getByRole("checkbox", { name: name + " · " + id.slice(0, 8), exact: true }).check()
+      await page.getByRole("checkbox", { name: name + " " + id.slice(0, 8), exact: true }).check()
       for (const response of await Promise.all(reads)) {
         expect(response.status()).toBe(200)
         expect((await response.json()).root).toEqual(root)
@@ -651,9 +650,9 @@ export async function verifyMountedMonitorScope(fixture: MountedWorkspace & {
     await expect(page).toHaveURL(/centropy\/world\?/)
     expect(JSON.parse(new URL(page.url()).searchParams.get("root")!).entityId).toBe(fixture.deals[1]![1])
     await page.reload()
-    const world = page.getByRole("main", { name: "WORLD explorer" })
-    await expect(world.getByRole("combobox", { name: "Choose WORLD root" })).toHaveValue("pe_deal:" + fixture.deals[1]![1])
-    const objects = world.getByRole("complementary", { name: "WORLD objects" })
+    const world = page.getByRole("main", { name: "World explorer" })
+    await expect(world.getByRole("combobox", { name: "Choose record" })).toHaveValue("pe_deal:" + fixture.deals[1]![1])
+    const objects = world.getByRole("complementary", { name: "World records" })
     await expect(objects.getByRole("button", { name: /Project Birch/ }).first()).toBeVisible()
     await expect(objects.getByRole("button", { name: /Project Cedar/ })).toHaveCount(0)
     await page.screenshot({ path: resolve(fixture.output, "mounted-world-phone.png") })

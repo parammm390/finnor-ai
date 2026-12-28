@@ -62,7 +62,7 @@ export function IcCaseContinuation({ workspace, onSelectCase }: { workspace: IcW
       }))
       const next = await centropyGet<IcWorkspace>(`private-equity/ic/cases/${opened.row.id}`)
       if (next.case.id !== opened.row.id || next.case.dealId !== fresh.case.dealId || next.case.investmentCaseId !== fresh.case.investmentCaseId || next.case.reconsidersDecisionId !== review.decisionId) throw new Error("The new case readback did not match the reviewed Deal, Investment Case, and prior Decision.")
-      setNotice(`New IC review verified · ${opened.row.id}`)
+      setNotice(`New IC review verified ${opened.row.id}`)
       setReview(null)
       onSelectCase(opened.row.id)
     } catch (cause) {
@@ -73,9 +73,9 @@ export function IcCaseContinuation({ workspace, onSelectCase }: { workspace: IcW
 
   if (workspace.case.state !== "DECIDED" && !alternatives.length && !loading && !error) return null
   return <section className="ct-ic-continuation" aria-label="Select IC review case">
-    <header><span className="ct-eyebrow">IC CASE CONTINUITY</span><strong>{workspace.case.state === "DECIDED" ? "Recorded decision preserved" : "Choose active review"}</strong></header>
+    <header><strong>{workspace.case.state === "DECIDED" ? "Recorded decision preserved" : "Choose active review"}</strong></header>
     <p>The selected case is {workspace.case.state.replaceAll("_", " ").toLowerCase()}. A new deck needs its own active IC basis; the recorded decision and its pinned versions stay intact.</p>
-    {loading ? <p role="status">Reading IC cases…</p> : error ? <p role="alert">{error}</p> : alternatives.length ? <div className="ct-ic-continuation__choose"><label>Active case<select value={selected?.id ?? ""} onChange={(event) => setChosen(event.target.value)}>{alternatives.map((item) => <option key={item.id} value={item.id}>{item.state.replaceAll("_", " ")} · {item.id.slice(0, 8)}</option>)}</select></label><button type="button" disabled={!selected} onClick={() => selected && onSelectCase(selected.id)}>Open case <ArrowRight size={14} /></button></div> : null}
+    {loading ? <p role="status">Reading IC cases…</p> : error ? <p role="alert">{error}</p> : alternatives.length ? <div className="ct-ic-continuation__choose"><label>Active case<select value={selected?.id ?? ""} onChange={(event) => setChosen(event.target.value)}>{alternatives.map((item) => <option key={item.id} value={item.id}>{item.state.replaceAll("_", " ")} {item.id.slice(0, 8)}</option>)}</select></label><button type="button" disabled={!selected} onClick={() => selected && onSelectCase(selected.id)}>Open case <ArrowRight size={14} /></button></div> : null}
     {workspace.case.state === "DECIDED" ? !decisionId || !configId ? <p role="status">The exact prior Decision or committee configuration is unavailable. A new case cannot be grounded from this view.</p> : !review ? <button type="button" disabled={busy || uncertain} onClick={prepare}>Review new IC case <ArrowRight size={14} /></button> : <div className="ct-ic-continuation__review"><strong>Open a reconsideration case</strong><dl><div><dt>Deal</dt><dd>{workspace.case.dealId}</dd></div><div><dt>Investment Case</dt><dd>{workspace.case.investmentCaseId}</dd></div><div><dt>Prior decision</dt><dd>{review.decisionId}</dd></div><div><dt>Committee policy</dt><dd>{review.configId}</dd></div><div><dt>Underwriting run</dt><dd>{review.runId ?? "None selected"}</dd></div></dl><p>This creates a separate DRAFT case under the current policy configuration. It does not change the prior decision.</p><div><button type="button" disabled={busy} onClick={() => setReview(null)}>Back</button><button type="button" disabled={busy} onClick={() => void open()}>{busy ? "Opening…" : "Open new review"}</button></div></div> : null}
     {notice ? <p role={uncertain ? "alert" : "status"}>{notice}</p> : null}
     <button type="button" className="ct-ic-continuation__reload" disabled={loading || busy} onClick={() => setRevision((value) => value + 1)}><RefreshCw size={13} /> Refresh case list</button>

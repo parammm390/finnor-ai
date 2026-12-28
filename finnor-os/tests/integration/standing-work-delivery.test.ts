@@ -4,6 +4,11 @@ import { resolve } from "node:path";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ownedHttp } from "../../scripts/v5/owned-http.mts";
+import { REQUEST_READ_DEADLINE_HEADER } from "@finnor/shared-types";
+// Load this route with the others. Its first module compilation can consume
+// the Work read deadline before the real signed session change is delivered.
+// The HTTP call itself still runs after assembly and before the final check.
+import "../../apps/api/app/api/live-controls/route";
 import { GET as readWork } from "../../apps/api/app/api/works/[id]/route";
 import { GET as readList } from "../../apps/api/app/api/me/desk/route";
 import { GET as readChanges } from "../../apps/api/app/api/operational-deltas/route";
@@ -65,6 +70,19 @@ describe.skipIf(!process.env.DATABASE_URL)("signed Work delivery at the last own
     expect(denied.status).toBe(404);
     expect(denied.headers.get("cache-control")).toContain("no-store");
     expect(await denied.text()).not.toContain("Restricted " + id);
+  });
+
+  it("withholds the Desk on an expired read deadline without ending an active session", async () => {
+    const actor = randomUUID();
+    await user(actor);
+    const id = await offer(actor);
+    const expired = await request(actor, "works/" + id + "?view=desk");
+    expired.headers.set(REQUEST_READ_DEADLINE_HEADER, String(Date.now() - 1));
+    const response = await readWork(expired, { params: Promise.resolve({ id }) });
+    expect(response.status).toBe(504);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(await response.json()).toEqual({ error: "Read deadline exceeded" });
+    expect((await get(actor, id)).status).toBe(200);
   });
 
   for (const change of ["reassigned", "ended", "reassigned and returned", "changed input"] as const) {

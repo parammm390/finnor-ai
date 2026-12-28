@@ -1,0 +1,143 @@
+import type { PeWorldStateResult } from "../../shared-types/src/operational-queries";
+import type { AcceptedMandate, MissionRecords } from "../../shared-types/src/mandate-v1";
+import { activityFor, restriction } from "./mission-policy";
+import type { MissionPolicyState, ResearchSignal, StrategyProposal } from "../../shared-types/src/mission-ports";
+import { decimal, fixed } from "./mandate-intake";
+
+function topicActivity(topic: string | undefined) {
+  switch (topic) {
+    case "price": return "pricing" as const;
+    case "cost": return "procurement" as const;
+    case "capacity":
+    case "product": return "capacity" as const;
+    default: return "other" as const;
+  }
+}
+
+/** Hypotheses are unpriced until a scoped owner record supplies the
+ * population, exposure and costs. A proposal never creates an action. */
+export function proposeStrategies(records: MissionRecords | null, priorRead: string | null, research: ResearchSignal[] = []): StrategyProposal[] {
+  const source = priorRead ? "work_query_execution:" + priorRead : "mandate";
+  const experiments = [
+    ["renewal", "Offer a shorter renewal with a service floor", "Compare contribution net of concessions and service costs against matched renewal accounts."],
+    ["capacity", "Sell cancellable capacity reservations", "Quote unused slots only. Compare utilization, performance obligations and displacement against the incumbent."],
+    ["cost", "Exchange demand certainty for a lower unit price", "Reprice the same eligible volume with a capped commitment. Stress cancellation and working capital."],
+    ["price", "Replace blanket discounts with earned rebates", "Rebuild the invoice waterfall and test realized margin after returns against a holdout."],
+  ];
+  const recalled = experiments.flatMap(([topic, lever, experiment]) => {
+    const hit = research.find(r => r.topics.includes(topic!));
+    return hit ? [{ key: "research/" + topic, activity: topicActivity(topic), lever: lever!, experiment: experiment!, source: "evidence_source_version:" + hit.versionId,
+      exposure: "unverified", projectedNet: null, cashRequired: null, objections: [] }] : [];
+  });
+  const hypotheses = [
+    ["price", "Recover unbilled contract entitlements", "Match delivered units to invoices and terms. Test churn and refunds against a holdout."],
+    ["cost", "Pool eligible supplier volume", "Reprice the same delivered basket after rebates, switching costs and payment deadlines."],
+    ["product", "Offer unused capacity as a prepaid service", "Test willingness to pay on unused capacity. Exclude deposits until performance and deduct displacement."],
+  ].map(([key, lever, experiment]) => ({ key: "hypothesis/" + key, activity: topicActivity(key), lever: lever!, experiment: experiment!, source,
+    exposure: "unverified", projectedNet: null, cashRequired: null, objections: [] }));
+  return [...(records?.opportunities ?? []).map(item => ({
+    activity: activityFor(item.lever, item.activity), key: "record/" + item.key, lever: item.lever, exposure: item.exposure, source: item.evidence,
+    experiment: "Reconcile the eligible cohort, displacement, dated cash outflows and all incremental costs against the control.",
+    estimate: { contribution: item.contribution, incrementalCost: item.cost },
+    projectedNet: decimal(fixed(item.contribution) - fixed(item.cost)), cashRequired: item.cashRequired, objections: [],
+  })), ...recalled, ...hypotheses];
+}
+
+/** How much of the quoted price improvement must survive concessions,
+ * churn and returns just to cover all stated incremental costs? Round up
+ * to the first whole basis point which covers the cost. No attribution. */
+export function investigatePricing(proposal: StrategyProposal, result: Pick<PeWorldStateResult,
+  "portfolioHoldings" | "metricObservations" | "temporalCompleteness">) {
+  if (proposal.activity !== "pricing" || !proposal.estimate || proposal.objections.length) return;
+  const gross = fixed(proposal.estimate.contribution), cost = fixed(proposal.estimate.incrementalCost);
+  if (gross <= cost || cost < 0n) return;
+  const holdings = result.portfolioHoldings.length, observations = result.metricObservations.length;
+  return { source: proposal.source, breakEvenRealizationBps: Number((cost * 10000n + gross - 1n) / gross),
+    downsideIfNoUplift: decimal(-cost), holdings, observations,
+    nextEvidence: holdings && observations && result.temporalCompleteness.status === "complete"
+      ? "Match invoice lines to contract prices and compare realized contribution, concessions and churn with a holdout."
+      : "Obtain the covered holdings and pre-change invoice population before testing price realization." };
+}
+
+// Counts refer only to the authorized query snapshot. They never establish
+// a complete population or the existence of an eligible opportunity.
+export function proposeFromRead(result: Pick<PeWorldStateResult, "portfolioHoldings" | "debtFacilities" |
+  "metricObservations" | "temporalCompleteness">, executionId: string): StrategyProposal {
+  const holdings = result.portfolioHoldings.length, debt = result.debtFacilities.length;
+  const observations = result.metricObservations.length;
+  const matched = holdings > 1 && observations > 0 && result.temporalCompleteness.status === "complete";
+  const experiment = matched
+    ? "Compare joint sourcing against independent orders in matched holdings. Check supplier concentration and displaced rebates."
+    : debt > 0
+      ? "Compare service costs under alternative payment terms. Reconcile maturities before testing. Exclude all proceeds of debt."
+      : "Reconcile the ownership register to company ledgers and obtain pre-change observations before matching a control.";
+  return { key: "read/" + (matched ? "pool" : debt ? "terms" : "population"),
+    lever: matched ? "Test a purchasing pool with a holdout" : debt ? "Test payment terms against maturity dates" : "Establish a control population",
+    experiment: `The read returned ${holdings} holdings, ${debt} debt facilities and ${observations} metric observations. ` + experiment,
+    source: "work_query_execution:" + executionId, exposure: "unverified", projectedNet: null, cashRequired: null, objections: [] };
+}
+
+export function availableHeadroom(m: AcceptedMandate) {
+  const b = m.basis;
+  return b?.availableCash && b.liquidityFloor && b.commitments && b.fundingCap && b.approvalLimit
+    ? [fixed(b.availableCash) - fixed(b.liquidityFloor) - b.commitments.reduce((n, v) => n + fixed(v.amount), 0n),
+      fixed(b.fundingCap), fixed(b.approvalLimit)].reduce((a, v) => v < a ? v : a) : null;
+}
+
+/** Exact bounded subset search. Conservatively hold back every dated obligation
+ * before using any cash. No netting against possible future receipts. */
+export function challengeStrategies(m: AcceptedMandate, proposals: StrategyProposal[], gap: string | null, unknowns: string[], policy?: MissionPolicyState) {
+  const headroom = availableHeadroom(m);
+  const b = m.basis;
+  const checked = proposals.map(p => {
+    const objections: string[] = [];
+    if (p.projectedNet === null) objections.push("No costed eligible cohort");
+    else if (fixed(p.projectedNet) <= 0n) objections.push("Nonpositive contribution after costs");
+    if (headroom === null || !p.cashRequired) objections.push("Liquidity or funding proof missing");
+    else if (fixed(p.cashRequired) > headroom) objections.push("Dated liquidity or funding limit");
+    const reason = restriction(activityFor(p.lever, p.activity), b?.reservedDecisions, policy);
+    if (reason) objections.push(reason);
+    if (unknowns.some(x => !["independent finance assessment", "prospective field ledger registration",
+      "registered reporting entity and eligible population"].includes(x))) objections.push("Incomplete mandate evidence");
+    if (proposals.filter(q => q.key === p.key).length > 1) objections.push("Ambiguous opportunity");
+    return { ...p, objections };
+  });
+  const eligible = checked.filter(p => !p.objections.length);
+  let best = 0n, cost = 0n, selected: string[] = [];
+  const exposure = new Set<string>(), keys: string[] = [];
+  function search(index: number, cash: bigint, net: bigint) {
+    if (net > best || (net === best && cash < cost)) {
+      best = net;
+      cost = cash;
+      selected = [...keys];
+    }
+    for (let i = index; i < eligible.length; i++) {
+      const p = eligible[i]!;
+      const spend = cash + fixed(p.cashRequired!);
+      if (headroom === null || spend > headroom || exposure.has(p.exposure)) continue;
+      keys.push(p.key);
+      exposure.add(p.exposure);
+      search(i + 1, spend, net + fixed(p.projectedNet!));
+      exposure.delete(p.exposure);
+      keys.pop();
+    }
+  }
+  search(0, 0n, 0n);
+  const uncovered = gap === null ? null : decimal(fixed(gap) > best ? fixed(gap) - best : 0n);
+  const constraint = unknowns.find(x => x !== "independent finance assessment") ??
+    (uncovered !== "0" ? checked.find(p => p.projectedNet && p.objections.length)?.objections[0] ??
+      "Eligible non-overlapping contribution falls short" : "Independent attribution outstanding");
+  return { proposals: checked, selected, uncovered, bindingConstraint: constraint };
+}
+
+/** A proposal may cover the forecast gap while none of its profit has been
+ * earned. Only verified credit can retire the need for an investigation. */
+export function chooseInvestigation(verifiedGap: string | null, proposals: StrategyProposal[], selected: string[]) {
+  if (verifiedGap === "0") return { kind: "review" as const };
+  const proposal = proposals.filter(p => !p.objections.length && p.cashRequired !== null && selected.includes(p.key))
+    .sort((a,b) => {
+      const diff = fixed(a.cashRequired!) - fixed(b.cashRequired!);
+      return diff === 0n ? a.key.localeCompare(b.key) : diff > 0n ? 1 : -1;
+    })[0];
+  return { kind: "investigate" as const, proposal };
+}

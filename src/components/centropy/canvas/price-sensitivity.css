@@ -1,0 +1,18 @@
+.ct-price { margin-block: 16px; color: var(--ct-text); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.ct-price summary { cursor: pointer; width: fit-content; color: var(--ct-accent); font-weight: 550; padding-block: 6px; }
+.ct-price__body { border-block: 1px solid var(--ct-line); padding-block: 18px; margin-top: 8px; }
+.ct-price__body p { color: var(--ct-muted); margin: 8px 0; }
+.ct-price__fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(185px,100%),1fr)); gap: 13px; margin: 18px 0; }
+.ct-price__fields label { display: flex; min-width: 0; flex-direction: column; justify-content: end; gap: 5px; }
+.ct-price__fields input { background: transparent; color: inherit; border: 1px solid var(--ct-line); padding: 10px; border-radius: 8px; font-size: 16px; font-variant-numeric: tabular-nums; min-width: 0; }
+.ct-price__check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.ct-price__check input { flex: none; margin-top: 3px; width: 17px; height: 17px; }
+.ct-price__result { margin-block: 16px; }
+.ct-price__result dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; border-bottom: 1px solid var(--ct-line); padding-block: 7px; gap: 3px 12px; }
+.ct-price__result dd { margin: 0; font-weight: 550; font-variant-numeric: tabular-nums; }
+.ct-price__reset { color: var(--ct-accent); text-decoration: underline; text-underline-offset: 4px; padding: 6px 0; background: transparent; border: 0; cursor: pointer; }
+
+/* The thread's floating shortcut otherwise covers the active cash field
+   on small screens. Keep it available again when the user leaves the form. */
+.ct-thread__scroll:has(.ct-price[open]:focus-within) + .ct-thread__latest { visibility: hidden; }
+.ct-price :is(input, button) { scroll-margin-block: 48px; }

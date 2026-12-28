@@ -88,7 +88,7 @@ export function InterfaceSynthesisPanel({root,workId,threadId}:{root:{entityType
   </div><button type="submit" disabled={busy}>Acquire and practice interface</button></form>:null}
   {latest?<><h4>{labels[latest.status]}</h4><p>Original request: {latest.requestedOperation.account} / {latest.requestedOperation.entity} / {latest.requestedOperation.field}
    {' = '}{latest.requestedOperation.value===null?'explicit null':latest.requestedOperation.value+' '+latest.requestedOperation.currency}. Exact tolerance is zero.</p>
-   <p>Source version: {latest.sourceVersion??'Not yet acquired'} · {latest.substrate} · Work {latest.workId}</p>
+   <p><span className="ct-facts"><span>Source version: {latest.sourceVersion??'Not yet acquired'}</span><span>{latest.substrate}</span><span>Work {latest.workId}</span></span></p>
    {latest.practice?.observation?<p>Independent observation: {String(latest.practice.observation.value??'explicit null')} {latest.practice.observation.currency},
     record {latest.practice.observation.entity}, revision {latest.practice.observation.revision}. {latest.practice.status==='VERIFIED'?'Exact value and operation history matched.':'This does not establish the requested effect.'}</p>:null}
    <p>{latest.admission?'S8 admission covers this disposable domain only. Protected business dispatch is unavailable.':'Admission is pending. This is not a reusable approved business operation.'}</p>

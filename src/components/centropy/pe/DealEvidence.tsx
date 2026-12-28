@@ -67,8 +67,8 @@ export function DealEvidence({ root, subject }: { root: PeWorldRootRef; subject:
     {error && <p role="alert">{error}</p>}
     {result && <div role="status">
       <strong>{result.current ? "Evidence current at check" : "Evidence could not be verified"}</strong>
-      {result.current ? <p>{result.count} {result.count === 1 ? "claim" : "claims"} · {result.sources} source {result.sources === 1 ? "reference" : "references"} · {result.conflicts.length} {result.conflicts.length === 1 ? "conflict" : "conflicts"}</p> : <p>{result.reason}</p>}
-      <small>{result.coverage} coverage · {new Date(result.checked).toLocaleString()}</small>
+      {result.current ? <p><span className="ct-facts"><span>{result.count} {result.count === 1 ? "claim" : "claims"}</span><span>{result.sources} source {result.sources === 1 ? "reference" : "references"}</span><span>{result.conflicts.length} {result.conflicts.length === 1 ? "conflict" : "conflicts"}</span></span></p> : <p>{result.reason}</p>}
+      <small><span className="ct-facts"><span>{result.coverage} coverage</span><span>{new Date(result.checked).toLocaleString()}</span></span></small>
     </div>}
   </div>
 }

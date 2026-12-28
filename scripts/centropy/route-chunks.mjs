@@ -28,6 +28,7 @@ export async function readJsonFile(path) {
 }
 
 export const ROUTES = {
+  home: "/centropy",
   desk: "/centropy/desk",
   deskWork: "/centropy/desk/work",
   investigation: "/centropy/investigations/[threadId]",
@@ -370,6 +371,10 @@ export async function readProductionGraph(buildDirectory) {
 export function assessGraph(graph) {
   const assertions = []
   const check = (name, pass, evidence) => assertions.push({ name, pass, evidence })
+  const home = graph.routes.home
+  const privateModules = home.mappedModules.filter(path => /\/(?:PrivateHome|HomeCanvas|CentropyWorkspace)\.tsx$/.test(path))
+  check("home: initial application chunks have source maps", !home.unmappedChunks.length, home.unmappedChunks)
+  check("home: signed-out entry defers the private workspace", !privateModules.length, privateModules)
   for (const name of ["desk", "deskWork"]) {
     const route = graph.routes[name]
     check(`${name}: all initial application chunks have source maps`, !route.unmappedChunks.length, route.unmappedChunks)
@@ -395,7 +400,8 @@ export function compareGraphs(baseline, candidate) {
     replayUnchanged,
     assertions: [{ name: "CausalReplayPanel source is identical to the frozen production baseline", pass: replayUnchanged,
       evidence: { baseline: baseline.replaySourceSha256[0], candidate: candidate.replaySourceSha256[0] } }],
-    routes: Object.fromEntries(Object.keys(ROUTES).map(name => [name, {
+    // Earlier reports predate the home entry. Keep the other route pairs comparable.
+    routes: Object.fromEntries(Object.keys(ROUTES).filter(name => name !== "home" || baseline.routes.home).map(name => [name, {
       baselineDecodedBytes: baseline.routes[name].decodedBytes,
       candidateDecodedBytes: candidate.routes[name].decodedBytes,
       candidateOverBaseline: candidate.routes[name].decodedBytes / baseline.routes[name].decodedBytes,

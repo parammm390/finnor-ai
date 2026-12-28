@@ -88,6 +88,14 @@ export async function captureComputeReceipt(
   }
 }
 
+/** Only the request-owned receipt can attach Work identity. Never derive this
+ * from prompt text, a client-supplied trace ID, or a provider response. */
+export function modelReceiptContext(tenantId?: string) {
+  const receipt = scope.getStore()?.receipt;
+  if (!receipt || !tenantId || receipt.tenantId !== tenantId) return undefined;
+  return { requestId: receipt.requestId, work: receipt.work && { ...receipt.work } };
+}
+
 export function recordComputeLane(lane: Lane): void {
   const state = scope.getStore();
   if (state?.deterministic && lane !== "deterministic_read" && lane !== "replay") rejectLaneChange();
@@ -135,6 +143,7 @@ export async function meterModelAttempt<T>(
   provider: string, model: string,
   run: (admit: () => void) => Promise<T>,
   usage: (result: T) => { costUsd: number | null; inputTokens: number | null; outputTokens: number | null } | undefined,
+  onFailure?: () => Pick<ModelAttempt, "costUsd" | "inputTokens" | "outputTokens"> | undefined,
 ): Promise<T> {
   assertModelAllowed();
   const state = scope.getStore();
@@ -150,6 +159,7 @@ export async function meterModelAttempt<T>(
     return result;
   } catch (error) {
     attempt.status = attempt.admitted ? "failed" : "not_admitted";
+    if (attempt.admitted) Object.assign(attempt, onFailure?.());
     throw error;
   } finally {
     attempt.durationMs = performance.now() - start;

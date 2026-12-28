@@ -82,6 +82,27 @@ try {
   assert.equal(owner.tenantId, app.ownerBinding.tenantId, "ORIGINAL_TENANT_ID_MUST_BE_PRESERVED")
   assert.equal(owner.role, "owner")
   receipt.observations.owner = { userId: owner.userId, tenantId: owner.tenantId, role: owner.role }
+  // Next dev compiles each API route on first use. Verify the remaining
+  // home reads before the browser races a reload against that compilation.
+  // The mounted check still signs in independently and reloads immediately.
+  const startupDeadline = AbortSignal.timeout(60000)
+  async function readHome(path, name) {
+    receipt.stage = "REAL_OWNER_" + name
+    save()
+    const response = await fetch("http://127.0.0.1:3101/api/" + path, {
+      headers: { Authorization: "Bearer " + session.access_token },
+      redirect: "error", signal: startupDeadline,
+    })
+    assert.equal(response.status, 200, "OWNER_" + name + "_READ_FAILED")
+    return response.json()
+  }
+  const directory = await readHome("threads?limit=30", "INVESTIGATIONS")
+  assert.ok(Array.isArray(directory.threads) && directory.threads.length <= 30 &&
+    (directory.nextCursor === null || typeof directory.nextCursor === "string"), "INVALID_OWNER_INVESTIGATIONS")
+  const preferences = await readHome("user-prefs", "PREFERENCES")
+  assert.ok(["comfortable", "compact"].includes(preferences.prefs?.density), "INVALID_OWNER_PREFERENCES")
+  const health = await readHome("health", "HEALTH")
+  assert.equal(health.ok, true, "OWNER_API_UNHEALTHY")
   receipt.stage = "MOUNTED_BROWSER_LOGIN_AND_RELOAD"
   save()
   const browserEnv = { ...env, PLAYWRIGHT_BROWSERS_PATH: browsers, PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3001",

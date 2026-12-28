@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { z } from "zod";
 import pg from "pg";
 import { createNativeOwnerDatabase } from "../s7/native-owner-database.mjs";
+import { deliveryReceipt, pendingIteration, plannerReceipt } from "./delivery.mjs";
 import { captureMemoryProvider } from "./fixtures.mjs";
 
 const output = resolve(process.env.FINNOR_MEMORY_EVIDENCE_DIR ?? "../memory-evidence", "boundaries-" + new Date().toISOString().replaceAll(":", "-"));
@@ -15,7 +16,7 @@ const cases: Array<{ id: string; status: "PASS" | "FAIL"; observed?: unknown; er
 const sources = await Promise.all([
   "packages/orchestration/src/conversation-memory.ts", "packages/db/conversation-memory.ts",
   "packages/orchestration/src/objective-loop.ts", "apps/api/app/api/works/[id]/objective/route.ts",
-  "apps/worker/src/queue.ts", "scripts/memory/worker-once.mts", "scripts/memory/run-boundaries.mts",
+  "apps/worker/src/queue.ts", "scripts/memory/worker-once.mts", "scripts/memory/fixtures.mts", "scripts/memory/delivery.mts", "scripts/memory/run-boundaries.mts",
 ].map(async path => ({ path, sha256: createHash("sha256").update(await readFile(path)).digest("hex") })));
 const wait = (milliseconds: number) => new Promise<void>(done => setTimeout(done, milliseconds));
 async function check(id: string, run: () => Promise<unknown>) {
@@ -54,12 +55,20 @@ async function worker(mode = "compaction", marker?: { name: string; phase: "BEFO
   child.stdout.on("data", chunk => { stdout += String(chunk); });
   child.stderr.on("data", chunk => { stderr += String(chunk); });
   const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((done, reject) => { child.once("error", reject); child.once("exit", (code, signal) => done({ code, signal })); });
-  const timer = setTimeout(() => child.kill("SIGKILL"), 45_000);
+  // Bound cold process startup separately from the real queue lease, which
+  // starts only after a claim. Crash tests still wait for a positive marker.
+  const timer = setTimeout(() => child.kill("SIGKILL"), 180_000);
   try {
     if (markerPath) {
       let reached = false;
-      for (let attempt = 0; attempt < 300; attempt++) {
-        try { const value = z.object({ pid: z.number() }).parse(JSON.parse(await readFile(markerPath, "utf8"))); assert.equal(value.pid, child.pid); reached = true; break; }
+      for (let attempt = 0; attempt < 1500; attempt++) {
+        try {
+          const value = z.object({ pid: z.number(), phase: z.string() }).parse(JSON.parse(await readFile(markerPath, "utf8")));
+          assert.equal(value.pid, child.pid);
+          assert.equal(value.phase, marker!.phase === "BEFORE" ? "before_publication" : "after_publication_before_ack");
+          reached = true;
+          break;
+        }
         catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
         await wait(100);
       }
@@ -71,6 +80,33 @@ async function worker(mode = "compaction", marker?: { name: string; phase: "BEFO
     assert(markerPath ? result.signal === "SIGKILL" : result.code === 0, JSON.stringify({ result, stderr }));
     return { pid: child.pid, ...result, stdout, stderr, markerPath };
   } finally { clearTimeout(timer); if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); }
+}
+async function reachPlanner(mode: string, workId: string, inputId: string) {
+  const target = await pendingIteration(admin, tenantId, workId, inputId);
+  const otherClaims: string[] = [];
+  for (let remaining = 8; remaining > 0; remaining--) {
+    const offset = (await prompts()).length;
+    const result = await worker(mode);
+    const message = z.object({ worked: z.literal(true), claim: z.object({ jobId: z.string(), deliveryId: z.string() }) })
+      .parse(JSON.parse(result.stdout.trim().split("\n").at(-1)!));
+    if (message.claim.jobId !== target.jobId) {
+      // A tick can service older eligible Work. Account for the claim and
+      // isolate its prompt. Never mask a failed delivery with a later retry.
+      const finished = await admin.query(`SELECT 1 FROM finnor_os.job_delivery_attempts
+        WHERE id=$1 AND job_id=$2 AND worker_id=$3 AND outcome='completed'`,
+        [message.claim.deliveryId, message.claim.jobId, "memory-e2e:" + result.pid]);
+      assert.equal(finished.rowCount, 1, JSON.stringify(message));
+      otherClaims.push(message.claim.jobId);
+      continue;
+    }
+    const delivery = await deliveryReceipt(admin, target, result.pid!);
+    assert.equal(delivery.delivery, message.claim.deliveryId);
+    const planner = await plannerReceipt(admin, target);
+    const requests = (await prompts()).slice(offset).filter(prompt => prompt.user.includes('"conversation"'));
+    assert.equal(requests.length, 1, "Expected exactly one bound planner request for " + target.jobId);
+    return { worker: { ...result, target, delivery, planner, otherClaims }, request: requests[0]! };
+  }
+  assert.fail("No delivery for " + target.jobId + " after " + JSON.stringify(otherClaims));
 }
 try {
   await admin.query("INSERT INTO finnor_os.tenants(id,name) VALUES($1,'Memory boundary fixture')", [tenantId]);
@@ -93,16 +129,24 @@ try {
     const crashed = await worker("compaction", { phase, name: phase.toLowerCase() + "-publication" });
     const checkpointBeforeRecovery = await db.readConversationCheckpoint(cut);
     assert.equal(Boolean(checkpointBeforeRecovery), phase === "AFTER");
-    const [running] = (await admin.query("SELECT id,status,lease_expires_at FROM finnor_os.jobs WHERE idempotency_key=$1", [key])).rows;
+    const [running] = (await admin.query("SELECT id,status,lease_owner,lease_expires_at FROM finnor_os.jobs WHERE idempotency_key=$1", [key])).rows;
     assert.equal(running.status, "running");
+    assert.equal(running.lease_owner, "memory-e2e:" + crashed.pid);
     await wait(4000);
     const recovered = await worker();
+    const message = JSON.parse(recovered.stdout.trim().split("\n").at(-1)!);
+    assert.equal(message.claim?.jobId, running.id);
+    const attempts = (await admin.query(`SELECT id,worker_id,outcome FROM finnor_os.job_delivery_attempts
+      WHERE tenant_id=$1 AND job_id=$2 AND finished_at IS NOT NULL ORDER BY claim_fence`, [tenantId, running.id])).rows;
+    assert.deepEqual(attempts.map(a => [a.worker_id, a.outcome]),
+      [["memory-e2e:" + crashed.pid, "lease_lost"], ["memory-e2e:" + recovered.pid, "completed"]]);
+    assert.equal(message.claim.deliveryId, attempts[1].id);
     const rows = (await admin.query("SELECT id,through_sequence FROM finnor_os.employee_conversation_checkpoints WHERE thread_id=$1", [thread.id])).rows;
     assert.equal(rows.length, 1); assert.equal(rows[0].through_sequence, 2);
     assert.equal((await admin.query("SELECT count(*)::int AS n FROM finnor_os.employee_conversation_messages WHERE thread_id=$1", [thread.id])).rows[0].n, 2);
     const [finished] = (await admin.query("SELECT status FROM finnor_os.jobs WHERE id=$1", [running.id])).rows;
     assert.equal(finished.status, "completed");
-    return { crashed, recovered, jobId: running.id, oneCheckpoint: rows[0], sourceMessagesRetained: 2 };
+    return { crashed, recovered, attempts, jobId: running.id, oneCheckpoint: rows[0], sourceMessagesRetained: 2 };
   });
   await check("new-input-recovers-no-op-compaction", async () => {
     process.env.FINNOR_MEMORY_COMPACTION_TRIGGER_TOKENS = "1";
@@ -131,15 +175,17 @@ try {
     const turn = await prepareEmployeeConversationTurn({ ctx, threadId: thread.id, instruction, instructionId, channel: "text" });
     const objective = await startWorkObjective(instruction, ctx, { instructionId, conversationContext: turn.context, activeContext, channel: "text" });
     await prepareEmployeeConversationTurn({ ctx, threadId: thread.id, instruction: "FUTURE_UNRELATED_VALUE_999 must not enter the accepted task.", instructionId: randomUUID(), channel: "text" });
-    const offset = (await prompts()).length;
-    const fresh = await worker(mode);
-    const planning = (await prompts()).slice(offset).filter(prompt => prompt.user.includes('"conversation"'));
-    assert(planning.length, "Fresh worker never reached the bound planner");
-    assert(planning.every(prompt => prompt.user.includes("MEMORY_ARTIFACT_A") && !prompt.user.includes("FUTURE_UNRELATED_VALUE_999")));
-    const bound = JSON.parse(planning[0]!.user).conversation;
+    const { worker: fresh, request } = await reachPlanner(mode, objective.workId, objective.workInputId);
+    assert(request.user.includes("MEMORY_ARTIFACT_A") && !request.user.includes("FUTURE_UNRELATED_VALUE_999"));
+    const bound = JSON.parse(request.user).conversation;
     assert.equal(bound.throughSequence, turn.userMessage.sequence);
-    assert(planning[0]!.user.includes("45 days"));
+    assert(request.user.includes("45 days"));
     const { POST } = await import("../../apps/api/app/api/works/[id]/objective/route");
+    // Also force a real, still-eligible older job through the same lane.
+    // It must get its own receipt and cannot supply this redirect's prompt.
+    const ahead = mode === "objective-compat" ? await startWorkObjective(
+      "Inspect obligations for UNRELATED_WORK_721.", ctx, { instructionId: randomUUID(), activeContext, channel: "text" }) : null;
+    const older = ahead && await pendingIteration(admin, tenantId, ahead.workId, ahead.workInputId);
     const redirectId = randomUUID();
     const response = await POST(new Request("http://localhost/api/works/" + objective.workId + "/objective", { method: "POST", headers: { "content-type": "application/json", "x-tenant-id": tenantId, "x-user-id": employeeId }, body: JSON.stringify({ command: "redirect", objective: "Reconcile the revised Atlas assumptions with the retained constraints.", instructionId: redirectId, idempotencyKey: redirectId }) }), { params: Promise.resolve({ id: objective.workId }) });
     const body: unknown = await response.json(); assert(response.ok, JSON.stringify({ status: response.status, body }));
@@ -151,16 +197,24 @@ try {
     const restored = await memory.loadWorkInputConversation({ ctx, workId: objective.workId, workInputId: latest.id });
     assert.equal(restored?.memory?.binding.throughSequence, frozen);
     assert(!JSON.stringify(restored?.exactRecentMessages).includes("AFTER_REDIRECT_ONLY_888"));
-    const redirectOffset = (await prompts()).length;
-    const redirectWorker = await worker(mode);
-    const redirectPrompts = (await prompts()).slice(redirectOffset).filter(prompt => prompt.user.includes('"conversation"'));
-    assert(redirectPrompts.length, "Redirect worker never reached the bound planner");
-    assert(redirectPrompts.every(prompt => !prompt.user.includes("AFTER_REDIRECT_ONLY_888")));
-    assert.equal(JSON.parse(redirectPrompts[0]!.user).conversation.throughSequence, frozen);
+    const { worker: redirectWorker, request: resumed } = await reachPlanner(mode, objective.workId, latest.id);
+    assert.deepEqual(redirectWorker.otherClaims, older ? [older.jobId] : []);
+    if (older) {
+      const unrelated = await plannerReceipt(admin, older);
+      assert.notEqual(unrelated.plan, redirectWorker.planner.plan);
+      assert(!resumed.user.includes("UNRELATED_WORK_721"));
+    }
+    assert.equal(redirectWorker.target.revision, fresh.target.revision + 1);
+    assert.notEqual(redirectWorker.pid, fresh.pid);
+    assert.notEqual(redirectWorker.planner.plan, fresh.planner.plan);
+    assert(resumed.user.includes("MEMORY_ARTIFACT_A") && !resumed.user.includes("AFTER_REDIRECT_ONLY_888"));
+    assert.equal(JSON.parse(resumed.user).conversation.throughSequence, frozen);
+    assert.equal(JSON.parse(resumed.user).mission.commitment.originalInput, instruction);
     const peer = randomUUID();
     await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role,status) VALUES($1,$2,$3,'owner','active')", [peer, tenantId, peer + "@generated.invalid"]);
     await assert.rejects(memory.loadWorkInputConversation({ ctx: { ...ctx, employeeId: peer, userId: peer }, workId: objective.workId, workInputId: latest.id }), /principal_changed/);
     const { controlWorkObjective } = await import("../../packages/orchestration/src/objective-loop");
+    if (ahead) await controlWorkObjective({ tenantId, workId: ahead.workId, actorId: employeeId, command: "cancel" });
     await controlWorkObjective({ tenantId, workId: objective.workId, actorId: employeeId, command: "cancel" });
     return { freshWorker: fresh, redirectWorker, acceptedSequence: turn.userMessage.sequence, redirectSequence: frozen, sourceDelivered: true, laterSourceExcluded: true, changedPrincipalRejected: true };
   });
@@ -243,4 +297,4 @@ try {
     return { legacyUnbound: true, migrationRerun: rerun, migrations: database.migrations };
   });
 } finally { await database.stop(); }
-process.exitCode = cases.some(item => item.status === "FAIL") ? 1 : 0;
+assert(!cases.some(item => item.status === "FAIL"), "Worker boundary failures recorded in " + output);

@@ -1,3 +1,4 @@
+import { profitTarget, rollingEnd } from "./profit-objective";
 import { isSuppliedEdit, textInterpretationInstruction, unquotedInstruction } from "./conversation-intent";
 
 const timing = /^(?:(?:for|over|during) (?:the )?(?:(?:next|coming) )?\d+[ -](?:minutes?|hours?|days?|weeks?)|(?:each|every) (?:business )?(?:morning|day|week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|daily|weekly|monthly)\b[,]?\s*/i;
@@ -28,6 +29,8 @@ export function requestsMonitoring(instruction: string): boolean {
 
 /** An execution horizon is distinct from a forecast period or a historical lookback. */
 export function requestedDeadline(instruction: string, acceptedAt: Date): Date | undefined {
+  const target = profitTarget(instruction);
+  if (target) return rollingEnd(target, acceptedAt);
   const text = unquotedInstruction(instruction).replace(/\s+/g, " ");
   const durations = [...text.matchAll(/\b(?:for|over|during) (?:the )?(?:next |coming )?([1-9]\d{0,3})[ -](minutes?|hours?|days?|weeks?)\b/gi)];
   if (durations.length !== 1) return;
@@ -64,4 +67,12 @@ export function recordReviewInterval(instruction: string): number | undefined {
   if (unit === "weekly" || unit === "week" || /\b(?:for|over|during) (?:the )?(?:next |coming )?[1-9]\d{0,3}[ -]weeks\b/i.test(text)) {
     return Number(explicit[0]?.[2] ?? 1) * 7 * 86_400_000;
   }
+}
+
+/** A bounded improvement mandate is Work even when the classifier is offline.
+ * Classifying the imperative conveys no authority to spend or to contact anyone. */
+export function requestsProfitMandate(instruction: string): boolean {
+  if (isSuppliedEdit(instruction) || textInterpretationInstruction(instruction) !== undefined) return false;
+  const text = unquotedInstruction(instruction).trim().replace(/\s+/g, " ");
+  return /^(?:please )?(?:increase|grow|raise|improve) (?:our |the )?(?:incremental )?(?:net |operating )?profit by (?:[$€£]|USD )?\d[\d,]*(?:\.\d+)?(?:%|[kmbt]| (?:thousand|million|billion|trillion))? (?:over|within|in) (?:the )?(?:next )?(?:\d+|one|two|three|six|twelve) (?:days?|weeks?|months?|quarters?|years?)(?:[.!]|$)/i.test(text);
 }

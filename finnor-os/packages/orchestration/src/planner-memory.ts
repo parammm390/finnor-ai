@@ -1,8 +1,47 @@
 // B2.T8: opt-in planner memory. Keep this separate from memory retrieval itself so
 // the prompt contract (and its token budget) remains explicit and unit-testable.
 
-import type { MemorySnapshot } from "@finnor/shared-types";
+import type { MemorySnapshot, EmployeeConversationContext } from "@finnor/shared-types";
 import { redactText, redactStructured } from "@finnor/security";
+
+import type { PlannerMission } from "./mission-memory";
+import { unquotedInstruction } from "./conversation-intent";
+import { requestsPositiveInstructionEffect } from "./instruction-effects";
+
+// Bound replay has a single evidence channel. Mirroring historical user quotes
+// as shortTerm.instructions or a fallible synopsis as canonicalSummary lets
+// continuation, recovery and the optional semantic switch bypass the cut.
+export function objectiveConversationMemory(conversation: EmployeeConversationContext | null): MemorySnapshot {
+  if (conversation && (!conversation.memory || conversation.memory.binding.threadId !== conversation.thread.id
+      || conversation.memory.binding.ownerEmployeeId !== conversation.ownerEmployeeId)) throw new Error("conversation_binding_invalid");
+  return { shortTerm: null, longTerm: null, semantic: [], episodic: [], patterns: null };
+}
+
+/** Never let a proposal turn an attributed quote into a mutation. Even a
+ * reviewed strategy is a read-side suggestion. Consequential actions still
+ * require independent intent in the accepted instruction and current gates. */
+export function assertMemoryProposal(instruction: string, candidates: unknown[], mission: PlannerMission, hasConversation: boolean) {
+  const hasEvidence = Boolean(mission?.value.evidence.length || mission?.value.obligations.length);
+  const unquoted = unquotedInstruction(instruction);
+  if (!hasConversation && !hasEvidence && !mission?.value.commitment.economic && instruction === unquoted) return;
+  const explicit = requestsPositiveInstructionEffect(unquoted);
+  const instructionStart = unquoted.trim().replace(/^(?:(?:please|can you|could you|would you|will you)\s+)+/i, "");
+  for (const value of candidates) {
+    const nodes = asRecord(value)?.nodes;
+    if (!Array.isArray(nodes)) continue;
+    for (const node of nodes) {
+      const action = asRecord(node);
+      if (action?.kind !== "action" || action.actionType === "clarification_request") continue;
+      // An organizational suggestion can guide inspection. A mutating plan
+      // must be compiled from separately grounded intent, without the note.
+      const outward = /^(?:send_|call_|email_|text_|notify_|contact_|delegate_)/.test(String(action.actionType));
+      const direct = /^(?:send|text|notify|contact|email|call|message|share|delegate)\b/i.test(instructionStart);
+      if (!explicit || outward && !direct || hasEvidence || mission?.value.commitment.economic) {
+        throw new Error("mission_requires_independent_intent");
+      }
+    }
+  }
+}
 
 const MAX_MEMORY_WORDS = 1500;
 const MAX_SHORT_TERM_TURNS = 6;
@@ -103,12 +142,12 @@ export function plannerContinuationInstruction(
   if (!isClarificationFragment(instruction)) return instruction;
   const memory = asRecord(shortTerm);
   const rawTurns = Array.isArray(memory?.turns) ? memory.turns : [];
-  for (let index = rawTurns.length - 1; index >= 0; index -= 1) {
-    const turn = asRecord(rawTurns[index]);
+  if (rawTurns.length) {
+    const turn = asRecord(rawTurns.at(-1));
     const actions = Array.isArray(turn?.actions) ? turn.actions : [];
     const clarification = actions.some((candidate) => asRecord(candidate)?.actionType === "clarification_request");
     const original = boundedText(turn?.instruction, 700);
-    if (clarification && original && original !== instruction.trim()) {
+    if (clarification && original && original !== instruction.trim() && unquotedInstruction(original) === original) {
       return `${original}\nClarification supplied in this turn: ${instruction.trim().slice(0, 700)}`;
     }
   }

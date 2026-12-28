@@ -2,6 +2,8 @@ import { createBlankArtifactBytes } from "@finnor/artifacts";
 import { NS, OfficePackage, ensure, semanticHash, sha256, xmlEscape } from "@finnor/ooxml";
 import type { RegisteredRange } from "./evidence-execution/documents-parser";
 import type { EvidenceWitness, FinancialSemantics } from "@finnor/shared-types";
+import { operatingQuestion, readOperatingCut } from "./operating-cut";
+import { PeDomainError } from "./types";
 import { exactBinary, exactCompare, exactScale } from "./evidence-execution/exact";
 
 export interface ReportedAmount {
@@ -50,6 +52,23 @@ export async function resolveFinancialQuestion(scope: Population, sources: Sourc
   gaps: string[], owners: CoverageReaders | undefined, now: () => number = Date.now,
   cut?: { ranges: Array<RegisteredRange & { documentId: string; versionId: string }>; validUntil: number }) {
   const { metric, basis, deadline } = scope.question;
+  const profile = operatingQuestion(metric);
+  if (profile) {
+    // The existing Work route owns current session, input and document access.
+    // Never mix current table rows into a historical response, even as exclusions.
+    if (!owners || !cut) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "Work not found");
+    const operatingCut = await readOperatingCut({ owners, sources, rows, validUntil: cut.validUntil, now, ranges: cut.ranges,
+      intact: !gaps.length && cut.ranges.length === sources.length },
+      scope, metric === profile ? undefined : metric.slice(profile.length + 1));
+    const result = { schema: "financial-evidence.v1", scope, operatingCut, facts: [], excluded: [],
+      status: operatingCut.status === "KNOWN" ? "derived" : operatingCut.status === "DISPUTED" ? "disputed" : "missing",
+      singleOccurrence: "unproven", executable: false as const, expires: operatingCut.expiresAt,
+      authenticated: true, authentication: { issuer: operatingCut.custodian, expires: operatingCut.expiresAt,
+        scope: semanticHash(scope) },
+      boundary: { sources: [], range: "registered Financials!A:M and registered PDF rows" as const,
+        gaps: operatingCut.blocked, ranges: [], revision: null, owner: null, through: null, complete: false } };
+    return { ...result, dependencyDigest: semanticHash(result) };
+  }
   const scopeHash = semanticHash(scope);
   const named = rows.filter(r => r.metric === metric);
   const matches = named.filter(r => semanticHash(r.witness.semantics) === semanticHash(basis));

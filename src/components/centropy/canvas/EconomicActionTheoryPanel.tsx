@@ -164,7 +164,7 @@ export function EconomicActionTheoryPanel({root,workId}:{root:{entityType:string
    {pending.current?.scope===actor?.scope?<div><p>An uncertain original request is retained.</p>
     <button disabled={busy} onClick={()=>{const p=pending.current;if(p)void act(p.operation,p.body,true,true)}}>Retry original economic request</button>
     <button disabled={busy} onClick={()=>{originalRequests.delete(actor!.scope);pending.current=null;setMessage('Stopped retrying locally. Server work and responsibility remain.')}}>Stop retrying, retain responsibility</button></div>:null}
-   {rows?.identity===identity&&rows.items.length?<label>Theory<select disabled={busy||!!pending.current} value={visible?.theoryId??selected.current} onChange={e=>{selected.current=e.target.value;setDisplay(null);setResult(null);resetForms();void refresh(++epoch.current,e.target.value)}}>{rows.items.map(row=><option key={row.id} value={row.id}>{row.id} · {row.status}</option>)}</select></label>:null}
+   {rows?.identity===identity&&rows.items.length?<label>Theory<select disabled={busy||!!pending.current} value={visible?.theoryId??selected.current} onChange={e=>{selected.current=e.target.value;setDisplay(null);setResult(null);resetForms();void refresh(++epoch.current,e.target.value)}}>{rows.items.map(row=><option key={row.id} value={row.id}>{row.id} {row.status}</option>)}</select></label>:null}
    <details><summary>Construct from canonical observations</summary><form onSubmit={e=>{
     e.preventDefault();try{void act('submit',{schema:'finnor.economic-theory-request.v1',root,workId,problem:JSON.parse(problem),
      idempotencyKey:crypto.randomUUID(),...(visible?{parentTheoryId:visible.theoryId}:{})})}catch{setMessage('Supply the economic problem JSON. No executable transition body is accepted.')}
@@ -172,7 +172,7 @@ export function EconomicActionTheoryPanel({root,workId}:{root:{entityType:string
     <p>Quantities require exact units, currencies, entity, accounting basis, period and finite domains. Interpretation and consent references must resolve to current canonical evidence.</p>
     <button disabled={busy}>Queue economic construction{visible?', original episode':''}</button></form></details>
   </>:null}
-  {visible?<><p>{visible.status} · {visible.current?'current':'not current'} · attempts {visible.counters.attempts}/{visible.counters.maxAttempts}. Original deadline {visible.counters.deadlineAt}. Retained occupation {visible.counters.retainedBytes} bytes.</p>
+  {visible?<><p><span className="ct-facts"><span>{visible.status}</span><span>{visible.current?'current':'not current'}</span><span>attempts {visible.counters.attempts}/{visible.counters.maxAttempts}. Original deadline {visible.counters.deadlineAt}. Retained occupation {visible.counters.retainedBytes} bytes.</span></span></p>
    <details><summary>Constructed semantics, independent checks and envelope</summary><pre>{pretty(visible.artifact)}</pre></details>
    <details><summary>Native attempts, invalidation and cost history</summary><pre>{pretty(visible.events)}</pre></details>
    {enabled?<><button disabled={busy} onClick={()=>void act('cancel',{theoryId:visible.theoryId})}>Cancel new use, retain responsibility</button>

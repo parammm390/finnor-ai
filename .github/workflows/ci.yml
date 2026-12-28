@@ -483,6 +483,39 @@ jobs:
         run: |
           set -euo pipefail
           node ../scripts/release/verify-test-shards.mjs
+          # Follow the installed sequencer, even if future weights move the suite.
+          shard_includes() {
+            node -e '
+            const plan = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+            const shard = plan.lists.find(entry => entry.shard === process.argv[2]);
+            if (!shard) throw Error("Missing backend shard");
+            process.exit(shard.files.includes(process.argv[3]) ? 0 : 1);
+          ' "$FINNOR_CI_PROCESS_EVIDENCE_DIR/test-shards.json" "${{ matrix.shard }}/3" "$1"
+          }
+          destination=tests/integration/mandate-destination.test.ts
+          selection=tests/integration/mandate-selection.test.ts
+          if shard_includes "$destination" || shard_includes "$selection"; then
+            s6_uv_container="$(docker create ghcr.io/astral-sh/uv:0.10.9@sha256:10902f58a1606787602f303954cea099626a4adb02acbac4c69920fe9d278f82)"
+            trap 'docker rm "$s6_uv_container" >/dev/null' EXIT
+            docker cp "$s6_uv_container:/uv" "$RUNNER_TEMP/s6-uv"
+          fi
+          if shard_includes "$selection"; then
+            uv="$RUNNER_TEMP/s6-uv"
+            "$uv" python install 3.11.15 3.12.13
+            "$uv" venv --python 3.11.15 "$RUNNER_TEMP/selection-s3"
+            "$uv" venv --python 3.12.13 "$RUNNER_TEMP/selection-s5"
+            export FINNOR_04_S3_PYTHON="$RUNNER_TEMP/selection-s3/bin/python"
+            export FINNOR_04_S5_PYTHON="$RUNNER_TEMP/selection-s5/bin/python"
+            "$uv" pip sync --python "$FINNOR_04_S3_PYTHON" --only-binary :all: scripts/postz/w3/requirements-s3.lock
+            "$uv" pip sync --python "$FINNOR_04_S5_PYTHON" --require-hashes --only-binary :all: scripts/postz-w1/requirements-native.txt
+            export FINNOR_04_EMBEDDED=1
+          fi
+          if shard_includes "$destination"; then
+            "$RUNNER_TEMP/s6-uv" python install 3.12.13
+            "$RUNNER_TEMP/s6-uv" venv --python 3.12.13 "$RUNNER_TEMP/s6-python"
+            export FINNOR_S6_TEST_PYTHON="$RUNNER_TEMP/s6-python/bin/python"
+            "$RUNNER_TEMP/s6-uv" pip sync --python "$FINNOR_S6_TEST_PYTHON" --require-hashes --only-binary :all: scripts/r4/numerical-requirements.lock
+          fi
           test_status=0
           npm test -- --exclude tests/integration/phase6-conversation-context-kernel.test.ts --shard=${{ matrix.shard }}/3 --reporter=default --reporter=json --outputFile.json="$FINNOR_CI_PROCESS_EVIDENCE_DIR/vitest.json" || test_status=$?
           node ../scripts/release/verify-test-execution.mjs "$FINNOR_CI_PROCESS_EVIDENCE_DIR/test-shards.json" "$FINNOR_CI_PROCESS_EVIDENCE_DIR/vitest.json" "${{ matrix.shard }}/3" | tee "$FINNOR_CI_PROCESS_EVIDENCE_DIR/execution.json"

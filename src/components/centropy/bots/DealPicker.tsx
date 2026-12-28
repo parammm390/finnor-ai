@@ -13,7 +13,7 @@ export function DealPicker({ onSelect, onClose, description }: {
   const dialog = useRef<HTMLDialogElement>(null)
   const [filter, setFilter] = useState("")
   const [query, setQuery] = useState("")
-  const roots = useCompanyBrainRoots(query)
+  const roots = useCompanyBrainRoots(query, "pe_deal")
   useEffect(() => {
     const element = dialog.current
     const previous = document.activeElement
@@ -29,7 +29,7 @@ export function DealPicker({ onSelect, onClose, description }: {
   }, [filter])
   const pending = query !== filter.trim() || roots.status === "loading" || roots.status === "idle"
   const deals = (roots.data ?? []).flatMap(item => item.rootRefs
-    .filter(root => root.entityType === "pe_deal" && root.entityId === item.ref.id)
+    .filter(root => root.entityType === "pe_deal" && item.ref.type === "pe_deal" && root.entityId === item.ref.id)
     .map(root => ({ root, label: item.label, state: item.state })))
   return <dialog ref={dialog} className="ct-picker" aria-labelledby="ct-picker-title" onCancel={event => { event.preventDefault(); onClose() }}>
     <header><h2 id="ct-picker-title">Choose a deal</h2><button type="button" aria-label="Close deal picker" onClick={onClose}><X size={18} /></button></header>
@@ -39,7 +39,7 @@ export function DealPicker({ onSelect, onClose, description }: {
       : roots.error ? <p role="alert">{roots.error} <button type="button" onClick={roots.reload}>Try again</button></p>
       : deals.length ? <ul>{deals.map(({ root, label, state }) =>
         <li key={root.entityId}><button type="button" onClick={() => onSelect(root, label)}>
-          <span>{label}<small>{state?.replaceAll("_", " ")} · {root.entityId.slice(0, 8)}</small></span><ArrowRight size={17} />
+          <span>{label}<small><span className="ct-facts"><span>{state?.replaceAll("_", " ")}</span><span>{root.entityId.slice(0, 8)}</span></span></small></span><ArrowRight size={17} />
         </button></li>)}</ul>
       : <p role="status">{query ? "No accessible deal matched that search." : "No deals in the recent records. Search by name or ask the deal lead for access."}</p>}
     {roots.data && roots.data.length >= 50 && <p>Showing deals from the first 50 matches. Refine your search for older records.</p>}

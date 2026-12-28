@@ -31,6 +31,7 @@ import {
   redactEconomicReadPayload,
   storedEconomicQuery,
   assertExecutableVertical,
+  PRIVATE_EQUITY_OPERATIONAL_QUERY_INTENTS,
   isRetiredWaterAction,
   isRetiredWaterJob,
   RetiredVerticalError,
@@ -85,6 +86,8 @@ export type TenantTransactionIsolation = "read committed" | "repeatable read" | 
 export interface TenantTransactionOptions {
   userId?: string;
   isolation?: TenantTransactionIsolation;
+  /** For writers which must acquire the tenant material cut before their first read. */
+  materialCutBeforeSnapshot?: true;
   readOnly?: boolean;
   retryReadLock?: "work-events" | "snapshot";
 }
@@ -158,8 +161,37 @@ export async function withTenantClientTransaction<T>(
   const isolation = options.isolation ?? "read committed";
   const begin = `BEGIN ISOLATION LEVEL ${isolation.toUpperCase()}${options.readOnly ? " READ ONLY" : ""}`;
   const retryLock = options.readOnly && options.retryReadLock && requestCanRetryReadLock();
+  let discard = false;
   try {
+    if (options.materialCutBeforeSnapshot) {
+      // A serializable transaction freezes its snapshot at the first SELECT,
+      // even if that SELECT is still waiting for an advisory lock. Wait on
+      // this physical session first, then hand the SAME key to the real
+      // transaction. No business SQL runs in the admission transaction.
+      // Any uncertain handoff must close the session, including cancellation
+      // after the server granted the lock but before the reply arrived.
+      discard = true;
+      await client.query("BEGIN");
+      await client.query("SET LOCAL statement_timeout = 10000");
+      await client.query(
+        "SELECT pg_catalog.pg_advisory_lock(pg_catalog.hashtextextended('v3-material-cut:' || $1::uuid::text,0))",
+        [tenantId],
+      );
+      await client.query("COMMIT");
+    }
     await client.query(begin);
+    if (options.materialCutBeforeSnapshot) {
+      const result = await client.query<{ handed_off: boolean }>(
+        `WITH held AS MATERIALIZED (
+           SELECT pg_catalog.pg_advisory_xact_lock(k), k
+             FROM (SELECT pg_catalog.hashtextextended('v3-material-cut:' || $1::uuid::text,0) k) material_key
+         )
+         SELECT pg_catalog.pg_advisory_unlock(k) AS handed_off FROM held`,
+        [tenantId],
+      );
+      if (result.rows[0]?.handed_off !== true) throw new Error("Tenant material lock handoff failed");
+      discard = false;
+    }
     const userId = options.userId || null;
     const { rows: [context] } = await client.query<{ tenant_id: string; user_id: string | null }>(
       `SELECT pg_catalog.set_config('search_path', 'finnor_os, public', true),
@@ -186,7 +218,7 @@ export async function withTenantClientTransaction<T>(
     }
     throw err;
   } finally {
-    client.release();
+    client.release(discard);
   }
 }
 
@@ -575,6 +607,7 @@ export interface ReceiveWorkParams {
   employeeThreadContext?: { threadId: string; expectedRevision: number };
   requireExactIntake?: boolean;
   expectedObjectiveRevision?: number;
+  objectiveRedirect?: boolean;
   /** Human objective redirect: do not append an input to another employee's Work. */
   requireCurrentEmployeeOwner?: boolean;
 }
@@ -711,11 +744,16 @@ export interface ReceivedWork {
 
 /** Historical API response caches contain employee conversation data. Shared
  * Work readers expose lifecycle evidence only; exact input replay owns replies. */
-export function workLifecycleOutcome(value: unknown): unknown {
+export function workLifecycleOutcome(value: unknown, includeDealResult = false): unknown {
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
   const { response: _response, ...outcome } = value as Record<string, unknown>;
   const query = jsonObject(outcome.query), request = jsonObject(query.request), result = jsonObject(query.result);
   const financial = (intent: unknown) => intent === "company_revenue" || intent === "stock_quote";
+  // Lists and lifecycle projections have no per-query authorization step.
+  if (!includeDealResult && PRIVATE_EQUITY_OPERATIONAL_QUERY_INTENTS.some(intent =>
+    intent === request.intent || intent === result.intent)) {
+    return { kind: "operational_query", intent: request.intent, queryId: jsonObject(query.metadata).queryId };
+  }
   if (financial(request.intent) || financial(result.intent) || result.economicRead !== undefined) {
     // Historical full-query convenience outcomes are not a current financial
     // disclosure grant. Shared projections get an allowlisted receipt reference.
@@ -912,6 +950,15 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
         eq(schema.works.id, input.workId),
       )).limit(1);
       if (!canonicalWork) throw new Error("Durable Work input references a missing Work");
+      if ((canonicalWork.currentOwnerId ?? canonicalWork.createdBy) !== requesterId ||
+          input.instructionText !== params.instruction || (requestedWorkId && requestedWorkId !== input.workId)) {
+        const mission = await transactionClient(db).query("SELECT 1 FROM finnor_os.work_mandate_watches WHERE tenant_id=$1 AND work_id=$2",
+          [params.tenantId, canonicalWork.id]);
+        if (mission.rowCount) {
+          if ((canonicalWork.currentOwnerId ?? canonicalWork.createdBy) !== requesterId) throw new WorkControlAuthorizationError();
+          throw new WorkTransitionConflictError("Retry the original mandate input with its original key.");
+        }
+      }
       if (employeeThread && (employeeThread.activeWorkId !== canonicalWork.id ||
         jsonObject(input.contextSnapshot).employeeThreadId !== employeeThread.id ||
         input.instructionText !== params.instruction)) throw new Error("WORK_THREAD_IDEMPOTENCY_SCOPE_CONFLICT");
@@ -949,6 +996,11 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
       throw new Error("Work input idempotency claims resolve to different canonical inputs");
     }
     if (distinctInputs[0]) return duplicateForInput(distinctInputs[0]);
+    if (params.objectiveRedirect && params.expectedObjectiveRevision === undefined && requestedWorkId) {
+      const stale = await transactionClient(db).query(`SELECT 1 FROM finnor_os.work_objective_loops
+        WHERE tenant_id=$1 AND work_id=$2 AND success_condition ? 'economic' AND revision>1`, [params.tenantId, requestedWorkId]);
+      if (stale.rowCount) throw new WorkTransitionConflictError("Review the current mandate before redirecting it.");
+    }
     if (params.expectedObjectiveRevision !== undefined) {
       const [current] = requestedWorkId ? await db.select({ revision: schema.workObjectiveLoops.revision })
         .from(schema.workObjectiveLoops).where(and(eq(schema.workObjectiveLoops.tenantId, params.tenantId),
@@ -1387,7 +1439,15 @@ export async function transitionWorkTx(
       await assertInstitutionPlanContinuationTx(db,{tenantId,workId,workInputId:patch.expectedWorkInputId!,
         compilerRequestId:patch.institutionCompilerRequestId!,priorPlanRevisionId:priorPlan.id});
     }
-    if (!explicitlyContinued&&!standingContinuation) {
+    // A current, linked withdrawal is the only non-input economic reopen.
+    const withdrawal = eventType === "mandate_credit_withdrawn" && work.status === "completed" && toStatus === "executing" &&
+      (await transactionClient(db).query(`SELECT 1 FROM finnor_os.work_mandate_watches w
+        JOIN finnor_os.work_mandate_revisions r USING(tenant_id,work_id,revision)
+        JOIN finnor_os.work_mandate_revisions p ON p.tenant_id=w.tenant_id AND p.work_id=w.work_id AND p.revision=w.revision-1
+        JOIN finnor_os.work_objective_loops l ON l.tenant_id=w.tenant_id AND l.work_id=w.work_id AND l.id=r.loop_id
+        WHERE w.tenant_id=$1 AND w.work_id=$2 AND w.dirty AND r.body->>'event'='withdrawn'
+          AND p.body->>'event'='verified' AND l.state='continue' AND l.success_verification IS NULL`, [tenantId,workId])).rowCount === 1;
+    if (!explicitlyContinued&&!standingContinuation&&!withdrawal) {
       throw new WorkTransitionConflictError(`Terminal Work ${workId} cannot transition from ${work.status} to ${toStatus} without a newer active input`);
     }
   }
@@ -2301,6 +2361,7 @@ export type WorkGraphRead = {
 };
 
 export type WorkAggregate = Record<string, unknown> & WorkGraphRead & {
+  inputs: Array<typeof schema.workInputs.$inferSelect>;
   events: Array<typeof schema.workEvents.$inferSelect>;
   entityLinks: Array<typeof schema.workEntityLinks.$inferSelect>;
   queryExecutions: Array<typeof schema.workQueryExecutions.$inferSelect>;
@@ -2419,7 +2480,7 @@ export async function workAggregate(tenantId: string, workId: string, db?: Db): 
         verificationResult: redactEconomicReadPayload(row.verificationResult),
       };
     });
-    return { work: { ...work, finalOutcome: workLifecycleOutcome(work.finalOutcome) }, inputs,
+    return { work: { ...work, finalOutcome: workLifecycleOutcome(work.finalOutcome, true) }, inputs,
       plannerAttempts: plannerAttempts.map(row => ({ ...row, decisionContextSnapshot: redactEconomicReadPayload(row.decisionContextSnapshot),
         planningSnapshot: redactEconomicReadPayload(row.planningSnapshot), plannerResult: redactEconomicReadPayload(row.plannerResult),
         compilationResult: redactEconomicReadPayload(row.compilationResult), failure: redactEconomicReadPayload(row.failure) })),
@@ -2478,7 +2539,7 @@ export async function readWorkObjectiveInspection(tenantId: string, workId: stri
     id: receipts.id, domainActionId: receipts.domainActionId, operationId: receipts.operationId, objective: receipts.objective,
     actualResult: receipts.actualResult, failure: receipts.failure, finalizedAt: receipts.finalizedAt, createdAt: receipts.createdAt,
   }, sql`FROM ${receipts} WHERE ${scope(receipts)} AND ${receipts.id} IN (${prefixTail(receipts, 12)})`, sql`"createdAt", id`);
-  const queryRows = orderedWorkJson({ id: queries.id, intent: queries.intent, status: queries.status, startedAt: queries.startedAt },
+  const queryRows = orderedWorkJson({ id: queries.id, workInputId: queries.workInputId, intent: queries.intent, status: queries.status, startedAt: queries.startedAt },
     sql`FROM ${queries} WHERE ${scope(queries)} ORDER BY started_at, id LIMIT ${MAX_WORK_AGGREGATE_ROWS}`, sql`"startedAt", id`);
   const linkRows = orderedWorkJson(getTableColumns(links),
     sql`FROM ${links} WHERE ${scope(links)} ORDER BY created_at, id LIMIT ${MAX_WORK_AGGREGATE_ROWS}`, sql`"createdAt", id`);
@@ -3406,6 +3467,7 @@ export async function updateEmployeeConversationMessageContext(params: {
   ownerEmployeeId: string;
   threadId: string;
   messageId: string;
+  bindingSequence?: number;
   workId?: string | null;
   workInputId?: string | null;
   resolutionSnapshot?: Record<string, unknown> | null;
@@ -3427,6 +3489,14 @@ export async function updateEmployeeConversationMessageContext(params: {
       eq(schema.employeeConversationMessages.ownerEmployeeId, params.ownerEmployeeId),
       eq(schema.employeeConversationMessages.threadId, params.threadId),
       eq(schema.employeeConversationMessages.id, params.messageId),
+      ...(params.workInputId ? [
+        or(isNull(schema.employeeConversationMessages.workInputId), eq(schema.employeeConversationMessages.workInputId, params.workInputId)),
+        sql`EXISTS (SELECT 1 FROM finnor_os.work_inputs i WHERE i.tenant_id=${params.tenantId}
+          AND i.work_id=${params.workId} AND i.id=${params.workInputId}
+          AND i.created_by=${params.ownerEmployeeId} AND i.instruction_id=${schema.employeeConversationMessages.instructionId})`,
+      ] : []),
+      ...(params.bindingSequence ? [eq(schema.employeeConversationMessages.sequence, params.bindingSequence),
+        eq(schema.employeeConversationMessages.role, "user")] : []),
     )).returning({ id: schema.employeeConversationMessages.id });
     if (!rows.length) throw new Error("conversation_message_not_found");
   }, params.ownerEmployeeId);
@@ -3527,3 +3597,5 @@ export async function rememberExplicitEmployeeMemory(params: {
 }
 
 export * from "./operational-deltas";
+
+export { invalidateMissionSourceTx } from "./mission-memory";

@@ -2,7 +2,7 @@ import { StartObjectiveSchema } from "@finnor/policy-schema";
 import { errorResponse, requireContext } from "../../../lib/auth";
 import { getOrchestrator } from "../../../lib/orchestrator";
 import { requireInteractiveWorkerReady } from "../../../lib/worker-readiness";
-import { receiveWork, recordWorkResponse, transitionWork, WorkControlAuthorizationError } from "@finnor/db";
+import { receiveWork, recordWorkResponse, transitionWork, WorkControlAuthorizationError, WorkTransitionConflictError } from "@finnor/db";
 import { ensureObjectiveIterationDelivery, linkEmployeeConversationTurnToWork, OperatingInteractionContextError, parseObjectiveSuccessCondition, persistEmployeeAssistantTurn, prepareEmployeeConversationTurn, resolveOperatingInteractionContext } from "@finnor/orchestration";
 import { randomUUID } from "node:crypto";
 
@@ -134,6 +134,13 @@ export async function POST(req: Request): Promise<Response> {
         }
         return Response.json({ ...replay, ...(objective ? { objective: { ...objective, duplicate: true } } : { duplicate: true }) }, { status: 200 });
       }
+      const { replayMandateAcceptance } = await import("../../../../../packages/orchestration/src/mandate-progress");
+      const recovered = await replayMandateAcceptance(ctx, received.workId, received.workInputId);
+      if (recovered?.workId === received.workId && recovered.workInputId === received.workInputId
+          && recovered.instructionId === received.instructionId && recovered.objectiveLoopId) {
+        await ensureObjectiveIterationDelivery(ctx.tenantId, recovered.objectiveLoopId, ctx.correlationId);
+        return Response.json({ objective: recovered }, { status: 200 });
+      }
       return duplicateWithoutObjectiveReplay(received, received.status);
     }
     try {
@@ -246,6 +253,7 @@ export async function POST(req: Request): Promise<Response> {
         idempotencyKey: parsed.data.idempotencyKey,
         activeContext,
         successCondition: parsed.data.successCondition ? parseObjectiveSuccessCondition(parsed.data.successCondition) : undefined,
+        maxEstimatedCostMicros: budgets?.maxEstimatedCostMicros,
         maxSteps: budgets?.maxSteps,
         maxActions: budgets?.maxActions,
         maxQueries: budgets?.maxQueries,
@@ -296,6 +304,7 @@ export async function POST(req: Request): Promise<Response> {
     }
     return Response.json(objectiveResponse, { status: objectiveResponse.objective.duplicate ? 200 : 202 });
   } catch (error) {
+    if (error instanceof WorkTransitionConflictError) return Response.json({ error: error.message }, { status: 409 });
     if (error instanceof WorkControlAuthorizationError) return Response.json({ error: "Work not found" }, { status: 404, headers: { "Cache-Control": "no-store" } });
     return errorResponse(error);
   }

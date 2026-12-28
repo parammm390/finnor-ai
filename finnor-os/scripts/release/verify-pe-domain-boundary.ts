@@ -197,6 +197,7 @@ function equalSets(left: readonly string[], right: readonly string[]): boolean {
 
 const PUBLIC_QUERY_INTENTS = [...CORE_OPERATIONAL_QUERY_INTENTS, ...PRIVATE_EQUITY_OPERATIONAL_QUERY_INTENTS, ...ECONOMIC_READ_QUERY_INTENTS];
 const NATIVE_QUERY_INTENTS = [
+  "reviewed_analysis_v1",
   ...PROGRAM_OPERATIONAL_QUERY_INTENTS,
   ...CONFIDENTIAL_OPERATIONAL_QUERY_INTENTS,
   ...EXECUTION_PROOF_OPERATIONAL_QUERY_INTENTS,
@@ -365,7 +366,7 @@ export async function verifyPeDomainBoundary(): Promise<{ scannedFiles: number; 
 
   const expectedVerticals = ["none", "private_equity"];
   if (!equalSets(EXECUTABLE_VERTICALS, expectedVerticals)) errors.push(`executable verticals are ${EXECUTABLE_VERTICALS.join(", ")}`);
-  if (OPERATIONAL_QUERY_INTENTS.length !== 23) errors.push(`Expected 23 active query intents, including the Z4 execution proof and W5 organization readers, found ${OPERATIONAL_QUERY_INTENTS.length}`);
+  if (OPERATIONAL_QUERY_INTENTS.length !== 24 || !OPERATIONAL_QUERY_INTENTS.includes("reviewed_analysis_v1")) errors.push(`Expected 24 active query intents including reviewed analysis, found ${OPERATIONAL_QUERY_INTENTS.length}`);
   const retiredQueries = OPERATIONAL_QUERY_INTENTS.filter((intent) => (RETIRED_WATER_QUERY_INTENTS as readonly string[]).includes(intent));
   if (retiredQueries.length) errors.push(`retired queries registered: ${retiredQueries.join(", ")}`);
   const expectedParties = ["employee", "team", "location", "external_organization", "external_contact"];

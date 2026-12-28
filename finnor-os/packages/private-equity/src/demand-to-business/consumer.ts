@@ -14,7 +14,7 @@ import { growthMandateSchema, growthOperationSchemas, growthNativeExecutionSchem
   growthEvidenceSchema, type GrowthNativeExecution } from "./boundaries";
 import { requireGrowthProfile, growthNow } from "./identity";
 import { checkOperatingProgram } from "./checker";
-import { projectOperatingProgram } from "./projection";
+import { projectOperatingProgram, serviceEvidence } from "./projection";
 import { growthEventOriginals } from "./participants";
 import { growthPreparedOutcomes, growthOwnerProductInfo } from "./product";
 import { growthTx, growthRequest, growthSourceOriginal, growthSourceOriginals, authorizeGrowthWork, currentGrowthCut,
@@ -322,6 +322,7 @@ export async function readGrowthWork(ctx: PeMutationContext, raw: unknown) {
     requests.push({ requestId: row.id, status: cut.current ? row.status : "STALE_RESPONSIBILITY_RETAINED",
       generation: row.generation, originalDeadlineAt: row.original_deadline.toISOString(),
       artifactDigest: cut.artifact?.body_digest ?? null, program: cut.artifact?.body ?? null,
+      serviceEvidence: cut.current && cut.artifact && projection ? serviceEvidence(cut.artifact.body, projection) : null,
       check: cut.artifact?.check_result ?? null, projection, nativeEffects: native.effects, budgets, product,
       nativeOriginals: cut.executions.map(e => ({ source: e.ref, operation: e.body.operation,
         buyerId: e.body.buyerId, offerId: e.body.offerId, termsDigest: e.body.termsDigest,

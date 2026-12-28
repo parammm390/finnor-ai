@@ -1,3 +1,6 @@
+import { profitTarget } from "./profit-objective";
+import { guardEconomicSuccess, isEconomicDelegation, isProfitGate } from "./economic-mission";
+import { EconomicConditionV1, type Intent } from "../../shared-types/src/mandate-v1";
 import { restrictsPublicResearch, requestsMonitoring, requestsDocumentWatch } from "./delegated-work";
 import type { PlanningCapabilityManifestEntry } from "./plugin-registry";
 import { checkWebResearch, standaloneWebResearch } from "./research-completion";
@@ -66,6 +69,7 @@ const CompletionEvidenceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("computer_run"), computerRunId: z.string().uuid(), evidenceRequired: z.boolean().optional() }).strict(),
 ]);
 const CriterionSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("independently_attributed_net_profit") }).strict(),
   z.object({ kind: z.literal("verified_public_search") }).strict(),
   z.object({ kind: z.literal("no_open_execution") }).strict(),
   z.object({ kind: z.literal("all_objective_effects_verified"), minimumCount: z.number().int().min(0).max(25) }).strict(),
@@ -95,6 +99,7 @@ export const ObjectiveSuccessConditionSchema = z.object({
   statement: z.string().min(1).max(10_000),
   mode: z.literal("all"),
   source: z.enum(["explicit", "objective_first_policy", "legacy_backfill"]),
+  economic: EconomicConditionV1.optional(),
   documentDecisionKind: z.enum(OBJECTIVE_DOCUMENT_DECISION_KINDS).optional(),
   criteria: z.array(CriterionSchema).min(1).max(20),
 }).strict();
@@ -114,6 +119,10 @@ function record(value: unknown): Record<string, unknown> {
 
 function hash(value: unknown): string {
   return createHash("sha256").update(canonical(value)).digest("hex");
+}
+
+export function objectiveConditionHash(condition: ObjectiveSuccessCondition): string {
+  return hash(condition);
 }
 
 function validateQueries(condition: ObjectiveSuccessCondition): ObjectiveSuccessCondition {
@@ -163,6 +172,13 @@ export function prohibitedForInstruction(instruction: string, manifest: readonly
  * completion decision must cite current business evidence. Response/delegation/
  * computer objectives additionally require the corresponding durable outcome. */
 export function defaultObjectiveSuccessCondition(objective: string): ObjectiveSuccessCondition {
+  if (profitTarget(objective)) return guardEconomicSuccess(objective, { version: 1, statement: objective, mode: "all", source: "objective_first_policy",
+    criteria: [{ kind: "no_open_execution" }, { kind: "all_objective_effects_verified", minimumCount: 0 },
+      { kind: "independently_attributed_net_profit" }] });
+  if (isEconomicDelegation(objective)) return guardEconomicSuccess(objective, {
+    version: 1, statement: objective.trim(), mode: "all", source: "objective_first_policy",
+    criteria: [{ kind: "no_open_execution" }, { kind: "all_objective_effects_verified", minimumCount: 0 }],
+  });
   const read = !requestsMonitoring(objective) && canonicalReadSuccessCondition(objective);
   if (read) return read;
   const criteria: ObjectiveSuccessCriterion[] = [
@@ -774,12 +790,15 @@ export async function evaluateObjectiveQueryCriterion(params: {
     } catch { return { satisfied: false, basis: "The original native private query is unavailable under current custody or source rights.",
       evidenceRefs: [], observed: { predicate: "PRIVATE_ECONOMIC_QUERY_UNAVAILABLE" } }; }
   }
-  const identity: { userId?: string; employeeId?: string; workInputId?: string } | null = params.renderAnswer || params.request.intent === "economic_programme_v1" || params.request.intent === "harness_program_v1" || params.request.intent === "confidential_economic_computation_v1" || params.request.intent === "execution_proof_capsule_v1" || params.request.intent === "organization_transformation_v1" || params.request.intent === "closing_readiness" || params.request.intent === "pe_world_state" ? await withTenant(params.tenantId,async db=>{
+  const identity: { userId?: string; employeeId?: string; workInputId?: string } | null = params.renderAnswer || params.request.intent === "work_list" || params.request.intent === "economic_programme_v1" || params.request.intent === "harness_program_v1" || params.request.intent === "confidential_economic_computation_v1" || params.request.intent === "execution_proof_capsule_v1" || params.request.intent === "organization_transformation_v1" || params.request.intent === "closing_readiness" || params.request.intent === "pe_world_state" ? await withTenant(params.tenantId,async db=>{
     const [loop]=await db.select({createdBy:workObjectiveLoops.createdBy}).from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId,params.tenantId),eq(workObjectiveLoops.workId,params.workId),eq(workObjectiveLoops.id,params.loopId))).limit(1);
     const [input] = await db.select({ id: workInputs.id }).from(workInputs)
       .where(currentWorkInputMatch(params.tenantId, params.workId));
+    if (loop && !loop.createdBy && input && !params.renderAnswer && params.request.intent === "work_list") {
+      return { userId: "system:objective-loop" };
+    }
     if(!loop?.createdBy||!input)return null;
-    if (params.request.intent === "organization_transformation_v1") {
+    if (params.request.intent === "reviewed_analysis_v1" || params.request.intent === "organization_transformation_v1") {
       const [plan] = await db.select({ workInputId: workPlanRevisions.workInputId }).from(workPlanRevisions).where(and(
         eq(workPlanRevisions.tenantId, params.tenantId), eq(workPlanRevisions.workId, params.workId),
         eq(workPlanRevisions.objectiveLoopId, params.loopId), eq(workPlanRevisions.status, "active"),
@@ -1100,7 +1119,8 @@ export async function evaluateObjectiveSuccessCondition(params: {
 
   const validateEvidence = async (item: ObjectiveCompletionEvidence, index: number): Promise<ObjectiveSuccessCriterionResult> => {
     if (item.kind === "canonical_query") {
-      const result = await evaluateObjectiveQueryCriterion({ tenantId: params.tenantId, workId: params.workId, request: item.request, assertion: item.assertion, loopId:params.loopId, executionKey: `objective:${params.loopId}:step:${params.stepNumber}:success:evidence:${index}` });
+      const result = await evaluateObjectiveQueryCriterion({ renderAnswer: item.request.intent === "reviewed_analysis_v1",
+        tenantId: params.tenantId, workId: params.workId, request: item.request, assertion: item.assertion, loopId:params.loopId, executionKey: `objective:${params.loopId}:step:${params.stepNumber}:success:evidence:${index}` });
       if (result.queryExecutionId) queryExecutionIds.push(result.queryExecutionId);
       return { index, kind: "decision_evidence", satisfied: result.satisfied, basis: result.basis, evidenceRefs: result.evidenceRefs, observed: result.observed };
     }
@@ -1164,6 +1184,14 @@ export async function evaluateObjectiveSuccessCondition(params: {
     } else if (criterion.kind === "computer_run_state") {
       const rows = params.inspection.computerRuns.filter((row) => row.status === criterion.requiredStatus && (!criterion.evidenceRequired || Boolean(row.evidence?.length)));
       add(index, criterion, { satisfied: rows.length >= criterion.minimumCount, basis: `${rows.length} governed computer runs reached verified success; minimum ${criterion.minimumCount}.`, evidenceRefs: rows.map((row) => ({ type: "computer_run", id: row.id })) });
+    } else if (criterion.kind === "independently_attributed_net_profit") {
+      const target = profitTarget(params.condition.statement);
+      const ref = target && await (await import("./profit-records")).verifyProfitObjective(
+        params.tenantId, params.workId, params.loopId, target).catch(() => null);
+      add(index, criterion, { satisfied: Boolean(ref),
+        basis: ref ? "Current independent attribution covers the matched reporting period, perimeter and all incremental costs."
+          : "Independent finance and causal evidence for the accepted net profit target is unavailable.",
+        evidenceRefs: ref ? [{ type: "s7_economic_assessment", id: ref }] : [] });
     } else if (criterion.kind === "verified_public_search") {
       add(index, criterion, await checkWebResearch({ ...params, statement: params.condition.statement }));
     } else if (criterion.kind === "decision_evidence") {
@@ -1171,7 +1199,13 @@ export async function evaluateObjectiveSuccessCondition(params: {
       const checked: ObjectiveSuccessCriterionResult[] = [];
       for (let evidenceIndex = 0; evidenceIndex < accepted.length; evidenceIndex += 1) checked.push(await validateEvidence(accepted[evidenceIndex]!, evidenceIndex));
       const verified = checked.filter((row) => row.satisfied);
-      add(index, criterion, { satisfied: verified.length >= criterion.minimumCount, basis: `${verified.length} completion evidence items were deterministically verified; minimum ${criterion.minimumCount}.`, evidenceRefs: verified.flatMap((row) => row.evidenceRefs), observed: checked.map((row) => ({ satisfied: row.satisfied, basis: row.basis })) });
+      add(index, criterion, { satisfied: verified.length >= criterion.minimumCount, basis: `${verified.length} completion evidence items were deterministically verified; minimum ${criterion.minimumCount}.`, evidenceRefs: verified.flatMap((row) => row.evidenceRefs), observed: checked.map((row,i) => {
+        const item = accepted[i];
+        const data = row.observed;
+        return { satisfied: row.satisfied, basis: row.basis,
+          ...(item?.kind === "canonical_query" && item.request.intent === "reviewed_analysis_v1" && row.satisfied &&
+            data && typeof data === "object" && "spokenSummary" in data ? {analysisSummary:data.spokenSummary} : {}) };
+      }) });
     } else {
       add(index, criterion, { satisfied: false, basis: criterion.reason, evidenceRefs: [] });
     }
@@ -1185,14 +1219,35 @@ export async function evaluateObjectiveSuccessCondition(params: {
       observed: rebateReadback,
     });
   }
-  const blocked = params.condition.criteria.some((criterion, index) => criterion.kind === "manual_verification" && !results[index]?.satisfied);
+  // Continue gathering independent attribution before requesting final manual
+  // review. Both requirements remain unsatisfied until their own proof exists.
+  const awaitingAttribution = results.some(row => row.kind === "independently_attributed_net_profit" && !row.satisfied);
+  const blocked = params.condition.criteria.some((criterion, index) =>
+    criterion.kind === "manual_verification" && !results[index]?.satisfied
+    && !(awaitingAttribution && isProfitGate(criterion)));
   return {
     version: 1,
     state: results.every((row) => row.satisfied) ? "verified" : blocked ? "blocked" : "unsatisfied",
     checkedAt: new Date().toISOString(),
-    conditionHash: hash(params.condition),
+    conditionHash: objectiveConditionHash(params.condition),
     results,
     evidence,
     queryExecutionIds,
   };
+}
+
+/** Server-owned discriminator. The public success-condition input cannot
+ * mint it, and the general planner cannot satisfy the manual criterion. */
+export function economicSuccessCondition(wording: string, workInputId: string, intent: Intent,
+  explicit?: ObjectiveSuccessCondition): ObjectiveSuccessCondition {
+  return parseObjectiveSuccessCondition({
+    version: 1, mode: "all", source: "objective_first_policy", statement: wording,
+    economic: { version: 1, kind: "independently_attributable", workInputId,
+      ledgerVersion: "s7-field-test-net-profit-v1", intent },
+    criteria: [
+      { kind: "no_open_execution" }, { kind: "all_objective_effects_verified", minimumCount: 0 },
+      { kind: "manual_verification", reason: "Require current independent finance and causal review against the original mandate and matched baseline." },
+      ...(explicit?.criteria ?? []),
+    ],
+  });
 }

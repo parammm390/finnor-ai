@@ -480,7 +480,14 @@ describe.skipIf(!databaseAvailable)("Private Equity Phase 3 truth and cognition"
     expect(pageOne.page).toMatchObject({ hasMore: true, truncated: true, limit: 1 });
     expect(pageTwo.rows).toHaveLength(1);
     expect(pageTwo.rows[0]!.id).not.toBe(pageOne.rows[0]!.id);
-    expect(requests.rows.map((row) => row.id).sort()).toEqual([acknowledgedRequestId, openRequestId].sort());
+    expect(requests.rows.map((row) => row.id)).toEqual([openRequestId, acknowledgedRequestId]);
+    const urgent = await executeTenantOperationalQuery(tenantA, { intent: "open_requests", dealId, page: { limit: 1 } }, { now: AS_OF });
+    expect(urgent.rows.map(row => row.id)).toEqual([openRequestId]);
+    const later = await executeTenantOperationalQuery(tenantA, {
+      intent: "open_requests", dealId, page: { limit: 1, cursor: urgent.page.nextCursor! },
+    }, { now: AS_OF });
+    expect(later.rows.map(row => row.id)).toEqual([acknowledgedRequestId]);
+    expect(later.page.hasMore).toBe(false);
     expect(overdue.rows.map((row) => row.id)).toEqual([openRequestId]);
     expect(findings.rows).toEqual([
       expect.objectContaining({ id: findingId, state: "open", evidenceRefs: expect.arrayContaining([expect.any(String)]), riskRefs: [riskId] }),

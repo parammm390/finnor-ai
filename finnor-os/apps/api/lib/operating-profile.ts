@@ -36,7 +36,8 @@ const CompanyProfileSchema = z.object({
   primaryGeographies: z.array(z.string().trim().min(1).max(120)).max(20),
   foundedYear: z.number().int().min(1800).max(2200).nullable(),
   idealCustomerProfile: BoundedRecord,
-  businessFacts: BoundedRecord,
+  businessFacts: BoundedRecord.refine(facts => !("mandatesByInput" in facts || "mandateV1" in facts),
+    "Use the signed Work evidence command to update a mandate"),
   comparisonDefaults: z.object({
     scaleMetric: z.string().trim().min(1).max(100).optional(),
     performanceMetric: z.string().trim().min(1).max(120).optional(),

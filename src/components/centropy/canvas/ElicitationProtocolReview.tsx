@@ -69,14 +69,15 @@ export function ElicitationProtocolReview({ workId, root, programTargets = [] }:
       }
       if (!cancelled) timer = setTimeout(() => void tick(), delay)
     }
-    const invalidate = () => { epoch.current++; clear(); setContext(null) }
+    const cancelRead = () => { epoch.current++ }
+    const invalidate = () => { cancelRead(); clear(); setContext(null) }
     const visibility = () => { invalidate(); if (document.visibilityState === "visible") void tick() }
     const unsubscribe = onBusinessInvalidation(signal => {
       if ((signal.path ?? "").startsWith("elicitation-protocols/")) return
       if (signal.tags.some(tag => ["work", "company-brain", "authority", "source"].includes(tag))) { invalidate(); void tick() }
     })
     void tick(); window.addEventListener("pagehide", invalidate); document.addEventListener("visibilitychange", visibility)
-    return () => { cancelled = true; epoch.current++; clearTimeout(timer); unsubscribe()
+    return () => { cancelled = true; cancelRead(); clearTimeout(timer); unsubscribe()
       window.removeEventListener("pagehide", invalidate); document.removeEventListener("visibilitychange", visibility) }
   }, [authorized, requestId, refresh, clear])
   async function perform(operation: "context" | "submit" | "cancel" | "review" | "report" | "close" | "event" | "use", input: unknown) {
@@ -130,7 +131,7 @@ export function ElicitationProtocolReview({ workId, root, programTargets = [] }:
     <label>Programme candidate<select aria-label="Programme candidate" value={targetId} disabled={busy} onChange={e => {
       epoch.current++; setContext(null); setDeclarationId(""); setGrantId(""); setTargetId(e.target.value)
     }}>
-      <option value="">Standalone supplied rule</option>{programTargets.map(target => <option key={`${target.queryId}:${target.candidateDigest}`} value={`${target.queryId}:${target.candidateDigest}`}>{target.candidateDigest.slice(0, 12)} · current checked candidate</option>)}
+      <option value="">Standalone supplied rule</option>{programTargets.map(target => <option key={`${target.queryId}:${target.candidateDigest}`} value={`${target.queryId}:${target.candidateDigest}`}>{target.candidateDigest.slice(0, 12)} current checked candidate</option>)}
     </select></label>
     <button type="button" disabled={!authorized || busy || Boolean(targetId && !selectedTarget)} onClick={() => void perform("context", {
       workId, root: protocol?.problem.binding.root ?? root, ...(selectedTarget ? { programTarget: selectedTarget } : {}),

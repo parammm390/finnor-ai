@@ -97,7 +97,6 @@ export function PromptStatusLine({ status }: { status: PromptRunStatus | null })
 
   return <>
     <motion.div className={styles.status} data-tone={display?.tone} style={{ height, opacity }} data-prompt-status aria-hidden="true">
-      <span className={styles.statusDot} />
       <span className={styles.statusLabel}>{display?.label}</span>
     </motion.div>
     <span className="ct-visually-hidden" role="status" aria-atomic="true">{announce}</span>

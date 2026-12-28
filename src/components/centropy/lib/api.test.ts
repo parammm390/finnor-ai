@@ -9,11 +9,59 @@ vi.mock("./centropy-auth", () => ({
   rejectCurrentWorkspaceAccess: rejectAccess,
 }))
 
-import { centropyGet, centropyPost, centropyPostRead, uploadWorkFile } from "./api"
+import { centropyDownload, centropyGet, centropyPost, centropyPostRead, uploadWorkFile } from "./api"
 import { onBusinessInvalidation, publishBusinessInvalidation } from "./business-invalidation"
 import { getPrivateReadGeneration } from "./private-read-generation"
 
 afterEach(() => { vi.unstubAllGlobals(); rejectAccess.mockClear() })
+
+// Regression: f1f80f8f
+it("withholds a closing file on missing evidence, corruption or a scope change after transfer", async () => {
+  const send = vi.fn<typeof fetch>()
+  const createElement = vi.fn()
+  vi.stubGlobal("document", { createElement })
+  vi.stubGlobal("fetch", send)
+  const path = "works/" + crypto.randomUUID()
+  const input = crypto.randomUUID(), execution = crypto.randomUUID()
+  const headers = {
+    "content-type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "x-finnor-closing-query": execution,
+    "x-finnor-document-sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  }
+  let current = true
+  const beforePublication = vi.fn(async () => { current = false })
+  const get = () => centropyDownload(path, "close.docx", { input, export: "deal-memo" }, {
+    isCurrent: () => current, beforePublication,
+  })
+  for (const missing of ["x-finnor-closing-query", "x-finnor-document-sha256"]) {
+    const incomplete = new Headers(headers)
+    incomplete.delete(missing)
+    send.mockResolvedValueOnce(new Response("abc", { headers: incomplete }))
+    await expect(get()).rejects.toMatchObject({ status: 502, retryable: false })
+  }
+  send.mockResolvedValueOnce(new Response("changed", { headers }))
+  await expect(get()).rejects.toMatchObject({ status: 409, retryable: false })
+  expect(beforePublication).not.toHaveBeenCalled()
+  send.mockResolvedValueOnce(new Response("abc", { headers }))
+  await expect(get()).rejects.toMatchObject({ status: 401, retryable: false })
+  expect(beforePublication).toHaveBeenCalledTimes(1)
+  expect(createElement).not.toHaveBeenCalled()
+})
+
+it("recovers a timed-out identity read and a first page, without replaying a submission or a refusal", async () => {
+  const send = vi.fn<typeof fetch>()
+  vi.stubGlobal("fetch", send)
+  for (const path of ["me", "threads"]) {
+    send.mockResolvedValueOnce(Response.json({ error: "Timeout" }, { status: 504 }))
+      .mockResolvedValueOnce(Response.json({ ready: path }))
+    await expect(centropyGet(path)).resolves.toEqual({ ready: path })
+  }
+  send.mockResolvedValueOnce(Response.json({}, { status: 403 }))
+    .mockResolvedValueOnce(Response.json({}, { status: 504 }))
+  await expect(centropyGet("threads")).rejects.toMatchObject({ status: 403 })
+  await expect(centropyPost("actions", {})).rejects.toMatchObject({ status: 504 })
+  expect(send).toHaveBeenCalledTimes(6)
+})
 
 it("binds Office bytes to the selected input, head, digest and returned version", async () => {
   const id = crypto.randomUUID(), next = crypto.randomUUID()

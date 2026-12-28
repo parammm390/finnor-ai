@@ -39,6 +39,8 @@ try {
         headings: [...document.querySelectorAll("main h1")].map((e) => e.innerText.trim()),
         index: [meta("robots"), meta("googlebot")].join(" "),
         graph,
+        siteName: meta("og:site_name"),
+        credit: document.querySelector("main + footer")?.innerText,
         main: document.querySelector("main")?.innerText.trim().length,
         evidence: article && ["header p", "#evidence table", "#method p", "#review p"].map((selector) =>
           article.querySelector(selector)?.innerText.trim()),
@@ -56,6 +58,13 @@ try {
     assert.deepEqual(actual.og, [actual.title, actual.description, url])
     assert.doesNotMatch(actual.index, /noindex/i)
     assert.doesNotMatch([actual.title, actual.description, ...actual.og].join(" "), /public demo|missed[- ]call|dispatch ai|voice agent/i)
+    const website = actual.graph.find(n => n["@type"] === "WebSite")
+    assert.equal(actual.siteName, "Centropy by FINNOR", path)
+    assert.equal(website?.name, actual.siteName, path)
+    assert.equal(website?.publisher?.["@id"], origin + "/#organization", path)
+    assert.ok(actual.credit?.includes(actual.siteName), path)
+    assert.ok(actual.title.includes("FINNOR"), path)
+    if (path === "/" || path === "/product") assert.ok(actual.title.includes(actual.siteName), path)
     const documents = actual.graph.filter((n) => ["WebPage", "CollectionPage", "FAQPage"].includes(n["@type"]))
     assert.equal(documents.length, 1, path)
     const doc = documents[0]
@@ -100,7 +109,9 @@ try {
     }
   }
   assert.equal(guides, 11)
-  assert.equal(sources.size, 30)
+  assert.ok(sources.has("Deal-forecasts.csv"))
+  assert.ok(sources.has("Deal-forecast-changes.csv"))
+  assert.equal(sources.size, 32)
   console.log(JSON.stringify({ routeCount: titles.size, guides, files: sources.size, failedCount: 0 }))
 } finally {
   await browser.close()

@@ -1,3 +1,5 @@
+import "./generate-planner-skill-catalog.mts";
+import { replayLimits } from "../../packages/orchestration/src/capabilities/planner-replay-limits";
 import ts from "typescript";
 import { createHash } from "node:crypto";
 import { readFile, writeFile, access, realpath } from "node:fs/promises";
@@ -11,7 +13,10 @@ const config = ts.readConfigFile(configPath, ts.sys.readFile);
 if (config.error) throw new Error(ts.flattenDiagnosticMessageText(config.error.messageText, "\n"));
 const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, root);
 if (parsed.errors.length) throw new Error(parsed.errors.map(error => ts.flattenDiagnosticMessageText(error.messageText, "\n")).join("\n"));
-const roots = ["packages/orchestration/src/capabilities/gepa-execution.ts", "packages/orchestration/src/capabilities/planner-activation.ts",
+const roots = ["packages/orchestration/src/capabilities/planner-integrity.mjs",
+  "packages/capability-evolution/src/planner-worker.py", "scripts/release/generate-planner-skill-catalog.mts",
+  "packages/orchestration/src/capabilities/execution.ts", "packages/db/migrations/0234a_reviewed_analysis_query.sql",
+  "packages/orchestration/src/capabilities/gepa-execution.ts", "packages/orchestration/src/capabilities/planner-activation.ts",
   "apps/api/app/api/obligations/[operation]/route.ts", "apps/api/app/api/policies/[operation]/route.ts", "packages/epistemic-runtime/src/allocation-verifier-worker.mjs"];
 // Cache resolution only for this one invocation on the candidate checkout.
 const resolutionCache = ts.createModuleResolutionCache(root, ts.sys.useCaseSensitiveFileNames ? name => name : name => name.toLowerCase(), parsed.options);
@@ -61,8 +66,9 @@ for (const file of [...seen]) {
 const sources = await Promise.all([...seen].sort().map(async file => {
   const bytes = await readFile(file); return { file: relative(root, file), bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
 }));
-if (sources.length > 1024 || sources.reduce((total, source) => total + source.bytes, 0) > 16 * 1024 * 1024) throw new Error(`PLANNER_REPLAY_MANIFEST_LIMIT_EXCEEDED:${sources.length}:${sources.reduce((total, source) => total + source.bytes, 0)}`);
+if (sources.length > replayLimits.files || sources.reduce((total, source) => total + source.bytes, 0) > replayLimits.sourceBytes) throw new Error(`PLANNER_REPLAY_MANIFEST_LIMIT_EXCEEDED:${sources.length}:${sources.reduce((total, source) => total + source.bytes, 0)}`);
 const manifest = JSON.stringify({ schema: "finnor.planner-replay-source-manifest.v1", roots, sources }, null, 2) + "\n";
+if (Buffer.byteLength(manifest) > replayLimits.manifestBytes) throw new Error("PLANNER_REPLAY_MANIFEST_LIMIT_EXCEEDED");
 if (process.argv.includes("--check")) {
   if (await readFile(target, "utf8") !== manifest) throw new Error("PLANNER_REPLAY_MANIFEST_STALE: npm run capabilities:planner-manifest");
 } else await writeFile(target, manifest);

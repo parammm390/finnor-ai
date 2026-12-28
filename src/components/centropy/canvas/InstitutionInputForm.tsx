@@ -99,7 +99,7 @@ export function InstitutionInputForm({ workId, onSaved }: { workId: string; onSa
       </form>
       <form onSubmit={event => { event.preventDefault(); void save("source") }}>
         <label>Owned original<select required value={document} onChange={event => setDocument(event.target.value)} disabled={busy}>
-          <option value="">Choose a Core document</option>{inputs.documents.map(item => <option key={item.document_id} value={item.document_id}>{item.title} · {item.size_bytes} bytes</option>)}
+          <option value="">Choose a Core document</option>{inputs.documents.map(item => <option key={item.document_id} value={item.document_id}>{item.title} {item.size_bytes} bytes</option>)}
         </select></label>
         <label>Source class<select required value={sourceClass} disabled={busy} onChange={event => { setSourceClass(event.target.value); setProtocol("") }}>
           <option value="">Choose a source class</option>{inputs.profile.sourceClasses.map(item => <option key={item.id} value={item.id}>{readable(item.id)}</option>)}

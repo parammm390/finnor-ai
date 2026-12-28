@@ -53,11 +53,10 @@ export function VerifiedUnderwritingOutcome({ work, underwriting, dealId, onOpen
   if (!growthPeriods.length || !branchGrowth || growthPeriods.some((period) => typeof baseGrowth?.[period] !== "string" || typeof branchGrowth[period] !== "string")
     || typeof baseExit !== "string" || typeof branchExit !== "string" || branchExit !== contract?.exitMultiple) return null
   return <section className="ct-verified-outcome" aria-label="Verified underwriting result" data-work-id={work.work.id}>
-    <div className="ct-verified-outcome__eyebrow">CENTROPY · VERIFIED WORK RESULT</div>
     <h2>Growth scenario completed</h2>
     <p>The Objective finished with a valid Work-linked Run. The persisted success check verified the requested {decreaseBps} basis-point growth decrease and {branchExit}x exit.</p>
     <div className="ct-verified-outcome__case">
-      {growthPeriods.map((period) => <p key={period}>Growth rate · {period}: {String(baseGrowth?.[period])} → {String(branchGrowth[period])} (−{decreaseBps}bps)</p>)}
+      {growthPeriods.map((period) => <p key={period}><span className="ct-facts"><span>Growth rate</span><span>{period}: {String(baseGrowth?.[period])} → {String(branchGrowth[period])} (−{decreaseBps}bps)</span></span></p>)}
       <p>Exit multiple: {baseExit}x → {branchExit}x</p>
       <button type="button" onClick={onOpenCanvas}>Inspect base, branch, and lineage in Canvas</button>
     </div>

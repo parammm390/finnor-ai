@@ -47,7 +47,7 @@ function ControlSession({ root, focus, workId, label, onChanged, onOpened }: Pro
   const live = useRef(true), epoch = useRef(0), readSequence = useRef(0)
   const beginKey = useRef<string | null>(null)
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState("No financial change has been accepted.")
+  const [notice, setNotice] = useState("")
   const [online, setOnline] = useState(true)
   const [branchId, setBranchId] = useState<string | null>(null)
   const [fieldId, setFieldId] = useState(""), [value, setValue] = useState("")
@@ -185,18 +185,17 @@ function ControlSession({ root, focus, workId, label, onChanged, onOpened }: Pro
   }
   const stale = !!selected && selected.status !== "HYPOTHETICAL_SCENARIO"
   return <section className={styles.control} aria-label="Live institutional control">
-    <header><span>DIRECT INSTITUTIONAL CONTROL</span><h3>{label ?? "Selected canonical object"}</h3>
-      <p>Confirmed records, hypothetical consequences and original operation outcomes stay separate. Chat is optional.</p></header>
+    {label && <h3>{label}</h3>}
     {error ? <p className={styles.error} role="alert" ref={alert} tabIndex={-1}>{error}</p> : null}
-    <p role="status" aria-live="polite">{busy ? "Submitting to the original owner. Do not replay the command." : notice}</p>
-    {!snapshot ? <button type="button" disabled={busy || !online} onClick={() => void open()}>{busy ? "Opening…" : workId ? "Open direct controls for this Work" : "Start object-bound control Work"}</button> : <>
+    <p role="status" aria-live="polite">{busy ? "Saving… Wait for confirmation before retrying." : notice}</p>
+    {!snapshot ? <button type="button" disabled={busy || !online} onClick={() => void open()}>{busy ? "Opening…" : workId ? "Open direct controls for this Work" : "Start work on this record"}</button> : <>
       <div className={styles.identity}><strong>{snapshot.principal.actorKind}</strong><span>Work {snapshot.workId.slice(0, 8)}</span>
         <button type="button" disabled={busy || !online} onClick={() => void refresh()}>Resynchronize (read only)</button></div>
       <div className={styles.states}>
-        <section aria-label="Confirmed institutional state"><h4>1. Confirmed owner records</h4><pre>{snapshot.confirmed.focus.exactProjectionJson}</pre>
+        <section aria-label="Confirmed institutional state"><h4>Confirmed records</h4><pre>{snapshot.confirmed.focus.exactProjectionJson}</pre>
           <details><summary>Current permitted capacity, including retained holds</summary><pre>{json(snapshot.confirmed.capacity)}</pre></details>
           <p>Owner readback is not independent external settlement evidence.</p></section>
-        <section aria-label="Hypothetical scenario"><h4>2. Hypothetical scenario</h4>
+        <section aria-label="Hypothetical scenario"><h4>Hypothetical scenario</h4>
           <form onSubmit={proposeEdit}>
             <fieldset disabled={!writable}><legend>Propose a typed change, never a confirmed value</legend>
               {fields.length ? <label>Native model field<select value={fieldId} onChange={event => {
@@ -216,8 +215,8 @@ function ControlSession({ root, focus, workId, label, onChanged, onOpened }: Pro
             </fieldset>
           </form>
           <label>Preserved scenario branch<select value={branchId ?? ""} onChange={event => { setBranchId(event.target.value || null); setReviewed(null); setRebase(false) }}>
-            <option value="">Choose a branch</option>{snapshot.scenarios.map(branch => <option key={branch.branchId} value={branch.branchId}>{branch.branchId.slice(0, 8)} · {branch.visibility} · {readable(branch.status)}</option>)}</select></label>
-          {selected ? <><p><strong>{readable(selected.status)}</strong> · {selected.author?.actorKind ?? "Permissioned participant"}</p>
+            <option value="">Choose a branch</option>{snapshot.scenarios.map(branch => <option key={branch.branchId} value={branch.branchId}>{branch.branchId.slice(0, 8)} {branch.visibility} {readable(branch.status)}</option>)}</select></label>
+          {selected ? <><p><strong>{readable(selected.status)}</strong> {selected.author?.actorKind ?? "Permissioned participant"}</p>
             <details><summary>Exact hypothetical change</summary><pre>{json(selected.intent)}</pre></details>
             {selected.evaluation ? <><p>Consequence: {readable(selected.evaluation.status)}</p><pre>{json(selected.evaluation.consequence)}</pre>
               <details><summary>Retained original costs, dollar meter may be unavailable</summary><pre>{json(selected.evaluation.incurredCosts)}</pre></details></> : null}
@@ -232,10 +231,10 @@ function ControlSession({ root, focus, workId, label, onChanged, onOpened }: Pro
             </div> : null}
             {stale ? <p className={styles.error}>Material conflict. Old approvals cannot authorize changed terms. Preserve this branch, explicitly rebase and reevaluate.</p> : null}</> : null}
         </section>
-        <section aria-label="Approved operation and observed outcome"><h4>3. Exact operation and observed outcome</h4>
+        <section aria-label="Approved operation and observed outcome"><h4>Operation and result</h4>
           <p>A scenario reserves nothing. S1, S5 and S6 recheck current authority, terms and joint capacity. Native approval floors still apply.</p>
           {selected?.proposals.map(proposal => <article key={proposal.proposalId}>
-            <h5>Proposal {proposal.proposalId.slice(0, 8)}</h5><p>{readable(proposal.status)} · expires <time dateTime={proposal.expiresAt}>{new Date(proposal.expiresAt).toLocaleString()}</time></p>
+            <h5>Proposal {proposal.proposalId.slice(0, 8)}</h5><p><span className="ct-facts"><span>{readable(proposal.status)}</span><span>expires</span></span><time dateTime={proposal.expiresAt}>{new Date(proposal.expiresAt).toLocaleString()}</time></p>
             <details><summary>Exact permitted action terms and authority requirements</summary><pre>{json({ permittedReview: proposal.permittedReview,
               authorityRequest: proposal.authorityRequest, expiry: proposal.expiresAt, approvals: proposal.approvals })}</pre></details>
             {proposal.operation ? <pre>{json(proposal.operation)}</pre> : <p>Not dispatched. No settlement, funded-money or profit claim.</p>}
@@ -254,7 +253,7 @@ function ControlSession({ root, focus, workId, label, onChanged, onOpened }: Pro
           <p>UNKNOWN retains the original identity, capacity, costs and responsibility. Withdrawal or sign-out never reverses an effect.</p>
         </section>
       </div>
-      <details><summary>Conflict, recovery and lifecycle history</summary><ol>{snapshot.history.map((item, index) => <li key={`${item.recordedAt}:${index}`}>{readable(item.kind)} · <time dateTime={item.recordedAt}>{new Date(item.recordedAt).toLocaleString()}</time></li>)}</ol></details>
+      <details><summary>Conflict, recovery and lifecycle history</summary><ol>{snapshot.history.map((item, index) => <li key={`${item.recordedAt}:${index}`}>{readable(item.kind)} <time dateTime={item.recordedAt}>{new Date(item.recordedAt).toLocaleString()}</time></li>)}</ol></details>
     </>}
   </section>
 }

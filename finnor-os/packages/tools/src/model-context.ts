@@ -172,6 +172,16 @@ export function countPromptTokensUpperBound(text: string): number {
   return Buffer.byteLength(text, "utf8");
 }
 
+/** Reuse the native specialist's text framing allowance at the spend boundary.
+ * A PNG byte length cannot establish the model's image-token bound. */
+export function modelAttemptUpperBound(opts: {
+  system: string; user: string; maxOutputTokens?: number; computerTargetPng?: Uint8Array;
+}, defaultOutput: number): number | null {
+  if (opts.computerTargetPng) return null;
+  return countPromptTokensUpperBound(opts.system) + countPromptTokensUpperBound(opts.user)
+    + 1024 + (opts.maxOutputTokens ?? defaultOutput);
+}
+
 export async function resolveLLMContextBudget(provider: LLMProvider, outputTokens = 1400): Promise<LLMContextBudget> {
   if (!Number.isSafeInteger(outputTokens) || outputTokens < 1 || outputTokens > 4096) {
     throw new LLMContextBudgetError("INVALID_OUTPUT_RESERVE", provider.name);

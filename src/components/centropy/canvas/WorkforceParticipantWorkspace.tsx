@@ -63,11 +63,10 @@ export function WorkforceParticipantWorkspace() {
       {auth.session ? <button type="button" onClick={() => void auth.signOut()}>Sign out</button> : <Link href="/centropy/login">Sign in</Link>}
     </nav>
     <div className="ct-participant__body">
-    <header><small>WORKFORCE</small><h1>Your workforce contracts</h1>
-      <p>Review invitations and confirm how your identity is used. Opening this page grants no additional access.</p></header>
+    <header><h1>Your workforce contracts</h1>
+    </header>
     {!allowed ? <p role="status">{auth.roleError ?? auth.authError ?? "Verify your authenticated role to read your contracts."}</p> : <>
-      {workId ? <WorkforceExecutionPanel key={scopeKey + workId} workId={workId} participant /> :
-        <p className="ct-participant__tip">To see a specific assignment, open the Work link sent to you.</p>}
+      {workId ? <WorkforceExecutionPanel key={scopeKey + workId} workId={workId} participant /> : null}
       {workId && !auth.loading && !auth.roleLoading && auth.role !== "owner" ? <Suspense fallback={<p role="status">Opening your organization process offers…</p>}>
         <OrganizationTransformationPanel key={`organization:${scopeKey}:${workId}`} workId={workId} />
       </Suspense> : null}

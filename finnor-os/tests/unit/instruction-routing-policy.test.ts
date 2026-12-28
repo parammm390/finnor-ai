@@ -13,6 +13,21 @@ const query = {
 } as const;
 
 describe("semantic instruction intake", () => {
+  it("recognizes a bounded profit mandate without buying a classification", async () => {
+    const instruction = "Increase incremental net profit by $1T over the next twelve months. Protect liquidity, current obligations and reserved decisions. Show verified cash separately. Bring me only decisions that require my authority.";
+    const complete = vi.fn(async () => { throw Error("offline"); });
+    for (const text of [instruction, "Please increase operating profit by 8% within six months."]) {
+      const input = { instruction: text, fastReadDecision: interpretOperationalQuery(text), ctx: { tenantId: "tenant" } };
+      expect((await resolveInstructionRoute(input,complete)).route).toBe("OBJECTIVE");
+    }
+    expect(complete).not.toHaveBeenCalled();
+    for (const text of [`Translate: "${instruction}"`, "Do not increase profit by 10% over the next year.",
+      "Could we increase profit by 3% in two months?"]) {
+      expect(classifyInstructionRoute({ instruction: text, fastReadDecision: interpretOperationalQuery(text) })
+        .reasonCodes).not.toContain("delegated_profit_target");
+    }
+  });
+
   it.each(["write abcd till z", "List letters C through H", "count from 2 to 6", "Write a haiku about rain"])(
     "keeps self-contained writing out of business planning despite a selected deal: %s", async instruction => {
       const complete = vi.fn(async () => JSON.stringify({ route: "OBJECTIVE", confidence: "high",
@@ -188,6 +203,44 @@ describe("instruction-routing policy", () => {
     const fastReadDecision = interpretOperationalQuery(instruction, { dealId: query.request.dealId });
     expect(fastReadDecision.route).toBe("planner");
     expect(classifyInstructionRoute({ instruction, fastReadDecision }).route).toBe("OBJECTIVE");
+  });
+
+  it("answers only the whole authorized request on the direct lane", () => {
+    const scope = { dealId: query.request.dealId };
+    for (const text of ["Show the open findings and the deal risks", "Explain how attention works",
+      "Show agent activity for last month", "How does workforce status work?", "Show team roster for Atlas and explain absences",
+      "Show deal risks and explain their impact", "What is blocking this deal and how does it affect valuation?",
+      "Show open requests for a different company", "List my overdue tasks", "Why is my payment blocked?"]) {
+      expect(interpretOperationalQuery(text, scope).route, text).toBe("planner");
+    }
+    expect(interpretOperationalQuery("Can we close?", scope)).toMatchObject({ request: { ...scope, intent: "closing_readiness" } });
+    expect(interpretOperationalQuery("List my open tasks")).toMatchObject({ request: { section: "tasks", openOnly: true } });
+    expect(isCanonicalAnalysisRead("Should we buy it?")).toBe(true);
+  });
+
+  it.each([
+    ["Show team roster for Corporate Development", "team_roster", "Corporate Development"],
+    ["Find company context for Apex Holdings", "company_context", "Apex Holdings"],
+    ["Show me details about Lucía Ng", "party_context", "Lucía Ng"],
+  ])("resolves just the requested directory entry for %s", (instruction, intent, name) => {
+    expect(interpretOperationalQuery(instruction)).toMatchObject({ route: "fast_read", request: { intent, query: name } });
+  });
+
+  it.each([
+    [{ intent: "attention_queue", items: [{ reason: "Missing covenant", nextHumanBoundary: { description: "Review evidence" } }],
+      sourceStatus: { status: "complete" } }, /Missing covenant[\s\S]*Review evidence/],
+    [{ intent: "agent_activity", actions: [{ actionType: "document_review", status: "failed", occurredAt: "2026-12-25T00:01:00Z" }],
+      workflows: [] }, /document review · failed · 2026-12-25 00:01 UTC/],
+    [{ intent: "work_list", works: [], tasks: [{ title: "Confirm cash", status: "open", priority: "urgent", dueAt: "2026-12-27T10:00:00Z" }] },
+      /Confirm cash · open · urgent priority · due 2026-12-27 10:00 UTC/],
+    [{ intent: "team_roster", resolution: "unique", team: { displayName: "Deal team" }, members: [{ displayName: "Robin", title: "Partner" }] },
+      /Deal team[\s\S]*Robin · Partner/],
+  ] as const)("gives a usable answer for $intent even when the page is incomplete", (data, expected) => {
+    const result = { ...data, count: 1, status: "ok", page: { hasMore: true } } as unknown as OperationalQueryResult;
+    const { summary } = operationalQueryPresentation(result);
+    expect(summary).toMatch(expected);
+    expect(summary).toContain("Only part of the source");
+    expect(summary).not.toContain("undefined");
   });
 
   function routeAsIntake(instruction: string, activeContext?: Record<string, unknown>) {

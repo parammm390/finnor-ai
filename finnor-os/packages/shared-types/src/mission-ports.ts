@@ -1,0 +1,135 @@
+import { z } from "zod";
+import type { TenantContext } from "./index";
+import type { EconomicRef } from "./economic-attribution";
+import type { FieldTestReconciliationResult } from "./field-test-attribution";
+import type { PeWorldRootRef } from "./private-equity";
+import { ProgrammeReferences, StatementReferences, Amount, MissionActivity, Instant, LedgerRef, MandateV1, MoneyRange, Root, type AcceptedMandate } from "./mandate-v1";
+
+export const MISSION_EVENT_VERSION = 1 as const;
+const key = z.string().min(1).max(512);
+const uuid = z.string().uuid();
+const digest = z.string().regex(/^[0-9a-f]{64}$/);
+export type Activity = z.infer<typeof MissionActivity>;
+export const MissionPolicy = z.object({
+  version: z.literal(1), epoch: z.number().int().positive(), inputId: uuid, instruction: z.string().min(1).max(10000),
+  frozen: z.array(MissionActivity).max(6),
+}).strict();
+export type MissionPolicyState = z.infer<typeof MissionPolicy>;
+export const CapacityDecision = z.object({
+  version: z.literal(1), source: key, choice: z.enum(["act","test","permission","hold"]),
+  fallback: Amount, fallbackBuyers: z.array(uuid), usesBackup: z.boolean(),
+  ifAccepted: Amount, acceptedBuyers: z.array(uuid), ifRejected: Amount, expected: Amount,
+  testBuyer: uuid, rationale: key, exposure: Amount, contactAllowed: z.boolean(),
+}).strict();
+export type CapacityComparison = z.infer<typeof CapacityDecision>;
+export const MissionSource = z.object({
+  tenantId: uuid, principalId: uuid, workId: uuid, loopId: uuid, workInputId: uuid,
+  registration: LedgerRef, assessment: LedgerRef,
+}).strict();
+export type FinanceSource = z.infer<typeof MissionSource>;
+/** An optional reader can identify a record. It cannot supply an amount or
+ * authorize a close. The controller resolves the current ledger independently. */
+export type FinanceRead = (ctx: TenantContext, mandate: Readonly<AcceptedMandate>) => Promise<FinanceSource | null>;
+export interface FinanceAssessment {
+  source: FinanceSource;
+  reconciliation: FieldTestReconciliationResult;
+  registration: EconomicRef;
+  supplementary?: Partial<z.infer<typeof MissionMeasures>>;
+}
+export const MissionMeasures = z.object({
+  verifiedOperatingProfit: MoneyRange.nullable(), netProfit: MoneyRange.nullable(),
+  collectedCash: MoneyRange.nullable(), ownerDistributions: MoneyRange.nullable(),
+  recognizedGrossBenefit: MoneyRange.nullable(), postings: MoneyRange.nullable(), projected: MoneyRange.nullable(),
+  incrementalCosts: MoneyRange.nullable(), gap: Amount.nullable(),
+  programme: ProgrammeReferences.optional(), operatingStatement: StatementReferences.optional(),
+  distributionStatement: StatementReferences.optional(),
+}).strict();
+export const Proposal = z.object({
+  activity: MissionActivity.optional(), key, lever: key, experiment: key, exposure: key,
+  estimate: z.object({ contribution: Amount, incrementalCost: Amount }).strict().optional(),
+  projectedNet: Amount.nullable(), cashRequired: Amount.nullable(),
+  source: key, objections: z.array(key).max(16),
+}).strict();
+export const Investigation = z.object({
+  kind: z.enum(["observe", "propose", "challenge", "investigate", "review", "recover", "learn", "invent", "paused", "cancelled", "complete"]),
+  reason: key, dueAt: Instant.nullable(), root: Root.nullable(), activity: MissionActivity.optional(),
+  ownerId: uuid.optional(), expiresAt: Instant.optional(), proposalKey: key.optional(),
+}).strict();
+/** Each missing fact has its own accountable observation. The same native
+ * controller wake inspects all of them, including on a material signal. */
+export const EvidenceRequirement = z.object({
+  missing: key, source: z.enum(["operating_profile", "field_ledger", "authority", "owner_instruction"]),
+  ownerId: uuid, expiresAt: Instant, successor: z.literal("observe"),
+}).strict();
+export type Requirement = z.infer<typeof EvidenceRequirement>;
+export const ResearchEvidence = z.object({
+  sourceId: uuid, versionId: uuid, contentHash: digest, topics: z.array(key).max(4),
+}).strict();
+export type ResearchSignal = z.infer<typeof ResearchEvidence>;
+export const MissionRevision = z.object({
+  version: z.literal(MISSION_EVENT_VERSION), mandate: MandateV1, revision: z.number().int().positive(),
+  generation: z.number().int().positive(), ownerId: uuid,
+  policy: MissionPolicy.optional(), capacity: CapacityDecision.optional(),
+  evidenceSequence: z.number().int().nonnegative().optional(),
+  authorityRevision: z.number().int().nonnegative().optional(),
+  incident: z.object({ version: z.literal(1), stepId: uuid, reason: z.enum(["read_failed","evidence_changed","disputed"]),
+    evidenceDigest: digest.nullable(), generation: z.number().int().positive() }).strict().optional(),
+  decisionRead: z.object({ activity: MissionActivity, proposalKey: key, executionId: uuid, stepId: uuid,
+    policyEpoch: z.number().int().positive(), observed: key,
+    pricing: z.object({ source: key, breakEvenRealizationBps: z.number().int().min(0).max(10000),
+      downsideIfNoUplift: Amount, holdings: z.number().int().nonnegative(), observations: z.number().int().nonnegative(),
+      nextEvidence: key }).strict().optional(),
+  }).strict().optional(),
+  event: z.enum(["accepted", "observed", "proposed", "challenged", "read", "failure", "recovery", "learning", "invention",
+    "review", "verified", "withdrawn", "interrupt", "continue", "redirect", "cancel"]),
+  observedAt: Instant, evidenceDigest: digest.nullable(), source: MissionSource.nullable(),
+  unknowns: z.array(key).max(64), measures: MissionMeasures, proposals: z.array(Proposal).max(40),
+  selected: z.array(key).max(40), uncovered: Amount.nullable(), bindingConstraint: key.nullable(),
+  lesson: z.object({ stepId: uuid, observationId: uuid.nullable(), reservedMicros: z.number().int().nonnegative(),
+    recommendation: key }).strict().optional(),
+  fund: z.object({ id: uuid, version: z.number().int().positive(), baseCurrency: z.string().regex(/^[A-Z]{3}$/) }).strict().nullable().default(null),
+  research: z.array(ResearchEvidence).max(8).default([]),
+  method: z.object({ file: z.literal("SKILL.md"), version: z.literal(1), status: z.literal("draft"),
+    content: z.string().max(4096), digest: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict().optional(),
+  stress: z.object({ version: z.literal(1), scenario: z.literal("largest_exposure_lost"),
+    contribution: Amount, afterLoss: Amount, remaining: Amount.nullable() }).strict().optional(),
+  evidenceDuties: z.array(EvidenceRequirement).max(64).optional(),
+  readId: uuid.nullable(), next: Investigation, pending: z.array(Investigation).max(8),
+}).strict().superRefine((r, ctx) => {
+  const m = r.mandate, s = r.source;
+  if (r.policy && r.policy.epoch > r.generation) ctx.addIssue({ code: "custom", message: "Future policy" });
+  if (r.decisionRead && (r.readId !== r.decisionRead.executionId ||
+      r.decisionRead.policyEpoch !== (r.policy?.epoch ?? 1) || (r.decisionRead.pricing && r.decisionRead.activity !== "pricing")))
+    ctx.addIssue({ code: "custom", message: "Unbound investigation" });
+  if ([r.next,...r.pending].some(d => (d.ownerId && d.ownerId !== r.ownerId) ||
+      (d.expiresAt && Date.parse(d.expiresAt)>Date.parse(m.grant.controllerDeadline))))
+    ctx.addIssue({ code: "custom", message: "Duty extends beyond its owner or deadline" });
+  if (r.evidenceDuties && (r.evidenceDuties.length !== r.unknowns.length ||
+      r.evidenceDuties.some((d, index) => d.missing !== r.unknowns[index] || d.ownerId !== r.ownerId ||
+        Date.parse(d.expiresAt) > Date.parse(m.grant.controllerDeadline))))
+    ctx.addIssue({ code: "custom", message: "Unbound evidence duty" });
+  if (r.fund && (m.root?.entityType !== "pe_fund" || m.root.entityId !== r.fund.id))
+    ctx.addIssue({ code: "custom", message: "Unbound fund" });
+  if (s && (s.tenantId !== m.tenantId || s.principalId !== r.ownerId || s.workId !== m.workId ||
+      s.loopId !== m.loopId || s.workInputId !== m.workInputId || s.registration.id !== m.basis?.ledger?.id ||
+      s.registration.id === s.assessment.id)) ctx.addIssue({ code: "custom", message: "Unbound mandate source" });
+  const a = r.measures;
+  if (!s && (a.netProfit || a.postings || a.collectedCash || a.verifiedOperatingProfit || a.ownerDistributions))
+    ctx.addIssue({ code: "custom", message: "Missing finance assessment" });
+  if (Boolean(a.verifiedOperatingProfit) !== Boolean(a.operatingStatement) ||
+      Boolean(a.ownerDistributions) !== Boolean(a.distributionStatement) ||
+      Boolean(a.postings || a.collectedCash) !== Boolean(a.programme) ||
+      (a.programme && a.programme.assessment.id !== s?.assessment.id))
+    ctx.addIssue({ code: "custom", message: "Missing or mismatched measure source" });
+});
+export type MandateRevision = z.infer<typeof MissionRevision>;
+export type StrategyProposal = z.infer<typeof Proposal>;
+export type EvidenceDuty = z.infer<typeof Investigation>;
+export type MissionQuery = { intent: "pe_world_state"; root: PeWorldRootRef };
+export interface MissionInspection {
+  evidenceDigest: string;
+  current: MandateRevision;
+  finance: FinanceAssessment | null;
+}
+export type MissionDecision = { outcome: "continue" | "waiting" | "blocked" | "completed" | "cancelled" }
+  | { outcome: "dispatch"; review: "recover" | "learn" | "invent" | null; request: MissionQuery; evidenceDigest: string; activity?: Activity };

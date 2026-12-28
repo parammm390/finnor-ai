@@ -230,6 +230,13 @@ export function normalizeWebUrl(input: string): URL {
   if (url.port && url.port !== "80" && url.port !== "443") {
     throw new UnsafeWebUrlError("Only standard HTTP(S) ports are allowed.");
   }
+  // A terminal root dot does not change a DNS name. Check local suffixes
+  // after normalizing so an absolute domain cannot evade the same rule.
+  if (url.hostname.endsWith(".")) {
+    const name = url.hostname.slice(0, -1);
+    if (!name || name.endsWith(".")) throw new UnsafeWebUrlError("Invalid source hostname.");
+    url.hostname = name;
+  }
   const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (!hostname || hostname === "localhost" || hostname.endsWith(".localhost") || hostname.endsWith(".local") || hostname.endsWith(".internal") || hostname.endsWith(".home.arpa")) {
     throw new UnsafeWebUrlError("Private or local hostnames are not allowed.");

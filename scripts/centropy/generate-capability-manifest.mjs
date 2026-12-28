@@ -148,7 +148,7 @@ const companyBrainReads = new Set([
   "bilateral-context", "bilateral-read", "bilateral-handoff",
   "program-read", "program-witness", "program-module", "program-projection", "program-artifact", "program-ports", "program-interface-module",
   "compute-search-read", "compute-search-projection",
-  "economic-orchestration-read", "economic-orchestration-projection",
+  "economic-orchestration-read", "economic-orchestration-projection", "economic-orchestration-strategies",
   "interface-read", "interface-projection", "interface-catalogue", "interface-module", "interface-ports",
   "application-read", "application-record", "application-list", "application-history", "application-asset", "application-impact", "application-admission",
   "learning-read", "learning-list", "learning-experience", "learning-admission",

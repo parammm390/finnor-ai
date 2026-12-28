@@ -1,10 +1,11 @@
 "use client"
 
 import { lazy, Suspense, useEffect, useRef, useState } from "react"
-import type { OrbState } from "../product/vendor/LiquidGlassOrb"
-import type { PresenceState } from "../runtime/presence-state"
+import type { OrbState } from "../../src/components/centropy/product/vendor/LiquidGlassOrb"
 
-const LiquidGlassOrb = lazy(() => import("@/components/centropy/product/vendor/LiquidGlassOrb").then((module) => ({ default: module.LiquidGlassOrb })))
+type PresenceState = "IDLE" | "LISTENING" | "UNDERSTANDING" | "PLANNING" | "WORKING" | "DELEGATING" | "WAITING" | "APPROVAL_REQUIRED" | "VERIFYING" | "COMPLETED" | "BLOCKED" | "FAILED"
+
+const LiquidGlassOrb = lazy(() => import("../../src/components/centropy/product/vendor/LiquidGlassOrb").then((module) => ({ default: module.LiquidGlassOrb })))
 const VISUAL_STATE: Record<PresenceState, OrbState> = {
   IDLE: "breathing", LISTENING: "listening", UNDERSTANDING: "searching", PLANNING: "solving",
   WORKING: "working", DELEGATING: "connecting", WAITING: "breathing", APPROVAL_REQUIRED: "shaping",

@@ -464,7 +464,7 @@ jobs:
           FINNOR_MUTATION_AUTHORIZATION: ""
         run: node scripts/release/ec2-suppliers.mjs
       - name: Assume the dedicated EC2 staging role
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
         with:
           role-to-assume: ${{ vars.FINNOR_EC2_STAGE_ROLE_ARN }}
           allowed-account-ids: ${{ vars.FINNOR_EC2_STAGE_ACCOUNT }}
@@ -540,7 +540,7 @@ jobs:
           ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
           ACTIONS_ID_TOKEN_REQUEST_URL: ""
       - name: Assume the Virginia activation role for read-only preflight
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
         with:
           role-to-assume: ${{ vars.FINNOR_EC2_ACTIVATE_ROLE_ARN }}
           allowed-account-ids: "147192460071"
@@ -557,7 +557,7 @@ jobs:
           node scripts/release/activate-ec2-release.mjs --preflight-only "$evidence"
           echo "FINNOR_PREFLIGHT_EVIDENCE=$evidence" >> "$GITHUB_ENV"
       - name: Assume the Virginia stage role for the migration and worker connections
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
         with:
           role-to-assume: ${{ vars.FINNOR_EC2_STAGE_ROLE_ARN }}
           allowed-account-ids: "147192460071"
@@ -593,7 +593,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release/ec2-worker-credential.mjs
       - name: Assume the dedicated Virginia activation role
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
         with:
           role-to-assume: ${{ vars.FINNOR_EC2_ACTIVATE_ROLE_ARN }}
           allowed-account-ids: "147192460071"
@@ -762,7 +762,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
       - name: Authenticate exact AWS project with GitHub OIDC for ECR
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
         with:
           role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::147192460071:role/finnor-github-actions-deploy' }}
           aws-region: ${{ env.AWS_REGION }}
@@ -825,7 +825,7 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
       - name: Authenticate exact AWS project with GitHub OIDC for preflight
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
         with:
           role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::147192460071:role/finnor-github-actions-deploy' }}
           aws-region: ${{ env.AWS_REGION }}
@@ -957,7 +957,7 @@ jobs:
           ACTIONS_ID_TOKEN_REQUEST_URL: ""
           VERCEL_API_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_API_AUTOMATION_BYPASS_SECRET }}
       - name: Authenticate exact AWS project with GitHub OIDC for fresh compute preflight
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
         with:
           role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::147192460071:role/finnor-github-actions-deploy' }}
           aws-region: ${{ env.AWS_REGION }}
@@ -976,7 +976,7 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
       - name: Authenticate exact AWS project with GitHub OIDC for ECS
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
         with:
           role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::147192460071:role/finnor-github-actions-deploy' }}
           aws-region: ${{ env.AWS_REGION }}

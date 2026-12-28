@@ -35,7 +35,7 @@ export type FinalizeReceiptResult = ({ actualResult: Record<string, unknown>; ev
  * boundary as a step or control transition. */
 export async function openReceiptTx(db: Db, params: OpenReceiptParams): Promise<{ receiptId: string }> {
   const [cost] = params.domainActionId
-    ? await db.select({ total: sql<number | null>`sum(${llmCalls.costUsd})` }).from(llmCalls)
+    ? await db.select({ total: sql<number | null>`case when count(*) filter (where ${llmCalls.status} <> 'deferred' and ${llmCalls.costUsd} is null) > 0 then null else sum(${llmCalls.costUsd}) end` }).from(llmCalls)
         .where(and(eq(llmCalls.tenantId, params.tenantId), eq(llmCalls.domainActionId, params.domainActionId)))
     : [{ total: null }];
   const [row] = await db

@@ -51,7 +51,7 @@ test("recover a partially completed Atlas recheck after a controlled canonical-r
     await expect(page.locator(".ct-composer__context")).toContainText(/Atlas|Deal/i, { timeout: 35_000 })
     await setHistoryReadPermission(false)
     faultActive = true
-    await page.getByLabel("Message CENTROPY").fill(instruction)
+    await page.getByLabel("Message Centropy").fill(instruction)
     const submitPromise = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === "/api/centropy/actions")
     await page.getByRole("button", { name: "Send instruction" }).click()
     const submitted = await submitPromise
@@ -85,7 +85,7 @@ test("recover a partially completed Atlas recheck after a controlled canonical-r
     observed.receiptsBefore = before.receipts
 
     await page.goto(`/centropy/investigations/${accepted.threadId}`)
-    await expect(page.getByRole("region", { name: "CENTROPY conversation" })).toBeVisible()
+    await expect(page.getByRole("region", { name: "Centropy conversation" })).toBeVisible()
     await expect(page.locator(".ct-objective__top")).toContainText(/failed|blocked/, { timeout: 35_000 })
     observed.failureVisible = true
     await setHistoryReadPermission(true)

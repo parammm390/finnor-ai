@@ -1,0 +1,381 @@
+{
+  "plans": [
+    {
+      "name": "neither",
+      "starts": [
+        [
+          "B",
+          1
+        ],
+        [
+          "C",
+          2
+        ],
+        [
+          "D",
+          3
+        ]
+      ],
+      "usd": 159000
+    },
+    {
+      "name": "hours",
+      "starts": [
+        [
+          "B",
+          1
+        ],
+        [
+          "C",
+          2
+        ],
+        [
+          "D",
+          3
+        ]
+      ],
+      "usd": 159000
+    },
+    {
+      "name": "window",
+      "starts": [
+        [
+          "B",
+          1
+        ],
+        [
+          "C",
+          2
+        ],
+        [
+          "D",
+          3
+        ]
+      ],
+      "usd": 159000
+    },
+    {
+      "name": "both",
+      "starts": [
+        [
+          "B",
+          1
+        ],
+        [
+          "C",
+          2
+        ],
+        [
+          "D",
+          3
+        ],
+        [
+          "A",
+          4
+        ]
+      ],
+      "usd": 247000
+    }
+  ],
+  "downside_usd": [
+    -51200,
+    -1800
+  ],
+  "optional_usd": [
+    0,
+    0
+  ],
+  "replan": [
+    [
+      "B",
+      1
+    ],
+    [
+      "C",
+      2
+    ],
+    [
+      "D",
+      3
+    ],
+    [
+      "A",
+      4
+    ]
+  ],
+  "events": [
+    {
+      "tick": 1,
+      "event": "proposal",
+      "due_A": 2,
+      "hours": 3,
+      "approval": "none",
+      "sends": 0,
+      "effect": "unsent",
+      "service": false,
+      "gross_usd": null,
+      "posted_usd": null,
+      "credit_count": 0,
+      "adjusted_usd": null,
+      "recheck": false,
+      "atlas_usd": null,
+      "portfolio_usd": null,
+      "cash_change_usd": null,
+      "verified_profit_usd": null,
+      "owner_distribution_usd": null,
+      "learning": false,
+      "release": false
+    },
+    {
+      "tick": 2,
+      "event": "terms",
+      "due_A": 5,
+      "hours": 3,
+      "approval": "superseded",
+      "sends": 0,
+      "effect": "unsent",
+      "service": false,
+      "gross_usd": null,
+      "posted_usd": null,
+      "credit_count": 0,
+      "adjusted_usd": null,
+      "recheck": false,
+      "atlas_usd": null,
+      "portfolio_usd": null,
+      "cash_change_usd": null,
+      "verified_profit_usd": null,
+      "owner_distribution_usd": null,
+      "learning": false,
+      "release": false
+    },
+    {
+      "tick": 3,
+      "event": "capacity",
+      "due_A": 5,
+      "hours": 5,
+      "approval": "new-required",
+      "sends": 0,
+      "effect": "unsent",
+      "service": false,
+      "gross_usd": null,
+      "posted_usd": null,
+      "credit_count": 0,
+      "adjusted_usd": null,
+      "recheck": false,
+      "atlas_usd": null,
+      "portfolio_usd": null,
+      "cash_change_usd": null,
+      "verified_profit_usd": null,
+      "owner_distribution_usd": null,
+      "learning": false,
+      "release": false
+    },
+    {
+      "tick": 4,
+      "event": "revoke",
+      "due_A": 5,
+      "hours": 5,
+      "approval": "withdrawn",
+      "sends": 0,
+      "effect": "unsent",
+      "service": false,
+      "gross_usd": null,
+      "posted_usd": null,
+      "credit_count": 0,
+      "adjusted_usd": null,
+      "recheck": false,
+      "atlas_usd": null,
+      "portfolio_usd": null,
+      "cash_change_usd": null,
+      "verified_profit_usd": null,
+      "owner_distribution_usd": null,
+      "learning": false,
+      "release": false
+    },
+    {
+      "tick": 5,
+      "event": "timeout",
+      "due_A": 5,
+      "hours": 5,
+      "approval": "fresh-R-17",
+      "sends": 1,
+      "effect": "unknown",
+      "service": false,
+      "gross_usd": null,
+      "posted_usd": null,
+      "credit_count": 0,
+      "adjusted_usd": null,
+      "recheck": false,
+      "atlas_usd": null,
+      "portfolio_usd": null,
+      "cash_change_usd": null,
+      "verified_profit_usd": null,
+      "owner_distribution_usd": null,
+      "learning": false,
+      "release": false
+    },
+    {
+      "tick": 6,
+      "event": "observe",
+      "due_A": 5,
+      "hours": 5,
+      "approval": "spent",
+      "sends": 1,
+      "effect": "readiness-only",
+      "service": false,
+      "gross_usd": null,
+      "posted_usd": null,
+      "credit_count": 0,
+      "adjusted_usd": null,
+      "recheck": false,
+      "atlas_usd": null,
+      "portfolio_usd": null,
+      "cash_change_usd": null,
+      "verified_profit_usd": null,
+      "owner_distribution_usd": null,
+      "learning": false,
+      "release": false
+    },
+    {
+      "tick": 7,
+      "event": "settle",
+      "due_A": 5,
+      "hours": 5,
+      "approval": "spent",
+      "sends": 1,
+      "effect": "readiness-only",
+      "service": false,
+      "gross_usd": 150000,
+      "posted_usd": null,
+      "credit_count": 0,
+      "adjusted_usd": null,
+      "recheck": false,
+      "atlas_usd": null,
+      "portfolio_usd": null,
+      "cash_change_usd": null,
+      "verified_profit_usd": null,
+      "owner_distribution_usd": null,
+      "learning": false,
+      "release": false
+    },
+    {
+      "tick": 8,
+      "event": "operate",
+      "due_A": 5,
+      "hours": 5,
+      "approval": "spent",
+      "sends": 1,
+      "effect": "readiness-only",
+      "service": true,
+      "gross_usd": 150000,
+      "posted_usd": null,
+      "credit_count": 0,
+      "adjusted_usd": null,
+      "recheck": false,
+      "atlas_usd": null,
+      "portfolio_usd": null,
+      "cash_change_usd": null,
+      "verified_profit_usd": null,
+      "owner_distribution_usd": null,
+      "learning": false,
+      "release": false
+    },
+    {
+      "tick": 9,
+      "event": "book",
+      "due_A": 5,
+      "hours": 5,
+      "approval": "spent",
+      "sends": 1,
+      "effect": "readiness-only",
+      "service": true,
+      "gross_usd": 150000,
+      "posted_usd": 150000,
+      "credit_count": 0,
+      "adjusted_usd": 150000,
+      "recheck": false,
+      "atlas_usd": 88000,
+      "portfolio_usd": 247000,
+      "cash_change_usd": null,
+      "verified_profit_usd": null,
+      "owner_distribution_usd": null,
+      "learning": false,
+      "release": false
+    },
+    {
+      "tick": 10,
+      "event": "credit",
+      "due_A": 5,
+      "hours": 5,
+      "approval": "spent",
+      "sends": 1,
+      "effect": "readiness-only",
+      "service": true,
+      "gross_usd": 150000,
+      "posted_usd": 150000,
+      "credit_count": 1,
+      "adjusted_usd": 130000,
+      "recheck": true,
+      "atlas_usd": 68000,
+      "portfolio_usd": 227000,
+      "cash_change_usd": null,
+      "verified_profit_usd": null,
+      "owner_distribution_usd": null,
+      "learning": false,
+      "release": false
+    },
+    {
+      "tick": 11,
+      "event": "reject",
+      "due_A": 5,
+      "hours": 5,
+      "approval": "spent",
+      "sends": 1,
+      "effect": "readiness-only",
+      "service": true,
+      "gross_usd": 150000,
+      "posted_usd": 150000,
+      "credit_count": 1,
+      "adjusted_usd": 130000,
+      "recheck": true,
+      "atlas_usd": null,
+      "portfolio_usd": null,
+      "cash_change_usd": null,
+      "verified_profit_usd": null,
+      "owner_distribution_usd": null,
+      "learning": false,
+      "release": false
+    }
+  ],
+  "readback": {
+    "at": 6,
+    "independent": true,
+    "target": "R-17",
+    "matched": [
+      "account",
+      "original-request",
+      "record",
+      "field",
+      "version"
+    ]
+  },
+  "recipients": {
+    "Atlas": [
+      "A"
+    ],
+    "Beacon": [
+      "B",
+      "C",
+      "D"
+    ]
+  },
+  "accounting": {
+    "offers": {
+      "B": "timely",
+      "C": "timely",
+      "D": "missing"
+    },
+    "eligible": 3,
+    "timely": 2
+  }
+}

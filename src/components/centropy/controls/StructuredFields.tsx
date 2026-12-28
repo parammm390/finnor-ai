@@ -128,8 +128,8 @@ function Field({ schema, value, set, name, required, depth, baseId }: { schema: 
             value={entry} set={next => set({ ...object, [field]: next })} required depth={depth + 1} baseId={baseId} />
           <button type="button" onClick={() => { const updated = { ...object }; delete updated[field]; set(updated) }}>Remove {field}</button>
         </div>)}
-        <label htmlFor={`${id}-key`}>Add a named fact</label>
-        <input data-workspace-field={`${name}:new-key`} id={`${id}-key`} maxLength={80} placeholder="Fact name" value={factName}
+        <label htmlFor={`${id}-key`}>Fact name</label>
+        <input data-workspace-field={`${name}:new-key`} id={`${id}-key`} maxLength={80} title="Press Enter to add this fact" value={factName}
           aria-invalid={Boolean(problem)} aria-describedby={problem ? `${id}-problem` : undefined}
           onChange={event => setFactName(event.target.value)} onKeyDown={event => {
             if (event.key !== "Enter" || event.nativeEvent.isComposing) return
@@ -140,7 +140,6 @@ function Field({ schema, value, set, name, required, depth, baseId }: { schema: 
             setFactName("")
           }} />
         {problem && <small id={`${id}-problem`} role="alert">{problem}</small>}
-        <small>Press Enter to add. The owning service validates each named fact.</small>
       </div>}
     </> : null}</fieldset>
   }
@@ -153,7 +152,7 @@ function Field({ schema, value, set, name, required, depth, baseId }: { schema: 
   const numeric = schema.type === "integer" || schema.type === "number"
   const long = !numeric && (schema.maxLength ?? 200) > 1000 && schema.format !== "date-time"
   const attrs = { id, "data-workspace-field": name, required, value: typeof value === "string" || typeof value === "number" ? String(value) : "", maxLength: schema.maxLength, minLength: schema.minLength, onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => set(e.target.value === "" ? undefined : numeric ? Number(e.target.value) : e.target.value) }
-  return <label className="ct-record-field__scalar" htmlFor={id}>{title}{required ? " *" : ""}{long ? <textarea {...attrs} rows={3} /> : <input {...attrs} type={numeric ? "number" : schema.format === "email" ? "email" : schema.format === "uri" ? "url" : "text"} step={schema.type === "integer" ? 1 : "any"} min={schema.minimum ?? (schema.exclusiveMinimum !== undefined ? schema.exclusiveMinimum + (schema.type === "integer" ? 1 : Number.EPSILON) : undefined)} max={schema.maximum} pattern={!numeric ? schema.format === "uuid" ? "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" : htmlPattern(schema.pattern) : undefined} placeholder={schema.format === "date-time" ? "2026-09-28T09:00:00Z" : undefined} />}{schema.format === "date-time" ? <small>Include the timezone. This is the effective time you are recording.</small> : null}</label>
+  return <label className="ct-record-field__scalar" htmlFor={id}>{title}{required ? " *" : ""}{long ? <textarea {...attrs} rows={3} /> : <input {...attrs} type={numeric ? "number" : schema.format === "email" ? "email" : schema.format === "uri" ? "url" : "text"} step={schema.type === "integer" ? 1 : "any"} min={schema.minimum ?? (schema.exclusiveMinimum !== undefined ? schema.exclusiveMinimum + (schema.type === "integer" ? 1 : Number.EPSILON) : undefined)} max={schema.maximum} pattern={!numeric ? schema.format === "uuid" ? "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" : htmlPattern(schema.pattern) : undefined} title={schema.format === "date-time" ? "Include the time zone" : undefined} placeholder={schema.format === "date-time" ? "2026-09-28T09:00:00Z" : undefined} />}</label>
 }
 
 export function StructuredFields({ schema, value, set, omit = [], namedFacts, onNamedFact }: { schema: FieldSchema; value: Record<string, unknown>; set: (value: Record<string, unknown>) => void; omit?: string[]; namedFacts?: Record<string, string>; onNamedFact?: (name: string, value: string) => void }) {

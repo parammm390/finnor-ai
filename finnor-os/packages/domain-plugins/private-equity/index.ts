@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { CITED_ENTRY_MODEL, runCitedEntryUnderwriting } from "../../private-equity/src/cited-entry-underwriting";
 import { and, desc, eq, sql } from "drizzle-orm";
-import { createGroundedMemoArtifact, getArtifact, instantiateArtifactTemplate, type GroundedMemoSection, type GroundedTemplateField } from "@finnor/artifacts";
+import type { GroundedMemoSection, GroundedTemplateField } from "@finnor/artifacts";
 import {
   authorityApprovalRequests,
   authorityDecisions,
@@ -88,7 +87,6 @@ import type {
   ValidationResult,
 } from "@finnor/shared-types";
 import type { ToolRegistry } from "@finnor/tools";
-import { groundClosingOperation, prepareClosingPublication } from "../../private-equity/src/closing/action";
 import {
   ActionGroundingError,
   type DomainActionGrounding,
@@ -876,6 +874,7 @@ async function groundPrivateEquityAction(draft: DraftAction, action: DomainActio
       (await c.query("SELECT role,status FROM finnor_os.users WHERE tenant_id=$1 AND id=$2", [action.tenantId, action.initiatedBy])).rows[0], { readOnly: true });
     if (!actor || actor.status !== "active") throw new ActionGroundingError("CLOSING_CURRENT_ACTOR_REQUIRED", "Closing actor is unavailable");
     ctx.auth.role = actor.role;
+    const { groundClosingOperation } = await import("../../private-equity/src/closing/action");
     const values = await groundClosingOperation(ctx, action, { ...draft, payload });
     return { draft: { ...draft, payload: values }, groundedPayload: [
       { field: "dealId", status: "verified" }, { field: "workId", status: "verified" },
@@ -1112,6 +1111,7 @@ async function executeMutation(actionType: PrivateEquityActionType, payload: Pay
         "SELECT model_definition->>'modelKey' AS key FROM finnor_os.underwriting_model_versions WHERE tenant_id=$1 AND id=$2",
         [ctx.auth.tenantId, payload.modelVersionId],
       )).rows[0]?.key, { readOnly: true });
+      const { CITED_ENTRY_MODEL, runCitedEntryUnderwriting } = await import("../../private-equity/src/cited-entry-underwriting");
       const citedEntry = modelKey === CITED_ENTRY_MODEL;
       if (citedEntry && (payload.scenario || payload.scenarioId || payload.committeeEbitda || payload.baseRunId)) {
         throw new PeDomainError("ENTRY_SCENARIO_CONFLICT", "Cited entry underwriting does not accept alternate input overrides.");
@@ -1187,6 +1187,7 @@ async function executeMutation(actionType: PrivateEquityActionType, payload: Pay
         throw new PeDomainError("IC_DECK_RUN_MISMATCH", "The IC deck requires its Case's exact valid primary Underwriting Run");
       }
       const actor = { tenantId: ctx.auth.tenantId, userId: ctx.auth.userId, role: "owner" as const };
+      const { getArtifact, instantiateArtifactTemplate } = await import("@finnor/artifacts");
       const created = await instantiateArtifactTemplate(actor, {
         templateKey: String(payload.templateKey),
         templateVersionId: String(payload.templateVersionId),
@@ -1258,6 +1259,7 @@ async function executeMutation(actionType: PrivateEquityActionType, payload: Pay
         workId: String(payload.workId), runIds: alternativeRunIds, financial,
       }) : undefined;
       const financialReview = financial?.review;
+      const { getArtifact, createGroundedMemoArtifact } = await import("@finnor/artifacts");
       const created = await createGroundedMemoArtifact(actor, {
         actionId: String(draft.domainActionId), title: String(payload.title),
         sections: sourcedMemoSections({ caseId, run, graph, financialReview, comparison }),
@@ -1561,7 +1563,10 @@ export const privateEquityPlugin: DomainEnginePlugin = {
     };
     let mutationObserved = false;
     try {
-      if (actionType === "declare_deal_closed") await prepareClosingPublication(ctx, runtime.domainActionId);
+      if (actionType === "declare_deal_closed") {
+        const { prepareClosingPublication } = await import("../../private-equity/src/closing/action");
+        await prepareClosingPublication(ctx, runtime.domainActionId);
+      }
       const workId = String(draft.payload.workId);
       // Closing atomically makes the Deal graph immutable.  Its Work->Deal anchor
       // was required during grounding, so trying to add another link after close

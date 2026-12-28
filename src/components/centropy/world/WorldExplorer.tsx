@@ -1,7 +1,9 @@
 "use client"
 
+import { useSearchParams } from "next/navigation"
+import { changeView, viewChoice } from "../shell/workspace-view"
 import { lazy, Suspense, useEffect, useMemo, useState } from "react"
-import { ArrowRight, ArrowUpRight, Clock3, Globe2, Link2, RefreshCw, Search, ShieldCheck } from "lucide-react"
+import { ArrowRight, ArrowUpRight, RefreshCw, Search } from "lucide-react"
 import { centropyPost } from "@/components/centropy/lib/api"
 import { usePrivateRequestScope } from "../lib/use-private-request-scope"
 import { useCompanyBrainRoots } from "@/components/centropy/pe/use-pe-data"
@@ -27,7 +29,7 @@ type Detail = Traverse | Provenance | History | Actions | null
 
 const TABS: Array<{ id: WorldTab; label: string }> = [
   { id: "overview", label: "Overview" }, { id: "relationships", label: "Relationships" }, { id: "provenance", label: "Provenance" },
-  { id: "history", label: "History" }, { id: "evidence", label: "Evidence lineage" }, { id: "decisions", label: "Decision lineage" }, { id: "actions", label: "Available actions" },
+  { id: "history", label: "History" }, { id: "evidence", label: "Evidence" }, { id: "decisions", label: "Decisions" }, { id: "actions", label: "Actions" },
 ]
 const GROUPS: Array<{ id: WorldGroup; label: string }> = [
   { id: "all", label: "All" }, { id: "risks", label: "Risks" }, { id: "committee", label: "Committee" },
@@ -82,25 +84,28 @@ function WorldExplorerContent({ root, projection, projectionStatus, projectionEr
   const [searchResults, setSearchResults] = useState<CompanyBrainSearchResult[] | null>(null)
   const [searchError, setSearchError] = useState<string | null>(null)
   const [searching, setSearching] = useState(false)
-  const [group, setGroup] = useState<WorldGroup>("all")
+  const search = useSearchParams()
+  const group = viewChoice(search, "brainGroup", GROUPS.map(item => item.id), "all")
+  const [page, setPage] = useState({ query, group, count: 10 })
+  const limit = page.group === group && page.query === query ? page.count : 10
+  const showMore = <button type="button" className="ct-session-more" onClick={() => setPage({ query, group, count: limit + 10 })}>Show more</button>
   const [controlsOpen, setControlsOpen] = useState(false)
   const [closingControlsOpen, setClosingControlsOpen] = useState(false)
-  const [selected, setSelected] = useState<CompanyBrainObjectRef | null>(initialObject)
-  const [tab, setTab] = useState<WorldTab>(initialObject?.type === "work" ? "record" : "overview")
-  const [detail, setDetail] = useState<Detail>(null)
-  const [detailError, setDetailError] = useState<string | null>(null)
-  const [detailLoading, setDetailLoading] = useState(false)
-  const rootsList = useMemo(() => [...new Map((roots.data ?? []).flatMap((result) => result.rootRefs.map((ref) => [rootKey(ref), { root: ref, label: result.ref.id === ref.entityId ? result.label : `${labelType(ref.entityType)} · ${ref.entityId.slice(0, 8)}` }]))).values()], [roots.data])
+  const selected = initialObject ?? projection?.nodes.find(node =>
+    node.ref.type === root?.entityType && node.ref.id === root?.entityId)?.ref ?? null
+  const tabs = TABS.map(item => item.id)
+  if (selected?.type === "work") tabs.push("record")
+  const tab = viewChoice(search, "brainTab", tabs, selected?.type === "work" ? "record" : "overview")
+  const [result, setResult] = useState<{ key: string; data: Detail; error: string | null } | null>(null)
+  const rootsList = useMemo(() => [...new Map((roots.data ?? []).flatMap((result) => result.rootRefs.map((ref) => [rootKey(ref), { root: ref, label: result.ref.id === ref.entityId ? result.label : `${labelType(ref.entityType)} ${ref.entityId.slice(0, 8)}` }]))).values()], [roots.data])
 
-  const initialKey = initialObject ? refKey(initialObject) : null
-  // Reset for URL identity changes, not for a new parsed object with the same identity.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { setSelected(initialObject); setTab(initialObject?.type === "work" ? "record" : "overview"); setQuery(""); setSearchResults(null) }, [initialKey, root?.entityType, root?.entityId])
   useEffect(() => {
     if (!query.trim()) { setSearchResults(null); setSearchError(null); setSearching(false); return }
     let active = true
+    setSearching(true)
+    setSearchResults(null)
+    setSearchError(null)
     const timer = window.setTimeout(() => {
-      setSearching(true)
       void centropyPost<{ results: CompanyBrainSearchResult[] }>("company-brain/search", { query: query.trim(), ...(root ? { root: { entityType: root.entityType, entityId: root.entityId } } : {}), limit: 50 })
         .then((result) => { if (active) { setSearchResults(Array.isArray(result.results) ? result.results : []); setSearchError(null) } })
         .catch((cause) => { if (active) { setSearchResults(null); setSearchError(userMessage(cause, "Search unavailable")) } })
@@ -110,40 +115,41 @@ function WorldExplorerContent({ root, projection, projectionStatus, projectionEr
   }, [query, root])
 
   const selectedNode = projection?.nodes.find((node) => selected && refKey(node.ref) === refKey(selected)) ?? null
+  const rootNode = root && projection?.nodes.find(node => node.ref.type === root.entityType && node.ref.id === root.entityId)
+  const otherRoots = root ? rootsList.filter(item => rootKey(item.root) !== rootKey(root)) : rootsList
   const ordinaryFacts = selectedNode?.facts.filter((fact) => !technicalFact(fact)) ?? []
   const technicalFacts = selectedNode?.facts.filter(technicalFact) ?? []
   const selectedKey = selected ? refKey(selected) : null
+  const detailKey = JSON.stringify([selectedKey, tab])
+  const tabNeedsRead = tab !== "overview" && tab !== "record"
+  const detail = result?.key === detailKey ? result.data : null
+  const detailError = result?.key === detailKey ? result.error : null
+  const detailLoading = tabNeedsRead && result?.key !== detailKey
   useEffect(() => {
-    if (selected || !root || !projection) return
-    const rootNode = projection.nodes.find((node) => node.ref.type === root.entityType && node.ref.id === root.entityId)
-    if (rootNode) setSelected(rootNode.ref)
-  }, [selected, root, projection])
-  useEffect(() => {
-    if (!root || !selected || !selectedNode || tab === "overview" || tab === "record") { setDetail(null); setDetailError(null); setDetailLoading(false); return }
+    if (!root || !selected || !selectedNode || !tabNeedsRead) { setResult(null); return }
     let active = true
-    setDetail(null); setDetailError(null); setDetailLoading(true)
+    setResult(null)
     const operation = tab === "relationships" ? "traverse" : tab === "evidence" ? "evidence-lineage" : tab === "decisions" ? "decision-lineage" : tab === "actions" ? "available-actions" : tab
     const body = { root: { entityType: root.entityType, entityId: root.entityId }, ref: selected, ...(operation === "traverse" ? { depth: 2, direction: "both", limit: 80 } : {}), ...(operation === "history" ? { limit: 50 } : {}) }
     void centropyPost<Detail>(`company-brain/${operation}`, body)
-      .then((result) => { if (active) setDetail(result) })
-      .catch((cause) => { if (active) setDetailError(userMessage(cause, "Object detail unavailable")) })
-      .finally(() => { if (active) setDetailLoading(false) })
+      .then((result) => { if (active) setResult({ key: detailKey, data: result, error: null }) })
+      .catch((cause) => { if (active) setResult({ key: detailKey, data: null, error: userMessage(cause, "Record unavailable.") }) })
     return () => { active = false }
-  }, [root, selectedKey, selectedNode, tab, selected])
+  }, [root, selectedNode, tab, selected, detailKey, tabNeedsRead])
 
-  const shownNodes = query.trim() && searchResults && root
-    ? searchResults.flatMap((result) => projection?.nodes.find((node) => refKey(node.ref) === refKey(result.ref)) ?? [])
+  const shownNodes = query.trim() && root
+    ? (searchResults ?? []).flatMap((result) => projection?.nodes.find((node) => inGroup(node, group) && refKey(node.ref) === refKey(result.ref)) ?? [])
     : [...(projection?.nodes.filter((node) => inGroup(node, group)) ?? [])].sort((left, right) => worldPriority(left, root) - worldPriority(right, root) || left.label.localeCompare(right.label))
-  const shownRoots = query.trim() && searchResults && !root
-    ? [...new Map(searchResults.flatMap(result => result.rootRefs.map(candidate => [rootKey(candidate), {
+  const shownRoots = query.trim() && !root
+    ? [...new Map((searchResults ?? []).flatMap(result => result.rootRefs.map(candidate => [rootKey(candidate), {
       root: candidate,
       label: rootsList.find(item => rootKey(item.root) === rootKey(candidate))?.label
-        ?? (candidate.entityId === result.ref.id ? result.label : `${labelType(candidate.entityType)} · ${candidate.entityId.slice(0, 8)}`),
+        ?? (candidate.entityId === result.ref.id ? result.label : `${labelType(candidate.entityType)} ${candidate.entityId.slice(0, 8)}`),
     }] as const))).values()]
     : rootsList
 
-  function pick(ref: CompanyBrainObjectRef) { setSelected(ref); setTab(ref.type === "work" ? "record" : "overview"); onSelectObject(ref) }
-  function selectRoot(next: PeWorldRootRef) { setSelected(null); setGroup("all"); setQuery(""); onSelectRoot(next) }
+  function pick(ref: CompanyBrainObjectRef) { onSelectObject(ref) }
+  function selectRoot(next: PeWorldRootRef) { onSelectRoot(next) }
   const closingDealId = root?.entityType === "pe_deal" ? root.entityId : selectedNode?.rootRefs.find((ref) => ref.entityType === "pe_deal")?.entityId
   const closingType = selectedNode?.type === "pe_closing_condition" ? "closing-waivers" : selectedNode?.type === "pe_closing_item" ? "closing-verification" : null
   const closingVersion = Number(selectedNode?.version)
@@ -151,32 +157,111 @@ function WorldExplorerContent({ root, projection, projectionStatus, projectionEr
   const [serviceInvitationsOpen, setServiceInvitationsOpen] = useState(false)
 
   return <div className="ct-world">
-    <header className="ct-world__header"><div><span className="ct-eyebrow">WORLD</span><button type="button" onClick={onRefresh} disabled={projectionStatus === "loading"} aria-label="Refresh WORLD projection"><RefreshCw size={15} /> Refresh WORLD</button></div><h2>{root ? projection?.nodes.find((node) => node.ref.type === root.entityType && node.ref.id === root.entityId)?.label ?? "Explore this context" : "Deals and organizations"}</h2><p>{root ? "Inspect a record to see its evidence, history and connections." : "Open a deal or organization to see its records. The list shows up to 50 results you can access. Search by name or ID to find others."}</p></header>
-    <div className="ct-world__toolbar"><label><Search size={17} aria-hidden /><span className="ct-visually-hidden">Search WORLD</span><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={root ? "Search this context…" : "Search by name or ID…"} /></label><select aria-label="Choose WORLD root" value={root ? rootKey(root) : ""} onChange={(event) => { const found = rootsList.find((item) => rootKey(item.root) === event.target.value); if (found) selectRoot(found.root) }}><option value="">Select a record</option>{rootsList.map((item) => <option value={rootKey(item.root)} key={rootKey(item.root)}>{item.label}</option>)}</select></div>
+    <header className="ct-world__header">
+      <h2>{root ? rootNode?.label ?? "Records" : "Deals and organizations"}</h2>
+      <button type="button" onClick={onRefresh} disabled={projectionStatus === "loading"} aria-label="Refresh records" title="Refresh records">
+        <RefreshCw size={16} aria-hidden />
+      </button>
+    </header>
+    <div className="ct-world__toolbar">
+      <label>
+        <Search size={17} aria-hidden />
+        <span className="ct-visually-hidden">Search World</span>
+        <input type="search" value={query} onChange={event => setQuery(event.target.value)}
+          placeholder={root ? "Search records…" : "Search by name or ID…"} />
+      </label>
+      {otherRoots.length > 0 && <select aria-label="Choose record" value={root ? rootKey(root) : ""} onChange={event => {
+        const found = otherRoots.find(item => rootKey(item.root) === event.target.value)
+        if (found) selectRoot(found.root)
+      }}>
+        <option value={root ? rootKey(root) : ""} disabled>{root ? "Switch record" : "Choose record"}</option>
+        {otherRoots.map(item => <option value={rootKey(item.root)} key={rootKey(item.root)}>{item.label}</option>)}
+      </select>}
+    </div>
     {searching ? <p className="ct-world__status" role="status">Searching records…</p> : null}
     {searchError ? <p className="ct-world__error" role="alert">{searchError}</p> : null}
     {roots.error ? <p className="ct-world__error" role="alert">Records unavailable. {roots.error}</p> : null}
-    {!root ? <div className="ct-world__roots"><span className="ct-eyebrow">{query.trim() ? "SEARCH RESULTS" : "AVAILABLE TO YOU"}</span>{shownRoots.length ? shownRoots.slice(0, 50).map((item) => <button type="button" key={rootKey(item.root)} onClick={() => selectRoot(item.root)}><Globe2 size={18} /><span><strong>{item.label}</strong><small>{labelType(item.root.entityType)}</small></span><ArrowRight size={16} /></button>) : <p>{roots.status === "loading" ? "Loading your records…" : "No matching records are visible. Check the name or ID, or ask the record owner for access."}</p>}</div> : <>
+    {!root ? <div className="ct-world__roots">{shownRoots.length ? shownRoots.slice(0, limit).map((item) => <button type="button" key={rootKey(item.root)} onClick={() => selectRoot(item.root)}><span><strong>{item.label}</strong><small>{labelType(item.root.entityType)}</small></span><ArrowRight size={16} /></button>) : roots.status === "loading" ? <p role="status">Loading records…</p> : searchResults && !searching ? <p>No matching records.</p> : null}{shownRoots.length > limit && showMore}</div> : <>
       {projectionStatus === "loading" && !projection ? <p className="ct-world__status" role="status">Loading records…</p> : null}
-      {projectionError ? <p className="ct-world__error" role="alert">Projection unavailable: {projectionError}</p> : null}
-      {projection ? <><div className="ct-world__coverage"><span>{projection.nodes.length} connected objects</span><span>{projection.edges.length} relationships</span><span>{projection.bounds.truncated || projection.sourceStatus.some((source) => source.status !== "complete") ? "Partial coverage" : "Supported sources complete"}</span><time dateTime={projection.asOf}>As of {validDate(projection.asOf)}</time></div>
+      {projectionError ? <p className="ct-world__error" role="alert">Records unavailable. {projectionError}</p> : null}
+      {projection ? <>{(projection.bounds.truncated || projection.sourceStatus.some(source => source.status !== "complete")) && <p className="ct-world__warning" role="status">Some records may be missing.</p>}
         {group==="work"?<Suspense fallback={<p role="status">Opening confidential computation…</p>}><ConfidentialComputationPanel root={root} onWorkCreated={id=>{
          onRefresh();pick({namespace:"core",owner:"@finnor/db",type:"work",id})
         }}/></Suspense>:null}
-        <div className="ct-world__body"><aside className="ct-world__index" aria-label="WORLD objects"><div className="ct-world__groups" role="group" aria-label="Filter object families">{GROUPS.map((item) => <button type="button" key={item.id} aria-pressed={group === item.id} onClick={() => setGroup(item.id)}>{item.label}</button>)}</div><div className="ct-world__objects">{shownNodes.slice(0, 80).map((node) => <button type="button" key={refKey(node.ref)} data-selected={selectedNode && refKey(selectedNode.ref) === refKey(node.ref) ? "true" : undefined} onClick={() => pick(node.ref)}><span className="ct-world__object-type">{labelType(node.type)}</span><strong>{node.label}</strong><small>{textValue(node.state ?? node.epistemicState)}</small></button>)}{!shownNodes.length ? <p>No objects match this view.</p> : null}{shownNodes.length > 80 ? <p>Showing the first 80 of {shownNodes.length} objects. Narrow the search to inspect more.</p> : null}</div></aside>
-          <section className="ct-world__detail" aria-label="Selected WORLD object">{selectedNode ? <><header><span className="ct-eyebrow">{labelType(selectedNode.type)}</span><h3>{selectedNode.label}</h3><div><span className="ct-truth" data-state={selectedNode.epistemicState}>{selectedNode.epistemicState.toLowerCase()}</span><span>{selectedNode.state ? textValue(selectedNode.state) : null}</span></div><button type="button" onClick={() => onAsk(selectedNode)}>Ask CENTROPY about this <ArrowUpRight size={15} /></button></header><nav aria-label="Object detail">{selectedNode.type === "work" ? <button type="button" aria-current={tab === "record" ? "page" : undefined} onClick={() => setTab("record")}>Work record</button> : null}{TABS.map((item) => <button type="button" key={item.id} aria-current={tab === item.id ? "page" : undefined} onClick={() => setTab(item.id)}>{item.label}</button>)}</nav>
-            {root && projectionStatus !== "error" && ["pe_deal", "pe_investment_case", "pe_opportunity", "pe_strategy", "pe_fund", "pe_vehicle", "pe_portfolio_holding", "pe_security", "pe_debt_facility", "pe_metric_series", "pe_outcome", "pe_exit", "pe_closing_condition", "pe_closing_item", "pe_decision", "underwriting_run", "underwriting_scenario", "external_organization"].includes(selectedNode.ref.type)
-              ? <LiveInstitutionalControl root={root} focus={selectedNode.ref} workId={workId} label={selectedNode.label} onChanged={onRefresh} /> : null}
-            {tab === "overview" ? <div className="ct-world__detail-content"><p>{selectedNode.facts.length} recorded fact{selectedNode.facts.length === 1 ? "" : "s"} · {selectedNode.provenanceRefs.length} source link{selectedNode.provenanceRefs.length === 1 ? "" : "s"}</p>{ordinaryFacts.length ? <dl>{ordinaryFacts.slice(0, 30).map((fact) => <div key={fact.key}><dt>{labelType(fact.key)}</dt><dd>{textValue(fact.value)}<span className="ct-truth" data-state={fact.epistemicState}>{fact.epistemicState.toLowerCase()}</span></dd></div>)}</dl> : <p>No descriptive facts are recorded for this object.</p>}{technicalFacts.length ? <details className="ct-world__technical"><summary>Record identifiers and technical fields · {technicalFacts.length}</summary><dl>{technicalFacts.map((fact) => <div key={fact.key}><dt>{labelType(fact.key)}</dt><dd>{textValue(fact.value)}</dd></div>)}</dl></details> : null}{selectedNode.epistemicWarnings.map((warning) => <p className="ct-world__warning" key={warning.propositionId}>{warning.reason}</p>)}</div> : null}
-            {tab === "record" && selectedNode.type === "work" ? <Suspense fallback={<p role="status">Reading the exact Work record…</p>}><WorldWorkRecord key={selectedNode.ref.id} root={root} workId={selectedNode.ref.id} onChanged={onRefresh} /></Suspense> : null}
+        <div className="ct-world__body">
+          <aside className="ct-world__index" aria-label="World records">
+            <div className="ct-world__groups" role="group" aria-label="Filter records">
+              {GROUPS.map(item => <button type="button" key={item.id} aria-pressed={group === item.id}
+                onClick={() => changeView({ brainGroup: item.id === "all" ? null : item.id })}>{item.label}</button>)}
+            </div>
+            <div className="ct-world__objects">
+              {shownNodes.slice(0, limit).map(node => <button type="button" key={refKey(node.ref)}
+                aria-pressed={refKey(node.ref) === selectedKey} onClick={() => pick(node.ref)}>
+                <strong>{node.label}</strong>
+                <small>{labelType(node.type)}</small>
+                <ArrowRight size={14} aria-hidden />
+              </button>)}
+              {!shownNodes.length && !searching && !searchError && (!query.trim() || searchResults) && <p>No matching records.</p>}
+              {shownNodes.length > limit && showMore}
+            </div>
+          </aside>
+          <section className="ct-world__detail" aria-label="Selected record">{selectedNode ? <>
+            <header>
+              {selectedNode !== rootNode && <h3>{selectedNode.label}</h3>}
+              {selectedNode.epistemicState !== "KNOWN" && <span className="ct-truth" data-state={selectedNode.epistemicState}>{selectedNode.epistemicState.toLowerCase()}</span>}
+              {selectedNode.state && <span>{textValue(selectedNode.state)}</span>}
+              <button type="button" onClick={() => onAsk(selectedNode)}>Ask Centropy <ArrowUpRight size={15} aria-hidden /></button>
+            </header>
+            <nav aria-label="Object detail">
+              {selectedNode.type === "work" && <button type="button" aria-current={tab === "record" ? "page" : undefined}
+                onClick={() => changeView({ brainTab: "record" })}>Work record</button>}
+              {TABS.map(item => <button type="button" key={item.id} aria-current={tab === item.id ? "page" : undefined}
+                onClick={() => changeView({ brainTab: item.id })}>{item.label}</button>)}
+            </nav>
+            {tab === "overview" ? <div className="ct-world__detail-content">{ordinaryFacts.length ? <dl>{ordinaryFacts.map((fact) => <div key={fact.key}><dt>{labelType(fact.key)}</dt><dd>{textValue(fact.value)}{fact.epistemicState !== "KNOWN" && <span className="ct-truth" data-state={fact.epistemicState}>{fact.epistemicState.toLowerCase()}</span>}</dd></div>)}</dl> : null}{technicalFacts.length ? <details className="ct-world__technical"><summary>Record details</summary><dl>{technicalFacts.map((fact) => <div key={fact.key}><dt>{labelType(fact.key)}</dt><dd>{textValue(fact.value)}</dd></div>)}</dl></details> : null}{selectedNode.epistemicWarnings.map((warning) => <p className="ct-world__warning" key={warning.propositionId}>{warning.reason}</p>)}</div> : null}
+            {tab === "record" && selectedNode.type === "work" ? <Suspense fallback={<p role="status">Loading work…</p>}><WorldWorkRecord key={selectedNode.ref.id} root={root} workId={selectedNode.ref.id} onChanged={onRefresh} /></Suspense> : null}
             {tab === "overview" && selectedNode.type === "pe_deal" ? <ClosingProgrammePanel key={selectedNode.ref.id} transactionId={selectedNode.ref.id} onChanged={onRefresh} /> : null}
-            {detailLoading ? <p className="ct-world__status" role="status">Reading {tab} from Company Brain…</p> : null}
+            {detailLoading ? <p className="ct-world__status" role="status">Loading {tab}…</p> : null}
             {detailError ? <p className="ct-world__error" role="alert">{detailError}</p> : null}
-            {tab === "relationships" || tab === "evidence" || tab === "decisions" ? <div className="ct-world__detail-content"><p>{tab === "relationships" ? "Connected objects" : tab === "evidence" ? "Evidence lineage" : "Decision lineage"}</p>{detail && "nodes" in detail ? <Suspense fallback={<p>Opening connected objects…</p>}><WorldRelationships nodes={detail.nodes} edges={detail.edges} selected={selectedNode} truncated={detail.page?.truncated} onSelect={pick} /></Suspense> : null}</div> : null}
-            {tab === "provenance" ? <div className="ct-world__detail-content"><p>Source records and attached evidence</p>{detail && "sourceRefs" in detail ? <><div className="ct-world__detail-count"><Link2 size={16} /> {detail.sourceRefs.length} source links · {detail.evidenceNodes.length} evidence objects</div>{detail.sourceRefs.map((source) => <div className="ct-world__source" key={`${source.owner}:${source.table}:${source.id}:${source.fieldPath ?? ""}`}><strong>{labelType(source.table)}</strong><small>{source.owner} · {source.id.slice(0, 12)}</small></div>)}{detail.evidenceNodes.map((node) => <button className="ct-world__related" key={refKey(node.ref)} type="button" onClick={() => pick(node.ref)}>{node.label} <ArrowRight size={14} /></button>)}</> : null}</div> : null}
-            {tab === "history" ? <div className="ct-world__detail-content"><p>Canonical history</p>{detail && "entries" in detail ? <><span className="ct-world__detail-count"><Clock3 size={16} /> {detail.support.replaceAll("_", " ")}</span>{detail.entries.map((entry) => <div className="ct-world__history" key={`${entry.version}:${entry.recordedAt}`}><strong>Version {entry.version}</strong><time dateTime={entry.recordedAt}>{validDate(entry.recordedAt)}</time></div>)}{!detail.entries.length ? <p>No version history is supported for this object.</p> : null}</> : null}</div> : null}
-            {tab === "actions" ? <div className="ct-world__detail-content"><p>Candidate actions are evaluated against authority when executed.</p>{detail && "actions" in detail ? <>{detail.actions.map((action) => <div className="ct-world__action" key={action.actionType}><ShieldCheck size={17} /><span><strong>{action.label}</strong><small>Authority required at execution</small></span><button type="button" onClick={() => onAsk(selectedNode, isHumanOnlyPlannerAction(action.actionType) ? `Open the canonical record for ${selectedNode.label} so I can review its human decision controls.` : `Prepare this governed action for ${selectedNode.label}: ${action.label}. Verify authority and effects before execution.`)}>{isHumanOnlyPlannerAction(action.actionType) ? "Open record" : "Ask"} <ArrowRight size={13} /></button></div>)}{!detail.actions.length ? <p>No candidate action is recorded for this object.</p> : null}</> : null}</div> : null}
-          </> : <div className="ct-world__detail-empty"><Globe2 size={25} /><h3>Select a connected object</h3><p>Its facts, provenance, relationships, and decision lineage will open here.</p></div>}</section></div>
+            {(tab === "relationships" || tab === "evidence" || tab === "decisions") && detail && "nodes" in detail &&
+              <div className="ct-world__detail-content">
+                <Suspense fallback={<p role="status">Loading connections…</p>}>
+                  <WorldRelationships key={detailKey} nodes={detail.nodes} edges={detail.edges} selected={selectedNode} truncated={detail.page?.truncated} onSelect={pick} />
+                </Suspense>
+              </div>}
+            {tab === "provenance" && detail && "sourceRefs" in detail && <div className="ct-world__detail-content" aria-label="Source records and evidence">
+              {detail.sourceRefs.map(source => <div className="ct-world__source" key={JSON.stringify([source.owner, source.table, source.id, source.fieldPath])}>
+                <strong>{labelType(source.table)}</strong><small>{source.owner} <code>{source.id}</code></small>
+              </div>)}
+              {detail.evidenceNodes.map(node => <button className="ct-world__related" key={refKey(node.ref)} type="button" onClick={() => pick(node.ref)}>
+                {node.label} <ArrowRight size={14} aria-hidden />
+              </button>)}
+              {!detail.sourceRefs.length && !detail.evidenceNodes.length && <p>No sources recorded.</p>}
+            </div>}
+            {tab === "history" && detail && "entries" in detail && <div className="ct-world__detail-content">
+              {detail.support !== "complete" && <p className="ct-world__warning">{labelType(detail.support)}</p>}
+              {detail.entries.map(entry => <div className="ct-world__history" key={entry.version + ":" + entry.recordedAt}>
+                <strong>Version {entry.version}</strong><time dateTime={entry.recordedAt}>{validDate(entry.recordedAt)}</time>
+              </div>)}
+              {!detail.entries.length && <p>No versions found.</p>}
+            </div>}
+            {tab === "actions" && detail && "actions" in detail && <div className="ct-world__detail-content">
+              {detail.actions.map(action => {
+                const review = isHumanOnlyPlannerAction(action.actionType)
+                return <button type="button" className="ct-world__related" key={action.actionType} title="Permissions are checked when you run the action."
+                  onClick={() => onAsk(selectedNode, review
+                    ? `Open the canonical record for ${selectedNode.label} so I can review its human decision controls.`
+                    : `Prepare this governed action for ${selectedNode.label}: ${action.label}. Verify authority and effects before execution.`)}>
+                  <strong>{action.label}</strong>
+                  <span>{review ? "Open record" : "Ask Centropy"}</span><ArrowRight size={13} aria-hidden />
+                </button>
+              })}
+              {!detail.actions.length && <p>No actions available.</p>}
+            </div>}
+            {root && projectionStatus !== "error" && ["pe_deal", "pe_investment_case", "pe_opportunity", "pe_strategy", "pe_fund", "pe_vehicle", "pe_portfolio_holding", "pe_security", "pe_debt_facility", "pe_metric_series", "pe_outcome", "pe_exit", "pe_closing_condition", "pe_closing_item", "pe_decision", "underwriting_run", "underwriting_scenario", "external_organization"].includes(selectedNode.ref.type)
+              ? <LiveInstitutionalControl root={root} focus={selectedNode.ref} workId={workId} onChanged={onRefresh} /> : null}
+          </> : null}</section>
+        </div>
       </> : null}
     </>}
     {root && projection ? <details className="ct-record-controls" onToggle={(event) => setControlsOpen(event.currentTarget.open)}><summary>Review institutional and model record changes</summary><p>Record known identities, responsibilities, authority, evidence, or model bindings in the selected investment context.</p>{controlsOpen ? <Suspense fallback={<p>Opening record controls…</p>}><HumanControlDesk groups={["institutional-records", "model-records", "workflow-controls"]} context={{ root, rootRef: root, dealId: root.entityType === "pe_deal" ? root.entityId : undefined, investmentCaseId: projection.nodes.find((node) => node.type === "pe_investment_case")?.ref.id }} writable={projectionStatus === "ready"} onRecorded={onRefresh} /></Suspense> : null}</details> : null}
