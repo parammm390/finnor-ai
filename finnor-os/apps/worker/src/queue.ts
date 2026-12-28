@@ -173,7 +173,10 @@ function classClaimSql(scoped: boolean): string {
   // Every fourth tenant grant offers the oldest protection job a turn even
   // against a permanently aged backlog. Other grants retain aging and the
   // priority bands. An unused turn falls through without reserving a worker.
-  return `
+  // PostgreSQL sends a column description even for zero rows. Return a single
+  // JSON field on this high-frequency path, preserving the inner row locks
+  // and avoiding serialization entirely when the queue is empty.
+  return `SELECT row_to_json(candidate) AS job FROM (
   WITH supported AS MATERIALIZED (
     SELECT type,"protocolVersion" AS version
       FROM jsonb_to_recordset($1::jsonb) AS h(type text,"protocolVersion" integer)
@@ -212,7 +215,7 @@ function classClaimSql(scoped: boolean): string {
                  WHEN j.run_at<=now()-interval '100 milliseconds' OR j.priority>=100 THEN 0 WHEN j.priority>=50 THEN 1 ELSE 2 END,
             s.last_claimed_at NULLS FIRST,s.tenant_key
    FOR UPDATE OF s,j SKIP LOCKED
-   LIMIT 1`;
+   LIMIT 1) AS candidate`;
 }
 
 /** The disposable large-backlog plan check runs the exact production query. */
@@ -555,7 +558,7 @@ export class JobQueue {
         }
         const { rows } = this.workloadClass
           ? await client.query({
-            name: scope ? "worker-scoped-ready-v3" : "worker-class-ready-v3",
+            name: scope ? "worker-scoped-ready-v4" : "worker-class-ready-v4",
             text: scope ? SCOPED_CLASS_CLAIM_SQL : CLASS_CLAIM_SQL,
             values: [compatibilityJson, this.workloadClass, this.priorityAgingSeconds, this.tenantInflightLimit,
               ...(scope ? [scope.tenantId, scope.jobId] : [])],
@@ -578,7 +581,7 @@ export class JobQueue {
           await client.query("COMMIT");
           return false;
         }
-        const candidate = rows[0] as Pick<ClaimedJob, "id" | "tenantId" | "type" | "protocolVersion"> & { tenantKey: string };
+        const candidate = (this.workloadClass ? rows[0].job : rows[0]) as Pick<ClaimedJob, "id" | "tenantId" | "type" | "protocolVersion"> & { tenantKey: string };
         const registration = this.handlers.get(candidate.type);
         if (!registration || !registration.contract.protocolVersions.includes(Number(candidate.protocolVersion))) {
           await client.query("ROLLBACK");

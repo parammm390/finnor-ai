@@ -446,6 +446,17 @@
       "reason": "Repository code does not provide an independent apply path; active release mutations consume the contract and separately authorize each write."
     },
     {
+      "id": "virginia-postgres-survey",
+      "paths": [
+        "infra/aws/finnor-virginia-origin/check-postgres-host.py",
+        "infra/aws/finnor-virginia-origin/postgres-inventory.sql",
+        "infra/aws/finnor-virginia-origin/test-postgres-host.py"
+      ],
+      "classification": "READ_ONLY",
+      "state": "ACTIVE",
+      "reason": "Reports host capacity and PostgreSQL metadata without fetching secrets, changing resources or authorizing deployment."
+    },
+    {
       "id": "virginia-tool-inventory",
       "path": "infra/aws/finnor-virginia-origin/check-tools.py",
       "classification": "READ_ONLY",

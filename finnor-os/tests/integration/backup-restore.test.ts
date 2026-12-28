@@ -47,6 +47,9 @@ describe.skipIf(!available)("backup/restore round-trip (A4.T4, no pg_dump depend
     process.env.DATABASE_URL = SOURCE_URL;
     await migrate(SOURCE_URL);
     await seed(SOURCE_URL);
+    // Vitest setup runs before migration on a fresh standalone cluster.
+    // Install the same test-only objects on both sides of the exact restore.
+    await installVerticalFixtureSeam(SOURCE_URL);
 
     const admin = new pg.Client({ connectionString: SOURCE_URL });
     await admin.connect();

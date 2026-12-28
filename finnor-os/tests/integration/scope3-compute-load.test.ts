@@ -60,7 +60,7 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
        WHERE singleton=true`,
       [COMPUTE_CUTOVER_EPOCH, "b".repeat(40)],
     );
-  });
+  }, 60_000); // Match the clean database setup window in the compute plane suite.
 
   afterAll(async () => { await closePool(); });
 
