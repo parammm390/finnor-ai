@@ -12,7 +12,8 @@ import { draftInvestigationMethod, stressBundle } from "./mandate-research";
 import type { PeWorldStateResult } from "../../shared-types/src/operational-queries";
 import { capacityProposal } from "./mission-capacity";
 import { revisePolicy, restriction } from "./mission-policy";
-import { chooseInvestigation, investigatePricing, challengeStrategies, proposeStrategies, proposeFromRead } from "./mandate-strategy";
+import { challengeCount, productionProposal } from "./strategy-production";
+import { availableHeadroom, chooseInvestigation, investigatePricing, challengeStrategies, proposeStrategies, proposeFromRead } from "./mandate-strategy";
 import { objectiveConditionHash, parseObjectiveSuccessCondition } from "./objective-success";
 
 type Wake = (db: Db, loop: MissionLoop, runAt: Date, correlationId?: string) => Promise<boolean>;
@@ -25,7 +26,8 @@ function reviewDuty(r: MandateRevision, loop: MissionLoop, now: Date) {
   const remaining = Math.max(1, loop.maxSteps - loop.stepCount - 6);
   const interval = Math.max(86_400_000, Math.ceil((horizon - +now) / remaining));
   const obligations = (r.mandate.basis?.commitments ?? []).map(c => Date.parse(c.dueAt)).filter(date => date > +now);
-  const dueAt = new Date(Math.min(horizon, +now + interval, ...obligations));
+  const expiry = r.proposals.flatMap(p => p.production ? [Date.parse(p.production.expires)] : []);
+  const dueAt = new Date(Math.min(horizon, +now + interval, ...obligations, ...expiry));
   if (r.capacity?.choice === "permission")
     return duty("review", r.capacity.rationale, r.mandate.root, dueAt);
   const reason = r.unknowns[0] ?? (r.measures.gap !== "0" ? "additional independently attributable profit or a revised feasible plan"
@@ -92,6 +94,8 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
     const now = new Date(), root = r.mandate.root;
     const changed = prior.evidenceDigest !== r.evidenceDigest;
     const verification = await verifiedTx(db, loop, inspect);
+    const disproved = prior.event === "read" && prior.readId && prior.next.kind === "review"
+      ? prior.proposals.find(p => p.production?.contradictedBy === prior.readId)?.production : undefined;
     let outcome: "completed" | "continue" | "waiting" | "blocked" = "continue";
     const stage = changed ? "observe" : prior.next.kind;
     if (changed && prior.next.kind !== "observe") {
@@ -138,9 +142,23 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
         delete r.decisionRead;
       }
       r.next = duty("propose", "Compare independently testable improvements against the remaining gap.", root, now);
+    } else if (stage === "review" && inspect.operations && disproved?.threshold &&
+        disproved.observedLimit !== undefined && !disproved.reconsideredAfter) {
+      // Retain the failed hypothesis and its paid attempt. Re-solve once
+      // under the measured cap, then send the survivor through the ordinary
+      // challenge, policy, worker eligibility and budget checks.
+      const { threshold, observedLimit } = disproved;
+      const stock = inspect.operations.stock.map(s => s.sku === threshold.sku
+        ? { ...s, free: Math.min(observedLimit, s.free) } : s);
+      const revised = productionProposal({ ...inspect.operations, stock }, r.mandate, +now,
+        availableHeadroom(r.mandate), 32768, disproved.contradictedBy);
+      if (revised && revised.projectedNet !== "0") r.proposals.push(revised);
+      r.event = "proposed";
+      r.next = duty("challenge", "Compare the remaining orders and the prior fallback after the count.", root, now);
     } else if (stage === "propose") {
       r.event = "proposed";
-      r.proposals = proposeStrategies(profile, r.readId, r.research);
+      r.proposals = proposeStrategies(profile, r.readId, r.research,
+        inspect.operations && { data: inspect.operations, mandate: r.mandate, now: +now });
       if (r.capacity) r.proposals.push(capacityProposal(r.capacity));
       r.next = duty("challenge", "Challenge displacement, overlap, liquidity and the comparison basis.", root, now);
     } else if (stage === "challenge") {
@@ -148,13 +166,15 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
       Object.assign(r, challengeStrategies(r.mandate, r.proposals, r.measures.gap, r.unknowns, r.policy));
       r.stress = stressBundle(r.proposals, r.selected, r.measures.gap);
       if (r.uncovered !== "0" && r.bindingConstraint && r.evidenceDigest)
-        r.method = draftInvestigationMethod(r.mandate.workInputId, r.bindingConstraint, r.evidenceDigest);
+        r.method = draftInvestigationMethod(r.mandate.workInputId, r.bindingConstraint, r.evidenceDigest,
+          r.proposals.find(p => p.production?.missingInput)?.production?.missingInput);
       const choice = chooseInvestigation(r.measures.gap, r.proposals, r.selected);
       if (readable && root && loop.queryCount < loop.maxQueries && loop.stepCount + 2 < loop.maxSteps &&
           loop.reservedEstimatedCostMicros < loop.maxEstimatedCostMicros && choice.kind === "investigate") {
         const first = choice.proposal;
         r.next = { ...duty("investigate", first
-          ? "Reconcile the " + first.activity + " cohort with the accepted fund and its dated obligations."
+          ? first.production ? "Check the required opening stock against current company counts."
+            : "Reconcile the " + first.activity + " cohort with the accepted fund and its dated obligations."
           : "Read the accepted business record for a costed eligible population.", root, now),
           ...(first && { activity: first.activity, proposalKey: first.key }) };
       } else {
@@ -229,7 +249,7 @@ export async function recordMissionChildTx(db: Db, loop: MissionLoop, step: Step
   if (!head || head.current.generation !== loop.revision || head.current.next.kind !== "investigate")
     throw new Error("Stale investigation");
   const r = head.current, now = new Date(), root = r.mandate.root;
-  if (head.dirty || work.owner !== r.ownerId) {
+  if (head.dirty || work.owner !== r.ownerId || r.proposals.some(p => p.production && Date.parse(p.production.expires) <= +now)) {
     if (step.planRevisionId) await client.query(`UPDATE finnor_os.work_plan_revisions SET status='superseded'
       WHERE tenant_id=$1 AND work_id=$2 AND id=$3 AND status='active'`, [loop.tenantId, loop.workId, step.planRevisionId]);
     await appendMandateRevisionTx(client, { ...r, event: "observed", ownerId: work.owner, source: null,
@@ -265,8 +285,20 @@ export async function recordMissionChildTx(db: Db, loop: MissionLoop, step: Step
       const proposal = r.proposals.find(p => p.key === r.next.proposalKey && r.selected.includes(p.key));
       if (!proposal || proposal.activity !== r.next.activity || restriction(r.next.activity, r.mandate.basis?.reservedDecisions, r.policy))
         throw new Error("Unbound proposal read");
+      let observation = observed.experiment;
+      if (proposal.production && r.mandate.basis) {
+        const comparison = proposal.production;
+        const count = challengeCount(comparison, r.mandate.basis.companyId, result, r.mandate.acceptedAt, r.research);
+        if (count?.status === "short") {
+          comparison.contradictedBy = readId;
+          comparison.observedLimit = count.limit;
+        }
+        observation = count?.status === "short" ? "A separate count contradicts the required balance. Withdraw the schedule and reconsider the fallback."
+          : count?.status === "supported" ? "A separate count supports the required opening balance. Delivery and margin remain unverified."
+          : "No conclusive independent count for this schedule. " + proposal.experiment;
+      }
       r.decisionRead = { activity: r.next.activity, proposalKey: r.next.proposalKey, stepId: step.id, executionId: readId,
-        policyEpoch: r.policy?.epoch ?? 1, observed: observed.experiment, pricing: investigatePricing(proposal, result) };
+        policyEpoch: r.policy?.epoch ?? 1, observed: observation, pricing: investigatePricing(proposal, result) };
     }
     const proposals = [...r.proposals.filter(p => !p.key.startsWith("read/")), observed];
     Object.assign(r, challengeStrategies(r.mandate, proposals, r.measures.gap, r.unknowns, r.policy));
@@ -505,9 +537,11 @@ export async function fenceMissionNode(ctx: TenantContext, claimed: MissionLoop,
     const head = await mandateHeadTx(client, loop.tenantId, loop.workId, true);
     if (!head || head.current.generation !== loop.revision) throw new Error("Undeliverable mandate generation");
     const r = head.current;
-    if (head.dirty && work.owner === ctx.userId && r.ownerId === ctx.userId) {
+    const operating = r.proposals.some(p => p.production);
+    if ((head.dirty || operating) && work.owner === ctx.userId && r.ownerId === ctx.userId) {
       const inspected = await inspectMissionTx(client, ctx, r);
-      if (inspected.evidenceDigest === r.evidenceDigest) {
+      if (inspected.evidenceDigest !== r.evidenceDigest) head.dirty = true;
+      else if (head.dirty) {
         // A broad invalidation is a hint. Only material changes retire a paid reservation.
         await client.query("UPDATE finnor_os.work_mandate_watches SET dirty=false WHERE tenant_id=$1 AND work_id=$2",
           [ctx.tenantId,loop.workId]);
