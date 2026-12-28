@@ -4226,6 +4226,157 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     }
   }, 150_000);
 
+  it.each(["actions", "objectives"] as const)("binds separate reporting and settlement duties through signed %s intake", async endpoint => {
+    const goal = "Earn 63000 EUR of additional net profit over the next nine months. Maintain solvency. Honor commitments. Report incremental cash.";
+    const reply = await http.request(endpoint, { [endpoint === "actions" ? "instruction" : "objective"]: goal,
+      channel: "text", idempotencyKey: randomUUID(), activeContext: context(fund, "businessRoot") });
+    expect(reply.status, JSON.stringify(reply.body)).toBe(202);
+    const workId = reply.body.workId ?? reply.body.objective.workId;
+    const accepted = (await missionRows(workId))[0];
+    expect(accepted.mandate.intent).toMatchObject({ currency: "EUR", target: "63000", months: 9,
+      requirements: { incremental: true, collections: false, liquidity: true, obligations: true, unbound: false } });
+    expect(accepted.mandate.period.startAt).toBe(accepted.mandate.acceptedAt);
+    expect((await state(workId)).loop.success_condition.economic.intent).toEqual(accepted.mandate.intent);
+    await driveMission(workId);
+    const view = (await http.read("works/" + workId)).body.work.mandateProgress;
+    expect(view.mandate.reportingCurrency).toBe("EUR");
+    expect(view.unknowns).toEqual(expect.arrayContaining(["reporting currency", "prospective field ledger registration",
+      expect.stringMatching(/incremental cash/), expect.stringMatching(/unrestricted cash/), expect.stringMatching(/obligations/)]));
+    expect(view.measures.netProfit).toBeNull();
+    expect((await state(workId)).work.status).toBe("waiting");
+  }, 75000);
+
+  async function fiscalSettlement(basis: Record<string, unknown>, terms: string, prior?: string,
+    extra?: import("../../packages/shared-types/src/objectives").ObjectiveSuccessCriterion) {
+    const { startWorkObjective } = await import("../../packages/orchestration/src/objective-loop");
+    const instruction = "Earn USD 39 in incremental net profit next fiscal year." + terms;
+    const { workId, workInputId, instructionId } = await receiveWork({ workId: prior, tenantId, instruction,
+      channel: "text", userId: actorId, activeContext: { ...context(fund), capturedAt: "2022-12-15T00:00:00.000Z" },
+      idempotencyKey: randomUUID(), authorityContext: { employeeId: actorId, principal: actorId } });
+    // Same disposable historical import as the existing fiscal control.
+    await admin.query("UPDATE finnor_os.work_inputs SET created_at='2022-12-15T00:00:00Z' WHERE tenant_id=$1 AND id=$2", [tenantId, workInputId]);
+    await missionProfile(workInputId, basis);
+    await startWorkObjective(instruction, ctx.auth, { workId, workInputId, instructionId, channel: "text", maxQueries: 1,
+      ...(extra && { successCondition: { version: 1, mode: "all", source: "explicit", statement: instruction, criteria: [extra] } }),
+      deadlineAt: new Date(Date.now() + 86400000 * 28) });
+    return workId;
+  }
+
+  it("retains the bank evidence duty on a profitable mandate in the signed owner view", async () => {
+    const { archivedLedger } = await import("./fixtures/mission-ledger");
+    const history = await archivedLedger(admin, ctx, "39");
+    const workId = await fiscalSettlement(history.basis, " Reconcile collected cash independently before closure.");
+    await history.assess("99");
+    await driveMission(workId);
+    const { loop, work } = await state(workId);
+    expect(loop.success_condition.economic.intent.requirements.collections).toBe(true);
+    expect(loop.state).toBe("waiting");
+    expect(work.status).toBe("waiting");
+    const progress = (await http.read("works/" + workId)).body.work?.mandateProgress;
+    expect(progress?.measures).toMatchObject({ gap: "0", netProfit: { lower: "46", upper: "52" }, collectedCash: null });
+    expect(progress.evidenceDuties).toContainEqual(expect.objectContaining({
+      source: "field_ledger", missing: expect.stringMatching(/cash collections/), ownerId: actorId }));
+    expect(progress.next).toMatchObject({ kind: "review", dueAt: expect.any(String), reason: expect.stringMatching(/cash/) });
+    expect((await http.read("works/" + workId, "other")).body.work?.mandateProgress).toBeUndefined();
+    expect(await missionJobs(workId)).toHaveLength(1);
+  }, 75000);
+
+  it("discharges a verified prior task without assigning it to a new goal or sharing credit", async () => {
+    const { archivedLedger } = await import("./fixtures/mission-ledger");
+    const history = await archivedLedger(admin, ctx, "39");
+    const { workId, instructionId } = await receiveWork({ tenantId, userId: actorId, instruction: "Close the resolved service task.",
+      channel: "text", idempotencyKey: randomUUID(), authorityContext: { employeeId: actorId, principal: actorId } });
+    const { reviewedEffectHash } = await import("../reviewed-effect");
+    const { runWorkflowStep } = await import("../../apps/worker/src/handlers/run-workflow-step");
+    await admin.query(`UPDATE finnor_os.role_authority_grants g SET approval_chain_id=c.id
+      FROM finnor_os.approval_chains c WHERE g.role_id=$1 AND g.tenant_id=$2 AND c.tenant_id=g.tenant_id AND c.key='default'`, [roleId, tenantId]);
+    const taskId = randomUUID();
+    await admin.query(`INSERT INTO finnor_os.tasks(id,tenant_id,work_id,subject_type,subject_id,title,priority,status)
+      VALUES ($1,$2,$3,'work',$3,'Service follow-up','normal','open')`, [taskId, tenantId, workId]);
+    const worker = new FinnorOrchestrator();
+    const draft = await worker.draftKnownAction("update_task", { taskRef: { taskId }, status: "done" }, tenantId,
+      { workId, instructionId, initiatedBy: actorId, reviewBeforeExecution: true, authorityContext: { employeeId: actorId, principal: actorId } });
+    const actionId = draft.action.id;
+    await worker.decide(actionId, tenantId, "approve", actorId, { role: "owner", expectedEffectHash: await reviewedEffectHash(tenantId, actionId) });
+    const step = (await admin.query("SELECT id FROM finnor_os.workflow_steps WHERE tenant_id=$1 AND domain_action_id=$2", [tenantId, actionId])).rows[0];
+    await runWorkflowStep({ tenantId, workflowStepId: step.id });
+    expect((await admin.query("SELECT status FROM finnor_os.tasks WHERE id=$1", [taskId])).rows[0]?.status).toBe("done");
+    await fiscalSettlement(history.basis, "", workId, { kind: "no_open_execution" });
+    const assessment = await history.assess("99");
+    await driveMission(workId);
+    expect((await state(workId)).work.status, JSON.stringify((await missionRows(workId)).at(-1).unknowns)).toBe("completed");
+    const { rows: [proof] } = await admin.query("SELECT success_verification FROM finnor_os.work_objective_loops WHERE work_id=$1", [workId]);
+    const results = proof.success_verification.results;
+    expect(results).toHaveLength(4);
+    expect(results[0].evidenceRefs).toContainEqual({ type: "task", id: taskId });
+    expect(results[0].evidenceRefs).toContainEqual({ type: "authority_approval_request", id: expect.any(String) });
+    expect(results[1].observed).toEqual([]);
+    expect(results[2].observed.source.assessment).toEqual(assessment.ref);
+    expect(results[3]).toMatchObject({ kind: "no_open_execution", satisfied: true });
+    const second = await fiscalSettlement(history.basis, "");
+    await driveMission(second);
+    expect((await state(second)).loop.state).toBe("waiting");
+    expect((await missionRows(second)).at(-1).measures.netProfit).toBeNull();
+    expect((await state(workId)).loop.state).toBe("completed");
+    // A change at the destination is a new fact even though the finance
+    // ledger, receipt, and old completed action are all unchanged.
+    await admin.query("UPDATE finnor_os.tasks SET status='open', updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2",
+      [tenantId, taskId]);
+    const stale = (await http.read("works/" + workId)).body.work;
+    expect(stale.mandateProgress.event).toBe("withdrawn");
+    expect(stale.work.finalOutcome).toBeNull();
+    expect(stale.work.status).toBe("waiting");
+    expect(stale.objectiveLoop.successVerification).toBeNull();
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    await recoverRunnableObjectives(tenantId);
+    await driveMission(workId);
+    expect((await state(workId)).loop.state).toBe("waiting");
+    const reopened = (await missionRows(workId)).at(-1);
+    expect(reopened.unknowns).toContain("verified execution and release of all outstanding responsibilities");
+    expect(reopened.measures.gap).toBe("0");
+    await admin.query("UPDATE finnor_os.tasks SET status='done', updated_at=clock_timestamp() WHERE id=$1", [taskId]);
+    await recoverRunnableObjectives(tenantId);
+    expect((await state(workId)).loop.state).toBe("waiting");
+
+  }, 75000);
+
+  it("keeps an unmet explicit criterion open even after full profit verification", async () => {
+    const { archivedLedger } = await import("./fixtures/mission-ledger");
+    const history = await archivedLedger(admin, ctx, "39");
+    const workId = await fiscalSettlement(history.basis, "", undefined, { kind: "all_objective_effects_verified", minimumCount: 1 });
+    await history.assess("99");
+    await driveMission(workId);
+    expect((await missionRows(workId)).at(-1).measures.gap).toBe("0");
+    expect((await missionRows(workId)).at(-1).next.reason).toContain("new verified objective effects");
+    expect((await state(workId)).loop.state).toBe("waiting");
+  }, 75000);
+
+  it("withdraws a closed gain when later implementation costs turn the result negative", async () => {
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const { archivedLedger } = await import("./fixtures/mission-ledger");
+    const history = await archivedLedger(admin, ctx, "39");
+    const workId = await fiscalSettlement(history.basis, "");
+    const first = await history.assess("99");
+    await driveMission(workId);
+    expect((await state(workId)).work.status).toBe("completed");
+    await history.correct();
+    const view = (await http.read("works/" + workId)).body.work;
+    expect(view.work.finalOutcome).toBeNull();
+    expect(view.mandateProgress).toMatchObject({ event: "withdrawn", source: null, measures: { netProfit: null } });
+    await recoverRunnableObjectives(tenantId);
+    await driveMission(workId);
+    const second = await history.assess("99", "80");
+    await recoverRunnableObjectives(tenantId);
+    await driveMission(workId);
+    const reopened = (await http.read("works/" + workId)).body.work;
+    expect(reopened.mandateProgress.measures).toMatchObject({
+      gap: "63", netProfit: { lower: "-24", upper: "-18" }, incrementalCosts: { lower: "100", upper: "100" },
+    });
+    expect(reopened.mandateProgress.source.assessment).toEqual(second.ref);
+    expect(reopened.work.status).toBe("waiting");
+    expect((await missionRows(workId)).find((row: { event: string }) => row.event === "verified")?.source.assessment).toEqual(first.ref);
+  }, 90000);
+
   it("withdraws a completed mandate and uses only the latest independently reassessed interval", async () => {
     const { recoverRunnableObjectives, startWorkObjective } = await import("../../packages/orchestration/src/objective-loop");
     const { readMandateProgress } = await import("../../packages/orchestration/src/mandate-progress");

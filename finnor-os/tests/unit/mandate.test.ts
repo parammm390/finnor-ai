@@ -138,3 +138,37 @@ describe("mission v1 caller contract", () => {
     expect(investigatePricing({ ...proposal,objections:["Reserved"] },population)).toBeUndefined();
   });
 });
+
+describe("settlement terms", () => {
+  const goal = "Earn GBP 16.30 in additional net profit next fiscal year.";
+  it.each([
+    ["Earn €1600 additional net profit.", "EUR", "1600"],
+    ["Earn £4.07 of net profit.", "GBP", "4.07"],
+    ["Earn 24.377 million NZD of additional net profit.", "NZD", "24377000"],
+    ["Earn USD$5K additional net profit.", "USD", "5000"],
+    ["Earn $17 CAD additional net profit.", "CAD", "17"],
+    ["Earn $17 additional net profit.", null, "17"],
+    ["Earn $17 EUR additional net profit.", null, null],
+    ["Earn EUR 3 or USD 3 of additional net profit.", null, null],
+  ])("retains the denomination and scale of %s", (wording, currency, target) => {
+    expect(economicIntent(wording)).toMatchObject({ currency, target });
+  });
+
+  it("keeps evidence duties across redirects and holds unsupported terms", async () => {
+    const { revisePolicy } = await import("../../packages/orchestration/src/mission-policy");
+    const { settlementDuties } = await import("../../packages/orchestration/src/mandate-settlement");
+    const initial = revisePolicy(undefined, "a", goal, true);
+    const later = revisePolicy(initial, "b", "Do not close until bank receipts are verified.");
+    const final = revisePolicy(later, "c", "Continue permitted investigations.");
+    expect(later.frozen).toEqual([]);
+    expect(revisePolicy(initial, "d", "Do not contact buyers until cash is verified.").frozen).toContain("other");
+    const old = { wording: goal, intent: {} } as AcceptedMandate;
+    expect(settlementDuties(old, final)).toEqual([expect.stringMatching(/cash collections/)]);
+    expect(settlementDuties({ ...old, wording: goal + " Confirm the cash realized." })).toHaveLength(1);
+    expect(settlementDuties({ ...old, wording: goal + " Verify incremental cash." })).toEqual([expect.stringMatching(/incremental cash/)]);
+    for (const term of ["Obtain a signed delivery certificate.", "Finish only after the board votes.",
+      "Verify all invoices were paid in full.", "Do not finish until cash and buyer acceptance are confirmed."]) {
+      expect(economicIntent(goal + " " + term)?.requirements?.unbound, term).toBe(true);
+    }
+  });
+});

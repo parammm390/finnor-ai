@@ -11,6 +11,7 @@ import { MissionProfile, RecordMissionEvidence, type EvidenceSubmission, Mandate
 import type { EvidenceDuty, FinanceRead, MandateRevision, MissionInspection } from "../../shared-types/src/mission-ports";
 import type { PeWorldRootRef } from "../../shared-types/src/private-equity";
 import { decimal, fixed, resolvePeriod } from "./mandate-intake";
+import { additionalDuties, inspectSettlementTx, settlementDuties } from "./mandate-settlement";
 import { resolveMissionFinance, sameInstant } from "./mandate-finance";
 import { validateInteractionBusinessScope } from "./interaction-context";
 import { recallMissionEvidenceTx } from "./mandate-research";
@@ -81,6 +82,7 @@ async function recordsTx(client: PoolClient, ctx: TenantContext, root: PeWorldRo
     delete profile.capacity;
     delete profile.programme;
     delete profile.operatingStatement;
+    delete profile.obligationStatement;
     delete profile.distributionStatement;
     delete profile.opportunities;
   }
@@ -207,11 +209,13 @@ export async function acceptMandateTx(db: Db, ctx: TenantContext, loop: MissionL
       maxEstimatedCostMicros: loop.maxEstimatedCostMicros, controllerDeadline: loop.deadlineAt.toISOString() },
   });
   const { mandate, unknowns } = resolveMandate(initial, profile, fund);
+  const { parseObjectiveSuccessCondition } = await import("./objective-success");
+  const extra = additionalDuties(parseObjectiveSuccessCondition(loop.successCondition).criteria);
   const now = new Date();
   return appendMandateRevisionTx(client, {
     version: 1, mandate, revision: 1, generation: loop.revision, ownerId: ctx.userId, event: "accepted",
     policy: revisePolicy(undefined, input.id, input.instructionText, true),
-    observedAt: now.toISOString(), evidenceDigest: null, source: null, unknowns: [...unknowns, "independent finance assessment"],
+    observedAt: now.toISOString(), evidenceDigest: null, source: null, unknowns: [...unknowns, "independent finance assessment", ...settlementDuties(mandate), ...extra],
     fund, research: [], measures: emptyMeasures(intent.target), proposals: [], selected: [], uncovered: intent.target,
     bindingConstraint: unknowns[0] ?? null, readId: null, pending: [],
     next: duty("observe", "Inspect authorized records and the independent finance ledger.", mandate.root, now),
@@ -219,7 +223,7 @@ export async function acceptMandateTx(db: Db, ctx: TenantContext, loop: MissionL
 }
 
 export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, head: MandateRevision,
-  reader?: FinanceRead): Promise<MissionInspection & { profile: MissionRecords | null; readable: boolean }> {
+  reader?: FinanceRead): Promise<MissionInspection & { settlement: Awaited<ReturnType<typeof inspectSettlementTx>> | null; profile: MissionRecords | null; readable: boolean }> {
   const original = head.mandate;
   const { sequence, profile, authority, readable, fingerprint, fund } = await recordsTx(client, ctx, original.root, original.workInputId, original.workId);
   const { mandate, unknowns, conflict } = resolveMandate(original, profile, fund);
@@ -230,13 +234,27 @@ export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, h
   let finance: MissionInspection["finance"] = null;
   if (financeAllowed) {
     try {
-      finance = await resolveMissionFinance(ctx, mandate, reader, profile);
+      finance = await resolveMissionFinance(client, ctx, mandate, reader, profile);
     } catch {
       // Do not let a malformed or inaccessible readback retain a cached amount.
       unknowns.push("readable, valid finance source history");
     }
   }
   if (!finance) unknowns.push("independent finance assessment");
+  const { rows: [accepted] } = await client.query(`SELECT success_condition FROM finnor_os.work_objective_loops
+    WHERE tenant_id=$1 AND work_id=$2 AND id=$3`, [mandate.tenantId, mandate.workId, mandate.loopId]);
+  const { parseObjectiveSuccessCondition } = await import("./objective-success");
+  unknowns.push(...settlementDuties(mandate, head.policy, finance?.supplementary),
+    ...additionalDuties(parseObjectiveSuccessCondition(accepted?.success_condition).criteria));
+  if (finance && profile?.programme && !finance.supplementary?.programme)
+    unknowns.push("current matched programme, ledger and bank evidence");
+  if (finance && profile?.obligationStatement && !finance.supplementary?.obligationStatement)
+    unknowns.push("current independent finance and obligation statements");
+  const gate = finance?.reconciliation.fieldGate;
+  const settlement = gate?.status === "CLOSED" && gate.targetMetAtLowerBound
+    ? await inspectSettlementTx(client, mandate) : null;
+  if (settlement?.open) unknowns.push("verified execution and release of all outstanding responsibilities");
+  if (finance && !settlement) unknowns.push("closed independent finance assessment at the accepted target");
   const source = finance?.source ?? null;
   const research = readable ? await recallMissionEvidenceTx(client, ctx, mandate) : [];
   const facts = !conflict && profile?.capacity;
@@ -250,17 +268,19 @@ export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, h
         exactAmountUsd: decimal(fixed(facts.test.cost)), risk: "high" }, client);
     capacity = compareCapacity(facts, mandate, availableHeadroom(mandate), contact, head.policy);
   }
-  const evidenceDigest = sha256({ supplementary: finance?.supplementary ?? null, capacity: capacity ?? null, principal: ctx.userId, policy: head.policy ?? null, authority, fingerprint, readable, source, unknowns, research, fund }).slice(7);
+  const evidenceDigest = sha256({ settlement, supplementary: finance?.supplementary ?? null, capacity: capacity ?? null, principal: ctx.userId, policy: head.policy ?? null, authority, fingerprint, readable, source, unknowns, research, fund }).slice(7);
   const current: MandateRevision = { ...head, evidenceSequence: sequence, mandate, research, fund, capacity, authorityRevision: authority, ownerId: ctx.userId, evidenceDigest, source, unknowns,
     measures: emptyMeasures(mandate.intent.target) };
   if (finance) {
     const { fieldAttributionLedger: ledger, programmeOpportunityLedger: estimates } = finance.reconciliation;
-    const difference = fixed(mandate.intent.target!) - fixed(ledger.attributableNetProfitAfterCosts!.lower);
+    const fieldLower = fixed(ledger.attributableNetProfitAfterCosts!.lower);
+    const programmeLower = fixed(finance.supplementary?.programmeProfitLower ?? ledger.attributableNetProfitAfterCosts!.lower);
+    const difference = fixed(mandate.intent.target!) - (fieldLower < programmeLower ? fieldLower : programmeLower);
     current.measures = { ...current.measures, ...finance.supplementary, gap: decimal(difference > 0n ? difference : 0n),
       incrementalCosts: ledger.incrementalCosts, netProfit: ledger.attributableNetProfitAfterCosts,
       recognizedGrossBenefit: ledger.recognizedGrossBenefit, projected: estimates.pending };
   }
-  return { evidenceDigest, current, finance, profile: conflict ? null : profile, readable };
+  return { evidenceDigest, current, finance, settlement, profile: conflict ? null : profile, readable };
 }
 
 /** Read-only projection. The GET never acknowledges a signal or schedules work. */
@@ -283,9 +303,11 @@ export async function readMandateProgress(ctx: TenantContext, workId: string, fi
       delete current.decisionRead;
       current.selected = [];
       current.uncovered = current.measures.gap;
-      if (current.event === "verified" && !same(current.source, head.current.source)) {
+      if (current.event === "verified" && (current.unknowns.length || !same(current.source, head.current.source) ||
+          !same(current.measures, head.current.measures))) {
         current.event = "withdrawn";
-        current.next = duty("review", "Reassess the corrected finance record.", current.mandate.root, new Date());
+        current.bindingConstraint = current.unknowns[0] ?? null;
+        current.next = duty("review", "Recheck settlement and the independent assessment.", current.mandate.root, new Date());
       }
     }
     await assertCurrentEmployeeWorkOwnerTx(db, ctx.tenantId, workId, ctx.userId);

@@ -5,7 +5,7 @@ import { lockTenantMaterialCutTx, transactionClient, transitionWorkTx, withTenan
 import { workObjectiveLoops, workObjectiveSteps } from "../../db/schema";
 import { appendMandateRevisionTx, mandateHeadTx } from "../../db/mandate-revisions";
 import type { TenantContext } from "../../shared-types/src/index";
-import type { MandateRevision, MissionDecision, MissionInspection } from "../../shared-types/src/mission-ports";
+import type { MandateRevision, MissionDecision } from "../../shared-types/src/mission-ports";
 import type { ObjectiveSuccessVerification } from "../../shared-types/src/objectives";
 import { duty, emptyMeasures, inspectMissionTx, type MissionLoop } from "./mandate-progress";
 import { draftInvestigationMethod, stressBundle } from "./mandate-research";
@@ -13,7 +13,7 @@ import type { PeWorldStateResult } from "../../shared-types/src/operational-quer
 import { capacityProposal } from "./mission-capacity";
 import { revisePolicy, restriction } from "./mission-policy";
 import { chooseInvestigation, investigatePricing, challengeStrategies, proposeStrategies, proposeFromRead } from "./mandate-strategy";
-import { objectiveConditionHash, parseObjectiveSuccessCondition } from "./objective-success";
+import { economicSuccessCondition, objectiveConditionHash, parseObjectiveSuccessCondition } from "./objective-success";
 
 type Wake = (db: Db, loop: MissionLoop, runAt: Date, correlationId?: string) => Promise<boolean>;
 type Step = typeof workObjectiveSteps.$inferSelect;
@@ -33,33 +33,47 @@ function reviewDuty(r: MandateRevision, loop: MissionLoop, now: Date) {
   return duty("review", "Obtain " + reason + ". Recheck earlier if evidence changes.", r.mandate.root, dueAt);
 }
 
-async function verifiedTx(db: Db, loop: MissionLoop, inspection: MissionInspection): Promise<ObjectiveSuccessVerification | null> {
-  const { current, finance } = inspection;
-  const m = current.mandate, result = finance?.reconciliation;
+// The caller holds the loop, Work, authority and watch locks. Evaluate the
+// server-owned prefix exactly, then prove each additional accepted criterion.
+// Historical task receipts discharge responsibility only. They confer no
+// contribution to this objective and count as zero new effects.
+function verifiedTx(loop: MissionLoop, inspection: Awaited<ReturnType<typeof inspectMissionTx>>): ObjectiveSuccessVerification | null {
+  const { current, finance, settlement } = inspection;
+  const m = current.mandate, result = finance?.reconciliation, source = current.source;
   const condition = parseObjectiveSuccessCondition(loop.successCondition);
-  if (!result || !current.source || current.unknowns.length || current.measures.gap !== "0" ||
+  const expected = economicSuccessCondition(m.wording, m.workInputId, m.intent);
+  if (!result || !source || !settlement || settlement.open || current.unknowns.length || current.measures.gap !== "0" ||
       !m.period || Date.parse(result.asOf) !== Date.parse(m.period.endAt) || Date.now() < Date.parse(m.period.endAt) ||
       result.fieldGate.status !== "CLOSED" || !result.fieldGate.targetMetAtLowerBound ||
-      condition.criteria.length !== 3 || condition.economic?.workInputId !== m.workInputId ||
-      condition.mode !== "all" || condition.statement !== m.wording || !same(condition.economic.intent, m.intent) ||
-      condition.economic.ledgerVersion !== result.version ||
-      condition.criteria[0]?.kind !== "no_open_execution" || condition.criteria[1]?.kind !== "all_objective_effects_verified" ||
-      condition.criteria[1].minimumCount !== 0 || condition.criteria[2]?.kind !== "manual_verification") return null;
-  // This lane issues only scoped reads. Never clear another executor's outstanding
-  // approval, reconciliation, or attempted effect with a finance assessment.
-  const open = await transactionClient(db).query(`
-    SELECT 1 FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2
-    UNION ALL SELECT 1 FROM finnor_os.workforce_assignments WHERE tenant_id=$1 AND work_id=$2
-      AND state IN ('queued','claimed','running','waiting') LIMIT 1`, [loop.tenantId, loop.workId]);
-  if (open.rowCount) return null;
-  return { version: 1, checkedAt: new Date().toISOString(), conditionHash: objectiveConditionHash(condition), state: "verified",
-    evidence: [], queryExecutionIds: [], results: condition.criteria.map((c, index) => ({
-      index, kind: c.kind, satisfied: true, basis: index === 2
-        ? "Current independent field assessment reached the original target after incremental costs."
-        : "No open action or assignment in this read-only objective.",
-      evidenceRefs: index === 2 ? [{ type: "s7_field_assessment", id: current.source!.assessment.id }] : [],
-      ...(index === 2 ? { observed: { source: current.source, netProfit: current.measures.netProfit } } : {}),
-    })) };
+      condition.economic?.ledgerVersion !== result.version || !same(expected, {
+        ...condition, criteria: condition.criteria.slice(0, expected.criteria.length),
+      })) return null;
+  const results: ObjectiveSuccessVerification["results"] = [];
+  for (const [index, criterion] of condition.criteria.entries()) {
+    const kind = criterion.kind;
+    if (kind === "no_open_execution") {
+      results.push({ index, kind, satisfied: true, basis: "No unresolved execution, approval or settlement obligation.",
+        evidenceRefs: settlement.proofs.flatMap(p => [
+          { type: "domain_action", id: p.action }, { type: "business_effect", id: p.effect }, { type: "task", id: p.task },
+          { type: "authority_approval_request", id: p.approval }, { type: "decision_receipt", id: p.receipt }, { type: "business_event", id: p.event },
+        ]) });
+    } else if (criterion.kind === "all_objective_effects_verified" && criterion.minimumCount === 0) {
+      results.push({ index, kind, satisfied: true, basis: "No new objective effects. Earlier tasks earn no objective credit.",
+        evidenceRefs: [], observed: [] });
+    } else if (index === 2 || kind === "independently_attributed_net_profit") {
+      const { programme, obligationStatement } = current.measures;
+      results.push({ index, kind, satisfied: true,
+        basis: "The independent assessment meets the target after costs. All required settlement checks passed.",
+        evidenceRefs: [{ type: "s7_field_assessment", id: source.assessment.id },
+          ...(programme ? [programme.sources.finance, programme.sources.bank, programme.sources.cashBaseline,
+            programme.sources.cashAttribution].map(ref => ({ type: ref.owner, id: ref.id })) : []),
+          ...Object.values(obligationStatement ?? {}).map(ref => ({ type: ref.owner, id: ref.id }))],
+        observed: { source, ...current.measures, period: m.period, currency: m.reportingCurrency,
+          accountingBasis: m.basis?.accountingBasis, evidenceDigest: current.evidenceDigest } });
+    } else return null;
+  }
+  return { version: 1, checkedAt: new Date().toISOString(), conditionHash: objectiveConditionHash(condition),
+    state: "verified", evidence: [], queryExecutionIds: [], results };
 }
 
 async function lockedLoop(db: Db, tenantId: string, workId: string) {
@@ -91,7 +105,7 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
     const { current: r, profile, readable } = inspect;
     const now = new Date(), root = r.mandate.root;
     const changed = prior.evidenceDigest !== r.evidenceDigest;
-    const verification = await verifiedTx(db, loop, inspect);
+    const verification = verifiedTx(loop, inspect);
     let outcome: "completed" | "continue" | "waiting" | "blocked" = "continue";
     const stage = changed ? "observe" : prior.next.kind;
     if (changed && prior.next.kind !== "observe") {
@@ -353,7 +367,7 @@ export async function recoverMissionSignals(tenantId: string, wake: Wake) {
       if (principal && r.ownerId === work.owner) {
         const fresh = await inspectMissionTx(client, ctx, r);
         const unchanged = loop.state === "completed"
-          ? same(fresh.current.source, r.source) && Boolean(await verifiedTx(db, loop, fresh))
+          ? same(fresh.current.source, r.source) && same(fresh.current.measures, r.measures) && Boolean(verifiedTx(loop, fresh))
           : fresh.evidenceDigest === r.evidenceDigest;
         if (unchanged) {
           await client.query("UPDATE finnor_os.work_mandate_watches SET dirty=false WHERE tenant_id=$1 AND work_id=$2", [tenantId,workId]);

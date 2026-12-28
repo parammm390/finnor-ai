@@ -18,20 +18,77 @@ const scales: Record<string, bigint> = { k: 1000n, thousand: 1000n, m: 1000000n,
   b: 1000000000n, bn: 1000000000n, billion: 1000000000n, t: 1000000000000n, trillion: 1000000000000n };
 const words = "zero one two three four five six seven eight nine ten eleven twelve".split(" ");
 
+// These missing closing observations do not prevent a scoped investigation.
+export const proofDuties = {
+  collections: "independently verified cash collections from the bank and ledger",
+  incremental: "incremental cash against the registered ledger baseline",
+  liquidity: "dated ledger proof of unrestricted cash through settlement",
+  obligations: "independent finance and performance review of outstanding obligations",
+};
+
+// Keep proof of collection separate from the amount of profit. A request to
+// measure cash can be met by an independently established zero. A request to
+// collect cash cannot. Re-read old mandates from their immutable wording.
+export function economicRequirements(wording: string): NonNullable<Intent["requirements"]> {
+  const text = unquotedInstruction(wording).toLowerCase().replace(/’/g, "'").replace(/\s+/g, " ");
+  const clauses = text.split(/(?<!\d)\.|\.(?!\d)|[;!?]|,?\s+and\s+(?=(?:independently |also )?(?:verify|obtain|ensure|confirm|require|collect|protect|preserve|comply|honou?r)\b)/);
+  let collections = false, positive = false, incremental = false, liquidity = false, obligations = false;
+  let unbound = false;
+  for (const clause of clauses) {
+    const money = /\b(?:cash|collections?|receipts?|remittances?|bank deposits?|payments? received|funds received|money received)\b/.test(clause);
+    const waived = /\b(?:do not|don't|never) (?:require|verify|check|measure)\b|\b(?:cash|collections?|cash verification|verification of cash) (?:is |are )?(?:optional|not (?:required|necessary))\b/.test(clause);
+    const check = /\b(?:verif\w*|proof|prove|confirm\w*|evidence|reconcil\w*|audit\w*|certif\w*|measure\w*|report|show|demonstrate|substantiate|validate|track|document|independent\w*|received|collect\w*|reali[sz]ed|require\w*)\b/.test(clause);
+    const liquid = /\b(?:liquidity|solvency|solvent|financial stability|financially stable|cash (?:floor|reserves?|balances?|buffers?))\b/.test(clause);
+    const duty = /\b(?:obligations?|commitments?|covenants?|liabilities)\b/.test(clause);
+    const conditional = /\b(?:until|unless|only (?:after|if|when|once|upon)|before (?:closure|closing|completion|finishing|marking)|conditional on|subject to|provided that|must also|(?:complete|finish|close|done) (?:when|once|after|requires|upon))\b/.test(clause);
+    if (!waived) {
+      liquidity ||= liquid;
+      obligations ||= duty;
+      if (money && (check || conditional) && (!liquid || /\b(?:collected|received|reali[sz]ed)\b/.test(clause))) {
+        const causal = /\b(?:incremental|additional|attributable) (?:net )?(?:cash|collections?|receipts?)\b/.test(clause);
+        incremental ||= causal;
+        collections ||= !causal || /\b(?:cash collected|collected cash|receipts?)\b/.test(clause);
+        positive ||= /\b(?:positive|nonzero|non-zero|collect|receive|paid|(?:has been|is|was|must be) (?:collected|received)|cash comes in)\b/.test(clause);
+      }
+    }
+    // Unsupported qualifiers must never silently disappear into a net-profit
+    // target or into a weaker requirement to measure cash.
+    if ((!waived && !money && !liquid && !duty && !/\b(?:profit|cost|authority|budget|decisions?)\b/.test(clause) &&
+          /\b(?:require[ds]?|must|verify|ensure|prove|obtain|compulsory|mandatory)\b/.test(clause)) ||
+        (conditional && !money && !liquid && !duty) ||
+        (conditional && /\b(?:and|or)\b/.test(clause.split(/until|unless|only (?:after|if|when|once)/).at(-1)!)) ||
+        (money && /\b(?:in full|fully|at least|more than|no less than|all (?:cash|invoices|receipts))\b|\d+\s*%/.test(clause) && !/\bprofits?\b/.test(clause)) ||
+        /\b(?:sign[- ]?off|approv\w*|warrant\w*|acceptance|quality|delivery|consent|certificat\w*|board resolution)\b/.test(clause) &&
+          /\b(?:obtain|require\w*|ensure|verify|must|confirm|before|until|only)\b/.test(clause))
+      unbound = true;
+  }
+  return { collections, positive, incremental, liquidity, obligations, unbound };
+}
+
 export function economicIntent(instruction: string): Intent | null {
   if (isSuppliedEdit(instruction)) return null;
   const text = unquotedInstruction(instruction).trim().replace(/\s+/g, " ");
   const profit = /\b(net|operating) profits?\b/i.exec(text);
   const ambition = /\b(?:ambition|aspiration|target|goal)\b/i.test(text);
   const multiple = /\b(\d+(?:\.\d+)?)\s*[x×](?!\w)/i.exec(text);
-  const money = [...text.matchAll(/(?:\$|\b(USD|EUR|GBP|CAD|AUD|JPY|INR|CHF)\s*)(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,12})?(?![.,]\d)\s*(thousand|million|billion|trillion|bn|[kmbt])?\b/gi)];
+  // Normalize a trailing currency only when the amount is not already
+  // prefixed. Keep the original wording as the authority for contradictions.
+  const priced = text.replace(/(?<![\w.,$€£])(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,12})?(\s*(?:thousand|million|billion|trillion|bn|[kmbt]))?\s+(USD|EUR|GBP|CAD|AUD|JPY|INR|CHF|NZD|HKD|SGD)\b/gi,
+    (raw, n, fraction, scale, code, offset) => /(?:[$€£]|\b(?:USD|EUR|GBP|CAD|AUD|JPY|INR|CHF|NZD|HKD|SGD))\s*$/i.test(text.slice(0, offset))
+      ? raw : code + " " + n + (fraction ?? "") + (scale ?? ""));
+  const money = [...priced.matchAll(/(?:(?:\b(USD|EUR|GBP|CAD|AUD|JPY|INR|CHF|NZD|HKD|SGD)\s*\$?)|[$€£])\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,12})?(?![.,]\d)\s*(thousand|million|billion|trillion|bn|[kmbt])?\b/gi)];
   const spelled = /\b(?:a |one |the )?(million|billion|trillion)[- ]dollar\b/i.exec(text);
   if (!profit && !(ambition && (money.length || spelled || multiple))) return null;
   if (/^(?:do not|don't|never|what|why|explain|estimate|calculate|compare|forecast|model|report|inspect|read|show|how|is|would|summari[sz]e)\b/i.test(text)) return null;
   if (!/^(?:(?:please|can you|could you|i want you to|we need to) )*(?:generate|earn|increase|ensure|grow|create|deliver|achieve|pursue|make|produce|add|drive|target|maximize|raise|reach|realize|secure|improve|obtain|boost|build|\$\d|USD\s*\d)/i.test(text) && !ambition) return null;
   if (!money.length && !multiple && !spelled && !/\b(?:additional|attributable|incremental)\b/i.test(text)) return null;
-  const match = money.length === 1 && !spelled && !/[-−]\s*$/.test(text.slice(0, money[0]!.index)) ? money[0] : null;
-  const target = match ? decimal(fixed(match[2]!.replaceAll(",", "") + (match[3] ?? "")) *
+  const match = money.length === 1 && !spelled && !/[-−]\s*$/.test(priced.slice(0, money[0]!.index)) ? money[0] : null;
+  const currencies = new Set([...text.matchAll(/\b(?:USD|EUR|GBP|CAD|AUD|JPY|INR|CHF|NZD|HKD|SGD)\b|€|£/gi)]
+    .map(([symbol]) => symbol === "€" ? "EUR" : symbol === "£" ? "GBP" : symbol.toUpperCase()));
+  for (const item of money) if (item[1]) currencies.add(item[1].toUpperCase());
+  const currency = currencies.size === 1 ? [...currencies][0]! : null;
+  const inconsistent = currencies.size > 1 || /\b(?:EUR|GBP|JPY|INR|CHF)\s*\$/i.test(text) || Boolean(text.includes("$") && currency && !["USD","CAD","AUD","NZD","HKD","SGD"].includes(currency));
+  const target = inconsistent ? null : match ? decimal(fixed(match[2]!.replaceAll(",", "") + (match[3] ?? "")) *
     (scales[match[4]?.toLowerCase() ?? ""] ?? 1n))
     : !money.length && spelled ? scales[spelled[1]!.toLowerCase()]!.toString() : null;
   const fiscal = /\bnext (?:financial|fiscal) year\b/i.test(text);
@@ -40,8 +97,9 @@ export function economicIntent(instruction: string): Intent | null {
   const months = count * (/year/i.test(relative?.[2] ?? "") ? 12 : 1);
   const rolling = !fiscal && months > 0 && months <= 120;
   return MandateIntent.parse({
+    requirements: economicRequirements(instruction),
     metric: !profit ? "unspecified" : profit[1]!.toLowerCase() === "net" ? "incremental_net_profit" : "incremental_operating_profit",
-    currency: match?.[1]?.toUpperCase() ?? null,
+    currency: inconsistent ? null : currency,
     target: target && target !== "0" && target.length <= 48 ? target : null,
     multiple: multiple && multiple[1]!.length <= 48 && /^\d+(?:\.\d{1,12})?$/.test(multiple[1]!) &&
       /[1-9]/.test(multiple[1]!) ? multiple[1] : null,
