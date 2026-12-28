@@ -4049,6 +4049,182 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         comparatorProtocolRef: { owner: "development", version: "1", id: randomUUID(), contentDigest: "5".repeat(64) } } };
   }
 
+  it("reconsiders a joint run on the signed worker when an operating right changes", async () => {
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const { createMetricSeries, recordMetricObservation } = await import("../../packages/private-equity/src/digital-twin");
+    const root = { entityType: "external_organization" as const, entityId: companyId };
+    const sourceKey = randomUUID(), start = Date.now(), later = (hours: number) => new Date(start + hours * 3600000).toISOString();
+    const schedule = {
+      companyId, currency: "USD", validUntil: later(60),
+      stock: [{ sku: "beam", free: 1 }, { sku: "crew", free: 1 }],
+      movements: [{ batch: "saw", sku:"beam", quantity:-1 },{ batch:"saw", sku:"crew", quantity:-1 },
+        { batch:"saw", sku:"rail", quantity:4 },{ batch:"saw", sku:"block", quantity:3 }],
+      batches: [{ id:"saw", start:later(12), finish:later(20), cost:"90", outlay:"110", term:"permit" }],
+      orders: [{ id:"R", sku:"rail", units:4, proceeds:"83" },{ id:"B", sku:"block", units:3, proceeds:"79" },
+        { id:"D", sku:"beam", units:1, proceeds:"49" }].map(o => ({
+        ...o, cost:"5", outlay:"5", term:"delivery", ship:later(24), settle:later(36),
+      })),
+    };
+    const submit = (status: string, revision: number) => withTenant(tenantId, async db => {
+      const src = await createEvidenceSourceTx(db, tenantId, { sourceType: "tenant_observation", sourceKey, title: "Dispatch register" });
+      const snapshot = { ...schedule, stock:revision === 3 ? schedule.stock.slice(0,1) : schedule.stock,
+        orders:revision === 1 ? schedule.orders.filter(o => o.id !== "B") : schedule.orders, terms: [{ id:"permit", status, expires:later(48) },{ id:"delivery", status:"open", expires:later(48) }] };
+      return appendEvidenceVersionTx(db, tenantId, src.id, { content: "Shift " + revision + "\n" + JSON.stringify(snapshot),
+        snapshot, entityRefs:[{type:root.entityType,id:companyId}] });
+    });
+    await submit("open",1);
+    const exercise = async (accepted: {workId: string; threadId: string}) => {
+      const {workId,threadId} = accepted;
+      const origin = (await missionRows(workId))[0].mandate;
+      const path = "works/" + workId;
+      const profile = { version:1, workInputId:origin.workInputId, root, basis:{ companyId, ...operatingFacts(origin.period) },
+        opportunities:[{ key:"service", lever:"Pricing", exposure:"capacity", evidence:"Service quote",
+          contribution:"45", cost:"5", cashRequired:"5" }] };
+      const body = { command:"record_evidence", expectedSequence:0, expectedRevision:1, profile: { ...profile, opportunities: undefined } };
+      expect((await http.request(path+"/objective",body,"other")).status).toBe(404);
+      const supplied = await http.request(path+"/objective",body);
+      expect(supplied.status,JSON.stringify(supplied.body)).toBe(201);
+      await driveMission(workId);
+      const read = async () => (await http.read(path)).body.work.mandateProgress;
+      const missing = await read();
+      const current = (r: typeof missing) => r.proposals.find((p: {key:string}) => r.selected.includes(p.key));
+      expect(current(missing)).toMatchObject({projectedNet:"44",production:{missingBuyer:{
+        sku:"block",units:3,beforeSale:"-12",netToTie:"56",orders:["R"],
+      }}});
+      await submit("open",2);
+      await recoverRunnableObjectives(tenantId);
+      await driveMission(workId);
+      const filled = await read();
+      expect(current(filled)).toMatchObject({projectedNet:"62"});
+      expect(filled.decisionRead.proposalKey).not.toEqual(missing.decisionRead.proposalKey);
+      await submit("open",3);
+      await recoverRunnableObjectives(tenantId);
+      await driveMission(workId);
+      const limited = await read();
+      expect(current(limited)).toMatchObject({projectedNet:"44",production:{missingInput:{
+        sku:"crew",extra:1,by:schedule.batches[0]!.start,costToTie:"18",availableOutlay:"14880",
+      }}});
+      expect(limited.method.content).toContain("cost reaches 18");
+      const first = await submit("open",4);
+      await recoverRunnableObjectives(tenantId);
+      await driveMission(workId);
+      const plan = await read();
+      expect(current(plan)).toMatchObject({ projectedNet:"62", cashRequired:"120",
+        production:{ versions:[first.versionId], direct:{net:"44"}, incumbent:{net:"0"},
+          preferred:{orders:["B","R"],batches:["saw"]} } });
+      expect(current(plan).production.missingBuyer).toBeUndefined();
+      expect(plan.decisionRead.proposalKey).not.toEqual(missing.decisionRead.proposalKey);
+      expect(plan.next.dueAt).toBe(schedule.batches[0]!.start);
+      expect(plan.measures.netProfit).toBeNull();
+      expect(plan.measures.collectedCash).toBeNull();
+      expect(plan.measures.gap).toBe(origin.intent.target);
+      expect(plan.decisionRead).toMatchObject({ activity:"capacity", proposalKey:current(plan).key, executionId:plan.readId });
+      const attempts = async () => (await admin.query(`SELECT a.proposal_key,a.reserved_micros,a.activity,s.query_execution_id
+        FROM finnor_os.work_mandate_attempts a JOIN finnor_os.work_objective_steps s ON a.tenant_id=s.tenant_id AND a.step_id=s.id
+        WHERE a.tenant_id=$1 AND a.work_id=$2 ORDER BY a.revision`,[tenantId,workId])).rows;
+      expect((await attempts()).at(-1)).toMatchObject({proposal_key:current(plan).key,query_execution_id:plan.readId});
+      expect((await http.read(path,"other")).status).toBe(404);
+      expect((await http.read("threads/"+threadId,"other")).status).toBe(404);
+      expect((await http.read("threads/"+threadId)).status).toBe(200);
+      const reverse = async () => {
+        const amendment = await submit("revoked",5);
+        expect((await read()).selected).toEqual([]);
+        await recoverRunnableObjectives(tenantId);
+        await driveMission(workId);
+        const revised = await read();
+        expect(current(revised)).toMatchObject({ projectedNet:"44",production:{ versions:[amendment.versionId],
+          preferred:{orders:["D"],batches:[]},excluded:["saw"] } });
+        expect(revised.decisionRead.proposalKey).not.toBe(plan.decisionRead.proposalKey);
+        expect(revised.readId).not.toBe(plan.readId);
+        expect(revised.mandate.workInputId).toBe(origin.workInputId);
+        expect((await http.request(path+"/objective",{ ...body, expectedSequence:1, profile })).status).toBe(201);
+        await submit("open",6);
+        await recoverRunnableObjectives(tenantId);
+        await driveMission(workId);
+        const restored = await read();
+        expect(current(restored)).toMatchObject({projectedNet:"62",production:{incumbent:{net:"40"}}});
+        // From here on only a new observation changes. No principal message,
+        // profile edit, term change or instruction to prefer the fallback.
+        const inventory = await withTenant(tenantId, async db => {
+          const s = await createEvidenceSourceTx(db,tenantId,{sourceKey:randomUUID(),sourceType:"tenant_observation",title:"Spot count"});
+          return appendEvidenceVersionTx(db,tenantId,s.id,{content:"Physical count of free beams is zero.",entityRefs:[{type:root.entityType,id:companyId}]});
+        });
+        const series = await createMetricSeries(ctx,{subjectType:root.entityType,subjectId:companyId,metricKey:"beam",
+          name:"Free beam count",unit:"available_units",frequency:"instant"});
+        const counted = new Date();
+        await recordMetricObservation(ctx,{metricSeriesId:String(series.row.id),periodStart:counted,periodEnd:counted,
+          value:{type:"number",value:"0"}, evidence:{ evidenceSourceId:inventory.sourceId,evidenceVersionId:inventory.versionId }});
+        await recoverRunnableObjectives(tenantId);
+        await driveMission(workId);
+        const failed = await read();
+        await record("production-challenge",{missing,filled,limited,plan,revised,restored,failed,attempts:await attempts(),jobs:await missionJobs(workId)});
+        const reads = await attempts();
+        const contested = reads.at(-2)!;
+        expect(contested.activity).toBe("capacity");
+        expect(failed.proposals.find((p:{key:string})=>p.key===contested.proposal_key).production)
+          .toMatchObject({ contradictedBy:contested.query_execution_id, observedLimit:0 });
+        expect(failed.decisionRead).toMatchObject({activity:"pricing",proposalKey:"record/service",executionId:failed.readId});
+        expect(reads.at(-1)).toMatchObject({activity:"pricing",proposal_key:"record/service",query_execution_id:failed.readId});
+        expect(failed.selected).toEqual(["record/service"]);
+        expect(failed.measures.netProfit).toBeNull();
+        expect(await missionJobs(workId)).toHaveLength(1);
+        expect((await admin.query("SELECT 1 FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2",[tenantId,workId])).rowCount).toBe(0);
+      };
+      return reverse;
+    };
+    const instruction = "Earn an additional USD 900 in net profit over the next six months. Protect cash and check collections separately.";
+    if (process.env.FINNOR_MOUNTED_PRODUCTION_REVIEW === "1") {
+      const { withMountedWorkspace, signIn } = await import("../../scripts/transformation/mounted-financial-explanation");
+      await withMountedWorkspace({output:evidenceDirectory,authOrigin:http.authOrigin,apiOrigin:http.origin,email:http.loginEmail},
+        async ({page,origin,steps,pageErrors}) => {
+          await signIn(page,origin,http.loginEmail);
+          const sent = page.waitForResponse(r => r.url() === origin+"/api/centropy/actions" && r.request().method()==="POST");
+          await page.getByRole("textbox",{name:"Message Centropy"}).fill(instruction);
+          await page.getByRole("button",{name:"Send instruction"}).click();
+          const response = await sent;
+          expect(response.status()).toBe(202);
+          const accepted = await response.json();
+          const reverse = await exercise(accepted);
+          await page.goto(origin+"/centropy/investigations/"+accepted.threadId);
+          const panel = page.getByRole("region",{name:"Order comparison"});
+          const summary = page.locator(".ct-mandate > summary").first();
+          await summary.waitFor({timeout:30000});
+          if (!await panel.isVisible()) await summary.click();
+          await panel.getByText(/USD 62 projected/).waitFor();
+          steps.push("Reopened the signed conversation and checked the batch forecast.");
+          expect(await page.getByRole("region",{name:"Persisted instruction execution"}).count()).toBeLessThanOrEqual(1);
+          await panel.evaluate(node => node.scrollIntoView({block:"center",behavior:"instant"}));
+          await panel.screenshot({path:join(evidenceDirectory,"order-review.png")});
+          await reverse();
+          await page.reload();
+          await summary.waitFor({timeout:30000});
+          if (!await panel.isVisible()) await summary.click();
+          await panel.getByText(/Schedule withdrawn/).waitFor();
+          await page.getByText(/Now investigating Pricing/).waitFor();
+          await panel.evaluate(node => node.scrollIntoView({block:"center",behavior:"instant"}));
+          await panel.screenshot({path:join(evidenceDirectory,"order-withdrawal.png")});
+          steps.push("Reopened the withdrawal after a conflicting count.");
+          expect(pageErrors).toEqual([]);
+        });
+    } else {
+      const intake = await http.request("actions",{instruction,activeContext:context(root),channel:"text",idempotencyKey:randomUUID()});
+      expect(intake.status,JSON.stringify(intake.body)).toBe(202);
+      await (await exercise(intake.body))();
+      const deny = randomUUID();
+      await admin.query(`INSERT INTO finnor_os.role_authority_grants
+        (id,tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required)
+        VALUES($1,$2,$3,'query:evidence_source','evidence_source','deny','high',false)`,[deny,tenantId,roleId]);
+      try {
+        const restricted = (await http.read("works/"+intake.body.workId)).body.work.mandateProgress;
+        expect(restricted.proposals).toEqual([]);
+        expect(restricted.decisionRead).toBeUndefined();
+        expect(JSON.stringify(restricted)).not.toContain("saw");
+      } finally {
+        await admin.query("DELETE FROM finnor_os.role_authority_grants WHERE tenant_id=$1 AND id=$2",[tenantId,deny]);
+      }
+    }
+  }, 210_000);
+
   it("enforces a signed selective freeze through a dead worker, lost deliveries, pause and stale assignment", async () => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const body = { objective: trillionSentence, activeContext: context(fund), channel: "text", idempotencyKey: randomUUID(),
