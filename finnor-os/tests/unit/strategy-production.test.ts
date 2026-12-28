@@ -214,3 +214,67 @@ it("works backward from an unassigned output to the minimum additional net sale"
   f.movements.push(move("recycle","plug",-1),move("recycle","powder",1));
   expect(run(f)?.production?.missingBuyer).toBeUndefined();
 });
+
+function contingentBook() {
+  const base = ledger();
+  return { ...base, stock:[{sku:"paper",free:1}],
+    batches:[{id:"print",start:at(1),finish:at(3),cost:"24",outlay:"31",term:"shop"}],
+    movements:[move("print","paper",-1),move("print","sheet",3)],
+    orders:[order("direct","paper",1,"55","5"),order("shop-sale","sheet",3,"64","4"),
+      {...order("export","sheet",3,"143","3"),term:"permit"}],
+    terms:[base.terms[0]!,{id:"shop",status:"open",accessFee:"6",expires:at(8)},
+      {id:"permit",status:"pending",expires:at(9),checkCost:"5",passBps:5000,decisionAt:at(2)}],
+  };
+}
+
+// Regression property
+it("preserves the same irreversible work on both sides of a later decision", () => {
+  const f = contingentBook();
+  const q = run(f)!;
+  expect(q).toMatchObject({projectedNet:"65",cashRequired:"46",production:{
+    immediate:{net:"50"},wait:{preferred:true,expected:"65",stopAll:"45",
+      common:{batches:["print"],costs:"30",outlay:"37",orders:[]},
+      ifAccepted:{net:"110",orders:["export"]},ifRefused:{net:"30",orders:["shop-sale"]},
+      minimumPassBps:3126,refusalAfterCheck:"25"},
+  }});
+  const withoutOutlet = {...f,orders:f.orders.filter(o=>o.id!=="shop-sale")};
+  expect(run(withoutOutlet)).toMatchObject({projectedNet:"50",production:{wait:{
+    expected:"35",preferred:false,ifRefused:{batches:["print"],orders:[],net:"-30"},refusalAfterCheck:"-35",
+  }}});
+  const atCut = {...f,orders:f.orders.map(o=>o.id==="export"?{...o,ship:at(2)}:o)};
+  expect(run(atCut)?.production?.wait).toBeUndefined();
+  const expensive = {...f,orders:f.orders.map(o=>o.id==="shop-sale"?{...o,outlay:"109"}:o)};
+  expect(run(expensive)?.projectedNet).toBe("50");
+  const gate = {...f.terms[2],passBps:3125};
+  expect(run({...f,terms:[...f.terms.slice(0,2),gate]})?.production?.preferred.orders).toEqual(["direct"]);
+  expect(run({...f,terms:[...f.terms.slice(0,2),{...gate,passBps:3126}]})?.projectedNet).toBe("50.008");
+});
+
+it("does not substitute an equal-priced early job, borrow a second pending right or use a late answer", () => {
+  const f = contingentBook();
+  const other = {...f.batches[0]!,id:"pulp"};
+  const data = {...f,batches:[...f.batches,other],
+    movements:[...f.movements,move("pulp","paper",-1),move("pulp","board",1)],
+    orders:[...f.orders,order("book","board",1,"73","5"),
+      {...order("second","sheet",2,"90","5"),term:"other",ship:at(5)}],
+    terms:[...f.terms,{...f.terms[2],id:"other",passBps:1000}]};
+  const result = run(data)!;
+  expect(result.production?.wait).toMatchObject({term:"permit",expected:"65",
+    ifAccepted:{batches:["print"]},ifRefused:{batches:["print"]}});
+  const reversed = {...data,batches:data.batches.slice().reverse(),orders:data.orders.slice().reverse(),
+    terms:data.terms.slice().reverse()};
+  expect(run(reversed)).toEqual(result);
+  const late = {...f,terms:[...f.terms.slice(0,2),{...f.terms[2],decisionAt:at(6)}]};
+  expect(run(late)?.production?.wait).toBeUndefined();
+});
+
+it("keeps independently earned deliveries before the answer and charges their shared right once", () => {
+  const f = contingentBook();
+  const source = {...f,batches:[],movements:[],stock:[{sku:"am",free:1},{sku:"pm",free:1}],
+    orders:[{...order("early","am",1,"48","3"),ship:at(2),term:"shop"},
+      {...order("local","pm",1,"64","4"),term:"shop"},
+      {...order("export","pm",1,"103","3"),term:"permit"}]};
+  expect(run(source)).toMatchObject({projectedNet:"114",production:{
+    wait:{common:{orders:["early"],costs:"9"},ifRefused:{net:"99"},ifAccepted:{net:"139"},stopAll:"72"},
+  }});
+});

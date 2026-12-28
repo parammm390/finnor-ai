@@ -2,7 +2,7 @@ import type { PeWorldStateResult } from "../../shared-types/src/operational-quer
 import type { AcceptedMandate, MissionRecords } from "../../shared-types/src/mandate-v1";
 import { activityFor, restriction } from "./mission-policy";
 import type { MissionPolicyState, ResearchSignal, StrategyProposal } from "../../shared-types/src/mission-ports";
-import { productionProposal } from "./strategy-production";
+import { passThreshold, productionProposal } from "./strategy-production";
 import type { Operations } from "./strategy-operations";
 import { decimal, fixed } from "./mandate-intake";
 
@@ -153,7 +153,10 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
     const buyer = p.production.missingBuyer;
     const missingBuyer = buyer && !p.production.contradictedBy && !restriction("capacity", b?.reservedDecisions, policy)
       ? { ...buyer, netToTie: decimal(best - fixed(buyer.beforeSale)) } : undefined;
-    p.production = { ...p.production, incumbent, missingInput, missingBuyer };
+    const wait = p.production.wait;
+    const rival = fixed(incumbent.net) > fixed(p.production.immediate.net) ? incumbent.net : p.production.immediate.net;
+    p.production = { ...p.production, incumbent, missingInput, missingBuyer,
+      wait: wait && { ...wait, minimumPassBps: passThreshold(wait, rival) } };
   }
   return { proposals: checked, selected, uncovered, bindingConstraint: constraint };
 }
