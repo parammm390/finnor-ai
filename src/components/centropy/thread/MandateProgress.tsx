@@ -22,6 +22,51 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
     {decisionRead && <p>Completed {decisionRead.activity} investigation · {decisionRead.observed}</p>}
     {decisionRead?.pricing && <p>Pricing breaks even if at least {decisionRead.pricing.breakEvenRealizationBps / 100}% of the estimated uplift survives.
       Without an uplift the estimated result is {money(decisionRead.pricing.downsideIfNoUplift)}. {decisionRead.pricing.nextEvidence}</p>}
+    {value.fieldEvidence?.limited && <p role="status">The evidence exceeded the review limit. Coverage and route comparisons remain unresolved.</p>}
+    {value.fieldEvidence?.journeys.map(journey => {
+      const [fast, other] = journey.routes
+      const forecast = journey.forecast
+      const choice = {
+        measure: "Hold the change pending evidence", recheck: "Reconcile the comparison",
+        protect_access: "Preserve the alternative route", test_faster: "Review a limited trial",
+      }[journey.choice]
+      return <section aria-label="Service comparison" key={forecast.basis}>
+        <strong>{journey.process} · {choice}</strong>
+        <p>{journey.reason}</p>
+        <p>Median service took {fast.medianServiceMs / 1000}s on {fast.route} and {other.medianServiceMs / 1000}s on {other.route}.
+          {fast.missingTickets !== null && <> {fast.missingTickets} of {fast.arrivals} requests on {fast.route} had no ticket.
+            Their combined quoted ceiling was {money(fast.absentValue)}.</>}</p>
+        {journey.lower !== null && <p>Contribution difference across recorded arrivals · {money(journey.lower)}
+          {journey.lower !== journey.upper && <> to {money(journey.upper)}</>}.
+          {journey.latestBlock !== null && <> Latest matched day · {money(journey.latestBlock)}.</>}</p>}
+        {journey.quoteSensitivity && journey.quoteSensitivity !== "0" && <p>Range widened by {money(journey.quoteSensitivity)} each way.
+          This assumes each unit of difference in quoted value can shift contribution by at most one unit.</p>}
+        {journey.staffing && <p>For the same operator, UTC day and quote, {fast.route} performed better in {journey.staffing.better} groups,
+          worse in {journey.staffing.worse} and tied in {journey.staffing.tied}. This check covers tickets only.</p>}
+        <p>{forecast.check}</p>
+        {journey.probe && <p>Check intake row {journey.probe.row} on {journey.probe.route} in version {journey.probe.versionId}.
+          Its quoted ceiling is {money(journey.probe.ceiling)}.
+          {journey.probe.above !== null && <> A final contribution above {money(journey.probe.above)} favors {journey.probe.route} even under the other missing outcomes.</>}</p>}
+        <details>
+          <summary>Predictions and evidence</summary>
+          <p>{forecast.revision <= value.revision ? "Predictions recorded at revision " + forecast.revision : "Predictions pending review"}</p>
+          <p>{forecast.throughput}</p><p>{forecast.selection}</p>
+          <p>Only recorded arrivals are covered. Bounds assume each outcome lies between zero and its quote.
+            Staff assignment and changes in demand can explain the difference. Causation, cash and incremental profit remain unverified.</p>
+          {journey.routes.map(route => <p key={route.route}>{route.route} · {route.tickets} tickets · {route.operators} recorded operators
+            {route.arrivals !== null && <> · {route.arrivals} arrivals · {route.unresolved} unresolved
+              {route.medianWaitMs !== null && <> · median wait {route.medianWaitMs / 1000}s</>}</>}
+            {route.refused !== null && <> · {route.refused} refusals · {route.lostToRival} recorded losses to competitors</>}</p>)}
+          <p>Company {journey.companyId} · events from {journey.firstEvent} to {journey.lastEvent}. For the current owner of this Work only.</p>
+          {value.fieldEvidence?.origins.map(ref => {
+            const kind = journey.tickets.includes(ref.versionId) ? "Service" : journey.registers.includes(ref.versionId) ? "Intake"
+              : journey.outcomes.includes(ref.versionId) ? "Outcome" : journey.disputed?.includes(ref.versionId) ? "Disputed" : null
+            return kind && <p key={ref.versionId}>{kind} · {ref.sourceId} · version {ref.versionId}
+              <br />As of {ref.asOf} · known by {ref.knownAt}{ref.expiresAt && <> · expires {ref.expiresAt}</>}</p>
+          })}
+        </details>
+      </section>
+    })}
     {capacity && <section aria-label="Capacity decision">
       <strong>{({ act: "Keep the fallback", test: "Test the alternate day", permission: "Contact permission needed", hold: "Capacity decision on hold" })[capacity.choice]}</strong>
       <p>{capacity.rationale}</p>

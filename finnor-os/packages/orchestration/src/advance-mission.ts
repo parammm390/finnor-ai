@@ -25,7 +25,9 @@ function reviewDuty(r: MandateRevision, loop: MissionLoop, now: Date) {
   const remaining = Math.max(1, loop.maxSteps - loop.stepCount - 6);
   const interval = Math.max(86_400_000, Math.ceil((horizon - +now) / remaining));
   const obligations = (r.mandate.basis?.commitments ?? []).map(c => Date.parse(c.dueAt)).filter(date => date > +now);
-  const dueAt = new Date(Math.min(horizon, +now + interval, ...obligations));
+  const boundary = r.fieldEvidence?.recheckAt;
+  const dueAt = new Date(Math.min(horizon, +now + interval, ...obligations,
+    boundary ? Math.max(+now, Date.parse(boundary)) : Infinity));
   if (r.capacity?.choice === "permission")
     return duty("review", r.capacity.rationale, r.mandate.root, dueAt);
   const reason = r.unknowns[0] ?? (r.measures.gap !== "0" ? "additional independently attributable profit or a revised feasible plan"
@@ -88,7 +90,7 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
       throw new Error("Missing accepted mandate revision");
     const prior = head.current;
     const inspect = await inspectMissionTx(client, ctx, prior);
-    const { current: r, profile, readable } = inspect;
+    const { current: r, profile, canQueryWorld: readable } = inspect;
     const now = new Date(), root = r.mandate.root;
     const changed = prior.evidenceDigest !== r.evidenceDigest;
     const verification = await verifiedTx(db, loop, inspect);
@@ -134,6 +136,8 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
       r.uncovered = r.measures.gap;
       r.bindingConstraint = r.unknowns[0] ?? null;
       if (changed || prior.ownerId !== ctx.userId) {
+        delete r.lesson;
+        r.pending = r.pending.filter(d => !d.proposalKey);
         r.readId = null;
         delete r.decisionRead;
       }
@@ -145,7 +149,7 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
       r.next = duty("challenge", "Challenge displacement, overlap, liquidity and the comparison basis.", root, now);
     } else if (stage === "challenge") {
       r.event = "challenged";
-      Object.assign(r, challengeStrategies(r.mandate, r.proposals, r.measures.gap, r.unknowns, r.policy));
+      Object.assign(r, challengeStrategies(r.mandate, r.proposals, r.measures.gap, r.unknowns, r.policy, r.fieldEvidence));
       r.stress = stressBundle(r.proposals, r.selected, r.measures.gap);
       if (r.uncovered !== "0" && r.bindingConstraint && r.evidenceDigest)
         r.method = draftInvestigationMethod(r.mandate.workInputId, r.bindingConstraint, r.evidenceDigest);
@@ -161,6 +165,8 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
         outcome = "waiting";
         r.next = reviewDuty(r, loop, now);
       }
+      if (!readable && inspect.readable && root && outcome === "waiting")
+        r.next.reason = "The wider business read needs permission. Keep the scoped review and recheck on an access change.";
       const deferred = r.pending[0];
       if (deferred && ["recover", "learn", "invent"].includes(deferred.kind) && root && readable) {
         // The investigation remains owned while each independent check runs.
@@ -221,6 +227,14 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
   }, ctx.userId);
 }
 
+// Expiry, retrieval time and grant end dates do not write a change event.
+// The same rule applies when a read or review returns after its claim.
+async function decisionCurrent(db: Db, r: MandateRevision) {
+  const ctx: TenantContext = { tenantId: r.mandate.tenantId, userId: r.ownerId, employeeId: r.ownerId, role: "owner" };
+  const fresh = await inspectMissionTx(transactionClient(db), ctx, r);
+  return fresh.evidenceDigest === r.evidenceDigest;
+}
+
 export async function recordMissionChildTx(db: Db, loop: MissionLoop, step: Step, readId: string | null, result?: PeWorldStateResult) {
   const client = transactionClient(db);
   const { rows: [work] } = await client.query(`SELECT coalesce(current_owner_id,created_by) AS owner FROM finnor_os.works
@@ -229,11 +243,11 @@ export async function recordMissionChildTx(db: Db, loop: MissionLoop, step: Step
   if (!head || head.current.generation !== loop.revision || head.current.next.kind !== "investigate")
     throw new Error("Stale investigation");
   const r = head.current, now = new Date(), root = r.mandate.root;
-  if (head.dirty || work.owner !== r.ownerId) {
+  if (work.owner !== r.ownerId || head.dirty || !await decisionCurrent(db, r)) {
     if (step.planRevisionId) await client.query(`UPDATE finnor_os.work_plan_revisions SET status='superseded'
       WHERE tenant_id=$1 AND work_id=$2 AND id=$3 AND status='active'`, [loop.tenantId, loop.workId, step.planRevisionId]);
     await appendMandateRevisionTx(client, { ...r, event: "observed", ownerId: work.owner, source: null,
-      measures: emptyMeasures(r.mandate.intent.target), proposals: [], selected: [], readId: null, decisionRead: undefined, capacity: undefined, research: [],
+      measures: emptyMeasures(r.mandate.intent.target), proposals: [], selected: [], readId: null, decisionRead: undefined, capacity: undefined, research: [], fieldEvidence: undefined, lesson: undefined, method: undefined, stress: undefined,
       evidenceDigest: null, observedAt: now.toISOString(), revision: r.revision+1,
       next: duty("observe", "Recheck changed evidence before using the previous result.", root, now) });
     return;
@@ -269,7 +283,7 @@ export async function recordMissionChildTx(db: Db, loop: MissionLoop, step: Step
         policyEpoch: r.policy?.epoch ?? 1, observed: observed.experiment, pricing: investigatePricing(proposal, result) };
     }
     const proposals = [...r.proposals.filter(p => !p.key.startsWith("read/")), observed];
-    Object.assign(r, challengeStrategies(r.mandate, proposals, r.measures.gap, r.unknowns, r.policy));
+    Object.assign(r, challengeStrategies(r.mandate, proposals, r.measures.gap, r.unknowns, r.policy, r.fieldEvidence));
     r.stress = stressBundle(r.proposals, r.selected, r.measures.gap);
   }
   if (step.planRevisionId) await client.query(`UPDATE finnor_os.work_plan_revisions SET status=$4 WHERE
@@ -317,6 +331,8 @@ export async function recordMissionControlTx(db: Db, loop: MissionLoop, actorId:
     r.source = null;
     r.measures = emptyMeasures(r.mandate.intent.target);
     r.proposals = []; r.selected = []; r.research = []; r.readId = null;
+    delete r.fieldEvidence;
+    delete r.lesson;
     delete r.stress;
     delete r.method;
   }
@@ -362,7 +378,7 @@ export async function recoverMissionSignals(tenantId: string, wake: Wake) {
       }
       if (loop.state === "completed") {
         await appendMandateRevisionTx(client, { ...r, revision: r.revision + 1, event: "withdrawn", source: null,
-          proposals: [], selected: [], readId: null, decisionRead: undefined, capacity: undefined, research: [], unknowns: ["current independent finance assessment"],
+          proposals: [], selected: [], readId: null, decisionRead: undefined, capacity: undefined, research: [], fieldEvidence: undefined, lesson: undefined, method: undefined, stress: undefined, unknowns: ["current independent finance assessment"],
           evidenceDigest: null, uncovered: r.mandate.intent.target,
           measures: emptyMeasures(r.mandate.intent.target), observedAt: new Date().toISOString(), ownerId: work.owner,
           next: duty("observe", "Recheck the current independent assessment.", r.mandate.root, new Date()) });
@@ -446,11 +462,11 @@ export async function recordMissionReviewTx(db: Db, loop: MissionLoop, step: Ste
   const index = duties.findIndex(d => d.kind === kind);
   if (!kind || index < 0) throw new Error("Unrequested review");
   const now = new Date();
-  if (head.dirty || check.owner !== r.ownerId) {
+  if (check.owner !== r.ownerId || head.dirty || !await decisionCurrent(db, r)) {
     await client.query("UPDATE finnor_os.work_plan_revisions SET status='superseded' WHERE tenant_id=$1 AND id=$2 AND status='active'",
       [loop.tenantId,step.planRevisionId]);
     await appendMandateRevisionTx(client, { ...r, revision: r.revision+1, observedAt: now.toISOString(), event: "observed",
-      ownerId: check.owner, source: null, measures: emptyMeasures(r.mandate.intent.target), proposals: [], research: [],
+      ownerId: check.owner, source: null, measures: emptyMeasures(r.mandate.intent.target), proposals: [], research: [], fieldEvidence: undefined, lesson: undefined, method: undefined, stress: undefined,
       selected: [], readId: null, decisionRead: undefined, capacity: undefined, evidenceDigest: null, pending: duties, next: duty("observe", "Review changed authority or evidence.", r.mandate.root, now) });
     return;
   }
@@ -505,13 +521,14 @@ export async function fenceMissionNode(ctx: TenantContext, claimed: MissionLoop,
     const head = await mandateHeadTx(client, loop.tenantId, loop.workId, true);
     if (!head || head.current.generation !== loop.revision) throw new Error("Undeliverable mandate generation");
     const r = head.current;
-    if (head.dirty && work.owner === ctx.userId && r.ownerId === ctx.userId) {
+    if (work.owner === ctx.userId && r.ownerId === ctx.userId) {
       const inspected = await inspectMissionTx(client, ctx, r);
-      if (inspected.evidenceDigest === r.evidenceDigest) {
+      const dirty = head.dirty;
+      head.dirty = inspected.evidenceDigest !== r.evidenceDigest;
+      if (dirty && !head.dirty) {
         // A broad invalidation is a hint. Only material changes retire a paid reservation.
         await client.query("UPDATE finnor_os.work_mandate_watches SET dirty=false WHERE tenant_id=$1 AND work_id=$2",
           [ctx.tenantId,loop.workId]);
-        head.dirty = false;
       }
     }
     const { rows: [bound] } = await client.query(`SELECT 1 FROM finnor_os.work_mandate_attempts m
@@ -539,7 +556,7 @@ export async function fenceMissionNode(ctx: TenantContext, claimed: MissionLoop,
     await client.query("UPDATE finnor_os.work_plan_revisions SET status='superseded' WHERE tenant_id=$1 AND id=$2 AND status='active'",
       [ctx.tenantId, step.planRevisionId]);
     await appendMandateRevisionTx(client, { ...r, revision: r.revision+1, observedAt: now.toISOString(), event: "observed",
-      ownerId: work.owner, source: null, measures: emptyMeasures(r.mandate.intent.target), proposals: [], research: [],
+      ownerId: work.owner, source: null, measures: emptyMeasures(r.mandate.intent.target), proposals: [], research: [], fieldEvidence: undefined, lesson: undefined, method: undefined, stress: undefined,
       selected: [], readId: null, decisionRead: undefined, capacity: undefined, evidenceDigest: null, next: duty("observe", "Review changed evidence or authority.", r.mandate.root, now) });
     await wake(db, loop, now, loop.workId);
     return true;

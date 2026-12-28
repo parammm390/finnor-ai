@@ -2,6 +2,8 @@ import type { PeWorldStateResult } from "../../shared-types/src/operational-quer
 import type { AcceptedMandate, MissionRecords } from "../../shared-types/src/mandate-v1";
 import { activityFor, restriction } from "./mission-policy";
 import type { MissionPolicyState, ResearchSignal, StrategyProposal } from "../../shared-types/src/mission-ports";
+import type { EvidenceCut } from "../../shared-types/src/mission-evidence";
+import { serviceObjection } from "./mandate-research";
 import { decimal, fixed } from "./mandate-intake";
 
 function topicActivity(topic: string | undefined) {
@@ -86,11 +88,13 @@ export function availableHeadroom(m: AcceptedMandate) {
 
 /** Exact bounded subset search. Conservatively hold back every dated obligation
  * before using any cash. No netting against possible future receipts. */
-export function challengeStrategies(m: AcceptedMandate, proposals: StrategyProposal[], gap: string | null, unknowns: string[], policy?: MissionPolicyState) {
+export function challengeStrategies(m: AcceptedMandate, proposals: StrategyProposal[], gap: string | null, unknowns: string[], policy?: MissionPolicyState, cut?: EvidenceCut) {
   const headroom = availableHeadroom(m);
   const b = m.basis;
   const checked = proposals.map(p => {
     const objections: string[] = [];
+    const service = serviceObjection(p, cut);
+    if (service) objections.push(service);
     if (p.projectedNet === null) objections.push("No costed eligible cohort");
     else if (fixed(p.projectedNet) <= 0n) objections.push("Nonpositive contribution after costs");
     if (headroom === null || !p.cashRequired) objections.push("Liquidity or funding proof missing");
