@@ -22,9 +22,14 @@ export const ProductionComparison = z.strictObject({
     batch: z.string().max(64), sku: z.string().max(64), quantity: z.int(), at: Instant,
   })).max(128),
   direct: plan, immediate: plan, alternative: plan, preferred: plan,
+  requiredStock: z.array(z.strictObject({ sku: z.string().max(64), units: z.int().positive() })).max(64).optional(),
+  shortfalls: z.array(z.strictObject({
+    sku: z.string().max(64), units: z.int().positive(), observed: z.int().nonnegative(),
+  })).max(64).optional(),
   threshold: z.strictObject({
     sku: z.string().min(1).max(64), units: z.int().positive(),
     ifShort: plan, atRisk: Amount,
+    contingent: z.strictObject({ term: z.string().max(64), expected: Amount }).optional(),
   }).optional(),
   inputSearch: z.strictObject({ visited: z.int().nonnegative(), complete: z.boolean() }).optional(),
   missingBuyer: z.strictObject({
@@ -40,6 +45,9 @@ export const ProductionComparison = z.strictObject({
     term: z.string().min(1).max(64), cost: Amount, passBps: z.int().min(0).max(10000),
     decisionAt: Instant, ifAccepted: plan, ifRefused: plan,
     delayLoss: Amount, expected: Amount, preferred: z.boolean(),
+    // Old revisions contain only an all-or-nothing wait.
+    common: plan.optional(), stopAll: Amount.optional(), refusalAfterCheck: Amount.optional(),
+    minimumPassBps: z.int().min(0).max(10000).nullable().optional(),
   }).optional(),
   excluded: identifiers, blockedInputs: identifiers,
   contradictedBy: z.uuid().optional(),

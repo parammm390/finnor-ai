@@ -120,7 +120,7 @@ function ProductionDecision({ proposal, selected, money }: {
   const { preferred, direct, immediate, alternative, threshold, incumbent, wait, missingInput, missingBuyer } = review
   const orders = (plan: typeof direct) => plan.orders.join(", ") || "idle"
   const heading = review.contradictedBy ? "Schedule withdrawn" : !review.complete ? "Comparison incomplete"
-    : !selected ? "Alternative reviewed" : wait?.preferred ? "Check the terms first" : "Selected for investigation"
+    : !selected ? "Alternative reviewed" : wait?.preferred ? "Contingent plan for review" : "Selected for investigation"
   return <section aria-label="Order comparison">
     <strong>{heading} · {money(proposal.projectedNet)} projected</strong>
     {preferred.batches.length > 0 && <p>
@@ -138,14 +138,29 @@ function ProductionDecision({ proposal, selected, money }: {
     {missingInput && <p>Can the team free {missingInput.extra} more {missingInput.extra === 1 ? "unit" : "units"} of {missingInput.sku} by {missingInput.by} for orders {missingInput.orders.join(", ")}?
       To improve the decision, the total added cost must stay below {money(missingInput.costToTie)} and the extra cash needed cannot exceed {money(missingInput.availableOutlay)}.
       No value credited until the source, timing and cost are verified.</p>}
-    {wait && <p>Waiting for {wait.term} projects {money(wait.expected)} after a {money(wait.cost)} check.
-      At {wait.passBps / 100}% estimated acceptance, the two outcomes before the fee are {money(wait.ifAccepted.net)} and {money(wait.ifRefused.net)}.
-      Waiting puts {money(wait.delayLoss)} of the immediate plan at risk. Recheck by {wait.decisionAt}.</p>}
-    {review.contradictedBy && <p>Counted {review.observedLimit} free units of {threshold?.sku}. This plan requires {threshold?.units}.
-      The earlier projection has been withdrawn.</p>}
+    {wait && !review.contradictedBy && <div>
+      {wait.common?.firstUse && <p>Before the answer on {wait.decisionAt}, both outcomes require {[
+        ...wait.common.batches, ...wait.common.orders,
+      ].join(", ")}. First commitment · {wait.common.firstUse}. Gross outlay before the answer · {money(wait.common.outlay)} plus the check.
+        Stopping all work for the answer would project {money(wait.stopAll ?? null)}.</p>}
+      <p>Checking {wait.term} costs {money(wait.cost)}. At {wait.passBps / 100}% estimated acceptance,
+        the plan projects {money(wait.expected)} after this cost. The answer is due {wait.decisionAt}.</p>
+      <p>Accepted · {orders(wait.ifAccepted)} at {money(wait.ifAccepted.net)} before the check cost.
+        Refused · {wait.ifRefused.orders.length ? orders(wait.ifRefused) : "no deliveries"} at {money(wait.ifRefused.net)} before the check cost.
+        {wait.refusalAfterCheck !== undefined && <> Refusal would leave {money(wait.refusalAfterCheck)} after the check.</>}</p>
+      {wait.minimumPassBps !== undefined && <p>{wait.minimumPassBps === null
+        ? "Even certain acceptance cannot beat the best immediate alternative."
+        : "Estimated acceptance must reach " + wait.minimumPassBps / 100 + "% to beat the best immediate alternative."}
+        {" "}No payment or commitment authorized.</p>}
+    </div>}
+    {review.contradictedBy && (review.shortfalls ??
+      [{ sku:threshold?.sku, units:threshold?.units, observed:review.observedLimit }]).map(s =>
+      <p key={s.sku}>Counted {s.observed} free units of {s.sku}. This plan requires {s.units}. The earlier projection has been withdrawn.</p>)}
     {!review.contradictedBy && threshold && <p>Verify at least {threshold.units} free {threshold.units === 1 ? "unit" : "units"} of {threshold.sku}.
-      With one fewer, the order book falls back to {orders(threshold.ifShort)} at {money(threshold.ifShort.net)}.
-      {wait?.preferred && " This assumes the term is accepted."}</p>}
+      {threshold.contingent
+        ? <> With one fewer, the order book favors checking {threshold.contingent.term} at {money(threshold.contingent.expected)} expected.</>
+        : <> With one fewer, the order book falls back to {orders(threshold.ifShort)} at {money(threshold.ifShort.net)}.</>}
+    </p>}
     <details>
       <summary>Costs, competing orders and sources</summary>
       {review.inputSearch && !review.inputSearch.complete && <p>Search for changes to scarce inputs stopped at the calculation limit.</p>}
@@ -153,6 +168,9 @@ function ProductionDecision({ proposal, selected, money }: {
         {review.complete && <> Alternative · {orders(alternative)} at {money(alternative.net)}.</>}</p>
       <p>{wait?.preferred ? "If accepted, proceeds of " : "Proceeds of "} {money(preferred.proceeds)} less costs of {money(preferred.costs)}.
         Gross cash to protect across outcomes · {money(proposal.cashRequired)}.</p>
+      {wait?.common && <p>The refusal would give up {money(wait.delayLoss)} against the immediate schedule before the check cost.
+        {wait.ifRefused.batches.length > 0 && <> Runs on refusal · {wait.ifRefused.batches.join(", ")}.</>}
+        {" "}Gross outlay by outcome before the check · {money(wait.ifAccepted.outlay)} if accepted and {money(wait.ifRefused.outlay)} if refused.</p>}
       {preferred.firstUse && <p>First use · {preferred.firstUse}. Collection due by {preferred.collectBy}.</p>}
       {review.flows.map(f => <p key={f.batch + ":" + f.sku}>{f.batch} {f.quantity < 0 ? "uses" : "produces"} {Math.abs(f.quantity)} {f.sku} · {f.at}</p>)}
       {preferred.terms.length > 0 && <p>Required terms · {preferred.terms.join(", ")}</p>}
