@@ -2,6 +2,8 @@ import type { PeWorldStateResult } from "../../shared-types/src/operational-quer
 import type { AcceptedMandate, MissionRecords } from "../../shared-types/src/mandate-v1";
 import { activityFor, restriction } from "./mission-policy";
 import type { MissionPolicyState, ResearchSignal, StrategyProposal } from "../../shared-types/src/mission-ports";
+import { productionProposal } from "./strategy-production";
+import type { Operations } from "./strategy-operations";
 import { decimal, fixed } from "./mandate-intake";
 
 function topicActivity(topic: string | undefined) {
@@ -16,7 +18,9 @@ function topicActivity(topic: string | undefined) {
 
 /** Hypotheses are unpriced until a scoped owner record supplies the
  * population, exposure and costs. A proposal never creates an action. */
-export function proposeStrategies(records: MissionRecords | null, priorRead: string | null, research: ResearchSignal[] = []): StrategyProposal[] {
+export function proposeStrategies(records: MissionRecords | null, priorRead: string | null, research: ResearchSignal[] = [],
+  operating?: { data: Operations; mandate: AcceptedMandate; now: number }): StrategyProposal[] {
+  const plan = operating && productionProposal(operating.data, operating.mandate, operating.now, availableHeadroom(operating.mandate));
   const source = priorRead ? "work_query_execution:" + priorRead : "mandate";
   const experiments = [
     ["renewal", "Offer a shorter renewal with a service floor", "Compare contribution net of concessions and service costs against matched renewal accounts."],
@@ -40,7 +44,7 @@ export function proposeStrategies(records: MissionRecords | null, priorRead: str
     experiment: "Reconcile the eligible cohort, displacement, dated cash outflows and all incremental costs against the control.",
     estimate: { contribution: item.contribution, incrementalCost: item.cost },
     projectedNet: decimal(fixed(item.contribution) - fixed(item.cost)), cashRequired: item.cashRequired, objections: [],
-  })), ...recalled, ...hypotheses];
+  })), ...recalled, ...hypotheses, ...(plan ? [plan] : [])];
 }
 
 /** How much of the quoted price improvement must survive concessions,
@@ -91,6 +95,8 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
   const b = m.basis;
   const checked = proposals.map(p => {
     const objections: string[] = [];
+    if (p.production?.contradictedBy) objections.push("Observed free units fall below the required balance");
+    if (p.production && !p.production.complete) objections.push("Search budget reached. No economic limit established");
     if (p.projectedNet === null) objections.push("No costed eligible cohort");
     else if (fixed(p.projectedNet) <= 0n) objections.push("Nonpositive contribution after costs");
     if (headroom === null || !p.cashRequired) objections.push("Liquidity or funding proof missing");
@@ -102,7 +108,10 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
     if (proposals.filter(q => q.key === p.key).length > 1) objections.push("Ambiguous opportunity");
     return { ...p, objections };
   });
-  const eligible = checked.filter(p => !p.objections.length);
+  // A whole production schedule may displace ANY prepared exposure. Do
+  // not add its receipts to a separately scoped book with no proof of
+  // independence. Keep the exact legacy solution as the competing plan.
+  const eligible = checked.filter(p => !p.objections.length && !p.production);
   let best = 0n, cost = 0n, selected: string[] = [];
   const exposure = new Set<string>(), keys: string[] = [];
   function search(index: number, cash: bigint, net: bigint) {
@@ -123,10 +132,29 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
     }
   }
   search(0, 0n, 0n);
+  const incumbent = { net: decimal(best), selected };
+  for (const p of checked) {
+    if (!p.production || p.objections.length || !p.projectedNet || fixed(p.projectedNet) <= best) continue;
+    best = fixed(p.projectedNet);
+    selected = [p.key];
+  }
   const uncovered = gap === null ? null : decimal(fixed(gap) > best ? fixed(gap) - best : 0n);
   const constraint = unknowns.find(x => x !== "independent finance assessment") ??
     (uncovered !== "0" ? checked.find(p => p.projectedNet && p.objections.length)?.objections[0] ??
       "Eligible non-overlapping contribution falls short" : "Independent attribution outstanding");
+  for (const p of checked) if (p.production) {
+    const lead = p.production.missingInput;
+    const margin = lead && fixed(lead.beforeRemedy) - best;
+    // An unavailable input is a question with a walk-away price. Its value
+    // is never added to the selected plan or credited to the remaining gap.
+    const missingInput = lead && margin !== undefined && margin > 0n && !p.production.contradictedBy &&
+      !restriction("capacity", b?.reservedDecisions, policy)
+      ? { ...lead, costToTie: decimal(margin) } : undefined;
+    const buyer = p.production.missingBuyer;
+    const missingBuyer = buyer && !p.production.contradictedBy && !restriction("capacity", b?.reservedDecisions, policy)
+      ? { ...buyer, netToTie: decimal(best - fixed(buyer.beforeSale)) } : undefined;
+    p.production = { ...p.production, incumbent, missingInput, missingBuyer };
+  }
   return { proposals: checked, selected, uncovered, bindingConstraint: constraint };
 }
 
