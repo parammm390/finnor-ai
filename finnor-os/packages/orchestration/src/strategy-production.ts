@@ -57,45 +57,30 @@ type Choice = { mask: number; count: number; net: bigint; outlay: bigint };
 // also works in BOTH branches if these deliveries precede an answer.
 // Keep the best two at every affordable outlay to preserve the runner-up.
 // Never group conversions, or sales with different timing or rights.
-function deliveryChoices(jobs: Job[], cash: bigint, spendNode: () => boolean) {
-  const groups = new Map<string, number[]>();
-  jobs.forEach((j, i) => {
-    if (!("ship" in j)) return;
-    const key = JSON.stringify([j.sku, j.units, j.term, j.ship, j.settle]);
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key)!.push(i);
-  });
-  const cuts = new Map<number, { mask: number; keep: Set<number> }>();
-  for (const indices of groups.values()) {
-    if (indices.length < 3) continue;
-    let mask = 0;
-    let choices: Choice[] = [{ mask, count: 0, net: 0n, outlay: 0n }];
-    for (const i of indices) {
-      const job = jobs[i] as Order;
-      const net = fixed(job.proceeds) - fixed(job.cost), cost = fixed(job.outlay);
-      mask |= 1 << i;
-      const next = [...choices];
-      for (const p of choices) {
-        if (!spendNode()) return cuts;
-        if (p.outlay + cost <= cash) next.push({ mask: p.mask | (1 << i), count: p.count + 1,
-          net: p.net + net, outlay: p.outlay + cost });
-      }
-      next.sort((a,b) => a.count - b.count || (a.net !== b.net ? a.net > b.net ? -1 : 1
-        : a.outlay === b.outlay ? 0 : a.outlay < b.outlay ? -1 : 1));
-      let count = -1, first = cash + 1n, second = cash + 1n;
-      choices = next.filter(p => {
-        if (p.count !== count) { count = p.count; first = second = cash + 1n; }
-        // Two distinct predecessors at no greater cost dominate this set.
-        // A lower-margin, more liquid set may still win under a cash limit.
-        if (second <= p.outlay) return false;
-        if (p.outlay < first) { second = first; first = p.outlay; }
-        else second = p.outlay;
-        return true;
-      });
-      cuts.set(i, { mask, keep: new Set(choices.map(p => p.mask)) });
+function deliveryChoices(orders: Order[], start: number, cash: bigint, spendNode: () => boolean) {
+  let choices: Choice[] = [{ mask: 0, count: 0, net: 0n, outlay: 0n }];
+  for (const [i, job] of orders.entries()) {
+    const net = fixed(job.proceeds) - fixed(job.cost), cost = fixed(job.outlay);
+    const next = [...choices];
+    for (const p of choices) {
+      if (!spendNode()) return [];
+      if (p.outlay + cost <= cash) next.push({ mask: p.mask | (1 << (start + i)), count: p.count + 1,
+        net: p.net + net, outlay: p.outlay + cost });
     }
+    next.sort((a,b) => a.count - b.count || (a.net !== b.net ? a.net > b.net ? -1 : 1
+      : a.outlay === b.outlay ? 0 : a.outlay < b.outlay ? -1 : 1));
+    let count = -1, first = cash + 1n, second = cash + 1n;
+    choices = next.filter(p => {
+      if (p.count !== count) { count = p.count; first = second = cash + 1n; }
+      // Two distinct predecessors at no greater cost dominate this set.
+      // A lower-margin, more liquid set may still win under a cash limit.
+      if (second <= p.outlay) return false;
+      if (p.outlay < first) { second = first; first = p.outlay; }
+      else second = p.outlay;
+      return true;
+    });
   }
-  return cuts;
+  return choices.filter(c => c.count);
 }
 
 // Enumerate decisions at the time of issue, never at the time of receipt.
@@ -117,10 +102,10 @@ function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: big
     return ok;
   });
   const free = new Map(data.stock.map(s => [s.sku, s.free]));
-  const steps = jobs.map(job => {
+  const steps = jobs.map((job, i) => {
     const lines = data.movements.filter(x => x.batch === job.id);
     const term = terms.get(job.term)!;
-    return { job, fee: fixed(term.accessFee ?? "0"), pending: term.status === "pending" ? term.id : undefined,
+    return { job, members: [job], mask: 1 << i, fee: fixed(term.accessFee ?? "0"), pending: term.status === "pending" ? term.id : undefined,
       issues: "ship" in job ? [{ sku: job.sku, quantity: -job.units }] : lines.filter(x => x.quantity < 0),
       receipts: lines.filter(x => x.quantity > 0), outlay: fixed(job.outlay), costs: fixed(job.cost),
       proceeds: "ship" in job ? fixed(job.proceeds) : 0n };
@@ -147,23 +132,49 @@ function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: big
     visited++;
     return true;
   }
-  const cuts = deliveryChoices(jobs, cash, spendNode);
+  // Combine whole choices once, before crossing them with earlier decisions.
+  // Only adjacent identical demands qualify, so no batch crosses a delivery.
+  const decisions: (typeof steps)[] = [];
+  for (let i = 0; i < steps.length && complete; i++) {
+    const step = steps[i]!, j = step.job;
+    const group = [];
+    if ("ship" in j) {
+      for (let k = i; k < jobs.length; k++) {
+        const o = jobs[k]!;
+        if (!("ship" in o) || o.sku !== j.sku || o.units !== j.units ||
+            o.term !== j.term || o.ship !== j.ship || o.settle !== j.settle) break;
+        group.push(o);
+      }
+    }
+    if (group.length < 3) { decisions.push([step]); continue; }
+    const choices = deliveryChoices(group, i, cash, spendNode);
+    const variants = choices.map(c => {
+      const members = group.filter((_,k) => c.mask & (1 << (i + k)));
+      const costs = members.reduce((sum,o) => sum + fixed(o.cost), 0n);
+      return { ...step, members, mask: c.mask, costs, proceeds: c.net + costs, outlay: c.outlay,
+        issues: step.issues.map(line => ({ ...line, quantity: line.quantity * c.count })) };
+    });
+    if (variants.length) decisions.push(variants);
+    i += group.length - 1;
+  }
   // Balance is relative to opening stock. Retain the peak draw, even when
   // subsequent production replenishes the lot. This is the falsifiable count.
   function visit(index: number, p: Plan, balance: Map<string,number>, running: typeof steps) {
-    if (index === steps.length || !complete || !spendNode()) return;
-    const step = steps[index]!, { job, issues, costs, proceeds, outlay, pending } = step;
+    if (index === decisions.length || !complete || !spendNode()) return;
+    visit(index + 1, p, balance, running);
+    for (const [k, step] of decisions[index]!.entries()) {
+      if (!complete || (k > 0 && !spendNode())) return;
+      take(index, step, p, balance, running);
+    }
+  }
+  function take(index: number, step: typeof steps[number], p: Plan, balance: Map<string,number>, running: typeof steps) {
+    const { job, issues, costs, proceeds, outlay, pending } = step;
     const available = new Map(balance);
     const later = running.filter(run => {
       if ("finish" in run.job && Date.parse(run.job.finish) > time(job)) return true;
       for (const x of run.receipts) available.set(x.sku, (available.get(x.sku) ?? 0) + x.quantity);
       return false;
     });
-    // Explore the direct sale and the unmodified fallback first.
-    const cut = cuts.get(index);
-    if (!cut || cut.keep.has(p.mask & cut.mask)) visit(index + 1, p, available, later);
-    const mask = p.mask | (1 << index);
-    if (cut && !cut.keep.has(mask & cut.mask)) return;
     const fee = step.fee && !p.jobs.some(j => j.term === job.term) ? step.fee : 0n;
     if (!complete || p.outlay + outlay + fee > cash || (p.pending && pending && p.pending !== pending)) return;
     if (testInput && pending) return;
@@ -183,7 +194,7 @@ function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: big
       if (-left > (needs.get(x.sku) ?? 0)) needs.set(x.sku, -left);
       available.set(x.sku, left);
     }
-    const next = { jobs: [...p.jobs, job], mask, needs, shortage, net: p.net + proceeds - costs - fee,
+    const next = { jobs: [...p.jobs, ...step.members], mask: p.mask | step.mask, needs, shortage, net: p.net + proceeds - costs - fee,
       costs: p.costs + costs + fee, outlay: p.outlay + outlay + fee, pending: p.pending ?? pending };
     // Refusal can strand earlier costs even if no customer takes delivery.
     // Every open prefix can be the best available damage control. In the

@@ -305,3 +305,19 @@ it("keeps dated sales and more liquid alternatives distinct when the same stock 
   expect(result).toMatchObject({projectedNet:"110.2",production:{complete:true,immediate:{net:"73"},
     wait:{common:{orders:["early3"]},ifRefused:{net:"64"},ifAccepted:{net:"123"}}}});
 });
+
+// Regression property
+it("reserves service capacity for a later channel without exhausting the budget on redundant prefixes", () => {
+  const terms = [{id:"sales",status:"open",expires:at(10)},
+    {id:"late",status:"pending",expires:at(10),decisionAt:at(2),passBps:5000,checkCost:"1"}];
+  const orders = Array.from({length:16},(_,i) => [
+    {...order("am"+i,"slot",1,String(3+i),"0"),ship:at(2),outlay:String(4+2*i)},
+    {...order("pm"+i,"slot",1,"40","0"),term:"late",outlay:"4"},
+  ]).flat();
+  // Even the best early job gives up a slot worth 20 in expectation.
+  const book = {...ledger(),batches:[],movements:[],terms,orders,stock:[{sku:"slot",free:16}]};
+  expect(run(book)).toMatchObject({projectedNet:"319",cashRequired:"65",production:{
+    complete:true,wait:{common:{orders:[]},ifAccepted:{net:"640"},ifRefused:{net:"0"}},
+    threshold:{sku:"slot",atRisk:"20",contingent:{term:"late",expected:"299"}},
+  }});
+});
