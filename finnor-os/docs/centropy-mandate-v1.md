@@ -173,7 +173,7 @@ Run `npx vitest run tests/unit/mandate.test.ts` for the executable contract. Run
 
 The current Work owner can inspect this comparison in the existing mandate panel. The first inspection records two predictions from service tickets alone. Shorter service could free capacity, or staff could be skipping valuable requests. A later inspection compares observed outcomes across the original register, including requests with no ticket. A missing outcome remains unresolved even when a dashboard shows zero.
 
-The existing evidence store accepts tenant observations linked to the exact business root and a single authorized external organization. The organization must match the operating basis when present. A source version can be one JSON object, an array or JSON Lines. Use one record kind per original source. All records carry a process code and a case ID scoped to that company and process.
+The existing evidence store accepts tenant observations linked to the exact business root and a single authorized external organization. The organization must match the operating basis when present. A source version can be one JSON object, an array or JSON Lines. Use one record kind per original source. Each event carries a process code and a case ID scoped to that company and process. A daily control carries the entire set of intake IDs instead.
 
 | Kind | Required fields in addition to `process` and `caseId` | Optional |
 | --- | --- | --- |
@@ -183,7 +183,31 @@ The existing evidence store accepts tenant observations linked to the exact busi
 
 Use offset-bearing timestamps, opaque codes, the reporting currency and nonnegative decimal strings. A delivered outcome cannot exceed its quote. A refused, cancelled or lost case must have an explicit zero. The comparison cannot represent negative outcomes or demand missing from every register. Separate sources alone cannot establish independence. A declared copy in `snapshot.derivedFrom` carries an array of parent version UUIDs and adds no independent vote.
 
-For two routes, compare median service time and match equally many arrivals on each UTC day by sorted quoted value. Each day needs a shared quote. For missing dispositions allow the entire interval from zero to the quote. Widen both ends by the sum of absolute quote mismatches, a sensitivity assumption of one unit per unit of quoted difference. Where a missing outcome could settle the sign, the panel gives its one-based register row and threshold. A positive result needs complete outcomes, consistent days, resilience to losing the best pair and a staffing check on matched tickets. A recent adverse day or a reversal within every matched staff group can overturn the aggregate. Hidden customer selection can still reverse an intervention. A limited comparison supports only an investigation.
+For two routes, compare median service time and match equally many arrivals on each UTC day by sorted quoted value. Each day needs a shared quote. For missing dispositions allow the entire interval from zero to the quote. Widen both ends by the sum of absolute quote mismatches, a sensitivity assumption of one unit per unit of quoted difference. Where a missing outcome could settle the sign, the panel gives its one-based register row and threshold. A positive historical comparison needs resolved lane totals, an outcome for every ticket, consistent days, resilience to losing the best pair and a staffing check on matched tickets. A recent adverse day or a reversal within every matched staff group can overturn the aggregate. Hidden customer selection can still reverse an intervention. A limited comparison supports only an investigation.
+
+#### Recovering an incomplete register
+
+An independent closing export may contain `process`, `intakeDay` (UTC YYYY-MM-DD), `caseIds`, `currency` and `totalContribution`. The day must have closed by the source snapshot. IDs must match the entire intake day exactly once, including requests without tickets. The total covers both routes. A disputed total, a wrong member or an amount outside the feasible interval stops the comparison.
+
+Subtract the observed contributions from the total. For residual R and remaining quote ceilings A and B, the unknown amount on the faster route lies between max(0, R − B) and min(A, R). The other route receives the remainder. This can identify a difference without identifying any missing customer's outcome. The owner still sees the missing dispositions, observed amounts and original versions. No receipt, refusal or ledger credit is inferred.
+
+#### Checking a hidden routing preference
+
+Two operators can both appear better on a fast route while selecting which requests get there. A different fraction of work assigned to the two routes among matched operators triggers a hold. If an authorized, prospective intake roster is available, the ordinary worker can record a proposed allocation in the same Work. It never sends the proposal to a dispatcher. Independent approval, operational capacity, lawful eligibility, monitoring and a real assignment mechanism are prerequisites for any field use.
+
+Use three separate original tenant observations. Each row also carries `process` and `caseId`.
+
+| Observation | Additional fields | Timing |
+| --- | --- | --- |
+| Waiting roster | `queuedAt`, `operatorId`, `maxContribution`, `currency` | New, unique requests after the historical comparison. Use 8–64 pairs and at least two operators. |
+| Initial dispatch | `assignedAt`, `assignedRoute` | After the Work revision commits. Cover every roster row exactly once with the committed route. |
+| Closing record | `closedAt`, `servedRoute` (nullable), `currency`, `contribution`, `status` and optional `competitorId` | After the dispatch version commits. Include refusals, cancellations and competitive losses with zero contribution. A delivery needs the actual serving route. |
+
+The worker groups by operator, exact queue instant and quote, orders opaque case IDs, pairs neighbors and draws an independent random bit for each pair. Odd groups stop the comparison. The signed owner sees one-based rows of the pinned roster, first the faster route and then the alternative. The controller checks PostgreSQL commit timestamps, source visibility, event times, scope and current grants. Commit tracking must be available. Use the original first versions. There is one draw for the process and company on this Work. A replacement cannot restart the comparison. The owner read never draws. The earlier of the plan limit, authority and evidence boundaries controls use.
+
+Keep outcomes with original assignments even if the eventual route changes. Allow missing contributions anywhere between zero and the registered ceiling. The comparison requires the same direction throughout that range. For positive evidence it also requires an observed delivery on each assigned route. An adverse historical regime or unresolved historical ticket records still block promotion.
+
+Under a sharp null of no effect on any request and independent fair allocation, swapping any subset of pairs is equally likely. A subset matches or exceeds the observed total if its signed differences sum to zero or less. Compute the two-sided tail by counting such subsets. Each missing difference is set against the proposed direction. Large state spaces use downward rounding, which can only grow that tail. The same test on signs guards against a single large missing ceiling. Reserve 0.9% for amounts and 0.1% for signs, with a combined 1% threshold. These are per-comparison error bounds under the assumptions. They do not establish generalization, absence of spillovers, truth of a reported assignment, an average treatment effect, a calibrated probability of success or verified profit. Keep the alternative open while evidence is inconclusive.
 
 An explicit `evidence_source_version:<uuid>` in an opportunity's `evidence` or a capacity record's `source` requires a current readable version. A capacity opportunity citing a service log must also match the faster route code in `exposure` and have one favorable comparison. Existing costs, liquidity, authority and policy checks still apply. The worker cannot use this comparison to contact a buyer, change service or recognize profit.
 
@@ -195,7 +219,7 @@ Run the following in `finnor-os` on a disposable CI database with the local sign
 
 ```sh
 node_modules/.bin/vitest run tests/unit/mandate-journeys.test.ts tests/unit/mandate.test.ts --maxWorkers=2
-node_modules/.bin/vitest run tests/integration/pe-objective-world-scope.test.ts -t 'expires without a new revision|omitted requests|early noise' --maxWorkers=1
+node_modules/.bin/vitest run tests/integration/pe-objective-world-scope.test.ts -t 'expires without a new revision|omitted requests|blind queue split|early noise' --maxWorkers=1
 ```
 
 ### Capacity and pricing

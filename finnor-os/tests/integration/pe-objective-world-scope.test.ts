@@ -4562,7 +4562,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           const shell = await page.request.get(origin + "/centropy", { timeout: 60_000 });
           expect(shell.ok()).toBe(true);
           await signIn(page, origin, http.loginEmail);
-          await page.goto(origin + "/centropy/investigations/" + accepted.body.threadId);
+          await page.goto(origin + "/centropy/investigations/" + accepted.body.threadId, { timeout: 60_000, waitUntil: "domcontentloaded" });
           const details = page.locator(".ct-mandate").first();
           await details.waitFor({ state: "visible", timeout: 30_000 });
           if (await details.getAttribute("open") === null) await details.locator("summary").first().click();
@@ -4603,6 +4603,146 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect((await missionRows(workId)).find(r => r.revision === positive.revision)).toMatchObject({ selected: ["record/speed"] });
     expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2",
       [tenantId,workId])).rows).toEqual([]);
+  }, process.env.FINNOR_MOUNTED_MANDATE === "1" ? 240_000 : 120_000);
+
+  it.each([true, false])("revisits the investigation after a blind queue split (gain %s)", async gain => {
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const root = { entityType: "pe_fund" as const,
+      entityId: String((await createFund(ctx, { name: "Service dispatch", baseCurrency: "USD" })).row.id) };
+    const accepted = await http.request("actions", { instruction: "Earn USD 39000 in additional net profit over the next eight months.",
+      channel: "text", activeContext: context(root, "businessRoot"), idempotencyKey: randomUUID() });
+    expect(accepted.status, JSON.stringify(accepted.body)).toBe(202);
+    const { workId, workInputId } = accepted.body;
+    const path = "works/" + workId;
+    const expires = new Date(Date.now() + 3_600_000).toISOString();
+    const store = (rows: unknown[]) => withTenant(tenantId, async db => {
+      const src = await createEvidenceSourceTx(db, tenantId, { sourceType: "tenant_observation", sourceKey: randomUUID(), title: "Operations" });
+      return appendEvidenceVersionTx(db, tenantId, src.id, { content: JSON.stringify(rows),
+        entityRefs: [{ type: root.entityType, id: root.entityId }, { type: "external_organization", id: companyId }],
+        timeRefs: [{ kind: "effective", validTo: expires }] });
+    });
+    const review = async () => {
+      await recoverRunnableObjectives(tenantId);
+      await driveMission(workId);
+      return (await http.read(path)).body.work.mandateProgress;
+    };
+    const tickets = [], deliveries = [];
+    const intake: { process: string; caseId: string; route: string; requestedAt: string; maxContribution: string; currency: string }[] = [];
+    for (const day of ["2025-04-02","2025-04-03"]) for (const route of ["red","blue"]) {
+      for (let i=0; i<3; i++) {
+        const key = { process: "service", caseId: day+route+i };
+        const at = (min: string) => day+"T1"+i+":"+min+":00Z";
+        const high = route === "red" ? i<2 : i===0;
+        tickets.push({ ...key, route, operatorId: high ? "north" : "south", startedAt: at("05"), finishedAt: at(route === "red" ? "12" : "26") });
+        intake.push({ ...key, route, requestedAt: at("01"), maxContribution: "100", currency: "USD" });
+        deliveries.push({ ...key, status: "delivered", currency: "USD", occurredAt: at("35"),
+          contribution: String((high ? 70 : 20)+(route === "red" ? 6 : 0)) });
+      }
+    }
+    // One additional unticketed request per lane. Only the blue one has
+    // a disposition. The whole-day control can settle the difference.
+    const controls = ["2025-04-02","2025-04-03"].map(intakeDay => {
+      for (const route of ["red","blue"]) {
+        const key = { process: "service", caseId: intakeDay+route+"extra" };
+        intake.push({ ...key, route, requestedAt: intakeDay+"T13:00:00Z", maxContribution: "45", currency: "USD" });
+        if (route === "blue") deliveries.push({ ...key, status: "delivered", currency: "USD",
+          occurredAt: intakeDay+"T13:30:00Z", contribution: "45" });
+      }
+      return { process: "service", intakeDay, currency: "USD", totalContribution: "378",
+        caseIds: intake.filter(x => x.requestedAt.startsWith(intakeDay)).map(x => x.caseId).reverse() };
+    });
+    const log = await store(tickets);
+    await store(intake);
+    await store(deliveries);
+    const daily = await store(controls);
+    const queuedAt = new Date().toISOString();
+    const queue = Array.from({ length: 20 }, (_,i) => ({ process: "service", caseId: "q"+i, queuedAt,
+      operatorId: i<10 ? "north" : "south", currency: "USD", maxContribution: "100" }));
+    const roster = await store(queue);
+    const initial = await review();
+    const before = initial.fieldEvidence.journeys[0];
+    expect(before).toMatchObject({ choice: "measure", lower: "136", upper: "136", controls: [daily.versionId],
+      split: { queues: [roster.versionId] } });
+    expect(before.routes[0]).toMatchObject({ unresolved: 2, observedContribution: "356" });
+    expect(before.split.plan.pairs).toHaveLength(10);
+    expect(before.split.plan.rule).toContain("0.9%");
+    expect(before.split.lockedAt).toBeTruthy();
+    const profile = { version: 1, workInputId, root, basis: { companyId, ...operatingFacts(initial.mandate.period) },
+      opportunities: [
+        { key: "speed", activity: "capacity", lever: "Use the shorter route", exposure: "red", cost: "8", contribution: "38",
+          cashRequired: "20", evidence: "evidence_source_version:" + log.versionId },
+        { key: "terms", lever: "Pricing", exposure: "red", cost: "4", contribution: "20", cashRequired: "30", evidence: "Terms review" },
+      ] };
+    const submission = await http.request(path+"/objective", { command: "record_evidence", profile, expectedRevision: 1, expectedSequence: 0 });
+    expect(submission.status, JSON.stringify(submission.body)).toBe(201);
+    const pending = await review();
+    expect(pending.decisionRead.activity).toBe("pricing");
+    const allocations = (before.split.plan.pairs as number[][]).flatMap(pair => pair.map((row,lane) => ({
+      process: "service", caseId: queue[row-1]!.caseId, assignedRoute: lane ? "blue" : "red", assignedAt: new Date().toISOString() })));
+    const dispatch = await store(allocations.slice().reverse());
+    const interim = (await http.read(path)).body.work.mandateProgress;
+    expect(interim.fieldEvidence.journeys[0].choice).toBe("measure");
+    expect(interim.fieldEvidence.journeys[0].split.plan).toEqual(before.split.plan);
+    const end = await store(allocations.map(({ process, caseId, assignedRoute }) => {
+      const lost = assignedRoute === "red" && !gain;
+      return { process, caseId, closedAt: new Date().toISOString(), currency: "USD", servedRoute: lost ? null : assignedRoute,
+        contribution: lost ? "0" : assignedRoute === "red" ? "68" : "50",
+        ...(lost ? { status: "lost", competitorId: "rival" } : { status: "delivered" }) };
+    }));
+    const after = await review(), decision = after.fieldEvidence.journeys[0];
+    expect(decision).toMatchObject({ choice: gain ? "test_faster" : "protect_access", lower: "136", forecast: before.forecast,
+      split: { plan: before.split.plan, dispatches: [dispatch.versionId], returns: [end.versionId],
+        result: { lower: gain ? "180" : "-500", lostToRival: [gain ? 0 : 10,0], randomizationBound: "0.002171" } } });
+    expect(after.decisionRead.activity).toBe(gain ? "capacity" : "pricing");
+    expect(after.selected).toEqual([gain ? "record/speed" : "record/terms"]);
+    expect(after.measures.netProfit).toBeNull();
+    expect(after.measures.collectedCash).toBeNull();
+    expect((await http.read(path,"other")).status).toBe(404);
+    const attempts = (await admin.query(`SELECT m.proposal_key,a.state FROM finnor_os.work_mandate_attempts m
+      JOIN finnor_os.workforce_assignments a ON a.tenant_id=m.tenant_id AND a.id=m.assignment_id
+      WHERE m.tenant_id=$1 AND m.work_id=$2 ORDER BY m.revision`, [tenantId,workId])).rows;
+    expect(attempts.at(-1)).toMatchObject({ proposal_key: after.selected[0], state: "completed" });
+    expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2", [tenantId,workId])).rows).toEqual([]);
+    await record("paired-investigation", { workId, attempts, revision: after.revision, locked: before.split.plan.revision,
+      observedAt: after.observedAt, next: after.next, choice: decision.choice, result: decision.split.result });
+    if (gain && process.env.FINNOR_MOUNTED_MANDATE === "1") {
+      const { withMountedWorkspace, signIn } = await import("../../scripts/transformation/mounted-financial-explanation");
+      await mkdir(join(evidenceDirectory, "split"), { recursive: true, mode: 0o700 });
+      await withMountedWorkspace({ output: join(evidenceDirectory, "split"), authOrigin: http.authOrigin, apiOrigin: http.origin, email: http.loginEmail },
+        async ({ page, origin, steps }) => {
+          expect((await page.request.get(origin + "/centropy", { timeout: 60_000 })).ok()).toBe(true);
+          await signIn(page, origin, http.loginEmail);
+          await page.goto(origin + "/centropy/investigations/" + accepted.body.threadId, { timeout: 60_000, waitUntil: "domcontentloaded" });
+          const details = page.locator(".ct-mandate").first();
+          await details.waitFor({ state: "visible", timeout: 30_000 });
+          if (await details.getAttribute("open") === null) await details.locator("summary").first().click();
+          const comparison = details.getByRole("region", { name: "Service comparison" });
+          expect(await comparison.innerText()).toContain("USD 180");
+          expect(await comparison.innerText()).toContain("10 pairs");
+          await comparison.locator("summary").click();
+          expect(await comparison.innerText()).toContain(end.versionId);
+          expect(await comparison.innerText()).toContain("0.002171");
+          steps.push("Signed owner inspected the committed pairs, independent result and original source.");
+        });
+    }
+    const restriction = randomUUID();
+    await admin.query("INSERT INTO finnor_os.employee_roles(id,tenant_id,key,name) VALUES($1,$2,$3,'Limited evidence')", [restriction,tenantId,randomUUID()]);
+    await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,$4)",
+      [tenantId,actorId,restriction,{ kind: "resources", resourceType: "evidence_source", resourceIds: [end.sourceId] }]);
+    await admin.query(`INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required)
+      VALUES($1,$2,'query:evidence_source','evidence_source','deny','high',false)`, [tenantId,restriction]);
+    onTestFinished(async () => {
+      await admin.query("DELETE FROM finnor_os.role_authority_grants WHERE tenant_id=$1 AND role_id=$2", [tenantId,restriction]);
+    });
+    const denied = (await http.read(path)).body.work.mandateProgress;
+    expect(JSON.stringify(denied)).not.toContain(end.versionId);
+    expect(denied.fieldEvidence.journeys[0].choice).toBe("measure");
+    expect(denied.fieldEvidence.journeys[0].split.result).toBeUndefined();
+    expect(denied.decisionRead).toBeUndefined();
+    const safe = await review();
+    expect(safe.selected).toEqual(["record/terms"]);
+    expect(safe.readId).toBeNull();
+    expect((await missionRows(workId)).find(r => r.revision === after.revision).selected).toEqual(after.selected);
   }, process.env.FINNOR_MOUNTED_MANDATE === "1" ? 240_000 : 120_000);
 
   it("finds a scoped observation beyond early noise without admitting future or stale content", async () => {
