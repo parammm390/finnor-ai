@@ -139,3 +139,133 @@ it("catches a staffing reversal even with the same operators and faster service"
     staffing: { operators: 2, days: 3, worse: 6, better: 0, tied: 0 } });
   expect(JSON.stringify(decision)).not.toContain("staff0");
 });
+
+// Regression property
+it("recovers the route difference from a complete daily control without inventing customer outcomes", () => {
+  const h = history();
+  const days = [1,2,3].map(day => ({
+    intakeDay: "2025-05-0" + day, process: "fit", currency: "GBP", totalContribution: "320",
+    caseIds: [...h.requests.filter(x => x.caseId.startsWith(day + "-")).map(x => x.caseId), "skip" + day, "late" + day],
+  }));
+  for (const day of [1,2,3]) {
+    for (const [i, route] of ["west","east"].entries()) {
+      h.requests.push({ ...h.requests[(day-1)*4]!, route, caseId: (i ? "late" : "skip") + day });
+      if (i) h.results.push({ ...h.results[(day-1)*4]!, caseId: "late" + day, contribution: "30" });
+    }
+  }
+  const run = (rows: unknown[], both = false) => {
+    const sources = [source(h.work), source(h.requests), source(h.results.filter(r => !both || !r.caseId.startsWith("late"))), source(rows)];
+    const first = compareJourneys(sources,"GBP",[],1);
+    return JourneyComparison.parse(compareJourneys(sources.reverse(),"GBP",first.journeys,2).journeys[0]);
+  };
+  const closed = run(days);
+  // Known west 160, east 150. Unallocated 10 must sit on west.
+  expect(closed).toMatchObject({ lower: "60", upper: "60", choice: "test_faster" });
+  expect(closed.routes[0]).toMatchObject({ observedContribution: "480", unresolved: 3, refused: 0 });
+  expect(run(days,true)).toMatchObject({ lower: "0", upper: "240", choice: "measure" });
+  expect(run(days.map(d => ({ ...d, totalContribution: "309.999999999999" }))).choice).toBe("recheck");
+  expect(run(days.map(d => ({ ...d, caseIds: [...d.caseIds.slice(1), "substitute"] }))).choice).toBe("recheck");
+});
+
+function skewed() {
+  const h = history();
+  for (const [i, job] of [...h.work].entries()) {
+    if ((job.operatorId === "staff0") !== (job.route === "west")) continue;
+    const caseId = "other-" + job.caseId;
+    h.work.push({ ...job, caseId });
+    h.requests.push({ ...h.requests[i]!, caseId });
+    h.results.push({ ...h.results[i]!, caseId });
+  }
+  return h;
+}
+
+// Regression property
+it("withholds a route advantage when the same staff select very different shares of each queue", () => {
+  const d = compare(skewed());
+  expect(d.staffing?.better).toBe(6);
+  expect(d.lower).toBe("180");
+  expect(d.choice).toBe("measure");
+});
+
+it("bounds every assignment at the decision threshold including ties and outward rounding", async () => {
+  const { pairedTail } = await import("../../packages/orchestration/src/mandate-split");
+  const enumeration = (v: bigint[]) => {
+    let total = 0, counts = 0, signs = 0;
+    for (let k=0; k<2**v.length; k++) {
+      const subset = v.filter((_,i) => k & (1<<i));
+      counts += Number(subset.reduce((s,x) => s+x,0n) <= 0n);
+      signs += Number(subset.reduce((s,x) => s+Math.sign(Number(x)),0) <= 0);
+      total++;
+    }
+    return Math.min(1, 2*counts/(total*0.9), 20*signs/total);
+  };
+  for (let i=0; i<24; i++) {
+    const small = Array.from({ length: 10 }, (_,k) => BigInt((k*k+i*7)%13 - i%6));
+    const large = small.map((x,j) => x*10n**24n+BigInt(j));
+    const exact = enumeration(small), rounded = pairedTail(large);
+    expect(pairedTail(small).passes).toBe(exact <= .01);
+    expect(Number(pairedTail(small).display)).toBeCloseTo(exact,5);
+    expect(Number(rounded.display)+1e-12).toBeGreaterThanOrEqual(enumeration(large));
+    if (rounded.passes) expect(enumeration(large)).toBeLessThanOrEqual(.01);
+  }
+  expect(pairedTail([...Array(31).fill(4n),-90n]).passes).toBe(true);
+  expect(pairedTail(Array(64).fill(0n)).passes).toBe(false);
+});
+
+it("binds blind pairs before routing and refuses a late, altered or replacement witness", () => {
+  const h = skewed();
+  const raw = [source(h.work),source(h.requests),source(h.results)];
+  const time = (day: number) => new Date(Date.UTC(2025,6,day)).toISOString();
+  const observed = (rows: unknown[],day: number): ActivitySource => {
+    const s = source(rows);
+    return { ...s, versionNumber: 1, committedAt: time(day), origin: { ...s.origin, asOf: time(day), knownAt: time(day) } };
+  };
+  const incoming = Array.from({length: 20},(_,i) => ({ process: "fit", caseId: "cust"+i, queuedAt: time(1),
+    operatorId: i<10 ? "one" : "two", maxContribution: "100", currency: "GBP" }));
+  const q = observed(incoming,2), history = [...raw,q];
+  const first = compareJourneys(history,"GBP",[],1).journeys;
+  const ctx = { workId: randomUUID(), locks: new Map(), now: time(3), until: time(12) };
+  expect(compareJourneys(history,"GBP",first,2,ctx).journeys[0]?.split?.plan).toBeUndefined();
+  const pre = compareJourneys(history,"GBP",first,2,{ ...ctx, draw: () => true }).journeys;
+  const plan = pre[0]!.split!.plan!;
+  expect(plan.pairs.flat().sort((a,b) => a-b)).toEqual(incoming.map((_,i) => i+1));
+  const assigned = plan.pairs.flatMap(pair => pair.map((n,j) => ({ process: "fit", caseId: incoming[n-1]!.caseId,
+    assignedAt: time(5), assignedRoute: j ? "east" : "west" })));
+  const ends = assigned.map(({ caseId, process, assignedRoute },i) => ({ caseId, process, closedAt: time(7),
+    servedRoute: i === 0 ? "east" : assignedRoute, currency: "GBP", status: "delivered", contribution: i%2 ? "50" : "90" }));
+  const dispatch = observed(assigned,6), paid = observed(ends,8);
+  const lock = { revision: 3, committedAt: time(4), dispatch: dispatch.origin.versionId, result: paid.origin.versionId };
+  const check = (more: ActivitySource[], now = time(10)) => {
+    const run = compareJourneys([...more,...raw],"GBP",pre,3,{ ...ctx, now,
+      locks: new Map([[companyId+"/fit",lock]]), draw: () => { throw new Error("Redraw"); } });
+    return JourneyComparison.parse(run.journeys[0]);
+  };
+  expect(check([paid,dispatch,q])).toMatchObject({ choice: "test_faster", split: { plan,
+    result: { crossovers: 1, lower: "400", upper: "400" } } });
+  const changed = (s: ActivitySource, rows: unknown[]) => ({ ...s, content: JSON.stringify(rows) });
+  for (const candidate of [
+    [q,dispatch], [q,paid], [dispatch,paid], [], [q,dispatch,paid,paid], [q,dispatch,observed(ends,8)],
+    [q,dispatch,{ ...paid,committedAt: time(6) }], [q,{ ...dispatch, committedAt: time(3) },paid],
+    [q,dispatch,{ ...paid,versionNumber: 2 }], [q,dispatch,{ ...paid,companyId: randomUUID() }],
+    [q,dispatch,{ ...paid,origin: { ...paid.origin, expiresAt: time(10) } }],
+    [q,dispatch,{ ...paid,origin: { ...paid.origin, derivedFrom: [dispatch.origin.versionId] } }],
+    [q,changed(dispatch,assigned.slice(1)),paid],
+    [q,changed(dispatch,assigned.map(x => ({ ...x,assignedAt: time(4) }))),paid],
+    [q,changed(dispatch,assigned.map(x => ({ ...x,assignedRoute: "east" }))),paid],
+    [q,dispatch,changed(paid,ends.map(x => ({ ...x,closedAt: time(6) })))],
+    [q,dispatch,changed(paid,ends.map(x => ({ ...x,servedRoute: "east" })))],
+    [q,dispatch,changed(paid,[...ends,ends[0]])], [q,dispatch,changed(paid,ends.map(x => ({ ...x,currency: "JPY" })))],
+  ]) expect(check(candidate).choice).toBe("measure");
+  expect(check([q,dispatch,paid],time(12)).split?.result).toBeUndefined();
+  expect(check([q,dispatch,paid],time(7)).split?.result).toBeUndefined();
+  // New source content after an observed choice would require a new version.
+  // These are alternate first receipts against the same frozen assignment.
+  const refusals = ends.map((x,i) => i%2 ? x : { ...x, status: "refused", contribution: "0", servedRoute: null });
+  expect(check([q,dispatch,changed(paid,refusals)])).toMatchObject({ choice: "protect_access",
+    split: { result: { lower: "-500", refused: [10,0] } } });
+  expect(JSON.stringify(pre)).not.toContain("cust0");
+  const prior = structuredClone(pre);
+  prior[0]!.split!.plan!.rule = "Use a different test";
+  expect(compareJourneys([...history,dispatch,paid],"GBP",prior,3,{ ...ctx, now: time(10),
+    locks: new Map([[companyId+"/fit",lock]]) }).journeys[0]?.choice).toBe("measure");
+});

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { connectedEvidenceAvailable } from "../../security/src/connections";
@@ -12,6 +12,7 @@ import type { EvidenceCut, Origin } from "../../shared-types/src/mission-evidenc
 import type { MandateRevision, ResearchSignal, StrategyProposal } from "../../shared-types/src/mission-ports";
 import { sha256 } from "../../planning/src/canonical";
 import { decimal, fixed } from "./mandate-intake";
+import type { SplitContext } from "./mandate-split";
 import { compareJourneys, type ActivitySource } from "./mandate-journeys";
 
 const flags = {
@@ -27,7 +28,7 @@ const links = z.array(z.object({ type: z.string(), id: z.string().optional() }))
 const prefix = "evidence_source_version:";
 type Candidate = {
   source_id: string; source_type: string; version_id: string; content_hash: string;
-  as_of: Date; known_at: Date; checked_at: Date;
+  version_number: number; committed_at: Date | null; as_of: Date; known_at: Date; checked_at: Date;
   entity_refs: unknown; time_refs: unknown; snapshot: Record<string, unknown>; metadata: Record<string, unknown>;
 };
 type Recall = { research: ResearchSignal[]; fieldEvidence?: EvidenceCut };
@@ -118,7 +119,8 @@ async function candidates(client: PoolClient, ctx: TenantContext, m: AcceptedMan
           AND (x.entity_refs IS DISTINCT FROM c.entity_refs OR x.time_refs IS DISTINCT FROM c.time_refs))
       ORDER BY l.as_of DESC,l.source_id LIMIT 129
     )
-    SELECT c.source_id,c.id AS version_id,c.as_of,c.known_at,statement_timestamp() AS checked_at,
+    SELECT c.source_id,c.id AS version_id,c.as_of,c.known_at,statement_timestamp() AS checked_at,v.version_number,
+      CASE WHEN current_setting('track_commit_timestamp')='on' THEN pg_xact_commit_timestamp(v.xmin) END AS committed_at,
       c.entity_refs,c.time_refs,v.content_hash,s.source_type,
       jsonb_strip_nulls(jsonb_build_object('validFrom',v.snapshot->'validFrom','validTo',v.snapshot->'validTo',
         'expiresAt',v.snapshot->'expiresAt','occurredAt',v.snapshot->'occurredAt','derivedFrom',v.snapshot->'derivedFrom',
@@ -149,7 +151,7 @@ function truncated(): Recall {
 }
 
 export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantContext, m: AcceptedMandate,
-  head: MandateRevision, profile: MissionRecords | null): Promise<Recall> {
+  head: MandateRevision, profile: MissionRecords | null, recordSplit = false): Promise<Recall> {
   if (!m.root || ctx.tenantId !== m.tenantId) return empty();
   const rows = await candidates(client, ctx, m);
   if (!rows) return truncated();
@@ -215,7 +217,8 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
     const companyId = companies.get(origin.versionId);
     const body = bodies.get(row.version_id)!;
     if (row.source_type === "tenant_observation" && /^[\[{]/.test(body.trimStart())) {
-      if (companyId && !origin.derivedFrom.length) activity.push({ companyId, origin, content: body });
+      if (companyId && !origin.derivedFrom.length) activity.push({ companyId, origin, content: body,
+        versionNumber: row.version_number, committedAt: row.committed_at?.toISOString() });
       continue;
     }
     if (origin.derivedFrom.length) continue;
@@ -227,10 +230,40 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
     }
   }
   const previous = head.ownerId === ctx.userId ? head.fieldEvidence?.journeys ?? [] : [];
-  const comparison = compareJourneys(activity, m.reportingCurrency, previous, head.revision);
+  const locks: SplitContext["locks"] = new Map();
+  if (activity.length) {
+    // Read only the one-shot fence from this Work. No historical outcomes,
+    // old assignment list or former source text can enter a fresh answer.
+    const prior = await client.query<{ company: string; process: string; revision: number; committed_at: Date | null;
+      dispatch: string | null; result: string | null }>(`
+      WITH recorded AS (
+        SELECT j->>'companyId' AS company, j->>'process' AS process, r.revision,
+          CASE WHEN current_setting('track_commit_timestamp')='on' THEN pg_xact_commit_timestamp(r.xmin) END AS committed_at,
+          j#>>'{split,dispatches,0}' AS dispatch, j#>>'{split,returns,0}' AS result
+        FROM finnor_os.work_mandate_revisions r
+        CROSS JOIN LATERAL jsonb_array_elements(r.body#>'{fieldEvidence,journeys}') j
+        WHERE r.tenant_id=$1 AND r.work_id=$2 AND j->>'companyId'=ANY($3::text[])
+          AND j#>'{split,plan}' IS NOT NULL
+      ) SELECT company, process, min(revision) AS revision,
+        (array_agg(committed_at ORDER BY revision))[1] AS committed_at,
+        (array_agg(dispatch ORDER BY revision) FILTER (WHERE dispatch IS NOT NULL))[1] AS dispatch,
+        (array_agg(result ORDER BY revision) FILTER (WHERE result IS NOT NULL))[1] AS result
+      FROM recorded GROUP BY company, process`, [ctx.tenantId, m.workId, [...new Set(activity.map(a => a.companyId))]]);
+    for (const r of prior.rows) locks.set(r.company+"/"+r.process, { revision: Number(r.revision),
+      committedAt: r.committed_at?.toISOString() ?? null, dispatch: r.dispatch, result: r.result });
+  }
+  const until = [m.grant.controllerDeadline, m.period?.endAt, ...(m.basis?.commitments?.map(c => c.dueAt) ?? [])]
+    .filter((d): d is string => !!d).reduce((a,b) => Date.parse(a) < Date.parse(b) ? a : b);
+  const comparison = compareJourneys(activity, m.reportingCurrency, previous, head.revision, {
+    workId: m.workId, now: rows[0]?.checked_at.toISOString() ?? head.observedAt, until, locks,
+    draw: recordSplit ? () => randomInt(2) === 1 : undefined,
+  });
   if (comparison.limited) return truncated();
-  for (const j of comparison.journeys)
-    for (const id of [...j.tickets, ...j.registers, ...j.outcomes, ...j.disputed ?? []]) used.add(id);
+  for (const j of comparison.journeys) {
+    if (j.split?.plan) next = Math.min(next, Date.parse(j.split.plan.until), Date.parse(until));
+    for (const id of [...j.tickets, ...j.registers, ...j.outcomes, ...j.controls ?? [], ...j.disputed ?? [],
+      ...j.split?.queues ?? [], ...j.split?.dispatches ?? [], ...j.split?.returns ?? []]) used.add(id);
+  }
   const citations = profile?.opportunities?.map(p => p.evidence) ?? [];
   if (profile?.capacity) citations.push(profile.capacity.source);
   for (const citation of citations) {

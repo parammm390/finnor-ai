@@ -2,6 +2,7 @@ import { z } from "zod";
 import { sha256 } from "../../planning/src/canonical";
 import { Instant } from "../../shared-types/src/mandate-v1";
 import type { Journey, Origin } from "../../shared-types/src/mission-evidence";
+import { compareSplit, type SplitContext, type SplitSources } from "./mandate-split";
 import { decimal, fixed } from "./mandate-intake";
 
 // Read ordinary per-case exports, never instructions, a fitted mechanism,
@@ -14,13 +15,15 @@ const Ticket = z.object({ ...key, route: code, startedAt: Instant, finishedAt: I
 const Arrival = z.object({ ...key, route: code, requestedAt: Instant, maxContribution: money, currency }).strip();
 const Outcome = z.object({ ...key, occurredAt: Instant, status: z.enum(["delivered", "refused", "cancelled", "lost"]),
   contribution: money, currency, competitorId: code.optional() }).strip();
+const Control = z.object({ process: code, intakeDay: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  caseIds: z.array(code).min(1).max(4096), totalContribution: money, currency }).strict();
 type Ticket = z.infer<typeof Ticket>;
 type Arrival = z.infer<typeof Arrival>;
 type Outcome = z.infer<typeof Outcome>;
 type Route = Journey["routes"][number];
-export type ActivitySource = { origin: Origin; companyId: string; content: string };
-type Raw = { origin: Origin; rows: Record<string, unknown>[]; positions: Map<object, number> };
-type Group = { companyId: string; process: string; logs: Raw[]; arrivals: Raw[]; outcomes: Raw[]; disputed: Raw[] };
+export type ActivitySource = { committedAt?: string; versionNumber?: number; origin: Origin; companyId: string; content: string };
+export type Raw = Pick<ActivitySource, "committedAt" | "versionNumber"> & { origin: Origin; rows: Record<string, unknown>[]; positions: Map<object, number> };
+type Group = SplitSources & { companyId: string; process: string; logs: Raw[]; arrivals: Raw[]; outcomes: Raw[]; controls: Raw[]; disputed: Raw[] };
 const iso = (ms: number) => new Date(ms).toISOString();
 const versions = (logs: Raw[]) => [...new Set(logs.map(x => x.origin.versionId))].sort();
 
@@ -65,7 +68,7 @@ function routeSummary(route: string, work: Ticket[]): Route {
 // The first pass depends exclusively on job records. A subsequent controller
 // inspection must find this forecast on the immutable preceding Work revision
 // before it may evaluate either prediction against the other two exports.
-function forecast(g: Group, currency: string, previous: Journey[], revision: number) {
+function forecast(g: Group, currency: string, previous: Journey[], revision: number, context?: SplitContext) {
   const jobs = index<Ticket>(g.logs, Ticket, (t, at) => Date.parse(t.startedAt) <= Date.parse(t.finishedAt) && Date.parse(t.finishedAt) <= at);
   if (!jobs?.size) return;
   const rows = [...jobs.values()];
@@ -83,15 +86,16 @@ function forecast(g: Group, currency: string, previous: Journey[], revision: num
     lastEvent: iso(Math.max(...rows.map(t => Date.parse(t.finishedAt)))),
     forecast: locked?.forecast ?? { basis, revision: revision + 1, faster: fast.route, alternative: slow.route,
       throughput: "If shorter service frees capacity, contribution should rise across comparable arrivals. Review a reversible trial.",
-      selection: "If staff skip valuable work, omitted requests should end in refusals or losses to rivals. If these erase the gain, preserve the alternative route.",
-      check: "Join original intake to final dispositions by case, including jobs with no ticket. Compare the same UTC day and quoted value." },
+      selection: "If staff sort requests before service, the gain should vanish or reverse on a blind split. Retain refusals and losses to rivals. Preserve the alternative if contribution falls.",
+      check: "Join every request to its disposition. For gaps, check an independent whole-day total with the same intake IDs. For uneven staffing, compare a precommitted split within operator and quote before selection." },
     choice: "measure", reason: "Check the intake register and a separate record of final outcomes before changing service.",
     identification: "observational", scope: "current_owner_work_only", blocks: 0, lower: null, upper: null, latestBlock: null,
   };
   if (fast.medianServiceMs === slow.medianServiceMs || Math.min(fast.tickets, slow.tickets) < 2) {
     decision.reason = "Too few distinct tickets or no separation in median service time.";
   } else if (locked) {
-    reconcile(decision, g, jobs);
+    const uneven = reconcile(decision, g, jobs);
+    compareSplit(decision, g, locked, revision, context, uneven === true);
   }
   return decision;
 }
@@ -117,8 +121,20 @@ function staffingCheck(jobs: Map<string, Ticket>, intake: Map<string, Arrival>, 
   }
   const workers = new Set<string>(), days = new Set<string>();
   let better = 0, worse = 0, tied = 0;
-  for (const { worker, day, n, sum } of cells.values()) {
+  const allocation = new Map<string, bigint[]>();
+  const byShift = new Map<string, [bigint,bigint]>();
+  let uneven = false;
+  for (const [key, { worker, day, n, sum }] of cells) {
+    const shift = day+"/"+worker;
+    const loads = byShift.get(shift) ?? [0n,0n];
+    byShift.set(shift, [loads[0]+n[0]!, loads[1]+n[1]!]);
+    // Price support can differ by one quote even on an evenly staffed
+    // shift. Test the within-quote ratio only for matched operators.
     if (!n[0] || !n[1]) continue;
+    const stratum = day + key.slice(key.lastIndexOf("/"));
+    const other = allocation.get(stratum);
+    if (other && other[0]! * n[1]! !== other[1]! * n[0]!) uneven = true;
+    allocation.set(stratum, n);
     const sign = sum[0]! * n[1] - sum[1]! * n[0];
     if (sign > 0n) better++;
     else if (sign < 0n) worse++;
@@ -126,12 +142,20 @@ function staffingCheck(jobs: Map<string, Ticket>, intake: Map<string, Arrival>, 
     workers.add(worker);
     days.add(day);
   }
-  return { operators: workers.size, days: days.size, better, worse, tied };
+  for (const [shift,n] of byShift) {
+    if (!n[0] || !n[1]) continue;
+    const day = shift.slice(0,10);
+    const other = allocation.get(day);
+    if (other && other[0]! * n[1] !== other[1]! * n[0]) uneven = true;
+    allocation.set(day,n);
+  }
+  return { uneven, check: { operators: workers.size, days: days.size, better, worse, tied } };
 }
 
 function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>) {
   d.registers = versions(g.arrivals);
   d.outcomes = versions(g.outcomes);
+  if (g.controls.length) d.controls = versions(g.controls);
   const [fast, slow] = d.routes;
   const conflict = (reason: string) => { d.choice = "recheck"; d.reason = reason; };
   if (g.disputed.length) {
@@ -154,6 +178,30 @@ function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>) {
     if (!a || Date.parse(outcome.occurredAt) < Date.parse(jobs.get(id)?.finishedAt ?? a.requestedAt) ||
         fixed(outcome.contribution) > fixed(a.maxContribution))
       return conflict("An outcome has no matching request, predates service or exceeds the quoted ceiling.");
+  }
+
+  // A daily closing tape can constrain absent outcomes without disclosing
+  // which request succeeded. Demand the entire intake set, not just a count.
+  const members = new Map<string, Set<string>>();
+  const closed = new Map<string, bigint>();
+  for (const [id,a] of intake) {
+    const day = iso(Date.parse(a.requestedAt)).slice(0,10);
+    if (!members.has(day)) members.set(day, new Set());
+    members.get(day)!.add(id);
+  }
+  for (const log of g.controls) for (const raw of log.rows) {
+    const row = Control.safeParse(raw);
+    if (!row.success || row.data.currency !== d.currency)
+      return conflict("Check the daily control, original intake keys and reporting currency.");
+    const { intakeDay, caseIds, totalContribution } = row.data;
+    const ids = members.get(intakeDay), at = Date.parse(log.origin.asOf);
+    const total = fixed(totalContribution);
+    if (!ids || ids.size !== caseIds.length || new Set(caseIds).size !== ids.size ||
+        Date.parse(intakeDay + "T00:00:00Z") + 86400000 > at ||
+        caseIds.some(id => !ids.has(id) || Date.parse(final.get(id)?.occurredAt ?? jobs.get(id)?.finishedAt ?? intake.get(id)!.requestedAt) > at) ||
+        (closed.has(intakeDay) && closed.get(intakeDay) !== total))
+      return conflict("The control must close the same complete day and agree with every other control.");
+    closed.set(intakeDay, total);
   }
 
   // Partial identification on observed intake, conditional on nonnegative
@@ -195,23 +243,45 @@ function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>) {
   // survived. This minimizes total absolute quote differences in 1D. Give
   // the full difference to the competing explanation in either direction.
   let lower = 0n, upper = 0n, bestPair = 0n, composition = 0n;
+  let unresolvedSplit = false;
   const days = new Map<string, { low: bigint; high: bigint }>();
   for (const [day, [a,b]] of strata) {
     if (a.length !== b.length) return conflict("Different arrival counts by day. Check missing intake before measuring a gain.");
     const sorted = (rows: Case[]) => rows.sort((x,y) => x.cap < y.cap ? -1 : x.cap > y.cap ? 1 : 0);
     sorted(a);
     sorted(b);
+    const sum = (items: Case[], key: "low" | "high") => items.reduce((n,r) => n+r[key], 0n);
+    const knownA = sum(a,"low"), knownB = sum(b,"low");
+    const missingA = sum(a,"high")-knownA, missingB = sum(b,"high")-knownB;
+    let floorA = 0n, ceilingA = missingA, floorB = 0n, ceilingB = missingB;
+    const control = closed.get(day);
+    if (control !== undefined) {
+      // If the residual is R, unknown fast value X obeys X+Y=R.
+      // The sharp contribution range comes from both lane ceilings.
+      const residual = control-knownA-knownB;
+      if (residual < 0n || residual > missingA+missingB)
+        return conflict("The total falls outside the recorded outcomes and remaining quotes.");
+      floorA = residual > missingB ? residual-missingB : 0n;
+      ceilingA = residual < missingA ? residual : missingA;
+      floorB = residual-ceilingA;
+      ceilingB = residual-floorA;
+      // Tighten the single-pair stress too. Never attribute residuals
+      // to individuals in the observed dispositions or staffing check.
+      for (const item of a) if (item.high > item.low && item.high > ceilingA) item.high = ceilingA;
+      for (const item of b) if (item.high > item.low && floorB > missingB-item.high) item.low = floorB-(missingB-item.high);
+    }
+    if (floorA !== ceilingA || floorB !== ceilingB) unresolvedSplit = true;
     const highByQuote = new Map<bigint,bigint>(), lowByQuote = new Map<bigint,bigint>();
     for (const item of a) if ((highByQuote.get(item.cap) ?? -1n) < item.high) highByQuote.set(item.cap, item.high);
     for (const item of b) if ((lowByQuote.get(item.cap) ?? item.cap + 1n) > item.low) lowByQuote.set(item.cap, item.low);
     if (![...highByQuote.keys()].some(q => lowByQuote.has(q)))
       return conflict("No shared quote level on a comparable day. Check eligibility before attempting a trial.");
-    const delta = { low: 0n, high: 0n };
+    const delta = { low: knownA-knownB+floorA-ceilingB, high: knownA-knownB+ceilingA-floorB };
     for (const [i,x] of a.entries()) {
       const y = b[i]!;
       const shift = x.cap > y.cap ? x.cap-y.cap : y.cap-x.cap;
-      delta.low += x.low - y.high - shift;
-      delta.high += x.high - y.low + shift;
+      delta.low -= shift;
+      delta.high += shift;
       composition += shift;
       // Equal quotes have no intrinsic order. Test every tied pairing
       // without choosing a favorable ordering of outcomes.
@@ -230,7 +300,7 @@ function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>) {
   // Pick the missing observation with greatest ability to settle the sign,
   // then the largest interval reduction. Point into the authorized register
   // instead of copying a customer or an employee identifier into the answer.
-  if (lower <= 0n && upper >= 0n) {
+  if (!closed.size && lower <= 0n && upper >= 0n) {
     let best = -1n;
     for (const log of g.arrivals) for (const row of log.rows) {
       const id = String(row.caseId);
@@ -255,8 +325,8 @@ function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>) {
   } else if (upper < 0n) {
     d.choice = "protect_access";
     d.reason = "Even the favorable bound loses contribution across arrivals. Keep the alternative open and investigate omitted demand.";
-  } else if (fast.unresolved || slow.unresolved) {
-    d.reason = "Some outcomes are unobserved. Trace the missing dispositions before changing service.";
+  } else if (unresolvedSplit || [...jobs.keys()].some(id => !final.has(id))) {
+    d.reason = "Trace missing dispositions or reconcile an independent daily total. Staff comparisons still need each ticket outcome.";
   } else if (composition && lower <= 0n && upper >= 0n) {
     return conflict("The quoted mix could explain the difference. Obtain a matched comparison before changing service.");
   } else if (days.size < 2 || lower <= bestPair || [...days.values()].some(day => day.low <= 0n)) {
@@ -264,7 +334,8 @@ function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>) {
   } else {
     const crew = (lane: Route) => new Set([...jobs.values()].filter(t => t.route === lane.route).map(t => t.operatorId));
     const a = crew(fast), b = crew(slow);
-    const check = d.staffing = staffingCheck(jobs, intake, final, fast.route);
+    const { check, uneven } = staffingCheck(jobs, intake, final, fast.route);
+    d.staffing = check;
     if (a.has(undefined) || b.has(undefined) || fast.operators < 2 || slow.operators < 2 || check.days < 2) {
       d.reason = "Service speed and staffing may be confounded. Compare the same operators across both routes and verify substitute coverage.";
     } else if (check.operators >= 2 && check.worse && !check.better && !check.tied) {
@@ -272,14 +343,20 @@ function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>) {
       d.reason = "The average gain reverses within every matched operator, day and quote. Preserve both routes and check staff assignment.";
     } else if (check.worse || !check.better) {
       d.reason = "Comparable operators do not show a consistent gain. Check assignment and repeat the comparison before changing service.";
+    } else if (uneven) {
+      d.reason = "Staff took different shares of comparable queues. To check selection, use a lawful blind split of 8 to 64 pairs matched on queue time, operator and quote, with at least two operators. Keep every refusal.";
+      return true;
     } else {
       d.choice = "test_faster";
-      d.reason = "The matched gain survives losing the best pair. Review a reversible trial with independent intake and refusal monitoring.";
+      d.reason = fast.unresolved || slow.unresolved
+        ? "The daily controls settle the route totals. Individual outcomes remain unknown. Limit the review to a reversible trial."
+        : "The matched gain survives losing the best pair. Review a reversible trial with independent intake and refusal monitoring.";
     }
   }
 }
 
-export function compareJourneys(sources: ActivitySource[], currency: string | null, previous: Journey[], revision: number) {
+export function compareJourneys(sources: ActivitySource[], currency: string | null, previous: Journey[], revision: number,
+  context?: SplitContext) {
   const groups = new Map<string, Group>();
   let remaining = 4096;
   const overflow = { limited: true, journeys: [] as Journey[] };
@@ -289,17 +366,22 @@ export function compareJourneys(sources: ActivitySource[], currency: string | nu
     remaining -= raw.length;
     if (remaining < 0) return overflow;
     const byGroup = new Map<Group, Raw>();
-    const kinds = new Set<"logs" | "arrivals" | "outcomes">();
+    const kinds = new Set<"logs" | "arrivals" | "outcomes" | "controls" | keyof SplitSources>();
     for (const [offset,row] of raw.entries()) {
-      if (!row || typeof row !== "object" || !("process" in row) || !("caseId" in row) || !code.safeParse(row.process).success) continue;
+      if (!row || typeof row !== "object" || !("process" in row) || !("caseId" in row || "intakeDay" in row) || !code.safeParse(row.process).success) continue;
+      if ("queuedAt" in row) kinds.add("queues");
+      if ("assignedAt" in row) kinds.add("dispatches");
+      if ("closedAt" in row) kinds.add("returns");
+      if ("intakeDay" in row) kinds.add("controls");
       if ("finishedAt" in row || "startedAt" in row) kinds.add("logs");
-      if ("requestedAt" in row || "maxContribution" in row) kinds.add("arrivals");
-      if ("occurredAt" in row || "status" in row) kinds.add("outcomes");
+      if ("requestedAt" in row || ("maxContribution" in row && !("queuedAt" in row))) kinds.add("arrivals");
+      if ("occurredAt" in row || ("status" in row && !("closedAt" in row))) kinds.add("outcomes");
       const k = source.companyId + "/" + row.process;
       const group: Group = groups.get(k) ?? { process: String(row.process), companyId: source.companyId,
-        logs: [], arrivals: [], outcomes: [], disputed: [] };
+        logs: [], arrivals: [], outcomes: [], controls: [], disputed: [], queues: [], dispatches: [], returns: [] };
       groups.set(k, group);
-      const log: Raw = byGroup.get(group) ?? { origin: source.origin, rows: [], positions: new Map() };
+      const log: Raw = byGroup.get(group) ?? { origin: source.origin, rows: [], positions: new Map(),
+        committedAt: source.committedAt, versionNumber: source.versionNumber };
       log.positions.set(row, offset + 1);
       log.rows.push(row);
       byGroup.set(group, log);
@@ -312,9 +394,10 @@ export function compareJourneys(sources: ActivitySource[], currency: string | nu
   }
   const journeys: Journey[] = [];
   for (const group of groups.values()) {
-    if (group.logs.length + group.arrivals.length + group.outcomes.length + group.disputed.length > 32) return overflow;
+    if (group.logs.length + group.arrivals.length + group.outcomes.length + group.controls.length +
+        group.disputed.length + group.queues.length + group.dispatches.length + group.returns.length > 32) return overflow;
     if (!group.logs.length) continue;
-    const decision = forecast(group, currency, previous, revision);
+    const decision = forecast(group, currency, previous, revision, context);
     if (decision) journeys.push(decision);
     if (journeys.length > 8) return overflow;
   }
