@@ -21,7 +21,10 @@ export type OperatingTerms = z.infer<typeof operatingTerms>;
 export type CostBatch = z.infer<typeof pairedCosts>;
 type Pair = CostBatch["rows"][number];
 type Cut = { feature: number; above: number };
-export type OperatingRule = { cuts: Cut[]; mask: number };
+type Domain = { values: number[] } | { min: number; max: number };
+type Stratum = { value: number; side: "all" | "below" | "above"; boundary: number };
+type Segments = { group: number; scale: number; routes: Stratum[] };
+export type OperatingRule = { domain: Domain[]; cuts: Cut[]; mask: number; segments?: Segments };
 
 function cell(row: Pair, cuts: Cut[]) {
   let k = 0;
@@ -32,6 +35,15 @@ function cell(row: Pair, cuts: Cut[]) {
 
 /** Run the emitted truth table on pre-action attributes only. */
 export function useAlternative(rule: OperatingRule, x: number[]) {
+  if (x.length !== rule.domain.length || !rule.domain.every((d, i) => {
+    const value = x[i]!;
+    return Number.isSafeInteger(value) && ("values" in d ? d.values.includes(value) : value >= d.min && value <= d.max);
+  })) return false;
+  if (rule.segments) {
+    const { group, scale, routes } = rule.segments;
+    const row = routes.find(r => r.value === x[group]);
+    return !!row && (row.side === "all" || (row.side === "above" ? x[scale]! > row.boundary : x[scale]! <= row.boundary));
+  }
   let k = 0;
   for (const [i, cut] of rule.cuts.entries()) {
     if (!Number.isSafeInteger(x[cut.feature])) return false;
@@ -41,6 +53,11 @@ export function useAlternative(rule: OperatingRule, x: number[]) {
 }
 
 export function describeRule(rule: OperatingRule, features: string[]) {
+  if (rule.segments) {
+    const { group, scale, routes } = rule.segments;
+    return "switch by " + features[group] + " at these values of " + features[scale] + " — " +
+      routes.map(r => r.value + " → " + (r.side === "all" ? "all" : (r.side === "above" ? "> " : "<= ") + r.boundary)).join(", ");
+  }
   if (!rule.mask) return "retain the control";
   if (!rule.cuts.length) return "switch every case";
   const clauses: string[] = [];
@@ -55,7 +72,12 @@ export function describeRule(rule: OperatingRule, features: string[]) {
 // per pair plus two per placebo. Add absolute bounds even for shared errors.
 // At the schema limits, 256 * 7e12 and every partial sum are safe integers.
 // Scale by the operating volume only after switching to integer arithmetic.
-const lower = (r: Pair, error: number) => r.control - r.alternative - r.placebo - 4 * error;
+// A negative placebo is not a credit. Require the advantage under BOTH
+// no drift transfer and full additive transfer. Their minimum also bounds
+// every convex mixture. Drift beyond this interval remains unidentified.
+const lower = (r: Pair, error: number) =>
+  r.control - r.alternative - Math.max(2 * error, r.placebo + 4 * error);
+const signature = (r: Pair) => JSON.stringify([r.x, r.control, r.alternative, r.placebo, r.intact]);
 function gross(sum: number, n: number, t: OperatingTerms) {
   const value = BigInt(sum) * BigInt(t.volume);
   return (value < 0n ? value - BigInt(n - 1) : value) / BigInt(n);
@@ -64,14 +86,54 @@ function checkBatch(terms: OperatingTerms, raw: unknown) {
   const parsed = pairedCosts.safeParse(raw);
   if (!parsed.success) return null;
   const { rows } = parsed.data;
-  if (rows.some(r => r.x.length !== terms.features.length) || new Set(rows.map(r => r.id)).size !== rows.length) return null;
+  if (rows.some(r => r.x.length !== terms.features.length) || new Set(rows.map(r => r.id)).size !== rows.length ||
+      new Set(rows.map(signature)).size !== rows.length) return null;
   return parsed.data;
+}
+
+// A global threshold can hide opposite slopes in two operating regimes.
+// Compare separate thresholds within each repeated low-cardinality value.
+// The sweep never splits a tie. Unsupported strata retain the control.
+function segment(rows: Pair[], savings: number[], group: number, values: number[], scale: number) {
+  const routes: Stratum[] = [];
+  let gain = 0, partitions = 0;
+  for (const value of values) {
+    const indices = rows.map((_, i) => i).filter(i => rows[i]!.x[group] === value)
+      .sort((i, j) => rows[i]!.x[scale]! - rows[j]!.x[scale]!);
+    const sum = indices.reduce((s, i) => s + savings[i]!, 0);
+    const damage = indices.filter(i => !rows[i]!.intact).length;
+    let best = 0, left = 0, bad = 0;
+    let route: Stratum | undefined;
+    if (!damage && sum > 0 && indices.length >= 3) {
+      best = sum;
+      route = { value, side: "all", boundary: 0 };
+    }
+    for (let i = 0; i < indices.length - 1; i++) {
+      const index = indices[i]!, row = rows[index]!;
+      left += savings[index]!;
+      if (!row.intact) bad++;
+      const boundary = row.x[scale]!;
+      if (boundary === rows[indices[i + 1]!]!.x[scale]) continue;
+      partitions++;
+      if (i + 1 >= 3 && !bad && left > best) {
+        best = left;
+        route = { value, side: "below", boundary };
+      }
+      if (indices.length - i - 1 >= 3 && bad === damage && sum - left > best) {
+        best = sum - left;
+        route = { value, side: "above", boundary };
+      }
+    }
+    gain += best;
+    if (route) routes.push(route);
+  }
+  return { gain, partitions, segments: { group, scale, routes } };
 }
 
 /** Learn from one cut only. The constant decision is the simplest rival.
  * A single threshold cannot explain all sign reversals (including XOR).
  * Search two-cut partitions jointly without greedy first-split pruning.
- * There are at most 1 + 6*255 + C(48,2) partitions, 256 pairs each. */
+ * At most 1 + 6*255 + C(48,2) joint partitions and 30 segmented sweeps. */
 export function designOperatingTest(rawTerms: unknown, history: unknown, questions = 1) {
   const parsed = operatingTerms.safeParse(rawTerms);
   if (!parsed.success || !Number.isInteger(questions) || questions < 1 || questions > 16) return null;
@@ -81,7 +143,9 @@ export function designOperatingTest(rawTerms: unknown, history: unknown, questio
   const savings = rows.map(r => lower(r, error));
   const simple = rows.every(r => r.intact) ? savings.reduce((s, x) => s + x, 0) : null;
   let best = 0, partitions = 0;
-  let rule: OperatingRule = { cuts: [], mask: 0 };
+  const ranges = terms.features.map((_, i) => [...new Set(rows.map(r => r.x[i]!))].sort((a, b) => a - b));
+  const domain = ranges.map(values => values.length <= 8 ? { values } : { min: values[0]!, max: values.at(-1)! });
+  let rule: OperatingRule = { domain, cuts: [], mask: 0 };
   function compete(cuts: Cut[]) {
     partitions++;
     const amounts = [0, 0, 0, 0], count = [0, 0, 0, 0];
@@ -99,12 +163,12 @@ export function designOperatingTest(rawTerms: unknown, history: unknown, questio
         gain += amounts[k]!;
       }
     }
-    if (gain > best) { best = gain; rule = { cuts, mask } }
+    if (gain > best) { best = gain; rule = { domain, cuts, mask } }
   }
   compete([]);
   const joint: Cut[] = [];
   for (let feature = 0; feature < terms.features.length; feature++) {
-    const values = [...new Set(rows.map(r => r.x[feature]!))].sort((a, b) => a - b);
+    const values = ranges[feature]!;
     const cuts = values.slice(0, -1).map(above => ({ feature, above }));
     for (const c of cuts) compete([c]);
     for (let i = 1; i <= 8 && cuts.length; i++) {
@@ -114,6 +178,19 @@ export function designOperatingTest(rawTerms: unknown, history: unknown, questio
   }
   const oneCut = { rule, gross: gross(best, rows.length, terms).toString() };
   for (let i = 0; i < joint.length; i++) for (let j = i + 1; j < joint.length; j++) compete([joint[i]!, joint[j]!]);
+  for (let group = 0; group < ranges.length; group++) {
+    const values = ranges[group]!;
+    if (values.length < 2 || values.length > 8) continue;
+    for (let scale = 0; scale < ranges.length; scale++) {
+      if (scale === group) continue;
+      const trial = segment(rows, savings, group, values, scale);
+      partitions += trial.partitions;
+      if (trial.gain > best) {
+        best = trial.gain;
+        rule = { domain, cuts: [], mask: 1, segments: trial.segments };
+      }
+    }
+  }
   const predicted = gross(best, rows.length, terms);
   const floor = BigInt(terms.fixedCost) + BigInt(terms.materiality);
   return {
@@ -122,7 +199,7 @@ export function designOperatingTest(rawTerms: unknown, history: unknown, questio
     global: simple === null ? null : gross(simple, rows.length, terms).toString(),
     residuals: rows.filter((r, i) => !r.intact || (savings[i]! > 0) !== (simple !== null && simple > 0)).length,
     placebo: rows.reduce((s, r) => s + Math.abs(r.placebo), 0),
-    history: { ids: rows.map(r => r.id), instrument: batch.instrument, operator: batch.operator },
+    history: { ids: rows.map(r => r.id), readings: rows.map(signature), instrument: batch.instrument, operator: batch.operator },
   };
 }
 export type OperatingTest = NonNullable<ReturnType<typeof designOperatingTest>>;
@@ -163,7 +240,7 @@ function replay(test: OperatingTest, batch: CostBatch) {
   const failure = damage ? "output mismatch"
     : !signGate(wins, active, test.signDenominator) ? "insufficient positive signs"
     : stressed <= BigInt(terms.fixedCost) + BigInt(terms.materiality) ? "below materiality after costs"
-    : rule.cuts.length && universalSafe && total <= universal ? "unconditional switch is as good or better" : null;
+    : (rule.cuts.length || rule.segments) && universalSafe && total <= universal ? "unconditional switch is as good or better" : null;
   return { pairs: rows.length, active, wins, damage, placebo, error,
     global: universalSafe ? gross(universal, rows.length, terms).toString() : null,
     gross: gross(total, rows.length, terms).toString(), stressed: stressed.toString(), failure };
@@ -173,7 +250,8 @@ export function evaluateOperatingTest(test: OperatingTest, first: unknown, secon
   const a = checkBatch(test.terms, first), b = checkBatch(test.terms, second);
   if (!a || !b || !test.viable) return { status: "hold" as const, reason: "missing or invalid pairs or no viable test" };
   const ids = [...test.history.ids, ...a.rows.map(r => r.id), ...b.rows.map(r => r.id)];
-  if (new Set(ids).size !== ids.length || a.instrument === b.instrument || b.instrument === test.history.instrument)
+  const readings = [...test.history.readings, ...a.rows.map(signature), ...b.rows.map(signature)];
+  if (new Set(readings).size !== readings.length || new Set(ids).size !== ids.length || a.instrument === b.instrument || b.instrument === test.history.instrument)
     return { status: "hold" as const, reason: "overlapping cases or repeated instrument" };
   const validation = replay(test, a), replication = replay(test, b);
   const distinctOperatorLabels = b.operator !== a.operator && b.operator !== test.history.operator;
