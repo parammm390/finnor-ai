@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "1c592d0598f3036465ac2b2bb550e14abc83fc7ce2127722b8db9ac59f6ccca0"
+      "sha256": "6620082b55a8176df7857b5c361e71b92d568b1660703166a1f26e752999ec50"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -332,7 +332,7 @@ export default {
     },
     {
       "path": "finnor-os/package.json",
-      "sha256": "c319c7f2dfbbfd19fd835846e185d20ea045d1bc77c5b3a0cf6cc5d43c5376d4"
+      "sha256": "bf5a0410b1e261e64b6135016cfcbd65a186ec28ed0ffc417166041b1b44eddc"
     },
     {
       "path": "src/components/centropy/canvas/UniformAlgorithmPanel.tsx",
@@ -364,7 +364,7 @@ export default {
     },
     {
       "path": "finnor-os/package-lock.json",
-      "sha256": "a6c253f3a94fe94b1eb2a7ab163ca3e89f0b21ff706086580605e1539d75811b"
+      "sha256": "3047063bc5e7b8ecdcef6a1e983f73b7118ac273084d0c95d6a9461586053d25"
     },
     {
       "path": "package-lock.json",
@@ -2308,7 +2308,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "3548b824b45884bb9ab066898c1a5c91598004f48f7cbb3f7fa0e11458bab794"
+      "sha256": "8e58bd1ee7db6914f10e0f9ed0e6382372cc2230a2c4b0a4047a219fdd798818"
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -2752,7 +2752,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "3f1225572e982287a2361d0d45033f87e84c90d4d7e1725dd613953cc1326fdf"
+      "sha256": "579fc1e1b518bc8d178d9cd3bd7b1c7b2d03c3e009312b28242ba6ff52d6a541"
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3172,7 +3172,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-manifest.generated.ts",
-      "sha256": "7cd4db418de4fe27c6fa33d2f361063733cc441e29041efbb67f8f473f1a0b42"
+      "sha256": "c2b7b5c205aa902dff71fd3ac6c24ee1edc415f269eec9c44e73aaa49c81a76e"
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-paths.ts",
@@ -7096,7 +7096,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/advance-mission.ts",
-      "sha256": "7bcbb9e44a2db674ecab3a28e51f5863bf703d11675f79eb85b0f1c480021575"
+      "sha256": "8977680171967288bf0198613f70bbc30d19486172d7ac3e6aaeec27e7191079"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-finance.ts",
@@ -7112,11 +7112,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-progress.ts",
-      "sha256": "34053f652d3b6d4155a48edb633f062231c46466f2afaf3c9286f8cc7bc6521b"
+      "sha256": "d069fc100241f18d3546703df5928ca4f1618eea62d04eeb3970cb4216526a5d"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-research.ts",
-      "sha256": "0770579638b2235cc46bebf59aed2175497d790be0fde9aa980f7e4e2262a9d4"
+      "sha256": "c19f596633eb3eff2178dc64de821b1235a9bc403e190808a7571fcafae3b262"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-strategy.ts",
@@ -7149,7 +7149,19 @@ export default {
     {
       "path": "finnor-os/packages/shared-types/src/finance-projection-v1.ts",
       "sha256": "fbeda26fbc1afb204e858cb51bec426a57a62f56e1f97c44d1523b22524096ae"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/mandate-operating-research.ts",
+      "sha256": "b3b799da7fe45f403e5a53f2f59b3d40731fdfd37383a32de11b7cb98d5918f9"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/operating-experiment.ts",
+      "sha256": "062398b92b60b754ff8867c4bb9acf13dd55edaddf20867ebc3c899707f1fc4e"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/transfer-measurement.ts",
+      "sha256": "29020ab49d9ba6e8f9198982c2f7f5518d471bb9a15dfd99d018cbc7d5d70243"
     }
   ],
-  "sourceDigest": "fd0c00cdcec6867fca862b0000c65b7892fd7708c334d79eb73a9d5748fafcf5"
+  "sourceDigest": "e28be975e2b80ca1851a4b24f18d1b611a8abdbc1a698acbfebe16308c0bcb35"
 } as const;

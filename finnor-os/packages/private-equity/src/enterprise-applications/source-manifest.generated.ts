@@ -168,7 +168,7 @@ export default {
     },
     {
       "path": "finnor-os/package-lock.json",
-      "sha256": "a6c253f3a94fe94b1eb2a7ab163ca3e89f0b21ff706086580605e1539d75811b"
+      "sha256": "3047063bc5e7b8ecdcef6a1e983f73b7118ac273084d0c95d6a9461586053d25"
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-control.ts",
