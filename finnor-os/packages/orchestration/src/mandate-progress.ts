@@ -13,6 +13,7 @@ import type { PeWorldRootRef } from "../../shared-types/src/private-equity";
 import { decimal, fixed, resolvePeriod } from "./mandate-intake";
 import { resolveMissionFinance, sameInstant } from "./mandate-finance";
 import { validateInteractionBusinessScope } from "./interaction-context";
+import { canReadOperatingWorldTx, operatingSources, operatingCutTx } from "./mandate-operating-research";
 import { recallMissionEvidenceTx } from "./mandate-research";
 import { revisePolicy } from "./mission-policy";
 import { compareCapacity } from "./mission-capacity";
@@ -219,7 +220,7 @@ export async function acceptMandateTx(db: Db, ctx: TenantContext, loop: MissionL
 }
 
 export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, head: MandateRevision,
-  reader?: FinanceRead): Promise<MissionInspection & { profile: MissionRecords | null; readable: boolean }> {
+  reader?: FinanceRead): Promise<MissionInspection & { profile: MissionRecords | null; readable: boolean; worldAllowed: boolean; studies: Awaited<ReturnType<typeof operatingCutTx>> }> {
   const original = head.mandate;
   const { sequence, profile, authority, readable, fingerprint, fund } = await recordsTx(client, ctx, original.root, original.workInputId, original.workId);
   const { mandate, unknowns, conflict } = resolveMandate(original, profile, fund);
@@ -238,7 +239,10 @@ export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, h
   }
   if (!finance) unknowns.push("independent finance assessment");
   const source = finance?.source ?? null;
-  const research = readable ? await recallMissionEvidenceTx(client, ctx, mandate) : [];
+  const logs = operatingSources(profile);
+  const worldAllowed = readable && (!logs.length || await canReadOperatingWorldTx(client, ctx));
+  const studies = worldAllowed && !conflict ? await operatingCutTx(client, ctx, mandate, logs) : [];
+  const research = readable ? await recallMissionEvidenceTx(client, ctx, mandate, logs.flatMap(s => s.ids)) : [];
   const facts = !conflict && profile?.capacity;
   let capacity: MandateRevision["capacity"];
   if (facts) {
@@ -250,7 +254,7 @@ export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, h
         exactAmountUsd: decimal(fixed(facts.test.cost)), risk: "high" }, client);
     capacity = compareCapacity(facts, mandate, availableHeadroom(mandate), contact, head.policy);
   }
-  const evidenceDigest = sha256({ supplementary: finance?.supplementary ?? null, capacity: capacity ?? null, principal: ctx.userId, policy: head.policy ?? null, authority, fingerprint, readable, source, unknowns, research, fund }).slice(7);
+  const evidenceDigest = sha256({ supplementary: finance?.supplementary ?? null, capacity: capacity ?? null, principal: ctx.userId, policy: head.policy ?? null, authority, fingerprint, readable, source, unknowns, research, fund, ...(logs.length ? { worldAllowed, studies } : {}) }).slice(7);
   const current: MandateRevision = { ...head, evidenceSequence: sequence, mandate, research, fund, capacity, authorityRevision: authority, ownerId: ctx.userId, evidenceDigest, source, unknowns,
     measures: emptyMeasures(mandate.intent.target) };
   if (finance) {
@@ -260,7 +264,7 @@ export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, h
       incrementalCosts: ledger.incrementalCosts, netProfit: ledger.attributableNetProfitAfterCosts,
       recognizedGrossBenefit: ledger.recognizedGrossBenefit, projected: estimates.pending };
   }
-  return { evidenceDigest, current, finance, profile: conflict ? null : profile, readable };
+  return { evidenceDigest, current, finance, worldAllowed, studies, profile: conflict ? null : profile, readable };
 }
 
 /** Read-only projection. The GET never acknowledges a signal or schedules work. */

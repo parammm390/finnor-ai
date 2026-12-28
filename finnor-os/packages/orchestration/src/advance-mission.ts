@@ -8,6 +8,7 @@ import type { TenantContext } from "../../shared-types/src/index";
 import type { MandateRevision, MissionDecision, MissionInspection } from "../../shared-types/src/mission-ports";
 import type { ObjectiveSuccessVerification } from "../../shared-types/src/objectives";
 import { duty, emptyMeasures, inspectMissionTx, type MissionLoop } from "./mandate-progress";
+import { investigateOperatingCostsTx } from "./mandate-operating-research";
 import { draftInvestigationMethod, stressBundle } from "./mandate-research";
 import type { PeWorldStateResult } from "../../shared-types/src/operational-queries";
 import { capacityProposal } from "./mission-capacity";
@@ -88,12 +89,15 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
       throw new Error("Missing accepted mandate revision");
     const prior = head.current;
     const inspect = await inspectMissionTx(client, ctx, prior);
-    const { current: r, profile, readable } = inspect;
+    const { current: r, profile, worldAllowed: readable } = inspect;
     const now = new Date(), root = r.mandate.root;
     const changed = prior.evidenceDigest !== r.evidenceDigest;
     const verification = await verifiedTx(db, loop, inspect);
     let outcome: "completed" | "continue" | "waiting" | "blocked" = "continue";
     const stage = changed ? "observe" : prior.next.kind;
+    const funded = step.budgetReservationKind === "check" && Number(step.estimatedCostReservationMicros) > 0 &&
+      loop.reservedEstimatedCostMicros <= loop.maxEstimatedCostMicros;
+    const studies = funded ? inspect.studies : [];
     if (changed && prior.next.kind !== "observe") {
       // Discard any plan prepared under an obsolete material snapshot. An
       // in-flight node is fenced separately at its own claim and finish.
@@ -142,12 +146,17 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
       r.event = "proposed";
       r.proposals = proposeStrategies(profile, r.readId, r.research);
       if (r.capacity) r.proposals.push(capacityProposal(r.capacity));
+      await investigateOperatingCostsTx(client, r, studies, profile, "propose", false);
       r.next = duty("challenge", "Challenge displacement, overlap, liquidity and the comparison basis.", root, now);
+    } else if (stage === "challenge" && await investigateOperatingCostsTx(client, r, studies, profile, "challenge",
+        loop.stepCount + 3 < loop.maxSteps && loop.reservedEstimatedCostMicros < loop.maxEstimatedCostMicros) === "retest") {
+      r.event = "proposed";
+      r.next = duty("challenge", "Test the revised prediction on fresh evidence and preserve the failed explanation.", root, now);
     } else if (stage === "challenge") {
       r.event = "challenged";
       Object.assign(r, challengeStrategies(r.mandate, r.proposals, r.measures.gap, r.unknowns, r.policy));
       r.stress = stressBundle(r.proposals, r.selected, r.measures.gap);
-      if (r.uncovered !== "0" && r.bindingConstraint && r.evidenceDigest)
+      if (!r.method && r.uncovered !== "0" && r.bindingConstraint && r.evidenceDigest)
         r.method = draftInvestigationMethod(r.mandate.workInputId, r.bindingConstraint, r.evidenceDigest);
       const choice = chooseInvestigation(r.measures.gap, r.proposals, r.selected);
       if (readable && root && loop.queryCount < loop.maxQueries && loop.stepCount + 2 < loop.maxSteps &&
@@ -160,6 +169,7 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
       } else {
         outcome = "waiting";
         r.next = reviewDuty(r, loop, now);
+        if (inspect.readable && !readable) r.next.reason = "Keep the fallback under review. Recheck the business scope when evidence access changes.";
       }
       const deferred = r.pending[0];
       if (deferred && ["recover", "learn", "invent"].includes(deferred.kind) && root && readable) {
@@ -186,6 +196,11 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
         outcome = "waiting";
         r.next = reviewDuty(r, loop, now);
       }
+    }
+    if (outcome === "waiting" && r.next.kind === "review" && r.next.dueAt) {
+      const cutoff = Math.min(...inspect.studies.filter(s => r.selected.includes(s.key)).flatMap(s => s.sources.map(w => w.cutoff)));
+      if (cutoff < Date.parse(r.next.dueAt)) r.next = duty("review",
+        "Recheck the operating evidence at the last usable time and preserve the fallback.", root, new Date(cutoff));
     }
     if (loop.stepCount >= loop.maxSteps && !verification) {
       outcome = "blocked";
@@ -479,7 +494,7 @@ export async function recordMissionReviewTx(db: Db, loop: MissionLoop, step: Ste
         experiment: "Compare the register to a matched holdout. Require reconciliation before repeating the original read.",
         exposure: "unverified", projectedNet: null, cashRequired: null, source: "objective_step:" + (r.incident?.stepId ?? failed?.id ?? step.id),
         objections: ["Independent control and permission required"] }];
-    r.method = draftInvestigationMethod(r.mandate.workInputId, "Independent control missing", r.evidenceDigest!);
+    r.method ??= draftInvestigationMethod(r.mandate.workInputId, "Independent control missing", r.evidenceDigest!);
   } else {
     r.lesson = { stepId: failed?.id ?? step.id, observationId: failed?.observation ?? null,
       reservedMicros: Number(failed?.cost ?? 0), recommendation: "Require a current eligible worker and a second comparison source before retry." };
