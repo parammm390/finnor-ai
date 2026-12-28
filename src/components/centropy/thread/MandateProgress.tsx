@@ -26,6 +26,8 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
     {value.fieldEvidence?.journeys.map(journey => {
       const [fast, other] = journey.routes
       const forecast = journey.forecast
+      const split = journey.split
+      const result = split?.result
       const choice = {
         measure: "Hold the change pending evidence", recheck: "Reconcile the comparison",
         protect_access: "Preserve the alternative route", test_faster: "Review a limited trial",
@@ -43,6 +45,10 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
           This assumes each unit of difference in quoted value can shift contribution by at most one unit.</p>}
         {journey.staffing && <p>For the same operator, UTC day and quote, {fast.route} performed better in {journey.staffing.better} groups,
           worse in {journey.staffing.worse} and tied in {journey.staffing.tied}. This check covers tickets only.</p>}
+        {journey.controls?.length && <p>Daily controls constrain the total across both routes. Missing customer outcomes remain unknown.</p>}
+        {split?.plan && <p>Blind split · {split.plan.pairs.length} pairs · {split.lockedAt ? "locked at revision " + split.plan.revision : "pending commitment"}.
+          {result && <> Difference by assigned route · {money(result.lower)}
+            {result.upper !== result.lower && <> to {money(result.upper)}</>}. {result.missing} outcomes missing. {result.crossovers} changed routes.</>}</p>}
         <p>{forecast.check}</p>
         {journey.probe && <p>Check intake row {journey.probe.row} on {journey.probe.route} in version {journey.probe.versionId}.
           Its quoted ceiling is {money(journey.probe.ceiling)}.
@@ -51,6 +57,18 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
           <summary>Predictions and evidence</summary>
           <p>{forecast.revision <= value.revision ? "Predictions recorded at revision " + forecast.revision : "Predictions pending review"}</p>
           <p>{forecast.throughput}</p><p>{forecast.selection}</p>
+          {split?.plan && split.lockedAt && <>
+            <p>Committed {split.lockedAt}. Review by {split.plan.until}. A proposal only. No customer was routed by this comparison.</p>
+            <p>Roster rows for {fast.route} / {other.route} · {split.plan.pairs.map(([a,b]) => a + "/" + b).join(", ")}.</p>
+            <p>{split.plan.rule}</p>
+          </>}
+          {result && <>
+            <p>{fast.route} won {result.better} pairs and lost {result.worse}. Ties · {result.ties}. Uncertain · {result.uncertain}.
+              Adjusted p-value at most {result.randomizationBound} under independent fair assignment and no effect on any request.
+              Spillovers and average profit remain unverified.</p>
+            <p>Refusals by original assignment · {result.refused[0]} / {result.refused[1]}.
+              Lost to competitors · {result.lostToRival[0]} / {result.lostToRival[1]}.</p>
+          </>}
           <p>Only recorded arrivals are covered. Bounds assume each outcome lies between zero and its quote.
             Staff assignment and changes in demand can explain the difference. Causation, cash and incremental profit remain unverified.</p>
           {journey.routes.map(route => <p key={route.route}>{route.route} · {route.tickets} tickets · {route.operators} recorded operators
@@ -60,7 +78,9 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
           <p>Company {journey.companyId} · events from {journey.firstEvent} to {journey.lastEvent}. For the current owner of this Work only.</p>
           {value.fieldEvidence?.origins.map(ref => {
             const kind = journey.tickets.includes(ref.versionId) ? "Service" : journey.registers.includes(ref.versionId) ? "Intake"
-              : journey.outcomes.includes(ref.versionId) ? "Outcome" : journey.disputed?.includes(ref.versionId) ? "Disputed" : null
+              : journey.outcomes.includes(ref.versionId) ? "Outcome" : journey.disputed?.includes(ref.versionId) ? "Disputed"
+              : journey.controls?.includes(ref.versionId) ? "Daily control" : split?.queues.includes(ref.versionId) ? "Roster"
+              : split?.dispatches.includes(ref.versionId) ? "Dispatch" : split?.returns.includes(ref.versionId) ? "Closing record" : null
             return kind && <p key={ref.versionId}>{kind} · {ref.sourceId} · version {ref.versionId}
               <br />As of {ref.asOf} · known by {ref.knownAt}{ref.expiresAt && <> · expires {ref.expiresAt}</>}</p>
           })}

@@ -219,7 +219,7 @@ export async function acceptMandateTx(db: Db, ctx: TenantContext, loop: MissionL
 }
 
 export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, head: MandateRevision,
-  reader?: FinanceRead): Promise<MissionInspection & { profile: MissionRecords | null; readable: boolean; canQueryWorld: boolean }> {
+  reader?: FinanceRead, recordSplit = false): Promise<MissionInspection & { profile: MissionRecords | null; readable: boolean; canQueryWorld: boolean }> {
   const original = head.mandate;
   const { sequence, profile, authority, validUntil, readable, fingerprint, fund } = await recordsTx(client, ctx, original.root, original.workInputId, original.workId);
   const { mandate, unknowns, conflict } = resolveMandate(original, profile, fund);
@@ -239,7 +239,7 @@ export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, h
   if (!finance) unknowns.push("independent finance assessment");
   const source = finance?.source ?? null;
   const { research, fieldEvidence: evidence } = readable
-    ? await recallMissionEvidenceTx(client, ctx, mandate, head, conflict ? null : profile)
+    ? await recallMissionEvidenceTx(client, ctx, mandate, head, conflict ? null : profile, recordSplit)
     : { research: [], fieldEvidence: undefined };
   // Clock-only changes in a role assignment have no grant-revision event.
   // Carry the earlier boundary into the same durable review timer.

@@ -89,7 +89,7 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
     if (!head || head.current.generation !== loop.revision || head.current.mandate.loopId !== loop.id)
       throw new Error("Missing accepted mandate revision");
     const prior = head.current;
-    const inspect = await inspectMissionTx(client, ctx, prior);
+    const inspect = await inspectMissionTx(client, ctx, prior, undefined, true);
     const { current: r, profile, canQueryWorld: readable } = inspect;
     const now = new Date(), root = r.mandate.root;
     const changed = prior.evidenceDigest !== r.evidenceDigest;
