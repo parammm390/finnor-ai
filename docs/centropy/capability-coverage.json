@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-28T02:08:28.683Z",
-  "sourceBaseCommit": "f12cbaea16ad2d9d75c50e87abe552de4c182af9",
+  "generatedAt": "2026-12-28T05:54:56.443Z",
+  "sourceBaseCommit": "bfb1dc42ac00f6c2f2dab5774f50c9ef23b3bbee",
   "manifestSha256": "a78edea3f553431df2df3176c14a9bc72715937c10abcef83a22653272c9d48f",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1365,7 +1365,7 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/mission-ports.ts",
-        "sha256": "c4ed71a64fa497be479a713a18458f18910f072034ffe2d3fd49cf6f6a29a2f9"
+        "sha256": "5c7bc58e4ad46836f8938e79007e642955f87b0a5b9e188c847ebf4f1ad8ab51"
       },
       {
         "file": "finnor-os/packages/shared-types/src/index.ts",
@@ -1485,7 +1485,7 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/mandate-v1.ts",
-        "sha256": "9429ea2c1d2892d6342eaf5e00ce3cd208db88b6ed1b040c28599420e4599004"
+        "sha256": "e1dcb6d8d78c14b99cb18bbb778cb5327605652e87789c260e50795054eb84d8"
       },
       {
         "file": "finnor-os/packages/shared-types/src/closing-evidence.ts",
@@ -1657,7 +1657,7 @@
       },
       {
         "file": "src/lib/centropy/openapi-types.ts",
-        "sha256": "b2ae870ae4e304cceae8fee28a61e9fafad1e86eb2bdee4534f7df690c15e8b2"
+        "sha256": "cd33b0c5a51c082e21d9f603a759a2fa1ef373cd61b89f9516ca0625590d0960"
       },
       {
         "file": "src/components/centropy/controls/OwnerResult.tsx",
@@ -1869,7 +1869,7 @@
       },
       {
         "file": "src/lib/jarvis/openapi-types.ts",
-        "sha256": "b2ae870ae4e304cceae8fee28a61e9fafad1e86eb2bdee4534f7df690c15e8b2"
+        "sha256": "cd33b0c5a51c082e21d9f603a759a2fa1ef373cd61b89f9516ca0625590d0960"
       },
       {
         "file": "src/components/centropy/canvas/ProgramSynthesisPanel.tsx",
@@ -2165,7 +2165,7 @@
       },
       {
         "file": "src/components/centropy/thread/MandateProgress.tsx",
-        "sha256": "17a72e7946e9df080e8e661b7e375c7efbc95234409cb5742b3ec0c2b01dc850"
+        "sha256": "d8c9cd0a4769076eec5ed154306c85217c4467adbd8b81dce54ed45ae97ac997"
       },
       {
         "file": "src/components/centropy/thread/PublicResearchSetup.tsx",
@@ -57265,6 +57265,7 @@
       "invalidationTags": [],
       "timeoutClass": "RUNTIME",
       "tests": [
+        "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/single-action-runtime-bridge.test.ts",
         "finnor-os/tests/integration/universal-action-fabric.test.ts"
       ],
