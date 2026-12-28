@@ -7152,7 +7152,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-operating-research.ts",
-      "sha256": "35cdf54521a82e77b5f135f8b54ce00c73f201230a3e71a13abcf87a867802c4"
+      "sha256": "f294a1d636aaab4e21885f2e60af32490c899e209d233ee59806b1965c1159a3"
     },
     {
       "path": "finnor-os/packages/orchestration/src/operating-experiment.ts",
@@ -7175,5 +7175,5 @@ export default {
       "sha256": "c37660776ec7949d4adfe05ace169e03c4c040aafac67cc35a4dd059ae3c2f3c"
     }
   ],
-  "sourceDigest": "d9e087b39f8a2cc68182931e2e856dc51cd9b3fd579928fa187235e37a7a8759"
+  "sourceDigest": "028a50b4b6370341851b316d5a06ea98d2aa69be094d28a1b1461f0c348a1d53"
 } as const;

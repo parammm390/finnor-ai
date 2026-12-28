@@ -2000,8 +2000,8 @@
     },
     {
       "file": "packages/orchestration/src/mandate-operating-research.ts",
-      "bytes": 24082,
-      "sha256": "35cdf54521a82e77b5f135f8b54ce00c73f201230a3e71a13abcf87a867802c4"
+      "bytes": 25618,
+      "sha256": "f294a1d636aaab4e21885f2e60af32490c899e209d233ee59806b1965c1159a3"
     },
     {
       "file": "packages/orchestration/src/mandate-progress.ts",
@@ -4261,7 +4261,7 @@
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
       "bytes": 312432,
-      "sha256": "24685211f598e987669bfa1ebab53574407c569e1cd0442e6072399c9ec8054a"
+      "sha256": "888ac6e6df185f1aeca1eeacd6c0747f549e976a69d278b44998464f6cf03630"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",

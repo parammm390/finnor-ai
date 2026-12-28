@@ -4162,6 +4162,19 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       expect((await http.read("threads/" + accepted.body.threadId, "other")).status).toBe(404);
     }
     await reopen?.("330", "Both digital samples");
+    // A source can close before its nominal expiry without changing its bytes.
+    if (entry === "objectives") {
+      const expiry = new Date(Date.now() - 60000).toISOString();
+      const metadata = (value: Record<string, string>) => admin.query(
+        "UPDATE finnor_os.evidence_sources SET metadata=$3 WHERE tenant_id=$1 AND id=$2",
+        [tenantId, sources[2]!.sourceId, JSON.stringify(value)]);
+      expect((await metadata({ expiresAt: expiry })).rowCount).toBe(1);
+      const closed = (await http.read(path)).body.work.mandateProgress;
+      expect(closed.selected).toEqual([]);
+      expect(closed.method).toBeUndefined();
+      expect(JSON.stringify(closed)).not.toContain(first.method.digest);
+      await metadata({});
+    }
     await write("replication", sources[2]!.sourceId, true);
     const withdrawn = (await http.read(path)).body.work.mandateProgress;
     expect(withdrawn.selected).toEqual([]);
@@ -4211,8 +4224,10 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       createHash("sha256").update(JSON.stringify([i, i % 2 ? j : 0])).digest())).subarray(0, 220 + i).toString("base64"));
     const source = await withTenant(tenantId, db => createEvidenceSourceTx(db, tenantId,
       { sourceType: "tenant_observation", sourceKey: randomUUID(), title: "Transfer archive" }));
-    const revise = (conversionCharge: number, adoptionMs = 1000, probeCharge = 0) => withTenant(tenantId, db =>
+    const validity = new Date(Date.now() + 2_400_000);
+    const revise = (conversionCharge: number, adoptionMs = 1000, probeCharge = 0, future = false) => withTenant(tenantId, db =>
       appendEvidenceVersionTx(db, tenantId, source.id, { entityRefs: [{ type: fund.entityType, id: fund.entityId }],
+        timeRefs: future ? [{ validFrom: validity.toISOString() }] : [{ validTo: validity.toISOString() }],
         snapshot: { usableUntil: new Date(Date.now() + 3_600_000).toISOString(), adoptionMs },
         content: JSON.stringify({ schema: "finnor.transfer-costs.v1", workInputId, opportunity: "delivery", unit: "USD",
           ticksPerUnit: 100, volume: 1000, fixedCost: 500, materiality: 100, byteCharge: 2, conversionCharge, probeCharge, files }) }));
@@ -4243,7 +4258,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect(first.method.content).toContain("1/80");
     expect(first.proposals[1].experiment).toContain("Reserved readings left unused");
     expect(first.proposals[0].projectedNet).toBe("1601.87");
-    expect(Date.parse(first.next.dueAt)).toBeLessThan(Date.now() + 3_600_000);
+    expect(Date.parse(first.next.dueAt)).toBe(+validity - 1000);
     expect((await missionJobs(workId))[0].run_at.getTime()).toBe(Date.parse(first.next.dueAt));
     expect(first.selected).toEqual(["record/delivery"]);
     expect(first.decisionRead.proposalKey).toBe(first.selected[0]);
@@ -4301,8 +4316,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect(priced.measures.netProfit).toBeNull();
     expect(priced.measures.collectedCash).toBeNull();
     await record("transfer-priced", { priced, state: await state(workId), jobs: await missionJobs(workId) });
-    for (const [charge, lead, probe] of [[70, 1000, 3200], [10000, 1000, 0], [71, 7200000, 0]] as const) {
-      await revise(charge, lead, probe);
+    for (const [charge, lead, probe, future] of [[69, 1000, 2, true], [70, 1000, 3200], [10000, 1000, 0], [71, 7200000, 0]] as const) {
+      const version = await revise(charge, lead, probe, future);
       await recoverRunnableObjectives(tenantId);
       await driveMission(workId);
       const next = (await missionRows(workId)).at(-1);
@@ -4311,6 +4326,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       expect(next.decisionRead.proposalKey).toBe("record/backup");
       expect(next.measures.collectedCash).toBeNull();
       expect(next.method.content).not.toContain(raw.versionId);
+      if (future) expect(next.method.content).not.toContain(version.versionId);
     }
   }, 120_000);
 

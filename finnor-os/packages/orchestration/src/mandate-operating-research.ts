@@ -18,7 +18,9 @@ import { describeRule, designOperatingTest, evaluateOperatingTest, operatingTerm
 const prefix = "paired-costs:";
 const observation = "evidence_source:";
 const sourceList = z.tuple([z.uuid(), z.uuid(), z.uuid()]).refine(ids => new Set(ids).size === 3);
-const window = z.strictObject({ usableUntil: Instant, historyVersion: z.uuid().optional(), adoptionMs: z.number().int().min(0).max(365 * 86400000) });
+const dates = z.object({ occurredAt: Instant.optional(), validFrom: Instant.optional(),
+  validTo: Instant.optional(), validUntil: Instant.optional(), expiresAt: Instant.optional() });
+const window = z.strictObject({ ...dates.shape, usableUntil: Instant, historyVersion: z.uuid().optional(), adoptionMs: z.number().int().min(0).max(365 * 86400000) });
 const log = z.strictObject({
   schema: z.literal("finnor.paired-costs.v1"), workInputId: z.uuid(), opportunity: z.string().max(256),
   stage: z.enum(["history", "validation", "replication"]), terms: operatingTerms, measurements: z.unknown(),
@@ -70,29 +72,48 @@ export async function operatingCutTx(client: PoolClient, ctx: TenantContext, m: 
       resource: { type: "evidence_source", id }, risk: "low", workId: m.workId }, client)) allowed.push(id);
   }
   if (!allowed.length) return [];
-  const { rows } = await client.query<Omit<Witness, "cutoff"> & { availability: unknown }>(`
-    SELECT s.id AS source, v.id AS version, v.content_hash AS digest, v.snapshot AS availability
+  const { rows } = await client.query<Omit<Witness, "cutoff"> & {
+    availability: unknown; metadata: unknown; time_refs: unknown; checked_at: Date;
+  }>(`
+    SELECT s.id AS source, v.id AS version, v.content_hash AS digest, v.snapshot AS availability,
+      s.metadata, c.time_refs, statement_timestamp() AS checked_at
       FROM finnor_os.evidence_sources s
       CROSS JOIN LATERAL (
-        SELECT id,content_hash,snapshot,as_of,retrieved_at,scope FROM finnor_os.evidence_source_versions
+        SELECT id,content_hash,snapshot,as_of,retrieved_at,created_at,scope FROM finnor_os.evidence_source_versions
         WHERE tenant_id=s.tenant_id AND source_id=s.id ORDER BY version_number DESC LIMIT 1
       ) v
+      JOIN finnor_os.evidence_chunks c ON c.tenant_id=s.tenant_id AND c.source_id=s.id
+        AND c.version_id=v.id AND c.ordinal=1 AND c.scope='tenant' AND c.entity_refs=$3::jsonb
       WHERE s.tenant_id=$1 AND s.id=ANY($2::uuid[]) AND s.source_type='tenant_observation'
         AND s.scope='tenant' AND v.scope='tenant' AND v.as_of<=statement_timestamp()
-        AND v.retrieved_at<=statement_timestamp() AND octet_length(v.snapshot::text)<=256
-        AND EXISTS (SELECT 1 FROM finnor_os.evidence_chunks c WHERE c.tenant_id=s.tenant_id
-          AND c.source_id=s.id AND c.version_id=v.id AND c.scope='tenant' AND c.entity_refs=$3::jsonb)
-        AND NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks c WHERE c.tenant_id=s.tenant_id
-          AND c.source_id=s.id AND c.version_id=v.id
-          AND (c.scope IS DISTINCT FROM 'tenant' OR c.entity_refs IS DISTINCT FROM $3::jsonb))
+        AND v.retrieved_at<=statement_timestamp() AND v.created_at<=statement_timestamp()
+        AND s.created_at<=statement_timestamp() AND s.updated_at<=statement_timestamp()
+        AND octet_length(v.snapshot::text)<=512 AND octet_length(s.metadata::text)<=65536
+        AND octet_length(c.time_refs::text)<=65536
+        AND NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks x WHERE x.tenant_id=s.tenant_id
+          AND x.version_id=v.id AND (x.scope IS DISTINCT FROM 'tenant' OR x.source_id<>s.id
+            OR x.entity_refs IS DISTINCT FROM c.entity_refs OR x.time_refs IS DISTINCT FROM c.time_refs
+            OR x.created_at>statement_timestamp()))
       ORDER BY s.id`, [m.tenantId, allowed, JSON.stringify([{ type: m.root.entityType, id: m.root.entityId }])]);
   const witnesses = new Map<string, Witness>();
   const origins = new Map<string, string | undefined>();
   for (const row of rows) {
     const timing = window.safeParse(row.availability);
-    if (!timing.success) continue;
-    const cutoff = Math.min(Date.parse(timing.data.usableUntil), Date.parse(m.period.endAt),
-      Date.parse(m.grant.controllerDeadline)) - timing.data.adoptionMs;
+    // A later snapshot cannot extend a source or chunk's right to be used.
+    // Check before opening history or either reserved result. All chunks
+    // must carry the same window. Reject malformed or future-only terms.
+    if (!timing.success || !Array.isArray(row.time_refs) || row.time_refs.length > 64) continue;
+    const refs = z.array(dates).safeParse([row.metadata, timing.data, ...row.time_refs]);
+    if (!refs.success) continue;
+    let start = -Infinity;
+    let end = Math.min(Date.parse(timing.data.usableUntil), Date.parse(m.period.endAt),
+      Date.parse(m.grant.controllerDeadline));
+    for (const ref of refs.data) {
+      for (const bound of [ref.occurredAt, ref.validFrom]) if (bound) start = Math.max(start, Date.parse(bound));
+      for (const bound of [ref.validTo, ref.validUntil, ref.expiresAt]) if (bound) end = Math.min(end, Date.parse(bound));
+    }
+    const cutoff = end - timing.data.adoptionMs;
+    if (!(start <= +row.checked_at && cutoff > +row.checked_at)) continue;
     origins.set(row.source, timing.data.historyVersion);
     if (cutoff > Date.now()) witnesses.set(row.source, { source: row.source, version: row.version, digest: row.digest, cutoff });
   }
@@ -106,6 +127,7 @@ export async function operatingCutTx(client: PoolClient, ctx: TenantContext, m: 
 }
 
 async function readLog(client: PoolClient, r: MandateRevision, study: Study, index: number) {
+  if (study.sources.some(s => s.cutoff <= Date.now())) return null;
   const single = study.sources.length === 1;
   const w = study.sources[single ? 0 : index]!;
   const { rows: [row] } = await client.query<{ content: string }>(`
