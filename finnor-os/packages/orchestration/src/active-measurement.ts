@@ -83,7 +83,7 @@ export function runActiveTest(test: OperatingTest, validation: Cut, replication:
   if (required > maxProbes || [a, b].some(p => project(test, p.potential, p) <= threshold + unavoidable))
     return refuse("even perfect remaining outcomes cannot clear the budget or materiality");
   const seen = new Set(test.history.readings);
-  const selective = Boolean(test.rule.cuts.length || test.rule.segments || test.rule.lookup);
+  const selective = Boolean(test.rule.cuts.length || test.rule.segments || test.rule.lookup || test.rule.branches);
   let best: bigint | undefined;
   for (const [panel, cut] of [[a, validation], [b, replication]] as const) {
     const { frame, routed, outside } = panel;

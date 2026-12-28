@@ -22,9 +22,10 @@ export type CostBatch = z.infer<typeof pairedCosts>;
 type Pair = CostBatch["rows"][number];
 type Cut = { feature: number; above: number };
 type Domain = { values: number[] } | { min: number; max: number };
+type Condition = { k: number; cut: number; equal: boolean; left: boolean };
 type Stratum = { value: number; side: "all" | "below" | "above"; boundary: number };
 type Segments = { group: number; scale: number; routes: Stratum[] };
-export type OperatingRule = { domain: Domain[]; combinations: string[]; cuts: Cut[]; mask: number; segments?: Segments; lookup?: string[] };
+export type OperatingRule = { domain: Domain[]; combinations: string[]; cuts: Cut[]; mask: number; segments?: Segments; lookup?: string[]; branches?: Condition[][] };
 
 function cell(row: Pair, cuts: Cut[]) {
   let k = 0;
@@ -44,6 +45,8 @@ export function useAlternative(rule: OperatingRule, x: number[]) {
     const value = x[i]!;
     return Number.isSafeInteger(value) && ("values" in d ? d.values.includes(value) : value >= d.min && value <= d.max);
   }) || !rule.combinations.includes(combination(rule.domain, x))) return false;
+  if (rule.branches) return rule.branches.some(path => path.every(c =>
+    (c.equal ? x[c.k] === c.cut : x[c.k]! <= c.cut) === c.left));
   if (rule.lookup) return rule.lookup.includes(x.join(","));
   if (rule.segments) {
     const { group, scale, routes } = rule.segments;
@@ -59,6 +62,8 @@ export function useAlternative(rule: OperatingRule, x: number[]) {
 }
 
 export function describeRule(rule: OperatingRule, features: string[]) {
+  if (rule.branches) return "switch only when " + rule.branches.map(path => path.map(c =>
+    features[c.k] + (c.equal ? c.left ? " = " : " != " : c.left ? " <= " : " > ") + c.cut).join(" and ")).join(" or ");
   if (rule.lookup) {
     if (rule.lookup.join().length <= 260) return "switch only for combinations " +
       rule.lookup.map(k => "(" + k + ")").join(", ") + " in original feature order";
@@ -306,7 +311,7 @@ function replay(test: OperatingTest, batch: CostBatch, seen: Set<string>) {
     : !signGate(wins, active, test.signDenominator) ? "insufficient positive signs"
     : stressed <= BigInt(terms.fixedCost) + BigInt(terms.materiality) ? "below materiality after costs"
     : [...groups.values()].some(n => n <= 0) ? "unconfirmed operating context"
-    : (rule.cuts.length || rule.segments || rule.lookup) && universalSafe && total <= universal ? "unconditional switch is as good or better" : null;
+    : (rule.cuts.length || rule.segments || rule.lookup || rule.branches) && universalSafe && total <= universal ? "unconditional switch is as good or better" : null;
   return { pairs: rows.length, active, wins, damage, placebo, error, repeated,
     global: universalSafe ? gross(universal, rows.length, terms).toString() : null,
     gross: gross(total, rows.length, terms).toString(), stressed: stressed.toString(), failure };
