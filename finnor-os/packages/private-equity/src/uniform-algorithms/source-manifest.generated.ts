@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "1c592d0598f3036465ac2b2bb550e14abc83fc7ce2127722b8db9ac59f6ccca0"
+      "sha256": "b50fb48411308ece50d6f8882a280ba9bb1380ad7295921527e949917e0500fa"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "286aa87938adf07a54d67bc336acc34f1b3854748fe13d67fa2f9f3a2ce5e24a"
+      "sha256": "488737e3d0076853d906acaea130f5bc9c53fba751fc99f3f72885a359b76663"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -4672,7 +4672,7 @@ export default {
     },
     {
       "path": "src/components/centropy/shell/CentropyWorkspace.tsx",
-      "sha256": "75a20159b740dc8eda0de9d1a8ea2eb5f4b9e27964fc29f3e22ed723a30ab25c"
+      "sha256": "9eaf5a624a870d63d099224bdd73c4d0934915f2193530c5c4d2bc4c0711acf8"
     },
     {
       "path": "src/components/centropy/shell/HomeCanvas.tsx",
@@ -7076,7 +7076,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/economic-mission.ts",
-      "sha256": "29c4ec91c432f33d2dda0a2ad9e5946954627e626c3e9ef273c4350a04a03a71"
+      "sha256": "6bea927935400e48188694d0ed3d554eaacaf2b7c110b66df882e9d0240a0fc2"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mission-capacity.ts",
@@ -7096,7 +7096,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/advance-mission.ts",
-      "sha256": "7bcbb9e44a2db674ecab3a28e51f5863bf703d11675f79eb85b0f1c480021575"
+      "sha256": "d124f86e3d65a752f5595c8ea8391c8a9fd979a42f89763e64f621519a0e7799"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-finance.ts",
@@ -7112,15 +7112,15 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-progress.ts",
-      "sha256": "34053f652d3b6d4155a48edb633f062231c46466f2afaf3c9286f8cc7bc6521b"
+      "sha256": "beee19e9ec271732a6e32a23684d9ca406d5034cd064be9f06e12ff920eae66c"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-research.ts",
-      "sha256": "0770579638b2235cc46bebf59aed2175497d790be0fde9aa980f7e4e2262a9d4"
+      "sha256": "1ef77fcf43d48950e546efd0251c3c1a65ea8a91e1bae92a485dec183ac8abc0"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-strategy.ts",
-      "sha256": "febb992882d90d3a748ae160f9d30525f940c6ef384671abe8038f22a59b18f6"
+      "sha256": "da754c4448b0df2d9243e6227f5b8976ac8c86e627b37ea56288f023f2351c90"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mission-policy.ts",
@@ -7136,11 +7136,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/shared-types/src/mission-ports.ts",
-      "sha256": "c4ed71a64fa497be479a713a18458f18910f072034ffe2d3fd49cf6f6a29a2f9"
+      "sha256": "1995605dd28b8d08bf890015bdb3763425331ae9651227ae85fa644435b6de2c"
     },
     {
       "path": "src/components/centropy/thread/MandateProgress.tsx",
-      "sha256": "17a72e7946e9df080e8e661b7e375c7efbc95234409cb5742b3ec0c2b01dc850"
+      "sha256": "4d42f40fbf71a0c1971a03bdd8b3d63c28fa9c3bfae46f32ccc3bf506fdabe7a"
     },
     {
       "path": "finnor-os/packages/private-equity/src/mandate-finance.ts",
@@ -7149,7 +7149,19 @@ export default {
     {
       "path": "finnor-os/packages/shared-types/src/finance-projection-v1.ts",
       "sha256": "fbeda26fbc1afb204e858cb51bec426a57a62f56e1f97c44d1523b22524096ae"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/strategy-operations.ts",
+      "sha256": "08109e649ae489189fbbe9c987f5281e29dd1f840dcab544187ca0b3346125b1"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/strategy-production.ts",
+      "sha256": "4ca7c974c53ebb545ae3b3f1c49b3f6a91e3bef46104c227620c385f636e04b5"
+    },
+    {
+      "path": "finnor-os/packages/shared-types/src/production-comparison.ts",
+      "sha256": "83b959b022f69ffdacac07ebf2c0a8294326f84485a05984a496fe2f667d0410"
     }
   ],
-  "sourceDigest": "fd0c00cdcec6867fca862b0000c65b7892fd7708c334d79eb73a9d5748fafcf5"
+  "sourceDigest": "9c44741e76a2c874feeb4be313d3525dd13168be117be076e2ace890a3aef2f0"
 } as const;
