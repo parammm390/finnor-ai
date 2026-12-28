@@ -2,6 +2,9 @@ import { createHash } from "node:crypto";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { gzipSync as encodeSecond, gunzipSync as decodeSecond } from "fflate";
 import { z } from "zod";
+import { runActiveTest, type Meter, type ProbeFrame, type ProbeCut } from "./active-measurement";
+import { screenForReplication, type designScreen } from "./research-screen";
+import { minimumGzipBytes } from "./deflate-floor";
 import type { CostBatch, OperatingTerms } from "./operating-experiment";
 
 // The source supplies a tariff and original bytes, no feature, experiment,
@@ -13,6 +16,7 @@ const originals = z.strictObject({
   unit: z.string().regex(/^[A-Z]{3}$/), ticksPerUnit: ticks.positive(),
   volume: ticks.positive().max(1e6), materiality: ticks, fixedCost: ticks,
   byteCharge: ticks.positive().max(1e6), conversionCharge: ticks,
+  probeCharge: ticks.max(1e6).default(0),
   files: z.array(z.string().min(4).max(16384)).min(64).max(192),
 });
 
@@ -24,9 +28,9 @@ function attributes(bytes: Buffer) {
   return [bytes.length, new Set(bytes).size, Math.max(0, bytes.length - 3 - seen.size)];
 }
 
-export function measureTransfers(input: unknown, stage: number) {
+export function prepareTransfers(input: unknown) {
   const parsed = originals.safeParse(input);
-  if (!parsed.success || ![0, 1, 2].includes(stage)) return null;
+  if (!parsed.success) return null;
   const { files, workInputId, opportunity, unit, ticksPerUnit, volume, materiality, fixedCost,
     byteCharge, conversionCharge } = parsed.data;
   const materials = files.map(text => {
@@ -37,28 +41,107 @@ export function measureTransfers(input: unknown, stage: number) {
   if (materials.includes(null) || new Set(materials.map(m => m?.id)).size !== files.length) return null;
   const terms: OperatingTerms = { id: "gzip", features: ["bytes", "alphabet", "repeatedWords"],
     unit, ticksPerUnit, volume, fixedCost, materiality };
-  const repeat = stage === 2;
-  const measurements: CostBatch = { operator: "local", instrument: repeat ? "fflate" : "zlib", error: 0, rows: [] };
-  // Membership depends on original content only. No outcome can move
-  // across the split. Generate no compressed bytes for the other cuts.
+  // Commit membership before computing a single alternative. A control
+  // charge is observable from the source bytes. It costs no compression.
   materials.sort((a, b) => a!.id < b!.id ? -1 : 1);
-  for (const [index, item] of materials.entries()) {
-    if ([0, 1, 0, 2][index % 4] !== stage) continue;
-    const { id, bytes } = item!;
-    const x = attributes(bytes);
-    try {
+  const panels = [0, 1, 2].map(stage => {
+    const repeat = stage === 2;
+    const items = materials.filter((_, i) => [0, 1, 0, 2][i % 4] === stage).map(item => item!);
+    const frame: ProbeFrame = {
+      operator: "local", instrument: repeat ? "fflate" : "zlib", error: 0,
+      cases: items.map(({ id, bytes }) => ({ id, x: attributes(bytes), control: byteCharge * bytes.length })),
+    };
+    const meter: Meter = indices => indices.map(i => {
+      const bytes = items[i]!.bytes;
       const encoded = repeat ? encodeSecond(bytes, { level: 6, mtime: 0 }) : gzipSync(bytes, { level: 6 });
       const decoded = repeat ? gunzipSync(encoded, { maxOutputLength: bytes.length }) : decodeSecond(encoded);
-      // The identity reference and its no-change copy have identical
-      // metered length. Pricing assumes a fixed incremental conversion fee.
-      measurements.rows.push({ id, x, intact: bytes.equals(decoded), placebo: 0,
-        control: byteCharge * bytes.length, alternative: conversionCharge + byteCharge * encoded.length });
-    } catch {
-      // One failed measurement invalidates the batch. Never drop it.
-      return null;
-    }
+      return { intact: bytes.equals(decoded), placebo: 0, alternative: conversionCharge + byteCharge * encoded.length };
+    });
+    const minimum = (i: number) => conversionCharge + byteCharge * minimumGzipBytes(items[i]!.bytes);
+    return { frame, meter, minimum };
+  });
+  return {
+    workInputId, opportunity, terms, panels, byteCharge, conversionCharge, probeCharge: parsed.data.probeCharge,
+    // RFC 1952 requires at least a ten-byte header and eight-byte trailer.
+    // The actual compressed body can only raise this physical floor.
+    minAlternative: conversionCharge + 18 * byteCharge,
+    protocol: "Compare identity and gzip level 6 on hash halves/quarters. Cross-decode zlib and fflate. " +
+      byteCharge + " ticks/byte, " + conversionCharge + " per conversion, " + parsed.data.probeCharge +
+      " per local probe. Clock time outside tariff. Pilot extremes may veto. Check every routed output before forecasting. Bound other cases by framing and mandatory literals.",
+  };
+}
+
+export type Transfers = NonNullable<ReturnType<typeof prepareTransfers>>;
+
+export function measurePanel(plan: Transfers, stage: number) {
+  const panel = plan.panels[stage];
+  if (!panel) return null;
+  const { cases, ...descriptor } = panel.frame;
+  try {
+    const results = panel.meter(cases.map((_, i) => i));
+    const measurements: CostBatch = { ...descriptor, rows: cases.map((item, i) => ({ ...item, ...results[i]! })) };
+    return { workInputId: plan.workInputId, opportunity: plan.opportunity, terms: plan.terms, measurements, protocol: plan.protocol };
+  } catch { return null }
+}
+
+export function measureTransfers(input: unknown, stage: number) {
+  const plan = prepareTransfers(input);
+  return plan ? measurePanel(plan, stage) : null;
+}
+
+// The proposed Work revision is immutable. Retain only the measured
+// lengths in original hash order so a different worker can reconstruct
+// discovery without re-running the codec or moving validation rows.
+export function discoveryPanel(plan: Transfers, locked?: string) {
+  const { cases, ...description } = plan.panels[0]!.frame;
+  const measured = locked === undefined ? measurePanel(plan, 0) : null;
+  if (locked === undefined && (!measured || measured.measurements.rows.some(r => !r.intact))) return null;
+  const { byteCharge, conversionCharge } = plan;
+  const lengths = measured
+    ? measured.measurements.rows.map(row => (row.alternative - conversionCharge) / byteCharge)
+    : locked!.split(",").map(Number);
+  if (lengths.length !== cases.length || lengths.some(n => !Number.isSafeInteger(n) || n < 18 || n > 16384)) return null;
+  const measurements: CostBatch = { ...description, rows: cases.map((row, i) => ({
+    ...row, placebo: 0, intact: true, alternative: conversionCharge + byteCharge * lengths[i]!,
+  })) };
+  return { measurements, receipt: lengths.join(",") };
+}
+
+// The screen only buys a chance at validation. Cache actual readings so
+// the subsequent complete comparison pays exactly once per original.
+// Account for every requested observation even if the instrument fails.
+export function testTransfers(plan: Transfers, screen: NonNullable<ReturnType<typeof designScreen>>,
+  alreadySpent: number, displacedTicks: bigint) {
+  let attempts = 0, pilots = 0;
+  const { panels, probeCharge } = plan;
+  function reuse(panel: Transfers["panels"][number]): ProbeCut {
+    const cache = new Map<number, ReturnType<Meter>[number]>();
+    const meter: Meter = indices => {
+      const missing = indices.filter(i => !cache.has(i));
+      if (missing.length) {
+        attempts += missing.length;
+        const rows = panel.meter(missing);
+        if (rows.length !== missing.length) throw new Error("partial receipt");
+        missing.forEach((i, j) => cache.set(i, rows[j]!));
+      }
+      return indices.map(i => cache.get(i)!);
+    };
+    return { frame: panel.frame, meter, minimum: probeCharge ? panel.minimum : undefined };
   }
-  return { workInputId, opportunity, terms, measurements,
-    protocol: "Meter identity vs gzip level 6. Cross-decode zlib and fflate. Use disjoint content-hash halves/quarters at " +
-      byteCharge + " ticks/byte and " + conversionCharge + " ticks/conversion. CPU time is outside this tariff." };
+  const a = reuse(panels[1]!), b = reuse(panels[2]!);
+  const maxProbes = a.frame.cases.length + b.frame.cases.length;
+  const limits = { maxProbes, probeCost: probeCharge, displacedTicks, alreadySpent, minAlternative: plan.minAlternative };
+  const result = runActiveTest(screen.test, a, b, limits, () => {
+    const pilot = screenForReplication(screen, a, b, { ...limits, reservedCost: BigInt(alreadySpent) });
+    pilots = attempts;
+    return pilot.status === "hold" ? pilot.reason : null;
+  });
+  const cost = result.cost === null ? null : String(BigInt(alreadySpent) + BigInt(attempts) * BigInt(probeCharge));
+  if (result.status === "supported") {
+    // The pilot reads only selected originals. All must be accounted for
+    // by the final test, so the price used in the forecast cannot differ.
+    if (result.probes !== attempts || result.cost !== cost) throw new Error("inconsistent probe ledger");
+    return { ...result, pilots };
+  }
+  return { ...result, probes: attempts, pilots, cost };
 }

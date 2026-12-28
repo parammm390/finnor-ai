@@ -7,15 +7,17 @@ export type ProbeFrame = Omit<CostBatch, "rows"> & {
   cases: Original[];
 };
 export type Meter = (indices: number[]) => Receipt[];
-type Cut = { frame: ProbeFrame; meter: Meter };
+// Only the local instrument can supply a stronger physical cost floor.
+// Never read a claimed lower bound from a source record.
+export type ProbeCut = { frame: ProbeFrame; meter: Meter; minimum?: (i: number) => number };
 type Limits = { maxProbes: number; probeCost: number; alreadySpent?: number; minAlternative?: number; displacedTicks?: bigint };
 const token = (s: unknown) => typeof s === "string" && /^[a-zA-Z0-9_.-]{1,48}$/.test(s);
 const integral = (n: number, min = 0, max = 1e12) => Number.isSafeInteger(n) && n >= min && n <= max;
 
-function prepare(test: OperatingTest, frame: ProbeFrame, ids: Set<string>, floor: number) {
+function prepare(test: OperatingTest, { frame, minimum: bound }: ProbeCut, ids: Set<string>, floor: number) {
   if (!frame || !token(frame.instrument) || !token(frame.operator) || !integral(frame.error) ||
       !Array.isArray(frame.cases) || !integral(frame.cases.length, 16, 100000)) return null;
-  const routed: number[] = [], outside: number[] = [];
+  const routed: number[] = [], outside: number[] = [], floors: number[] = [];
   const groups = new Set<string>();
   const discrete = test.rule.domain.every(d => "values" in d);
   if (discrete) for (const key of test.rule.combinations) {
@@ -29,6 +31,7 @@ function prepare(test: OperatingTest, frame: ProbeFrame, ids: Set<string>, floor
     ids.add(row.id);
     // No outcome, calibration or quality flag can raise the saving above
     // this amount, even if the corresponding probe is never made.
+    floors[index] = floor;
     const ceiling = BigInt(row.control - floor - 2 * frame.error);
     if (useAlternative(test.rule, row.x)) {
       routed.push(index);
@@ -37,12 +40,15 @@ function prepare(test: OperatingTest, frame: ProbeFrame, ids: Set<string>, floor
       if (ceiling > largest) largest = ceiling;
     } else {
       outside.push(index);
-      rival += ceiling;
+      const low = bound ? bound(index) : floor;
+      if (!integral(low, floor)) return null;
+      floors[index] = low;
+      rival += BigInt(row.control - low - 2 * frame.error);
     }
   }
   const minimum = Math.ceil(Math.log2(test.signDenominator));
   const needed = Math.max(minimum - routed.length, missing.size, 0);
-  return { frame, routed, outside, groups, needed, rival, potential: potential - largest };
+  return { frame, routed, outside, floors, groups, needed, rival, potential: potential - largest };
 }
 type Panel = NonNullable<ReturnType<typeof prepare>>;
 const project = (test: OperatingTest, value: bigint, panel: Panel) => {
@@ -59,7 +65,8 @@ type Report = {
  * outcome. Unmeasured items stay in the economic denominator and receive
  * their best physically possible result for the universal competitor.
  * A denied, exhausted or failed attempt is never retried in this call. */
-export function runActiveTest(test: OperatingTest, validation: Cut, replication: Cut, limits: Limits) {
+export function runActiveTest(test: OperatingTest, validation: ProbeCut, replication: ProbeCut, limits: Limits,
+  shouldStop?: () => string | null) {
   const { maxProbes, probeCost, alreadySpent = 0, minAlternative = 0, displacedTicks = 0n } = limits;
   let probes = 0;
   const panels: Report[] = [];
@@ -71,8 +78,8 @@ export function runActiveTest(test: OperatingTest, validation: Cut, replication:
   if (!test.viable || !integral(maxProbes, 0, 200000) || !integral(probeCost) ||
       !integral(alreadySpent) || !integral(minAlternative)) return refuse("invalid limits or no viable prediction");
   const ids = new Set(test.history.ids);
-  const a = prepare(test, validation.frame, ids, minAlternative);
-  const b = prepare(test, replication.frame, ids, minAlternative);
+  const a = prepare(test, validation, ids, minAlternative);
+  const b = prepare(test, replication, ids, minAlternative);
   if (!a || !b || b.frame.instrument === a.frame.instrument || b.frame.instrument === test.history.instrument)
     return refuse("overlap, invalid frame or repeated instrument");
   if (a.needed || b.needed) return refuse("insufficient fresh support", [a.needed, b.needed]);
@@ -82,6 +89,8 @@ export function runActiveTest(test: OperatingTest, validation: Cut, replication:
   const unavoidable = cost() + BigInt(required) * BigInt(probeCost);
   if (required > maxProbes || [a, b].some(p => project(test, p.potential, p) <= threshold + unavoidable))
     return refuse("even perfect remaining outcomes cannot clear the budget or materiality");
+  const stopped = shouldStop?.();
+  if (stopped) return refuse(stopped);
   const seen = new Set(test.history.readings);
   const selective = Boolean(test.rule.cuts.length || test.rule.segments || test.rule.lookup || test.rule.branches);
   let best: bigint | undefined;
@@ -99,7 +108,7 @@ export function runActiveTest(test: OperatingTest, validation: Cut, replication:
       if (!Array.isArray(rows) || rows.length !== indices.length) return false;
       for (const [i, index] of indices.entries()) {
         const row = rows[i], original = frame.cases[index]!;
-        if (!row || !integral(row.alternative, minAlternative) || !integral(row.placebo, -1e12) ||
+        if (!row || !integral(row.alternative, panel.floors[index]!) || !integral(row.placebo, -1e12) ||
             typeof row.intact !== "boolean") return false;
         const pair = { ...original, alternative: row.alternative, placebo: row.placebo, intact: row.intact };
         const key = signature(pair), repeat = seen.has(key);
@@ -108,7 +117,7 @@ export function runActiveTest(test: OperatingTest, validation: Cut, replication:
         const amount = lower(pair, frame.error);
         const gain = BigInt(repeat ? Math.min(0, amount) : amount);
         if (!active) {
-          rival += gain - BigInt(original.control - minAlternative - 2 * frame.error);
+          rival += gain - BigInt(original.control - panel.floors[index]! - 2 * frame.error);
           safe &&= pair.intact;
           continue;
         }

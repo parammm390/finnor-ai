@@ -8,6 +8,8 @@ import { sha256 } from "../../planning/src/canonical";
 import type { TenantContext } from "../../shared-types/src/index";
 import { Instant, type AcceptedMandate, type MissionRecords } from "../../shared-types/src/mandate-v1";
 import type { MandateRevision, StrategyProposal } from "../../shared-types/src/mission-ports";
+import { designScreen } from "./research-screen";
+import type { Transfers } from "./transfer-measurement";
 import { decimal, fixed } from "./mandate-intake";
 import { restriction } from "./mission-policy";
 import { challengeStrategies } from "./mandate-strategy";
@@ -23,7 +25,7 @@ const log = z.strictObject({
 });
 type Witness = { source: string; version: string; digest: string; cutoff: number };
 type Study = { key: string; sources: Witness[] };
-type Plan = { study: Study; test: OperatingTest; protocol: string; delta: bigint };
+type Plan = { study: Study; test: OperatingTest; protocol: string; delta: bigint; displaced: bigint; transfers?: Transfers; screen?: NonNullable<ReturnType<typeof designScreen>> };
 
 export function operatingSources(profile: MissionRecords | null) {
   // A zero-contribution record with a source link supplies an unpriced
@@ -113,9 +115,9 @@ async function readLog(client: PoolClient, r: MandateRevision, study: Study, ind
   if (!raw || typeof raw !== "object" || !("workInputId" in raw) || raw.workInputId !== r.mandate.workInputId ||
       !("opportunity" in raw) || typeof raw.opportunity !== "string" || "record/" + raw.opportunity !== study.key) return null;
   if (single) {
-    const { measureTransfers } = await import("./transfer-measurement");
-    const run = measureTransfers(raw, index);
-    return run?.terms.unit === r.mandate.reportingCurrency ? run : null;
+    const { prepareTransfers } = await import("./transfer-measurement");
+    const run = prepareTransfers(raw);
+    return run?.terms.unit === r.mandate.reportingCurrency ? { ...run, transfers: run } : null;
   }
   const parsed = log.safeParse(raw);
   if (!parsed.success) return null;
@@ -133,7 +135,7 @@ function describe(t: OperatingTest) {
   const full = describeRule(t.rule, t.terms.features);
   return full.length <= 370 ? full : describeRule(t.rule, t.terms.features.map((_, i) => "column " + (i + 1)));
 }
-function register(r: MandateRevision, plan: Plan, next?: Plan) {
+function register(r: MandateRevision, plan: Plan, receipts: string[], spent: bigint, next?: Plan) {
   const { test: t, study } = plan;
   const { terms } = t;
   const cutoff = Math.min(...study.sources.map(w => w.cutoff));
@@ -152,6 +154,8 @@ function register(r: MandateRevision, plan: Plan, next?: Plan) {
       " plus materiality " + terms.materiality + " ticks and preserve output. A selective rule must beat switching all when safe.",
     "Require one-sided sign tail <= 1/" + t.signDenominator + " per cut, counting ties against. Searched " +
       t.partitions + " partitions on history only. Volume " + terms.volume + " at " + terms.ticksPerUnit + " ticks/" + terms.unit + ".",
+    ...receipts,
+    ...(spent > 0n ? ["Pilot cost across all studies " + terms.unit + " " + decimal(spent) + "."] : []),
     "Reverse on a failed repeat, changed evidence or expiry at " + new Date(cutoff).toISOString() + ".",
     "Evidence versions " + study.sources.map(w => w.version).join(", "),
     "Locked " + sha256({ test: t, study, work: r.mandate.workId, input: r.mandate.workInputId,
@@ -180,33 +184,72 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
   }
   const fallback = projected(r, r.proposals);
   const plans: Plan[] = [];
+  let spent = 0n;
+  const receipts: string[] = [];
+  const prior = r.method;
+  if (phase === "challenge" && (r.event !== "proposed" || !prior || prior.digest !== sha256(prior.content))) {
+    delete r.method;
+    return;
+  }
+  const pilot = (n: number, ticks: number) => (BigInt(n) * fixed("1") + BigInt(ticks - 1)) / BigInt(ticks);
   for (const study of studies) {
     const p = targets.find(p => p.key === study.key);
     if (!p || r.measures.gap === "0" || restriction(p.activity ?? "other", r.mandate.basis?.reservedDecisions, r.policy)) continue;
     const original = await readLog(client, r, study, 0);
     const quote = profile?.opportunities?.find(row => "record/" + row.key === p.key && row.evidence === p.source);
     if (!original || !quote || fixed(quote.cost) * BigInt(original.terms.ticksPerUnit) !== BigInt(original.terms.fixedCost) * fixed("1")) continue;
-    const t = designOperatingTest(original.terms, original.measurements, targets.length);
+    const transfers = "transfers" in original ? original.transfers : undefined;
+    const unit = BigInt(original.terms.ticksPerUnit);
+    const improvement = (net: bigint) => projected(r, r.proposals.map(q => p === q ? { ...q, projectedNet: decimal(net) } : q)) - fallback;
+    let input: unknown = "measurements" in original ? original.measurements : null;
+    if (transfers) {
+      const history = transfers.panels[0]!.frame.cases;
+      const fee = pilot(history.length * transfers.probeCharge, original.terms.ticksPerUnit);
+      const upper = history.reduce((n, row) => n + BigInt(Math.max(0, row.control - transfers.minAlternative)), 0n)
+        * BigInt(transfers.terms.volume) / BigInt(history.length);
+      const ceiling = (upper - BigInt(transfers.terms.fixedCost)) * fixed("1") / unit;
+      if (ceiling <= 0n || improvement(ceiling) <= spent + fee) {
+        p.experiment = "Even free payloads after mandatory framing cannot improve this portfolio. No probe. Reserved readings left unused.";
+        continue;
+      }
+      const prefix = "Pilot byte counts " + study.sources[0]!.version + " ";
+      const locked = prior?.content.split("\n").find(line => line.startsWith(prefix))?.slice(prefix.length);
+      if (phase === "challenge" && !locked) continue;
+      const { discoveryPanel } = await import("./transfer-measurement");
+      const result = discoveryPanel(transfers, phase === "challenge" ? locked : undefined);
+      spent += fee;
+      if (!result) {
+        r.method = method("Withhold measurement after a failed pilot. Reconcile the attempt before another investigation. " +
+          transfers.terms.unit + " " + decimal(spent) + " pilot cost reserved.");
+        return;
+      }
+      receipts.push(prefix + result.receipt);
+      input = result.measurements;
+    }
+    const screen = transfers ? designScreen(original.terms, input, targets.length) : null;
+    const t = transfers ? screen?.test : designOperatingTest(original.terms, input, targets.length);
     if (!t || !t.viable) {
       p.experiment = "History did not establish a material, quality-preserving switch after controls. Obtain fresh matched cases.";
       continue;
     }
     const prediction = money((BigInt(t.predicted) - BigInt(t.terms.fixedCost)).toString(), t);
-    const delta = projected(r, r.proposals.map(q => p === q ? { ...q, projectedNet: decimal(prediction) } : q)) - fallback;
-    if (delta <= 0n) {
+    const delta = improvement(prediction);
+    if (delta <= spent) {
       p.experiment = "No feasible portfolio improvement after costs and current restrictions. Reserved readings left unused.";
       continue;
     }
     p.experiment = "Unverified potential portfolio gain " + t.terms.unit + " " + decimal(delta) + ". Reserved readings pending.";
-    plans.push({ study, test: t, delta, protocol: original.protocol });
+    plans.push({ study, test: t, delta, protocol: original.protocol, displaced: prediction - delta, transfers, screen: screen ?? undefined });
   }
   plans.sort((a, b) => a.delta === b.delta ? a.study.key.localeCompare(b.study.key) : a.delta > b.delta ? -1 : 1);
-  const plan = plans[0];
+  for (const plan of plans) plan.delta -= spent;
+  const plan = plans.find(p => p.delta > 0n);
   if (!plan) {
-    r.method = method("No admissible decision-changing comparison. Recheck the original units, time, access, quality and net advantage before opening new results.");
+    if (phase === "propose") r.method = method("No admissible decision-changing comparison. Recheck units, time, access, quality and net advantage." +
+      (spent ? " Pilot cost " + r.mandate.reportingCurrency + " " + decimal(spent) + "." : ""));
     return;
   }
-  const lock = register(r, plan, plans[1]);
+  const lock = register(r, plan, receipts, spent, plans[1]?.delta && plans[1].delta > 0n ? plans[1] : undefined);
   // Keep enough space for results in the existing 4096 character Work
   // field. Never truncate the commitment or open a cut we cannot report.
   if (lock.content.length > 2850) {
@@ -216,15 +259,47 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
   if (phase === "propose") { r.method = lock; return }
   const { study, test } = plan;
   const p = targets.find(p => p.key === study.key)!;
-  const prior = r.method;
   const firstPass = prior?.digest === lock.digest && prior.content === lock.content;
   if (r.event !== "proposed" || !prior || prior.digest !== sha256(prior.content) ||
       !(firstPass || prior.content.startsWith(lock.content + "\nRevision "))) {
     p.experiment = "No matching prior prediction. Leave reserved results sealed.";
     return;
   }
+  if (plan.transfers) {
+    if (!firstPass || study.sources.some(w => w.cutoff <= Date.now())) return;
+    if (!plan.screen) return;
+    const { testTransfers } = await import("./transfer-measurement");
+    const { panels } = plan.transfers;
+    const scale = BigInt(test.terms.ticksPerUnit);
+    const pilotTicks = (spent * scale + fixed("1") - 1n) / fixed("1");
+    if (pilotTicks > 1000000000000n) return;
+    const result = testTransfers(plan.transfers, plan.screen, Number(pilotTicks),
+      (plan.displaced * scale + fixed("1") - 1n) / fixed("1"));
+    if (study.sources.some(w => w.cutoff <= Date.now())) {
+      p.experiment = "Last usable time passed during measurement. Keep the fallback.";
+    } else if (result.status === "supported") {
+      const expense = BigInt(test.terms.fixedCost) + BigInt(result.cost);
+      const cost = (expense * fixed("1") + scale - 1n) / scale;
+      const gross = money(String(BigInt(result.forecastTicks) + expense), test);
+      p.projectedNet = decimal(gross - cost);
+      p.estimate = { contribution: decimal(gross), incrementalCost: decimal(cost) };
+      p.experiment = "Both codecs cleared the locked comparison. Recheck on fresh originals before rollout.";
+    } else {
+      p.experiment = "Keep the fallback due to " + result.reason + "." + (result.need ?
+        " Obtain new representative panels with at least " + result.need.join(" and ") +
+        " more independent routed examples respectively. Do not duplicate or reweight the old ones." : "");
+    }
+    r.method = method([prior.content, "Prediction " + prior.digest,
+      "Reserved probes " + result.probes + " of " + (panels[1]!.frame.cases.length + panels[2]!.frame.cases.length) +
+        ", including " + result.pilots + " pilot probes. Total metering cost including pilots " + result.cost + " ticks.",
+      ...result.panels.map((s, i) => (i ? "Replication" : "Validation") + " · " + s.wins + "/" + s.active +
+        " wins in " + s.pairs + " pairs. Probed " + s.probes + ". Gross " + s.gross + ", stressed " + s.stressed +
+        ", universal upper bound " + (s.globalCeiling ?? "unsafe") + " ticks."),
+      "Same operator. Independent operation, representativeness, adoption and cash remain unverified.", p.experiment].join("\n"));
+    return;
+  }
   const a = await readLog(client, r, study, 1);
-  if (!a || sha256(a.terms) !== sha256(test.terms) || study.sources.some(s => s.cutoff <= Date.now())) {
+  if (!a || !("measurements" in a) || sha256(a.terms) !== sha256(test.terms) || study.sources.some(s => s.cutoff <= Date.now())) {
     p.experiment = "Withhold the estimate. Validation unavailable or inconsistent.";
     return;
   }
@@ -246,7 +321,7 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
     if (updated.digest !== prior.digest) return;
   } else if (!firstPass) return;
   const b = await readLog(client, r, study, 2);
-  if (!b || sha256(b.terms) !== sha256(test.terms) ||
+  if (!b || !("measurements" in b) || sha256(b.terms) !== sha256(test.terms) ||
       study.sources.some(s => s.cutoff <= Date.now())) {
     p.experiment = "Withhold the estimate. Evidence, units, scope or usable time changed.";
     return;
@@ -259,14 +334,22 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
   const summary = (s: typeof result.validation) => s.wins + "/" + s.active + " wins in " + s.pairs +
     " pairs, " + s.repeated + " repeats, gross " + s.gross + ", stressed " + s.stressed + ", error " + s.error + ", placebo " + s.placebo +
     ", all " + (s.global ?? "unsafe") + " ticks. " + (s.failure ?? "Passed");
-  if (result.forecastTicks !== null) {
-    p.projectedNet = decimal(money(result.forecastTicks, test));
+  if (result.forecastTicks !== null && money(result.forecastTicks, test) > spent + plan.displaced) {
+    p.projectedNet = decimal(money(result.forecastTicks, test) - spent);
     p.estimate = { contribution: decimal(money(result.forecastTicks, test) + money(String(test.terms.fixedCost), test)),
-      incrementalCost: decimal(money(String(test.terms.fixedCost), test)) };
+      incrementalCost: decimal(money(String(test.terms.fixedCost), test) + spent) };
     p.experiment = "Both digital samples cleared the tests. Review the conditional rule in the investigation method and recheck on new originals before rollout.";
   } else {
-    p.experiment = "Keep the fallback. " + (result.validation.failure ? "Validation" : "Replication") +
+    p.experiment = result.forecastTicks !== null ? "Retain the incumbent after metering and displacement costs." :
+      "Keep the fallback. " + (result.validation.failure ? "Validation" : "Replication") +
       " failed due to " + result.reason + ". Check a fresh paired sample and calibration.";
+  }
+  const minimum = Math.ceil(Math.log2(test.signDenominator));
+  const missing = [result.validation, result.replication].map(row => Math.max(0, minimum - row.active));
+  if (missing.some(Boolean) && result.reason === "insufficient positive signs") {
+    p.experiment = "Keep the fallback. Even perfect signs require " + minimum +
+      " independent routed cases per cut. Seek new representative panels with at least " + missing.join(" and ") +
+      " more respectively. Do not reuse or reweight old observations.";
   }
   const diagnostic = !firstPass && revision && testRevision(test, revision.next, b.measurements);
   if (diagnostic) p.experiment = "Keep the fallback. The revised rule " + (diagnostic.failure ? "failed" : "survived") +
