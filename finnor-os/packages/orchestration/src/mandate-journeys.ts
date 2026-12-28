@@ -149,7 +149,26 @@ function staffingCheck(jobs: Map<string, Ticket>, intake: Map<string, Arrival>, 
     if (other && other[0]! * n[1] !== other[1]! * n[0]) uneven = true;
     allocation.set(day,n);
   }
-  return { uneven, check: { operators: workers.size, days: days.size, better, worse, tied } };
+  // A worker seen on only one route offers no within-shift comparison.
+  // Stress that worker's contribution over the entire quoted range.
+  // Missing tickets stay in the intake totals without an invented operator.
+  const shared = new Set<string>();
+  let unmatched = 0n;
+  for (const [id, t] of jobs) {
+    if (!t.operatorId) continue;
+    const a = intake.get(id)!;
+    const counts = byShift.get(iso(Date.parse(a.requestedAt)).slice(0,10) + "/" + t.operatorId)!;
+    if (counts[0] && counts[1]) {
+      // Staff coverage is by shift. A different quote does not turn
+      // one operator into two people. Quote differences are charged
+      // separately in the contribution interval.
+      shared.add(t.operatorId);
+      continue;
+    }
+    const value = fixed(final.get(id)!.contribution);
+    unmatched += t.route === faster ? value : fixed(a.maxContribution) - value;
+  }
+  return { uneven, unmatched, shared: shared.size, check: { operators: workers.size, days: days.size, better, worse, tied } };
 }
 
 function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>) {
@@ -245,6 +264,7 @@ function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>) {
   let lower = 0n, upper = 0n, bestPair = 0n, composition = 0n;
   let unresolvedSplit = false;
   const days = new Map<string, { low: bigint; high: bigint }>();
+  const remaining = new Map<string, { floor: bigint; ceiling: bigint; scale: bigint }>();
   for (const [day, [a,b]] of strata) {
     if (a.length !== b.length) return conflict("Different arrival counts by day. Check missing intake before measuring a gain.");
     const sorted = (rows: Case[]) => rows.sort((x,y) => x.cap < y.cap ? -1 : x.cap > y.cap ? 1 : 0);
@@ -270,7 +290,14 @@ function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>) {
       for (const item of a) if (item.high > item.low && item.high > ceilingA) item.high = ceilingA;
       for (const item of b) if (item.high > item.low && floorB > missingB-item.high) item.low = floorB-(missingB-item.high);
     }
-    if (floorA !== ceilingA || floorB !== ceilingB) unresolvedSplit = true;
+    if (floorA !== ceilingA || floorB !== ceilingB) {
+      unresolvedSplit = true;
+      // A receipt on a balanced day displaces the same amount from
+      // the other route. A day without a closing total moves only once.
+      const scale = control === undefined ? 1n : 2n;
+      if (floorA !== ceilingA) remaining.set(day + "/" + fast.route, { floor: floorA, ceiling: ceilingA, scale });
+      if (floorB !== ceilingB) remaining.set(day + "/" + slow.route, { floor: floorB, ceiling: ceilingB, scale });
+    }
     const highByQuote = new Map<bigint,bigint>(), lowByQuote = new Map<bigint,bigint>();
     for (const item of a) if ((highByQuote.get(item.cap) ?? -1n) < item.high) highByQuote.set(item.cap, item.high);
     for (const item of b) if ((lowByQuote.get(item.cap) ?? item.cap + 1n) > item.low) lowByQuote.set(item.cap, item.low);
@@ -300,7 +327,7 @@ function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>) {
   // Pick the missing observation with greatest ability to settle the sign,
   // then the largest interval reduction. Point into the authorized register
   // instead of copying a customer or an employee identifier into the answer.
-  if (!closed.size && lower <= 0n && upper >= 0n) {
+  if (lower <= 0n && upper >= 0n) {
     let best = -1n;
     for (const log of g.arrivals) for (const row of log.rows) {
       const id = String(row.caseId);
@@ -308,12 +335,18 @@ function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>) {
       const a = intake.get(id)!;
       const cap = fixed(a.maxContribution);
       if (cap === 0n) continue;
-      const faster = a.route === fast.route;
-      const threshold = faster ? -lower : upper;
-      const pivotal = cap > threshold;
+      const range = remaining.get(iso(Date.parse(a.requestedAt)).slice(0,10) + "/" + a.route);
+      if (!range) continue;
+      // A strict threshold on the fixed-point grid. Only value above
+      // the already guaranteed lane floor tightens the adverse bound.
+      const threshold = range.floor + (a.route === fast.route ? -lower : upper) / range.scale;
+      const max = cap < range.ceiling ? cap : range.ceiling;
+      const pivotal = max > threshold;
+      const span = range.ceiling - range.floor;
+      const impact = (cap < span ? cap : span) * range.scale;
       if (d.probe && ((!pivotal && d.probe.above !== null) ||
-          (pivotal === (d.probe.above !== null) && cap <= best))) continue;
-      best = cap;
+          (pivotal === (d.probe.above !== null) && impact <= best))) continue;
+      best = impact;
       d.probe = { versionId: log.origin.versionId, row: log.positions.get(row)!, route: a.route,
         ceiling: decimal(cap), above: pivotal ? decimal(threshold) : null };
     }
@@ -334,13 +367,16 @@ function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>) {
   } else {
     const crew = (lane: Route) => new Set([...jobs.values()].filter(t => t.route === lane.route).map(t => t.operatorId));
     const a = crew(fast), b = crew(slow);
-    const { check, uneven } = staffingCheck(jobs, intake, final, fast.route);
+    const { check, uneven, unmatched, shared } = staffingCheck(jobs, intake, final, fast.route);
     d.staffing = check;
     if (a.has(undefined) || b.has(undefined) || fast.operators < 2 || slow.operators < 2 || check.days < 2) {
       d.reason = "Service speed and staffing may be confounded. Compare the same operators across both routes and verify substitute coverage.";
     } else if (check.operators >= 2 && check.worse && !check.better && !check.tied) {
       d.choice = "protect_access";
       d.reason = "The average gain reverses within every matched operator, day and quote. Preserve both routes and check staff assignment.";
+    } else if (shared < 2 || lower <= unmatched) {
+      d.reason = "The same staff do not cover enough of both routes to rule out assignment bias. Seek a blind split across at least two operators before changing service.";
+      return true;
     } else if (check.worse || !check.better) {
       d.reason = "Comparable operators do not show a consistent gain. Check assignment and repeat the comparison before changing service.";
     } else if (uneven) {
