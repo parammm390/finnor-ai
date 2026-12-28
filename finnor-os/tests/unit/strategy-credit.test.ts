@@ -23,6 +23,8 @@ it("reprices the existing obligation once, holds gross cash and does not credit 
   expect(q).toMatchObject({standalone:"-16",gain:"62.5",cost:"34",net:"46.5"});
   expect(Proposal.parse(creditProposal(q))).toMatchObject({cashRequired:"34",projectedNet:"46.5"});
   const change = (a:string,b:string) => volumeChange(m,records.map(r => ({...r,content:r.content.replace(a,b)})),now);
+  expect(change("on tariff P7","under P7")).toMatchObject({net:"46.5"});
+  expect(change("on tariff P7","under P8")).toBeUndefined();
   expect(change("retroactive to all units","from unit 50 onward")).toMatchObject({gain:"1.25",net:"-14.75"});
   expect(change("28 panels","32 panels")).toMatchObject({gain:"2.5",net:"-13.5"});
   expect(change("two extra","three extra")).toBeUndefined();

@@ -37,7 +37,7 @@ const unit = "([a-z][a-z-]{1,32})";
 const date = "(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z)";
 const singular = (s: string) => s.toLowerCase().replace(/s$/, "");
 const normalize = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
-const link = (s: string) => s.match(/\b(?:contract|agreement|tariff)\s+(?:no\.?\s+|#)?((?=[a-z0-9/-]*\d)[a-z0-9][a-z0-9/-]{0,28})\b/i)?.[1]?.toLowerCase();
+const link = (s: string) => s.match(/\b(?:contract|agreement|tariff|under|reference|ref\.?)\s+(?:no\.?\s+|#)?((?=[a-z0-9/-]*\d)[a-z0-9][a-z0-9/-]{0,28})\b/i)?.[1]?.toLowerCase();
 
 // This is a bounded extractor, not an interpretation of arbitrary contracts.
 // Require a firm baseline, supplier schedule, incremental cost and expiring
