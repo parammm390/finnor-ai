@@ -7136,7 +7136,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/shared-types/src/mission-ports.ts",
-      "sha256": "a1ff29a2837626e81ab5a3122a64d1e8c709c804ed0afd6f764050e71d417316"
+      "sha256": "ab2c77947aa99570ee3532deaed2b8897e15c90e1c6c4ef9715e30b429224ee3"
     },
     {
       "path": "src/components/centropy/thread/MandateProgress.tsx",
@@ -7152,7 +7152,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/strategy-operations.ts",
-      "sha256": "18daaa5a0293e5e3a9cba1073f222ab5e0ce20a49417c5f585012aebcf2e0299"
+      "sha256": "57c62cf1ba6d04bd30037021706aa4ecb2bfb4b22d48c1475a56c4b59792e470"
     },
     {
       "path": "finnor-os/packages/orchestration/src/strategy-production.ts",
@@ -7164,8 +7164,8 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/strategy-credit.ts",
-      "sha256": "71d5e29368436051f94ad192d5da265d71df433e5722819281935cea79d0d797"
+      "sha256": "12ec1d82810078af0114df76eeae8733a3124f52e44593436d0e983fc98cd664"
     }
   ],
-  "sourceDigest": "51f69d3df29d89ed7eaa5a3e1b4974f3c379b13a12bd15078b6ef6a15059a9fb"
+  "sourceDigest": "3e5bf977789b63d412c20938012b050b1e6ba6711a11a07d82b465c41c7bb023"
 } as const;
