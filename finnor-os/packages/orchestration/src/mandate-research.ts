@@ -1,44 +1,252 @@
+import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
-import { canExerciseAuthorityTx } from "../../authority/src/index";
+import { z } from "zod";
+import { connectedEvidenceAvailable } from "../../security/src/connections";
+import { authorizeBeliefCandidateCut } from "../../private-equity/src/belief-authorization";
+import { PeDomainError } from "../../private-equity/src/types";
+import { canExerciseAuthorityBatchTx, lockCurrentAuthorityTx } from "../../authority/src/index";
 import type { TenantContext } from "../../shared-types/src/index";
-import type { AcceptedMandate } from "../../shared-types/src/mandate-v1";
-import type { ResearchSignal, StrategyProposal } from "../../shared-types/src/mission-ports";
+import { Instant, type AcceptedMandate, type MissionRecords } from "../../shared-types/src/mandate-v1";
+import type { EvidenceCut, Origin } from "../../shared-types/src/mission-evidence";
+import type { MandateRevision, ResearchSignal, StrategyProposal } from "../../shared-types/src/mission-ports";
 import { sha256 } from "../../planning/src/canonical";
 import { decimal, fixed } from "./mandate-intake";
+import { compareJourneys, type ActivitySource } from "./mandate-journeys";
 
-// Work-scoped, lexical recall. Keep untrusted document text out of decision
-// instructions. No external embedding, cross-employee thread or model call.
-export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantContext, m: AcceptedMandate): Promise<ResearchSignal[]> {
-  if (!m.root) return [];
-  const { rows } = await client.query<{ source_id: string; version_id: string; content_hash: string }>(`
-    SELECT DISTINCT c.source_id, c.version_id, v.content_hash
-    FROM finnor_os.evidence_chunks c
-    JOIN finnor_os.evidence_sources s ON s.tenant_id=c.tenant_id AND s.id=c.source_id
-    JOIN finnor_os.evidence_source_versions v ON v.tenant_id=c.tenant_id AND v.id=c.version_id AND v.source_id=c.source_id
-    WHERE c.tenant_id=$1 AND c.scope='tenant' AND s.scope='tenant' AND v.scope='tenant'
-      AND s.source_type <> 'primary_record' AND c.entity_refs @> $2::jsonb AND v.as_of<=statement_timestamp()
-      AND NOT EXISTS (SELECT 1 FROM finnor_os.evidence_source_versions newer
-        WHERE newer.tenant_id=c.tenant_id AND newer.source_id=c.source_id AND newer.version_number>v.version_number
-          AND newer.as_of<=statement_timestamp())
-    ORDER BY c.source_id,c.version_id LIMIT 8`, [m.tenantId, JSON.stringify([{ type: m.root.entityType, id: m.root.entityId }])]);
-  const signals: ResearchSignal[] = [];
-  for (const row of rows) {
-    if (!await canExerciseAuthorityTx(ctx, { operation: "query", capability: "query:evidence_source",
-      resource: { type: "evidence_source", id: row.source_id }, risk: "low", workId: m.workId }, client)) continue;
-    const { rows: [version] } = await client.query<{ excerpt: string }>(`SELECT left(content,8192) AS excerpt
-      FROM finnor_os.evidence_source_versions WHERE tenant_id=$1 AND source_id=$2 AND id=$3 AND content_hash=$4`,
-    [m.tenantId, row.source_id, row.version_id, row.content_hash]);
-    if (!version) continue;
-    const flags = {
-      price: /\b(invoice|billing|discount|refund|pricing|invoiced)\b/i,
-      cost: /\b(procurement|suppl(?:ier|y)|rebate|purchasing|freight)\b/i,
-      capacity: /\b(capacity|vacancy|idle|downtime|utilization)\b/i,
-      renewal: /\b(retention|churn|renewal|cancellation)\b/i,
-    };
-    const topics = Object.entries(flags).filter(([, rx]) => rx.test(version.excerpt)).map(([key]) => key);
-    if (topics.length) signals.push({ sourceId: row.source_id, versionId: row.version_id, contentHash: row.content_hash, topics });
+const flags = {
+  price: /\b(invoice|billing|discount|refund|pricing|invoiced)\b/i,
+  cost: /\b(procurement|suppl(?:ier|y)|rebate|purchasing|freight)\b/i,
+  capacity: /\b(capacity|vacancy|idle|downtime|utilization)\b/i,
+  renewal: /\b(retention|churn|renewal|cancellation)\b/i,
+};
+const dates = z.object({ validFrom: Instant.optional(), validTo: Instant.optional(),
+  expiresAt: Instant.optional(), occurredAt: Instant.optional() });
+const parents = z.array(z.string().uuid()).max(16);
+const links = z.array(z.object({ type: z.string(), id: z.string().optional() }));
+const prefix = "evidence_source_version:";
+type Candidate = {
+  source_id: string; source_type: string; version_id: string; content_hash: string;
+  as_of: Date; known_at: Date; checked_at: Date;
+  entity_refs: unknown; time_refs: unknown; snapshot: Record<string, unknown>; metadata: Record<string, unknown>;
+};
+type Recall = { research: ResearchSignal[]; fieldEvidence?: EvidenceCut };
+const empty = (): Recall => ({ research: [] });
+
+function windowFor(row: Candidate) {
+  if (!Array.isArray(row.time_refs) || !row.snapshot || !row.metadata) return;
+  const refs = z.array(dates).max(66).safeParse([...row.time_refs, row.snapshot, row.metadata]);
+  if (!refs.success) return;
+  let start = -Infinity, end = Infinity;
+  for (const ref of refs.data) {
+    if (ref.occurredAt) start = Math.max(start, Date.parse(ref.occurredAt));
+    if (ref.validFrom) start = Math.max(start, Date.parse(ref.validFrom));
+    if (ref.validTo) end = Math.min(end, Date.parse(ref.validTo));
+    if (ref.expiresAt) end = Math.min(end, Date.parse(ref.expiresAt));
   }
-  return signals;
+  return { start, end };
+}
+
+function original(row: Candidate, workId: string, until: number): Origin | undefined {
+  const from = parents.safeParse(row.snapshot.derivedFrom ?? []);
+  if (!from.success || (row.snapshot.workId !== undefined && row.snapshot.workId !== workId) ||
+      !Number.isFinite(+row.as_of) || !Number.isFinite(+row.known_at)) return;
+  return { sourceId: row.source_id, versionId: row.version_id, contentHash: row.content_hash,
+    asOf: row.as_of.toISOString(), knownAt: row.known_at.toISOString(),
+    expiresAt: Number.isFinite(until) ? new Date(until).toISOString() : null, derivedFrom: from.data };
+}
+
+// A permission to inspect a single source is narrower than permission to
+// scan the tenant-wide PE candidate set. Never turn a scoped denial into a
+// failing paid query, or weaken the existing world reader to get around it.
+export async function worldScanAllowed(client: PoolClient, ctx: TenantContext, m: AcceptedMandate) {
+  if (!m.root) return false;
+  try {
+    await authorizeBeliefCandidateCut({ auth: ctx }, client);
+  } catch (error) {
+    if (error instanceof PeDomainError && error.code === "PE_ENTITY_NOT_FOUND") return false;
+    throw error;
+  }
+  return connectedEvidenceAvailable({ tenantId: ctx.tenantId, actorId: ctx.userId, root: m.root, sourceIds: [] }, client);
+}
+
+// Keep only the newest business snapshot observable at the decision. A late
+// older posting cannot displace it. An expired or moved winner cannot bring a
+// superseded version back. Fetch bodies only after the scoped authority check.
+async function candidates(client: PoolClient, ctx: TenantContext, m: AcceptedMandate) {
+  const root = JSON.stringify([{ type: m.root!.entityType, id: m.root!.entityId }]);
+  const { rows: ids } = await client.query<{ source_id: string }>(`
+    SELECT DISTINCT c.source_id FROM finnor_os.evidence_chunks c
+    JOIN finnor_os.evidence_sources s ON s.tenant_id=c.tenant_id AND s.id=c.source_id
+    WHERE c.tenant_id=$1 AND c.scope='tenant' AND s.scope='tenant' AND s.source_type <> 'primary_record'
+      AND c.entity_refs @> $2::jsonb ORDER BY c.source_id LIMIT 4097`, [ctx.tenantId, root]);
+  if (!ids.length) return [];
+  if (ids.length > 4096) return null;
+  await lockCurrentAuthorityTx(ctx, client);
+  const permits = await canExerciseAuthorityBatchTx(ctx, ids.map(r => ({
+    operation: "query", capability: "query:evidence_source", workId: m.workId, risk: "low",
+    resource: { type: "evidence_source", id: r.source_id },
+  })), client);
+  const scoped = ids.flatMap((r,i) => permits[i] ? [r.source_id] : []);
+  const connected = (sourceIds: string[], versionIds?: string[]) => connectedEvidenceAvailable({
+    tenantId: ctx.tenantId, actorId: ctx.userId, root: m.root!, sourceIds, versionIds,
+  }, client);
+  if (!scoped.length || !await connected([])) return [];
+  // Most cuts pass in one batch. Subdivide only when a connected source
+  // lost access and other sources within this root are still available.
+  async function readableSources(batch: string[]): Promise<string[]> {
+    if (await connected(batch)) return batch;
+    if (batch.length === 1) return [];
+    const split = Math.floor(batch.length / 2);
+    return [...await readableSources(batch.slice(0,split)), ...await readableSources(batch.slice(split))];
+  }
+  const allowed = await readableSources(scoped);
+  if (!allowed.length) return [];
+  const { rows } = await client.query<Candidate>(`
+    WITH latest AS (
+      SELECT DISTINCT ON (source_id) source_id, id, as_of, greatest(retrieved_at,created_at) AS known_at
+      FROM finnor_os.evidence_source_versions
+      WHERE tenant_id=$1 AND scope='tenant' AND source_id=ANY($2::uuid[])
+        AND as_of<=statement_timestamp() AND retrieved_at<=statement_timestamp() AND created_at<=statement_timestamp()
+      ORDER BY source_id,as_of DESC,version_number DESC
+    ), scoped AS (
+      SELECT l.*, c.entity_refs,c.time_refs
+      FROM latest l JOIN finnor_os.evidence_chunks c ON c.tenant_id=$1 AND c.scope='tenant'
+        AND c.source_id=l.source_id AND c.version_id=l.id AND c.ordinal=1
+      WHERE c.entity_refs @> $3::jsonb
+      ORDER BY l.as_of DESC,l.source_id LIMIT 129
+    )
+    SELECT c.source_id,c.id AS version_id,c.as_of,c.known_at,statement_timestamp() AS checked_at,
+      c.entity_refs,c.time_refs,v.content_hash,s.source_type,
+      jsonb_strip_nulls(jsonb_build_object('validFrom',v.snapshot->'validFrom','validTo',v.snapshot->'validTo',
+        'expiresAt',v.snapshot->'expiresAt','occurredAt',v.snapshot->'occurredAt','derivedFrom',v.snapshot->'derivedFrom',
+        'workId',v.snapshot->'workId')) AS snapshot,
+      jsonb_strip_nulls(jsonb_build_object('validFrom',s.metadata->'validFrom','validTo',s.metadata->'validTo',
+        'expiresAt',s.metadata->'expiresAt')) AS metadata
+    FROM scoped c JOIN finnor_os.evidence_source_versions v ON v.tenant_id=$1 AND v.source_id=c.source_id AND v.id=c.id
+    JOIN finnor_os.evidence_sources s ON s.tenant_id=$1 AND s.scope='tenant' AND s.id=c.source_id
+    ORDER BY c.as_of DESC,c.source_id`, [ctx.tenantId, allowed, root]);
+  if (rows.length > 128) return null;
+  if (!await connected(rows.map(r => r.source_id), rows.map(r => r.version_id))) return [];
+  return rows;
+}
+
+function company(row: Candidate, m: AcceptedMandate) {
+  const refs = links.safeParse(row.entity_refs);
+  if (!refs.success) return;
+  const ids = new Set(refs.data.filter(x => x.type === "external_organization").map(x => x.id));
+  if (ids.size !== 1) return;
+  const id = [...ids][0];
+  if (!id || !z.string().uuid().safeParse(id) || (m.basis && id !== m.basis.companyId)) return;
+  return id;
+}
+
+function truncated(): Recall {
+  return { research: [], fieldEvidence: { origins: [], journeys: [], limited: true, recheckAt: null } };
+}
+
+export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantContext, m: AcceptedMandate,
+  head: MandateRevision, profile: MissionRecords | null): Promise<Recall> {
+  if (!m.root || ctx.tenantId !== m.tenantId) return empty();
+  const rows = await candidates(client, ctx, m);
+  if (!rows) return truncated();
+  const origins = new Map<string, Origin>();
+  const companies = new Map<string, string>();
+  let next = Infinity;
+  for (const row of rows) {
+    const window = windowFor(row);
+    if (!window || window.end <= +row.checked_at || window.start >= window.end) continue;
+    if (window.start > +row.checked_at) {
+      next = Math.min(next, window.start);
+      continue;
+    }
+    const ref = original(row, m.workId, window.end);
+    if (!ref) continue;
+    const id = company(row, m);
+    if (id) companies.set(ref.versionId, id);
+    else if (Array.isArray(row.entity_refs) && row.entity_refs.some(x => x?.type === "external_organization")) continue;
+    origins.set(ref.versionId, ref);
+  }
+  const ids = [...new Set(companies.values())];
+  if (ids.length) {
+    const known = new Set((await client.query<{ id: string }>(
+      "SELECT id FROM finnor_os.external_organizations WHERE tenant_id=$1 AND id=ANY($2::uuid[])", [ctx.tenantId,ids])).rows.map(r => r.id));
+    const grants = await canExerciseAuthorityBatchTx(ctx, ids.map(id => ({
+      operation: "query", capability: "query:company_context", workId: m.workId, risk: "low",
+      resource: { type: "external_organization", id },
+    })), client);
+    for (const [version, id] of companies) if (!known.has(id) || !grants[ids.indexOf(id)]) origins.delete(version);
+  }
+
+  // A declared copy contributes no independent vote. Require all ancestors
+  // to remain current, in scope and readable, including on a quiet expiry.
+  const usable = new Set<string>();
+  for (let i = 0; i < origins.size; i++) {
+    const before = usable.size;
+    for (const ref of origins.values()) if (ref.derivedFrom.every(p => usable.has(p))) usable.add(ref.versionId);
+    if (usable.size === before) break;
+  }
+  // Neither temporal exclusion nor a company denial may fetch the text.
+  // A partial scan must not select a route by dropping contrary observations.
+  const bodies = new Map<string,string>();
+  if (usable.size) {
+    const { rows: texts } = await client.query<{ id: string; body: string | null }>(`
+      SELECT id, CASE WHEN octet_length(content)<=262144 AND sum(octet_length(content)) OVER ()<=4194304
+        THEN content END AS body
+      FROM finnor_os.evidence_source_versions
+      WHERE tenant_id=$1 AND scope='tenant' AND id=ANY($2::uuid[])`, [ctx.tenantId, [...usable]]);
+    for (const { id, body } of texts) {
+      if (!body || createHash("sha256").update(body).digest("hex") !== origins.get(id)?.contentHash) return truncated();
+      bodies.set(id, body);
+    }
+    if (bodies.size !== usable.size) return truncated();
+  }
+  const research: ResearchSignal[] = [], activity: ActivitySource[] = [];
+  const used = new Set<string>(), covered = new Set<string>();
+  for (const row of rows) {
+    if (!usable.has(row.version_id)) continue;
+    const origin = origins.get(row.version_id)!;
+    const companyId = companies.get(origin.versionId);
+    const body = bodies.get(row.version_id)!;
+    if (row.source_type === "tenant_observation" && /^[\[{]/.test(body.trimStart())) {
+      if (companyId && !origin.derivedFrom.length) activity.push({ companyId, origin, content: body });
+      continue;
+    }
+    if (origin.derivedFrom.length) continue;
+    const topics = Object.entries(flags).flatMap(([topic, pattern]) => pattern.test(body) ? [topic] : []);
+    if (topics.some(t => !covered.has(t))) {
+      topics.forEach(t => covered.add(t));
+      used.add(origin.versionId);
+      research.push({ sourceId: origin.sourceId, versionId: origin.versionId, contentHash: origin.contentHash, topics });
+    }
+  }
+  const previous = head.ownerId === ctx.userId ? head.fieldEvidence?.journeys ?? [] : [];
+  const comparison = compareJourneys(activity, m.reportingCurrency, previous, head.revision);
+  if (comparison.limited) return truncated();
+  for (const j of comparison.journeys)
+    for (const id of [...j.tickets, ...j.registers, ...j.outcomes, ...j.disputed ?? []]) used.add(id);
+  const citations = profile?.opportunities?.map(p => p.evidence) ?? [];
+  if (profile?.capacity) citations.push(profile.capacity.source);
+  for (const citation of citations) {
+    const id = citation.slice(prefix.length);
+    if (citation.startsWith(prefix) && usable.has(id)) used.add(id);
+  }
+  for (const id of used) for (const parent of origins.get(id)!.derivedFrom) used.add(parent);
+  if (used.size > 64) return truncated();
+  if (!used.size && !Number.isFinite(next)) return empty();
+  const sources = [...used].sort().map(id => origins.get(id)!);
+  for (const ref of sources) if (ref.expiresAt) next = Math.min(next, Date.parse(ref.expiresAt));
+  return { research, fieldEvidence: { ...comparison, origins: sources,
+    recheckAt: Number.isFinite(next) ? new Date(next).toISOString() : null } };
+}
+
+// A version citation binds the decision to the actual input, even when the
+// version has no lexical hit. Free text never establishes a version binding.
+export function currentRecords(profile: MissionRecords | null, cut?: EvidenceCut) {
+  if (!profile) return null;
+  const valid = new Set(cut?.origins.map(o => prefix + o.versionId));
+  const current = (source: string) => !source.startsWith(prefix) || valid.has(source);
+  return { ...profile, opportunities: profile.opportunities?.filter(p => current(p.evidence)),
+    capacity: profile.capacity && current(profile.capacity.source) ? profile.capacity : undefined };
 }
 
 // Exact break-even sensitivity, computed independently from each proposed
@@ -67,4 +275,14 @@ export function draftInvestigationMethod(inputId: string, constraint: string, ev
     "", "Evidence revision " + evidenceDigest, "",
   ].join("\n");
   return { file: "SKILL.md" as const, version: 1 as const, content, digest: sha256(content), status: "draft" as const };
+}
+
+// Only an explicitly cited service log and its exact route may condition a
+// capacity estimate. A favorable comparison permits a review, never credit.
+export function serviceObjection(proposal: StrategyProposal, cut?: EvidenceCut) {
+  if (proposal.activity !== "capacity" || !proposal.key.startsWith("record/") || !proposal.source.startsWith(prefix)) return;
+  const id = proposal.source.slice(prefix.length);
+  const journeys = cut?.journeys.filter(j => j.tickets.includes(id) && j.forecast.faster === proposal.exposure) ?? [];
+  if (journeys.length !== 1) return "No unique current comparison for this route and source.";
+  if (journeys[0]!.choice !== "test_faster") return journeys[0]!.reason;
 }
