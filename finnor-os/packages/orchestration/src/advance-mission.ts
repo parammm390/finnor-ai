@@ -148,8 +148,8 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
       // under the measured cap, then send the survivor through the ordinary
       // challenge, policy, worker eligibility and budget checks.
       const { threshold, observedLimit } = disproved;
-      const stock = inspect.operations.stock.map(s => s.sku === threshold.sku
-        ? { ...s, free: Math.min(observedLimit, s.free) } : s);
+      const limits = new Map(disproved.shortfalls?.map(s => [s.sku,s.observed]) ?? [[threshold.sku, observedLimit]]);
+      const stock = inspect.operations.stock.map(s => ({ ...s, free: Math.min(limits.get(s.sku) ?? s.free,s.free) }));
       const revised = productionProposal({ ...inspect.operations, stock }, r.mandate, +now,
         availableHeadroom(r.mandate), 32768, disproved.contradictedBy);
       if (revised && revised.projectedNet !== "0") r.proposals.push(revised);
@@ -288,14 +288,24 @@ export async function recordMissionChildTx(db: Db, loop: MissionLoop, step: Step
       let observation = observed.experiment;
       if (proposal.production && r.mandate.basis) {
         const comparison = proposal.production;
-        const count = challengeCount(comparison, r.mandate.basis.companyId, result, r.mandate.acceptedAt, r.research);
-        if (count?.status === "short") {
-          comparison.contradictedBy = readId;
-          comparison.observedLimit = count.limit;
+        // The same paid read may disprove several inputs, including
+        // one needed only on refusal. Carry every measured cap forward.
+        const needs = comparison.requiredStock ?? (comparison.threshold ? [comparison.threshold] : []);
+        const shortfalls = [];
+        let supported = 0;
+        for (const {sku,units} of needs) {
+          const count = challengeCount(comparison, r.mandate.basis.companyId, result, r.mandate.acceptedAt, r.research, { sku,units });
+          if (count?.status === "short") shortfalls.push({ sku,units,observed:count.limit });
+          if (count?.status === "supported") supported++;
         }
-        observation = count?.status === "short" ? "A separate count contradicts the required balance. Withdraw the schedule and reconsider the fallback."
-          : count?.status === "supported" ? "A separate count supports the required opening balance. Delivery and margin remain unverified."
-          : "No conclusive independent count for this schedule. " + proposal.experiment;
+        if (shortfalls.length) {
+          comparison.contradictedBy = readId;
+          comparison.shortfalls = shortfalls;
+          comparison.observedLimit = shortfalls[0]!.observed;
+        }
+        observation = shortfalls.length ? "A separate count contradicts a required balance. Withdraw the schedule and reconsider the fallback."
+          : supported && supported === needs.length ? "Separate counts support the required opening balances. Delivery and margin remain unverified."
+          : "Opening balances are not fully confirmed. " + proposal.experiment;
       }
       r.decisionRead = { activity: r.next.activity, proposalKey: r.next.proposalKey, stepId: step.id, executionId: readId,
         policyEpoch: r.policy?.epoch ?? 1, observed: observation, pricing: investigatePricing(proposal, result) };

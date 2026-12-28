@@ -4049,6 +4049,133 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         comparatorProtocolRef: { owner: "development", version: "1", id: randomUUID(), contentDigest: "5".repeat(64) } } };
   }
 
+  it("protects a refusal outlet before choosing early work on a pending license", async () => {
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const { createMetricSeries, recordMetricObservation } = await import("../../packages/private-equity/src/digital-twin");
+    const studio = randomUUID(), root = {entityType:"external_organization" as const,entityId:studio};
+    await admin.query(`INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind)
+      VALUES($1,$2,$3,'Studio','other')`,[studio,tenantId,randomUUID()]);
+    const start = Date.now(), hour = (n:number) => new Date(start+n*3600000).toISOString();
+    const snapshot = {
+      companyId:studio,currency:"USD",validUntil:hour(60),
+      stock:["footage","caption-slot"].map(sku => ({ sku,free:1 })),
+      batches:[
+        { id:"edit",start:hour(8),finish:hour(20),cost:"55",outlay:"70",term:"internal" },
+        { id:"caption",start:hour(21),finish:hour(26),cost:"5",outlay:"10",term:"internal" },
+      ],
+      movements:[
+        {batch:"edit",sku:"footage",quantity:-1},{batch:"edit",sku:"master",quantity:1},
+        {batch:"caption",sku:"master",quantity:-1},{batch:"caption",sku:"caption-slot",quantity:-1},
+        {batch:"caption",sku:"localized",quantity:1},
+      ],
+      orders:[
+        {id:"archive",sku:"footage",proceeds:"85",term:"internal"},
+        {id:"regional",sku:"localized",proceeds:"85",term:"internal"},
+        {id:"network",sku:"master",proceeds:"205",term:"license"},
+      ].map(o => ({...o,units:1,cost:"5",outlay:"6",ship:hour(30),settle:hour(42)})),
+      terms:[{id:"internal",status:"open",expires:hour(50)},
+        {id:"license",status:"pending",expires:hour(50),decisionAt:hour(16),checkCost:"5",passBps:6500}],
+    };
+    const save = (content:string, facts?:typeof snapshot) => withTenant(tenantId,async db => {
+      const src = await createEvidenceSourceTx(db,tenantId,{sourceType:"tenant_observation",sourceKey:randomUUID(),title:"Studio register"});
+      return appendEvidenceVersionTx(db,tenantId,src.id,{content,snapshot:facts,entityRefs:[{type:root.entityType,id:studio}]});
+    });
+    await save(JSON.stringify(snapshot),snapshot);
+    const instruction = "Earn an additional USD 500 in net profit over the next six months. Protect cash and check collections separately.";
+    const exercise = async ({workId}:{workId:string}) => {
+      const origin = (await missionRows(workId))[0].mandate;
+      const path = "works/"+workId;
+      const profile = {version:1,workInputId:origin.workInputId,root,
+        basis:{...operatingFacts(origin.period),companyId:studio,reportingEntityId:studio,approvalLimit:"150"},
+        opportunities:[{key:"retainer",lever:"Pricing",exposure:"studio",evidence:"Service quote",
+          contribution:"95",cost:"5",cashRequired:"5"}]};
+      const response = await http.request(path+"/objective",{command:"record_evidence",expectedSequence:0,expectedRevision:1,profile});
+      expect(response.status,JSON.stringify(response.body)).toBe(201);
+      await driveMission(workId,true);
+      const read = async () => (await http.read(path)).body.work.mandateProgress;
+      const plan = await read();
+      const selected = plan.proposals.find((p:{key:string}) => plan.selected.includes(p.key));
+      expect(selected).toMatchObject({projectedNet:"96.25",cashRequired:"91",production:{
+        immediate:{net:"80"},incumbent:{net:"90"},wait:{
+          preferred:true,stopAll:"75",minimumPassBps:6001,refusalAfterCheck:"15",
+          common:{batches:["edit"],orders:[],costs:"55",outlay:"70"},
+          ifAccepted:{orders:["network"],net:"145"},ifRefused:{orders:["regional"],net:"20"},
+        },
+      }});
+      expect(plan.next.dueAt).toBe(hour(8));
+      expect(plan.decisionRead).toMatchObject({activity:"capacity",proposalKey:selected.key,executionId:plan.readId});
+      expect(plan.measures.gap).toBe("500");
+      expect(plan.uncovered).toBe("403.75");
+      expect((await http.read(path,"other")).status).toBe(404);
+      return async () => {
+        // This service is needed exclusively on refusal. Leave the higher
+        // value delivery, its rights, the register and owner intent unchanged.
+        const count = await save("No caption slots available");
+        const series = await createMetricSeries(ctx,{subjectType:root.entityType,subjectId:studio,
+          metricKey:"caption-slot",name:"Available caption slots",unit:"available_units",frequency:"instant"});
+        const t = new Date();
+        await recordMetricObservation(ctx,{metricSeriesId:String(series.row.id),periodStart:t,periodEnd:t,
+          value:{type:"number",value:"0"},evidence:{evidenceSourceId:count.sourceId,evidenceVersionId:count.versionId}});
+        await recoverRunnableObjectives(tenantId);
+        await driveMission(workId);
+        const changed = await read();
+        const attempts = (await admin.query(`SELECT a.proposal_key,a.activity,a.reserved_micros,s.query_execution_id
+          FROM finnor_os.work_mandate_attempts a JOIN finnor_os.work_objective_steps s ON a.tenant_id=s.tenant_id AND a.step_id=s.id
+          WHERE a.tenant_id=$1 AND a.work_id=$2 ORDER BY a.revision`,[tenantId,workId])).rows;
+        await record("conditional-schedule",{plan,changed,attempts});
+        expect(changed.selected).toEqual(["record/retainer"]);
+        expect(changed.decisionRead).toMatchObject({activity:"pricing",proposalKey:"record/retainer",executionId:changed.readId});
+        expect(changed.proposals.find((p:{key:string})=>p.key===attempts.at(-2).proposal_key).production)
+          .toMatchObject({shortfalls:[{sku:"caption-slot",units:1,observed:0}],contradictedBy:attempts.at(-2).query_execution_id});
+        expect(changed.proposals.find((p:{production?:{reconsideredAfter?:string}})=>p.production?.reconsideredAfter).production.wait)
+          .toMatchObject({expected:"70",ifRefused:{net:"-55"},preferred:false});
+        expect(attempts.map(x=>x.activity)).toEqual(["capacity","capacity","pricing"]);
+        expect(changed.measures).toMatchObject({gap:"500",netProfit:null,collectedCash:null});
+        expect((await admin.query("SELECT 1 FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2",[tenantId,workId])).rowCount).toBe(0);
+      };
+    };
+    if (process.env.FINNOR_MOUNTED_PRODUCTION_REVIEW === "1") {
+      const { withMountedWorkspace, signIn } = await import("../../scripts/transformation/mounted-financial-explanation");
+      await withMountedWorkspace({output:evidenceDirectory,authOrigin:http.authOrigin,apiOrigin:http.origin,email:http.loginEmail},
+        async ({page,origin,steps,pageErrors}) => {
+          await signIn(page,origin,http.loginEmail);
+          const sent = page.waitForResponse(r => r.url() === origin+"/api/centropy/actions" && r.request().method()==="POST");
+          await page.getByRole("textbox",{name:"Message Centropy"}).fill(instruction);
+          await page.getByRole("button",{name:"Send instruction"}).click();
+          const response = await sent;
+          expect(response.status()).toBe(202);
+          const accepted = await response.json();
+          const change = await exercise(accepted);
+          await page.goto(origin+"/centropy/investigations/"+accepted.threadId);
+          const panel = page.getByRole("region",{name:"Order comparison"}).first();
+          const reveal = async () => {
+            const summary = page.locator(".ct-mandate > summary").first();
+            await summary.waitFor({timeout:30000});
+            if (!await panel.isVisible()) await summary.click();
+          };
+          await reveal();
+          await panel.getByText(/USD 96.25 projected/).waitFor();
+          await panel.getByText(/both outcomes require edit/).waitFor();
+          await panel.evaluate(node => node.scrollIntoView({block:"center",behavior:"instant"}));
+          await panel.screenshot({path:join(evidenceDirectory,"license.png")});
+          steps.push("Checked both deliveries and the work that precedes the license decision.");
+          await change();
+          await page.reload();
+          await reveal();
+          await page.getByText(/Now investigating Pricing/).waitFor();
+          await panel.getByText(/Counted 0 free units of caption-slot/).waitFor();
+          await panel.evaluate(node => node.scrollIntoView({block:"center",behavior:"instant"}));
+          await panel.screenshot({path:join(evidenceDirectory,"lost-outlet.png")});
+          steps.push("Reopened the fallback after the unavailable caption slot changed the investigation.");
+          expect(pageErrors).toEqual([]);
+        });
+    } else {
+      const accepted = await http.request("objectives",{objective:instruction,activeContext:context(root),channel:"text",idempotencyKey:randomUUID()});
+      expect(accepted.status,JSON.stringify(accepted.body)).toBe(202);
+      await (await exercise(accepted.body.objective))();
+    }
+  },210_000);
+
   it("reconsiders a joint run on the signed worker when an operating right changes", async () => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const { createMetricSeries, recordMetricObservation } = await import("../../packages/private-equity/src/digital-twin");
