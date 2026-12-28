@@ -205,7 +205,8 @@ function portable(previous?: ReturnType<typeof open>, recycled = false) {
     Object.assign(scope, previous.f.scope, { businessAssignmentId: "replacement" });
     input.population.forEach((b, i) => {
       const person = previous.f.input.population[i]!;
-      buyers[i] = b.buyerId = person.buyerId;
+      buyers[i] = previous.f.buyers[i]!;
+      b.buyerId = person.buyerId;
       b.customerRef = person.customerRef;
     });
   }

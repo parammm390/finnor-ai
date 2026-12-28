@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "13753d8550dbb15733f27d0d30ba9223e3eb2d355dc396de03a82d2a06a17eb2"
+      "sha256": "f244bb7d63c9d1cc0218c1e34455565270b0f1ade4903107551d600f0bd9c610"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "0909c7f8569c4f3f521633b8d856fb5272afb052715e5b307d372c02aa931cd8"
+      "sha256": "dba5f5e240fcaf1b9dbd2f98223849762b464a19c9ff70ed073d2fac85c14bf5"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -5156,27 +5156,27 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/demand-to-business/boundaries.ts",
-      "sha256": "1befdc6e0a938833a1e154686ccc7249904a4902d0faf33f3665c5a8d793d906"
+      "sha256": "3bd44e9d59d96a723f390e1abb13681e29c28313598ace2bea7137fbbe90e166"
     },
     {
       "path": "finnor-os/packages/private-equity/src/demand-to-business/checker.ts",
-      "sha256": "84c4f55aef8c6128fa45b39177e5bb3b03eed54c3521764653ca4fc3aec44da7"
+      "sha256": "72a6d02306d8a7a5f59ad7a16fa1cde36c965faa3ead6302d10953d4bfcf5894"
     },
     {
       "path": "finnor-os/packages/private-equity/src/demand-to-business/compiler.ts",
-      "sha256": "d32ef3a2990d662c298b0c6c72e49c2b85784056f348a2b8aebe1ed32751614f"
+      "sha256": "6ede5bd6251a243010351880f9c6e053be2466f33dd4a5d5a7587d9dc7175e6d"
     },
     {
       "path": "finnor-os/packages/private-equity/src/demand-to-business/consumer.ts",
-      "sha256": "20ca607f40bece614f72e6b72047e189b984c5fc4879ca67f6e0ecc47fe651d7"
+      "sha256": "d7f7634415209f03eb82b714dbc43735e21d5b312827bc9d901b2eb2feee87b9"
     },
     {
       "path": "finnor-os/packages/private-equity/src/demand-to-business/contracts.ts",
-      "sha256": "888fa2f4a4868ad95df3b3e8c62702991964c75b894381ba3b8b4991aa77acd4"
+      "sha256": "c5901afa8c1a37f120097b98c74a65c956b117bcddcb4f33ed1f9156b35fc8cc"
     },
     {
       "path": "finnor-os/packages/private-equity/src/demand-to-business/identity.ts",
-      "sha256": "0b6ed9e17c4c779b753cf637066718851065bb07f12ecfee8d769df7dc7bbd0a"
+      "sha256": "56edc556bebbe376eca399321a37ee54ec6a2d6c13d67edb3db519c1aa49c4e1"
     },
     {
       "path": "finnor-os/packages/private-equity/src/demand-to-business/index.ts",
@@ -5188,7 +5188,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/demand-to-business/participants.ts",
-      "sha256": "630e97b2b40bf1eac8161b187937ee03c071a7b7cb71ecb0a422d973e442e192"
+      "sha256": "d1d1cd0f3db1a3479e1257d70ac2da7b1726b6e35e69146e1b113adeb6b91b89"
     },
     {
       "path": "finnor-os/packages/private-equity/src/demand-to-business/product.ts",
@@ -5196,11 +5196,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/demand-to-business/projection.ts",
-      "sha256": "b524a69b793624ffa2e49dbdec7c0acba76d16e48e1e54133b055b8ac550cf75"
+      "sha256": "e2c7e663e496e6ced19538bf607f98b679956a1266350d10890c57c6c4c398ac"
     },
     {
       "path": "finnor-os/packages/private-equity/src/demand-to-business/store.ts",
-      "sha256": "0cfd8bb074abcd2927a4b6e7b0f547e5388cafbdef120268b593f6739b427ce6"
+      "sha256": "f517c94bb35b7c612d0e2944e206a695becc0bad276048ca74bba8b023784bdf"
     },
     {
       "path": "finnor-os/packages/private-equity/src/demand-to-business/worker.ts",
@@ -5508,7 +5508,7 @@ export default {
     },
     {
       "path": "src/components/centropy/world/GrowthParticipantControls.tsx",
-      "sha256": "09e1dfcdb0701a11c18a2f95a6b07aeb4fa5393d14e5a4c88c19b4f67793d26c"
+      "sha256": "73271e597ca07abe6c47758cadf171c9ed0e7c93fdedc50eef3e3ee39030cd47"
     },
     {
       "path": "src/components/centropy/world/RealWorldServicePanel.tsx",
@@ -5516,7 +5516,7 @@ export default {
     },
     {
       "path": "src/components/centropy/world/growth-program-contracts.ts",
-      "sha256": "e583d6c512cc6a3ec1c30f8199cef114c6f18789e5b32fcd166bc6e0bfea1cb5"
+      "sha256": "ab05901c60aa73e300535ce2186ae814fe25323572899dd79f34fd36dead4d61"
     },
     {
       "path": "scope-frontier5/x1-institutional-programme-compiler/verification-plan.json",
@@ -7136,11 +7136,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/shared-types/src/mission-ports.ts",
-      "sha256": "8867ce717b2d9c64386c8b94b352ac3e27805f9e3e5c34977ffbd44aa035c68f"
+      "sha256": "a302a59ac6defe770986202c73dea74db7a2a1cd31f852fac1579292e13776af"
     },
     {
       "path": "src/components/centropy/thread/MandateProgress.tsx",
-      "sha256": "debd2ebc75113f7bf0c308408bd68f19c849570bcaac1f62fcaf52eb374a9237"
+      "sha256": "98412d352a53dd6118e59fa00bcd850b1971f797378a53808d64bac37e861e73"
     },
     {
       "path": "finnor-os/packages/private-equity/src/mandate-finance.ts",
@@ -7152,12 +7152,20 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/venture-repair.ts",
-      "sha256": "f8e299ecadc3bde58d25f0d920f85b960e0639caedc9ec5a74da01f8a7746a8f"
+      "sha256": "098b46cf6b5478969166ebe3b4e800d56eed45afa4b4fcbb8fafb25ad2da6137"
     },
     {
       "path": "finnor-os/packages/shared-types/src/repair-rule.ts",
-      "sha256": "dc541cd94179d1731a862fa131821daa81a287ee58e7712a2b11cfc57810b7f9"
+      "sha256": "bb55fba292c862d5acf898c820f090d57ea7e6802e2ae11bb6010b266c26228c"
+    },
+    {
+      "path": "finnor-os/packages/private-equity/src/demand-to-business/transfer.ts",
+      "sha256": "687751456e557a46e8246faa6659c04320af6481f172adf8b7734123f8fcd562"
+    },
+    {
+      "path": "finnor-os/packages/shared-types/src/learn-repair.ts",
+      "sha256": "2fd5ddd4070fbc5f67f9b605d5b83f746d1797102c254d6dc9096a40bf13c5d9"
     }
   ],
-  "sourceDigest": "d442172f47ffab98a938ebf0c92bb74937a8a8d4fbe550dd116fecc3c5b68095"
+  "sourceDigest": "892f5ab8ed0e505840a90b29825f595ba171e965d1219dc9af294e6158ce969f"
 } as const;
