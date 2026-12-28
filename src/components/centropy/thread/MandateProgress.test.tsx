@@ -43,6 +43,12 @@ describe("Current mandate on Work", () => {
     expect(MissionRevision.safeParse({ ...current, source: null }).success).toBe(false)
     expect(MissionRevision.safeParse({ ...current, measures: { ...current.measures, programme: undefined } }).success).toBe(false)
     const ui = renderToStaticMarkup(<MandateProgress value={current} />)
+    const pending = renderToStaticMarkup(<MandateProgress value={{ ...current, measures: { ...current.measures,
+      netProfit: money, collectedCash: null, incrementalCash: { lower: "0", upper: "0" }, gap: "0", minimumUnrestrictedCash: "8" },
+      unknowns: ["a current bank record"] }} compact />)
+    for (const term of ["Settlement pending", "a current bank record", "Cash collected</dt><dd>Unavailable",
+      "Incremental cash in period</dt><dd>USD 0", "Lowest unrestricted cash</dt><dd>USD 8"]) expect(pending).toContain(term)
+    expect(renderToStaticMarkup(<MandateProgress value={{ ...current, event: "withdrawn" }} />)).toContain("Completion withdrawn")
     expect(ui).toContain(programme.sources.bank.id)
     expect(ui).toContain(programme.sources.finance.id)
     expect(ui).toContain("Verified net profit · Unavailable")

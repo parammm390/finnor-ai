@@ -8,12 +8,17 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
     const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (fraction ? "." + fraction : "")
     return [mandate.reportingCurrency, grouped].filter(Boolean).join(" ")
   }
-  const interval = (v: typeof measures.netProfit) => !v || v.lower === v.upper ? money(v?.lower ?? null) : money(v.lower) + " to " + money(v.upper)
+  const interval = (v: typeof measures.netProfit | undefined) => !v || v.lower === v.upper ? money(v?.lower ?? null) : money(v.lower) + " to " + money(v.upper)
   return <details className="ct-mandate" open={!compact}>
-    <summary>Verified net profit · {interval(measures.netProfit)}
+    <summary>{value.event === "withdrawn" ? "Completion withdrawn · " :
+        measures.gap === "0" && value.event !== "verified" ? "Settlement pending · " : ""}
+      Verified net profit · {interval(measures.netProfit)}
       {compact && <small> · Gap {money(measures.gap)}{policy?.frozen.length ? " · Restrictions in force" : ""}</small>}
     </summary>
     {compact && <p>{mandate.wording}</p>}
+    {measures.gap === "0" && value.event !== "verified" &&
+      <p>The profit target is covered. Work stays open pending {unknowns[0] ?? "the final settlement checks"}.</p>}
+    {measures.financialExceptions?.map(issue => <p key={issue}>Finance exception · {issue.toLowerCase().replaceAll("_", " ")}</p>)}
     {policy && policy.epoch > 1 && <section aria-label="Current instructions">
       <strong>Owner instructions · revision {policy.epoch}</strong>
       <p>{policy.instruction}</p>
@@ -40,6 +45,11 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
       {value.selected.length > 0 && <><dt>Gap if the selected plan succeeds</dt><dd>{money(value.uncovered)}</dd></>}
       <dt>Operating profit</dt><dd>{interval(measures.verifiedOperatingProfit)}</dd>
       <dt>Cash collected</dt><dd>{interval(measures.collectedCash)}</dd>
+      {measures.laterRefunds && <><dt>Refunded after period close</dt><dd>{money(measures.laterRefunds)}</dd></>}
+      <dt>Incremental cash in period</dt><dd>{interval(measures.incrementalCash)}</dd>
+      {measures.lifecycleCashLower && <><dt>Incremental cash through settlement, lower bound</dt><dd>{money(measures.lifecycleCashLower)}</dd></>}
+      {measures.programmeProfitLower && <><dt>Programme profit after corrections, lower bound</dt><dd>{money(measures.programmeProfitLower)}</dd></>}
+      {measures.minimumUnrestrictedCash && <><dt>Lowest unrestricted cash</dt><dd>{money(measures.minimumUnrestrictedCash)}</dd></>}
       <dt>Owner distributions</dt><dd>{interval(measures.ownerDistributions)}</dd>
       <dt>Recognized gross benefit</dt><dd>{interval(measures.recognizedGrossBenefit)}</dd>
       <dt>Incremental costs</dt><dd>{interval(measures.incrementalCosts)}</dd>
@@ -83,13 +93,19 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
       </section>)}
     </details> : unknowns.length > 0 && <p>Still needed · {unknowns.join(", ")}</p>}
     {value.evidenceSequence ? <p>Owner evidence · revision {value.evidenceSequence}</p> : null}
+    {!mandate.basis?.ledger && mandate.intent.horizon === "rolling_months" &&
+      <p>The clock started at acceptance. Look for a matching comparison registered before that date.
+        A new comparison can measure future changes only.</p>}
     {value.source && <p>Assessment · {value.source.assessment.id}</p>}
     {measures.programme && <details>
       <summary>Journal and collection sources</summary>
       <p>Finance · {measures.programme.sources.finance.id}</p>
       <p>Bank · {measures.programme.sources.bank.id}</p>
+      <p>Cash baseline · {measures.programme.sources.cashBaseline.id}</p>
+      <p>Attribution · {measures.programme.sources.cashAttribution.id}</p>
       <p>Collections include matched receipts less refunds within the reporting period.</p>
     </details>}
+    {measures.obligationStatement && <p>Obligations reviewed · {measures.obligationStatement.finance.id} · {measures.obligationStatement.witness.id}</p>}
     {measures.operatingStatement && <p>Operating profit review · {measures.operatingStatement.witness.id}</p>}
     {measures.distributionStatement && <p>Distribution review · {measures.distributionStatement.witness.id}</p>}
     {value.proposals.length > 0 && <details>
