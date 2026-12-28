@@ -1,3 +1,4 @@
+import { economicRequirements } from "./mandate-intake";
 import type { Activity, MissionPolicyState } from "../../shared-types/src/mission-ports";
 
 // This vocabulary can limit an already authorized activity. It cannot grant
@@ -32,8 +33,18 @@ export function restriction(activity: Activity, reserved: string[] | undefined, 
 }
 
 export function revisePolicy(previous: MissionPolicyState | undefined, inputId: string, instruction: string, acceptance = false): MissionPolicyState {
+  const requirements = economicRequirements(instruction);
+  const prior = previous && (previous.requirements ?? economicRequirements(previous.instruction));
+  if (prior) for (const key of Object.keys(prior) as (keyof typeof prior)[]) requirements[key] ||= prior[key];
   const frozen = new Set(previous?.frozen ?? []);
   for (const clause of instruction.split(/[.;!\n]+/)) {
+    // A gate on closing the Work does not freeze unrelated investigations.
+    // Mixed prohibitions and unclear scopes still go through the normal guard.
+    const completion = /^(?:please )?(?:do not|don['’]t|never) (?:mark (?:this |the )?(?:work|objective|task) (?:as )?(?:complete|done)|close|finish|complete)(?: (?:this|the) (?:work|objective|task))? (?:until|unless|before) (.+)$/i.exec(clause.trim());
+    if (completion && !/\b(?:and|or|except|freeze|block|stop|suspend|do not|don['’]t|never)\b|,/i.test(completion[1]!)) {
+      const terms = economicRequirements(clause);
+      if (!terms.unbound && (terms.collections || terms.incremental || terms.liquidity || terms.obligations)) continue;
+    }
     const match = /^(?:please\s+)?(?:freeze|suspend|stop|pause|block|do not(?: start| initiate)?|don['’]t|halt|prohibit)\s+(.+)$/i.exec(clause.trim());
     if (!match) {
       if (/\b(freeze|suspend|prohibit|halt|block|do not|don['’]t)\b/i.test(clause)) frozen.add("other");
@@ -42,5 +53,5 @@ export function revisePolicy(previous: MissionPolicyState | undefined, inputId: 
     for (const name of match[1]!.split(/\s+and\s+|,/i)) frozen.add(classify(name.replace(/^all\s+/i, "")) ?? "other");
   }
   // A continuation is never a permission or the restoration of a frozen right.
-  return { version: 1, epoch: acceptance && !previous ? 1 : (previous?.epoch ?? 1) + 1, inputId, instruction, frozen: [...frozen].sort() };
+  return { version: 1, epoch: acceptance && !previous ? 1 : (previous?.epoch ?? 1) + 1, inputId, instruction, requirements, frozen: [...frozen].sort() };
 }

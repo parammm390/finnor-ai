@@ -39085,6 +39085,78 @@
                             ],
                             "additionalProperties": false
                           },
+                          "obligationStatement": {
+                            "type": "object",
+                            "properties": {
+                              "finance": {
+                                "type": "object",
+                                "properties": {
+                                  "owner": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 128
+                                  },
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 4096
+                                  },
+                                  "version": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  },
+                                  "contentDigest": {
+                                    "type": "string",
+                                    "pattern": "^[a-f0-9]{64}$"
+                                  }
+                                },
+                                "required": [
+                                  "owner",
+                                  "id",
+                                  "version",
+                                  "contentDigest"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "witness": {
+                                "type": "object",
+                                "properties": {
+                                  "owner": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 128
+                                  },
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 4096
+                                  },
+                                  "version": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  },
+                                  "contentDigest": {
+                                    "type": "string",
+                                    "pattern": "^[a-f0-9]{64}$"
+                                  }
+                                },
+                                "required": [
+                                  "owner",
+                                  "id",
+                                  "version",
+                                  "contentDigest"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "finance",
+                              "witness"
+                            ],
+                            "additionalProperties": false
+                          },
                           "opportunities": {
                             "maxItems": 16,
                             "type": "array",

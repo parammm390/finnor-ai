@@ -3,7 +3,7 @@ import type { TenantContext } from "./index";
 import type { EconomicRef } from "./economic-attribution";
 import type { FieldTestReconciliationResult } from "./field-test-attribution";
 import type { PeWorldRootRef } from "./private-equity";
-import { ProgrammeReferences, StatementReferences, Amount, MissionActivity, Instant, LedgerRef, MandateV1, MoneyRange, Root, type AcceptedMandate } from "./mandate-v1";
+import { MandateIntent, ProgrammeReferences, StatementReferences, Amount, MissionActivity, Instant, LedgerRef, MandateV1, MoneyRange, Root, type AcceptedMandate } from "./mandate-v1";
 
 export const MISSION_EVENT_VERSION = 1 as const;
 const key = z.string().min(1).max(512);
@@ -12,6 +12,7 @@ const digest = z.string().regex(/^[0-9a-f]{64}$/);
 export type Activity = z.infer<typeof MissionActivity>;
 export const MissionPolicy = z.object({
   version: z.literal(1), epoch: z.number().int().positive(), inputId: uuid, instruction: z.string().min(1).max(10000),
+  requirements: MandateIntent.shape.requirements,
   frozen: z.array(MissionActivity).max(6),
 }).strict();
 export type MissionPolicyState = z.infer<typeof MissionPolicy>;
@@ -38,11 +39,14 @@ export interface FinanceAssessment {
 }
 export const MissionMeasures = z.object({
   verifiedOperatingProfit: MoneyRange.nullable(), netProfit: MoneyRange.nullable(),
+  programmeProfitLower: Amount.optional(), lifecycleCashLower: Amount.optional(), laterRefunds: Amount.optional(),
+  incrementalCash: MoneyRange.optional(), minimumUnrestrictedCash: Amount.optional(),
   collectedCash: MoneyRange.nullable(), ownerDistributions: MoneyRange.nullable(),
   recognizedGrossBenefit: MoneyRange.nullable(), postings: MoneyRange.nullable(), projected: MoneyRange.nullable(),
   incrementalCosts: MoneyRange.nullable(), gap: Amount.nullable(),
   programme: ProgrammeReferences.optional(), operatingStatement: StatementReferences.optional(),
-  distributionStatement: StatementReferences.optional(),
+  distributionStatement: StatementReferences.optional(), obligationStatement: StatementReferences.optional(),
+  financialExceptions: z.array(key).max(12).optional(),
 }).strict();
 export const Proposal = z.object({
   activity: MissionActivity.optional(), key, lever: key, experiment: key, exposure: key,
@@ -116,9 +120,10 @@ export const MissionRevision = z.object({
   const a = r.measures;
   if (!s && (a.netProfit || a.postings || a.collectedCash || a.verifiedOperatingProfit || a.ownerDistributions))
     ctx.addIssue({ code: "custom", message: "Missing finance assessment" });
-  if (Boolean(a.verifiedOperatingProfit) !== Boolean(a.operatingStatement) ||
+  if ((!s && a.obligationStatement) || Boolean(a.verifiedOperatingProfit) !== Boolean(a.operatingStatement) ||
       Boolean(a.ownerDistributions) !== Boolean(a.distributionStatement) ||
-      Boolean(a.postings || a.collectedCash) !== Boolean(a.programme) ||
+      Boolean(a.postings || a.collectedCash || a.incrementalCash || a.minimumUnrestrictedCash ||
+        a.programmeProfitLower || a.lifecycleCashLower || a.laterRefunds || a.financialExceptions) !== Boolean(a.programme) ||
       (a.programme && a.programme.assessment.id !== s?.assessment.id))
     ctx.addIssue({ code: "custom", message: "Missing or mismatched measure source" });
 });

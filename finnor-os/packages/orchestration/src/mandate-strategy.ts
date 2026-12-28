@@ -2,7 +2,7 @@ import type { PeWorldStateResult } from "../../shared-types/src/operational-quer
 import type { AcceptedMandate, MissionRecords } from "../../shared-types/src/mandate-v1";
 import { activityFor, restriction } from "./mission-policy";
 import type { MissionPolicyState, ResearchSignal, StrategyProposal } from "../../shared-types/src/mission-ports";
-import { decimal, fixed } from "./mandate-intake";
+import { decimal, fixed, proofDuties } from "./mandate-intake";
 
 function topicActivity(topic: string | undefined) {
   switch (topic) {
@@ -97,7 +97,7 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
     else if (fixed(p.cashRequired) > headroom) objections.push("Dated liquidity or funding limit");
     const reason = restriction(activityFor(p.lever, p.activity), b?.reservedDecisions, policy);
     if (reason) objections.push(reason);
-    if (unknowns.some(x => !["independent finance assessment", "prospective field ledger registration",
+    if (unknowns.some(x => ![...Object.values(proofDuties), "independent finance assessment", "prospective field ledger registration",
       "registered reporting entity and eligible population"].includes(x))) objections.push("Incomplete mandate evidence");
     if (proposals.filter(q => q.key === p.key).length > 1) objections.push("Ambiguous opportunity");
     return { ...p, objections };

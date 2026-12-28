@@ -20,6 +20,11 @@ export const LedgerRef = EconomicReference.refine(r => r.owner === "S7" && r.ver
   && r.id === "economic-record:" + r.contentDigest);
 
 export const MandateIntent = z.object({
+  // Absent on immutable pre-upgrade rows. Verification also checks the original wording.
+  requirements: z.object({
+    collections: z.boolean(), positive: z.boolean(), incremental: z.boolean(),
+    liquidity: z.boolean(), obligations: z.boolean(), unbound: z.boolean(),
+  }).strict().optional(),
   metric: z.enum(["incremental_net_profit", "incremental_operating_profit", "unspecified"]),
   target: positive.nullable(), currency: z.string().regex(/^[A-Z]{3}$/).nullable(),
   horizon: z.enum(["rolling_months", "next_fiscal_year", "unspecified"]),
@@ -81,6 +86,7 @@ export const MissionProfile = z.object({
   programme: ProgrammeReferences.optional(),
   operatingStatement: StatementReferences.optional(),
   distributionStatement: StatementReferences.optional(),
+  obligationStatement: StatementReferences.optional(),
   opportunities: z.array(z.object({
     activity: MissionActivity.optional(),
     key: label, lever: label, exposure: label, contribution: Amount, cost: nonnegative,
