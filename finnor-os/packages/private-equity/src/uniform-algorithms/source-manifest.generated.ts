@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "3ee7f9df5b721f1ba930750081252f1d8250695e9c50c9b21734d819cb970a19"
+      "sha256": "7b121a499eaba28bc83ebc4ae07148b19f3ad912ef4f58f7fd10f407f84712c8"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -4672,7 +4672,7 @@ export default {
     },
     {
       "path": "src/components/centropy/shell/CentropyWorkspace.tsx",
-      "sha256": "75a20159b740dc8eda0de9d1a8ea2eb5f4b9e27964fc29f3e22ed723a30ab25c"
+      "sha256": "b2f203a9430268b50c79ccebf442e0bb62257c4a7c7d73a73cbdb362a5884586"
     },
     {
       "path": "src/components/centropy/shell/HomeCanvas.tsx",
@@ -4680,7 +4680,7 @@ export default {
     },
     {
       "path": "src/components/centropy/shell/centropy.css",
-      "sha256": "52737bc4f9ce977f7e76f6a29dcedbc72891f18c4e6f9e017fc63ef02f1bff7e"
+      "sha256": "a05c3d2314626e20fd73b110039e630362a2eb5cf246c1fc9a1c2546a69fffe2"
     },
     {
       "path": "src/components/centropy/thread/Composer.tsx",
@@ -7140,7 +7140,7 @@ export default {
     },
     {
       "path": "src/components/centropy/thread/MandateProgress.tsx",
-      "sha256": "d8c9cd0a4769076eec5ed154306c85217c4467adbd8b81dce54ed45ae97ac997"
+      "sha256": "f2b76873698e3b8d6cdcd0639fd8e42de3748deb3ca601e3035ea142bc5151cd"
     },
     {
       "path": "finnor-os/packages/private-equity/src/mandate-finance.ts",
@@ -7155,5 +7155,5 @@ export default {
       "sha256": "255a6d8967acce44d2ee7dd4947dc0be1971d7afd5229572eb733f2b0113990e"
     }
   ],
-  "sourceDigest": "3eef2dbbf6785c43ba19f5746701308877f7001dd03a5731c780f08d73ff1400"
+  "sourceDigest": "ccb429e38efe342ee5b450a40ac3c0e6245269536bdee20d32c88bdece2f56a7"
 } as const;
