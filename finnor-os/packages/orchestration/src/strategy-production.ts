@@ -137,7 +137,7 @@ function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: big
   const decisions: (typeof steps)[] = [];
   for (let i = 0; i < steps.length && complete; i++) {
     const step = steps[i]!, j = step.job;
-    const group = [];
+    const group: Order[] = [];
     if ("ship" in j) {
       for (let k = i; k < jobs.length; k++) {
         const o = jobs[k]!;

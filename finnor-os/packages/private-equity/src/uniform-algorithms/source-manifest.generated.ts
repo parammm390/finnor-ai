@@ -7156,12 +7156,12 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/strategy-production.ts",
-      "sha256": "4ca7c974c53ebb545ae3b3f1c49b3f6a91e3bef46104c227620c385f636e04b5"
+      "sha256": "625fd19b3d7ff3d8cce4cc0814a47fb5d7abbfed31470c3475ce376ce0a30554"
     },
     {
       "path": "finnor-os/packages/shared-types/src/production-comparison.ts",
       "sha256": "83b959b022f69ffdacac07ebf2c0a8294326f84485a05984a496fe2f667d0410"
     }
   ],
-  "sourceDigest": "9c44741e76a2c874feeb4be313d3525dd13168be117be076e2ace890a3aef2f0"
+  "sourceDigest": "0719c67f2b629e5ae5ea57e67e16826b12bb6a71d1f18f8b42636c2a22d328d9"
 } as const;
