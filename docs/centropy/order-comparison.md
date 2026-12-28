@@ -1,6 +1,6 @@
 # Comparing order schedules in a profit mandate
 
-The owner sends an economic objective through the usual actions or objectives route. With an accepted reporting basis and scoped operating records, the worker can discover that two orders cover the cost of a shared run even though neither can do so alone. It can instead keep the direct sale, seek a count or compare the paid option of waiting for a term. Reopen the same Work to review the forecast, conditional shortfall, next check and outstanding proof.
+The owner sends an economic objective through the usual actions or objectives route. With an accepted reporting basis and scoped operating records, the worker can discover that two orders cover the cost of a shared run even though neither can do so alone. It can instead keep the direct sale, seek a count or compare a paid check while other work continues. Reopen the same Work to review the forecast, conditional shortfall, next check and outstanding proof.
 
 ## Where the facts come from
 
@@ -20,10 +20,10 @@ Include displacement, conversion, downtime, losses, transition and continuing li
 
 ## Decisions and limits
 
-- The worker searches timed combinations of whole runs and orders. It compares the best immediate plan with waiting for one uncertain term, including refusal and loss of the fallback during the delay. The owner-supplied estimates are assumptions. A fixed fee ceiling describes the order book with and without that right.
+- The worker searches timed combinations of whole runs and orders. It compares the best immediate plan with waiting for one uncertain term, including refusal and loss of the fallback during the delay. It also tests which work can continue during that check. Both outcomes must contain exactly the same deliveries and starts through the answer time. Refusal keeps the expenses of those early commitments even if none of the resulting output sells. Reserve the larger gross outlay plus the check. The minimum acceptance rate must beat both the immediate schedule and the eligible existing portfolio. The source estimates are assumptions. A fixed fee ceiling describes the order book with and without that right.
 - The incumbent opportunity portfolio competes as a whole. Without evidence of independence the worker never adds it to operating proceeds. A lead about a missing input gives its deadline, cost to tie and room for additional cash. A lead about an unused output gives the net sale needed to tie. Neither lead contributes to the forecast.
-- A matching current company metric uses the item as its key, frequency `instant` and unit `available_units`. A separate authorized source and version are required. The metered world read can refute the opening balance. One bounded reconsideration then challenges the surviving orders and incumbent under the same policy. Supporting counts do not verify deliveries. A new evidence version signals review. A measurement posted later without a new evidence signal may need the next scheduled review.
-- The comparison admits up to eight current root sources, 64 KiB per register, 64 balances, 32 terms, 32 combined orders and runs and 128 movements. The two searches share at most 32,768 decision nodes. An incomplete feasible search cannot displace the incumbent. An incomplete search for one missing input suppresses that lead. A rejected register does not block the existing mandate path.
+- A matching current company metric uses the item as its key, frequency `instant` and unit `available_units`. A separate authorized source and version are required. The metered world read can refute any opening balance needed in either outcome, even one used only after refusal. The worker applies all observed shortages together. One bounded reconsideration then challenges the surviving orders and incumbent under the same policy. Supporting counts do not verify deliveries. A new evidence version signals review. A measurement posted later without a new evidence signal may need the next scheduled review.
+- The comparison admits up to eight current root sources, 64 KiB per register, 64 balances, 32 terms, 32 combined orders and runs and 128 movements. The two searches share at most 32,768 decision nodes. For adjacent orders with identical units, item, contract, ship and settlement times, keep two choices at each quantity and affordable cash level. A lower-margin choice can win with tighter funding. Both enumeration and subsequent combinations draw on that limit. An incomplete feasible search cannot displace the incumbent. An incomplete search for one missing input suppresses that lead. A rejected register does not block the existing mandate path.
 - The output authorizes no spending, buyer contact, reservation, production, dispatch or profit credit. An operational record is a conditional forecast. The existing independent finance checks still control completion.
 
 ## Reproduce
@@ -32,7 +32,7 @@ Run from `finnor-os` after the repository's CI dependency setup. For signed test
 
 ```sh
 node_modules/.bin/vitest run tests/unit/strategy-production.test.ts tests/unit/mandate.test.ts --maxWorkers=2
-node_modules/.bin/vitest run tests/integration/pe-objective-world-scope.test.ts -t "reconsiders a joint run" --maxWorkers=1
+node_modules/.bin/vitest run tests/integration/pe-objective-world-scope.test.ts -t "reconsiders a joint run|protects a refusal outlet" --maxWorkers=1
 ```
 
-For browser coverage install the root dependencies and set `FINNOR_TEST_CHROMIUM` to the Chromium executable. Set `FINNOR_PE_OBJECTIVE_EVIDENCE_DIR` to a new private output directory. Repeat the last command with `FINNOR_MOUNTED_PRODUCTION_REVIEW=1`. The test signs in, sends the instruction, reopens the conversation and checks the withdrawal after a conflicting count. Keep captured traces outside the repository.
+For browser coverage install the root dependencies and set `FINNOR_TEST_CHROMIUM` to the Chromium executable. Set `FINNOR_PE_OBJECTIVE_EVIDENCE_DIR` to a new private output directory. Repeat the last command with `FINNOR_MOUNTED_PRODUCTION_REVIEW=1`. Each test signs in, sends the instruction, reopens the conversation and checks the withdrawal after a conflicting count. Run the two cases separately with fresh evidence directories to preserve both browser receipts. Keep captured traces outside the repository.
