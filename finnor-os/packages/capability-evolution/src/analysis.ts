@@ -179,6 +179,7 @@ export const AnalysisCatalog = z
     version: hash,
     shape: Shape,
     exampleDigest: hash.nullable(),
+    study: z.object({ scope: hash, checks: z.number().int().min(6).max(12) }).strict().optional(),
     expiresAt: z.string().datetime(),
     method: z
       .object({

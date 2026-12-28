@@ -78,6 +78,76 @@ def induce(samples):
             "program": next(iter(found.values())) if len(found) == 1 else []}
 
 
+def successors(samples):
+    """Bottom-up synthesis over the interpreter's closed integer language.
+
+    Keep all partial expressions, including ones coinciding only on these
+    observations. Discarding the latter can turn ambiguity into false proof.
+    The two smaller levels include each read-once parent and every deletion.
+    Extend only when none explains the observed residuals.
+    """
+    n = len(samples[0]["input"])
+    if not 2 <= n <= 3 or not 6 <= len(samples) <= 12:
+        raise ValueError("outcome budget")
+    if any(len(s["input"]) != n for s in samples):
+        raise ValueError("outcome width")
+    ops = {"add": int.__add__, "sub": int.__sub__, "mul": int.__mul__,
+           "absdiff": lambda a, b: abs(a-b), "min": min, "max": max}
+    probes = list(itertools.product((-3, 0, 2, 7), repeat=n))
+    best, solutions, visited = {}, {}, 0
+    target = tuple(s["output"] for s in samples)
+
+    def inspect(family, code, values):
+        nonlocal visited
+        visited += 1
+        errors = [abs(a-b) for a, b in zip(values, target)]
+        rank = (len(errors) - errors.count(0), sum(errors), len(code))
+        if family not in best or rank < best[family][0]:
+            best[family] = rank, code
+        # Prefer a shortest consistent program. Among equally short fits
+        # require agreement away from the observed inputs too.
+        if rank[0] or solutions and len(code) > len(next(iter(solutions.values()))[1]):
+            return
+        # Two distinct signatures already veto the entire proposal.
+        if len(solutions) >= 2:
+            return
+        signature = tuple(calculate(code, p) for p in probes)
+        if signature not in solutions or len(code) < len(solutions[signature][1]):
+            solutions[signature] = family, code
+
+    leaves = [([i], tuple(s["input"][i] for s in samples), frozenset([i])) for i in range(n)]
+    for code, values, _ in leaves:
+        inspect("identity", code, values)
+    levels = [leaves]
+    for size in range(1, 4):
+        if size == 3 and solutions:
+            break
+        level = []
+        for left_size in range(size):
+            right_size = size - 1 - left_size
+            for i, (lhs, a, used) in enumerate(levels[left_size]):
+                for j, (rhs, b, other) in enumerate(levels[right_size]):
+                    fields = used | other
+                    if len(fields) == size + 1:
+                        kind = "parent" if len(fields) == n else "delete"
+                    else:
+                        kind = "reuse" if size < 3 else "balanced" if left_size == right_size else "nested"
+                    for op, apply in ops.items():
+                        # Skip only guaranteed commutative mirrors.
+                        if op != "sub" and (left_size, i) > (right_size, j):
+                            continue
+                        code = lhs + rhs + [op]
+                        values = tuple(map(apply, a, b))
+                        inspect(kind, code, values)
+                        if size < 3:
+                            level.append((code, values, fields))
+        levels.append(level)
+    winner, code = next(iter(solutions.values())) if len(solutions) == 1 else (None, [])
+    return {"visited": visited, "solutions": len(solutions), "winner": winner, "program": code,
+            "rivals": [{"family": name, "program": candidate, "misses": score[0]}
+                       for name, (score, candidate) in best.items()]}
+
+
 def partition(train):
     # Prefer the fewest fields explaining every example. Ambiguity is a
     # refusal, including two perfectly correlated single-field explanations.
@@ -606,6 +676,8 @@ def interpret(frame):
         return decide(frame)
     if frame.get("kind") == "partition":
         return partition(frame["train"])
+    if frame.get("kind") == "successors":
+        return successors(frame["train"])
     if frame.get("kind") == "induce":
         return induce(frame["train"])
     if frame.get("kind") == "analyze":

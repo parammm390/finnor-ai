@@ -100,11 +100,12 @@ export function proposeSkill(incident: Incident, proposedAt: number): Catalog {
 }
 
 import { AnalysisCatalog, family, analysisCapability, type Shape, type Table } from "./analysis";
-import { induceExpression, inducePartition, synthesizeDecision } from "./search-process";
+import { evolveExpression, induceExpression, inducePartition, synthesizeDecision } from "./search-process";
 import { digest as hashContent } from "../../governed-execution/src/canonical";
 
 export type AnalysisIncident = Pick<AnalysisCatalog, "tenantId" | "principalId" | "authorityRevision" |
     "attemptId" | "incidentDigest" | "contractDigest" | "vertical"> & {
+    study?: AnalysisCatalog["study"];
     demonstrationDigest: string | null;
     classes?: NonNullable<Table["classification"]>["train"];
     shape: Shape; train: NonNullable<Table["examples"]>["train"] | null;
@@ -114,7 +115,8 @@ export type AnalysisIncident = Pick<AnalysisCatalog, "tenantId" | "principalId" 
  * the live table. All candidate search happens inside the isolated worker. */
 export async function proposeAnalysis(incident: AnalysisIncident, deadlineAt: number) {
     const { train, classes, demonstrationDigest, shape: requested, ...identity } = incident;
-    const expression = train ? await induceExpression(train, deadlineAt) : null;
+    const tournament = train && identity.study ? await evolveExpression(train, deadlineAt) : null;
+    const expression = tournament ?? (train ? await induceExpression(train, deadlineAt) : null);
     const grouping = classes ? await inducePartition(classes, deadlineAt) : null;
     const composition = requested.decision ? await synthesizeDecision(requested.decision, deadlineAt) : null;
     const search = composition ?? grouping ?? expression;
@@ -152,6 +154,7 @@ export async function proposeAnalysis(incident: AnalysisIncident, deadlineAt: nu
           "Reject missing facts. Prefer less cash tied up at equal net. Retain the fallback on a test tie.",
         ] : [
         grouping ? "Infer the grouping from the smallest consistent field set. Stop on an unseen key. Report classifications as inferred."
+          : identity.study ? "Estimate the missing field from earlier outcomes. Revoke on contradictory later results."
           : expression ? "Infer the calculation from worked examples. Treat new predictions as estimates."
             : "Use only the operations and fields explicitly requested by the owner.",
         "Resolve field roles from the current schema. Reject missing keys and ambiguous joins.",
@@ -163,5 +166,5 @@ export async function proposeAnalysis(incident: AnalysisIncident, deadlineAt: nu
     return { candidate: AnalysisCatalog.parse({ schema: "finnor.planner-analysis.v1", status: "QUARANTINED",
         ...identity, shape, family: family(shape), method, version, exampleDigest, artifact,
         expiresAt: new Date(Date.now() + 30 * 86400_000).toISOString() }),
-        search: search && { visited: search.visited, solutions: search.solutions } };
+        tournament, search: search && { visited: search.visited, solutions: search.solutions } };
 }

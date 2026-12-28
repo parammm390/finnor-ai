@@ -1,3 +1,5 @@
+import { compareOutcomes } from "../../../capability-evolution/src/outcome-history";
+import { loadActivePlannerHeuristic } from "./planner-activation";
 import { challengeDecision } from "../../../capability-evolution/src/decision-verifier";
 import { CapabilityEngineError } from "@finnor/tools/capabilities/python-runner";
 import { z } from "zod";
@@ -25,7 +27,23 @@ import type { CapabilityActor, CapabilityRun } from "./contracts";
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const protocol = "EXACT_GROUPS_COVERAGE_AND_NATIVE_QUERY_V1";
+const score = z.object({
+  misses: z.number().int().min(0).max(12), firstMiss: z.number().int().min(0).max(11).nullable(),
+  totalAbsoluteError: z.string().regex(/^\d+$/), worstError: z.string().regex(/^\d+$/),
+}).strict();
+const contender = z.enum(["identity", "delete", "parent", "reuse", "balanced", "nested"]);
+const outcomeComparison = z.object({
+  protocol: z.literal("CHRONOLOGICAL_INTEGER_V1"), qualification: z.literal("SOURCE_REPLAY_ONLY"),
+  cut: z.object({ through: z.iso.datetime(), firstCheck: z.iso.datetime(), lastCheck: z.iso.datetime(),
+    trainCount: z.number().int().min(6).max(12), checkCount: z.number().int().min(6).max(12),
+    trainingDigest: hash, challengeDigest: hash }).strict(),
+  visited: z.number().int().min(1).max(23481), selected: contender, programDigest: hash,
+  parent: z.object({ version: hash, later: score }).nullable(),
+  omitted: z.array(z.string()).max(2),
+  rivals: z.array(z.object({ family: contender, programDigest: hash, development: score, later: score }).strict()).min(3).max(6),
+}).strict();
 const qualified = z.object({
+  comparison: outcomeComparison.optional(),
   schema: z.literal("finnor.planner-analysis-evaluation.v1"),
   candidate: AnalysisCatalog,
   candidateDigest: hash,
@@ -73,6 +91,16 @@ export function checkAnalysisQualification(run: CapabilityRun, revision: number)
     throw Error("ANALYSIS_RESULT_MISMATCH");
   const r = qualified.parse(run.result),
     c = r.candidate;
+  const proof = r.comparison;
+  if (proof || c.study) {
+    const winner = proof?.rivals.find(x => x.family === proof.selected && x.programDigest === proof.programDigest);
+    if (!proof || !c.study || !winner || proof.programDigest !== digest(c.shape.program) ||
+        c.study.checks !== proof.cut.checkCount || proof.cut.through >= proof.cut.firstCheck ||
+        proof.cut.firstCheck >= proof.cut.lastCheck || proof.cut.trainingDigest === proof.cut.challengeDigest ||
+        new Set(proof.rivals.map(x => x.family)).size !== proof.rivals.length ||
+        winner.development.misses || winner.later.misses || proof.parent?.later.misses === 0)
+      throw Error("ANALYSIS_COMPARISON_INVALID");
+  }
   if (
     c.attemptId !== run.request.dataset.plannerAttemptId ||
     c.tenantId !== run.tenantId ||
@@ -85,7 +113,7 @@ export function checkAnalysisQualification(run: CapabilityRun, revision: number)
     new Set(r.observations.map((o) => o.caseDigest)).size !== 3 ||
     r.observations.some((o) => o.actualDigest !== o.expectedDigest) ||
     r.holdout.baseline !== r.observations.filter((o) => o.baseline).length / 3 ||
-    r.evaluatorDigest !== capabilityDigest({ protocol, observations: r.observations })
+    r.evaluatorDigest !== capabilityDigest({ protocol, observations: r.observations, ...(proof && { comparison: proof }) })
   )
     throw Error("ANALYSIS_QUALIFICATION_FAILED");
   return r;
@@ -139,8 +167,14 @@ export async function evaluateAnalysis(actor: CapabilityActor, run: CapabilityRu
   if (!verified || digest(verified.input.source) !== digest(request.dataset.source))
     throw Error("ANALYSIS_SOURCE_CHANGED");
   const deadlineAt = Date.parse(run.deadlineAt);
-  const { candidate, search } = await proposeAnalysis(verified.incident, deadlineAt);
   const { input, evidence } = verified;
+  const previous = input.historyCut
+    ? await loadActivePlannerHeuristic(actor, request.dataset.workId, family(input.request.shape), input.scope) : null;
+  const { candidate, search, tournament } = await proposeAnalysis(verified.incident, deadlineAt);
+  const comparison = input.historyCut && tournament
+    ? compareOutcomes(input.historyCut, input.table, input.request, tournament, previous?.analysis ?? null)
+    : null;
+  if (comparison?.parent?.later.misses === 0) throw Error("ANALYSIS_NO_INCREMENTAL_GAIN");
   const route = describeLLMRoute("planning", "background");
   if (route.providerIdentities.some((p) => p.identity === null)) throw Error("ANALYSIS_ROUTE_UNQUALIFIED");
   const substitute = !route.providerIdentities.length;
@@ -152,13 +186,14 @@ export async function evaluateAnalysis(actor: CapabilityActor, run: CapabilityRu
   if (shape.learned && !labels) throw Error("ANALYSIS_HOLDOUT_MISSING");
   // Check every held-out row before aggregation so offsetting errors cannot pass.
   if (shape.learned && labels) {
+    const group = ["case_key", "case_a", "case_b", "case_c"].find(f => !bindings.fields.includes(f))!;
     const records = labels.map(({ input }, i) =>
-      Object.fromEntries([["case_key", "c" + i], ...bindings.fields.map((f, j) => [f, input[j]!])]),
+      Object.fromEntries([[group, "c" + i], ...bindings.fields.map((f, j) => [f, input[j]!])]),
     );
     const test = Table.parse({ records });
     const isolated = {
       shape: { ...candidate.shape, join: false, reduce: "sum" as const, predicate: null, order: null },
-      bindings: { ...bindings, group: "case_key", filter: null, limit: 32 },
+      bindings: { ...bindings, group, filter: null, limit: 32 },
     };
     delete isolated.shape.scalar;
     const got = await runAnalysisProcess(test, isolated, deadlineAt);
@@ -220,15 +255,19 @@ export async function evaluateAnalysis(actor: CapabilityActor, run: CapabilityRu
     const originals = input.table.records;
     const expectedLabels: number[] = [],
       expectedClasses: string[] = [];
+    // Never count rotations of the same measurements as separate time periods.
+    const batch = comparison && labels
+      ? labels.slice(Math.floor(i * labels.length / 3), Math.floor((i + 1) * labels.length / 3))
+      : labels;
     const challenge = table.decision && challengeDecision(table.decision, i);
     if (challenge) table.decision = Table.parse({ records: [], decision: challenge.facts }).decision;
     else
       table.records = Array.from(
-        { length: classes ? classes.length + i : shape.learned ? labels!.length : 5 + i },
+        { length: classes ? classes.length + i : shape.learned ? batch!.length : 5 + i },
         (_, j) => {
           const item = { ...originals[(j + i) % originals.length]! };
           if (shape.learned) {
-            const sample = labels![(i + j) % labels!.length]!;
+            const sample = batch![comparison ? j : (i + j) % batch!.length]!;
             expectedLabels.push(sample.output);
             bindings.fields.forEach((f, k) => {
               item[f] = sample.input[k]!;
@@ -344,11 +383,12 @@ export async function evaluateAnalysis(actor: CapabilityActor, run: CapabilityRu
     plannerEnvironmentDigest: environment,
     executionAuthorityGranted: false,
     holdoutAvailableToOptimizer: false,
-    proposer: shape.decision ? "CONTROLLED_OPERATOR_SEARCH_NO_MODEL" : "CONTROLLED_SCHEMA_AND_EXAMPLE_SYNTHESIS",
+    ...(comparison && { comparison }),
+    proposer: comparison ? "CHRONOLOGICAL_PROGRAM_SEARCH" : shape.decision ? "CONTROLLED_OPERATOR_SEARCH_NO_MODEL" : "CONTROLLED_SCHEMA_AND_EXAMPLE_SYNTHESIS",
     search,
     observations,
     comparisons,
-    evaluatorDigest: capabilityDigest({ protocol, observations }),
+    evaluatorDigest: capabilityDigest({ protocol, observations, ...(comparison && { comparison }) }),
     examplePassed: true,
     disproofPassed,
     example: {
