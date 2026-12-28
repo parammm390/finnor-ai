@@ -344,3 +344,17 @@ it("pays both simultaneous fees under adverse dependence and holds the same earl
   expect(rival.projectedNet).toBe("0");
   expect(run({...data,terms:[...sheet.terms,gates[0],{...gates[1],decisionAt:at(6)}]})!.production!.joint).toBeUndefined();
 });
+
+// Regression property
+it("prices another right when the preferred check is lost", () => {
+  const pending=(id:string,passBps:number)=>({id,status:"pending",passBps,decisionAt:at(3),checkCost:"2",expires:at(9)});
+  const data={ companyId, currency:"USD",validUntil:at(10),stock:[{sku:"seat",free:1}],
+    terms:[{id:"sales",status:"open",expires:at(9)},pending("first",8000),pending("next",7000)],
+    orders:[order("fixed","seat",1,"21","1"),{...order("front","seat",1,"81","1"),term:"first"},
+      {...order("middle","seat",1,"81","1"),term:"next"}]};
+  const p=run(data)!;
+  expect(p.projectedNet).toBe("66");
+  expect(p.production?.wait?.term).toBe("first");
+  expect(p.production?.otherCheck).toMatchObject({term:"next",expected:"60",cost:"2"});
+  expect(p.production?.joint).toBeUndefined();
+});

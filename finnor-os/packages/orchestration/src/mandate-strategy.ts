@@ -158,7 +158,8 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
     const missingBuyer = buyer && !p.production.contradictedBy && !restriction("capacity", b?.reservedDecisions, policy)
       ? { ...buyer, netToTie: decimal(best - fixed(buyer.beforeSale)) } : undefined;
     const wait = p.production.wait;
-    const rival = fixed(incumbent.net) > fixed(p.production.immediate.net) ? incumbent.net : p.production.immediate.net;
+    const rival = [incumbent.net, p.production.immediate.net, p.production.otherCheck?.expected ?? "0"]
+      .reduce((best,next) => fixed(best) >= fixed(next) ? best : next);
     p.production = { ...p.production, incumbent, missingInput, missingBuyer,
       wait: wait && { ...wait, minimumPassBps: passThreshold(wait, rival) } };
   }

@@ -138,6 +138,9 @@ function ProductionDecision({ proposal, selected, money }: {
     {missingInput && <p>Can the team free {missingInput.extra} more {missingInput.extra === 1 ? "unit" : "units"} of {missingInput.sku} by {missingInput.by} for orders {missingInput.orders.join(", ")}?
       To improve the decision, the total added cost must stay below {money(missingInput.costToTie)} and the extra cash needed cannot exceed {money(missingInput.availableOutlay)}.
       No value credited until the source, timing and cost are verified.</p>}
+    {review.otherCheck && !review.contradictedBy && <p>If the first right is lost, checking {review.otherCheck.term} instead
+      projects {money(review.otherCheck.expected)} after the fee. Reserve {money(review.otherCheck.outlay)}.
+      The decision is due {review.otherCheck.decisionAt}.</p>}
     {joint && !review.contradictedBy && <div>
       <p>Check {joint.terms.join(" and ")} together by {joint.decisionAt}. Both fees total {money(joint.cost)}.
         The two estimates are {joint.rates.map(rate => rate / 100 + "%").join(" and ")}.

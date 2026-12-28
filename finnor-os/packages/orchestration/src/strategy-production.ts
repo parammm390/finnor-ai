@@ -339,6 +339,13 @@ export function productionProposal(data: Operations, m: AcceptedMandate, now: nu
     second: describe(pair.payoffs[2]), both: describe(pair.payoffs[3]),
   } : undefined;
   const wait = joint && single ? { ...single, preferred: false } : single;
+  // Losing one right need not eliminate every other pending term.
+  const remaining = wait?.preferred && gates.length > 1
+    ? priceWait(gates.filter(g => g.term !== wait.term), plans, cash) : undefined;
+  const otherCheck = remaining && down(remaining.score) > immediate.net
+    ? { term: remaining.gate.term, decisionAt: remaining.gate.decisionAt, cost: decimal(remaining.gate.cost),
+        expected: decimal(down(remaining.score)), outlay: decimal(remaining.outlay),
+        ifAccepted: describe(remaining.yes), ifRefused: describe(remaining.no) } : undefined;
   const chosen = joint ? pair!.payoffs[3] : wait?.preferred ? option!.yes : immediate;
   const value = joint?.lower ?? decimal(prior);
   const outlay = joint ? pair!.outlay : wait?.preferred ? option!.outlay : immediate.outlay;
@@ -387,7 +394,7 @@ export function productionProposal(data: Operations, m: AcceptedMandate, now: nu
   };
   const inputSearch = test && { visited: test.visited, complete: test.complete };
   const missingBuyer = buyer && { ...buyer, netToTie: decimal(fixed(value) - fixed(buyer.beforeSale)) };
-  const production: ProductionReview = { ...search, flows, rights, joint, missingBuyer, missingInput, inputSearch, reconsideredAfter, versions: data.versions, expires: nextOperatingCut(data, now),
+  const production: ProductionReview = { ...search, flows, rights, joint, otherCheck, missingBuyer, missingInput, inputSearch, reconsideredAfter, versions: data.versions, expires: nextOperatingCut(data, now),
     direct: describe(direct), immediate: describe(immediate), preferred, threshold, requiredStock, wait,
     alternative: describe(joint || wait?.preferred ? immediate : open[1] ?? idle) };
   const first = preferred.batches[0];
