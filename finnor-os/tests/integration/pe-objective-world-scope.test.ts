@@ -4049,6 +4049,57 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         comparatorProtocolRef: { owner: "development", version: "1", id: randomUUID(), contentDigest: "5".repeat(64) } } };
   }
 
+  // Regression property
+  it("reprices a firm invoice and moves the paid read when an aggregate rebate becomes prospective", async () => {
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const id = randomUUID(), root = { entityType:"external_organization" as const, entityId:id };
+    await admin.query(`INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind)
+      VALUES($1,$2,$3,'Panel shop','other')`, [id,tenantId,randomUUID()]);
+    const start = Date.parse(new Date().toISOString().slice(0,10)+"T00:00:00Z");
+    const day = (n:number) => new Date(start+n*86400000).toISOString();
+    const fiscalYears = [{ startAt:day(-330),endAt:day(35) },{ startAt:day(35),endAt:day(400) }];
+    const write = async (content:string, previous?:string) => withTenant(tenantId, async db => {
+      const sourceId=previous ?? (await createEvidenceSourceTx(db,tenantId,{
+        sourceType:"tenant_observation",sourceKey:randomUUID(),title:"Workshop records" })).id;
+      return appendEvidenceVersionTx(db,tenantId,sourceId,{content,entityRefs:[{type:root.entityType,id}]});
+    });
+    const rate = "Tariff P7. Next fiscal year, the combined invoice price is USD 14 per unit. At least 50 panels earn a rebate of USD 1.25 per unit ";
+    const terms = "Guaranteed settlement within the same fiscal year.";
+    const schedule = await write(rate+"retroactive to all units. "+terms);
+    await write("Next fiscal year tariff P7, complete list of firm orders. Factory A 28 panels. Factory B 20 panels.");
+    await write("Tariff P7. Handling costs are USD 3 per unit. No other incremental costs.");
+    await write("Next fiscal year on tariff P7. Request for two extra panels, prepaid USD 9 per unit nonrefundable. Two spare slots. Accept before "+day(70)+". Delivery "+day(72)+".");
+    const accepted = await http.request("actions",{instruction:"Earn USD 135 in additional net profit next fiscal year.",
+      channel:"text",activeContext:context(root,"businessRoot"),idempotencyKey:randomUUID()});
+    expect(accepted.status).toBe(202);
+    const { workId, workInputId } = accepted.body, path="works/"+workId;
+    const profile = {version:1,workInputId,root,
+      basis:{...operatingFacts(fiscalYears[1]!),fiscalYears,companyId:id,reportingEntityId:id,perimeter:"Panel shop"},
+      opportunities:[{key:"rates",lever:"Pricing",exposure:"sales",contribution:"29",cost:"5",cashRequired:"9",evidence:"Quote"}]};
+    const response=await http.request(path+"/objective",{command:"record_evidence",expectedSequence:0,expectedRevision:1,profile});
+    expect(response.status,JSON.stringify(response.body)).toBe(201);
+    const review=async () => {
+      await recoverRunnableObjectives(tenantId);
+      await driveMission(workId);
+      const v=(await http.read(path)).body.work.mandateProgress;
+      expect(v.measures).toMatchObject({gap:"135",netProfit:null,collectedCash:null});
+      expect(v.mandate.workInputId).toBe(workInputId);
+      expect((await http.read(path,"other")).status).toBe(404);
+      return v;
+    };
+    const original=await review();
+    expect(original.selected).toEqual(["volume/"+schedule.versionId]);
+    expect(original.decisionRead).toMatchObject({proposalKey:original.selected[0],activity:"procurement"});
+    expect(original.proposals.find((p:{key:string})=>p.key===original.selected[0])).toMatchObject({projectedNet:"46.5",cashRequired:"34"});
+    await write(rate+"from unit 50 onward. "+terms,schedule.sourceId);
+    const revised=await review();
+    expect(revised.selected).toEqual(["record/rates"]);
+    expect(revised.decisionRead.activity).toBe("pricing");
+    expect(revised.decisionRead.executionId).not.toBe(original.decisionRead.executionId);
+    expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2",[tenantId,workId])).rows).toEqual([]);
+    await record("changed-marginal-credit",{original,revised});
+  },120_000);
+
   it("protects a refusal outlet before choosing early work on a pending license", async () => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const { createMetricSeries, recordMetricObservation } = await import("../../packages/private-equity/src/digital-twin");

@@ -1,4 +1,6 @@
-import type { OperatingSource } from "./strategy-operations";
+import { createHash } from "node:crypto";
+import { volumeChange } from "./strategy-credit";
+import { unrelatedTable, type OperatingSource } from "./strategy-operations";
 import type { PoolClient } from "pg";
 import { canExerciseAuthorityTx } from "../../authority/src/index";
 import type { TenantContext } from "../../shared-types/src/index";
@@ -28,11 +30,17 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
   const signals: ResearchSignal[] = [];
   const canPrice = exports && m.basis && rows.length <= 8 && ctx.role === "owner" && ctx.employeeId === ctx.userId;
   const counts: ResearchSignal[] = [];
+  const contracts: (ResearchSignal & { content: string })[] = [];
   for (const row of rows.slice(0,8)) {
     if (!await canExerciseAuthorityTx(ctx, { operation: "query", capability: "query:evidence_source",
       resource: { type: "evidence_source", id: row.source_id }, risk: "low", workId: m.workId }, client)) continue;
-    const { rows: [version] } = await client.query<{ excerpt: string; register: unknown; count_source: boolean }>(`
+    const { rows: [version] } = await client.query<{ excerpt: string; original: boolean; register: unknown; count_source: boolean }>(`
       SELECT left(v.content,8192) AS excerpt,
+        ($5 AND s.source_type='tenant_observation' AND s.scope='tenant' AND v.scope='tenant'
+          AND s.metadata = '{}'::jsonb AND v.snapshot='{}'::jsonb AND v.retrieved_at<=statement_timestamp()
+          AND v.created_at<=statement_timestamp() AND NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks x
+            WHERE x.tenant_id=v.tenant_id AND x.source_id=v.source_id AND x.version_id=v.id
+              AND (x.entity_refs IS DISTINCT FROM $7::jsonb OR x.time_refs IS DISTINCT FROM '[]'::jsonb))) AS original,
         CASE WHEN $5 AND s.source_type='tenant_observation' THEN EXISTS (
           SELECT 1 FROM finnor_os.pe_metric_observations o
           JOIN finnor_os.pe_metric_series series ON series.tenant_id=o.tenant_id AND series.id=o.metric_series_id
@@ -59,10 +67,20 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
       renewal: /\b(retention|churn|renewal|cancellation)\b/i,
     };
     const topics = Object.entries(flags).filter(([, rx]) => rx.test(version.excerpt)).map(([key]) => key);
-    if (version.register) exports?.push({ version: row.version_id, snapshot: version.register });
+    const operating = version.register && !unrelatedTable(version.register);
+    if (operating) exports?.push({ version: row.version_id, snapshot: version.register });
     const signal = { sourceId: row.source_id, versionId: row.version_id, contentHash: row.content_hash, topics };
-    if (topics.length || version.register) signals.push(signal);
+    if (version.original && createHash("sha256").update(version.excerpt).digest("hex") === row.content_hash)
+      contracts.push({ ...signal, content:version.excerpt });
+    if (topics.length || operating) signals.push(signal);
     else if (version.count_source) counts.push(signal);
+  }
+  const volume = volumeChange(m, contracts, Date.now());
+  if (volume) for (const row of contracts) {
+    if (!volume.versions.includes(row.versionId)) continue;
+    const { content: _content, ...signal } = row;
+    if (!signals.some(x => x.versionId === row.versionId)) signals.push(signal);
+    if (row.versionId === volume.versions[0]) signals.find(x => x.versionId === row.versionId)!.volume = volume;
   }
   // Only the observation identity wakes an active comparison. Read the
   // measured value through the authorized, metered world-state query.

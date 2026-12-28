@@ -26,7 +26,7 @@ function reviewDuty(r: MandateRevision, loop: MissionLoop, now: Date) {
   const remaining = Math.max(1, loop.maxSteps - loop.stepCount - 6);
   const interval = Math.max(86_400_000, Math.ceil((horizon - +now) / remaining));
   const obligations = (r.mandate.basis?.commitments ?? []).map(c => Date.parse(c.dueAt)).filter(date => date > +now);
-  const expiry = r.proposals.flatMap(p => p.production ? [Date.parse(p.production.expires)] : []);
+  const expiry = r.proposals.flatMap(p => p.production ? [Date.parse(p.production.expires)] : p.expiresAt ? [Date.parse(p.expiresAt)] : []);
   const dueAt = new Date(Math.min(horizon, +now + interval, ...obligations, ...expiry));
   if (r.capacity?.choice === "permission")
     return duty("review", r.capacity.rationale, r.mandate.root, dueAt);
@@ -249,7 +249,7 @@ export async function recordMissionChildTx(db: Db, loop: MissionLoop, step: Step
   if (!head || head.current.generation !== loop.revision || head.current.next.kind !== "investigate")
     throw new Error("Stale investigation");
   const r = head.current, now = new Date(), root = r.mandate.root;
-  if (head.dirty || work.owner !== r.ownerId || r.proposals.some(p => p.production && Date.parse(p.production.expires) <= +now)) {
+  if (head.dirty || work.owner !== r.ownerId || r.proposals.some(p => (p.production && Date.parse(p.production.expires) <= +now) || (p.expiresAt && Date.parse(p.expiresAt) <= +now))) {
     if (step.planRevisionId) await client.query(`UPDATE finnor_os.work_plan_revisions SET status='superseded'
       WHERE tenant_id=$1 AND work_id=$2 AND id=$3 AND status='active'`, [loop.tenantId, loop.workId, step.planRevisionId]);
     await appendMandateRevisionTx(client, { ...r, event: "observed", ownerId: work.owner, source: null,
