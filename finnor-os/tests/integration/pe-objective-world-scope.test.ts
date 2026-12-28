@@ -4520,6 +4520,12 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     await store(results.filter(filtered).reverse(), witness.sourceId);
     const repeated = await inspect();
     expect(repeated).toMatchObject({ selected: ["record/price"], comparison: { choice: "measure", lower: null } });
+    // The register and closing record still agree, including both route counts.
+    await store(requests.map(row => filtered(row) ? row : { ...row, caseId: row.caseId + "-new" }), register.sourceId);
+    await store(results.map(row => filtered(row) ? row : { ...row, caseId: row.caseId + "-new",
+      status: "delivered", contribution: "25" }), witness.sourceId);
+    const replaced = await inspect();
+    expect(replaced).toMatchObject({ selected: ["record/price"], comparison: { choice: "measure", lower: null, upper: null } });
     await store(requests.reverse(), register.sourceId);
     await store(results.reverse(), witness.sourceId);
     const restored = await inspect();
@@ -4527,7 +4533,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect((await http.read(path, "other")).status).toBe(404);
     const actions = await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2", [tenantId,workId]);
     expect(actions.rows).toEqual([]);
-    await record("intake-coverage", { before, narrower, repeated, restored });
+    await record("intake-coverage", { before, narrower, repeated, replaced, restored });
   }, 150_000);
 
   it("changes a signed investigation when omitted requests reverse the apparent throughput gain", async () => {

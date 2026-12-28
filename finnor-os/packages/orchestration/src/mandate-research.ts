@@ -234,12 +234,14 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
   const intake = new Map<string, IntakeGuard>();
   if (activity.length) {
     // An empty or narrower inspection cannot erase an existing coverage
-    // duty. Read only the source identities and lane counts of this Work.
+    // duty. Read this Work’s source identities, roster digests and lane counts.
     // Do not load old evidence bodies, customer keys, amounts or choices.
     const companiesInView = [...new Set(activity.map(a => a.companyId))];
-    const required = await client.query<{ company: string; process: string; route: string; minimum: number; sources: string[] }>(`
+    const required = await client.query<{ company: string; process: string; route: string; minimum: number; sources: string[];
+      admissions: IntakeGuard["admissions"] | null }>(`
       SELECT j->>'companyId' AS company, j->>'process' AS process, lane->>'route' AS route,
-        max((lane->>'arrivals')::int) AS minimum, array_agg(DISTINCT o->>'sourceId') AS sources
+        max((lane->>'arrivals')::int) AS minimum, array_agg(DISTINCT o->>'sourceId') AS sources,
+        (array_agg(j->'admissions' ORDER BY r.revision DESC) FILTER (WHERE j->'admissions' IS NOT NULL))[1] AS admissions
       FROM finnor_os.work_mandate_revisions r
       CROSS JOIN LATERAL jsonb_array_elements(r.body#>'{fieldEvidence,journeys}') j
       CROSS JOIN LATERAL jsonb_array_elements(j->'routes') lane
@@ -249,7 +251,8 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
       GROUP BY 1,2,3`, [ctx.tenantId, m.workId, companiesInView]);
     for (const r of required.rows) {
       const key = r.company + "/" + r.process;
-      const prior = intake.get(key) ?? { sources: [], minimum: new Map<string, number>() };
+      const prior: IntakeGuard = intake.get(key) ?? { sources: [], minimum: new Map<string, number>() };
+      if (r.admissions) prior.admissions = r.admissions;
       prior.sources = [...new Set([...prior.sources, ...r.sources])];
       prior.minimum.set(r.route, r.minimum);
       intake.set(key, prior);

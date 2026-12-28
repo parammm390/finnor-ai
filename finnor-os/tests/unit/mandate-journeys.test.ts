@@ -350,3 +350,28 @@ it("requires the intake population to survive a narrower comparison", () => {
   expect(JSON.stringify(now)).not.toContain(witness.origin.versionId);
   expect(compareJourneys(full,"GBP",now,5).journeys[0]?.choice).toBe("protect_access");
 });
+
+it("detects replaced requests even when both lanes keep the same headcount", () => {
+  const h = history();
+  const log = source(h.work);
+  const extra = h.requests.slice(0,4).map(r => ({ ...r, caseId: "lost-" + r.caseId }));
+  const lost = extra.map(r => ({ process: r.process, caseId: r.caseId, occurredAt: at, currency: "GBP",
+    status: r.route === "west" ? "refused" : "delivered", contribution: r.route === "west" ? "0" : "90" }));
+  const register = source([...h.requests, ...extra]), witness = source([...h.results, ...lost]);
+  const full = [log,register,witness];
+  const open = compareJourneys(full,"GBP",[],1).journeys;
+  const original = compareJourneys(full,"GBP",open,2).journeys;
+  expect(original[0]).toMatchObject({ choice: "protect_access", upper: "-60" });
+  function renew(s: ActivitySource, rows: unknown[]) {
+    return { ...s, content: JSON.stringify(rows), origin: { ...s.origin, versionId: randomUUID() } };
+  }
+  const replacements = extra.map(r => ({ ...r, caseId: "new-" + r.caseId }));
+  const booked = lost.map(r => ({ ...r, caseId: "new-" + r.caseId, status: "delivered", contribution: "40" }));
+  const changed = [log,renew(register,[...h.requests,...replacements]),renew(witness,[...h.results,...booked])];
+  expect(compareJourneys(changed,"GBP",original,3).journeys[0]).toMatchObject({ choice: "measure", lower: null, upper: null });
+  const reordered = [log,renew(register,[...extra,...h.requests].reverse()),witness];
+  expect(compareJourneys(reordered,"GBP",original,3).journeys[0]).toMatchObject({ choice: "protect_access", upper: "-60" });
+  const enlarged = [log,renew(register,[...h.requests,...extra,...replacements.map(r => ({ ...r, requestedAt: "2025-05-04T00:00:00Z" }))]),
+    renew(witness,[...h.results,...lost,...booked])];
+  expect(compareJourneys(enlarged,"GBP",original,3).journeys[0]?.upper).toBe("-60");
+});

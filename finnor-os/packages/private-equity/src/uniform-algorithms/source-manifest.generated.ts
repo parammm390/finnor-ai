@@ -7116,7 +7116,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-research.ts",
-      "sha256": "6ae2b8d5c819671f67ebc84d5380eb819d9d30e2e8fff9bf2d43985a1df9dfd5"
+      "sha256": "90f3e300a474f54931d48bb72fbf952fda62b11c1d6bd4948b4d7f4feb524e6e"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-strategy.ts",
@@ -7152,16 +7152,16 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-journeys.ts",
-      "sha256": "06ddeb9c23abb37230574b5b07b4a1a683d47ac4b2f0b0ce3cc4a67168b4e649"
+      "sha256": "50cbe4bb41054aa3bfc829f76904dc945222e9cd0b5746e9dbbe125c9ceadd68"
     },
     {
       "path": "finnor-os/packages/shared-types/src/mission-evidence.ts",
-      "sha256": "d9adc37fd49e86970777036aac99e15b4a8d0971919fd0ffd7db69128a4dca3c"
+      "sha256": "4c368bf09385f052724134bd091a20d0b1618006f7342e57de2771147ba4feb5"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-split.ts",
       "sha256": "7472d1f9ee8952e04c2aca50a5d41373640f7702c4eeee542f0130bd5fbe6a88"
     }
   ],
-  "sourceDigest": "815d57001d23e4b1edc0422e987ef35a9844fa9247950d08902ffb77e0d5755f"
+  "sourceDigest": "e7261aea34903215e1cd46dc451cf245a58184bcdb7ed88551622f37dc4ccdbd"
 } as const;

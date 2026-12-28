@@ -25,7 +25,7 @@ export type ActivitySource = { committedAt?: string; versionNumber?: number; ori
 export type Raw = Pick<ActivitySource, "committedAt" | "versionNumber"> & { origin: Origin; rows: Record<string, unknown>[]; positions: Map<object, number> };
 // An earlier admission is a coverage requirement, never a usable outcome.
 // These internal guards are not serialized with a new decision.
-export type IntakeGuard = { sources: string[]; minimum: Map<string, number> };
+export type IntakeGuard = { sources: string[]; minimum: Map<string, number>; admissions?: Journey["admissions"] };
 type Inspection = SplitContext & { intake?: Map<string, IntakeGuard> };
 type Group = SplitSources & { companyId: string; process: string; logs: Raw[]; arrivals: Raw[]; outcomes: Raw[]; controls: Raw[]; disputed: Raw[] };
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -175,6 +175,33 @@ function staffingCheck(jobs: Map<string, Ticket>, intake: Map<string, Arrival>, 
   return { uneven, unmatched, shared: shared.size, check: { operators: workers.size, days: days.size, better, worse, tied } };
 }
 
+// Bind identifiers to lanes within each independent register. A corrected
+// receipt may change value, and a register may reorder or grow. When it grows,
+// require proof of the previous set as a whole, in file order or event time.
+// Interleaved backfills without that proof need reconciliation.
+function membership(logs: Raw[], intake: Map<string, Arrival>, required: Journey["admissions"]) {
+  const sources = new Map<string, Set<string>>();
+  for (const log of logs) {
+    const ids = sources.get(log.origin.sourceId) ?? new Set<string>();
+    for (const row of log.rows) ids.add(row.caseId as string);
+    sources.set(log.origin.sourceId, ids);
+  }
+  const digest = (ids: string[]) => sha256([...ids].sort().map(id => [id, intake.get(id)!.route])).slice(7);
+  for (const old of required ?? []) {
+    const ids = [...sources.get(old.sourceId) ?? []];
+    if (ids.length < old.size) return;
+    if (digest(ids.slice(0,old.size)) === old.digest) continue;
+    if (ids.length === old.size) return;
+    const time = (id: string) => Date.parse(intake.get(id)!.requestedAt);
+    ids.sort((a,b) => time(a) - time(b) || (a < b ? -1 : a > b ? 1 : 0));
+    if (digest(ids.slice(0,old.size)) !== old.digest) return;
+  }
+  return [...sources.keys()].sort().map(sourceId => {
+    const ids = sources.get(sourceId)!;
+    return { sourceId, size: ids.size, digest: digest([...ids]) };
+  });
+}
+
 function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>, previous: Journey, guard?: IntakeGuard) {
   d.registers = versions(g.arrivals);
   d.outcomes = versions(g.outcomes);
@@ -195,7 +222,8 @@ function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>, previous: Jo
   const counts = new Map<string,number>();
   for (const row of intake.values()) counts.set(row.route, (counts.get(row.route) ?? 0) + 1);
   const present = new Set(g.arrivals.map(a => a.origin.sourceId));
-  if (previous.routes.some(r => (r.arrivals ?? 0) > (counts.get(r.route) ?? 0)) ||
+  const admissions = membership(g.arrivals, intake, guard?.admissions ?? previous.admissions);
+  if (!admissions || previous.routes.some(r => (r.arrivals ?? 0) > (counts.get(r.route) ?? 0)) ||
       guard?.sources.some(id => !present.has(id)) ||
       (guard && [...guard.minimum].some(([route,n]) => n > (counts.get(route) ?? 0)))) {
     d.reason = "Reconcile the original intake population on both routes before relying on the available records.";
@@ -239,6 +267,7 @@ function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>, previous: Jo
     closed.set(intakeDay, total);
   }
 
+  d.admissions = admissions;
   // Partial identification on observed intake, conditional on nonnegative
   // contributions capped by each quote. Absence is never a recorded zero.
   const strata = new Map<string, [Case[], Case[]]>();

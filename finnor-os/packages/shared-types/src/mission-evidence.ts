@@ -44,6 +44,8 @@ export const JourneyComparison = z.object({
   forecast: Forecast, tickets: z.array(id).min(1).max(32), registers: z.array(id).max(32), outcomes: z.array(id).max(32),
   staffing: z.object({ operators: count, days: count, better: count, worse: count, tied: count }).strict().optional(),
   split: Split.optional(),
+  // Only the current authorized roster is committed. No customer keys or amounts.
+  admissions: z.array(z.object({ sourceId: id, size: count.positive().max(4096), digest }).strict()).max(32).optional(),
   controls: z.array(id).max(32).optional(),
   disputed: z.array(id).max(32).optional(),
   routes: z.tuple([Route, Route]),
