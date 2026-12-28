@@ -9,13 +9,28 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
     return [mandate.reportingCurrency, grouped].filter(Boolean).join(" ")
   }
   const interval = (v: typeof measures.netProfit | undefined) => !v || v.lower === v.upper ? money(v?.lower ?? null) : money(v.lower) + " to " + money(v.upper)
+  const scope = unknowns.includes("company and reporting perimeter")
+  const currency = unknowns.includes("reporting currency")
+  const review = next.kind === "review" && next.dueAt
+  const sources = new Map<string, NonNullable<typeof value.evidenceDuties>>()
+  for (const item of value.evidenceDuties ?? []) {
+    const key = JSON.stringify([item.source, item.ownerId, item.expiresAt])
+    const group = sources.get(key)
+    if (group) group.push(item)
+    else sources.set(key, [item])
+  }
   return <details className="ct-mandate" open={!compact}>
     <summary>{value.event === "withdrawn" ? "Completion withdrawn · " :
         measures.gap === "0" && value.event !== "verified" ? "Settlement pending · " : ""}
       Verified net profit · {interval(measures.netProfit)}
-      {compact && <small> · Gap {money(measures.gap)}{policy?.frozen.length ? " · Restrictions in force" : ""}</small>}
+      {compact && <span className="ct-mandate__gap">Gap {money(measures.gap)}{policy?.frozen.length ? " · Restrictions in force" : ""}</span>}
+      {review && <span className="ct-mandate__review">Next review · <time dateTime={review}>
+        {new Date(review).toISOString().slice(0, 16).replace("T", " ")} UTC</time></span>}
     </summary>
-    {compact && <p>{mandate.wording}</p>}
+    {review && (scope || currency) && <p className="ct-mandate__scope">
+      {scope ? "Confirm which company and operations to include" : "Confirm the reporting currency"}
+      {scope && currency ? " and the reporting currency" : ""}.</p>}
+    {compact && <details><summary>Original instruction</summary><p>{mandate.wording}</p></details>}
     {measures.gap === "0" && value.event !== "verified" &&
       <p>The profit target is covered. Work stays open pending {unknowns[0] ?? "the final settlement checks"}.</p>}
     {measures.financialExceptions?.map(issue => <p key={issue}>Finance exception · {issue.toLowerCase().replaceAll("_", " ")}</p>)}
@@ -50,9 +65,13 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
       {measures.lifecycleCashLower && <><dt>Incremental cash through settlement, lower bound</dt><dd>{money(measures.lifecycleCashLower)}</dd></>}
       {measures.programmeProfitLower && <><dt>Programme profit after corrections, lower bound</dt><dd>{money(measures.programmeProfitLower)}</dd></>}
       {measures.minimumUnrestrictedCash && <><dt>Lowest unrestricted cash</dt><dd>{money(measures.minimumUnrestrictedCash)}</dd></>}
-      <dt>Owner distributions</dt><dd>{interval(measures.ownerDistributions)}</dd>
       <dt>Recognized gross benefit</dt><dd>{interval(measures.recognizedGrossBenefit)}</dd>
       <dt>Incremental costs</dt><dd>{interval(measures.incrementalCosts)}</dd>
+    </dl>
+    <p>{next.reason}</p>
+    <details><summary>Books, limits and dates</summary>
+    <dl>
+      <dt>Owner distributions</dt><dd>{interval(measures.ownerDistributions)}</dd>
       <dt>Postings</dt><dd>{interval(measures.postings)}</dd>
       <dt>Projected</dt><dd>{interval(measures.projected)}</dd>
       <dt>Reporting perimeter</dt><dd>{mandate.basis?.perimeter ?? "Unresolved"}</dd>
@@ -69,12 +88,12 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
       <dt>Revision recorded</dt><dd>{value.observedAt}</dd>
       <dt>Duty owner</dt><dd>{next.ownerId ?? value.ownerId}</dd>
       {next.expiresAt && <><dt>Duty expires</dt><dd>{next.expiresAt}</dd></>}
-      <dt>Next review</dt><dd>{next.dueAt ?? "None scheduled"}</dd>
+      <dt>Next scheduled step</dt><dd>{next.dueAt ?? "None scheduled"}</dd>
       <dt>Controller deadline</dt><dd>{mandate.grant.controllerDeadline}</dd>
     </dl>
     {mandate.basis?.reservedDecisions?.length ? <p>Reserved decisions · {mandate.basis.reservedDecisions.join(", ")}</p> : null}
     {mandate.basis?.commitments?.map((c, i) => <p key={i}>{c.obligation} · {money(c.amount)} due {c.dueAt}</p>)}
-    <p>{next.reason}</p>
+    </details>
     {value.pending.length > 0 && <details>
       <summary>Outstanding duties · {value.pending.length}</summary>
       {value.pending.map((duty, i) => <p key={i}>{duty.reason}{duty.dueAt && " Due " + duty.dueAt}
@@ -85,12 +104,15 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
     {value.method && <details><summary>Investigation method · draft {value.method.version}</summary><pre>{value.method.content}</pre></details>}
     {value.evidenceDuties?.length ? <details>
       <summary>Evidence still needed · {value.evidenceDuties.length}</summary>
-      {value.evidenceDuties.map(d => <section key={d.missing}>
-        <strong>{d.missing}</strong>
-        <p>Check {({ operating_profile: "the operating records", field_ledger: "the independent field ledger",
-          authority: "current permissions", owner_instruction: "the owner's instructions" })[d.source]} and reassess.
-          {" "}Owner {d.ownerId} · Deadline {d.expiresAt}</p>
-      </section>)}
+      {Array.from(sources, ([key, duties]) => {
+        const first = duties[0]
+        return <section key={key}>
+          <strong>Check {({ operating_profile: "the operating records", field_ledger: "the independent field ledger",
+            authority: "current permissions", owner_instruction: "the owner's instructions" })[first.source]}</strong>
+          <ul>{duties.map((d, i) => <li key={i}>{d.missing}</li>)}</ul>
+          <p>Owner {first.ownerId} · Deadline {first.expiresAt}</p>
+        </section>
+      })}
     </details> : unknowns.length > 0 && <p>Still needed · {unknowns.join(", ")}</p>}
     {value.evidenceSequence ? <p>Owner evidence · revision {value.evidenceSequence}</p> : null}
     {!mandate.basis?.ledger && mandate.intent.horizon === "rolling_months" &&

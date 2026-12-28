@@ -3931,6 +3931,55 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     }
   }
 
+  if (process.env.FINNOR_MOUNTED_MANDATE === "1") {
+    it("restores the pending assessment in the signed workspace after losing a worker", async () => {
+      const { signIn, withMountedWorkspace } = await import("../../scripts/transformation/mounted-financial-explanation");
+      const goal = "Earn GBP 654,321 of incremental net profit over the coming nine months. Maintain liquidity. Independently reconcile cash collected.";
+      await withMountedWorkspace({ output: evidenceDirectory, authOrigin: http.authOrigin, apiOrigin: http.origin, email: http.loginEmail },
+        async ({ page, origin, steps, pageErrors }) => {
+          const duplicates: string[] = [];
+          page.on("console", message => {
+            if (message.type() === "error" && /two children with the same key/i.test(message.text())) duplicates.push(message.text());
+          });
+          await signIn(page, origin, http.loginEmail);
+          const posted = page.waitForResponse(r => r.request().method() === "POST" && r.url() === origin + "/api/centropy/actions");
+          await page.getByRole("textbox", { name: "Message Centropy" }).fill(goal);
+          await page.getByRole("button", { name: "Send instruction" }).click();
+          const response = await posted;
+          expect(response.status()).toBe(202);
+          const { workId, threadId } = await response.json();
+          steps.push("Submitted through the signed workspace");
+          await driveMission(workId, true);
+          const { work, loop } = await state(workId);
+          expect(work.status).toBe("waiting");
+          expect(loop.state).toBe("waiting");
+          expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2",
+            [tenantId, workId])).rows).toHaveLength(0);
+          const current = (await http.read("works/" + workId)).body.work.mandateProgress;
+          expect(current.mandate.wording).toBe(goal);
+          expect(current.measures).toMatchObject({ gap: "654321", netProfit: null, collectedCash: null });
+          await page.waitForURL(origin + "/centropy/investigations/" + threadId);
+          await page.reload();
+          const details = page.locator(".ct-mandate");
+          await details.waitFor({ state: "visible", timeout: 30_000 });
+          const headline = details.locator("summary").first();
+          expect(await headline.innerText()).toContain("GBP 654,321");
+          expect(await headline.locator("time").getAttribute("datetime")).toBe(current.next.dueAt);
+          if (await details.getAttribute("open") === null) await headline.click();
+          await details.getByText(/Evidence still needed/).click();
+          const shown = await details.innerText();
+          expect(shown).toContain("cash collections");
+          expect(shown).toContain("unrestricted cash");
+          await page.setViewportSize({ width: 390, height: 844 });
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+          expect(duplicates).toEqual([]);
+          expect(pageErrors).toEqual([]);
+          expect((await http.read("works/" + workId, "other")).status).toBe(404);
+          steps.push("Checked the restored gap, evidence, review time, narrow display and peer denial");
+        });
+    }, 240_000);
+  }
+
   it("advances the signed portfolio mandate after worker death with no UI or second prompt", async () => {
     const accepted = await http.request("actions", { instruction: portfolioSentence,
       channel: "text", idempotencyKey: randomUUID(), activeContext: context(fund, "businessRoot") });
