@@ -644,6 +644,67 @@ describe("private mandate finance at a committed Work cut", () => {
     expect((await get(beacon.workId)).status).toBe(404);
   },30000);
 
+  it("withdraws both claims to one journal object in the same entity and only those claims", async () => {
+    const [first, second, separate] = await Promise.all([enroll(await create()),enroll(await create()),enroll(await create())]);
+    const {evidence} = operating();
+    const a = await first.enter(), b = await separate.enter();
+    const assessment = await reconcileEnterpriseFieldTestLedger(ctx,{
+      mandateRecordId:first.mandateRecordId,asOf:date(),elapsedMonths:0,
+      intendedActions:[],interventionChanges:[],authorizations:[],executionOutcomes:[],accountingLines:[],
+      counterfactuals:[],opportunities:[],restatementNotices:[],allIncrementalCostsBookedOnce:false,idempotencyKey:randomUUID()});
+    const learnFirst = () => learn(ctx,{assessmentId:assessment.ref.id});
+    const report = async (workId: string, postingRef: string) => {
+      evidence.service.postingRef = postingRef;
+      return read(workId);
+    };
+    const before = await report(first.workId,a);
+    expect(before.modeledChange?.minor).toBe("8800000");
+    expect((await learnFirst()).learningEligibility).toBe("UNVERIFIED");
+    const other = await report(separate.workId,b);
+    expect(other.modeledChange).toEqual(before.modeledChange);
+    // Another registration calls the same posting by a different local name.
+    const copy = await second.enter(false,"Atlas","alias",first.workId+":line-A");
+    evidence.service.controllerRef = "controller:alias";
+    const duplicate = await report(second.workId,copy);
+    evidence.service.controllerRef = "controller:line-A";
+    const revised = await report(first.workId,a);
+    for (const result of [revised,duplicate]) {
+      expect.soft(result).toMatchObject({earnedService:null,modeledChange:null,appliedCash:null,
+        learningEligibility:"WITHDRAWN",gate:"OPEN"});
+      expect(result.journal).toHaveLength(1);
+    }
+    expect(revised.journal).toEqual(before.journal);
+    expect.soft((await readEnterpriseFieldTestValue(ctx,assessment.ref.id)).status).toBe("RECONCILIATION_REQUIRED");
+    expect.soft(await learnFirst()).toMatchObject({learningEligibility:"WITHDRAWN",assessment:null});
+    expect((await report(separate.workId,b)).modeledChange).toEqual(other.modeledChange);
+  },30000);
+
+  it("bounds application by both settled bank cash and the matching open journal balance", async () => {
+    const {workId,enter} = await enroll(await create(),"Estuary","600","-150");
+    const {evidence} = operating();
+    const bank = evidence.grossReceipt;
+    Object.assign(bank,{minor:"90000",refundsComplete:true,refunds:[],applicationRef:"posted-to-open-item",
+      appliedMinor:"40000",reconciledAdjustmentRef:null});
+    const unmatched = await read(workId);
+    expect.soft(unmatched).toMatchObject({grossReceipt:{minor:"90000"},netCash:{minor:"90000"},appliedCash:null});
+    evidence.service.postingRef = await enter();
+    expect((await read(workId)).appliedCash?.minor).toBe("40000");
+    const credit = await enter(true);
+    evidence.service.adjustmentRef = credit;
+    bank.reconciledAdjustmentRef = credit;
+    bank.appliedMinor = "45001";
+    expect.soft(await read(workId)).toMatchObject({earnedService:{minor:"45000"},netCash:{minor:"90000"},appliedCash:null});
+    bank.appliedMinor = "45000";
+    expect((await read(workId)).appliedCash?.minor).toBe("45000");
+    bank.applicationRef = evidence.service.postingRef;
+    expect.soft((await read(workId)).appliedCash).toBeNull();
+    bank.applicationRef = "posted-to-open-item";
+    bank.refunds = [{ref:"refund",minor:"90000"}];
+    expect((await read(workId)).appliedCash).toBeNull();
+    bank.appliedMinor = "0";
+    expect(await read(workId)).toMatchObject({netCash:{minor:"0"},appliedCash:{minor:"0"},incrementalCash:null});
+  },30000);
+
   it("withdraws on a duplicate adjustment or a withdrawn assessor without deleting historical rows",async () => {
     const {enter,workId} = await enroll(await create());
     const {evidence} = operating();
