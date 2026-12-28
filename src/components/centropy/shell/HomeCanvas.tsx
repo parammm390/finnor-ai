@@ -80,8 +80,13 @@ function WorkList({ scope, onOpenInvestigation }: {
   const { key, isCurrent } = scope
   useEffect(() => {
     let active = true
-    void readQueue().then(data => {
-      if (active && isCurrent(key)) setQueue(data)
+    // A discarded mount must not consume a private read before the active
+    // queue opens. Keep an interrupted read visible until the user retries.
+    queueMicrotask(() => {
+      if (!active || !isCurrent(key)) return
+      void readQueue().then(data => {
+        if (active && isCurrent(key)) setQueue(data)
+      })
     })
     return () => { active = false }
   }, [key, isCurrent, retry])
