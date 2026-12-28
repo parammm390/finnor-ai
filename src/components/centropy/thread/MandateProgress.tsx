@@ -8,9 +8,11 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
     const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (fraction ? "." + fraction : "")
     return [mandate.reportingCurrency, grouped].filter(Boolean).join(" ")
   }
+  const schedule = value.proposals.find(p => p.production && value.selected.includes(p.key))
   const interval = (v: typeof measures.netProfit) => !v || v.lower === v.upper ? money(v?.lower ?? null) : money(v.lower) + " to " + money(v.upper)
   return <details className="ct-mandate" open={!compact}>
     <summary>Verified net profit · {interval(measures.netProfit)}
+      {compact && schedule && <small> · Order forecast {money(schedule.projectedNet)}</small>}
       {compact && <small> · Gap {money(measures.gap)}{policy?.frozen.length ? " · Restrictions in force" : ""}</small>}
     </summary>
     {compact && <p>{mandate.wording}</p>}
@@ -22,6 +24,11 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
     {decisionRead && <p>Completed {decisionRead.activity} investigation · {decisionRead.observed}</p>}
     {decisionRead?.pricing && <p>Pricing breaks even if at least {decisionRead.pricing.breakEvenRealizationBps / 100}% of the estimated uplift survives.
       Without an uplift the estimated result is {money(decisionRead.pricing.downsideIfNoUplift)}. {decisionRead.pricing.nextEvidence}</p>}
+    {!schedule && value.proposals.some(p => p.production?.contradictedBy) &&
+      value.proposals.filter(p => value.selected.includes(p.key)).map(p =>
+        <p key={p.key}>Now investigating {p.lever} · {money(p.projectedNet)} projected.</p>)}
+    {value.proposals.map(p => p.production && <ProductionDecision key={p.key} proposal={p}
+      selected={value.selected.includes(p.key)} money={money} />)}
     {capacity && <section aria-label="Capacity decision">
       <strong>{({ act: "Keep the fallback", test: "Test the alternate day", permission: "Contact permission needed", hold: "Capacity decision on hold" })[capacity.choice]}</strong>
       <p>{capacity.rationale}</p>
@@ -102,4 +109,62 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
       </div>)}
     </details>}
   </details>
+}
+
+function ProductionDecision({ proposal, selected, money }: {
+  proposal: NonNullable<WorkAggregateView["mandateProgress"]>["proposals"][number]
+  selected: boolean
+  money: (amount: string | null) => string
+}) {
+  const review = proposal.production!
+  const { preferred, direct, immediate, alternative, threshold, incumbent, wait, missingInput, missingBuyer } = review
+  const orders = (plan: typeof direct) => plan.orders.join(", ") || "idle"
+  const heading = review.contradictedBy ? "Schedule withdrawn" : !review.complete ? "Comparison incomplete"
+    : !selected ? "Alternative reviewed" : wait?.preferred ? "Check the terms first" : "Selected for investigation"
+  return <section aria-label="Order comparison">
+    <strong>{heading} · {money(proposal.projectedNet)} projected</strong>
+    {preferred.batches.length > 0 && <p>
+      {preferred.batches.length === 1 && preferred.orders.length > 1
+        ? "One run can supply several orders. Charging the full run to each order would count its cost twice. "
+        : "The delivery plan uses output from earlier runs. "}
+      The plan pairs {preferred.batches.join(", ")} with orders {orders(preferred)}.
+    </p>}
+    <p>{review.contradictedBy ? "Before the count, shipping from stock projected" : "Shipping from stock alone projects"} {money(direct.net)} ({orders(direct)}).
+      {incumbent && incumbent.selected.length > 0 && <> The existing plan projects {money(incumbent.net)} ({incumbent.selected.join(", ")}).</>}</p>
+    {missingBuyer && <p>One market to test before {missingBuyer.decideBefore} · {missingBuyer.batch} would also yield {missingBuyer.units} units of {missingBuyer.sku}.
+      The existing orders would net {money(missingBuyer.beforeSale)} on that schedule.
+      A new sale must add more than {money(missingBuyer.netToTie)} after all costs.
+      No buyer or right to sell has been verified.</p>}
+    {missingInput && <p>Can the team free {missingInput.extra} more {missingInput.extra === 1 ? "unit" : "units"} of {missingInput.sku} by {missingInput.by} for orders {missingInput.orders.join(", ")}?
+      To improve the decision, the total added cost must stay below {money(missingInput.costToTie)} and the extra cash needed cannot exceed {money(missingInput.availableOutlay)}.
+      No value credited until the source, timing and cost are verified.</p>}
+    {wait && <p>Waiting for {wait.term} projects {money(wait.expected)} after a {money(wait.cost)} check.
+      At {wait.passBps / 100}% estimated acceptance, the two outcomes before the fee are {money(wait.ifAccepted.net)} and {money(wait.ifRefused.net)}.
+      Waiting puts {money(wait.delayLoss)} of the immediate plan at risk. Recheck by {wait.decisionAt}.</p>}
+    {review.contradictedBy && <p>Counted {review.observedLimit} free units of {threshold?.sku}. This plan requires {threshold?.units}.
+      The earlier projection has been withdrawn.</p>}
+    {!review.contradictedBy && threshold && <p>Verify at least {threshold.units} free {threshold.units === 1 ? "unit" : "units"} of {threshold.sku}.
+      With one fewer, the order book falls back to {orders(threshold.ifShort)} at {money(threshold.ifShort.net)}.
+      {wait?.preferred && " This assumes the term is accepted."}</p>}
+    <details>
+      <summary>Costs, competing orders and sources</summary>
+      {review.inputSearch && !review.inputSearch.complete && <p>Search for changes to scarce inputs stopped at the calculation limit.</p>}
+      <p>Immediate schedule · {orders(immediate)} at {money(immediate.net)}.
+        {review.complete && <> Alternative · {orders(alternative)} at {money(alternative.net)}.</>}</p>
+      <p>{wait?.preferred ? "If accepted, proceeds of " : "Proceeds of "} {money(preferred.proceeds)} less costs of {money(preferred.costs)}.
+        Gross cash to protect across outcomes · {money(proposal.cashRequired)}.</p>
+      {preferred.firstUse && <p>First use · {preferred.firstUse}. Collection due by {preferred.collectBy}.</p>}
+      {review.flows.map(f => <p key={f.batch + ":" + f.sku}>{f.batch} {f.quantity < 0 ? "uses" : "produces"} {Math.abs(f.quantity)} {f.sku} · {f.at}</p>)}
+      {preferred.terms.length > 0 && <p>Required terms · {preferred.terms.join(", ")}</p>}
+      {review.rights.map(t => <p key={t.id}>Without {t.id}, the order book projects {money(t.without)} ({t.displaced.join(", ") || "idle"}).
+        The separate access fee is {money(t.fee)}. This schedule ties that fallback at {money(t.economicLimit)}.
+        Funding caps the fee at {money(t.fundingLimit)}.</p>)}
+      {review.excluded.length > 0 && <p>Outside current terms or dates · {review.excluded.join(", ")}</p>}
+      {review.blockedInputs.length > 0 && <p>Short in at least one combination · {review.blockedInputs.join(", ")}</p>}
+      {review.contradictedBy && <p>Conflicting read · {review.contradictedBy}</p>}
+      {review.reconsideredAfter && <p>Repriced after read · {review.reconsideredAfter}</p>}
+      <p>Evidence versions · {review.versions.join(", ")}</p>
+      <small>Estimates from available records. Check rights, quality, costs and acceptance before commitment. No sale or cash verified.</small>
+    </details>
+  </section>
 }

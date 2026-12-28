@@ -13,10 +13,28 @@ const plan = z.strictObject({
 export const ProductionComparison = z.strictObject({
   versions: z.array(z.uuid()).min(1).max(8),
   expires: Instant, complete: z.boolean(), visited: z.int().nonnegative(),
+  incumbent: z.strictObject({ net: Amount, selected: z.array(z.string().max(512)).max(40) }).optional(),
+  rights: z.array(z.strictObject({
+    id: z.string().max(64), fee: Amount, without: Amount, displaced: identifiers,
+    economicLimit: Amount, fundingLimit: Amount,
+  })).max(32),
+  flows: z.array(z.strictObject({
+    batch: z.string().max(64), sku: z.string().max(64), quantity: z.int(), at: Instant,
+  })).max(128),
   direct: plan, immediate: plan, alternative: plan, preferred: plan,
   threshold: z.strictObject({
     sku: z.string().min(1).max(64), units: z.int().positive(),
     ifShort: plan, atRisk: Amount,
+  }).optional(),
+  inputSearch: z.strictObject({ visited: z.int().nonnegative(), complete: z.boolean() }).optional(),
+  missingBuyer: z.strictObject({
+    sku: z.string().max(64), units: z.int().positive(), availableAt: Instant, decideBefore: Instant,
+    batch: z.string().max(64), orders: identifiers, beforeSale: Amount, netToTie: Amount, availableOutlay: Amount,
+  }).optional(),
+  missingInput: z.strictObject({
+    sku: z.string().max(64), extra: z.int().positive(), by: Instant,
+    orders: identifiers, batches: identifiers, beforeRemedy: Amount,
+    costToTie: Amount, availableOutlay: Amount,
   }).optional(),
   wait: z.strictObject({
     term: z.string().min(1).max(64), cost: Amount, passBps: z.int().min(0).max(10000),
@@ -25,5 +43,7 @@ export const ProductionComparison = z.strictObject({
   }).optional(),
   excluded: identifiers, blockedInputs: identifiers,
   contradictedBy: z.uuid().optional(),
+  observedLimit: z.int().nonnegative().optional(),
+  reconsideredAfter: z.uuid().optional(),
 });
 export type ProductionReview = z.infer<typeof ProductionComparison>;
