@@ -44,7 +44,13 @@ export function isCanonicalProductionDatabaseTarget(databaseUrl: string): boolea
 }
 
 export function isProtectedProductionDatabaseTarget(databaseUrl: string): boolean {
-  return matchesProductionProject(databaseUrl, protectedSupabaseUrls());
+  // Protect the proposed EC2 target even before cutover. A local socket
+  // or a tunnel to the origin is not evidence of a disposable database.
+  const uri = parsedDatabaseUrl(databaseUrl, "database target");
+  const names = [decodeURIComponent(uri.pathname.slice(1)), decodeURIComponent(uri.username),
+    ...uri.searchParams.getAll("database"), ...uri.searchParams.getAll("dbname")];
+  return names.some(name => name.toLowerCase() === "finnor_production")
+    || matchesProductionProject(databaseUrl, protectedSupabaseUrls());
 }
 
 export function assertNotProductionDatabaseTarget(databaseUrl: string | undefined, label = "database mutation"): asserts databaseUrl is string {
@@ -56,6 +62,7 @@ export function assertNotProductionDatabaseTarget(databaseUrl: string | undefine
 
 export function assertDisposableDatabaseTarget(databaseUrl: string | undefined, label = "fixture mutation"): asserts databaseUrl is string {
   if (!databaseUrl) throw new Error(`${label} requires a database URL`);
+  assertNotProductionDatabaseTarget(databaseUrl, label);
   if (!isLoopbackDatabaseTarget(databaseUrl)) throw new Error(`${label} is restricted to a loopback disposable database`);
 }
 

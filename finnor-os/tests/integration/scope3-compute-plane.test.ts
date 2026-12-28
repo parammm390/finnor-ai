@@ -408,6 +408,13 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
 
   it("claims newly enqueued work after its own empty probe without an idle-cache delay", async () => {
     const queue = queueFor("REALTIME");
+    // Empty polls still carry PostgreSQL RowDescription metadata.
+    const empty = await getPool().query(CLASS_CLAIM_SQL, [
+      JSON.stringify([{ type: "release_probe", protocolVersion: 1 }]), "REALTIME",
+      queue.priorityAgingSeconds, queue.tenantInflightLimit,
+    ]);
+    expect(empty.rows).toEqual([]);
+    expect(empty.fields).toHaveLength(1);
     expect(await queue.tick()).toBe(false);
     await queue.enqueue("release_probe", {}, `scope3:${randomUUID()}`);
     expect(await queue.tick()).toBe(true);

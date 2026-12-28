@@ -116,7 +116,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/queue.ts",
-      "sha256": "36fa81e325d0b14d5aec8964e92d74255b5bcccd4c3d9fde1d956f31572a9dbe"
+      "sha256": "e67837d1a9fd530e4b740995f5b86eedb3301a300fda5b1aaef05f68f5c9bd20"
     },
     {
       "path": "finnor-os/apps/worker/src/persistent-worker.ts",

@@ -28,6 +28,19 @@ describe("production target guards", () => {
     expect(() => assertDisposableDatabaseTarget("postgres://example.invalid:5432/finnor")).toThrow(/loopback/);
   });
 
+  it("keeps production off limits even through a local EC2 connection or tunnel", () => {
+    for (const uri of [
+      "postgresql://finnor_app@127.0.0.1:5432/finnor_production",
+      "postgresql://finnor_worker@localhost:45678/finnor%5Fproduction",
+      "postgresql://finnor_production@localhost",
+      "postgresql://localhost/test?database=finnor_production",
+      `postgresql://postgres.${projectRef}@localhost:5432/postgres`,
+    ]) {
+      expect(() => assertDisposableDatabaseTarget(uri)).toThrow(/certified production release/);
+      expect(() => assertNotProductionDatabaseTarget(uri)).toThrow(/certified production release/);
+    }
+  });
+
   it("rejects the canonical Supabase admin target", () => {
     expect(() => assertNotProductionSupabaseTarget(contract.topology.database.supabaseUrl, "identity fixture")).toThrow(/governed release/);
     expect(() => assertNotProductionSupabaseTarget("https://different-project.supabase.co", "identity fixture")).not.toThrow();
