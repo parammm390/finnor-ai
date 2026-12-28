@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "1c592d0598f3036465ac2b2bb550e14abc83fc7ce2127722b8db9ac59f6ccca0"
+      "sha256": "bf422bfe363d74e905e7a004f2dfb32f672309cd0dae96cc985ebb430df2089f"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "286aa87938adf07a54d67bc336acc34f1b3854748fe13d67fa2f9f3a2ce5e24a"
+      "sha256": "2dedb9b75ef19b5619bd56aede47a5c6c0ad216d9db3442c0d3749ac0ebabe81"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -720,7 +720,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/capability-evolution/src/search-process.ts",
-      "sha256": "72aea2497083e3abf1a1077ed8f6148e807d3386c63186392978f047eea96ed1"
+      "sha256": "bc82dad660d99c56b35414f49ce7c1cd028f75bebf9f54799289fce3e68365fe"
     },
     {
       "path": "finnor-os/packages/capability-evolution/src/search.ts",
@@ -1340,7 +1340,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/capabilities/planner-activation.ts",
-      "sha256": "f7d6e3db052f9697efb661bf0b203d1b40636c8b6e94519916fe37fcb57e2a18"
+      "sha256": "3c1242f447abd87f531f16199b44bc4d20fc14fbce4ef129aefdf35a87026c44"
     },
     {
       "path": "finnor-os/packages/orchestration/src/capabilities/planner-environment.ts",
@@ -1476,7 +1476,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-loop.ts",
-      "sha256": "76b8edaa808f8bb89fcfe7a51f83008235f7d1f2624425cc95beaa7c4c180f94"
+      "sha256": "f14d687c06d6a82b44c622116ad3ed731a00f02874cabf5e601c1d04025d4b7b"
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-success.ts",
@@ -4228,7 +4228,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/capability-evolution/src/proposer.ts",
-      "sha256": "80daa8f3dea29813f18689800dbd912bede041dcbdbc3adf76e9dc6557204550"
+      "sha256": "5eae8f5b6550d3e97278625cd77442fcdd36916ee2d72a3cefd2f666db00e486"
     },
     {
       "path": "finnor-os/packages/capability-evolution/src/search-worker.mts",
@@ -5656,7 +5656,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/conversation-answer-read.ts",
-      "sha256": "0e1ff96d554cd9037d45f706e0f1fe6ef3e43410a43a04505bbabfb6a0b8cc34"
+      "sha256": "d8d928b6b30d150e4e3585204815b41b01caf0f60531b5f2b53e0f8bbdb3547f"
     },
     {
       "path": "finnor-os/packages/orchestration/src/project-z/z0-convergence/index.ts",
@@ -6340,7 +6340,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/api/lib/work-presentation.ts",
-      "sha256": "b1fbb471789d7e158afad712f18f8cc9f5a05f82abb919dc1a46a75963cfe922"
+      "sha256": "d801c7b119d14250c7c5c3919c2eeddf1467e6de893052dfca6a16f2446787d2"
     },
     {
       "path": "finnor-os/packages/private-equity/src/document-valuation.ts",
@@ -6940,11 +6940,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/capability-evolution/src/analysis-verifier.ts",
-      "sha256": "9115c064e399e1fa212421c2f1f459c3b956408fe8cc584bf6a8e88774d17212"
+      "sha256": "cd9f736ae7dcc8b1971ea5cac09bf574595c933fc0a48f6ba2f604b985f02d8c"
     },
     {
       "path": "finnor-os/packages/capability-evolution/src/analysis.ts",
-      "sha256": "6150b53753e577fed1f23e2096f8f681b90d0d0cdf36140ebc3db170d2e50e91"
+      "sha256": "74e618f02b8155444c1d3df97047674be8945af662ecd6fbdf203bfbecee1a46"
     },
     {
       "path": "finnor-os/packages/capability-evolution/src/decision-verifier.ts",
@@ -6964,7 +6964,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/capability-evolution/src/planner-worker.py",
-      "sha256": "b36cb599b9c55a06942d6bd74cd1eca1e5bdf93eb666994464fa73030269a61a"
+      "sha256": "dd3d63eb5856bd10a447864ec06be01d0e2bb7652550153118c2903c8974cfce"
     },
     {
       "path": "finnor-os/packages/capability-evolution/src/policy-verifier.ts",
@@ -6976,11 +6976,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/capabilities/analysis-evaluation.ts",
-      "sha256": "de859cc243f577935e275799cc5c42c0473e2565f111792f06ae4e93145a840b"
+      "sha256": "23af4487571d4abbbe1e108dab0b52787a8c3fbd2c2a162dc392fd4c5373144f"
     },
     {
       "path": "finnor-os/packages/orchestration/src/capabilities/analysis-runtime.ts",
-      "sha256": "f071d59c225bae46398dfb8e289be0ab95f9966203e2d36b4f52fba8baa7ee05"
+      "sha256": "6f27dc3d102000257057e6b6d86833dcb63a531f7e3ff4b06ff12dc7cd68239d"
     },
     {
       "path": "finnor-os/packages/orchestration/src/capabilities/planner-evaluation.ts",
@@ -6996,7 +6996,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/capabilities/planner-selector.ts",
-      "sha256": "cdcf9d06c42096f87a22cafe69683189e4ef04e482cd7a2bddb8674a66b76a15"
+      "sha256": "d35452745158a6a8c7f2c0c634a3f0fbe307e3a9b74468f3331218f4ec48313b"
     },
     {
       "path": "finnor-os/packages/orchestration/src/capabilities/planner-skill-catalog.json",
@@ -7149,7 +7149,23 @@ export default {
     {
       "path": "finnor-os/packages/shared-types/src/finance-projection-v1.ts",
       "sha256": "fbeda26fbc1afb204e858cb51bec426a57a62f56e1f97c44d1523b22524096ae"
+    },
+    {
+      "path": "finnor-os/packages/capability-evolution/src/outcome-history.ts",
+      "sha256": "e031d0af9d504c1ac3fa6d6e9b63886028752457cfa5bb614ba19641bc9d5358"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/capabilities/analysis-readback.ts",
+      "sha256": "db43dd3902f45f5d47820b1dfa9710b1c272532b4f21a3c993106aa3c44d2144"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/capabilities/planner-basis.ts",
+      "sha256": "10dd31a673e41dd700a31c7138d8e8554f63d334cf357562d4c1507f8eadb62f"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/capabilities/prediction-feedback.ts",
+      "sha256": "96f6d81ad38c756ee67e6f1d66f297a1c9348d62dc99af58ba697ea288993a00"
     }
   ],
-  "sourceDigest": "fd0c00cdcec6867fca862b0000c65b7892fd7708c334d79eb73a9d5748fafcf5"
+  "sourceDigest": "60f211b4e784bda70ff3cc8f9132823e438f2031274d2f3e39775f777516593d"
 } as const;

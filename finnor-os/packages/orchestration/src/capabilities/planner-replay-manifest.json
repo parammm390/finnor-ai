@@ -180,13 +180,13 @@
     },
     {
       "file": "packages/capability-evolution/src/analysis-verifier.ts",
-      "bytes": 4828,
-      "sha256": "9115c064e399e1fa212421c2f1f459c3b956408fe8cc584bf6a8e88774d17212"
+      "bytes": 4429,
+      "sha256": "cd9f736ae7dcc8b1971ea5cac09bf574595c933fc0a48f6ba2f604b985f02d8c"
     },
     {
       "file": "packages/capability-evolution/src/analysis.ts",
-      "bytes": 15252,
-      "sha256": "6150b53753e577fed1f23e2096f8f681b90d0d0cdf36140ebc3db170d2e50e91"
+      "bytes": 15351,
+      "sha256": "74e618f02b8155444c1d3df97047674be8945af662ecd6fbdf203bfbecee1a46"
     },
     {
       "file": "packages/capability-evolution/src/application-port.ts",
@@ -314,6 +314,11 @@
       "sha256": "2cf2e7d6a3e79f2837b190b802fa64a2f3ad5ca18f4c5797e08845512c3ef389"
     },
     {
+      "file": "packages/capability-evolution/src/outcome-history.ts",
+      "bytes": 7640,
+      "sha256": "e031d0af9d504c1ac3fa6d6e9b63886028752457cfa5bb614ba19641bc9d5358"
+    },
+    {
       "file": "packages/capability-evolution/src/planner-skills.ts",
       "bytes": 5258,
       "sha256": "ada88ed41ca8abc89607e8ee4dde8ac83cc28803f8669fdbc08338fb37bba9ee"
@@ -325,8 +330,8 @@
     },
     {
       "file": "packages/capability-evolution/src/planner-worker.py",
-      "bytes": 31111,
-      "sha256": "b36cb599b9c55a06942d6bd74cd1eca1e5bdf93eb666994464fa73030269a61a"
+      "bytes": 34651,
+      "sha256": "dd3d63eb5856bd10a447864ec06be01d0e2bb7652550153118c2903c8974cfce"
     },
     {
       "file": "packages/capability-evolution/src/policy-verifier.ts",
@@ -335,8 +340,8 @@
     },
     {
       "file": "packages/capability-evolution/src/proposer.ts",
-      "bytes": 12962,
-      "sha256": "80daa8f3dea29813f18689800dbd912bede041dcbdbc3adf76e9dc6557204550"
+      "bytes": 13265,
+      "sha256": "5eae8f5b6550d3e97278625cd77442fcdd36916ee2d72a3cefd2f666db00e486"
     },
     {
       "file": "packages/capability-evolution/src/protected-events.ts",
@@ -360,8 +365,8 @@
     },
     {
       "file": "packages/capability-evolution/src/search-process.ts",
-      "bytes": 13906,
-      "sha256": "72aea2497083e3abf1a1077ed8f6148e807d3386c63186392978f047eea96ed1"
+      "bytes": 14704,
+      "sha256": "bc82dad660d99c56b35414f49ce7c1cd028f75bebf9f54799289fce3e68365fe"
     },
     {
       "file": "packages/capability-evolution/src/search.ts",
@@ -1595,13 +1600,18 @@
     },
     {
       "file": "packages/orchestration/src/capabilities/analysis-evaluation.ts",
-      "bytes": 15589,
-      "sha256": "de859cc243f577935e275799cc5c42c0473e2565f111792f06ae4e93145a840b"
+      "bytes": 18452,
+      "sha256": "23af4487571d4abbbe1e108dab0b52787a8c3fbd2c2a162dc392fd4c5373144f"
+    },
+    {
+      "file": "packages/orchestration/src/capabilities/analysis-readback.ts",
+      "bytes": 6507,
+      "sha256": "db43dd3902f45f5d47820b1dfa9710b1c272532b4f21a3c993106aa3c44d2144"
     },
     {
       "file": "packages/orchestration/src/capabilities/analysis-runtime.ts",
-      "bytes": 25721,
-      "sha256": "f071d59c225bae46398dfb8e289be0ab95f9966203e2d36b4f52fba8baa7ee05"
+      "bytes": 27800,
+      "sha256": "6f27dc3d102000257057e6b6d86833dcb63a531f7e3ff4b06ff12dc7cd68239d"
     },
     {
       "file": "packages/orchestration/src/capabilities/contracts.ts",
@@ -1670,8 +1680,13 @@
     },
     {
       "file": "packages/orchestration/src/capabilities/planner-activation.ts",
-      "bytes": 16018,
-      "sha256": "f7d6e3db052f9697efb661bf0b203d1b40636c8b6e94519916fe37fcb57e2a18"
+      "bytes": 19031,
+      "sha256": "3c1242f447abd87f531f16199b44bc4d20fc14fbce4ef129aefdf35a87026c44"
+    },
+    {
+      "file": "packages/orchestration/src/capabilities/planner-basis.ts",
+      "bytes": 7452,
+      "sha256": "10dd31a673e41dd700a31c7138d8e8554f63d334cf357562d4c1507f8eadb62f"
     },
     {
       "file": "packages/orchestration/src/capabilities/planner-environment.ts",
@@ -1700,8 +1715,8 @@
     },
     {
       "file": "packages/orchestration/src/capabilities/planner-selector.ts",
-      "bytes": 7052,
-      "sha256": "cdcf9d06c42096f87a22cafe69683189e4ef04e482cd7a2bddb8674a66b76a15"
+      "bytes": 7070,
+      "sha256": "d35452745158a6a8c7f2c0c634a3f0fbe307e3a9b74468f3331218f4ec48313b"
     },
     {
       "file": "packages/orchestration/src/capabilities/planner-skill-catalog.json",
@@ -1712,6 +1727,11 @@
       "file": "packages/orchestration/src/capabilities/policy.ts",
       "bytes": 5887,
       "sha256": "208fc1a6aa2ce80a34cac5fcf85fa18149139cd12df50bd8e88845eaa4a8f91a"
+    },
+    {
+      "file": "packages/orchestration/src/capabilities/prediction-feedback.ts",
+      "bytes": 9410,
+      "sha256": "96f6d81ad38c756ee67e6f1d66f297a1c9348d62dc99af58ba697ea288993a00"
     },
     {
       "file": "packages/orchestration/src/capabilities/provider-step.ts",
@@ -1770,8 +1790,8 @@
     },
     {
       "file": "packages/orchestration/src/conversation-answer-read.ts",
-      "bytes": 18062,
-      "sha256": "0e1ff96d554cd9037d45f706e0f1fe6ef3e43410a43a04505bbabfb6a0b8cc34"
+      "bytes": 18946,
+      "sha256": "d8d928b6b30d150e4e3585204815b41b01caf0f60531b5f2b53e0f8bbdb3547f"
     },
     {
       "file": "packages/orchestration/src/conversation-intent.ts",
@@ -2040,8 +2060,8 @@
     },
     {
       "file": "packages/orchestration/src/objective-loop.ts",
-      "bytes": 339039,
-      "sha256": "76b8edaa808f8bb89fcfe7a51f83008235f7d1f2624425cc95beaa7c4c180f94"
+      "bytes": 339435,
+      "sha256": "f14d687c06d6a82b44c622116ad3ed731a00f02874cabf5e601c1d04025d4b7b"
     },
     {
       "file": "packages/orchestration/src/objective-success.ts",
@@ -4230,13 +4250,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 311396,
-      "sha256": "fb19f41dc3db01906c925eb975d7db41bbc37105462d8f21a1516ffb1f1b93b2"
+      "bytes": 312122,
+      "sha256": "87c78a8dad923a2333a5c12378a9456828a34266a15635d4028a213ce804f852"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 118296,
-      "sha256": "1c592d0598f3036465ac2b2bb550e14abc83fc7ce2127722b8db9ac59f6ccca0"
+      "bytes": 118590,
+      "sha256": "bf422bfe363d74e905e7a004f2dfb32f672309cd0dae96cc985ebb430df2089f"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
