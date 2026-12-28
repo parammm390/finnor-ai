@@ -59,8 +59,14 @@ export function useAlternative(rule: OperatingRule, x: number[]) {
 }
 
 export function describeRule(rule: OperatingRule, features: string[]) {
-  if (rule.lookup) return "switch only for combinations " + rule.lookup.map(k => "(" + k + ")").join(", ") +
-    " in original feature order";
+  if (rule.lookup) {
+    if (rule.lookup.join().length <= 260) return "switch only for combinations " +
+      rule.lookup.map(k => "(" + k + ")").join(", ") + " in original feature order";
+    // At most floor(256/3) selected rows. Reconstruct from the exact
+    // evidence version without truncating or rounding any attribute.
+    return "sort unique history tuples as comma-joined decimal integers in lexicographic order. " +
+      "Switch only at 1-based positions " + rule.lookup.map(k => 1 + rule.combinations.indexOf(k)).join(",");
+  }
   if (rule.segments) {
     const { group, scale, routes } = rule.segments;
     return "switch by " + features[group] + " at these values of " + features[scale] + " — " +
@@ -152,7 +158,20 @@ export function designOperatingTest(rawTerms: unknown, history: unknown, questio
   const simple = rows.every(r => r.intact) ? savings.reduce((s, x) => s + x, 0) : null;
   let best = 0, partitions = 0;
   const ranges = terms.features.map((_, i) => [...new Set(rows.map(r => r.x[i]!))].sort((a, b) => a - b));
-  const domain = ranges.map(values => values.length <= 8 ? { values } : { min: values[0]!, max: values.at(-1)! });
+  // No policy using only x can distinguish two jobs with identical x.
+  // When every observed setting has repeated support, a pointwise choice
+  // maximizes admissible historical gain. Skip the interaction search.
+  const groups = new Map<string, { total: number; count: number; safe: boolean }>();
+  for (const [i, r] of rows.entries()) {
+    const key = r.x.join(",");
+    const g = groups.get(key) ?? { total: 0, count: 0, safe: true };
+    g.count++;
+    g.total += savings[i]!;
+    g.safe &&= r.intact;
+    groups.set(key, g);
+  }
+  const covered = [...groups.values()].every(g => g.count >= 3);
+  const domain = ranges.map(values => covered || values.length <= 8 ? { values } : { min: values[0]!, max: values.at(-1)! });
   const combinations = [...new Set(rows.map(r => combination(domain, r.x)))].sort();
   let rule: OperatingRule = { domain, combinations, cuts: [], mask: 0 };
   function compete(cuts: Cut[]) {
@@ -186,36 +205,34 @@ export function designOperatingTest(rawTerms: unknown, history: unknown, questio
     }
   }
   const oneCut = { rule, gross: gross(best, rows.length, terms).toString() };
-  for (let i = 0; i < joint.length; i++) for (let j = i + 1; j < joint.length; j++) compete([joint[i]!, joint[j]!]);
-  for (let group = 0; group < ranges.length; group++) {
-    const values = ranges[group]!;
-    if (values.length < 2 || values.length > 8) continue;
-    for (let scale = 0; scale < ranges.length; scale++) {
-      if (scale === group) continue;
-      const trial = segment(rows, savings, group, values, scale);
-      partitions += trial.partitions;
-      if (trial.gain > best) {
-        best = trial.gain;
-        rule = { domain, combinations, cuts: [], mask: 1, segments: trial.segments };
+  if (!covered) {
+    for (let i = 0; i < joint.length; i++) for (let j = i + 1; j < joint.length; j++) compete([joint[i]!, joint[j]!]);
+    for (let group = 0; group < ranges.length; group++) {
+      const values = ranges[group]!;
+      if (values.length < 2 || values.length > 8) continue;
+      for (let scale = 0; scale < ranges.length; scale++) {
+        if (scale === group) continue;
+        const trial = segment(rows, savings, group, values, scale);
+        partitions += trial.partitions;
+        if (trial.gain > best) {
+          best = trial.gain;
+          rule = { domain, combinations, cuts: [], mask: 1, segments: trial.segments };
+        }
       }
     }
   }
-  // If small, repeated discrete contexts are fully observable, compare
-  // against the operator's direct lookup. A smooth threshold can pool a
-  // systematically unprofitable exception with a more profitable neighbour.
-  if (domain.every(d => "values" in d) && combinations.length <= 16) {
+  if (domain.every(d => "values" in d)) {
     const lookup: string[] = [];
     let gain = 0;
     for (const key of combinations) {
-      const group = rows.filter(r => r.x.join(",") === key);
-      const total = group.reduce((n, r) => n + lower(r, error), 0);
-      if (group.length >= 3 && group.every(r => r.intact) && total > 0) {
-        gain += total;
+      const g = groups.get(key)!;
+      if (g.count >= 3 && g.safe && g.total > 0) {
+        gain += g.total;
         lookup.push(key);
       }
     }
     partitions++;
-    if (gain > best && lookup.join().length <= 260) {
+    if (gain > best) {
       best = gain;
       rule = { domain, combinations, cuts: [], mask: 1, lookup };
     }
