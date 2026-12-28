@@ -321,3 +321,26 @@ it("reserves service capacity for a later channel without exhausting the budget 
     threshold:{sku:"slot",atRisk:"20",contingent:{term:"late",expected:"299"}},
   }});
 });
+
+// Regression property
+it("pays both simultaneous fees under adverse dependence and holds the same early lot in all four outcomes", () => {
+  const sheet = ledger();
+  const gates = ["alpha","beta"].map(id => ({ id, status:"pending", expires:at(9), decisionAt:at(5), passBps:6000, checkCost:"3" }));
+  const data = { ...sheet, terms:[...sheet.terms,...gates],
+    orders:[{ ...order("one","plug",2,"112","2"),term:"alpha" },
+            { ...order("two","cap",3,"112","2"),term:"beta" }] };
+  const p=run(data)!;
+  const joint=p.production!.joint!;
+  // Two separate outputs, each worth 110 on acceptance. Charge 65 and
+  // both fees once in every state, even if there is no delivery.
+  expect(joint).toMatchObject({lower:"61",upper:"61",overlap:[2000,6000],cost:"6",fallback:"0",
+    common:{batches:["cast"]}, neither:{net:"-65"}, both:{net:"155"}});
+  expect(p.cashRequired).toBe("140");
+  for (const plan of [joint.both,joint.first,joint.second,joint.neither]) expect(plan.batches).toEqual(["cast"]);
+  // The same physical output cannot be promised twice. Independence would
+  // overstate the gain. An adverse joint distribution makes waiting lose.
+  const rival=run({...data, orders:[data.orders[0],{...data.orders[1],sku:"plug",units:2}]})!;
+  expect(rival.production!.joint).toBeUndefined();
+  expect(rival.projectedNet).toBe("0");
+  expect(run({...data,terms:[...sheet.terms,gates[0],{...gates[1],decisionAt:at(6)}]})!.production!.joint).toBeUndefined();
+});

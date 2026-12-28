@@ -41,6 +41,12 @@ export const ProductionComparison = z.strictObject({
     orders: identifiers, batches: identifiers, beforeRemedy: Amount,
     costToTie: Amount, availableOutlay: Amount,
   }).optional(),
+  joint: z.strictObject({
+    terms: identifiers.length(2), rates: z.array(z.int().min(0).max(10000)).length(2),
+    overlap: z.array(z.int().min(0).max(10000)).length(2), decisionAt: Instant, cost: Amount,
+    lower: Amount, upper: Amount, fallback: Amount, common: plan,
+    neither: plan, first: plan, second: plan, both: plan,
+  }).optional(),
   wait: z.strictObject({
     term: z.string().min(1).max(64), cost: Amount, passBps: z.int().min(0).max(10000),
     decisionAt: Instant, ifAccepted: plan, ifRefused: plan,

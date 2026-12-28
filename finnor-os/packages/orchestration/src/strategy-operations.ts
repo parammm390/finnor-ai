@@ -48,6 +48,17 @@ const columnMap = new Map([
   ["decisionat","decisionAt"], ["passbps","passBps"], ["accessfee","accessFee"],
 ]);
 
+// A tenant spreadsheet is not necessarily an order register. Preserve
+// malformed operational inputs for the strict parser to reject as a unit.
+export function unrelatedTable(raw: unknown) {
+  if (!raw || typeof raw !== "object" || !("rows" in raw) || !Array.isArray(raw.rows) || !raw.rows.length ||
+      ["stock","movements","batches","orders","terms"].some(k => Object.hasOwn(raw,k))) return false;
+  const operational = new Set([...columnMap.keys(), "sku","order","batch","term","free","quantity","units","allocated",
+    "ship","settle","proceeds","cost","outlay","start","finish","status","expires","contract","inventory"]);
+  return raw.rows.every(row => !!row && typeof row === "object" && !Array.isArray(row) && Object.keys(row).length &&
+    !Object.keys(row).some(k => operational.has(k.replace(/[ _-]/g, "").toLowerCase())));
+}
+
 function flatRegister(raw: unknown) {
   const parsed = rows.safeParse(raw);
   if (!parsed.success) return;

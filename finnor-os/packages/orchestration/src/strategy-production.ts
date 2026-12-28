@@ -12,7 +12,7 @@ type Order = Operations["orders"][number];
 type Job = Run | Order;
 type Plan = {
   jobs: Job[]; mask: number; net: bigint; outlay: bigint; costs: bigint;
-  needs: Map<string,number>; pending?: string;
+  needs: Map<string,number>; pending?: string; second?: string;
   shortage?: { sku: string; by: string; extra: number };
 };
 const time = (job: Job) => Date.parse("ship" in job ? job.ship : job.start);
@@ -119,6 +119,7 @@ function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: big
     const early = jobs.reduce((mask,j,i) => time(j) <= at ? mask | (1 << i) : mask, 0);
     return [{ term: t.id, decisionAt: t.decisionAt, passBps: t.passBps, cost, early }];
   });
+  const simultaneous = gates.length === 2 && Date.parse(gates[0]!.decisionAt) === Date.parse(gates[1]!.decisionAt);
   const plans = [idle];
   const market = testInput ? undefined : unmatchedOutputs(data);
   let lead: { plan: Plan; output: NonNullable<ReturnType<typeof marketOutput>> } | undefined;
@@ -176,7 +177,7 @@ function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: big
       return false;
     });
     const fee = step.fee && !p.jobs.some(j => j.term === job.term) ? step.fee : 0n;
-    if (!complete || p.outlay + outlay + fee > cash || (p.pending && pending && p.pending !== pending)) return;
+    if (!complete || p.outlay + outlay + fee > cash || (!simultaneous && p.pending && pending && p.pending !== pending)) return;
     if (testInput && pending) return;
     let shortage = p.shortage;
     const needs = new Map(p.needs);
@@ -195,7 +196,8 @@ function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: big
       available.set(x.sku, left);
     }
     const next = { jobs: [...p.jobs, ...step.members], mask: p.mask | step.mask, needs, shortage, net: p.net + proceeds - costs - fee,
-      costs: p.costs + costs + fee, outlay: p.outlay + outlay + fee, pending: p.pending ?? pending };
+      costs: p.costs + costs + fee, outlay: p.outlay + outlay + fee, pending: p.pending ?? pending,
+      second: p.second ?? (p.pending && pending !== p.pending ? pending : undefined) };
     // Refusal can strand earlier costs even if no customer takes delivery.
     // Every open prefix can be the best available damage control. In the
     // approval branch even a losing sale can recover some of a sunk cost.
@@ -238,12 +240,12 @@ function priceWait(gates: Gate[], plans: Plan[], cash: bigint) {
       if (!afterRefusal.has(early)) afterRefusal.set(early, p);
     }
     const stopNo = afterRefusal.get(0)!;
-    const stopYes = plans.find(p => p.pending === gate.term && !(p.mask & gate.early) &&
+    const stopYes = plans.find(p => !p.second && p.pending === gate.term && !(p.mask & gate.early) &&
       p.outlay + gate.cost <= cash && p.net > stopNo.net) ?? stopNo;
     const stopAll = down(expected(gate, stopYes, stopNo));
     const seen = new Set<number>();
     for (const yes of plans) {
-      if (yes.pending !== gate.term || yes.outlay + gate.cost > cash) continue;
+      if (yes.second || yes.pending !== gate.term || yes.outlay + gate.cost > cash) continue;
       const early = yes.mask & gate.early;
       if (seen.has(early)) continue;
       seen.add(early);
@@ -257,6 +259,43 @@ function priceWait(gates: Gate[], plans: Plan[], cash: bigint) {
     }
   }
   return best;
+}
+
+// With simultaneous replies the two marginal rates do not identify their
+// overlap. For a fixed early schedule, maximize payoff in each observable
+// state. Those four choices dominate every other continuation at any
+// correlation. Its expectation is affine in the probability of both grants.
+function pricePair(gates: Gate[], plans: Plan[], cash: bigint) {
+  if (gates.length !== 2) return;
+  const [a,b] = [gates[0]!, gates[1]!];
+  if (Date.parse(a.decisionAt) !== Date.parse(b.decisionAt)) return;
+  const cost = a.cost + b.cost;
+  if (cost > cash) return;
+  const low = Math.max(0, a.passBps + b.passBps - 10000), high = Math.min(a.passBps, b.passBps);
+  type Outcomes = [Plan, Plan, Plan, Plan];
+  const available = new Map<number, Partial<Outcomes>>();
+  for (const plan of plans) {
+    if (cost + plan.outlay > cash) continue;
+    const early = plan.mask & a.early;
+    const needs = plan.second ? 3 : !plan.pending ? 0 : plan.pending === a.term ? 1 : 2;
+    const group = available.get(early) ?? [];
+    for (let state = 0; state < 4; state++) if ((state & needs) === needs) group[state] ??= plan;
+    available.set(early, group);
+  }
+  let best: { payoffs: Outcomes; score: bigint; upper: bigint; outlay: bigint; common: number } | undefined;
+  for (const [common, group] of available) {
+    const [neither, first, second, both] = group;
+    if (!neither || !first || !second || !both) continue;
+    const payoffs: Outcomes = [neither, first, second, both];
+    const value = (overlap: number) => BigInt(10000 - a.passBps - b.passBps + overlap) * neither.net +
+      BigInt(a.passBps - overlap) * first.net + BigInt(b.passBps - overlap) * second.net +
+      BigInt(overlap) * both.net - cost * scale;
+    const l = value(low), h = value(high), score = l < h ? l : h;
+    const outlay = cost + payoffs.reduce((v,p) => v > p.outlay ? v : p.outlay, 0n);
+    if (!best || score > best.score || (score === best.score && outlay < best.outlay))
+      best = { payoffs, score, upper: l > h ? l : h, outlay, common };
+  }
+  return best && { ...best, a, b, low, high, cost };
 }
 
 // One fixed-point quantum above the competing forecast. A null threshold
@@ -288,20 +327,34 @@ export function productionProposal(data: Operations, m: AcceptedMandate, now: nu
   const open = plans.filter(p => !p.pending);
   const immediate = open[0]!, direct = open.find(p => p.jobs.every(j => "ship" in j))!;
   const option = search.complete && gates.length ? priceWait(gates, plans, cash) : undefined;
-  const wait = option && describeWait(option, immediate, plans);
-  const chosen = wait?.preferred ? option!.yes : immediate;
-  const value = wait?.preferred ? wait.expected : decimal(immediate.net);
-  const outlay = wait?.preferred ? option!.outlay : immediate.outlay;
+  const single = option && describeWait(option, immediate, plans);
+  const prior = single?.preferred ? fixed(single.expected) : immediate.net;
+  const pair = search.complete && gates.length === 2 ? pricePair(gates, plans, cash) : undefined;
+  const joint = pair && down(pair.score) > prior ? {
+    terms: [pair.a.term, pair.b.term], rates: [pair.a.passBps, pair.b.passBps], cost: decimal(pair.cost),
+    overlap: [pair.low, pair.high], decisionAt: pair.a.decisionAt,
+    lower: decimal(down(pair.score)), upper: decimal(down(pair.upper)), fallback: decimal(prior),
+    common: describe(plans.find(p => p.mask === pair.common)!),
+    neither: describe(pair.payoffs[0]), first: describe(pair.payoffs[1]),
+    second: describe(pair.payoffs[2]), both: describe(pair.payoffs[3]),
+  } : undefined;
+  const wait = joint && single ? { ...single, preferred: false } : single;
+  const chosen = joint ? pair!.payoffs[3] : wait?.preferred ? option!.yes : immediate;
+  const value = joint?.lower ?? decimal(prior);
+  const outlay = joint ? pair!.outlay : wait?.preferred ? option!.outlay : immediate.outlay;
   const needs = new Map(chosen.needs);
-  if (wait?.preferred) for (const [sku, units] of option!.no.needs)
-    needs.set(sku, Math.max(needs.get(sku) ?? 0, units));
+  for (const plan of joint ? pair!.payoffs : wait?.preferred ? [option!.no] : [])
+    for (const [sku, units] of plan.needs) needs.set(sku, Math.max(needs.get(sku) ?? 0, units));
   const requiredStock = [...needs].sort(([a],[b]) => a.localeCompare(b)).map(([sku, units]) => ({ sku, units }));
   let threshold: ProductionReview["threshold"];
   for (const {sku, units} of requiredStock) {
     const fits = (p: Plan) => (p.needs.get(sku) ?? 0) < units;
     const fallback = open.find(fits)!;
     const other = search.complete && gates.length ? priceWait(gates,plans.filter(fits),cash) : undefined;
-    const contingent = other && down(other.score) > fallback.net
+    const together = search.complete && gates.length === 2 ? pricePair(gates, plans.filter(fits), cash) : undefined;
+    const contingent = together && down(together.score) > fallback.net && (!other || down(together.score) > down(other.score))
+      ? { term: "both checks", expected: decimal(down(together.score)) }
+      : other && down(other.score) > fallback.net
       ? { term: other.gate.term, expected: decimal(down(other.score)) } : undefined;
     const loss = fixed(value) - (contingent ? fixed(contingent.expected) : fallback.net);
     if (!threshold || loss > fixed(threshold.atRisk))
@@ -316,7 +369,7 @@ export function productionProposal(data: Operations, m: AcceptedMandate, now: nu
   // Derive a negotiating limit without inventing a counterparty price.
   // Compare with the best schedule that does not require the right. Require
   // the full gross charge to fit cash even if every expected receipt fails.
-  const rights = search.complete && !wait?.preferred ? preferred.terms.map(id => {
+  const rights = search.complete && !joint && !wait?.preferred ? preferred.terms.map(id => {
     const outside = open.find(p => !p.jobs.some(j => j.term === id))!;
     const fee = fixed(data.terms.find(t => t.id === id)!.accessFee ?? "0");
     const advantage = chosen.net - outside.net, room = cash - chosen.outlay;
@@ -325,7 +378,7 @@ export function productionProposal(data: Operations, m: AcceptedMandate, now: nu
   }) : [];
   // Spend only the unused part of the node budget. A test can fail to
   // finish without invalidating a complete comparison of feasible schedules.
-  const test = search.complete && search.blockedInputs.length && !wait?.preferred
+  const test = search.complete && search.blockedInputs.length && !joint && !wait?.preferred
     ? portfolios(data, m, now, cash, nodeLimit - search.visited, true) : undefined;
   const lead = test?.complete ? test.plans.find(p => p.shortage && p.net > immediate.net) : undefined;
   const missingInput = lead?.shortage && {
@@ -334,15 +387,17 @@ export function productionProposal(data: Operations, m: AcceptedMandate, now: nu
   };
   const inputSearch = test && { visited: test.visited, complete: test.complete };
   const missingBuyer = buyer && { ...buyer, netToTie: decimal(fixed(value) - fixed(buyer.beforeSale)) };
-  const production: ProductionReview = { ...search, flows, rights, missingBuyer, missingInput, inputSearch, reconsideredAfter, versions: data.versions, expires: nextOperatingCut(data, now),
+  const production: ProductionReview = { ...search, flows, rights, joint, missingBuyer, missingInput, inputSearch, reconsideredAfter, versions: data.versions, expires: nextOperatingCut(data, now),
     direct: describe(direct), immediate: describe(immediate), preferred, threshold, requiredStock, wait,
-    alternative: describe(wait?.preferred ? immediate : open[1] ?? idle) };
+    alternative: describe(joint || wait?.preferred ? immediate : open[1] ?? idle) };
   const first = preferred.batches[0];
-  const lever = first ? "Run " + first + " for " + preferred.orders.length + " orders"
+  const lever = joint ? "Compare two concurrent rights checks" : first ? "Run " + first + " for " + preferred.orders.length + " orders"
     : preferred.orders.length ? "Fill from existing stock" : "Keep stock uncommitted";
   const countTest = threshold ? "Check for at least " + threshold.units + " free units of " + threshold.sku +
     ". Below that, reprice the remaining orders." : "Verify missing inputs, current terms and all-in cost.";
-  const condition = wait?.preferred
+  const condition = joint ? "Verify both terms. With unknown dependence the net forecast ranges from " +
+    joint.lower + " to " + joint.upper + " after fees of " + joint.cost + ". The best plan with at most one check projects " +
+    joint.fallback + ". " : wait?.preferred
     ? "Verify " + wait.term + " and the common commitments before relying on either outcome. " : "";
   return { activity: "capacity", key: "production/" + sha256(production).slice(7), lever,
     source: "evidence_source_version:" + data.versions[0], exposure: "production", production,

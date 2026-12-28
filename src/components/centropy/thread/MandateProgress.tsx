@@ -117,13 +117,13 @@ function ProductionDecision({ proposal, selected, money }: {
   money: (amount: string | null) => string
 }) {
   const review = proposal.production!
-  const { preferred, direct, immediate, alternative, threshold, incumbent, wait, missingInput, missingBuyer } = review
+  const { preferred, direct, immediate, alternative, threshold, incumbent, wait, joint, missingInput, missingBuyer } = review
   const orders = (plan: typeof direct) => plan.orders.join(", ") || "idle"
   const heading = review.contradictedBy ? "Schedule withdrawn" : !review.complete ? "Comparison incomplete"
-    : !selected ? "Alternative reviewed" : wait?.preferred ? "Contingent plan for review" : "Selected for investigation"
+    : !selected ? "Alternative reviewed" : joint || wait?.preferred ? "Contingent plan for review" : "Selected for investigation"
   return <section aria-label="Order comparison">
     <strong>{heading} · {money(proposal.projectedNet)} projected</strong>
-    {preferred.batches.length > 0 && <p>
+    {!joint && preferred.batches.length > 0 && <p>
       {preferred.batches.length === 1 && preferred.orders.length > 1
         ? "One run can supply several orders. Charging the full run to each order would count its cost twice. "
         : "The delivery plan uses output from earlier runs. "}
@@ -138,6 +138,16 @@ function ProductionDecision({ proposal, selected, money }: {
     {missingInput && <p>Can the team free {missingInput.extra} more {missingInput.extra === 1 ? "unit" : "units"} of {missingInput.sku} by {missingInput.by} for orders {missingInput.orders.join(", ")}?
       To improve the decision, the total added cost must stay below {money(missingInput.costToTie)} and the extra cash needed cannot exceed {money(missingInput.availableOutlay)}.
       No value credited until the source, timing and cost are verified.</p>}
+    {joint && !review.contradictedBy && <div>
+      <p>Check {joint.terms.join(" and ")} together by {joint.decisionAt}. Both fees total {money(joint.cost)}.
+        The two estimates are {joint.rates.map(rate => rate / 100 + "%").join(" and ")}.
+        They leave the chance of both grants between {joint.overlap.map(rate => rate / 100 + "%").join(" and ")}.</p>
+      <p>With fees deducted the forecast ranges from {money(joint.lower)} to {money(joint.upper)}.
+        The best plan using at most one check projects {money(joint.fallback)}.</p>
+      <p>Commit before either answer · {[...joint.common.batches, ...joint.common.orders].join(", ") || "nothing"}.</p>
+      {[joint.neither, joint.first, joint.second, joint.both].map((plan, i) =>
+        <p key={i}>{["Neither", joint.terms[0], joint.terms[1], "Both"][i]} · {orders(plan)} · {money(plan.net)} before check fees</p>)}
+    </div>}
     {wait && !review.contradictedBy && <div>
       {wait.common?.firstUse && <p>Before the answer on {wait.decisionAt}, both outcomes require {[
         ...wait.common.batches, ...wait.common.orders,
@@ -166,7 +176,7 @@ function ProductionDecision({ proposal, selected, money }: {
       {review.inputSearch && !review.inputSearch.complete && <p>Search for changes to scarce inputs stopped at the calculation limit.</p>}
       <p>Immediate schedule · {orders(immediate)} at {money(immediate.net)}.
         {review.complete && <> Alternative · {orders(alternative)} at {money(alternative.net)}.</>}</p>
-      <p>{wait?.preferred ? "If accepted, proceeds of " : "Proceeds of "} {money(preferred.proceeds)} less costs of {money(preferred.costs)}.
+      <p>{joint ? "If both are accepted, proceeds of " : wait?.preferred ? "If accepted, proceeds of " : "Proceeds of "} {money(preferred.proceeds)} less costs of {money(preferred.costs)}.
         Gross cash to protect across outcomes · {money(proposal.cashRequired)}.</p>
       {wait?.common && <p>The refusal would give up {money(wait.delayLoss)} against the immediate schedule before the check cost.
         {wait.ifRefused.batches.length > 0 && <> Runs on refusal · {wait.ifRefused.batches.join(", ")}.</>}
