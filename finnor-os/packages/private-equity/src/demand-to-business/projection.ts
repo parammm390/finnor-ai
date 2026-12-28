@@ -1,3 +1,5 @@
+import type { Recipe } from "../../../shared-types/src/repair-rule";
+import { checkInspection } from "./transfer";
 import { COST_CATEGORIES, eventSchema, hash, same, sameScope, type BusinessProjection, type CommercialEvent,
   type EffectObservation, type EventOriginal, type GrowthInput, type MarketValidatedOperatingProgram,
   type NativeRef } from "./contracts";
@@ -63,7 +65,7 @@ export function projectOperatingProgram(input: GrowthInput, program: MarketValid
   events.sort((a, b) => Date.parse(a.body.at) - Date.parse(b.body.at)
     || Date.parse(a.receivedAt) - Date.parse(b.receivedAt) || a.ref.sourceId.localeCompare(b.ref.sourceId));
   const responses = new Map<string, string>(), commitments = new Map<string, Commitment>();
-  const deliverySources = new Map<string, { key: string; quantity: number }>();
+  const deliverySources = new Map<string, { key: string; quantity: number; recipe?: Recipe }>();
   const acceptanceSources = new Map<string, { key: string; quantity: number }>();
   const usedDelivery = new Map<string, number>(), usedAcceptance = new Map<string, bigint>();
   const usedEffects = new Set<string>(), usedAccounting = new Set<string>(), accountingRefs: NativeRef[] = [];
@@ -123,19 +125,26 @@ export function projectOperatingProgram(input: GrowthInput, program: MarketValid
         booked += BigInt(offer!.unitPrice.minor) * BigInt(e.quantity); break;
       }
       case "DELIVERY": {
+        if (offer!.inspection ? !e.recipe || hash(e.recipe) !== offer!.inspection.recipeDigest : !!e.recipe) {
+          gaps.push("DELIVERY_RECIPE_MISMATCH:" + original.ref.sourceId); break;
+        }
         const observed = effect(e, "DELIVER", e.effectRef), effectId = hash(e.effectRef);
         if (!commitment || !observed || observed.quantity !== e.quantity || usedEffects.has(effectId)
           || commitment.deliveredQuantity + e.quantity > commitment.quantity) {
           gaps.push("DELIVERY_ORIGINAL_EFFECT_OR_QUANTITY_UNVERIFIED:" + original.ref.sourceId); break;
         }
         usedEffects.add(effectId); commitment.deliveredQuantity += e.quantity; commitment.sourceIds.push(original.ref.sourceId);
-        deliverySources.set(original.ref.sourceId, { key: key!, quantity: e.quantity }); break;
+        deliverySources.set(original.ref.sourceId, { key: key!, quantity: e.quantity, recipe: e.recipe }); break;
       }
       case "DELIVERY_ACCEPTANCE": {
         const cited = e.deliveredSourceIds.map(id => deliverySources.get(id));
         if (!commitment || !e.accepted) {
           if (!e.accepted) failures.push("DELIVERY_REJECTED:" + original.ref.sourceId);
           break;
+        }
+        const delivered = cited[0]?.recipe;
+        if (offer!.inspection ? !delivered || !checkInspection(input, offer!, delivered, e) : !!e.inspection) {
+          gaps.push("INDEPENDENT_INSPECTION_INCOMPLETE:" + original.ref.sourceId); break;
         }
         if (new Set(e.deliveredSourceIds).size !== e.deliveredSourceIds.length
           || cited.some(d => !d || d.key !== key) || cited.reduce((n, d, i) =>
@@ -161,6 +170,8 @@ export function projectOperatingProgram(input: GrowthInput, program: MarketValid
           || !accounting(e.accountingRef)) {
           gaps.push("COLLECTION_NOT_ORIGINAL_VERIFIED_ACCOUNTING:" + original.ref.sourceId); break;
         }
+        if (offer!.inspection && commitment.acceptedDeliveryQuantity < commitment.quantity)
+          gaps.push("COLLECTION_PRECEDED_INSPECTION:" + original.ref.sourceId);
         usedEffects.add(effectId); collected += BigInt(e.amount.minor);
         collectedByCommitment.set(key!, previous + BigInt(e.amount.minor)); commitment.sourceIds.push(original.ref.sourceId); break;
       }
@@ -366,6 +377,7 @@ export function reviewServiceHistory(runs: ServiceRun[]) {
   const seen = new Set<string>();
   const orders = new Map<string, { ready: number; operators: string[] }>();
   const returning = new Set<string>(), accounts = new Set<string>();
+  const earlierInputs = new Set<string>();
   const problems = new Set<string>();
   let assigned = 0, accepted = 0, declined = 0, noReply = 0, open = 0, replacements = 0;
   let net = 0n, displaced = 0n, cash = 0n, excluded = 0n, shortfall = 0n;
@@ -406,18 +418,41 @@ export function reviewServiceHistory(runs: ServiceRun[]) {
     cash += BigInt(p.economics.cashAfterCostsMinor);
     displaced += BigInt(p.economics.displacedMinor);
     const lastReceipt = originals.reduce((t, e) => Math.max(t, Date.parse(e.receivedAt)), Date.parse(input.test.closesAt));
+    // Changing scope, terms, participants or the commitment digest cannot
+    // make an earlier demonstration into evidence of a new problem. Even
+    // separate customers using the same test in one round are inconclusive.
+    const opened = new Map<string, string>(), frequency = new Map<string, number>();
+    const refunds = new Map<string, bigint>();
+    for (const { body } of originals) {
+      if (body.kind === "DELIVERY_ACCEPTANCE" && body.accepted && body.inspection) {
+        const inputHash = hash(body.inspection.input);
+        opened.set(eventKey(body)!, inputHash);
+        frequency.set(inputHash, (frequency.get(inputHash) ?? 0) + 1);
+      }
+      if (body.kind === "REFUND" && body.status === "SETTLED") {
+        const id = eventKey(body)!;
+        refunds.set(id, (refunds.get(id) ?? 0n) + BigInt(body.amount.minor));
+      }
+    }
+    for (const cap of input.capabilities) for (const job of cap.archive?.jobs ?? []) earlierInputs.add(hash(job.before));
+    for (const demand of input.demands) for (const x of demand.exercise?.inputs ?? []) earlierInputs.add(hash(x));
     for (const c of p.commitments) {
       const offer = program.offers.find(o => o.id === c.offerId)!;
       const buyer = input.population.find(b => b.buyerId === c.buyerId)!;
       // Require organization-level continuity. A contact moving to another
       // company or two logins at one company cannot establish a second payer.
+      const orderId = c.buyerId + ":" + c.offerId;
+      const refunded = refunds.get(orderId) ?? 0n;
       if (!uniqueOutsideCustomer(input, c.buyerId) || buyer.customerRef.owner !== "external_organization") {
-        excluded += BigInt(offer.unitPrice.minor) * BigInt(c.quantity);
+        // Both accountant totals have already deducted settled refunds.
+        excluded += BigInt(offer.unitPrice.minor) * BigInt(c.quantity) - refunded;
         continue;
       }
-      if (p.accounting.refundedMinor !== "0" || BigInt(offer.unitPrice.minor) === 0n) continue;
+      if (refunded || BigInt(offer.unitPrice.minor) === 0n) continue;
+      const witness = opened.get(orderId);
+      if (offer.inspection && (!witness || earlierInputs.has(witness) || frequency.get(witness) !== 1)) continue;
       accounts.add(buyer.customerRef.id);
-      const key = JSON.stringify([buyer.customerRef.id, c.buyerId, [...offer.outcomeIds].sort()]);
+      const key = JSON.stringify([buyer.customerRef.id, c.buyerId, offer.inspection?.recipeDigest ?? [...offer.outcomeIds].sort()]);
       const prior = orders.get(key);
       const operators = input.capabilities.filter(cap => offer.capabilityIds.includes(cap.id)).map(cap => cap.operatorId);
       if (prior && Date.parse(program.compiledAt) > prior.ready && Date.parse(input.validFrom) > prior.ready) {
@@ -426,6 +461,7 @@ export function reviewServiceHistory(runs: ServiceRun[]) {
       }
       orders.set(key, { ready: Math.max(prior?.ready ?? 0, lastReceipt, Date.parse(c.supportUntil)), operators });
     }
+    for (const x of frequency.keys()) earlierInputs.add(x);
   }
   // Remove related-party revenue while retaining the full cost of serving it.
   // This is a stress case, not an estimate of savings on separation.

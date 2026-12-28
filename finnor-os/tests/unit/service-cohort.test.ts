@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { correctionRegister, discoverRepair } from "../../packages/orchestration/src/venture-repair";
-import { replayRepair } from "../../packages/shared-types/src/repair-rule";
+import { replayRepair, replayRecipe, type Recipe } from "../../packages/shared-types/src/repair-rule";
 import { expect, it } from "vitest";
 import { marketFixture } from "../../scripts/w4/market-fixture";
 import { compileOperatingProgram } from "../../packages/private-equity/src/demand-to-business/compiler";
 import { checkOperatingProgram } from "../../packages/private-equity/src/demand-to-business/checker";
-import { COST_CATEGORIES, type CommercialEvent, type EffectObservation,
+import { archivedJobs } from "../../scripts/w4/inspection-fixture";
+import { assessTransfers } from "../../packages/private-equity/src/demand-to-business/transfer";
+import { growthOperationGap } from "../../packages/private-equity/src/demand-to-business/consumer";
+import { hash, growthInputSchema, offerTermsDigest, COST_CATEGORIES, type CommercialEvent, type EffectObservation,
   type EventOriginal } from "../../packages/private-equity/src/demand-to-business/contracts";
 import { projectOperatingProgram, serviceEvidence, reviewServiceHistory } from "../../packages/private-equity/src/demand-to-business/projection";
 
@@ -26,7 +29,8 @@ function open(f = marketFixture(now), start = now) {
       additionalTerminalLiability: money("0"), accountingRef: ref("S7"), itemId,
       treatment: "NO_DUPLICATE_EXPENSE_OR_TERMINAL_LIABILITY" }, accountant, "ACCOUNTANT");
   }
-  function sell(a: typeof program.assignedExposure[number], collect = true) {
+  function sell(a: typeof program.assignedExposure[number], collect = true,
+    product?: { recipe: Recipe; inspection: { input: string; output: string } }) {
     const { buyerId } = a, base = { ...a, scope };
     const amount = program.offers.find(o => o.id === a.offerId)!.unitPrice;
     const effect = (kind: EffectObservation["kind"]) => {
@@ -39,9 +43,9 @@ function open(f = marketFixture(now), start = now) {
     effect("OFFER");
     record({ ...base, kind: "RESPONSE", response: "ACCEPTED", quantity: 1, at: iso(1) }, buyerId, "BUYER");
     const shipment = record({ ...base, kind: "DELIVERY", quantity: 1, at: iso(10),
-      effectRef: effect("DELIVER") }, operator, "OPERATOR");
+      effectRef: effect("DELIVER"), ...(product && { recipe: product.recipe }) }, operator, "OPERATOR");
     const accepted = record({ ...base, kind: "DELIVERY_ACCEPTANCE", quantity: 1, at: iso(11),
-      deliveredSourceIds: [shipment], accepted: true }, buyerId, "BUYER");
+      deliveredSourceIds: [shipment], accepted: true, ...(product && { inspection: product.inspection }) }, buyerId, "BUYER");
     if (collect) record({ ...base, kind: "COLLECTION", amount, at: iso(12), invoiceRef: ref("S1"),
       effectRef: effect("COLLECT"), accountingRef: ref("S7") }, accountant, "ACCOUNTANT");
     record({ ...base, kind: "RECOGNITION", amount, at: iso(13), acceptedSourceIds: [accepted],
@@ -191,4 +195,145 @@ it("does not credit free replacement capacity or let old margins overrule a losi
   loss.cost("RETURNS", "600", "reship");
   expect(reviewServiceHistory([first.read(), loss.read()])).toMatchObject({
     groupScenarioMinor: "500", decision: "stop" });
+});
+
+function portable(previous?: ReturnType<typeof open>, recycled = false) {
+  const start = previous ? now + 48 * hour : now;
+  const f = marketFixture(start);
+  const { input, scope, buyers, money } = f;
+  if (previous) {
+    Object.assign(scope, previous.f.scope, { businessAssignmentId: "replacement" });
+    input.population.forEach((b, i) => {
+      const person = previous.f.input.population[i]!;
+      buyers[i] = b.buyerId = person.buyerId;
+      b.customerRef = person.customerRef;
+    });
+  }
+  const cap = input.capabilities[0]!;
+  cap.outcomeIds = [];
+  cap.archive = archivedJobs(buyers[0]!);
+  cap.archive.permittedBuyers = buyers;
+  if (previous) {
+    // Another operator learned independently. No original records follow.
+    const rotate = (s: string) => s.replace(/[a-zA-Z]/g, c => String.fromCharCode(c.charCodeAt(0) + (/[zZ]/.test(c) ? -25 : 1)));
+    cap.archive.jobs = cap.archive.jobs.map(j => ({ ...j, desk: "new-" + j.desk, before: rotate(j.before), after: rotate(j.after) }));
+    input.terms.revision = "replacement";
+    input.terms.minimumContributionMinor = "450";
+  }
+  cap.unitCost = money("500");
+  cap.unitSupportCost = money("100");
+  input.permittedCapabilityIds = [cap.id];
+  input.capabilities = [cap];
+  const inspections = new Map<string, { input: string; output: string }>();
+  input.demands = input.population.map((b, i) => {
+    b.customerRef.owner = "external_organization";
+    const id = scope.businessAssignmentId + i, n = 31 + i + (previous && !recycled ? 10 : 0);
+    const ticket = { input: "rt/00" + n, output: n + ".RT" };
+    inspections.set(b.buyerId, ticket);
+    return { ...input.demands[0]!, id, buyerIds: [b.buyerId], outcomeIds: [], source: f.source(),
+      exercise: { inputs: ["vv/0076", "nb/0003"], resultDigest: hash(["76.VV", "3.NB"]),
+        inspectionDigest: hash({ scope, buyerId: b.buyerId, demandId: id, ...ticket }) } };
+  });
+  const s = open(f, start), learned = assessTransfers(input);
+  expect(s.program.assignedExposure).toHaveLength(2);
+  for (const a of s.program.assignedExposure) {
+    const offer = s.program.offers.find(o => o.id === a.offerId)!;
+    const recipe = learned.get(cap.id, offer.demandId)!;
+    expect(recipe).toHaveLength(3);
+    const inspection = inspections.get(a.buyerId)!;
+    expect(replayRecipe(recipe, inspection.input)).toBe(inspection.output);
+    expect(JSON.stringify(recipe)).not.toContain(cap.archive.jobs[0]!.before);
+    s.sell(a, true, { recipe, inspection });
+  }
+  for (const category of COST_CATEGORIES) s.cost(category,
+    category === "FULFILLMENT" ? "1000" : category === "SUPPORT" ? "200"
+    : category === "ACQUISITION" ? "100" : category === "HUMAN_TIME" ? previous ? "290" : "150" : "0");
+  s.close();
+  return s;
+}
+
+it("requires an unused inspection for a repeat under new terms after a replacement operator takes over", () => {
+  const first = portable(), repeat = portable(first), replay = portable(first, true);
+  expect(first.f.operator).not.toBe(repeat.f.operator);
+  expect(first.project().counts.delivered).toBe(2);
+  expect(reviewServiceHistory([first.read(), repeat.read()])).toMatchObject({
+    decision: "review-expansion", groupScenarioMinor: "1060", returningAccounts: 2,
+    repeatOrdersWithNewOperators: 2, informedRenewalVerified: false, recognizedPortfolioProfitMinor: null });
+  expect(reviewServiceHistory([first.read(), replay.read()])).toMatchObject({
+    decision: "test-independence", returningAccounts: 0, repeatOrdersWithNewOperators: 0 });
+  repeat.cost("SUPPORT", "1100", "late-replacement");
+  expect(reviewServiceHistory([first.read(), repeat.read()])).toMatchObject({ decision: "stop", groupScenarioMinor: "-40" });
+});
+
+it("blocks collection before inspection and retains failures on the actual payment record", () => {
+  const s = portable();
+  const { input, ref, source, scope, money } = s.f;
+  const a = s.program.assignedExposure[0]!;
+  const beforePayment = () => s.events.filter(e => Date.parse(e.body.at) < now + 12 * hour);
+  const attempt = () => growthOperationGap(input, s.program, beforePayment(),
+    s.effects.filter(e => e.kind !== "COLLECT"), { schema: "finnor.growth-native-execution.v1", ...a, scope,
+      operation: "COLLECT", applicationAccountId: randomUUID(), amount: money("1000"), quantity: null,
+      basis: [source()], obligationRef: ref("S6"), parentAllocation: input.parentAllocation,
+      execution: { request: { ref: ref("S6"), ir: {}, admissions: [{}] }, authorization: { body: {}, signature: "unused" } } },
+    now + 12 * hour, true);
+  expect(attempt()).toBeNull();
+  const ack = s.events.find(e => e.body.kind === "DELIVERY_ACCEPTANCE" && e.body.buyerId === a.buyerId)!.body;
+  if (ack.kind !== "DELIVERY_ACCEPTANCE" || !ack.inspection) throw Error("missing inspection");
+  const original = ack.inspection;
+  ack.inspection = { input: "vv/0076", output: "76.VV" };
+  expect(attempt()).toBe("W4_BUYER_INSPECTION_REQUIRED_BEFORE_COLLECTION");
+  ack.inspection = { ...original, output: "1.RT" };
+  expect(attempt()).toBe("W4_BUYER_INSPECTION_REQUIRED_BEFORE_COLLECTION");
+  expect(s.project().accounting).toMatchObject({ collectedMinor: "2000", recognizedMinor: "1000" });
+  expect(s.project().counts.delivered).toBe(1);
+  expect(reviewServiceHistory([s.read()])?.decision).toBe("reconcile");
+  ack.inspection = original;
+  const sent = s.events.find(e => e.body.kind === "DELIVERY" && e.body.buyerId === a.buyerId)!.body;
+  if (sent.kind !== "DELIVERY") throw Error("missing delivery");
+  sent.recipe!.reverse();
+  expect(attempt()).toBe("W4_BUYER_INSPECTION_REQUIRED_BEFORE_COLLECTION");
+});
+
+it("checks performance and rights from originals despite a rehashed proposal", () => {
+  const { program, f: { input, identity } } = portable();
+  const o = program.offers[0]!;
+  const { termsDigest: prior, ...offer } = o;
+  offer.inspection!.recipeDigest = hash([]);
+  o.termsDigest = offerTermsDigest(offer);
+  program.assignedExposure.find(x => x.termsDigest === prior)!.termsDigest = o.termsDigest;
+  expect(checkOperatingProgram(input, program, identity, now).disposition).not.toBe("CHECKED_DEVELOPMENT");
+  const cap = input.capabilities[0]!;
+  const d = input.demands[0]!;
+  const found = () => assessTransfers(input).get(cap.id, d.id);
+  expect(found()).toHaveLength(3);
+  cap.archive!.permittedBuyers = input.demands[1]!.buyerIds;
+  expect(found()).toBeUndefined();
+  cap.archive!.permittedBuyers = d.buyerIds;
+  d.outcomeIds = ["manual-match"];
+  expect(growthInputSchema.safeParse(input).success).toBe(false);
+  d.outcomeIds = [];
+  cap.archive!.jobs = cap.archive!.jobs.filter(j => j.desk !== "audit");
+  expect(found()).toBeUndefined();
+});
+
+it("removes only retained affiliate cash while charging every service cost", () => {
+  const f = marketFixture(now);
+  const { accountant, input, iso, ref } = f;
+  for (const p of input.population) p.customerRef.owner = "external_organization";
+  input.population[0]!.affiliation = "RELATED_PARTY";
+  const s = open(f);
+  for (const a of s.program.assignedExposure) {
+    const { base, effect, amount } = s.sell(a);
+    if (a.buyerId !== f.buyers[0]) continue;
+    const item = { ...base, kind: "REFUND" as const, amount };
+    const requestSourceId = s.record({ ...item, status: "REQUESTED", at: iso(15), requestSourceId: null,
+      effectRef: null, accountingRef: null }, a.buyerId, "BUYER");
+    s.record({ ...item, status: "SETTLED", at: iso(16), requestSourceId,
+      effectRef: effect("REFUND"), accountingRef: ref("S7") }, accountant, "ACCOUNTANT");
+  }
+  for (const category of COST_CATEGORIES) s.cost(category, category === "FULFILLMENT" ? "1200" : "0");
+  s.close();
+  expect(s.project().accounting).toMatchObject({ refundedMinor: "1000", incrementalNetAfterTaxMinor: "-200" });
+  expect(reviewServiceHistory([s.read()])).toMatchObject({
+    decision: "stop", excludedSalesMinor: "0", groupScenarioMinor: "-200", cashScenarioMinor: "-200" });
 });

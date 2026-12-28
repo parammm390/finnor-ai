@@ -1,10 +1,12 @@
+import { assessTransfers } from "./transfer";
 import { growthInputSchema, programSchema, hash, same, W4_BOUNDS, type BuildIdentity,
   type GrowthInput, type ProgramCheck, type MarketValidatedOperatingProgram } from "./contracts";
 
 export function checkOperatingProgram(original: GrowthInput, candidate: unknown, identity: BuildIdentity, now: number): ProgramCheck {
   const reasons: string[] = [];
-  const result = programSchema.safeParse(candidate), input = growthInputSchema.parse(original);
-  const originalDigest = hash(input), candidateDigest = hash(candidate);
+  const result = programSchema.safeParse(candidate), source = growthInputSchema.parse(original);
+  const { input, get } = assessTransfers(source, true);
+  const originalDigest = hash(source), candidateDigest = hash(candidate);
   if (!result.success) return { disposition: "REJECTED", reasons: ["CANDIDATE_SCHEMA_INVALID"],
     originalDigest, candidateDigest, fieldValidated: false, admissionGranted: false };
   const p = result.data;
@@ -33,6 +35,10 @@ export function checkOperatingProgram(original: GrowthInput, candidate: unknown,
     if (!demand || caps.some(c => !c) || new Set(offer.capabilityIds).size !== offer.capabilityIds.length) {
       reasons.push("OFFER_UNKNOWN_CAPABILITY_OR_DEMAND"); continue;
     }
+    const recipe = get(offer.capabilityIds[0]!, demand.id);
+    if (demand.exercise ? !recipe || offer.capabilityIds.length !== 1 || !offer.inspection
+      || offer.inspection.recipeDigest !== hash(recipe) || offer.inspection.inspectionDigest !== demand.exercise.inspectionDigest
+      : !!offer.inspection) reasons.push("UNVERIFIED_PORTABLE_OPERATION");
     const selected = caps.filter((c): c is NonNullable<typeof c> => !!c);
     if (Date.parse(demand.validUntil) <= Date.parse(input.test.closesAt)
       || selected.some(c => !input.permittedCapabilityIds.includes(c.id) || !c.unitCost || !c.unitSupportCost

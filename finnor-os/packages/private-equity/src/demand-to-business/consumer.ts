@@ -166,6 +166,9 @@ export function growthOperationGap(input: GrowthInput, program: MarketValidatedO
       .reduce((n, e) => n + (e.quantity ?? 0), 0);
     if (body.quantity !== commitment.quantity - alreadyDelivered) return "W4_ORIGINAL_REMAINING_DELIVERY_QUANTITY_REQUIRED";
   } else if (body.operation === "COLLECT") {
+    if (offer.inspection && (commitment.acceptedDeliveryQuantity !== commitment.quantity
+      || projection.originalFailures.length || projection.gaps.some(gap => gap.startsWith("INDEPENDENT_INSPECTION_"))))
+      return "W4_BUYER_INSPECTION_REQUIRED_BEFORE_COLLECTION";
     const collections = effects.filter(e => e.kind === "COLLECT" && e.state === "VERIFIED"
       && e.buyerId === body.buyerId && e.offerId === body.offerId && e.termsDigest === body.termsDigest);
     const collected = collections.reduce((n, e) => n + BigInt(e.amount?.minor ?? "0"), 0n);

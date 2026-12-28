@@ -105,3 +105,18 @@ export function switchScenarios(incumbents: readonly string[], friction: string,
   }
   return { best, full };
 }
+
+// A licensed recipe contains only operations on the recipient's own input.
+// No network calls, source rows, desk names or arbitrary code are portable.
+export const RepairRecipe = z.array(RepairRule).min(1).max(3);
+export type Recipe = z.infer<typeof RepairRecipe>;
+export function replayRecipe(raw: unknown, input: string): string | null {
+  const recipe = RepairRecipe.safeParse(raw);
+  if (!recipe.success) return null;
+  for (const rule of recipe.data) {
+    const value = runRepair(rule, input);
+    if (!value || value.length > 128) return null;
+    input = value;
+  }
+  return input;
+}

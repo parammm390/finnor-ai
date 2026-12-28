@@ -5,6 +5,8 @@
  * No supplied receipt, producer artifact, real buyer or real payment is accepted.
  */
 import assert from "node:assert/strict";
+import { replayRecipe } from "../../packages/shared-types/src/repair-rule";
+import { archivedJobs, inspectionFixture } from "./inspection-fixture";
 import { randomUUID } from "node:crypto";
 import { canonical, hash, type GrowthInput, type SourceRef, type NativeRef, type CommercialEvent,
   type MarketValidatedOperatingProgram } from "../../packages/private-equity/src/demand-to-business/contracts";
@@ -86,6 +88,8 @@ export function createNativeGrowthJourney(c: NativeGrowthJourneyContext) {
   assert.equal(new Set([c.owner, operator, buyer, observer, accountant]).size, 5, "W4_ACTUAL_DUTIES_INDEPENDENT");
   const scope = { tenantId: c.tenant, principalId: c.owner, companyId: c.companyId,
     workId: c.work.workId, businessAssignmentId: namespace };
+  const trial = process.env.FINNOR_W4_EXERCISE === "1"
+    ? inspectionFixture(scope, buyer, namespace + "-problem") : undefined;
   const integratedConditionalRefund = c.integratedConditionalRefund ?? false;
   assert.equal(typeof integratedConditionalRefund, "boolean", "W4_CONDITIONAL_REFUND_MODE");
   const root = { entityType: "external_organization" as const, entityId: c.companyId };
@@ -249,6 +253,7 @@ export function createNativeGrowthJourney(c: NativeGrowthJourneyContext) {
     const clearing = await ok("allocations", "clear", originalClearing);
     assert.equal(clearing.status, "FEASIBLE", JSON.stringify(clearing)); parentAllocation = clearing.certificate.ref;
     const mandateBody = { schema: "finnor.growth-mandate.v1", scope, authorizedByPrincipalId: c.owner, purpose,
+      ...(trial ? { permitRecipeDelivery: true } : {}),
       permittedCapabilityIds: ["registered-transform"], maximumContacts: 1, maximumMoney: money("100"),
       maximumHumanSeconds: 900, validFrom, expiresAt: deadline, revoked: false };
     mandate = await source(mandateBody, "original-mandate");
@@ -348,14 +353,16 @@ export function createNativeGrowthJourney(c: NativeGrowthJourneyContext) {
     assert.equal((await ok("experiments", "validate", { protocol })).status, "CURRENT");
     const s2ProtocolRef = { owner: "S2", id: protocol.id, version: protocol.version, contentDigest: protocol.contentDigest };
     const capabilityData = { id: "registered-transform", name: "Source-backed controlled original record transformation",
-      outcomeIds: ["processed-record"], prerequisites: [], validUntil: deadline, capacityUnits: 1, committedUnits: 0,
+      ...(trial ? { archive: archivedJobs(buyer) } : {}),
+      outcomeIds: trial ? [] : ["processed-record"], prerequisites: [], validUntil: deadline, capacityUnits: 1, committedUnits: 0,
       supportCapacityUnits: 1, committedSupportUnits: 0, unitCost: money("0"), unitSupportCost: money("0"),
       deliveryLeadHours: 1, supportHours: 1, permittedClaims: ["One independently accepted controlled software record transformation"],
       operatorId: operator, operationRef: obligations.DELIVER.ref };
     const capabilitySource = await evidence("CAPABILITY", "registered-transform", capabilityData, operator,
       evidenceProtocols.operator, "original-capability");
     const demandData = { id: namespace + "-problem", description: "An unseen controlled adjacent record needs a supported transformation",
-      outcomeIds: ["processed-record"], buyerIds: [buyer], existingAlternatives: ["Manual transformation"],
+      ...(trial ? { exercise: trial.exercise } : {}),
+      outcomeIds: trial ? [] : ["processed-record"], buyerIds: [buyer], existingAlternatives: ["Manual transformation"],
       selectionBias: ["Synthetic controlled participant; no generalization to actual buyers"], validUntil: deadline };
     const demandSource = await evidence("DEMAND", namespace, demandData, buyer, evidenceProtocols.buyer, "original-demand");
     const testData = { independentObservationOwnerId: observer, design: "OBSERVATIONAL" as const,
@@ -443,8 +450,27 @@ export function createNativeGrowthJourney(c: NativeGrowthJourneyContext) {
     await native("DELIVER", [recorded["buyer-acceptance"]!]);
     const delivered = await report({ ...common(), kind: "DELIVERY", quantity: 1, effectRef: obligations.DELIVER.ref },
       operator, eventProtocols.operator!, "delivery");
-    const accepted = await report({ ...common(), kind: "DELIVERY_ACCEPTANCE", deliveredSourceIds: [delivered.sourceId],
-      quantity: 1, accepted: true }, buyer, eventProtocols.buyer!, "delivery-acceptance"); await pump();
+    const acceptance = { ...common(), kind: "DELIVERY_ACCEPTANCE" as const, deliveredSourceIds: [delivered.sourceId],
+      quantity: 1, accepted: true };
+    let inspection: { input: string; output: string } | undefined;
+    if (trial) {
+      const wire = await ok("demand-to-business", "protocol-progress", { protocolId: eventProtocols.buyer }, buyer);
+      const receipt = wire.events.find((e: any) => e.source.sourceId === delivered.sourceId && e.role === "OPERATOR");
+      assert.equal(receipt.body.recipe.length, 3);
+      assert.equal(hash(receipt.body.recipe), program.offers[0]!.inspection!.recipeDigest);
+      assert(!JSON.stringify(wire).includes("ma/0061"));
+      const result = replayRecipe(receipt.body.recipe, trial.input);
+      assert.equal(result, trial.output);
+      inspection = { input: trial.input, output: result };
+      const bad = await c.http("demand-to-business", "report", { protocolId: eventProtocols.buyer,
+        idempotencyKey: namespace + ":wrong-result", event: { ...acceptance, inspection: { ...inspection, output: "wrong" } } }, buyer);
+      assert(bad.status >= 400 && bad.status < 500);
+      assert.equal((await read()).request.projection.counts.delivered, 0);
+      await c.artifact(namespace + "/buyer-inspection.json", { receivedStages: receipt.body.recipe.length,
+        precommitted: true, rejectedStatus: bad.status, matched: result === trial.output, fieldValidated: false });
+    }
+    const accepted = await report({ ...acceptance, ...(inspection ? { inspection } : {}) },
+      buyer, eventProtocols.buyer!, "delivery-acceptance"); await pump();
     const state = (await read()).request; assert.equal(state.projection.counts.delivered, 1, JSON.stringify(state));
     return { delivered, accepted, state };
   };

@@ -6,6 +6,7 @@ const key = z.string().trim().min(1).max(160), uuid = z.string().uuid();
 export const growthMandateSchema = z.object({
   schema: z.literal("finnor.growth-mandate.v1"), scope: scopeSchema,
   authorizedByPrincipalId: uuid, purpose: key, permittedCapabilityIds: z.array(key).min(1).max(32),
+  permitRecipeDelivery: z.literal(true).optional(),
   maximumContacts: z.number().int().positive().max(256), maximumMoney: moneySchema,
   maximumHumanSeconds: z.number().int().nonnegative().max(86400),
   validFrom: instantSchema, expiresAt: instantSchema, revoked: z.boolean(),

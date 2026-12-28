@@ -1,9 +1,10 @@
 import { z } from "zod";
-import { applyField as apply, repairParts as parts, runRepair as run, batchCount, wholeCount, switchScenarios,
-  type BatchRepair, type FieldRepair, type Repair, type RepairFinding } from "../../shared-types/src/repair-rule";
+import { runRepair as run, switchScenarios, type Repair } from "../../shared-types/src/repair-rule";
+import { repairPaths } from "../../shared-types/src/learn-repair";
 import type { ResearchSignal, StrategyProposal } from "../../shared-types/src/mission-ports";
 
-type Step = FieldRepair["output"][number];
+type RepairFinding = NonNullable<ResearchSignal["repair"]>;
+
 // One register of an operator's corrections. These are historical charges, not bids.
 // Recognize unquoted CSV or TSV, independent of column order. Never sample a prefix.
 const id = z.string().regex(/^[A-Za-z0-9_.:-]{1,48}$/);
@@ -64,64 +65,58 @@ export function correctionRegister(text: string, company?: string) {
   return [...entries.values()];
 }
 
-// All compatible divisors form one interval per rounding convention.
-// Intersect those intervals exactly. A tie is a reason to keep observing.
-function inferBatch(rows: Entry[]): BatchRepair | undefined {
-  if (new Set(rows.map(r => r.before)).size < 5 || new Set(rows.map(r => r.after)).size < 3
-    || !rows.every(r => wholeCount.test(r.before) && wholeCount.test(r.after))) return;
-  const inputs = rows.map(r => Number(r.before));
-  const minimum = Math.min(...inputs), maximum = Math.max(...inputs);
-  let found: BatchRepair | undefined;
-  for (const rounding of ["up", "down", "nearest"] as const) {
-    let low = 2, high = 999_999_999;
-    for (const row of rows) {
-      const n = Number(row.before), y = Number(row.after);
-      // First divisor whose output is no greater than the target.
-      function boundary(target: number) {
-        let left = low, right = high + 1;
-        while (left < right) {
-          const mid = Math.floor((left + right) / 2);
-          if (batchCount(n, mid, rounding) <= target) right = mid;
-          else left = mid + 1;
-        }
-        return left;
-      }
-      low = boundary(y);
-      high = boundary(y - 1) - 1;
-      if (low > high) break;
-    }
-    if (low > high) continue;
-    if (found || low !== high) return;
-    found = { divideBy: low, rounding, minimum, maximum };
+type Route = {
+  jobs: number;
+  accounts: Entry[];
+  matches: Map<string, { suffix: Repair[]; training: Entry[] }>;
+};
+type SharedService = {
+  first: Repair; routes: Map<string, Route>; tested: number;
+  pending: number; previews: RepairFinding["previews"];
+};
+
+// Look for different uses of one procedure. Choose the partition *before*
+// checking outputs. Only existing work queues can separate the uses. Count
+// every applicable job and require distinct controlling parties on the two
+// routes. No search over subsets of happy customers or exceptions.
+function sharedService(first: Repair, pending: Entry[], previews: RepairFinding["previews"],
+  groups: Map<string, Entry[]>, eligible: (r: Entry, parent: string) => boolean): SharedService | undefined {
+  const routes = new Map<string, Route>();
+  let tested = 0;
+  for (const [parent, entries] of groups) {
+    const jobs = entries.filter(r => r.after && run(first, r.before) !== null);
+    if (!jobs.length) continue;
+    const id = jobs[0]!.queue;
+    if (jobs.some(r => r.queue !== id || !eligible(r, parent))) return;
+    if (!routes.has(id)) routes.set(id, { jobs: 0, accounts: [], matches: new Map() });
+    routes.get(id)!.jobs += jobs.length;
+    routes.get(id)!.accounts.push(jobs.reduce((a,b) => BigInt(a.paidMinor) <= BigInt(b.paidMinor) ? a : b));
+    tested += jobs.length;
   }
-  return found;
+  if (routes.size !== 2 || [...routes.values()].some(r => r.accounts.length < 2)) return;
+  return { first, routes, tested, pending: pending.length, previews };
 }
 
-// Factor the search by output position. If two fields explain the same history,
-// refuse to guess. Outside accounts never train or disambiguate the program.
-function infer(rows: Entry[]): Repair | undefined {
-  if (new Set(rows.map(r => r.before)).size < 3 || new Set(rows.map(r => r.after)).size < 2) return;
-  if (rows.every(r => wholeCount.test(r.before))) return inferBatch(rows);
-  const first = rows[0]!;
-  const x = parts(first.before), y = parts(first.after);
-  if (!x || !y || !rows.some(r => r.before !== r.after)) return;
-  const samples = rows.map(r => ({ x: parts(r.before), y: parts(r.after) }));
-  if (!samples.every(s => s.x?.delimiter === x.delimiter && s.x.fields.join() === x.fields.join()
-    && s.y?.delimiter === y.delimiter && s.y.tokens.length === y.tokens.length)) return;
-  const output: Step[] = [];
-  for (let j = 0; j < y.tokens.length; j++) {
-    const compatible: Step[] = [];
-    for (const [index, kind] of x.fields.entries()) {
-      const ops: Step["operation"][] = kind === "digits" ? ["copy", "unpad"]
-        : kind === "lower" ? ["copy", "upper"] : kind === "upper" ? ["copy", "lower"] : ["copy"];
-      for (const operation of ops) {
-        if (samples.every(s => apply(s.x!.tokens[index]!, operation) === s.y!.tokens[j])) compatible.push({ index, operation });
-      }
-    }
-    if (compatible.length !== 1) return;
-    output.push(compatible[0]!);
-  }
-  return { fields: x.fields, split: x.delimiter, join: y.delimiter, output };
+function jointFinding(service: SharedService, currency: string): RepairFinding | undefined {
+  const routes = [...service.routes.values()];
+  if (routes.some(r => r.matches.size !== 1)) return;
+  const [a, b] = routes.map(r => [...r.matches.values()][0]!);
+  if (!a || !b || !a.suffix.length || !b.suffix.length || JSON.stringify(a.suffix) === JSON.stringify(b.suffix)) return;
+  // The fixed internal opportunity cost includes the common desk once.
+  // Quote a single price across buyers. No selective pricing by identity.
+  const examples = [...new Set([...a.training, ...b.training])];
+  const cost = examples.reduce((n, r) => n + BigInt(r.paidMinor), 0n);
+  const incumbentMinor = routes.flatMap(r => r.accounts.map(j => j.paidMinor)).sort();
+  const { price, retained, contribution } = switchScenarios(incumbentMinor, "0", "0")!.best;
+  const chosen = routes.map(r => r.accounts.filter(j => BigInt(j.paidMinor) > price).map(j => j.line));
+  if (!price || retained <= cost || chosen.some(lines => lines.length < 2)) return;
+  const alternatives = chosen.flat().sort((x,y) => x-y);
+  return { rule: service.first, continuation: a.suffix, secondUse: { continuation: b.suffix,
+      alternatives: chosen[1]!, groups: chosen[1]!.length },
+    internalMinor: String(cost), internalJobs: examples.length, currency, training: examples.map(e => e.line),
+    pending: service.pending, previews: service.previews, tested: service.tested, failed: 0,
+    outsideGroups: alternatives.length, uses: 2, priceMinor: String(price),
+    ceilingMinor: String(contribution), alternatives, incumbentMinor };
 }
 
 /** One conservative switch per reported control group, conditional on beating
@@ -162,54 +157,106 @@ export function discoverRepair(rows: Entry[], company: string, currency: string)
     if (!jobsByInput.has(r.before)) jobsByInput.set(r.before, new Set());
     jobsByInput.get(r.before)!.add(parent);
   }
-  let best: RepairFinding | undefined;
-  for (const desk of [...desks.keys()].sort()) {
-    const jobs = desks.get(desk)!;
-    const examples = jobs.filter(r => r.after);
-    const rule = infer(examples);
+  // Compose desks inside one business only. Fit solely on its own completed
+  // jobs. The outside records test a use case, never train the recipe.
+  const completed = new Map([...desks].map(([k, rows]) => [k, rows.filter(r => r.after)]));
+  const candidates: RepairFinding[] = [];
+  const signatures = new Map<string, Set<string>>();
+  const services = new Map<string, SharedService | undefined>();
+  const seen = new Set(internal.map(e => e.before));
+  const eligible = (r: Entry, parent: string) => {
+    const supplier = owner(r.supplier);
+    return !seen.has(r.before) && jobsByInput.get(r.before)!.size === 1 && !!supplier
+      && supplier !== home && supplier !== parent && BigInt(r.paidMinor) > 1n;
+  };
+  for (const path of repairPaths(completed)) {
+    const examples = path.flatMap(s => s.rows);
+    const [rule, ...continuation] = path.map(s => s.rule);
     const cost = examples.reduce((n, r) => n + BigInt(r.paidMinor), 0n);
     if (!rule || cost === 0n) continue;
-    const seen = new Set(internal.map(e => e.before));
+    function evaluate(input: string): string | null {
+      for (const step of path) {
+        const next = run(step.rule, input);
+        if (!next || next.length > 128) return null;
+        input = next;
+      }
+      return input;
+    }
     const alternatives: Entry[] = [];
-    const pending = jobs.filter(r => !r.after);
+    // An unfinished job at the first desk only requests that desk's output.
+    // Never silently substitute the composed result for its original duty.
+    const pending = desks.get(path[0]!.id)!.filter(r => !r.after);
     const previews = pending.flatMap(row => {
       const result = run(rule, row.before);
       return result && result.length <= 128 ? [{ line: row.line, result }] : [];
     }).slice(0, 4);
+    const entry = path[0]!.id;
+    if (!services.has(entry)) services.set(entry, sharedService(rule, pending, previews, groups, eligible));
+    const service = services.get(entry);
+    const successes = new Map<string, number>();
     let tested = 0, failed = 0;
     for (const [parent, group] of groups) {
-      const applicable = group.filter(r => r.after && run(rule, r.before) !== null);
+      const applicable = group.filter(r => r.after && evaluate(r.before) !== null);
       tested += applicable.length;
-      const errors = applicable.filter(r => run(rule, r.before) !== r.after);
+      const errors = applicable.filter(r => evaluate(r.before) !== r.after);
       failed += errors.length;
-      if (!applicable.length || errors.length || applicable.some(r => seen.has(r.before)
-        || jobsByInput.get(r.before)!.size !== 1 || !owner(r.supplier)
-        || owner(r.supplier) === home || owner(r.supplier) === parent
-        || BigInt(r.paidMinor) <= 1n)) continue;
+      if (!applicable.length || errors.length || applicable.some(r => !eligible(r, parent))) continue;
+      if (service) {
+        const id = applicable[0]!.queue;
+        successes.set(id, (successes.get(id) ?? 0) + applicable.length);
+      }
       alternatives.push(applicable.reduce((a,b) => BigInt(a.paidMinor) <= BigInt(b.paidMinor) ? a : b));
+    }
+    if (service && tested === service.tested) {
+      for (const [id, route] of service.routes) {
+        if (successes.get(id) === route.jobs && route.matches.size < 2) {
+          route.matches.set(JSON.stringify(continuation), { suffix: continuation, training: examples });
+        }
+      }
     }
     const incumbentMinor = alternatives.map(r => r.paidMinor).sort();
     const choice = switchScenarios(incumbentMinor, "0", "0")!.best;
     const ceiling = choice.contribution;
     const cohort = alternatives.filter(r => BigInt(r.paidMinor) > choice.price);
-    const previous = best && BigInt(best.ceilingMinor) - BigInt(best.priceMinor ?? "0");
-    if (!best || choice.retained > previous!
-      || (choice.retained === previous && cost > BigInt(best.internalMinor))) {
-      best = { rule, currency, internalJobs: examples.length, internalMinor: String(cost),
-        pending: pending.length, previews, tested, failed, outsideGroups: cohort.length, uses: new Set(cohort.map(r => r.queue)).size,
-        incumbentMinor, priceMinor: choice.price ? String(choice.price) : null, ceilingMinor: String(ceiling),
-        training: examples.map(r => r.line), alternatives: cohort.map(r => r.line) };
+    if (continuation.length && (failed || choice.retained <= cost || cohort.length < 2)) continue;
+    const alternativesUsed = cohort.map(r => r.line).sort((a,b) => a - b);
+    const signature = alternativesUsed.join(",");
+    if (!signatures.has(signature)) signatures.set(signature, new Set());
+    signatures.get(signature)!.add(JSON.stringify([rule, ...continuation]));
+    candidates.push({ rule, ...(continuation.length ? { continuation } : {}), currency,
+      internalJobs: examples.length, internalMinor: String(cost),
+      pending: pending.length, previews, tested, failed, outsideGroups: cohort.length,
+      uses: new Set(cohort.map(r => r.queue)).size, incumbentMinor,
+      priceMinor: choice.price ? String(choice.price) : null, ceilingMinor: String(ceiling),
+      training: examples.map(r => r.line), alternatives: alternativesUsed });
+  }
+  for (const service of services.values()) {
+    const candidate = service && jointFinding(service, currency);
+    if (candidate) candidates.push(candidate);
+  }
+  let best: RepairFinding | undefined, margin = 0n;
+  for (const option of candidates) {
+    if (option.continuation && !option.secondUse && signatures.get(option.alternatives.join(","))!.size > 1) continue;
+    const surplus = BigInt(option.ceilingMinor) - BigInt(option.priceMinor ?? "0") - BigInt(option.internalMinor);
+    const protectedMargin = surplus > 0n ? surplus : 0n;
+    if (!best || protectedMargin > margin || (protectedMargin === margin && BigInt(option.internalMinor) > BigInt(best.internalMinor))) {
+      best = option;
+      margin = protectedMargin;
     }
   }
   return best;
 }
 
 export function repairProposal(signal: ResearchSignal, finding: RepairFinding): StrategyProposal {
-  const r = finding.rule;
   const verbs = { unpad: "remove leading zeros from", upper: "capitalize", lower: "lowercase", copy: "copy" };
-  const steps = "divideBy" in r
+  const explain = (r: Repair) => "divideBy" in r
     ? `divide by ${r.divideBy}, round ${r.rounding === "nearest" ? "to nearest (ties up)" : r.rounding} within ${r.minimum}–${r.maximum}`
     : `split on "${r.split}", ${r.output.map(o => verbs[o.operation] + " field " + (o.index + 1)).join(", ")}, join with "${r.join}"`;
+  const steps = finding.secondUse
+    ? "reuse the first step for two different services. Validate each result separately and price shared work once"
+    : finding.continuation
+    ? "combine " + (1 + finding.continuation.length) + " existing steps for a new use. Check the end result on a fresh buyer job"
+    : explain(finding.rule);
   const afterLoss = BigInt(finding.ceilingMinor) - BigInt(finding.priceMinor ?? "0");
   const hurdle = afterLoss - BigInt(finding.internalMinor);
   const explore = hurdle > 0n;

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
 import { correctionRegister, discoverRepair } from "../../packages/orchestration/src/venture-repair";
-import { replayRepair, RepairReview, switchScenarios } from "../../packages/shared-types/src/repair-rule";
+import { replayRecipe, replayRepair, RepairReview, switchScenarios } from "../../packages/shared-types/src/repair-rule";
 
 const home = randomUUID(), firm = randomUUID(), affiliate = randomUUID(), vendor = randomUUID();
 const header = "desk\tcase_id\tfinal_value\toriginal_value\tparent_id\tbilled_to\tamount_paid_minor\tcurrency_code\tvendor_id\tnote";
@@ -94,4 +94,34 @@ it("risks less on a broad price even when a single expensive outlier would maxim
   expect(switchScenarios(prices, "4900", "99")?.best.groups).toBe(0);
   expect(switchScenarios(prices, "-1", "0")).toBeNull();
   expect(switchScenarios([], "0", "0")?.best.groups).toBe(0);
+});
+
+it("pairs different end uses only when each has its own evidence and shared work changes the economics", () => {
+  const internal = [
+    ...[["vz/0094", "0094:VZ"], ["pi/0005", "0005:PI"], ["fa/0880", "0880:FA"]]
+      .map(([x,y]) => job("alpha", x!, y!, home, 50)),
+    ...[["0095:XM", "xm_95"], ["0010:CM", "cm_10"], ["0182:CA", "ca_182"]]
+      .map(([x,y]) => job("beta", x!, y!, home, 50)),
+    ...[["0118:WF", "WF.0118"], ["0453:SM", "SM.0453"], ["0015:PE", "PE.0015"]]
+      .map(([x,y]) => job("gamma", x!, y!, home, 50)),
+    job("alpha", "zt/0002", "", home, 0),
+  ];
+  const east = randomUUID(), west = randomUUID();
+  function outside(price: number, common = false, mixed = false) {
+    return [job("dispatch", "vz/0077", "vz_77", firm, price), job("dispatch", "mu/0072", "mu_72", affiliate, price),
+      job("audit", "ak/0193", "AK.0193", east, price, common ? firm : east),
+      job(mixed ? "dispatch" : "audit", "pq/0067", "PQ.0067", west, price)];
+  }
+  const orders = outside(240);
+  const result = find([...internal, ...orders])!;
+  expect(result).toMatchObject({ internalJobs: 9, internalMinor: "450", outsideGroups: 4, uses: 2,
+    priceMinor: "239", ceilingMinor: "956", failed: 0, previews: [{ result: "0002:ZT" }],
+    secondUse: { groups: 2 } });
+  expect([result.continuation, result.secondUse!.continuation].map(steps =>
+    replayRecipe([result.rule, ...steps!], "iq/0009")).sort()).toEqual(["IQ.0009", "iq_9"]);
+  for (const items of [orders.slice(0, 2), orders.slice(2), outside(151), outside(240, true),
+    outside(240, false, true), [...orders, job("dispatch", "xl/0240", "XL_240", firm, 240)],
+    [...orders, job("dispatch", "ak/0193", "ak_193", firm, 240)]]) {
+    expect(find([...internal, ...items])?.secondUse).toBeUndefined();
+  }
 });

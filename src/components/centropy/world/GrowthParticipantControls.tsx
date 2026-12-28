@@ -1,13 +1,14 @@
 "use client"
 
 import { useState } from "react"
+import { replayRecipe } from "../../../../finnor-os/packages/shared-types/src/repair-rule"
 import { centropyPost } from "../lib/api"
 import { growthAmount, growthLabel, growthMoney, growthS1Ref, growthSource,
   type GrowthMutation, type GrowthProgress, type GrowthProtocol, type GrowthSource } from "./growth-program-contracts"
 
 const categories = ["ACQUISITION", "IMPLEMENTATION", "FULFILLMENT", "SUPPORT", "HUMAN_TIME", "COMPUTE",
   "STORAGE", "RETURNS", "CANNIBALIZATION", "FINANCING", "TAX", "WORKING_CAPITAL", "RESIDUAL"] as const
-const initial = { quantity: "1", amount: "", choice: "", invoice: "", issue: "", state: "OPEN",
+const initial = { inspection: "", quantity: "1", amount: "", choice: "", invoice: "", issue: "", state: "OPEN",
   response: "", accepted: "", liability: "", category: "", expense: "", cash: "", terminal: "",
   revision: "", reason: "" }
 type Mode = "response" | "delivery" | "accept-delivery" | "support" | "request-refund" | "settle-refund"
@@ -48,6 +49,9 @@ export function GrowthParticipantControls({ protocol, progress, busy, mutate, ev
   const natives = progress.executions.filter(e => e.operation === nativeKind)
   const native = natives.find(e => e.obligationRef.id === draft.choice)
   const cited = progress.events.find(e => e.source.sourceId === draft.choice)
+  const inspect = selected === "accept-delivery" && !!offer?.inspection
+  const result = inspect && cited?.role === "OPERATOR" && cited.body.kind === "DELIVERY"
+    ? replayRecipe(cited.body.recipe, draft.inspection) : null
   const invoices = progress.evidence.filter(e => e.kind === "INVOICE" && e.data.buyerId === disclosure.buyerId
     && e.data.offerId === offer?.id && e.data.termsDigest === offer?.termsDigest)
   const invoice = invoices.find(e => e.source.versionId === draft.invoice)
@@ -55,6 +59,7 @@ export function GrowthParticipantControls({ protocol, progress, busy, mutate, ev
   const refundRequest = refundRequests.find(e => e.source.sourceId === draft.invoice)
   const financial = ["collect", "recognize", "settle-refund", "cost"].includes(selected)
   const unavailable = !selected || busy || !progress.complete || Date.parse(protocol.expiresAt) <= Date.now()
+    || inspect && draft.accepted === "yes" && !result
     || selected === "response" && !draft.response || selected === "accept-delivery" && !draft.accepted
     || ["invoice", "collect", "recognize", "request-refund", "settle-refund"].includes(selected) && !draft.amount
     || financial && !evidenceProtocolFor("ACCOUNTING")
@@ -111,6 +116,7 @@ export function GrowthParticipantControls({ protocol, progress, busy, mutate, ev
         event = { ...common(), kind: "DELIVERY", quantity: quantity(), effectRef: native!.obligationRef }; break
       case "accept-delivery":
         event = { ...common(), kind: "DELIVERY_ACCEPTANCE", quantity: quantity(), accepted: draft.accepted === "yes",
+          ...(inspect && draft.accepted === "yes" ? { inspection: { input: draft.inspection, output: result } } : {}),
           deliveredSourceIds: [cited!.source.sourceId] }; break
       case "support":
         event = { ...common(), kind: "SUPPORT", issueId: draft.issue, state: draft.state,
@@ -167,11 +173,18 @@ export function GrowthParticipantControls({ protocol, progress, busy, mutate, ev
         {growthLabel(e.operation)} {i + 1}, {e.amount ? growthAmount(e.amount) : `${e.quantity} units`}
       </option>)}</select></label> : null}
     {["accept-delivery", "recognize"].includes(selected) ? <label>Original evidence<select required
-      value={draft.choice} onChange={e => set("choice", e.target.value)}><option value="">Select original evidence</option>
+      value={draft.choice} onChange={e => setDraft(d => ({ ...d, choice: e.target.value, accepted: "", inspection: "" }))}><option value="">Select original evidence</option>
       {progress.events.filter(e => selected === "accept-delivery" ? e.body.kind === "DELIVERY"
         : e.body.kind === "DELIVERY_ACCEPTANCE" && e.body.accepted).map((e, i) =>
         <option key={e.source.sourceId} value={e.source.sourceId}>{selected === "recognize" ? "Accepted delivery" : "Delivery report"} {i + 1},
           {" "}{e.body.quantity} units, {new Date(e.body.at).toLocaleString()}</option>)}</select></label> : null}
+    {inspect && cited && <fieldset>
+      <legend>Run your delivered tool</legend>
+      <label>Reserved test input<input value={draft.inspection} maxLength={128} autoComplete="off" spellCheck={false}
+        onChange={e => set("inspection", e.target.value)} /></label>
+      <p aria-live="polite">{result ? <>Result · <output>{result}</output></> : "Enter a supported test value or reject the delivery."}</p>
+      <small>Runs locally. Accepting records this test input and result with the order. Use only the non-sensitive example you reserved.</small>
+    </fieldset>}
     {selected === "accept-delivery" ? <label>Inspection result<select required value={draft.accepted} onChange={e => set("accepted", e.target.value)}>
       <option value="">Choose the inspection result</option>
       <option value="yes">I accept this delivery</option><option value="no">I reject this delivery</option>

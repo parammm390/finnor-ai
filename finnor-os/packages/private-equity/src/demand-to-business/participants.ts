@@ -1,3 +1,6 @@
+import { RepairRecipe, replayRecipe } from "../../../shared-types/src/repair-rule";
+import { assessTransfers } from "./transfer";
+import { offerSchema } from "./contracts";
 import type { PoolClient } from "pg";
 import type { PeMutationContext } from "../types";
 import { principal, unavailable } from "../owner-context";
@@ -67,9 +70,17 @@ export async function inviteGrowthParticipant(ctx: PeMutationContext, raw: unkno
         await currentGrowthCut(ctx, request, c);
         if (Date.parse(input.expiresAt) > Date.parse(original.test.closesAt)) throw Error("W4_BUYER_RESPONSE_WINDOW_OUTSIDE_ORIGINAL");
       }
+      // Only the licensed operator's assigned delivery protocol carries
+      // the derived program. Buyers see a commitment at offer time.
+      if (offer?.inspection && input.permittedKinds.includes("DELIVERY")) {
+        await currentGrowthCut(ctx, request, c);
+        const recipe = assessTransfers(original, true).get(offer.capabilityIds[0]!, offer.demandId);
+        if (!recipe || hash(recipe) !== offer.inspection.recipeDigest) throw unavailable();
+        disclosure = { issuedRecipe: recipe };
+      }
       const horizon = request.original_deadline.getTime() + 366 * 86400000;
       if (Date.parse(input.expiresAt) > horizon) throw Error("W4_CONTINUING_DUTY_PROTOCOL_HORIZON_EXCEEDED");
-      disclosure = { ...(offer ? { offer } : {}), ...(buyer ? { buyerId: buyer.buyerId } : {}),
+      disclosure = { ...disclosure, ...(offer ? { offer } : {}), ...(buyer ? { buyerId: buyer.buyerId } : {}),
         originalDeadlineAt: original.originalDeadlineAt, marketRevision: original.marketRevision,
         populationSource: original.test.populationSource, testClosesAt: original.test.closesAt, currency: original.currency };
     } else if (!same(input.permittedKinds, ["EVIDENCE"]) || !input.evidenceKinds.length
@@ -110,11 +121,22 @@ export async function growthParticipantInbox(ctx: PeMutationContext) {
       const status = p.revoked_at ? "REVOKED" : p.expires_at.getTime() <= Date.now() ? "EXPIRED"
         : p.consent_at ? "CONSENTED" : "INVITED";
       const current = status === "INVITED" || status === "CONSENTED";
+      const { issuedRecipe: internal, ...publicTerms } = p.operational_disclosure;
       return { id: p.id, requestId: p.request_id, role: p.role, status, purpose: p.purpose,
-        disclosure: current ? p.operational_disclosure : null, permittedKinds: current ? p.permitted_kinds : [],
+        disclosure: current ? publicTerms : null, permittedKinds: current ? p.permitted_kinds : [],
         expiresAt: p.expires_at, consentAt: p.consent_at, revokedAt: p.revoked_at, evidenceClass: "CONTROLLED" };
     }), scope: { tenantId: ctx.auth.tenantId, principalId: principal(ctx) }, complete: true };
   }, true);
+}
+function verifiedProgress(raw: unknown, p: GrowthProtocol, participantId: string) {
+  const parsed = growthProgressOriginalSchema.safeParse(raw);
+  if (!parsed.success) throw unavailable();
+  const body = parsed.data, scope = scopeSchema.parse(p.operational_disclosure.scope);
+  if (body.protocolId !== p.id || body.participantId !== participantId || !sameScope(body.scope, scope)
+    || Date.parse(body.expiresAt) !== p.expires_at.getTime() || Date.now() >= p.expires_at.getTime()
+    || body.events.some(e => hash(e.body) !== e.source.contentDigest || !sameScope(e.body.scope, scope)))
+    throw unavailable();
+  return body;
 }
 export async function growthParticipantProgress(ctx: PeMutationContext, raw: unknown) {
   requireGrowthProfile();
@@ -122,13 +144,7 @@ export async function growthParticipantProgress(ctx: PeMutationContext, raw: unk
   return growthTx(ctx, async c => {
     const p = await growthParticipant(ctx, input.protocolId, c);
     const row = (await c.query<{ body: unknown }>("SELECT finnor_os.w4_participant_progress($1) body", [p.id])).rows[0];
-    const parsed = growthProgressOriginalSchema.safeParse(row?.body);
-    if (!parsed.success) throw unavailable();
-    const body = parsed.data, scope = scopeSchema.parse(p.operational_disclosure.scope);
-    if (body.protocolId !== p.id || body.participantId !== principal(ctx) || !sameScope(body.scope, scope)
-      || Date.parse(body.expiresAt) !== p.expires_at.getTime() || Date.now() >= p.expires_at.getTime()
-      || body.events.some(e => hash(e.body) !== e.source.contentDigest || !sameScope(e.body.scope, scope)))
-      throw unavailable();
+    const body = verifiedProgress(row?.body, p, principal(ctx));
     return { ...body, events: body.events.slice(0, 128), executions: body.executions.slice(0, 64),
       evidence: body.evidence.slice(0, 64), complete: body.events.length <= 128
         && body.executions.length <= 64 && body.evidence.length <= 64,
@@ -161,6 +177,32 @@ export async function reportGrowthEvent(ctx: PeMutationContext, raw: unknown) {
       throw Error("W4_REFUND_REQUEST_AND_ACCOUNTING_DUTIES_SEPARATE");
     if (Date.parse(body.at) > growthNow() || Date.parse(body.at) < p.consent_at!.getTime()
       || Date.parse(body.at) > Date.now()) throw Error("W4_EVENT_OUTSIDE_AUTHENTICATED_RECEIPT_WINDOW");
+    // Programs are generated by the service. An event writer cannot paste
+    // in a substitute. Require the linked delivery and the prior order.
+    if (body.kind === "DELIVERY" && body.recipe) throw Error("W4_CALLER_SUPPLIED_RECIPE");
+    const terms = offerSchema.safeParse(p.operational_disclosure.offer);
+    if (terms.success && terms.data.inspection && (body.kind === "DELIVERY"
+      || body.kind === "DELIVERY_ACCEPTANCE" && body.accepted)) {
+      const progress = verifiedProgress((await c.query(
+        "SELECT finnor_os.w4_participant_progress($1) body", [p.id])).rows[0]?.body, p, principal(ctx));
+      if (progress.events.length > 128 || progress.executions.length > 64 || progress.evidence.length > 64 || body.quantity !== 1) throw unavailable();
+      if (body.kind === "DELIVERY") {
+        const recipe = RepairRecipe.parse(p.operational_disclosure.issuedRecipe);
+        if (hash(recipe) !== terms.data.inspection.recipeDigest
+          || !progress.events.some(e => e.role === "BUYER" && e.authorId === body.buyerId
+            && e.body.kind === "RESPONSE" && e.body.response === "ACCEPTED" && e.body.quantity === 1)
+          || !progress.executions.some(e => e.operation === "DELIVER" && e.quantity === 1
+            && same(e.obligationRef, body.effectRef))) throw unavailable();
+        body.recipe = recipe;
+      } else {
+        const proof = body.inspection;
+        const cited = progress.events.find(e => e.source.sourceId === body.deliveredSourceIds[0] && e.role === "OPERATOR");
+        if (!proof || body.deliveredSourceIds.length !== 1 || cited?.body.kind !== "DELIVERY" || !cited.body.recipe
+          || hash(cited.body.recipe) !== terms.data.inspection.recipeDigest
+          || hash({ scope, buyerId: body.buyerId, demandId: terms.data.demandId, ...proof }) !== terms.data.inspection.inspectionDigest
+          || replayRecipe(cited.body.recipe, proof.input) !== proof.output) throw Error("W4_BUYER_INSPECTION_FAILED");
+      }
+    } else if (body.kind === "DELIVERY_ACCEPTANCE" && body.inspection) throw unavailable();
     const old = (await c.query<{ source_id: string; version_id: string; content_digest: string; body_digest: string }>(
       `SELECT * FROM finnor_os.w4_event_links WHERE tenant_id=$1 AND protocol_id=$2 AND idempotency_key=$3`,
       [ctx.auth.tenantId, p.id, input.idempotencyKey])).rows[0];

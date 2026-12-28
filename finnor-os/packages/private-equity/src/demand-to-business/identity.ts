@@ -5,9 +5,10 @@ import { resolve } from "node:path";
 import { bytesHash, hash } from "./contracts";
 
 const files = [
+  "packages/shared-types/src/repair-rule.ts", "packages/shared-types/src/learn-repair.ts",
   "packages/shared-types/src/interventions.ts", "packages/epistemic-runtime/src/interventions.ts",
   "packages/governed-execution/src/dispatch-broker.ts",
-  ...["contracts", "boundaries", "compiler", "checker", "projection", "store", "participants", "consumer", "worker", "identity", "meter", "api"]
+  ...["contracts", "transfer", "boundaries", "compiler", "checker", "projection", "store", "participants", "consumer", "worker", "identity", "meter", "api"]
     .map(name => `packages/private-equity/src/demand-to-business/${name}.ts`),
   "packages/private-equity/src/enterprise-obligations.ts", "packages/private-equity/src/enterprise-allocation.ts",
   "packages/private-equity/src/enterprise-control.ts", "packages/private-equity/src/enterprise-beliefs.ts",
