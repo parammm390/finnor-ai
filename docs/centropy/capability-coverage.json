@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-28T02:08:28.683Z",
-  "sourceBaseCommit": "f12cbaea16ad2d9d75c50e87abe552de4c182af9",
+  "generatedAt": "2026-12-28T05:36:36.465Z",
+  "sourceBaseCommit": "241cfba7731d079710443ccf5c3369f001372a42",
   "manifestSha256": "a78edea3f553431df2df3176c14a9bc72715937c10abcef83a22653272c9d48f",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -590,7 +590,7 @@
       "file": "src/components/centropy/thread/ObjectiveControl.tsx",
       "route": "works/:ref/objective",
       "method": "POST",
-      "line": 44,
+      "line": 73,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -956,6 +956,7 @@
       "finnor-os/packages/shared-types/src/interventions.ts",
       "finnor-os/packages/shared-types/src/learned-policy.ts",
       "finnor-os/packages/shared-types/src/mandate-v1.ts",
+      "finnor-os/packages/shared-types/src/mission-evidence.ts",
       "finnor-os/packages/shared-types/src/mission-ports.ts",
       "finnor-os/packages/shared-types/src/objectives.ts",
       "finnor-os/packages/shared-types/src/operating-context.ts",
@@ -1365,7 +1366,19 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/mission-ports.ts",
-        "sha256": "c4ed71a64fa497be479a713a18458f18910f072034ffe2d3fd49cf6f6a29a2f9"
+        "sha256": "e7dba4989aad1a615912947113fef87c9a5189f87798dd3aea051f664cf041f6"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/mission-evidence.ts",
+        "sha256": "26817a1c5fbf9880783575c66e88db095f972ef3ae1594c7d8ada902ffe71a79"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/mandate-v1.ts",
+        "sha256": "9429ea2c1d2892d6342eaf5e00ce3cd208db88b6ed1b040c28599420e4599004"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/private-equity.ts",
+        "sha256": "56613407cc4cdaebf42b68f1a6322e72a799ecbf43df970dfb3b9faee05441a1"
       },
       {
         "file": "finnor-os/packages/shared-types/src/index.ts",
@@ -1386,10 +1399,6 @@
       {
         "file": "finnor-os/packages/shared-types/src/enterprise-beliefs.ts",
         "sha256": "de95780b4a96361435ac150e8ee1a1318a0f225cca3cb90bc254dcb212c870a6"
-      },
-      {
-        "file": "finnor-os/packages/shared-types/src/private-equity.ts",
-        "sha256": "56613407cc4cdaebf42b68f1a6322e72a799ecbf43df970dfb3b9faee05441a1"
       },
       {
         "file": "finnor-os/packages/shared-types/src/strategic-response.ts",
@@ -1482,10 +1491,6 @@
       {
         "file": "finnor-os/packages/shared-types/src/objectives.ts",
         "sha256": "24f61828428c99a607ba6058354a9d5e3c94b38c2ece11412c2fb500833efe89"
-      },
-      {
-        "file": "finnor-os/packages/shared-types/src/mandate-v1.ts",
-        "sha256": "9429ea2c1d2892d6342eaf5e00ce3cd208db88b6ed1b040c28599420e4599004"
       },
       {
         "file": "finnor-os/packages/shared-types/src/closing-evidence.ts",
@@ -2161,11 +2166,11 @@
       },
       {
         "file": "src/components/centropy/thread/ObjectiveControl.tsx",
-        "sha256": "e012560b38d1ea468218e1999634b0541eebd87727373cd337432c9da05c619c"
+        "sha256": "4cbb83ff7fb322b60e4419acb03851a960c7f6546d666bf8c7315992bd7bae9c"
       },
       {
         "file": "src/components/centropy/thread/MandateProgress.tsx",
-        "sha256": "17a72e7946e9df080e8e661b7e375c7efbc95234409cb5742b3ec0c2b01dc850"
+        "sha256": "a82b83be92bf4f592f1a8bc8c1c127c101bbbe6f5d53e3fc1a74fbbe6d516845"
       },
       {
         "file": "src/components/centropy/thread/PublicResearchSetup.tsx",
@@ -9431,7 +9436,7 @@
           "file": "src/components/centropy/thread/ObjectiveControl.tsx",
           "route": "workforce/profiles",
           "method": "GET",
-          "line": 111,
+          "line": 142,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -49219,7 +49224,7 @@
           "file": "src/components/centropy/thread/ObjectiveControl.tsx",
           "route": "workforce/profiles",
           "method": "POST",
-          "line": 118,
+          "line": 149,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -49525,7 +49530,7 @@
           "file": "src/components/centropy/thread/ObjectiveControl.tsx",
           "route": "works/:ref/objective",
           "method": "POST",
-          "line": 44,
+          "line": 73,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],

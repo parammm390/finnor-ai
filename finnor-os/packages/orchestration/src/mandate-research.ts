@@ -7,6 +7,7 @@ import { PeDomainError } from "../../private-equity/src/types";
 import { canExerciseAuthorityBatchTx, lockCurrentAuthorityTx } from "../../authority/src/index";
 import type { TenantContext } from "../../shared-types/src/index";
 import { Instant, type AcceptedMandate, type MissionRecords } from "../../shared-types/src/mandate-v1";
+import { PE_WORLD_ROOT_TYPES } from "../../shared-types/src/private-equity";
 import type { EvidenceCut, Origin } from "../../shared-types/src/mission-evidence";
 import type { MandateRevision, ResearchSignal, StrategyProposal } from "../../shared-types/src/mission-ports";
 import { sha256 } from "../../planning/src/canonical";
@@ -113,6 +114,8 @@ async function candidates(client: PoolClient, ctx: TenantContext, m: AcceptedMan
       FROM latest l JOIN finnor_os.evidence_chunks c ON c.tenant_id=$1 AND c.scope='tenant'
         AND c.source_id=l.source_id AND c.version_id=l.id AND c.ordinal=1
       WHERE c.entity_refs @> $3::jsonb
+        AND NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks x WHERE x.tenant_id=$1 AND x.version_id=c.version_id
+          AND (x.entity_refs IS DISTINCT FROM c.entity_refs OR x.time_refs IS DISTINCT FROM c.time_refs))
       ORDER BY l.as_of DESC,l.source_id LIMIT 129
     )
     SELECT c.source_id,c.id AS version_id,c.as_of,c.known_at,statement_timestamp() AS checked_at,
@@ -132,7 +135,8 @@ async function candidates(client: PoolClient, ctx: TenantContext, m: AcceptedMan
 
 function company(row: Candidate, m: AcceptedMandate) {
   const refs = links.safeParse(row.entity_refs);
-  if (!refs.success) return;
+  if (!refs.success || refs.data.some(x => x.type !== "external_organization" &&
+      PE_WORLD_ROOT_TYPES.some(t => t === x.type) && (x.type !== m.root?.entityType || x.id !== m.root?.entityId))) return false;
   const ids = new Set(refs.data.filter(x => x.type === "external_organization").map(x => x.id));
   if (ids.size !== 1) return;
   const id = [...ids][0];
@@ -151,31 +155,34 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
   if (!rows) return truncated();
   const origins = new Map<string, Origin>();
   const companies = new Map<string, string>();
+  const future = new Map<string,number>();
   let next = Infinity;
   for (const row of rows) {
     const window = windowFor(row);
     if (!window || window.end <= +row.checked_at || window.start >= window.end) continue;
-    if (window.start > +row.checked_at) {
-      next = Math.min(next, window.start);
-      continue;
-    }
     const ref = original(row, m.workId, window.end);
     if (!ref) continue;
     const id = company(row, m);
+    if (id === false) continue;
     if (id) companies.set(ref.versionId, id);
     else if (Array.isArray(row.entity_refs) && row.entity_refs.some(x => x?.type === "external_organization")) continue;
-    origins.set(ref.versionId, ref);
+    if (window.start > +row.checked_at) future.set(ref.versionId, window.start);
+    else origins.set(ref.versionId, ref);
   }
   const ids = [...new Set(companies.values())];
   if (ids.length) {
     const known = new Set((await client.query<{ id: string }>(
-      "SELECT id FROM finnor_os.external_organizations WHERE tenant_id=$1 AND id=ANY($2::uuid[])", [ctx.tenantId,ids])).rows.map(r => r.id));
+      "SELECT id FROM finnor_os.external_organizations WHERE tenant_id=$1 AND active AND id=ANY($2::uuid[])", [ctx.tenantId,ids])).rows.map(r => r.id));
     const grants = await canExerciseAuthorityBatchTx(ctx, ids.map(id => ({
       operation: "query", capability: "query:company_context", workId: m.workId, risk: "low",
       resource: { type: "external_organization", id },
     })), client);
-    for (const [version, id] of companies) if (!known.has(id) || !grants[ids.indexOf(id)]) origins.delete(version);
+    for (const [version, id] of companies) if (!known.has(id) || !grants[ids.indexOf(id)]) {
+      origins.delete(version);
+      future.delete(version);
+    }
   }
+  for (const at of future.values()) next = Math.min(next, at);
 
   // A declared copy contributes no independent vote. Require all ancestors
   // to remain current, in scope and readable, including on a quiet expiry.
