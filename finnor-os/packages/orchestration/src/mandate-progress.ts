@@ -254,7 +254,9 @@ export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, h
   const settlement = gate?.status === "CLOSED" && gate.targetMetAtLowerBound
     ? await inspectSettlementTx(client, mandate) : null;
   if (settlement?.open) unknowns.push("verified execution and release of all outstanding responsibilities");
-  if (finance && !settlement) unknowns.push("closed independent finance assessment at the accepted target");
+  // The measured shortfall belongs in gap. Treating it as missing evidence
+  // would veto every scoped investigation that could close the gap.
+  if (gate?.targetMetAtLowerBound && !settlement) unknowns.push("closed independent finance assessment at the accepted target");
   const source = finance?.source ?? null;
   const research = readable ? await recallMissionEvidenceTx(client, ctx, mandate) : [];
   const facts = !conflict && profile?.capacity;

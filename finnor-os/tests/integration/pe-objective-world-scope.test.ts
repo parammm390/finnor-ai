@@ -4373,6 +4373,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       gap: "63", netProfit: { lower: "-24", upper: "-18" }, incrementalCosts: { lower: "100", upper: "100" },
     });
     expect(reopened.mandateProgress.source.assessment).toEqual(second.ref);
+    expect(reopened.mandateProgress.unknowns).not.toContain("closed independent finance assessment at the accepted target");
     expect(reopened.work.status).toBe("waiting");
     expect((await missionRows(workId)).find((row: { event: string }) => row.event === "verified")?.source.assessment).toEqual(first.ref);
   }, 90000);
