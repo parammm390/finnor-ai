@@ -395,7 +395,18 @@ async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: Accept
             AND old.snapshot->>'companyId'=$6 AND old.created_at<=statement_timestamp()
             AND old.retrieved_at<=statement_timestamp()
             AND (old.snapshot @> '{"terms":[{"dealing":{"status":"refused"}}]}'::jsonb OR
-                 old.snapshot @> '{"rows":[{"status":"refused"}]}'::jsonb)
+                 old.snapshot @> '{"rows":[{"status":"refused"}]}'::jsonb OR
+                 -- The flat reader folds case and removes spaces, underscores
+                 -- and hyphens from column headings. A dealing can be refused
+                 -- even when the underlying contract is still open.
+                 EXISTS (
+                   SELECT FROM jsonb_array_elements(CASE WHEN jsonb_typeof(old.snapshot->'rows')='array'
+                     THEN old.snapshot->'rows' ELSE '[]'::jsonb END) AS sheet(item)
+                   CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(sheet.item)='object'
+                     THEN sheet.item ELSE '{}'::jsonb END) AS cell(heading, body)
+                   WHERE translate(lower(cell.heading),' _-','')='dealing'
+                     AND cell.body->>'status'='refused'
+                 ))
             AND NOT EXISTS (SELECT FROM finnor_os.evidence_chunks x WHERE x.tenant_id=old.tenant_id
               AND x.source_id=old.source_id AND x.version_id=old.id AND x.entity_refs IS DISTINCT FROM $7::jsonb)
         ) ELSE false END AS refused,

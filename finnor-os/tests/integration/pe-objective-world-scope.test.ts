@@ -4446,7 +4446,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     await record("changed-marginal-credit",{original,cancelled,restored,revised});
   },180_000);
 
-  it("separates reciprocal deliveries from authority and realized profit on a constrained run", async () => {
+  it.each(["sheet", "rows"])("separates reciprocal deliveries from authority and realized profit on a constrained run via %s", async format => {
     const mill = randomUUID(), root = {entityType:"external_organization" as const,entityId:mill};
     await admin.query(`INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind)
       VALUES($1,$2,$3,'Mill','other')`,[mill,tenantId,randomUUID()]);
@@ -4508,11 +4508,22 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect(exit.mandate.workInputId).toBe(origin.workInputId);
     expect(exit.measures.gap).toBe("180");
     expect((await http.read(path,"other")).status).toBe(404);
-    await save({...snapshot,terms:snapshot.terms.map(t=>t.id==="works"?
-      {...t,dealing:{status:"refused",party:"mill-owner"}}:t)});
+    const declined = {status:"refused",party:"mill-owner"};
+    await save(format==="sheet" ? {...snapshot,terms:snapshot.terms.map(t=>t.id==="works"?
+      {...t,dealing:declined}:t)} : {
+      companyId:mill,currency:snapshot.currency,validUntil:snapshot.validUntil,
+      rows:[{contract:"works",expires:hour(48),status:"open","Deal_ing":declined}],
+    });
     // Even if the operator misses the refusal event, a later register
     // omitting it or reusing a quote cannot reopen the same exchange.
-    const replayed=await refresh("33");
+    if (format==="sheet") {
+      const repeated=await refresh("33");
+      expect(repeated.proposals.some((p:{production?:{exchange?:unknown}})=>p.production?.exchange)).toBe(false);
+      expect(repeated.proposals.find((p:{key:string})=>repeated.selected.includes(p.key))).toMatchObject({projectedNet:"67"});
+    }
+    // A changed price forces a genuinely new head, even if the store
+    // deduplicates the first quote by content.
+    const replayed=await refresh("34");
     expect(replayed.proposals.some((p:{production?:{exchange?:unknown}})=>p.production?.exchange)).toBe(false);
     expect(replayed.proposals.find((p:{key:string})=>replayed.selected.includes(p.key))).toMatchObject({projectedNet:"67"});
     await record("reciprocal-delivery",{plan,priced,exit,replayed});
