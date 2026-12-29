@@ -126,7 +126,7 @@ export function mountVisual(canvas: HTMLCanvasElement, serialized: string,
       h = canvas.clientHeight
       const event = { ...pointer, ...input, w, h, time, dt, motion: !reduce.matches }
       busy = true
-      timer = window.setTimeout(fail, first ? 15000 : 1500)
+      timer = window.setTimeout(fail, first ? 15000 : 3000)
       worker.postMessage(first ? { doc: JSON.parse(serialized), event } : { event })
     } catch {
       fail()

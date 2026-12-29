@@ -66,14 +66,23 @@ async function createMachine(doc: VisualProgramData) {
   const vm = engine.newContext()
   vm.runtime.setMemoryLimit(8 * 1024 * 1024)
   vm.runtime.setMaxStackSize(256 * 1024)
+  // QuickJS can poll as soon as it enters a function. A descheduled worker
+  // may already be past its deadline before the first bytecode runs. Allow
+  // a few polls for small frames, with a separate hard cap on interpreter
+  // work and an independent wall-clock watchdog in the parent.
+  let polls = 0
   let until = performance.now() + 150
-  vm.runtime.setInterruptHandler(() => performance.now() > until)
+  vm.runtime.setInterruptHandler(() => {
+    polls++
+    return polls > 512 || (polls > 4 && performance.now() > until)
+  })
   const compiled = vm.evalCode(guest(doc), "visual.js", { type: "global" })
   if (compiled.error) {
     compiled.error.dispose()
     throw new Error("compile")
   }
   return (event: unknown) => {
+    polls = 0
     until = performance.now() + 80
     const input = vm.newString(JSON.stringify(event))
     const result = vm.callFunction(compiled.value, vm.undefined, input)
