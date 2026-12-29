@@ -132,3 +132,81 @@ it("finds a second exception that the first policy misses and prices it only on 
   expect(second.rule.then).toBeDefined();
   expect(Number(second.projected)).toBeGreaterThan(Number(first.projected));
 });
+
+function flatCost(lot:number,current?:string) {
+  return receipts(lot).map(r=>({...r,
+    ...(current===undefined ? {} : {inUse:r.inputs.lane===current}),
+    cost:String(72+(lot*Number(r.jobId.split(".").at(-1)))%17+(r.inputs.lane==="a" ? 11 : 0)),
+  }));
+}
+it("finds a uniform switch but never invents the paid alternative",()=>{
+  const c=open();
+  c.sources=[source(1,flatCost(1).reverse())];
+  const opening=commit(c);
+  expect(opening.projected).toBeNull();
+  expect(opening.content).toContain("Verify which setting is in use");
+  for (const [a,z,want] of [["a","a","408"],[undefined,undefined,null],["a","b",null],["b","b",null]] as const) {
+    const q=structuredClone(c);
+    q.sources.push(source(2,flatCost(2,a)));
+    expect(commit(q).projected).toBeNull();
+    q.sources.push(source(3,flatCost(3,z)));
+    expect(investigateJobs(q)?.projected).toBe(want);
+  }
+  const already=flatCost(1,"b");
+  expect(analyzeJobs(readJobs(already)!)).toBeNull();
+  already[0]!.inUse=!already[0]!.inUse;
+  expect(readJobs(already)).toBeNull();
+});
+it("uses routine single executions to request a crossover and refuses another observational sample",()=>{
+  const q=open(), routine=(i:number)=>flatCost(i).map(r=>({...r,jobId:r.jobId+r.inputs.lane}));
+  q.sources=[source(1,routine(1))];
+  const matched=commit(q);
+  expect(matched.content).toContain("Selection bias");
+  expect(matched.projected).toBeNull();
+  const follow=structuredClone(q);
+  follow.sources.push(source(2,routine(2)));
+  expect(commit(follow).projected).toBeNull();
+  follow.sources.push(source(3,flatCost(3,"a")));
+  expect(investigateJobs(follow)?.projected).toBeNull();
+  q.sources.push(source(2,flatCost(2,"a")));
+  expect(commit(q).projected).toBeNull();
+  q.sources.push(source(3,flatCost(3,"a")));
+  expect(investigateJobs(q)?.projected).toBe("408");
+  q.sources[0]=source(1,routine(1).slice(1));
+  expect(investigateJobs(q)).toBeNull();
+});
+it("identifies an unobserved combination that could distinguish tied explanations",()=>{
+  const tied=flatCost(1).map((r,i)=>{
+    const code=Math.floor(i/2)%2;
+    return {...r,inputs:{lane:r.inputs.lane,u:code,v:code},
+      cost:String((r.inputs.lane==="a")===(code===1)?25:80)};
+  });
+  const draft=analyzeJobs(readJobs(tied)!)!;
+  expect(draft.probe).toMatch(/u=0, v=1|u=1, v=0/);
+  expect(draft.probe).toContain("Tied rival");
+  expect(draft.rule.first.quantity.a).toBe("u");
+});
+it("does not sell an interval when only its extremes were tested",()=>{
+  const batch=(lot:number)=>flatCost(lot).map((r,i)=>{
+    const first=i%4<2;
+    return {...r,inputs:{lane:r.inputs.lane,u:first?2:8,v:10},
+      cost:String(88+(i*lot)%7+((r.inputs.lane==="a")===first?0:21))};
+  });
+  const draft=analyzeJobs(readJobs(batch(1))!)!;
+  expect(draft.support[0]!.gap).toContain("u at 3");
+  expect(exercise(draft,readJobs(batch(2))!).valid).toBe(true);
+  const gap=batch(2);
+  for (const row of gap) if(row.inputs.u===2) row.inputs.u=3;
+  expect(exercise(draft,readJobs(gap)!).valid).toBe(false);
+});
+it("retains numerical misses even when the lower result covers the alternative",()=>{
+  const c=open();
+  c.sources=[source(1,flatCost(1,"a"))];
+  commit(c);
+  const short=flatCost(2,"a").map(row=>({...row,cost:String(Number(row.cost)+(row.inUse?0:3))}));
+  c.sources.push(source(2,short));
+  expect(commit(c).content).toContain("Forecast missed by 141");
+  c.sources.push(source(3,flatCost(3,"a")));
+  expect(investigateJobs(c)?.projected).toBe("267");
+  expect(investigateJobs({...c,now:2999})).toBeNull();
+});

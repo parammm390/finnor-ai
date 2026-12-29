@@ -1,3 +1,4 @@
+import { jobRows } from "./job-economics";
 import { correctionRegister, discoverRepair } from "./venture-repair";
 import { createHash, randomInt } from "node:crypto";
 import { canExerciseAuthorityTx } from "../../authority/src/index";
@@ -26,7 +27,7 @@ const flags = {
   capacity: /\b(capacity|vacancy|idle|downtime|utilization)\b/i,
   renewal: /\b(retention|churn|renewal|cancellation)\b/i,
 };
-const dates = z.object({ validFrom: Instant.optional(), validTo: Instant.optional(),
+const dates = z.object({ validFrom: Instant.optional(), validTo: Instant.optional(), validUntil: Instant.optional(),
   expiresAt: Instant.optional(), occurredAt: Instant.optional() });
 const parents = z.array(z.string().uuid()).max(16);
 const links = z.array(z.object({ type: z.string(), id: z.string().optional() }));
@@ -47,6 +48,7 @@ function windowFor(row: Candidate) {
   for (const ref of refs.data) {
     if (ref.occurredAt) start = Math.max(start, Date.parse(ref.occurredAt));
     if (ref.validFrom) start = Math.max(start, Date.parse(ref.validFrom));
+    if (ref.validUntil) end = Math.min(end, Date.parse(ref.validUntil));
     if (ref.validTo) end = Math.min(end, Date.parse(ref.validTo));
     if (ref.expiresAt) end = Math.min(end, Date.parse(ref.expiresAt));
   }
@@ -130,15 +132,16 @@ async function candidates(client: PoolClient, ctx: TenantContext, m: AcceptedMan
       v.version_number=1 AND NOT EXISTS(SELECT FROM finnor_os.evidence_source_versions nv
         WHERE nv.tenant_id=v.tenant_id AND nv.source_id=v.source_id AND nv.version_number>v.version_number)
         AND s.created_at<=statement_timestamp() AND s.updated_at<=statement_timestamp()
+        AND coalesce(v.snapshot->'derivedFrom','[]'::jsonb)='[]'::jsonb
         AND coalesce(s.metadata->'derivedFrom','[]'::jsonb)='[]'::jsonb
         AND NOT EXISTS (SELECT FROM finnor_os.evidence_chunks x WHERE x.tenant_id=v.tenant_id
           AND x.version_id=v.id AND (x.created_at>statement_timestamp() OR x.scope IS DISTINCT FROM 'tenant'
             OR x.source_id IS DISTINCT FROM v.source_id)) AS original_sheet,
       jsonb_strip_nulls(jsonb_build_object('validFrom',v.snapshot->'validFrom','validTo',v.snapshot->'validTo',
         'expiresAt',v.snapshot->'expiresAt','occurredAt',v.snapshot->'occurredAt','derivedFrom',v.snapshot->'derivedFrom',
-        'workId',v.snapshot->'workId')) AS snapshot,
+        'workId',v.snapshot->'workId','validUntil',v.snapshot->'validUntil')) AS snapshot,
       jsonb_strip_nulls(jsonb_build_object('validFrom',s.metadata->'validFrom','validTo',s.metadata->'validTo',
-        'expiresAt',s.metadata->'expiresAt')) AS metadata
+        'expiresAt',s.metadata->'expiresAt','validUntil',s.metadata->'validUntil','occurredAt',s.metadata->'occurredAt')) AS metadata
     FROM scoped c JOIN finnor_os.evidence_source_versions v ON v.tenant_id=$1 AND v.source_id=c.source_id AND v.id=c.id
     JOIN finnor_os.evidence_sources s ON s.tenant_id=$1 AND s.scope='tenant' AND s.id=c.source_id
     ORDER BY c.as_of DESC,c.source_id`, [ctx.tenantId, allowed, root]);
@@ -229,14 +232,17 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
     const origin = origins.get(row.version_id)!;
     const companyId = companies.get(origin.versionId);
     const body = bodies.get(row.version_id)!;
-    if (row.source_type === "tenant_observation" && /^[\[{]/.test(body.trimStart())) {
+    const header=body.split("\n",1)[0]!;
+    const tabular=header.length<=960 && /\bjobId\b/.test(header) && header.includes("input.") &&
+      !/^[\[{]/.test(header.trimStart());
+    if (row.source_type === "tenant_observation" && (tabular || /^[\[{]/.test(body.trimStart()))) {
       if (companyId && companyId===m.basis?.companyId && ctx.role==="owner" && ctx.employeeId===ctx.userId &&
-          body.includes('"jobId"') && body.includes('"inputs"')) {
+          (tabular || body.includes('"jobId"') && body.includes('"inputs"'))) {
         // Reuse the exact owner-, company-, time- and hash-checked body.
         // Include malformed, corrected and derived sheets in the change
         // digest. They must withdraw an old decision, never add a vote.
-        let first;
-        try { first=JSON.parse(body)?.[0] } catch { first=null }
+        const parsed=jobRows(body);
+        const first=Array.isArray(parsed) ? parsed[0] : null;
         const expires=origin.expiresAt ? Date.parse(origin.expiresAt) : Date.parse(m.grant.controllerDeadline);
         const until=Math.min(expires,Date.parse(m.grant.controllerDeadline),
           m.period ? Date.parse(m.period.endAt) : Infinity);
@@ -247,10 +253,10 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
           process:typeof first?.process==="string" ? first.process : "", expires,
           original:row.original_sheet && !origin.derivedFrom.length && row.entity_refs instanceof Array &&
             row.entity_refs.length===2 && Array.isArray(row.time_refs) &&
-            row.time_refs.every(v=>v && (!("derivedFrom" in v) || Array.isArray(v.derivedFrom) && v.derivedFrom.length===0)),
+            row.time_refs.every(v=>v && typeof v==="object" && (!("derivedFrom" in v) || Array.isArray(v.derivedFrom) && v.derivedFrom.length===0)),
           known:+row.known_at,asOf:+row.as_of,committed:row.committed_at?.getTime() ?? NaN });
       }
-      if (companyId && !origin.derivedFrom.length) activity.push({ companyId, origin, content: body,
+      if (!tabular && companyId && !origin.derivedFrom.length) activity.push({ companyId, origin, content: body,
         versionNumber: row.version_number, committedAt: row.committed_at?.toISOString() });
       continue;
     }

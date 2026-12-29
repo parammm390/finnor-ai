@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { analyzeJobs, compatible, exercise, moneyText, readJobs, ruleText, selectSetting,
+import { analyzeJobs, jobRows, matchedLogs, uniform, compatible, exercise, moneyText, readJobs, ruleText, selectSetting,
   type JobTest, type Ledger } from "./job-economics";
 
 // Trusted times and identities come from the evidence and Work stores.
@@ -15,13 +15,14 @@ export type Inquiry = {
 };
 const hash = (x: unknown) => createHash("sha256").update(JSON.stringify(x)).digest("hex");
 const ref = (s: JobSource) => [s.id,s.version,s.digest];
-function load(s: JobSource) {
+function raw(s: JobSource): unknown {
   if (!s.original || s.content.length>262144 || !Number.isFinite(s.committed) ||
       createHash("sha256").update(s.content).digest("hex")!==s.digest) return null;
-  try {
-    const rows=readJobs(JSON.parse(s.content));
-    return rows?.process===s.process ? rows : null;
-  } catch { return null }
+  return jobRows(s.content);
+}
+function load(s: JobSource) {
+  const rows=readJobs(raw(s));
+  return rows?.process===s.process ? rows : null;
 }
 function shape(b: Ledger) {
   const floor=Math.min(...b.jobs.map(j=>j.paid[b.settings[0]!]!.cost));
@@ -30,7 +31,7 @@ function shape(b: Ledger) {
 }
 function fresh(b: Ledger,seen: Ledger[]) {
   const ids=new Set(b.jobs.map(j=>j.id)), fingerprint=shape(b);
-  return seen.every(old=>old.jobs.every(j=>!ids.has(j.id)) && shape(old)!==fingerprint);
+  return seen.every(old=>(old.matchedIds ?? old.jobs.map(j=>j.id)).every(id=>!ids.has(id)) && shape(old)!==fingerprint);
 }
 function separate(b: Ledger,seen: Ledger[]) {
   return seen.every(old=>old.device!==b.device && old.operator!==b.operator);
@@ -40,48 +41,60 @@ function sameJobs(a: Ledger,b: Ledger) {
 }
 function record(b: Ledger,t: JobTest) {
   const result=exercise(t,b);
+  const calibration=result.stressed===undefined ? "" : result.stressed<t.predicted ?
+    " Forecast missed by "+moneyText(t.predicted-result.stressed)+"." : " Forecast met or exceeded.";
   return { result, text:result.checks ? result.checks.map(c=>c.wins+"/"+c.changed).join(", ") +
-    " favorable. Stressed " + moneyText(result.stressed!) + ". " + result.reason : result.reason };
+    " favorable. Stressed " + moneyText(result.stressed!) + ". " + result.reason + "." + calibration : result.reason };
 }
 function specification(t: JobTest) {
-  const ranges=t.domain.map(d=>d.k+"="+(d.levels ? d.levels.join("|") : d.min+".."+d.max));
+  const ranges=t.domain.map(d=>d.k+"="+(d.levels ? d.levels.join("|") : d.values!.length<=12 ? d.values!.join("|") : d.values!.length+" observed values"));
   return [ruleText(t.rule,t.axis), "Within " + ranges.join(", ") + ".",
+    ...(t.basis==="trade" ? ["Net of refunds and outlay."] : []),
     "Screened " + t.searched + " assignments. Predicted stressed saving " + moneyText(t.predicted) +
-    " over the best constant ("+t.winner+"). Setup " + moneyText(t.setup) + ". Single input " + moneyText(t.single) + ".",
+    (uniform(t.rule) ? " over the closest other fixed setting." : " over every constant. Best fixed on opening costs "+t.winner+".")+
+    " Setup " + moneyText(t.setup) + ". Single input " + moneyText(t.single) + ".",
+    ...(t.probe ? [t.probe] : []),
+    ...t.support.flatMap(s=>s.gap ? [s.gap] : []),
     ...(t.rival ? ["Competing policy. "+ruleText(t.rival,t.axis)+" Predicted margin "+moneyText(t.incremental)+"."] : [])].join(" ");
 }
 function prospective(s: JobSource,at: number) {
   return Number.isFinite(at) && at>0 && s.committed>at && s.known>at && s.asOf>at;
 }
 function search(s: JobSource,c: Inquiry) {
-  const b=load(s);
-  if (!b || b.currency!==c.currency || b.setupCost>c.cash || Math.min(c.until,s.expires)-b.leadTimeMs<=c.now) return;
-  const t=analyzeJobs(b);
-  if (!t) return;
-  const gain=t.predicted-t.setup-c.fallback;
-  const lock=hash([c.scope,ref(s),t,c.fallback,c.until]);
-  return {s,b,t,gain,lock};
+  const input=raw(s), paired=readJobs(input);
+  const options=paired ? [paired] : [...matchedLogs(input)];
+  return options.flatMap(b=>{
+    if (b.process!==s.process || b.currency!==c.currency || b.setupCost>c.cash ||
+        Math.min(c.until,s.expires)-b.leadTimeMs<=c.now) return [];
+    const t=analyzeJobs(b);
+    if (!t) return [];
+    const gain=t.predicted-t.setup-c.fallback;
+    const lock=hash([c.scope,ref(s),t,c.fallback,c.until]);
+    return [{s,b,t,gain,lock}];
+  });
 }
 
 // Use one immutable first decision per Work. Reconstruct its predictions
 // only from the currently authorized originals. The first event containing
 // each commitment, including an unsuccessful one, sets its release time.
 export function investigateJobs(c: Inquiry) {
-  if (!c.sources.length || c.sources.length>12 || !Number.isFinite(c.now) || !(c.until>c.now) ||
+  if (!c.sources.length || c.sources.length>12 || !Number.isFinite(c.now) || !(c.until>c.now) || !Number.isFinite(c.until) ||
       !Number.isSafeInteger(c.cash) || !Number.isSafeInteger(c.fallback) || c.fallback<0) return null;
+  if (c.sources.some(s=>![s.committed,s.known,s.asOf].every(v=>Number.isFinite(v) && v<=c.now) ||
+      !Number.isFinite(s.expires)) || c.history.some((h,i)=>h.at>c.now || (i>0 && h.at<c.history[i-1]!.at))) return null;
   const sources=c.sources.slice().sort((a,b)=>a.committed-b.committed || a.version.localeCompare(b.version));
   const initial=c.history[0];
   const opening=initial?.at ?? c.now;
   const candidates=sources.filter(s=>s.committed<=opening);
   if (candidates.length>4 || candidates.some(s=>!s.original || s.expires<=c.now)) return null;
-  const plans=candidates.map(s=>search(s,c)).filter(x=>x!==undefined).sort((a,b)=>b.gain-a.gain);
+  const plans=candidates.flatMap(s=>search(s,c)).sort((a,b)=>b.gain-a.gain);
   const plan=plans[0];
   if (!plan || plan.gain<=0) return null;
   const {s,b,t,lock}=plan;
   const chain=sources.filter(o=>o.process===b.process);
   const seal=(n:number)=>hash(chain.slice(0,n).map(ref));
   const end=Math.min(c.until,...chain.map(o=>o.expires))-t.lead;
-  if (chain[0]!==s || end<=c.now || !Number.isFinite(end) ||
+  if (chain[0]!==s || chain.filter(o=>o.committed<=opening).length!==1 || end<=c.now || !Number.isFinite(end) ||
       new Set(chain.map(o=>o.id)).size!==chain.length) return null;
   for (const old of c.history) {
     const [kind,root,n,cut]=old.key.split("/");
@@ -89,13 +102,16 @@ export function investigateJobs(c: Inquiry) {
         cut!==seal(Number(n)) || !(old.at>0)) return null;
   }
   const log=[
-    "Can changing " + t.axis + " by job in " + t.process + " beat every fixed setting and the " +
-      c.currency+" "+moneyText(c.fallback)+" alternative?",
+    uniform(t.rule) ? "Would one "+t.axis+" setting in "+t.process+" beat the current practice and "+
+      c.currency+" "+moneyText(c.fallback)+"? Verify which setting is in use on both new sheets." :
+      "Can changing " + t.axis + " by job in " + t.process + " beat every fixed setting and the " +
+        c.currency+" "+moneyText(c.fallback)+" alternative?",
     specification(t),
+    ...(b.matchedIds ? ["Matched different jobs on the other recorded inputs. Selection bias could erase the difference. Compare all settings on each new job, alternating order."] : []),
     "Predict " + moneyText(plan.gain) + " additional after setup for a comparable book of " + t.n +
       ". Compared "+plans.length+" timely fits in "+candidates.length+" opening sheets.",
-    "Precommit "+lock+". Require two new complete sheets. Use a different device and operator for the second.",
-    "Charge both absolute errors, remove the largest win in each contrast. Require intact work, positive margins and one-sided fair signs at 1/480 per contrast. Four cuts maximum. Keep losses. Stop on failure.",
+    "Only observed input and rule values qualify. Precommit "+lock+". Require two new complete sheets. Use a different device and operator for the second.",
+    "Charge both absolute errors and remove the largest win. Require intact work, positive margins and fair signs at 1/960 per contrast. Four cuts maximum. Preserve estimate misses. Decide on the lower stressed result. Stop on failure.",
   ];
   let second="0";
   function result(reason:string,gross?:number,policy=t) {
@@ -125,7 +141,7 @@ export function investigateJobs(c: Inquiry) {
   // before resolving whether the discrepancy travels with the instrument
   // or with the work. A rerun of the same jobs never counts as new jobs.
   if (!a.result.valid) {
-    const alternative=analyzeJobs(first);
+    const alternative=analyzeJobs(first,undefined,true);
     if (!alternative || !first.jobs.some(j=>selectSetting(t.rule,j.inputs)!==selectSetting(alternative.rule,j.inputs)))
       return result("Prediction failed. No competing rule survived the anomaly.");
     second=hash([lock,ref(panels[0]!),alternative,"remeasure"]);
@@ -160,6 +176,8 @@ export function investigateJobs(c: Inquiry) {
   const v=record(rep,t);
   log.push("Replication. "+v.text);
   if (!v.result.valid) return result("The second comparison overturned the forecast.");
+  if (first.installed!==rep.installed || (uniform(t.rule) && (!rep.installed || rep.installed===t.winner)))
+    return result("The current practice is unclear, changed or already as good. No incremental gain established.");
   const gross=Math.min(a.result.stressed!,v.result.stressed!);
   if (gross<=t.setup+c.fallback) return result("The worse comparison cannot cover displacement.");
   // The discovery can itself become the control. A residual change must
@@ -174,13 +192,13 @@ export function investigateJobs(c: Inquiry) {
   if (panels.length===2) return result("Both comparisons cleared. Test the new exception separately.",gross);
   if (!prior || panels.slice(2).some(p=>!prospective(p,prior.at))) return result("The extension lacks a prospective commitment.");
   const extra=load(panels[2]!);
-  if (!extra || !fresh(extra,[b,first,rep]) || !exercise(t,extra).valid) return result("The original advantage did not persist.");
+  if (!extra || extra.installed!==rep.installed || !fresh(extra,[b,first,rep]) || !exercise(t,extra).valid) return result("The original advantage did not persist.");
   const x=record(extra,next);
   log.push("Exception challenge. "+x.text);
   const revised=Math.min(gross,exercise(t,extra).stressed!);
   if (panels.length===3) return result(x.result.valid ? "Require a second check of the exception." : "Discard the exception.",revised);
   const last=load(panels[3]!);
-  if (!last || !fresh(last,[b,first,rep,extra]) || !separate(last,[extra,rep,b,first]) || !exercise(t,last).valid)
+  if (!last || last.installed!==rep.installed || !fresh(last,[b,first,rep,extra]) || !separate(last,[extra,rep,b,first]) || !exercise(t,last).valid)
     return result("The follow-up lacks a credible fresh control.");
   const y=record(last,next);
   log.push("Exception replication. "+y.text);
