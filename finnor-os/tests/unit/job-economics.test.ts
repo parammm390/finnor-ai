@@ -313,8 +313,12 @@ it("challenges a stable policy with later books and never raises its price after
   wave(1,0); wave(2,0);
   expect(wave(3,0).projected).toBe("372");
   const saved=structuredClone(q);
-  expect(wave(4,2).projected).toBe("314");
-  expect(wave(5,-5).projected).toBe("314");
+  // Two price pairs can also be explained by a change of scale
+  // plus a fixed fee. Omit both and then the next largest win.
+  const fourth=wave(4,2);
+  expect(fourth.content).toContain("46 distinguishable");
+  expect(fourth.projected).toBe("300");
+  expect(wave(5,-5).projected).toBe("300");
   Object.assign(q,saved);
   expect(wave(4,12).projected).toBeNull();
 });
@@ -569,5 +573,43 @@ it("does not let the name of a setting decide a tied group on a smaller table",(
     expect(exercise(fit,book).valid).toBe(true);
     for(const job of book.jobs) expect(job.paid[selectSetting(fit.rule,job.inputs)]!.cost).toBe(
       Math.min(...Object.values(job.paid).map(r=>r.cost)));
+  }
+});
+
+it("excludes scaled charges even with different factors per job or a common fixed fee",()=>{
+  const origin=flatCost(1,"a");
+  const before=readJobs(origin)!;
+  const test=analyzeJobs(before)!;
+  for(const mode of ["perJob","withFee","partial"]) {
+    const later=flatCost(2,"a").map((r,i)=>{
+      const id=Math.floor(i/2);
+      if (mode==="partial" && id>=16) return r;
+      const scale=mode==="withFee"?3:2+id%5;
+      return {...r,cost:String(scale*Number(origin[i]!.cost)+(mode==="withFee"?19:0))};
+    });
+    const control={seen:[before],displaced:0};
+    const check=exercise(test,readJobs(later.reverse())!,false,control);
+    if (mode==="partial") {
+      expect(check.checks![0]!.remaining).toBeLessThanOrEqual(32);
+      expect(check.stressed!).toBeLessThanOrEqual(31*9*10000);
+    } else {
+      expect(check.valid).toBe(false);
+      expect(check.checks![0]!.remaining).toBe(0);
+      expect(check.stressed).toBe(0);
+    }
+  }
+});
+
+it("checks proportional reuse on signed amounts beyond floating point cross product precision",()=>{
+  const source=flatCost(1,"a");
+  const book=(n:number,fee:number)=>readJobs(flatCost(n,"a").map(({cost:_,...row},i)=>({
+    ...row,refunded:"0",outlay:String(fee),
+    billed:((245000000101-Number(source[i]!.cost)*10000)*n/10000).toFixed(4),
+  })))!;
+  const first=book(1,0),test=analyzeJobs(first)!;
+  for(const fee of [0,31]) {
+    const observed=exercise(test,book(3,fee),false,{seen:[first],displaced:0});
+    expect(observed.valid).toBe(false);
+    expect(observed.checks![0]!.remaining).toBe(0);
   }
 });

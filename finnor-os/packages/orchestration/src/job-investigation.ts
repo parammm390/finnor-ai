@@ -162,7 +162,7 @@ export function investigateJobs(c: Inquiry) {
     "Test a margin of " + moneyText(plan.gain) + " after setup for a comparable book of " + t.n +
       ". Compared "+plans.length+" timely fits in "+candidates.length+" opening sheets.",
     "Only observed input and rule values qualify. Precommit "+lock+". Require two fresh sheets of "+t.n+" jobs identifying current practice on each. Need at least "+minimumSigns+" distinct new jobs and "+minimumSigns+" changes per contrast. Change device and operator for the second.",
-    "Exclude possible repeats under common or group price shifts from each price and sign test. Only remaining changes can pay costs.",
+    "Exclude possible repeats under common or group shifts, proportional repricing and corroborated scale plus offset changes. Only remaining changes can support signs and pay costs.",
     "Charge both absolute errors and remove the largest win. Require intact work, positive margins and fair signs at 1/960 per contrast. Four cuts maximum. Preserve estimate misses. Decide on the lower stressed result. Stop on failure.",
   ];
   let second="0";

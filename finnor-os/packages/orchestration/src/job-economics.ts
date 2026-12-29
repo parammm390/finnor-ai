@@ -575,6 +575,15 @@ export function compatible(test: JobTest,b: Ledger) {
       : typeof v[k]==="number" && values!.includes(v[k])));
 }
 
+// Canonical directed ray through two prices. Multiplying both charges
+// by a positive factor leaves this key unchanged. Preserve the signs
+// of sales contributions as well as zero and negative costs.
+function divisor(x:number,y:number) {
+  x=Math.abs(x); y=Math.abs(y);
+  while (y) [x,y]=[y,x%y];
+  return x || 1;
+}
+
 // A novel receipt for an unchanged job supplies no evidence for a switch.
 // Match the decisive pair only, so changing a third price cannot create
 // a new contrast. Pool all prior jobs, including those previously unused.
@@ -591,20 +600,61 @@ function repeatedChanges(b:Ledger,changes:Change[],seen:Ledger[]) {
     group.push(change);
     pairs.set(key,group);
   }
-  let most=0;
+  let most=0, scaled=0;
+  // An arbitrary pair can always be fitted by an affine map. A change
+  // in both scale and level needs a second, different price pair.
+  const transforms=new Map<string,{price:number;delta:number;n:number;varied:boolean}>();
   for (const group of pairs.values()) {
     const {choice,alternative}=group[0]!;
+    const rays=new Map<string,number>();
+    type Pair={price:number;delta:number;n:number};
+    const contexts=new Map<string,Map<string,Pair>>();
+    const after=new Map<string,Map<string,Pair>>();
     const prior=new Map<string,Map<number,number>>();
     const current=new Map<string,Map<number,number>>();
     function add(index:typeof prior,j:Job) {
       const price=j.paid[choice]!.cost;
-      const key=JSON.stringify([b.columns.map(k=>j.inputs[k]),j.paid[alternative]!.cost-price]);
+      const alt=j.paid[alternative]!.cost;
+      const inputs=b.columns.map(k=>j.inputs[k]);
+      const d=divisor(price,alt);
+      const ray=JSON.stringify([inputs,price/d,alt/d]);
+      const count=rays.get(ray) ?? 0;
+      if (index===prior) rays.set(ray,count+1);
+      else if (count) { scaled++; rays.set(ray,count-1); }
+
+      const delta=alt-price;
+      if (delta) {
+        const context=JSON.stringify(inputs);
+        const target=index===prior ? contexts : after;
+        const entries=target.get(context) ?? new Map<string,Pair>();
+        const key=price+"/"+delta;
+        entries.set(key,{price,delta,n:1+(entries.get(key)?.n ?? 0)});
+        target.set(context,entries);
+      }
+      const key=JSON.stringify([inputs,delta]);
       const counts=index.get(key) ?? new Map<number,number>();
       counts.set(price,(counts.get(price) ?? 0)+1);
       index.set(key,counts);
     }
     for (const old of seen) for (const j of old.jobs) add(prior,j);
     for (const {job} of group) add(current,job);
+    for (const [key,entries] of after) {
+      const before=contexts.get(key);
+      if (!before) continue;
+      for (const a of before.values()) for (const c of entries.values()) {
+        if (a.delta===c.delta || (a.delta>0)!==(c.delta>0)) continue;
+        const d=divisor(a.delta,c.delta);
+        const u=Math.abs(c.delta)/d,v=Math.abs(a.delta)/d;
+        // Cross products of amounts can exceed safe integer precision.
+        const offset=BigInt(c.price)*BigInt(v)-BigInt(a.price)*BigInt(u);
+        const id=u+"/"+v+"/"+offset;
+        const match=transforms.get(id) ?? {price:a.price,delta:a.delta,n:0,varied:false};
+        match.n+=Math.min(a.n,c.n);
+        match.varied ||= match.price!==a.price || match.delta!==a.delta;
+        if (match.varied) most=Math.max(most,match.n);
+        transforms.set(id,match);
+      }
+    }
     for (const [key,prices] of current) {
       const old=prior.get(key);
       if (!old) continue;
@@ -632,7 +682,10 @@ function repeatedChanges(b:Ledger,changes:Change[],seen:Ledger[]) {
     }
     most=Math.max(most,sum);
   }
-  return most;
+  // The same job may satisfy several models. Use the largest suspected
+  // overlap, not their sum. This cannot prove custody or identify every
+  // combination of unrelated adjustments.
+  return Math.max(most,scaled);
 }
 
 // Apply the same group condition to the competing operating table at
@@ -686,7 +739,7 @@ export function exercise(test: JobTest,b: Ledger,diagnostic=false,reserve?:Reser
   // A sign result does not bound a monetary mean or establish causation.
   const enough=checks.every(c=>c.changed>=minimumSigns);
   const valid=enough && stressed>test.setup && checks.every(c=>c.stressed>0 && signGate(c.wins,c.changed,denominator));
-  if (valid && reserve && checks.some(c=>!c.supported))
+  if (reserve && checks.some(c=>!c.supported && (valid || (c.changed>=minimumSigns && c.remaining<minimumSigns))))
     return {valid:false as const,unsupported:true as const,stressed,checks,reason:"Insufficient fresh support after removing repeated changes from a contrast"};
   return { valid,stressed,checks,reason:valid ? "cleared" : !enough ? "too few changes to test the advantage" :
     "failed signs, simpler rival or net advantage" };
