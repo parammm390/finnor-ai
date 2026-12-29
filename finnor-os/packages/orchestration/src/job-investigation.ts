@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { accountTerms, capConversion, analyzeJobs, jobRows, matchedLogs, uniform, compatible, exercise, moneyText, readJobs, ruleText, selectSetting,
+import { minimumSigns, accountTerms, capConversion, analyzeJobs, jobRows, matchedLogs, uniform, compatible, exercise, moneyText, readJobs, ruleText, selectSetting,
   type JobTest, type Ledger } from "./job-economics";
 
 // Trusted times and identities come from the evidence and Work stores.
@@ -24,14 +24,39 @@ function load(s: JobSource) {
   const rows=readJobs(raw(s));
   return rows?.process===s.process ? rows : null;
 }
-function shape(b: Ledger) {
-  const floor=Math.min(...b.jobs.map(j=>j.paid[b.settings[0]!]!.cost));
-  return hash(b.jobs.map(j=>JSON.stringify([b.columns.map(k=>j.inputs[k]),
-    b.settings.map(k=>j.paid[k]!.cost-floor)])).sort());
+// Group jobs by inputs and within-job cost differences. For every
+// possible common price translation count the maximum one-to-one
+// overlap, including repeated rows. A rename, reorder or small set
+// of corrections cannot establish a new population. This may also
+// withhold real work when repeated measurements are indistinguishable.
+function patterns(b:Ledger) {
+  const groups=new Map<string,Map<number,number>>();
+  for (const job of b.jobs) {
+    const base=job.paid[b.settings[0]!]!.cost;
+    const key=JSON.stringify([b.columns.map(k=>job.inputs[k]),b.settings.map(k=>job.paid[k]!.cost-base)]);
+    const costs=groups.get(key) ?? new Map<number,number>();
+    costs.set(base,(costs.get(base) ?? 0)+1);
+    groups.set(key,costs);
+  }
+  return groups;
 }
 function fresh(b: Ledger,seen: Ledger[]) {
-  const ids=new Set(b.jobs.map(j=>j.id)), fingerprint=shape(b);
-  return seen.every(old=>(old.matchedIds ?? old.jobs.map(j=>j.id)).every(id=>!ids.has(id)) && shape(old)!==fingerprint);
+  const ids=new Set(b.jobs.map(j=>j.id)), current=patterns(b);
+  for (const old of seen) {
+    if ((old.matchedIds ?? old.jobs.map(j=>j.id)).some(id=>ids.has(id))) return false;
+    const overlap=new Map<number,number>();
+    for (const [key,prior] of patterns(old)) {
+      const now=current.get(key);
+      if (!now) continue;
+      for (const [price,n] of prior) for (const [newPrice,m] of now) {
+        const shift=newPrice-price;
+        const matches=(overlap.get(shift) ?? 0)+Math.min(n,m);
+        if (b.jobs.length-matches<minimumSigns) return false;
+        overlap.set(shift,matches);
+      }
+    }
+  }
+  return true;
 }
 function separate(b: Ledger,seen: Ledger[]) {
   return seen.every(old=>old.device!==b.device && old.operator!==b.operator);
@@ -42,7 +67,8 @@ function sameJobs(a: Ledger,b: Ledger) {
 function record(b: Ledger,t: JobTest,diagnostic=false) {
   const result=exercise(t,b,diagnostic);
   const calibration=result.stressed===undefined ? "" : result.stressed<t.predicted ?
-    " Forecast missed by "+moneyText(t.predicted-result.stressed)+"." : " Forecast met or exceeded.";
+    " Forecast missed by "+moneyText(t.predicted-result.stressed)+"." :
+      result.valid ? " Forecast met or exceeded." : " Amount alone cannot validate this forecast.";
   return { result, text:result.checks ? result.checks.map(c=>c.wins+"/"+c.changed).join(", ") +
     " favorable. Stressed " + moneyText(result.stressed!) + ". " + result.reason + "." + calibration : result.reason };
 }
@@ -128,7 +154,7 @@ export function investigateJobs(c: Inquiry) {
       [t.installed===null ? "Also beat the actual mix of settings." : "Current setting "+t.installed+"."]),
     "Test a margin of " + moneyText(plan.gain) + " after setup for a comparable book of " + t.n +
       ". Compared "+plans.length+" timely fits in "+candidates.length+" opening sheets.",
-    "Only observed input and rule values qualify. Precommit "+lock+". Require two fresh sheets identifying current practice on every job. Change device and operator for the second.",
+    "Only observed input and rule values qualify. Precommit "+lock+". Require two fresh sheets of "+t.n+" jobs identifying current practice on each. Need at least "+minimumSigns+" distinct new jobs and "+minimumSigns+" changes per contrast. Change device and operator for the second.",
     "Charge both absolute errors and remove the largest win. Require intact work, positive margins and fair signs at 1/960 per contrast. Four cuts maximum. Preserve estimate misses. Decide on the lower stressed result. Stop on failure.",
   ];
   let second="0";

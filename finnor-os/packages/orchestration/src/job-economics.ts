@@ -4,6 +4,8 @@ import { signGate } from "./operating-experiment";
 // Closed work, one row per execution. No label identifies a controllable
 // field, a response curve, an experiment or a winner.
 // Money is exact in 1/10000 units. Even 160 * 4 * 6 * 10^12 < 2^53.
+const denominator=960;
+export const minimumSigns=Math.ceil(Math.log2(denominator));
 const code = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,31}$/);
 const field = code.refine(x => !Object.hasOwn(Object.prototype,x));
 const amount = z.string().regex(/^(0|[1-9]\d{0,7})(\.\d{1,4})?$/).transform(s => {
@@ -449,6 +451,20 @@ export function analyzeJobs(b: Ledger, incumbent?: JobRule, diagnostic=false): J
     ties.length=0;
     best={first:{joint:fields,table,quantity:{op:"value",a:fields[0]!},threshold:0,low:winner,high:winner}};
   }
+  if (best) {
+    // Even perfect evidence cannot beat a fixed control in fewer than
+    // minimumSigns changed jobs. Each execution differs from exactly
+    // m-1 of the m possible outputs. No rebalancing can exceed that sum.
+    const f=best.first;
+    const outputs=new Set(f.table ? f.table.map(([,k])=>k) : [f.low,f.high]);
+    if (best.then) outputs.add(best.then.to);
+    const m=outputs.size;
+    if (m>1 && n*(m-1)<m*minimumSigns) {
+      best=undefined;
+      ties.length=0;
+      simple=undefined;
+    }
+  }
   if (!best && !incumbent && (diagnostic || b.installed!==winner)) {
     best={first:{quantity:{op:"value",a:b.axis},threshold:0,low:winner,high:winner}};
   }
@@ -475,7 +491,7 @@ function fullMargin(b: Ledger,bill:Settlement) {
 }
 export function capConversion(b:Ledger,test:JobTest,bill:Settlement):JobTest|null {
   if (bill.currency!==b.currency || bill.process!==b.process || bill.axis!==b.axis ||
-      bill.jobCount!==b.jobs.length || bill.atLeast>b.jobs.length || bill.atLeast<11 ||
+      bill.jobCount!==b.jobs.length || bill.atLeast>b.jobs.length || bill.atLeast<=minimumSigns ||
       b.settings.length!==2 || !b.installed || b.installed===bill.setting ||
       !uniform(test.rule) || test.winner!==bill.setting || fullMargin(b,bill)>0) return null;
   const rule={...test.rule,limit:{count:bill.atLeast-1,remaining:b.installed}};
@@ -529,6 +545,8 @@ export function exercise(test: JobTest,b: Ledger,diagnostic=false) {
   // At most four cuts, two policies per cut, six contrasts per policy in this
   // campaign. Exact one-sided fair signs, conditional on independent jobs.
   // A sign result does not bound a monetary mean or establish causation.
-  const valid=stressed>test.setup && checks.every(c=>c.stressed>0 && signGate(c.wins,c.changed,960));
-  return { valid,stressed,checks,reason:valid ? "cleared" : "failed signs, simpler rival or net advantage" };
+  const enough=checks.every(c=>c.changed>=minimumSigns);
+  const valid=enough && stressed>test.setup && checks.every(c=>c.stressed>0 && signGate(c.wins,c.changed,denominator));
+  return { valid,stressed,checks,reason:valid ? "cleared" : !enough ? "too few changes to test the advantage" :
+    "failed signs, simpler rival or net advantage" };
 }

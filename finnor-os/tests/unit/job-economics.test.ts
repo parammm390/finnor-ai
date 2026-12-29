@@ -335,3 +335,31 @@ it("separates decisions invisible in every one- and two-input margin",()=>{
     expect(commit(q).projected).toBe(i===3?"1066":null);
   }
 });
+
+it("rejects impossible splits without discarding feasible fixed switches on small books",()=>{
+  for (let n=16;n<=20;n++) {
+    const q=open();
+    q.fallback=0;
+    q.sources=[source(1,receipts(1,1,true).slice(0,n*2))];
+    expect(investigateJobs(q)!==null).toBe(n===20);
+    q.sources=[source(1,flatCost(1,"a").slice(0,n*2))];
+    expect(investigateJobs(q)?.content).toContain("10 changes per contrast");
+  }
+});
+
+it("requires distinguishable work even under invoice rebasing, repeated rows and changed job numbers",()=>{
+  const q=open();
+  q.sources=[source(1,flatCost(1,"a"))];
+  commit(q);
+  const relabel=(count:number)=>flatCost(1,"a").map((r,i)=>({...r,
+    jobId:"reissued"+Math.floor(i/2),device:"line4",operator:"unit4",
+    cost:(Number(r.cost)+23+(i<2*count?0.0001:0)).toFixed(4),
+  })).reverse();
+  for (const n of [0,1,9]) {
+    const held=investigateJobs({...q,sources:[...q.sources,source(2,relabel(n))]});
+    expect(held?.projected).toBeNull();
+    expect(held?.summary).toContain("repeated");
+  }
+  q.sources.push(source(2,flatCost(3,"a")));
+  expect(commit(q).summary).toContain("First comparison cleared");
+});
