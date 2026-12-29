@@ -359,6 +359,16 @@
       "sha256": "99af19b6bfa1eb7cb91a6a4424f80f1dc7366f56f3714d2297a6e09969296983"
     },
     {
+      "file": "packages/capability-evolution/src/residual-program.ts",
+      "bytes": 4123,
+      "sha256": "15332043feb8962f2e91f616171428ac676ab73ba37508ccf0268eefe71e8aab"
+    },
+    {
+      "file": "packages/capability-evolution/src/residual-verifier.ts",
+      "bytes": 1916,
+      "sha256": "54231b27781c5f6609f24ca70f1f6239047b053ff3d39b061a1fb99f47f9855f"
+    },
+    {
       "file": "packages/capability-evolution/src/scenario-matrix.ts",
       "bytes": 4932,
       "sha256": "1d5b7ef4771beb269c17afc0cc899b2b4835d1b17398d47ed0453a8c4dbd6113"
@@ -2005,8 +2015,8 @@
     },
     {
       "file": "packages/orchestration/src/mandate-answer.ts",
-      "bytes": 15221,
-      "sha256": "36cf120d7f2494b2d825a3c22fb12e9270a53f1040f8e444d76a8a89ab0383f9"
+      "bytes": 15824,
+      "sha256": "d710185035e765e675f752b7f11d892830e392f108e9045e32bba0a11f9c1ad1"
     },
     {
       "file": "packages/orchestration/src/mandate-conversation.ts",
@@ -2035,13 +2045,13 @@
     },
     {
       "file": "packages/orchestration/src/mandate-operating-research.ts",
-      "bytes": 25618,
-      "sha256": "f294a1d636aaab4e21885f2e60af32490c899e209d233ee59806b1965c1159a3"
+      "bytes": 33296,
+      "sha256": "61289925d4698548c79b60dda21d482ca91f2c27074fdf6a8a0ed79c14511489"
     },
     {
       "file": "packages/orchestration/src/mandate-progress.ts",
-      "bytes": 27285,
-      "sha256": "bdc8f63e9db5ea49949db16ba3dff3802ac5f095c3c7169b66378d87f4b2d625"
+      "bytes": 28101,
+      "sha256": "50593d27f7b007f79c3dfe5725767fbec80f4da706ea0c76e7f9aef301ab53d1"
     },
     {
       "file": "packages/orchestration/src/mandate-research.ts",
@@ -2284,6 +2294,11 @@
       "sha256": "c37660776ec7949d4adfe05ace169e03c4c040aafac67cc35a4dd059ae3c2f3c"
     },
     {
+      "file": "packages/orchestration/src/residual-study.ts",
+      "bytes": 8317,
+      "sha256": "48fc9a1c199933be6a70701243b16678121034532789dbee5d6ec89b2bb3d588"
+    },
+    {
       "file": "packages/orchestration/src/runtime-bridge.ts",
       "bytes": 13764,
       "sha256": "e7ad042a9fa26e4414973d893406878077dec419de38348ab33beae29bb9d168"
@@ -2320,8 +2335,8 @@
     },
     {
       "file": "packages/orchestration/src/transfer-measurement.ts",
-      "bytes": 10040,
-      "sha256": "ea27c11b30e2cba8f98efe18a589c443b684bc78d7d3d6bc216be20467d4d301"
+      "bytes": 11104,
+      "sha256": "2cb6c1829640a14423ff06c6b4916972826256e0ae9256578e77d0fd2f649805"
     },
     {
       "file": "packages/orchestration/src/underwriting-responsibility.ts",
@@ -4340,13 +4355,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 316061,
-      "sha256": "6df3d5fd3a95dcd39192c9af12136b8e33cc53f0c736d911db05254211a90443"
+      "bytes": 316584,
+      "sha256": "2775729df9e7d9b8708af1a75787c543c0f88d3d861e1876040e79f410bdf8ab"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 120045,
-      "sha256": "df77b226fdb0cab9fbadf701acb92ce53658a86b1722e7e8e32c2e055516340f"
+      "bytes": 120244,
+      "sha256": "4800c26bd40e3a73aea325bfc6fe88134426f7550eb27f93971afbdaaabd51cd"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
@@ -4805,8 +4820,8 @@
     },
     {
       "file": "packages/shared-types/src/mandate-v1.ts",
-      "bytes": 7962,
-      "sha256": "cd3492e7b6af0baf7eb537f31bcd195cb7e4144e9e0a45b14c92106e2cb78e44"
+      "bytes": 8348,
+      "sha256": "51c6245043d652b414e2ca4037c577058f0326d699cbadbfab3b3605759a6997"
     },
     {
       "file": "packages/shared-types/src/mission-evidence.ts",
@@ -4815,8 +4830,8 @@
     },
     {
       "file": "packages/shared-types/src/mission-ports.ts",
-      "bytes": 13823,
-      "sha256": "4c15772882d07b33b032118d1dfe5e693e362c6730c3a67438fb33a587d07674"
+      "bytes": 14208,
+      "sha256": "34e3c15b3e730d6c4f22a2f42543c609d1e1adc8db8939e2f04f85f259fac647"
     },
     {
       "file": "packages/shared-types/src/objectives.ts",

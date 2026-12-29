@@ -153,6 +153,13 @@ export function answerMandate(brief: MandateBrief, topic: MandateQuestion, quest
       " at revision " + latest.revision + " on " + latest.at + "." : "");
   const selected = rankedInvestigations(r.proposals, r.selected, brief.now);
   const p = selected[0] ?? r.proposals[0];
+  const delivery = selected.find(option => option.deliveryTest);
+  const finding = delivery?.deliveryTest && r.method ?
+    "The original encoding lost on at least half the pilot. A reversible " +
+    delivery.deliveryTest.program.length + "-pass filter cleared two local checks against the cheaper of plain and compressed delivery." +
+    " Estimated net savings under the supplied tariff are " + money(r, delivery.projectedNet) +
+    ". Receiver support, full operating costs and realized earnings remain unverified. Source " +
+    delivery.deliveryTest.sourceVersion + ". " : "";
   const named = topic === "decisions" ? r.proposals.filter(proposal => {
     const name = proposal.lever.trim().toLowerCase();
     return name.length > 2 && question.toLowerCase().includes(name);
@@ -190,12 +197,12 @@ export function answerMandate(brief: MandateBrief, topic: MandateQuestion, quest
         (d ? "Check " + d.missing + " against " + d.source.replaceAll("_", " ") + " by " + d.expiresAt + ". Owner " + d.ownerId + "." : "") +
         (r.policy?.frozen.length ? " Restricted · " + r.policy.frozen.join(", ") + "." : "") +
         (r.unknowns.length > 1 ? " Also unresolved · " + r.unknowns.filter(x => x !== d?.missing).slice(0,2).join(", ") + "." : "") + next;
-      case "discovery": return (read ? read.observed + " Source " + read.executionId + ". " : "") +
+      case "discovery": return finding + (read ? read.observed + " Source " + read.executionId + ". " : "") +
         (read?.pricing ? "Break-even requires " + read.pricing.breakEvenRealizationBps / 100 + "% of estimated uplift. " + read.pricing.nextEvidence + " " : "") +
         (signal ? "Related prior evidence on " + signal.topics.join(", ") + " appears in version " + signal.versionId + ". " :
           r.mandate.root ? "No matching prior evidence surfaced in scoped recall. " : "A business subject is needed to search prior evidence. ") +
         "What the organization already knew is unverified." + change;
-      case "inventions": return (r.method ? "Draft " + r.method.file + " v" + r.method.version + " · " + r.method.digest :
+      case "inventions": return finding + (r.method ? "Draft " + r.method.file + " v" + r.method.version + " · " + r.method.digest :
         "No current invention artifact") + ". Constraint · " + block + ". " +
         (p ? "Hypothesis · " + p.lever + ". Test · " + p.experiment + " Source " + p.source + "." : "No recorded test design.") +
         " No replicated result is established.";

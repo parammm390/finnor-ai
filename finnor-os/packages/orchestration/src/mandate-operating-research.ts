@@ -7,7 +7,8 @@ import { PeDomainError } from "../../private-equity/src/types";
 import { sha256 } from "../../planning/src/canonical";
 import type { TenantContext } from "../../shared-types/src/index";
 import { Instant, type AcceptedMandate, type MissionRecords } from "../../shared-types/src/mandate-v1";
-import type { MandateRevision, StrategyProposal } from "../../shared-types/src/mission-ports";
+import { MissionRevision, type MandateRevision, type StrategyProposal } from "../../shared-types/src/mission-ports";
+import { challengeReplacement, proposeReplacement } from "./residual-study";
 import { designScreen } from "./research-screen";
 import type { Transfers } from "./transfer-measurement";
 import { decimal, fixed } from "./mandate-intake";
@@ -26,8 +27,10 @@ const log = z.strictObject({
   stage: z.enum(["history", "validation", "replication"]), terms: operatingTerms, measurements: z.unknown(),
 });
 type Witness = { source: string; version: string; digest: string; cutoff: number };
-type Study = { key: string; sources: Witness[] };
-type Plan = { study: Study; test: OperatingTest; protocol: string; delta: bigint; displaced: bigint; transfers?: Transfers; screen?: NonNullable<ReturnType<typeof designScreen>> };
+type Review = { review: NonNullable<MissionRecords["deliveryReview"]>; sequence: number; generation: number;
+  authority: number; policy?: MandateRevision["policy"]; admitting?: boolean };
+type Study = { key: string; sources: Witness[]; parent?: { digest: string; program: NonNullable<StrategyProposal["deliveryTest"]>["program"] } };
+type Plan = { study: Study; test: OperatingTest; protocol: string; delta: bigint; displaced: bigint; transfers?: Transfers; replacement?: ReturnType<typeof proposeReplacement>["winner"]; screen?: NonNullable<ReturnType<typeof designScreen>> };
 
 export function operatingSources(profile: MissionRecords | null) {
   // A zero-contribution record with a source link supplies an unpriced
@@ -61,11 +64,13 @@ export async function canReadOperatingWorldTx(client: PoolClient, ctx: TenantCon
 /** Only book the identities here. The ordinary lexical reader must never
  * inspect the reserved results. Include even withdrawal in the material cut. */
 export async function operatingCutTx(client: PoolClient, ctx: TenantContext, m: AcceptedMandate,
-  records: ReturnType<typeof operatingSources>): Promise<Study[]> {
+  records: ReturnType<typeof operatingSources>, transfer?: Review): Promise<Study[]> {
   if (!m.root || !m.period || !records.length || records.length > 4 || ctx.role !== "owner" ||
       ctx.userId !== ctx.employeeId || !m.basis || !m.reportingCurrency) return [];
   const refs = records.flatMap(r => r.ids);
   if (!refs.length || new Set(refs).size !== refs.length) return [];
+  const link = transfer?.review;
+  if (link && refs.includes(link.recipientId) && !refs.includes(link.sourceId)) refs.push(link.sourceId);
   const allowed: string[] = [];
   for (const id of refs.sort()) {
     if (await canExerciseAuthorityTx(ctx, { operation: "query", capability: "query:evidence_source",
@@ -117,13 +122,54 @@ export async function operatingCutTx(client: PoolClient, ctx: TenantContext, m: 
     origins.set(row.source, timing.data.historyVersion);
     if (cutoff > Date.now()) witnesses.set(row.source, { source: row.source, version: row.version, digest: row.digest, cutoff });
   }
-  return records.flatMap(({ key, ids }) => {
+  const studies: Study[] = records.flatMap(({ key, ids }) => {
     if (!ids.length || !ids.every(id => witnesses.has(id))) return [];
     const sources = ids.map(id => witnesses.get(id)!);
     // Do not refit on changed history and silently reuse the old holdouts.
     if (ids.slice(1).some(id => origins.get(id) !== sources[0]!.version)) return [];
     return [{ key, sources }];
   });
+  // Permission to learn from a different archive is never implicit in the
+  // right to inspect either one. Recheck the signed review and both live
+  // source heads even on readback. A revoked parent invalidates the cut.
+  if (transfer && link && link.sourceId !== link.recipientId) {
+    const recipient = studies.find(s => s.sources.length === 1 && s.sources[0]!.source === link.recipientId);
+    const source = witnesses.get(link.sourceId);
+    if (recipient && source && source.version === link.sourceVersion &&
+        recipient.sources[0]!.version === link.recipientVersion && Date.parse(link.expiresAt) > Date.now()) {
+      const { rows: [row] } = await client.query(`
+        SELECT r.body FROM finnor_os.work_mandate_evidence e
+        JOIN finnor_os.work_mandate_revisions r USING(tenant_id,work_id,work_input_id,revision,generation)
+        WHERE e.tenant_id=$1 AND e.work_id=$2 AND e.work_input_id=$3 AND e.submitted_by=$4 AND r.owner_id=$4
+          AND e.sequence=$5 AND e.revision=$6 AND e.generation=$7 AND e.body->'deliveryReview'=$8::jsonb`,
+      [ctx.tenantId, m.workId, m.workInputId, ctx.userId, transfer.sequence, link.revision, transfer.generation, JSON.stringify(link)]);
+      const result = MissionRevision.safeParse(row?.body);
+      if (result.success) {
+        const prior = result.data;
+        const selected = prior.proposals.find(p => p.key === prior.decisionRead?.proposalKey && prior.selected.includes(p.key));
+        const proof = selected?.deliveryTest;
+        if (selected && prior.event === "review" && prior.authorityRevision === transfer.authority &&
+            prior.mandate.basis?.companyId === m.basis.companyId && prior.mandate.root?.entityId === m.root.entityId &&
+            prior.mandate.root.entityType === m.root.entityType && prior.method?.digest === link.methodDigest &&
+            sha256(prior.method.content) === link.methodDigest && proof && !proof.reviewedParent &&
+            proof.sourceId === source.source && proof.sourceVersion === source.version && proof.contentHash === source.digest &&
+            !restriction(selected.activity ?? "other", m.basis.reservedDecisions, transfer.policy)) {
+          if (transfer.admitting) {
+            // Once, under both current grants and the evidence submission
+            // lock. Immutable version pins make later reads metadata-only.
+            const before = await readLog(client, prior, { key: selected.key, sources: [source] }, 0);
+            const after = await readLog(client, prior, recipient, 0);
+            const { separateArchives } = await import("./transfer-measurement");
+            if (!before || !after || !("transfers" in before) || !("transfers" in after) ||
+                !separateArchives(before.transfers, after.transfers)) return studies;
+          }
+          recipient.parent = { digest: link.methodDigest, program: proof.program };
+          recipient.sources[0]!.cutoff = Math.min(recipient.sources[0]!.cutoff, source.cutoff, Date.parse(link.expiresAt));
+        }
+      }
+    }
+  }
+  return studies;
 }
 
 async function readLog(client: PoolClient, r: MandateRevision, study: Study, index: number) {
@@ -204,6 +250,7 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
   for (const p of targets) {
     // Even a persuasive owner estimate is not the missing measurement.
     delete p.estimate;
+    delete p.deliveryTest;
     p.projectedNet = null;
     p.experiment = "Hold for current, authorized, timely paired digital evidence. Keep the alternative available.";
   }
@@ -252,7 +299,33 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
       input = result.measurements;
     }
     const screen = transfers ? designScreen(original.terms, input, targets.length) : null;
-    const t = transfers ? screen?.test : designOperatingTest(original.terms, input, targets.length);
+    let t = transfers ? screen?.test : designOperatingTest(original.terms, input, targets.length);
+    let replacement: Plan["replacement"];
+    if (transfers && screen && !t?.viable) {
+      // Compare optimistic pilot value against displacement and reserve
+      // the maximum number of comparisons before buying another look.
+      const discovery = transfers.discovery;
+      const reps = transfers.panels.slice(1).reduce((n, panel) => n + panel.frame.cases.length, 0);
+      const best = screen.history.rows.reduce((sum, row) => sum +
+        BigInt(row.control - 2 * transfers.conversionCharge - 23 * transfers.byteCharge), 0n);
+      const optimistic = (best * BigInt(original.terms.volume) / BigInt(discovery.length)
+        - BigInt(original.terms.fixedCost)) * fixed("1") / unit;
+      const reserve = pilot((discovery.length * (study.parent ? 8 : 4) + reps * 2) * transfers.probeCharge, original.terms.ticksPerUnit);
+      if (optimistic > 0n && improvement(optimistic) > spent + reserve && study.sources.every(w => w.cutoff > Date.now())) {
+        const prefix = "Residual " + study.sources[0]!.version + " ";
+        const locked = prior?.content.split("\n").find(line => line.startsWith(prefix))?.slice(prefix.length);
+        if (phase === "challenge" && !locked) continue;
+        const old = phase === "challenge" ? locked : undefined;
+        const result = old?.startsWith("hold ") ? { probes: Number(old.slice(5)), winner: undefined,
+          reason: "The pilot did not qualify a replacement." } : proposeReplacement(transfers, screen.history, targets.length, old, study.parent?.program);
+        if (!Number.isInteger(result.probes) || result.probes < 0 || result.probes > discovery.length * 8) return;
+        spent += pilot(result.probes * transfers.probeCharge, original.terms.ticksPerUnit);
+        replacement = result.winner;
+        receipts.push(prefix + (replacement ? JSON.stringify(replacement.receipt) : "hold " + result.probes));
+        if (!replacement) { p.experiment = result.reason; continue }
+        t = replacement.test;
+      }
+    }
     if (!t || !t.viable) {
       p.experiment = "History did not establish a material, quality-preserving switch after controls. Obtain fresh matched cases.";
       continue;
@@ -264,7 +337,8 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
       continue;
     }
     p.experiment = "Unverified potential portfolio gain " + t.terms.unit + " " + decimal(delta) + ". Reserved readings pending.";
-    plans.push({ study, test: t, delta, protocol: original.protocol, displaced: prediction - delta, transfers, screen: screen ?? undefined });
+    plans.push({ study, test: t, delta, protocol: replacement ? replacement.protocol : original.protocol,
+      displaced: prediction - delta, transfers, replacement, screen: screen ?? undefined });
   }
   plans.sort((a, b) => a.delta === b.delta ? a.study.key.localeCompare(b.study.key) : a.delta > b.delta ? -1 : 1);
   for (const plan of plans) plan.delta -= spent;
@@ -293,6 +367,38 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
   if (plan.transfers) {
     if (!firstPass || study.sources.some(w => w.cutoff <= Date.now())) return;
     if (!plan.screen) return;
+    if (plan.replacement) {
+      const scale = BigInt(test.terms.ticksPerUnit);
+      const ceil = (value: bigint) => (value * scale + fixed("1") - 1n) / fixed("1");
+      const result = challengeReplacement(plan.transfers, test, plan.replacement.receipt.code, {
+        spent: ceil(spent), displaced: ceil(plan.displaced), cutoff: Math.min(...study.sources.map(w => w.cutoff)),
+      });
+      const findings = [prior.content, "Prediction " + prior.digest, result.reason,
+        result.attempts + " reserved probes. All probes cost " + result.cost + " ticks.",
+        "Local cross-decode only. Require endpoint review, operating costs and fresh originals before any use."].join("\n");
+      if (findings.length > 4096) {
+        p.experiment = "Withhold the forecast. The comparison exceeds the reporting limit.";
+        return;
+      }
+      r.method = method(findings);
+      if (result.net === null) {
+        p.experiment = "Keep the fallback. " + result.reason;
+        return;
+      }
+      const expense = BigInt(test.terms.fixedCost) + result.cost;
+      const cost = (expense * fixed("1") + scale - 1n) / scale;
+      const gross = money(String(result.net + expense), test);
+      if (gross - cost <= plan.displaced) return;
+      p.projectedNet = decimal(gross - cost);
+      p.estimate = { contribution: decimal(gross), incrementalCost: decimal(cost) };
+      const w = study.sources[0]!;
+      p.deliveryTest = { version: 1, sourceId: w.source, sourceVersion: w.version, contentHash: w.digest,
+        program: plan.replacement.receipt.code, trials: plan.replacement.receipt.trials,
+        probes: result.attempts + plan.transfers.discovery.length * (1 + plan.replacement.receipt.trials),
+        ...(study.parent && { reviewedParent: study.parent.digest }) };
+      p.experiment = "Review the reversible encoding against the current delivery quote. Confirm receiver support and all costs before adoption.";
+      return;
+    }
     const { testTransfers } = await import("./transfer-measurement");
     const { panels } = plan.transfers;
     const scale = BigInt(test.terms.ticksPerUnit);

@@ -83,6 +83,12 @@ export const MissionProfile = z.object({
   version: z.literal(1), root: Root.nullable(), basis: OperatingBasis,
   workInputId: id.optional(),
   capacity: CapacityFacts.optional(),
+  // A narrow review of a prior result on one new archive. No supplied
+  // program, promotion, effect or grant. Only signed records are eligible.
+  deliveryReview: z.strictObject({
+    revision: z.int().positive(), methodDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+    sourceId: id, sourceVersion: id, recipientId: id, recipientVersion: id, expiresAt: Instant,
+  }).optional(),
   programme: ProgrammeReferences.optional(),
   operatingStatement: StatementReferences.optional(),
   distributionStatement: StatementReferences.optional(),

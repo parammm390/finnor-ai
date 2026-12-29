@@ -3836,6 +3836,101 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       ORDER BY j.run_at`, [tenantId, workId])).rows;
   }
 
+  it("replaces a failed delivery method on the signed worker and drops it on corrected costs", async () => {
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const accepted = await http.request("actions", { instruction: portfolioSentence, channel: "text",
+      idempotencyKey: randomUUID(), activeContext: context(fund, "businessRoot") });
+    expect(accepted.status).toBe(202);
+    const { workId, workInputId, threadId } = accepted.body;
+    const origin = (await missionRows(workId))[0].mandate;
+    const source = await withTenant(tenantId, db => createEvidenceSourceTx(db, tenantId,
+      { sourceType: "tenant_observation", sourceKey: randomUUID(), title: "Archive" }));
+    const { readings, secondArchive } = await import("../fixtures/stream-readings");
+    const files = readings().map(b => b.toString("base64"));
+    const write = (conversionCharge: number) => withTenant(tenantId, db =>
+      appendEvidenceVersionTx(db, tenantId, source.id, {
+        snapshot: { usableUntil: origin.period.endAt, adoptionMs: 1000 },
+        entityRefs: [{ type: fund.entityType, id: fund.entityId }],
+        content: JSON.stringify({ schema: "finnor.transfer-costs.v1", workInputId, opportunity: "archive", unit: "USD",
+          ticksPerUnit: 100, volume: 1000, fixedCost: 500, materiality: 100, byteCharge: 2, conversionCharge, probeCharge: 1, files }),
+      }));
+    const original = await write(70);
+    const opportunities = [
+      { key: "archive", lever: "Review outbound archive", activity: "capacity", exposure: "delivery", contribution: "0",
+        cost: "5", cashRequired: "5", evidence: "evidence_source:" + source.id },
+      { key: "supplier", lever: "Renew supplier", activity: "procurement", exposure: "delivery", contribution: "4400",
+        cost: "10", cashRequired: "10", evidence: "Renewal quote" },
+    ];
+    await missionProfile(workInputId, operatingFacts(origin.period), { opportunities });
+    await driveMission(workId, true);
+    const rows = await missionRows(workId), head = rows.at(-1);
+    const forecast = rows.find(row => row.event === "proposed").method;
+    expect(forecast.content).toContain(original.versionId);
+    expect(forecast.content).not.toContain("Replication ·");
+    expect(head.method.content).toContain(forecast.digest);
+    expect(head.method.content).toContain("Replication · 24/24");
+    expect(head.selected).toEqual(["record/archive"]);
+    expect(head.decisionRead.proposalKey).toBe(head.selected[0]);
+    expect(head.measures).toMatchObject({ netProfit: null, collectedCash: null, gap: origin.intent.target });
+    expect(head.mandate.workInputId).toBe(workInputId);
+    const path = "works/" + workId;
+    const view = (await http.read(path)).body.work.mandateProgress;
+    expect(view.method.digest).toBe(head.method.digest);
+    expect(JSON.stringify(view)).not.toContain(files[0]);
+    expect((await http.read(path, "other")).status).toBe(404);
+    expect((await http.read("threads/" + threadId, "other")).status).toBe(404);
+    const more = await withTenant(tenantId, db => createEvidenceSourceTx(db, tenantId,
+      { sourceType: "tenant_observation", sourceKey: randomUUID(), title: "New export" }));
+    const recipient = await withTenant(tenantId, db => appendEvidenceVersionTx(db, tenantId, more.id, {
+      snapshot: { usableUntil: origin.period.endAt, adoptionMs: 1000 },
+      entityRefs: [{ type: fund.entityType, id: fund.entityId }],
+      content: JSON.stringify({ schema: "finnor.transfer-costs.v1", workInputId, opportunity: "series", unit: "USD",
+        ticksPerUnit: 100, volume: 1000, fixedCost: 500, materiality: 100, byteCharge: 2, conversionCharge: 70,
+        probeCharge: 1, files: secondArchive().map(b => b.toString("base64")) }),
+    }));
+    const review = { revision: head.revision, methodDigest: head.method.digest,
+      sourceId: source.id, sourceVersion: original.versionId, recipientId: more.id, recipientVersion: recipient.versionId,
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString() };
+    const profile = { version: 1, root: fund, workInputId, basis: head.mandate.basis, deliveryReview: review, opportunities: [
+      { ...opportunities[0], key: "series", evidence: "evidence_source:" + more.id },
+      { ...opportunities[1], contribution: "300" },
+    ] };
+    const command = { command: "record_evidence", profile, expectedSequence: 0, expectedRevision: 1 };
+    expect((await http.request(path + "/objective", command, "other")).status).toBe(404);
+    const forged = { ...profile, deliveryReview: { ...review, methodDigest: "sha256:" + "0".repeat(64) } };
+    expect((await http.request(path + "/objective", { ...command, profile: forged })).status).toBeGreaterThanOrEqual(400);
+    const approval = await http.request(path + "/objective", command);
+    expect(approval.status, JSON.stringify(approval.body)).toBe(201);
+    expect((await http.request(path + "/objective", command)).body.duplicate).toBe(true);
+    await recoverRunnableObjectives(tenantId);
+    await driveMission(workId);
+    const descendant = (await missionRows(workId)).at(-1);
+    expect(descendant.selected, JSON.stringify(descendant.method)).toEqual(["record/series"]);
+    expect(descendant.decisionRead.proposalKey).toBe(descendant.selected[0]);
+    expect(descendant.proposals[0].deliveryTest.reviewedParent).toBe(head.method.digest);
+    expect(descendant.proposals[0].deliveryTest.program).toHaveLength(3);
+    expect(descendant.mandate.workInputId).toBe(workInputId);
+    expect(descendant.measures.netProfit).toBeNull();
+    // The recipient is unchanged. Only the evidence supporting the
+    // inherited program changes. Its dependent decision must be withdrawn.
+    await write(2000);
+    const withdrawn = (await http.read(path)).body.work.mandateProgress;
+    expect(withdrawn.selected).toEqual([]);
+    expect(withdrawn.method).toBeUndefined();
+    await recoverRunnableObjectives(tenantId);
+    await driveMission(workId);
+    const revised = (await missionRows(workId)).at(-1);
+    expect(revised.selected).toEqual(["record/supplier"]);
+    expect(revised.decisionRead.proposalKey).toBe(revised.selected[0]);
+    expect(revised.mandate.workInputId).toBe(workInputId);
+    expect(revised.proposals[0].projectedNet).toBeNull();
+    expect(JSON.stringify(revised)).not.toContain(head.method.digest);
+    expect(await missionJobs(workId)).toHaveLength(1);
+    const effects = await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2", [tenantId, workId]);
+    expect(effects.rows).toEqual([]);
+    await record("archive-review", { rows, descendant, revised, jobs: await missionJobs(workId) });
+  }, 180_000);
+
   it("reopens a reviewed calculation after a signed request and a later worker claim", async () => {
     vi.stubEnv("FINNOR_GEPA_ENABLED", "1");
     vi.stubEnv("FINNOR_GEPA_PLANNER_CANDIDATES_ENABLED", "1");
