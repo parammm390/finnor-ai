@@ -706,7 +706,11 @@ test("visual programs support drawing, animated state, pointer and slider input,
   const orbit = page.getByRole("region", { name: "Orbit", exact: true })
   await expect(orbit).toContainText("Radius 40 / 3")
   const canvas = orbit.locator("canvas")
-  expect(await canvas.evaluate(c => Array.from(c.getContext("2d")!.getImageData(c.width/2, c.height/2, 1, 1).data))).toEqual([68, 136, 255, 255])
+  const center = await canvas.evaluate(c => {
+    if (!(c instanceof HTMLCanvasElement)) throw new Error("Missing drawing surface")
+    return Array.from(c.getContext("2d")!.getImageData(c.width / 2, c.height / 2, 1, 1).data)
+  })
+  expect(center).toEqual([68, 136, 255, 255])
   await canvas.click()
   await expect(orbit).toContainText("Taps 1")
   await orbit.getByRole("slider").press("ArrowRight")
