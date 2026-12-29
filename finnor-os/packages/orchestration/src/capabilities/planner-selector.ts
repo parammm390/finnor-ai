@@ -28,6 +28,7 @@ export interface MethodDecision {
   runId?: string;
   scheduleDigest?: string;
   family?: string;
+  scope?: string;
   answerDigest?: string;
   sourceVersionId?: string;
   sourceDocumentId?: string;

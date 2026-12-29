@@ -428,6 +428,8 @@ export async function settleEnterpriseAllocation(ctx:PeMutationContext,input:{al
  const scope={semanticOwner:'S5',tenantId:ctx.auth.tenantId,principalId:actor(ctx)},settlement=await readOwnerTransportEvent(scope,input.settlementEventId),detail=settlement.event.detail;
  const protectedEvent=(row:typeof settlement,type:string)=>{if(row.receipt.protectedExecution!==true||row.receipt.semanticOwner!=='S6'||row.event.type!==type||row.event.detail?.schema!=='finnor.s6.protected-execution.v1')throw new AllocationContractError('BLOCKED_AUTHORITY','Protected execution evidence required');};
  protectedEvent(settlement,'VERIFICATION');
+ const contract = 'SIGNED_ORIGINAL_WRITE_AND_CURRENT_RECORD_V1';
+ if (detail.observationContract !== contract) throw denied();
  if(detail.status!=='VERIFIED'||!sameAllocationRef(detail.allocationRef,input.allocationRef)||!sameAllocationRef(detail.consumptionRef,use.ref)||!sameAllocationRef(detail.reservationRef,issued.reservation.ref)||detail.effectRef?.id!==use.effectRef.id||detail.effectRef?.semanticHash!==use.effectRef.contentDigest||!Array.isArray(detail.observationEventIds)||detail.observationEventIds.length<1||detail.observationEventIds.length>64||new Set(detail.observationEventIds).size!==detail.observationEventIds.length)throw denied();
  const {readEnterpriseDurableObligation}=await import('./enterprise-obligations');const obligation=await readEnterpriseDurableObligation(ctx,detail.obligationRef);
  if(!sameAllocationRef(obligation.allocationRef,input.allocationRef)||!sameAllocationRef(obligation.consumptionRef,use.ref)||!sameAllocationRef(obligation.effectRef,detail.effectRef)||detail.memberCount!==obligation.intervention.channels.length||detail.observationEventIds.length!==detail.memberCount)throw denied();
@@ -437,6 +439,17 @@ export async function settleEnterpriseAllocation(ctx:PeMutationContext,input:{al
  if(!ir||epistemicHash(ir)!==detail.requestRef.contentDigest||!sameAllocationRef(request.ref,detail.requestRef)||!sameAllocationRef(ir.obligationRef,obligation.ref)||!sameAllocationRef(ir.effectRef,obligation.effectRef)||!Array.isArray(ir.members)||ir.members.length!==detail.memberCount)throw denied();
  const seen=new Set<string>();
  for(const id of detail.observationEventIds){const observed=await readOwnerTransportEvent(scope,id);protectedEvent(observed,'OBSERVATION');const d=observed.event.detail,member=ir.members.find((m:any)=>m.memberId===d.memberId),channel=obligation.intervention.channels.find(c=>member?.semantic?.exposureId===c.exposureId),record=d.observed;
+  // The protected broker authenticates the issuer and the original write.
+  // Do not upgrade an old observation of an identical visible state.
+  const proof = d.originalWrite;
+  if (d.observationContract !== contract || !proof?.issuer || !proof.receipt || !record || !member ||
+      d.proofDigest !== epistemicHash(proof) || proof.issuer.tenantId !== obligation.tenantId ||
+      proof.issuer.principalId !== obligation.principalId || proof.issuer.providerOrigin !== member.request.providerOrigin ||
+      proof.issuer.applicationAccountId !== record.applicationAccountId || proof.receipt.actorId !== proof.issuer.actorId ||
+      proof.receipt.applicationAccountId !== record.applicationAccountId || proof.receipt.recordKey !== record.recordKey ||
+      proof.receipt.operationId !== d.operationId || proof.receipt.beforeVersion !== member.request.expectedVersion ||
+      proof.receipt.resultVersion !== record.version || proof.receipt.changesDigest !== epistemicHash(member.request.changes) ||
+      !(Date.parse(settlement.receipt.appendAt) < Date.parse(proof.issuer.validUntil))) throw denied();
   if(!channel||!member||seen.has(member.memberId)||member.memberId!==`request-member:${epistemicHash([obligation.ref,channel.exposureId])}`||!sameAllocationRef(d.obligationRef,obligation.ref)||!sameAllocationRef(d.requestRef,detail.requestRef)||d.status!=='MATCHED'||d.operationId!==`effect-member:${epistemicHash([obligation.ref,request.ref,member.memberId])}`||observed.receipt.sequence<=intent.receipt.sequence||observed.receipt.sequence>=settlement.receipt.sequence||!record||record.applicationAccountId!==member.request.applicationAccountId||record.recordKey!==member.request.recordKey||record.lastOperationId!==d.operationId||record.version===member.request.expectedVersion||!sameAllocationRef(record.fields,member.request.changes)||Object.keys(member.request.changes).length!==1||Object.values(member.request.changes)[0]!==channel.doses[0]||!sameAllocationRef(member.semantic.target,channel.target)||member.semantic.operation!==channel.operation||member.semantic.unit!==channel.unit)throw denied();seen.add(member.memberId);
  }
  return applyProtectedAllocationSettlement(ctx,{...input,obligation,event:settlement.event,receipt:settlement.receipt});

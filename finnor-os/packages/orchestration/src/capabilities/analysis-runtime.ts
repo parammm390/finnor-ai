@@ -1,3 +1,5 @@
+import { operationalQueryPresentation } from "@finnor/shared-types/src/operational-query-presentation";
+import { scoreProgram, splitOutcomeHistory, type HistoryCut } from "../../../capability-evolution/src/outcome-history";
 import { decisionIntent, reserveClause } from "../../../capability-evolution/src/decision";
 import { matrixGap, readScenarioMatrix } from "../../../capability-evolution/src/scenario-matrix";
 import { profitTarget } from "../profit-objective";
@@ -56,6 +58,8 @@ export const contractDigest = () => {
 
 type Binding = Pick<PlannerIncidentSource, "workId" | "workInputId" | "plannerAttemptId">;
 export interface AnalysisSource {
+  historyCut?: HistoryCut;
+  scope?: string;
   table: Table;
   request: Analysis;
   source: NonNullable<PlannerIncidentSource["source"]>;
@@ -121,7 +125,7 @@ export async function readAnalysisInput(
       const activeRevision = Number(await lockCurrentAuthorityTx(actor, client));
       if (revision !== undefined && activeRevision !== revision) return null;
       const input = (
-        await db.execute(sql`SELECT i.context_snapshot, i.instruction_text, a.constraint_set FROM finnor_os.work_inputs i
+        await db.execute(sql`SELECT i.context_snapshot, i.instruction_text, extract(epoch FROM i.created_at)*1000 AS accepted_at, a.constraint_set FROM finnor_os.work_inputs i
       JOIN finnor_os.works w ON w.tenant_id=i.tenant_id AND w.id=i.work_id
       JOIN finnor_os.users u ON u.tenant_id=w.tenant_id AND u.id=i.created_by AND u.status='active' AND u.role='owner'
       JOIN finnor_os.work_planner_attempts a ON a.tenant_id=i.tenant_id AND a.work_id=w.id AND a.work_input_id=i.id
@@ -162,7 +166,7 @@ export async function readAnalysisInput(
       );
       if (!permission.every(Boolean)) return null;
       const head = { source_ref: sql`v.source_ref`, source_system: sql`v.source_system` };
-      const rows = await db.execute(sql`SELECT v.id, v.byte_sha256, c.bytes FROM finnor_os.documents d
+      const rows = await db.execute(sql`SELECT v.id, v.byte_sha256, extract(epoch FROM v.created_at)*1000 AS recorded_at, c.bytes FROM finnor_os.documents d
       JOIN finnor_os.document_version_heads h ON h.tenant_id=d.tenant_id AND h.document_id=d.id
       JOIN finnor_os.document_versions v ON v.tenant_id=h.tenant_id AND v.document_id=d.id AND v.id=h.version_id
       JOIN finnor_os.document_version_contents c ON c.tenant_id=d.tenant_id AND c.version_id=v.id
@@ -187,7 +191,10 @@ export async function readAnalysisInput(
         const why = matrixGap(raw);
         if (why) missing(objective, why);
       }
-      const parsed = Table.safeParse(
+      const historical = !mandate && !matrix && raw && typeof raw === "object" &&
+        (Object.hasOwn(raw, "history") || Array.isArray(raw) && raw.some(r => r && Object.hasOwn(r, "observed_at")))
+        ? splitOutcomeHistory(raw, objective, Math.min(Number(input.accepted_at), Number(row.recorded_at))) : null;
+      const parsed = Table.safeParse(historical?.table ?? (
         mandate
           ? { records: [], decision: raw?.opportunity }
           : raw?.schema === "finnor.decision-facts.v1"
@@ -196,7 +203,7 @@ export async function readAnalysisInput(
               ? { records: [], decision: matrix }
               : Array.isArray(raw)
                 ? { records: raw }
-                : raw,
+                : raw)
       );
       if (!parsed.success) return null;
       const facts = parsed.data.decision;
@@ -238,6 +245,11 @@ export async function readAnalysisInput(
       }
       return {
         table: parsed.data,
+        ...(historical && { historyCut: historical.historyCut }),
+        ...(request.shape.learned && { scope: digest({
+          root: context.data.businessRoot ?? null, group: request.bindings.group,
+          columns: Object.entries(parsed.data.records[0]!).map(([k, v]) => k + ":" + typeof v).sort(),
+        }) }),
         request,
         revision: activeRevision,
         objective,
@@ -361,6 +373,7 @@ export async function verifiedAnalysisGap(actor: CapabilityActor, binding: Bindi
       incidentDigest: digest({ evidence, source: input.source, request: input.request }),
       shape,
       train: train ?? null,
+      ...(input.historyCut && { study: { scope: input.scope!, checks: input.historyCut.checkCount } }),
       demonstrationDigest: demonstrations ? digest(demonstrations) : null,
       ...(input.table.classification && { classes: input.table.classification.train }),
     },
@@ -373,6 +386,7 @@ export function bindReviewed(catalog: AnalysisCatalog, input: AnalysisSource): A
     table,
   } = input;
   if (
+    catalog.study && catalog.study.scope !== input.scope ||
     family(shape) !== catalog.family ||
     family(catalog.shape) !== catalog.family ||
     catalog.authorityRevision !== input.revision ||
@@ -398,13 +412,16 @@ export function bindReviewed(catalog: AnalysisCatalog, input: AnalysisSource): A
   if (!shape.learned) return { shape: catalog.shape, bindings };
   const fields = catalog.shape.learned?.fields;
   if (!fields || !fields.length || fields.some((f) => typeof table.records[0]![f] !== "number")) return null;
-  if (
-    table.examples &&
-    (digest(table.examples) !== catalog.exampleDigest ||
-      digest(fields) !== digest(table.examples.fields) ||
-      table.examples.metric !== shape.learned.metric)
-  )
-    return null;
+  if (table.examples) {
+    if (digest(fields) !== digest(table.examples.fields) || table.examples.metric !== shape.learned.metric) return null;
+    if (digest(table.examples) !== catalog.exampleDigest) {
+      // A fresh period that still agrees with every prediction needs no
+      // experiment, new release or extra review.
+      if (!input.historyCut || !catalog.study ||
+          scoreProgram(catalog.shape.program, [...table.examples.train, ...table.examples.checks], input.request).misses)
+        return null;
+    }
+  }
   return { shape: catalog.shape, bindings: { ...bindings, fields } };
 }
 
@@ -426,7 +443,7 @@ export async function projectAnalysis(
   if (
     !checkAnalysis(
       input.table,
-      { shape: bound.shape.partition ? bound.shape : input.request.shape, bindings: bound.bindings },
+      { shape: bound.shape.partition || bound.shape.learned ? bound.shape : input.request.shape, bindings: bound.bindings },
       answer,
     )
   )
@@ -485,7 +502,7 @@ export async function proposeReviewedAnalysis(
   if (!input || input.objective !== context.goal.objective)
     return { plan: null, decision: noMethod("ANALYSIS_CONTEXT_UNVERIFIED") };
   const key = family(input.request.shape);
-  const review = await loadActivePlannerHeuristic(actor, binding.workId, key);
+  const review = await loadActivePlannerHeuristic(actor, binding.workId, key, input.scope);
   const catalog = review?.analysis;
   if (!catalog || !bindReviewed(catalog, input))
     return {
@@ -507,6 +524,7 @@ export async function proposeReviewedAnalysis(
     plan: analysisPlan(context.goal, input.source.versionId, key, answer),
     decision: {
       reason: "REVIEWED_ANALYSIS",
+      ...(input.scope && { scope: input.scope }),
       methods: [{ id: key, version: catalog.version, score: 1 }],
       family: key,
       bytes,
@@ -552,7 +570,7 @@ export async function readAnalysis(
   );
   if (!selected) throw Error("ANALYSIS_PLAN_REQUIRED");
   const pin = selected.pin as MethodDecision;
-  const review = await loadActivePlannerHeuristic(actor, request.workId, request.family);
+  const review = await loadActivePlannerHeuristic(actor, request.workId, request.family, pin.scope);
   if (!review?.analysis || pin.runId !== review.runId || pin.activationRevision !== review.activationRevision)
     throw Error("ANALYSIS_REVIEW_WITHDRAWN");
   const binding = {
@@ -566,7 +584,13 @@ export async function readAnalysis(
   const { answer } = await projectAnalysis(input, review.analysis, Date.now() + 1000);
   if (digest(answer) !== request.answerDigest) throw Error("ANALYSIS_READBACK_MISMATCH");
   const { assertMethodPinTx } = await import("./planner-activation");
-  await withTenant(tenantId, (db) => assertMethodPinTx(db, actor, request.workId, binding.workInputId, pin), userId);
+  await withTenant(tenantId, async db => {
+    await assertMethodPinTx(db, actor, request.workId, binding.workInputId, pin);
+    if (review.analysis!.study && !input.historyCut) {
+      const { sealPredictionTx } = await import("./prediction-feedback");
+      await sealPredictionTx(db, actor, review.runId, binding, input, review.analysis!, request.answerDigest);
+    }
+  }, userId);
   const receipt = await beginWorkQueryExecution({
     tenantId,
     workId: request.workId,
@@ -585,6 +609,7 @@ export async function readAnalysis(
     sourceVersionId: input.source.versionId,
     answerDigest: request.answerDigest,
     methodVersion: review.analysis.version,
+    methodRunId: review.runId, activationRevision: review.activationRevision,
     basis:
       review.analysis.shape.learned || review.analysis.shape.partition
         ? "INFERRED_FROM_EXAMPLES"
@@ -593,15 +618,7 @@ export async function readAnalysis(
     ...(answer.decision && { recommendation: answer.decision.recommendation, verifiedCashMinor: null }),
     recognizedProfitMinor: null,
   } as const;
-  await finishWorkQueryExecution({
-    tenantId,
-    executionId: receipt.id,
-    status: "succeeded",
-    rowCount: count,
-    durationMs: performance.now() - started,
-    resultSummary: summary,
-  });
-  return {
+  const result: AnalysisQueryResult = {
     kind: "operational_query_result",
     version: 1,
     intent: analysisIntent,
@@ -629,4 +646,13 @@ export async function readAnalysis(
       status: "succeeded",
     },
   };
+  await finishWorkQueryExecution({
+    tenantId,
+    executionId: receipt.id,
+    status: "succeeded",
+    rowCount: count,
+    durationMs: performance.now() - started,
+    resultSummary: { ...summary, presentationDigest: digest(operationalQueryPresentation(result).summary) },
+  });
+  return result;
 }

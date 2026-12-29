@@ -43,6 +43,12 @@ describe("Current mandate on Work", () => {
     expect(MissionRevision.safeParse({ ...current, source: null }).success).toBe(false)
     expect(MissionRevision.safeParse({ ...current, measures: { ...current.measures, programme: undefined } }).success).toBe(false)
     const ui = renderToStaticMarkup(<MandateProgress value={current} />)
+    const pending = renderToStaticMarkup(<MandateProgress value={{ ...current, measures: { ...current.measures,
+      netProfit: money, collectedCash: null, incrementalCash: { lower: "0", upper: "0" }, gap: "0", minimumUnrestrictedCash: "8" },
+      unknowns: ["a current bank record"] }} compact />)
+    for (const term of ["Settlement pending", "a current bank record", "Cash collected</dt><dd>Unavailable",
+      "Incremental cash in period</dt><dd>USD 0", "Lowest unrestricted cash</dt><dd>USD 8"]) expect(pending).toContain(term)
+    expect(renderToStaticMarkup(<MandateProgress value={{ ...current, event: "withdrawn" }} />)).toContain("Completion withdrawn")
     expect(ui).toContain(programme.sources.bank.id)
     expect(ui).toContain(programme.sources.finance.id)
     expect(ui).toContain("Verified net profit · Unavailable")
@@ -86,6 +92,20 @@ describe("Current mandate on Work", () => {
     for (const term of ["Evidence still needed · 1", "independent field ledger", current.ownerId, period.endAt]) expect(ui).toContain(term)
     for (const edit of [{ ownerId: id(23) }, { missing: "other need" }, { expiresAt: "2028-01-01T00:00:00Z" }])
       expect(MissionRevision.safeParse({ ...current, evidenceDuties: [{ ...requirement, ...edit }] }).success).toBe(false)
+  })
+  it("shows conditional downside and the best substitute beside its governing evidence", () => {
+    const input = { ...value, selected: ["a"], evidenceDigest: "a".repeat(64), readId: id(10),
+      proposals: [{ key: "a", lever: "Refurbishment", source: "lot A", exposure: "aisle 1", projectedNet: "80", cashRequired: "10",
+        objections: [], experiment: "Check yields", allocation: { foregoneNet: "30", alternativeNet: "50", alternative: [1] } },
+      { key: "b", lever: "Wholesale", source: "lot B", exposure: "aisle 1", projectedNet: "50", cashRequired: "0",
+        objections: [], experiment: "Verify receipts" }],
+      organization: { readId: id(10), ownerId: value.ownerId, generation: 1, evidenceDigest: "a".repeat(64),
+        mode: "pooled", reason: "One record supports both forecasts.",
+        groups: [{ keys: ["a"], latestStartAt: period.endAt, fallback: "Retain the wholesale offer", status: "checked",
+          stepId: id(11), findings: [{ key: "a", downside: "-20", breakEvenBps: 2000, switchBps: 7000, nextEvidence: "Measure rejects" }] }] } }
+    const ui = renderToStaticMarkup(<MandateProgress value={MissionRevision.parse(input)} />)
+    for (const phrase of ["Shared review", "Forecast at stake · USD 30", "Wholesale · USD 50", "USD -20", "20%", "70%", "Measure rejects", id(11)]) expect(ui).toContain(phrase)
+    expect(MissionRevision.safeParse({ ...input, evidenceDigest: "b".repeat(64) }).success).toBe(false)
   })
   it("rejects unbound profit even if the interval parses", () => {
     expect(MissionRevision.safeParse({ ...value, measures: { ...value.measures, netProfit: money } }).success).toBe(false)

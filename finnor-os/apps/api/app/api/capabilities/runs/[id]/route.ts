@@ -7,6 +7,10 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   try {
     const actor = await requireCapabilityActor(request), { id } = await context.params;
     const run = await readCapabilityRun(actor, z.string().uuid().parse(id));
-    return Response.json(run ? { run } : { code: "CAPABILITY_RUN_NOT_FOUND" }, { status: run ? 200 : 404, headers: { "cache-control": "no-store" } });
+    const feedback = run?.result?.comparison
+      ? await (await import("../../../../../../../packages/orchestration/src/capabilities/prediction-feedback"))
+          .readPredictionFeedback(actor, run)
+      : undefined;
+    return Response.json(run ? { run, feedback } : { code: "CAPABILITY_RUN_NOT_FOUND" }, { status: run ? 200 : 404, headers: { "cache-control": "no-store" } });
   } catch (error) { return capabilityError(error); }
 }

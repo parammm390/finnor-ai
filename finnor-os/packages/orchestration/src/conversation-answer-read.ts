@@ -1,3 +1,4 @@
+import { hydrateMandateAnswers } from "./mandate-conversation";
 import { parseDealTurn } from "@finnor/shared-types/src/deal-turn";
 import { ClosingEvidenceSchema } from "@finnor/shared-types/src/closing-evidence";
 import { readableDealResults } from "./deal-result-access";
@@ -170,6 +171,7 @@ export async function hydrateEmployeeConversationAnswers(
     loaded = { ...loaded, messages: loaded.messages.map(m => m.hydratedText == null && !m.closingSnapshot ? m :
       { ...m, originalText: "Reopen this answer to check current access.", hydratedText: null, closingSnapshot: null }) };
   }
+  loaded = await hydrateMandateAnswers(ctx, loaded);
   const ids = loaded.messages.filter(message => message.role === "assistant" && message.workId
     && message.workInputId && message.instructionId && message.outcomeRefs.length > 0).map(message => message.id);
   if (!ids.length) return loaded;
@@ -207,7 +209,13 @@ export async function hydrateEmployeeConversationAnswers(
                 AND (d.revoked_at IS NOT NULL OR d.subject IS DISTINCT FROM $8 OR d.expires_at<=statement_timestamp()))))
           AND m.role='assistant' AND (w.created_by=u.id OR w.current_owner_id=u.id OR w.assigned_to=u.id)
           AND (octet_length(w.final_outcome #>> '{answer,spokenSummary}') BETWEEN 1 AND 60000
-            OR w.final_outcome->>'kind'='operational_query' AND m.id=ANY($9::uuid[]))
+            OR w.final_outcome->>'kind'='operational_query' AND m.id=ANY($9::uuid[])
+            OR w.final_outcome->>'kind'='objective' AND m.id=ANY($9::uuid[])
+              AND octet_length(w.final_outcome->>'spokenSummary') BETWEEN 1 AND 60000
+              AND m.outcome_refs @> jsonb_build_array(jsonb_build_object(
+                'kind','objective_loop','id',w.final_outcome->>'objectiveLoopId'))
+              AND EXISTS (SELECT FROM finnor_os.work_query_executions q WHERE q.tenant_id=w.tenant_id
+                AND q.work_id=w.id AND q.work_input_id=i.id AND q.intent='reviewed_analysis_v1'))
           AND NOT EXISTS (SELECT 1 FROM finnor_os.instruction_events e
             WHERE e.tenant_id=s.tenant_id AND e.instruction_id=s.id AND e.phase='cancelled'
               AND (jsonb_typeof(e.payload->'actionId') IS DISTINCT FROM 'string'
@@ -220,6 +228,12 @@ export async function hydrateEmployeeConversationAnswers(
       const result = new Map<string, { text: string; closingSnapshot?: LoadedEmployeeConversationThread["messages"][number]["closingSnapshot"] }>(), pins: PinEvidence = new Map();
       for (const candidate of candidates.rows) {
         signal?.throwIfAborted();
+        if ((candidate.final_outcome as { kind?: string })?.kind === "objective") {
+          const { reviewedSummaryTx } = await import("./capabilities/analysis-readback");
+          const text = await reviewedSummaryTx(ctx, client, candidate.work_id, candidate.work_input_id);
+          if (text) result.set(candidate.id, { text });
+          continue;
+        }
         const deal = deals.get(candidate.work_input_id);
         if (deal) {
           try {

@@ -24,6 +24,12 @@ export async function authorizedAggregate(ctx: TenantContext, id: string) {
 
 export async function authorizeWorkAnswer(ctx: TenantContext, id: string, work: WorkAggregate, client?: PoolClient) {
   const outcome = work.work.finalOutcome;
+  const reviewed = work.queryExecutions.find(q => q.intent === "reviewed_analysis_v1" && q.status === "succeeded" &&
+    q.resultSummary && Object.hasOwn(q.resultSummary, "presentationDigest"));
+  if (reviewed && work.work.status === "completed") {
+    const { requireReviewedAccess } = await import("../../../packages/orchestration/src/capabilities/analysis-readback");
+    await requireReviewedAccess(ctx, id, reviewed.workInputId, client);
+  }
   const deal = await requireDealResultAccess(ctx, { workId: id, workInputId: work.inputs?.at(-1)?.id ?? "",
     query: (outcome as { query?: unknown } | null)?.query }, client);
   await assertPrivateAnswerReadAccess(ctx,

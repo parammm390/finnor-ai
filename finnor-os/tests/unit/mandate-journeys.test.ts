@@ -1,0 +1,377 @@
+import { randomUUID } from "node:crypto";
+import { expect, it } from "vitest";
+import { compareJourneys, type ActivitySource } from "../../packages/orchestration/src/mandate-journeys";
+import { JourneyComparison } from "../../packages/shared-types/src/mission-evidence";
+
+const companyId = randomUUID();
+const at = "2025-06-15T00:00:00Z";
+function source(rows: unknown[]): ActivitySource {
+  return { companyId, content: JSON.stringify(rows), origin: { sourceId: randomUUID(), versionId: randomUUID(),
+    contentHash: "a".repeat(64), asOf: at, knownAt: at, expiresAt: null, derivedFrom: [] } };
+}
+
+// One register, one software log and a differently ordered downstream export.
+function history() {
+  const work = [], requests = [], results = [];
+  for (const day of [1,2,3]) for (const [lane,route] of ["west","east"].entries()) for (const n of [0,1]) {
+    const key = { process: "fit", caseId: [day,route,n].join("-") };
+    const time = (h: number) => new Date(Date.UTC(2025,4,day,h+n*4)).toISOString();
+    work.push({ ...key, route, startedAt: time(1), finishedAt: time(lane + 2), operatorId: "staff" + n });
+    requests.push({ ...key, route, requestedAt: time(0), currency: "GBP", maxContribution: "90" });
+    results.push({ ...key, occurredAt: time(4), status: "delivered", currency: "GBP", contribution: lane ? "60" : "80" });
+  }
+  return { work, requests, results };
+}
+
+function compare(h: ReturnType<typeof history>) {
+  const sources = [source(h.work), source(h.requests), source(h.results.reverse())];
+  const initial = compareJourneys(sources, "GBP", [], 2).journeys;
+  expect(initial[0]?.forecast.revision).toBe(3);
+  expect(initial[0]?.outcomes).toEqual([]);
+  expect(initial[0]?.routes[0].observedContribution).toBeNull();
+  const observed = compareJourneys(sources.reverse(), "GBP", initial, 3).journeys[0];
+  expect(observed?.forecast).toEqual(initial[0]?.forecast);
+  return JourneyComparison.parse(observed);
+}
+
+it("detects a reversal on the newest comparable shift while the total is still favorable", () => {
+  const h = history();
+  for (const row of h.results) if (row.caseId.startsWith("3-west")) row.contribution = "50";
+  const d = compare(h);
+  expect(d).toMatchObject({ lower: "60", upper: "60", latestBlock: "-20", blocks: 3, choice: "protect_access" });
+});
+
+it("bounds unobserved dispositions and distinguishes a recorded zero from silence", () => {
+  const h = history();
+  h.results = h.results.filter(r => !r.caseId.includes("west"));
+  const d = compare(h);
+  expect(d).toMatchObject({ lower: "-360", upper: "180", choice: "measure" });
+  expect(d.routes[0].observedContribution).toBeNull();
+  h.results.push({ ...h.results[0]!, caseId: "1-west-0", contribution: "0", status: "refused" });
+  expect(compare(h).routes[0]).toMatchObject({ observedContribution: "0", refused: 1, unresolved: 5 });
+});
+
+it("rejects disjoint staffing, unmatched prices, mixed books and conflicting or premature outcomes", () => {
+  expect(compare(history()).choice).toBe("test_faster");
+  const alone = history();
+  alone.work.forEach(t => { if (t.route === "west") t.operatorId = "only"; });
+  expect(compare(alone).choice).toBe("measure");
+  const mismatch = history();
+  mismatch.requests[0]!.maxContribution = "91";
+  expect(compare(mismatch)).toMatchObject({ choice: "test_faster", quoteSensitivity: "1", lower: "119", upper: "121" });
+  mismatch.requests[0]!.maxContribution = "300";
+  expect(compare(mismatch).choice).toBe("recheck");
+  const money = history();
+  money.results[1]!.currency = "CAD";
+  expect(compare(money).choice).toBe("recheck");
+  const disputed = history();
+  disputed.results.push({ ...disputed.results[1]!, contribution: "89" });
+  expect(compare(disputed).choice).toBe("recheck");
+  const future = history();
+  future.results[0]!.occurredAt = "2025-06-30T10:00:00Z";
+  expect(compare(future).choice).toBe("recheck");
+});
+
+it("keeps an unobserved company separate, coalesces duplicates and refuses partial overflow", () => {
+  const h = history(), jobs = source(h.work), orders = source(h.requests), bank = source(h.results);
+  const logs = [jobs,orders,bank];
+  const locked = compareJourneys(logs,"GBP",[],1).journeys;
+  expect(compareJourneys([jobs,orders,{ ...bank, companyId: randomUUID() }],"GBP",locked,2).journeys[0]?.choice).toBe("measure");
+  expect(compareJourneys([...logs,source(h.results)],"GBP",locked,2).journeys[0]?.lower).toBe("120");
+  expect(compareJourneys([...logs,source(Array(4096).fill(h.results[0]))],"GBP",locked,2)).toEqual({ limited: true, journeys: [] });
+});
+
+it("identifies an intake row whose missing outcome can settle the sign", () => {
+  const h = history();
+  h.results = h.results.filter(r => r.caseId !== "1-west-0");
+  for (const row of h.results) if (row.caseId.includes("west")) row.contribution = "70";
+  const observed = compare(h);
+  expect(observed).toMatchObject({ lower: "-10", upper: "80", choice: "measure",
+    probe: { row: 1, route: "west", ceiling: "90", above: "10" } });
+});
+
+it("quarantines mixed exports and identifies the conflicting version", () => {
+  const h = history();
+  const sources = [source(h.work), source(h.requests), source(h.results)];
+  const first = compareJourneys(sources,"GBP",[],0);
+  const mixed = source([h.requests[0], h.results[1]]);
+  const fresh = compareJourneys([...sources, mixed], "GBP", first.journeys, 1);
+  expect(fresh.journeys[0]).toMatchObject({ choice: "recheck", disputed: [mixed.origin.versionId], lower: null });
+});
+
+it("withdraws version-bound capacity and estimates while retaining an independent proposal", async () => {
+  const { currentRecords } = await import("../../packages/orchestration/src/mandate-research");
+  const { MissionProfile } = await import("../../packages/shared-types/src/mandate-v1");
+  const { origin } = source([]);
+  const evidence = "evidence_source_version:" + origin.versionId;
+  const buyer = randomUUID();
+  const profile = MissionProfile.parse({ version: 1, root: null,
+    basis: { companyId, reportingEntityId: "operating", perimeter: "local", accountingBasis: "accrual", currency: "GBP" },
+    capacity: { source: evidence, currency: "GBP", slots: [2,3], backup: null,
+      requests: [{ buyer, day: 1, slots: 3, contribution: "15" }],
+      test: { buyer, alternateDay: 2, discount: "1", cost: "1", probability: "0.3" } },
+    opportunities: [evidence, "Separate record"].map((basis,i) => ({ key: "plan"+i, evidence: basis,
+      exposure: "local", lever: "Pricing", contribution: "8", cashRequired: "5", cost: "4" })) });
+  const available = { origins: [origin], limited: false, journeys: [], recheckAt: null };
+  expect(currentRecords(profile, available)).toEqual(profile);
+  const revoked = currentRecords(profile, { ...available, origins: [] });
+  expect(revoked?.capacity).toBeUndefined();
+  expect(revoked?.opportunities).toEqual([profile.opportunities![1]]);
+});
+
+it("catches a staffing reversal even with the same operators and faster service", () => {
+  const h = history();
+  for (const [i, ticket] of [...h.work].entries()) {
+    const first = ticket.operatorId === "staff0";
+    const fast = ticket.route === "west";
+    const result = h.results[i]!;
+    result.contribution = String((first ? 80 : 30) - (fast ? 5 : 0));
+    if (first === fast) {
+      const caseId = "extra-" + ticket.caseId;
+      h.work.push({ ...ticket, caseId });
+      h.requests.push({ ...h.requests[i]!, caseId });
+      h.results.push({ ...result, caseId });
+    }
+  }
+  // Each day fast totals 175 and slow 140. Both operators lose 5 on fast.
+  const decision = compare(h);
+  expect(decision).toMatchObject({ lower: "105", upper: "105", choice: "protect_access",
+    staffing: { operators: 2, days: 3, worse: 6, better: 0, tied: 0 } });
+  expect(JSON.stringify(decision)).not.toContain("staff0");
+});
+
+// Regression property
+it("recovers the route difference from a complete daily control without inventing customer outcomes", () => {
+  const h = history();
+  const days = [1,2,3].map(day => ({
+    intakeDay: "2025-05-0" + day, process: "fit", currency: "GBP", totalContribution: "320",
+    caseIds: [...h.requests.filter(x => x.caseId.startsWith(day + "-")).map(x => x.caseId), "skip" + day, "late" + day],
+  }));
+  for (const day of [1,2,3]) {
+    for (const [i, route] of ["west","east"].entries()) {
+      h.requests.push({ ...h.requests[(day-1)*4]!, route, caseId: (i ? "late" : "skip") + day });
+      if (i) h.results.push({ ...h.results[(day-1)*4]!, caseId: "late" + day, contribution: "30" });
+    }
+  }
+  const run = (rows: unknown[], both = false) => {
+    const sources = [source(h.work), source(h.requests), source(h.results.filter(r => !both || !r.caseId.startsWith("late"))), source(rows)];
+    const first = compareJourneys(sources,"GBP",[],1);
+    return JourneyComparison.parse(compareJourneys(sources.reverse(),"GBP",first.journeys,2).journeys[0]);
+  };
+  const closed = run(days);
+  // Known west 160, east 150. Unallocated 10 must sit on west.
+  expect(closed).toMatchObject({ lower: "60", upper: "60", choice: "test_faster" });
+  expect(closed.routes[0]).toMatchObject({ observedContribution: "480", unresolved: 3, refused: 0 });
+  expect(run(days,true)).toMatchObject({ lower: "0", upper: "240", choice: "measure" });
+  expect(run(days.map(d => ({ ...d, totalContribution: "309.999999999999" }))).choice).toBe("recheck");
+  expect(run(days.map(d => ({ ...d, caseIds: [...d.caseIds.slice(1), "substitute"] }))).choice).toBe("recheck");
+});
+
+function skewed() {
+  const h = history();
+  for (const [i, job] of [...h.work].entries()) {
+    if ((job.operatorId === "staff0") !== (job.route === "west")) continue;
+    const caseId = "other-" + job.caseId;
+    h.work.push({ ...job, caseId });
+    h.requests.push({ ...h.requests[i]!, caseId });
+    h.results.push({ ...h.results[i]!, caseId });
+  }
+  return h;
+}
+
+// Regression property
+it("withholds a route advantage when the same staff select very different shares of each queue", () => {
+  const d = compare(skewed());
+  expect(d.staffing?.better).toBe(6);
+  expect(d.lower).toBe("180");
+  expect(d.choice).toBe("measure");
+});
+
+it("bounds every assignment at the decision threshold including ties and outward rounding", async () => {
+  const { pairedTail } = await import("../../packages/orchestration/src/mandate-split");
+  const enumeration = (v: bigint[]) => {
+    let total = 0, counts = 0, signs = 0;
+    for (let k=0; k<2**v.length; k++) {
+      const subset = v.filter((_,i) => k & (1<<i));
+      counts += Number(subset.reduce((s,x) => s+x,0n) <= 0n);
+      signs += Number(subset.reduce((s,x) => s+Math.sign(Number(x)),0) <= 0);
+      total++;
+    }
+    return Math.min(1, 2*counts/(total*0.9), 20*signs/total);
+  };
+  for (let i=0; i<24; i++) {
+    const small = Array.from({ length: 10 }, (_,k) => BigInt((k*k+i*7)%13 - i%6));
+    const large = small.map((x,j) => x*10n**24n+BigInt(j));
+    const exact = enumeration(small), rounded = pairedTail(large);
+    expect(pairedTail(small).passes).toBe(exact <= .01);
+    expect(Number(pairedTail(small).display)).toBeCloseTo(exact,5);
+    expect(Number(rounded.display)+1e-12).toBeGreaterThanOrEqual(enumeration(large));
+    if (rounded.passes) expect(enumeration(large)).toBeLessThanOrEqual(.01);
+  }
+  expect(pairedTail([...Array(31).fill(4n),-90n]).passes).toBe(true);
+  expect(pairedTail(Array(64).fill(0n)).passes).toBe(false);
+});
+
+it("binds blind pairs before routing and refuses a late, altered or replacement witness", () => {
+  const h = skewed();
+  const raw = [source(h.work),source(h.requests),source(h.results)];
+  const time = (day: number) => new Date(Date.UTC(2025,6,day)).toISOString();
+  const observed = (rows: unknown[],day: number): ActivitySource => {
+    const s = source(rows);
+    return { ...s, versionNumber: 1, committedAt: time(day), origin: { ...s.origin, asOf: time(day), knownAt: time(day) } };
+  };
+  const incoming = Array.from({length: 20},(_,i) => ({ process: "fit", caseId: "cust"+i, queuedAt: time(1),
+    operatorId: i<10 ? "one" : "two", maxContribution: "100", currency: "GBP" }));
+  const q = observed(incoming,2), history = [...raw,q];
+  const first = compareJourneys(history,"GBP",[],1).journeys;
+  const ctx = { workId: randomUUID(), locks: new Map(), now: time(3), until: time(12) };
+  expect(compareJourneys(history,"GBP",first,2,ctx).journeys[0]?.split?.plan).toBeUndefined();
+  const pre = compareJourneys(history,"GBP",first,2,{ ...ctx, draw: () => true }).journeys;
+  const plan = pre[0]!.split!.plan!;
+  expect(plan.pairs.flat().sort((a,b) => a-b)).toEqual(incoming.map((_,i) => i+1));
+  const assigned = plan.pairs.flatMap(pair => pair.map((n,j) => ({ process: "fit", caseId: incoming[n-1]!.caseId,
+    assignedAt: time(5), assignedRoute: j ? "east" : "west" })));
+  const ends = assigned.map(({ caseId, process, assignedRoute },i) => ({ caseId, process, closedAt: time(7),
+    servedRoute: i === 0 ? "east" : assignedRoute, currency: "GBP", status: "delivered", contribution: i%2 ? "50" : "90" }));
+  const dispatch = observed(assigned,6), paid = observed(ends,8);
+  const lock = { revision: 3, committedAt: time(4), dispatch: dispatch.origin.versionId, result: paid.origin.versionId };
+  const check = (more: ActivitySource[], now = time(10)) => {
+    const run = compareJourneys([...more,...raw],"GBP",pre,3,{ ...ctx, now,
+      locks: new Map([[companyId+"/fit",lock]]), draw: () => { throw new Error("Redraw"); } });
+    return JourneyComparison.parse(run.journeys[0]);
+  };
+  expect(check([paid,dispatch,q])).toMatchObject({ choice: "test_faster", split: { plan,
+    result: { crossovers: 1, lower: "400", upper: "400" } } });
+  const changed = (s: ActivitySource, rows: unknown[]) => ({ ...s, content: JSON.stringify(rows) });
+  for (const candidate of [
+    [q,dispatch], [q,paid], [dispatch,paid], [], [q,dispatch,paid,paid], [q,dispatch,observed(ends,8)],
+    [q,dispatch,{ ...paid,committedAt: time(6) }], [q,{ ...dispatch, committedAt: time(3) },paid],
+    [q,dispatch,{ ...paid,versionNumber: 2 }], [q,dispatch,{ ...paid,companyId: randomUUID() }],
+    [q,dispatch,{ ...paid,origin: { ...paid.origin, expiresAt: time(10) } }],
+    [q,dispatch,{ ...paid,origin: { ...paid.origin, derivedFrom: [dispatch.origin.versionId] } }],
+    [q,changed(dispatch,assigned.slice(1)),paid],
+    [q,changed(dispatch,assigned.map(x => ({ ...x,assignedAt: time(4) }))),paid],
+    [q,changed(dispatch,assigned.map(x => ({ ...x,assignedRoute: "east" }))),paid],
+    [q,dispatch,changed(paid,ends.map(x => ({ ...x,closedAt: time(6) })))],
+    [q,dispatch,changed(paid,ends.map(x => ({ ...x,servedRoute: "east" })))],
+    [q,dispatch,changed(paid,[...ends,ends[0]])], [q,dispatch,changed(paid,ends.map(x => ({ ...x,currency: "JPY" })))],
+  ]) expect(check(candidate).choice).toBe("measure");
+  expect(check([q,dispatch,paid],time(12)).split?.result).toBeUndefined();
+  expect(check([q,dispatch,paid],time(7)).split?.result).toBeUndefined();
+  // New source content after an observed choice would require a new version.
+  // These are alternate first receipts against the same frozen assignment.
+  const refusals = ends.map((x,i) => i%2 ? x : { ...x, status: "refused", contribution: "0", servedRoute: null });
+  expect(check([q,dispatch,changed(paid,refusals)])).toMatchObject({ choice: "protect_access",
+    split: { result: { lower: "-500", refused: [10,0] } } });
+  expect(JSON.stringify(pre)).not.toContain("cust0");
+  const prior = structuredClone(pre);
+  prior[0]!.split!.plan!.rule = "Use a different test";
+  expect(compareJourneys([...history,dispatch,paid],"GBP",prior,3,{ ...ctx, now: time(10),
+    locks: new Map([[companyId+"/fit",lock]]) }).journeys[0]?.choice).toBe("measure");
+});
+
+// Regression property
+it("keeps an unresolved day's pivotal receipt when an unrelated day closes", () => {
+  const h = history();
+  const requests = h.requests.map(r => ({ ...r, maxContribution: "150" }));
+  const missing = "2-west-0";
+  const receipts = h.results.filter(r => r.caseId !== missing);
+  for (const r of receipts) if (r.caseId === "2-east-0") r.contribution = "125";
+  const intake = source(requests);
+  const base = [source(h.work), intake, source(receipts)];
+  const lock = compareJourneys(base,"GBP",[],1).journeys;
+  const before = compareJourneys(base,"GBP",lock,2).journeys[0]!;
+  expect(before).toMatchObject({ lower: "-25", upper: "125", probe: {
+    above: "25", row: requests.findIndex(r => r.caseId === missing)+1, versionId: intake.origin.versionId } });
+  const close = source([{ intakeDay: "2025-05-01", process: "fit", currency: "GBP", totalContribution: "280",
+    caseIds: requests.slice(0,4).map(r => r.caseId) }]);
+  expect(compareJourneys([...base,close],"GBP",lock,2).journeys[0]?.probe).toEqual(before.probe);
+});
+
+it("uses the residual twice when one receipt also fixes the opposite lane", () => {
+  const h = history();
+  const base = [source(h.work),source(h.requests),source(h.results.filter(r=>!r.caseId.startsWith("3-") || r.caseId.endsWith("1"))),
+    source([{intakeDay:"2025-05-03",process:"fit",currency:"GBP",totalContribution:"230",caseIds:h.requests.slice(8).map(r=>r.caseId)}])];
+  const decision = compareJourneys(base,"GBP",compareJourneys(base,"GBP",[],1).journeys,2).journeys[0]!;
+  // Earned 80 over the first two days plus 20 on the known pair.
+  // With a residual of 90 even a zero on fast leaves a gain of 10.
+  expect(decision.lower).toBe("10");
+  expect(decision.probe).toBeUndefined();
+  const rows = h.results.filter(r=>!r.caseId.startsWith("3-") || r.caseId.endsWith("1"));
+  rows[0]!.contribution = "50";
+  base[2] = source(rows);
+  const fresh = compareJourneys(base,"GBP",compareJourneys(base,"GBP",[],1).journeys,2).journeys[0]!;
+  expect(fresh).toMatchObject({ lower:"-20", upper:"160", probe: { route:"west", above:"10", ceiling:"90" } });
+});
+
+it("does not let one shared worker validate a gain generated by lane-specific staff", () => {
+  const h = history();
+  for (const [i,ticket] of h.work.entries()) {
+    const shared = ticket.operatorId === "staff0";
+    if (!shared) ticket.operatorId = ticket.route + "Only";
+    h.results[i]!.contribution = ticket.route === "west" ? shared ? "61" : "90" : shared ? "60" : "1";
+  }
+  expect(compare(h)).toMatchObject({ choice: "measure", lower: "270", staffing: { operators: 1, better: 3 } });
+});
+
+it("distinguishes staff coverage from differences already charged to the quoted mix", () => {
+  const h = history();
+  for (const r of h.requests) if (r.route === "west" && r.caseId.endsWith("-1")) r.maxContribution = "92";
+  expect(compare(h)).toMatchObject({ choice: "test_faster", lower: "114", quoteSensitivity: "6" });
+});
+
+it("challenges unmatched shifts even with two other operators on both routes", () => {
+  const h = history();
+  for (const [i, r] of [...h.work].entries()) if (r.caseId.endsWith("-1")) {
+    const caseId = "lone-" + r.caseId;
+    h.work.push({ ...r, caseId, operatorId: r.route + "Only" });
+    h.requests.push({ ...h.requests[i]!, caseId });
+    h.results.push({ ...h.results[i]!, caseId, contribution: r.route === "west" ? "90" : "0" });
+  }
+  expect(compare(h)).toMatchObject({ choice: "measure", staffing: { operators: 2 }, lower: "390" });
+});
+
+it("requires the intake population to survive a narrower comparison", () => {
+  const h = history();
+  const log = source(h.work), intake = source(h.requests), end = source(h.results);
+  const extra = h.requests.slice(0,4).map(r => ({ ...r, caseId: "late-" + r.caseId }));
+  const lost = extra.map(r => ({ process: r.process, caseId: r.caseId, occurredAt: at, currency: "GBP",
+    status: r.route === "west" ? "refused" : "delivered", contribution: r.route === "west" ? "0" : "90" }));
+  const register = source(extra), witness = source(lost);
+  const core = [log, intake, end], full = [...core, register, witness];
+  const first = compareJourneys(core,"GBP",[],1).journeys;
+  const original = compareJourneys(core,"GBP",first,2).journeys;
+  expect(original[0]?.choice).toBe("test_faster");
+  const observed = compareJourneys(full,"GBP",original,3).journeys;
+  expect(observed[0]?.choice).toBe("protect_access");
+  const now = compareJourneys(core,"GBP",observed,4).journeys;
+  expect(now[0]).toMatchObject({ choice: "measure", lower: null, upper: null });
+  expect(JSON.stringify(now)).not.toContain(register.origin.versionId);
+  expect(JSON.stringify(now)).not.toContain(witness.origin.versionId);
+  expect(compareJourneys(full,"GBP",now,5).journeys[0]?.choice).toBe("protect_access");
+});
+
+it("detects replaced requests even when both lanes keep the same headcount", () => {
+  const h = history();
+  const log = source(h.work);
+  const extra = h.requests.slice(0,4).map(r => ({ ...r, caseId: "lost-" + r.caseId }));
+  const lost = extra.map(r => ({ process: r.process, caseId: r.caseId, occurredAt: at, currency: "GBP",
+    status: r.route === "west" ? "refused" : "delivered", contribution: r.route === "west" ? "0" : "90" }));
+  const register = source([...h.requests, ...extra]), witness = source([...h.results, ...lost]);
+  const full = [log,register,witness];
+  const open = compareJourneys(full,"GBP",[],1).journeys;
+  const original = compareJourneys(full,"GBP",open,2).journeys;
+  expect(original[0]).toMatchObject({ choice: "protect_access", upper: "-60" });
+  function renew(s: ActivitySource, rows: unknown[]) {
+    return { ...s, content: JSON.stringify(rows), origin: { ...s.origin, versionId: randomUUID() } };
+  }
+  const replacements = extra.map(r => ({ ...r, caseId: "new-" + r.caseId }));
+  const booked = lost.map(r => ({ ...r, caseId: "new-" + r.caseId, status: "delivered", contribution: "40" }));
+  const changed = [log,renew(register,[...h.requests,...replacements]),renew(witness,[...h.results,...booked])];
+  expect(compareJourneys(changed,"GBP",original,3).journeys[0]).toMatchObject({ choice: "measure", lower: null, upper: null });
+  const reordered = [log,renew(register,[...extra,...h.requests].reverse()),witness];
+  expect(compareJourneys(reordered,"GBP",original,3).journeys[0]).toMatchObject({ choice: "protect_access", upper: "-60" });
+  const enlarged = [log,renew(register,[...h.requests,...extra,...replacements.map(r => ({ ...r, requestedAt: "2025-05-04T00:00:00Z" }))]),
+    renew(witness,[...h.results,...lost,...booked])];
+  expect(compareJourneys(enlarged,"GBP",original,3).journeys[0]?.upper).toBe("-60");
+});

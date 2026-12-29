@@ -24,7 +24,13 @@ export function programmeMeasures(gate: Gate, programme: Programme, registration
   const inside = (at: string) => Date.parse(period.startAt) <= Date.parse(at) && Date.parse(at) < Date.parse(period.endAt);
   const units = new Set<string>(), lines = new Set<string>(), objects = new Set<string>(), payments = new Set<string>();
   const fresh = (seen: Set<string>, id: string) => !seen.has(id) && Boolean(seen.add(id));
-  let posted = 0n, collected = 0n;
+  const cash = measured.lifecycleCash;
+  const start = Date.parse(period.startAt), end = Date.parse(period.endAt);
+  const covered = cash.from && cash.untilExclusive && Date.parse(cash.from) <= start &&
+    Date.parse(cash.untilExclusive) >= end && cash.dated?.length === cash.eventCount;
+  if (!covered) return null;
+  const through = Date.parse(cash.untilExclusive!);
+  let posted = 0n, collected = 0n, laterRefunds = 0n;
   for (const row of trace.history) {
     if (row.arm !== "CANDIDATE") continue;
     const book = row.delivery?.posting;
@@ -34,25 +40,44 @@ export function programmeMeasures(gate: Gate, programme: Programme, registration
     const amount = BigInt(book.amountMinor), reversal = book.reversal;
     if (amount <= 0n || BigInt(row.recognizedMinor) !== (reversal ? 0n : amount)) return null;
     if (!reversal) posted += amount;
-    else if (!inside(reversal.correctedAt) || !fresh(lines, reversal.lineId) || !fresh(objects, reversal.canonicalId)) return null;
+    else if (!(Date.parse(book.earnedAt) <= Date.parse(reversal.correctedAt) && Date.parse(reversal.correctedAt) < through)
+        || !fresh(lines, reversal.lineId) || !fresh(objects, reversal.canonicalId)) return null;
     if (book.collectionId) {
-      if (!row.collectedAt || !inside(row.collectedAt) || !fresh(payments, book.collectionId)) return null;
-      collected += amount;
+      if (!row.collectedAt || !(Date.parse(book.earnedAt) <= Date.parse(row.collectedAt) && Date.parse(row.collectedAt) < through)
+          || !fresh(payments, book.collectionId)) return null;
+      if (inside(row.collectedAt)) collected += amount;
       if (reversal) {
-        if (!reversal.refundId || !row.refundedAt || !inside(row.refundedAt) || !fresh(payments, reversal.refundId)) return null;
-        collected -= amount;
-      }
-    } else if (row.collectedAt || row.refundedAt || reversal?.refundId) return null;
+        if (!reversal.refundId || !row.refundedAt || !fresh(payments, reversal.refundId) ||
+            !(Date.parse(row.collectedAt) <= Date.parse(reversal.correctedAt) &&
+              Date.parse(reversal.correctedAt) <= Date.parse(row.refundedAt) && Date.parse(row.refundedAt) < through)) return null;
+        if (inside(row.refundedAt)) collected -= amount;
+        else if (inside(row.collectedAt)) laterRefunds += amount;
+      } else if (row.refundedAt) return null;
+    } else if (row.collectedAt || row.refundedAt || reversal?.refundId || !reversal) return null;
   }
+  // No complete candidate population is unknown. A complete, matched
+  // population with every posting reversed before collection is measured zero.
   if (!lines.size) return null;
   const dollars = (minor: bigint) => {
     const value = decimal(minor * 10n ** 10n);
     return MoneyRange.parse({ lower: value, upper: value });
   };
-  return { programme, postings: dollars(posted), collectedCash: payments.size ? dollars(collected) : null };
+  // Accrual reversals restate the original book. Cash changes only on the
+  // actual bank date. Keep later refunds and the full downside window visible.
+  const incremental = cash.dated!.reduce((sum, event) =>
+    inside(event.at) ? sum + BigInt(event.incrementalMinor) : sum, 0n);
+  const exceptions = cash.reasons.filter(reason => reason !== "INCREMENTAL_LIFECYCLE_CASH_NOT_POSITIVE");
+  const netLower = [BigInt(trace.candidateLowerMinor), BigInt(measured.attributableProfitLowerMinor)]
+    .reduce((a, b) => a < b ? a : b);
+  return { programme, postings: dollars(posted), collectedCash: dollars(collected),
+    incrementalCash: dollars(incremental), minimumUnrestrictedCash: dollars(BigInt(cash.minUnrestrictedMinor)).lower,
+    programmeProfitLower: dollars(netLower).lower, lifecycleCashLower: dollars(BigInt(trace.candidateCashLowerMinor)).lower,
+    ...(laterRefunds > 0n && { laterRefunds: dollars(laterRefunds).lower }),
+    ...(exceptions.length && { financialExceptions: exceptions }) };
 }
 
-type Metric = "operating_profit_before_financing_and_tax" | "owner_distributions_net_of_reversals";
+type Metric = "operating_profit_before_financing_and_tax" | "owner_distributions_net_of_reversals"
+  | "unresolved_obligations";
 type Pair = NonNullable<MissionRecords["operatingStatement"]>;
 
 // Single immutable slot per role, current assessment and metric. A correction
@@ -89,7 +114,10 @@ export async function readMissionStatement(ctx: TenantContext, mandate: Accepted
     const parsed = MoneyRange.safeParse(claim && typeof claim === "object" && "amount" in claim ? claim.amount : null);
     if (!parsed.success || fixed(parsed.data.lower) > fixed(parsed.data.upper) || (amount && !same(amount, parsed.data))) return null;
     amount = parsed.data;
+    const obligations = metric === "unresolved_obligations";
+    if (obligations && (!basis.commitments || fixed(amount.lower) !== 0n || fixed(amount.upper) !== 0n)) return null;
     if (!same(claim, { schema: "finnor.mission-measure.v1", source, metric, amount, complete: true,
+        ...(obligations && { commitments: basis.commitments, instruction: mandate.wording, allConditionsPerformedOnTime: true }),
         companyId: basis.companyId, reportingEntityId: basis.reportingEntityId, reportingEntityRef: basis.reportingEntityRef,
         accountingBasis: basis.accountingBasis, perimeter: basis.perimeter, eligiblePopulationRef: basis.eligiblePopulationRef,
         comparatorProtocolRef: basis.baseline.comparatorProtocolRef, period: mandate.period, currency: basis.currency,

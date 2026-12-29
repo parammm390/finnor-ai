@@ -62,6 +62,20 @@ export async function induceExpression(train: NonNullable<Table["examples"]>["tr
         visited: z.number().int().min(1).max(432) }).strict().parse(value);
 }
 
+const contender = z.enum(["identity", "delete", "parent", "reuse", "balanced", "nested"]);
+const tournament = z.object({
+    program: z.array(Term).max(7), solutions: z.number().int().min(0).max(23481),
+    visited: z.number().int().min(1).max(23481), winner: contender.nullable(),
+    rivals: z.array(z.object({ family: contender, program: z.array(Term).min(1).max(7),
+        misses: z.number().int().min(0).max(12) }).strict()).min(3).max(6),
+}).strict();
+export type Tournament = z.infer<typeof tournament>;
+
+export async function evolveExpression(train: NonNullable<Table["examples"]>["train"], deadlineAt: number) {
+    const samples = Table.shape.examples.unwrap().shape.train.parse(train);
+    return tournament.parse(await runFrame({ kind: "successors", train: samples }, deadlineAt));
+}
+
 export async function synthesizeDecision(input: Problem, deadlineAt: number) {
     const problem = Problem.parse(input);
     if (problem.steps.length) fault("S8_UNTRUSTED_PROGRAM");

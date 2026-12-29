@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { MandateV1 } from "../../packages/shared-types/src/mandate-v1";
+import { settlementDuties } from "../../packages/orchestration/src/mandate-settlement";
 import { programmeMeasures, readMissionStatement, statementSlot } from "../../packages/orchestration/src/mandate-measures";
 import { economicHash } from '../../packages/epistemic-runtime/src/economic-attribution';
 import {
@@ -279,7 +280,7 @@ it.each(['account','revision','hold','due','dates','amount','issuer','other mand
 
 // Fabricated owner records, including the positive branch, for contract tests
 // only. The signed S7 runner independently checks the disposable authority.
-function matched(change?:(ledger:ReturnType<typeof realizedLedger.parse>)=>void, refund=false, buying=false) {
+function matched(change?:(ledger:ReturnType<typeof realizedLedger.parse>)=>void, refund:boolean | "in-period"=false, buying=false) {
   const seed=scenario(buying);
   const {ctx,input,comparison,reconciliation,evidence,sources,plan,mandate,registrationRef,assessmentRef,
     put,mandateRef,registeredAt,from,untilExclusive,knowledgeAt,effectAt,scopeRef}=seed;
@@ -343,7 +344,8 @@ function matched(change?:(ledger:ReturnType<typeof realizedLedger.parse>)=>void,
           posting:{...delivery.posting,amountMinor:v5,lineId:'x-line',canonicalId:'x-entry'}}},
     ]});
   if (refund) {
-    const correctedAt=instant(end+1), refundAt=instant(end+2);
+    const inPeriod = refund === "in-period";
+    const correctedAt=instant(end + (inPeriod ? -4 : 1)), refundAt=instant(end + (inPeriod ? -2 : 2));
     seed.controlRows.push({eventId:'refund', at:refundAt, kind:'OPERATING', amountMinor:'0'});
     const target=ledger.units[0]!, original=target.delivery!.posting!;
     original.reversal={lineId:'reverse',canonicalId:'negative',correctedAt,refundId:'refund'};
@@ -355,10 +357,11 @@ function matched(change?:(ledger:ReturnType<typeof realizedLedger.parse>)=>void,
     receipt.recordedAt=correctedAt;
     receipt.outcomeDigest=target.receiptDigest=economicHash(evidence.outcomes[0]);
     const balance=c.primary.checkpoints.at(-1)!;
-    c.ledger.events.splice(-1,0,{...c.ledger.events[0]!,id:'refund',at:refundAt,amountMinor:'-'+candidate,
+    const offset = inPeriod ? -2 : -1;
+    c.ledger.events.splice(offset,0,{...c.ledger.events[0]!,id:'refund',at:refundAt,amountMinor:'-'+candidate,
       capitalDeployedMinor:candidate});
-    balance.unrestrictedMinor='100';
-    c.primary.checkpoints.splice(-1,0,{...balance,eventId:'refund',at:refundAt,
+    for (const close of c.primary.checkpoints.slice(offset)) close.unrestrictedMinor='100';
+    c.primary.checkpoints.splice(offset,0,{...balance,eventId:'refund',at:refundAt,
       movement:{kind:'OPERATING',actualMinor:'-'+candidate,bankEntryId:'refund-proof'}});
   }
   const receiptDigest='sha256:'+digest('signed'), workId=plan.field!.cases[0]!.workId;
@@ -450,7 +453,15 @@ it('traces a $6m proposal to one credit, book, service loss, displaced order and
   // below also deducts costs. Neither is additional net profit.
   const measures = programmeMeasures(gate, programme, f.mandateRef, period);
   expect(measures).toEqual({ programme, postings: { lower: '4800000', upper: '4800000' },
-    collectedCash: { lower: '4800000', upper: '4800000' } });
+    collectedCash: { lower: '4800000', upper: '4800000' }, incrementalCash: { lower: '4300000', upper: '4300000' },
+    minimumUnrestrictedCash: '1', programmeProfitLower: '4200000', lifecycleCashLower: '4300000' });
+  const mission = { wording: "Verify cash received and protect liquidity.", intent: { target: "3500000" },
+    basis: { liquidityFloor: "1" } } as unknown as Parameters<typeof settlementDuties>[0];
+  expect(settlementDuties(mission, undefined, measures!)).toEqual([]);
+  expect(settlementDuties({ ...mission, basis: { ...mission.basis!, liquidityFloor: "1.01" } }, undefined, measures!))
+    .toEqual([expect.stringMatching(/cash floor breach/)]);
+  expect(settlementDuties(mission, undefined, { collectedCash: measures!.collectedCash }))
+    .toEqual([expect.stringMatching(/cash collections/), expect.stringMatching(/unrestricted cash/)]);
   expect(programmeMeasures(gate, { ...programme, assessment: f.registrationRef }, f.mandateRef, period)).toBeNull();
   expect(programmeMeasures({ ...gate, sourceClass: 'NON_FIELD_SHADOW' }, programme, f.mandateRef, period)).toBeNull();
   const replay = structuredClone(gate);
@@ -641,9 +652,40 @@ it('uses independent ownership, capacities and roster, keeping missing interacti
   await expect(read()).rejects.toThrow(/MATCHED_ASSIGNMENT_INVALID/);
 });
 
+it("distinguishes independently matched zero cash from both a missing bank record and positive collection", async () => {
+  const f = matched(undefined, "in-period");
+  const gate = await f.read();
+  const programme = { registration: f.registrationRef, assessment: f.assessmentRef,
+    sources: f.query().sources as Parameters<typeof programmeMeasures>[1]["sources"] };
+  const period = { startAt: f.mandate.periodStartAt, endAt: f.mandate.periodEndAt };
+  const measures = programmeMeasures(gate, programme, f.mandateRef, period);
+  expect(measures, JSON.stringify(gate.realizedEconomics.reasons)).toMatchObject({
+    programmeProfitLower: "0", collectedCash: { lower: "0", upper: "0" }, incrementalCash: { lower: "0", upper: "0" },
+  });
+  const mission = { wording: "Report cash collections.", intent: {} } as Parameters<typeof settlementDuties>[0];
+  expect(settlementDuties(mission, undefined, measures!)).not.toContainEqual(expect.stringMatching(/cash collections/));
+  expect(settlementDuties(mission)).toContainEqual(expect.stringMatching(/cash collections/));
+  expect(settlementDuties({ ...mission, wording: "Collect positive cash." }, undefined, measures!))
+    .toContain("positive collections after ledger refunds");
+});
+
 it('restates profit on the original books and cash only on the actual refund date',async()=>{
   const fixture=matched(undefined,true);
-  const result=(await fixture.read()).realizedEconomics;
+  const gate = await fixture.read();
+  const result = gate.realizedEconomics;
+  const programme = { registration: fixture.registrationRef, assessment: fixture.assessmentRef,
+    sources: fixture.query().sources as Parameters<typeof programmeMeasures>[1]["sources"] };
+  const period = { startAt: fixture.mandate.periodStartAt, endAt: fixture.mandate.periodEndAt };
+  expect(programmeMeasures(gate, programme, fixture.mandateRef, period)).toMatchObject({
+    postings: { lower: "0", upper: "0" }, collectedCash: { lower: "100000000000000", upper: "100000000000000" },
+    programmeProfitLower: "0", laterRefunds: "100000000000000", lifecycleCashLower: "0",
+  });
+  const measures = programmeMeasures(gate, programme, fixture.mandateRef, period)!;
+  const mission = { wording: "Verify cash collections.", intent: { target: "1" } } as Parameters<typeof settlementDuties>[0];
+  expect(settlementDuties(mission, undefined, measures)).toEqual([expect.stringMatching(/lower programme result/),
+    "resolution of independent finance exceptions"]);
+  expect(settlementDuties({ ...mission, wording: "Collect positive cash." }, undefined, measures))
+    .toContain("positive collections after ledger refunds");
   expect(result.status).toBe('BELOW_THRESHOLD');
   expect(result.measurement).toMatchObject({candidateLowerMinor:'0',candidateCashLowerMinor:'0'});
   expect(result.measurement!.history[0]).toMatchObject({disposition:'REVERSED',collectedAt:instant(start+2),
@@ -673,7 +715,7 @@ it('withholds even an otherwise qualifying measurement without an independent ca
   expect(misleading.lifecycleCash).toBeNull();
 });
 
-it.each(["operating_profit_before_financing_and_tax", "owner_distributions_net_of_reversals"] as const)(
+it.each(["operating_profit_before_financing_and_tax", "owner_distributions_net_of_reversals", "unresolved_obligations"] as const)(
   "requires both independent current protected statements for %s", async metric => {
     const f = scenario(), m = f.mandate, auth = f.ctx.auth;
     const registered = (key: string) => ({ owner: "S7", version: "s7-economic-record-v2",
@@ -688,18 +730,21 @@ it.each(["operating_profit_before_financing_and_tax", "owner_distributions_net_o
       acceptedAt: f.registeredAt, period, root: null, intent: { metric: "incremental_net_profit",
         horizon: "rolling_months", months: 12, target: m.targetAdditionalNetProfit, currency: "USD", multiple: null },
       reportingCurrency: "USD", basis: { ...scope, ledger: source.registration,
+        commitments: [{ amount: "10", dueAt: period.endAt, obligation: "Supplier delivery" }],
         baseline: { annualRevenue: m.annualRevenueBaseline, comparatorProtocolRef: m.comparatorProtocolRef,
           matchedMetric: "incremental_net_profit", withoutProgramme: "0", period } },
       grant: { maxSteps: 10, maxQueries: 5, maxActions: 0, maxEstimatedCostMicros: 10, controllerDeadline: period.endAt } });
     const distribution = metric === "owner_distributions_net_of_reversals";
-    const amount = { lower: "999999999999.999999999999", upper: "1000000000000" };
+    const obligations = metric === "unresolved_obligations";
+    const amount = obligations ? { lower: "0", upper: "0" } : { lower: "999999999999.999999999999", upper: "1000000000000" };
     const claim = { schema: "finnor.mission-measure.v1", source, metric, amount, complete: true, ...scope,
+      ...(obligations && { commitments: mission.basis!.commitments, instruction: mission.wording, allConditionsPerformedOnTime: true }),
       comparatorProtocolRef: m.comparatorProtocolRef, period, beneficiaryId: distribution ? auth.userId : null };
     const sign = (role: string) => f.put(ref(role, statementSlot(source, metric, role)), claim, f.knowledgeAt);
     const refs = { finance: sign("FINANCIAL_SOURCE"), witness: sign(distribution ? "TREASURY_SOURCE" : "INDEPENDENT_VALUER") };
     const read = () => readMissionStatement(auth, mission, source, metric, refs, m, "rights", f.knowledgeAt);
     expect(await read()).toEqual(amount);
-    for (const changed of [{ complete: false }, { amount: { lower: "0", upper: "0" } }, { beneficiaryId: id(90) },
+    for (const changed of [{ complete: false }, { amount: { lower: "1", upper: "1" } }, { allConditionsPerformedOnTime: false }, { commitments: [] }, { beneficiaryId: id(90) },
       { source: { ...source, assessment: registered("replacement") } }, { companyId: id(94) }, { currency: "CAD" }]) {
       f.put(refs.witness, { ...claim, ...changed }, f.knowledgeAt);
       expect(await read()).toBeNull();

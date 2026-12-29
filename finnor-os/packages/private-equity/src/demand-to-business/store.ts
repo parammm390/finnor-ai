@@ -254,6 +254,7 @@ export async function loadGrowthInput(ctx: PeMutationContext, row: GrowthRequest
     || !sameScope(mandate.scope, input.scope) || mandate.revoked || mandate.purpose !== input.permittedPurpose
     || Date.parse(mandate.validFrom) > Date.now() || Date.parse(mandate.expiresAt) < Date.parse(input.originalDeadlineAt)
     || Date.parse(mandate.expiresAt) <= Date.now()
+    || input.demands.some(d => d.exercise) && !mandate.permitRecipeDelivery
     || input.permittedCapabilityIds.some(id => !mandate.permittedCapabilityIds.includes(id))
     || input.test.maxContacts > mandate.maximumContacts || input.test.maxHumanSeconds > mandate.maximumHumanSeconds
     || input.currency !== mandate.maximumMoney.currency || BigInt(input.test.maxMoney.minor) > BigInt(mandate.maximumMoney.minor))
@@ -270,7 +271,8 @@ export async function loadGrowthInput(ctx: PeMutationContext, row: GrowthRequest
   for (const demand of input.demands) {
     const { source: ignored, ...expected } = demand;
     const e = await originalEvidence(ctx, input, demand.source, c, "DEMAND", null, true);
-    if (e.source.author_id === row.principal_id || !same(e.body.data, expected))
+    if (e.source.author_id === row.principal_id || demand.exercise && e.source.author_id !== demand.buyerIds[0]
+      || !same(e.body.data, expected))
       throw Error("W4_DEMAND_ORIGINAL_NOT_PRODUCER_ASSERTION_REQUIRED");
   }
   for (const buyer of input.population) {

@@ -38486,8 +38486,7 @@
                               "currency",
                               "slots",
                               "requests",
-                              "backup",
-                              "test"
+                              "backup"
                             ],
                             "additionalProperties": false
                           },
@@ -39085,6 +39084,78 @@
                             ],
                             "additionalProperties": false
                           },
+                          "obligationStatement": {
+                            "type": "object",
+                            "properties": {
+                              "finance": {
+                                "type": "object",
+                                "properties": {
+                                  "owner": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 128
+                                  },
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 4096
+                                  },
+                                  "version": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  },
+                                  "contentDigest": {
+                                    "type": "string",
+                                    "pattern": "^[a-f0-9]{64}$"
+                                  }
+                                },
+                                "required": [
+                                  "owner",
+                                  "id",
+                                  "version",
+                                  "contentDigest"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "witness": {
+                                "type": "object",
+                                "properties": {
+                                  "owner": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 128
+                                  },
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 4096
+                                  },
+                                  "version": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  },
+                                  "contentDigest": {
+                                    "type": "string",
+                                    "pattern": "^[a-f0-9]{64}$"
+                                  }
+                                },
+                                "required": [
+                                  "owner",
+                                  "id",
+                                  "version",
+                                  "contentDigest"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "finance",
+                              "witness"
+                            ],
+                            "additionalProperties": false
+                          },
                           "opportunities": {
                             "maxItems": 16,
                             "type": "array",
@@ -39136,6 +39207,36 @@
                                   "type": "string",
                                   "minLength": 1,
                                   "maxLength": 256
+                                },
+                                "resourceKeys": {
+                                  "maxItems": 16,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256,
+                                    "pattern": "\\S"
+                                  }
+                                },
+                                "requires": {
+                                  "maxItems": 16,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256,
+                                    "pattern": "\\S"
+                                  }
+                                },
+                                "expiresAt": {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                },
+                                "leadTimeMs": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 315576000000
                                 }
                               },
                               "required": [
@@ -113625,6 +113726,10 @@
                               "maxLength": 160
                             }
                           },
+                          "permitRecipeDelivery": {
+                            "type": "boolean",
+                            "const": true
+                          },
                           "maximumContacts": {
                             "type": "integer",
                             "exclusiveMinimum": 0,
@@ -113906,7 +114011,6 @@
                                   "maxLength": 1024
                                 },
                                 "outcomeIds": {
-                                  "minItems": 1,
                                   "maxItems": 32,
                                   "type": "array",
                                   "items": {
@@ -113914,6 +114018,64 @@
                                     "minLength": 1,
                                     "maxLength": 160
                                   }
+                                },
+                                "archive": {
+                                  "type": "object",
+                                  "properties": {
+                                    "license": {
+                                      "type": "string",
+                                      "const": "DERIVED_OPERATIONS_FOR_ASSIGNED_PARTIES"
+                                    },
+                                    "permittedBuyers": {
+                                      "minItems": 1,
+                                      "maxItems": 32,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "format": "uuid",
+                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                      }
+                                    },
+                                    "jobs": {
+                                      "minItems": 3,
+                                      "maxItems": 32,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "desk": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 160
+                                          },
+                                          "before": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 128,
+                                            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/ -]*$"
+                                          },
+                                          "after": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 128,
+                                            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/ -]*$"
+                                          }
+                                        },
+                                        "required": [
+                                          "desk",
+                                          "before",
+                                          "after"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "license",
+                                    "permittedBuyers",
+                                    "jobs"
+                                  ],
+                                  "additionalProperties": false
                                 },
                                 "prerequisites": {
                                   "maxItems": 32,
@@ -114146,7 +114308,6 @@
                                   "additionalProperties": false
                                 },
                                 "outcomeIds": {
-                                  "minItems": 1,
                                   "maxItems": 32,
                                   "type": "array",
                                   "items": {
@@ -114154,6 +114315,36 @@
                                     "minLength": 1,
                                     "maxLength": 160
                                   }
+                                },
+                                "exercise": {
+                                  "type": "object",
+                                  "properties": {
+                                    "inputs": {
+                                      "minItems": 2,
+                                      "maxItems": 8,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 128,
+                                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/ -]*$"
+                                      }
+                                    },
+                                    "resultDigest": {
+                                      "type": "string",
+                                      "pattern": "^[a-f0-9]{64}$"
+                                    },
+                                    "inspectionDigest": {
+                                      "type": "string",
+                                      "pattern": "^[a-f0-9]{64}$"
+                                    }
+                                  },
+                                  "required": [
+                                    "inputs",
+                                    "resultDigest",
+                                    "inspectionDigest"
+                                  ],
+                                  "additionalProperties": false
                                 },
                                 "buyerIds": {
                                   "minItems": 1,
@@ -116059,6 +116250,127 @@
                               "contentDigest"
                             ],
                             "additionalProperties": false
+                          },
+                          "recipe": {
+                            "minItems": 1,
+                            "maxItems": 3,
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "fields": {
+                                      "minItems": 1,
+                                      "maxItems": 6,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "enum": [
+                                          "digits",
+                                          "lower",
+                                          "upper",
+                                          "mixed"
+                                        ]
+                                      }
+                                    },
+                                    "split": {
+                                      "type": "string",
+                                      "enum": [
+                                        "-",
+                                        "/",
+                                        "_",
+                                        ":",
+                                        ".",
+                                        " "
+                                      ]
+                                    },
+                                    "join": {
+                                      "type": "string",
+                                      "enum": [
+                                        "-",
+                                        "/",
+                                        "_",
+                                        ":",
+                                        ".",
+                                        " "
+                                      ]
+                                    },
+                                    "output": {
+                                      "minItems": 1,
+                                      "maxItems": 6,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "index": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 5
+                                          },
+                                          "operation": {
+                                            "type": "string",
+                                            "enum": [
+                                              "copy",
+                                              "upper",
+                                              "lower",
+                                              "unpad"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "index",
+                                          "operation"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "fields",
+                                    "split",
+                                    "join",
+                                    "output"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "divideBy": {
+                                      "type": "integer",
+                                      "minimum": 2,
+                                      "maximum": 999999999
+                                    },
+                                    "rounding": {
+                                      "type": "string",
+                                      "enum": [
+                                        "up",
+                                        "down",
+                                        "nearest"
+                                      ]
+                                    },
+                                    "minimum": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 999999999
+                                    },
+                                    "maximum": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 999999999
+                                    }
+                                  },
+                                  "required": [
+                                    "divideBy",
+                                    "rounding",
+                                    "minimum",
+                                    "maximum"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            }
                           }
                         },
                         "required": [
@@ -116154,6 +116466,28 @@
                           },
                           "accepted": {
                             "type": "boolean"
+                          },
+                          "inspection": {
+                            "type": "object",
+                            "properties": {
+                              "input": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128,
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/ -]*$"
+                              },
+                              "output": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128,
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/ -]*$"
+                              }
+                            },
+                            "required": [
+                              "input",
+                              "output"
+                            ],
+                            "additionalProperties": false
                           }
                         },
                         "required": [

@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { RepairRecipe } from "../../../../finnor-os/packages/shared-types/src/repair-rule"
 
 export const growthId = z.string().uuid()
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
@@ -13,7 +14,7 @@ const offer = z.object({
   unitPrice: growthMoney, unitLifecycleCost: growthMoney, maximumUnits: z.number().int().positive(),
   deliveryLeadHours: z.number().positive(), supportHours: z.number().positive(), claims: z.array(z.string()).max(1024),
   exclusions: z.array(z.string()).max(32), refunds: z.string(), warranty: z.string(), disclosure: z.string(),
-  accountingPolicySource: growthSource,
+  accountingPolicySource: growthSource, inspection: z.object({ recipeDigest: digest, inspectionDigest: digest }).optional(),
 }).passthrough()
 const program = z.object({
   scope: growthScope, originalDeadlineAt: instant, marketRevision: z.string(), offers: z.array(offer).max(32),
@@ -40,7 +41,16 @@ const projection = z.object({
   fieldValidated: z.literal(false), s7ProfitQualified: z.literal(false), admissionGranted: z.literal(false),
   executionAuthorityGranted: z.literal(false),
 }).passthrough()
+const scenario = z.string().regex(/^-?\d{1,32}$/).nullable()
 export const growthViewSchema = z.object({
+  serviceHistory: z.object({
+    decision: z.enum(["reconcile", "stop", "test-independence", "review-expansion"]),
+    currency: z.string().regex(/^[A-Z]{3}$/), assigned: z.int().nonnegative(), accepted: z.int().nonnegative(),
+    open: z.int().nonnegative(), returningAccounts: z.int().nonnegative().nullable(),
+    repeatOrdersWithNewOperators: z.int().nonnegative().nullable(),
+    deliveryShortfallMinor: scenario, netBeforeDisplacementMinor: scenario, groupScenarioMinor: scenario, cashScenarioMinor: scenario,
+    controlledOnly: z.literal(true), executionAuthorityGranted: z.literal(false), recognizedPortfolioProfitMinor: z.null(),
+  }).nullable().optional(),
   scope: z.object({ tenantId: growthId, principalId: growthId, workId: growthId }),
   preparedOutcomes: z.array(z.object({ source: growthSource, workInputId: growthId,
     budgetObligationRef: growthNativeRef, scope: growthScope, originalMeaning: z.string(),
@@ -77,7 +87,7 @@ export const growthProgressSchema = z.object({
   events: z.array(z.object({ source: growthSource, authorId: growthId, role: z.string(),
     receivedAt: instant, evidenceClass: z.enum(["CONTROLLED", "REPLAYED"]),
     body: z.object({ kind: z.string(), scope: growthScope, at: instant, quantity: z.number().optional(),
-      response: z.string().optional(), accepted: z.boolean().optional(), status: z.string().optional(),
+      recipe: RepairRecipe.optional(), response: z.string().optional(), accepted: z.boolean().optional(), status: z.string().optional(),
       amount: growthMoney.optional(), issueId: z.string().optional() }).passthrough(),
   })).max(128),
   executions: z.array(z.object({ source: growthSource, operation: z.enum(["OFFER", "DELIVER", "COLLECT", "REFUND"]),

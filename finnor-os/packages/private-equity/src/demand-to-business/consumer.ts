@@ -14,7 +14,7 @@ import { growthMandateSchema, growthOperationSchemas, growthNativeExecutionSchem
   growthEvidenceSchema, type GrowthNativeExecution } from "./boundaries";
 import { requireGrowthProfile, growthNow } from "./identity";
 import { checkOperatingProgram } from "./checker";
-import { projectOperatingProgram, serviceEvidence } from "./projection";
+import { projectOperatingProgram, serviceEvidence, reviewServiceHistory, type ServiceRun } from "./projection";
 import { growthEventOriginals } from "./participants";
 import { growthPreparedOutcomes, growthOwnerProductInfo } from "./product";
 import { growthTx, growthRequest, growthSourceOriginal, growthSourceOriginals, authorizeGrowthWork, currentGrowthCut,
@@ -166,6 +166,9 @@ export function growthOperationGap(input: GrowthInput, program: MarketValidatedO
       .reduce((n, e) => n + (e.quantity ?? 0), 0);
     if (body.quantity !== commitment.quantity - alreadyDelivered) return "W4_ORIGINAL_REMAINING_DELIVERY_QUANTITY_REQUIRED";
   } else if (body.operation === "COLLECT") {
+    if (offer.inspection && (commitment.acceptedDeliveryQuantity !== commitment.quantity
+      || projection.originalFailures.length || projection.gaps.some(gap => gap.startsWith("INDEPENDENT_INSPECTION_"))))
+      return "W4_BUYER_INSPECTION_REQUIRED_BEFORE_COLLECTION";
     const collections = effects.filter(e => e.kind === "COLLECT" && e.state === "VERIFIED"
       && e.buyerId === body.buyerId && e.offerId === body.offerId && e.termsDigest === body.termsDigest);
     const collected = collections.reduce((n, e) => n + BigInt(e.amount?.minor ?? "0"), 0n);
@@ -308,6 +311,7 @@ export async function readGrowthWork(ctx: PeMutationContext, raw: unknown) {
     return rows;
   });
   const requests: Array<Record<string, unknown>> = [];
+  const history: ServiceRun[] = [];
   for (const row of rows) {
     const cut = await readGrowthCut(ctx, row.id);
     const native = cut.artifact ? await readGrowthNativeEffects(ctx, cut.executions, { row: cut.row, program: cut.artifact.body })
@@ -318,6 +322,8 @@ export async function readGrowthWork(ctx: PeMutationContext, raw: unknown) {
     catch (error) { gaps.push(growthPredicate(error)) }
     const projection = cut.artifact
       ? projectOperatingProgram(cut.input, cut.artifact.body, cut.originals, native.effects, growthNow(), cut.current) : null;
+    if (projection && cut.artifact) history.push({ input: cut.input, program: cut.artifact.body,
+      projection, originals: cut.originals, effects: native.effects, gaps });
     const product = await growthOwnerProductInfo(ctx, row, cut.input);
     requests.push({ requestId: row.id, status: cut.current ? row.status : "STALE_RESPONSIBILITY_RETAINED",
       generation: row.generation, originalDeadlineAt: row.original_deadline.toISOString(),
@@ -330,6 +336,9 @@ export async function readGrowthWork(ctx: PeMutationContext, raw: unknown) {
       gaps: [...new Set(gaps)] });
   }
   return { scope: { tenantId: ctx.auth.tenantId, principalId: principal(ctx), workId: input.workId }, requests,
+    // Never compare across Work inputs, or drop an unfinished assignment.
+    serviceHistory: history.length === rows.length && new Set(rows.map(r => r.work_input_id)).size === 1
+      ? reviewServiceHistory(history) : null,
     preparedOutcomes: await growthPreparedOutcomes(ctx, input.workId),
     complete: true, qualification: "CONTROLLED_DEVELOPMENT_ONLY", fieldValidated: false, admissionGranted: false };
 }

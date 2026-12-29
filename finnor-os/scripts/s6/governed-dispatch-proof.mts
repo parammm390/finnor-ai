@@ -46,7 +46,7 @@ async function observePhysicalProcess(pid:number|undefined,mustExist:boolean){
 
 export async function proveGovernedDispatch(f:any,obligation:any,api:any,admin:any,artifact:any,revokeBeforeDispatch=false,workflowProof?:'delivery'|'cancel'|'crash'|'stale'|'killed'|'amended',recoveryBudgetProof=false,
  authenticatedFixture?:{ownerCall?:(operation:string,input:any)=>Promise<{status:number;body:any}>;workerDatabaseUrl?:string;
-  gateway?:'before'|'after';
+  gateway?:'before'|'after'; overwriteAfterRestart?:boolean;
   challengeReadback?:(observe:(fault:'UNAVAILABLE'|'NO_RECEIPT'|'BAD_SIGNATURE'|'NONE')=>Promise<any>)=>Promise<void>;
   mapping?:{field:string;recordPrefix:string;dose:number;operation:string;unit:string};
   onUnresolved?:(context:any)=>Promise<void>;onTransportConfigured?:()=>Promise<void>;
@@ -407,6 +407,27 @@ export async function proveGovernedDispatch(f:any,obligation:any,api:any,admin:a
    }
    else{assert.equal(waiting[0].status,'waiting_observation',JSON.stringify(waiting));assert.equal(waiting[0].job_status,'queued');assert.equal(waiting[0].evidence.settlementEstablished,false);}assert.equal(requests.filter(r=>r.method==='PATCH').length,1);assert.equal(current.fields[mapping.field],mapping.dose);
    const previous=processHandle!,killedPid=previous.pid;await stop('SIGKILL');assert.equal(previous.signalCode,'SIGKILL');const reaped=await observePhysicalProcess(killedPid,false);await start();await configureTransport();
+   if (authenticatedFixture?.overwriteAfterRestart) {
+    assert(signedHttp && workflowProof==='killed' && channels.length===1);
+    assert.equal(writes.length,1);
+    const first=requests.find(r=>r.method==='PATCH' && r.actorId===actorId);
+    const other=await brokerRequest(new URL(first.url,origin),{method:'PATCH',token:otherToken,
+     ca:Buffer.from(ca),ifMatch:current.version,body:first.body,deadlineAt:Date.now()+5000});
+    assert.equal(other.status,200);
+    for (let i=0;i<2;i++) {
+     const review=await observe('NONE');
+     assert.equal(review.status,200);
+     assert.equal(review.body.status,'UNRESOLVED');
+     assert.equal(review.body.automaticMutationRetry,false);
+    }
+    assert.deepEqual(writes.map(w=>w.actorId),[actorId,otherActor]);
+    const history=await protectedHistory();
+    assert.equal(history.filter(r=>r.event.type==='ATTEMPT').length,1);
+    assert(!history.some(r=>r.event.type==='VERIFICATION'));
+    const proof={requests,writes,current,actorId,workers,history};
+    await artifact('workflow-overwritten.json',proof);
+    return proof;
+   }
    let partialRead:any=null;
    if(workflowProof==='crash'){
     assert.equal(request.ir.members.length,2);const before=await protectedHistory();assert.equal(before.filter((r:any)=>r.event.type==='ATTEMPT').length,1);

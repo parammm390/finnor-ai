@@ -23,7 +23,7 @@ const mapping = { recordPrefix: "R-17", field: "readiness", operation: "SERVICE_
 
 // Each cut owns its queue. Unknown attempts deliberately leave live retries.
 // Never run a queue worker against the database shared by a test shard.
-type Scenario = "cancel" | "delivery" | "before" | "after" | "killed" | "stale" | "amended";
+type Scenario = "crash" | "overwritten" | "cancel" | "delivery" | "before" | "after" | "killed" | "stale" | "amended";
 async function run(mode: Scenario) {
   const root = await mkdtemp(join(tmpdir(), "s6-owner-test-"));
   const env = ["NODE_ENV", "AUTH_DEV_BYPASS", "SECRETS_PROVIDER", "FINNOR_TEST_MANAGED_EXTENSIONS",
@@ -90,7 +90,7 @@ async function exercise(mode: Scenario, database: Awaited<ReturnType<typeof crea
       { id: "cash", unit: "USD", capacity: 100, totalLimit: 100 },
       { id: "execution", unit: "request", capacity: 200, totalLimit: 200, resourceClass: "COMPUTE" },
       { id: "human", unit: "seconds", capacity: 4, totalLimit: 4, resourceClass: "HUMAN_ATTENTION" },
-    ], { operation: mapping.operation, exposureUnit: mapping.unit, context: "controlled-readiness" });
+    ], { operation: mapping.operation, exposureUnit: mapping.unit, context: "controlled-readiness", additionalExposure: mode === "crash" });
     const policy = await support.policy(f, "readiness", { cash: 25, execution: 130, human: 4 });
     await support.resource(f, "cash", "USD", "STOCK", ["100", "100", "100"]);
     await support.resource(f, "execution", "request", "CUMULATIVE_EXPENDITURE", ["200", "200", "200"]);
@@ -180,9 +180,9 @@ async function exercise(mode: Scenario, database: Awaited<ReturnType<typeof crea
     };
 
     const onTransportConfigured = async () => {
-      if (!approvalRef) return; // Initial boot precedes the scheduled command.
+      if (!approvalRef || mode === "crash") return; // Initial boot precedes the scheduled command.
       recovering = true;
-      if (mode === "killed") {
+      if (mode === "killed" || mode === "overwritten") {
         expect((await signed()).handoff.attempts).toHaveLength(1);
         expect(await read()).toMatchObject({ ...retained, reason: "EXACT_RECORD_UNPROVED" });
         return;
@@ -206,7 +206,7 @@ async function exercise(mode: Scenario, database: Awaited<ReturnType<typeof crea
     // owner must be denied even when the provider has a perfect receipt.
     const challengeReadback = async (observe: (fault: "UNAVAILABLE" | "NO_RECEIPT" | "BAD_SIGNATURE" | "NONE") => Promise<any>) => {
       expect(await exposure()).toEqual(pending);
-      if (mode === "killed") {
+      if (mode === "killed" || mode === "overwritten") {
         expect(await read()).toMatchObject({ ...retained, nativeReservation: "UNKNOWN_OUTCOME", nativeConsumption: "UNKNOWN_OUTCOME" });
         return;
       }
@@ -239,6 +239,35 @@ async function exercise(mode: Scenario, database: Awaited<ReturnType<typeof crea
     };
 
     const proof = await proveGovernedDispatch(f, obligation, schedule, admin, async (name: string, result: any) => {
+      if (name === "workflow-partial-before-continuation.json") {
+        expect(result.partialRead.body.status).toBe("UNRESOLVED");
+        expect(result.requests.filter((r: any) => r.method === "PATCH")).toHaveLength(1);
+        expect((await signed()).handoff.settlements).toHaveLength(0);
+        expect(await exposure()).toEqual(pending);
+      }
+      if (name === "workflow-crash.json") {
+        expect(result.writes).toHaveLength(2);
+        expect(new Set(result.writes.map((w: any) => w.recordKey)).size).toBe(2);
+        expect(new Set(result.writes.map((w: any) => w.operationId)).size).toBe(2);
+        const { handoff } = await signed();
+        expect(handoff.settlements).toHaveLength(1);
+        expect(handoff.settlements[0].event.detail.memberCount).toBe(2);
+        expect(await exposure()).toMatchObject([{ status: "RECONCILED" }]);
+        expect((await exposure())[0].reservation).not.toBe("RELEASED");
+        // No one-member service read may certify this two-member request.
+        expect(await read()).toMatchObject({ status: "REFUSED" });
+      }
+      if (name === "workflow-overwritten.json") {
+        const original = result.writes[0];
+        expect(original.actorId).toBe(result.actorId);
+        expect(result.current.version).not.toBe(original.resultVersion);
+        expect(result.current.lastOperationId).toBe(original.operationId);
+        expect(await read()).toMatchObject({ ...retained, servicePrerequisite: null,
+          reason: "ORIGINAL_WRITE_SUPERSEDED", observedVersion: result.current.version,
+          historicalApplication: { actorId: result.actorId, resultVersion: original.resultVersion,
+            appliedAt: original.appliedAt, proofDigest: expect.stringMatching(/^[a-f0-9]{64}$/) } });
+        expect(await exposure()).toEqual(pending);
+      }
       if (gateway && name === "gateway-" + gateway + ".json") {
         expect(await exposure()).toEqual(pending);
         const actual = result.writes.filter((w: any) => w.actorId === result.actorId);
@@ -252,6 +281,23 @@ async function exercise(mode: Scenario, database: Awaited<ReturnType<typeof crea
         expect(handoff.settlements).toEqual([]);
         expect(handoff.attempts).toHaveLength(1);
         expect(handoff.observations.map((r: any) => r.event.detail.status)).toEqual(["UNRESOLVED", "UNRESOLVED", "UNRESOLVED"]);
+        // The second operator copied our public marker. The witnessed version
+        // belongs to that operator in both runs. Only the lost-acknowledgement
+        // case has a signed, independently checkable earlier application.
+        const review = await api(f, "read-execution-handoff", { obligationRef: obligation.ref });
+        expect(review.status).toBe(200);
+        const evidence = review.body.handoff.observations.at(-1).event.detail;
+        expect(evidence.observed).toEqual(result.current);
+        // Direct attempts have no scheduled command or authority to use
+        // the worker-only recovery path, even when their history is signed.
+        expect(await read()).toMatchObject({ status: "REFUSED", executionAuthorityGranted: false });
+        if (gateway === "after") {
+          expect(evidence.originalWrite?.receipt).toEqual(actual[0]);
+          expect(evidence.proofDigest).toBe(epistemicHash(evidence.originalWrite));
+          expect(evidence.originalWrite.receipt.resultVersion).not.toBe(evidence.observed.version);
+        } else {
+          expect(evidence.originalWrite).toBeUndefined();
+        }
         expect(result.rollback).toBe("OBSERVATION_ONLY_NO_PRIOR_ATTEMPT");
         expect(result.unfenced).toBe("CURRENT_WORK_FENCE_UNPROVED");
         console.info("GATEWAY", JSON.stringify({ gateway, unfenced: result.unfenced, reason: result.reason, rollback: result.rollback,
@@ -347,10 +393,10 @@ async function exercise(mode: Scenario, database: Awaited<ReturnType<typeof crea
         observationHistory: handoff.observations.map((r: any) => r.event.detail.status),
         acknowledgement: handoff.history.find((r: any) => r.event.type === "ACKNOWLEDGMENT").event.detail.status,
         exposure: await exposure(), workers: result.workers.map((w: any) => w.pid) }));
-    }, false, mode === "before" || mode === "after" ? undefined : mode, false,
-    { ownerCall, workerDatabaseUrl: worker, mapping: destination, onTransportConfigured, gateway,
+    }, false, mode === "before" || mode === "after" ? undefined : mode === "overwritten" ? "killed" : mode, false,
+    { ownerCall, workerDatabaseUrl: worker, mapping: destination, onTransportConfigured, gateway, overwriteAfterRestart: mode === "overwritten",
       ...(mode === "delivery" || mode === "killed" ? { challengeReadback } : {}) });
-    expect(proof.requests.filter(r => r.method === "PATCH" && r.authorizationMatched)).toHaveLength(mode === "cancel" || mode === "stale" || mode === "amended" ? 0 : 1);
+    expect(proof.requests.filter(r => r.method === "PATCH" && r.authorizationMatched)).toHaveLength(mode === "cancel" || mode === "stale" || mode === "amended" ? 0 : mode === "crash" ? 2 : 1);
   } finally {
     await http.close();
   }
@@ -390,6 +436,14 @@ it.each(["before","after"] as const)(
   "withholds verification across a 504 %s acceptance and another actor's identical edit",
   async mode => run(mode), 300_000,
 );
+
+it("retains the original signed application after a worker crash and a subsequent operator write", async () => {
+  await run("overwritten");
+}, 360_000);
+
+it("keeps a partially delivered pair open across a crash and verifies each destination before reconciliation", async () => {
+  await run("crash");
+}, 360_000);
 
 it("recovers one accepted member after killing the worker and restarting the broker", async () => {
   await run("killed");

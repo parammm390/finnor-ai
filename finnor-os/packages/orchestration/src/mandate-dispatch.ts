@@ -195,9 +195,8 @@ export async function dispatchReviewedStep(
     const verification = events.find(e => e.type === "VERIFICATION" && e.detail.status === "VERIFIED"
       && e.detail.observationContract === contract && same(e.detail.requestRef, request.ref)
       && same(e.detail.observationEventIds, [observation.eventId]));
-    if (!proof.success || !verification || intent?.grantDigest !== approvalRef
-      || events.indexOf(verification) <= events.indexOf(observation)
-      || observation.detail.status !== "MATCHED" || observation.detail.observationContract !== contract
+    if (!proof.success || intent?.grantDigest !== approvalRef || events.indexOf(attempt) >= events.indexOf(observation)
+      || observation.detail.observationContract !== contract
       || observation.detail.proofDigest !== epistemicHash(observation.detail.originalWrite))
       return { ...snapshot, reason: "ORIGINAL_REQUEST_ACTOR_AND_RESULT_VERSION_UNPROVED" } as const;
     const { issuer, receipt } = proof.data;
@@ -206,9 +205,21 @@ export async function dispatchReviewedStep(
       || issuer.applicationAccountId !== observed.data.applicationAccountId
       || receipt.applicationAccountId !== issuer.applicationAccountId || receipt.recordKey !== observed.data.recordKey
       || receipt.operationId !== operationId || receipt.beforeVersion !== member.request.expectedVersion
-      || receipt.resultVersion !== observed.data.version || receipt.changesDigest !== epistemicHash(member.request.changes))
+      || receipt.resultVersion === receipt.beforeVersion || receipt.changesDigest !== epistemicHash(member.request.changes))
       return { ...snapshot, reason: "ORIGINAL_BINDING_UNPROVED" } as const;
     if (Date.now() >= Date.parse(issuer.validUntil)) return { ...snapshot, reason: "OBSERVATION_EXPIRED" } as const;
+    if (receipt.resultVersion !== observed.data.version && observation.detail.status === "UNRESOLVED"
+      && observation.detail.reason === "REQUEST_RESULT_VERSION_MISMATCH") {
+      // Evidence of historical application survives a later overwrite. It
+      // gives no present service, dispatch, release or accounting authority.
+      return { ...snapshot, reason: "ORIGINAL_WRITE_SUPERSEDED", historicalApplication: {
+        actorId: receipt.actorId, resultVersion: receipt.resultVersion, appliedAt: receipt.appliedAt,
+        evidenceRef: observation.eventId, proofDigest: observation.detail.proofDigest,
+      } } as const;
+    }
+    if (!verification || events.indexOf(verification) <= events.indexOf(observation)
+      || observation.detail.status !== "MATCHED" || receipt.resultVersion !== observed.data.version)
+      return { ...snapshot, reason: "ORIGINAL_REQUEST_ACTOR_AND_RESULT_VERSION_UNPROVED" } as const;
     const servicePrerequisite = current.row.current_input && current.row.assigned ? {
       target: member.semantic.target, operation: member.semantic.operation, changes: member.request.changes,
       providerOrigin: issuer.providerOrigin, applicationAccountId: issuer.applicationAccountId,

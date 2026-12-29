@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import { isDeepStrictEqual as same } from "node:util";
 import type { TenantContext } from "../../shared-types/src/index";
 import type { FieldTestReconciliationResult } from "../../shared-types/src/field-test-attribution";
@@ -9,7 +10,7 @@ export const sameInstant = (a: string, b: string) => Date.parse(a) === Date.pars
 
 /** Read a single aggregate, never sum overlapping intervention, cash or
  * accounting views. A superseded assessment cannot become current on replay. */
-export async function resolveMissionFinance(ctx: TenantContext, m: AcceptedMandate, reader?: FinanceRead, profile?: MissionRecords | null): Promise<FinanceAssessment | null> {
+export async function resolveMissionFinance(client: PoolClient, ctx: TenantContext, m: AcceptedMandate, reader?: FinanceRead, profile?: MissionRecords | null): Promise<FinanceAssessment | null> {
   const basis = m.basis, registration = basis?.ledger, baseline = basis?.baseline;
   if (!basis || !registration || !baseline || !m.period || !m.intent.target ||
       m.intent.metric !== "incremental_net_profit" || baseline.matchedMetric !== m.intent.metric ||
@@ -38,6 +39,15 @@ export async function resolveMissionFinance(ctx: TenantContext, m: AcceptedManda
       contract.counterfactualMethod === "OBSERVATIONAL_UNIDENTIFIED" ||
       (contract.independentCausalReviewerRef.id === contract.independentFinanceReviewerRef.id &&
        contract.independentCausalReviewerRef.owner === contract.independentFinanceReviewerRef.owner)) return null;
+
+  // A native episode belongs to its original input. For older standalone
+  // registrations the first durable credit binds the entire assessment chain,
+  // including corrections. The controller already holds the tenant cut lock.
+  if (/^[a-f0-9-]{36}$/i.test(contract.episodeId) && contract.episodeId !== m.workInputId) return null;
+  const other = await client.query(`SELECT 1 FROM finnor_os.work_mandate_revisions
+    WHERE tenant_id=$1 AND work_id<>$2 AND body#>>'{source,registration,id}'=$3 LIMIT 1`,
+    [ctx.tenantId, m.workId, registration.id]);
+  if (other.rowCount) return null;
 
   const assessments = history.records.filter(r => r.kind === "ASSESSMENT");
   if (assessments.some((record, i) => record.revisionOf !== (assessments[i-1]?.ref.id ?? null) ||
@@ -97,7 +107,7 @@ export async function resolveMissionFinance(ctx: TenantContext, m: AcceptedManda
       result.predicates.observedIncrementDependsOnPolicy !== true || result.predicates.claimRemainsCurrent !== true) return null;
   const supplementary: NonNullable<FinanceAssessment["supplementary"]> = {};
   if (profile?.workInputId === m.workInputId && same(profile.root, m.root) && same(profile.basis, basis)) {
-    const { programme, operatingStatement, distributionStatement } = profile;
+    const { programme, operatingStatement, distributionStatement, obligationStatement } = profile;
     if (programme && contract.priceLeakagePilot && basis.currency === "USD" && same(programme.assessment, source.assessment) &&
         history.records.some(r => r.kind === "BENCHMARK_REGISTRATION" && r.estimandId === registration.id &&
           r.tenantId === m.tenantId && r.principalId === ctx.userId && same(r.ref, programme.registration))) {
@@ -113,6 +123,10 @@ export async function resolveMissionFinance(ctx: TenantContext, m: AcceptedManda
       const verifiedOperatingProfit = await readMissionStatement(ctx, m, source, "operating_profit_before_financing_and_tax",
         operatingStatement, contract, rights, latest.knowledgeAt);
       if (verifiedOperatingProfit) Object.assign(supplementary, { verifiedOperatingProfit, operatingStatement });
+    }
+    if (obligationStatement && typeof rights === "string" && await readMissionStatement(ctx, m, source,
+        "unresolved_obligations", obligationStatement, contract, rights, latest.knowledgeAt)) {
+      supplementary.obligationStatement = obligationStatement;
     }
     if (distributionStatement && typeof rights === "string") {
       const ownerDistributions = await readMissionStatement(ctx, m, source, "owner_distributions_net_of_reversals",

@@ -512,3 +512,13 @@ it("uses a separately permitted asset measurement after a buyer leaves without r
   field.activities[5]!.right="withheld-method";
   expect(run().strategyTree!.root.test?.activity).toBe("warp");
 });
+
+it("does not count two contacts for one canonical customer as two independent price observations", () => {
+  const { book, ctx, market, f } = venture();
+  const [first, second] = market.input.population;
+  second!.customerRef = { ...first!.customerRef, version: "later" };
+  market.program = compileOperatingProgram(market.input, f.identity, ctx.now);
+  const result = compareStrategies(book, ctx);
+  expect(result.best?.netMinor).toBe("600");
+  expect(result.market?.packages[0]?.paying).toBeLessThan(2);
+});

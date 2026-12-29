@@ -95,21 +95,12 @@ export function expectedAnalysis(table: Table, request: Analysis, labels?: numbe
 
 export function checkAnalysis(table: Table, request: Analysis, actual: Answer, labels?: number[]) {
   if (request.shape.learned && !labels) {
-    // Inference beyond the labelled sample is explicitly marked as such.
-    // Independently verify group membership, coverage and denominator.
-    const shape: Shape = { ...request.shape, learned: null, program: [], reduce: "count", order: null };
-    const coverage = expectedAnalysis(table, { shape, bindings: { ...request.bindings, limit: 32 } });
-    return (
-      actual.examined === coverage.examined &&
-      actual.matched === coverage.matched &&
-      actual.rows.length === Math.min(request.bindings.limit, coverage.rows.length) &&
-      new Set(actual.rows.map((r) => r.group)).size === actual.rows.length &&
-      actual.rows.every(
-        (r) =>
-          coverage.rows.some((c) => c.group === r.group && c.count === r.count) &&
-          r.denominator === (request.shape.reduce === "mean" ? r.count : 1),
-      )
-    );
+    // A later prediction is not a verified outcome. Re-execute the exact
+    // admitted formula independently, including ranking and tie breaks.
+    // Counts alone would accept a changed sign or the wrong winning group.
+    if (!request.shape.program.length) return false;
+    const shape: Shape = { ...request.shape, learned: null };
+    return digest(actual) === digest(expectedAnalysis(table, { shape, bindings: request.bindings }));
   }
   return digest(actual) === digest(expectedAnalysis(table, request, labels));
 }

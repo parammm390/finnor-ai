@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 f4a7d8876db44f6eb05e05ee4e10fbc2ee2ecee4b3431650c7549d9a2dfa8fe4.
+// Generated from finnor-os/openapi.json, SHA-256 4a71dc0d25ac00c6409bce227990127fae35148a6bf6ef1509857e56fac8b96b.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -5060,7 +5060,7 @@ export interface paths {
                                     slots: number;
                                     useCost: string;
                                 } | null;
-                                test: {
+                                test?: {
                                     /** Format: uuid */
                                     buyer: string;
                                     alternateDay: number;
@@ -5183,6 +5183,20 @@ export interface paths {
                                     contentDigest: string;
                                 };
                             };
+                            obligationStatement?: {
+                                finance: {
+                                    owner: string;
+                                    id: string;
+                                    version: string;
+                                    contentDigest: string;
+                                };
+                                witness: {
+                                    owner: string;
+                                    id: string;
+                                    version: string;
+                                    contentDigest: string;
+                                };
+                            };
                             opportunities?: {
                                 /** @enum {string} */
                                 activity?: "acquisitions" | "pricing" | "capacity" | "procurement" | "contact" | "other";
@@ -5193,6 +5207,11 @@ export interface paths {
                                 cost: string;
                                 cashRequired: string;
                                 evidence: string;
+                                resourceKeys?: string[];
+                                requires?: string[];
+                                /** Format: date-time */
+                                expiresAt?: string;
+                                leadTimeMs?: number;
                             }[];
                         };
                     } | {
@@ -48617,6 +48636,8 @@ export interface paths {
                             authorizedByPrincipalId: string;
                             purpose: string;
                             permittedCapabilityIds: string[];
+                            /** @constant */
+                            permitRecipeDelivery?: true;
                             maximumContacts: number;
                             maximumMoney: {
                                 currency: string;
@@ -48681,6 +48702,16 @@ export interface paths {
                                 id: string;
                                 name: string;
                                 outcomeIds: string[];
+                                archive?: {
+                                    /** @constant */
+                                    license: "DERIVED_OPERATIONS_FOR_ASSIGNED_PARTIES";
+                                    permittedBuyers: string[];
+                                    jobs: {
+                                        desk: string;
+                                        before: string;
+                                        after: string;
+                                    }[];
+                                };
                                 prerequisites: string[];
                                 source: {
                                     /** Format: uuid */
@@ -48726,6 +48757,11 @@ export interface paths {
                                     contentDigest: string;
                                 };
                                 outcomeIds: string[];
+                                exercise?: {
+                                    inputs: string[];
+                                    resultDigest: string;
+                                    inspectionDigest: string;
+                                };
                                 buyerIds: string[];
                                 existingAlternatives: string[];
                                 selectionBias: string[];
@@ -49741,6 +49777,24 @@ export interface paths {
                                 version: string;
                                 contentDigest: string;
                             };
+                            recipe?: ({
+                                fields: ("digits" | "lower" | "upper" | "mixed")[];
+                                /** @enum {string} */
+                                split: "-" | "/" | "_" | ":" | "." | " ";
+                                /** @enum {string} */
+                                join: "-" | "/" | "_" | ":" | "." | " ";
+                                output: {
+                                    index: number;
+                                    /** @enum {string} */
+                                    operation: "copy" | "upper" | "lower" | "unpad";
+                                }[];
+                            } | {
+                                divideBy: number;
+                                /** @enum {string} */
+                                rounding: "up" | "down" | "nearest";
+                                minimum: number;
+                                maximum: number;
+                            })[];
                         } | {
                             scope: {
                                 /** Format: uuid */
@@ -49764,6 +49818,10 @@ export interface paths {
                             deliveredSourceIds: string[];
                             quantity: number;
                             accepted: boolean;
+                            inspection?: {
+                                input: string;
+                                output: string;
+                            };
                         } | {
                             scope: {
                                 /** Format: uuid */

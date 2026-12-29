@@ -35,7 +35,6 @@ async function locate(c: PoolClient, tenant: string, owner: string, work: string
         JOIN finnor_os.s7_economic_records b ON a.tenant_id=b.tenant_id AND a.principal_id=b.principal_id
           AND a.estimand_id<>b.estimand_id AND b.body #>> '{payload,entryKind}'='ACCOUNTING_LINE'
           AND b.body #>> '{payload,entry,canonicalObjectId}'=a.body #>> '{payload,entry,canonicalObjectId}'
-          AND b.body #>> '{payload,entry,reportingEntityId}'<>a.body #>> '{payload,entry,reportingEntityId}'
         WHERE a.tenant_id=r.tenant_id AND a.principal_id=r.principal_id AND a.estimand_id=r.record_id
           AND a.body #>> '{payload,entryKind}'='ACCOUNTING_LINE') AS duplicate,
       ARRAY(SELECT a.record_id FROM finnor_os.s7_economic_records a
@@ -223,8 +222,12 @@ function cashAt(data: FinanceOperatingCut | null, lines: ReturnType<typeof journ
   if (refunded > gross) return pending;
   const observed = {...pending,net:usd(gross-refunded),refunded:usd(refunded)};
   const applied = bank.appliedMinor === null ? null : cents(bank.appliedMinor);
-  if (!bank.applicationRef || applied === null || applied < 0n || applied > gross-refunded ||
-      !distinct([...refs,bank.applicationRef])) return observed;
+  // A genuine deposit can be unapplied or belong to another invoice. Keep
+  // the bank observation and independently cap application by the open item.
+  const balance = lines.posting && BigInt(lines.posting.amount.minor) + BigInt(lines.credit?.amount.minor ?? "0");
+  if (balance === undefined || !bank.applicationRef || applied === null || applied < 0n ||
+      applied > gross-refunded || applied > balance ||
+      !distinct([...refs,bank.applicationRef,...lines.journal.map(row=>row.ref.id)])) return observed;
   const appliedCut = {...observed,applied:usd(applied)};
   const basis = data?.cashBasis;
   if (!basis?.complete || !basis.costs.length) return appliedCut;

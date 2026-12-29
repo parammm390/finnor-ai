@@ -4,13 +4,41 @@ import { MISSING_MONITOR_SCOPE } from "../../../../finnor-os/packages/shared-typ
 import { MandateProgress } from "./MandateProgress"
 import { DealPicker } from "../bots/DealPicker"
 import { PublicResearchSetup } from "./PublicResearchSetup"
-import { useState } from "react"
+import { useCallback, useState, useSyncExternalStore } from "react"
 import { Pause, Play, RotateCcw } from "lucide-react"
 import { centropyGet, centropyPost } from "@/components/centropy/lib/api"
 import type { WorkAggregateView } from "../product/contracts"
 import { userMessage } from "../lib/user-message"
 import { missingSearchPermission, objectiveBlockForDisplay } from "../canvas/investigation-progress"
 import { useWorkspaceOperation, useWorkspaceSettlements } from "../shell/workspace-interaction"
+
+// The server enforces current authority on every read and worker claim.
+// Stop displaying the cached decision at its known boundary, including
+// when a suspended tab wakes up or the refresh fails.
+function useExpiredDecision(boundary: string | null | undefined, refresh: () => void) {
+  const deadline = boundary ? Date.parse(boundary) : Infinity
+  const subscribe = useCallback((notify: () => void) => {
+    if (!Number.isFinite(deadline) || deadline <= Date.now()) return () => {}
+    let timer: ReturnType<typeof setTimeout>
+    const check = () => {
+      clearTimeout(timer)
+      const remaining = deadline - Date.now()
+      if (remaining > 0) timer = setTimeout(check, Math.min(remaining, 2_000_000_000))
+      else {
+        document.removeEventListener("visibilitychange", check)
+        notify()
+        refresh()
+      }
+    }
+    document.addEventListener("visibilitychange", check)
+    check()
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener("visibilitychange", check)
+    }
+  }, [deadline, refresh])
+  return useSyncExternalStore(subscribe, () => Date.now() >= deadline, () => false)
+}
 
 export function ObjectiveControl({ workId, source, compact = false, visibleReason, redirecting, onRedirectToggle, onChanged }: {
   workId: string
@@ -27,6 +55,7 @@ export function ObjectiveControl({ workId, source, compact = false, visibleReaso
   useWorkspaceSettlements("objective:control", onChanged)
   const operation = useWorkspaceOperation("objective:control", workId, { kind: "work", target: workId })
   const busy = Boolean(operation.pending)
+  const expired = useExpiredDecision(source.data?.mandateProgress?.fieldEvidence?.recheckAt, onChanged)
 
   // Canvas polling temporarily replaces controls with a loading indicator.
   // Keep the review tied to this Work and step across those reads.
@@ -69,7 +98,9 @@ export function ObjectiveControl({ workId, source, compact = false, visibleReaso
   return <section className="ct-objective" aria-label="Durable Objective controls">
     <div className="ct-objective__top"><span>Objective</span><strong>{objective.state.replaceAll("_", " ")}</strong></div>
     {!compact ? <p>{objective.objective}</p> : null}
-    {work.mandateProgress ? <MandateProgress value={work.mandateProgress} compact={compact} /> : null}
+    {work.mandateProgress && (expired
+      ? <p role="status">Evidence needs a current check. <button type="button" onClick={onChanged}>Refresh decision</button></p>
+      : <MandateProgress value={work.mandateProgress} compact={compact} />)}
     {reason ? <small className={reason === visibleReason ? "ct-objective__mobile-reason" : undefined}>{reason}</small> : null}
     {workStatus === "blocked" && objective.state === "blocked" && work.read?.complete === true &&
       (canReviewVerifier || objective.reason?.startsWith("This Work needs an active verifier with check:objective_success.")) ?

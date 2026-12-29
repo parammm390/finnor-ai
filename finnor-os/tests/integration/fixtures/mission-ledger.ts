@@ -9,11 +9,12 @@ import type { PeMutationContext } from "../../../packages/private-equity/src/typ
 
 /** Import a prior-year preregistration into the disposable database. All later
  * records use the native S7 writer. No real financial or protected evidence. */
-export async function archivedLedger(admin: pg.Client, ctx: PeMutationContext) {
+export async function archivedLedger(admin: pg.Client, ctx: PeMutationContext, target?: string) {
   const tenantId = ctx.auth.tenantId, principalId = ctx.auth.userId;
   const input: ReturnType<typeof fixture> = JSON.parse(JSON.stringify(fixture()).replaceAll("2026-", "2023-").replaceAll("2027-", "2024-"));
   const m = input.mandate;
-  m.targetAdditionalNetProfit = "45";
+  if (target) m.key = randomUUID();
+  m.targetAdditionalNetProfit = target ?? "45";
   m.priceLeakagePilot!.sourceIssuers[0]!.principalId = principalId;
   const validAt = m.registeredAt;
   const content = { tenantId, principalId, validAt, knowledgeAt: validAt, kind: "PREREGISTRATION", estimandId: null, revisionOf: null,
@@ -50,7 +51,8 @@ export async function archivedLedger(admin: pg.Client, ctx: PeMutationContext) {
   const publish = { estimandId: ref.id, rightsRef: "test-fixture", horizon: "H1" as const, uncertainty: "SYNTHETIC", validAt: period.endAt };
   return {
     basis,
-    async assess(revenue: string) {
+    async assess(revenue: string, implementationCost?: string) {
+      if (implementationCost) input.accountingLines.find(line => line.lineId === "implementation")!.amount = money(implementationCost);
       input.accountingLines[0]!.amount = money(revenue);
       input.reconciledAt = new Date().toISOString();
       const reconciliation = reconcileFieldTestAttribution(input);

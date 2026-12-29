@@ -1,10 +1,12 @@
 import { ProductionComparison } from "./production-comparison";
+import { RepairReview, RepairRule } from "./repair-rule";
 import { z } from "zod";
+import { MissionEvidence } from "./mission-evidence";
 import type { TenantContext } from "./index";
 import type { EconomicRef } from "./economic-attribution";
 import type { FieldTestReconciliationResult } from "./field-test-attribution";
 import type { PeWorldRootRef } from "./private-equity";
-import { ProgrammeReferences, StatementReferences, Amount, MissionActivity, Instant, LedgerRef, MandateV1, MoneyRange, Root, type AcceptedMandate } from "./mandate-v1";
+import { MandateIntent, ProgrammeReferences, StatementReferences, Amount, MissionActivity, Instant, LedgerRef, MandateV1, MoneyRange, Root, type AcceptedMandate } from "./mandate-v1";
 
 export const MISSION_EVENT_VERSION = 1 as const;
 const key = z.string().min(1).max(512);
@@ -13,14 +15,22 @@ const digest = z.string().regex(/^[0-9a-f]{64}$/);
 export type Activity = z.infer<typeof MissionActivity>;
 export const MissionPolicy = z.object({
   version: z.literal(1), epoch: z.number().int().positive(), inputId: uuid, instruction: z.string().min(1).max(10000),
+  requirements: MandateIntent.shape.requirements,
   frozen: z.array(MissionActivity).max(6),
 }).strict();
 export type MissionPolicyState = z.infer<typeof MissionPolicy>;
+const CapacityFlexibility = z.object({
+  incrementalCeiling: Amount, movesCompared: z.number().int().min(0).max(72),
+  candidates: z.array(z.object({ buyer: uuid, fromDay: z.number().int().positive(),
+    toDay: z.number().int().positive() }).strict()).max(72),
+}).strict();
 export const CapacityDecision = z.object({
   version: z.literal(1), source: key, choice: z.enum(["act","test","permission","hold"]),
   fallback: Amount, fallbackBuyers: z.array(uuid), usesBackup: z.boolean(),
-  ifAccepted: Amount, acceptedBuyers: z.array(uuid), ifRejected: Amount, expected: Amount,
-  testBuyer: uuid, rationale: key, exposure: Amount, contactAllowed: z.boolean(),
+  ifAccepted: Amount, acceptedBuyers: z.array(uuid), ifRejected: Amount, expected: Amount.nullable(),
+  flexibility: CapacityFlexibility.optional(),
+  internal: z.object({ contribution: Amount, buyers: z.array(uuid), flexibility: CapacityFlexibility }).strict().optional(),
+  testBuyer: uuid.optional(), rationale: key, exposure: Amount, contactAllowed: z.boolean(),
 }).strict();
 export type CapacityComparison = z.infer<typeof CapacityDecision>;
 export const MissionSource = z.object({
@@ -39,18 +49,28 @@ export interface FinanceAssessment {
 }
 export const MissionMeasures = z.object({
   verifiedOperatingProfit: MoneyRange.nullable(), netProfit: MoneyRange.nullable(),
+  programmeProfitLower: Amount.optional(), lifecycleCashLower: Amount.optional(), laterRefunds: Amount.optional(),
+  incrementalCash: MoneyRange.optional(), minimumUnrestrictedCash: Amount.optional(),
   collectedCash: MoneyRange.nullable(), ownerDistributions: MoneyRange.nullable(),
   recognizedGrossBenefit: MoneyRange.nullable(), postings: MoneyRange.nullable(), projected: MoneyRange.nullable(),
   incrementalCosts: MoneyRange.nullable(), gap: Amount.nullable(),
   programme: ProgrammeReferences.optional(), operatingStatement: StatementReferences.optional(),
-  distributionStatement: StatementReferences.optional(),
+  distributionStatement: StatementReferences.optional(), obligationStatement: StatementReferences.optional(),
+  financialExceptions: z.array(key).max(12).optional(),
 }).strict();
 export const Proposal = z.object({
   activity: MissionActivity.optional(), key, lever: key, experiment: key, exposure: key,
-  production: ProductionComparison.optional(), expiresAt: Instant.optional(),
+  production: ProductionComparison.optional(),
   estimate: z.object({ contribution: Amount, incrementalCost: Amount }).strict().optional(),
   projectedNet: Amount.nullable(), cashRequired: Amount.nullable(),
   source: key, objections: z.array(key).max(16),
+  expiresAt: Instant.optional(), leadTimeMs: z.number().int().nonnegative().optional(),
+  resourceRefs: z.array(digest).max(16).optional(), requiredRefs: z.array(digest).max(16).optional(),
+  // Forecast sensitivity. Indexes refer to the same immutable revision's proposals.
+  allocation: z.object({
+    foregoneNet: Amount, alternativeNet: Amount, alternative: z.array(z.number().int().min(0).max(39)).max(17),
+    latestStartAt: Instant.optional(),
+  }).strict().optional(),
 }).strict();
 export const Investigation = z.object({
   kind: z.enum(["observe", "propose", "challenge", "investigate", "review", "recover", "learn", "invent", "paused", "cancelled", "complete"]),
@@ -70,12 +90,38 @@ export const ResearchEvidence = z.object({
     versions: z.array(uuid).min(4).max(5), deadline: Instant, gain: Amount, cost: Amount, standalone: Amount,
     contribution: Amount, net: Amount,
   }).optional(),
-  sourceId: uuid, versionId: uuid, contentHash: digest, topics: z.array(key).max(4),
+  sourceId: uuid, versionId: uuid, contentHash: digest, topics: z.array(key).max(4), repair: RepairReview.extend({
+    continuation: z.array(RepairRule).min(1).max(2).optional(),
+    secondUse: z.strictObject({
+      continuation: z.array(RepairRule).min(1).max(2), groups: z.int().min(2).max(64),
+      alternatives: z.array(z.int().min(2).max(65)).min(2).max(64),
+    }).optional(),
+  }).optional(),
 }).strict();
 export type ResearchSignal = z.infer<typeof ResearchEvidence>;
+/** An investigation is a set of conditional forecasts, never an authorization
+ * or a completion proof. Keys resolve only within this immutable revision. */
+export const InvestigationFinding = z.object({
+  key, downside: Amount.nullable(), breakEvenBps: z.number().int().min(0).max(10000).nullable(),
+  switchBps: z.number().int().min(0).max(10000).nullable(), nextEvidence: key,
+}).strict();
+export const InvestigationGroup = z.object({
+  keys: z.array(key).min(1).max(17), latestStartAt: Instant, fallback: key,
+  status: z.enum(["pending", "checked", "unassigned"]),
+  substitute: z.array(z.number().int().min(0).max(39)).max(17).optional(),
+  substituteNet: Amount.optional(), exposedNet: Amount.optional(),
+  stepId: uuid.optional(), findings: z.array(InvestigationFinding).max(17).optional(),
+}).strict();
+export const MissionOrganization = z.object({
+  readId: uuid, ownerId: uuid, generation: z.number().int().positive(), evidenceDigest: digest,
+  mode: z.enum(["pooled", "parallel"]), missingVerifierDigest: digest.optional(), reason: key, groups: z.array(InvestigationGroup).min(1).max(17),
+}).strict();
+export type Organization = z.infer<typeof MissionOrganization>;
 export const MissionRevision = z.object({
   version: z.literal(MISSION_EVENT_VERSION), mandate: MandateV1, revision: z.number().int().positive(),
   generation: z.number().int().positive(), ownerId: uuid,
+  organization: MissionOrganization.optional(),
+  missingRead: z.object({ failedStepId: uuid, staffingDigest: digest }).strict().optional(),
   policy: MissionPolicy.optional(), capacity: CapacityDecision.optional(),
   evidenceSequence: z.number().int().nonnegative().optional(),
   authorityRevision: z.number().int().nonnegative().optional(),
@@ -95,6 +141,7 @@ export const MissionRevision = z.object({
   lesson: z.object({ stepId: uuid, observationId: uuid.nullable(), reservedMicros: z.number().int().nonnegative(),
     recommendation: key }).strict().optional(),
   fund: z.object({ id: uuid, version: z.number().int().positive(), baseCurrency: z.string().regex(/^[A-Z]{3}$/) }).strict().nullable().default(null),
+  fieldEvidence: MissionEvidence.optional(),
   research: z.array(ResearchEvidence).max(8).default([]),
   method: z.object({ file: z.literal("SKILL.md"), version: z.literal(1), status: z.literal("draft"),
     content: z.string().max(4096), digest: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict().optional(),
@@ -104,6 +151,16 @@ export const MissionRevision = z.object({
   readId: uuid.nullable(), next: Investigation, pending: z.array(Investigation).max(8),
 }).strict().superRefine((r, ctx) => {
   const m = r.mandate, s = r.source;
+  if (r.organization) {
+    const o = r.organization, keys = o.groups.flatMap(g => g.keys);
+    if (o.readId !== r.readId || o.ownerId !== r.ownerId || o.generation !== r.generation ||
+        o.evidenceDigest !== r.evidenceDigest || new Set(keys).size !== keys.length ||
+        keys.length !== r.selected.length || keys.some(k => !r.selected.includes(k)) ||
+        o.groups.some(g => Date.parse(g.latestStartAt) > Date.parse(m.grant.controllerDeadline) ||
+          (g.status === "checked" ? !g.stepId || g.findings?.length !== g.keys.length ||
+            g.findings.some((f,i) => f.key !== g.keys[i]) : g.findings || g.stepId)))
+      ctx.addIssue({ code: "custom", message: "Unbound investigation group" });
+  }
   if (r.policy && r.policy.epoch > r.generation) ctx.addIssue({ code: "custom", message: "Future policy" });
   if (r.decisionRead && (r.readId !== r.decisionRead.executionId ||
       r.decisionRead.policyEpoch !== (r.policy?.epoch ?? 1) || (r.decisionRead.pricing && r.decisionRead.activity !== "pricing")))
@@ -123,9 +180,10 @@ export const MissionRevision = z.object({
   const a = r.measures;
   if (!s && (a.netProfit || a.postings || a.collectedCash || a.verifiedOperatingProfit || a.ownerDistributions))
     ctx.addIssue({ code: "custom", message: "Missing finance assessment" });
-  if (Boolean(a.verifiedOperatingProfit) !== Boolean(a.operatingStatement) ||
+  if ((!s && a.obligationStatement) || Boolean(a.verifiedOperatingProfit) !== Boolean(a.operatingStatement) ||
       Boolean(a.ownerDistributions) !== Boolean(a.distributionStatement) ||
-      Boolean(a.postings || a.collectedCash) !== Boolean(a.programme) ||
+      Boolean(a.postings || a.collectedCash || a.incrementalCash || a.minimumUnrestrictedCash ||
+        a.programmeProfitLower || a.lifecycleCashLower || a.laterRefunds || a.financialExceptions) !== Boolean(a.programme) ||
       (a.programme && a.programme.assessment.id !== s?.assessment.id))
     ctx.addIssue({ code: "custom", message: "Missing or mismatched measure source" });
 });
@@ -139,4 +197,4 @@ export interface MissionInspection {
   finance: FinanceAssessment | null;
 }
 export type MissionDecision = { outcome: "continue" | "waiting" | "blocked" | "completed" | "cancelled" }
-  | { outcome: "dispatch"; review: "recover" | "learn" | "invent" | null; request: MissionQuery; evidenceDigest: string; activity?: Activity };
+  | { outcome: "dispatch"; review: "recover" | "learn" | "invent" | null; request: MissionQuery; evidenceDigest: string; activity?: Activity; reviewGroups?: number[] };

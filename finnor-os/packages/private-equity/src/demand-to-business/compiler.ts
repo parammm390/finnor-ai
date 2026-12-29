@@ -1,9 +1,11 @@
+import { assessTransfers } from "./transfer";
 import { growthInputSchema, W4_BOUNDS, W4_REQUIREMENTS, W4_VERSION, hash, offerTermsDigest,
   type BuildIdentity, type Capability, type ConstructedOffer, type GrowthInput,
   type MarketValidatedOperatingProgram } from "./contracts";
 
 export function compileOperatingProgram(raw: GrowthInput, identity: BuildIdentity, now: number): MarketValidatedOperatingProgram {
-  const input = growthInputSchema.parse(raw);
+  const original = growthInputSchema.parse(raw);
+  const { input, get } = assessTransfers(original);
   const gaps: string[] = [], requests: MarketValidatedOperatingProgram["capabilityRequests"] = [];
   const offers: ConstructedOffer[] = [];
   const capabilities = new Map(input.capabilities.map(c => [c.id, c]));
@@ -148,7 +150,10 @@ export function compileOperatingProgram(raw: GrowthInput, identity: BuildIdentit
     const { ids: capabilityIds, cost, delivery, support } = option;
     const price = cost + BigInt(input.terms.minimumContributionMinor);
     const selected = capabilityIds.map(id => capabilities.get(id)!);
+    const recipe = get(capabilityIds[0]!, demand.id);
     const body: Omit<ConstructedOffer, "termsDigest"> = {
+      ...(recipe && demand.exercise ? { inspection: { recipeDigest: hash(recipe),
+        inspectionDigest: demand.exercise.inspectionDigest } } : {}),
       id: "offer-" + hash({ demandId: demand.id, capabilityIds, revision: input.terms.revision }).slice(0, 32),
       demandId: demand.id, capabilityIds, outcomeIds: [...demand.outcomeIds], unitPrice: { currency: input.currency, minor: price.toString() },
       unitLifecycleCost: { currency: input.currency, minor: cost.toString() },
@@ -175,7 +180,7 @@ export function compileOperatingProgram(raw: GrowthInput, identity: BuildIdentit
   if (input.reservedDecisions.length) gaps.push("ORIGINAL_RESERVED_DECISION_REMAINS");
   if (now < Date.parse(input.validFrom) || now >= Date.parse(input.test.closesAt)) gaps.push("ORIGINAL_TEST_WINDOW_UNAVAILABLE");
   return {
-    schema: W4_VERSION, requirements: W4_REQUIREMENTS, scope: input.scope, originalDigest: hash(input), identity,
+    schema: W4_VERSION, requirements: W4_REQUIREMENTS, scope: input.scope, originalDigest: hash(original), identity,
     originalDeadlineAt: input.originalDeadlineAt, parentPolicy: input.parentPolicy, parentAllocation: input.parentAllocation,
     budgetObligation: input.budgetObligation, marketRevision: input.marketRevision, compiledAt: new Date(now).toISOString(),
     hypotheses: input.demands.map(d => ({ demandId: d.id, problem: d.description, alternatives: d.existingAlternatives,

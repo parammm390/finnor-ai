@@ -253,7 +253,15 @@ async function readWork(req: Request, params: Promise<{ id: string }>, signal: A
     await authorizeWorkAnswer(ctx, id, work);
     await assertCurrentWorkResponse(ctx, gate, purpose);
     signal.throwIfAborted();
-    return Response.json({ work: { ...work, outcomePack, standingSettlement, ...disposition, ...(mandateProgress ? { mandateProgress } : {}), ...(documentReview ? { documentReview } : {}) } },
+    // A correction can arrive between the worker's verification and this
+    // read. Never serve an obsolete final outcome next to a withdrawal.
+    const economic = (work.objectiveLoop?.successCondition as { economic?: unknown } | undefined)?.economic;
+    if (economic && !mandateProgress) return Response.json({ error: "Work not found" }, { status: 404, headers: privateHeaders });
+    const pendingReview = mandateProgress && mandateProgress.event !== "verified" && work.work.status === "completed"
+      ? { work: { ...work.work, status: "waiting", finalOutcome: null },
+          objectiveLoop: { ...work.objectiveLoop, state: "waiting", successVerification: null, successVerifiedAt: null,
+            completedAt: null, reason: mandateProgress.next.reason, nextStep: "review" } } : {};
+    return Response.json({ work: { ...work, ...pendingReview, outcomePack, standingSettlement, ...disposition, ...(mandateProgress ? { mandateProgress } : {}), ...(documentReview ? { documentReview } : {}) } },
       { headers: privateHeaders });
   } catch (err) {
     if (err instanceof PeDomainError && err.code === "PE_ENTITY_NOT_FOUND" || err instanceof AuthError && err.status === 404)

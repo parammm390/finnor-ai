@@ -1,6 +1,10 @@
+import { isDeepStrictEqual } from "node:util";
+import { mandateHeadTx } from "../../db/mandate-revisions";
+import { pendingGroups, reviewAssertion } from "./mission-organization";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { PlanGraph, PlanNode } from "@finnor/planning";
 import {
+  transactionClient,
   businessEffects,
   decisionReceipts,
   domainActions,
@@ -221,6 +225,24 @@ async function persistRecoveryTx(params: {
   return existing;
 }
 
+async function reviewResourcesTx(db: Db, loop: typeof workObjectiveLoops.$inferSelect, graph: PlanGraph) {
+  if (!object(loop.successCondition).economic || graph.nodes.some(n => n.kind !== "check")) return;
+  const head = await mandateHeadTx(transactionClient(db), loop.tenantId, loop.workId);
+  if (!head || head.current.generation !== loop.revision || head.current.mandate.loopId !== loop.id) return;
+  const indices = pendingGroups(head.current);
+  if (!indices.length) return;
+  const roots = graph.nodes.filter(n => n.dependsOn.length === 0);
+  if (roots.length !== indices.length) return;
+  const resources = new Map<string, string>();
+  for (const i of indices) {
+    const assertion = reviewAssertion(head.current.evidenceDigest!, i);
+    const root = roots.find(n => n.kind === "check" && isDeepStrictEqual(n.assertion, assertion));
+    if (!root) return;
+    resources.set(root.id, "mission:review:" + i);
+  }
+  return resources;
+}
+
 /**
  * The sole PlanGraph -> durable logical-attempt scheduler. It serializes only
  * frontier reservation on the Objective row; workers subsequently claim the
@@ -259,7 +281,9 @@ export async function reserveReadyPlanFrontier(params: {
     const activeSteps = steps.filter((step) => step.completedAt === null && step.objectiveRevision === loop.revision
       && ACTIVE_NODE_STATES.includes((step.executionState ?? "scheduled") as (typeof ACTIVE_NODE_STATES)[number]));
     const activeResourceKeys = activeSteps.flatMap((step) => step.resourceKeys);
+    const reviewResources = await reviewResourcesTx(db, loop, planGraph);
     const frontier = resolvePlanFrontier(planGraph, steps, inspection, {
+      reviewResources,
       maxReady: Math.max(1, Math.min(params.maxReady ?? loop.maxParallelNodes, loop.maxParallelNodes)),
       maxConcurrent: loop.maxParallelNodes,
       activeClaims: activeSteps.length,
@@ -295,6 +319,14 @@ export async function reserveReadyPlanFrontier(params: {
           sql`${workObjectiveSteps.completedAt} IS NULL`,
         )).limit(1))[0]
       : undefined;
+    // The first step already carries its bounded share. Reserve the same
+    // allowance for each additional reviewer, including a lost delivery.
+    const reviewShare = reviewResources ? controller?.estimatedCostReservationMicros ?? 0 : 0;
+    const extra = (frontier.ready.length - 1) * reviewShare;
+    if (reviewResources && (!controller || loop.stepCount + frontier.ready.length - 1 > loop.maxSteps ||
+        extra + frontier.ready.reduce((n,u) => n + u.reservation.estimatedCostMicros, 0) >
+          loop.maxEstimatedCostMicros - loop.reservedEstimatedCostMicros))
+      throw new Error("Portfolio review no longer fits the reserved mandate");
     for (const [index, unit] of frontier.ready.entries()) {
       const values = {
         objectiveRevision: loop.revision,
@@ -307,7 +339,7 @@ export async function reserveReadyPlanFrontier(params: {
         resourceKeys: unit.resourceKeys,
         budgetReservationKind: reservationKind(unit.node),
         estimatedCostReservationMicros: unit.reservation.estimatedCostMicros +
-          (index === 0 && !controller?.planNodeId ? controller?.estimatedCostReservationMicros ?? 0 : 0),
+          (index === 0 && !controller?.planNodeId ? controller?.estimatedCostReservationMicros ?? 0 : reviewShare),
         budgetReservedAt: new Date(),
         phase: "deciding" as const,
         idempotencyKey: `objective:${loop.id}:revision:${loop.revision}:plan:${plan.id}:node:${unit.node.id}:attempt:${unit.attemptNumber}`,
@@ -350,7 +382,7 @@ export async function reserveReadyPlanFrontier(params: {
       queryCount: loop.queryCount + queryReservations,
       waitCount: loop.waitCount + waitReservations,
       nodeAttemptCount: loop.nodeAttemptCount + frontier.ready.length,
-      reservedEstimatedCostMicros: loop.reservedEstimatedCostMicros + costReservation,
+      reservedEstimatedCostMicros: loop.reservedEstimatedCostMicros + costReservation + extra,
       state: "continue",
       nextRunAt: null,
       reason: `Reserved ${frontier.ready.length} causally ready PlanNode attempt${frontier.ready.length === 1 ? "" : "s"}.`,
@@ -377,6 +409,7 @@ export async function inspectOrchestrationKernel(tenantId: string, workId: strin
     const activeSteps = steps.filter((step) => step.completedAt === null && step.objectiveRevision === loop.revision);
     const historicalEffects = await effectReplayEvidenceTx(db, tenantId, workId, plan.id, inspection);
     const readyFrontier = resolvePlanFrontier(graph(plan.planGraph), steps, inspection, {
+      reviewResources: await reviewResourcesTx(db, loop, graph(plan.planGraph)),
       maxReady: loop.maxParallelNodes,
       maxConcurrent: loop.maxParallelNodes,
       activeClaims: activeSteps.length,

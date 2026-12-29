@@ -20,6 +20,11 @@ export const LedgerRef = EconomicReference.refine(r => r.owner === "S7" && r.ver
   && r.id === "economic-record:" + r.contentDigest);
 
 export const MandateIntent = z.object({
+  // Absent on immutable pre-upgrade rows. Verification also checks the original wording.
+  requirements: z.object({
+    collections: z.boolean(), positive: z.boolean(), incremental: z.boolean(),
+    liquidity: z.boolean(), obligations: z.boolean(), unbound: z.boolean(),
+  }).strict().optional(),
   metric: z.enum(["incremental_net_profit", "incremental_operating_profit", "unspecified"]),
   target: positive.nullable(), currency: z.string().regex(/^[A-Z]{3}$/).nullable(),
   horizon: z.enum(["rolling_months", "next_fiscal_year", "unspecified"]),
@@ -54,12 +59,12 @@ export const CapacityFacts = z.object({
   backup: z.object({ day: z.number().int().min(1), slots: z.number().int().positive().max(1_000_000),
     useCost: nonnegative }).strict().nullable(),
   test: z.object({ buyer: id, alternateDay: z.number().int().min(1), discount: nonnegative,
-    cost: nonnegative, probability: nonnegative }).strict(),
+    cost: nonnegative, probability: nonnegative }).strict().optional(),
 }).strict().refine(x => x.requests.every(r => r.day <= x.slots.length) &&
   new Set(x.requests.map(r => r.buyer)).size === x.requests.length &&
-  x.requests.some(r => r.buyer === x.test.buyer && r.day !== x.test.alternateDay) &&
-  (!x.backup || x.backup.day <= x.slots.length) && x.test.alternateDay <= x.slots.length &&
-  Number(x.test.probability) <= 1, "Capacity facts require a consistent buyer, calendar and probability");
+  (!x.backup || x.backup.day <= x.slots.length) && (!x.test ||
+    (x.requests.some(r => r.buyer === x.test!.buyer && r.day !== x.test!.alternateDay) &&
+      x.test.alternateDay <= x.slots.length && /^(?:0+([.]\d+)?|0*1([.]0+)?)$/.test(x.test.probability))), "Capacity facts require a consistent buyer, calendar and probability");
 
 // References only. Actual amounts, identities and signatures come from
 // protected owner readbacks at inspection, including after a correction.
@@ -81,11 +86,17 @@ export const MissionProfile = z.object({
   programme: ProgrammeReferences.optional(),
   operatingStatement: StatementReferences.optional(),
   distributionStatement: StatementReferences.optional(),
+  obligationStatement: StatementReferences.optional(),
   opportunities: z.array(z.object({
     activity: MissionActivity.optional(),
     key: label, lever: label, exposure: label, contribution: Amount, cost: nonnegative,
     cashRequired: nonnegative, evidence: label,
-  }).strict()).max(16).optional(),
+    // Source terms only. A resource is indivisible across the quoted window.
+    // A required quote must be funded alongside this one. No execution grant.
+    resourceKeys: z.array(label.regex(/\S/)).max(16).optional(),
+    requires: z.array(label.regex(/\S/)).max(16).optional(),
+    expiresAt: Instant.optional(), leadTimeMs: z.number().int().nonnegative().max(315_576_000_000).optional(),
+  }).strict().refine(o => !o.leadTimeMs || o.expiresAt, "Lead time needs a quoted expiry")).max(16).optional(),
 }).strict();
 
 // The caller supplies facts and native identifiers. Financial outcomes and

@@ -1,14 +1,29 @@
+import type { Recipe } from "../../../shared-types/src/repair-rule";
+import { checkInspection } from "./transfer";
 import { COST_CATEGORIES, eventSchema, hash, same, sameScope, type BusinessProjection, type CommercialEvent,
   type EffectObservation, type EventOriginal, type GrowthInput, type MarketValidatedOperatingProgram,
   type NativeRef } from "./contracts";
 
 type Commitment = BusinessProjection["commitments"][number];
 const eventKey = (e: CommercialEvent) => "buyerId" in e ? e.buyerId + ":" + e.offerId : null;
+// A canonical account can have many logins and source revisions. Refuse
+// ambiguous representation, even when every contact claims independence.
+// Neither this check nor self-attestation proves beneficial ownership.
+export function uniqueOutsideCustomer(input: GrowthInput, buyerId: string) {
+  const buyer = input.population.find(b => b.buyerId === buyerId);
+  if (!buyer || buyer.affiliation !== "UNAFFILIATED_ASSERTED" || buyerId === input.scope.principalId
+    || buyerId === input.test.independentObservationOwnerId || input.capabilities.some(c => c.operatorId === buyerId)
+    || buyer.customerRef.id === input.scope.companyId) return false;
+  return !input.population.some(b => b.buyerId !== buyerId && b.customerRef.owner === buyer.customerRef.owner
+    && b.customerRef.id === buyer.customerRef.id);
+}
+
 export function projectOperatingProgram(input: GrowthInput, program: MarketValidatedOperatingProgram,
   originals: readonly EventOriginal[], effects: readonly EffectObservation[], now: number, inputCurrent: boolean): BusinessProjection {
   const gaps = [...program.gaps], failures: string[] = [], seenSources = new Set<string>();
   const events: EventOriginal[] = [];
   let current = inputCurrent;
+  let costConflict = false, observerClosed = false;
   for (const original of originals) {
     if (seenSources.has(original.ref.sourceId)) continue;
     seenSources.add(original.ref.sourceId);
@@ -50,7 +65,7 @@ export function projectOperatingProgram(input: GrowthInput, program: MarketValid
   events.sort((a, b) => Date.parse(a.body.at) - Date.parse(b.body.at)
     || Date.parse(a.receivedAt) - Date.parse(b.receivedAt) || a.ref.sourceId.localeCompare(b.ref.sourceId));
   const responses = new Map<string, string>(), commitments = new Map<string, Commitment>();
-  const deliverySources = new Map<string, { key: string; quantity: number }>();
+  const deliverySources = new Map<string, { key: string; quantity: number; recipe?: Recipe }>();
   const acceptanceSources = new Map<string, { key: string; quantity: number }>();
   const usedDelivery = new Map<string, number>(), usedAcceptance = new Map<string, bigint>();
   const usedEffects = new Set<string>(), usedAccounting = new Set<string>(), accountingRefs: NativeRef[] = [];
@@ -68,7 +83,7 @@ export function projectOperatingProgram(input: GrowthInput, program: MarketValid
       && (!ref || same(f.ref, ref))) : undefined;
   const accounting = (ref: NativeRef) => {
     if (ref.owner !== "S7" && ref.owner !== "S1") return false;
-    const key = hash(ref);
+    const key = JSON.stringify([ref.owner, ref.id]);
     if (usedAccounting.has(key)) return false;
     usedAccounting.add(key); accountingRefs.push(ref); return true;
   };
@@ -110,19 +125,26 @@ export function projectOperatingProgram(input: GrowthInput, program: MarketValid
         booked += BigInt(offer!.unitPrice.minor) * BigInt(e.quantity); break;
       }
       case "DELIVERY": {
+        if (offer!.inspection ? !e.recipe || hash(e.recipe) !== offer!.inspection.recipeDigest : !!e.recipe) {
+          gaps.push("DELIVERY_RECIPE_MISMATCH:" + original.ref.sourceId); break;
+        }
         const observed = effect(e, "DELIVER", e.effectRef), effectId = hash(e.effectRef);
         if (!commitment || !observed || observed.quantity !== e.quantity || usedEffects.has(effectId)
           || commitment.deliveredQuantity + e.quantity > commitment.quantity) {
           gaps.push("DELIVERY_ORIGINAL_EFFECT_OR_QUANTITY_UNVERIFIED:" + original.ref.sourceId); break;
         }
         usedEffects.add(effectId); commitment.deliveredQuantity += e.quantity; commitment.sourceIds.push(original.ref.sourceId);
-        deliverySources.set(original.ref.sourceId, { key: key!, quantity: e.quantity }); break;
+        deliverySources.set(original.ref.sourceId, { key: key!, quantity: e.quantity, recipe: e.recipe }); break;
       }
       case "DELIVERY_ACCEPTANCE": {
         const cited = e.deliveredSourceIds.map(id => deliverySources.get(id));
         if (!commitment || !e.accepted) {
           if (!e.accepted) failures.push("DELIVERY_REJECTED:" + original.ref.sourceId);
           break;
+        }
+        const delivered = cited[0]?.recipe;
+        if (offer!.inspection ? !delivered || !checkInspection(input, offer!, delivered, e) : !!e.inspection) {
+          gaps.push("INDEPENDENT_INSPECTION_INCOMPLETE:" + original.ref.sourceId); break;
         }
         if (new Set(e.deliveredSourceIds).size !== e.deliveredSourceIds.length
           || cited.some(d => !d || d.key !== key) || cited.reduce((n, d, i) =>
@@ -148,6 +170,8 @@ export function projectOperatingProgram(input: GrowthInput, program: MarketValid
           || !accounting(e.accountingRef)) {
           gaps.push("COLLECTION_NOT_ORIGINAL_VERIFIED_ACCOUNTING:" + original.ref.sourceId); break;
         }
+        if (offer!.inspection && commitment.acceptedDeliveryQuantity < commitment.quantity)
+          gaps.push("COLLECTION_PRECEDED_INSPECTION:" + original.ref.sourceId);
         usedEffects.add(effectId); collected += BigInt(e.amount.minor);
         collectedByCommitment.set(key!, previous + BigInt(e.amount.minor)); commitment.sourceIds.push(original.ref.sourceId); break;
       }
@@ -201,11 +225,14 @@ export function projectOperatingProgram(input: GrowthInput, program: MarketValid
         if (costItems.has(e.itemId)) {
           const prior = costItems.get(e.itemId)!;
           if (prior.category !== e.category || prior.expense?.toString() !== e.expense?.minor
-            || prior.cash?.toString() !== e.cash?.minor || prior.terminal?.toString() !== e.additionalTerminalLiability?.minor)
+            || prior.cash?.toString() !== e.cash?.minor || prior.terminal?.toString() !== e.additionalTerminalLiability?.minor) {
+            costConflict = true;
             gaps.push("CANONICAL_COST_ITEM_CONFLICT:" + e.itemId);
+          }
           break;
         }
         if ([e.expense, e.cash, e.additionalTerminalLiability].some(v => v && !validMoney(v)) || !accounting(e.accountingRef)) {
+          costConflict = true;
           gaps.push("COST_CANONICAL_ACCOUNTING_OR_CURRENCY_MISMATCH:" + original.ref.sourceId); break;
         }
         costItems.set(e.itemId, { category: e.category, expense: e.expense === null ? null : BigInt(e.expense.minor),
@@ -215,13 +242,14 @@ export function projectOperatingProgram(input: GrowthInput, program: MarketValid
       case "TEST_CLOSED":
         if (!same(e.originalPopulationSource, input.test.populationSource) || Date.parse(e.at) < Date.parse(input.test.closesAt))
           gaps.push("TEST_CLOSURE_ORIGINAL_PROTOCOL_MISMATCH");
+        else observerClosed = true;
         break;
       case "MARKET_CHANGE": break;
     }
   }
   const missing = COST_CATEGORIES.filter(category => ![...costItems.values()].some(c => c.category === category)
     || [...costItems.values()].some(c => c.category === category && (c.expense === null || c.cash === null || c.terminal === null)));
-  const allCostsKnown = missing.length === 0;
+  const allCostsKnown = !costConflict && missing.length === 0;
   const costs = [...costItems.values()], expense = costs.reduce((n, c) => n + (c.expense ?? 0n), 0n);
   const cash = costs.reduce((n, c) => n + (c.cash ?? 0n), 0n), terminal = costs.reduce((n, c) => n + (c.terminal ?? 0n), 0n);
   const refundRequested = [...refundRequests.values()].reduce((n, r) => n + r.amount - r.settled, 0n);
@@ -245,13 +273,30 @@ export function projectOperatingProgram(input: GrowthInput, program: MarketValid
       : obligations.length ? "DELIVERED_CONTINUING_OBLIGATIONS" : "CONTROLLED_OPERATION_RECONCILED";
   }
   const accepted = values.length, delivered = values.filter(c => c.acceptedDeliveryQuantity === c.quantity).length;
-  const eligible = values.filter(c => input.population.find(b => b.buyerId === c.buyerId)?.affiliation === "UNAFFILIATED_ASSERTED"
-    && c.buyerId !== input.scope.principalId).length;
+  const eligible = values.filter(c => uniqueOutsideCustomer(input, c.buyerId)).length;
+  const open = values.some(c => c.continuingObligations.length);
+  const displaced = costs.filter(c => c.category === "CANNIBALIZATION")
+    .reduce((n, c) => n + (c.expense ?? 0n) + (c.terminal ?? 0n), 0n);
+  // The programme accounting already charges displacement. Do not deduct
+  // it twice, or promote a pre-displacement surplus to group profit.
+  const uncertain = effects.some(e => e.state === "UNKNOWN") || gaps.length > program.gaps.length || failures.length > 0;
+  const cashAfterCosts = allCostsKnown ? netCollection - cash : null;
+  // A filled-in cost sheet can still assume free parent capacity. Stress
+  // each cohort at the original capability quote, charging only the excess
+  // over recorded delivery inputs. Do not alter the accountant's statement.
+  const deliveryQuote = values.reduce((n, c) => n + BigInt(c.quantity)
+    * BigInt(program.offers.find(o => o.id === c.offerId)!.unitLifecycleCost.minor), 0n);
+  const direct = costs.filter(c => ["FULFILLMENT", "SUPPORT", "HUMAN_TIME", "COMPUTE", "STORAGE"].includes(c.category))
+    .reduce((n, c) => n + (c.expense ?? 0n), 0n);
+  const shortfall = deliveryQuote > direct ? deliveryQuote - direct : 0n;
+  const priced = (category: string) => costs.some(c => c.category === category && (c.expense ?? 0n) > 0n);
   const responded = responses.size, closed = now >= Date.parse(input.test.closesAt);
   const decision: BusinessProjection["decision"] = !current ? "STOP_NEW_EXPOSURE_RETAIN_OBLIGATIONS"
-    : net !== null && net < 0n ? "STOP" : closed && accepted < input.test.minimumCommitments ? "STOP"
-      : !program.search.complete ? "HOLD_UNKNOWN" : !program.offers.length ? "ITERATE" : accepted && (!allCostsKnown || !supportKnown) ? "HOLD_UNKNOWN"
-        : accepted >= input.test.minimumCommitments && delivered >= input.test.minimumRepetitions
+    : net !== null && net < 0n ? "STOP" : closed && eligible < input.test.minimumCommitments ? "STOP"
+      : !program.search.complete || uncertain ? "HOLD_UNKNOWN" : !program.offers.length ? "ITERATE"
+      : accepted && (open || eligible !== accepted || net === null || net <= shortfall || cashAfterCosts === null
+        || cashAfterCosts <= 0n || terminal > 0n || refunded > 0n) ? "HOLD_UNKNOWN"
+        : eligible >= input.test.minimumCommitments && delivered >= input.test.minimumRepetitions
           ? "CONTINUE_WITHIN_ORIGINAL_LIMITS" : "TEST_WITHIN_ORIGINAL_LIMITS";
   if (!current) gaps.push("MARKET_SOURCE_RIGHTS_OR_MODEL_STALE_ORIGINAL_OBLIGATIONS_RETAINED");
   if (missing.length) gaps.push("COMPLETE_LIFECYCLE_COSTS_UNMETERED");
@@ -274,6 +319,14 @@ export function projectOperatingProgram(input: GrowthInput, program: MarketValid
       expenseMinor: allCostsKnown ? expense.toString() : null, cashCostMinor: allCostsKnown ? cash.toString() : null,
       additionalTerminalLiabilityMinor: allCostsKnown && supportKnown ? (terminal + supportLiability + refundRequested).toString() : null,
       incrementalNetAfterTaxMinor: net?.toString() ?? null, missingCostCategories: missing, canonicalAccountingRefs: accountingRefs },
+    economics: {
+      beforeDisplacementMinor: net === null ? null : String(net + displaced),
+      displacedMinor: allCostsKnown ? String(displaced) : null, cashAfterCostsMinor: cashAfterCosts?.toString() ?? null,
+      deliveryShortfallMinor: allCostsKnown ? String(shortfall) : null,
+      laborAndAcquisitionPriced: allCostsKnown && priced("HUMAN_TIME") && priced("ACQUISITION"),
+      observerClosed, reconciled: current && closed && observerClosed && !open && !uncertain && net !== null
+        && terminal === 0n && program.search.complete && now < Date.parse(input.originalDeadlineAt),
+    },
     decision, gaps: [...new Set(gaps)], originalFailures: [...new Set(failures)], causalStatus: input.test.causalStatus,
     qualification: "CONTROLLED_DEVELOPMENT_ONLY", fieldValidated: false, s7ProfitQualified: false,
     admissionGranted: false, executionAuthorityGranted: false,
@@ -291,7 +344,9 @@ export function serviceEvidence(program: MarketValidatedOperatingProgram, observ
     : observed.accounting.refundRequestedMinor !== "0" ? "reconcile-refund"
     : observed.accounting.receivableMinor !== "0" ? "reconcile-collection"
     : observed.counts.accepted && observed.accounting.incrementalNetAfterTaxMinor === null ? "resolve-costs"
-    : unmet ? "verify-independent-demand" : "independent-attribution";
+    : observed.commitments.some(c => c.continuingObligations.includes("SUPPORT_WARRANTY")) ? "service-warranty"
+    : observed.commitments.some(c => c.continuingObligations.length) || observed.decision === "HOLD_UNKNOWN" ? "reconcile-exposure"
+    : unmet ? "verify-independent-demand" : !observed.economics?.reconciled ? "verify-cohort-close" : "verify-repeat-demand";
   return { next, unmet, searchComplete: program.search.complete, stopped,
     alternatives: program.offers.map(offer => {
       const accepted = observed.commitments.filter(c => c.offerId === offer.id && c.termsDigest === offer.termsDigest);
@@ -304,4 +359,123 @@ export function serviceEvidence(program: MarketValidatedOperatingProgram, observ
     }),
     continuing: observed.commitments.filter(c => c.continuingObligations.length).length,
     contactAuthorized: false, recognizedPortfolioProfitMinor: null };
+}
+
+export type ServiceRun = {
+  input: GrowthInput; program: MarketValidatedOperatingProgram; projection: BusinessProjection;
+  originals: readonly EventOriginal[]; effects: readonly EffectObservation[]; gaps: readonly string[];
+};
+
+/** Read-only follow-through on the whole Work, including failed searches. Each
+ * W4 assignment allows one exposure per buyer. Two deliveries on that cut do
+ * not show repurchase. Require a later, separately observed choice after the
+ * previous order, collection and aftercare. Never infer ownership or renewal
+ * consent from this diagnostic, and never release money or authorize contact. */
+export function reviewServiceHistory(runs: ServiceRun[]) {
+  const first = runs[0]?.input;
+  if (!first || runs.length > 32) return null;
+  const seen = new Set<string>();
+  const orders = new Map<string, { ready: number; operators: string[] }>();
+  const returning = new Set<string>(), accounts = new Set<string>();
+  const earlierInputs = new Set<string>();
+  const problems = new Set<string>();
+  let assigned = 0, accepted = 0, declined = 0, noReply = 0, open = 0, replacements = 0;
+  let net = 0n, displaced = 0n, cash = 0n, excluded = 0n, shortfall = 0n;
+  let latestStopped = false, repriced = true;
+  const once = (family: string, id: string) => {
+    const key = JSON.stringify([family, id]);
+    if (seen.has(key)) problems.add("overlapping-originals");
+    seen.add(key);
+  };
+  const byStart = (a: ServiceRun, b: ServiceRun) => Date.parse(a.program.compiledAt) - Date.parse(b.program.compiledAt);
+  for (const { input, program, projection: p, originals, effects, gaps } of [...runs].sort(byStart)) {
+    if (input.scope.tenantId !== first.scope.tenantId || input.scope.principalId !== first.scope.principalId
+      || input.scope.workId !== first.scope.workId || input.scope.companyId !== first.scope.companyId
+      || input.currency !== first.currency || input.permittedPurpose !== first.permittedPurpose
+      || program.originalDigest !== hash(input) || p.artifactDigest !== hash(program)) return null;
+    once("assignment", input.scope.businessAssignmentId);
+    once("protocol", input.test.protocolSource.sourceId);
+    for (const ref of p.accounting.canonicalAccountingRefs) once(ref.owner, ref.id);
+    for (const o of originals) if (o.body.kind === "COLLECTION") once("invoice", o.body.invoiceRef.id);
+    for (const e of effects) if (e.state === "VERIFIED") once("effect", e.ref.id);
+    for (const o of originals) once("event", o.ref.sourceId);
+    assigned += p.counts.assigned;
+    accepted += p.counts.accepted;
+    declined += p.counts.declined;
+    noReply += p.counts.nonresponse;
+    open += p.commitments.filter(c => c.continuingObligations.length > 0).length;
+    if (gaps.length || program.gaps.length || p.currentness !== "CURRENT"
+      || !p.economics?.reconciled || !p.economics.cashAfterCostsMinor || !p.economics.displacedMinor || !p.economics.deliveryShortfallMinor
+      || p.accounting.incrementalNetAfterTaxMinor === null || effects.some(e => e.state === "UNKNOWN")) {
+      problems.add("unreconciled-cohort");
+      continue;
+    }
+    latestStopped = p.decision === "STOP";
+    if (p.counts.accepted && !p.economics.laborAndAcquisitionPriced) repriced = false;
+    if (p.accounting.refundedMinor !== "0") repriced = false;
+    shortfall += BigInt(p.economics.deliveryShortfallMinor);
+    net += BigInt(p.accounting.incrementalNetAfterTaxMinor);
+    cash += BigInt(p.economics.cashAfterCostsMinor);
+    displaced += BigInt(p.economics.displacedMinor);
+    const lastReceipt = originals.reduce((t, e) => Math.max(t, Date.parse(e.receivedAt)), Date.parse(input.test.closesAt));
+    // Changing scope, terms, participants or the commitment digest cannot
+    // make an earlier demonstration into evidence of a new problem. Even
+    // separate customers using the same test in one round are inconclusive.
+    const opened = new Map<string, string>(), frequency = new Map<string, number>();
+    const refunds = new Map<string, bigint>();
+    for (const { body } of originals) {
+      if (body.kind === "DELIVERY_ACCEPTANCE" && body.accepted && body.inspection) {
+        const inputHash = hash(body.inspection.input);
+        opened.set(eventKey(body)!, inputHash);
+        frequency.set(inputHash, (frequency.get(inputHash) ?? 0) + 1);
+      }
+      if (body.kind === "REFUND" && body.status === "SETTLED") {
+        const id = eventKey(body)!;
+        refunds.set(id, (refunds.get(id) ?? 0n) + BigInt(body.amount.minor));
+      }
+    }
+    for (const cap of input.capabilities) for (const job of cap.archive?.jobs ?? []) earlierInputs.add(hash(job.before));
+    for (const demand of input.demands) for (const x of demand.exercise?.inputs ?? []) earlierInputs.add(hash(x));
+    for (const c of p.commitments) {
+      const offer = program.offers.find(o => o.id === c.offerId)!;
+      const buyer = input.population.find(b => b.buyerId === c.buyerId)!;
+      // Require organization-level continuity. A contact moving to another
+      // company or two logins at one company cannot establish a second payer.
+      const orderId = c.buyerId + ":" + c.offerId;
+      const refunded = refunds.get(orderId) ?? 0n;
+      if (!uniqueOutsideCustomer(input, c.buyerId) || buyer.customerRef.owner !== "external_organization") {
+        // Both accountant totals have already deducted settled refunds.
+        excluded += BigInt(offer.unitPrice.minor) * BigInt(c.quantity) - refunded;
+        continue;
+      }
+      if (refunded || BigInt(offer.unitPrice.minor) === 0n) continue;
+      const witness = opened.get(orderId);
+      if (offer.inspection && (!witness || earlierInputs.has(witness) || frequency.get(witness) !== 1)) continue;
+      accounts.add(buyer.customerRef.id);
+      const key = JSON.stringify([buyer.customerRef.id, c.buyerId, offer.inspection?.recipeDigest ?? [...offer.outcomeIds].sort()]);
+      const prior = orders.get(key);
+      const operators = input.capabilities.filter(cap => offer.capabilityIds.includes(cap.id)).map(cap => cap.operatorId);
+      if (prior && Date.parse(program.compiledAt) > prior.ready && Date.parse(input.validFrom) > prior.ready) {
+        returning.add(buyer.customerRef.id);
+        if (operators.every(operator => !prior.operators.includes(operator))) replacements++;
+      }
+      orders.set(key, { ready: Math.max(prior?.ready ?? 0, lastReceipt, Date.parse(c.supportUntil)), operators });
+    }
+    for (const x of frequency.keys()) earlierInputs.add(x);
+  }
+  // Remove related-party revenue while retaining the full cost of serving it.
+  // This is a stress case, not an estimate of savings on separation.
+  const complete = problems.size === 0;
+  const group = net - excluded - shortfall;
+  const decision = !complete ? "reconcile" : latestStopped || group <= 0n || cash - excluded <= 0n ? "stop"
+    : !repriced || accounts.size < 2 || !returning.size || !replacements ? "test-independence" : "review-expansion";
+  return { decision, problems: [...problems], currency: first.currency, assignments: runs.length,
+    assigned, accepted, declined, noReply, open,
+    outsideAccounts: complete ? accounts.size : null, returningAccounts: complete ? returning.size : null,
+    repeatOrdersWithNewOperators: complete ? replacements : null,
+    netBeforeDisplacementMinor: complete ? String(group + displaced) : null,
+    groupScenarioMinor: complete ? String(group) : null, cashScenarioMinor: complete ? String(cash - excluded) : null,
+    deliveryShortfallMinor: complete ? String(shortfall) : null,
+    excludedSalesMinor: complete ? String(excluded) : null, controlledOnly: true,
+    verifiedOwnership: false, informedRenewalVerified: false, recognizedPortfolioProfitMinor: null, executionAuthorityGranted: false };
 }

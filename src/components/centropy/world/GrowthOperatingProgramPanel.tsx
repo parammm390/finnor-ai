@@ -171,6 +171,7 @@ export function GrowthOperatingProgramPanel({ workId, contextKey, companyId, own
       }
     }
   }
+  const history = current?.view?.serviceHistory
   const evidenceProtocolFor = (kind: "INVOICE" | "ACCOUNTING") => {
     if (!protocol?.disclosure) return null
     return current?.inbox?.protocols.find(p => p.role === "ACCOUNTANT" && p.status === "CONSENTED"
@@ -186,6 +187,18 @@ export function GrowthOperatingProgramPanel({ workId, contextKey, companyId, own
     {ownerWork && notice ? <p role="status">{notice}</p> : null}
     {!allowed ? <p>Sign in with your own authorized identity to read your purpose-bound records.</p> : null}
     {current?.view ? <>
+      {history && <section aria-label="Service history">
+        <strong>{({ reconcile: "Reconcile open evidence", stop: "Stop new sales and honor existing orders",
+          "test-independence": "Check repeat demand and operator independence",
+          "review-expansion": "Review expansion under independent terms" })[history.decision]}</strong>
+        <p>{history.accepted} accepted out of {history.assigned} assigned · {history.open} orders with remaining duties.</p>
+        {history.returningAccounts !== null && <p>{history.returningAccounts} returning accounts · {history.repeatOrdersWithNewOperators} repeat orders with new operators.
+          Ownership and informed renewal remain unverified.</p>}
+        {history.groupScenarioMinor !== null && history.netBeforeDisplacementMinor !== null && history.cashScenarioMinor !== null &&
+          <p>Controlled scenario in {history.currency} minor units after removing unqualified sales.
+            The estimate includes {history.deliveryShortfallMinor} extra to cover the original delivery quote.
+            Before displacement {history.netBeforeDisplacementMinor} · Group {history.groupScenarioMinor} · Cash after costs {history.cashScenarioMinor}.</p>}
+      </section>}
       <GrowthPreparedOutcomes view={current.view} busy={busy} mutate={mutate} />
       {current.view.requests.map(request => <GrowthOwnerControls key={scopeKey + ":" + request.requestId}
         request={request} busy={busy || !current.view!.complete} mutate={mutate} />)}

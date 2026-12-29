@@ -1,6 +1,6 @@
 import { compileOperatingProgram } from "../../private-equity/src/demand-to-business/compiler";
 import { checkOperatingProgram } from "../../private-equity/src/demand-to-business/checker";
-import { projectOperatingProgram, serviceEvidence } from "../../private-equity/src/demand-to-business/projection";
+import { projectOperatingProgram, serviceEvidence, uniqueOutsideCustomer } from "../../private-equity/src/demand-to-business/projection";
 import { growthInputSchema, type BuildIdentity, type EffectObservation, type EventOriginal, type GrowthInput,
   type MarketValidatedOperatingProgram } from "../../private-equity/src/demand-to-business/contracts";
 import { strategyMethod, type StrategyContext, type StrategyMethod, type StrategyNeed } from "./strategy-records";
@@ -54,7 +54,7 @@ export function exploreService(ctx: StrategyContext, needs: StrategyNeed[]) {
         && Number.isSafeInteger(q.quantity) && q.quantity >= input.terms.maximumUnitsPerBuyer
         && /^[0-9]{1,15}$/.test(q.maximumMinor) && BigInt(q.maximumMinor) >= BigInt(offer.unitPrice.minor)
         && Date.parse(q.validUntil) > Date.parse(input.test.closesAt)
-        && buyer.affiliation === "UNAFFILIATED_ASSERTED" && buyer.buyerId !== ctx.principalId
+        && uniqueOutsideCustomer(input, buyer.buyerId)
         && !effects.some(e => e.buyerId === buyer.buyerId && e.state !== "NOT_ATTEMPTED")
         && !observed.commitments.some(c => c.buyerId === buyer.buyerId);
     });
