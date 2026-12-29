@@ -1,0 +1,59 @@
+{
+  "cutoff": "2024-12-31",
+  "evidence": [
+    {
+      "id": "972344912afddf",
+      "issuer": "815097",
+      "ticker": "CCL",
+      "date": "2024-01-26",
+      "role": "asset",
+      "text": "A premium for lowering our GHG emissions, ranging between $75 and $100 per metric ton depending on the type of fuel, was added to the cost of fuel during the strategic, capital, itinerary and other long-term planning processes and is used to evaluate the payback period and return on investment for capital projects.",
+      "url": "https://www.sec.gov/Archives/edgar/data/815097/000081509724000011/ccl-20231130.htm"
+    },
+    {
+      "id": "90afaf0b5ad869",
+      "issuer": "1585689",
+      "ticker": "HLT",
+      "date": "2024-02-07",
+      "role": "constraint",
+      "text": "Our reservation system is an important component of our business operations and a disruption to its functioning could have an adverse effect on our performance and results.",
+      "url": "https://www.sec.gov/Archives/edgar/data/1585689/000158568924000027/hlt-20231231.htm"
+    },
+    {
+      "id": "61dcaed412f075",
+      "issuer": "1018724",
+      "ticker": "AMZN",
+      "date": "2024-02-02",
+      "role": "constraint",
+      "text": "The complexity of the current scale of our business can place significant strain on our management, personnel, operations, systems, technical performance, financial resources, and internal financial control and reporting functions, and our expansion increases these factors.",
+      "url": "https://www.sec.gov/Archives/edgar/data/1018724/000101872424000008/amzn-20231231.htm"
+    },
+    {
+      "id": "6cca24200486d4",
+      "issuer": "1067701",
+      "ticker": "URI",
+      "date": "2024-01-24",
+      "role": "constraint",
+      "text": "While our operations generally do not raise significant environmental risks, we use hazardous materials to clean and maintain equipment, dispose of solid and hazardous waste and wastewater from equipment washing, and store and dispense petroleum products from above-ground storage tanks located at certain of our locations.",
+      "url": "https://www.sec.gov/Archives/edgar/data/1067701/000106770124000007/uri-20231231.htm"
+    },
+    {
+      "id": "145c7538b011c1",
+      "issuer": "1524472",
+      "ticker": "XYL",
+      "date": "2024-02-28",
+      "role": "constraint",
+      "text": "Water and wastewater treatment operations, including those related to emerging contaminants, as well as the generation, handling, storage, use, transport, treatment, release or disposal of hazardous materials may result in contamination, environmental, personal or other liabilities or pose other significant risks that could cause us to incur significant costs and reputational harm.",
+      "url": "https://www.sec.gov/Archives/edgar/data/1524472/000152447224000006/xyl-20231231.htm"
+    },
+    {
+      "id": "2c3360b9781345",
+      "issuer": "823768",
+      "ticker": "WM",
+      "date": "2024-02-13",
+      "role": "asset",
+      "text": "We also operate a hazardous waste facility at which we isolate treated hazardous waste in liquid form by injection into deep wells that have been drilled in certain acceptable geologic formations far below the base of fresh water to a point that is safely separated by other substantial geological confining layers.",
+      "url": "https://www.sec.gov/Archives/edgar/data/823768/000155837024001049/wm-20231231x10k.htm"
+    }
+  ]
+}

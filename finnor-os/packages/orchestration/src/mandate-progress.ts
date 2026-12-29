@@ -14,7 +14,7 @@ import { decimal, fixed, resolvePeriod } from "./mandate-intake";
 import { resolveMissionFinance, sameInstant } from "./mandate-finance";
 import { validateInteractionBusinessScope } from "./interaction-context";
 import { recallMissionEvidenceTx } from "./mandate-research";
-import { revisePolicy } from "./mission-policy";
+import { restriction, revisePolicy } from "./mission-policy";
 import { compareCapacity } from "./mission-capacity";
 import { availableHeadroom, fulfillmentInWindow, fulfillmentBudget } from "./mandate-strategy";
 import { queryAuthorityRequest } from "./authority-runtime";
@@ -84,10 +84,13 @@ async function recordsTx(client: PoolClient, ctx: TenantContext, root: PeWorldRo
     delete profile.distributionStatement;
     delete profile.opportunities;
   }
-  // Local inventory and order IDs belong only to this owner's signed input.
+  // Research extracts, inventory and order IDs belong only to this owner's signed input.
   // Even an input-keyed organization profile cannot supply these facts.
   if (!row.sequence || row.generation !== generation || row.submitted_by !== ctx.userId || profile.workInputId !== inputId ||
-      ctx.role !== "owner" || ctx.employeeId !== ctx.userId) delete profile.fulfillment;
+      ctx.role !== "owner" || ctx.employeeId !== ctx.userId) {
+    delete profile.fulfillment;
+    delete profile.venture;
+  }
   if (profile.capacity) {
     const ids = profile.capacity.requests.map(r => r.buyer);
     const known = await client.query(`SELECT id FROM finnor_os.external_organizations WHERE tenant_id=$1 AND id=ANY($2::uuid[])`, [ctx.tenantId,ids]);
@@ -134,10 +137,17 @@ export async function recordMissionEvidence(ctx: TenantContext, workId: string, 
     const replay = prior?.sequence === sequence && prior.submitted_by === ctx.userId &&
       prior.generation === expectedRevision && same(prior.body, profile);
     if (!replay) {
-      // Resume advances the generation. Never acknowledge a new order book
+      // Resume advances the generation. Never acknowledge scoped records
       // that the worker cannot inspect before that change.
-      if (profile.fulfillment && loop.state === "blocked")
-        throw new WorkTransitionConflictError("Resume the mandate, then resubmit the fulfillment snapshot for the new revision.");
+      if ((profile.fulfillment || profile.venture) && loop.state === "blocked")
+        throw new WorkTransitionConflictError("Resume the mandate, then resubmit the evidence snapshot for the new revision.");
+      if (profile.venture) {
+        if (profile.venture.cutoff > new Date().toISOString().slice(0,10))
+          throw new WorkTransitionConflictError("The research cutoff cannot be in the future.");
+        const size = await client.query("SELECT octet_length($1::jsonb::text) AS bytes", [profile]);
+        if (size.rows[0].bytes > 131072)
+          throw new WorkTransitionConflictError("Narrow the research submission to the records needed for this decision.");
+      }
       if ((prior?.sequence ?? 0) !== expectedSequence)
         throw new WorkTransitionConflictError("Review the latest evidence before replacing it.");
       // A second submission may arrive before inspection of the first. It
@@ -232,6 +242,14 @@ export async function acceptMandateTx(db: Db, ctx: TenantContext, loop: MissionL
   });
 }
 
+export function canResearchVentures(r: MandateRevision, now: number) {
+  const m = r.mandate;
+  return Boolean(r.evidenceSequence && r.policy && m.period && m.basis && m.intent.target &&
+    m.intent.metric !== "unspecified" && Date.parse(m.period.startAt) <= now &&
+    now < Math.min(Date.parse(m.period.endAt), Date.parse(m.grant.controllerDeadline)) &&
+    !restriction("other", m.basis.reservedDecisions, r.policy));
+}
+
 export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, head: MandateRevision,
   reader?: FinanceRead): Promise<MissionInspection & { profile: MissionRecords | null; readable: boolean }> {
   const original = head.mandate;
@@ -264,12 +282,15 @@ export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, h
         exactAmountUsd: decimal(fixed(facts.test.cost)), risk: "high" }, client);
     capacity = compareCapacity(facts, mandate, availableHeadroom(mandate), contact, head.policy);
   }
-  const evidenceDigest = sha256({ ...(profile?.fulfillment ? { fulfillmentSequence: sequence } : {}),
+  const evidenceDigest = sha256({ ...(profile?.venture ? { ventureSequence: sequence } : {}),
+    ...(profile?.fulfillment ? { fulfillmentSequence: sequence } : {}),
     supplementary: finance?.supplementary ?? null, capacity: capacity ?? null, principal: ctx.userId, policy: head.policy ?? null, authority, fingerprint, readable, source, unknowns, research, fund }).slice(7);
   const current: MandateRevision = { ...head, evidenceSequence: sequence, mandate, research, fund, capacity, authorityRevision: authority, ownerId: ctx.userId, evidenceDigest, source, unknowns,
     measures: emptyMeasures(mandate.intent.target) };
   // Invalidate old results on every inspection, including GETs between
   // an amendment and its worker wake. Only a new proposal step can price it.
+  if (current.venture && (conflict || !profile?.venture || head.evidenceDigest !== evidenceDigest ||
+      !canResearchVentures(current, Date.now()))) delete current.venture;
   if (current.fulfillment && (conflict || !profile?.fulfillment || head.evidenceDigest !== evidenceDigest ||
       current.fulfillment.spendLimitCents !== fulfillmentBudget(current, profile.fulfillment, Date.now())))
     delete current.fulfillment;
@@ -302,6 +323,7 @@ export async function readMandateProgress(ctx: TenantContext, workId: string, fi
       current.readId = null;
       delete current.decisionRead;
       delete current.fulfillment;
+      delete current.venture;
       current.selected = [];
       current.uncovered = current.measures.gap;
       if (current.event === "verified" && !same(current.source, head.current.source)) {

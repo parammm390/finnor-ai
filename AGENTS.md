@@ -8,6 +8,8 @@ The founder's commercial ambition is **additional annual profit attributable to 
 
 The current codebase is centered on private-equity decision and execution work. A fund, a management company, and its portfolio companies can have different users, systems, books, and lawful access. Use private equity and portfolio operations to make the direction concrete. The first paying customer, the reporting entity, the first job they will pay Finnor to own, and the degree of delegation they will trust remain choices to work through. The repo's current scope is described in the [Centropy README](README.md).
 
+The founder wants Centropy to discover new businesses, markets and products even when the owner supplies no candidate. Search beyond the current operation. Preserve the sources, the proposed customer and mechanism, competition, a cheap test and the result that would kill the idea. Keep research separate from proven demand, authority and booked profit.
+
 Treat explicit founder choices as product direction. Use observed customer behavior to test product hypotheses. Use code and receipts to establish implementation and verification. A past agent's proposal gains authority when the founder adopts it.
 
 ## Make the company earn the gain

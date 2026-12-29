@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { VentureBook } from "./venture-discovery";
 import { FulfillmentFacts } from "./fulfillment-discovery";
 import { PE_WORLD_ROOT_TYPES } from "./private-equity";
 
@@ -80,6 +81,7 @@ export const MissionProfile = z.object({
   workInputId: id.optional(),
   capacity: CapacityFacts.optional(),
   fulfillment: FulfillmentFacts.optional(),
+  venture: VentureBook.optional(),
   programme: ProgrammeReferences.optional(),
   operatingStatement: StatementReferences.optional(),
   distributionStatement: StatementReferences.optional(),

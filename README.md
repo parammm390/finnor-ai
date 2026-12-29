@@ -22,6 +22,8 @@ The Company Brain and Semantic Activity Theater are deterministic read projectio
 
 ### Finding unserved demand
 
+Owners can also ask what business to start. The [venture lab](finnor-os/scripts/venture-lab/README.md) links problems and capabilities across public filings, records competing explanations and tests specific product designs on separate data. The signed objective can accept dated observations without a proposed business. Its review stays separate from financial progress and authorizations.
+
 An owner can submit dated stock, freight and unserved orders on the current objective. The thread shows a feasible allocation, its costs and the effect of disallowing split delivery. A changed snapshot withdraws the old estimate. The [discovery lab](finnor-os/scripts/discovery-lab/README.md) provides an offline playground, a signed database rehearsal, repeatable market tests, and independent model experiments.
 
 ## Product invariants

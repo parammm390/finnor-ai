@@ -8,9 +8,11 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-if (process.argv.length > 3) throw Error("Expected at most one new JSON output path");
-const output = process.argv[2] && resolve(process.argv[2]);
-const test = "discovers fulfillment from signed raw records";
+const venture = process.argv[2] === "--venture";
+const test = venture ? "discovers a venture from dated issuer disclosures" : "discovers fulfillment from signed raw records";
+const args = process.argv.slice(venture ? 3 : 2);
+if (args.length > 1) throw Error("Expected at most one new JSON output path");
+const output = args[0] && resolve(args[0]);
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const vitest = join(dirname(fileURLToPath(import.meta.resolve("vitest/package.json"))), "vitest.mjs");
 const json = async file => JSON.parse(await readFile(file, "utf8"));
@@ -45,11 +47,12 @@ try {
   const files = (await readdir(receipts)).filter(f => /^world-scope-.*\.json$/.test(f));
   if (files.length !== 1) throw Error("Expected one signed evidence bundle");
   const { observations } = await json(join(receipts, files[0]));
-  const proof = observations.filter(o => o.step === "signed-fulfillment-discovery");
-  if (proof.length !== 1 || !proof[0].value?.first?.fulfillment) throw Error("Missing unique discovery result");
+  const proof = observations.filter(o => o.step === (venture ? "signed-venture-discovery" : "signed-fulfillment-discovery"));
+  if (proof.length !== 1 || !(venture ? proof[0].value?.first?.leads?.length : proof[0].value?.first?.fulfillment)) throw Error("Missing unique discovery result");
   // Do not export source snapshots, environment, auth setup, or unrelated records.
   if (output) await writeFile(output, JSON.stringify(proof[0].value, null, 2) + "\n", { flag: "wx", mode: 0o600 });
-  console.log("Signed discovery passed. Candidate contribution in cents:", proof[0].value.first.fulfillment.contributionCents);
+  if (venture) console.log("Signed venture research passed with", proof[0].value.first.leads.length, "lead(s).");
+  else console.log("Signed discovery passed. Candidate contribution in cents:", proof[0].value.first.fulfillment.contributionCents);
 } finally {
   try { await lab?.stop(); }
   finally { await rm(scratch, { recursive: true, force: true }); }

@@ -4141,6 +4141,56 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect(view.body.work.mandateProgress.decisionRead).toEqual(last.decisionRead);
   }, 145_000);
 
+  it("discovers a venture from dated issuer disclosures without a submitted proposal", async () => {
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const venture = JSON.parse(await readFile("scripts/venture-lab/studies/observations.json","utf8"));
+    const accepted = await http.request("objectives", { objective: trillionSentence, activeContext: context(fund), channel: "text",
+      idempotencyKey: randomUUID(), budgets: { maxSteps: 80, maxQueries: 10, maxEstimatedCostMicros: 800000, maxActions: 0 } });
+    expect(accepted.status, JSON.stringify(accepted.body)).toBe(202);
+    const { workId, workInputId } = accepted.body.objective;
+    const path = "works/" + workId + "/objective";
+    const origin = (await missionRows(workId))[0].mandate;
+    const basis = { companyId, ...operatingFacts(origin.period) };
+    const profile = { version: 1, workInputId, root: fund, basis, venture };
+    const submit = { command: "record_evidence", expectedRevision: 1, expectedSequence: 0, profile };
+    await missionProfile(workInputId, basis, { venture });
+    await driveMission(workId);
+    expect((await missionRows(workId)).at(-1).venture).toBeUndefined();
+    expect((await http.request(path, submit, "other")).status).toBe(404);
+    expect((await http.request(path, { ...submit, profile: { ...profile, venture: { ...venture, verifiedProfit: 25 } } })).status).toBe(400);
+    expect((await http.request(path, { ...submit, profile: { ...profile, venture: { ...venture, cutoff:"2999-01-01" } } })).status).toBe(409);
+    expect((await http.request(path, submit)).status).toBe(201);
+    expect((await http.request(path, submit)).body).toMatchObject({ sequence: 1, duplicate:true });
+    await recoverRunnableObjectives(tenantId);
+    await driveMission(workId,true);
+    const first = (await missionRows(workId)).at(-1);
+    expect(first.venture).toMatchObject({examined:6, executionAuthorityGranted:false, verifiedDemand:null, verifiedProfit:null,
+      leads:[{draft:null, stage:"investigate", sources:[{ticker:"XYL"},{ticker:"URI"},{ticker:"WM"}]}]});
+    expect(first.selected).toEqual([]);
+    expect(first.measures).toMatchObject({projected:null, netProfit:null, collectedCash:null});
+    const read = async () => (await http.read("works/" + workId)).body.work.mandateProgress;
+    expect((await read()).venture).toEqual(first.venture);
+    expect(JSON.stringify((await http.read("works/" + workId,"other")).body)).not.toContain("wastewater");
+    const evidence = venture.evidence.filter((r:{ticker:string})=>r.ticker!=="WM");
+    const correction = { ...submit, expectedSequence:1, profile:{...profile,venture:{...venture,evidence}} };
+    expect((await http.request(path,correction)).status).toBe(201);
+    expect((await read()).venture).toBeUndefined();
+    await recoverRunnableObjectives(tenantId);
+    await driveMission(workId);
+    const second = await read();
+    expect(second.venture).toMatchObject({examined:5,leads:[]});
+    const redirect = await http.request(path, { command:"redirect",expectedRevision:1,objective:"Freeze new businesses.",idempotencyKey:randomUUID() });
+    expect(redirect.status).toBe(202);
+    expect((await http.request(path,{...submit,expectedSequence:2,expectedRevision:2})).status).toBe(201);
+    await driveMission(workId);
+    const frozen = await read();
+    expect(frozen.policy.frozen).toContain("other");
+    expect(frozen.venture).toBeUndefined();
+    expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2", [tenantId,workId])).rows).toEqual([]);
+    await record("signed-venture-discovery", { first:first.venture, afterWithdrawal:second.venture,
+      ownerFrozen: frozen.policy.frozen, measures: first.measures });
+  },145_000);
+
   it("discovers fulfillment from signed raw records, reprices corrections and respects a freeze", async () => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const objective = "Generate an additional $1 trillion in net profit over the next twelve months. " +

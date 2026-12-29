@@ -1565,8 +1565,8 @@
     },
     {
       "file": "packages/orchestration/src/advance-mission.ts",
-      "bytes": 39614,
-      "sha256": "05b09006272e1b227f52cda3fd7c0edace38bd9d5ffd49c9789d609b53c358db"
+      "bytes": 40060,
+      "sha256": "ff0d9dd5b4ab87b5a9f8bb9f69b5f24125eefd82b03714ec0e47aa8c06f24ad5"
     },
     {
       "file": "packages/orchestration/src/authority-runtime.ts",
@@ -1995,8 +1995,8 @@
     },
     {
       "file": "packages/orchestration/src/mandate-progress.ts",
-      "bytes": 22628,
-      "sha256": "1252bd30d33c16714adb90d6731906d479575160cd696cf9d921f106a0b7103f"
+      "bytes": 23877,
+      "sha256": "234fcc4f34d9a26d86adb448a2cb7c64821f034c9f4f79ba362dd0eeb752be2d"
     },
     {
       "file": "packages/orchestration/src/mandate-research.ts",
@@ -2232,6 +2232,11 @@
       "file": "packages/orchestration/src/underwriting-responsibility.ts",
       "bytes": 14552,
       "sha256": "9011c45a55addf11a9e8b42885effeca4c3384afb67091ed760015cf774a705b"
+    },
+    {
+      "file": "packages/orchestration/src/venture-discovery.ts",
+      "bytes": 5202,
+      "sha256": "b607362418b63fc0b50e16ee5f9c7b1e34acb65f355473f3f58ef1d3e56e7781"
     },
     {
       "file": "packages/orchestration/src/voice.ts",
@@ -4235,13 +4240,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 311745,
-      "sha256": "574d9cfd91780323ecb674804494a01cfe326dc54fe032b01c3ee0c587cffc32"
+      "bytes": 312086,
+      "sha256": "58d057e33ba0eca453889578e37917c00b040369ae28544acacb69183e00c2c5"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 118429,
-      "sha256": "753a8c74bce1f0740c37ddfd640b6a2537cfd5d2ae800ddd68804e60dafa2f6f"
+      "bytes": 118554,
+      "sha256": "5e46cb05caee9ea10858e435715179eec5f2a556d2f7e5abc9a249ceeea74ca7"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
@@ -4695,13 +4700,13 @@
     },
     {
       "file": "packages/shared-types/src/mandate-v1.ts",
-      "bytes": 7183,
-      "sha256": "c4b8f10ba7c4b5409419100bdff2037744b18dc1e8d4685eaf319f1547da7faf"
+      "bytes": 7269,
+      "sha256": "238777b67f031ed358f3638a166eeff8d402e427c58c6f9dc3e9afbdef042172"
     },
     {
       "file": "packages/shared-types/src/mission-ports.ts",
-      "bytes": 9450,
-      "sha256": "bb0eb95e457288365ccb012bb4ded370f7dd0910b0cf0fa8e52e869f35f1680c"
+      "bytes": 9540,
+      "sha256": "186eb4e26efb26a9be29418e07fbc71d4cd32284ff89f0669e3d5437f5bdbd72"
     },
     {
       "file": "packages/shared-types/src/objectives.ts",
@@ -4787,6 +4792,11 @@
       "file": "packages/shared-types/src/universal-actions.ts",
       "bytes": 5190,
       "sha256": "714d4449d608b68b3634820f3c1a9ca3c34011ab51a56c1f8ac2a76c610a0e6f"
+    },
+    {
+      "file": "packages/shared-types/src/venture-discovery.ts",
+      "bytes": 3095,
+      "sha256": "1f46cc9e31af6ade76f3bd75ee52d67cd191ef858ae828c67e5c415e7dc50764"
     },
     {
       "file": "packages/shared-types/src/vertical-runtime.ts",

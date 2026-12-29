@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "753a8c74bce1f0740c37ddfd640b6a2537cfd5d2ae800ddd68804e60dafa2f6f"
+      "sha256": "5e46cb05caee9ea10858e435715179eec5f2a556d2f7e5abc9a249ceeea74ca7"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -272,7 +272,7 @@ export default {
     },
     {
       "path": "finnor-os/openapi.json",
-      "sha256": "95bd5ef665e510a3d4d2c8904ba9857b75b2afd72f7951bf9ddc5f43ceb2f073"
+      "sha256": "e4b7aa391d1c19fd666638ec36249bd49e63783a44312cbfde6ca3a7c10c3b01"
     },
     {
       "path": "finnor-os/docs/authz-matrix.md",
@@ -292,11 +292,11 @@ export default {
     },
     {
       "path": "src/lib/centropy/openapi-types.ts",
-      "sha256": "44611e2f688629391047c986edf4245be26258848548d250f9f9f42996230353"
+      "sha256": "1acf5a84b0d9320ec3b781ab80c7d49ac67c04ea284b6f806d6cf371d0a976ac"
     },
     {
       "path": "src/lib/jarvis/openapi-types.ts",
-      "sha256": "44611e2f688629391047c986edf4245be26258848548d250f9f9f42996230353"
+      "sha256": "1acf5a84b0d9320ec3b781ab80c7d49ac67c04ea284b6f806d6cf371d0a976ac"
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "b8c12cac38e0d85552ce705ebff4532f323aa8051708099b8d6af67a5d2c2f52"
+      "sha256": "3f04669b09035d31f4eb69196489f75feb7df119a91a74692c29e1ccc5f42312"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -7096,7 +7096,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/advance-mission.ts",
-      "sha256": "05b09006272e1b227f52cda3fd7c0edace38bd9d5ffd49c9789d609b53c358db"
+      "sha256": "ff0d9dd5b4ab87b5a9f8bb9f69b5f24125eefd82b03714ec0e47aa8c06f24ad5"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-finance.ts",
@@ -7112,7 +7112,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-progress.ts",
-      "sha256": "1252bd30d33c16714adb90d6731906d479575160cd696cf9d921f106a0b7103f"
+      "sha256": "234fcc4f34d9a26d86adb448a2cb7c64821f034c9f4f79ba362dd0eeb752be2d"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-research.ts",
@@ -7132,15 +7132,15 @@ export default {
     },
     {
       "path": "finnor-os/packages/shared-types/src/mandate-v1.ts",
-      "sha256": "c4b8f10ba7c4b5409419100bdff2037744b18dc1e8d4685eaf319f1547da7faf"
+      "sha256": "238777b67f031ed358f3638a166eeff8d402e427c58c6f9dc3e9afbdef042172"
     },
     {
       "path": "finnor-os/packages/shared-types/src/mission-ports.ts",
-      "sha256": "bb0eb95e457288365ccb012bb4ded370f7dd0910b0cf0fa8e52e869f35f1680c"
+      "sha256": "186eb4e26efb26a9be29418e07fbc71d4cd32284ff89f0669e3d5437f5bdbd72"
     },
     {
       "path": "src/components/centropy/thread/MandateProgress.tsx",
-      "sha256": "0eefb9022d2d16fd55f7c03653137fd9c64642bed20bfaafe4dbc958b6de079f"
+      "sha256": "3e4e850ab6e5b8ce1158ac0bb25ede6634a6b4b7d2f4807bb611169a3f970a38"
     },
     {
       "path": "finnor-os/packages/private-equity/src/mandate-finance.ts",
@@ -7157,7 +7157,15 @@ export default {
     {
       "path": "finnor-os/packages/shared-types/src/fulfillment-discovery.ts",
       "sha256": "5cfcb6fbb855af5d902e61ff6e36a4e06d4b9cf9459e43dcf1d9b63e60c76670"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/venture-discovery.ts",
+      "sha256": "b607362418b63fc0b50e16ee5f9c7b1e34acb65f355473f3f58ef1d3e56e7781"
+    },
+    {
+      "path": "finnor-os/packages/shared-types/src/venture-discovery.ts",
+      "sha256": "1f46cc9e31af6ade76f3bd75ee52d67cd191ef858ae828c67e5c415e7dc50764"
     }
   ],
-  "sourceDigest": "4389f935ac4ccdc7846b7c87a2671f6b8069873b98ed9e75628894721d500f70"
+  "sourceDigest": "1aa4ac8d77f17685faf8afd8bf4f8723c5593ced52eeea39fe94c7673cb73f62"
 } as const;

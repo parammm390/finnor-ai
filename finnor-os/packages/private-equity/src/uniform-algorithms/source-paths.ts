@@ -1788,5 +1788,7 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/private-equity/src/mandate-finance.ts",
   "finnor-os/packages/shared-types/src/finance-projection-v1.ts",
   "finnor-os/packages/orchestration/src/fulfillment-discovery.ts",
-  "finnor-os/packages/shared-types/src/fulfillment-discovery.ts"
+  "finnor-os/packages/shared-types/src/fulfillment-discovery.ts",
+  "finnor-os/packages/orchestration/src/venture-discovery.ts",
+  "finnor-os/packages/shared-types/src/venture-discovery.ts"
 ] as const;

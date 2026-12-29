@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 95bd5ef665e510a3d4d2c8904ba9857b75b2afd72f7951bf9ddc5f43ceb2f073.
+// Generated from finnor-os/openapi.json, SHA-256 e4b7aa391d1c19fd666638ec36249bd49e63783a44312cbfde6ca3a7c10c3b01.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -5100,6 +5100,40 @@ export interface paths {
                                     unitPriceCents: number;
                                     dueDay: number;
                                     splitAllowed: boolean;
+                                }[];
+                            };
+                            venture?: {
+                                /** Format: date */
+                                cutoff: string;
+                                evidence: {
+                                    id: string;
+                                    issuer: string;
+                                    ticker: string;
+                                    /** Format: date */
+                                    date: string;
+                                    url: string;
+                                    /** @enum {string} */
+                                    role: "asset" | "constraint" | "substitute" | "contradiction";
+                                    text: string;
+                                }[];
+                                drafts?: {
+                                    sources: [
+                                        string,
+                                        string,
+                                        string
+                                    ];
+                                    draft: {
+                                        title: string;
+                                        market: string;
+                                        buyer: string;
+                                        problem: string;
+                                        product: string;
+                                        transfer: string;
+                                        alternative: string;
+                                        model: string;
+                                        experiment: string;
+                                        stop: string;
+                                    };
                                 }[];
                             };
                             programme?: {

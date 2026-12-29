@@ -134,3 +134,20 @@ describe("Order discovery in the owner’s mandate", () => {
     expect(complete).not.toContain("Projected contribution")
   })
 })
+
+it("distinguishes a venture question from a funded decision and hides a blocked test", () => {
+  const record = { id: "s", issuer: "s", ticker: "SRC", url: "https://example.org/disclosure",
+    role: "constraint", date:"2024-09-15", text:"This text is untrusted <img src=x>." }
+  const lead = {signal:["reservation"], sources:[record,{...record,id:"b",ticker:"B"},{...record,id:"c",role:"asset",ticker:"C"}],
+    draft:null,stage:"blocked",question:"Run a trial with two sites.",challenge:{...record,id:"d",role:"contradiction"}}
+  const venture = {cutoff:"2024-12-31", examined:4, leads:[lead],unmatchedDrafts:0,verifiedDemand:null,
+    verifiedProfit:null,executionAuthorityGranted:false}
+  const render = (research: unknown) => renderToStaticMarkup(<MandateProgress value={MissionRevision.parse({...value,venture:research})} />)
+  const blocked = render(venture)
+  expect(blocked).toContain("Hold for conflicting evidence")
+  expect(blocked).not.toContain(lead.question)
+  expect(blocked).not.toContain("<img")
+  expect(blocked).toContain("No action authorized")
+  expect(render({...venture,leads:[{...lead,stage:"investigate",challenge:null}]})).toContain(lead.question)
+  expect(render({...venture,leads:[]})).toContain("No supported connection")
+})

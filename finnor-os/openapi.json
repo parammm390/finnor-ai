@@ -38667,6 +38667,180 @@
                             ],
                             "additionalProperties": false
                           },
+                          "venture": {
+                            "type": "object",
+                            "properties": {
+                              "cutoff": {
+                                "type": "string",
+                                "format": "date",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                              },
+                              "evidence": {
+                                "minItems": 1,
+                                "maxItems": 48,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                                    },
+                                    "issuer": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                                    },
+                                    "ticker": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 96
+                                    },
+                                    "date": {
+                                      "type": "string",
+                                      "format": "date",
+                                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                                    },
+                                    "url": {
+                                      "type": "string",
+                                      "maxLength": 360,
+                                      "pattern": "^https:\\/\\/[a-zA-Z0-9.-]+\\/"
+                                    },
+                                    "role": {
+                                      "type": "string",
+                                      "enum": [
+                                        "asset",
+                                        "constraint",
+                                        "substitute",
+                                        "contradiction"
+                                      ]
+                                    },
+                                    "text": {
+                                      "type": "string",
+                                      "minLength": 12,
+                                      "maxLength": 480
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "issuer",
+                                    "ticker",
+                                    "date",
+                                    "url",
+                                    "role",
+                                    "text"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "drafts": {
+                                "maxItems": 6,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "sources": {
+                                      "type": "array",
+                                      "items": [
+                                        {
+                                          "type": "string",
+                                          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                                        },
+                                        {
+                                          "type": "string",
+                                          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                                        },
+                                        {
+                                          "type": "string",
+                                          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                                        }
+                                      ],
+                                      "additionalItems": false,
+                                      "minItems": 3,
+                                      "maxItems": 3
+                                    },
+                                    "draft": {
+                                      "type": "object",
+                                      "properties": {
+                                        "title": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 96
+                                        },
+                                        "market": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 96
+                                        },
+                                        "buyer": {
+                                          "type": "string",
+                                          "minLength": 12,
+                                          "maxLength": 480
+                                        },
+                                        "problem": {
+                                          "type": "string",
+                                          "minLength": 12,
+                                          "maxLength": 480
+                                        },
+                                        "product": {
+                                          "type": "string",
+                                          "minLength": 12,
+                                          "maxLength": 480
+                                        },
+                                        "transfer": {
+                                          "type": "string",
+                                          "minLength": 12,
+                                          "maxLength": 480
+                                        },
+                                        "alternative": {
+                                          "type": "string",
+                                          "minLength": 12,
+                                          "maxLength": 480
+                                        },
+                                        "model": {
+                                          "type": "string",
+                                          "minLength": 12,
+                                          "maxLength": 480
+                                        },
+                                        "experiment": {
+                                          "type": "string",
+                                          "minLength": 12,
+                                          "maxLength": 480
+                                        },
+                                        "stop": {
+                                          "type": "string",
+                                          "minLength": 12,
+                                          "maxLength": 480
+                                        }
+                                      },
+                                      "required": [
+                                        "title",
+                                        "market",
+                                        "buyer",
+                                        "problem",
+                                        "product",
+                                        "transfer",
+                                        "alternative",
+                                        "model",
+                                        "experiment",
+                                        "stop"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "required": [
+                                    "sources",
+                                    "draft"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "cutoff",
+                              "evidence"
+                            ],
+                            "additionalProperties": false
+                          },
                           "programme": {
                             "type": "object",
                             "properties": {

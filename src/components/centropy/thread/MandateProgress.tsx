@@ -1,3 +1,4 @@
+import type { VentureReview } from "../../../../finnor-os/packages/shared-types/src/venture-discovery"
 import type { FulfillmentReview } from "../../../../finnor-os/packages/shared-types/src/fulfillment-discovery"
 import type { WorkAggregateView } from "../product/contracts"
 
@@ -13,6 +14,7 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
   return <details className="ct-mandate" open={!compact}>
     <summary>Verified net profit · {interval(measures.netProfit)}
       {compact && <small> · Gap {money(measures.gap)}{policy?.frozen.length ? " · Restrictions in force" : ""}</small>}
+      {compact && value.venture && <small> · Market research ({value.venture.leads.length})</small>}
       {compact && fulfillment && <small> · {fulfillment.status === "candidate" ? "Order plan to review" : "Order search"}</small>}
     </summary>
     {compact && <p>{mandate.wording}</p>}
@@ -24,6 +26,7 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
     {decisionRead && <p>Completed {decisionRead.activity} investigation · {decisionRead.observed}</p>}
     {decisionRead?.pricing && <p>Pricing breaks even if at least {decisionRead.pricing.breakEvenRealizationBps / 100}% of the estimated uplift survives.
       Without an uplift the estimated result is {money(decisionRead.pricing.downsideIfNoUplift)}. {decisionRead.pricing.nextEvidence}</p>}
+    {value.venture && <VentureDiscovery review={value.venture} />}
     {fulfillment && <OrderDiscovery review={fulfillment} />}
     {capacity && <section aria-label="Capacity decision">
       <strong>{({ act: "Keep the fallback", test: "Test the alternate day", permission: "Contact permission needed", hold: "Capacity decision on hold" })[capacity.choice]}</strong>
@@ -149,5 +152,37 @@ function OrderDiscovery({ review }: { review: FulfillmentReview }) {
       : "Search stopped before finding a profitable plan. Other options remain unchecked."}</strong>}
     <p>Snapshot · {review.source} · <time dateTime={review.asOf}>{review.asOf}</time></p>
     <small>Delivery days count from the snapshot. No dispatch authorized. This review verifies neither profit nor cash.</small>
+  </section>
+}
+
+function VentureDiscovery({ review }: { review: VentureReview }) {
+  return <section aria-label="New business research">
+    <strong>New business research</strong>
+    <p>{review.examined} public observations through {review.cutoff}. Demand and profit remain unverified. No action authorized.</p>
+    {!review.leads.length && <p>No supported connection. Look for another independent report of the problem or a specific capability.</p>}
+    {review.leads.map(({ sources, signal, draft, challenge, stage, question }, i) => {
+      const [a, b, c] = sources
+      return <details key={a.id + "/" + b.id} open={!i}>
+        <summary>{draft?.title ?? signal.join(" · ")} · {a.ticker} / {b.ticker}</summary>
+        {challenge && <p><strong>{stage === "blocked" ? "Hold for conflicting evidence" : "Check the existing alternative"}</strong>
+          {" · "}{challenge.ticker} · {challenge.date} · {challenge.text}</p>}
+        {draft ? <>
+          <p><strong>Research draft · {draft.market}</strong> · {draft.buyer}</p>
+          <p>{draft.problem}</p><p>{draft.product}</p>
+          <p>Proposed business model · {draft.model}</p>
+          <p>Alternative · {draft.alternative}</p>
+          <p>{draft.transfer}</p>
+        </> : <p>Two issuers describe a related constraint. Investigate whether an approach reported by {c.ticker} could address it.</p>}
+        {stage !== "blocked" && <p><strong>Test before investing</strong> · {question}</p>}
+        {draft && <p>Stop condition · {draft.stop}</p>}
+        <details><summary>Check the source records</summary>
+          {[...sources, ...(challenge ? [challenge] : [])].map(r => <section key={r.id}>
+            <strong>{r.ticker} · {r.date} · {r.role}</strong>
+            <p>{r.text}</p><small>{r.url}</small>
+          </section>)}
+        </details>
+      </details>
+    })}
+    {review.unmatchedDrafts > 0 && <p>Drafts without a retained evidence match · {review.unmatchedDrafts}</p>}
   </section>
 }
