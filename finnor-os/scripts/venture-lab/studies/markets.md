@@ -1,0 +1,15 @@
+# Can the system identify markets that attract new purchasing organizations?
+
+After the six unsuccessful CPU drafts, change the objective from writing plausible prose to finding a recurring market without naming a target. Reuse the UK sample. We have already seen annual category counts and some example award titles in the eight-offer screen. This is exploratory retrospective reuse. No attempt to claim a pristine holdout.
+
+Use January through June 2025 award titles only for discovery. Keep adjacent content-word pairs found across two or more named buyers and two months. Rank by distinct buyers, then months, then alphabetically. Take ten with disjoint procurement IDs. Use ten more selected from the rest in a fixed random order as a comparison. No product list or sector bonus. Freeze the early list before scoring the later interval.
+
+In July through December, a topic succeeds when at least two different buyer names absent from that topic in the first interval appear with the same word pair. A procurement ID can only enter the dataset once. Require at least five of ten and strictly more hits than the comparison. Matching a phrase is an imperfect proxy, buyer name variants may survive, contracts may already have been anticipated and only one weekday was sampled. Existing procurement establishes neither a missing product nor a customer for Centropy.
+
+After inspecting the January–June titles and before computing the later score, label likely artifacts. A method of procuring, a named buyer or supplier, a population, and a generic maintenance verb pair are weak category labels. Preserve all ten in the primary calculation. The more concrete early service labels are mental health, primary care, grounds maintenance, extra care and sexual health. Each still spans distinct contracts.
+
+## One commercial hypothesis drawn from the shortlist
+
+Take the first concrete non-clinical operating category, grounds maintenance. The council plant refresh, council repair services and outsourced regional maintenance contracts point to three separate procurement decisions. A new operator might sell guaranteed availability by the working day rather than a piece of plant. A local service company would arrange replacement equipment during workshop repairs. A bidder could use a written availability quote to price its grounds contract. Start with the workshop and the outsourced maintenance provider as alternative paying customers. Compare the cost per usable day with ownership plus a dealer loaner or ad hoc hire. Stop if a dealer already supplies the same guarantee at a lower cost, replacement lead times miss the service window or neither buyer will pay.
+
+Check the later new-buyer records for this exact content-word pair. Within that subset separately count mentions in the sampled title or description of equipment, machinery, plant, mower, vehicle, tractor or fleet. Then require an additional mention of loaner, loan equipment, replacement equipment, downtime, uptime, standby or availability guarantee. A literal hit still requires manual reading and explicit confirmation from a buyer. This is Codex's proposal, not model output.
