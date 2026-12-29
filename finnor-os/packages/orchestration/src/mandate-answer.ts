@@ -210,7 +210,7 @@ export function answerMandate(brief: MandateBrief, topic: MandateQuestion, quest
           const d = exchange.directPayment, risk = exchange.diligence;
           const route = d ? "Buyers would pay " + money(r,d.total) + " directly to " + exchange.party +
             " against inspected orders " + d.legs.map(l => l.order).join(", ") + " with discounts of " + money(r,d.discount) +
-            ". We would still owe " + money(r,d.ownPayment) + " on that debit."
+            ". Require payment at release on " + exchange.at + ". We would still owe " + money(r,d.ownPayment) + " on that debit."
             : "Apply " + money(r, exchange.offset) + " from " + exchange.orders.join(", ") +
               " only against simultaneous release for " + exchange.batch + ".";
           const boundary = exchange.stage === "check" ? " Unpriced ceiling only. Spend nothing."

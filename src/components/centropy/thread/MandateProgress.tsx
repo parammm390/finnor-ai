@@ -330,13 +330,15 @@ function ProductionDecision({ proposal, selected, money }: {
       {review.exchange.directPayment && <div>
         <strong>Pay the supplier directly at release</strong>
         <ul>{review.exchange.directPayment.legs.map(leg => <li key={leg.order}>{leg.buyer} · {leg.order} · {money(leg.amount)} after a discount of {money(leg.discount)}. Funds ready by {leg.readyAt}.</li>)}</ul>
-        <p>Require irrevocable payment of {money(review.exchange.directPayment.total)} to {review.exchange.party} before production.
+        <p>Require irrevocable payment of {money(review.exchange.directPayment.total)} to {review.exchange.party} at release on {review.exchange.at}. Record both ends of the payment window.
           We would pay the remaining {money(review.exchange.directPayment.ownPayment)}. Deduct the discounts once and remove the original collections.</p>
       </div>}
       {review.exchange.substitutes && <details>
         <summary>Alternative invoices at the same margin</summary>
         <p>Use only one set, chosen before signing. If a party refuses, withdraw every set.</p>
-        <ul>{review.exchange.substitutes.map(x => <li key={x.orders.join(",")}>{x.orders.join(", ")} · offset {money(x.offset)} · payable {money(x.payable)} · cash needed {money(x.cash)}</li>)}</ul>
+        <ul>{review.exchange.substitutes.map(x => <li key={x.orders.join(",")}>{x.orders.join(", ")} · offset {money(x.offset)} · payable {money(x.payable)} · cash needed {money(x.cash)}
+          {x.directPayment && <> · {x.directPayment.legs.map(l => l.buyer + " pays " + money(l.amount) + " on " + l.order).join(", ")} · we pay {money(x.directPayment.ownPayment)}</>}
+        </li>)}</ul>
       </details>}
       {review.exchange.diligence && <p>Resolve by {review.exchange.diligence.by}. The review costs {money(review.exchange.diligence.cost)}.
         A failure costs a further {money(review.exchange.diligence.failureCost)}, leaving {money(review.exchange.diligence.onFailure)} net on the fallback.

@@ -34,6 +34,7 @@ type Directions = z.infer<typeof DirectedReceipts>;
 function sameClaims(expected: Directions, found: Directions = []) {
   return expected.length === found.length && expected.every(d => found.some(x =>
     d.claim === x.claim && d.buyer === x.buyer && time(d.by) === time(x.by) &&
+    (d.notBefore ? !!x.notBefore && time(d.notBefore) === time(x.notBefore) : !x.notBefore) &&
     fixed(d.face) === fixed(x.face) && fixed(d.discount) === fixed(x.discount) && fixed(d.amount) === fixed(x.amount)));
 }
 
@@ -74,7 +75,8 @@ export function reconcileDeliveries(basis: ReportingBasis, records: ReadonlyMap<
     if (!sameClaims(claims,invoice.directed) || !sameClaims(claims,check.directed) ||
         claims.some(c => c.buyer.trim() !== c.buyer || internalParty(basis,c.buyer) ||
           partyKey(c.buyer) === partyKey(d.beneficiary) ||
-          fixed(c.face) !== fixed(c.amount) + fixed(c.discount) || time(c.by) < first || time(c.by) > due))
+          fixed(c.face) !== fixed(c.amount) + fixed(c.discount) || time(c.by) < first || time(c.by) > due ||
+          (c.notBefore && (time(c.notBefore) < first || time(c.notBefore) > time(c.by)))))
       return held("Directed receivable, buyer, discount or deadline differs",ref);
     const directed = new Map(claims.map(c => [c.claim,0n]));
     const ownLimit = fixed(order.amount) - claims.reduce((n,c) => n + fixed(c.amount),0n);
@@ -112,8 +114,9 @@ export function reconcileDeliveries(basis: ReportingBasis, records: ReadonlyMap<
         return held("Unmatched payer or receivable",ref);
       if (e.claim) {
         const leg = claims.find(c => c.claim === e.claim);
-        if (!leg || leg.buyer !== e.payer || time(e.at) > time(leg.by))
-          return held("Missing, late or unrelated directed payment",ref);
+        if (!leg || leg.buyer !== e.payer || time(e.at) > time(leg.by) ||
+            (leg.notBefore && time(e.at) < time(leg.notBefore)))
+          return held("Missing, mistimed or unrelated directed payment",ref);
         const applied = directed.get(e.claim)! + delta;
         if (applied < 0n || applied > fixed(leg.amount)) return held("Excess directed movement",ref);
         directed.set(e.claim,applied);

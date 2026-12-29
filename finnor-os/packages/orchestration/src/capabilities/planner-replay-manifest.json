@@ -1860,8 +1860,8 @@
     },
     {
       "file": "packages/orchestration/src/delivery-settlement.ts",
-      "bytes": 8704,
-      "sha256": "e884e8aa3bce60aad590f363a314e855a0d7574b13b76ce8f01805bccf6c546b"
+      "bytes": 8962,
+      "sha256": "6945be9ea0f926815fc937d2d3ea64c9bd92cef34cc383d14304e44e40e851df"
     },
     {
       "file": "packages/orchestration/src/durable-execution.ts",
@@ -2010,8 +2010,8 @@
     },
     {
       "file": "packages/orchestration/src/mandate-answer.ts",
-      "bytes": 17354,
-      "sha256": "6c2c1723f439f8b3318397fb10b7de19b9705fa63cc8665e1cb366cc05184d4b"
+      "bytes": 17405,
+      "sha256": "1213c1813b23ac9f52c14d25a9609c62e842dc9f85d3c1e12cac0057c2b3bc56"
     },
     {
       "file": "packages/orchestration/src/mandate-conversation.ts",
@@ -2265,8 +2265,8 @@
     },
     {
       "file": "packages/orchestration/src/reciprocal-delivery.ts",
-      "bytes": 10997,
-      "sha256": "b45f9d29ca1e5a6a39ba75c638253886730a38b46b30c048f5225623a1198a66"
+      "bytes": 11354,
+      "sha256": "fc14abce57d0c9d3494346f0a6261227f058b247e2b3a15713c14cca0534eefa"
     },
     {
       "file": "packages/orchestration/src/reflection.ts",
@@ -4351,7 +4351,7 @@
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
       "bytes": 316407,
-      "sha256": "cdf28a87291c70a77844743c4658c440f05f5cd901a2d23a1f5fb3c0464218de"
+      "sha256": "22774947d15720509330072e87ba9f566a03a834b801b2e3dd2b89957736a415"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
@@ -4815,8 +4815,8 @@
     },
     {
       "file": "packages/shared-types/src/mandate-v1.ts",
-      "bytes": 9101,
-      "sha256": "805be546443e2ff86cc5a3f9d51faadefaccd96ae624a4811305b393615a083c"
+      "bytes": 9267,
+      "sha256": "8f64d7256637e59670e4cab80fa1bd992c735504937c48ce3b4c9bf2544db8f6"
     },
     {
       "file": "packages/shared-types/src/mission-evidence.ts",
@@ -4880,8 +4880,8 @@
     },
     {
       "file": "packages/shared-types/src/production-comparison.ts",
-      "bytes": 5218,
-      "sha256": "2c8723058fa2d6f896b298efe79916f4f0058bfb3654ddc94d7121bfa9bb4aa6"
+      "bytes": 5280,
+      "sha256": "d03e9cee2b34b0e0b37ee3916477e55791f2d022791112afaf4b29cd833f2875"
     },
     {
       "file": "packages/shared-types/src/repair-rule.ts",

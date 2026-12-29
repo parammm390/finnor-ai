@@ -2,6 +2,11 @@ import { z } from "zod";
 import { Amount, Instant } from "./mandate-v1";
 
 const identifiers = z.array(z.string().min(1).max(64)).max(32);
+const directPayment = z.strictObject({
+  total: Amount, discount: Amount, ownPayment: Amount,
+  legs: z.array(z.strictObject({ order: z.string().max(64), buyer: z.string().max(64), amount: Amount,
+    discount: Amount, readyAt: Instant })).min(1).max(32),
+});
 const plan = z.strictObject({
   batches: identifiers, orders: identifiers, terms: identifiers,
   proceeds: Amount, costs: Amount, outlay: Amount, net: Amount,
@@ -39,12 +44,8 @@ export const ProductionComparison = z.strictObject({
     payable: Amount, premium: Amount, fee: Amount, maxExtra: Amount, conditionalNet: Amount,
     // Mutually exclusive replacements on the very same schedule and margin.
     substitutes: z.array(z.strictObject({ orders: identifiers, offset: Amount, cash: Amount,
-      payable: Amount, remaining: Amount })).min(1).max(32).optional(),
-    directPayment: z.strictObject({
-      total: Amount, discount: Amount, ownPayment: Amount,
-      legs: z.array(z.strictObject({ order: z.string().max(64), buyer: z.string().max(64), amount: Amount,
-        discount: Amount, readyAt: Instant })).min(1).max(32),
-    }).optional(),
+      payable: Amount, remaining: Amount, directPayment: directPayment.optional() })).min(1).max(32).optional(),
+    directPayment: directPayment.optional(),
     diligence: z.strictObject({
       cost: Amount, failureCost: Amount, by: Instant, passBps: z.int().min(0).max(10000),
       onFailure: Amount, fallbackCash: Amount, expectedNet: Amount,

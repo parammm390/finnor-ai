@@ -139,3 +139,23 @@ it("distinguishes simultaneous funding from ambiguous reversals and self payment
   self.scoped.reportingEntityId=beneficiary;
   expect(self.check()).toBe(false);
 });
+
+it("requires independent agreement on the opening instant of a payment window",()=>{
+  const r=records(), scoped=structuredClone(basis);
+  const d={buyer:"publisher",claim:"b".repeat(64),amount:"23",face:"25",discount:"2",notBefore:at(3),by:at(3)};
+  scoped.commitments![0]!.supply!.directed=[d];
+  const book=Object.assign(r.invoice,{directed:[{...d}]}), survey=Object.assign(r.check,{directed:[{...d}]});
+  const pay=(time:string)=>{
+    for(const items of [r.bank,r.invoice.entries])
+      Object.assign(items[0]!,{at:time,payer:d.buyer,claim:d.claim});
+    return reconcileDeliveries(scoped,r.read(),at(13)).released;
+  };
+  expect(pay(at(3))).toBe(true);
+  expect(pay(new Date(Date.parse(at(3))-1).toISOString())).toBe(false);
+  expect(pay(new Date(Date.parse(at(3))+1).toISOString())).toBe(false);
+  survey.directed[0]!.notBefore=at(2);
+  expect(pay(at(3))).toBe(false);
+  survey.directed[0]!.notBefore=d.notBefore;
+  for(const row of [book.directed[0]!,survey.directed[0]!,d])row.notBefore=at(4);
+  expect(pay(at(3))).toBe(false);
+});

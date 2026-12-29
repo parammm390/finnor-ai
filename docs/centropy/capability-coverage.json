@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-29T14:45:05.206Z",
-  "sourceBaseCommit": "e78f318086ccd704ff6bbc4fc4b66f7e52f478bf",
+  "generatedAt": "2026-12-29T16:38:48.012Z",
+  "sourceBaseCommit": "54d7fb4b116b64f41f841e014d6bfd71b42df531",
   "manifestSha256": "a78edea3f553431df2df3176c14a9bc72715937c10abcef83a22653272c9d48f",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1374,11 +1374,11 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/production-comparison.ts",
-        "sha256": "2c8723058fa2d6f896b298efe79916f4f0058bfb3654ddc94d7121bfa9bb4aa6"
+        "sha256": "d03e9cee2b34b0e0b37ee3916477e55791f2d022791112afaf4b29cd833f2875"
       },
       {
         "file": "finnor-os/packages/shared-types/src/mandate-v1.ts",
-        "sha256": "805be546443e2ff86cc5a3f9d51faadefaccd96ae624a4811305b393615a083c"
+        "sha256": "8f64d7256637e59670e4cab80fa1bd992c735504937c48ce3b4c9bf2544db8f6"
       },
       {
         "file": "finnor-os/packages/shared-types/src/private-equity.ts",
@@ -1674,7 +1674,7 @@
       },
       {
         "file": "src/lib/centropy/openapi-types.ts",
-        "sha256": "1b0f5ef493e60ea8f4f6bb9b8f9e0146fecaa70b187cd1511668792b3b076238"
+        "sha256": "3667c2e4b46874d9c1d923c5d9725e6333ea2e10f573bd99af511ffaef1f3748"
       },
       {
         "file": "src/components/centropy/controls/OwnerResult.tsx",
@@ -1886,7 +1886,7 @@
       },
       {
         "file": "src/lib/jarvis/openapi-types.ts",
-        "sha256": "1b0f5ef493e60ea8f4f6bb9b8f9e0146fecaa70b187cd1511668792b3b076238"
+        "sha256": "3667c2e4b46874d9c1d923c5d9725e6333ea2e10f573bd99af511ffaef1f3748"
       },
       {
         "file": "src/components/centropy/canvas/ProgramSynthesisPanel.tsx",
@@ -2186,7 +2186,7 @@
       },
       {
         "file": "src/components/centropy/thread/MandateProgress.tsx",
-        "sha256": "5dfe4c2382b0b3bb5d3e4908cb99b02cbe398b2ee0ef3811e5511d31755222cb"
+        "sha256": "bc6b48667834557e6e66c1f479a36d3e4a780460c262076fe9be5fd59e8709d5"
       },
       {
         "file": "src/components/centropy/thread/PublicResearchSetup.tsx",

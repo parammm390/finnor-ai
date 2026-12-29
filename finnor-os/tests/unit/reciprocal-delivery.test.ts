@@ -196,3 +196,19 @@ it("excludes internal counterparties from conditional financing",()=>{
     }
   }
 });
+
+it("binds the independent buyer and release to each exclusive replacement",()=>{
+  const m2=structuredClone(m);
+  m2.basis!.availableCash="135";
+  const book=buyerBook(), result=run(book,m2).production!.exchange!;
+  expect(result.orders).toEqual(["n0"]);
+  expect(result.substitutes).toHaveLength(1);
+  const replacement=result.substitutes![0]!;
+  expect(replacement).toMatchObject({orders:["n1"],cash:"60",remaining:"5",payable:"90",
+    directPayment:{total:"38",ownPayment:"52",discount:"2",legs:[{buyer:"reader1",order:"n1",amount:"38"}]}});
+  const blocked=run({...book,orders:book.orders.map((o,i)=>({...o,encumbered:i===0}))},m2).production!.exchange!;
+  expect(blocked.directPayment).toEqual(replacement.directPayment);
+  expect(blocked.conditionalNet).toBe(result.conditionalNet);
+  const denied={...book,terms:book.terms.map(t=>t.id==="T"?{...t,dealing:{status:"refused",party:"west"}}:t)};
+  expect(run(denied,m2).production?.exchange).toBeUndefined();
+});

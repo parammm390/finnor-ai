@@ -51,7 +51,9 @@ function substitutes(primary: Exchange, tied: Substitute[]) {
   for (const order of primary.orders) {
     let best: Substitute | undefined;
     for (const option of tied) {
-      if (option.orders.includes(order)) continue;
+      // Only replace title, never the agreed concession or the gross
+      // ceiling. A different payer needs its own complete instructions.
+      if (option.orders.includes(order) || option.directPayment?.discount !== primary.directPayment?.discount) continue;
       if (!best || option.orders.length < best.orders.length ||
           (option.orders.length === best.orders.length && fixed(option.cash) < fixed(best.cash))) best = option;
     }
@@ -119,9 +121,11 @@ export function compareExchange<P extends Schedule>(mandate: AcceptedMandate, da
         if (score <= rival || score < best) continue;
         const orders = used.map(x => x.o.id);
         const option = { orders, offset: decimal(offset), payable: decimal(payable),
+          ...(legs.length && { directPayment: { legs, total: decimal(paid), discount: decimal(discount),
+            ownPayment: decimal(payable - paid) } }),
           cash: decimal(cashNeeded), remaining: decimal(cash - cashNeeded) };
         if (score > best || localNet !== net) { tied = []; localNet = net; }
-        if (quote && !legs.length) tied.push(option);
+        if (quote) tied.push(option);
         if (exchange && score === best && (net < fixed(exchange.conditionalNet) ||
             (net === fixed(exchange.conditionalNet) && (used.length > exchange.orders.length ||
               (used.length === exchange.orders.length && cashNeeded >= fixed(exchange.cash)))))) continue;
@@ -139,18 +143,18 @@ export function compareExchange<P extends Schedule>(mandate: AcceptedMandate, da
           face: decimal(debit), gross: decimal(gross), premium: decimal(premium), fee: decimal(fee),
           ...(screen && { diligence: { ...screen, onFailure: decimal(failed),
             fallbackCash: decimal(fallbackCash), expectedNet: decimal(score) } }),
-          ...(legs.length && { directPayment: { legs, total: decimal(paid), discount: decimal(discount),
-            ownPayment: decimal(payable - paid) } }),
           maxExtra: decimal(maxExtra), conditionalNet: decimal(net), versus: decimal(rival),
           lots, schedule: describe(p), requiredStock: [...p.needs].map(([sku,units]) => ({ sku,units })),
         };
       }
     }
   }
-  if (exchange && !exchange.directPayment) {
+  if (exchange) {
     const other = substitutes(exchange, choices);
     if (other) {
       exchange.substitutes = other;
+      // An expense cap on the discussion must be safe on every offered set.
+      exchange.maxExtra = decimal(other.reduce((n,a) => min(n,fixed(a.remaining)),fixed(exchange.maxExtra)));
       exchange.digest = sha256({ primary:exchange.digest, alternatives:other }).slice(7);
     }
   }

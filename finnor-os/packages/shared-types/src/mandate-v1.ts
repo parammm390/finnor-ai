@@ -36,7 +36,9 @@ export const MandateIntent = z.object({
 // A proposal, customer name or quoted discount cannot supply this digest.
 export const DirectedReceipts = z.array(z.strictObject({
   claim: z.string().regex(/^[a-f0-9]{64}$/), buyer: label, face: positive,
-  discount: nonnegative, amount: positive, by: Instant,
+  // A deadline alone permits earlier payment. For a synchronized
+  // release the opening and closing instants must both be recorded.
+  discount: nonnegative, amount: positive, notBefore: Instant.optional(), by: Instant,
 })).min(1).max(32);
 
 // Optional detail on an already binding obligation. The amount on the
