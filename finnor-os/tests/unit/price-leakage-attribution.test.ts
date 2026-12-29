@@ -286,3 +286,35 @@ describe("preserve the original obligation through correction", () => {
     }
   });
 });
+
+it("refuses full recognition when the destination contradicts completion or borrows a signoff", () => {
+  const original = fixture();
+  original.mandate.targetAdditionalNetProfit = "45";
+  expect(reconcileFieldTestAttribution(original).fieldGate.status).toBe("CLOSED");
+  for (const ratio of ["0","0.4","-0.3","1.001",null]) {
+    const input=structuredClone(original);
+    const outcome=input.executionOutcomes[0]!;
+    outcome.partialEffectRatio=ratio;
+    if(ratio===null) outcome.providerReadbackRef=input.priceLeakage!.close!.financeSignoffRef;
+    const result=reconcileFieldTestAttribution(input);
+    expect(result.fieldGate.status).toBe("OPEN");
+    expect(result.priceLeakage?.financeRecognized).toBe(false);
+    expect(result.predicates.changedOptionExecuted).toBe(false);
+  }
+});
+
+it("charges an abandoned or unassigned cost once even if it has no active comparison",()=>{
+  for(const id of ["other","holdout",null]){
+    const input=fixture();
+    delete input.priceLeakage;
+    delete input.mandate.priceLeakagePilot;
+    for(const entry of input.accountingLines) delete entry.priceLeakageBasis;
+    input.executionOutcomes[0]!.observedAt=date(9);
+    input.accountingLines[1]!.interventionId=id;
+    const r=reconcileFieldTestAttribution(input);
+    expect(r.fieldAttributionLedger.attributableNetProfitAfterCosts).toEqual({lower:"47",upper:"53"});
+    input.executionOutcomes[0]!.observedAt=date(24);
+    input.authorizations[0]!.validUntil=date(25);
+    expect(reconcileFieldTestAttribution(input).predicates.changedOptionExecuted).toBe(false);
+  }
+});

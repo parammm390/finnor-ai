@@ -34,7 +34,7 @@ import {
   economicHash,
   immutableEconomic,
 } from './economic-attribution';
-import { evaluatePriceLeakage } from './price-leakage';
+import { distinctDestinationOutcomes, evaluatePriceLeakage } from './price-leakage';
 
 const refuse = (code: string): never => {
   throw new EconomicContractError(code);
@@ -560,25 +560,7 @@ export function reconcileFieldTestAttribution(value: unknown,
   // wrong-entity line unblocks reconciliation.
   const problem = fieldCorrectionProblem(r.accountingLines, asOfMs);
   if (problem) refuse(problem);
-  // Evidence of the plan, a signed grant or a journal posting cannot
-  // double as destination performance. Count both sides of any collision.
-  const identity = (ref: EconomicRef) => JSON.stringify([ref.owner, ref.id]);
-  const occupied = new Set([
-    m.comparatorProtocolRef, m.independentCausalReviewerRef, m.independentFinanceReviewerRef,
-    m.reportingEntityRef, m.eligiblePopulationRef, m.rightsGrantRef, r.mandateRef,
-    ...r.authorizations.flatMap(a => [a.authorityScopeRef, a.signedAuthorizationRef]),
-    ...r.interventionChanges.map(c => c.actionBoundsRef),
-    ...r.intendedActions.flatMap(a => [a.incumbentPolicyRef, a.comparatorRuleRef, a.witnessedByRef]),
-    ...r.accountingLines.flatMap(a => a.controllerSignoffRef ? [a.sourceRef, a.controllerSignoffRef] : [a.sourceRef]),
-    ...r.counterfactuals.flatMap(a => a.independentCausalEvidenceRef ? [a.independentCausalEvidenceRef] : []),
-    ...r.executionOutcomes.flatMap(e => e.manualAttestationRef ? [e.manualAttestationRef] : []),
-  ].map(identity));
-  const receipts = new Set<string>();
-  for (const outcome of r.executionOutcomes) if (outcome.providerReadbackRef) {
-    const key = identity(outcome.providerReadbackRef);
-    if (receipts.has(key)) occupied.add(key);
-    receipts.add(key);
-  }
+  const qualified = distinctDestinationOutcomes(r);
   const supersededLineIds = new Set<string>();
   for (const line of r.accountingLines) {
     if (line.supersedesLineId !== null && Date.parse(line.accrualAt) <= asOfMs) {
@@ -789,6 +771,7 @@ export function reconcileFieldTestAttribution(value: unknown,
       !!chg &&
       !!auth &&
       auth.authorizedActionDigest === chg.changedActionDigest &&
+      Date.parse(chg.changedAt) <= Date.parse(auth.authorizedAt) &&
       Date.parse(auth.authorizedAt) <= Date.parse(actionAt) &&
       Date.parse(auth.validUntil) >= Date.parse(actionAt) &&
       (auth.revokedAt === null || Date.parse(auth.revokedAt) > Date.parse(actionAt));
@@ -799,7 +782,8 @@ export function reconcileFieldTestAttribution(value: unknown,
     const execStatus = exec?.status ?? 'MISSING';
     const execVerified =
       (exec?.status === 'VERIFIED_READBACK' || (!!posting && exec?.status === 'REVERSED')) &&
-      !!exec.providerReadbackRef && !occupied.has(identity(exec.providerReadbackRef));
+      qualified.has(exec.interventionId) &&
+      Date.parse(exec.observedAt) >= periodStartMs && (price !== null || Date.parse(exec.observedAt) <= asOfMs);
 
     if (execVerified) cohortCounts.verifiedExecuted++;
     if (execStatus === 'HTTP_ACCEPTED_ONLY' || execStatus === 'RECOMMENDATION_ONLY') {
@@ -832,7 +816,7 @@ export function reconcileFieldTestAttribution(value: unknown,
     let itemCausal: 'DESIGN_BASED_CONDITIONAL' | 'UNIDENTIFIED' = 'UNIDENTIFIED';
 
     if (!actionChanged) {
-      attributable = price ? subI(zeroI(), costs) : zeroI();
+      attributable = subI(zeroI(), costs);
       itemCausal = 'DESIGN_BASED_CONDITIONAL';
     } else if (!intendedBeforeChange) {
       // Post-hoc registration invalidates causal attribution.
@@ -895,9 +879,11 @@ export function reconcileFieldTestAttribution(value: unknown,
     });
   }
 
-  // Subtract any entity-level (interventionId === null) realized costs from aggregate attributable profit.
+  // Charge every cost exactly once. An unassigned expense or one whose
+  // intervention never made the roster must not disappear between views.
+  const enrolled = new Set(r.intendedActions.map(action => action.interventionId));
   const entityLevelCosts = activeLines
-    .filter((l) => l.interventionId === null && isCostClass(l.recognitionClass))
+    .filter((l) => (l.interventionId === null || !enrolled.has(l.interventionId)) && isCostClass(l.recognitionClass))
     .reduce((a, l) => addI(a, toI(l.amount)), zeroI());
   if (aggregateAttributable !== null && (entityLevelCosts.l.cmp(ZERO) > 0 || entityLevelCosts.u.cmp(ZERO) > 0)) {
     aggregateAttributable = subI(aggregateAttributable, entityLevelCosts);
