@@ -59,6 +59,28 @@ describe("interactive turns", () => {
     })
     expect(result).toMatchObject({ source: "generated", document: { program: "(" + wrapper + ")(...arguments)" } })
   })
+  it("asks the same model to repair incompatible code once and preserves its content", async () => {
+    const brief = "Visualize the sea"
+    const initial = { version: 2, title: "Sea", description: "Make waves.", items, program: "canvas.getContext('2d')" }
+    const revised = "function render(e,s,items,rect,circle,line,arc,text) { text(items[0].label, e.w/2, e.h/2, 24, '#abc') }"
+    for (const fixed of [true, false]) {
+      let count = 0
+      const completion = composeVisual(brief, ctx, "auto", controller.signal, {
+        name: "repair", async complete(opts) {
+          if (++count === 1) return JSON.stringify(initial)
+          expect(JSON.parse(opts.user)).toMatchObject({ creativeRequest: brief, itemCount: items.length })
+          expect(opts.user).not.toContain("canvas.getContext")
+          expect(opts.maxOutputTokens).toBeLessThan(4096)
+          expect(opts.signal).toBe(controller.signal)
+          expect(opts.json).toBe(false)
+          return fixed ? "```javascript\n" + revised + "\n```" : "function render() { document.getElementById('x') }"
+        },
+      })
+      if (fixed) await expect(completion).resolves.toEqual({ source: "generated", document: { ...initial, program: "(" + revised + ")(...arguments)" } })
+      else await expect(completion).rejects.toThrow()
+      expect(count).toBe(2)
+    }
+  })
   it("rejects broken or oversized programs and cannot fall back to canned content", async () => {
     const valid = { version: 2, title: "Water", description: "Try it.", program: "button('a', 'A')" }
     for (const invalid of [{ source: "swarm" }, doc, { ...valid, program: "if (" }, { ...valid, program: "" },

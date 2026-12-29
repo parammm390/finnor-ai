@@ -7,7 +7,7 @@ export type VisualInput =
   | { type: "slider"; id: string; value: number }
   | { type: "start" | "resize" | "tick" }
 
-export type VisualPanel = Pick<VisualFrame, "controls" | "caption">
+export type VisualPanel = Pick<VisualFrame, "controls" | "caption"> & { hasArt: boolean }
 
 function draw(canvas: HTMLCanvasElement, frame: VisualFrame, w: number, h: number) {
   const scale = Math.min(window.devicePixelRatio || 1, 2)
@@ -77,7 +77,7 @@ export function mountVisual(canvas: HTMLCanvasElement, serialized: string,
     try {
       draw(canvas, data.frame, w, h)
       const { controls, caption, animate } = data.frame
-      const panel = { controls, caption }
+      const panel = { controls, caption, hasArt: data.frame.draw.length > 0 }
       const encoded = JSON.stringify(panel)
       if (previousPanel !== encoded) display(panel)
       previousPanel = encoded
@@ -146,7 +146,9 @@ export function mountVisual(canvas: HTMLCanvasElement, serialized: string,
   const resize = new ResizeObserver(() => {
     if (canvas.clientWidth !== w || canvas.clientHeight !== h) refresh()
   })
-  intersection.observe(canvas)
+  // Control-only frames collapse the drawing surface. Their buttons must
+  // still be able to trigger the first frame with artwork.
+  intersection.observe(canvas.closest(".ct-visual__body") ?? canvas)
   resize.observe(canvas)
   reduce.addEventListener("change", refresh)
   document.addEventListener("visibilitychange", refresh)

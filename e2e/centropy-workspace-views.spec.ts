@@ -726,6 +726,8 @@ test("visual programs support drawing, animated state, pointer and slider input,
   await expect(page.getByRole("region", { name: "Bad frame" }).getByRole("alert")).toBeVisible()
   await send("/visual one more interaction")
   const next = page.getByRole("region", { name: "New scene" })
+  await expect(next.getByRole("button", { name: "Continue" })).toBeVisible()
+  await expect(next.locator("canvas")).toBeHidden()
   await next.getByRole("button", { name: "Continue" }).click()
   await expect(next).toContainText("Works again")
 })

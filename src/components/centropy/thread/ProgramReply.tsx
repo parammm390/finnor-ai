@@ -57,7 +57,7 @@ function Stage({ scene, serialized }: { scene: VisualProgramData; serialized: st
     This visual couldn’t run. Restart it or ask for a new version.
   </div>
   return <>
-    <div className="ct-program__stage" style={{ backgroundColor: scene.background }}>
+    <div className="ct-program__stage" data-empty={panel?.hasArt === false || undefined} style={{ backgroundColor: scene.background }}>
       {!panel && <span role="status">Opening visual…</span>}
       <canvas ref={canvas} tabIndex={0} aria-label={scene.description}
         onPointerDown={event => pointer(event, "down")} onPointerMove={event => pointer(event, "move")}

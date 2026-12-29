@@ -221,6 +221,7 @@
   position: relative;
   border-radius: 14px;
 }
+.ct-program__stage[data-empty] { visibility: hidden; height: 0; overflow: hidden; }
 .ct-program__stage canvas {
   display: block;
   width: 100%;
