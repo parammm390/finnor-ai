@@ -55,7 +55,9 @@ function reviewDuty(r: MandateRevision, loop: MissionLoop, now: Date) {
   const window = reviewWindow(r, now);
   const dueAt = new Date(Math.min(horizon, +now + interval, window, ...expiry, r.fieldEvidence?.recheckAt ? Math.max(+now, Date.parse(r.fieldEvidence.recheckAt)) : Infinity, ...obligations));
   if (+dueAt === window)
-    return duty("review", "Recheck the expiring option and its funded substitute. Hold all commitments until authorized.", r.mandate.root, dueAt);
+    return duty("review", !r.selected.length && r.organization?.groups.some(g => g.vacancy)
+      ? "Recheck the missing qualification before the last useful start. No work is funded."
+      : "Recheck the expiring option and its funded substitute. Hold all commitments until authorized.", r.mandate.root, dueAt);
   if (r.missingRead)
     return duty("review", "No eligible reader could inspect the business record. Recheck when a qualified reader becomes available.", r.mandate.root, dueAt);
   if (r.organization?.groups.some(g => g.status === "unassigned"))

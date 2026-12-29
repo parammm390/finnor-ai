@@ -126,6 +126,16 @@ describe("Current mandate on Work", () => {
     for (const term of ["Specialist review", "3 posts compete for 2 available units", "USD 30", "USD 90",
       "No capacity has been reserved", "Search incomplete", "USD 175", "Feasible plan"]) expect(ui).toContain(term)
     expect(ui).not.toContain("Best plan without")
+    const [g] = input.organization.groups
+    const empty = { ...input, selected: [], organization: { ...input.organization, groups: [
+      { ...g, keys: [], findings: [], vacancy: { ...g.vacancy, toTie: g.vacancy.net } },
+    ] } }
+    const held = renderToStaticMarkup(<MandateProgress value={MissionRevision.parse(empty)} />)
+    expect(held).toContain("Unfunded work")
+    expect(held).toContain("USD 230")
+    expect(MissionRevision.safeParse({ ...empty, selected: ["solo"] }).success).toBe(false)
+    expect(MissionRevision.safeParse({ ...empty, organization: { ...empty.organization,
+      groups: [{ ...empty.organization.groups[0], testStaffing: undefined }] } }).success).toBe(false)
     input.organization.groups[0].vacancy.index = 2
     expect(MissionRevision.safeParse(input).success).toBe(false)
   })

@@ -96,8 +96,8 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
     {organization && <section aria-label="Current investigation">
       <strong>{organization.mode === "parallel" ? "Independent reviews" : organization.mode === "delegated" ? "Specialist review" : "Shared review"}</strong>
       <p>{organization.reason}</p>
-      {organization.groups.map(group => <details key={group.keys[0]}>
-        <summary>{group.keys.map(displayKey).join(" + ")} · {group.status === "checked" ? "Analysis ready" :
+      {organization.groups.map(group => <details key={group.keys[0] ?? "staffing"}>
+        <summary>{group.keys.length ? group.keys.map(displayKey).join(" + ") : "Unfunded work"} · {group.status === "checked" ? "Analysis ready" :
           group.status === "pending" ? "Pending" : "Reviewer needed"}</summary>
         <p>Start before {group.latestStartAt} · Fallback · {group.fallback}</p>
         {group.exposedNet !== undefined && group.substituteNet !== undefined && <p>

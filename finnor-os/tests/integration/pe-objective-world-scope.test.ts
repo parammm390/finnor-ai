@@ -5928,6 +5928,55 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     await record("roster-return", { restored, assignments, jobs: await missionJobs(workId) });
   }, 180_000);
 
+  // A missing skill may be the only thing preventing any proposal from starting.
+  // Regression property
+  it("opens a paid qualification check before any option can be funded", async () => {
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const root = { entityType: "pe_fund" as const,
+      entityId: String((await createFund(ctx, { name: "Calibration orders", baseCurrency: "USD" })).row.id) };
+    const activeContext = context(root, "businessRoot");
+    const intake = await http.request("actions", { instruction: "Earn USD 65000 in additional net profit over the next six months.",
+      channel: "text", activeContext, idempotencyKey: randomUUID() });
+    expect(intake.status, JSON.stringify(intake.body)).toBe(202);
+    const { workId, workInputId, threadId } = intake.body;
+    const original = (await missionRows(workId))[0].mandate;
+    const basis = { companyId, ...operatingFacts(original.period) };
+    const cutoff = Date.now() + 3600000;
+    const opportunities = [{ key: "line", lever: "Capacity", exposure: "line", evidence: "Delivery schedule",
+      contribution: "33500", cost: "1500", cashRequired: "14000", qualifications: ["calibrate"],
+      expiresAt: new Date(cutoff + 600000).toISOString(), leadTimeMs: 600000 }];
+    const submit = async (sequence: number, skill: string) => {
+      const response = await http.request("works/" + workId + "/objective", { command: "record_evidence",
+        expectedRevision: 1, expectedSequence: sequence, profile: { version: 1, workInputId, root, basis, opportunities,
+          roster: [{ asset: "technician", qualifiedFor: [skill], available: true }] } });
+      expect(response.status, JSON.stringify(response.body)).toBe(201);
+      if (sequence) await recoverRunnableObjectives(tenantId);
+      await driveMission(workId);
+      return (await http.read("works/" + workId)).body.work.mandateProgress;
+    };
+    const waiting = await submit(0, "dispatch");
+    await record("unfunded-review", waiting);
+    expect(waiting.selected).toEqual([]);
+    expect(waiting.organization).toMatchObject({ mode: "delegated", groups: [{ keys: [], status: "checked",
+      vacancy: { qualified: 0, net: "32000", toTie: "32000", freeCash: "1000", plan: [0] } }] });
+    const proof = waiting.organization.groups[0];
+    expect(Date.parse(proof.vacancy.startBy)).toBe(cutoff);
+    expect(Date.parse(waiting.next.dueAt)).toBeLessThan(cutoff);
+    const answer = await http.request("actions", { instruction: "Which decisions matter most?", threadId, activeContext,
+      channel: "text", idempotencyKey: randomUUID() });
+    expect(answer.body).toMatchObject({ threadId, planned: [], conversationOnly: true });
+    expect(answer.body.answer.spokenSummary).toContain("32,000");
+    expect(answer.body.answer.spokenSummary).toContain(proof.stepId);
+    const replacement = await submit(1, "calibrate");
+    expect(replacement.selected).toEqual(["record/line"]);
+    expect(replacement.mandate.workInputId).toBe(workInputId);
+    expect(replacement.mandate.grant.controllerDeadline).toBe(original.grant.controllerDeadline);
+    expect(replacement.measures.netProfit).toBeNull();
+    expect(JSON.stringify(replacement.organization ?? {})).not.toContain("testStaffing");
+    expect((await state(workId)).loop.action_count).toBe(0);
+    await record("qualified-replacement", replacement);
+  }, 120_000);
+
   it("joins concurrent exposure checks on one fund read and replaces the team on a shared dependency", async () => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const extra = await configureAgentProfile(tenantId, createDefaultPluginRegistry(), {

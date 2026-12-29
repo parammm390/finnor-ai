@@ -40,10 +40,15 @@ function components(items: StrategyProposal[], r: MandateRevision) {
 }
 
 export function organizeInvestigations(r: MandateRevision, loop: Limits, slots: number, now: Date): Organization | undefined {
-  if (!r.readId || !r.evidenceDigest || !r.selected.length) return;
+  if (!r.readId || !r.evidenceDigest) return;
   const items = rankedInvestigations(r.proposals, r.selected, now);
   if (items.length !== r.selected.length) return;
-  const parts = components(items, r);
+  // An empty funded book can still have a positive marginal use for
+  // a qualification. Never make the hypothetical plan a selected key.
+  const opening = !items.length && r.proposals.some(p => p.posts?.length && p.objections.every(allocationObjection))
+    ? challengeStaffing(r, now, 0n) : undefined;
+  if (!items.length && !opening) return;
+  const parts = opening ? [[]] : components(items, r);
   const remaining = loop.maxSteps - loop.stepCount;
   const allowance = loop.maxEstimatedCostMicros - loop.reservedEstimatedCostMicros;
   const width = Math.max(1, Math.min(slots, loop.maxParallelNodes, loop.maxNodeAttempts - loop.nodeAttemptCount,
@@ -76,8 +81,9 @@ export function organizeInvestigations(r: MandateRevision, loop: Limits, slots: 
     mode: split ? "parallel" : delegate ? "delegated" : "pooled", reason, groups: buckets.map((items, i) => ({
       ...(i === 0 && testStaffing && { testStaffing: true as const }),
       keys: items.map(p => p.key), status: "pending",
-      latestStartAt: new Date(Math.min(...items.map(p => latestOpportunityStart(p, r.mandate)!))).toISOString(),
-      fallback: "Hold the affected estimate and compare the remaining funded alternatives without relying on its source.",
+      latestStartAt: opening?.startBy ?? new Date(Math.min(...items.map(p => latestOpportunityStart(p, r.mandate)!))).toISOString(),
+      fallback: opening ? "Keep the plan unfunded until a qualified replacement and its full cost are confirmed."
+        : "Hold the affected estimate and compare the remaining funded alternatives without relying on its source.",
     })) };
 }
 
@@ -133,6 +139,11 @@ export function examineGroup(r: MandateRevision, group: Group, now: Date) {
     if (!p || p.objections.length || !r.selected.includes(key)) throw new Error("Unbound portfolio estimate");
     return p;
   });
+  if (!items.length) {
+    if (!group.testStaffing || r.selected.length) throw new Error("Unbound staffing check");
+    const vacancy = challengeStaffing(r, now, 0n);
+    return { findings: [], ...(vacancy && { vacancy }) };
+  }
   const shared = evidenceFamilies(r.proposals, r.fieldEvidence);
   const surviving = r.proposals.filter(p => !p.objections.length && !items.some(item => shared(item, p)));
   const alt = challengeStrategies(r.mandate, surviving, r.measures.gap, r.unknowns, r.policy, now, r.fieldEvidence);

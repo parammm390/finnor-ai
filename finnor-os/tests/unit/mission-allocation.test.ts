@@ -286,6 +286,47 @@ describe("staffing a constrained review", () => {
     expect(organizeInvestigations(r, { ...limits, nodeAttemptCount: 6 }, 2, now)?.mode).toBe("pooled");
   });
 
+  // A scarce qualification can make the highest cash yield the wrong first commitment.
+  // Regression property
+  it("rebuilds the displaced plan when low outlay fills all qualified shifts", () => {
+    const roster = Array.from({ length: 5 }, (_, i) =>
+      ({ asset: "station-" + i, qualifiedFor: ["finish"], available: true }));
+    const rows = Array.from({ length: 32 }, (_, i) =>
+      offer("order-" + i, i < 27 ? 6 : 10, i < 27 ? 1 : 2, { qualifications: ["finish"] }));
+    const plan = run(rows, roster);
+    // Five stations put an independent ceiling of 50 on this instance.
+    // After any one premium job leaves, four plus one small job can earn 46.
+    expect(plan.selected).toEqual(rows.slice(27).map(row => "record/" + row.key));
+    for (const job of plan.proposals.slice(27,32)) {
+      const proof = Proposal.parse(job).allocation!;
+      expect(proof.alternativeNet).toBe("46");
+      expect(proof.alternative).toHaveLength(5);
+      expect(proof.alternative).not.toContain(plan.proposals.indexOf(job));
+    }
+    expect(run(rows, roster.slice(1)).selected).toHaveLength(4);
+  });
+
+  // Regression property
+  it("investigates one missing post even when the entire funded book is empty", () => {
+    const offerSet = [offer("press", 72, 8, { qualifications: ["register"], expiresAt: at(8000), leadTimeMs: 2000 })];
+    const request = (rows: Offer[]) => ({ ...run(rows), mandate, measures: { gap: "100" }, unknowns: [], readId: "r",
+      evidenceDigest: "d", next: { kind: "review", dueAt: at(4000) }, observedAt: at(100), generation: 1 }) as unknown as MandateRevision;
+    const r = request(offerSet);
+    expect(r.selected).toEqual([]);
+    const org = organizeInvestigations(r, limits, 1, now)!;
+    expect(org).toMatchObject({ mode: "delegated", groups: [{ keys: [], latestStartAt: at(6000), testStaffing: true }] });
+    const g = org.groups[0]!;
+    Object.assign(g, examineGroup(r, g, now), { status: "checked" });
+    expect(g.vacancy).toMatchObject({ net: "72", freeCash: "2", toTie: "72", qualified: 0, plan: [0] });
+    r.organization = org;
+    expect(reviewWindow(r, now)).toBe(+now + 4000);
+    expect(r.selected).toEqual([]);
+    for (const change of [{ cashRequired: "11" }, { qualifications: ["register", "check"] },
+      { requires: ["absent"] }, { contribution: "0" }]) {
+      expect(organizeInvestigations(request([{ ...offerSet[0]!, ...change }]), limits, 1, now)).toBeUndefined();
+    }
+  });
+
   it("bounds an interrupted search and preserves feasible alternatives without asserting optimality", () => {
     const rows = [offer("a", 70, 6), offer("b", 55, 5), offer("c", 55, 5), offer("d", 1, 4)];
     const plan = run(rows);

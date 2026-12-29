@@ -124,7 +124,7 @@ function decision(r: MandateRevision, p: StrategyProposal | undefined) {
   if (p) return "Decision for review · " + compare(r,p) +
     (r.stress ? " Without the largest exposure the forecast gap is " + money(r, r.stress.remaining) + "." : "") +
     staffing(r) + " This comparison grants no execution rights.";
-  return contact || "No funded decision is established. " + (r.bindingConstraint ?? r.unknowns[0] ?? r.next.reason) + ".";
+  return (contact || "No funded decision is established. " + (r.bindingConstraint ?? r.unknowns[0] ?? r.next.reason) + ".") + staffing(r);
 }
 
 function challenge(r: MandateRevision, question: string, selected: StrategyProposal[]) {

@@ -259,6 +259,38 @@ export function allocateInvestigations(checked: StrategyProposal[], headroom: bi
     if (next && better(next, greedy)) { consider(next); greedy = next; }
   }
   let remaining = nodeLimit ?? (candidates.length <= 18 && !staffing ? 524288 : staffing ? 8192 : 32768);
+  // A cash-efficient prefix may consume every qualified unit. Before
+  // branching, also price a scarce post against the average cash per unit.
+  // Rebuild each affected fallback from scratch. Otherwise a withdrawal
+  // near the root can receive only a singleton before the budget runs out.
+  if (staffing && candidates.length > 0 && 2 ** candidates.length > remaining && remaining >= 4 * candidates.length) {
+    let units = entries.reduce((mask, e) => (e.p.posts ?? []).reduce((union, post) => union | post, mask), 0);
+    let count = 0;
+    while (units) { units &= units - 1; count++; }
+    const costs = entries.map(e => cap * BigInt(e.p.posts?.length ?? 0) + e.cash * BigInt(count));
+    const mixed = [...candidates].sort((a,b) => {
+      const delta = a.net * costs[b.i]! - b.net * costs[a.i]! || a.net - b.net;
+      return delta > 0n ? -1 : delta < 0n ? 1 : a.i - b.i;
+    });
+    const byNet = [...candidates].sort((a,b) => a.net === b.net ? a.i - b.i : a.net > b.net ? -1 : 1);
+    const reserve = Math.ceil(remaining * 3 / 4);
+    function pack(order: typeof candidates, excluded: bigint) {
+      let bundle = empty;
+      for (const e of order) {
+        if (remaining <= reserve) break;
+        if ((e.bit & (excluded | bundle.mask)) || (e.conflicts & bundle.mask)) continue;
+        remaining--;
+        const next = add(bundle, e, excluded);
+        if (next && better(next, bundle)) { bundle = next; consider(next); }
+      }
+      return bundle;
+    }
+    const balanced = pack(mixed, 0n), byValue = pack(byNet, 0n);
+    const bestOrder = better(balanced, byValue)
+      ? better(balanced, greedy) ? mixed : candidates
+      : better(byValue, greedy) ? byNet : candidates;
+    for (const mask of comparisons.keys()) if (mask & main.plan.mask) pack(bestOrder, mask);
+  }
   function search(start: number, bundle: Bundle, excluded: bigint) {
     while (start < candidates.length && (bundle.mask & candidates[start]!.bit)) start++;
     if (start === candidates.length) return;

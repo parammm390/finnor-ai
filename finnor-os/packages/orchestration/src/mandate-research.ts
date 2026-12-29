@@ -378,13 +378,10 @@ async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: Accept
   }
   if (!authorized.length) return [];
   const { rows: facts } = await client.query<{ id: string; excerpt: string; single_root: boolean; original: boolean; register: unknown; count_source: boolean }>(`
-      SELECT v.id, left(v.content,8192) AS excerpt, NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks x
-        WHERE x.tenant_id=$1 AND x.source_id=v.source_id AND x.version_id=v.id AND x.entity_refs IS DISTINCT FROM $7::jsonb) AS single_root,
+      SELECT v.id, left(v.content,8192) AS excerpt, refs.single_root AS single_root,
         ($5 AND s.source_type='tenant_observation' AND s.scope='tenant' AND v.scope='tenant'
           AND s.metadata = '{}'::jsonb AND v.snapshot='{}'::jsonb AND v.retrieved_at<=statement_timestamp()
-          AND v.created_at<=statement_timestamp() AND NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks x
-            WHERE x.tenant_id=v.tenant_id AND x.source_id=v.source_id AND x.version_id=v.id
-              AND (x.entity_refs IS DISTINCT FROM $7::jsonb OR x.time_refs IS DISTINCT FROM '[]'::jsonb))) AS original,
+          AND v.created_at<=statement_timestamp() AND refs.single_root AND refs.undated) AS original,
         CASE WHEN $5 AND s.source_type='tenant_observation' THEN EXISTS (
           SELECT 1 FROM finnor_os.pe_metric_observations o
           JOIN finnor_os.pe_metric_series series ON series.tenant_id=o.tenant_id AND series.id=o.metric_series_id
@@ -395,13 +392,18 @@ async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: Accept
           ) ELSE false END AS count_source,
         CASE WHEN $5 AND s.source_type='tenant_observation' AND v.snapshot->>'companyId'=$6
           AND v.snapshot ?| ARRAY['stock','orders','movements','batches','terms','rows']
-          AND NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks x WHERE x.tenant_id=v.tenant_id
-            AND x.source_id=v.source_id AND x.version_id=v.id AND x.entity_refs IS DISTINCT FROM $7::jsonb)
+          AND refs.single_root
           THEN CASE WHEN octet_length(v.snapshot::text)<=65536 THEN v.snapshot ELSE '{}'::jsonb END END AS register
       FROM unnest($2::uuid[], $3::uuid[], $4::text[]) AS permitted(source_id, version_id, content_hash)
       JOIN finnor_os.evidence_source_versions v ON v.tenant_id=$1 AND v.scope='tenant'
         AND v.source_id=permitted.source_id AND v.id=permitted.version_id AND v.content_hash=permitted.content_hash
-      JOIN finnor_os.evidence_sources s ON s.tenant_id=v.tenant_id AND s.id=v.source_id AND s.scope='tenant'`,
+      JOIN finnor_os.evidence_sources s ON s.tenant_id=v.tenant_id AND s.id=v.source_id AND s.scope='tenant'
+      CROSS JOIN LATERAL (
+        SELECT count(*) FILTER (WHERE x.entity_refs IS DISTINCT FROM $7::jsonb) = 0 AS single_root,
+          count(*) FILTER (WHERE x.time_refs IS DISTINCT FROM '[]'::jsonb) = 0 AS undated
+        FROM finnor_os.evidence_chunks x
+        WHERE x.tenant_id=v.tenant_id AND x.source_id=v.source_id AND x.version_id=v.id
+      ) refs`,
     [m.tenantId, authorized.map(r => r.source_id), authorized.map(r => r.version_id), authorized.map(r => r.content_hash),
       Boolean(canPrice), m.basis?.companyId ?? null, JSON.stringify([{ type: m.root.entityType, id: m.root.entityId }])]);
   const versions = new Map(facts.map(fact => [fact.id, fact]));

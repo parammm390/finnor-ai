@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-29T03:57:57.019Z",
-  "sourceBaseCommit": "b999a5f144ad9efd56d6f5e294b1ec0d1a90e2c0",
+  "generatedAt": "2026-12-29T11:05:10.324Z",
+  "sourceBaseCommit": "db4ca4d0d4d7e4c574962768ce47cab353fa62fa",
   "manifestSha256": "a78edea3f553431df2df3176c14a9bc72715937c10abcef83a22653272c9d48f",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1370,7 +1370,7 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/mission-ports.ts",
-        "sha256": "283dcb27624a406ad8ae38484389086bb6550f03ceb6d235427e8064a366aeaa"
+        "sha256": "3bf901a276101b7ef223b7aa0e5a84f35e33549173315be0c91430780a4807ee"
       },
       {
         "file": "finnor-os/packages/shared-types/src/production-comparison.ts",
@@ -2186,7 +2186,7 @@
       },
       {
         "file": "src/components/centropy/thread/MandateProgress.tsx",
-        "sha256": "e658f0989c757070e35be6469df86d5753ce296c482d082c206f6712b62faeff"
+        "sha256": "a9700e51b6bd9684a138df0e14dec795b2f196a2b8ffc2fda60e0826fd3209b3"
       },
       {
         "file": "src/components/centropy/thread/PublicResearchSetup.tsx",

@@ -113,7 +113,7 @@ export const InvestigationFinding = z.object({
   switchBps: z.number().int().min(0).max(10000).nullable(), nextEvidence: key,
 }).strict();
 export const InvestigationGroup = z.object({
-  keys: z.array(key).min(1).max(64), latestStartAt: Instant, fallback: key,
+  keys: z.array(key).max(64), latestStartAt: Instant, fallback: key,
   status: z.enum(["pending", "checked", "unassigned"]),
   testStaffing: z.literal(true).optional(),
   vacancy: z.strictObject({
@@ -169,6 +169,11 @@ export const MissionRevision = z.object({
     if (o.readId !== r.readId || o.ownerId !== r.ownerId || o.generation !== r.generation ||
         o.evidenceDigest !== r.evidenceDigest || new Set(keys).size !== keys.length ||
         keys.length !== r.selected.length || keys.some(k => !r.selected.includes(k)) ||
+        o.groups.some(g => !g.keys.length && (!g.testStaffing || r.selected.length !== 0 ||
+          o.groups.length !== 1 || o.mode === "parallel" || !r.proposals.some(p => p.posts?.length) ||
+          g.substitute !== undefined || g.substituteNet !== undefined || g.exposedNet !== undefined ||
+          g.substituteCeiling !== undefined || (g.vacancy && (g.vacancy.net !== g.vacancy.toTie ||
+            g.latestStartAt !== g.vacancy.startBy)))) ||
         o.groups.some(g => g.vacancy && (!g.testStaffing || g.status !== "checked" ||
           !g.vacancy.plan.includes(g.vacancy.index) || g.vacancy.plan.some(i => !r.proposals[i]) ||
           r.proposals[g.vacancy.index]?.posts?.[g.vacancy.post] === undefined ||
