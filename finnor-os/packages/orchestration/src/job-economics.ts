@@ -257,7 +257,8 @@ function* quantities(b: Ledger): Generator<Expression> {
 // The paid schedule may already beat all fixed alternatives. A price
 // can rely on neither input order nor the worst action as its baseline.
 type Rival = string | JobRule | { current: true };
-function compare(jobs: Job[],rule: JobRule,other: Rival) {
+type Change = {job: Job; choice:string; alternative:string; gain:number};
+function compare(jobs: Job[],rule: JobRule,other: Rival,changes?:Change[]) {
   let wins=0, total=0, changed=0, largest=0;
   for (const [i,j] of jobs.entries()) {
     const k=selectSetting(rule,j.inputs,i),alt=typeof other==="string" ? other :
@@ -265,6 +266,7 @@ function compare(jobs: Job[],rule: JobRule,other: Rival) {
     if (k===alt) continue;
     const p=j.paid[k]!,q=j.paid[alt]!;
     const gain=q.cost-p.cost-p.uncertainty-q.uncertainty;
+    changes?.push({job:j,choice:k,alternative:alt,gain});
     changed++;
     if (gain>0) wins++;
     largest=Math.max(largest,gain);
@@ -309,6 +311,7 @@ function support(b:Ledger,rule:JobRule) {
 export type JobTest = {
   process: string; axis: string; settings: string[]; n: number; currency: string; setup: number; lead: number;
   settlement?:Settlement; support: ReturnType<typeof support>; domain: ReturnType<typeof ranges>; rule: JobRule; rival?: JobRule; predicted: number;
+  protectPaidJobs?: true;
   basis: Ledger["basis"]; installed?: string | null; probe?: string; single: number; searched: number; incremental: number; winner: string;
 };
 
@@ -451,36 +454,36 @@ export function analyzeJobs(b: Ledger, incumbent?: JobRule, diagnostic=false): J
     ties.length=0;
     best={first:{joint:fields,table,quantity:{op:"value",a:fields[0]!},threshold:0,low:winner,high:winner}};
   }
-  if (best) {
-    // Even perfect evidence cannot beat a fixed control in fewer than
-    // minimumSigns changed jobs. Each execution differs from exactly
-    // m-1 of the m possible outputs. No rebalancing can exceed that sum.
-    const f=best.first;
-    const outputs=new Set(f.table ? f.table.map(([,k])=>k) : [f.low,f.high]);
-    if (best.then) outputs.add(best.then.to);
-    const m=outputs.size;
-    if (m>1 && n*(m-1)<m*minimumSigns) {
-      best=undefined;
-      ties.length=0;
-      simple=undefined;
-    }
-  }
-  if (!best && !incumbent && (diagnostic || b.installed!==winner)) {
-    best={first:{quantity:{op:"value",a:b.axis},threshold:0,low:winner,high:winner}};
-  }
+  const fixed:JobRule={first:{quantity:{op:"value",a:b.axis},threshold:0,low:winner,high:winner}};
+  if (!best && !incumbent && (diagnostic || b.installed!==winner)) best=fixed;
   if (!best) return null;
-  const rival=incumbent ?? (best.first.joint ? simpler : best.first.table ? threshold : best!==simple ? simple : undefined);
+  let rival=incumbent ?? (best.first.joint ? simpler : best.first.table ? threshold : best!==simple ? simple : undefined);
   // Require an attainable design against every named alternative,
   // including a simpler rule or a prior discovery. Use the full opening
   // mix as the witness. Never resample favorable groups to get power.
   const design=controls(b,best,diagnostic);
   if (rival) design.push(rival);
-  if (design.some(control=>compare(jobs,best,control).changed<minimumSigns)) return null;
+  const protectPaidJobs=design.some(control=>compare(jobs,best,control).changed<minimumSigns);
+  if (protectPaidJobs) {
+    // A rare exception can hide a profitable fixed change. Consider the
+    // fixed hypothesis only before registration. It must beat every
+    // other constant and improve every changed job over actual use.
+    if (incumbent || diagnostic || best===fixed || b.installed===undefined ||
+        !improvesPaidJobs(b,fixed)) return null;
+    for (const control of controls(b,fixed)) {
+      const check=compare(jobs,fixed,control);
+      if (check.changed<minimumSigns || !signGate(check.wins,check.changed,denominator)) return null;
+    }
+    best=fixed;
+    rival=undefined;
+    simple=undefined;
+    ties.length=0;
+  }
   const predicted=guarantee(b,best,diagnostic);
   const incremental=rival ? compare(jobs,best,rival).stressed : predicted;
   if (predicted<=b.setupCost || incremental<=0) return null;
   const probe=ties.map(peer=>distinguish(b,best!,peer)).find(Boolean);
-  return { basis:b.basis,installed:b.installed,probe, process:b.process,axis:b.axis,settings,n,currency:b.currency,setup:b.setupCost,lead:b.leadTimeMs,
+  return { ...(protectPaidJobs ? {protectPaidJobs:true as const} : {}), basis:b.basis,installed:b.installed,probe, process:b.process,axis:b.axis,settings,n,currency:b.currency,setup:b.setupCost,lead:b.leadTimeMs,
     support:support(b,best), domain, rule:best,...(rival ? {rival} : {}), predicted,incremental,
     single:simple ? Math.max(0,guarantee(b,simple)) : 0,searched,winner };
 }
@@ -503,6 +506,12 @@ export function capConversion(b:Ledger,test:JobTest,bill:Settlement):JobTest|nul
   const rule={...test.rule,limit:{count:bill.atLeast-1,remaining:b.installed}};
   const predicted=compare(b.jobs,rule,b.installed).stressed;
   return predicted>test.setup ? {...test,rule,settlement:bill,predicted,incremental:predicted} : null;
+}
+
+function improvesPaidJobs(b:Ledger,rule:JobRule) {
+  if (b.installed===undefined) return false;
+  const check=compare(b.jobs,rule,{current:true});
+  return check.changed>=minimumSigns && check.wins===check.changed;
 }
 
 function covered(rule:JobRule,b:Ledger) {
@@ -528,8 +537,52 @@ export function compatible(test: JobTest,b: Ledger) {
       : typeof v[k]==="number" && values!.includes(v[k])));
 }
 
-export function exercise(test: JobTest,b: Ledger,diagnostic=false) {
+// A novel receipt for an unchanged job supplies no evidence for a switch.
+// Match the decisive pair only, so changing a third price cannot create
+// a new contrast. Pool all prior jobs, including those previously unused.
+// Charge multiplicities under the most adverse common translation.
+function repeatedChanges(b:Ledger,changes:Change[],seen:Ledger[]) {
+  const shifts=new Map<number,number>();
+  const pairs=new Map<string,Change[]>();
+  for (const change of changes) {
+    const key=JSON.stringify([change.choice,change.alternative]);
+    const group=pairs.get(key) ?? [];
+    group.push(change);
+    pairs.set(key,group);
+  }
+  let most=0;
+  for (const group of pairs.values()) {
+    const {choice,alternative}=group[0]!;
+    const prior=new Map<string,Map<number,number>>();
+    const current=new Map<string,Map<number,number>>();
+    function add(index:typeof prior,j:Job) {
+      const price=j.paid[choice]!.cost;
+      const key=JSON.stringify([b.columns.map(k=>j.inputs[k]),j.paid[alternative]!.cost-price]);
+      const counts=index.get(key) ?? new Map<number,number>();
+      counts.set(price,(counts.get(price) ?? 0)+1);
+      index.set(key,counts);
+    }
+    for (const old of seen) for (const j of old.jobs) add(prior,j);
+    for (const {job} of group) add(current,job);
+    for (const [key,prices] of current) {
+      const old=prior.get(key);
+      if (!old) continue;
+      for (const [price,n] of prices) for (const [before,m] of old) {
+        const shift=price-before;
+        const count=(shifts.get(shift) ?? 0)+Math.min(n,m);
+        most=Math.max(most,count);
+        shifts.set(shift,count);
+      }
+    }
+  }
+  return most;
+}
+
+type Reserve = {seen:Ledger[]; displaced:number};
+export function exercise(test: JobTest,b: Ledger,diagnostic=false,reserve?:Reserve) {
   if (!compatible(test,b) || !intact(b)) return {valid:false as const,reason:"changed scope, calibration terms or quality"};
+  if (test.protectPaidJobs && !improvesPaidJobs(b,test.rule))
+    return {valid:false as const,reason:"The fixed switch no longer improves every changed job over paid use"};
   // The incumbent is one constant. The only other constant must be
   // dominated even on its optimistic whole-account bound at every cut.
   if (test.settlement && (!b.installed || fullMargin(b,test.settlement)>0))
@@ -544,15 +597,31 @@ export function exercise(test: JobTest,b: Ledger,diagnostic=false) {
         compare(jobs,test.rule,{current:true}).stressed<=0);
   })) return {valid:false as const,reason:"A measured combination no longer pays"};
   const rivals=test.settlement ? [b.installed!] : controls(b,test.rule,diagnostic);
-  const checks=rivals.map(k=>compare(b.jobs,test.rule,k));
+  const contrast=(control:Rival,required:number)=>{
+    const changes:Change[]=[];
+    const check=compare(b.jobs,test.rule,control,changes);
+    const overlap=reserve ? repeatedChanges(b,changes,reserve.seen) : 0;
+    // Worst case removes wins first. Stress the remaining evidence
+    // again without its largest win. The full-book forecast may only
+    // survive if the smaller evidence set would itself justify inquiry.
+    const remaining=check.changed-overlap;
+    const wins=Math.max(0,check.wins-overlap);
+    const lost=changes.map(x=>Math.max(0,x.gain)).sort((a,b)=>b-a)
+      .slice(0,overlap+1).reduce((sum,x)=>sum+x,0);
+    const supported=remaining>=minimumSigns && check.total-lost>required &&
+      signGate(wins,remaining,denominator);
+    return {...check,remaining,supported};
+  };
+  const checks=rivals.map(k=>contrast(k,test.setup+(reserve?.displaced ?? 0)));
   const stressed=Math.min(...checks.map(c=>c.stressed));
-  const alternative=test.rival ? compare(b.jobs,test.rule,test.rival) : null;
-  if (alternative) checks.push(alternative);
+  if (test.rival) checks.push(contrast(test.rival,0));
   // At most four cuts, two policies per cut, six contrasts per policy in this
   // campaign. Exact one-sided fair signs, conditional on independent jobs.
   // A sign result does not bound a monetary mean or establish causation.
   const enough=checks.every(c=>c.changed>=minimumSigns);
   const valid=enough && stressed>test.setup && checks.every(c=>c.stressed>0 && signGate(c.wins,c.changed,denominator));
+  if (valid && reserve && checks.some(c=>!c.supported))
+    return {valid:false as const,unsupported:true as const,stressed,checks,reason:"Insufficient fresh support after removing repeated changes from a contrast"};
   return { valid,stressed,checks,reason:valid ? "cleared" : !enough ? "too few changes to test the advantage" :
     "failed signs, simpler rival or net advantage" };
 }

@@ -8,7 +8,7 @@ function receipts(lot: number, scale = 1, identify=false) {
       process: "press", jobId: "run." + lot + "." + i, currency: "USD", accepted: true,
       inputs: { lane, u, v }, ...(identify ? {inUse:lane==="a"} : {}), uncertainty: String(scale), setupCost: String(15 * scale), leadTimeMs: 2500,
       device: "machine." + lot, operator: "team." + lot,
-      cost: String(scale * (180 + (lot * i) % 17 - (lane === "a" ? 0 : u < v ? 27 : -31))),
+      cost: String(scale * (180 + (97 + 2 * lot) * i - (lane === "a" ? 0 : u < v ? 27 : -31))),
     }));
   }).flat();
 }
@@ -111,7 +111,7 @@ it("finds a second exception that the first policy misses and prices it only on 
   const wave=(n:number)=>{
     const work=Array.from({length:144},(_,i)=>{
       const group=i%6, x=(i%2), blade=(i%12===0?1:0);
-      const cost=300+(i*n%19);
+      const cost=300+i*(151+2*n);
       return ["a","b"].map(lane=>({
         ...receipts(n)[0]!, inUse:lane==="a", jobId:n+"."+i, inputs:{lane,u:x,v:blade,batch:group},
         cost:String(cost-(lane==="a"?0:x ? -40 : n>=3 && blade===1 ? -19 : 31)),
@@ -136,7 +136,7 @@ it("finds a second exception that the first policy misses and prices it only on 
 function flatCost(lot:number,current?:string) {
   return receipts(lot).map(r=>({...r,
     ...(current===undefined ? {} : {inUse:r.inputs.lane===current}),
-    cost:String(72+(lot*Number(r.jobId.split(".").at(-1)))%17+(r.inputs.lane==="a" ? 11 : 0)),
+    cost:String(72+(97+2*lot)*Number(r.jobId.split(".").at(-1))+(r.inputs.lane==="a" ? 11 : 0)),
   }));
 }
 it("finds a uniform switch but never invents the paid alternative",()=>{
@@ -383,4 +383,79 @@ it("checks the design against a simpler rival even when both fixed comparisons h
   expect(design.rule.first.joint).toHaveLength(2);
   expect(design.rival).toBeDefined();
   expect(exercise(design,sample(48)).checks?.at(-1)?.changed).toBe(12);
+});
+
+it("registers a safe fixed alternative when an exception cannot be distinguished",()=>{
+  const book=(lot:number,rare:number,price=64,installed="current")=>Array.from({length:60},(_,i)=>
+    ["current","ordinary","special"].map(lane=>({
+      ...receipts(lot)[0]!,jobId:"entry."+lot+"."+i,inputs:{lane,size:i<rare?"small":"large"},
+      inUse:lane===installed,cost:String(40+(97+2*lot)*i+(lane==="ordinary"?50:
+        lane==="special"?(i<rare?43:88):i===0?price:64)),
+    }))).flat();
+  for(const rare of [4,6,9]) {
+    const q=open();
+    q.sources=[source(1,book(1,rare).reverse())];
+    const choice=commit(q);
+    expect(choice.rule.first.low).toBe("ordinary");
+    expect(choice.rule.first.high).toBe("ordinary");
+    expect(choice.content).toContain("every changed job");
+    expect(choice.projected).toBeNull();
+    q.sources.push(source(2,book(2,rare)));
+    expect(commit(q).summary).toContain("First comparison cleared");
+    const last=(price:number)=>investigateJobs({...q,sources:[...q.sources,source(3,book(3,rare,price))]});
+    expect(last(64)?.projected).toBe("693");
+    // A single unprofitable job, including a zero after errors,
+    // vetoes this switch even if the aggregate remains attractive.
+    for(const price of [50,52]) {
+      expect(last(price)?.projected).toBeNull();
+      expect(analyzeJobs(readJobs(book(1,rare,price))!)).toBeNull();
+    }
+    expect(analyzeJobs(readJobs(book(1,rare,64,"ordinary"))!)).toBeNull();
+    expect(analyzeJobs(readJobs(book(1,rare).map(({inUse,...row})=>row))!)).toBeNull();
+  }
+  const larger=analyzeJobs(readJobs(book(1,10))!)!;
+  expect(larger.rule.first.low).not.toBe(larger.rule.first.high);
+});
+
+it("checks the changed part of each contrast even when a third charge varies",()=>{
+  const book=(lot:number,copied=0,weak=false,losses=0)=>readJobs(Array.from({length:64},(_,i)=>{
+    const donor=i<copied ? 1+i%2 : lot;
+    const base=700+(101+donor*2)*i+(donor!==lot ? 31 : 0);
+    return ["a","b","c"].map(lane=>({
+      ...receipts(lot)[0]!,jobId:"p."+lot+"."+i,inputs:{lane,order:i},inUse:lane==="a",
+      cost:String(base+(lane==="a"?0:lane==="c"?100+lot*i:i>=32?31:
+        i>=32-losses?1:weak && i>=copied?-3:-27)),
+    }));
+  }).flat())!;
+  const opening=book(1),first=book(2);
+  const rule=analyzeJobs(opening)!;
+  const confirm=(copied:number,weak=false,losses=0)=>exercise(rule,book(3,copied,weak,losses),
+    false,{seen:[opening,first],displaced:1800000});
+  expect(confirm(0).valid).toBe(true);
+  for (const n of [23,27,32]) {
+    const tested=confirm(n);
+    expect(tested.checks![0]!.remaining).toBeLessThan(10);
+    expect(tested.valid).toBe(false);
+  }
+  // Sufficient distinct jobs, but the possible repeats carry either
+  // the entire material margin or the required favorable signs.
+  for(const [weak,losses] of [[true,0],[false,4]] as const) {
+    const held=book(3,16,weak,losses);
+    expect(exercise(rule,held).valid).toBe(true);
+    const tested=confirm(16,weak,losses);
+    expect(tested.checks![0]!.remaining).toBeGreaterThanOrEqual(10);
+    expect(tested.valid).toBe(false);
+  }
+});
+it("withholds repetitive receipts even when an unfiltered mixed-use estimate would pay",()=>{
+  const repeated=(n:number)=>readJobs(receipts(n).map((r,i)=>{
+    const j=Math.floor(i/2), favorable=r.inputs.u<r.inputs.v;
+    return {...r,cost:String(180+(n*j)%17-(r.inputs.lane==="a"?0:favorable?27:-31)),
+      ...(n===1?{}:{inUse:r.inputs.lane===(favorable&&j>=24?"b":"a")})};
+  }))!;
+  const a=repeated(1),b=repeated(2),c=repeated(3),t=analyzeJobs(a)!;
+  expect(exercise(t,c)).toMatchObject({valid:true,stressed:2750000});
+  const result=exercise(t,c,false,{seen:[a,b],displaced:1800000});
+  expect(result.valid).toBe(false);
+  expect(result.checks![2]!.remaining).toBeLessThan(10);
 });

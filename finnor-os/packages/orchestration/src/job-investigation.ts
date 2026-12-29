@@ -64,12 +64,12 @@ function separate(b: Ledger,seen: Ledger[]) {
 function sameJobs(a: Ledger,b: Ledger) {
   return a.jobs.every((j,i)=>j.id===b.jobs[i]?.id && a.columns.every(k=>j.inputs[k]===b.jobs[i]?.inputs[k]));
 }
-function record(b: Ledger,t: JobTest,diagnostic=false) {
-  const result=exercise(t,b,diagnostic);
+function record(b: Ledger,t: JobTest,seen:Ledger[],displaced:number,diagnostic=false) {
+  const result=exercise(t,b,diagnostic,seen.length ? {seen,displaced} : undefined);
   const calibration=result.stressed===undefined ? "" : result.stressed<t.predicted ?
     " Forecast missed by "+moneyText(t.predicted-result.stressed)+"." :
       result.valid ? " Forecast met or exceeded." : " Amount alone cannot validate this forecast.";
-  return { result, text:result.checks ? result.checks.map(c=>c.wins+"/"+c.changed).join(", ") +
+  return { result, text:result.checks ? result.checks.map(c=>c.wins+"/"+c.changed+" ("+c.remaining+" distinguishable)").join(", ") +
     " favorable. Stressed " + moneyText(result.stressed!) + ". " + result.reason + "." + calibration : result.reason };
 }
 function specification(t: JobTest) {
@@ -81,6 +81,7 @@ function specification(t: JobTest) {
       " at "+t.settlement.atLeast+" jobs and cannot pay even with favorable errors." :
       uniform(t.rule) ? " over the closest other fixed setting." : " over every constant. Best fixed on opening costs "+t.winner+".")+
     " Setup " + moneyText(t.setup) + ". Single input " + moneyText(t.single) + ".",
+    ...(t.protectPaidJobs ? ["Too few changes to test the exception. The fixed switch must improve every changed job over paid use after both error allowances."] : []),
     ...(t.probe ? [t.probe] : []),
     ...t.support.flatMap(s=>s.gap ? [s.gap] : []),
     ...(t.rival ? ["Competing policy. "+ruleText(t.rival,t.axis)+" Predicted margin "+moneyText(t.incremental)+"."] : [])].join(" ");
@@ -155,6 +156,7 @@ export function investigateJobs(c: Inquiry) {
     "Test a margin of " + moneyText(plan.gain) + " after setup for a comparable book of " + t.n +
       ". Compared "+plans.length+" timely fits in "+candidates.length+" opening sheets.",
     "Only observed input and rule values qualify. Precommit "+lock+". Require two fresh sheets of "+t.n+" jobs identifying current practice on each. Need at least "+minimumSigns+" distinct new jobs and "+minimumSigns+" changes per contrast. Change device and operator for the second.",
+    "For each contrast remove possible repeats at a common price shift. The remaining changes alone must pass signs and cover costs. Project only for a comparable full book.",
     "Charge both absolute errors and remove the largest win. Require intact work, positive margins and fair signs at 1/960 per contrast. Four cuts maximum. Preserve estimate misses. Decide on the lower stressed result. Stop on failure.",
   ];
   let second="0";
@@ -180,12 +182,13 @@ export function investigateJobs(c: Inquiry) {
     return result("Withhold after a correction, excess data or ambiguous order.");
   const first=load(panels[0]!);
   if (!first || !compatible(t,first) || !fresh(first,[b])) return result("The first comparison is missing, repeated or outside the locked range.");
-  const a=record(first,t);
+  const a=record(first,t,[b],c.fallback);
   log.push("First comparison. "+a.text);
   // A failed comparison spends its sample. Lock a *different experiment*
   // before resolving whether the discrepancy travels with the instrument
   // or with the work. A rerun of the same jobs never counts as new jobs.
   if (!a.result.valid) {
+    if ("unsupported" in a.result) return result(a.result.reason);
     if (t.settlement) return result("The account comparison failed. Recheck the charge before any change.");
     const alternative=analyzeJobs(first,undefined,true);
     if (!alternative || !first.jobs.some(j=>selectSetting(t.rule,j.inputs)!==selectSetting(alternative.rule,j.inputs)))
@@ -205,7 +208,8 @@ export function investigateJobs(c: Inquiry) {
         unseen.device!==repeat.device || unseen.operator!==repeat.operator)
       return result("No independent new batch under the second meter.");
     const outcome=(x:Ledger)=>{
-      const old=record(x,t,true), revised=record(x,alternative,true);
+      const seen=x===repeat ? [] : [b,first,repeat];
+      const old=record(x,t,seen,0,true), revised=record(x,alternative,seen,0,true);
       log.push("Original "+old.text+". Revised "+revised.text+".");
       return old.result.valid===revised.result.valid ? "unresolved" : old.result.valid ? "prior" : "changed";
     };
@@ -219,7 +223,7 @@ export function investigateJobs(c: Inquiry) {
   const rep=load(panels[1]!);
   if (!rep || !fresh(rep,[b,first]) || !separate(rep,[b,first]) || !compatible(t,rep))
     return result("Replication lacks fresh originals, matching conditions or a separate meter and operator.");
-  const v=record(rep,t);
+  const v=record(rep,t,[b,first],c.fallback);
   log.push("Replication. "+v.text);
   if (!v.result.valid) return result("The second comparison overturned the forecast.");
   if (first.installed===undefined || first.installed!==rep.installed || (uniform(t.rule) && rep.installed===t.winner))
@@ -238,7 +242,7 @@ export function investigateJobs(c: Inquiry) {
       const batch=load(panel);
       if (!batch || batch.installed!==rep.installed || !fresh(batch,seen) || (i===1 && !separate(batch,seen)))
         return result("The continuing comparison lacks an independent control or current use.");
-      const check=record(batch,t);
+      const check=record(batch,t,seen,c.fallback);
       log.push("Continuing comparison. "+check.text);
       if (!check.result.valid) return result("Later work overturned the original advantage.");
       floor=Math.min(floor,check.result.stressed!);
@@ -253,17 +257,23 @@ export function investigateJobs(c: Inquiry) {
   if (panels.length===2) return result("Both comparisons cleared. Test the new exception separately.",gross);
   if (!prior || panels.slice(2).some(p=>!prospective(p,prior.at))) return result("The extension lacks a prospective commitment.");
   const extra=load(panels[2]!);
-  if (!extra || extra.installed!==rep.installed || !fresh(extra,[b,first,rep]) || !exercise(t,extra).valid) return result("The original advantage did not persist.");
-  const x=record(extra,next);
+  const seen=[b,first,rep];
+  if (!extra || extra.installed!==rep.installed || !fresh(extra,seen)) return result("The original advantage did not persist.");
+  const priorExtra=exercise(t,extra,false,{seen,displaced:c.fallback});
+  if (!priorExtra.valid) return result("The original advantage did not persist.");
+  const x=record(extra,next,seen,c.fallback);
   log.push("Exception challenge. "+x.text);
-  const revised=Math.min(gross,exercise(t,extra).stressed!);
+  const revised=Math.min(gross,priorExtra.stressed!);
   if (panels.length===3) return result(x.result.valid ? "Require a second check of the exception." : "Discard the exception.",revised);
   const last=load(panels[3]!);
-  if (!last || last.installed!==rep.installed || !fresh(last,[b,first,rep,extra]) || !separate(last,[extra,rep,b,first]) || !exercise(t,last).valid)
+  seen.push(extra);
+  if (!last || last.installed!==rep.installed || !fresh(last,seen) || !separate(last,seen))
     return result("The follow-up lacks a credible fresh control.");
-  const y=record(last,next);
+  const priorLast=exercise(t,last,false,{seen,displaced:c.fallback});
+  if (!priorLast.valid) return result("The original advantage did not persist.");
+  const y=record(last,next,seen,c.fallback);
   log.push("Exception replication. "+y.text);
-  const original=Math.min(revised,exercise(t,last).stressed!);
+  const original=Math.min(revised,priorLast.stressed!);
   const improved=Math.min(x.result.stressed ?? 0,y.result.stressed ?? 0);
   return x.result.valid && y.result.valid && improved>original ?
     result("Exception confirmed against the first rule. "+ruleText(next.rule,t.axis),improved,next) :
