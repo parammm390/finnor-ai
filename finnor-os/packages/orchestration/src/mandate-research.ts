@@ -368,34 +368,51 @@ async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: Accept
   };
   const counts: ResearchSignal[] = [];
   const contracts: (ResearchSignal & { content: string })[] = [];
-  for (const row of rows) {
-    if (!await canExerciseAuthorityTx(ctx, { operation: "query", capability: "query:evidence_source",
-      resource: { type: "evidence_source", id: row.source_id }, risk: "low", workId: m.workId }, client)) continue;
-    const { rows: [version] } = await client.query<{ excerpt: string; single_root: boolean; original: boolean; register: unknown; count_source: boolean }>(`
-      SELECT left(v.content,8192) AS excerpt, NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks x WHERE x.tenant_id=$1 AND x.source_id=$2 AND x.version_id=$3 AND x.entity_refs IS DISTINCT FROM $7::jsonb) AS single_root,
-        ($5 AND s.source_type='tenant_observation' AND s.scope='tenant' AND v.scope='tenant'
-          AND s.metadata = '{}'::jsonb AND v.snapshot='{}'::jsonb AND v.retrieved_at<=statement_timestamp()
-          AND v.created_at<=statement_timestamp() AND NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks x
-            WHERE x.tenant_id=v.tenant_id AND x.source_id=v.source_id AND x.version_id=v.id
-              AND (x.entity_refs IS DISTINCT FROM $7::jsonb OR x.time_refs IS DISTINCT FROM '[]'::jsonb))) AS original,
-        CASE WHEN $5 AND s.source_type='tenant_observation' THEN EXISTS (
-          SELECT 1 FROM finnor_os.pe_metric_observations o
-          JOIN finnor_os.pe_metric_series series ON series.tenant_id=o.tenant_id AND series.id=o.metric_series_id
-          WHERE o.tenant_id=v.tenant_id AND o.evidence_source_id=v.source_id AND o.evidence_version_id=v.id
-            AND series.subject_type='external_organization' AND series.subject_id::text=$6 AND series.active
-            AND series.unit='available_units' AND series.frequency='instant' AND o.superseded_at IS NULL
-            AND o.period_start=o.period_end AND o.period_end<=statement_timestamp()
-          ) ELSE false END AS count_source,
-        CASE WHEN $5 AND s.source_type='tenant_observation' AND v.snapshot->>'companyId'=$6
-          AND v.snapshot ?| ARRAY['stock','orders','movements','batches','terms','rows']
-          AND NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks x WHERE x.tenant_id=v.tenant_id
-            AND x.source_id=v.source_id AND x.version_id=v.id AND x.entity_refs IS DISTINCT FROM $7::jsonb)
-          THEN CASE WHEN octet_length(v.snapshot::text)<=65536 THEN v.snapshot ELSE '{}'::jsonb END END AS register
-      FROM finnor_os.evidence_source_versions v JOIN finnor_os.evidence_sources s
-        ON s.tenant_id=v.tenant_id AND s.id=v.source_id
-      WHERE v.tenant_id=$1 AND v.source_id=$2 AND v.id=$3 AND v.content_hash=$4`,
-    [m.tenantId, row.source_id, row.version_id, row.content_hash, Boolean(canPrice), m.basis?.companyId ?? null,
-      JSON.stringify([{ type: m.root.entityType, id: m.root.entityId }])]);
+  if (!rows.length) return [];
+  // candidates() locked the current authority revision. Recheck every
+  // source in that transaction, then read only permitted triples together.
+  // One statement gives pricing a common observation time. Neither row
+  // order nor a shared source can substitute one version for another.
+  const grants = await canExerciseAuthorityBatchTx(ctx, rows.map(row => ({
+    operation: "query", capability: "query:evidence_source", workId: m.workId, risk: "low",
+    resource: { type: "evidence_source", id: row.source_id },
+  })), client);
+  const allowed = rows.filter((_, i) => grants[i]);
+  if (!allowed.length) return [];
+  const { rows: inspected } = await client.query<{
+    id: string; excerpt: string; single_root: boolean; original: boolean; register: unknown; count_source: boolean;
+  }>(`
+    SELECT v.id, left(v.content,8192) AS excerpt, chunks.single_root,
+      ($5 AND s.source_type='tenant_observation' AND s.scope='tenant' AND v.scope='tenant'
+        AND s.metadata='{}'::jsonb AND v.snapshot='{}'::jsonb AND v.retrieved_at<=statement_timestamp()
+        AND v.created_at<=statement_timestamp() AND chunks.single_root AND chunks.undated) AS original,
+      CASE WHEN $5 AND s.source_type='tenant_observation' THEN EXISTS (
+        SELECT 1 FROM finnor_os.pe_metric_observations o
+        JOIN finnor_os.pe_metric_series series ON series.tenant_id=o.tenant_id AND series.id=o.metric_series_id
+        WHERE o.tenant_id=v.tenant_id AND o.evidence_source_id=v.source_id AND o.evidence_version_id=v.id
+          AND series.subject_type='external_organization' AND series.subject_id::text=$6 AND series.active
+          AND series.unit='available_units' AND series.frequency='instant' AND o.superseded_at IS NULL
+          AND o.period_start=o.period_end AND o.period_end<=statement_timestamp()
+        ) ELSE false END AS count_source,
+      CASE WHEN $5 AND s.source_type='tenant_observation' AND v.snapshot->>'companyId'=$6
+        AND v.snapshot ?| ARRAY['stock','orders','movements','batches','terms','rows'] AND chunks.single_root
+        THEN CASE WHEN octet_length(v.snapshot::text)<=65536 THEN v.snapshot ELSE '{}'::jsonb END END AS register
+    FROM unnest($2::uuid[], $3::uuid[], $4::text[]) AS input(source_id, version_id, digest)
+    JOIN finnor_os.evidence_source_versions v ON v.tenant_id=$1 AND v.source_id=input.source_id
+      AND v.id=input.version_id AND v.content_hash=input.digest
+    JOIN finnor_os.evidence_sources s ON s.tenant_id=v.tenant_id AND s.id=v.source_id
+    CROSS JOIN LATERAL (
+      SELECT bool_and(x.entity_refs IS NOT DISTINCT FROM $7::jsonb) AS single_root,
+        bool_and(x.time_refs IS NOT DISTINCT FROM '[]'::jsonb) AS undated
+      FROM finnor_os.evidence_chunks x
+      WHERE x.tenant_id=v.tenant_id AND x.source_id=v.source_id AND x.version_id=v.id
+      HAVING count(*)>0
+    ) chunks`,
+  [m.tenantId, allowed.map(r => r.source_id), allowed.map(r => r.version_id), allowed.map(r => r.content_hash),
+    Boolean(canPrice), m.basis?.companyId ?? null, JSON.stringify([{ type: m.root.entityType, id: m.root.entityId }])]);
+  const versions = new Map(inspected.map(r => [r.id, r]));
+  for (const row of allowed) {
+    const version = versions.get(row.version_id);
     if (!version) continue;
     const register = correctionRegister(version.excerpt, m.basis?.companyId);
     if (register) {

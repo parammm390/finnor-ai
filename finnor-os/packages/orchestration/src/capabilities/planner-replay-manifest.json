@@ -2055,8 +2055,8 @@
     },
     {
       "file": "packages/orchestration/src/mandate-research.ts",
-      "bytes": 30960,
-      "sha256": "8fcf583c59b8a8ea1eb89f1f37cb64131dcd0076af3fa525e1135f1b27180e2c"
+      "bytes": 31453,
+      "sha256": "f6ac63b46fc0a51211e523fcdfef9a47ddc08473ec8b8067a0111ebecda3154d"
     },
     {
       "file": "packages/orchestration/src/mandate-settlement.ts",
@@ -4361,7 +4361,7 @@
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
       "bytes": 316753,
-      "sha256": "ff1ae5834e0e70b8e97817a3899d20447ae72b17aa48cbb8096f91b6c7ac0e35"
+      "sha256": "4c6f494c1fa58383fec58a6a9a6e18c190d2a7a329445d8ad5868c3966c063fd"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",

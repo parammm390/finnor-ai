@@ -7116,7 +7116,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-research.ts",
-      "sha256": "8fcf583c59b8a8ea1eb89f1f37cb64131dcd0076af3fa525e1135f1b27180e2c"
+      "sha256": "f6ac63b46fc0a51211e523fcdfef9a47ddc08473ec8b8067a0111ebecda3154d"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-strategy.ts",
@@ -7275,5 +7275,5 @@ export default {
       "sha256": "96f6d81ad38c756ee67e6f1d66f297a1c9348d62dc99af58ba697ea288993a00"
     }
   ],
-  "sourceDigest": "08e78f59de35dd6b670309000cab2976170cc372349401105aff211cf03441a6"
+  "sourceDigest": "7993104f3b7c1f1588906a55a338ed6e68a457f957d9cb85f01758bd11f9c955"
 } as const;
