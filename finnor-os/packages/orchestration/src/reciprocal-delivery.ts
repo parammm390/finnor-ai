@@ -47,8 +47,8 @@ export function compareExchange<P extends Schedule>(mandate: AcceptedMandate, da
       const eligible = p.jobs.filter((j): j is Order => "ship" in j && j.term === run.term &&
         Date.parse(j.ship) < at && at < Date.parse(j.settle) && fixed(j.proceeds) > 0n);
       // The opening balance has to cover every other outlay, even if no
-      // further receipts arrive. Maximize margin, then minimize dependence
-      // on concessions, tied cash, and number of separate instruments.
+      // further receipts arrive. At equal net, expose the fewest claims
+      // to title checks and coordinated release, then conserve cash.
       for (let mask = 1; mask < 2 ** eligible.length; mask++) {
         if (visited === limit) return { visited, complete: false };
         visited++;
@@ -62,8 +62,8 @@ export function compareExchange<P extends Schedule>(mandate: AcceptedMandate, da
         const payable = debit - offset + premium;
         if (exchange) {
           const best = fixed(exchange.conditionalNet), prior = fixed(exchange.cash);
-          if (net < best || (net === best && (cashNeeded > prior ||
-              (cashNeeded === prior && used.length >= exchange.orders.length)))) continue;
+          if (net < best || (net === best && (used.length > exchange.orders.length ||
+              (used.length === exchange.orders.length && cashNeeded >= prior)))) continue;
         }
         const maxExtra = min(cash - cashNeeded, ceiling - gross);
         const lots = used.map(o => ({ order:o.id, sku:o.sku, units:o.units, by:o.ship, face:o.proceeds }));
@@ -86,9 +86,12 @@ export function compareExchange<P extends Schedule>(mandate: AcceptedMandate, da
 }
 
 export function exchangeReview(x: Exchange) {
+  const advantage = decimal(fixed(x.conditionalNet) - fixed(x.versus));
+  const limit = " Additional expense must be below " + advantage + " and fit within " + x.maxExtra +
+    " of funding room. Include failed checks. Preserve the funded alternative.";
   return x.stage === "check"
-    ? "Before dispatch, verify common title, the eligible debit, inspection cost and minimum cash on " +
-      x.term + ". Test simultaneous release only. Preserve the funded alternative."
+    ? "Use existing records only. Check common title, invoice limits, the eligible debit, inspection cost and minimum cash on " +
+      x.term + ". Test simultaneous release only." + limit
     : "Check title and grade with " + x.inspector + " before any transfer. Review simultaneous discharge of " +
-      x.offset + " against " + x.batch + " with " + x.payable + " remaining payable. Require separate permission and signed terms.";
+      x.offset + " against " + x.batch + " with " + x.payable + " remaining payable. Require separate permission and signed terms." + limit;
 }

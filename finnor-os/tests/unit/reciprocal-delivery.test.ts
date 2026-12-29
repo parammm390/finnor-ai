@@ -86,3 +86,12 @@ it("will not recycle a consumed invoice, infer permission from silence or evade 
   f.orders.forEach(o=>o.settle=o.ship);
   expect(run(f).production?.exchange).toBeUndefined();
 });
+
+it("keeps fewer titles exposed when the same margin fits either arrangement",()=>{
+  const m2=structuredClone(m);
+  m2.basis!.availableCash="135";
+  const draft=run(lab(),m2).production?.exchange;
+  expect(draft).toMatchObject({conditionalNet:"158",orders:["n0"],cash:"53",remaining:"12"});
+  m2.basis!.availableCash="100";
+  expect(run(lab(),m2).production?.exchange).toMatchObject({conditionalNet:"158",orders:["n1","n2"],cash:"27"});
+});
