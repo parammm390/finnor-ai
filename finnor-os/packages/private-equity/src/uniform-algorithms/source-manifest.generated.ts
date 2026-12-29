@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "256b7d1554c00b8429198f9fd042ea902bce9f63f725fab2865e5efa7f45ef33"
+      "sha256": "bb2181e95c2d725298ff38a94f27f1b21589dea759127d0290571ce328c32382"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -272,11 +272,11 @@ export default {
     },
     {
       "path": "finnor-os/openapi.json",
-      "sha256": "f4a7d8876db44f6eb05e05ee4e10fbc2ee2ecee4b3431650c7549d9a2dfa8fe4"
+      "sha256": "e45c4858518eb165175be514ff35be0eb6fcf96dc6c3e442628ad00bb5175f07"
     },
     {
       "path": "finnor-os/docs/authz-matrix.md",
-      "sha256": "8fc1661c81c856fdf04fd27e722e724402eac8366e52eb56056043d674c3db2e"
+      "sha256": "4c0f6d40ba83b49941a1f1a35943d90a3d0fb4a153fd05b51b1a44d0135ac5c0"
     },
     {
       "path": "scripts/centropy/generate-capability-manifest.mjs",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "55c29b814aabd1325f050d629973d15b2e24f5f043af4d4d16843ebeda3995cb"
+      "sha256": "2ec0be4d728f4169fff31ef695aae277062abe56e8fa29ac58473e30cac95e76"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -4672,7 +4672,7 @@ export default {
     },
     {
       "path": "src/components/centropy/shell/CentropyWorkspace.tsx",
-      "sha256": "30d3f55a5c7dad56d36a3167da813dde75b20312753ce022a2dd05acef355c97"
+      "sha256": "2d1b5ba761fd4be8ea8f1e87878fd2fdc19f2df2c4153e1a29978ebb89bdf3cd"
     },
     {
       "path": "src/components/centropy/shell/HomeCanvas.tsx",
@@ -4688,7 +4688,7 @@ export default {
     },
     {
       "path": "src/components/centropy/thread/ExecutionObject.tsx",
-      "sha256": "11bbd1bb8a27f358db9f37e8c8ab6ce548494684e2f065b7097c2c41dcc0ccbc"
+      "sha256": "91637e01039b606e10d5852b3d2e0f29f70c34c93d9d91fbf3f27328718248a8"
     },
     {
       "path": "src/components/centropy/thread/ObjectiveControl.tsx",
@@ -6720,7 +6720,7 @@ export default {
     },
     {
       "path": "src/components/centropy/thread/ComputeDesk.tsx",
-      "sha256": "07096d87bd367bd08942f9b5333e68aa47d009d3902b07912ec9c0cd506090a2"
+      "sha256": "dfac17246469ecc88586d12b3fc9c4c2a87bc5d5eeda0eeca30e6052215df646"
     },
     {
       "path": "finnor-os/packages/orchestration/src/capabilities/public-search.ts",
@@ -6848,7 +6848,7 @@ export default {
     },
     {
       "path": "src/components/centropy/thread/SourcePicker.tsx",
-      "sha256": "930899d162d3774c088dd5a0ce1fa5b5b85d3cca463b0056fe3a6e5b1d5eb2eb"
+      "sha256": "c67984fea1771160ead1f1257fcf8a41fe10df681c191358929bed55890b84a5"
     },
     {
       "path": "src/components/centropy/thread/source-intent.ts",
@@ -7160,7 +7160,7 @@ export default {
     },
     {
       "path": "src/components/centropy/bots/BotSwarm.tsx",
-      "sha256": "429e64134ea66bcd8ca09e62627b7c79f83d62af956877595d10ebe9de293840"
+      "sha256": "b8e1cf116286a8dca98c829a754d3e5bfd8f0e18b7425bc358deab56a2170aa7"
     },
     {
       "path": "src/components/centropy/bots/BotWorkMap.tsx",
@@ -7181,7 +7181,43 @@ export default {
     {
       "path": "src/components/centropy/bots/use-bot-fleet.ts",
       "sha256": "1a086924cabcf2e616e2f3458c6bf816f3e3f4954f81bd8dd8f10a5d7dfeab6e"
+    },
+    {
+      "path": "finnor-os/packages/shared-types/src/interactive-visual.ts",
+      "sha256": "3517811700dc84854c46bd57749a48a45a245e41c1f0819dc7ae70c5a6415a6a"
+    },
+    {
+      "path": "src/components/centropy/bots/Sprite.tsx",
+      "sha256": "a00b003c9dce834f4b2cd1c75d8fe48b9256dd859b48bb59305b89f7a4a7e305"
+    },
+    {
+      "path": "src/components/centropy/bots/SwarmField.tsx",
+      "sha256": "5d9deacae10da7134735ca60cfa0b576c3db9d212700c2ee9fae11b301f211d1"
+    },
+    {
+      "path": "src/components/centropy/bots/choreography.ts",
+      "sha256": "d55903b8d63f89d3c09bfcc5abcca780ff116459325d1b846fdbddcca31fe8bd"
+    },
+    {
+      "path": "src/components/centropy/bots/field.css",
+      "sha256": "51fad3cc65cfad851e64eba4bf3e8e7cd1bf796b42af741513fe0920807c34dc"
+    },
+    {
+      "path": "src/components/centropy/thread/RunTrack.tsx",
+      "sha256": "6ef5455a3c50620ac46d2d32410ac831978393ada1211ac4af80d3fc751a593f"
+    },
+    {
+      "path": "src/components/centropy/thread/VisualReply.tsx",
+      "sha256": "0f4c3d4e0f114d977039437f9b8d1ae40f1bae2ec974d79e37db87adfe97fdf5"
+    },
+    {
+      "path": "src/components/centropy/thread/run-track.css",
+      "sha256": "2f6abddbd48147eff5be78e135f0fe34ba279896e8b862c5396dcd8098425380"
+    },
+    {
+      "path": "src/components/centropy/thread/visual-reply.css",
+      "sha256": "89f3d9e4b29899d53dc29b2e3d6b8439bc18499b5a70c21e6e1c11978bd93fc9"
     }
   ],
-  "sourceDigest": "0bd842e2e7564019fc26506fedd2b8fa35b6d61307bbe0e9be155ef0ce791c02"
+  "sourceDigest": "2db47b2eb333637d20810fdfd97389caf9142ff3c54cb2939e0eef125749d3f5"
 } as const;

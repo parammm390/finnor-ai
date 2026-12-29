@@ -2,14 +2,16 @@
 
 import Link from "next/link"
 import {
-  Archive, ArchiveRestore, ArrowRight, ChevronRight, CircleCheck, CircleDashed, CirclePause, Copy, LayoutGrid, List, Workflow,
+  Archive, ArchiveRestore, ArrowRight, ChevronRight, CircleCheck, CircleDashed, CirclePause, Copy, Orbit, LayoutGrid, List, Workflow,
   MessageSquare, Pause, Pencil, Play, Plus, RefreshCw, Search, TriangleAlert, X,
 } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
+import { onBusinessInvalidation } from "../lib/business-invalidation"
 import { useWorkforceStatus } from "../pe/use-pe-data"
 import { investigationTitle, type ConversationThreadSummary } from "../thread/thread-contract"
-import type { useInvestigationDirectory } from "../thread/use-investigation-directory"
+import { useInvestigationDirectory } from "../thread/use-investigation-directory"
 import type { ConversationDraft } from "../thread/Composer"
+import { SwarmField } from "./SwarmField"
 import { BotWorkMap } from "./BotWorkMap"
 import { BotAvatar } from "./BotAvatar"
 import type { BotAppearanceControls } from "./BotDirectory"
@@ -17,7 +19,7 @@ import { BotEditor, type EditorChoice } from "./BotEditor"
 import { InstallCentropy } from "./InstallCentropy"
 import { botFinishes, botKey, botProfiles, botScale, bots, type BotProfile } from "./bot-profiles"
 import { inFlight, projectSwarm, type SwarmGroup, type SwarmTask } from "./swarm-model"
-import type { BotFleet } from "./use-bot-fleet"
+import { useBotFleet, type BotFleet } from "./use-bot-fleet"
 
 export type SwarmProps = {
   appearance: BotAppearanceControls
@@ -113,11 +115,20 @@ function Inspector({ group, hrefFor, onOpen, drafts, edit, archive, saving, erro
   </div>
 }
 
-export function BotSwarm({ appearance, fleet, directory, hrefFor, onOpen, drafts, missing }: SwarmProps & { missing: boolean }) {
+export function InlineSwarm(props: Omit<SwarmProps, "fleet" | "directory">) {
+  const directory = useInvestigationDirectory(true, undefined, undefined, true)
+  const fleet = useBotFleet(true)
+  return <div className="ct-swarm-embed">
+    <BotSwarm {...props} directory={directory} fleet={fleet} missing={false} inline />
+  </div>
+}
+
+export function BotSwarm({ appearance, fleet, directory, hrefFor, onOpen, drafts, missing, inline }: SwarmProps & { missing: boolean; inline?: boolean }) {
   const [selectedKey, select] = useState<string | null>(null)
   const [filter, setFilter] = useState("all")
   const [query, search] = useState("")
-  const [view, setView] = useState<"gallery" | "list" | "map">("gallery")
+  const [view, setView] = useState<"swarm" | "gallery" | "list" | "map">("swarm")
+  const field = view === "swarm"
   const list = view === "list"
   const [editor, edit] = useState<EditorChoice | null>(null)
   const [compact, setCompact] = useState(false)
@@ -144,7 +155,7 @@ export function BotSwarm({ appearance, fleet, directory, hrefFor, onOpen, drafts
   const selected = candidates.find(group => group.profile.slug === selectedKey) ?? candidates[0]
   function choose(slug: string) {
     select(slug)
-    reveal(compact)
+    reveal(field || compact)
     setError("")
   }
   const active = groups.some(({ tasks }) => tasks.some(task => inFlight(task) || task.assignment.state === "waiting"))
@@ -154,7 +165,7 @@ export function BotSwarm({ appearance, fleet, directory, hrefFor, onOpen, drafts
   const start = !loading && !live.length && !fleet.error && !directory.error && filter === "all" && !term
   const notice = fleet.error || (missing && !fleet.loading ? "This bot is unavailable or archived." : directory.error ? "Conversations unavailable"
     : unavailable ? "Assignments unavailable" : partial ? "Partial activity" : "")
-  const sheet = compact && showDetails && Boolean(selected) && !editor
+  const sheet = (field || compact) && showDetails && Boolean(selected) && !editor
   useLayoutEffect(() => {
     if (!root.current) return
     const observer = new ResizeObserver(([entry]) => setCompact(entry.contentRect.width < 800))
@@ -166,18 +177,33 @@ export function BotSwarm({ appearance, fleet, directory, hrefFor, onOpen, drafts
     if (sheet) dialog?.showModal()
     return () => dialog?.close()
   }, [sheet])
+  // New Work can change a thread's activeWorkId independently of the
+  // assignment projection. Debounce bursts without discarding paged history.
+  const syncThreads = directory.refresh
+  useEffect(() => {
+    if (directory.error || directory.olderLoading || directory.threads.length > 100) return
+    let timer: number | undefined
+    const unsubscribe = onBusinessInvalidation(signal => {
+      if (!signal.tags.some(tag => tag === "agents" || tag === "work") || timer !== undefined) return
+      timer = window.setTimeout(() => {
+        timer = undefined
+        if (!document.hidden) void syncThreads()
+      }, 400)
+    })
+    return () => { unsubscribe(); window.clearTimeout(timer) }
+  }, [directory.error, directory.olderLoading, directory.threads.length, syncThreads])
   // Invalidation handles newly assigned work. Follow existing assignments
   // while visible, and avoid overlapping an in-flight read or retrying a denial.
   useEffect(() => {
     if (!active || status !== "ready" || unavailable) return
     const refresh = () => { if (!document.hidden) reload() }
-    const timer = window.setTimeout(refresh, 5000)
+    const timer = window.setTimeout(refresh, field && working.length ? 2500 : 5000)
     document.addEventListener("visibilitychange", refresh)
     return () => {
       clearTimeout(timer)
       document.removeEventListener("visibilitychange", refresh)
     }
-  }, [active, data, reload, status, unavailable])
+  }, [active, data, field, reload, status, unavailable, working.length])
 
 
   function refresh() {
@@ -206,9 +232,13 @@ export function BotSwarm({ appearance, fleet, directory, hrefFor, onOpen, drafts
   }
   const inspector = selected && <Inspector key={selected.profile.slug} group={selected} drafts={drafts} onOpen={onOpen}
     edit={edit} saving={saving} error={error} archive={() => void toggleArchive()} hrefFor={hrefFor}
-    close={compact ? () => reveal(false) : undefined} />
-  return <div className="ct-fleet" ref={root}>
-    <header className="ct-fleet__header">
+    close={field || compact ? () => reveal(false) : undefined} />
+  return <div className="ct-fleet" data-field={field || undefined} ref={root}>
+    {inline ? <div className="ct-swarm-embed__bar">
+      <Link href="/centropy/bots">Bots <ArrowRight size={13}/></Link>
+      <button type="button" onClick={() => appearance.setPaused(!appearance.paused)}>{appearance.paused ? "Resume motion" : "Pause motion"}</button>
+      <button type="button" onClick={refresh} disabled={saving || fleet.loading}>Refresh</button>
+    </div> : <><header className="ct-fleet__header">
       <h1 id="ct-bots-title">Bots{live.length > 0 && !fleet.loading && <span aria-hidden>{live.length}</span>}</h1>
       <div className="ct-fleet__tools">
         <InstallCentropy />
@@ -232,16 +262,18 @@ export function BotSwarm({ appearance, fleet, directory, hrefFor, onOpen, drafts
           {appearance.paused ? <Play size={15} /> : <Pause size={15} />}
         </button>
         <div role="group" aria-label="Bot view">
+          <button aria-label="Swarm" aria-pressed={field} title="Swarm" onClick={() => setView("swarm")}><Orbit size={17}/></button>
           <button aria-label="Gallery" aria-pressed={view === "gallery"} title="Gallery" onClick={() => setView("gallery")}><LayoutGrid size={16}/></button>
           <button aria-label="List" aria-pressed={list} title="List" onClick={() => setView("list")}><List size={17}/></button>
           <button aria-label="Assignment map" aria-pressed={view === "map"} title="Assignment map" onClick={() => setView("map")}><Workflow size={16} /></button>
         </div>
       </div>
     </div>
+    </>}
     {notice && <div className="ct-fleet__notice" role="status">{notice}
       {directory.nextCursor && <button className="ct-inline" disabled={directory.olderLoading} onClick={() => void directory.loadOlder()}>Load older conversations</button>}
     </div>}
-    {loading ? <p role="status">Loading bots…</p> : start ? <section className="ct-starters">
+    {loading ? <p role="status">Loading bots…</p> : start && !field ? <section className="ct-starters">
       <h2>Create your first bot</h2><p>Start with a template. Give each bot its own instructions and appearance.</p>
       <div>{bots.map(profile => <button type="button" key={profile.slug} onClick={() => edit({ profile })}>
         <span className="ct-fleet__portrait" style={{ "--scale": botScale(profile) } as CSSProperties}>
@@ -249,10 +281,13 @@ export function BotSwarm({ appearance, fleet, directory, hrefFor, onOpen, drafts
         </span>
         <strong>{profile.name} <ArrowRight size={15} /></strong><small>{profile.responsibility}</small>
       </button>)}</div>
-    </section> : !selected ? <div className="ct-fleet__empty"><p>{fleet.error ? "Refresh to try again." : view === "map" ? "No linked assignments in the current results" : "No matching bots"}</p>
+    </section> : !selected && !start ? <div className="ct-fleet__empty"><p>{fleet.error ? "Refresh to try again." : view === "map" ? "No linked assignments in the current results" : "No matching bots"}</p>
       {(filter !== "all" || query || view === "map") && <button className="ct-fleet-btn" onClick={() => { reset(); setView("gallery") }}>Show all bots</button>}
-    </div> : <div className="ct-fleet__body" data-compact={compact || undefined}>
-      {view === "map" ? <BotWorkMap groups={candidates} appearance={appearance} selected={compact ? undefined : selected.profile}
+    </div> : <div className="ct-fleet__body" data-compact={field || compact || undefined}>
+      {field ? <SwarmField groups={start ? bots.map(profile => ({ profile, tasks: [], threads: [] })) : candidates} activity={activity}
+        projection={unavailable || directory.error ? "Activity unavailable" : linked && !data ? "Checking activity…" : undefined}
+        templates={start} onOpen={onOpen} hrefFor={hrefFor} appearance={appearance}
+        choose={start ? slug => edit({ profile: bots.find(p => p.slug === slug) }) : choose} /> : view === "map" ? <BotWorkMap groups={candidates} appearance={appearance} selected={compact ? undefined : selected.profile}
         onOpen={onOpen} choose={choose} /> : <ul ref={gallery} className="ct-fleet__items" aria-label="Your bots" data-list={list || undefined} data-dense={live.length > 8 || undefined}>
         {filtered.map(group => {
           const { profile } = group
@@ -269,7 +304,7 @@ export function BotSwarm({ appearance, fleet, directory, hrefFor, onOpen, drafts
           </li>
         })}
       </ul>}
-      {compact ? <dialog ref={panel} aria-labelledby="ct-fleet-name" className="ct-fleet-modal ct-bot-sheet"
+      {field || compact ? <dialog ref={panel} aria-labelledby="ct-fleet-name" className="ct-fleet-modal ct-bot-sheet"
         onCancel={() => reveal(false)}>{sheet && inspector}</dialog> :
         <aside aria-label="Bot details">{inspector}</aside>}
     </div>}
@@ -279,7 +314,7 @@ export function BotSwarm({ appearance, fleet, directory, hrefFor, onOpen, drafts
         reset()
         if (view === "map") setView("gallery")
         select(saved.id)
-        reveal(compact)
+        reveal(field || compact)
         setError("")
         requestAnimationFrame(() => gallery.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" }))
       }} />}

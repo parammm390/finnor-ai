@@ -6,6 +6,9 @@ import {
   closePool, createEmployeeConversationThread, employeeBotRevisions, listEmployeeConversationThreads,
   tenants, users, withTenant,
 } from "@finnor/db";
+import { GET as readThread } from "../../apps/api/app/api/threads/[id]/route";
+import { POST as submitTurn } from "../../apps/api/app/api/actions/route";
+import { readVisual } from "../../packages/shared-types/src/interactive-visual";
 import { GET as listBots, POST as saveBot } from "../../apps/api/app/api/bots/route";
 import { POST as openThread } from "../../apps/api/app/api/threads/route";
 import { GET as listThreads } from "../../apps/api/app/api/threads/route";
@@ -60,6 +63,26 @@ describe.skipIf(!available)("employee Investigation history keyset pagination", 
   });
 
   afterAll(async () => { await closePool(); });
+
+  it("round-trips a private visual exactly once without creating Work or granting another user access", async () => {
+    const input = { instruction: "Visualize A to Z in a very funny way", channel: "text", instructionId: randomUUID(), idempotencyKey: randomUUID() };
+    const send = () => submitTurn(new Request("http://localhost/api/actions", {
+      headers: request(undefined, PEER).headers, method: "POST", body: JSON.stringify(input),
+    }));
+    const response = await send();
+    const reply = await response.json();
+    expect(response.status, JSON.stringify(reply).slice(0, 320)).toBe(201);
+    expect(reply).toMatchObject({ conversationOnly: true, planned: [], answer: { readOnly: true } });
+    expect((await (await send()).json()).threadId).toBe(reply.threadId);
+    const params = Promise.resolve({ id: reply.threadId });
+    const loaded = await (await readThread(request(undefined, PEER), { params })).json();
+    expect(loaded.messages).toHaveLength(2);
+    expect(loaded.thread.activeWorkId).toBeNull();
+    const visual = readVisual(loaded.messages[1]);
+    expect(visual?.source === "library" && visual.document.pages[0]!.items).toHaveLength(26);
+    expect((await readThread(request(), { params })).status).toBe(404);
+    expect((await readThread(request(undefined, FOREIGN_OWNER, FOREIGN_TENANT), { params })).status).toBe(404);
+  });
 
   it("keeps custom bots private, rejects conflicting edits and pins each conversation to a saved revision", async () => {
     const headers = request(undefined, PEER).headers;

@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-29T02:09:05.294Z",
-  "sourceBaseCommit": "c420f56a284e82c0e43e096dd3e557a75bcae44a",
+  "generatedAt": "2026-12-29T03:19:18.215Z",
+  "sourceBaseCommit": "012cfb1d80205ddd0f9e68983aecc26fcd926ce0",
   "manifestSha256": "1c3e75ebd5a77d63e30de627d8b0256432d18f53807c94140d64e2dc5bf0d4c9",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -58,21 +58,21 @@
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "works/:ref/objective",
       "method": "POST",
-      "line": 667,
+      "line": 672,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "instructions/:ref/cancel",
       "method": "POST",
-      "line": 880,
+      "line": 885,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "works/:ref",
       "method": "GET",
-      "line": 1303,
+      "line": 1315,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -667,14 +667,14 @@
       "file": "src/components/centropy/thread/ComputeDesk.tsx",
       "route": "capabilities/runs/:ref",
       "method": "GET",
-      "line": 42,
+      "line": 62,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/thread/ComputeDesk.tsx",
       "route": "capabilities/runs/:ref",
       "method": "GET",
-      "line": 103,
+      "line": 123,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -953,6 +953,7 @@
       "finnor-os/packages/shared-types/src/identified-system.ts",
       "finnor-os/packages/shared-types/src/identity-access.ts",
       "finnor-os/packages/shared-types/src/index.ts",
+      "finnor-os/packages/shared-types/src/interactive-visual.ts",
       "finnor-os/packages/shared-types/src/interventions.ts",
       "finnor-os/packages/shared-types/src/learned-policy.ts",
       "finnor-os/packages/shared-types/src/mandate-v1.ts",
@@ -1009,8 +1010,11 @@
       "src/components/centropy/bots/BotWorkMap.tsx",
       "src/components/centropy/bots/DealPicker.tsx",
       "src/components/centropy/bots/InstallCentropy.tsx",
+      "src/components/centropy/bots/Sprite.tsx",
+      "src/components/centropy/bots/SwarmField.tsx",
       "src/components/centropy/bots/bot-motion.ts",
       "src/components/centropy/bots/bot-profiles.ts",
+      "src/components/centropy/bots/choreography.ts",
       "src/components/centropy/bots/paint-bot.ts",
       "src/components/centropy/bots/swarm-model.ts",
       "src/components/centropy/bots/use-bot-fleet.ts",
@@ -1196,9 +1200,11 @@
       "src/components/centropy/thread/PublicSearch.tsx",
       "src/components/centropy/thread/RecordedValue.tsx",
       "src/components/centropy/thread/ResearchTools.tsx",
+      "src/components/centropy/thread/RunTrack.tsx",
       "src/components/centropy/thread/SourcePicker.tsx",
       "src/components/centropy/thread/VerifiedIcOutcome.tsx",
       "src/components/centropy/thread/VerifiedUnderwritingOutcome.tsx",
+      "src/components/centropy/thread/VisualReply.tsx",
       "src/components/centropy/thread/WebResearchResults.tsx",
       "src/components/centropy/thread/WorkRecovery.tsx",
       "src/components/centropy/thread/WorkforceAssignments.tsx",
@@ -1331,7 +1337,7 @@
       },
       {
         "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
-        "sha256": "30d3f55a5c7dad56d36a3167da813dde75b20312753ce022a2dd05acef355c97"
+        "sha256": "2d1b5ba761fd4be8ea8f1e87878fd2fdc19f2df2c4153e1a29978ebb89bdf3cd"
       },
       {
         "file": "finnor-os/packages/shared-types/src/workspace-questions.ts",
@@ -2083,7 +2089,7 @@
       },
       {
         "file": "src/components/centropy/thread/SourcePicker.tsx",
-        "sha256": "930899d162d3774c088dd5a0ce1fa5b5b85d3cca463b0056fe3a6e5b1d5eb2eb"
+        "sha256": "c67984fea1771160ead1f1257fcf8a41fe10df681c191358929bed55890b84a5"
       },
       {
         "file": "src/components/centropy/thread/source-intent.ts",
@@ -2163,7 +2169,11 @@
       },
       {
         "file": "src/components/centropy/thread/ExecutionObject.tsx",
-        "sha256": "11bbd1bb8a27f358db9f37e8c8ab6ce548494684e2f065b7097c2c41dcc0ccbc"
+        "sha256": "91637e01039b606e10d5852b3d2e0f29f70c34c93d9d91fbf3f27328718248a8"
+      },
+      {
+        "file": "src/components/centropy/thread/RunTrack.tsx",
+        "sha256": "6ef5455a3c50620ac46d2d32410ac831978393ada1211ac4af80d3fc751a593f"
       },
       {
         "file": "src/components/centropy/thread/ObjectiveControl.tsx",
@@ -2186,20 +2196,20 @@
         "sha256": "da162e03c390eebd08d541e1a507e659f2c9e8196fe98321a800b46f19083fe8"
       },
       {
-        "file": "src/components/centropy/bots/BotDirectory.tsx",
-        "sha256": "80addd962bc295331dce273f79750743240a8e7a5af199e8a9c4b4984e91a6a9"
+        "file": "finnor-os/packages/shared-types/src/interactive-visual.ts",
+        "sha256": "3517811700dc84854c46bd57749a48a45a245e41c1f0819dc7ae70c5a6415a6a"
       },
       {
         "file": "src/components/centropy/bots/BotSwarm.tsx",
-        "sha256": "429e64134ea66bcd8ca09e62627b7c79f83d62af956877595d10ebe9de293840"
+        "sha256": "b8e1cf116286a8dca98c829a754d3e5bfd8f0e18b7425bc358deab56a2170aa7"
       },
       {
-        "file": "src/components/centropy/bots/BotWorkMap.tsx",
-        "sha256": "83b743fe7f3c64a4a1cc79888aeb8eaf3733e9846598f5f550602bbfa04b2b69"
+        "file": "src/components/centropy/bots/SwarmField.tsx",
+        "sha256": "5d9deacae10da7134735ca60cfa0b576c3db9d212700c2ee9fae11b301f211d1"
       },
       {
-        "file": "src/components/centropy/bots/BotAvatar.tsx",
-        "sha256": "bc4a623793e6f549ec688d492d3477aa8fafbfdcb2c35f0ab8cbe0f596f6e45e"
+        "file": "src/components/centropy/bots/choreography.ts",
+        "sha256": "d55903b8d63f89d3c09bfcc5abcca780ff116459325d1b846fdbddcca31fe8bd"
       },
       {
         "file": "src/components/centropy/bots/bot-profiles.ts",
@@ -2214,6 +2224,22 @@
         "sha256": "207d5292580b7f9a579c9a26afd1292bc326822dfd8517f870df0ed28fe9e9df"
       },
       {
+        "file": "src/components/centropy/bots/swarm-model.ts",
+        "sha256": "6fe00bb84e87e1a7a1d28ade66c0052600146e82eda921e2c4fe6a499dc25109"
+      },
+      {
+        "file": "src/components/centropy/bots/Sprite.tsx",
+        "sha256": "a00b003c9dce834f4b2cd1c75d8fe48b9256dd859b48bb59305b89f7a4a7e305"
+      },
+      {
+        "file": "src/components/centropy/bots/BotWorkMap.tsx",
+        "sha256": "83b743fe7f3c64a4a1cc79888aeb8eaf3733e9846598f5f550602bbfa04b2b69"
+      },
+      {
+        "file": "src/components/centropy/bots/BotAvatar.tsx",
+        "sha256": "bc4a623793e6f549ec688d492d3477aa8fafbfdcb2c35f0ab8cbe0f596f6e45e"
+      },
+      {
         "file": "src/components/centropy/bots/bot-motion.ts",
         "sha256": "dc396d73bc79aa0d724d0b8eb06b7398237f9a2cb888e845234a9b01991c0521"
       },
@@ -2222,8 +2248,8 @@
         "sha256": "93eb8404fa875691758be5a0f0c8d31815b9c595e2e3778bba54debc1cad2ae5"
       },
       {
-        "file": "src/components/centropy/bots/swarm-model.ts",
-        "sha256": "6fe00bb84e87e1a7a1d28ade66c0052600146e82eda921e2c4fe6a499dc25109"
+        "file": "src/components/centropy/bots/BotDirectory.tsx",
+        "sha256": "80addd962bc295331dce273f79750743240a8e7a5af199e8a9c4b4984e91a6a9"
       },
       {
         "file": "src/components/centropy/bots/BotEditor.tsx",
@@ -2232,10 +2258,6 @@
       {
         "file": "src/components/centropy/bots/use-bot-fleet.ts",
         "sha256": "1a086924cabcf2e616e2f3458c6bf816f3e3f4954f81bd8dd8f10a5d7dfeab6e"
-      },
-      {
-        "file": "src/components/centropy/bots/InstallCentropy.tsx",
-        "sha256": "1a672555f847f68307e4f3be15b309ee7dfb8640a60bd911fd1e25f88fe808c7"
       },
       {
         "file": "src/components/centropy/bots/BotConversations.tsx",
@@ -2248,6 +2270,10 @@
       {
         "file": "src/components/centropy/shell/workspace-attention.ts",
         "sha256": "45a3a68ce85da0b2ddd72ef1e957865cad955aeb1e8e489775eb5f88d95a8e23"
+      },
+      {
+        "file": "src/components/centropy/bots/InstallCentropy.tsx",
+        "sha256": "1a672555f847f68307e4f3be15b309ee7dfb8640a60bd911fd1e25f88fe808c7"
       },
       {
         "file": "src/components/centropy/bots/BotConversationSwitcher.tsx",
@@ -2402,6 +2428,10 @@
         "sha256": "ec3b4b0fb04d2a73742d2721f66e3088b90af40df9d6c9533e123cfa8e46ca03"
       },
       {
+        "file": "src/components/centropy/thread/VisualReply.tsx",
+        "sha256": "0f4c3d4e0f114d977039437f9b8d1ae40f1bae2ec974d79e37db87adfe97fdf5"
+      },
+      {
         "file": "src/components/centropy/thread/PublicSearch.tsx",
         "sha256": "e39b7534bf42b4b74e02935172e344e661580956d61b71c605b65fdb4a9a9a8a"
       },
@@ -2415,7 +2445,7 @@
       },
       {
         "file": "src/components/centropy/thread/ComputeDesk.tsx",
-        "sha256": "07096d87bd367bd08942f9b5333e68aa47d009d3902b07912ec9c0cd506090a2"
+        "sha256": "dfac17246469ecc88586d12b3fc9c4c2a87bc5d5eeda0eeca30e6052215df646"
       },
       {
         "file": "src/components/centropy/thread/WorkRecovery.tsx",
@@ -3528,7 +3558,7 @@
           "file": "src/components/centropy/thread/ComputeDesk.tsx",
           "route": "capabilities/runs",
           "method": "GET",
-          "line": 39,
+          "line": 59,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -3632,14 +3662,14 @@
           "file": "src/components/centropy/thread/ComputeDesk.tsx",
           "route": "capabilities/runs/:ref",
           "method": "GET",
-          "line": 42,
+          "line": 62,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
           "file": "src/components/centropy/thread/ComputeDesk.tsx",
           "route": "capabilities/runs/:ref",
           "method": "GET",
-          "line": 103,
+          "line": 123,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -9061,7 +9091,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "user-prefs",
           "method": "GET",
-          "line": 322,
+          "line": 325,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -9776,7 +9806,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "works/:ref",
           "method": "GET",
-          "line": 1303,
+          "line": 1315,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -10265,6 +10295,7 @@
         "finnor-os/tests/integration/sse-gateway.test.ts",
         "finnor-os/tests/integration/standing-work-currentness.test.ts",
         "finnor-os/tests/integration/standing-work-delivery.test.ts",
+        "finnor-os/tests/integration/threads-pagination.test.ts",
         "finnor-os/tests/integration/universal-action-fabric.test.ts",
         "finnor-os/tests/integration/universal-actions-upgrade.test.ts",
         "finnor-os/tests/integration/water-retirement-forward-head.test.ts",
@@ -10281,7 +10312,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "actions",
           "method": "POST",
-          "line": 699,
+          "line": 704,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -13110,7 +13141,7 @@
           "file": "src/components/centropy/thread/ComputeDesk.tsx",
           "route": "capabilities/runs",
           "method": "POST",
-          "line": 64,
+          "line": 84,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -38688,7 +38719,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "instructions/:ref/cancel",
           "method": "POST",
-          "line": 880,
+          "line": 885,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -41551,7 +41582,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "outcome-packs",
           "method": "POST",
-          "line": 821,
+          "line": 826,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -49698,7 +49729,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "works/:ref/objective",
           "method": "POST",
-          "line": 667,
+          "line": 672,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {

@@ -7,12 +7,16 @@ Choose the entry point for the person doing the work.
 | Person and task | Entry point | What opens |
 | --- | --- | --- |
 | Owner investigating a deal | `/centropy` | Thread, composer and persisted Canvas. WORLD opens Company Brain, Digital Twin, Work and workforce inspection in context. |
-| Owner starting or resuming bot work | `/centropy/bots` | Private bots, their conversations, a map of assigned work and mission review for a selected deal. |
+| Owner starting or resuming bot work | `/centropy/bots` | Interactive swarm, private bots, conversations, assignments and mission review for a selected deal. |
 | Owner reviewing running work and decisions | `/centropy?view=work` | Active Work, attention, workflow recovery and artifact creation. |
 | Employee picking up assigned work | `/centropy/desk` | The employee's scoped Work list, with links to individual briefs. |
 | Employee returning to a brief | `/centropy/desk/work?workId=<uuid>` | The current brief and affected review for an accessible Work record. A direct link still requires server-side visibility. |
 | Workforce participant inspecting their contracts | `/centropy/workforce` | The participant workspace under that person's current authority. |
 | Person signing in | `/centropy/login` | The sign-in flow for the configured identity provider. |
+
+**Follow work in motion.** In Bots, drag the center to gather the swarm, release to regroup, or choose a bot to see its assignments. The small shapes are specialists attached to visible conversations. Select one to open the exact Work. In an investigation, expand Activity to scrub the recorded instruction events or return to the latest event. Playback only changes the view.
+
+**Create an interactive reply.** In a blank composer, open **+ → Create a visual**. Try `Visualize my bots`, `Visualize Draft → Review → Sign`, `Visualize A to Z in a very funny way` or `/visual make a quiz about the water cycle`. The last example uses the configured answer model. The [visual reply contract](docs/centropy/visual-replies.md) describes how a private reply persists, how the swarm refreshes, and how to produce the same visuals with Python.
 
 The route pages own these renderers. The shared [host](src/components/centropy/shell/CentropyHost.tsx) keeps drafts and focus across [workspace routes](docs/centropy/route-renderer-boundaries.md). The [product guide](AGENTS.md) explains which employee problems to solve, when to use durable AI work and how Finnor intends to measure additional profit.
 

@@ -41,6 +41,8 @@ import type { PromptRunStatus } from "../thread/PromptBoxMotion"
 import { ObjectiveControl } from "../thread/ObjectiveControl"
 import { VerifiedIcOutcome } from "../thread/VerifiedIcOutcome"
 import { VerifiedUnderwritingOutcome } from "../thread/VerifiedUnderwritingOutcome"
+import { readVisual } from "../../../../finnor-os/packages/shared-types/src/interactive-visual"
+import { InlineSwarm } from "../bots/BotSwarm"
 import { BotDirectory, botTint, useBotAppearance } from "../bots/BotDirectory"
 import { useBotFleet } from "../bots/use-bot-fleet"
 import { BotConversationSwitcher } from "../bots/BotConversationSwitcher"
@@ -57,6 +59,7 @@ import "./centropy.css"
 import "./workspace.css"
 import "./investigation.css"
 
+const VisualReply = lazy(() => import("../thread/VisualReply"))
 const PublicSearch = lazy(() => import("../thread/PublicSearch").then(module => ({ default: module.PublicSearch })))
 const BrowserDesk = lazy(() => import("../thread/ResearchTools").then(module => ({ default: module.BrowserDesk })))
 const PdfDesk = lazy(() => import("../thread/ResearchTools").then(module => ({ default: module.PdfDesk })))
@@ -344,6 +347,8 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   }, [mutationIsCurrent, mutationScopeKey, stopTrace])
 
   const messages = useMemo(() => investigation.loaded?.messages ?? [], [investigation.loaded?.messages])
+  const visuals = useMemo(() => new Map(messages.map(message => [message.id, readVisual(message)])), [messages])
+  const swarmTurn = messages.findLast(message => visuals.get(message.id)?.source === "swarm")
   const latestInstructionMessage = [...messages].reverse().find((message) => message.instructionId)
   const closingWithheld = closingAnswerWithheld(latestInstructionMessage)
   const latestInstructionId = latestInstructionMessage?.instructionId ?? null
@@ -1085,7 +1090,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
       Choose a deal to check its records <ArrowRight size={15} /></button> : null}
     <Composer
     key={draftKey}
-    sources={showSources && <SourcePicker select={openSource} chooseDeal={() => setDealPickerKey(selectionKey)} hasDeal={canvasRoot?.entityType === "pe_deal"} />}
+    sources={showSources && <SourcePicker select={openSource} visualize={!draft.text.trim() ? insertPrompt : undefined} chooseDeal={() => setDealPickerKey(selectionKey)} hasDeal={canvasRoot?.entityType === "pe_deal"} />}
     draft={draft}
     onDraftChange={updateDraft}
     onSubmit={(instruction, channel, model) => {
@@ -1168,6 +1173,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
 
               <div key={threadId ?? "world"} className="ct-thread__history" data-ready={investigation.loaded ? "true" : undefined}>
                 {messages.map((message, index) => {
+                  const visual = visuals.get(message.id)
                   const workId = message.role === "assistant" ? message.workId : null
                   const currentAnswer = workId && workId === activeWorkId && message.workInputId &&
                     message.workInputId === canvasWork?.inputs?.at(-1)?.id ? answerResult : null
@@ -1216,6 +1222,12 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
                       <span>{message.role === "user" ? "You" : threadBot?.name ?? "Centropy"}</span>
                     </div>
                     {text && (message.role === "assistant" ? <AssistantReplyText text={text} arriving={arrivingReply === message.id} /> : <p>{text}</p>)}
+                    {visual && (visual.source === "swarm"
+                      ? message === swarmTurn ? <InlineSwarm appearance={appearance} drafts={drafts} hrefFor={botHrefWithRoot} onOpen={openInvestigation} />
+                        : <a href="/centropy/bots" className="ct-inline">Open swarm</a>
+                      : <Suspense fallback={<p role="status">Preparing visual…</p>}>
+                          <VisualReply source={visual.source} document={visual.document} />
+                        </Suspense>)}
                     {snapshot && workId && message.workInputId && (snapshot.formats.length > 0 || snapshot.evidence ||
                       (workId === activeWorkId && snapshot.executionId)) ? <DealDownloads
                       key={message.workInputId} workId={workId} input={message.workInputId} formats={snapshot.formats}

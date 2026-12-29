@@ -1794,5 +1794,14 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/bots/InstallCentropy.tsx",
   "src/components/centropy/bots/swarm-model.ts",
   "src/components/centropy/bots/swarm.css",
-  "src/components/centropy/bots/use-bot-fleet.ts"
+  "src/components/centropy/bots/use-bot-fleet.ts",
+  "finnor-os/packages/shared-types/src/interactive-visual.ts",
+  "src/components/centropy/bots/Sprite.tsx",
+  "src/components/centropy/bots/SwarmField.tsx",
+  "src/components/centropy/bots/choreography.ts",
+  "src/components/centropy/bots/field.css",
+  "src/components/centropy/thread/RunTrack.tsx",
+  "src/components/centropy/thread/VisualReply.tsx",
+  "src/components/centropy/thread/run-track.css",
+  "src/components/centropy/thread/visual-reply.css"
 ] as const;

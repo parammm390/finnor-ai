@@ -1,5 +1,6 @@
 "use client"
 
+import { RunTrack } from "./RunTrack"
 import { ChevronDown, Square } from "lucide-react"
 import { useEffect, useState } from "react"
 import { instructionEventDisplay } from "@/components/centropy/product/instruction-event-model"
@@ -95,6 +96,7 @@ export function ExecutionObject({ trace, activity = [], stopping, onStop, canoni
     {trace.error && !trace.terminal && !superseded ? <p className="ct-execution__error">{trace.transport === "poll" ? "Checking for saved steps." : "Reconnecting to activity."} {trace.error}</p> : null}
     {count ? <details className="ct-execution__details" key={finished ? "recorded" : "active"} open={!finished}>
       <summary><ChevronDown size={14} aria-hidden /> {finished ? "View activity" : "Activity"} · {count} step{count === 1 ? "" : "s"}</summary>
+      {trace.events.length > 1 && <RunTrack key={trace.instructionId} events={trace.events} finished={finished} />}
       <ol>{trace.events.map((event) => {
         const row = instructionEventDisplay(event)
         return <li key={event.seq} data-tone={row.tone}><span>{event.seq}</span><div><strong>{row.title}</strong>{row.detail ? <p>{row.detail}</p> : null}</div><time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time></li>

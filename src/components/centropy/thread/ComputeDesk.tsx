@@ -4,6 +4,8 @@ import { useSourceReview, type ReviewProps } from "./use-source-review"
 
 import { useEffect, useRef, useState } from "react"
 import { z } from "zod"
+import { VisualDocument } from "../../../../finnor-os/packages/shared-types/src/interactive-visual"
+import VisualReply from "./VisualReply"
 import { centropyGet, centropyPost } from "../lib/api"
 import { userMessage } from "../lib/user-message"
 
@@ -32,6 +34,24 @@ export function computeOutput(result: unknown) {
       stdout: decode(program.stdoutBase64), stderr: decode(program.stderrBase64), exit: program.exitCode }
   } catch { return null }
 }
+
+// Only decode successful, terminated runs. The stdout contract cannot embed
+// an executable string or request server actions, even on a restored run.
+export function computeVisual(output: ReturnType<typeof computeOutput>) {
+  if (!output?.ok || output.stdout.length > 32000 || !output.stdout.trimStart().startsWith("{")) return
+  try {
+    const parsed = VisualDocument.safeParse(JSON.parse(output.stdout))
+    if (parsed.success) return parsed.data
+  } catch { /* ordinary stdout */ }
+}
+
+const visualExample = `import json
+items = [{"label": f"Year {i}", "value": round(100 * 1.08 ** i, 2),
+          "detail": "Example with 8% annual growth."} for i in range(8)]
+print(json.dumps({"version": 1, "pages": [
+    {"title": "Compound growth", "mode": "compare",
+     "tone": "lime", "unit": "USD", "items": items}
+]}))`
 
 export async function lastProgram(signal: AbortSignal): Promise<Run | null> {
   const kind = "modal_execute"
@@ -115,6 +135,7 @@ export function ComputeDesk({ review, onAccepted }: ReviewProps = {}) {
     return () => { clearTimeout(timer); control.abort() }
   }, [active, run, refresh])
   const output = run?.status === "SUCCEEDED" ? computeOutput(run.result) : null
+  const visual = computeVisual(output)
   return <section className="ct-source-diagnostics" aria-label="Python computation">
     <p>Only this code goes to the isolated Python environment. It runs offline and uses workspace credits.</p>
     <label>Python code<textarea id="ct-python-code" rows={4} style={{ width: "100%", fontFamily: "monospace" }} value={code}
@@ -124,12 +145,17 @@ export function ComputeDesk({ review, onAccepted }: ReviewProps = {}) {
       !code.trim() || new TextEncoder().encode(code).length > 100000}>{busy ? (code.trim() ? "Submitting…" : "Loading…") : "Run Python"}</button>
     {!code.trim() && !intent.current && <button type="button" disabled={busy || Boolean(active)}
       onClick={() => void restore()}>Load last Python run</button>}
+    {!code.trim() && !intent.current && <button type="button" disabled={busy || Boolean(active)}
+      onClick={() => { setCode(visualExample); setRun(null); setError("") }}>Insert interactive example</button>}
     {error && <p role="alert">{error}</p>}
     {run && <div aria-live="polite">
       <small>Run {run.id}</small>
       {output ? <>
         <p><span className="ct-facts"><span>{output.ok ? "Program completed" : "Program failed"}</span><span>exit {output.exit}</span><span>sandbox terminated</span></span></p>
-        <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{output.stdout || "(no output)"}</pre>
+        {visual ? <>
+          <VisualReply key={run.id} source="python" document={visual} />
+          <details><summary>Program output</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{output.stdout}</pre></details>
+        </> : <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{output.stdout || "(no output)"}</pre>}
         {output.stderr && <pre style={{ whiteSpace: "pre-wrap" }}>{output.stderr}</pre>}
       </> : <p>{run.status === "SUCCEEDED" ? "Program output could not be verified." :
         run.status === "UNKNOWN" ? "Outcome unknown. Check this run before retrying." : run.status.replaceAll("_", " ")} {run.failureCode}</p>}
