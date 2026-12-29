@@ -711,8 +711,11 @@ export function reconcileFieldTestAttribution(value: unknown,
     .map(([unit]) => unit)
     .sort();
 
-  const unresolvedOverlap =
-    overlappingExposureUnitIds.length > 0 && r.jointReconciliationRef === null;
+  // This contract only carries a pointer to a joint analysis. It has no
+  // allocation of the shared margin to verify. Even a genuine document
+  // cannot make the sum of two individual estimates a joint estimate.
+  const unresolvedOverlap = overlappingExposureUnitIds.length > 0;
+  const shared = new Set(overlappingExposureUnitIds.flatMap(unit => unitUsage.get(unit)!));
   if (unresolvedOverlap) {
     reasons.push('OVERLAPPING_INTERVENTION_EXPOSURE_REQUIRES_JOINT_RECONCILIATION');
   }
@@ -771,7 +774,7 @@ export function reconcileFieldTestAttribution(value: unknown,
       !!chg &&
       !!auth &&
       auth.authorizedActionDigest === chg.changedActionDigest &&
-      Date.parse(chg.changedAt) <= Date.parse(auth.authorizedAt) &&
+      Date.parse(chg.changedAt) <= Date.parse(actionAt) &&
       Date.parse(auth.authorizedAt) <= Date.parse(actionAt) &&
       Date.parse(auth.validUntil) >= Date.parse(actionAt) &&
       (auth.revokedAt === null || Date.parse(auth.revokedAt) > Date.parse(actionAt));
@@ -850,6 +853,23 @@ export function reconcileFieldTestAttribution(value: unknown,
       itemCausal = 'DESIGN_BASED_CONDITIONAL';
     }
 
+    // Independent readback may lag performance. A benefit already earned
+    // before the policy changed or before authorization cannot come from it.
+    // Keep all accruals in the books, including earlier implementation costs.
+    if (actionChanged && auth && chg && lines.some(line =>
+        !isExcludedClass(line.recognitionClass) && !isCostClass(line.recognitionClass) &&
+        Q.dec(line.amount.upper).cmp(ZERO) > 0 &&
+        Date.parse(line.accrualAt) < Math.max(Date.parse(auth.authorizedAt), Date.parse(chg.changedAt)))) {
+      itemReasons.push('BENEFIT_PRECEDES_AUTHORIZED_CHANGE');
+      attributable = null;
+      itemCausal = 'UNIDENTIFIED';
+      aggregateCausalIdentified = false;
+    }
+    if (shared.has(intended.interventionId)) {
+      itemReasons.push('OVERLAPPING_INTERVENTION_EXPOSURE_REQUIRES_JOINT_RECONCILIATION');
+      attributable = null;
+      itemCausal = 'UNIDENTIFIED';
+    }
     if (attributable === null || unresolvedOverlap) {
       aggregateAttributable = null;
     } else if (aggregateAttributable !== null) {
@@ -903,7 +923,7 @@ export function reconcileFieldTestAttribution(value: unknown,
   if (!claimCurrent) {
     reasons.push('UNRESOLVED_POST_CLOSE_RESTATEMENT_OR_LATE_COST');
   }
-  if (price && (!price.causalEligible || !claimCurrent)) {
+  if (!claimCurrent || (price && !price.causalEligible)) {
     aggregateAttributable = null;
     aggregateCausalIdentified = false;
     for (const audit of audits) {

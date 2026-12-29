@@ -318,3 +318,45 @@ it("charges an abandoned or unassigned cost once even if it has no active compar
     expect(reconcileFieldTestAttribution(input).predicates.changedOptionExecuted).toBe(false);
   }
 });
+
+describe("separating recognized amounts from the contribution of a changed decision",()=>{
+  function scenario(){
+    const r=fixture();
+    delete r.priceLeakage;
+    delete r.mandate.priceLeakagePilot;
+    for (const line of r.accountingLines) delete line.priceLeakageBasis;
+    r.executionOutcomes[0]!.observedAt=date(9);
+    r.mandate.targetAdditionalNetProfit="45";
+    return r;
+  }
+
+  it("leaves shared margin unallocated even with a document reference",()=>{
+    const r=scenario();
+    const second={...r.interventionChanges[0]!,interventionId:"holdout"};
+    r.interventionChanges.push(second);
+    for (const joint of [null,ref("review-notes"),r.executionOutcomes[0]!.providerReadbackRef]){
+      r.jointReconciliationRef=joint;
+      const result=reconcileFieldTestAttribution(r);
+      expect(result.fieldGate.targetMetAtLowerBound).toBe(false);
+      expect(result.fieldAttributionLedger.attributableNetProfitAfterCosts).toBeNull();
+      expect(result.fieldAttributionLedger.recognizedNetProfitAfterCosts).toEqual(money("70"));
+      expect(result.fieldAttributionLedger.interventions[0]!.attributableNetProfitAfterCosts).toBeNull();
+    }
+  });
+
+  it("retains earlier costs and denies attribution of revenue earned before permission or change",()=>{
+    const r=scenario();
+    r.accountingLines[1]!.accrualAt=date(4);
+    for(const grantDay of [5,7]){
+      r.authorizations[0]!.authorizedAt=date(grantDay);
+      r.accountingLines[0]!.accrualAt=date(8);
+      const control=reconcileFieldTestAttribution(r);
+      expect(control.fieldAttributionLedger.attributableNetProfitAfterCosts).toEqual({lower:"47",upper:"53"});
+      r.accountingLines[0]!.accrualAt=date(grantDay===5?5:6);
+      const result=reconcileFieldTestAttribution(r);
+      expect(result.fieldAttributionLedger.recognizedNetProfitAfterCosts).toEqual(money("70"));
+      expect(result.fieldAttributionLedger.attributableNetProfitAfterCosts).toBeNull();
+      expect(result.fieldGate.targetMetAtLowerBound).toBe(false);
+    }
+  });
+});

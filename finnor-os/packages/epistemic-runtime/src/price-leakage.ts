@@ -93,6 +93,10 @@ export function distinctDestinationOutcomes(r: FieldTestReconciliationInput) {
   const occupied = new Set([
     m.comparatorProtocolRef, m.independentCausalReviewerRef, m.independentFinanceReviewerRef,
     m.reportingEntityRef, m.eligiblePopulationRef, m.rightsGrantRef, r.mandateRef,
+    ...[m.correctionOf, r.priorReconciliationRef, r.jointReconciliationRef].filter((x): x is EconomicRef => !!x),
+    ...r.counterfactuals.flatMap(c => c.jointReconciliationRef ? [c.jointReconciliationRef] : []),
+    ...(r.restatementNotices ?? []).flatMap(n => n.resolvedByReconciliationRef ? [n.sourceRef, n.resolvedByReconciliationRef] : [n.sourceRef]),
+    ...r.accountingLines.flatMap(a => a.priceLeakageBasis?.supplierCredit ? [a.priceLeakageBasis.supplierCredit.claimBindingRef] : []),
     ...(pilot ? [pilot.contractFamilyRef, pilot.eligibilityRuleRef, pilot.decisionRuleRef, pilot.ledgerDestinationRef] : []),
     ...(close ? [close.financeSignoffRef, ...(close.comparisonRef ? [close.comparisonRef] : [])] : []),
     ...(r.priceLeakage?.validations ?? []).flatMap(v => [v.contractRef, v.fulfillmentRef, v.invoiceRef, v.reviewerRef]),
@@ -112,7 +116,9 @@ export function distinctDestinationOutcomes(r: FieldTestReconciliationInput) {
     receipts.add(key);
   }
   return new Set(r.executionOutcomes.filter(e =>
-    e.providerReadbackRef && !occupied.has(identity(e.providerReadbackRef)) &&
+    e.providerReadbackRef && e.providerReadbackRef.id.trim().length > 0 &&
+    e.providerReadbackRef.id === e.providerReadbackRef.id.trim() &&
+    !occupied.has(identity(e.providerReadbackRef)) &&
     (e.partialEffectRatio === null || /^1(?:\.0+)?$/.test(e.partialEffectRatio)) &&
     time(e.observedAt) <= time(r.reconciledAt)).map(e => e.interventionId));
 }
