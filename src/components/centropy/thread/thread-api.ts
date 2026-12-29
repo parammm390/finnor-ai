@@ -13,11 +13,13 @@ const InvestigationPageSchema = z.object({
   nextCursor: z.string().max(512).nullable(),
 })
 
-export async function listInvestigationPage(limit = 30, cursor?: string, botPackId?: OutcomePackId) {
+export async function listInvestigationPage(limit = 30, cursor?: string, botPackId?: OutcomePackId, botId?: string, botsOnly = false) {
   const response = await centropyGet<unknown>("threads", {
     limit: String(limit),
     ...(cursor === undefined ? {} : { cursor }),
     ...(botPackId ? { botPackId } : {}),
+    ...(botId ? { botId } : {}),
+    ...(botsOnly ? { botsOnly: "true" } : {}),
   })
   return InvestigationPageSchema.parse(response)
 }
@@ -27,10 +29,10 @@ export async function listInvestigations(limit = 30): Promise<ConversationThread
   return (await listInvestigationPage(limit)).threads
 }
 
-export async function createInvestigation(title?: string, bot?: { packId: OutcomePackId; requestId: string }): Promise<ConversationThreadSummary> {
+export async function createInvestigation(title?: string, bot?: { packId: OutcomePackId; requestId: string; instance?: { id: string; revision: number } }): Promise<ConversationThreadSummary> {
   const response = await centropyPost<unknown>("threads", { ...(title ? { title } : {}), ...(bot ? { bot } : {}) })
   const { thread } = z.object({ thread: ConversationThreadSummarySchema }).parse(response)
-  if (bot && thread.botPackId !== bot.packId) throw new Error("The conversation could not be linked to the selected bot.")
+  if (bot && (thread.botPackId !== bot.packId || thread.botId !== bot.instance?.id || thread.botRevision !== bot.instance?.revision)) throw new Error("The conversation could not be linked to the selected bot.")
   return thread
 }
 

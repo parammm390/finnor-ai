@@ -116,7 +116,8 @@ function verificationState(value: unknown): string | null {
   return typeof state === "string" ? state : null
 }
 
-export function OutcomePacks({ root, run, onStart, preferredPack, setup = false }: {
+export function OutcomePacks({ root, run, onStart, preferredPack, setup = false, saved }: {
+  saved?: import("../../../../finnor-os/packages/shared-types/src/employee-bots").SavedBot
   setup?: boolean
   root: PeWorldRootRef | null
   run: WorkAggregateView["outcomePack"]
@@ -157,10 +158,11 @@ export function OutcomePacks({ root, run, onStart, preferredPack, setup = false 
   useEffect(() => {
     setSelected(setup && preferredPack ? preferredPack : null)
     if (setup) setMode("shadow")
-    setGeneralObjective("")
+    setGeneralObjective(saved?.brief ?? "")
+    setGeneralCheck(saved?.check ?? "closing_readiness")
     setReviewNote("")
     setReviewNotice(null)
-  }, [dealId, preferredPack, setup])
+  }, [dealId, preferredPack, setup, saved?.brief, saved?.check])
 
   async function submitReviewerReceipt(pack: OutcomePack, outcome: "accepted" | "rejected") {
     const runId = pack.installation?.eligibleReviewRunId

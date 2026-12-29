@@ -3,9 +3,11 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { migrate } from "../../packages/db/migrate";
 import {
-  closePool, createEmployeeConversationThread, listEmployeeConversationThreads,
+  closePool, createEmployeeConversationThread, employeeBotRevisions, listEmployeeConversationThreads,
   tenants, users, withTenant,
 } from "@finnor/db";
+import { GET as listBots, POST as saveBot } from "../../apps/api/app/api/bots/route";
+import { POST as openThread } from "../../apps/api/app/api/threads/route";
 import { GET as listThreads } from "../../apps/api/app/api/threads/route";
 
 const DB_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
@@ -58,6 +60,60 @@ describe.skipIf(!available)("employee Investigation history keyset pagination", 
   });
 
   afterAll(async () => { await closePool(); });
+
+  it("keeps custom bots private, rejects conflicting edits and pins each conversation to a saved revision", async () => {
+    const headers = request(undefined, PEER).headers;
+    const post = (body: unknown, auth = headers) => new Request("http://localhost/api/bots",
+      { headers: auth, method: "POST", body: JSON.stringify(body) });
+    const packId = "general_operator_objective";
+    const definition = { packId, name: "Exhibit reconciliation", brief: "Review the open diligence requests.",
+      check: "open_requests", finish: "amber", casing: "relay", size: "small", archived: false };
+    const id = randomUUID(), other = randomUUID();
+    const write = (key: string, name: string, expectedRevision = 0) =>
+      saveBot(post({ id: key, expectedRevision, definition: { ...definition, name } }));
+    expect((await write(id, definition.name)).status).toBe(201);
+    expect((await write(other, "Contract follow-up")).status).toBe(201);
+    expect((await (await listBots(request(undefined, PEER))).json()).bots).toHaveLength(2);
+    expect((await (await listBots(request())).json()).bots).toHaveLength(0);
+    expect((await (await listBots(request(undefined, FOREIGN_OWNER, FOREIGN_TENANT))).json()).bots).toHaveLength(0);
+    const message = (key: string, revision = 1) => ({ bot: { packId, requestId: randomUUID(), instance: { id: key, revision } } });
+    expect((await openThread(post(message(id), request().headers))).status).toBe(409);
+    const first = message(id);
+    const response = await openThread(post(first));
+    expect(response.status).toBe(201);
+    const thread = (await response.json()).thread;
+    expect(thread).toMatchObject({ botId: id, botRevision: 1, botPackId: packId });
+    expect((await (await openThread(post(first))).json()).thread.id).toBe(thread.id);
+    expect((await openThread(post(message(other)))).status).toBe(201);
+    const all = await listThreads(new Request("http://localhost/api/threads?botsOnly=true", { headers }));
+    expect((await all.json()).threads.map((t: { botId: string }) => t.botId).sort()).toEqual([id, other].sort());
+    const template = await listThreads(new Request("http://localhost/api/threads?botPackId=" + packId, { headers }));
+    expect((await template.json()).threads).toEqual([]);
+    const edits = await Promise.all([write(id, "First edit", 1), write(id, "Concurrent edit", 1)]);
+    expect(edits.map(result => result.status).sort()).toEqual([200, 409]);
+    expect((await openThread(post(message(id)))).status).toBe(409);
+    const page = await listThreads(new Request("http://localhost/api/threads?botId=" + id, { headers }));
+    expect((await page.json()).threads).toEqual([expect.objectContaining({ id: thread.id, botRevision: 1 })]);
+    expect((await saveBot(post({ id, expectedRevision: 2, definition: { ...definition, archived: true } }))).status).toBe(200);
+    expect((await openThread(post(message(id, 3)))).status).toBe(409);
+    expect((await saveBot(post({ id, expectedRevision: 3, definition: { ...definition, grant: "autopilot" } }))).status).toBe(400);
+  });
+
+  it("pages past a hundred responsibilities and returns only the newest revision of each", async () => {
+    const ids = Array.from({ length: 103 }, () => randomUUID()).sort();
+    const rows = ids.flatMap(botId => [1, 2].map(revision => ({
+      tenantId: TENANT, ownerEmployeeId: OWNER, botId, revision,
+      definition: { name: "Closing " + revision, brief: "Verify closing.", archived: false, check: null,
+        packId: "deal_to_verified_closing_readiness" as const, casing: "dial" as const, finish: "rose" as const, size: "small" as const },
+    })));
+    await withTenant(TENANT, db => db.insert(employeeBotRevisions).values(rows), OWNER);
+    const page = async (cursor = "") => (await listBots(new Request("http://localhost/api/bots" + cursor, { headers: request().headers }))).json();
+    const first = await page();
+    expect(first.nextCursor).toBe(ids[99]);
+    const second = await page("?cursor=" + first.nextCursor);
+    expect(second.nextCursor).toBeNull();
+    expect([...first.bots, ...second.bots]).toEqual(ids.map(id => expect.objectContaining({ id, name: "Closing 2", revision: 2 })));
+  });
 
   it("recovers all 36 threads without duplicates or omissions, preserving canonical descending order", async () => {
     const expected = (await listEmployeeConversationThreads(TENANT, OWNER, 100)).map(thread => thread.id);

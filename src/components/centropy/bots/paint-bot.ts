@@ -42,6 +42,20 @@ const casings: Record<BotCasing, CasingGeometry> = {
     eyes: { width: 35, height: 31, spacing: 49, radius: 12 },
     material: { depth: 9, sheen: .56, edge: .32 },
   },
+  orbit: {
+    silhouette: 'M108 9 C162 9 191 52 191 97 C191 142 155 169 111 169 C56 169 26 141 26 91 C26 42 65 9 108 9Z',
+    visor: [45, 54, 128, 81, 40], bolts: [[76, 31], [141, 31], [83, 148], [136, 148]],
+    engraving: 'M50 61 Q64 24 110 25 Q155 24 169 61 M89 155 H127 M34 87 V103 M183 87 V103',
+    eyes: { width: 19, height: 42, spacing: 47, radius: 9 },
+    material: { depth: 15, sheen: .69, edge: .4 },
+  },
+  relay: {
+    silhouette: 'M48 35 H166 Q199 35 205 62 L213 105 Q214 145 168 145 H50 Q9 145 8 114 L13 66 Q17 35 48 35Z',
+    visor: [27, 57, 164, 66, 32], bolts: [[38, 49], [174, 49], [42, 132], [174, 132]],
+    engraving: 'M19 93 V110 M203 90 V108 M80 45 H138 M84 134 H137',
+    eyes: { width: 26, height: 25, spacing: 62, radius: 12 },
+    material: { depth: 10, sheen: .67, edge: .46 },
+  },
   crown: {
     silhouette: 'M34 48 Q49 28 74 23 L116 17 Q131 14 150 28 L181 53 Q195 64 194 81 L199 112 Q199 134 177 145 L137 161 H73 Q51 161 33 142 L17 116 Q11 106 15 91Z',
     visor: [38, 54, 137, 79, 29], bolts: [[63, 39], [150, 44], [45, 128], [167, 132]],
@@ -112,7 +126,7 @@ function paintGlass(ctx: CanvasRenderingContext2D, geometry: CasingGeometry, sig
     rounded(ctx, eyeLeft + side, eyeTop, eyeWidth, eyeHeight, eyes.radius)
     ctx.save()
     ctx.shadowColor = tone(signal, 0, .67 + .23 * tension)
-    ctx.shadowBlur = 12 + tension * 6
+    ctx.shadowBlur = 2 + tension * 3
     const emitter = ctx.createLinearGradient(0, eyeTop, 0, eyeTop + eyeHeight)
     emitter.addColorStop(0, tone(signal, .29))
     emitter.addColorStop(.41, tone(signal, .94))
@@ -184,10 +198,6 @@ export function paintBot(
   ctx.save()
   ctx.translate(width / 2, height / 2 - (stage ? 4 : 0))
   ctx.scale(scale, scale)
-  if (stage) {
-    glow(ctx, drag.x * .55 + 10, 83 + drag.y * .31, 148, 31, tone(enamelColor, -.15, .24 + tension * .08))
-    glow(ctx, drag.x * .64 - 10, 88 + drag.y * .31, 92, 16, tone(signal, .18, .16))
-  }
   glow(ctx, drag.x * .53 + 6, 78 + drag.y * .3, 103 - tension * 12, 14, "rgb(0 0 0 / .77)")
 
   ctx.translate(drag.x, drag.y - tension * 3)
@@ -280,7 +290,7 @@ export function paintBot(
   ctx.fill()
   rounded(ctx, barX, y - 12, 26, 2.8, 1.4)
   ctx.shadowColor = tone(signal, .41)
-  ctx.shadowBlur = 3 + 6 * tension
+  ctx.shadowBlur = 2 + 2 * tension
   ctx.fillStyle = tone(signal, .79)
   ctx.fill()
   ctx.restore()

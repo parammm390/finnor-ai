@@ -1,3 +1,4 @@
+import type { SavedBot } from "../finnor-os/packages/shared-types/src/employee-bots"
 import { CanvasCutManifestSchema } from "../finnor-os/packages/shared-types/src/canvas-cut"
 import { createHash } from "node:crypto"
 import { expect, test, type Page } from "@playwright/test"
@@ -52,7 +53,7 @@ function canvasCut(selection: { workId: string | null; root: typeof root | null 
   return { signature: hash(manifest), manifest, sources: { work, projection, underwriting: null, ic: null } }
 }
 
-async function workspace(page: Page, partial = false) {
+async function workspace(page: Page, partial = false, saved: SavedBot[] = []) {
   const writes: unknown[] = []
   await page.route("**/api/**", async route => {
     const req = route.request()
@@ -60,6 +61,15 @@ async function workspace(page: Page, partial = false) {
     if (path === "auth/session") return route.fulfill({ json: {
       session: { user: { id: id(1000), email: "owner@example.test" }, access_token: "local-fixture", expires_at: Math.floor(Date.now() / 1000) + 3600 },
     } })
+    if (path === "bots") {
+      if (req.method() === "GET") return route.fulfill({ json: { bots: saved, nextCursor: null } })
+      const { definition, id, expectedRevision } = req.postDataJSON()
+      const bot = { ...definition, id, revision: expectedRevision + 1 }
+      const index = saved.findIndex(entry => entry.id === id)
+      if (index === -1) saved.push(bot)
+      else saved[index] = bot
+      return route.fulfill({ json: { bot } })
+    }
     if (path === "company-brain/canvas-cut") return route.fulfill({ json: canvasCut(req.postDataJSON()) })
     if (path === "company-brain/provenance") return route.fulfill({ json: {
       sourceRefs: [{ owner: "Accounts", table: "annual_report", id: id(801) }], evidenceNodes: [],
@@ -120,61 +130,161 @@ test.beforeEach(({ baseURL }) => {
     !["127.0.0.1", "localhost"].includes(new URL(baseURL).hostname), "Requires an isolated local WorkOS frontend.")
 })
 
-const roles = ["deal_to_verified_closing_readiness", "deal_request_resolution", "critical_deal_dependency_resolution", "general_operator_objective"]
-
-test("swarm follows visible assignments into the exact work and keeps drag local", async ({ page }, info) => {
-  await page.setViewportSize({ width: 1366, height: 768 })
-  const writes = await workspace(page)
-  const linked = roles.map((botPackId, i) => ({ ...threads[i], botPackId, activeWorkId: works[i].id }))
-  const tasks = linked.flatMap((thread, i) => Array.from({ length: i ? 3 + i : 7 }, (_, j) => ({
-    id: id(400 + i * 10 + j), agentProfileId: id(300), workId: thread.activeWorkId, updatedAt: date,
-    capability: "query:deal_context", state: j === 1 ? "waiting" : "running",
-  })))
-  await page.route("**/api/centropy/threads?*", route => route.fulfill({ json: { threads: linked, nextCursor: null } }))
+const roles: SavedBot["packId"][] = ["deal_to_verified_closing_readiness", "deal_request_resolution", "critical_deal_dependency_resolution", "general_operator_objective"]
+function makeFleet(n: number): SavedBot[] {
+  const names = ["Atlas", "Beacon", "Cedar", "Delta", "Echo", "Flint"]
+  const instructions = [
+    "Track closing conditions, check the latest evidence and flag any unsigned documents before Friday’s close.",
+    "Match diligence requests to the most recent exhibits. Flag outdated versions for review.",
+    "Find critical dependencies and the people who can resolve them.",
+    "Check outstanding financing commitments and list any gaps in coverage.",
+    "Verify each supplier contract has a signed data protection agreement.",
+    "Reconcile the final funds flow against approved wire instructions.",
+  ]
+  return Array.from({ length: n }, (_, i) => ({
+    id: id(2000 + i), revision: 1, name: names[i] ?? "Mission " + (i + 1),
+    packId: roles[Math.min(i, 3)], brief: instructions[i] ?? "Check item " + i,
+    check: i > 2 ? "closing_readiness" : null,
+    casing: (["keel", "dial", "sill", "crown", "orbit", "relay"] as const)[i % 6],
+    finish: (["glacier", "iris", "jade", "amber", "rose", "porcelain", "copper", "olive", "orchid", "periwinkle", "silver", "graphite"] as const)[i % 12],
+    size: (["large", "medium", "small", "medium", "large", "medium", "small"] as const)[i % 7], archived: false,
+  }))
+}
+async function linkWork(page: Page, saved: SavedBot[]) {
+  const titles = ["Closing checklist", "Diligence tracker", "Lender consents", "Financing terms", "Supplier contracts", "Funds flow", "Escrow release", "Signature pages"]
+  const linked = titles.map((title, i) => {
+    const bot = saved[i % 6]
+    return { ...threads[i], title, botPackId: bot.packId, botId: bot.id, botRevision: bot.revision, activeWorkId: works[i].id }
+  })
+  const tasks = linked.map((thread, i) => ({
+    id: id(400 + i), agentProfileId: id(300 + (i % 3)), workId: thread.activeWorkId, updatedAt: date,
+    capability: "query:deal_context", state: ["running", "waiting", "completed", "running", "completed", "waiting", "completed", "waiting"][i],
+  }))
+  await page.route("**/api/centropy/threads?*", route => {
+    const botId = new URL(route.request().url()).searchParams.get("botId")
+    return route.fulfill({ json: { threads: linked.filter(t => !botId || t.botId === botId), nextCursor: null } })
+  })
   await page.route("**/api/centropy/read-models/workforce-status*", route => route.fulfill({ json: { data: {
-    status: "ok", asOf: date, sourceStatus: { status: "complete" }, workers: [{ id: id(300), name: "Fund specialist" }],
+    status: "ok", asOf: date, sourceStatus: { status: "complete" },
+    workers: ["Closing analyst", "Document review", "Legal review"].map((name, i) => ({ id: id(300 + i), name })),
     assignments: [...tasks, { ...tasks[0], workId: id(999), id: id(900), capability: "Unrelated work", state: "completed" }],
-    currentAssignments: tasks, page: { hasMore: false },
+    currentAssignments: tasks.filter(t => t.state !== "completed"), page: { hasMore: false },
   } } }))
+}
+
+test("bot fleet keeps six bot identities stable and opens the exact work on mobile", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 880 })
+  const saved = makeFleet(6)
+  const writes = await workspace(page, false, saved)
+  await linkWork(page, saved)
   await page.goto("/centropy/bots")
-  const swarm = page.getByRole("region", { name: "Bot swarm" })
-  await expect(swarm.getByText("22 assignments", { exact: true })).toBeVisible()
-  await expect(swarm.getByRole("link", { name: /Closing · 6 in progress/ })).toBeVisible()
-  await expect(swarm.getByRole("button", { name: /Unrelated work/ })).toHaveCount(0)
-  const closing = swarm.getByRole("link", { name: /Closing/ })
-  await closing.hover()
-  const rect = (await closing.boundingBox())!
-  await page.mouse.down()
-  await page.mouse.move(rect.x + 180, rect.y + 90, { steps: 10 })
-  await page.mouse.up()
-  await expect(page).toHaveURL("/centropy/bots")
-  await page.mouse.move(10, 15)
-  await expect.poll(async () => Math.abs((await closing.boundingBox())!.x - rect.x)).toBeLessThan(3)
-  if (process.env.CENTROPY_CAPTURE_LAYOUTS) await page.screenshot({ path: info.outputPath("Swarm.png") })
-  await swarm.getByRole("button", { name: "Inspect swarm activity" }).click()
-  const activity = page.getByRole("dialog", { name: "Swarm activity" })
-  await activity.getByText("Closing", { exact: true }).click()
-  await expect(activity.getByRole("button", { name: /Fund specialist/ })).toHaveCount(7)
-  await expect(activity.getByText(/Unrelated work/)).toHaveCount(0)
-  await page.keyboard.press("Escape")
-  await swarm.getByRole("button", { name: "Show all 7 Closing assignments" }).click()
-  await expect(activity.getByRole("button", { name: /Fund specialist/ })).toHaveCount(7)
-  await page.keyboard.press("Escape")
+  const gallery = page.getByRole("list", { name: "Your bots" })
+  await expect(gallery.getByRole("button")).toHaveCount(6)
+  const first = gallery.getByRole("button", { name: /Atlas.*Working/ })
+  await expect(first).toBeVisible()
+  const before = await first.boundingBox()
+  await first.hover()
+  await page.mouse.move(10, 10)
+  expect(await first.boundingBox()).toEqual(before)
+  await expect(page.getByRole("region", { name: "Linked work" }).getByRole("button")).toHaveCount(2)
+  await expect(page.getByText(/Unrelated work/)).toHaveCount(0)
+  if (process.env.CENTROPY_CAPTURE_LAYOUTS) await page.screenshot({ path: info.outputPath("Fleet.png") })
+  await page.getByRole("button", { name: "Assignment map" }).click()
+  const map = page.getByRole("list", { name: "Assignment map" })
+  await expect(map.getByRole("button", { name: /deal context/ })).toHaveCount(8)
+  if (process.env.CENTROPY_CAPTURE_LAYOUTS) await page.screenshot({ path: info.outputPath("Map.png") })
+  await page.getByRole("button", { name: "Gallery" }).click()
+  await gallery.getByRole("button", { name: /Echo/ }).click()
+  await expect(page.getByRole("button", { name: /Supplier contracts.*Document review/ })).toBeVisible()
+  await expect(page.getByRole("complementary", { name: "Bot details" }).getByText(/Financing terms/)).toHaveCount(0)
+  await page.getByRole("combobox", { name: "Filter bots" }).selectOption("working")
+  await expect(gallery.getByRole("button")).toHaveCount(2)
+  await page.getByRole("combobox", { name: "Filter bots" }).selectOption("all")
   await page.setViewportSize({ width: 375, height: 812 })
   await page.getByRole("button", { name: "Pause motion" }).click()
   await expect(page.getByRole("button", { name: "Resume motion" })).toBeVisible()
-  const offscreen = await swarm.locator("a, button").evaluateAll(elements => elements
-    .filter(el => el.getClientRects().length)
-    .map(el => el.getBoundingClientRect())
-    .filter(rect => rect.x < 0 || rect.y < 0 || rect.right > innerWidth || rect.bottom > innerHeight))
-  expect(offscreen).toEqual([])
-  if (process.env.CENTROPY_CAPTURE_LAYOUTS) await page.screenshot({ path: info.outputPath("Swarm-mobile.png") })
-  await swarm.getByRole("button", { name: /Fund specialist.*running.*Investigation 1$/ }).first().click()
+  await expect(page.getByRole("complementary", { name: "Bot details" })).toHaveCount(0)
+  if (process.env.CENTROPY_CAPTURE_LAYOUTS) await page.screenshot({ path: info.outputPath("Mobile.png") })
+  await first.click()
+  await expect(page.getByRole("dialog", { name: "Atlas" })).toBeVisible()
+  await page.getByRole("button", { name: /Closing readiness.*Closing analyst.*running/ }).click()
   await expect(page).toHaveURL("/centropy/investigations/" + threads[0].id + "?selectedWorkId=" + works[0].id)
   expect(writes).toEqual([])
 })
 
-test("swarm distinguishes partial, ambiguous and denied activity from running work", async ({ page }) => {
+for (const n of [20, 30]) test("bot fleet can find and inspect " + n + " independent bots", async ({ page }, info) => {
+  const saved = makeFleet(n)
+  const writes = await workspace(page, false, saved)
+  await linkWork(page, saved)
+  await page.goto("/centropy/bots")
+  const gallery = page.getByRole("list", { name: "Your bots" })
+  await expect(gallery.getByRole("button")).toHaveCount(n)
+  if (process.env.CENTROPY_CAPTURE_LAYOUTS) await page.screenshot({ path: info.outputPath("Fleet-" + n + ".png") })
+  await page.getByRole("button", { name: "List", exact: true }).click()
+  await gallery.getByRole("button", { name: new RegExp("Mission " + n) }).click()
+  await expect(page.getByRole("link", { name: "Message" })).toHaveAttribute("href", "/centropy/bots?bot=" + saved[n - 1].id)
+  if (await page.getByRole("button", { name: "Close bot details" }).isVisible()) await page.keyboard.press("Escape")
+  await page.getByRole("searchbox", { name: "Search bots" }).fill("supplier")
+  await expect(gallery.getByRole("button")).toHaveCount(1)
+  await expect(gallery.getByText("Echo")).toBeVisible()
+  expect(writes).toEqual([])
+})
+
+test("new custom bots retain separate appearance, instructions and archive state after reload", async ({ page }, info) => {
+  const saved: SavedBot[] = []
+  const writes = await workspace(page, false, saved)
+  await page.goto("/centropy/bots")
+  await expect(page.getByRole("heading", { name: "Create your first bot" })).toBeVisible()
+  await page.getByRole("button", { name: "New bot" }).click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByRole("button", { name: /Custom mission/ }).click()
+  await dialog.getByLabel("Bot name").fill("Ledger")
+  await dialog.getByLabel("Instructions").fill("Verify payments against the signed statement.")
+  await dialog.getByLabel("Deal check").selectOption({ index: 1 })
+  await dialog.getByRole("button", { name: "orbit" }).click()
+  await dialog.getByRole("button", { name: "jade" }).click()
+  await dialog.getByRole("button", { name: "large" }).click()
+  if (process.env.CENTROPY_CAPTURE_LAYOUTS) await page.screenshot({ path: info.outputPath("Editor.png") })
+  await dialog.getByRole("button", { name: "Create bot" }).click()
+  await page.getByRole("button", { name: "Duplicate bot" }).click()
+  await dialog.getByLabel("Bot name").fill("Notices")
+  await dialog.getByLabel("Instructions").fill("Review notice deadlines.")
+  await dialog.getByRole("button", { name: "relay" }).click()
+  await dialog.getByRole("button", { name: "copper" }).click()
+  await dialog.getByRole("button", { name: "small" }).click()
+  await dialog.getByRole("button", { name: "Create bot" }).click()
+  await expect(page.getByRole("heading", { name: "Notices" })).toBeVisible()
+  await page.reload()
+  const cards = page.getByRole("list", { name: "Your bots" })
+  await cards.getByRole("button", { name: /Ledger/ }).click()
+  await expect(page.getByRole("heading", { name: "Ledger" })).toBeVisible()
+  expect(saved[0]).toMatchObject({ casing: "orbit", size: "large", finish: "jade" })
+  expect(saved[1]).toMatchObject({ casing: "relay", size: "small", finish: "copper" })
+  expect(saved[0].id).not.toBe(saved[1].id)
+  await page.getByRole("button", { name: "Edit bot" }).click()
+  await dialog.getByLabel("Bot name").fill("Ledger II")
+  await dialog.getByRole("button", { name: "Save changes" }).click()
+  await expect(page.getByRole("heading", { name: "Ledger II" })).toBeVisible()
+  await page.getByRole("button", { name: "Archive bot" }).click()
+  await expect(cards.getByRole("button")).toHaveCount(1)
+  await expect(cards.getByText("Notices")).toBeVisible()
+  await page.getByRole("combobox", { name: "Filter bots" }).selectOption("archived")
+  await cards.getByRole("button", { name: /Ledger II/ }).click()
+  await page.getByRole("button", { name: "Restore bot", exact: true }).click()
+  await expect(cards.getByRole("button")).toHaveCount(2)
+  await cards.getByRole("button", { name: /Ledger II/ }).click()
+  await expect(page.getByRole("link", { name: "Message" })).toBeVisible()
+  await page.getByRole("link", { name: "Message" }).click()
+  const prompt = page.getByPlaceholder("Message Ledger II…")
+  await expect(prompt).toHaveValue(saved[0].brief)
+  await prompt.clear()
+  await expect(prompt).toHaveValue("")
+  await page.getByRole("button", { name: "Insert instructions" }).click()
+  await expect(prompt).toHaveValue(saved[0].brief)
+  expect(writes).toEqual([])
+})
+
+test("bot fleet distinguishes partial, ambiguous and denied activity from running work", async ({ page }) => {
   const writes = await workspace(page)
   let denied = false
   const conversations = roles.slice(0, 3).map((botPackId, i) => ({ ...threads[i], botPackId, activeWorkId: works[i === 2 ? 1 : i].id }))
@@ -190,7 +300,8 @@ test("swarm distinguishes partial, ambiguous and denied activity from running wo
       })), page: { hasMore: true },
     } } }))
   await page.goto("/centropy/bots")
-  const swarm = page.getByRole("region", { name: "Bot swarm" })
+  await page.setViewportSize({ width: 1160, height: 820 })
+  const swarm = page.locator(".ct-fleet")
   await expect(swarm.getByText("Partial activity", { exact: true })).toBeVisible()
   await expect(swarm.getByRole("button", { name: /Visible specialist/ })).toHaveCount(1)
   denied = true
@@ -198,16 +309,13 @@ test("swarm distinguishes partial, ambiguous and denied activity from running wo
   await expect(swarm.getByText("Assignments unavailable")).toBeVisible()
   await expect(swarm.getByRole("button", { name: /Visible specialist/ })).toHaveCount(0)
   await expect(swarm.getByText(/in progress/)).toHaveCount(0)
-  await page.getByRole("button", { name: "Directory" }).click()
-  await expect(page.getByRole("list", { name: "Bot responsibilities" })).toBeVisible()
-  await page.getByRole("button", { name: "Swarm", exact: true }).click()
-  await swarm.getByRole("link", { name: /Closing/ }).click()
+  await swarm.getByRole("link", { name: "Message" }).click()
   await expect(page).toHaveURL("/centropy/bots?bot=closing")
   expect(writes).toEqual([])
 })
 
-test("install a bot opens the selected deal review without starting work", async ({ page }, info) => {
-  const writes = await workspace(page)
+test("bot setup opens the selected deal review without starting work", async ({ page }, info) => {
+  const writes = await workspace(page, false, makeFleet(2))
   const deal = { entityType: "pe_deal", entityId: id(805) }
   await page.route("**/api/centropy/company-brain/roots", route => route.fulfill({ json: { results: [{
     ref: { namespace: "private_equity", owner: "@finnor/private-equity", type: deal.entityType, id: deal.entityId },
@@ -223,19 +331,17 @@ test("install a bot opens the selected deal review without starting work", async
     })) } })
   })
   await page.goto("/centropy/bots")
-  await page.getByRole("button", { name: "Install a bot" }).click()
-  const setup = page.getByRole("dialog", { name: "Install a bot" })
-  if (process.env.CENTROPY_CAPTURE_LAYOUTS) await page.screenshot({ path: info.outputPath("Setup.png") })
-  await setup.getByRole("link", { name: /Diligence/ }).click()
-  await page.getByRole("button", { name: "Choose a deal to review installation" }).click()
+  await page.getByRole("button", { name: /Beacon/ }).click()
+  await page.getByRole("link", { name: "Set up mission" }).click()
+  await page.getByRole("button", { name: "Choose a deal to review the mission" }).click()
   await page.getByRole("button", { name: /Selected deal/ }).click()
   await expect(page.getByRole("button", { name: /Diligence check/ })).toBeVisible()
   await expect(page.getByRole("button", { name: /Closing check/ })).toHaveCount(0)
   await expect(page.getByLabel("Execution mode")).toHaveValue("shadow")
   await expect(page.getByRole("button", { name: /Start for Deal/ })).toBeVisible()
   if (process.env.CENTROPY_CAPTURE_LAYOUTS) await page.screenshot({ path: info.outputPath("Review.png") })
-  await page.getByRole("link", { name: "Swarm", exact: true }).click()
-  await expect(page.getByRole("region", { name: "Bot swarm" }).getByRole("link", { name: /Closing/ })).toHaveAttribute("href", /root=.*805/)
+  await page.getByRole("link", { name: "All bots", exact: true }).click()
+  await expect(page.getByRole("link", { name: "Message" })).toHaveAttribute("href", /root=.*805/)
   expect(writes).toEqual([])
 })
 
@@ -347,7 +453,7 @@ for (const width of [1366, 375]) {
       await page.goto(route)
       await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible()
       await expect(page.locator(".ct-list-skeleton:visible")).toHaveCount(0)
-      const overflow = await page.locator(".ct-workspace__body, .ct-composer footer, .ct-work-queue, .ct-bots-page, .ct-bots-grid, .ct-swarm__dock").evaluateAll(
+      const overflow = await page.locator(".ct-workspace__body, .ct-composer footer, .ct-work-queue, .ct-bots-page, .ct-fleet__items, .ct-fleet__bar").evaluateAll(
         elements => elements.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className))
       expect(overflow).toEqual([])
       if (route === "/centropy") await expect(page.locator("#centropy-instruction")).toBeInViewport()

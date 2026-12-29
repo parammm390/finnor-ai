@@ -68,6 +68,8 @@ export interface EmployeeConversationThreadSummary {
   lastActivityAt: string;
   createdAt: string;
   botPackId?: OutcomePackId;
+  botId?: string;
+  botRevision?: number;
   messageCount?: number;
   lastMessage?: Pick<EmployeeConversationMessage, "role" | "originalText" | "createdAt"> | null;
 }

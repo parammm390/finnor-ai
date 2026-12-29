@@ -280,7 +280,7 @@ const familyRules = [
   [/^reconciliation\//, "reconciliation", "@finnor/workflow-runtime", ["CANVAS"]],
   [/^push-subscriptions\//, "device-subscription", "@finnor/db", ["SETTINGS"]],
   [/^threads\/:id\/canvas$/, "canvas-preference", "@finnor/db", ["CANVAS"]],
-  [/^threads\//, "thread", "@finnor/db", ["THREAD"]],
+  [/^(?:threads|bots)\//, "thread", "@finnor/db", ["THREAD"]],
   [/^instructions\//, "instruction", "@finnor/db", ["THREAD"]],
   [/^works\//, "work", "@finnor/db", ["THREAD", "CANVAS"]],
   [/^objectives\//, "objective", "@finnor/orchestration", ["THREAD", "CANVAS"]],

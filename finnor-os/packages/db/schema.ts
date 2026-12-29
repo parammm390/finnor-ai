@@ -1243,6 +1243,22 @@ export const workObjectiveLoops = pgTable(
 // deliberately separate from the provider/customer `conversations` and `messages`
 // tables below. A browser/call session may be recorded as transport provenance,
 // but it is never the durable conversation identity.
+export const employeeBotRevisions = pgTable(
+  "employee_bot_revisions",
+  {
+    tenantId: uuid("tenant_id").notNull(),
+    ownerEmployeeId: uuid("owner_employee_id").notNull(),
+    botId: uuid("bot_id").notNull(),
+    revision: integer("revision").notNull(),
+    definition: jsonb("definition").$type<import("@finnor/shared-types/src/employee-bots").BotDefinition>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  t => [
+    primaryKey({ columns: [t.tenantId, t.ownerEmployeeId, t.botId, t.revision] }),
+    foreignKey({ columns: [t.tenantId, t.ownerEmployeeId], foreignColumns: [users.tenantId, users.id] }).onDelete("cascade"),
+  ],
+);
+
 export const employeeConversationThreads = pgTable(
   "employee_conversation_threads",
   {
@@ -1260,11 +1276,18 @@ export const employeeConversationThreads = pgTable(
     activeObjectiveLoopId: uuid("active_objective_loop_id").references(() => workObjectiveLoops.id),
     outcomeRefs: jsonb("outcome_refs").notNull().default([]),
     originTransportKey: text("origin_transport_key"),
+    botId: uuid("bot_id"),
+    botRevision: integer("bot_revision"),
     lastActivityAt: timestamp("last_activity_at", { withTimezone: true }).notNull().defaultNow(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    foreignKey({
+      name: "employee_conversation_bot_fkey",
+      columns: [t.tenantId, t.ownerEmployeeId, t.botId, t.botRevision],
+      foreignColumns: [employeeBotRevisions.tenantId, employeeBotRevisions.ownerEmployeeId, employeeBotRevisions.botId, employeeBotRevisions.revision],
+    }),
     unique("employee_conversation_threads_tenant_id_owner_key").on(t.tenantId, t.id, t.ownerEmployeeId),
     unique("employee_conversation_threads_transport_key").on(t.tenantId, t.ownerEmployeeId, t.originTransportKey),
     index("employee_conversation_threads_owner_activity_idx").on(t.tenantId, t.ownerEmployeeId, t.lastActivityAt),

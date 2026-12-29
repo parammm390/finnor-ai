@@ -3062,6 +3062,7 @@ function conversationThread(row: typeof schema.employeeConversationThreads.$infe
     lastActivityAt: iso(row.lastActivityAt),
     createdAt: iso(row.createdAt),
     ...(botPackId ? { botPackId } : {}),
+    ...(row.botId && row.botRevision ? { botId: row.botId, botRevision: row.botRevision } : {}),
   };
 }
 
@@ -3091,7 +3092,7 @@ export interface CreateEmployeeConversationThreadParams {
   title?: string;
   originTransportKey?: string;
   workId?: string;
-  bot?: { packId: OutcomePackId; requestId: string };
+  bot?: { packId: OutcomePackId; requestId: string; instance?: { id: string; revision: number } };
 }
 
 export async function createEmployeeConversationThread(params: CreateEmployeeConversationThreadParams): Promise<EmployeeConversationThreadSummary> {
@@ -3111,6 +3112,16 @@ export async function createEmployeeConversationThread(params: CreateEmployeeCon
     const [objective] = work ? await db.select({ id: schema.workObjectiveLoops.id }).from(schema.workObjectiveLoops).where(and(
       eq(schema.workObjectiveLoops.tenantId, params.tenantId), eq(schema.workObjectiveLoops.workId, work.id),
     )).limit(1) : [];
+    const instance = params.bot?.instance;
+    if (instance) {
+      const profiles = schema.employeeBotRevisions;
+      const [current] = await db.select().from(profiles).where(and(
+        eq(profiles.tenantId, params.tenantId), eq(profiles.ownerEmployeeId, params.ownerEmployeeId),
+        eq(profiles.botId, instance.id),
+      )).orderBy(desc(profiles.revision)).limit(1);
+      if (!current || current.definition.archived || current.definition.packId !== params.bot?.packId ||
+          current.revision !== instance.revision) throw new Error("conversation_bot_changed");
+    }
     const originTransportKey = work ? `work-inspection:${work.id}`
       : params.bot ? botConversationPrefix(params.bot.packId) + params.bot.requestId
       : params.originTransportKey;
@@ -3153,6 +3164,7 @@ export async function createEmployeeConversationThread(params: CreateEmployeeCon
         ownerEmployeeId: params.ownerEmployeeId,
         title: params.title?.trim().slice(0, 500) || work?.instruction.slice(0, 120) || null,
         originTransportKey: originTransportKey?.slice(0, 500) || null,
+        botId: instance?.id, botRevision: instance?.revision,
         activeWorkId: work?.id ?? null,
         activeObjectiveLoopId: objective?.id ?? null,
         activeReferences,
@@ -3166,6 +3178,8 @@ export async function createEmployeeConversationThread(params: CreateEmployeeCon
       )).limit(1);
     }
     if (!existing) throw new Error("Unable to create conversation thread");
+    if (params.bot && (existing.botId !== (instance?.id ?? null) || existing.botRevision !== (instance?.revision ?? null)))
+      throw new Error("conversation_bot_changed");
     if (work && (existing.activeWorkId !== work.id || existing.activeObjectiveLoopId !== (objective?.id ?? null))) {
       [existing] = await db.update(schema.employeeConversationThreads).set({
         activeWorkId: work.id, activeObjectiveLoopId: objective?.id ?? null,
@@ -3209,6 +3223,8 @@ export async function pageEmployeeConversationThreads(params: {
   limit?: number;
   cursor?: string;
   botPackId?: OutcomePackId;
+  botId?: string;
+  botsOnly?: boolean;
 }): Promise<EmployeeConversationThreadsPage> {
   requireEmployeeOwner(params.ownerEmployeeId);
   const limit = Math.max(1, Math.min(params.limit ?? 30, 100));
@@ -3218,6 +3234,8 @@ export async function pageEmployeeConversationThreads(params: {
     const rows = await db.select({ thread: threads, at: exactInstant(threads.lastActivityAt) }).from(threads).where(and(
       eq(threads.tenantId, params.tenantId),
       eq(threads.ownerEmployeeId, params.ownerEmployeeId),
+      params.botId ? eq(threads.botId, params.botId) : params.botPackId ? isNull(threads.botId) : undefined,
+      params.botsOnly ? sql`starts_with(${threads.originTransportKey}, 'centropy:bot:')` : undefined,
       params.botPackId ? sql`starts_with(${threads.originTransportKey}, ${botConversationPrefix(params.botPackId)})` : undefined,
       cursor ? olderThan(threads.lastActivityAt, threads.id, cursor) : undefined,
     )).orderBy(desc(threads.lastActivityAt), desc(threads.id)).limit(limit + 1);

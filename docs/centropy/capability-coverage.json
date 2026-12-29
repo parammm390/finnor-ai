@@ -8,16 +8,16 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-28T02:08:28.683Z",
-  "sourceBaseCommit": "f12cbaea16ad2d9d75c50e87abe552de4c182af9",
-  "manifestSha256": "a78edea3f553431df2df3176c14a9bc72715937c10abcef83a22653272c9d48f",
+  "generatedAt": "2026-12-29T01:58:21.651Z",
+  "sourceBaseCommit": "ad4a74740f1f12e48c088a9149695f7c7a97a176",
+  "manifestSha256": "1c3e75ebd5a77d63e30de627d8b0256432d18f53807c94140d64e2dc5bf0d4c9",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
   "counts": {
-    "total": 794,
-    "http": 711,
+    "total": 796,
+    "http": 713,
     "planner": 83,
-    "classified": 794,
+    "classified": 796,
     "classificationCoveragePercent": 100,
     "unclassified": 0,
     "backendApiWithoutMountedFrontend": 0,
@@ -26,7 +26,7 @@
     "disposition": {
       "ACTIVE_TYPED_HUMAN_CONTROL": 164,
       "INTENTIONAL_COMPATIBILITY": 25,
-      "ACTIVE_DIRECT_FRONTEND_PATH": 448,
+      "ACTIVE_DIRECT_FRONTEND_PATH": 450,
       "RESTRICTED_SYSTEM_OR_ADMIN": 69,
       "PROVIDER_PROTOCOL_CALLBACK": 2,
       "INTENTIONAL_ALTERNATE_CANONICAL_INTAKE": 3,
@@ -58,21 +58,21 @@
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "works/:ref/objective",
       "method": "POST",
-      "line": 656,
+      "line": 667,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "instructions/:ref/cancel",
       "method": "POST",
-      "line": 869,
+      "line": 880,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "works/:ref",
       "method": "GET",
-      "line": 1290,
+      "line": 1303,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -583,7 +583,7 @@
       "file": "src/components/centropy/thread/thread-api.ts",
       "route": "threads/:ref",
       "method": "GET",
-      "line": 44,
+      "line": 46,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -868,7 +868,6 @@
     "src/components/centropy/pe/use-pe-data.ts:loadCompanyBrainObject",
     "src/components/centropy/pe/use-pe-data.ts:useAttentionQueue",
     "src/components/centropy/pe/use-pe-data.ts:useFirmDealProjections",
-    "src/components/centropy/pe/use-pe-data.ts:useWorkforceStatus",
     "src/components/centropy/product/instruction-event-model.ts:mergeInstructionEvents",
     "src/components/centropy/product/scenario-branch-model.ts:editableScenarioInputs",
     "src/components/centropy/product/scenario-branch-model.ts:resolveScenarioBranch",
@@ -943,6 +942,7 @@
       "finnor-os/packages/shared-types/src/economic-attribution.ts",
       "finnor-os/packages/shared-types/src/economic-reads.ts",
       "finnor-os/packages/shared-types/src/elicitation-protocol.ts",
+      "finnor-os/packages/shared-types/src/employee-bots.ts",
       "finnor-os/packages/shared-types/src/enterprise-applications.ts",
       "finnor-os/packages/shared-types/src/enterprise-beliefs.ts",
       "finnor-os/packages/shared-types/src/evidence-execution.ts",
@@ -1004,10 +1004,15 @@
       "src/components/centropy/bots/BotConversationSwitcher.tsx",
       "src/components/centropy/bots/BotConversations.tsx",
       "src/components/centropy/bots/BotDirectory.tsx",
+      "src/components/centropy/bots/BotEditor.tsx",
+      "src/components/centropy/bots/BotSwarm.tsx",
       "src/components/centropy/bots/DealPicker.tsx",
+      "src/components/centropy/bots/InstallCentropy.tsx",
       "src/components/centropy/bots/bot-motion.ts",
       "src/components/centropy/bots/bot-profiles.ts",
       "src/components/centropy/bots/paint-bot.ts",
+      "src/components/centropy/bots/swarm-model.ts",
+      "src/components/centropy/bots/use-bot-fleet.ts",
       "src/components/centropy/canvas/AnswerCanvas.tsx",
       "src/components/centropy/canvas/ApplicationSemanticsPanel.tsx",
       "src/components/centropy/canvas/ArtifactCanvas.tsx",
@@ -1281,7 +1286,7 @@
       },
       {
         "file": "src/lib/centropy/browser-route-decisions.generated.json",
-        "sha256": "83e213dc51b6f7bac9f2ec4f9a764187f8c67928be6f36844b86b7b6672d7510"
+        "sha256": "cec72076b25f340094c72049b8481d28e7e244959e41ee353c0e853cc6ecff37"
       },
       {
         "file": "src/lib/centropy/capability-manifest.ts",
@@ -1293,7 +1298,7 @@
       },
       {
         "file": "src/lib/centropy/capability-manifest.generated.json",
-        "sha256": "a78edea3f553431df2df3176c14a9bc72715937c10abcef83a22653272c9d48f"
+        "sha256": "1c3e75ebd5a77d63e30de627d8b0256432d18f53807c94140d64e2dc5bf0d4c9"
       },
       {
         "file": "src/lib/centropy/capability-projection-tags.generated.ts",
@@ -1325,7 +1330,7 @@
       },
       {
         "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
-        "sha256": "75a20159b740dc8eda0de9d1a8ea2eb5f4b9e27964fc29f3e22ed723a30ab25c"
+        "sha256": "0c05e6ae65e1b34cc8f5d6f4f52472b7e2b106e49961335535c6acdf7d925bd6"
       },
       {
         "file": "finnor-os/packages/shared-types/src/workspace-questions.ts",
@@ -1465,7 +1470,7 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/conversation-context.ts",
-        "sha256": "c9755f202870e85f83df0aa74cf8f7bbfe6b154b1b6ac4ed243e120cd5fc2092"
+        "sha256": "196fdb9882f706450ae8d65e160428dc4bbc98f20a7594c34b816c139cc7f7d9"
       },
       {
         "file": "finnor-os/packages/shared-types/src/conversation-memory.ts",
@@ -2105,7 +2110,7 @@
       },
       {
         "file": "src/components/centropy/thread/thread-contract.ts",
-        "sha256": "3d7d8f8ad039a15a836e982d2c54af6c6564ce9058f62c40e7e8cbda1dab81ac"
+        "sha256": "8141151fc5a184e56a7014a26373d010dbcdb804a4b21972d6db9d538c4e3f16"
       },
       {
         "file": "src/components/centropy/canvas/canvas-compose.ts",
@@ -2129,7 +2134,7 @@
       },
       {
         "file": "src/components/centropy/thread/thread-api.ts",
-        "sha256": "62cab130d2b3fc177aeca5a6030aac1bca0ef14ef76cbe3db5cac4203af20781"
+        "sha256": "300e4f228c0d4f5cb794e447bf121e5a8ef09f4770123faf7b768f647833e198"
       },
       {
         "file": "src/components/centropy/thread/use-investigation.ts",
@@ -2137,7 +2142,7 @@
       },
       {
         "file": "src/components/centropy/thread/use-investigation-directory.ts",
-        "sha256": "872a2562e5dbd00074a8664edaedf56477fd23517c48e0a39493b7eb5688b613"
+        "sha256": "90e543e4630ae0cc1a5535cccb653a1f4bae3e6c50c385b19d0b577cb1efe3f0"
       },
       {
         "file": "src/components/centropy/thread/use-thread-viewport.ts",
@@ -2181,7 +2186,11 @@
       },
       {
         "file": "src/components/centropy/bots/BotDirectory.tsx",
-        "sha256": "bc06dc2ff0b7e86853746028d71963d83b3a95615185e7cb0033805cc7b03872"
+        "sha256": "5a25aee3ce501375a0103b542bd1d37ba38134a17e7324263630b782aa90a932"
+      },
+      {
+        "file": "src/components/centropy/bots/BotSwarm.tsx",
+        "sha256": "ad62e256c861e053b0bc2ed40c93ddac75730a98362ea4de12502a6bc480fe91"
       },
       {
         "file": "src/components/centropy/bots/BotAvatar.tsx",
@@ -2189,19 +2198,43 @@
       },
       {
         "file": "src/components/centropy/bots/bot-profiles.ts",
-        "sha256": "bff51473a73139947f35f4245a1bbbced0fecceef86a94570913c97b0ee909b6"
+        "sha256": "a8053c0cbe312e184c5f83d8a0a6066816286c48974a37edbb650801d087b83d"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/employee-bots.ts",
+        "sha256": "10aae9814286b20e6c6e5ef29ffd30fbcd801a9c03c3c49108ea2810646f138f"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/deal-mission.ts",
+        "sha256": "207d5292580b7f9a579c9a26afd1292bc326822dfd8517f870df0ed28fe9e9df"
       },
       {
         "file": "src/components/centropy/bots/bot-motion.ts",
-        "sha256": "64eee7aa271713182531623496002e0d294fc13f0c210b57cec7e0ba12a449bd"
+        "sha256": "c4b6e15bc79a616deac353bd8bc6ca6452d65cdf5fd618186dd5f224355ede3c"
       },
       {
         "file": "src/components/centropy/bots/paint-bot.ts",
-        "sha256": "d7fb7f8662bfb320d5e38e83535b7b45c8aa640ab7c4c7e1dc168099a919e5b6"
+        "sha256": "93eb8404fa875691758be5a0f0c8d31815b9c595e2e3778bba54debc1cad2ae5"
+      },
+      {
+        "file": "src/components/centropy/bots/BotEditor.tsx",
+        "sha256": "b7a1a54dddf91bb25f1b3a056e104a9d654c0244d0496a352f29d0d2bfb97849"
+      },
+      {
+        "file": "src/components/centropy/bots/use-bot-fleet.ts",
+        "sha256": "ab8dfef75c36604469bc6d4bd3fe8eb1d7a87e58e5f16c61f1933d4c64e7fa5b"
+      },
+      {
+        "file": "src/components/centropy/bots/InstallCentropy.tsx",
+        "sha256": "1a672555f847f68307e4f3be15b309ee7dfb8640a60bd911fd1e25f88fe808c7"
+      },
+      {
+        "file": "src/components/centropy/bots/swarm-model.ts",
+        "sha256": "6fe00bb84e87e1a7a1d28ade66c0052600146e82eda921e2c4fe6a499dc25109"
       },
       {
         "file": "src/components/centropy/bots/BotConversations.tsx",
-        "sha256": "9780de709ee9071643fe0e2fd2c1a878f264874931d83b6abd4afacbcbdd50fc"
+        "sha256": "74b8784333cb32c9687211d4b6ca2336e3c19419cca1cb8e84a5e7d39539abcf"
       },
       {
         "file": "src/components/centropy/shell/ReviewDeadline.tsx",
@@ -2213,7 +2246,7 @@
       },
       {
         "file": "src/components/centropy/bots/BotConversationSwitcher.tsx",
-        "sha256": "24c68415df1c7069b94f2e4409668a403ddeaaf91979f0db5dd149efa5523ada"
+        "sha256": "db9bbd7578c898aeaf944fd63aa5c682c5e49a590bd6380034c122e2008878a5"
       },
       {
         "file": "src/components/centropy/shell/ThreadCanvasDivider.tsx",
@@ -2221,7 +2254,7 @@
       },
       {
         "file": "src/components/centropy/shell/WorkspaceFrame.tsx",
-        "sha256": "20fc5842e6978ab1f5eb1ce70a78bc93b71a783f7496f9417163627cf26c34a2"
+        "sha256": "44fd94a2e8c50d225ba7d9214a647d196f7ac329024c8f9c565feefa2c698e5e"
       },
       {
         "file": "src/components/centropy/shell/workspace-canvas-contract.ts",
@@ -2329,7 +2362,7 @@
       },
       {
         "file": "src/components/centropy/shell/HomeCanvas.tsx",
-        "sha256": "681775662be8b1877e251ef76982fae961228c2bf1b5e6195abccedb288b7ee0"
+        "sha256": "08450cc0f8fd797184c482c171e647ffd67ab47a18475e9fde7e2844eb66b6a0"
       },
       {
         "file": "src/components/centropy/pe/DealComparison.tsx",
@@ -2393,15 +2426,11 @@
       },
       {
         "file": "src/components/centropy/thread/OutcomePacks.tsx",
-        "sha256": "addc53c15aa6039c12290cbe2ed49b5a82317a9ad602c35d74264b80c4162171"
+        "sha256": "59a5a4fd500a58e3a893b65076eef814ec2e73ba570d06674c4b4adf245316a6"
       },
       {
         "file": "src/components/centropy/thread/outcome-pack-model.ts",
         "sha256": "ad879788879579a63a4467c576dfbd636cd8e3b484e6e441db46591171851208"
-      },
-      {
-        "file": "finnor-os/packages/shared-types/src/deal-mission.ts",
-        "sha256": "207d5292580b7f9a579c9a26afd1292bc326822dfd8517f870df0ed28fe9e9df"
       },
       {
         "file": "src/components/centropy/controls/SettingsDialog.tsx",
@@ -2465,11 +2494,11 @@
       },
       {
         "file": "src/app/centropy/layout.tsx",
-        "sha256": "d5a4a3c4c4b0e7848df6644c40b71e14866bc4961e694569303fb9992b71ef95"
+        "sha256": "e84ea229f8038d28fe508234d4e812b45b8eacfca6b3da49a08cb196cd9d3c27"
       },
       {
         "file": "src/components/centropy/shell/CentropyHost.tsx",
-        "sha256": "44ec5bc407630efd376b65fafe97847bf8458f756c152808639b774624eac931"
+        "sha256": "02eac8e876e963f9ad2249f4ec75c90b002d7588ac05f256e842f638f3161301"
       },
       {
         "file": "src/app/centropy/login/page.tsx",
@@ -3041,6 +3070,7 @@
       "timeoutClass": "READ",
       "tests": [
         "e2e/centropy-temporal-question.spec.ts",
+        "e2e/centropy-workspace-views.spec.ts",
         "e2e/private-equity-product-contract.spec.ts",
         "finnor-os/tests/integration/artifact-os.test.ts",
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
@@ -3225,6 +3255,72 @@
       "presentation": {
         "targets": [],
         "familyRendererSources": [],
+        "directRuntimeExecutionProvenByThisReport": false
+      },
+      "testEvidenceState": "SOURCE_REFERENCES_ONLY; executed proofs are indexed separately",
+      "compatibilityReason": null,
+      "externalConfiguration": null
+    },
+    {
+      "capabilityId": "http.get.bots",
+      "family": "thread",
+      "owner": "@finnor/db",
+      "transport": "http",
+      "method": "GET",
+      "routePattern": "bots",
+      "routeDepth": 1,
+      "classification": "READ",
+      "kind": "read",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "query",
+      "effectClass": null,
+      "verificationClass": "canonical_read",
+      "presentationTargets": [
+        "THREAD"
+      ],
+      "invalidationTags": [],
+      "timeoutClass": "READ",
+      "tests": [
+        "finnor-os/tests/integration/threads-pagination.test.ts"
+      ],
+      "source": "finnor-os/apps/api/app/api/bots/route.ts",
+      "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
+      "actualRouteOrTool": "GET /api/bots",
+      "frontendSourceBindings": [
+        {
+          "file": "src/components/centropy/bots/use-bot-fleet.ts",
+          "route": "bots",
+          "method": "GET",
+          "line": 40,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        }
+      ],
+      "humanForms": [],
+      "humanRoute": null,
+      "agentPath": null,
+      "authorityPath": {
+        "class": "query",
+        "backendSource": "finnor-os/apps/api/app/api/bots/route.ts",
+        "frontendNeverAuthorizes": true
+      },
+      "verificationPath": {
+        "class": "canonical_read",
+        "backendSource": "finnor-os/apps/api/app/api/bots/route.ts"
+      },
+      "presentation": {
+        "targets": [
+          "THREAD"
+        ],
+        "familyRendererSources": [
+          "src/components/centropy/thread/thread-api.ts",
+          "src/components/centropy/shell/CentropyWorkspace.tsx"
+        ],
         "directRuntimeExecutionProvenByThisReport": false
       },
       "testEvidenceState": "SOURCE_REFERENCES_ONLY; executed proofs are indexed separately",
@@ -6712,6 +6808,7 @@
       "tests": [
         "e2e/centropy-artifact-controls.spec.ts",
         "e2e/centropy-workflow-outcome.spec.ts",
+        "e2e/centropy-workspace-views.spec.ts",
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
         "finnor-os/tests/integration/intake-durability.test.ts",
         "finnor-os/tests/integration/outcome-pack-week.test.ts",
@@ -6725,7 +6822,7 @@
           "file": "src/components/centropy/thread/OutcomePacks.tsx",
           "route": "outcome-packs",
           "method": "GET",
-          "line": 146,
+          "line": 148,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -7744,6 +7841,13 @@
       "actualRouteOrTool": "GET /api/read-models/workforce-status",
       "frontendSourceBindings": [
         {
+          "file": "src/components/centropy/pe/use-pe-data.ts",
+          "route": "read-models/workforce-status",
+          "method": "GET",
+          "line": 210,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        },
+        {
           "file": "src/components/centropy/thread/WorkforceAssignments.tsx",
           "route": "read-models/workforce-status",
           "method": "GET",
@@ -7768,6 +7872,7 @@
           "CANVAS"
         ],
         "familyRendererSources": [
+          "src/components/centropy/pe/use-pe-data.ts",
           "src/components/centropy/thread/WorkforceAssignments.tsx"
         ],
         "directRuntimeExecutionProvenByThisReport": false
@@ -8082,6 +8187,7 @@
         "e2e/centropy-live-host.spec.ts",
         "e2e/centropy-live-workforce-reassign.spec.ts",
         "e2e/centropy-underwriting-multi-input.spec.ts",
+        "e2e/centropy-workspace-views.spec.ts",
         "finnor-os/tests/integration/artifact-os.test.ts",
         "finnor-os/tests/integration/auth-identity-bootstrap.test.ts",
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
@@ -8406,7 +8512,7 @@
           "file": "src/components/centropy/thread/thread-api.ts",
           "route": "threads/:ref",
           "method": "GET",
-          "line": 44,
+          "line": 46,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -8950,7 +9056,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "user-prefs",
           "method": "GET",
-          "line": 312,
+          "line": 322,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -9665,7 +9771,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "works/:ref",
           "method": "GET",
-          "line": 1290,
+          "line": 1303,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -10170,7 +10276,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "actions",
           "method": "POST",
-          "line": 688,
+          "line": 699,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -11935,6 +12041,74 @@
         "familyRendererSources": [
           "src/components/centropy/canvas/ArtifactCanvas.tsx",
           "src/components/centropy/canvas/ArtifactTemplateDesk.tsx"
+        ],
+        "directRuntimeExecutionProvenByThisReport": false
+      },
+      "testEvidenceState": "SOURCE_REFERENCES_ONLY; executed proofs are indexed separately",
+      "compatibilityReason": null,
+      "externalConfiguration": null
+    },
+    {
+      "capabilityId": "http.post.bots",
+      "family": "thread",
+      "owner": "@finnor/db",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "bots",
+      "routeDepth": 1,
+      "classification": "MUTATION",
+      "kind": "mutation",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [
+        "THREAD"
+      ],
+      "invalidationTags": [
+        "thread"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [
+        "finnor-os/tests/integration/threads-pagination.test.ts"
+      ],
+      "source": "finnor-os/apps/api/app/api/bots/route.ts",
+      "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
+      "actualRouteOrTool": "POST /api/bots",
+      "frontendSourceBindings": [
+        {
+          "file": "src/components/centropy/bots/use-bot-fleet.ts",
+          "route": "bots",
+          "method": "POST",
+          "line": 59,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        }
+      ],
+      "humanForms": [],
+      "humanRoute": null,
+      "agentPath": null,
+      "authorityPath": {
+        "class": "backend_policy",
+        "backendSource": "finnor-os/apps/api/app/api/bots/route.ts",
+        "frontendNeverAuthorizes": true
+      },
+      "verificationPath": {
+        "class": "canonical_reread",
+        "backendSource": "finnor-os/apps/api/app/api/bots/route.ts"
+      },
+      "presentation": {
+        "targets": [
+          "THREAD"
+        ],
+        "familyRendererSources": [
+          "src/components/centropy/thread/thread-api.ts",
+          "src/components/centropy/shell/CentropyWorkspace.tsx"
         ],
         "directRuntimeExecutionProvenByThisReport": false
       },
@@ -38509,7 +38683,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "instructions/:ref/cancel",
           "method": "POST",
-          "line": 869,
+          "line": 880,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -41358,6 +41532,7 @@
       "tests": [
         "e2e/centropy-artifact-controls.spec.ts",
         "e2e/centropy-workflow-outcome.spec.ts",
+        "e2e/centropy-workspace-views.spec.ts",
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
         "finnor-os/tests/integration/intake-durability.test.ts",
         "finnor-os/tests/integration/outcome-pack-week.test.ts",
@@ -41371,7 +41546,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "outcome-packs",
           "method": "POST",
-          "line": 810,
+          "line": 821,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -41582,7 +41757,7 @@
           "file": "src/components/centropy/thread/OutcomePacks.tsx",
           "route": "outcome-packs/installations/review",
           "method": "POST",
-          "line": 177,
+          "line": 181,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -46409,14 +46584,14 @@
           "file": "src/components/centropy/thread/thread-api.ts",
           "route": "threads",
           "method": "POST",
-          "line": 31,
+          "line": 33,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
           "file": "src/components/centropy/shell/HomeCanvas.tsx",
           "route": "threads",
           "method": "POST",
-          "line": 94,
+          "line": 99,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -49518,7 +49693,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "works/:ref/objective",
           "method": "POST",
-          "line": 656,
+          "line": 667,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -53399,6 +53574,7 @@
         "e2e/centropy-closing-review.spec.ts",
         "e2e/centropy-deal-delivery.spec.ts",
         "e2e/centropy-workflow-outcome.spec.ts",
+        "e2e/centropy-workspace-views.spec.ts",
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
         "finnor-os/tests/integration/outcome-pack-week.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
@@ -54520,7 +54696,8 @@
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
         "finnor-os/tests/integration/microsoft365-administration.test.ts",
         "finnor-os/tests/integration/outcome-pack-week.test.ts",
-        "finnor-os/tests/integration/private-equity-phase3.test.ts"
+        "finnor-os/tests/integration/private-equity-phase3.test.ts",
+        "finnor-os/tests/integration/threads-pagination.test.ts"
       ],
       "source": "finnor-os/packages/orchestration/src/plugin-registry.ts",
       "planning": {

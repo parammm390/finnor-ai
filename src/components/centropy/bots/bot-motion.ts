@@ -13,6 +13,8 @@ const mix = (a: number, b: number, t: number) => a + (b - a) * t
 const color = (hex: string): RGB => [Number.parseInt(hex.slice(1, 3), 16), Number.parseInt(hex.slice(3, 5), 16), Number.parseInt(hex.slice(5, 7), 16)]
 const mixColor = (a: RGB, b: RGB, t: number): RGB => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)]
 const response: Record<BotCasing, { body: number; eye: number; pull: number }> = {
+  orbit: { body: 15, eye: 29, pull: 24 },
+  relay: { body: 17, eye: 30, pull: 19 },
   keel: { body: 16, eye: 34, pull: 30 },
   dial: { body: 21, eye: 38, pull: 23 },
   sill: { body: 14, eye: 28, pull: 27 },
@@ -123,7 +125,7 @@ export function mountBotPortrait(element: HTMLCanvasElement, mode: PortraitMode)
 
   function scheduleBlink(first = false) {
     window.clearTimeout(idleTimer)
-    if (!canMove() || !identity) return
+    if (!canMove() || !identity || mode === "tile") return
     idleTimer = window.setTimeout(() => {
       beat += 1
       blinkAt = performance.now()
@@ -269,7 +271,7 @@ export function mountBotPortrait(element: HTMLCanvasElement, mode: PortraitMode)
 
   return {
     update(profile: BotProfile, appearance: BotAppearance, freeze: boolean) {
-      const subjectChanged = identity !== profile
+      const subjectChanged = identity?.slug !== profile.slug
       const changed = subjectChanged || lastAppearance?.casing !== appearance.casing || lastAppearance?.finish !== appearance.finish
       const pauseChanged = paused !== freeze
       identity = profile

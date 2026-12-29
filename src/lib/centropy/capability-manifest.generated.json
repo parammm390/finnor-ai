@@ -302,6 +302,34 @@
       "source": "finnor-os/apps/api/app/api/audit/route.ts"
     },
     {
+      "capabilityId": "http.get.bots",
+      "family": "thread",
+      "owner": "@finnor/db",
+      "transport": "http",
+      "method": "GET",
+      "routePattern": "bots",
+      "routeDepth": 1,
+      "classification": "READ",
+      "kind": "read",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "query",
+      "effectClass": null,
+      "verificationClass": "canonical_read",
+      "presentationTargets": [
+        "THREAD"
+      ],
+      "invalidationTags": [],
+      "timeoutClass": "READ",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/bots/route.ts"
+    },
+    {
       "capabilityId": "http.get.capabilities.nango.sources",
       "family": "capability-upgrades",
       "owner": "@finnor/orchestration",
@@ -3871,6 +3899,36 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/artifacts/route.ts"
+    },
+    {
+      "capabilityId": "http.post.bots",
+      "family": "thread",
+      "owner": "@finnor/db",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "bots",
+      "routeDepth": 1,
+      "classification": "MUTATION",
+      "kind": "mutation",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [
+        "THREAD"
+      ],
+      "invalidationTags": [
+        "thread"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/bots/route.ts"
     },
     {
       "capabilityId": "http.post.branches.cancel",

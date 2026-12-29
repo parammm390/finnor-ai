@@ -159,14 +159,14 @@ export async function hydrateConversationMemory(params: {
     eq(users.id, cut.ownerEmployeeId), eq(users.tenantId, cut.tenantId), eq(users.status, "active"),
   )).limit(1), cut.ownerEmployeeId);
   if (!active) throw new Error("conversation_owner_not_active");
-  const { id, title, revision, activeWorkId, activeObjectiveLoopId, lastActivityAt, createdAt, botPackId } = loaded.thread;
+  const { id, title, revision, activeWorkId, activeObjectiveLoopId, lastActivityAt, createdAt, botPackId, botId, botRevision } = loaded.thread;
   const resolution = { ...params.context.resolution, originalInstruction: "" };
   if (isWorkEvidenceProjection(JSON.stringify(resolution)))
     throw new Error("conversation_resolution_revalidation_required");
   return {
     version: 1, ownerEmployeeId: binding.ownerEmployeeId, exactRecentMessages,
     resolution: { ...resolution, originalInstruction: input.role === "user" ? input.originalText : advisory(input).originalText },
-    thread: { id, title, revision, activeWorkId, activeObjectiveLoopId, lastActivityAt, createdAt, botPackId,
+    thread: { id, title, revision, activeWorkId, activeObjectiveLoopId, lastActivityAt, createdAt, botPackId, botId, botRevision,
       summary: checkpoint?.narrative ?? null },
     // Graph summaries have no Work or rights epoch. Even an unmarked plain
     // amount may be a paraphrase. Keep them out of a Work continuation.

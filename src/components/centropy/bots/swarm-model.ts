@@ -1,4 +1,4 @@
-import { bots, type BotProfile } from "./bot-profiles"
+import { botKey, type BotProfile } from "./bot-profiles"
 import type { WorkforceAssignmentProjection, WorkforceStatusProjection } from "../pe/contracts"
 import type { ConversationThreadSummary } from "../thread/thread-contract"
 
@@ -20,12 +20,13 @@ export function inFlight({ assignment }: SwarmTask) {
 
 // A bot owns conversations. Only the exact Work reference on a visible
 // conversation can connect a workforce assignment to that bot.
-export function projectSwarm(threads: readonly ConversationThreadSummary[], status: WorkforceStatusProjection | null) {
-  const groups: SwarmGroup[] = bots.map(profile => ({ profile, threads: [], tasks: [] }))
+export function projectSwarm(profiles: BotProfile[], threads: readonly ConversationThreadSummary[], status: WorkforceStatusProjection | null) {
+  const groups: SwarmGroup[] = profiles.map(profile => ({ profile, threads: [], tasks: [] }))
+  const byBot = new Map(groups.map(group => [botKey(group.profile), group]))
   const links = new Map<string, { group: SwarmGroup; thread: ConversationThreadSummary } | null>()
   for (const thread of threads) {
-    const group = groups.find(item => item.profile.packId === thread.botPackId)
-    if (!group) continue
+    const group = thread.botPackId && byBot.get(thread.botId ?? thread.botPackId)
+    if (!group || group.profile.packId !== thread.botPackId) continue
     group.threads.push(thread)
     if (!thread.activeWorkId) continue
     const key = thread.activeWorkId
