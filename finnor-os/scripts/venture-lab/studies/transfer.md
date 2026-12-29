@@ -1,0 +1,5 @@
+# Test the unchanged redesign on a second material
+
+Paper missed the threshold. Keep that result. Before scoring another stream, use the same published DSNY vintage and substitute only mgptonscollected (metal, glass and plastic). A single unrelated later row was visible during collection. These streams share a city, collection process and calendar. This tests transfer, not an independent market or prospective forecast.
+
+Fit each district's capacity on Jan 2019 through Dec 2023. Derive borough weights from Jan 2024 through Dec 2025. Preserve the absolute floor rounding, allocation and full coverage requirements in redesign.py. Score Jan through Oct 2026 once. Require positive baseline shortfall, at least 50% less shortfall at a 3% reduction in reservations, a strict win over flat pooling at this same reduced budget, and no borough worse than its independent total. Also report mean allocation. There is no claim of price, operational feasibility, novelty or demand. Incomplete data means no result.
