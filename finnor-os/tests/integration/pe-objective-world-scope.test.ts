@@ -4751,18 +4751,20 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
 
   it.each(["ordinary","volume","reserved"])("compares fixed settings and revokes a reviewed switch with its reader (%s)", async mode => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const bookRoot={entityType:"pe_fund" as const,
+      entityId:String((await createFund(ctx,{name:"Operating review "+randomUUID(),baseCurrency:"USD"})).row.id)};
     const accepted = await http.request("actions", { instruction: portfolioSentence, channel: "text",
-      idempotencyKey: randomUUID(), activeContext: context(fund, "businessRoot") });
+      idempotencyKey: randomUUID(), activeContext: context(bookRoot, "businessRoot") });
     expect(accepted.status).toBe(202);
     const { workId,workInputId } = accepted.body;
     const origin = (await missionRows(workId))[0].mandate;
-    await missionProfile(workInputId, {...operatingFacts(origin.period),reservedDecisions:mode==="reserved"?["pricing"]:[]});
+    await missionProfile(workInputId, {...operatingFacts(origin.period),reservedDecisions:mode==="reserved"?["pricing"]:[]},{root:bookRoot});
     const terms=async (content:string)=>withTenant(tenantId,async db=>{
       const {id}=await createEvidenceSourceTx(db,tenantId,
         {sourceKey:randomUUID(),sourceType:"tenant_observation",title:"Current terms"});
       return appendEvidenceVersionTx(db,tenantId,id,{content,
         snapshot:{validUntil:new Date(Date.now()+3_600_000).toISOString()},
-        entityRefs:[{type:fund.entityType,id:fund.entityId},{type:"external_organization",id:companyId}]});
+        entityRefs:[{type:bookRoot.entityType,id:bookRoot.entityId},{type:"external_organization",id:companyId}]});
     });
     if (mode==="volume") await terms(JSON.stringify({process:"returns",currency:"USD",jobCount:48,
       axis:"desk",setting:"b",atLeast:26,additionalCharge:"700"}));
@@ -4779,7 +4781,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           {sourceKey:randomUUID(),sourceType:"tenant_observation",title:"Invoices"});
         await appendEvidenceVersionTx(db,tenantId,id,{content,
           snapshot:{validUntil:new Date(Date.now()+3_600_000).toISOString()},
-          entityRefs:[{type:fund.entityType,id:fund.entityId},{type:"external_organization",id:companyId}]});
+          entityRefs:[{type:bookRoot.entityType,id:bookRoot.entityId},{type:"external_organization",id:companyId}]});
       });
       if (lot>1) await Promise.all([recoverRunnableObjectives(tenantId),recoverRunnableObjectives(tenantId)]);
       await driveMission(workId);
@@ -4824,12 +4826,14 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
 
   it.each([true,false])("discovers operating contrasts from a closed job ledger with current use recorded = %s", async (known) => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const bookRoot={entityType:"pe_fund" as const,
+      entityId:String((await createFund(ctx,{name:"Operating review "+randomUUID(),baseCurrency:"USD"})).row.id)};
     const accepted = await http.request("actions", { instruction: portfolioSentence, channel: "text",
-      idempotencyKey: randomUUID(), activeContext: context(fund, "businessRoot") });
+      idempotencyKey: randomUUID(), activeContext: context(bookRoot, "businessRoot") });
     expect(accepted.status, JSON.stringify(accepted.body)).toBe(202);
     const { workId, workInputId, threadId } = accepted.body;
     const origin = (await missionRows(workId))[0].mandate;
-    await missionProfile(workInputId, operatingFacts(origin.period), { opportunities: [
+    await missionProfile(workInputId, operatingFacts(origin.period), { root:bookRoot, opportunities: [
       { key: "standing", lever: "Renew contract", exposure: "shop", activity: "procurement", contribution: "200",
         cost: "20", cashRequired: "20", evidence: "Renewal terms" }] });
     const path = "works/" + workId;
@@ -4848,13 +4852,13 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       }).flat();
       return appendEvidenceVersionTx(db, tenantId, id, { content: JSON.stringify(jobs),
         snapshot: { validTo: new Date(Date.now() + 7_200_000).toISOString() },
-        entityRefs: [{ type: fund.entityType, id: fund.entityId }, { type: "external_organization", id: companyId }] });
+        entityRefs: [{ type: bookRoot.entityType, id: bookRoot.entityId }, { type: "external_organization", id: companyId }] });
     });
     const firstSource = await write("desk", 1);
     await driveMission(workId);
     const first = await read();
     const ask = async () => http.request("actions", { threadId, instruction: "What are we inventing?", channel: "text",
-      idempotencyKey: randomUUID(), activeContext: context(fund, "businessRoot") });
+      idempotencyKey: randomUUID(), activeContext: context(bookRoot, "businessRoot") });
     const opening = await ask();
     await record("job-first", { first, opening, rows: await missionRows(workId), firstSource, jobs: await missionJobs(workId) });
     expect(first.selected).toEqual(["record/standing"]);
