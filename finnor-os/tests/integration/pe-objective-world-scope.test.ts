@@ -4749,6 +4749,78 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     }
   }, 210_000);
 
+  it("discovers operating contrasts from a closed job ledger", async () => {
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const accepted = await http.request("actions", { instruction: portfolioSentence, channel: "text",
+      idempotencyKey: randomUUID(), activeContext: context(fund, "businessRoot") });
+    expect(accepted.status, JSON.stringify(accepted.body)).toBe(202);
+    const { workId, workInputId, threadId } = accepted.body;
+    const origin = (await missionRows(workId))[0].mandate;
+    await missionProfile(workInputId, operatingFacts(origin.period), { opportunities: [
+      { key: "standing", lever: "Renew contract", exposure: "shop", activity: "procurement", contribution: "200",
+        cost: "20", cashRequired: "20", evidence: "Renewal terms" }] });
+    const path = "works/" + workId;
+    const read = async () => (await http.read(path)).body.work.mandateProgress;
+    const write = (station: string, lot: number, sign = 1, sourceId?: string) => withTenant(tenantId, async db => {
+      const id = sourceId ?? (await createEvidenceSourceTx(db, tenantId,
+        { sourceType: "tenant_observation", sourceKey: randomUUID(), title: "Closed jobs" })).id;
+      const jobs = Array.from({ length: 48 }, (_, i) => {
+        const x = 3 + i % 6;
+        const y = x + (i % 4 < 2 ? 1 : -1);
+        const charge = 170 + i + (i * lot % 7);
+        return [0, 1].map(k => ({ process: "finishing", jobId: "lot" + lot + "." + i,
+          inputs: { jaw: x, pitch: y, press: k ? "c" : "d" }, cost: String(charge - k * sign * (x < y ? 27 : -31)),
+          currency: "USD", accepted: true, uncertainty: "1", device: station, operator: "staff." + station,
+          setupCost: "15", leadTimeMs: 60000 }));
+      }).flat();
+      return appendEvidenceVersionTx(db, tenantId, id, { content: JSON.stringify(jobs),
+        snapshot: { validTo: new Date(Date.now() + 7_200_000).toISOString() },
+        entityRefs: [{ type: fund.entityType, id: fund.entityId }, { type: "external_organization", id: companyId }] });
+    });
+    const firstSource = await write("desk", 1);
+    await driveMission(workId);
+    const first = await read();
+    const ask = async () => http.request("actions", { threadId, instruction: "What are we inventing?", channel: "text",
+      idempotencyKey: randomUUID(), activeContext: context(fund, "businessRoot") });
+    const opening = await ask();
+    await record("job-first", { first, opening, rows: await missionRows(workId), firstSource, jobs: await missionJobs(workId) });
+    expect(first.selected).toEqual(["record/standing"]);
+    expect(first.method?.content).toContain("pitch");
+    expect(first.method.content).toContain("575");
+    expect(opening.status).toBe(201);
+    expect(opening.body.answer.spokenSummary).toContain("pitch");
+    const step = async () => {
+      await recoverRunnableObjectives(tenantId);
+      await driveMission(workId);
+      return read();
+    };
+    await write("desk", 2);
+    const checked = await step();
+    await record("job-first-check", {checked});
+    expect(checked.method.content).toContain("First comparison");
+    expect(checked.selected).toEqual(["record/standing"]);
+    const witness = await write("independent",3);
+    const final = await step();
+    const spoken = await ask();
+    await record("job-result", {final,spoken, rows:await missionRows(workId),jobs:await missionJobs(workId)});
+    expect(final.selected).toHaveLength(1);
+    expect(final.selected[0]).toMatch(/^contrast\//);
+    expect(final.decisionRead.proposalKey).toBe(final.selected[0]);
+    expect(final.proposals.find((p: {key:string})=>p.key===final.selected[0]).projectedNet).toBe("560");
+    expect(spoken.body.answer.spokenSummary).toContain("560");
+    expect(final.measures).toMatchObject({netProfit:null,collectedCash:null});
+    expect(final.mandate.workInputId).toBe(workInputId);
+    expect((await http.read(path,"other")).status).toBe(404);
+    await write("independent",3,-1,witness.sourceId);
+    const withdrawn = await read();
+    expect(withdrawn.selected).toEqual([]);
+    expect(withdrawn.method).toBeUndefined();
+    const corrected = await step();
+    await record("job-correction",{corrected,spoken:await ask(),jobs:await missionJobs(workId)});
+    expect(corrected.selected).toEqual(["record/standing"]);
+    expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2", [tenantId,workId])).rows).toEqual([]);
+  }, 120_000);
+
   it.each(["actions", "objectives"])("learns a conditional cost reduction and withdraws it on conflicting originals via %s", async entry => {
     const instruction = "Increase incremental net profit by USD 80000 over the next twelve months while preserving liquidity.";
     if (entry === "actions" && process.env.FINNOR_MOUNTED_OPERATING_STUDY === "1") {

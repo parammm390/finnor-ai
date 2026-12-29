@@ -226,7 +226,7 @@ export async function acceptMandateTx(db: Db, ctx: TenantContext, loop: MissionL
 }
 
 export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, head: MandateRevision,
-  reader?: FinanceRead, recordSplit = false): Promise<MissionInspection & { studies: Awaited<ReturnType<typeof operatingCutTx>>; operations?: Operations; canQueryWorld: boolean; settlement: Awaited<ReturnType<typeof inspectSettlementTx>> | null; profile: MissionRecords | null; readable: boolean }> {
+  reader?: FinanceRead, recordSplit = false): Promise<MissionInspection & { books?: import("./job-investigation").JobSource[]; studies: Awaited<ReturnType<typeof operatingCutTx>>; operations?: Operations; canQueryWorld: boolean; settlement: Awaited<ReturnType<typeof inspectSettlementTx>> | null; profile: MissionRecords | null; readable: boolean }> {
   const original = head.mandate;
   const { sequence, profile, authority, validUntil, readable, fingerprint, fund } = await recordsTx(client, ctx, original.root, original.workInputId, original.workId);
   const { mandate, unknowns, conflict } = resolveMandate(original, profile, fund);
@@ -265,7 +265,7 @@ export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, h
   const worldAllowed = readable && (!logs.length || await canReadOperatingWorldTx(client, ctx));
   const studies = worldAllowed && !conflict ? await operatingCutTx(client, ctx, mandate, logs) : [];
   const sources: OperatingSource[] = [];
-  const { research, fieldEvidence: evidence } = readable
+  const { research, books, fieldEvidence: evidence } = readable
     ? await recallMissionEvidenceTx(client, ctx, mandate, head, conflict ? null : profile, recordSplit, sources, logs.flatMap(s => s.ids))
     : { research: [], fieldEvidence: undefined };
   // Clock-only changes in a role assignment have no grant-revision event.
@@ -292,7 +292,9 @@ export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, h
   const operatingCut = operations && nextOperatingCut(operations, now);
   const expired = profile?.opportunities?.flatMap((p,i) =>
     (latestOpportunityStart(p, mandate) ?? Infinity) <= now ? [i] : []) ?? [];
-  const evidenceDigest = sha256({ ...(logs.length && {worldAllowed, studies}), operatingCut: operatingCut ?? null, settlement, ...(expired.length && { expired }), supplementary: finance?.supplementary ?? null, capacity: capacity ?? null, principal: ctx.userId, policy: head.policy ?? null, authority, fingerprint, readable, source, unknowns, research, fieldEvidence, fund, ...(readable && mandate.root && !canQueryWorld && {worldScan:"restricted"}) }).slice(7);
+  const evidenceDigest = sha256({
+    ...(books?.length && { jobAvailability:books.map(b=>[b.version,b.original,Number.isFinite(b.committed)]) }),
+    ...(logs.length && {worldAllowed, studies}), operatingCut: operatingCut ?? null, settlement, ...(expired.length && { expired }), supplementary: finance?.supplementary ?? null, capacity: capacity ?? null, principal: ctx.userId, policy: head.policy ?? null, authority, fingerprint, readable, source, unknowns, research, fieldEvidence, fund, ...(readable && mandate.root && !canQueryWorld && {worldScan:"restricted"}) }).slice(7);
   const current: MandateRevision = { ...head, evidenceSequence: sequence, mandate, research, fieldEvidence, fund, capacity, authorityRevision: authority, ownerId: ctx.userId, evidenceDigest, source, unknowns,
     measures: emptyMeasures(mandate.intent.target) };
   if (finance) {
@@ -310,7 +312,7 @@ export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, h
     "SELECT 1 WHERE clock_timestamp() < $1::timestamptz", [fieldEvidence.recheckAt])).rowCount) {
     throw new WorkTransitionConflictError("Evidence changed during inspection. Read the current decision again.");
   }
-  return { evidenceDigest, current, finance, studies, operations, settlement, profile: liveProfile, readable, canQueryWorld };
+  return { evidenceDigest, current, finance, books, studies, operations, settlement, profile: liveProfile, readable, canQueryWorld };
 }
 
 /** Read-only projection. The GET never acknowledges a signal or schedules work.

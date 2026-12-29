@@ -8,6 +8,7 @@ import type { TenantContext } from "../../shared-types/src/index";
 import type { MandateRevision, MissionDecision } from "../../shared-types/src/mission-ports";
 import type { ObjectiveSuccessVerification } from "../../shared-types/src/objectives";
 import { duty, emptyMeasures, inspectMissionTx, type MissionLoop } from "./mandate-progress";
+import { proposeJobInquiry } from "./mandate-job-inquiry";
 import { investigateOperatingCostsTx } from "./mandate-operating-research";
 import { draftInvestigationMethod, stressBundle } from "./mandate-research";
 import type { PeWorldStateResult } from "../../shared-types/src/operational-queries";
@@ -214,6 +215,7 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
         inspect.operations && { data: inspect.operations, mandate: r.mandate, now: +now });
       if (r.capacity) r.proposals.push(...capacityAlternatives(r.capacity));
       await investigateOperatingCostsTx(client, r, studies, profile, "propose", false);
+      if (funded && readable && inspect.books?.length) await proposeJobInquiry(client,r,inspect.books);
       r.next = duty("challenge", "Challenge displacement, overlap, liquidity and the comparison basis.", root, now);
     } else if (stage === "challenge" && await investigateOperatingCostsTx(client, r, studies, profile, "challenge",
         loop.stepCount + 3 < loop.maxSteps && loop.reservedEstimatedCostMicros < loop.maxEstimatedCostMicros) === "retest") {

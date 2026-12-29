@@ -111,6 +111,8 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
     else if (fixed(p.cashRequired) > headroom) objections.push("Dated liquidity or funding limit");
     const reason = restriction(activityFor(p.lever, p.activity), b?.reservedDecisions, policy);
     if (reason) objections.push(reason);
+    if (p.key.startsWith("contrast/") && restriction("procurement",b?.reservedDecisions,policy))
+      objections.push("Restricted operating change");
     if (p.key.startsWith("volume/") && (restriction("pricing",b?.reservedDecisions,policy) ||
         restriction("capacity",b?.reservedDecisions,policy))) objections.push("Restricted sale or capacity");
     if (p.expiresAt && Date.parse(p.expiresAt) <= +now) objections.push("Offer expired");
@@ -118,8 +120,9 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
       "registered reporting entity and eligible population"].includes(x))) objections.push("Incomplete mandate evidence");
     return { ...p, objections };
   });
-  // A production or volume offer can consume the whole operating book.
-  const ordinary = checked.filter(p => !p.production && !p.key.startsWith("volume/"));
+  // A job policy, production or volume offer can consume the whole operating book.
+  const exclusive=(p: StrategyProposal)=>p.production || p.key.startsWith("volume/") || p.key.startsWith("contrast/");
+  const ordinary = checked.filter(p => !exclusive(p));
   let { selected, best } = allocateInvestigations(ordinary, headroom, m, now, gap);
   // Allocation uses positions within its input. Work and the principal's
   // alternatives refer to positions in the complete proposal list.
@@ -128,7 +131,7 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
   }
   const incumbent = { net: decimal(best), selected };
   for (const p of checked) {
-    if ((!p.production && !p.key.startsWith("volume/")) || p.objections.length || !p.projectedNet || fixed(p.projectedNet) <= best) continue;
+    if (!exclusive(p) || p.objections.length || !p.projectedNet || fixed(p.projectedNet) <= best) continue;
     best = fixed(p.projectedNet);
     selected = [p.key];
   }

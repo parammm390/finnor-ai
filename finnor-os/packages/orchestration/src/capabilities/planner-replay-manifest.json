@@ -1575,8 +1575,8 @@
     },
     {
       "file": "packages/orchestration/src/advance-mission.ts",
-      "bytes": 56675,
-      "sha256": "aacda58a39757e18bf0aa24152c6d4737e36cb2304f2a2e6725a8bd456dcbe66"
+      "bytes": 56838,
+      "sha256": "fb2c321a103763b7d1d8df9e7eca2ef1aebcc4172e13ef54a04f70ea2dd538bb"
     },
     {
       "file": "packages/orchestration/src/authority-runtime.ts",
@@ -1989,6 +1989,16 @@
       "sha256": "99b4fa73060e1e3a0d2e9db9457b08e33d14ce08b21138478cb5d900aa362ba2"
     },
     {
+      "file": "packages/orchestration/src/job-economics.ts",
+      "bytes": 11726,
+      "sha256": "c2fd884e29e8edebfa22cefb95070e77506d95ccc3d16b1b4f03292469c7c809"
+    },
+    {
+      "file": "packages/orchestration/src/job-investigation.ts",
+      "bytes": 12357,
+      "sha256": "32a5d202998f8c85329a46adc1d29857f3b4eae888c7202c0f55261ba2f9e480"
+    },
+    {
       "file": "packages/orchestration/src/learning.ts",
       "bytes": 12566,
       "sha256": "78ae5bb16daf8cd745c9a0b38b8d6d187c04d2d075051808900b3eea4bd9bd78"
@@ -2005,8 +2015,8 @@
     },
     {
       "file": "packages/orchestration/src/mandate-answer.ts",
-      "bytes": 15221,
-      "sha256": "36cf120d7f2494b2d825a3c22fb12e9270a53f1040f8e444d76a8a89ab0383f9"
+      "bytes": 15676,
+      "sha256": "55d594a4a360efdbca7114bcc03cfd107aa93eb4e62a753d2e1dcd34721e53cc"
     },
     {
       "file": "packages/orchestration/src/mandate-conversation.ts",
@@ -2022,6 +2032,11 @@
       "file": "packages/orchestration/src/mandate-intake.ts",
       "bytes": 10036,
       "sha256": "841e56dfdbf372e43c4d602ec53047d6a359c4709108e8faf54cd2dc5c44cdf9"
+    },
+    {
+      "file": "packages/orchestration/src/mandate-job-inquiry.ts",
+      "bytes": 2931,
+      "sha256": "260c1f25dcfa62790cfe5fd6a1731e683bf7b2e5fa9dd04b9475160210393467"
     },
     {
       "file": "packages/orchestration/src/mandate-journeys.ts",
@@ -2040,13 +2055,13 @@
     },
     {
       "file": "packages/orchestration/src/mandate-progress.ts",
-      "bytes": 27285,
-      "sha256": "bdc8f63e9db5ea49949db16ba3dff3802ac5f095c3c7169b66378d87f4b2d625"
+      "bytes": 27467,
+      "sha256": "b68242dbdcd01267daa20bf880107b1bd2c64006be532eea3fd9a66f3806a375"
     },
     {
       "file": "packages/orchestration/src/mandate-research.ts",
-      "bytes": 30960,
-      "sha256": "8fcf583c59b8a8ea1eb89f1f37cb64131dcd0076af3fa525e1135f1b27180e2c"
+      "bytes": 33252,
+      "sha256": "990893a3035c3cc862ec68b6124404ebbd4d5bf0d57810b62dcd155a00689e76"
     },
     {
       "file": "packages/orchestration/src/mandate-settlement.ts",
@@ -2060,8 +2075,8 @@
     },
     {
       "file": "packages/orchestration/src/mandate-strategy.ts",
-      "bytes": 12353,
-      "sha256": "4af67766ad0f39c3fbe04e36896c471534605d5571c3c666b7ee557d327dd7b5"
+      "bytes": 12569,
+      "sha256": "c1c7cb04e528f0c25cea87b3853251d3d7b0dad177c0011e1c046d41d1b05c4c"
     },
     {
       "file": "packages/orchestration/src/mission-allocation.ts",
@@ -4340,13 +4355,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 316061,
-      "sha256": "6df3d5fd3a95dcd39192c9af12136b8e33cc53f0c736d911db05254211a90443"
+      "bytes": 316572,
+      "sha256": "df85348a63f2ef8dcd871a1e46eb2d81bbec203bb5aae4d56741c8176a4cf7bd"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 120045,
-      "sha256": "df77b226fdb0cab9fbadf701acb92ce53658a86b1722e7e8e32c2e055516340f"
+      "bytes": 120232,
+      "sha256": "e3e701fe7015a786e098cbf5e266b3ce3ddc8dcd912ec31f3a345343a45ee4a4"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
