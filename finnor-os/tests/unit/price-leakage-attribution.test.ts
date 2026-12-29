@@ -247,3 +247,42 @@ it('separates programme estimates from declined, failed or control invoice oppor
       .toContain('PRICE_ESTIMATE_WITHDRAWN');
   }
 });
+
+describe("preserve the original obligation through correction", () => {
+  it("never removes an expense by referring to itself, a loop or an ambiguous successor", () => {
+    const input = fixture();
+    const original = input.accountingLines[1]!;
+    const correction = { ...original, lineId:"amendment",supersedesLineId:original.lineId,amount:money("110") };
+    input.accountingLines.push(correction);
+    expect(reconcileFieldTestAttribution(input).fieldAttributionLedger.attributableNetProfitAfterCosts)
+      .toEqual({lower:"-53",upper:"-47"});
+    original.supersedesLineId=correction.lineId;
+    expect(()=>reconcileFieldTestAttribution(input)).toThrow(/CYCLIC_LINE_CORRECTION/);
+    original.supersedesLineId=null;
+    correction.supersedesLineId=correction.lineId;
+    expect(()=>reconcileFieldTestAttribution(input)).toThrow(/CYCLIC_LINE_CORRECTION/);
+    correction.supersedesLineId=original.lineId;
+    input.accountingLines.push({...correction,lineId:"competing"});
+    expect(()=>reconcileFieldTestAttribution(input)).toThrow(/CONFLICTING_LINE_CORRECTIONS/);
+    input.accountingLines.pop();
+    correction.canonicalObjectId="other";
+    expect(()=>reconcileFieldTestAttribution(input)).toThrow(/UNRELATED_LINE_CORRECTION/);
+  });
+  it("keeps costs and withholds positive credit for a sender statement or a borrowed protocol reference", () => {
+    const input=fixture();
+    delete input.priceLeakage;
+    delete input.mandate.priceLeakagePilot;
+    for (const entry of input.accountingLines) delete entry.priceLeakageBasis;
+    const outcome=input.executionOutcomes[0]!;
+    outcome.observedAt=date(9);
+    expect(reconcileFieldTestAttribution(input).predicates.changedOptionExecuted).toBe(true);
+    for (const mode of ["manual","protocol","duplicate"]) {
+      outcome.providerReadbackRef=mode==="manual" ? null : mode==="protocol" ? input.mandate.comparatorProtocolRef : ref("dest-read");
+      outcome.manualAttestationRef=mode==="manual" ? ref("dest-read") : null;
+      if(mode==="duplicate") input.executionOutcomes[1]!.providerReadbackRef=outcome.providerReadbackRef;
+      const result=reconcileFieldTestAttribution(input);
+      expect(result.predicates.changedOptionExecuted).toBe(false);
+      expect(result.fieldAttributionLedger.attributableNetProfitAfterCosts).toEqual(money("-30"));
+    }
+  });
+});

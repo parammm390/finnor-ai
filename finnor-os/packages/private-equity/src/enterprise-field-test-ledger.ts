@@ -26,6 +26,7 @@ import {
   economicHash,
 } from '../../epistemic-runtime/src/economic-attribution';
 import {
+  fieldCorrectionProblem,
   parseFieldTestAccountingLine,
   parseFieldTestAuthorization,
   parseFieldTestExecutionOutcome,
@@ -612,7 +613,13 @@ export async function readEnterpriseFieldTestValue(
   const original=history.records.find(entry=>entry.kind==='PREREGISTRATION' && entry.ref.id===record.estimandId);
   if (original) await requireSupplierWork(ctx,parseFieldTestMandate(original.payload.mandate));
   const assessed=record.payload.assessmentEvidence as AssessedFieldEvidence|undefined;
-  let stale = !history.complete || history.hasFieldTestEntriesCommittedAfterCut ||
+  // Historical assessments predate revision-chain checks. Re-evaluate
+  // their durable lines before showing any amount as still current.
+  const lines = history.records.flatMap(entry =>
+    entry.payload.entryKind === 'ACCOUNTING_LINE' || entry.payload.entryKind === 'INCREMENTAL_COST'
+      ? [parseFieldTestAccountingLine(entry.payload.entry)] : []);
+  const problem = fieldCorrectionProblem(lines, Date.parse(value.asOf));
+  let stale = !!problem || !history.complete || history.hasFieldTestEntriesCommittedAfterCut ||
     history.records.some(entry=>entry.kind==='ASSESSMENT' && entry.ref.id!==id &&
       Date.parse(entry.knowledgeAt)>=Date.parse(record.knowledgeAt));
   for (const posted of assessed?.supplierPostings ?? []) {
@@ -637,6 +644,6 @@ export async function readEnterpriseFieldTestValue(
     attributed: stale ? null : ledger.attributableNetProfitAfterCosts,
     comparison: priceLeakage.comparison,
     cases: priceLeakage.cases,
-    gapReasons: [...value.reasons, ...(stale ? ['PRICE_RECONCILIATION_HISTORY_CHANGED'] : [])],
+    gapReasons: [...value.reasons, ...(problem ? [problem] : []), ...(stale ? ['PRICE_RECONCILIATION_HISTORY_CHANGED'] : [])],
   };
 }

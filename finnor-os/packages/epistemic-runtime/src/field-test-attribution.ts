@@ -505,6 +505,37 @@ function isIndependentFieldEvidence(
   );
 }
 
+// Replacing an amount is a linear revision of the same economic object.
+// A different currency or reporting entity may itself be the error being
+// corrected. A different object or intervention must keep its own history.
+// Walk from the leaves, iteratively, so even a maximum-length chain fits.
+export function fieldCorrectionProblem(lines: readonly FieldTestAccountingLine[], asOfMs: number) {
+  const byId = new Map(lines.map(line => [line.lineId, line]));
+  if (byId.size !== lines.length) return 'DUPLICATE_ACCOUNTING_LINE';
+  const replaced = new Set<string>();
+  for (const line of lines) {
+    const parent = line.supersedesLineId;
+    if (parent === null || Date.parse(line.accrualAt) > asOfMs) continue;
+    if (!byId.has(parent)) return 'SUPERSEDED_LINE_NOT_FOUND';
+    if (replaced.has(parent)) return 'CONFLICTING_LINE_CORRECTIONS';
+    replaced.add(parent);
+  }
+  let visited = 0;
+  for (const head of lines) {
+    if (replaced.has(head.lineId)) continue;
+    let item = head;
+    visited++;
+    while (item.supersedesLineId !== null && Date.parse(item.accrualAt) <= asOfMs) {
+      const prior = byId.get(item.supersedesLineId)!;
+      if (prior.canonicalObjectId !== item.canonicalObjectId || prior.interventionId !== item.interventionId ||
+          Date.parse(prior.accrualAt) > asOfMs) return 'UNRELATED_LINE_CORRECTION';
+      item = prior;
+      visited++;
+    }
+  }
+  return visited === lines.length ? null : 'CYCLIC_LINE_CORRECTION';
+}
+
 export function reconcileFieldTestAttribution(value: unknown,
   protectedSupplierLines?: ReadonlySet<string>): FieldTestReconciliationResult {
   const r = parseFieldTestReconciliationInput(value);
@@ -527,13 +558,30 @@ export function reconcileFieldTestAttribution(value: unknown,
   // Resolve superseded lines (for superseding lines accrued on or before `asOf`) before
   // reporting-boundary validation, so a correction line superseding a wrong-currency or
   // wrong-entity line unblocks reconciliation.
-  const lineIdSet = new Set(r.accountingLines.map((l) => l.lineId));
+  const problem = fieldCorrectionProblem(r.accountingLines, asOfMs);
+  if (problem) refuse(problem);
+  // Evidence of the plan, a signed grant or a journal posting cannot
+  // double as destination performance. Count both sides of any collision.
+  const identity = (ref: EconomicRef) => JSON.stringify([ref.owner, ref.id]);
+  const occupied = new Set([
+    m.comparatorProtocolRef, m.independentCausalReviewerRef, m.independentFinanceReviewerRef,
+    m.reportingEntityRef, m.eligiblePopulationRef, m.rightsGrantRef, r.mandateRef,
+    ...r.authorizations.flatMap(a => [a.authorityScopeRef, a.signedAuthorizationRef]),
+    ...r.interventionChanges.map(c => c.actionBoundsRef),
+    ...r.intendedActions.flatMap(a => [a.incumbentPolicyRef, a.comparatorRuleRef, a.witnessedByRef]),
+    ...r.accountingLines.flatMap(a => a.controllerSignoffRef ? [a.sourceRef, a.controllerSignoffRef] : [a.sourceRef]),
+    ...r.counterfactuals.flatMap(a => a.independentCausalEvidenceRef ? [a.independentCausalEvidenceRef] : []),
+    ...r.executionOutcomes.flatMap(e => e.manualAttestationRef ? [e.manualAttestationRef] : []),
+  ].map(identity));
+  const receipts = new Set<string>();
+  for (const outcome of r.executionOutcomes) if (outcome.providerReadbackRef) {
+    const key = identity(outcome.providerReadbackRef);
+    if (receipts.has(key)) occupied.add(key);
+    receipts.add(key);
+  }
   const supersededLineIds = new Set<string>();
   for (const line of r.accountingLines) {
     if (line.supersedesLineId !== null && Date.parse(line.accrualAt) <= asOfMs) {
-      if (!lineIdSet.has(line.supersedesLineId)) {
-        refuse('SUPERSEDED_LINE_NOT_FOUND');
-      }
       supersededLineIds.add(line.supersedesLineId);
     }
   }
@@ -751,7 +799,7 @@ export function reconcileFieldTestAttribution(value: unknown,
     const execStatus = exec?.status ?? 'MISSING';
     const execVerified =
       (exec?.status === 'VERIFIED_READBACK' || (!!posting && exec?.status === 'REVERSED')) &&
-      (exec.providerReadbackRef !== null || exec.manualAttestationRef !== null);
+      !!exec.providerReadbackRef && !occupied.has(identity(exec.providerReadbackRef));
 
     if (execVerified) cohortCounts.verifiedExecuted++;
     if (execStatus === 'HTTP_ACCEPTED_ONLY' || execStatus === 'RECOMMENDATION_ONLY') {
