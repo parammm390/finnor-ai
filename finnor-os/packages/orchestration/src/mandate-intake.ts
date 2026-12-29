@@ -26,15 +26,22 @@ export const proofDuties = {
   obligations: "independent finance and performance review of outstanding obligations",
 };
 
-// A waiver names a particular proof. Isolate that phrase before
-// interpreting the rest in either order. Splitting only at punctuation
-// can make an independent financial or service duty disappear. Retain
-// the rest of the wording, including conditions we cannot yet discharge.
+// A waiver names a particular proof. Match only a known object with
+// explicit boundaries. Never let a negated verb turn off a whole clause.
+// The immutable instruction remains the source for future interpretations.
+const waiverObject = [
+  /(?:(?:a|an|the|our|any|some) )?/.source,
+  /(?:(?:positive|incremental|additional|new|net|actual|independent|extra|further|advance|upfront|initial|immediate|minimum|bank|gross|separate|verified|direct) ){0,4}/.source,
+  /(?:cash (?:collections?|verification|received|collected|floor|reserves?|balances?|buffers?|deposits?|receipts?)|verification of cash|collections?|receipts?|remittances?|deposits?|payments?|cash|liquidity|solvency)/.source,
+].join("");
+const waiverVerb = /\b(?:do not|don't|never) (?:require|verify|check|measure)\b/;
+const directedWaiver = new RegExp(waiverVerb.source + " " + waiverObject +
+  /(?=$|[,.:]| (?:while|and|with|without|as|when|although|even|though|unless|provided|if|but|yet|because|so|however|whereas|despite|instead|still|then)\b)/.source, "g");
+const optionalWaiver = new RegExp(/\b/.source + waiverObject +
+  / (?:is |are )?(?:optional|not (?:required|necessary))\b/.source, "g");
+
 function scopeCashWaivers(clause: string) {
-  const directed = /\b(?:do not|don't|never) (?:require|verify|check|measure) (?:a |the )?(?:positive |incremental |additional )?(?:cash collections?|cash verification|verification of cash|collections?|receipts?|cash(?! (?:floor|reserves?|balances?|buffers?|flows?|burn|conversion|generation)\b))\b/g;
-  const optional = /\b(?:positive |incremental |additional )?(?:cash collections?|cash verification|verification of cash|collections?|cash) (?:is |are )?(?:optional|not (?:required|necessary))\b/g;
-  // Leave the source itself unchanged for audit and for other readers.
-  return clause.replace(directed, " ").replace(optional, " ").trim();
+  return clause.replace(directedWaiver, " ").replace(optionalWaiver, " ").trim();
 }
 
 // Keep proof of collection separate from the amount of profit. A request to
@@ -48,24 +55,23 @@ export function economicRequirements(wording: string): NonNullable<Intent["requi
   for (const input of clauses) {
     const clause = scopeCashWaivers(input);
     const money = /\b(?:cash|collections?|receipts?|remittances?|bank deposits?|payments? received|funds received|money received)\b/.test(clause);
-    const waived = /\b(?:do not|don't|never) (?:require|verify|check|measure)\b|\b(?:cash|collections?|cash verification|verification of cash) (?:is |are )?(?:optional|not (?:required|necessary))\b/.test(clause);
+    // Unknown waiver scope keeps closure open and cannot erase a duty.
+    if (waiverVerb.test(clause)) unbound = true;
     const check = /\b(?:verif\w*|proof|prove|confirm\w*|evidence|reconcil\w*|audit\w*|certif\w*|measure\w*|report|show|demonstrate|substantiate|validate|track|document|independent\w*|received|collect\w*|reali[sz]ed|require\w*)\b/.test(clause);
     const liquid = /\b(?:liquidity|solvency|solvent|financial stability|financially stable|cash (?:floor|reserves?|balances?|buffers?))\b/.test(clause);
     const duty = /\b(?:obligations?|commitments?|covenants?|liabilities)\b/.test(clause);
     const conditional = /\b(?:until|unless|only (?:after|if|when|once|upon)|before (?:closure|closing|completion|finishing|marking)|conditional on|subject to|provided that|must also|(?:complete|finish|close|done) (?:when|once|after|requires|upon))\b/.test(clause);
-    if (!waived) {
-      liquidity ||= liquid;
-      obligations ||= duty;
-      if (money && (check || conditional) && (!liquid || /\b(?:collected|received|reali[sz]ed)\b/.test(clause))) {
-        const causal = /\b(?:incremental|additional|attributable) (?:net )?(?:cash|collections?|receipts?)\b/.test(clause);
-        incremental ||= causal;
-        collections ||= !causal || /\b(?:cash collected|collected cash|receipts?)\b/.test(clause);
-        positive ||= /\b(?:positive|nonzero|non-zero|collect|receive|paid|(?:has been|is|was|must be) (?:collected|received)|cash comes in)\b/.test(clause);
-      }
+    liquidity ||= liquid;
+    obligations ||= duty;
+    if (money && (check || conditional) && (!liquid || /\b(?:collected|received|reali[sz]ed)\b/.test(clause))) {
+      const causal = /\b(?:incremental|additional|attributable) (?:net )?(?:cash|collections?|receipts?)\b/.test(clause);
+      incremental ||= causal;
+      collections ||= !causal || /\b(?:cash collected|collected cash|receipts?)\b/.test(clause);
+      positive ||= /\b(?:positive|nonzero|non-zero|collect|receive|paid|(?:has been|is|was|must be) (?:collected|received)|cash comes in)\b/.test(clause);
     }
     // Unsupported qualifiers must never silently disappear into a net-profit
     // target or into a weaker requirement to measure cash.
-    if ((!waived && !money && !liquid && !duty && !/\b(?:profit|cost|authority|budget|decisions?)\b/.test(clause) &&
+    if ((!money && !liquid && !duty && !/\b(?:profit|cost|authority|budget|decisions?)\b/.test(clause) &&
           /\b(?:require[ds]?|must|verify|ensure|prove|obtain|compulsory|mandatory)\b/.test(clause)) ||
         (conditional && !money && !liquid && !duty) ||
         (conditional && /\b(?:and|or)\b/.test(clause.split(/until|unless|only (?:after|if|when|once)/).at(-1)!)) ||

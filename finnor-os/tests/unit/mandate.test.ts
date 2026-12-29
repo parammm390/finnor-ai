@@ -32,6 +32,42 @@ it("keeps a separate cash floor and outstanding commitments when only a receipt 
   expect(economicRequirements("Do not require a cash buffer.")).toMatchObject({liquidity:false});
 });
 
+it("binds negative instructions to their named object and preserves independent proof", async () => {
+  const { economicRequirements, proofDuties } = await import("../../packages/orchestration/src/mandate-intake");
+  const { revisePolicy } = await import("../../packages/orchestration/src/mission-policy");
+  const { settlementDuties } = await import("../../packages/orchestration/src/mandate-settlement");
+  const m = { intent:{}, wording:"Raise net profit." } as unknown as AcceptedMandate;
+  const checks = [
+    ["stay solvent", proofDuties.liquidity],
+    ["respect the commitments", proofDuties.obligations],
+    ["reconcile receipts", proofDuties.collections],
+  ] as const;
+  for (const exception of ["never verify any deposits", "don't check extra collections", "do not require an upfront payment",
+      "do not measure any new cash received", "an advance deposit is optional"]) {
+    expect(settlementDuties({...m,wording:exception})).toEqual([]);
+    for (const [requirement, proof] of checks) {
+      for (const phrase of [exception+" while we "+requirement, requirement+" even if we "+exception]) {
+        const policy = revisePolicy(undefined,"base",phrase,true);
+        const revised = revisePolicy(policy,"base","Track progress.",true);
+        expect(settlementDuties({...m,wording:phrase}),phrase).toEqual([proof]);
+        expect(settlementDuties(m,policy),phrase).toEqual([proof]);
+        expect(settlementDuties(m,revised),phrase).toEqual([proof]);
+      }
+    }
+  }
+  // No bound on the object of the negation. Preserve the affirmative
+  // requirements and an unresolved condition rather than granting closure.
+  for (const phrase of ["Stay solvent and never measure the alternative index",
+    "Do not check this season's projected claim while we preserve liquidity"]) {
+    expect(economicRequirements(phrase)).toMatchObject({unbound:true,liquidity:true});
+    expect(settlementDuties({...m,wording:phrase})).toContain(proofDuties.liquidity);
+  }
+  expect(economicRequirements("Do not require a cash balance while we honour obligations.")).toMatchObject({
+    liquidity:false,obligations:true,collections:false,unbound:false});
+  expect(economicRequirements("Do not require a cash buffer and maintain liquidity.")).toMatchObject({
+    liquidity:true,collections:false,unbound:false});
+});
+
 describe("accepted mandate", () => {
   const accepted = new Date("2024-02-29T17:00:00.000Z");
   it("separates the anniversary, fiscal calendar, and ordinary monitoring clocks", () => {

@@ -7104,7 +7104,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-intake.ts",
-      "sha256": "d1e1df35cb9eaa66cd3960d514a7b586e92def71b74212cf20f6bb0706ecd5f8"
+      "sha256": "029b78997535e1db74bd4ff9291ad4fba02f294db5fc6d8a3f94062bf199a7e2"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-measures.ts",
@@ -7263,5 +7263,5 @@ export default {
       "sha256": "bc51bd7cfdf0be314e0d50d8060b324a3f5d1863ecd97a56045cd001cefc6f26"
     }
   ],
-  "sourceDigest": "93d80bee362d2dfac998281ca679edc9f573baa2581c4e5a5da71246afc94c84"
+  "sourceDigest": "c5949e258831cd64b31e8641426a43b10cce03ea35236350568f961e93d1fb81"
 } as const;
