@@ -14,6 +14,7 @@ import { decimal, fixed, resolvePeriod } from "./mandate-intake";
 import { additionalDuties, inspectSettlementTx, settlementDuties } from "./mandate-settlement";
 import { resolveMissionFinance, sameInstant } from "./mandate-finance";
 import { validateInteractionBusinessScope } from "./interaction-context";
+import type { StatementBook } from "./strategy-meter";
 import { nextOperatingCut, readOperations, type OperatingSource, type Operations } from "./strategy-operations";
 import { currentRecords, recallMissionEvidenceTx, worldScanAllowed } from "./mandate-research";
 import { canReadOperatingWorldTx, operatingSources, operatingCutTx } from "./mandate-operating-research";
@@ -226,7 +227,7 @@ export async function acceptMandateTx(db: Db, ctx: TenantContext, loop: MissionL
 }
 
 export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, head: MandateRevision,
-  reader?: FinanceRead, recordSplit = false): Promise<MissionInspection & { studies: Awaited<ReturnType<typeof operatingCutTx>>; operations?: Operations; canQueryWorld: boolean; settlement: Awaited<ReturnType<typeof inspectSettlementTx>> | null; profile: MissionRecords | null; readable: boolean }> {
+  reader?: FinanceRead, recordSplit = false): Promise<MissionInspection & { studies: Awaited<ReturnType<typeof operatingCutTx>>; operations?: Operations; statements?: StatementBook; canQueryWorld: boolean; settlement: Awaited<ReturnType<typeof inspectSettlementTx>> | null; profile: MissionRecords | null; readable: boolean }> {
   const original = head.mandate;
   const { sequence, profile, authority, validUntil, readable, fingerprint, fund } = await recordsTx(client, ctx, original.root, original.workInputId, original.workId);
   const { mandate, unknowns, conflict } = resolveMandate(original, profile, fund);
@@ -265,7 +266,7 @@ export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, h
   const worldAllowed = readable && (!logs.length || await canReadOperatingWorldTx(client, ctx));
   const studies = worldAllowed && !conflict ? await operatingCutTx(client, ctx, mandate, logs) : [];
   const sources: OperatingSource[] = [];
-  const { research, fieldEvidence: evidence } = readable
+  const { research, fieldEvidence: evidence, statements } = readable
     ? await recallMissionEvidenceTx(client, ctx, mandate, head, conflict ? null : profile, recordSplit, sources, logs.flatMap(s => s.ids))
     : { research: [], fieldEvidence: undefined };
   // Clock-only changes in a role assignment have no grant-revision event.
@@ -310,7 +311,7 @@ export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, h
     "SELECT 1 WHERE clock_timestamp() < $1::timestamptz", [fieldEvidence.recheckAt])).rowCount) {
     throw new WorkTransitionConflictError("Evidence changed during inspection. Read the current decision again.");
   }
-  return { evidenceDigest, current, finance, studies, operations, settlement, profile: liveProfile, readable, canQueryWorld };
+  return { evidenceDigest, current, finance, studies, operations, statements: conflict ? undefined : statements, settlement, profile: liveProfile, readable, canQueryWorld };
 }
 
 /** Read-only projection. The GET never acknowledges a signal or schedules work.

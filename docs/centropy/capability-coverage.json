@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-28T23:18:54.320Z",
-  "sourceBaseCommit": "3a3adbe98a43ecb0cd0ed557321797028d9a8b5b",
+  "generatedAt": "2026-12-29T03:55:01.699Z",
+  "sourceBaseCommit": "b999a5f144ad9efd56d6f5e294b1ec0d1a90e2c0",
   "manifestSha256": "a78edea3f553431df2df3176c14a9bc72715937c10abcef83a22653272c9d48f",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -958,6 +958,7 @@
       "finnor-os/packages/shared-types/src/learned-policy.ts",
       "finnor-os/packages/shared-types/src/mandate-question.ts",
       "finnor-os/packages/shared-types/src/mandate-v1.ts",
+      "finnor-os/packages/shared-types/src/meter-comparison.ts",
       "finnor-os/packages/shared-types/src/mission-evidence.ts",
       "finnor-os/packages/shared-types/src/mission-ports.ts",
       "finnor-os/packages/shared-types/src/objectives.ts",
@@ -1370,11 +1371,11 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/mission-ports.ts",
-        "sha256": "4c15772882d07b33b032118d1dfe5e693e362c6730c3a67438fb33a587d07674"
+        "sha256": "eca65b5cea69aea0eb11734fc9ce497451e56ee20e1f2b7e652446f3d45762d5"
       },
       {
-        "file": "finnor-os/packages/shared-types/src/production-comparison.ts",
-        "sha256": "349341766fd03388436d175c4efff47a6f1a90ae386958d172f813dcd7bc7455"
+        "file": "finnor-os/packages/shared-types/src/meter-comparison.ts",
+        "sha256": "4248a48dd63448229b304534c1f26ab7a62d619e2cd519e10d8ac45efe43288b"
       },
       {
         "file": "finnor-os/packages/shared-types/src/mandate-v1.ts",
@@ -1383,6 +1384,10 @@
       {
         "file": "finnor-os/packages/shared-types/src/private-equity.ts",
         "sha256": "56613407cc4cdaebf42b68f1a6322e72a799ecbf43df970dfb3b9faee05441a1"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/production-comparison.ts",
+        "sha256": "83dadc479eff1efa107eaeb737f1d40d0873bd5c1cabfd1bf16255e092e7e727"
       },
       {
         "file": "finnor-os/packages/shared-types/src/repair-rule.ts",
@@ -2186,7 +2191,7 @@
       },
       {
         "file": "src/components/centropy/thread/MandateProgress.tsx",
-        "sha256": "18b1b1c593b5dbbc2c092eb7ccb64018264631d9642defd143e5fdfdd2804577"
+        "sha256": "57b432a7a7cbf8af8a4fecb673a95ef1080e3bc25d8eb115162d021394c118c9"
       },
       {
         "file": "src/components/centropy/thread/PublicResearchSetup.tsx",

@@ -49,6 +49,9 @@ export const ProductionComparison = z.strictObject({
     terms: identifiers.length(2), rates: z.array(z.int().min(0).max(10000)).length(2),
     overlap: z.array(z.int().min(0).max(10000)).length(2), decisionAt: Instant, cost: Amount,
     lower: Amount, upper: Amount, fallback: Amount, common: plan,
+    // Both fees are reserved up front. These are cumulative commitments
+    // through the later answer, conditioned solely on the earlier reply.
+    later: z.strictObject({ decisionAt: Instant, afterRefusal: plan, afterAcceptance: plan }).optional(),
     neither: plan, first: plan, second: plan, both: plan,
   }).optional(),
   wait: z.strictObject({

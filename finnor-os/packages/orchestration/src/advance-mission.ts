@@ -15,6 +15,7 @@ import { completionCheckSlots, missionReadStaffing } from "./workforce-runtime";
 import { examineGroup, expiredDuringAttempt, noticeDue, organizeInvestigations, pendingGroups, reviewAssertion, reviewWindow, sensitivityReceipt } from "./mission-organization";
 import { capacityAlternatives } from "./mission-capacity";
 import { revisePolicy, restriction } from "./mission-policy";
+import { checkMeter, meterProposal } from "./strategy-meter";
 import { challengeCount, productionProposal } from "./strategy-production";
 import { availableHeadroom, chooseInvestigation, investigatePricing, challengeStrategies, proposeStrategies, proposeFromRead } from "./mandate-strategy";
 import { economicSuccessCondition, objectiveConditionHash, parseObjectiveSuccessCondition } from "./objective-success";
@@ -212,6 +213,8 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
       r.event = "proposed";
       r.proposals = proposeStrategies(profile, r.readId, r.research,
         inspect.operations && { data: inspect.operations, mandate: r.mandate, now: +now });
+      const meter = inspect.statements && meterProposal(inspect.statements, availableHeadroom(r.mandate));
+      if (meter) r.proposals.push(meter);
       if (r.capacity) r.proposals.push(...capacityAlternatives(r.capacity));
       await investigateOperatingCostsTx(client, r, studies, profile, "propose", false);
       r.next = duty("challenge", "Challenge displacement, overlap, liquidity and the comparison basis.", root, now);
@@ -231,7 +234,7 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
           loop.reservedEstimatedCostMicros < loop.maxEstimatedCostMicros && choice.kind === "investigate") {
         const first = choice.proposal;
         r.next = { ...duty("investigate", first
-          ? first.production ? "Check the required opening stock against current company counts."
+          ? first.meter ? first.experiment : first.production ? "Check the required opening stock against current company counts."
             : "Reconcile the " + first.activity + " cohort with the accepted fund and its dated obligations."
           : "Read the accepted business record for a costed eligible population.", root, now),
           ...(first && { activity: first.activity, proposalKey: first.key }) };
@@ -367,10 +370,14 @@ export async function recordMissionChildTx(db: Db, loop: MissionLoop, step: Step
     // entire bundle without giving the new hypothesis any forecast credit.
     const observed = proposeFromRead(result, readId);
     if (r.next.activity && r.next.proposalKey) {
-      const proposal = r.proposals.find(p => p.key === r.next.proposalKey && r.selected.includes(p.key));
+      const choice = chooseInvestigation(r.measures.gap, r.proposals, r.selected, now);
+      const proposal = r.proposals.find(p => p.key === r.next.proposalKey && (p.meter
+        ? choice.kind === "investigate" && choice.proposal === p : r.selected.includes(p.key)));
       if (!proposal || proposal.activity !== r.next.activity || restriction(r.next.activity, r.mandate.basis?.reservedDecisions, r.policy))
         throw new Error("Unbound proposal read");
       let observation = observed.experiment;
+      if (proposal.meter && r.mandate.basis)
+        observation = checkMeter(proposal, r.mandate.basis.companyId, result, r.mandate.acceptedAt, r.research, readId);
       if (proposal.production && r.mandate.basis) {
         const comparison = proposal.production;
         // The same paid read may disprove several inputs, including

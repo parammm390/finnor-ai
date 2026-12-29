@@ -73,12 +73,17 @@ function earnings(r: MandateRevision) {
 
 function compare(r: MandateRevision, p: StrategyProposal) {
   const a = p.allocation;
+  const comparison = p.meter;
+  const bill = comparison?.predictions.find(x => x.units === comparison.result?.units);
   const group = r.organization?.groups.find(g => g.keys.includes(p.key));
   const finding = group?.findings?.find(f => f.key === p.key);
   const alternatives = a?.alternative.map(i => r.proposals[i]?.lever).filter(Boolean);
   return p.lever + " · forecast " + money(r, p.projectedNet) +
     (p.estimate ? " (" + money(r,p.estimate.contribution) + " less " + money(r,p.estimate.incrementalCost) + ")" : "") +
     ", cash required " + money(r,p.cashRequired) + "." +
+    (bill && comparison && p.projectedNet ? " Separate bookings project " + money(r,bill.plan.singleNet) +
+      ". Another " + money(r,decimal(fixed(p.projectedNet) - fixed(comparison.incumbent ?? "0"))) +
+      " of added cost would erase the advantage over the incumbent. Recheck rights before " + p.expiresAt + "." : "") +
     (a ? " Losing this option costs an estimated " + money(r, a.foregoneNet) + " after substitution. Best remaining plan " +
       (alternatives?.join(", ") || "hold") + " at " + money(r, a.alternativeNet) + "." +
       (a.latestStartAt ? " Start before " + a.latestStartAt + "." : "") : "") +
@@ -152,7 +157,10 @@ export function answerMandate(brief: MandateBrief, topic: MandateQuestion, quest
     (latest ? " " + (latest.event === "withdrawn" ? "Evidence withdrawn" : "Selection changed") +
       " at revision " + latest.revision + " on " + latest.at + "." : "");
   const selected = rankedInvestigations(r.proposals, r.selected, brief.now);
-  const p = selected[0] ?? r.proposals[0];
+  const metered = r.proposals.find(p => p.meter && p.key === read?.proposalKey);
+  const meter = metered?.meter;
+  const ruledOut = meter?.result?.status === "consistent" && meter.predictions.some(x => x.units !== meter.result?.units);
+  const p = selected[0] ?? metered ?? r.proposals[0];
   const named = topic === "decisions" ? r.proposals.filter(proposal => {
     const name = proposal.lever.trim().toLowerCase();
     return name.length > 2 && question.toLowerCase().includes(name);
@@ -192,7 +200,9 @@ export function answerMandate(brief: MandateBrief, topic: MandateQuestion, quest
         (r.unknowns.length > 1 ? " Also unresolved · " + r.unknowns.filter(x => x !== d?.missing).slice(0,2).join(", ") + "." : "") + next;
       case "discovery": return (read ? read.observed + " Source " + read.executionId + ". " : "") +
         (read?.pricing ? "Break-even requires " + read.pricing.breakEvenRealizationBps / 100 + "% of estimated uplift. " + read.pricing.nextEvidence + " " : "") +
-        (signal ? "Related prior evidence on " + signal.topics.join(", ") + " appears in version " + signal.versionId + ". " :
+        (meter ? "Tested " + meter.formulas + " rules against " + meter.bills + " prior invoices. " +
+          (meter.result?.status === "consistent" ? "The matching quantity supports a comparison only. " : "") :
+          signal?.topics.length ? "Related prior evidence on " + signal.topics.join(", ") + " appears in version " + signal.versionId + ". " :
           r.mandate.root ? "No matching prior evidence surfaced in scoped recall. " : "A business subject is needed to search prior evidence. ") +
         "What the organization already knew is unverified." + change;
       case "inventions": return (r.method ? "Draft " + r.method.file + " v" + r.method.version + " · " + r.method.digest :
@@ -202,7 +212,13 @@ export function answerMandate(brief: MandateBrief, topic: MandateQuestion, quest
       case "competition": return "No validated competitor forecast, odds or response time is recorded." +
         (p?.activity === "pricing" ? " A rival matching our offer is a hypothesis. Check dated competing quotes before relying on the price uplift."
           : " Compare dated offers before and after the proposed change against unaffected customers.");
-      case "refuted": return "No strategy has been independently disproved by this record." +
+      case "refuted": return ruledOut
+        ? "The reading on " + meter.ticket + " ruled out the other predicted quantities. " +
+          "The remaining forecast still needs verification. Source " + meter.result!.executionId + "."
+        : meter?.result?.status === "refuted"
+        ? "The reading of " + meter.result.units + " units on " + meter.ticket +
+          " ruled out all current billing rules. The proposed switch was withheld. Source " + meter.result.executionId + "."
+        : "No strategy has been independently disproved by this record." +
         (r.incident ? " Reassessment triggered by " + r.incident.reason.replaceAll("_"," ") + " at step " + r.incident.stepId + "." : "") +
         change + (p?.objections.length ? " " + p.lever + " remains unproven · " + p.objections.join(". ") + "." : "");
       case "capability": return "No measured tenfold improvement is supported. Limiting evidence · " + block + ". " +

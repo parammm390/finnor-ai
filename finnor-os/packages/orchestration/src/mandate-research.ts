@@ -1,6 +1,7 @@
 import { correctionRegister, discoverRepair } from "./venture-repair";
 import { createHash, randomInt } from "node:crypto";
 import { canExerciseAuthorityTx } from "../../authority/src/index";
+import { readStatements, type StatementBook } from "./strategy-meter";
 import { volumeChange } from "./strategy-credit";
 import { unrelatedTable, type OperatingSource } from "./strategy-operations";
 import type { PoolClient } from "pg";
@@ -36,7 +37,7 @@ type Candidate = {
   version_number: number; committed_at: Date | null; as_of: Date; known_at: Date; checked_at: Date;
   entity_refs: unknown; time_refs: unknown; snapshot: Record<string, unknown>; metadata: Record<string, unknown>;
 };
-type Recall = { research: ResearchSignal[]; fieldEvidence?: EvidenceCut };
+type Recall = { statements?: StatementBook; research: ResearchSignal[]; fieldEvidence?: EvidenceCut };
 const empty = (): Recall => ({ research: [] });
 
 function windowFor(row: Candidate) {
@@ -237,14 +238,16 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
   // Keep pricing on the very same authorized, dated evidence cut as the
   // service comparison. Never export a partially examined operating book.
   const book: OperatingSource[] = [];
+  const statements: StatementBook[] = [];
   if (operatingSources) {
     const pricing = await recallPricingTx(client, ctx, m, book, bodies,
-      rows.filter(r => usable.has(r.version_id) && !origins.get(r.version_id)!.derivedFrom.length));
+      rows.filter(r => usable.has(r.version_id) && !origins.get(r.version_id)!.derivedFrom.length), statements);
     for (const signal of pricing) {
-      if (!signal.repair && !signal.volume && !book.length) continue;
+      if (!signal.repair && !signal.volume && !book.length && !statements.length) continue;
       used.add(signal.versionId);
       const prior = research.find(s => s.versionId === signal.versionId);
       if (!prior) research.push(signal);
+      else if (signal.meterReading) prior.meterReading = signal.meterReading;
       else if (signal.volume) prior.volume = signal.volume;
       else if (signal.repair) {
         // A supplier column heading is not evidence of a purchasing opportunity.
@@ -324,7 +327,7 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
   operatingSources?.push(...book);
   const sources = [...used].sort().map(id => origins.get(id)!);
   for (const ref of sources) if (ref.expiresAt) next = Math.min(next, Date.parse(ref.expiresAt));
-  return { research, fieldEvidence: { ...comparison, origins: sources,
+  return { research, statements: statements[0], fieldEvidence: { ...comparison, origins: sources,
     recheckAt: Number.isFinite(next) ? new Date(next).toISOString() : null } };
 }
 
@@ -341,7 +344,7 @@ export function currentRecords(profile: MissionRecords | null, cut?: EvidenceCut
 // Work-scoped, lexical recall. Keep untrusted document text out of decision
 // instructions. No external embedding, cross-employee thread or model call.
 async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: AcceptedMandate,
-  exports: OperatingSource[], bodies: ReadonlyMap<string, string>, rows: Candidate[]): Promise<ResearchSignal[]> {
+  exports: OperatingSource[], bodies: ReadonlyMap<string, string>, rows: Candidate[], statements: StatementBook[]): Promise<ResearchSignal[]> {
   if (!m.root) return [];
   // A partial register might omit the withdrawal of a right or a cost.
   // Preserve lexical recall but withhold the comparison on a truncated cut.
@@ -367,11 +370,12 @@ async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: Accept
     return checked.get(id)!;
   };
   const counts: ResearchSignal[] = [];
+  const meters: ResearchSignal[] = [];
   const contracts: (ResearchSignal & { content: string })[] = [];
   for (const row of rows) {
     if (!await canExerciseAuthorityTx(ctx, { operation: "query", capability: "query:evidence_source",
       resource: { type: "evidence_source", id: row.source_id }, risk: "low", workId: m.workId }, client)) continue;
-    const { rows: [version] } = await client.query<{ excerpt: string; single_root: boolean; original: boolean; register: unknown; count_source: boolean }>(`
+    const { rows: [version] } = await client.query<{ excerpt: string; single_root: boolean; original: boolean; register: unknown; count_source: boolean; billed_source: string[] | null }>(`
       SELECT left(v.content,8192) AS excerpt, NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks x WHERE x.tenant_id=$1 AND x.source_id=$2 AND x.version_id=$3 AND x.entity_refs IS DISTINCT FROM $7::jsonb) AS single_root,
         ($5 AND s.source_type='tenant_observation' AND s.scope='tenant' AND v.scope='tenant'
           AND s.metadata = '{}'::jsonb AND v.snapshot='{}'::jsonb AND v.retrieved_at<=statement_timestamp()
@@ -386,6 +390,15 @@ async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: Accept
             AND series.unit='available_units' AND series.frequency='instant' AND o.superseded_at IS NULL
             AND o.period_start=o.period_end AND o.period_end<=statement_timestamp()
           ) ELSE false END AS count_source,
+        CASE WHEN $5 AND s.source_type='tenant_observation' THEN ARRAY(
+          SELECT o.id FROM finnor_os.pe_metric_observations o
+          JOIN finnor_os.pe_metric_series series ON series.tenant_id=o.tenant_id AND series.id=o.metric_series_id
+          WHERE o.tenant_id=v.tenant_id AND o.evidence_source_id=v.source_id AND o.evidence_version_id=v.id
+            AND series.subject_type='external_organization' AND series.subject_id::text=$6 AND series.active
+            AND series.unit='billed_units' AND series.frequency='instant' AND o.superseded_at IS NULL
+            AND o.period_start=o.period_end AND o.period_end<=statement_timestamp()
+          ORDER BY o.id LIMIT 2
+          ) END AS billed_source,
         CASE WHEN $5 AND s.source_type='tenant_observation' AND v.snapshot->>'companyId'=$6
           AND v.snapshot ?| ARRAY['stock','orders','movements','batches','terms','rows']
           AND NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks x WHERE x.tenant_id=v.tenant_id
@@ -428,10 +441,28 @@ async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: Accept
     const operating = version.register && !unrelatedTable(version.register);
     if (operating) exports?.push({ version: row.version_id, snapshot: version.register });
     const signal = { sourceId: row.source_id, versionId: row.version_id, contentHash: row.content_hash, topics };
-    if (version.original && createHash("sha256").update(version.excerpt).digest("hex") === row.content_hash)
-      contracts.push({ ...signal, content:version.excerpt });
+    // Use the complete hash-checked content. A long correction must veto
+    // a partial tariff comparison even when it falls beyond the excerpt.
+    if (version.original) {
+      contracts.push({ ...signal, content: bodies.get(row.version_id)! });
+      // Bind the read to a single current observation, including a
+      // correction posted against the same evidence version. Leave its
+      // value behind the authorized world query.
+      if (version.billed_source?.length === 1)
+        meters.push({ ...signal, meterReading: sha256(version.billed_source[0]).slice(7) });
+    }
     if (topics.length || operating) signals.push(signal);
     else if (version.count_source) counts.push(signal);
+  }
+  const statementsOnly = contracts.filter(s => !meters.some(v => v.versionId === s.versionId));
+  if (canPrice && m.basis && statementsOnly.length === 3 && contracts.length === rows.length &&
+      m.root.entityType === "external_organization" && m.root.entityId === m.basis.companyId &&
+      await visible(m.basis.companyId)) {
+    const book = readStatements(m, statementsOnly, Date.now());
+    if (book) {
+      statements.push(book);
+      return [...statementsOnly.map(({content: _content, ...s}) => s), ...meters];
+    }
   }
   const volume = volumeChange(m, contracts, Date.now());
   if (volume) for (const row of contracts) {

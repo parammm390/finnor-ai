@@ -97,7 +97,8 @@ function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: big
     const ok = term && term.status !== "revoked" && Date.parse(term.expires) > end &&
       time(j) > now && time(j) >= Date.parse(m.period!.startAt) && end < Date.parse(m.period!.endAt) &&
       ("ship" in j ? Date.parse(j.settle) < Date.parse(m.period!.endAt) : true) &&
-      (term.status !== "pending" || Date.parse(term.decisionAt) > now && Date.parse(term.decisionAt) < time(j));
+      (term.status !== "pending" || Date.parse(term.decisionAt) > now && Date.parse(term.decisionAt) < time(j) &&
+        Date.parse(term.decisionAt) < Date.parse(data.validUntil) && fixed(term.checkCost) <= cash);
     if (!ok) excluded.push(j.id);
     return ok;
   });
@@ -115,11 +116,9 @@ function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: big
   const gates = testInput ? [] : data.terms.flatMap(t => {
     if (t.status !== "pending" || !steps.some(s => s.pending === t.id)) return [];
     const at = Date.parse(t.decisionAt), cost = fixed(t.checkCost);
-    if (cost > cash || at >= Date.parse(data.validUntil)) return [];
     const early = jobs.reduce((mask,j,i) => time(j) <= at ? mask | (1 << i) : mask, 0);
     return [{ term: t.id, decisionAt: t.decisionAt, passBps: t.passBps, cost, early }];
-  });
-  const simultaneous = gates.length === 2 && Date.parse(gates[0]!.decisionAt) === Date.parse(gates[1]!.decisionAt);
+  }).sort((a,b) => Date.parse(a.decisionAt) - Date.parse(b.decisionAt));
   const plans = [idle];
   const market = testInput ? undefined : unmatchedOutputs(data);
   let lead: { plan: Plan; output: NonNullable<ReturnType<typeof marketOutput>> } | undefined;
@@ -177,7 +176,7 @@ function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: big
       return false;
     });
     const fee = step.fee && !p.jobs.some(j => j.term === job.term) ? step.fee : 0n;
-    if (!complete || p.outlay + outlay + fee > cash || (!simultaneous && p.pending && pending && p.pending !== pending)) return;
+    if (!complete || p.outlay + outlay + fee > cash || (gates.length !== 2 && p.pending && pending && p.pending !== pending)) return;
     if (testInput && pending) return;
     let shortage = p.shortage;
     const needs = new Map(p.needs);
@@ -261,14 +260,12 @@ function priceWait(gates: Gate[], plans: Plan[], cash: bigint) {
   return best;
 }
 
-// With simultaneous replies the two marginal rates do not identify their
-// overlap. For a fixed early schedule, maximize payoff in each observable
-// state. Those four choices dominate every other continuation at any
-// correlation. Its expectation is affine in the probability of both grants.
+// For one fixed path through the second reply, take the best continuation
+// in each allowed state. Only the first reply can affect that path. Its
+// earlier prefix, through the first reply, must match in all four states.
 function pricePair(gates: Gate[], plans: Plan[], cash: bigint) {
   if (gates.length !== 2) return;
   const [a,b] = [gates[0]!, gates[1]!];
-  if (Date.parse(a.decisionAt) !== Date.parse(b.decisionAt)) return;
   const cost = a.cost + b.cost;
   if (cost > cash) return;
   const low = Math.max(0, a.passBps + b.passBps - 10000), high = Math.min(a.passBps, b.passBps);
@@ -276,24 +273,55 @@ function pricePair(gates: Gate[], plans: Plan[], cash: bigint) {
   const available = new Map<number, Partial<Outcomes>>();
   for (const plan of plans) {
     if (cost + plan.outlay > cash) continue;
-    const early = plan.mask & a.early;
+    const throughSecond = plan.mask & b.early;
     const needs = plan.second ? 3 : !plan.pending ? 0 : plan.pending === a.term ? 1 : 2;
-    const group = available.get(early) ?? [];
+    const group = available.get(throughSecond) ?? [];
     for (let state = 0; state < 4; state++) if ((state & needs) === needs) group[state] ??= plan;
-    available.set(early, group);
+    available.set(throughSecond, group);
   }
+  const branch = (no: Plan, yes: Plan) => ({ no, yes, gain: yes.net - no.net,
+    outlay: no.outlay > yes.outlay ? no.outlay : yes.outlay });
+  type Branch = ReturnType<typeof branch>;
+  const choices = new Map<number,{ refused: Branch[]; accepted: Branch[] }>();
+  for (const [throughSecond, [neither, first, second, both]] of available) {
+    const common = throughSecond & a.early;
+    const pair = choices.get(common) ?? { refused: [], accepted: [] };
+    if (neither && second) pair.refused.push(branch(neither, second));
+    if (first && both) pair.accepted.push(branch(first, both));
+    choices.set(common, pair);
+  }
+
   let best: { payoffs: Outcomes; score: bigint; upper: bigint; outlay: bigint; common: number } | undefined;
-  for (const [common, group] of available) {
-    const [neither, first, second, both] = group;
-    if (!neither || !first || !second || !both) continue;
-    const payoffs: Outcomes = [neither, first, second, both];
-    const value = (overlap: number) => BigInt(10000 - a.passBps - b.passBps + overlap) * neither.net +
-      BigInt(a.passBps - overlap) * first.net + BigInt(b.passBps - overlap) * second.net +
-      BigInt(overlap) * both.net - cost * scale;
-    const l = value(low), h = value(high), score = l < h ? l : h;
-    const outlay = cost + payoffs.reduce((v,p) => v > p.outlay ? v : p.outlay, 0n);
-    if (!best || score > best.score || (score === best.score && outlay < best.outlay))
-      best = { payoffs, score, upper: l > h ? l : h, outlay, common };
+  // Moving probability from the two single grants to both and neither
+  // changes expected net by the difference in gains from the second grant.
+  // For each refusal path, accepted paths split at that gain. On either
+  // side the worst overlap is known. Two sorted sweeps keep the best
+  // matching path at that endpoint, avoiding a quadratic product.
+  const byGain = (x: Branch, y: Branch) => x.gain < y.gain ? -1 : x.gain > y.gain ? 1 : 0;
+  for (const [common, {refused, accepted}] of choices) {
+    refused.sort(byGain);
+    accepted.sort(byGain);
+    for (const ascending of [true, false]) {
+      const limit = ascending ? high : low;
+      const acceptValue = (p: Branch) => BigInt(a.passBps) * p.no.net + BigInt(limit) * p.gain;
+      if (!ascending) { refused.reverse(); accepted.reverse(); }
+      let i = 0, chosen: Branch | undefined;
+      for (const r of refused) {
+        while (i < accepted.length && (ascending ? accepted[i]!.gain <= r.gain : accepted[i]!.gain >= r.gain)) {
+          const p = accepted[i++]!;
+          if (!chosen || acceptValue(p) > acceptValue(chosen) ||
+              (acceptValue(p) === acceptValue(chosen) && p.outlay < chosen.outlay)) chosen = p;
+        }
+        if (!chosen) continue;
+        const score = acceptValue(chosen) + BigInt(10000 - a.passBps) * r.no.net +
+          BigInt(b.passBps - limit) * r.gain - cost * scale;
+        const outlay = cost + (r.outlay > chosen.outlay ? r.outlay : chosen.outlay);
+        if (!best || score > best.score || (score === best.score && outlay < best.outlay)) {
+          const upper = score + BigInt(ascending ? low - high : high - low) * (chosen.gain - r.gain);
+          best = { payoffs: [r.no, chosen.no, r.yes, chosen.yes], score, upper, outlay, common };
+        }
+      }
+    }
   }
   return best && { ...best, a, b, low, high, cost };
 }
@@ -335,6 +363,11 @@ export function productionProposal(data: Operations, m: AcceptedMandate, now: nu
     overlap: [pair.low, pair.high], decisionAt: pair.a.decisionAt,
     lower: decimal(down(pair.score)), upper: decimal(down(pair.upper)), fallback: decimal(prior),
     common: describe(plans.find(p => p.mask === pair.common)!),
+    ...(Date.parse(pair.a.decisionAt) < Date.parse(pair.b.decisionAt) && {
+      later: { decisionAt: pair.b.decisionAt,
+        afterRefusal: describe(plans.find(p => p.mask === (pair.payoffs[0].mask & pair.b.early))!),
+        afterAcceptance: describe(plans.find(p => p.mask === (pair.payoffs[1].mask & pair.b.early))!) },
+    }),
     neither: describe(pair.payoffs[0]), first: describe(pair.payoffs[1]),
     second: describe(pair.payoffs[2]), both: describe(pair.payoffs[3]),
   } : undefined;
@@ -398,11 +431,15 @@ export function productionProposal(data: Operations, m: AcceptedMandate, now: nu
     direct: describe(direct), immediate: describe(immediate), preferred, threshold, requiredStock, wait,
     alternative: describe(joint || wait?.preferred ? immediate : open[1] ?? idle) };
   const first = preferred.batches[0];
-  const lever = joint ? "Compare two concurrent rights checks" : first ? "Run " + first + " for " + preferred.orders.length + " orders"
+  const lever = joint?.later ? "Compare two checks with different reply dates"
+    : joint ? "Compare two concurrent rights checks" : first ? "Run " + first + " for " + preferred.orders.length + " orders"
     : preferred.orders.length ? "Fill from existing stock" : "Keep stock uncommitted";
   const countTest = threshold ? "Check for at least " + threshold.units + " free units of " + threshold.sku +
     ". Below that, reprice the remaining orders." : "Verify missing inputs, current terms and all-in cost.";
-  const condition = joint ? "Verify both terms. With unknown dependence the net forecast ranges from " +
+  const condition = joint?.later
+    ? "Verify both terms. Only the first reply can change work through " + joint.later.decisionAt +
+      ". The forecast after both fees ranges from " + joint.lower + " to " + joint.upper + ". No commitment authorized. "
+    : joint ? "Verify both terms. With unknown dependence the net forecast ranges from " +
     joint.lower + " to " + joint.upper + " after fees of " + joint.cost + ". The best plan with at most one check projects " +
     joint.fallback + ". " : wait?.preferred
     ? "Verify " + wait.term + " and the common commitments before relying on either outcome. " : "";

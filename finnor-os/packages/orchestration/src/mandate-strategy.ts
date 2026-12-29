@@ -103,7 +103,7 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
     const objections: string[] = [];
     const service = serviceObjection(p, cut);
     if (service) objections.push(service);
-    if (p.projectedNet === null) objections.push(p.estimate ? "Net estimate exceeds the supported amount range" : "No costed eligible cohort");
+    if (p.projectedNet === null && (!p.meter || p.meter.result)) objections.push(p.estimate ? "Net estimate exceeds the supported amount range" : "No costed eligible cohort");
     // A cost-only input can be justified only inside a profitable joint bundle.
     if (p.production?.contradictedBy) objections.push("Observed free units fall below the required balance");
     if (p.production && !p.production.complete) objections.push("Search budget reached. No economic limit established");
@@ -111,6 +111,7 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
     else if (fixed(p.cashRequired) > headroom) objections.push("Dated liquidity or funding limit");
     const reason = restriction(activityFor(p.lever, p.activity), b?.reservedDecisions, policy);
     if (reason) objections.push(reason);
+    if (p.meter && restriction("capacity", b?.reservedDecisions, policy)) objections.push("Restricted capacity");
     if (p.key.startsWith("volume/") && (restriction("pricing",b?.reservedDecisions,policy) ||
         restriction("capacity",b?.reservedDecisions,policy))) objections.push("Restricted sale or capacity");
     if (p.expiresAt && Date.parse(p.expiresAt) <= +now) objections.push("Offer expired");
@@ -119,7 +120,8 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
     return { ...p, objections };
   });
   // A production or volume offer can consume the whole operating book.
-  const ordinary = checked.filter(p => !p.production && !p.key.startsWith("volume/"));
+  const exclusive = (p: StrategyProposal) => p.production || p.meter || p.key.startsWith("volume/");
+  const ordinary = checked.filter(p => !exclusive(p));
   let { selected, best } = allocateInvestigations(ordinary, headroom, m, now, gap);
   // Allocation uses positions within its input. Work and the principal's
   // alternatives refer to positions in the complete proposal list.
@@ -128,7 +130,13 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
   }
   const incumbent = { net: decimal(best), selected };
   for (const p of checked) {
-    if ((!p.production && !p.key.startsWith("volume/")) || p.objections.length || !p.projectedNet || fixed(p.projectedNet) <= best) continue;
+    if (!exclusive(p) || p.meter || p.objections.length || !p.projectedNet || fixed(p.projectedNet) <= best) continue;
+    best = fixed(p.projectedNet);
+    selected = [p.key];
+  }
+  for (const p of checked) if (p.meter) {
+    p.meter = { ...p.meter, incumbent: decimal(best) };
+    if (p.meter.result?.status !== "consistent" || p.objections.length || !p.projectedNet || fixed(p.projectedNet) <= best) continue;
     best = fixed(p.projectedNet);
     selected = [p.key];
   }
@@ -160,6 +168,11 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
  * earned. Only verified credit can retire the need for an investigation. */
 export function chooseInvestigation(verifiedGap: string | null, proposals: StrategyProposal[], selected: string[], now = new Date()) {
   if (verifiedGap === "0") return { kind: "review" as const };
-  const proposal = rankedInvestigations(proposals, selected, now)[0];
+  // Fund a discriminating read without treating conditional value as an
+  // eligible investment or reducing the forecast gap before the result.
+  const question = proposals.find(p => p.meter && !p.meter.result && !p.objections.length &&
+    p.expiresAt && Date.parse(p.expiresAt) > +now &&
+    p.meter.predictions.some(a => fixed(a.plan.net) > fixed(p.meter!.incumbent ?? "0")));
+  const proposal = question ?? rankedInvestigations(proposals, selected, now)[0];
   return { kind: "investigate" as const, proposal };
 }

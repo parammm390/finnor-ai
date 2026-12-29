@@ -1,3 +1,4 @@
+import { MeterComparison } from "./meter-comparison";
 import { ProductionComparison } from "./production-comparison";
 import { RepairReview, RepairRule } from "./repair-rule";
 import { z } from "zod";
@@ -61,6 +62,7 @@ export const MissionMeasures = z.object({
 export const Proposal = z.object({
   activity: MissionActivity.optional(), key, lever: key, experiment: key, exposure: key,
   production: ProductionComparison.optional(),
+  meter: MeterComparison.optional(),
   estimate: z.object({ contribution: Amount, incrementalCost: Amount }).strict().optional(),
   projectedNet: Amount.nullable(), cashRequired: Amount.nullable(),
   source: key, objections: z.array(key).max(16),
@@ -85,6 +87,7 @@ export const EvidenceRequirement = z.object({
 }).strict();
 export type Requirement = z.infer<typeof EvidenceRequirement>;
 export const ResearchEvidence = z.object({
+  meterReading: digest.optional(),
   volume: z.strictObject({
     committed: z.int().positive(), additional: z.int().positive(), threshold: z.int().positive(), firstEligible: z.int().positive(),
     versions: z.array(uuid).min(4).max(5), deadline: Instant, gain: Amount, cost: Amount, standalone: Amount,
