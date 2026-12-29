@@ -27,7 +27,13 @@ with pgvector, commit timestamps, a restricted application role, migrations,
 seed, vertical fixture and LangGraph. Use Linux with the installed Python
 sandbox. Generate release inputs before freezing a clean merge. From the
 repository root run these groups. Run services only on loopback. Supply the
-Chromium executable via FINNOR_TEST_CHROMIUM when needed. Reserve a new,
+Chromium executable via FINNOR_TEST_CHROMIUM when needed. For I, use the
+selection and destination setup from CI. Set FINNOR_04_EMBEDDED=1 and
+point FINNOR_04_S3_PYTHON, FINNOR_04_S5_PYTHON and FINNOR_S6_TEST_PYTHON
+at the locked 3.11.15, 3.12.13 and 3.12.13 environments respectively.
+Use a fresh database for each batch and check for skipped tests. The
+batch runner is classified as local certification in the production
+inventory. It has no production write operation. Reserve a new,
 private FINNOR_PE_OBJECTIVE_EVIDENCE_DIR outside the tree for each W run.
 
 ```bash
@@ -55,7 +61,7 @@ claim even if the local regression passes. No independent sign-off here.
 |---|---|---|---|
 |00.04|W volume and I planner-transfer · reuse a current operand|expire the parent, change owner and replace the original|OPEN · no permitted multi-company gain measured|
 |08.05|U planner-decisions and W volume · compute offline and reject unsupported evidence|invalid dates, forged grants and a missing reserve|OPEN · provider price shock and fabricated cache together|
-|09.01|U operating-experiment · expose 19 misses without a repair instruction|one contradictory reading blocks the exact fit|OPEN · distinguish causes on unseen losses|
+|09.01|U operating-experiment · expose 19 misses without a repair instruction|a cheaper incumbent and a contradictory reading each block reuse|OPEN · distinguish causes on unseen losses|
 |09.02|U operating-experiment · reproduce gains on two later sets|rename fields and reverse the order, remove the new rule|OPEN · independent sample and cost parity|
 |09.03|U mission-allocation and R scarce option · keep usable plans|expire a replacement and reprice the opportunity|OPEN · repeated regret against an expert|
 |09.04|W volume and I planner-succession · reuse the same Work|withdraw the parent and require an immediate stale read|OPEN · unrelated businesses and all derived state|

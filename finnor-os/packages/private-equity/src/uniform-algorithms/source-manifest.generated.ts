@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "eaa517c730de4a1b6e7c0dcc881fda1fa26db3782921856466baf7abbf53cf3b"
+      "sha256": "600b9302de65d1692503eaccc6d56d9f8978d05ffd574a7049d6bccccbc1bbdc"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -7136,7 +7136,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/shared-types/src/mission-ports.ts",
-      "sha256": "390f74a3a6fd1f875842199bf951e7747a81c666c0263b4dd442661953472e20"
+      "sha256": "4ff8cf796e3bb6f8a7d9e8e333d05631efd07f98c0d4b5079e63a3bcf4f1ec0f"
     },
     {
       "path": "src/components/centropy/thread/MandateProgress.tsx",
@@ -7263,5 +7263,5 @@ export default {
       "sha256": "96f6d81ad38c756ee67e6f1d66f297a1c9348d62dc99af58ba697ea288993a00"
     }
   ],
-  "sourceDigest": "0914f987ff1c301c23843c57d034c3913c565236aa3e4fde843639aedf0d4d65"
+  "sourceDigest": "e8811734730e7ec0d985c73dcf46d577797612cb7c92a8ac438b7850ef6e7a3e"
 } as const;

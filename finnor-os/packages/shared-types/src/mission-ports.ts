@@ -144,7 +144,7 @@ export const MissionRevision = z.object({
   fieldEvidence: MissionEvidence.optional(),
   research: z.array(ResearchEvidence).max(8).default([]),
   method: z.object({ file: z.literal("SKILL.md"), version: z.literal(1), status: z.literal("draft"),
-    // Hashes only. Reconstruct from still-readable originals on each use.
+    // Digests and version IDs only. Rebuild from current authorized originals.
     comparison: z.object({ registration: digest, validation: uuid.nullable(), replication: uuid.nullable(), predictor: digest,
       supportedMargin: digest.optional() }).strict().optional(),
     content: z.string().max(4096), digest: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict().optional(),

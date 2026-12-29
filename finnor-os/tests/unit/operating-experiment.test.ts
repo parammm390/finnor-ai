@@ -266,3 +266,21 @@ it("gives no replication credit to the same comparison rebilled under other iden
   }));
   expect(evaluateOperatingTest(t, a, b)).toMatchObject({ status: "hold", reason: "no new measurements" });
 });
+
+it("retires a correct old formula when a cheaper control removes the opportunity", async () => {
+  const history = charges(0);
+  const prior = await learnMargin(designOperatingTest(envelope, history)!, history, until());
+  const repriced = (period: number) => {
+    const batch = charges(period);
+    for (const row of batch.rows) row.control = Math.ceil(row.control / 8);
+    return batch;
+  };
+  const a = repriced(1), b = repriced(2);
+  expect(await replayMargin(prior.rule.margin!, [a, b], until())).toBe(true);
+  expect(evaluateOperatingTest(prior, a, b)).toMatchObject({ status: "rejected", forecastTicks: null,
+    validation: { wins: 0, comparison: { errors: 96 } }, replication: { wins: 0, comparison: { errors: 96 } } });
+  const next = repriced(0);
+  const fallback = designOperatingTest(envelope, next)!;
+  expect(fallback.viable).toBe(false);
+  expect(await learnMargin(fallback, next, until(), { origin: "old", program: prior.rule.margin!.program })).toEqual(fallback);
+});
