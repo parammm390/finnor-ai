@@ -201,6 +201,9 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
   const records = operatingSources(profile);
   const targets = r.proposals.filter(p => records.some(candidate => candidate.key === p.key));
   if (!targets.length) return;
+  // A different registered comparison used the available question.
+  // Do not re-open the declined pilot or consume its holdout.
+  if (phase==="challenge" && r.proposals.some(p=>p.key.startsWith("contrast/"))) return;
   for (const p of targets) {
     // Even a persuasive owner estimate is not the missing measurement.
     delete p.estimate;
@@ -272,6 +275,7 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
   if (!plan) {
     if (phase === "propose") r.method = method("No admissible decision-changing comparison. Recheck units, time, access, quality and net advantage." +
       (spent ? " Pilot cost " + r.mandate.reportingCurrency + " " + decimal(spent) + "." : ""));
+    if (phase==="propose" && spent===0n) return "unallocated" as const;
     return;
   }
   const lock = register(r, plan, receipts, spent, plans[1]?.delta && plans[1].delta > 0n ? plans[1] : undefined);

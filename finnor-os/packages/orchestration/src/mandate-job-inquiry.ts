@@ -8,9 +8,9 @@ import { investigateJobs, type JobSource } from "./job-investigation";
 
 // Only the budgeted check can propose a question. The ordinary authenticated
 // read can invalidate it, but cannot create a commitment or run a trial.
-export async function proposeJobInquiry(client: PoolClient,r: MandateRevision,books: JobSource[]) {
+export async function proposeJobInquiry(client: PoolClient,r: MandateRevision,books: JobSource[], unallocated=false) {
   const m=r.mandate;
-  if (!m.root || !m.basis || !m.period || !m.reportingCurrency || r.method || r.measures.gap==="0" ||
+  if (!m.root || !m.basis || !m.period || !m.reportingCurrency || (r.method && !unallocated) || r.measures.gap==="0" ||
       !books.length || r.proposals.length>=40 || r.fieldEvidence?.limited ||
       // An inferred lever can span several activities. Its name cannot
       // narrow a reservation or turn a frozen decision into a funded read.

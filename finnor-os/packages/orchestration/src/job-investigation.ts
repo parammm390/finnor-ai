@@ -49,7 +49,7 @@ function record(b: Ledger,t: JobTest,diagnostic=false) {
 function specification(t: JobTest) {
   const ranges=t.domain.map(d=>d.k+"="+(d.levels ? d.levels.join("|") : d.values!.length<=12 ? d.values!.join("|") : d.values!.length+" observed values"));
   return [ruleText(t.rule,t.axis), "Within " + ranges.join(", ") + ".",
-    ...(t.basis==="trade" ? ["Net of refunds and outlay."] : []),
+    ...(t.basis==="trade" ? ["Sales receipts less refunds and outlay."] : []),
     "Screened " + t.searched + " assignments. Predicted stressed saving " + moneyText(t.predicted) +
     (t.settlement ? " over paid use. Full conversion incurs "+moneyText(t.settlement.additionalCharge)+
       " at "+t.settlement.atLeast+" jobs and cannot pay even with favorable errors." :
@@ -203,8 +203,23 @@ export function investigateJobs(c: Inquiry) {
   // The discovery can itself become the control. A residual change must
   // repay its own test against the installed rule on two new populations.
   const next=t.settlement ? null : analyzeJobs(rep,t.rule);
-  if (!next) return panels.length===2 ? result("Both comparisons cleared. "+ruleText(t.rule,t.axis),gross)
-    : result("Later records require a fresh review.");
+  if (!next) {
+    // Additional originals challenge the sealed decision even if there
+    // is no new policy to learn. Never raise the price on later looks.
+    let floor=gross;
+    const seen=[b,first,rep];
+    for (const [i,panel] of panels.slice(2).entries()) {
+      const batch=load(panel);
+      if (!batch || batch.installed!==rep.installed || !fresh(batch,seen) || (i===1 && !separate(batch,seen)))
+        return result("The continuing comparison lacks an independent control or current use.");
+      const check=record(batch,t);
+      log.push("Continuing comparison. "+check.text);
+      if (!check.result.valid) return result("Later work overturned the original advantage.");
+      floor=Math.min(floor,check.result.stressed!);
+      seen.push(batch);
+    }
+    return result("All comparisons cleared. "+ruleText(t.rule,t.axis),floor);
+  }
   second=hash([lock,seal(3),next,"extension"]);
   log.push("A remaining loss suggests a second question. Can an exception beat the first rule? "+specification(next),
     "Next commitment "+second+". Require two more fresh batches under the same tests.");

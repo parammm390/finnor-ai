@@ -38,12 +38,34 @@ export function moneyText(x: number) {
     .replace(/0+$/,"").replace(/\.$/,"");
 }
 
+// Validate the grammar first, then inspect the original member tokens.
+// A reviver only sees the last value. Two readings for one member
+// invalidate the source even if their names use different escapes.
+function uniqueRecord(text:string):unknown {
+  const parsed=JSON.parse(text);
+  const objects:Set<string>[]=[];
+  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g)) {
+    const token=match[0];
+    if (token==="{") objects.push(new Set());
+    else if (token==="}") objects.pop();
+    else if (token.startsWith('"')) {
+      let i=match.index+token.length;
+      while (i<text.length && /\s/.test(text[i]!)) i++;
+      if (text[i]!==":") continue;
+      const key=JSON.parse(token) as string, members=objects.at(-1)!;
+      if (members.has(key)) return null;
+      members.add(key);
+    } else if (!/^-?\d+$/.test(token) || !Number.isSafeInteger(Number(token))) return null;
+  }
+  return parsed;
+}
+
 // Plain tabular exports use one input.<field> column per pre-run
 // attribute. Reject ambiguous quoting, duplicate headers and ragged rows.
 export function jobRows(body: string): unknown {
   const text=body.trim();
   if (text.startsWith("[") || text.startsWith("{")) {
-    try { return JSON.parse(text) } catch { return null }
+    try { return uniqueRecord(text) } catch { return null }
   }
   const lines=text.split(/\r?\n/);
   if (lines.length<33 || lines.length>641 || text.includes('"')) return null;
@@ -164,7 +186,7 @@ export function* matchedLogs(input: unknown) {
 }
 
 type Expression = { op: "value"|"difference"|"sum"|"distance"|"product"|"equal"; a: string; b?: string };
-type Cut = { table?: [string|number,string][]; quantity: Expression; threshold: number; low: string; high: string };
+type Cut = { joint?: string[]; table?: [string|number,string][]; quantity: Expression; threshold: number; low: string; high: string };
 const settlement=z.strictObject({
   process:code, currency:z.string().regex(/^[A-Z]{3}$/), jobCount:z.int().min(16).max(160),
   axis:field, setting:code, atLeast:z.int().min(1).max(160), additionalCharge:amount,
@@ -186,6 +208,9 @@ function compute(e: Expression, inputs: Values) {
     case "equal": return Number(inputs[e.a] === e.b);
   }
 }
+function contextKey(f:Cut,inputs:Values) {
+  return f.joint ? JSON.stringify(f.joint.map(k=>inputs[k])) : inputs[f.quantity.a];
+}
 export function selectSetting(rule: JobRule, inputs: Values, ordinal?:number) {
   if (rule.limit) {
     if (ordinal===undefined || !Number.isSafeInteger(ordinal) || ordinal<0)
@@ -193,8 +218,10 @@ export function selectSetting(rule: JobRule, inputs: Values, ordinal?:number) {
     if (ordinal>=rule.limit.count) return rule.limit.remaining;
   }
   const {first:f,then:t} = rule;
-  const key = f.table ? f.table.find(([x])=>x===inputs[f.quantity.a])![1] :
+  const value=f.table && contextKey(f,inputs);
+  const key = f.table ? f.table.find(([x])=>x===value)?.[1] :
     f.low===f.high ? f.low : compute(f.quantity,inputs) <= f.threshold ? f.low : f.high;
+  if (key===undefined) throw new RangeError("Outside the measured job combinations");
   if (t && key === t.from && (compute(t.quantity,inputs) <= t.threshold) === t.below) return t.to;
   return key;
 }
@@ -208,7 +235,7 @@ function expression(e: Expression) {
 export function ruleText({first:f,then:t,limit}: JobRule, axis: string) {
   if (limit) return "In ascending job ID order, set "+axis+" to "+f.low+" for only the first "+
     limit.count+" jobs. Keep "+limit.remaining+" on the rest.";
-  const primary=f.table ? "Set "+axis+" by "+f.quantity.a+". "+
+  const primary=f.table ? "Set "+axis+" by "+(f.joint?.join(", ") ?? f.quantity.a)+". "+
     f.table.map(([x,k])=>x+" gives "+k).join(", ")+"."
     : "Set " + axis + " to " + f.low + (f.low===f.high ? "." :
     " if " + expression(f.quantity) + " <= " + f.threshold + ", otherwise " + f.high + ".");
@@ -297,6 +324,40 @@ function distinguish(b:Ledger,first:JobRule,peer:JobRule) {
   }
 }
 
+// A marginal comparison can be flat for every recorded input. Derive
+// the smallest sufficient set of inputs from disagreements between jobs.
+// Enumerate partitions, never the Cartesian product of possible jobs.
+// In a given cell every setting has an additive upper cost, so minimizing
+// each cell separately gives the exact minimum for that partition.
+function* partitions(b:Ledger) {
+  const columns=b.columns.filter(k=>{
+    const count=new Set(b.jobs.map(j=>j.inputs[k])).size;
+    return count>1 && count<=12;
+  });
+  const groups=Array.from({length:2**columns.length-1},(_,i)=>
+    columns.filter((_,bit)=>(i+1)&(1<<bit))).filter(g=>g.length>=2);
+  for (const fields of groups.sort((a,b)=>a.length-b.length)) {
+    const cells=new Map<string,Job[]>();
+    for (const j of b.jobs) {
+      const key=JSON.stringify(fields.map(k=>j.inputs[k]));
+      const entries=cells.get(key) ?? [];
+      entries.push(j);
+      cells.set(key,entries);
+      if (cells.size>12) break;
+    }
+    if (cells.size>12 || [...cells.values()].some(rows=>rows.length<4)) continue;
+    const table:NonNullable<Cut["table"]>=[];
+    let total=0;
+    for (const key of [...cells.keys()].sort()) {
+      const prices=b.settings.map(k=>cells.get(key)!.reduce((a,j)=>a+upper(j.paid[k]!),0));
+      const value=Math.min(...prices);
+      table.push([key,b.settings[prices.indexOf(value)]!]);
+      total+=value;
+    }
+    yield {fields,table,total};
+  }
+}
+
 // The first pass proposes measurements from the columns that did not
 // change within a job. Sweep tied values together. Evaluate both sides
 // against every setting in linear time per ordering, without eval().
@@ -380,11 +441,19 @@ export function analyzeJobs(b: Ledger, incumbent?: JobRule, diagnostic=false): J
     ties.length=0;
     best={first:{table,quantity:{op:"value",a:d.k},threshold:0,low:winner,high:winner}};
   }
+  const simpler=best;
+  if (!incumbent) for (const {fields,table,total} of partitions(b)) {
+    searched+=settings.length**table.length;
+    if (total>=cost) continue;
+    cost=total;
+    ties.length=0;
+    best={first:{joint:fields,table,quantity:{op:"value",a:fields[0]!},threshold:0,low:winner,high:winner}};
+  }
   if (!best && !incumbent && (diagnostic || b.installed!==winner)) {
     best={first:{quantity:{op:"value",a:b.axis},threshold:0,low:winner,high:winner}};
   }
   if (!best) return null;
-  const rival=incumbent ?? (best.first.table ? threshold : best!==simple ? simple : undefined);
+  const rival=incumbent ?? (best.first.joint ? simpler : best.first.table ? threshold : best!==simple ? simple : undefined);
   const predicted=guarantee(b,best,diagnostic);
   const incremental=rival ? compare(jobs,best,rival).stressed : predicted;
   if (predicted<=b.setupCost || incremental<=0) return null;
@@ -414,10 +483,23 @@ export function capConversion(b:Ledger,test:JobTest,bill:Settlement):JobTest|nul
   return predicted>test.setup ? {...test,rule,settlement:bill,predicted,incremental:predicted} : null;
 }
 
+function covered(rule:JobRule,b:Ledger) {
+  const f=rule.first;
+  if (!f.joint || !f.table) return true;
+  const counts=new Map(f.table.map(([key])=>[key,0]));
+  for (const j of b.jobs) {
+    const key=contextKey(f,j.inputs)!;
+    if (!counts.has(key)) return false;
+    counts.set(key,counts.get(key)!+1);
+  }
+  return [...counts.values()].every(n=>n>=4);
+}
+
 export function compatible(test: JobTest,b: Ledger) {
   return b.basis===test.basis && !b.matchedIds && (test.installed===undefined || test.installed===b.installed) && b.process===test.process && b.currency===test.currency && b.setupCost===test.setup &&
     b.leadTimeMs===test.lead && b.axis===test.axis && b.jobs.length===test.n &&
     b.settings.join("/")===test.settings.join("/") && b.columns.length===test.domain.length &&
+    covered(test.rule,b) && (!test.rival || covered(test.rival,b)) &&
     test.support.every(({quantity,points})=>b.jobs.every(j=>points.includes(compute(quantity,j.inputs)))) &&
     test.domain.every(({k,levels,values})=>b.jobs.every(({inputs:v})=>levels
       ? typeof v[k]==="string" && levels.includes(v[k] as string)
@@ -430,6 +512,15 @@ export function exercise(test: JobTest,b: Ledger,diagnostic=false) {
   // dominated even on its optimistic whole-account bound at every cut.
   if (test.settlement && (!b.installed || fullMargin(b,test.settlement)>0))
     return {valid:false as const,reason:"The fee no longer rules out a full conversion"};
+  // A profitable mixture cannot justify a losing subgroup hidden inside
+  // a learned joint assignment. Recheck each against every paid switch.
+  const f=test.rule.first;
+  if (f.joint && !test.rule.then && f.table?.some(([key,setting])=>{
+    const jobs=b.jobs.filter(j=>contextKey(f,j.inputs)===key);
+    return b.settings.some(k=>k!==setting && compare(jobs,test.rule,k).stressed<=0) ||
+      (!diagnostic && b.installed!==undefined && jobs.some(j=>j.current!==setting) &&
+        compare(jobs,test.rule,{current:true}).stressed<=0);
+  })) return {valid:false as const,reason:"A measured combination no longer pays"};
   const rivals=test.settlement ? [b.installed!] : controls(b,test.rule,diagnostic);
   const checks=rivals.map(k=>compare(b.jobs,test.rule,k));
   const stressed=Math.min(...checks.map(c=>c.stressed));

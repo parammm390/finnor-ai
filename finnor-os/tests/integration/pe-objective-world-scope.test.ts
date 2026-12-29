@@ -4824,7 +4824,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     }
   },120_000);
 
-  it.each([true,false])("discovers operating contrasts from a closed job ledger with current use recorded = %s", async (known) => {
+  it.each([true,false,"conflicting","declined"] as const)("discovers operating contrasts from a closed job ledger with current use recorded = %s", async (known) => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const bookRoot={entityType:"pe_fund" as const,
       entityId:String((await createFund(ctx,{name:"Operating review "+randomUUID(),baseCurrency:"USD"})).row.id)};
@@ -4833,8 +4833,14 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect(accepted.status, JSON.stringify(accepted.body)).toBe(202);
     const { workId, workInputId, threadId } = accepted.body;
     const origin = (await missionRows(workId))[0].mandate;
+    const pending=known==="declined" ? await withTenant(tenantId,async db=>{
+      const {id}=await createEvidenceSourceTx(db,tenantId,
+        {sourceType:"tenant_observation",sourceKey:randomUUID(),title:"Pending quote"});
+      return [{key:"unready",activity:"capacity",lever:"Change equipment",exposure:"materials",contribution:"0",
+        cost:"19",cashRequired:"19",evidence:"evidence_source:"+id}];
+    }) : [];
     await missionProfile(workInputId, operatingFacts(origin.period), { root:bookRoot, opportunities: [
-      { key: "standing", lever: "Renew contract", exposure: "shop", activity: "procurement", contribution: "200",
+      ...pending, { key: "standing", lever: "Renew contract", exposure: "shop", activity: "procurement", contribution: "200",
         cost: "20", cashRequired: "20", evidence: "Renewal terms" }] });
     const path = "works/" + workId;
     const read = async () => (await http.read(path)).body.work.mandateProgress;
@@ -4850,7 +4856,9 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           currency: "USD", accepted: true, uncertainty: "1", device: station, operator: "staff." + station,
           setupCost: "15", leadTimeMs: 60000 }));
       }).flat();
-      return appendEvidenceVersionTx(db, tenantId, id, { content: JSON.stringify(jobs),
+      const json=JSON.stringify(jobs);
+      const content=known==="conflicting" && lot===3 ? json.replace('"cost":','"cost":"0","cost":') : json;
+      return appendEvidenceVersionTx(db, tenantId, id, { content,
         snapshot: { validTo: new Date(Date.now() + 7_200_000).toISOString() },
         entityRefs: [{ type: bookRoot.entityType, id: bookRoot.entityId }, { type: "external_organization", id: companyId }] });
     });
@@ -4881,6 +4889,15 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const spoken = await ask();
     await record("job-result", {final,spoken, rows:await missionRows(workId),jobs:await missionJobs(workId)});
     expect(final.selected).toHaveLength(1);
+    if (known==="conflicting") {
+      expect(final.selected).toEqual(["record/standing"]);
+      expect(final.proposals.some((p:{key:string})=>p.key.startsWith("contrast/"))).toBe(false);
+      expect(final.decisionRead?.proposalKey ?? "").not.toMatch(/^contrast\//);
+      expect(spoken.body.answer.spokenSummary).not.toContain("560");
+      expect(final.measures).toMatchObject({netProfit:null,collectedCash:null});
+      expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2", [tenantId,workId])).rows).toEqual([]);
+      return;
+    }
     if (!known) {
       expect(final.selected).toEqual(["record/standing"]);
       expect(final.proposals.find((p: {key:string})=>p.key.startsWith("contrast/")).projectedNet).toBeNull();

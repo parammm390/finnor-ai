@@ -214,8 +214,9 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
       r.proposals = proposeStrategies(profile, r.readId, r.research,
         inspect.operations && { data: inspect.operations, mandate: r.mandate, now: +now });
       if (r.capacity) r.proposals.push(...capacityAlternatives(r.capacity));
-      await investigateOperatingCostsTx(client, r, studies, profile, "propose", false);
-      if (funded && readable && inspect.books?.length) await proposeJobInquiry(client,r,inspect.books);
+      const decision=await investigateOperatingCostsTx(client, r, studies, profile, "propose", false);
+      if (funded && readable && inspect.books?.length)
+        await proposeJobInquiry(client,r,inspect.books,decision==="unallocated");
       r.next = duty("challenge", "Challenge displacement, overlap, liquidity and the comparison basis.", root, now);
     } else if (stage === "challenge" && await investigateOperatingCostsTx(client, r, studies, profile, "challenge",
         loop.stepCount + 3 < loop.maxSteps && loop.reservedEstimatedCostMicros < loop.maxEstimatedCostMicros) === "retest") {

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { analyzeJobs, exercise, readJobs, selectSetting } from "../../packages/orchestration/src/job-economics";
+import { analyzeJobs, exercise, jobRows, readJobs, selectSetting } from "../../packages/orchestration/src/job-economics";
 
 function receipts(lot: number, scale = 1, identify=false) {
   return Array.from({ length: 48 }, (_, i) => {
@@ -41,7 +41,7 @@ it("refuses isolated settings, incomplete support and confounded changes", () =>
 import { createHash } from "node:crypto";
 import { investigateJobs, type JobSource, type Inquiry } from "../../packages/orchestration/src/job-investigation";
 
-function source(i:number,rows: ReturnType<typeof receipts>,time=i*1000):JobSource {
+function source(i:number,rows: {process:string}[],time=i*1000):JobSource {
   const content=JSON.stringify(rows);
   return {id:"source"+i,version:"book"+i,process:rows[0]!.process,original:true,content,
     digest:createHash("sha256").update(content).digest("hex"),committed:time,known:time,asOf:time,expires:240000};
@@ -276,4 +276,62 @@ it("holds unresolved terms and limits the paid conversion below a whole-account 
   expect(investigateJobs(removed)).toBeNull();
   q.sources[1]=contract(terms.replace("700","400"));
   expect(investigateJobs(q)).toBeNull();
+});
+
+it("rejects ambiguous terms and nested measurements before decoding a job",()=>{
+  const original=JSON.stringify(flatCost(1,"a"));
+  expect(readJobs(jobRows(original))).not.toBeNull();
+  for (const raw of [
+    original.replace('"lane":',String.raw`"la\u006ee" : "z", "lane":`),
+    original.replace('"cost":','"cost":"55","cost":'),
+    original.replace('"leadTimeMs":2500','"leadTimeMs":2500.00000000000001'),
+    String.raw`{"charge":"4","ch\u0061rge":"7"}`,
+    String.raw`[{"a":[{"x":"}","x":1}]}]`,
+  ]) expect(jobRows(raw)).toBeNull();
+  const tricky=JSON.stringify([{a:'},"x":"',b:1},{a:'{',b:2}]);
+  expect(jobRows(tricky)).toEqual(JSON.parse(tricky));
+});
+it("challenges a stable policy with later books and never raises its price after a favorable look",()=>{
+  const q=open();
+  const wave=(n:number,shift:number)=>{
+    const rows=flatCost(n,"a").map(r=>({...r,cost:String(Number(r.cost)+(r.inUse?0:shift))}));
+    q.sources.push(source(n,rows));
+    return commit(q);
+  };
+  q.sources=[];
+  wave(1,0); wave(2,0);
+  expect(wave(3,0).projected).toBe("408");
+  const saved=structuredClone(q);
+  expect(wave(4,2).projected).toBe("314");
+  expect(wave(5,-5).projected).toBe("314");
+  Object.assign(q,saved);
+  expect(wave(4,12).projected).toBeNull();
+});
+it("separates decisions invisible in every one- and two-input margin",()=>{
+  const book=(n:number)=>Array.from({length:96},(_,id)=>{
+    const u=id%2,v=id>>1&1,w=id>>2&1;
+    const code={u:u?"m":"n",v:v?"r":"s",w:w?"h":"j",noise:id%3};
+    return ["a","b"].map((lane,k)=>({...receipts(n)[0]!,jobId:n+"."+id,
+      inputs:{...code,lane},inUse:k===0,cost:String(99+(id*n%17)+(k===(u^v^w)?0:25))}));
+  }).flat();
+  const history=readJobs(book(1))!;
+  const fit=analyzeJobs(history)!;
+  expect(fit.rule.first.joint).toEqual(["u","v","w"]);
+  expect(fit.single).toBe(0);
+  expect(fit.predicted).toBe(47*23*10000);
+  const fresh=readJobs(book(2).reverse())!;
+  expect(exercise(fit,fresh)).toMatchObject({valid:true,stressed:fit.predicted});
+  const stale=readJobs(book(3))!;
+  for (const j of stale.jobs) if(j.inputs.u==="m" && j.inputs.v==="r" && j.inputs.w==="j") {
+    const {a,b}=j.paid;
+    j.paid={a:b!,b:a!};
+  }
+  expect(exercise(fit,stale).valid).toBe(false);
+  expect(()=>selectSetting(fit.rule,{u:"s",v:"r",w:"j"})).toThrow(RangeError);
+  const q=open();
+  q.sources=[];
+  for (const i of [1,2,3]) {
+    q.sources.push(source(i,book(i)));
+    expect(commit(q).projected).toBe(i===3?"1066":null);
+  }
 });
