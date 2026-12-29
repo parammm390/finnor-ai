@@ -50,6 +50,15 @@ describe("interactive turns", () => {
     }
     expect(variations.size).toBe(2)
   })
+  it("accepts a complete render function as well as its body without invoking either on the server", async () => {
+    const wrapper = "function render(e,s) { throw new Error('guest only') }"
+    const result = await composeVisual("Visualize a train", ctx, "auto", controller.signal, {
+      name: "wrapped", async complete() {
+        return JSON.stringify({ version: 2, title: "Train", description: "Tap to depart.", program: wrapper + ";" })
+      },
+    })
+    expect(result).toMatchObject({ source: "generated", document: { program: "(" + wrapper + ")(...arguments)" } })
+  })
   it("rejects broken or oversized programs and cannot fall back to canned content", async () => {
     const valid = { version: 2, title: "Water", description: "Try it.", program: "button('a', 'A')" }
     for (const invalid of [{ source: "swarm" }, doc, { ...valid, program: "if (" }, { ...valid, program: "" },
