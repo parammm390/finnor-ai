@@ -1813,5 +1813,6 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/capability-evolution/src/outcome-history.ts",
   "finnor-os/packages/orchestration/src/capabilities/analysis-readback.ts",
   "finnor-os/packages/orchestration/src/capabilities/planner-basis.ts",
-  "finnor-os/packages/orchestration/src/capabilities/prediction-feedback.ts"
+  "finnor-os/packages/orchestration/src/capabilities/prediction-feedback.ts",
+  "finnor-os/packages/orchestration/src/mandate-perimeter.ts"
 ] as const;

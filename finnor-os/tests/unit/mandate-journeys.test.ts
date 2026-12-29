@@ -375,3 +375,102 @@ it("detects replaced requests even when both lanes keep the same headcount", () 
     renew(witness,[...h.results,...lost,...booked])];
   expect(compareJourneys(enlarged,"GBP",original,3).journeys[0]?.upper).toBe("-60");
 });
+
+function admissionStudy() {
+  const h=history(), initial=[source(h.work),source(h.requests),source(h.results)];
+  const rows=h.requests.map((r,i)=>({batch:r.caseId,group:r.route==="west"?"p":"q",claim:"tag-"+i,
+    date:new Date(Date.parse(r.requestedAt)-1000).toISOString(),cap_gbp:"90"}));
+  // Move the independent scan to the preceding minute on the same day.
+  for (const [i,r] of h.requests.entries()) {
+    r.requestedAt=new Date(Date.parse(r.requestedAt)+60000).toISOString();
+    rows[i]!.date=new Date(Date.parse(r.requestedAt)-60000).toISOString();
+  }
+  initial[1]=source(h.requests);
+  const other=rows.map(r=>({...r,batch:"other-"+r.batch,claim:"out-"+r.claim,cap_gbp:"50"}));
+  const entries=source([...rows,...other]);
+  const books=(up:boolean)=>[...rows.map((r,i)=>({number:r.claim,net_gbp:h.results[i]!.contribution})),
+    ...other.map(r=>({number:r.claim,net_gbp:up||r.group==="q"?"50":"0"}))];
+  const read={step:randomUUID(),reservedMicros:123};
+  const settings={workId:randomUUID(),now:at,until:"2025-06-25T00:00:00Z",locks:new Map(),inspect:()=>read};
+  const core=[...initial,entries];
+  const opening=compareJourneys(core,"GBP",[],1).journeys;
+  const waiting=compareJourneys(core,"GBP",opening,2,settings).journeys;
+  return {initial,opening,entries,other,rows,books,core,waiting,settings};
+}
+
+it("learns an upstream partition, commits a reversal threshold and prices a different register only on a funded step", () => {
+  const {core,books,opening,waiting,settings}=admissionStudy();
+  const pre=waiting[0]!;
+  expect(pre).toMatchObject({choice:"measure",lower:"120",perimeter:{outside:[6,6],matched:12,holdout:4,revision:3,
+    lower:"-180",upper:"420",status:"seek"}});
+  expect(pre.perimeter?.question).toContain("120");
+  for (const up of [false,true]) {
+    const sourceBook=source(books(up).reverse());
+    const view=[sourceBook,...core];
+    const observe=(rev:number,prev:typeof waiting,ctx?:typeof settings) =>
+      JourneyComparison.parse(compareJourneys(view,"GBP",prev,rev,ctx).journeys[0]);
+    expect(observe(2,opening,settings).perimeter?.read).toBeUndefined();
+    expect(observe(3,waiting).choice).toBe("measure");
+    const inspected=observe(3,waiting,settings);
+    expect(inspected).toMatchObject({choice:up?"test_faster":"protect_access",perimeter:{
+      lower:up?"120":"-180",upper:up?"120":"-180",read:settings.inspect(),witnesses:[sourceBook.origin.versionId]}});
+    expect(observe(4,[inspected])).toEqual(inspected);
+    const removed=compareJourneys(core,"GBP",[inspected],5).journeys[0]!;
+    expect(removed).toMatchObject({choice:"measure",perimeter:{status:"seek",lower:"-180"}});
+    expect(JSON.stringify(removed)).not.toContain(sourceBook.origin.versionId);
+    expect(JSON.stringify(inspected)).not.toContain("out-tag");
+  }
+});
+
+it("charges no measurement for an invariant decision and refuses a conflicting or out-of-scope calibration", () => {
+  const {initial,entries,books,rows,other,core,opening,waiting,settings}=admissionStudy();
+  const noCharge={...settings,inspect:()=>{throw Error("Unnecessary measurement");}};
+  const small=source([...rows,...other.map(r=>({...r,cap_gbp:"1"}))]);
+  expect(compareJourneys([...initial,small],"GBP",opening,2,noCharge).journeys[0]).toMatchObject({
+    choice:"test_faster",perimeter:{status:"robust",lower:"114"}});
+  const changed=source([...rows,...other.map(r=>({...r,group:r.group==="p"?"q":"p"}))]);
+  expect(compareJourneys([...core,changed],"GBP",waiting,3,noCharge).journeys[0]?.choice).toBe("measure");
+  const only=source(books(true));
+  for (const book of [{...only,companyId:randomUUID()},{...only,origin:{...only.origin,derivedFrom:[entries.origin.versionId]}}]) {
+    expect(compareJourneys([...core,book],"GBP",waiting,3,noCharge).journeys[0]?.choice).toBe("measure");
+  }
+  const altered=books(true); altered[2]!.net_gbp="17";
+  for (const more of [[source(altered)],[only,source(books(false))]]) {
+    expect(compareJourneys([...core,...more],"GBP",waiting,3,settings).journeys[0]).toMatchObject({
+      choice:"measure",perimeter:{status:"inconclusive"}});
+  }
+});
+
+it("names the most informative physical handoff when a perfect proxy could invert the unregistered group", () => {
+  const {core,rows,other,waiting,settings,books}=admissionStudy();
+  const book=books(false);
+  for (const [i,x] of other.entries()) book[rows.length+i]!.net_gbp=x.group==="p"?"50":"0";
+  const sources=[...core,source(book)];
+  const measured=compareJourneys(sources,"GBP",waiting,3,settings).journeys;
+  expect(measured[0]).toMatchObject({choice:"measure",perimeter:{status:"inconclusive",lower:"420",
+    sensitivity:{lower:"-180",upper:"420",anchored:0,followUp:{row:13,tightensBy:"100"}}}});
+  const scans=[...rows,...other].map(x=>({token:x.claim,at:x.date,station:x.group==="p"?"west":"east"}));
+  const test=(n:number) => {
+    const direct=source(scans.slice(0,rows.length+n));
+    const view=[...sources,direct];
+    const pre=compareJourneys(view,"GBP",measured,4).journeys;
+    return JourneyComparison.parse(compareJourneys(view,"GBP",pre,5,settings).journeys[0]);
+  };
+  expect(test(1).perimeter?.sensitivity?.lower).toBe("-80");
+  const restored=test(other.length);
+  expect(restored).toMatchObject({choice:"test_faster",perimeter:{status:"confirmed",sensitivity:{
+    lower:"420",upper:"420",anchored:12}}});
+  expect(compareJourneys(sources,"GBP",[restored],6).journeys[0]?.choice).toBe("measure");
+  for (const x of scans.slice(rows.length)) x.station=x.station==="west"?"east":"west";
+  expect(test(other.length)).toMatchObject({choice:"measure",perimeter:{status:"ambiguous"}});
+});
+
+it("will not silently forget the checkpoint when the holdout changes, remaining arrivals lose a code or a cap is false",()=>{
+  const {initial,opening,rows,other}=admissionStudy();
+  const all=[...rows,...other];
+  for (const [where,update] of [[10,{group:"unknown"}],[13,{group:"unknown"}],[1,{cap_gbp:"1"}]] as const) {
+    const changed=source(all.map((x,i)=>i===where?{...x,...update}:x));
+    expect(compareJourneys([...initial,changed],"GBP",opening,2).journeys[0]).toMatchObject({
+      choice:"measure",perimeter:{status:"ambiguous",frames:[changed.origin.versionId]}});
+  }
+});

@@ -6014,6 +6014,112 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect((await state(workId)).loop.query_count).toBe(1);
   }, 60_000);
 
+  it.each([true,false])("reconstructs arrivals before enrollment and revises a funded investigation (kept %s)", async kept => {
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const root = { entityType: "pe_fund" as const,
+      entityId: String((await createFund(ctx,{ name:"Rental operations",baseCurrency:"USD" })).row.id) };
+    const item = await http.request("actions",{ instruction:"Earn USD 67000 more in net profit over the next eight months.",
+      channel:"text",activeContext:context(root,"businessRoot"),idempotencyKey:randomUUID() });
+    expect(item.status).toBe(202);
+    const { workId,workInputId }=item.body;
+    const path="works/"+workId;
+    const refs=[{type:root.entityType,id:root.entityId},{type:"external_organization",id:companyId}];
+    const expires = new Date(Date.now()+2*3600000).toISOString();
+    const post=(rows:unknown[],sourceId?:string) => withTenant(tenantId,async db=>{
+      const id=sourceId ?? (await createEvidenceSourceTx(db,tenantId,{sourceType:"tenant_observation",
+        sourceKey:randomUUID(),title:"Activity"})).id;
+      return appendEvidenceVersionTx(db,tenantId,id,{content:JSON.stringify(rows),entityRefs:refs,
+        timeRefs:[{kind:"effective",validTo:expires}]});
+    });
+    const requests=[], jobs=[], completions=[], entries=[], close=[];
+    for (const day of [1,2,3]) for (const r of ["desk","locker"]) for(let i=0;i<6;i++) {
+      const at=(h:number)=>new Date(Date.UTC(2025,4,day,h,i)).toISOString();
+      const ticket={caseId:randomUUID(),process:"hire"},tag=randomUUID(),short=r==="locker";
+      entries.push({sticker:ticket.caseId,side:short?"Q":"R",visit:tag,pass:at(7),cap_usd:i<2?"90":"25"});
+      const value=short?"80":"60";
+      if(i<2) {
+        jobs.push({...ticket,route:r,operatorId:"shift"+i,startedAt:at(9),finishedAt:at(short?10:11)});
+        requests.push({...ticket,route:r,currency:"USD",maxContribution:"90",requestedAt:at(8)});
+        completions.push({...ticket,status:"delivered",contribution:value,currency:"USD",occurredAt:at(12)});
+      }
+      close.push({unit:tag,margin_usd:i<2?value:!short||kept?"25":"00"});
+    }
+    const log=await post(jobs);
+    await post(requests);
+    await post(completions);
+    const entry=await post(entries.reverse());
+    const inspect=async () => {
+      await recoverRunnableObjectives(tenantId);
+      await driveMission(workId);
+      return (await http.read(path)).body.work.mandateProgress;
+    };
+    const initial=await inspect();
+    const plan=initial.fieldEvidence.journeys[0];
+    expect(plan).toMatchObject({choice:"measure",lower:"120",perimeter:{status:"seek",matched:12,holdout:4,
+      frames:[entry.versionId],outside:[12,12],lower:"-180",upper:"420"}});
+    expect(plan.perimeter.read).toBeUndefined();
+    const profile={version:1,workInputId,root,basis:{companyId,...operatingFacts(initial.mandate.period)},
+      opportunities:[
+        {key:"accelerate",activity:"capacity",lever:"Compare service",exposure:"locker",cost:"20",contribution:"700",
+          cashRequired:"30",evidence:"evidence_source_version:"+log.versionId},
+        {key:"rates",activity:"pricing",lever:"Terms review",exposure:"locker",cost:"20",contribution:"100",
+          cashRequired:"30",evidence:"Operating terms"},
+      ]};
+    expect((await http.request(path+"/objective",{command:"record_evidence",profile,expectedRevision:1,expectedSequence:0})).status).toBe(201);
+    const missing=await inspect();
+    expect(missing.selected).toEqual(["record/rates"]);
+    const receipt=await post(close.reverse());
+    const after=await inspect();
+    const measured=after.fieldEvidence.journeys[0];
+    expect(measured.perimeter).toMatchObject({status:kept?"confirmed":"reversed",witnesses:[receipt.versionId],
+      lower:kept?"120":"-180",upper:kept?"120":"-180"});
+    expect(measured.perimeter.read.reservedMicros).toBeGreaterThan(0);
+    expect(after.selected).toEqual([kept?"record/accelerate":"record/rates"]);
+    expect(after.decisionRead.activity).toBe(kept?"capacity":"pricing");
+    expect(after.measures.netProfit).toBeNull();
+    const history=await missionRows(workId);
+    const pre=history.find(s=>s.revision===plan.perimeter.revision);
+    expect(pre.fieldEvidence.journeys[0].perimeter).toEqual(plan.perimeter);
+    expect(history.filter(s=>s.fieldEvidence?.journeys[0]?.perimeter?.read).every(s=>
+      s.fieldEvidence.journeys[0].perimeter.read.step===measured.perimeter.read.step)).toBe(true);
+    if (!kept && process.env.FINNOR_MOUNTED_MANDATE==="1") {
+      const { withMountedWorkspace,signIn }=await import("../../scripts/transformation/mounted-financial-explanation");
+      const output=join(evidenceDirectory,"checkpoint");
+      await mkdir(output,{recursive:true,mode:0o700});
+      await withMountedWorkspace({output,authOrigin:http.authOrigin,apiOrigin:http.origin,email:http.loginEmail},
+        async ({page,origin,steps})=>{
+          expect((await page.request.get(origin+"/centropy",{ timeout:60_000 })).ok()).toBe(true);
+          await signIn(page,origin,http.loginEmail);
+          for (const width of [1366,390]) {
+            await page.setViewportSize({width,height:844});
+            await page.goto(origin+"/centropy/investigations/"+item.body.threadId,{timeout:60_000,waitUntil:"domcontentloaded"});
+            const details=page.locator(".ct-mandate").first();
+            await details.waitFor({state:"visible",timeout:30_000});
+            if (await details.getAttribute("open")===null) await details.locator("summary").first().click();
+            const area=details.getByRole("region",{name:"Service comparison"});
+            const audit=area.getByRole("region",{name:"Before intake"});
+            expect(await audit.innerText()).toContain("24 earlier arrivals");
+            expect(await audit.innerText()).toContain("USD -180");
+            expect(await audit.innerText()).toContain("USD 420");
+            await area.locator("summary").click();
+            expect(await area.innerText()).toContain(receipt.versionId);
+            steps.push("Reopened the corrected investigation and inspected the checkpoint at width "+width);
+          }
+        });
+    }
+    await post([],entry.sourceId);
+    const current=(await http.read(path)).body.work.mandateProgress;
+    expect(current.selected).toEqual([]);
+    expect(JSON.stringify(current)).not.toContain(receipt.versionId);
+    const withdrawn=await inspect();
+    expect(withdrawn.selected).toEqual(["record/rates"]);
+    expect(withdrawn.fieldEvidence.journeys[0].perimeter.status).toBe("unavailable");
+    expect((await http.read(path,"other")).status).toBe(404);
+    expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2",[tenantId,workId])).rows).toEqual([]);
+    await record("outside-intake-"+kept,{plan,missing:missing.selected,measured,choice:after.selected,
+      read:after.decisionRead,withdrawn:withdrawn.selected,wake:withdrawn.next});
+  },process.env.FINNOR_MOUNTED_MANDATE==="1"?300_000:180_000);
+
   it("holds the signed review when a later register drops omitted requests, then accepts full coverage again", async () => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const root = { entityType: "pe_fund" as const,
