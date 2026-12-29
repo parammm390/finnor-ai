@@ -19,12 +19,28 @@ function prepare(facts: FulfillmentFacts) {
     routes.sort((a, b) => a.cost - b.cost || cmp(a.lotId, b.lotId) || cmp(a.laneId, b.laneId));
     // Ignoring shared capacity and assuming the cheapest route for every
     // unit can only overstate the contribution of a fulfilled request.
-    // Multiple routes from one lot do not manufacture stock. Likewise two
-    // lots competing for one freight lane cannot each claim its capacity.
-    const stock = [...new Set(routes.map(r => r.i))].reduce((n, i) =>
-      n + facts.lots[i]!.units - facts.lots[i]!.held, 0);
-    const capacity = [...new Set(routes.map(r => r.j))].reduce((n, j) => n + facts.lanes[j]!.capacity, 0);
-    const upper = request.units > Math.min(stock, capacity) ? 0 :
+    // Can this one order physically ship? At a site, every route
+    // usable by a late lot also works for every earlier lot in this
+    // book. Giving the least flexible lots first pick is exact for
+    // quantity, regardless of prices. Distinct sites never share a lane.
+    let missing = request.units;
+    if (request.splitAllowed) {
+      const slots = facts.lanes.map(l => l.capacity);
+      const lots = [...new Set(routes.map(r => r.i))]
+        .sort((a,b) => facts.lots[b]!.readyDay - facts.lots[a]!.readyDay);
+      for (const i of lots) {
+        let free = facts.lots[i]!.units - facts.lots[i]!.held;
+        for (const r of routes) {
+          if (r.i !== i || !free) continue;
+          const take = Math.min(free, slots[r.j]!);
+          missing -= take;
+          free -= take;
+          slots[r.j]! -= take;
+        }
+        if (missing <= 0) break;
+      }
+    } else if (routes.length) missing = 0;
+    const upper = missing > 0 ? 0 :
       request.units * (request.unitPriceCents - (routes[0]?.cost ?? request.unitPriceCents));
     return { request, routes, upper };
   }).filter(order => order.upper > 0)

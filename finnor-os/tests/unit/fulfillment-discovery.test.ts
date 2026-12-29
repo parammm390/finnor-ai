@@ -59,3 +59,17 @@ describe("Unfilled orders", () => {
     for (const cost of [2.1, NaN, Infinity, -1]) expect(() => reviewFulfillment(base, cost)).toThrow();
   });
 });
+
+it("detects a bottleneck inside each origin instead of starving the next feasible order", () => {
+  const facts = structuredClone(base);
+  facts.lots = Array.from({ length: 5 }, (_, i) => ({
+    ...base.lots[0]!, id: "l" + i, site: i ? "a" : "b", units: i ? 3 : 1, held: 0,
+  }));
+  facts.lanes = facts.lots.map(({site}, i) => ({
+    ...base.lanes[0]!, id: "f" + i, from: site, unitCostCents: 0, capacity: i ? 2 : 4,
+  }));
+  facts.requests = facts.requests.map(r => ({ ...r, units: r.splitAllowed ? 10 : 2, unitPriceCents: 200 }));
+  expect(reviewFulfillment(facts, 10000)).toMatchObject({
+    contributionCents: 200, exhaustive: true, plan: [{ requestId: "small", units: 2 }],
+  });
+});
