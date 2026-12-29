@@ -7096,7 +7096,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/advance-mission.ts",
-      "sha256": "fb2c321a103763b7d1d8df9e7eca2ef1aebcc4172e13ef54a04f70ea2dd538bb"
+      "sha256": "f814fe5171302cd593e6803e31d89ec0e28cb13b1282349bfdbcd6cfebb5649d"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-finance.ts",
@@ -7116,11 +7116,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-research.ts",
-      "sha256": "13073995f923437c354f3010d63305c36549d9cd7c27b53d34a80e5b6fbef139"
+      "sha256": "e9436e05ecfab563e48f436310990724b710f5c5c353ae219fd63f25f9309e4e"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-strategy.ts",
-      "sha256": "c1c7cb04e528f0c25cea87b3853251d3d7b0dad177c0011e1c046d41d1b05c4c"
+      "sha256": "89db24ea99c5abb9aa4f6a77faac8019dd5348685542370d3b67e8d5e7b74a95"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mission-policy.ts",
@@ -7208,15 +7208,15 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/job-economics.ts",
-      "sha256": "fded2783006f40ed1451bf200f3cbbbf1b1901d1476b812e16d677bbfdcb8e57"
+      "sha256": "68b1f185ce9ff78cd5f006407d7ba7022ce0d3f45ae666a593a109f7abb8c68c"
     },
     {
       "path": "finnor-os/packages/orchestration/src/job-investigation.ts",
-      "sha256": "866fa5a28535238f8b150f38d9b8c10dc22eddc8a7e87dac0ea651c9070f8c0a"
+      "sha256": "7a26da4e7ce8047b2233e2e37959ab411fd04e3445220008ed6cee06c293d6f0"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-job-inquiry.ts",
-      "sha256": "260c1f25dcfa62790cfe5fd6a1731e683bf7b2e5fa9dd04b9475160210393467"
+      "sha256": "fd0d0f261d14304901faee32ce3fb5df8f3b0e73fdc064cd4aadc3ad2af08b5b"
     },
     {
       "path": "finnor-os/packages/orchestration/src/operating-experiment.ts",
@@ -7271,5 +7271,5 @@ export default {
       "sha256": "96f6d81ad38c756ee67e6f1d66f297a1c9348d62dc99af58ba697ea288993a00"
     }
   ],
-  "sourceDigest": "8398fba1eaf11efc187a866ba8a743e0f0bed1272a38ca22d1cbe98dfd9ceea5"
+  "sourceDigest": "2d68b329e0e3c58e9ad47fe7a24b49cdc878256f24eceb539c2bcb2472538ac2"
 } as const;

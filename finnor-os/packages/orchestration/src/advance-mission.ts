@@ -370,7 +370,8 @@ export async function recordMissionChildTx(db: Db, loop: MissionLoop, step: Step
     const observed = proposeFromRead(result, readId);
     if (r.next.activity && r.next.proposalKey) {
       const proposal = r.proposals.find(p => p.key === r.next.proposalKey && r.selected.includes(p.key));
-      if (!proposal || proposal.activity !== r.next.activity || restriction(r.next.activity, r.mandate.basis?.reservedDecisions, r.policy))
+      if (!proposal || proposal.activity !== r.next.activity ||
+          restriction(proposal.key.startsWith("contrast/") ? "other" : r.next.activity, r.mandate.basis?.reservedDecisions, r.policy))
         throw new Error("Unbound proposal read");
       let observation = observed.experiment;
       if (proposal.production && r.mandate.basis) {
@@ -679,7 +680,8 @@ export async function fenceMissionNode(ctx: TenantContext, claimed: MissionLoop,
           AND m.activity=$11 AND m.proposal_key IS NOT DISTINCT FROM $12`,
       [ctx.tenantId,loop.workId,step.id,r.revision,r.generation,r.policy?.epoch ?? 1,r.evidenceDigest,
         step.planRevisionId,step.planNodeId,assignmentId,r.next.activity ?? r.next.kind,r.next.proposalKey ?? null]);
-    const allowed = !r.next.activity || !restriction(r.next.activity, r.mandate.basis?.reservedDecisions, r.policy);
+    const allowed = !r.next.activity || !restriction(r.next.proposalKey?.startsWith("contrast/") ? "other" :
+      r.next.activity, r.mandate.basis?.reservedDecisions, r.policy);
     if (bound && allowed && !expiredDuringAttempt(r, new Date()) && work.owner === ctx.userId && r.ownerId === ctx.userId && !head.dirty) {
       // The profile trigger relinquishes a physical assignment immediately.
       // Its stale delivery may only request another governed owner for the

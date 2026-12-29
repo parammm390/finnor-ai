@@ -268,6 +268,23 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
       research.push({ sourceId: origin.sourceId, versionId: origin.versionId, contentHash: origin.contentHash, topics });
     }
   }
+  if (books.length) {
+    // A separately filed settlement can reverse the apparent margin.
+    // Keep the entire authorized companion cut, even if its vocabulary
+    // missed every topic. Unresolved documents cannot silently cost zero.
+    const included=new Set(books.map(b=>b.version));
+    for (const row of rows) {
+      if (!usable.has(row.version_id) || included.has(row.version_id)) continue;
+      const origin=origins.get(row.version_id)!;
+      used.add(origin.versionId);
+      books.push({id:origin.sourceId,version:origin.versionId,digest:origin.contentHash,process:"",
+        content:bodies.get(row.version_id)!,expires:Date.parse(origin.expiresAt ?? m.grant.controllerDeadline),
+        original:row.original_sheet && companies.get(row.version_id)===m.basis?.companyId &&
+          !origin.derivedFrom.length && Array.isArray(row.entity_refs) && row.entity_refs.length===2 &&
+          Array.isArray(row.time_refs) && row.time_refs.every(v=>v && typeof v==="object" && !("derivedFrom" in v)),
+        known:+row.known_at,asOf:+row.as_of,committed:row.committed_at?.getTime() ?? NaN});
+    }
+  }
   // Keep pricing on the very same authorized, dated evidence cut as the
   // service comparison. Never export a partially examined operating book.
   const book: OperatingSource[] = [];

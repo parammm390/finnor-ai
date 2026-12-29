@@ -71,7 +71,7 @@ it("discards the late distraction, charges setup and does not convert a borrowed
   copied.forEach((row,i)=>{row.device="another";row.operator="else";row.cost=String(Number(row.cost)+5);row.jobId="v"+Math.floor(i/2)});
   expect(finish(source(3,copied))?.projected).toBeNull();
   expect(finish(source(3,receipts(3),1201))).toBeNull();
-  expect(finish({...source(3,receipts(3)),original:false})?.projected).toBeNull();
+  expect(finish({...source(3,receipts(3)),original:false})).toBeNull();
   expect(investigateJobs({...q,cash:0})).toBeNull();
   expect(investigateJobs({...q,scope:"different"})).toBeNull();
   expect(investigateJobs({...q,now:197500})).toBeNull();
@@ -250,4 +250,30 @@ it("matches exhaustive assignment on repeated nonmonotone work and refuses an un
   expect(exercise(fit,fresh)).toMatchObject({valid:true,stressed:63*16*10000});
   fresh.jobs[0]!.inputs.grade="external";
   expect(exercise(fit,fresh).valid).toBe(false);
+});
+it("holds unresolved terms and limits the paid conversion below a whole-account charge",()=>{
+  const q=open(), terms=JSON.stringify({process:"press",currency:"USD",axis:"lane",setting:"b",
+    jobCount:48,atLeast:26,additionalCharge:"700"});
+  const contract=(content:string)=>({...source(7,flatCost(1),1050),content,process:"",
+    digest:createHash("sha256").update(content).digest("hex")});
+  q.sources=[source(1,flatCost(1,"a")),contract("Conditional charge on the account")];
+  expect(investigateJobs(q)).toBeNull();
+  q.sources[1]=contract(terms);
+  const opening=commit(q);
+  expect(opening.rule.limit?.count).toBe(25);
+  expect(opening.projected).toBeNull();
+  expect(()=>selectSetting(opening.rule,{})).toThrow(RangeError);
+  expect(selectSetting(opening.rule,{},24)).toBe("b");
+  expect(selectSetting(opening.rule,{},25)).toBe("a");
+  q.sources.push(source(2,flatCost(2,"a")));
+  expect(commit(q).projected).toBeNull();
+  q.sources.push(source(3,flatCost(3,"a")));
+  const decision=investigateJobs(q)!;
+  expect(decision.projected).toBe("201");
+  expect(decision.content).toContain("700");
+  const removed=structuredClone(q);
+  removed.sources.splice(1,1);
+  expect(investigateJobs(removed)).toBeNull();
+  q.sources[1]=contract(terms.replace("700","400"));
+  expect(investigateJobs(q)).toBeNull();
 });

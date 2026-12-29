@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { analyzeJobs, jobRows, matchedLogs, uniform, compatible, exercise, moneyText, readJobs, ruleText, selectSetting,
+import { accountTerms, capConversion, analyzeJobs, jobRows, matchedLogs, uniform, compatible, exercise, moneyText, readJobs, ruleText, selectSetting,
   type JobTest, type Ledger } from "./job-economics";
 
 // Trusted times and identities come from the evidence and Work stores.
@@ -51,7 +51,9 @@ function specification(t: JobTest) {
   return [ruleText(t.rule,t.axis), "Within " + ranges.join(", ") + ".",
     ...(t.basis==="trade" ? ["Net of refunds and outlay."] : []),
     "Screened " + t.searched + " assignments. Predicted stressed saving " + moneyText(t.predicted) +
-    (uniform(t.rule) ? " over the closest other fixed setting." : " over every constant. Best fixed on opening costs "+t.winner+".")+
+    (t.settlement ? " over paid use. Full conversion incurs "+moneyText(t.settlement.additionalCharge)+
+      " at "+t.settlement.atLeast+" jobs and cannot pay even with favorable errors." :
+      uniform(t.rule) ? " over the closest other fixed setting." : " over every constant. Best fixed on opening costs "+t.winner+".")+
     " Setup " + moneyText(t.setup) + ". Single input " + moneyText(t.single) + ".",
     ...(t.probe ? [t.probe] : []),
     ...t.support.flatMap(s=>s.gap ? [s.gap] : []),
@@ -60,16 +62,19 @@ function specification(t: JobTest) {
 function prospective(s: JobSource,at: number) {
   return Number.isFinite(at) && at>0 && s.committed>at && s.known>at && s.asOf>at;
 }
-function search(s: JobSource,c: Inquiry) {
+function search(s: JobSource,c: Inquiry,contract?:JobSource) {
   const input=raw(s), paired=readJobs(input);
   const options=paired ? [paired] : [...matchedLogs(input)];
   return options.flatMap(b=>{
     if (b.process!==s.process || b.currency!==c.currency || b.setupCost>c.cash ||
         Math.min(c.until,s.expires)-b.leadTimeMs<=c.now) return [];
-    const t=analyzeJobs(b);
+    const fit=analyzeJobs(b);
+    if (!fit) return [];
+    const terms=contract ? accountTerms(raw(contract)) : null;
+    const t=contract ? terms && capConversion(b,fit,terms) : fit;
     if (!t) return [];
     const gain=t.predicted-t.setup-c.fallback;
-    const lock=hash([c.scope,ref(s),t,c.fallback,c.until]);
+    const lock=hash([c.scope,ref(s),t,c.fallback,c.until,contract ? ref(contract) : null]);
     return [{s,b,t,gain,lock}];
   });
 }
@@ -87,13 +92,22 @@ export function investigateJobs(c: Inquiry) {
   const opening=initial?.at ?? c.now;
   const candidates=sources.filter(s=>s.committed<=opening);
   if (candidates.length>4 || candidates.some(s=>!s.original || s.expires<=c.now)) return null;
-  const plans=candidates.flatMap(s=>search(s,c)).sort((a,b)=>b.gain-a.gain);
+  // Price only closed records. An additional term, unknown document,
+  // changed contract or unclassified book is never assumed costless.
+  const companions=sources.filter(s=>{
+    if (!s.process) return true;
+    const input=raw(s);
+    return readJobs(input)?.process!==s.process && ![...matchedLogs(input)].some(b=>b.process===s.process);
+  });
+  const contract=companions[0];
+  if (companions.length>1 || (contract && (!candidates.includes(contract) || !accountTerms(raw(contract))))) return null;
+  const plans=candidates.filter(s=>s!==contract).flatMap(s=>search(s,c,contract)).sort((a,b)=>b.gain-a.gain);
   const plan=plans[0];
   if (!plan || plan.gain<=0) return null;
   const {s,b,t,lock}=plan;
-  const chain=sources.filter(o=>o.process===b.process);
+  const chain=sources.filter(o=>o!==contract && o.process===b.process);
   const seal=(n:number)=>hash(chain.slice(0,n).map(ref));
-  const end=Math.min(c.until,...chain.map(o=>o.expires))-t.lead;
+  const end=Math.min(c.until,contract?.expires ?? Infinity,...chain.map(o=>o.expires))-t.lead;
   if (chain[0]!==s || chain.filter(o=>o.committed<=opening).length!==1 || end<=c.now || !Number.isFinite(end) ||
       new Set(chain.map(o=>o.id)).size!==chain.length) return null;
   for (const old of c.history) {
@@ -102,10 +116,12 @@ export function investigateJobs(c: Inquiry) {
         cut!==seal(Number(n)) || !(old.at>0)) return null;
   }
   const log=[
+    t.settlement ? "Can a smaller conversion avoid the account charge and beat current use?" :
     uniform(t.rule) ? "Would one "+t.axis+" setting in "+t.process+" beat the current practice and "+
       c.currency+" "+moneyText(c.fallback)+"? Verify which setting is in use on both new sheets." :
       "Can changing " + t.axis + " by job in " + t.process + " beat every fixed setting and the " +
         c.currency+" "+moneyText(c.fallback)+" alternative?",
+    ...(b.matchedIds ? ["First verify that "+t.axis+" is controllable without changing required output. No switch is proposed."] : []),
     specification(t),
     ...(b.matchedIds ? ["Matched different jobs on the other recorded inputs. Selection bias could erase the difference. Compare all settings on each new job, alternating order."] : []),
     ...(t.installed===undefined ? ["Current practice unknown. No incremental forecast until the paid setting for each job is verified."] :
@@ -121,14 +137,15 @@ export function investigateJobs(c: Inquiry) {
     const active=net!==null && net>c.fallback;
     const summary=reason+(active ? " Conditional "+c.currency+" "+moneyText(net)+" after setup." : " Keep the alternative.");
     const content=[...log,summary,"Assumes comparable jobs, valid calibration, independent signs and complete costs. Device labels do not prove independence. No authority, adoption, novelty or earnings inferred.",
-      "Versions "+chain.map(o=>o.version).join(", ")].join("\n");
+      "Versions "+[...chain,...(contract ? [contract] : [])].map(o=>o.version).join(", ")].join("\n");
     if (content.length>4096 || summary.length>512) return null;
     return { key:["contrast",lock,chain.length,seal(chain.length),second].join("/"),
-      process:t.process, source:s.version, expires:new Date(end).toISOString(), summary, content,
+      process:t.process, axis:t.axis, source:s.version, expires:new Date(end).toISOString(), summary, content,
       rule:policy.rule, setup:moneyText(t.setup), gross:active ? moneyText(gross!) : null,
       projected:active ? moneyText(net) : null };
   }
-  const investigation="Check "+ruleText(t.rule,t.axis);
+  const investigation=b.matchedIds ? "Verify equivalent output and controllability before any comparison." :
+    "Check "+ruleText(t.rule,t.axis);
   if (!initial) return result(investigation+" No reserved observations used.");
   const panels=chain.slice(1);
   if (!panels.length) return result(investigation+" Await two fresh complete sheets.");
@@ -143,6 +160,7 @@ export function investigateJobs(c: Inquiry) {
   // before resolving whether the discrepancy travels with the instrument
   // or with the work. A rerun of the same jobs never counts as new jobs.
   if (!a.result.valid) {
+    if (t.settlement) return result("The account comparison failed. Recheck the charge before any change.");
     const alternative=analyzeJobs(first,undefined,true);
     if (!alternative || !first.jobs.some(j=>selectSetting(t.rule,j.inputs)!==selectSetting(alternative.rule,j.inputs)))
       return result("Prediction failed. No competing rule survived the anomaly.");
@@ -184,7 +202,7 @@ export function investigateJobs(c: Inquiry) {
   if (gross<=t.setup+c.fallback) return result("The worse comparison cannot cover displacement.");
   // The discovery can itself become the control. A residual change must
   // repay its own test against the installed rule on two new populations.
-  const next=analyzeJobs(rep,t.rule);
+  const next=t.settlement ? null : analyzeJobs(rep,t.rule);
   if (!next) return panels.length===2 ? result("Both comparisons cleared. "+ruleText(t.rule,t.axis),gross)
     : result("Later records require a fresh review.");
   second=hash([lock,seal(3),next,"extension"]);

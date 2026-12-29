@@ -4749,21 +4749,31 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     }
   }, 210_000);
 
-  it("compares fixed settings from routine invoices and revokes a reviewed switch with its reader", async () => {
+  it.each(["ordinary","volume","reserved"])("compares fixed settings and revokes a reviewed switch with its reader (%s)", async mode => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const accepted = await http.request("actions", { instruction: portfolioSentence, channel: "text",
       idempotencyKey: randomUUID(), activeContext: context(fund, "businessRoot") });
     expect(accepted.status).toBe(202);
     const { workId,workInputId } = accepted.body;
     const origin = (await missionRows(workId))[0].mandate;
-    await missionProfile(workInputId, operatingFacts(origin.period));
+    await missionProfile(workInputId, {...operatingFacts(origin.period),reservedDecisions:mode==="reserved"?["pricing"]:[]});
+    const terms=async (content:string)=>withTenant(tenantId,async db=>{
+      const {id}=await createEvidenceSourceTx(db,tenantId,
+        {sourceKey:randomUUID(),sourceType:"tenant_observation",title:"Current terms"});
+      return appendEvidenceVersionTx(db,tenantId,id,{content,
+        snapshot:{validUntil:new Date(Date.now()+3_600_000).toISOString()},
+        entityRefs:[{type:fund.entityType,id:fund.entityId},{type:"external_organization",id:companyId}]});
+    });
+    if (mode==="volume") await terms(JSON.stringify({process:"returns",currency:"USD",jobCount:48,
+      axis:"desk",setting:"b",atLeast:26,additionalCharge:"700"}));
     const read = async () => (await http.read("works/"+workId)).body.work.mandateProgress;
     const report = async (lot:number) => {
-      const heading = "process,jobId,currency,billed,refunded,outlay,accepted,uncertainty,device,operator,leadTimeMs,setupCost,input.region,input.desk";
-      const content = [heading+(lot===1?"":",inUse"), ...Array.from({length:48},(_,i)=>
-        ["a","b"].map(desk=>["returns",lot+"."+i+(lot===1 ? desk : ""),"USD",desk==="a"?100:133,
+      const single=lot===1 && mode==="ordinary";
+      const heading = "process,jobId,currency,billed,refunded,outlay,accepted,uncertainty,device,operator,leadTimeMs,setupCost,input.region,input."+(mode==="reserved"?"price":"desk");
+      const content = [heading+(single?"":",inUse"), ...Array.from({length:48},(_,i)=>
+        ["a","b"].map(desk=>[mode==="reserved"?"pricing":"returns",lot+"."+i+(single ? desk : ""),"USD",desk==="a"?100:133,
           desk==="a"?0:22,40+(lot*i)%17,true,1,"book"+lot,"team"+lot,5000,15,i,desk,
-          ...(lot===1 ? [] : [desk==="a"])].join(","))).flat()].join("\n");
+          ...(single ? [] : [desk==="a"])].join(","))).flat()].join("\n");
       await withTenant(tenantId,async db=>{
         const {id}=await createEvidenceSourceTx(db,tenantId,
           {sourceKey:randomUUID(),sourceType:"tenant_observation",title:"Invoices"});
@@ -4776,12 +4786,19 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       return read();
     };
     const opening=await report(1);
-    expect(opening.method?.content).toContain("Selection bias");
+    if (mode==="ordinary") expect(opening.method?.content).toContain("Selection bias");
+    if (mode==="volume") expect(opening.method?.content).toContain("700");
     expect(opening.selected).toEqual([]);
     expect((await report(2)).selected).toEqual([]);
     const outcome=await report(3);
     const quote=outcome.proposals.find((p:{key:string})=>p.key.startsWith("contrast/"));
-    expect(quote.projectedNet).toBe("408");
+    if (mode==="reserved") {
+      expect(quote).toBeUndefined();
+      expect(outcome.selected).toEqual([]);
+      expect((await admin.query("SELECT 1 FROM finnor_os.work_mandate_attempts WHERE tenant_id=$1 AND work_id=$2 AND proposal_key LIKE 'contrast/%'",[tenantId,workId])).rowCount).toBe(0);
+      return;
+    }
+    expect(quote.projectedNet).toBe(mode==="volume" ? "201" : "408");
     expect(outcome.selected).toEqual([quote.key]);
     const deny=randomUUID();
     await admin.query(`INSERT INTO finnor_os.role_authority_grants(id,tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required)
@@ -4795,6 +4812,13 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       await record("invoice-switch",{opening,outcome,restricted,jobs:await missionJobs(workId)});
     } finally {
       await admin.query("DELETE FROM finnor_os.role_authority_grants WHERE tenant_id=$1 AND id=$2",[tenantId,deny]);
+    }
+    if (mode==="ordinary") {
+      await terms("An additional account settlement is outstanding.");
+      expect((await read()).selected).toEqual([]);
+      await recoverRunnableObjectives(tenantId);
+      await driveMission(workId);
+      expect((await read()).selected).toEqual([]);
     }
   },120_000);
 

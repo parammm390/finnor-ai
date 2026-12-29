@@ -111,7 +111,7 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
     else if (fixed(p.cashRequired) > headroom) objections.push("Dated liquidity or funding limit");
     const reason = restriction(activityFor(p.lever, p.activity), b?.reservedDecisions, policy);
     if (reason) objections.push(reason);
-    if (p.key.startsWith("contrast/") && restriction("procurement",b?.reservedDecisions,policy))
+    if (p.key.startsWith("contrast/") && restriction("other",b?.reservedDecisions,policy))
       objections.push("Restricted operating change");
     if (p.key.startsWith("volume/") && (restriction("pricing",b?.reservedDecisions,policy) ||
         restriction("capacity",b?.reservedDecisions,policy))) objections.push("Restricted sale or capacity");

@@ -165,7 +165,16 @@ export function* matchedLogs(input: unknown) {
 
 type Expression = { op: "value"|"difference"|"sum"|"distance"|"product"|"equal"; a: string; b?: string };
 type Cut = { table?: [string|number,string][]; quantity: Expression; threshold: number; low: string; high: string };
-export type JobRule = { first: Cut; then?: { from: string; to: string; quantity: Expression; threshold: number; below: boolean } };
+const settlement=z.strictObject({
+  process:code, currency:z.string().regex(/^[A-Z]{3}$/), jobCount:z.int().min(16).max(160),
+  axis:field, setting:code, atLeast:z.int().min(1).max(160), additionalCharge:amount,
+});
+export function accountTerms(input:unknown) {
+  const got=settlement.safeParse(input);
+  return got.success ? got.data : null;
+}
+type Settlement=z.infer<typeof settlement>;
+export type JobRule = { first: Cut; limit?: { count:number; remaining:string }; then?: { from: string; to: string; quantity: Expression; threshold: number; below: boolean } };
 function compute(e: Expression, inputs: Values) {
   const a = inputs[e.a] as number, b = inputs[e.b!] as number;
   switch (e.op) {
@@ -177,7 +186,12 @@ function compute(e: Expression, inputs: Values) {
     case "equal": return Number(inputs[e.a] === e.b);
   }
 }
-export function selectSetting(rule: JobRule, inputs: Values) {
+export function selectSetting(rule: JobRule, inputs: Values, ordinal?:number) {
+  if (rule.limit) {
+    if (ordinal===undefined || !Number.isSafeInteger(ordinal) || ordinal<0)
+      throw new RangeError("A capped policy requires the zero-based position in the complete job register");
+    if (ordinal>=rule.limit.count) return rule.limit.remaining;
+  }
   const {first:f,then:t} = rule;
   const key = f.table ? f.table.find(([x])=>x===inputs[f.quantity.a])![1] :
     f.low===f.high ? f.low : compute(f.quantity,inputs) <= f.threshold ? f.low : f.high;
@@ -191,7 +205,9 @@ function expression(e: Expression) {
   if (op==="distance") return "abs(" + a + " - " + b + ")";
   return "(" + a + ({ sum:" + ",difference:" - ",product:" * " })[op] + b + ")";
 }
-export function ruleText({first:f,then:t}: JobRule, axis: string) {
+export function ruleText({first:f,then:t,limit}: JobRule, axis: string) {
+  if (limit) return "In ascending job ID order, set "+axis+" to "+f.low+" for only the first "+
+    limit.count+" jobs. Keep "+limit.remaining+" on the rest.";
   const primary=f.table ? "Set "+axis+" by "+f.quantity.a+". "+
     f.table.map(([x,k])=>x+" gives "+k).join(", ")+"."
     : "Set " + axis + " to " + f.low + (f.low===f.high ? "." :
@@ -214,8 +230,9 @@ function* quantities(b: Ledger): Generator<Expression> {
 type Rival = string | JobRule | { current: true };
 function compare(jobs: Job[],rule: JobRule,other: Rival) {
   let wins=0, total=0, changed=0, largest=0;
-  for (const j of jobs) {
-    const k=selectSetting(rule,j.inputs),alt=typeof other==="string" ? other : "current" in other ? j.current! : selectSetting(other,j.inputs);
+  for (const [i,j] of jobs.entries()) {
+    const k=selectSetting(rule,j.inputs,i),alt=typeof other==="string" ? other :
+      "current" in other ? j.current! : selectSetting(other,j.inputs,i);
     if (k===alt) continue;
     const p=j.paid[k]!,q=j.paid[alt]!;
     const gain=q.cost-p.cost-p.uncertainty-q.uncertainty;
@@ -228,7 +245,7 @@ function compare(jobs: Job[],rule: JobRule,other: Rival) {
 }
 const intact = (b: Ledger) => b.jobs.every(j => b.settings.every(k => j.paid[k]!.accepted));
 export function uniform(rule: JobRule) {
-  return !rule.first.table && rule.first.low===rule.first.high && !rule.then;
+  return !rule.limit && !rule.first.table && rule.first.low===rule.first.high && !rule.then;
 }
 function controls(b:Ledger,rule:JobRule,diagnostic=false) {
   const choices:Rival[]=b.settings.filter(k=>!uniform(rule) || k!==rule.first.low);
@@ -262,7 +279,7 @@ function support(b:Ledger,rule:JobRule) {
 }
 export type JobTest = {
   process: string; axis: string; settings: string[]; n: number; currency: string; setup: number; lead: number;
-  support: ReturnType<typeof support>; domain: ReturnType<typeof ranges>; rule: JobRule; rival?: JobRule; predicted: number;
+  settlement?:Settlement; support: ReturnType<typeof support>; domain: ReturnType<typeof ranges>; rule: JobRule; rival?: JobRule; predicted: number;
   basis: Ledger["basis"]; installed?: string | null; probe?: string; single: number; searched: number; incremental: number; winner: string;
 };
 
@@ -377,6 +394,26 @@ export function analyzeJobs(b: Ledger, incumbent?: JobRule, diagnostic=false): J
     single:simple ? Math.max(0,guarantee(b,simple)) : 0,searched,winner };
 }
 
+// A volume cliff can make the best per-job setting a loss for the
+// account. Bound the entire conversion even at favorable meter errors.
+// Compare a precommitted prefix with paid use, without taking credit
+// for a fee the company was never actually paying.
+function fullMargin(b: Ledger,bill:Settlement) {
+  return b.jobs.reduce((total,j)=>{
+    const paid=j.paid[j.current!]!,choice=j.paid[bill.setting]!;
+    return total+paid.cost-choice.cost+paid.uncertainty+choice.uncertainty;
+  },-bill.additionalCharge-b.setupCost);
+}
+export function capConversion(b:Ledger,test:JobTest,bill:Settlement):JobTest|null {
+  if (bill.currency!==b.currency || bill.process!==b.process || bill.axis!==b.axis ||
+      bill.jobCount!==b.jobs.length || bill.atLeast>b.jobs.length || bill.atLeast<11 ||
+      b.settings.length!==2 || !b.installed || b.installed===bill.setting ||
+      !uniform(test.rule) || test.winner!==bill.setting || fullMargin(b,bill)>0) return null;
+  const rule={...test.rule,limit:{count:bill.atLeast-1,remaining:b.installed}};
+  const predicted=compare(b.jobs,rule,b.installed).stressed;
+  return predicted>test.setup ? {...test,rule,settlement:bill,predicted,incremental:predicted} : null;
+}
+
 export function compatible(test: JobTest,b: Ledger) {
   return b.basis===test.basis && !b.matchedIds && (test.installed===undefined || test.installed===b.installed) && b.process===test.process && b.currency===test.currency && b.setupCost===test.setup &&
     b.leadTimeMs===test.lead && b.axis===test.axis && b.jobs.length===test.n &&
@@ -389,7 +426,12 @@ export function compatible(test: JobTest,b: Ledger) {
 
 export function exercise(test: JobTest,b: Ledger,diagnostic=false) {
   if (!compatible(test,b) || !intact(b)) return {valid:false as const,reason:"changed scope, calibration terms or quality"};
-  const checks=controls(b,test.rule,diagnostic).map(k=>compare(b.jobs,test.rule,k));
+  // The incumbent is one constant. The only other constant must be
+  // dominated even on its optimistic whole-account bound at every cut.
+  if (test.settlement && (!b.installed || fullMargin(b,test.settlement)>0))
+    return {valid:false as const,reason:"The fee no longer rules out a full conversion"};
+  const rivals=test.settlement ? [b.installed!] : controls(b,test.rule,diagnostic);
+  const checks=rivals.map(k=>compare(b.jobs,test.rule,k));
   const stressed=Math.min(...checks.map(c=>c.stressed));
   const alternative=test.rival ? compare(b.jobs,test.rule,test.rival) : null;
   if (alternative) checks.push(alternative);

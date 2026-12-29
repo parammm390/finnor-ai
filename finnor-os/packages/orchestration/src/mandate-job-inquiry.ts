@@ -3,7 +3,7 @@ import { sha256 } from "../../planning/src/canonical";
 import type { MandateRevision } from "../../shared-types/src/mission-ports";
 import { fixed } from "./mandate-intake";
 import { availableHeadroom, challengeStrategies } from "./mandate-strategy";
-import { restriction } from "./mission-policy";
+import { activityFor, restriction } from "./mission-policy";
 import { investigateJobs, type JobSource } from "./job-investigation";
 
 // Only the budgeted check can propose a question. The ordinary authenticated
@@ -12,8 +12,9 @@ export async function proposeJobInquiry(client: PoolClient,r: MandateRevision,bo
   const m=r.mandate;
   if (!m.root || !m.basis || !m.period || !m.reportingCurrency || r.method || r.measures.gap==="0" ||
       !books.length || r.proposals.length>=40 || r.fieldEvidence?.limited ||
-      restriction("capacity",m.basis.reservedDecisions,r.policy) ||
-      restriction("procurement",m.basis.reservedDecisions,r.policy)) return;
+      // An inferred lever can span several activities. Its name cannot
+      // narrow a reservation or turn a frozen decision into a funded read.
+      restriction("other",m.basis.reservedDecisions,r.policy)) return;
   const cash=availableHeadroom(m);
   if (cash===null || cash<0n) return;
   const base=challengeStrategies(m,r.proposals,r.measures.gap,r.unknowns,r.policy,new Date(),r.fieldEvidence);
@@ -38,7 +39,7 @@ export async function proposeJobInquiry(client: PoolClient,r: MandateRevision,bo
   });
   if (!found || Date.parse(found.expires)<=Date.now()) return;
   r.method={ file:"SKILL.md",version:1,status:"draft",content:found.content,digest:sha256(found.content) };
-  r.proposals.push({ key:found.key,lever:"Reconfigure "+found.process,activity:"capacity",
+  r.proposals.push({ key:found.key,lever:"Reconfigure "+found.process,activity:activityFor(found.axis) === "other" ? activityFor(found.process) : activityFor(found.axis),
     experiment:found.summary,exposure:found.process,source:"evidence_source_version:"+found.source,
     projectedNet:found.projected,cashRequired:found.setup,expiresAt:found.expires,objections:[],
     ...(found.gross && {estimate:{contribution:found.gross,incrementalCost:found.setup}}) });
