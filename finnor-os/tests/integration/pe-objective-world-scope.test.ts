@@ -6024,6 +6024,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     await record("unsolicited-capacity-question", { first, last });
   }, 120_000);
 
+  // Regression property
   it("transfers a reserved check after departure and rejects both stale checks on a later correction", async () => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const extra = await configureAgentProfile(tenantId, createDefaultPluginRegistry(), {

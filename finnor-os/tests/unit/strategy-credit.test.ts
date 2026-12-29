@@ -127,6 +127,7 @@ it("withholds the comparison on an uncovered qualification while preserving an e
     .toBeUndefined();
 });
 
+// Regression property
 it("requires the whole clause to support the price even when the quote and dates are intact", () => {
   const append = (at:number, note:string) => volumeChange(m,records.map((row,i)=>i!==at ? row :
     {versionId:randomUUID(),content:row.content.slice(0,-1)+note+"."}),now);

@@ -331,6 +331,7 @@ it("challenges unmatched shifts even with two other operators on both routes", (
   expect(compare(h)).toMatchObject({ choice: "measure", staffing: { operators: 2 }, lower: "390" });
 });
 
+// Regression property
 it("requires the intake population to survive a narrower comparison", () => {
   const h = history();
   const log = source(h.work), intake = source(h.requests), end = source(h.results);
@@ -351,6 +352,7 @@ it("requires the intake population to survive a narrower comparison", () => {
   expect(compareJourneys(full,"GBP",now,5).journeys[0]?.choice).toBe("protect_access");
 });
 
+// Regression property
 it("detects replaced requests even when both lanes keep the same headcount", () => {
   const h = history();
   const log = source(h.work);
