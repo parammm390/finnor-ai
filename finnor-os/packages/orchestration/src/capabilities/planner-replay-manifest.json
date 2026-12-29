@@ -990,8 +990,8 @@
     },
     {
       "file": "packages/epistemic-runtime/src/field-test-attribution.ts",
-      "bytes": 41355,
-      "sha256": "a1c435a583839b67f1d8db8b51f038efda18619d005588575c4cf379b1eabd27"
+      "bytes": 42528,
+      "sha256": "e6c57cc62bfd806ae40c6802cb1c7750de11c58f161cf229b95d843a861b8d7f"
     },
     {
       "file": "packages/epistemic-runtime/src/identification.ts",
@@ -1095,8 +1095,8 @@
     },
     {
       "file": "packages/epistemic-runtime/src/price-leakage.ts",
-      "bytes": 21549,
-      "sha256": "4199481aaed7abf43a913abba95b09266a74fc595b45f6ce63a7781471af3fd9"
+      "bytes": 22160,
+      "sha256": "89aaa539a67cfffd8f21d93233e35603f5dadcd3bbb7e50ee8f6b06d94374075"
     },
     {
       "file": "packages/epistemic-runtime/src/project-z/z1-shared-work/portfolio-population.ts",
@@ -4351,7 +4351,7 @@
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
       "bytes": 316407,
-      "sha256": "dedf887c3a043cb51f3d445a0670e4f8b3c596d7b0f2fdff74234be0bfbf3b22"
+      "sha256": "7f5c1156120e4f0c388c54cc82e7ebca3f64aa84bf496c34201561a0b9840b2c"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",

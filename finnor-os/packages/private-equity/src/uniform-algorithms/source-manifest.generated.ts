@@ -6120,7 +6120,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/field-test-attribution.ts",
-      "sha256": "a1c435a583839b67f1d8db8b51f038efda18619d005588575c4cf379b1eabd27"
+      "sha256": "e6c57cc62bfd806ae40c6802cb1c7750de11c58f161cf229b95d843a861b8d7f"
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-field-test-ledger.ts",
@@ -6284,7 +6284,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/price-leakage.ts",
-      "sha256": "4199481aaed7abf43a913abba95b09266a74fc595b45f6ce63a7781471af3fd9"
+      "sha256": "89aaa539a67cfffd8f21d93233e35603f5dadcd3bbb7e50ee8f6b06d94374075"
     },
     {
       "path": "finnor-os/packages/orchestration/src/installation-templates.ts",
@@ -7267,5 +7267,5 @@ export default {
       "sha256": "493ed53361c90082d11e3c7a6db2a1dab811c3348347f506694e7738218d298c"
     }
   ],
-  "sourceDigest": "e2d33b17203d980e0d2ec232bec61604a0f91606ae71db092788a06fd24ed59e"
+  "sourceDigest": "db0dcd7fcfc86d1a1b4e732393b4a91b10ae53ad170328707bc24ac437d0ddce"
 } as const;
