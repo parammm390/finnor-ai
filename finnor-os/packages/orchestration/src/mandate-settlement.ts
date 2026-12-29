@@ -14,7 +14,10 @@ export function settlementDuties(m: AcceptedMandate, policy?: MissionPolicyState
     if (terms) for (const key of Object.keys(terms) as (keyof typeof terms)[]) required[key] ||= terms[key];
   };
   merge(m.intent.requirements);
-  if (policy) merge(policy.requirements ?? economicRequirements(policy.instruction));
+  if (policy) {
+    merge(policy.requirements);
+    merge(economicRequirements(policy.instruction));
+  }
   const missing: string[] = [];
   const cash = values?.programme && values.collectedCash;
   if (required.collections && !cash) missing.push(proofDuties.collections);

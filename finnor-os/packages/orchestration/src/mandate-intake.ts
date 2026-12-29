@@ -42,11 +42,21 @@ export function economicRequirements(wording: string): NonNullable<Intent["requi
     const waived = /\b(?:do not|don't|never) (?:require|verify|check|measure)\b|\b(?:cash|collections?|cash verification|verification of cash) (?:is |are )?(?:optional|not (?:required|necessary))\b/.test(clause);
     const check = /\b(?:verif\w*|proof|prove|confirm\w*|evidence|reconcil\w*|audit\w*|certif\w*|measure\w*|report|show|demonstrate|substantiate|validate|track|document|independent\w*|received|collect\w*|reali[sz]ed|require\w*)\b/.test(clause);
     const liquid = /\b(?:liquidity|solvency|solvent|financial stability|financially stable|cash (?:floor|reserves?|balances?|buffers?)|meet payroll|pay debts as they fall due)\b/.test(clause);
-    const duty = /\b(?:obligations?|commitments?|covenants?|liabilities|undertakings?|meet payroll|pay debts as they fall due)\b/.test(clause);
+    const duty = /\b(?:obligations?|commitments?|covenants?|liabilities|undertakings?|warrant(?:y|ies)|guarantees?|service levels?|meet payroll|pay debts as they fall due)\b/.test(clause);
     const conditional = /\b(?:until|unless|only (?:after|if|when|once|upon)|before (?:closure|closing|completion|finishing|marking)|conditional on|subject to|provided that|must also|(?:complete|finish|close|done) (?:when|once|after|requires|upon))\b/.test(clause);
     if (!waived) {
       liquidity ||= liquid;
       obligations ||= duty;
+      // A percentage needs a denominator. A cash-flow condition needs
+      // outflows too. A collections read, even a positive one, proves
+      // neither. Separate qualifications even within a profit sentence.
+      const parts = clause.split(/\s+(?:with|while|plus|and|subject to|provided that)\s+|,\s+/);
+      if (parts.some(part =>
+          /\b(?:cash|cashflows?|receipts?|collections?|invoices?|payments?)\b/.test(part) &&
+          (/(?:\d\s*%|\b(?:percent(?:age)?|per cent|ratio|fraction|majority|half|in full|fully)\b)/.test(part) ||
+            /\b(?:cash[ -]?flows?|cash conversion|free cash|cash generation|cash burn)\b/.test(part) ||
+            (!/\bprofits?\b/.test(part) &&
+              /\b(?:at least|no less than|as much as|equal to|greater than the|exceeds? the)\b/.test(part))))) unbound = true;
       if (money && (check || conditional) && (!liquid || /\b(?:collected|received|reali[sz]ed|collections?|receipts?|remittances?|credited|settled|cleared)\b/.test(clause))) {
         const causal = /\b(?:incremental|additional|attributable) (?:net )?(?:cash|collections?|receipts?)\b/.test(clause);
         incremental ||= causal;
@@ -67,7 +77,7 @@ export function economicRequirements(wording: string): NonNullable<Intent["requi
         (conditional && /\b(?:and|or)\b/.test(clause.split(/until|unless|only (?:after|if|when|once)/).at(-1)!)) ||
         (money && /\b(?:in full|fully|at least|more than|no less than|all (?:cash|invoices|receipts))\b|\d+\s*%/.test(clause) && !/\bprofits?\b/.test(clause)) ||
         /\b(?:sign[- ]?off|approv\w*|warrant\w*|acceptance|quality|delivery|consent|certificat\w*|board resolution)\b/.test(clause) &&
-          /\b(?:obtain|require\w*|ensure|verify|must|confirm|before|until|only)\b/.test(clause))
+          /\b(?:obtain|require\w*|ensure|verify|must|confirm|before|until|only|honou?r|uphold|fulfill?|meet|maintain|satisfy|secure)\b/.test(clause))
       unbound = true;
   }
   return { collections, positive, incremental, liquidity, obligations, unbound };

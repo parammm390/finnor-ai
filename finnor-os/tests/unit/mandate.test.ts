@@ -198,3 +198,25 @@ it("requires an actual positive cash difference when the requested improvement c
     expect(settlementDuties(old,revisePolicy(undefined,"original",text,true),values).length).toBeGreaterThan(0);
   }
 });
+
+it("keeps ratios, flow tests and surviving service terms independent of one collection", async () => {
+  const { settlementDuties } = await import("../../packages/orchestration/src/mandate-settlement");
+  const { revisePolicy } = await import("../../packages/orchestration/src/mission-policy");
+  const goal = "Increase net profit by EUR 430 over the coming year";
+  const cash = { programme:{}, collectedCash:{lower:"50",upper:"50"}, incrementalCash:{lower:"10",upper:"10"},
+    lifecycleCashLower:"10", programmeProfitLower:"600" } as unknown as NonNullable<Parameters<typeof settlementDuties>[2]>;
+  const old = { wording:goal, intent:{} } as AcceptedMandate;
+  for (const term of ["with 80 percent of invoices paid", "with a 72.5% collection ratio",
+      "while maintaining positive operating cash flow", "and uphold equipment warranties"]) {
+    const wording = goal + " " + term + ".";
+    expect(economicIntent(wording)?.requirements?.unbound,term).toBe(true);
+    expect(settlementDuties({...old,wording},undefined,cash).length,term).toBeGreaterThan(0);
+    const fresh = revisePolicy(undefined,"follow",term,true);
+    expect(settlementDuties(old,fresh,cash).length,term).toBeGreaterThan(0);
+    const legacy = {...fresh, requirements:revisePolicy(undefined,"plain",goal,true).requirements};
+    expect(settlementDuties(old,legacy,cash).length,term).toBeGreaterThan(0);
+    const next = revisePolicy(legacy,"next","Continue authorized checks.");
+    expect(settlementDuties(old,next,cash).length,term).toBeGreaterThan(0);
+  }
+  expect(settlementDuties({...old,wording:goal+" and verify cash collected."},undefined,cash)).toEqual([]);
+});
