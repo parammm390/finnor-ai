@@ -39,8 +39,8 @@ function separate(b: Ledger,seen: Ledger[]) {
 function sameJobs(a: Ledger,b: Ledger) {
   return a.jobs.every((j,i)=>j.id===b.jobs[i]?.id && a.columns.every(k=>j.inputs[k]===b.jobs[i]?.inputs[k]));
 }
-function record(b: Ledger,t: JobTest) {
-  const result=exercise(t,b);
+function record(b: Ledger,t: JobTest,diagnostic=false) {
+  const result=exercise(t,b,diagnostic);
   const calibration=result.stressed===undefined ? "" : result.stressed<t.predicted ?
     " Forecast missed by "+moneyText(t.predicted-result.stressed)+"." : " Forecast met or exceeded.";
   return { result, text:result.checks ? result.checks.map(c=>c.wins+"/"+c.changed).join(", ") +
@@ -108,9 +108,11 @@ export function investigateJobs(c: Inquiry) {
         c.currency+" "+moneyText(c.fallback)+" alternative?",
     specification(t),
     ...(b.matchedIds ? ["Matched different jobs on the other recorded inputs. Selection bias could erase the difference. Compare all settings on each new job, alternating order."] : []),
-    "Predict " + moneyText(plan.gain) + " additional after setup for a comparable book of " + t.n +
+    ...(t.installed===undefined ? ["Current practice unknown. No incremental forecast until the paid setting for each job is verified."] :
+      [t.installed===null ? "Also beat the actual mix of settings." : "Current setting "+t.installed+"."]),
+    "Test a margin of " + moneyText(plan.gain) + " after setup for a comparable book of " + t.n +
       ". Compared "+plans.length+" timely fits in "+candidates.length+" opening sheets.",
-    "Only observed input and rule values qualify. Precommit "+lock+". Require two new complete sheets. Use a different device and operator for the second.",
+    "Only observed input and rule values qualify. Precommit "+lock+". Require two fresh sheets identifying current practice on every job. Change device and operator for the second.",
     "Charge both absolute errors and remove the largest win. Require intact work, positive margins and fair signs at 1/960 per contrast. Four cuts maximum. Preserve estimate misses. Decide on the lower stressed result. Stop on failure.",
   ];
   let second="0";
@@ -159,7 +161,7 @@ export function investigateJobs(c: Inquiry) {
         unseen.device!==repeat.device || unseen.operator!==repeat.operator)
       return result("No independent new batch under the second meter.");
     const outcome=(x:Ledger)=>{
-      const old=record(x,t), revised=record(x,alternative);
+      const old=record(x,t,true), revised=record(x,alternative,true);
       log.push("Original "+old.text+". Revised "+revised.text+".");
       return old.result.valid===revised.result.valid ? "unresolved" : old.result.valid ? "prior" : "changed";
     };
@@ -176,8 +178,8 @@ export function investigateJobs(c: Inquiry) {
   const v=record(rep,t);
   log.push("Replication. "+v.text);
   if (!v.result.valid) return result("The second comparison overturned the forecast.");
-  if (first.installed!==rep.installed || (uniform(t.rule) && (!rep.installed || rep.installed===t.winner)))
-    return result("The current practice is unclear, changed or already as good. No incremental gain established.");
+  if (first.installed===undefined || first.installed!==rep.installed || (uniform(t.rule) && rep.installed===t.winner))
+    return result("Current practice is unclear, changed or already as good. No incremental gain established.");
   const gross=Math.min(a.result.stressed!,v.result.stressed!);
   if (gross<=t.setup+c.fallback) return result("The worse comparison cannot cover displacement.");
   // The discovery can itself become the control. A residual change must

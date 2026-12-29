@@ -27,10 +27,10 @@ const row = z.union([
 const sheet = z.array(row).min(32).max(640);
 type Values = Record<string, string | number>;
 type Reading = Pick<z.infer<typeof row>,"cost"|"accepted"|"uncertainty">;
-type Job = { id: string; inputs: Values; paid: Record<string,Reading> };
+type Job = { id: string; current?: string; inputs: Values; paid: Record<string,Reading> };
 export type Ledger = {
   process: string; currency: string; device: string; operator: string;
-  basis: "expense" | "trade"; installed?: string; matchedIds?: string[];
+  basis: "expense" | "trade"; installed?: string | null; matchedIds?: string[];
   setupCost: number; leadTimeMs: number; jobs: Job[]; axis: string; settings: string[]; columns: string[];
 };
 export function moneyText(x: number) {
@@ -97,22 +97,24 @@ function ledger(rows: z.infer<typeof sheet>): Ledger | null {
   const settings = [...new Set(rows.map(r => String(r.inputs[axis])))].sort();
   if (settings.length < 2 || settings.length > 4 || settings.some(k => Object.hasOwn(Object.prototype,k))) return null;
   const identified = a.inUse !== undefined;
-  let installed: string | undefined;
+  // Undefined means unobserved. Null means observed per job, with
+  // different choices. Only a string denotes a single installed setting.
+  let installed: string | null | undefined;
   const jobs: Job[] = [];
   for (const id of [...grouped.keys()].sort()) {
     const rows = grouped.get(id)!;
     if (rows.length !== settings.length || new Set(rows.map(r => r.inputs[axis])).size !== rows.length) return null;
     if (rows.some(r => (r.inUse !== undefined) !== identified)) return null;
+    let current: string | undefined;
     if (identified) {
       const paid = rows.filter(r=>r.inUse);
       if (paid.length !== 1) return null;
-      const setting = String(paid[0]!.inputs[axis]);
-      if (installed !== undefined && setting !== installed) return null;
-      installed = setting;
+      current = String(paid[0]!.inputs[axis]);
+      installed = installed === undefined || current === installed ? current : null;
     }
     const inputs = { ...rows[0]!.inputs };
     delete inputs[axis];
-    jobs.push({ id, inputs, paid: Object.fromEntries(rows.map(({inputs,cost,uncertainty,accepted}) =>
+    jobs.push({ id, current, inputs, paid: Object.fromEntries(rows.map(({inputs,cost,uncertainty,accepted}) =>
       [String(inputs[axis]), { cost, uncertainty, accepted }])) });
   }
   const { process, currency, device, operator, setupCost, leadTimeMs } = a;
@@ -127,7 +129,8 @@ export function* matchedLogs(input: unknown) {
   const parsed = sheet.safeParse(input);
   if (!parsed.success) return;
   const rows = parsed.data;
-  if (rows.some(r=>r.inUse!==undefined) || new Set(rows.map(r=>r.jobId)).size!==rows.length) return;
+  if (rows.some(r=>r.inUse===false || r.inUse!==rows[0]!.inUse) ||
+      new Set(rows.map(r=>r.jobId)).size!==rows.length) return;
   const fields = Object.keys(rows[0]!.inputs).sort();
   if (fields.length>7 || rows.some(r=>Object.keys(r.inputs).sort().join("/")!==fields.join("/"))) return;
   for (const axis of fields) {
@@ -150,7 +153,9 @@ export function* matchedLogs(input: unknown) {
       const n=order[0]!.length;
       if (order.some(rs=>rs.length!==n)) break;
       for (let i=0; i<n; i++) for (const rs of order)
-        paired.push({ ...rs[i]!, jobId:order[0]![i]!.jobId });
+        // Matching two separate purchases cannot identify which of their
+        // settings would have been used on the same future job.
+        paired.push({ ...rs[i]!, inUse:undefined, jobId:order[0]![i]!.jobId });
     }
     if (paired.length!==rows.length) continue;
     const result = ledger(paired);
@@ -159,7 +164,7 @@ export function* matchedLogs(input: unknown) {
 }
 
 type Expression = { op: "value"|"difference"|"sum"|"distance"|"product"|"equal"; a: string; b?: string };
-type Cut = { quantity: Expression; threshold: number; low: string; high: string };
+type Cut = { table?: [string|number,string][]; quantity: Expression; threshold: number; low: string; high: string };
 export type JobRule = { first: Cut; then?: { from: string; to: string; quantity: Expression; threshold: number; below: boolean } };
 function compute(e: Expression, inputs: Values) {
   const a = inputs[e.a] as number, b = inputs[e.b!] as number;
@@ -174,7 +179,8 @@ function compute(e: Expression, inputs: Values) {
 }
 export function selectSetting(rule: JobRule, inputs: Values) {
   const {first:f,then:t} = rule;
-  const key = f.low===f.high ? f.low : compute(f.quantity,inputs) <= f.threshold ? f.low : f.high;
+  const key = f.table ? f.table.find(([x])=>x===inputs[f.quantity.a])![1] :
+    f.low===f.high ? f.low : compute(f.quantity,inputs) <= f.threshold ? f.low : f.high;
   if (t && key === t.from && (compute(t.quantity,inputs) <= t.threshold) === t.below) return t.to;
   return key;
 }
@@ -186,8 +192,11 @@ function expression(e: Expression) {
   return "(" + a + ({ sum:" + ",difference:" - ",product:" * " })[op] + b + ")";
 }
 export function ruleText({first:f,then:t}: JobRule, axis: string) {
-  return "Set " + axis + " to " + f.low + (f.low===f.high ? "." :
-    " if " + expression(f.quantity) + " <= " + f.threshold + ", otherwise " + f.high + ".") + (t ? " Replace " + t.from + " by " + t.to + " when " +
+  const primary=f.table ? "Set "+axis+" by "+f.quantity.a+". "+
+    f.table.map(([x,k])=>x+" gives "+k).join(", ")+"."
+    : "Set " + axis + " to " + f.low + (f.low===f.high ? "." :
+    " if " + expression(f.quantity) + " <= " + f.threshold + ", otherwise " + f.high + ".");
+  return primary + (t ? " Replace " + t.from + " by " + t.to + " when " +
     expression(t.quantity) + (t.below ? " <= " : " > ") + t.threshold + "." : "");
 }
 function* quantities(b: Ledger): Generator<Expression> {
@@ -200,11 +209,13 @@ function* quantities(b: Ledger): Generator<Expression> {
     for (const op of ["difference","sum","distance","product"] as const) yield { op,a,b:k };
 }
 
-type Rival = string | JobRule;
+// The paid schedule may already beat all fixed alternatives. A price
+// can rely on neither input order nor the worst action as its baseline.
+type Rival = string | JobRule | { current: true };
 function compare(jobs: Job[],rule: JobRule,other: Rival) {
   let wins=0, total=0, changed=0, largest=0;
   for (const j of jobs) {
-    const k=selectSetting(rule,j.inputs),alt=typeof other==="string" ? other : selectSetting(other,j.inputs);
+    const k=selectSetting(rule,j.inputs),alt=typeof other==="string" ? other : "current" in other ? j.current! : selectSetting(other,j.inputs);
     if (k===alt) continue;
     const p=j.paid[k]!,q=j.paid[alt]!;
     const gain=q.cost-p.cost-p.uncertainty-q.uncertainty;
@@ -217,10 +228,16 @@ function compare(jobs: Job[],rule: JobRule,other: Rival) {
 }
 const intact = (b: Ledger) => b.jobs.every(j => b.settings.every(k => j.paid[k]!.accepted));
 export function uniform(rule: JobRule) {
-  return rule.first.low===rule.first.high && !rule.then;
+  return !rule.first.table && rule.first.low===rule.first.high && !rule.then;
 }
-const controls = (b: Ledger,rule: JobRule) => b.settings.filter(k=>!uniform(rule) || k!==rule.first.low);
-const guarantee = (b: Ledger,rule: JobRule) => Math.min(...controls(b,rule).map(k => compare(b.jobs,rule,k).stressed));
+function controls(b:Ledger,rule:JobRule,diagnostic=false) {
+  const choices:Rival[]=b.settings.filter(k=>!uniform(rule) || k!==rule.first.low);
+  if (!diagnostic && b.installed!==undefined && !choices.includes(b.installed ?? ""))
+    choices.push({current:true});
+  return choices;
+}
+const guarantee = (b: Ledger,rule: JobRule,diagnostic=false) =>
+  Math.min(...controls(b,rule,diagnostic).map(k => compare(b.jobs,rule,k).stressed));
 const upper = (r: Reading) => r.cost+r.uncertainty;
 function ranges(b: Ledger) {
   return b.columns.map(k=>{
@@ -232,7 +249,7 @@ function ranges(b: Ledger) {
 }
 function support(b:Ledger,rule:JobRule) {
   if (uniform(rule)) return [];
-  const cuts=rule.first.low===rule.first.high ? [] : [rule.first];
+  const cuts=rule.first.table || rule.first.low===rule.first.high ? [] : [rule.first];
   return [...cuts,...(rule.then ? [rule.then] : [])].map(({quantity,threshold})=>{
     const points=[...new Set(b.jobs.map(j=>compute(quantity,j.inputs)))].sort((a,b)=>a-b);
     const next=points.find(v=>v>threshold);
@@ -246,7 +263,7 @@ function support(b:Ledger,rule:JobRule) {
 export type JobTest = {
   process: string; axis: string; settings: string[]; n: number; currency: string; setup: number; lead: number;
   support: ReturnType<typeof support>; domain: ReturnType<typeof ranges>; rule: JobRule; rival?: JobRule; predicted: number;
-  basis: Ledger["basis"]; installed?: string; probe?: string; single: number; searched: number; incremental: number; winner: string;
+  basis: Ledger["basis"]; installed?: string | null; probe?: string; single: number; searched: number; incremental: number; winner: string;
 };
 
 // Search the rectangular support of two observed jobs for a falsifier
@@ -323,12 +340,35 @@ export function analyzeJobs(b: Ledger, incumbent?: JobRule, diagnostic=false): J
       }
     }
   }
+  // Without shared capacity constraints, one setting per level minimizes
+  // the whole table exactly. Count the entire assignment space. Prefer
+  // a threshold on ties and retain the strongest simpler challenger.
+  const threshold=best;
+  if (!incumbent) for (const d of domain) {
+    const values=d.levels ?? d.values!;
+    if (values.length<3 || values.length>12) continue;
+    const groups=values.map(x=>jobs.filter(j=>j.inputs[d.k]===x));
+    if (groups.some(g=>g.length<4)) continue;
+    const table:NonNullable<Cut["table"]>=[];
+    let total=0;
+    for (const [i,group] of groups.entries()) {
+      const prices=settings.map(k=>group.reduce((a,j)=>a+upper(j.paid[k]!),0));
+      const value=Math.min(...prices);
+      total+=value;
+      table.push([values[i]!,settings[prices.indexOf(value)]!]);
+    }
+    searched+=settings.length**values.length;
+    if (total>=cost) continue;
+    cost=total;
+    ties.length=0;
+    best={first:{table,quantity:{op:"value",a:d.k},threshold:0,low:winner,high:winner}};
+  }
   if (!best && !incumbent && (diagnostic || b.installed!==winner)) {
     best={first:{quantity:{op:"value",a:b.axis},threshold:0,low:winner,high:winner}};
   }
   if (!best) return null;
-  const rival=incumbent ?? (best!==simple ? simple : undefined);
-  const predicted=guarantee(b,best);
+  const rival=incumbent ?? (best.first.table ? threshold : best!==simple ? simple : undefined);
+  const predicted=guarantee(b,best,diagnostic);
   const incremental=rival ? compare(jobs,best,rival).stressed : predicted;
   if (predicted<=b.setupCost || incremental<=0) return null;
   const probe=ties.map(peer=>distinguish(b,best!,peer)).find(Boolean);
@@ -338,7 +378,7 @@ export function analyzeJobs(b: Ledger, incumbent?: JobRule, diagnostic=false): J
 }
 
 export function compatible(test: JobTest,b: Ledger) {
-  return b.basis===test.basis && !b.matchedIds && (!test.installed || test.installed===b.installed) && b.process===test.process && b.currency===test.currency && b.setupCost===test.setup &&
+  return b.basis===test.basis && !b.matchedIds && (test.installed===undefined || test.installed===b.installed) && b.process===test.process && b.currency===test.currency && b.setupCost===test.setup &&
     b.leadTimeMs===test.lead && b.axis===test.axis && b.jobs.length===test.n &&
     b.settings.join("/")===test.settings.join("/") && b.columns.length===test.domain.length &&
     test.support.every(({quantity,points})=>b.jobs.every(j=>points.includes(compute(quantity,j.inputs)))) &&
@@ -347,9 +387,9 @@ export function compatible(test: JobTest,b: Ledger) {
       : typeof v[k]==="number" && values!.includes(v[k])));
 }
 
-export function exercise(test: JobTest,b: Ledger) {
+export function exercise(test: JobTest,b: Ledger,diagnostic=false) {
   if (!compatible(test,b) || !intact(b)) return {valid:false as const,reason:"changed scope, calibration terms or quality"};
-  const checks=controls(b,test.rule).map(k=>compare(b.jobs,test.rule,k));
+  const checks=controls(b,test.rule,diagnostic).map(k=>compare(b.jobs,test.rule,k));
   const stressed=Math.min(...checks.map(c=>c.stressed));
   const alternative=test.rival ? compare(b.jobs,test.rule,test.rival) : null;
   if (alternative) checks.push(alternative);

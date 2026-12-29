@@ -4798,7 +4798,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     }
   },120_000);
 
-  it("discovers operating contrasts from a closed job ledger", async () => {
+  it.each([true,false])("discovers operating contrasts from a closed job ledger with current use recorded = %s", async (known) => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const accepted = await http.request("actions", { instruction: portfolioSentence, channel: "text",
       idempotencyKey: randomUUID(), activeContext: context(fund, "businessRoot") });
@@ -4818,7 +4818,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         const y = x + (i % 4 < 2 ? 1 : -1);
         const charge = 170 + i + (i * lot % 7);
         return [0, 1].map(k => ({ process: "finishing", jobId: "lot" + lot + "." + i,
-          inputs: { jaw: x, pitch: y, press: k ? "c" : "d" }, cost: String(charge - k * sign * (x < y ? 27 : -31)),
+          inputs: { jaw: x, pitch: y, press: k ? "c" : "d" }, ...(known && {inUse:k===0}), cost: String(charge - k * sign * (x < y ? 27 : -31)),
           currency: "USD", accepted: true, uncertainty: "1", device: station, operator: "staff." + station,
           setupCost: "15", leadTimeMs: 60000 }));
       }).flat();
@@ -4853,6 +4853,14 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const spoken = await ask();
     await record("job-result", {final,spoken, rows:await missionRows(workId),jobs:await missionJobs(workId)});
     expect(final.selected).toHaveLength(1);
+    if (!known) {
+      expect(final.selected).toEqual(["record/standing"]);
+      expect(final.proposals.find((p: {key:string})=>p.key.startsWith("contrast/")).projectedNet).toBeNull();
+      expect(final.decisionRead?.proposalKey ?? "").not.toMatch(/^contrast\//);
+      expect(final.measures).toMatchObject({netProfit:null,collectedCash:null});
+      expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2", [tenantId,workId])).rows).toEqual([]);
+      return;
+    }
     expect(final.selected[0]).toMatch(/^contrast\//);
     expect(final.decisionRead.proposalKey).toBe(final.selected[0]);
     expect(final.proposals.find((p: {key:string})=>p.key===final.selected[0]).projectedNet).toBe("560");

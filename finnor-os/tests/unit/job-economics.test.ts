@@ -1,12 +1,12 @@
 import { expect, it } from "vitest";
 import { analyzeJobs, exercise, readJobs, selectSetting } from "../../packages/orchestration/src/job-economics";
 
-function receipts(lot: number, scale = 1) {
+function receipts(lot: number, scale = 1, identify=false) {
   return Array.from({ length: 48 }, (_, i) => {
     const u = 3 + i % 6, v = u + (i % 4 < 2 ? 1 : -1);
     return ["b", "a"].map(lane => ({
       process: "press", jobId: "run." + lot + "." + i, currency: "USD", accepted: true,
-      inputs: { lane, u, v }, uncertainty: String(scale), setupCost: String(15 * scale), leadTimeMs: 2500,
+      inputs: { lane, u, v }, ...(identify ? {inUse:lane==="a"} : {}), uncertainty: String(scale), setupCost: String(15 * scale), leadTimeMs: 2500,
       device: "machine." + lot, operator: "team." + lot,
       cost: String(scale * (180 + (lot * i) % 17 - (lane === "a" ? 0 : u < v ? 27 : -31))),
     }));
@@ -63,10 +63,10 @@ it("discards the late distraction, charges setup and does not convert a borrowed
   rush.forEach(r=>{r.process="urgent"; r.leadTimeMs=199000; r.cost=String(Number(r.cost)*100)});
   q.sources.push(source(99,rush,1100));
   expect(commit(q)).toMatchObject({process:"press",projected:null});
-  q.sources.push(source(2,receipts(2)));
+  q.sources.push(source(2,receipts(2,1,true)));
   expect(commit(q).projected).toBeNull();
   const finish=(last:JobSource)=>investigateJobs({...q,sources:[...q.sources,last]});
-  expect(finish(source(3,receipts(3)))?.projected).toBe("560");
+  expect(finish(source(3,receipts(3,1,true)))?.projected).toBe("560");
   const copied=receipts(2);
   copied.forEach((row,i)=>{row.device="another";row.operator="else";row.cost=String(Number(row.cost)+5);row.jobId="v"+Math.floor(i/2)});
   expect(finish(source(3,copied))?.projected).toBeNull();
@@ -113,7 +113,7 @@ it("finds a second exception that the first policy misses and prices it only on 
       const group=i%6, x=(i%2), blade=(i%12===0?1:0);
       const cost=300+(i*n%19);
       return ["a","b"].map(lane=>({
-        ...receipts(n)[0]!, jobId:n+"."+i, inputs:{lane,u:x,v:blade,batch:group},
+        ...receipts(n)[0]!, inUse:lane==="a", jobId:n+"."+i, inputs:{lane,u:x,v:blade,batch:group},
         cost:String(cost-(lane==="a"?0:x ? -40 : n>=3 && blade===1 ? -19 : 31)),
       }));
     }).flat();
@@ -160,6 +160,8 @@ it("finds a uniform switch but never invents the paid alternative",()=>{
 it("uses routine single executions to request a crossover and refuses another observational sample",()=>{
   const q=open(), routine=(i:number)=>flatCost(i).map(r=>({...r,jobId:r.jobId+r.inputs.lane}));
   q.sources=[source(1,routine(1))];
+  const deployed=source(1,routine(1).map(r=>({...r,inUse:true})));
+  expect(investigateJobs({...q,sources:[deployed]})?.content).toContain("Current practice unknown");
   const matched=commit(q);
   expect(matched.content).toContain("Selection bias");
   expect(matched.projected).toBeNull();
@@ -209,4 +211,43 @@ it("retains numerical misses even when the lower result covers the alternative",
   c.sources.push(source(3,flatCost(3,"a")));
   expect(investigateJobs(c)?.projected).toBe("267");
   expect(investigateJobs({...c,now:2999})).toBeNull();
+});
+
+it("measures displacement against the actual choices even when the current schedule beats every constant",()=>{
+  const work=(n:number,misses:number)=>receipts(n).map((r,i)=>{
+    const favorable=r.inputs.u<r.inputs.v;
+    const paid=favorable && (Math.floor(i/8)*2+Math.floor(i/2)%4)>=misses ? "b" : "a";
+    return {...r,inUse:r.inputs.lane===paid};
+  });
+  const c=open();
+  expect(commit(c).content).toContain("Current practice unknown");
+  for (const [left,right,want] of [[12,12,"260"],[12,0,null],[0,0,null],[12,9,null]] as const) {
+    const q=structuredClone(c);
+    q.sources.push(source(2,work(2,left)));
+    expect(commit(q).projected).toBeNull();
+    q.sources.push(source(3,work(3,right)));
+    expect(investigateJobs(q)?.projected).toBe(want);
+  }
+  c.sources.push(source(2,receipts(2)));
+  commit(c);
+  c.sources.push(source(3,receipts(3)));
+  expect(investigateJobs(c)?.projected).toBeNull();
+  expect(analyzeJobs(readJobs(work(1,0))!)).toBeNull();
+  expect(analyzeJobs(readJobs(work(1,12))!)!.predicted).toBe(2750000);
+});
+it("matches exhaustive assignment on repeated nonmonotone work and refuses an unseen category",()=>{
+  const ledger=(n:number)=>readJobs(Array.from({length:128},(_,i)=>
+    ["left","right"].map((lane,k)=>({...receipts(n)[0]!,jobId:n+"-"+i,inUse:k===0,
+      inputs:{lane,grade:"id"+(i%8)},cost:String(80+(i*n%7)+(k===i%2?0:18))}))).flat())!;
+  const train=ledger(1);
+  const fit=analyzeJobs(train)!;
+  const price=(choose:(x:number)=>string)=>train.jobs.reduce((p,j)=>
+    p+j.paid[choose(Number(String(j.inputs.grade).slice(2)))]!.cost,0);
+  const optimal=Math.min(...Array.from({length:256},(_,mask)=>price(i=>(mask>>i)&1?"right":"left")));
+  expect(fit.rule.first.table).toHaveLength(8);
+  expect(price(i=>selectSetting(fit.rule,{grade:"id"+i}))).toBe(optimal);
+  const fresh=ledger(2);
+  expect(exercise(fit,fresh)).toMatchObject({valid:true,stressed:63*16*10000});
+  fresh.jobs[0]!.inputs.grade="external";
+  expect(exercise(fit,fresh).valid).toBe(false);
 });
