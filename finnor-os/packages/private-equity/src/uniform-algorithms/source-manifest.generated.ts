@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "1ed0f618a2a238a932e6b26ca8e7f05c79721c92ffc39e4ab265a5c8f44f23ea"
+      "sha256": "4782cbdcfaa684b9dcedb3c2bd978a39025b860b3c8832c69a8ce8362bb1f5ff"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -7204,11 +7204,15 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-operating-research.ts",
-      "sha256": "63cf9ce45d19b9cc8537f2e5f29b3fae9cedddb43891b9e9af0a76226ef1b955"
+      "sha256": "d3b863b2741dd7c5773fe2b3cbc906fece3fe1f28b04b45873c78abe4c003abc"
     },
     {
       "path": "finnor-os/packages/orchestration/src/operating-experiment.ts",
       "sha256": "cd02ccf4a1fe16474f17cba58e868edce4b3f1368f234e08141421dba187d45a"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/operating-offers.ts",
+      "sha256": "85ced59c11fedd80c52c15029f92e97abd05ed67f72b5a06c759deb138dc19bd"
     },
     {
       "path": "finnor-os/packages/orchestration/src/margin-learning.ts",
@@ -7263,5 +7267,5 @@ export default {
       "sha256": "96f6d81ad38c756ee67e6f1d66f297a1c9348d62dc99af58ba697ea288993a00"
     }
   ],
-  "sourceDigest": "e8811734730e7ec0d985c73dcf46d577797612cb7c92a8ac438b7850ef6e7a3e"
+  "sourceDigest": "ae8715ef9236f814172f4a57ceaa2990f6c2728944d82fccc945b3ec9f933d9f"
 } as const;

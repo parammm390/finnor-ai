@@ -2035,8 +2035,8 @@
     },
     {
       "file": "packages/orchestration/src/mandate-operating-research.ts",
-      "bytes": 34603,
-      "sha256": "63cf9ce45d19b9cc8537f2e5f29b3fae9cedddb43891b9e9af0a76226ef1b955"
+      "bytes": 42530,
+      "sha256": "d3b863b2741dd7c5773fe2b3cbc906fece3fe1f28b04b45873c78abe4c003abc"
     },
     {
       "file": "packages/orchestration/src/mandate-progress.ts",
@@ -2132,6 +2132,11 @@
       "file": "packages/orchestration/src/operating-experiment.ts",
       "bytes": 21648,
       "sha256": "cd02ccf4a1fe16474f17cba58e868edce4b3f1368f234e08141421dba187d45a"
+    },
+    {
+      "file": "packages/orchestration/src/operating-offers.ts",
+      "bytes": 6439,
+      "sha256": "85ced59c11fedd80c52c15029f92e97abd05ed67f72b5a06c759deb138dc19bd"
     },
     {
       "file": "packages/orchestration/src/operational-query-runtime.ts",
@@ -4345,13 +4350,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 316230,
-      "sha256": "029da8de10d49f667775e173cdfdaf9a153dd3091ecbd318372a9838180d6666"
+      "bytes": 316400,
+      "sha256": "a036eb4f24ca54e3d1770e68f0d638f315173ec19611d909548be8c3da1c8350"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 120106,
-      "sha256": "1ed0f618a2a238a932e6b26ca8e7f05c79721c92ffc39e4ab265a5c8f44f23ea"
+      "bytes": 120168,
+      "sha256": "4782cbdcfaa684b9dcedb3c2bd978a39025b860b3c8832c69a8ce8362bb1f5ff"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
