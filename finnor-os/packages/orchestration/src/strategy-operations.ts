@@ -5,7 +5,14 @@ const code = z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/);
 const quantity = z.int().min(0).max(1_000_000_000);
 const amount = Amount.refine(v => !v.startsWith("-") && v.length <= 30);
 const charges = { id: code, cost: amount, outlay: amount, term: code };
-const term = { id: code, expires: Instant, accessFee: amount.optional() };
+// A trading limit is negative evidence or an indication for discussion.
+// Only an independent owner can establish title, assent or performance.
+const dealing = z.discriminatedUnion("status", [
+  z.strictObject({ party: code, status: z.literal("refused") }),
+  z.strictObject({ party: code, status: z.literal("indicative"), batch: code, debit: amount, minimumCash: amount,
+    inspectionCost: amount, inspector: code, until: Instant }),
+]);
+const term = { id: code, expires: Instant, accessFee: amount.optional(), dealing: dealing.optional() };
 
 // Operational facts in the reporting company's units. A batch is one available
 // run. Movements are its signed issues and good receipts, never a bill of
@@ -145,6 +152,7 @@ export function readOperations(m: AcceptedMandate, sources: OperatingSource[], n
 // hash wall time itself, which would make observe -> propose impossible.
 export function nextOperatingCut(data: Operations, now: number) {
   const dates = [data.validUntil, ...data.orders.map(o => o.ship), ...data.batches.map(b => b.start),
+    ...data.terms.flatMap(t => t.dealing?.status === "indicative" ? [t.dealing.until] : []),
     ...data.terms.flatMap(t => t.status === "pending" ? [t.expires, t.decisionAt] : [t.expires])];
   return new Date(Math.min(...dates.map(instant).filter(at => at > now))).toISOString();
 }
