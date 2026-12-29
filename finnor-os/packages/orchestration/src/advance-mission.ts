@@ -7,6 +7,7 @@ import { appendMandateRevisionTx, mandateHeadTx } from "../../db/mandate-revisio
 import type { TenantContext } from "../../shared-types/src/index";
 import type { MandateRevision, MissionDecision } from "../../shared-types/src/mission-ports";
 import type { ObjectiveSuccessVerification } from "../../shared-types/src/objectives";
+import { settlementDuties } from "./mandate-settlement";
 import { duty, emptyMeasures, inspectMissionTx, type MissionLoop } from "./mandate-progress";
 import { investigateOperatingCostsTx } from "./mandate-operating-research";
 import { draftInvestigationMethod, stressBundle } from "./mandate-research";
@@ -15,6 +16,7 @@ import { completionCheckSlots, missionReadStaffing } from "./workforce-runtime";
 import { examineGroup, expiredDuringAttempt, noticeDue, organizeInvestigations, pendingGroups, reviewAssertion, reviewWindow, sensitivityReceipt } from "./mission-organization";
 import { capacityAlternatives } from "./mission-capacity";
 import { revisePolicy, restriction } from "./mission-policy";
+import { exchangeReview } from "./reciprocal-delivery";
 import { challengeCount, productionProposal } from "./strategy-production";
 import { availableHeadroom, chooseInvestigation, investigatePricing, challengeStrategies, proposeStrategies, proposeFromRead } from "./mandate-strategy";
 import { economicSuccessCondition, objectiveConditionHash, parseObjectiveSuccessCondition } from "./objective-success";
@@ -59,6 +61,9 @@ function reviewDuty(r: MandateRevision, loop: MissionLoop, now: Date) {
     return duty("review", "Restore an eligible verifier for the remaining exposure. Retain the completed checks.", r.mandate.root, dueAt);
   if (r.capacity?.choice === "permission")
     return duty("review", r.capacity.rationale, r.mandate.root, dueAt);
+  const exchange = r.proposals.find(p => r.selected.includes(p.key))?.production?.exchange;
+  if (exchange && r.measures.gap !== "0" && Date.parse(exchange.until) > +now)
+    return duty("review", exchangeReview(exchange), r.mandate.root, dueAt);
   const reason = r.unknowns[0] ?? (r.measures.gap !== "0" ? "additional independently attributable profit or a revised feasible plan"
     : "current independent evidence at the accepted close");
   return duty("review", "Obtain " + reason + ". Recheck earlier if evidence changes.", r.mandate.root, dueAt);
@@ -74,6 +79,7 @@ function verifiedTx(loop: MissionLoop, inspection: Awaited<ReturnType<typeof ins
   const condition = parseObjectiveSuccessCondition(loop.successCondition);
   const expected = economicSuccessCondition(m.wording, m.workInputId, m.intent);
   if (!result || !source || !settlement || settlement.open || current.unknowns.length || current.measures.gap !== "0" ||
+      settlementDuties(m, current.policy, finance.supplementary).length ||
       !m.period || Date.parse(result.asOf) !== Date.parse(m.period.endAt) || Date.now() < Date.parse(m.period.endAt) ||
       result.fieldGate.status !== "CLOSED" || !result.fieldGate.targetMetAtLowerBound ||
       condition.economic?.ledgerVersion !== result.version || !same(expected, {
@@ -288,6 +294,12 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
       outcome = "blocked";
       r.next = duty("review", "Controller step budget exhausted. Preserve the original duty for review.", root, null);
     }
+    // The owner may read an intermediate revision before challenge. Never
+    // expose an offer in that interval if even one leg is reserved.
+    if (r.event === "proposed" && (["pricing","contact","procurement","capacity"] as const)
+        .some(activity => restriction(activity, r.mandate.basis?.reservedDecisions, r.policy))) {
+      for (const proposal of r.proposals) if (proposal.production) delete proposal.production.exchange;
+    }
     r.revision++;
     r.observedAt = now.toISOString();
     const nextRunAt = r.next.dueAt ? new Date(r.next.dueAt) : null;
@@ -383,6 +395,10 @@ export async function recordMissionChildTx(db: Db, loop: MissionLoop, step: Step
           if (count?.status === "short") shortfalls.push({ sku,units,observed:count.limit });
           if (count?.status === "supported") supported++;
         }
+        // A scarce asset used solely by an unsigned alternative must
+        // withdraw that draft without poisoning a viable cash fallback.
+        if (comparison.exchange?.requiredStock.some(need => challengeCount(comparison, r.mandate.basis!.companyId,
+            result, r.mandate.acceptedAt, r.research, need)?.status === "short")) delete comparison.exchange;
         if (shortfalls.length) {
           comparison.contradictedBy = readId;
           comparison.shortfalls = shortfalls;

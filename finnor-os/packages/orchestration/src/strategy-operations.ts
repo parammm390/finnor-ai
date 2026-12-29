@@ -5,7 +5,14 @@ const code = z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/);
 const quantity = z.int().min(0).max(1_000_000_000);
 const amount = Amount.refine(v => !v.startsWith("-") && v.length <= 30);
 const charges = { id: code, cost: amount, outlay: amount, term: code };
-const term = { id: code, expires: Instant, accessFee: amount.optional() };
+// A trading limit is negative evidence or an indication for discussion.
+// Only an independent owner can establish title, assent or performance.
+const dealing = z.discriminatedUnion("status", [
+  z.strictObject({ party: code, status: z.literal("refused") }),
+  z.strictObject({ party: code, status: z.literal("indicative"), batch: code, debit: amount, minimumCash: amount,
+    inspectionCost: amount, inspector: code, until: Instant }),
+]);
+const term = { id: code, expires: Instant, accessFee: amount.optional(), dealing: dealing.optional() };
 
 // Operational facts in the reporting company's units. A batch is one available
 // run. Movements are its signed issues and good receipts, never a bill of
@@ -28,8 +35,8 @@ const sheets = z.strictObject({
   ])).max(32).optional(),
 });
 type Sheet = z.infer<typeof sheets>;
-export type Operations = Required<Omit<Sheet, "companyId" | "currency">> & { versions: string[] };
-export type OperatingSource = { version: string; snapshot: unknown };
+export type Operations = Required<Omit<Sheet, "companyId" | "currency">> & { versions: string[]; exchangeRefused?: boolean };
+export type OperatingSource = { version: string; snapshot: unknown; exchangeRefused?: boolean };
 
 const unique = (keys: string[]) => keys.length === new Set(keys).size;
 const instant = Date.parse;
@@ -53,7 +60,7 @@ const columnMap = new Map([
 export function unrelatedTable(raw: unknown) {
   if (!raw || typeof raw !== "object" || !("rows" in raw) || !Array.isArray(raw.rows) || !raw.rows.length ||
       ["stock","movements","batches","orders","terms"].some(k => Object.hasOwn(raw,k))) return false;
-  const operational = new Set([...columnMap.keys(), "sku","order","batch","term","free","quantity","units","allocated",
+  const operational = new Set([...columnMap.keys(), "party", "dealing", "sku","order","batch","term","free","quantity","units","allocated",
     "ship","settle","proceeds","cost","outlay","expires","contract","inventory"]);
   // Workflow timestamps and status occur in unrelated sheets too. Preserve
   // every partial register, bare status update and recognizable grant state.
@@ -62,7 +69,7 @@ export function unrelatedTable(raw: unknown) {
     if (!row || typeof row !== "object" || Array.isArray(row)) return false;
     const fields = Object.entries(row).map(([k,v]) => [k.replace(/[ _-]/g, "").toLowerCase(),v] as const);
     if (fields.some(([k,v]) => operational.has(k) ||
-        k === "status" && typeof v === "string" && /^(open|pending|revoked)$/i.test(v.trim()))) return false;
+        k === "status" && typeof v === "string" && /^(open|pending|revoked|refused)$/i.test(v.trim()))) return false;
     return fields.some(([k]) => !shared.has(k));
   });
 }
@@ -111,7 +118,8 @@ export function readOperations(m: AcceptedMandate, sources: OperatingSource[], n
       (m.root.entityType === "external_organization" && m.root.entityId !== m.basis.companyId)) return;
   const data: Operations = { stock: [], batches: [], orders: [], movements: [], terms: [],
     versions: [], validUntil: m.period.endAt };
-  for (const { version, snapshot } of sources) {
+  for (const { version, snapshot, exchangeRefused } of sources) {
+    if (exchangeRefused) data.exchangeRefused = true;
     const parsed = sheets.safeParse(flatRegister(snapshot) ?? snapshot);
     if (!parsed.success) return;
     const sheet = parsed.data;
@@ -145,6 +153,7 @@ export function readOperations(m: AcceptedMandate, sources: OperatingSource[], n
 // hash wall time itself, which would make observe -> propose impossible.
 export function nextOperatingCut(data: Operations, now: number) {
   const dates = [data.validUntil, ...data.orders.map(o => o.ship), ...data.batches.map(b => b.start),
+    ...data.terms.flatMap(t => t.dealing?.status === "indicative" ? [t.dealing.until] : []),
     ...data.terms.flatMap(t => t.status === "pending" ? [t.expires, t.decisionAt] : [t.expires])];
   return new Date(Math.min(...dates.map(instant).filter(at => at > now))).toISOString();
 }

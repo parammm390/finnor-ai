@@ -6,7 +6,7 @@ import type { TenantContext } from "./index";
 import type { EconomicRef } from "./economic-attribution";
 import type { FieldTestReconciliationResult } from "./field-test-attribution";
 import type { PeWorldRootRef } from "./private-equity";
-import { MandateIntent, ProgrammeReferences, StatementReferences, Amount, MissionActivity, Instant, LedgerRef, MandateV1, MoneyRange, Root, type AcceptedMandate } from "./mandate-v1";
+import { MandateIntent, ProgrammeReferences, StatementReferences, DutyReferences, Amount, MissionActivity, Instant, LedgerRef, MandateV1, MoneyRange, Root, type AcceptedMandate } from "./mandate-v1";
 
 export const MISSION_EVENT_VERSION = 1 as const;
 const key = z.string().min(1).max(512);
@@ -55,7 +55,7 @@ export const MissionMeasures = z.object({
   recognizedGrossBenefit: MoneyRange.nullable(), postings: MoneyRange.nullable(), projected: MoneyRange.nullable(),
   incrementalCosts: MoneyRange.nullable(), gap: Amount.nullable(),
   programme: ProgrammeReferences.optional(), operatingStatement: StatementReferences.optional(),
-  distributionStatement: StatementReferences.optional(), obligationStatement: StatementReferences.optional(),
+  distributionStatement: StatementReferences.optional(), obligationStatement: DutyReferences.optional(),
   financialExceptions: z.array(key).max(12).optional(),
 }).strict();
 export const Proposal = z.object({

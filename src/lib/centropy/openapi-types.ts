@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 4a71dc0d25ac00c6409bce227990127fae35148a6bf6ef1509857e56fac8b96b.
+// Generated from finnor-os/openapi.json, SHA-256 7f97ee2ea2dbaca4227102597bac856e83b75fdf5171b06442491d42f5682776.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -5031,6 +5031,21 @@ export interface paths {
                                     dueAt: string;
                                     amount: string;
                                     obligation: string;
+                                    supply?: {
+                                        agreement: string;
+                                        beneficiary: string;
+                                        instrument: string;
+                                        grade: string;
+                                        units: number;
+                                        /** Format: date-time */
+                                        effectiveAt: string;
+                                        /** Format: date-time */
+                                        inspectBy: string;
+                                        /** Format: date-time */
+                                        serviceUntil: string;
+                                        offset: string;
+                                        offsetId?: string;
+                                    };
                                 }[];
                                 fundingCap?: string;
                                 approvalLimit?: string;
@@ -5191,6 +5206,12 @@ export interface paths {
                                     contentDigest: string;
                                 };
                                 witness: {
+                                    owner: string;
+                                    id: string;
+                                    version: string;
+                                    contentDigest: string;
+                                };
+                                treasury?: {
                                     owner: string;
                                     id: string;
                                     version: string;

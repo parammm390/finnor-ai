@@ -68,7 +68,16 @@ function earnings(r: MandateRevision) {
     (m.netProfit ? " Gross benefit " + interval(r,m.recognizedGrossBenefit) + ", incremental costs " + interval(r,m.incrementalCosts) +
       ". " + (b?.reportingEntityId ?? "Unresolved entity") + " · " + r.mandate.period?.startAt + " to " + r.mandate.period?.endAt +
       ". Finance assessment " + r.source!.assessment.id + "." : " No current independent finance assessment supports an earnings figure.") +
-    (m.programme ? " Bank record " + m.programme.sources.bank.id + ". Collections alone do not establish incremental cash." : "");
+    " Incremental cash " + interval(r, m.incrementalCash ?? null) + "." +
+    (m.netProfit && b?.baseline ? " Registered comparison " + b.baseline.comparatorProtocolRef.id +
+      " against " + money(r, b.baseline.withoutProgramme) + " without the programme. Overlapping exposures are excluded from recognition." : "") +
+    (m.programme ? " Bank record " + m.programme.sources.bank.id +
+      ". Later refunds " + money(r, m.laterRefunds ?? null) + ". Cash change after lifecycle costs, lower bound " +
+      money(r, m.lifecycleCashLower ?? null) + ". The gap uses the lower of the assessment and the corrected programme floor of " +
+      money(r, m.programmeProfitLower ?? null) + "." : "") +
+    (m.financialExceptions?.length ? " Finance exceptions remain open." : "") +
+    (b?.commitments?.some(c => c.supply) && !m.obligationStatement?.treasury ?
+      " Delivery and payment reconciliation remains open." : "");
 }
 
 function compare(r: MandateRevision, p: StrategyProposal) {
@@ -195,10 +204,17 @@ export function answerMandate(brief: MandateBrief, topic: MandateQuestion, quest
         (signal ? "Related prior evidence on " + signal.topics.join(", ") + " appears in version " + signal.versionId + ". " :
           r.mandate.root ? "No matching prior evidence surfaced in scoped recall. " : "A business subject is needed to search prior evidence. ") +
         "What the organization already knew is unverified." + change;
-      case "inventions": return (r.method ? "Draft " + r.method.file + " v" + r.method.version + " · " + r.method.digest :
+      case "inventions": {
+        const exchange = selected.find(proposal => proposal.production?.exchange)?.production?.exchange;
+        if (exchange) return "Test a simultaneous exchange on " + exchange.term + ". Apply " + money(r, exchange.offset) +
+          " from " + exchange.orders.join(", ") + " only against simultaneous release for " + exchange.batch +
+          ". Conditional net " + money(r, exchange.conditionalNet) + " versus " + money(r, exchange.versus) +
+          ". Terms and permission remain unverified." + next;
+        return (r.method ? "Draft " + r.method.file + " v" + r.method.version + " · " + r.method.digest :
         "No current invention artifact") + ". Constraint · " + block + ". " +
         (p ? "Hypothesis · " + p.lever + ". Test · " + p.experiment + " Source " + p.source + "." : "No recorded test design.") +
         " No replicated result is established.";
+      }
       case "competition": return "No validated competitor forecast, odds or response time is recorded." +
         (p?.activity === "pricing" ? " A rival matching our offer is a hypothesis. Check dated competing quotes before relying on the price uplift."
           : " Compare dated offers before and after the proposed change against unaffected customers.");

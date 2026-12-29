@@ -247,3 +247,116 @@ it('separates programme estimates from declined, failed or control invoice oppor
       .toContain('PRICE_ESTIMATE_WITHDRAWN');
   }
 });
+
+describe("preserve the original obligation through correction", () => {
+  it("never removes an expense by referring to itself, a loop or an ambiguous successor", () => {
+    const input = fixture();
+    const original = input.accountingLines[1]!;
+    const correction = { ...original, lineId:"amendment",supersedesLineId:original.lineId,amount:money("110") };
+    input.accountingLines.push(correction);
+    expect(reconcileFieldTestAttribution(input).fieldAttributionLedger.attributableNetProfitAfterCosts)
+      .toEqual({lower:"-53",upper:"-47"});
+    original.supersedesLineId=correction.lineId;
+    expect(()=>reconcileFieldTestAttribution(input)).toThrow(/CYCLIC_LINE_CORRECTION/);
+    original.supersedesLineId=null;
+    correction.supersedesLineId=correction.lineId;
+    expect(()=>reconcileFieldTestAttribution(input)).toThrow(/CYCLIC_LINE_CORRECTION/);
+    correction.supersedesLineId=original.lineId;
+    input.accountingLines.push({...correction,lineId:"competing"});
+    expect(()=>reconcileFieldTestAttribution(input)).toThrow(/CONFLICTING_LINE_CORRECTIONS/);
+    input.accountingLines.pop();
+    correction.canonicalObjectId="other";
+    expect(()=>reconcileFieldTestAttribution(input)).toThrow(/UNRELATED_LINE_CORRECTION/);
+  });
+  it("keeps costs and withholds positive credit for a sender statement or a borrowed protocol reference", () => {
+    const input=fixture();
+    delete input.priceLeakage;
+    delete input.mandate.priceLeakagePilot;
+    for (const entry of input.accountingLines) delete entry.priceLeakageBasis;
+    const outcome=input.executionOutcomes[0]!;
+    outcome.observedAt=date(9);
+    expect(reconcileFieldTestAttribution(input).predicates.changedOptionExecuted).toBe(true);
+    for (const mode of ["manual","protocol","duplicate"]) {
+      outcome.providerReadbackRef=mode==="manual" ? null : mode==="protocol" ? input.mandate.comparatorProtocolRef : ref("dest-read");
+      outcome.manualAttestationRef=mode==="manual" ? ref("dest-read") : null;
+      if(mode==="duplicate") input.executionOutcomes[1]!.providerReadbackRef=outcome.providerReadbackRef;
+      const result=reconcileFieldTestAttribution(input);
+      expect(result.predicates.changedOptionExecuted).toBe(false);
+      expect(result.fieldAttributionLedger.attributableNetProfitAfterCosts).toEqual(money("-30"));
+    }
+  });
+});
+
+it("refuses full recognition when the destination contradicts completion or borrows a signoff", () => {
+  const original = fixture();
+  original.mandate.targetAdditionalNetProfit = "45";
+  expect(reconcileFieldTestAttribution(original).fieldGate.status).toBe("CLOSED");
+  for (const ratio of ["0","0.4","-0.3","1.001",null]) {
+    const input=structuredClone(original);
+    const outcome=input.executionOutcomes[0]!;
+    outcome.partialEffectRatio=ratio;
+    if(ratio===null) outcome.providerReadbackRef=input.priceLeakage!.close!.financeSignoffRef;
+    const result=reconcileFieldTestAttribution(input);
+    expect(result.fieldGate.status).toBe("OPEN");
+    expect(result.priceLeakage?.financeRecognized).toBe(false);
+    expect(result.predicates.changedOptionExecuted).toBe(false);
+  }
+});
+
+it("charges an abandoned or unassigned cost once even if it has no active comparison",()=>{
+  for(const id of ["other","holdout",null]){
+    const input=fixture();
+    delete input.priceLeakage;
+    delete input.mandate.priceLeakagePilot;
+    for(const entry of input.accountingLines) delete entry.priceLeakageBasis;
+    input.executionOutcomes[0]!.observedAt=date(9);
+    input.accountingLines[1]!.interventionId=id;
+    const r=reconcileFieldTestAttribution(input);
+    expect(r.fieldAttributionLedger.attributableNetProfitAfterCosts).toEqual({lower:"47",upper:"53"});
+    input.executionOutcomes[0]!.observedAt=date(24);
+    input.authorizations[0]!.validUntil=date(25);
+    expect(reconcileFieldTestAttribution(input).predicates.changedOptionExecuted).toBe(false);
+  }
+});
+
+describe("separating recognized amounts from the contribution of a changed decision",()=>{
+  function scenario(){
+    const r=fixture();
+    delete r.priceLeakage;
+    delete r.mandate.priceLeakagePilot;
+    for (const line of r.accountingLines) delete line.priceLeakageBasis;
+    r.executionOutcomes[0]!.observedAt=date(9);
+    r.mandate.targetAdditionalNetProfit="45";
+    return r;
+  }
+
+  it("leaves shared margin unallocated even with a document reference",()=>{
+    const r=scenario();
+    const second={...r.interventionChanges[0]!,interventionId:"holdout"};
+    r.interventionChanges.push(second);
+    for (const joint of [null,ref("review-notes"),r.executionOutcomes[0]!.providerReadbackRef]){
+      r.jointReconciliationRef=joint;
+      const result=reconcileFieldTestAttribution(r);
+      expect(result.fieldGate.targetMetAtLowerBound).toBe(false);
+      expect(result.fieldAttributionLedger.attributableNetProfitAfterCosts).toBeNull();
+      expect(result.fieldAttributionLedger.recognizedNetProfitAfterCosts).toEqual(money("70"));
+      expect(result.fieldAttributionLedger.interventions[0]!.attributableNetProfitAfterCosts).toBeNull();
+    }
+  });
+
+  it("retains earlier costs and denies attribution of revenue earned before permission or change",()=>{
+    const r=scenario();
+    r.accountingLines[1]!.accrualAt=date(4);
+    for(const grantDay of [5,7]){
+      r.authorizations[0]!.authorizedAt=date(grantDay);
+      r.accountingLines[0]!.accrualAt=date(8);
+      const control=reconcileFieldTestAttribution(r);
+      expect(control.fieldAttributionLedger.attributableNetProfitAfterCosts).toEqual({lower:"47",upper:"53"});
+      r.accountingLines[0]!.accrualAt=date(grantDay===5?5:6);
+      const result=reconcileFieldTestAttribution(r);
+      expect(result.fieldAttributionLedger.recognizedNetProfitAfterCosts).toEqual(money("70"));
+      expect(result.fieldAttributionLedger.attributableNetProfitAfterCosts).toBeNull();
+      expect(result.fieldGate.targetMetAtLowerBound).toBe(false);
+    }
+  });
+});

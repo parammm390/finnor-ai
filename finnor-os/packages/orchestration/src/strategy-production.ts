@@ -6,6 +6,7 @@ import type { PeWorldStateResult } from "../../shared-types/src/operational-quer
 import { sha256 } from "../../planning/src/canonical";
 import { decimal, fixed } from "./mandate-intake";
 import { nextOperatingCut, type Operations } from "./strategy-operations";
+import { compareExchange } from "./reciprocal-delivery";
 
 type Run = Operations["batches"][number];
 type Order = Operations["orders"][number];
@@ -87,7 +88,7 @@ function deliveryChoices(orders: Order[], start: number, cash: bigint, spendNode
 // A run may consume several lots, create multiple *different* goods and feed
 // later runs. It incurs its full charge once, even if only one output sells.
 // An unfilled order contributes nothing. No fractional or speculative output.
-function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: bigint, nodeLimit: number, testInput = false) {
+function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: bigint, nodeLimit: number, testInput = false, keepInvoices = false) {
   const terms = new Map(data.terms.map(t => [t.id, t]));
   const excluded: string[] = [];
   const blocked = new Set<string>();
@@ -147,7 +148,7 @@ function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: big
         group.push(o);
       }
     }
-    if (group.length < 3) { decisions.push([step]); continue; }
+    if (keepInvoices || group.length < 3) { decisions.push([step]); continue; }
     const choices = deliveryChoices(group, i, cash, spendNode);
     const variants = choices.map(c => {
       const members = group.filter((_,k) => c.mask & (1 << (i + k)));
@@ -394,7 +395,17 @@ export function productionProposal(data: Operations, m: AcceptedMandate, now: nu
   };
   const inputSearch = test && { visited: test.visited, complete: test.complete };
   const missingBuyer = buyer && { ...buyer, netToTie: decimal(fixed(value) - fixed(buyer.beforeSale)) };
-  const production: ProductionReview = { ...search, flows, rights, joint, otherCheck, missingBuyer, missingInput, inputSearch, reconsideredAfter, versions: data.versions, expires: nextOperatingCut(data, now),
+  // Preserve whole invoice identities in the second search. Equal profit
+  // and stock draw alone say nothing about which receivable can clear.
+  const ceiling = m.basis.fundingCap && m.basis.approvalLimit
+    ? [m.basis.fundingCap,m.basis.approvalLimit].map(fixed).reduce((a,b) => a < b ? a : b) : cash;
+  const left = nodeLimit - search.visited - (test?.visited ?? 0);
+  const possible = !data.exchangeRefused && search.complete && left > 0 && ceiling > cash && data.batches.some(b =>
+    data.orders.some(o => o.term === b.term && Date.parse(o.ship) < Date.parse(b.start)));
+  const larger = possible ? portfolios(data,m,now,ceiling,left,false,true) : undefined;
+  const found = larger?.complete ? compareExchange(m,data,larger.plans,describe,now,cash,ceiling,fixed(value),left-larger.visited) : undefined;
+  const exchangeSearch = larger && { visited: larger.visited + (found?.visited ?? 0), complete: !!found?.complete };
+  const production: ProductionReview = { ...search, exchange: found?.exchange, exchangeSearch, flows, rights, joint, otherCheck, missingBuyer, missingInput, inputSearch, reconsideredAfter, versions: data.versions, expires: nextOperatingCut(data, now),
     direct: describe(direct), immediate: describe(immediate), preferred, threshold, requiredStock, wait,
     alternative: describe(joint || wait?.preferred ? immediate : open[1] ?? idle) };
   const first = preferred.batches[0];

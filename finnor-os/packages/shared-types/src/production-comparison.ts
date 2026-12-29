@@ -31,6 +31,18 @@ export const ProductionComparison = z.strictObject({
     ifShort: plan, atRisk: Amount,
     contingent: z.strictObject({ term: z.string().max(64), expected: Amount }).optional(),
   }).optional(),
+  exchange: z.strictObject({
+    digest: z.string().regex(/^[a-f0-9]{64}$/),
+    stage: z.enum(["check", "draft"]), term: z.string().max(64), batch: z.string().max(64),
+    party: z.string().max(64).optional(), inspector: z.string().max(64).optional(),
+    until: Instant, at: Instant, gross: Amount, cash: Amount, face: Amount, offset: Amount,
+    payable: Amount, premium: Amount, fee: Amount, maxExtra: Amount, conditionalNet: Amount,
+    versus: Amount, remaining: Amount, orders: identifiers, schedule: plan,
+    lots: z.array(z.strictObject({ order: z.string().max(64), sku: z.string().max(64),
+      units: z.int().positive(), by: Instant, face: Amount })).min(1).max(32),
+    requiredStock: z.array(z.strictObject({ sku: z.string().max(64), units: z.int().positive() })).max(64),
+  }).optional(),
+  exchangeSearch: z.strictObject({ visited: z.int().nonnegative(), complete: z.boolean() }).optional(),
   inputSearch: z.strictObject({ visited: z.int().nonnegative(), complete: z.boolean() }).optional(),
   missingBuyer: z.strictObject({
     sku: z.string().max(64), units: z.int().positive(), availableAt: Instant, decideBefore: Instant,

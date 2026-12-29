@@ -34,7 +34,7 @@ import {
   economicHash,
   immutableEconomic,
 } from './economic-attribution';
-import { evaluatePriceLeakage } from './price-leakage';
+import { distinctDestinationOutcomes, evaluatePriceLeakage } from './price-leakage';
 
 const refuse = (code: string): never => {
   throw new EconomicContractError(code);
@@ -505,6 +505,37 @@ function isIndependentFieldEvidence(
   );
 }
 
+// Replacing an amount is a linear revision of the same economic object.
+// A different currency or reporting entity may itself be the error being
+// corrected. A different object or intervention must keep its own history.
+// Walk from the leaves, iteratively, so even a maximum-length chain fits.
+export function fieldCorrectionProblem(lines: readonly FieldTestAccountingLine[], asOfMs: number) {
+  const byId = new Map(lines.map(line => [line.lineId, line]));
+  if (byId.size !== lines.length) return 'DUPLICATE_ACCOUNTING_LINE';
+  const replaced = new Set<string>();
+  for (const line of lines) {
+    const parent = line.supersedesLineId;
+    if (parent === null || Date.parse(line.accrualAt) > asOfMs) continue;
+    if (!byId.has(parent)) return 'SUPERSEDED_LINE_NOT_FOUND';
+    if (replaced.has(parent)) return 'CONFLICTING_LINE_CORRECTIONS';
+    replaced.add(parent);
+  }
+  let visited = 0;
+  for (const head of lines) {
+    if (replaced.has(head.lineId)) continue;
+    let item = head;
+    visited++;
+    while (item.supersedesLineId !== null && Date.parse(item.accrualAt) <= asOfMs) {
+      const prior = byId.get(item.supersedesLineId)!;
+      if (prior.canonicalObjectId !== item.canonicalObjectId || prior.interventionId !== item.interventionId ||
+          Date.parse(prior.accrualAt) > asOfMs) return 'UNRELATED_LINE_CORRECTION';
+      item = prior;
+      visited++;
+    }
+  }
+  return visited === lines.length ? null : 'CYCLIC_LINE_CORRECTION';
+}
+
 export function reconcileFieldTestAttribution(value: unknown,
   protectedSupplierLines?: ReadonlySet<string>): FieldTestReconciliationResult {
   const r = parseFieldTestReconciliationInput(value);
@@ -527,13 +558,12 @@ export function reconcileFieldTestAttribution(value: unknown,
   // Resolve superseded lines (for superseding lines accrued on or before `asOf`) before
   // reporting-boundary validation, so a correction line superseding a wrong-currency or
   // wrong-entity line unblocks reconciliation.
-  const lineIdSet = new Set(r.accountingLines.map((l) => l.lineId));
+  const problem = fieldCorrectionProblem(r.accountingLines, asOfMs);
+  if (problem) refuse(problem);
+  const qualified = distinctDestinationOutcomes(r);
   const supersededLineIds = new Set<string>();
   for (const line of r.accountingLines) {
     if (line.supersedesLineId !== null && Date.parse(line.accrualAt) <= asOfMs) {
-      if (!lineIdSet.has(line.supersedesLineId)) {
-        refuse('SUPERSEDED_LINE_NOT_FOUND');
-      }
       supersededLineIds.add(line.supersedesLineId);
     }
   }
@@ -681,8 +711,11 @@ export function reconcileFieldTestAttribution(value: unknown,
     .map(([unit]) => unit)
     .sort();
 
-  const unresolvedOverlap =
-    overlappingExposureUnitIds.length > 0 && r.jointReconciliationRef === null;
+  // This contract only carries a pointer to a joint analysis. It has no
+  // allocation of the shared margin to verify. Even a genuine document
+  // cannot make the sum of two individual estimates a joint estimate.
+  const unresolvedOverlap = overlappingExposureUnitIds.length > 0;
+  const shared = new Set(overlappingExposureUnitIds.flatMap(unit => unitUsage.get(unit)!));
   if (unresolvedOverlap) {
     reasons.push('OVERLAPPING_INTERVENTION_EXPOSURE_REQUIRES_JOINT_RECONCILIATION');
   }
@@ -741,6 +774,7 @@ export function reconcileFieldTestAttribution(value: unknown,
       !!chg &&
       !!auth &&
       auth.authorizedActionDigest === chg.changedActionDigest &&
+      Date.parse(chg.changedAt) <= Date.parse(actionAt) &&
       Date.parse(auth.authorizedAt) <= Date.parse(actionAt) &&
       Date.parse(auth.validUntil) >= Date.parse(actionAt) &&
       (auth.revokedAt === null || Date.parse(auth.revokedAt) > Date.parse(actionAt));
@@ -751,7 +785,8 @@ export function reconcileFieldTestAttribution(value: unknown,
     const execStatus = exec?.status ?? 'MISSING';
     const execVerified =
       (exec?.status === 'VERIFIED_READBACK' || (!!posting && exec?.status === 'REVERSED')) &&
-      (exec.providerReadbackRef !== null || exec.manualAttestationRef !== null);
+      qualified.has(exec.interventionId) &&
+      Date.parse(exec.observedAt) >= periodStartMs && (price !== null || Date.parse(exec.observedAt) <= asOfMs);
 
     if (execVerified) cohortCounts.verifiedExecuted++;
     if (execStatus === 'HTTP_ACCEPTED_ONLY' || execStatus === 'RECOMMENDATION_ONLY') {
@@ -784,7 +819,7 @@ export function reconcileFieldTestAttribution(value: unknown,
     let itemCausal: 'DESIGN_BASED_CONDITIONAL' | 'UNIDENTIFIED' = 'UNIDENTIFIED';
 
     if (!actionChanged) {
-      attributable = price ? subI(zeroI(), costs) : zeroI();
+      attributable = subI(zeroI(), costs);
       itemCausal = 'DESIGN_BASED_CONDITIONAL';
     } else if (!intendedBeforeChange) {
       // Post-hoc registration invalidates causal attribution.
@@ -818,6 +853,23 @@ export function reconcileFieldTestAttribution(value: unknown,
       itemCausal = 'DESIGN_BASED_CONDITIONAL';
     }
 
+    // Independent readback may lag performance. A benefit already earned
+    // before the policy changed or before authorization cannot come from it.
+    // Keep all accruals in the books, including earlier implementation costs.
+    if (actionChanged && auth && chg && lines.some(line =>
+        !isExcludedClass(line.recognitionClass) && !isCostClass(line.recognitionClass) &&
+        Q.dec(line.amount.upper).cmp(ZERO) > 0 &&
+        Date.parse(line.accrualAt) < Math.max(Date.parse(auth.authorizedAt), Date.parse(chg.changedAt)))) {
+      itemReasons.push('BENEFIT_PRECEDES_AUTHORIZED_CHANGE');
+      attributable = null;
+      itemCausal = 'UNIDENTIFIED';
+      aggregateCausalIdentified = false;
+    }
+    if (shared.has(intended.interventionId)) {
+      itemReasons.push('OVERLAPPING_INTERVENTION_EXPOSURE_REQUIRES_JOINT_RECONCILIATION');
+      attributable = null;
+      itemCausal = 'UNIDENTIFIED';
+    }
     if (attributable === null || unresolvedOverlap) {
       aggregateAttributable = null;
     } else if (aggregateAttributable !== null) {
@@ -847,9 +899,11 @@ export function reconcileFieldTestAttribution(value: unknown,
     });
   }
 
-  // Subtract any entity-level (interventionId === null) realized costs from aggregate attributable profit.
+  // Charge every cost exactly once. An unassigned expense or one whose
+  // intervention never made the roster must not disappear between views.
+  const enrolled = new Set(r.intendedActions.map(action => action.interventionId));
   const entityLevelCosts = activeLines
-    .filter((l) => l.interventionId === null && isCostClass(l.recognitionClass))
+    .filter((l) => (l.interventionId === null || !enrolled.has(l.interventionId)) && isCostClass(l.recognitionClass))
     .reduce((a, l) => addI(a, toI(l.amount)), zeroI());
   if (aggregateAttributable !== null && (entityLevelCosts.l.cmp(ZERO) > 0 || entityLevelCosts.u.cmp(ZERO) > 0)) {
     aggregateAttributable = subI(aggregateAttributable, entityLevelCosts);
@@ -869,7 +923,7 @@ export function reconcileFieldTestAttribution(value: unknown,
   if (!claimCurrent) {
     reasons.push('UNRESOLVED_POST_CLOSE_RESTATEMENT_OR_LATE_COST');
   }
-  if (price && (!price.causalEligible || !claimCurrent)) {
+  if (!claimCurrent || (price && !price.causalEligible)) {
     aggregateAttributable = null;
     aggregateCausalIdentified = false;
     for (const audit of audits) {

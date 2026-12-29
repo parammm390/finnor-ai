@@ -83,6 +83,46 @@ export function priceLeakageComparisonClaim(input: Omit<FieldTestReconciliationI
   };
 }
 
+// Only a distinct readback can prove an entire effect. A terminal label
+// cannot erase a partial ratio, even with a matching financial posting.
+export function distinctDestinationOutcomes(r: FieldTestReconciliationInput) {
+  const m = r.mandate, pilot = m.priceLeakagePilot, close = r.priceLeakage?.close;
+  // Evidence of the plan, a signed grant or a journal posting cannot
+  // double as destination performance. Count both sides of any collision.
+  const identity = (ref: EconomicRef) => JSON.stringify([ref.owner, ref.id]);
+  const occupied = new Set([
+    m.comparatorProtocolRef, m.independentCausalReviewerRef, m.independentFinanceReviewerRef,
+    m.reportingEntityRef, m.eligiblePopulationRef, m.rightsGrantRef, r.mandateRef,
+    ...[m.correctionOf, r.priorReconciliationRef, r.jointReconciliationRef].filter((x): x is EconomicRef => !!x),
+    ...r.counterfactuals.flatMap(c => c.jointReconciliationRef ? [c.jointReconciliationRef] : []),
+    ...(r.restatementNotices ?? []).flatMap(n => n.resolvedByReconciliationRef ? [n.sourceRef, n.resolvedByReconciliationRef] : [n.sourceRef]),
+    ...r.accountingLines.flatMap(a => a.priceLeakageBasis?.supplierCredit ? [a.priceLeakageBasis.supplierCredit.claimBindingRef] : []),
+    ...(pilot ? [pilot.contractFamilyRef, pilot.eligibilityRuleRef, pilot.decisionRuleRef, pilot.ledgerDestinationRef] : []),
+    ...(close ? [close.financeSignoffRef, ...(close.comparisonRef ? [close.comparisonRef] : [])] : []),
+    ...(r.priceLeakage?.validations ?? []).flatMap(v => [v.contractRef, v.fulfillmentRef, v.invoiceRef, v.reviewerRef]),
+    ...(r.priceLeakage?.observation ? [r.priceLeakage.observation.registrationRef] : []),
+    ...r.opportunities.flatMap(o => o.estimateRef ? [o.estimateRef] : []),
+    ...r.authorizations.flatMap(a => [a.authorityScopeRef, a.signedAuthorizationRef]),
+    ...r.interventionChanges.map(c => c.actionBoundsRef),
+    ...r.intendedActions.flatMap(a => [a.incumbentPolicyRef, a.comparatorRuleRef, a.witnessedByRef]),
+    ...r.accountingLines.flatMap(a => a.controllerSignoffRef ? [a.sourceRef, a.controllerSignoffRef] : [a.sourceRef]),
+    ...r.counterfactuals.flatMap(a => a.independentCausalEvidenceRef ? [a.independentCausalEvidenceRef] : []),
+    ...r.executionOutcomes.flatMap(e => e.manualAttestationRef ? [e.manualAttestationRef] : []),
+  ].map(identity));
+  const receipts = new Set<string>();
+  for (const outcome of r.executionOutcomes) if (outcome.providerReadbackRef) {
+    const key = identity(outcome.providerReadbackRef);
+    if (receipts.has(key)) occupied.add(key);
+    receipts.add(key);
+  }
+  return new Set(r.executionOutcomes.filter(e =>
+    e.providerReadbackRef && e.providerReadbackRef.id.trim().length > 0 &&
+    e.providerReadbackRef.id === e.providerReadbackRef.id.trim() &&
+    !occupied.has(identity(e.providerReadbackRef)) &&
+    (e.partialEffectRatio === null || /^1(?:\.0+)?$/.test(e.partialEffectRatio)) &&
+    time(e.observedAt) <= time(r.reconciledAt)).map(e => e.interventionId));
+}
+
 export function evaluatePriceLeakage(input: FieldTestReconciliationInput, candidateLines: FieldTestAccountingLine[],
   protectedSupplierLines: ReadonlySet<string> = new Set()) {
   const pilot = input.mandate.priceLeakagePilot;
@@ -108,6 +148,7 @@ export function evaluatePriceLeakage(input: FieldTestReconciliationInput, candid
   const changes = index(input.interventionChanges);
   const approvals = index(input.authorizations);
   const outcomes = index(input.executionOutcomes);
+  const qualified = distinctDestinationOutcomes(input);
   const comparison = input.mandate.counterfactualMethod === 'DESIGN_BASED_CLUSTER_CONTROL'
     ? 'CLUSTER_CONTROL' : 'OBSERVATIONAL_ONLY';
   const close = input.priceLeakage?.close;
@@ -233,7 +274,7 @@ export function evaluatePriceLeakage(input: FieldTestReconciliationInput, candid
     }
     if (posting) {
       const observedAt = outcome ? time(outcome.observedAt) : Infinity;
-      if (!isEnrolled || !changed || !validated || !approval || !outcome ||
+      if (!isEnrolled || !changed || !validated || !approval || !outcome || !qualified.has(id) ||
           !['VERIFIED_READBACK', 'REVERSED'].includes(outcome.status) ||
           outcome.providerKey !== (enrolled.supplierCredit && posting.priceLeakageBasis?.supplierCredit
             ? posting.priceLeakageBasis.supplierCredit.effectId : posting.canonicalObjectId) ||

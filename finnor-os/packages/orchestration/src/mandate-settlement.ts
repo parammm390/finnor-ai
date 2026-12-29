@@ -14,7 +14,10 @@ export function settlementDuties(m: AcceptedMandate, policy?: MissionPolicyState
     if (terms) for (const key of Object.keys(terms) as (keyof typeof terms)[]) required[key] ||= terms[key];
   };
   merge(m.intent.requirements);
-  if (policy) merge(policy.requirements ?? economicRequirements(policy.instruction));
+  if (policy) {
+    merge(policy.requirements);
+    merge(economicRequirements(policy.instruction));
+  }
   const missing: string[] = [];
   const cash = values?.programme && values.collectedCash;
   if (required.collections && !cash) missing.push(proofDuties.collections);
@@ -32,7 +35,9 @@ export function settlementDuties(m: AcceptedMandate, policy?: MissionPolicyState
   if (values?.programmeProfitLower && m.intent.target && fixed(values.programmeProfitLower) < fixed(m.intent.target))
     missing.push("independent ledger reconciliation of the lower programme result after corrections");
   if (values?.financialExceptions?.length) missing.push("resolution of independent finance exceptions");
-  if (required.obligations && !values?.obligationStatement) missing.push(proofDuties.obligations);
+  if (m.basis?.commitments?.some(c => c.supply) && !values?.obligationStatement?.treasury)
+    missing.push("independent reconciliation of deliveries, service release, invoices and clearing");
+  else if (required.obligations && !values?.obligationStatement) missing.push(proofDuties.obligations);
   if (required.unbound) missing.push("independent evidence for the additional completion terms in the owner instruction");
   return missing;
 }

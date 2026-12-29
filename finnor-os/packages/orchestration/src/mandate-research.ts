@@ -371,7 +371,7 @@ async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: Accept
   for (const row of rows) {
     if (!await canExerciseAuthorityTx(ctx, { operation: "query", capability: "query:evidence_source",
       resource: { type: "evidence_source", id: row.source_id }, risk: "low", workId: m.workId }, client)) continue;
-    const { rows: [version] } = await client.query<{ excerpt: string; single_root: boolean; original: boolean; register: unknown; count_source: boolean }>(`
+    const { rows: [version] } = await client.query<{ excerpt: string; single_root: boolean; original: boolean; register: unknown; count_source: boolean; refused: boolean }>(`
       SELECT left(v.content,8192) AS excerpt, NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks x WHERE x.tenant_id=$1 AND x.source_id=$2 AND x.version_id=$3 AND x.entity_refs IS DISTINCT FROM $7::jsonb) AS single_root,
         ($5 AND s.source_type='tenant_observation' AND s.scope='tenant' AND v.scope='tenant'
           AND s.metadata = '{}'::jsonb AND v.snapshot='{}'::jsonb AND v.retrieved_at<=statement_timestamp()
@@ -386,6 +386,30 @@ async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: Accept
             AND series.unit='available_units' AND series.frequency='instant' AND o.superseded_at IS NULL
             AND o.period_start=o.period_end AND o.period_end<=statement_timestamp()
           ) ELSE false END AS count_source,
+        -- A later edition can omit a refusal without withdrawing it.
+        -- Keep the negative constraint on this authorized company register.
+        -- Only a veto crosses versions, never a price or a historical grant.
+        CASE WHEN $5 AND s.source_type='tenant_observation' THEN EXISTS (
+          SELECT FROM finnor_os.evidence_source_versions old
+          WHERE old.tenant_id=v.tenant_id AND old.source_id=v.source_id AND old.scope='tenant'
+            AND old.snapshot->>'companyId'=$6 AND old.created_at<=statement_timestamp()
+            AND old.retrieved_at<=statement_timestamp()
+            AND (old.snapshot @> '{"terms":[{"dealing":{"status":"refused"}}]}'::jsonb OR
+                 old.snapshot @> '{"rows":[{"status":"refused"}]}'::jsonb OR
+                 -- The flat reader folds case and removes spaces, underscores
+                 -- and hyphens from column headings. A dealing can be refused
+                 -- even when the underlying contract is still open.
+                 EXISTS (
+                   SELECT FROM jsonb_array_elements(CASE WHEN jsonb_typeof(old.snapshot->'rows')='array'
+                     THEN old.snapshot->'rows' ELSE '[]'::jsonb END) AS sheet(item)
+                   CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(sheet.item)='object'
+                     THEN sheet.item ELSE '{}'::jsonb END) AS cell(heading, body)
+                   WHERE translate(lower(cell.heading),' _-','')='dealing'
+                     AND cell.body->>'status'='refused'
+                 ))
+            AND NOT EXISTS (SELECT FROM finnor_os.evidence_chunks x WHERE x.tenant_id=old.tenant_id
+              AND x.source_id=old.source_id AND x.version_id=old.id AND x.entity_refs IS DISTINCT FROM $7::jsonb)
+        ) ELSE false END AS refused,
         CASE WHEN $5 AND s.source_type='tenant_observation' AND v.snapshot->>'companyId'=$6
           AND v.snapshot ?| ARRAY['stock','orders','movements','batches','terms','rows']
           AND NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks x WHERE x.tenant_id=v.tenant_id
@@ -426,7 +450,7 @@ async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: Accept
     };
     const topics = Object.entries(flags).filter(([, rx]) => rx.test(version.excerpt)).map(([key]) => key);
     const operating = version.register && !unrelatedTable(version.register);
-    if (operating) exports?.push({ version: row.version_id, snapshot: version.register });
+    if (operating) exports?.push({ version: row.version_id, snapshot: version.register, exchangeRefused: version.refused });
     const signal = { sourceId: row.source_id, versionId: row.version_id, contentHash: row.content_hash, topics };
     if (version.original && createHash("sha256").update(version.excerpt).digest("hex") === row.content_hash)
       contracts.push({ ...signal, content:version.excerpt });

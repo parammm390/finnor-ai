@@ -6,6 +6,7 @@ import { MoneyRange, type AcceptedMandate, type MissionRecords } from "../../sha
 import { MissionSource, type FinanceSource } from "../../shared-types/src/mission-ports";
 import type { readFieldProgramme } from "../../private-equity/src/enterprise-field-programme";
 import { economicHash } from "../../epistemic-runtime/src/economic-attribution";
+import { reconcileDeliveries } from "./delivery-settlement";
 import { decimal, fixed } from "./mandate-intake";
 
 type Gate = Awaited<ReturnType<typeof readFieldProgramme>>;
@@ -78,7 +79,7 @@ export function programmeMeasures(gate: Gate, programme: Programme, registration
 
 type Metric = "operating_profit_before_financing_and_tax" | "owner_distributions_net_of_reversals"
   | "unresolved_obligations";
-type Pair = NonNullable<MissionRecords["operatingStatement"]>;
+type Pair = NonNullable<MissionRecords["obligationStatement"]>;
 
 // Single immutable slot per role, current assessment and metric. A correction
 // needs a fresh assessment. Prior statement refs cannot follow a restatement.
@@ -97,8 +98,11 @@ export async function readMissionStatement(ctx: TenantContext, mandate: Accepted
       !contract.priceLeakagePilot || !rightsRef || source.tenantId !== ctx.tenantId || source.principalId !== ctx.userId ||
       refs.finance.owner !== "FINANCIAL_SOURCE" || refs.witness.owner !== witness) return null;
   const issuers = new Map(contract.priceLeakagePilot.sourceIssuers.map(item => [item.owner, item.principalId]));
-  const pair = [refs.finance, refs.witness];
-  if (new Set([ctx.userId, ...pair.map(r => issuers.get(r.owner))]).size !== 3 ||
+  const detailed = metric === "unresolved_obligations" && basis.commitments?.some(c => c.supply);
+  if (detailed ? refs.treasury?.owner !== "TREASURY_SOURCE" : !!refs.treasury) return null;
+  const pair = [refs.finance, refs.witness, ...(refs.treasury ? [refs.treasury] : [])];
+  const observations = new Map<string, unknown>();
+  if (new Set([ctx.userId, ...pair.map(r => issuers.get(r.owner))]).size !== 1 + pair.length ||
       pair.some(r => !issuers.has(r.owner) || r.id !== statementSlot(source, metric, r.owner))) return null;
   const { economicSourceContent, resolveEconomicSourceCut } = await import("../../private-equity/src/enterprise-economic-attribution");
   const cut = await resolveEconomicSourceCut({ auth: ctx }, pair, undefined, { issuers, rightsRef });
@@ -111,17 +115,23 @@ export async function readMissionStatement(ctx: TenantContext, mandate: Accepted
         proof.protectionDomain !== "REVIEWED_PROTECTED_DOMAIN" || read.receipt.principalId !== issuers.get(ref.owner) ||
         !(Date.parse(assessedAt) <= Date.parse(proof.knowledgeAt) && Date.parse(proof.knowledgeAt) <= Date.now())) return null;
     const claim: unknown = economicSourceContent(read)?.claim;
+    if (detailed) {
+      if (!claim || typeof claim !== "object" || !("deliveries" in claim)) return null;
+      observations.set(ref.owner, claim.deliveries);
+    }
     const parsed = MoneyRange.safeParse(claim && typeof claim === "object" && "amount" in claim ? claim.amount : null);
     if (!parsed.success || fixed(parsed.data.lower) > fixed(parsed.data.upper) || (amount && !same(amount, parsed.data))) return null;
     amount = parsed.data;
     const obligations = metric === "unresolved_obligations";
     if (obligations && (!basis.commitments || fixed(amount.lower) !== 0n || fixed(amount.upper) !== 0n)) return null;
     if (!same(claim, { schema: "finnor.mission-measure.v1", source, metric, amount, complete: true,
+        ...(detailed && { deliveries: observations.get(ref.owner) }),
         ...(obligations && { commitments: basis.commitments, instruction: mandate.wording, allConditionsPerformedOnTime: true }),
         companyId: basis.companyId, reportingEntityId: basis.reportingEntityId, reportingEntityRef: basis.reportingEntityRef,
         accountingBasis: basis.accountingBasis, perimeter: basis.perimeter, eligiblePopulationRef: basis.eligiblePopulationRef,
         comparatorProtocolRef: basis.baseline.comparatorProtocolRef, period: mandate.period, currency: basis.currency,
         beneficiaryId: metric === "owner_distributions_net_of_reversals" ? mandate.acceptedBy : null })) return null;
   }
+  if (detailed && !reconcileDeliveries(basis, observations, assessedAt).released) return null;
   return amount;
 }

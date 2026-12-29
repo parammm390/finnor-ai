@@ -4446,6 +4446,92 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     await record("changed-marginal-credit",{original,cancelled,restored,revised});
   },180_000);
 
+  it.each(["sheet", "rows"])("separates reciprocal deliveries from authority and realized profit on a constrained run via %s", async format => {
+    const mill = randomUUID(), root = {entityType:"external_organization" as const,entityId:mill};
+    await admin.query(`INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind)
+      VALUES($1,$2,$3,'Mill','other')`,[mill,tenantId,randomUUID()]);
+    const start = Date.now(), hour = (n:number) => new Date(start+n*3600000).toISOString();
+    const snapshot = {
+      companyId:mill,currency:"USD",validUntil:hour(50),
+      stock:["line","fiber","foil"].map(sku=>({sku,free:1})),
+      batches:[{id:"roll",term:"works",cost:"102",outlay:"102",start:hour(12),finish:hour(18)}],
+      movements:[{batch:"roll",sku:"line",quantity:-1},{batch:"roll",sku:"sheet",quantity:1}],
+      orders:[
+        {id:"A",sku:"fiber",proceeds:"40",term:"works",cost:"3",ship:hour(6),settle:hour(24)},
+        {id:"B",sku:"foil",proceeds:"32",term:"works",cost:"2",ship:hour(8),settle:hour(30)},
+        {id:"C",sku:"sheet",proceeds:"190",term:"store",cost:"4",ship:hour(19),settle:hour(40)},
+      ].map(o=>({...o,units:1,outlay:o.cost})),
+      terms:["works","store"].map(id=>({id,status:"open",expires:hour(48)})),
+    };
+    const src = await withTenant(tenantId,db => createEvidenceSourceTx(db,tenantId,{
+      sourceType:"tenant_observation",sourceKey:randomUUID(),title:"Mill register"}));
+    const save = (facts:Record<string,unknown>) => withTenant(tenantId,db => appendEvidenceVersionTx(db,tenantId,src.id,
+      {content:JSON.stringify(facts),snapshot:facts,entityRefs:[{type:root.entityType,id:mill}]}));
+    await save(snapshot);
+    const instruction = "Earn an additional USD 180 in net profit over the next six months. Protect cash and check collections separately.";
+    const accepted = await http.request("objectives",{objective:instruction,activeContext:context(root),channel:"text",idempotencyKey:randomUUID()});
+    expect(accepted.status,JSON.stringify(accepted.body)).toBe(202);
+    const {workId}=accepted.body.objective;
+    const origin = (await missionRows(workId))[0].mandate;
+    const path = "works/"+workId;
+    const profile = {version:1,workInputId:origin.workInputId,root,
+      basis:{...operatingFacts(origin.period),companyId:mill,reportingEntityId:mill,availableCash:"105",liquidityFloor:"40",
+        approvalLimit:"180",fundingCap:"180",commitments:[{obligation:"Dispatch",amount:"20",dueAt:hour(10)}]}};
+    const response = await http.request(path+"/objective",{command:"record_evidence",expectedSequence:0,expectedRevision:1,profile});
+    expect(response.status,JSON.stringify(response.body)).toBe(201);
+    await driveMission(workId,true);
+    const read = async () => (await http.read(path)).body.work.mandateProgress;
+    const plan=await read();
+    const selected = plan.proposals.find((p:{key:string}) => plan.selected.includes(p.key));
+    expect(selected.production.exchange).toMatchObject({stage:"check",cash:"39",gross:"111",conditionalNet:"151",
+      payable:"30",orders:["A","B"],versus:"67"});
+    expect(plan.next.reason).toContain("minimum cash");
+    const {recoverRunnableObjectives}=await import("../../packages/orchestration/src/objective-loop");
+    const refresh = async (minimumCash:string) => {
+      const dealing = {party:"mill-owner",status:"indicative",inspector:"warehouse",batch:"roll",debit:"102",
+        minimumCash,inspectionCost:"2",until:hour(5)};
+      await save({...snapshot,terms:snapshot.terms.map(t=>t.id==="works"?{...t,dealing}:t)});
+      await recoverRunnableObjectives(tenantId);
+      await driveMission(workId);
+      return read();
+    };
+    const priced = await refresh("33");
+    const price = priced.proposals.find((p:{key:string})=>priced.selected.includes(p.key));
+    expect(price.production.exchange).toMatchObject({stage:"draft",cash:"44",gross:"116",conditionalNet:"146",
+      payable:"33",premium:"3",fee:"2",maxExtra:"1",offset:"72",versus:"67"});
+    expect(priced.next.reason).toContain("warehouse");
+    expect(priced.next.dueAt).toBe(hour(5));
+    expect(priced.measures.gap).toBe("180");
+    const exit = await refresh("35");
+    expect(exit.proposals.find((p:{key:string})=>exit.selected.includes(p.key))).toMatchObject({projectedNet:"67"});
+    expect(exit.proposals.some((p:{production?:{exchange?:unknown}})=>p.production?.exchange)).toBe(false);
+    expect(exit.mandate.workInputId).toBe(origin.workInputId);
+    expect(exit.measures.gap).toBe("180");
+    expect((await http.read(path,"other")).status).toBe(404);
+    const declined = {status:"refused",party:"mill-owner"};
+    await save(format==="sheet" ? {...snapshot,terms:snapshot.terms.map(t=>t.id==="works"?
+      {...t,dealing:declined}:t)} : {
+      companyId:mill,currency:snapshot.currency,validUntil:snapshot.validUntil,
+      rows:[{contract:"works",expires:hour(48),status:"open","Deal_ing":declined}],
+    });
+    // Even if the operator misses the refusal event, a later register
+    // omitting it or reusing a quote cannot reopen the same exchange.
+    if (format==="sheet") {
+      const repeated=await refresh("33");
+      expect(repeated.proposals.some((p:{production?:{exchange?:unknown}})=>p.production?.exchange)).toBe(false);
+      expect(repeated.proposals.find((p:{key:string})=>repeated.selected.includes(p.key))).toMatchObject({projectedNet:"67"});
+    }
+    // A changed price forces a genuinely new head, even if the store
+    // deduplicates the first quote by content.
+    const replayed=await refresh("34");
+    expect(replayed.proposals.some((p:{production?:{exchange?:unknown}})=>p.production?.exchange)).toBe(false);
+    expect(replayed.proposals.find((p:{key:string})=>replayed.selected.includes(p.key))).toMatchObject({projectedNet:"67"});
+    await record("reciprocal-delivery",{plan,priced,exit,replayed});
+    expect(selected).toMatchObject({projectedNet:"67",cashRequired:"5",production:{preferred:{orders:["A","B"]}}});
+    expect(plan.measures).toMatchObject({gap:"180",netProfit:null,collectedCash:null});
+    expect((await admin.query("SELECT 1 FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2",[tenantId,workId])).rowCount).toBe(0);
+  },120_000);
+
   it("protects a refusal outlet before choosing early work on a pending license", async () => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const { createMetricSeries, recordMetricObservation } = await import("../../packages/private-equity/src/digital-twin");
@@ -5497,6 +5583,30 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       deadlineAt: new Date(Date.now() + 86400000 * 28) });
     return workId;
   }
+
+  it("holds a profitable mandate for inspection and release of an existing supply contract", async () => {
+    const { archivedLedger } = await import("./fixtures/mission-ledger");
+    const history = await archivedLedger(admin, ctx, "39");
+    const {basis} = history;
+    const supply = {agreement:"a".repeat(64),grade:"prime",units:3,beneficiary:"mill",instrument:"invoice",
+      effectiveAt:basis.baseline.period.startAt,inspectBy:"2023-02-01T00:00:00.000Z",
+      serviceUntil:basis.baseline.period.endAt,offset:"72",offsetId:"c".repeat(64)};
+    const workId = await fiscalSettlement({...basis,commitments:[{...basis.commitments[0],supply}]}, "");
+    await history.assess("99");
+    await driveMission(workId);
+    const read = async () => (await http.read("works/"+workId)).body.work.mandateProgress;
+    const held=await read();
+    expect(held.measures).toMatchObject({gap:"0",netProfit:{lower:"46",upper:"52"}});
+    expect(held.unknowns).toContainEqual(expect.stringMatching(/independent reconciliation of deliveries/));
+    expect((await state(workId)).loop.state).toBe("waiting");
+    await history.assess("99","110");
+    const corrected=await read();
+    expect(corrected.measures).toMatchObject({gap:"93",netProfit:{lower:"-54",upper:"-48"}});
+    expect(corrected.mandate.workInputId).toBe(held.mandate.workInputId);
+    expect(corrected.unknowns).toContainEqual(expect.stringMatching(/independent reconciliation of deliveries/));
+    expect((await http.read("works/"+workId,"other")).status).toBe(404);
+    await record("supply-review",{held,corrected});
+  },75000);
 
   it("retains the bank evidence duty on a profitable mandate in the signed owner view", async () => {
     const { archivedLedger } = await import("./fixtures/mission-ledger");

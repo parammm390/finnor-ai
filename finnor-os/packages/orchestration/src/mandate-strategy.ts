@@ -150,7 +150,12 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
     const wait = p.production.wait;
     const rival = [incumbent.net, p.production.immediate.net, p.production.otherCheck?.expected ?? "0"]
       .reduce((best,next) => fixed(best) >= fixed(next) ? best : next);
-    p.production = { ...p.production, incumbent, missingInput, missingBuyer,
+    const draft = p.production.exchange;
+    const exchange = draft && !p.objections.length && fixed(draft.conditionalNet) > best &&
+      Date.parse(draft.until) > +now && !restriction("pricing",b?.reservedDecisions,policy) &&
+      !restriction("procurement",b?.reservedDecisions,policy) && !restriction("contact",b?.reservedDecisions,policy)
+      ? { ...draft, versus: decimal(best) } : undefined;
+    p.production = { ...p.production, incumbent, missingInput, missingBuyer, exchange,
       wait: wait && { ...wait, minimumPassBps: passThreshold(wait, rival) } };
   }
   return { proposals: checked, selected, uncovered, bindingConstraint: constraint };

@@ -172,3 +172,51 @@ describe("settlement terms", () => {
     }
   });
 });
+
+it("retains a separate duty after a scoped waiver and leaves competing clocks unresolved", () => {
+  const goal = "Obtain 1 trillion GBP in additional net profit over the coming twelve months.";
+  const cash = " Do not require positive cash but independently reconcile funds credited to the bank.";
+  const obligations = " Honour existing undertakings and meet payroll.";
+  expect(economicIntent(goal+cash+obligations)).toMatchObject({ target:"1000000000000",currency:"GBP",months:12,
+    requirements:{positive:false,collections:true,obligations:true,liquidity:true,unbound:false} });
+  expect(economicIntent(goal+obligations)?.requirements?.collections).toBe(false);
+  expect(economicIntent(goal+cash)?.requirements?.liquidity).toBe(false);
+  expect(economicIntent(goal+" Or over the next six months.")).toMatchObject({horizon:"unspecified",months:null});
+});
+
+it("requires an actual positive cash difference when the requested improvement concerns deposits", async () => {
+  const {settlementDuties}=await import("../../packages/orchestration/src/mandate-settlement");
+  const {revisePolicy}=await import("../../packages/orchestration/src/mission-policy");
+  const wording="Earn more net profit.";
+  const measure={programme:{},collectedCash:{lower:"10",upper:"10"},incrementalCash:{lower:"0",upper:"0"},lifecycleCashLower:"0"} as
+    unknown as NonNullable<Parameters<typeof settlementDuties>[2]>;
+  for (const text of ["Prove positive additional bank deposits.", "Confirm positive attributable bank credits.",
+      "Prove receipts are above zero.", "Verify receipts equal to our profit target."]) {
+    const old={intent:{},wording} as unknown as AcceptedMandate;
+    const values = text.includes("receipts") ? {...measure,collectedCash:{lower:"0",upper:"0"}} : measure;
+    expect(settlementDuties({...old,wording:wording+" "+text},undefined,values).length).toBeGreaterThan(0);
+    expect(settlementDuties(old,revisePolicy(undefined,"original",text,true),values).length).toBeGreaterThan(0);
+  }
+});
+
+it("keeps ratios, flow tests and surviving service terms independent of one collection", async () => {
+  const { settlementDuties } = await import("../../packages/orchestration/src/mandate-settlement");
+  const { revisePolicy } = await import("../../packages/orchestration/src/mission-policy");
+  const goal = "Increase net profit by EUR 430 over the coming year";
+  const cash = { programme:{}, collectedCash:{lower:"50",upper:"50"}, incrementalCash:{lower:"10",upper:"10"},
+    lifecycleCashLower:"10", programmeProfitLower:"600" } as unknown as NonNullable<Parameters<typeof settlementDuties>[2]>;
+  const old = { wording:goal, intent:{} } as AcceptedMandate;
+  for (const term of ["with 80 percent of invoices paid", "with a 72.5% collection ratio",
+      "while maintaining positive operating cash flow", "and uphold equipment warranties"]) {
+    const wording = goal + " " + term + ".";
+    expect(economicIntent(wording)?.requirements?.unbound,term).toBe(true);
+    expect(settlementDuties({...old,wording},undefined,cash).length,term).toBeGreaterThan(0);
+    const fresh = revisePolicy(undefined,"follow",term,true);
+    expect(settlementDuties(old,fresh,cash).length,term).toBeGreaterThan(0);
+    const legacy = {...fresh, requirements:revisePolicy(undefined,"plain",goal,true).requirements};
+    expect(settlementDuties(old,legacy,cash).length,term).toBeGreaterThan(0);
+    const next = revisePolicy(legacy,"next","Continue authorized checks.");
+    expect(settlementDuties(old,next,cash).length,term).toBeGreaterThan(0);
+  }
+  expect(settlementDuties({...old,wording:goal+" and verify cash collected."},undefined,cash)).toEqual([]);
+});

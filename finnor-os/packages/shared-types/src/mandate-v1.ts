@@ -32,6 +32,16 @@ export const MandateIntent = z.object({
   multiple: positive.nullable(),
 }).strict();
 
+// Optional detail on an already binding obligation. The amount on the
+// commitment is cash still to fund. Never authorize a transfer from this.
+export const SupplyDuty = z.strictObject({
+  agreement: z.string().regex(/^[a-f0-9]{64}$/), beneficiary: label, instrument: label,
+  grade: label, units: z.int().positive().max(1_000_000_000), effectiveAt: Instant,
+  inspectBy: Instant, serviceUntil: Instant, offset: nonnegative,
+  offsetId: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+}).refine(d => Date.parse(d.effectiveAt) < Date.parse(d.inspectBy) &&
+  Date.parse(d.inspectBy) <= Date.parse(d.serviceUntil));
+
 export const OperatingBasis = z.object({
   companyId: id, reportingEntityId: label, perimeter: label, accountingBasis: label,
   reportingEntityRef: EconomicReference.optional(), eligiblePopulationRef: EconomicReference.optional(),
@@ -42,7 +52,7 @@ export const OperatingBasis = z.object({
     withoutProgramme: Amount, period: Period }).strict().optional(),
   incrementalCosts: label.optional(),
   liquidityFloor: nonnegative.optional(), availableCash: nonnegative.optional(),
-  commitments: z.array(z.object({ dueAt: Instant, amount: nonnegative, obligation: label }).strict()).max(64).optional(),
+  commitments: z.array(z.object({ dueAt: Instant, amount: nonnegative, obligation: label, supply: SupplyDuty.optional() }).strict()).max(64).optional(),
   fundingCap: nonnegative.optional(), approvalLimit: nonnegative.optional(),
   reservedDecisions: z.array(label).max(64).optional(),
   ledger: LedgerRef.optional(),
@@ -79,6 +89,7 @@ export const ProgrammeReferences = z.object({
   }).strict(),
 }).strict();
 export const StatementReferences = z.object({ finance: EconomicReference, witness: EconomicReference }).strict();
+export const DutyReferences = StatementReferences.extend({ treasury: EconomicReference.optional() });
 export const MissionProfile = z.object({
   version: z.literal(1), root: Root.nullable(), basis: OperatingBasis,
   workInputId: id.optional(),
@@ -86,7 +97,7 @@ export const MissionProfile = z.object({
   programme: ProgrammeReferences.optional(),
   operatingStatement: StatementReferences.optional(),
   distributionStatement: StatementReferences.optional(),
-  obligationStatement: StatementReferences.optional(),
+  obligationStatement: DutyReferences.optional(),
   opportunities: z.array(z.object({
     activity: MissionActivity.optional(),
     key: label, lever: label, exposure: label, contribution: Amount, cost: nonnegative,

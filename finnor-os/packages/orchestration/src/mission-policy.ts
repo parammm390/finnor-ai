@@ -34,8 +34,13 @@ export function restriction(activity: Activity, reserved: string[] | undefined, 
 
 export function revisePolicy(previous: MissionPolicyState | undefined, inputId: string, instruction: string, acceptance = false): MissionPolicyState {
   const requirements = economicRequirements(instruction);
-  const prior = previous && (previous.requirements ?? economicRequirements(previous.instruction));
-  if (prior) for (const key of Object.keys(prior) as (keyof typeof prior)[]) requirements[key] ||= prior[key];
+  if (previous) {
+    // Re-evaluate the last immutable direction as well as retaining all
+    // saved duties. Older readers may not have parsed every condition.
+    for (const prior of [previous.requirements, economicRequirements(previous.instruction)]) {
+      if (prior) for (const key of Object.keys(prior) as (keyof typeof prior)[]) requirements[key] ||= prior[key];
+    }
+  }
   const frozen = new Set(previous?.frozen ?? []);
   for (const clause of instruction.split(/[.;!\n]+/)) {
     // A gate on closing the Work does not freeze unrelated investigations.
