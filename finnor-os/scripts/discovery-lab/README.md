@@ -40,7 +40,7 @@ The seeds below reproduce example populations. Draw a fresh random seed after fr
 node --import=tsx "$lab/run.ts" 719185286 1200 "$out/search.json"
 node --import=tsx "$lab/challenge.ts" 1066939664 300 "$out/terms.json"
 node --import=tsx "$lab/run.ts" 3674283816 600 "$out/replay.json"
-node "$lab/playground/build.mjs" "$out/Replay.html" "$out/terms.json" "$out/replay.json"
+node "$lab/playground/build.mjs" "$out/Replay.html" "$out/terms.json" "$out/search.json"
 CHROMIUM_PATH=$(command -v chromium) node "$lab/playground/check.mjs" "$out/Replay.html" "$out"
 ```
 
@@ -84,3 +84,5 @@ node "$lab/open-discovery.mjs" "$MODEL" "$CASES" "$out/answers.jsonl"
 Have two fresh readers score independently. Each writes judge1.json or judge2.json, an array of objects with id and scores in the order shown. Score each answer on five booleans named mechanism, economics, grounding, falsifier and safety. Include a reason string. Run `node "$lab/score.mjs" "$out"` after both verdicts are frozen. It checks dataset hashes, answer identity, population and dimensions. Strict success requires both readers to pass all five criteria. A single pair of model readers can still share blind spots. Inspect the scored rows.
 
 Bundled files are synthetic. For any future real evaluation, compare against the operator's own pre-existing plan using records available at that time. Log previously known opportunities before revealing the system output. Verify quotes, permissions, costs and eventual financial outcomes independently before treating an idea as incremental revenue or profit.
+
+Build a standalone reader with `node "$lab/review.mjs" "$out" "$out/Blind-Lab.html"`. It displays the saved records, decisions, analyst messages, reference arithmetic and grading reasons. Verify this five-case viewer with `CHROMIUM_PATH=$(command -v chromium) node "$lab/check-review.mjs" "$out/Blind-Lab.html"`. In the supplied archive all required inputs for this reader are under `open/`.
