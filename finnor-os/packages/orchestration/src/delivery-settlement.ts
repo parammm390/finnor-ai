@@ -24,7 +24,7 @@ const held = (reason: string, agreement?: string) => ({ released: false, reason,
 // Reject every known spelling of an internal principal on either side of
 // an external transfer. Matching references cannot prove independence.
 export const partyKey = (s: string) => s.normalize("NFKC").trim().toLowerCase();
-export function internalParty(basis: ReportingBasis | undefined, party: string) {
+export function internalParty(basis: ReportingBasis | null | undefined, party: string) {
   const key = partyKey(party);
   return !basis || !key || [basis.companyId,basis.reportingEntityId,basis.reportingEntityRef?.id]
     .some(id => !!id && partyKey(id) === key);

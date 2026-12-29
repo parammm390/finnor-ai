@@ -7260,12 +7260,12 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/delivery-settlement.ts",
-      "sha256": "6945be9ea0f926815fc937d2d3ea64c9bd92cef34cc383d14304e44e40e851df"
+      "sha256": "aa9df3368dfca0698fbabd69d4b624d812dd62cbb4d190ab975c719a4c07a615"
     },
     {
       "path": "finnor-os/packages/orchestration/src/reciprocal-delivery.ts",
       "sha256": "9b8e027b68b13ca69a9b89b477e4a1a146678ae6f8c955f8746dd9f0894c568b"
     }
   ],
-  "sourceDigest": "5fe541d45714965b55db7cecef9de94158163337edd2d2780b95aa966d35a994"
+  "sourceDigest": "2e3391412f743b0cbd9dbca0a1e2c26a7b774e2e9520abf64405dba060e42fd9"
 } as const;
