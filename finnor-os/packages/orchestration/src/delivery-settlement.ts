@@ -2,16 +2,17 @@ import { z } from "zod";
 import { Amount, Instant, type ReportingBasis } from "../../shared-types/src/mandate-v1";
 import { fixed } from "./mandate-intake";
 
-const id = z.string().min(1).max(256);
+const id = z.string().min(1).max(256).refine(value => value.trim() === value);
 const units = z.int().positive().max(1_000_000_000);
 const amount = Amount.refine(a => !a.startsWith("-"));
 const key = { agreement: id, id, at: Instant };
 const payment = z.strictObject({ ...key, beneficiary: id, instrument: id, currency: id,
   amount, direction: z.enum(["cleared","returned"]) });
-const treasury = z.array(payment).min(1).max(256);
+const treasury = z.array(payment).max(256);
+const offsetId = z.string().regex(/^[a-f0-9]{64}$/).optional();
 const books = z.array(z.strictObject({ ...key, beneficiary: id, instrument: id, currency: id,
-  units, amount, offset: amount, entries: z.array(payment).max(256), disputed: z.literal(false) })).min(1).max(64);
-const survey = z.array(z.strictObject({ ...key, offset: amount, released: z.literal(true),
+  units, amount, offset: amount, offsetId, entries: z.array(payment).max(256), disputed: z.literal(false) })).min(1).max(64);
+const survey = z.array(z.strictObject({ ...key, offset: amount, offsetId, released: z.literal(true),
   receipts: z.array(z.strictObject({ id, at: Instant, units, grade: id, rejected: z.int().nonnegative(),
     returned: z.int().nonnegative(), returnedAt: Instant.optional() })).min(1).max(64) })).min(1).max(64);
 
@@ -33,6 +34,7 @@ export function reconcileDeliveries(basis: ReportingBasis, records: ReadonlyMap<
   const postings = invoices.data.flatMap(i => i.entries);
   if (orders.length !== invoices.data.length || orders.length !== surveys.data.length ||
       postings.length !== bank.data.length || !unique(orders.map(o => o.supply!.agreement)) ||
+      !unique(orders.flatMap(o => o.supply!.offsetId ? [o.supply!.offsetId] : [])) ||
       !unique(invoices.data.map(i => i.id)) || !unique(surveys.data.map(i => i.id)) ||
       !unique(surveys.data.flatMap(i => i.receipts.map(r => r.id))) ||
       !unique(postings.map(e => e.id)) || !unique(bank.data.map(e => e.id)))
@@ -43,7 +45,8 @@ export function reconcileDeliveries(basis: ReportingBasis, records: ReadonlyMap<
     const invoice = invoices.data.find(i => i.agreement === ref);
     const check = surveys.data.find(i => i.agreement === ref);
     const due = time(order.dueAt), first = time(d.effectiveAt);
-    if (!invoice || !check || invoice.currency !== basis.currency || invoice.beneficiary !== d.beneficiary ||
+    if (!invoice || !check || (fixed(d.offset) > 0n) !== !!d.offsetId ||
+        invoice.offsetId !== d.offsetId || check.offsetId !== d.offsetId || invoice.currency !== basis.currency || invoice.beneficiary !== d.beneficiary ||
         invoice.instrument !== d.instrument || invoice.units !== d.units || fixed(invoice.offset) !== fixed(d.offset) ||
         fixed(check.offset) !== fixed(d.offset) || fixed(invoice.amount) !== fixed(order.amount) + fixed(d.offset) ||
         time(invoice.at) < first || time(invoice.at) > due || due > end || time(check.at) > end ||

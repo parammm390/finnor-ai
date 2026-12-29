@@ -18,8 +18,8 @@ function discussion(data: Operations, id: string, now: number) {
   if (term?.status !== "open") return null;
   const limit = term.dealing;
   if (!limit) return data.terms.some(t => t.dealing) ? null : undefined;
-  if (limit.status === "refused" || Date.parse(limit.until) <= now || limit.inspector === limit.party ||
-      data.terms.some(t => t.id !== id && t.dealing?.party === limit.party)) return null;
+  if (limit.status === "refused" || Date.parse(limit.until) <= now || limit.inspector.toLowerCase() === limit.party.toLowerCase() ||
+      data.terms.some(t => t.id !== id && t.dealing?.party.toLowerCase() === limit.party.toLowerCase())) return null;
   return limit;
 }
 

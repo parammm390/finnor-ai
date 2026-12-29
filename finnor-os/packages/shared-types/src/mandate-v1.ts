@@ -38,6 +38,7 @@ export const SupplyDuty = z.strictObject({
   agreement: z.string().regex(/^[a-f0-9]{64}$/), beneficiary: label, instrument: label,
   grade: label, units: z.int().positive().max(1_000_000_000), effectiveAt: Instant,
   inspectBy: Instant, serviceUntil: Instant, offset: nonnegative,
+  offsetId: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 }).refine(d => Date.parse(d.effectiveAt) < Date.parse(d.inspectBy) &&
   Date.parse(d.inspectBy) <= Date.parse(d.serviceUntil));
 

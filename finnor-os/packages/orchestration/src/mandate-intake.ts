@@ -30,14 +30,15 @@ export const proofDuties = {
 // measure cash can be met by an independently established zero. A request to
 // collect cash cannot. Re-read old mandates from their immutable wording.
 export function economicRequirements(wording: string): NonNullable<Intent["requirements"]> {
-  const text = unquotedInstruction(wording).toLowerCase().replace(/’/g, "'").replace(/\s+/g, " ");
+  const text = unquotedInstruction(wording).toLowerCase().replace(/’/g, "'").replace(/\s+/g, " ")
+    .replace(/\b(?:bank credits?|funds credited|settled funds|cleared funds|bank deposits?|payments? received|money received|funds received|remittances?)\b/g, "cash received");
   // A negative cash target can coexist with a duty to verify cash.
   // Scope waivers to one clause and preserve separate affirmative duties.
   const clauses = text.split(/(?<!\d)\.|\.(?!\d)|[;!?]|,?\s+(?:but|yet|however)\s+|,?\s+and\s+(?=(?:independently |also )?(?:verify|obtain|ensure|confirm|require|collect|protect|preserve|comply|honou?r)\b)/);
   let collections = false, positive = false, incremental = false, liquidity = false, obligations = false;
   let unbound = false;
   for (const clause of clauses) {
-    const money = /\b(?:cash|collections?|receipts?|remittances?|bank deposits?|payments? received|funds received|money received|funds credited|settled funds|bank credits?|cleared funds)\b/.test(clause);
+    const money = /\b(?:cash|collections?|receipts?)\b/.test(clause);
     const waived = /\b(?:do not|don't|never) (?:require|verify|check|measure)\b|\b(?:cash|collections?|cash verification|verification of cash) (?:is |are )?(?:optional|not (?:required|necessary))\b/.test(clause);
     const check = /\b(?:verif\w*|proof|prove|confirm\w*|evidence|reconcil\w*|audit\w*|certif\w*|measure\w*|report|show|demonstrate|substantiate|validate|track|document|independent\w*|received|collect\w*|reali[sz]ed|require\w*)\b/.test(clause);
     const liquid = /\b(?:liquidity|solvency|solvent|financial stability|financially stable|cash (?:floor|reserves?|balances?|buffers?)|meet payroll|pay debts as they fall due)\b/.test(clause);
@@ -50,6 +51,11 @@ export function economicRequirements(wording: string): NonNullable<Intent["requi
         const causal = /\b(?:incremental|additional|attributable) (?:net )?(?:cash|collections?|receipts?)\b/.test(clause);
         incremental ||= causal;
         collections ||= !causal || /\b(?:cash collected|collected cash|receipts?)\b/.test(clause);
+        if (/\b(?:exceed(?:s|ing)?|above|over|greater than|more than) (?:zero|0)\b/.test(clause)) positive = true;
+        // A numeric or comparative floor above simple positivity needs
+        // independent proof even if the same clause mentions a profit goal.
+        if (/\b(?:at least|no less than|as much as|equal to|in full|fully|exceeds? the|greater than the)\b/.test(clause) &&
+            !/\b(?:net|operating) profits?\b/.test(clause)) unbound = true;
         positive ||= /\b(?:positive|nonzero|non-zero|collect|receive|paid|(?:has been|is|was|must be) (?:collected|received)|cash comes in)\b/.test(clause);
       }
     }

@@ -4,11 +4,11 @@ import { reconcileDeliveries } from "../../packages/orchestration/src/delivery-s
 import { settlementDuties } from "../../packages/orchestration/src/mandate-settlement";
 
 const at = (n:number) => new Date(Date.UTC(2030,1,n)).toISOString();
-const agreement = "e".repeat(64);
+const agreement = "e".repeat(64), offsetId="a".repeat(64);
 const beneficiary = "works", instrument = "payable", currency = "USD";
 const settlement = { agreement,beneficiary,instrument,currency };
 const supply = {agreement,beneficiary,instrument,units:2,grade:"A",effectiveAt:at(1),inspectBy:at(9),
-  serviceUntil:at(12),offset:"72"};
+  serviceUntil:at(12),offset:"72",offsetId};
 const basis = OperatingBasis.parse({companyId:"e632eb52-7535-4255-8a2d-71cd868b24b8",reportingEntityId:"plant",
   perimeter:"plant",currency,accountingBasis:"accrual",
   commitments:[{obligation:"press",amount:"33",dueAt:at(10),supply}]});
@@ -17,8 +17,8 @@ function records() {
     {...settlement,id:"p",at:at(3),amount:"23",direction:"cleared"},
     {...settlement,id:"q",at:at(4),amount:"10",direction:"cleared"},
   ];
-  const invoice = {...settlement,id:"I",at:at(2),amount:"105",units:2,offset:"72",entries:structuredClone(bank),disputed:false};
-  const check = {agreement,id:"survey",at:at(12),offset:"72",released:true,receipts:[
+  const invoice = {...settlement,id:"I",at:at(2),amount:"105",units:2,offset:"72",offsetId,entries:structuredClone(bank),disputed:false};
+  const check = {agreement,id:"survey",at:at(12),offset:"72",offsetId,released:true,receipts:[
     {id:"L",at:at(3),units:1,rejected:0,returned:0,grade:"A"},
     {id:"M",at:at(5),units:1,rejected:1,returned:1,returnedAt:at(6),grade:"B"},
     {id:"N",at:at(8),units:1,rejected:0,returned:0,grade:"A"},
@@ -42,6 +42,8 @@ describe("release of an existing purchase", () => {
     expect(settlementDuties(m)).toEqual([expect.stringContaining("deliveries")]);
   });
   const changes: Record<string,(r: ReturnType<typeof records>)=>void> = {
+    empty:r=>{r.bank[0]!.id=" "; r.invoice.entries[0]!.id=" "},
+    swapped:r=>r.check.offsetId="f".repeat(64),
     instrument:r=>r.bank[0]!.instrument="other", beneficiary:r=>r.bank[1]!.beneficiary="other",
     currency:r=>r.bank[1]!.currency="CAD", amount:r=>r.bank[0]!.amount="32", timing:r=>r.bank[1]!.at=at(5),
     offset:r=>r.check.offset="0", term:r=>r.invoice.agreement="f".repeat(64), dispute:r=>r.invoice.disputed=true,
@@ -60,4 +62,26 @@ describe("release of an existing purchase", () => {
     change(r);
     expect(reconcileDeliveries(basis,r.read(),at(13)).released).toBe(false);
   });
+});
+
+it("does not release the same receivable twice or require cash on a wholly offset invoice",()=>{
+  const first=records(),second=records(), full=structuredClone(basis);
+  full.commitments![0]!.amount="0";
+  first.invoice.amount="72";
+  first.invoice.entries=[];
+  first.bank.length=0;
+  expect(reconcileDeliveries(full,first.read(),at(13)).released).toBe(true);
+  full.commitments!.push(structuredClone(basis.commitments![0]!));
+  const other="b".repeat(64);
+  full.commitments![1]!.supply!.agreement=other;
+  second.check.agreement=second.invoice.agreement=other;
+  second.check.id="survey2";
+  second.invoice.id="other";
+  for(const r of second.check.receipts)r.id+="-2";
+  for(const r of [...second.bank,...second.invoice.entries])r.agreement=other;
+  const read=()=>new Map<string,unknown>([["FINANCIAL_SOURCE",[first.invoice,second.invoice]],
+    ["TREASURY_SOURCE",second.bank],["INDEPENDENT_VALUER",[first.check,second.check]]]);
+  expect(reconcileDeliveries(full,read(),at(13)).released).toBe(false);
+  second.invoice.offsetId=second.check.offsetId=full.commitments![1]!.supply!.offsetId="c".repeat(64);
+  expect(reconcileDeliveries(full,read(),at(13)).released).toBe(true);
 });

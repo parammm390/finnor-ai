@@ -4508,7 +4508,14 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect(exit.mandate.workInputId).toBe(origin.workInputId);
     expect(exit.measures.gap).toBe("180");
     expect((await http.read(path,"other")).status).toBe(404);
-    await record("reciprocal-delivery",{plan,priced,exit});
+    await save({...snapshot,terms:snapshot.terms.map(t=>t.id==="works"?
+      {...t,dealing:{status:"refused",party:"mill-owner"}}:t)});
+    // Even if the operator misses the refusal event, a later register
+    // omitting it or reusing a quote cannot reopen the same exchange.
+    const replayed=await refresh("33");
+    expect(replayed.proposals.some((p:{production?:{exchange?:unknown}})=>p.production?.exchange)).toBe(false);
+    expect(replayed.proposals.find((p:{key:string})=>replayed.selected.includes(p.key))).toMatchObject({projectedNet:"67"});
+    await record("reciprocal-delivery",{plan,priced,exit,replayed});
     expect(selected).toMatchObject({projectedNet:"67",cashRequired:"5",production:{preferred:{orders:["A","B"]}}});
     expect(plan.measures).toMatchObject({gap:"180",netProfit:null,collectedCash:null});
     expect((await admin.query("SELECT 1 FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2",[tenantId,workId])).rowCount).toBe(0);
@@ -5462,7 +5469,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const {basis} = history;
     const supply = {agreement:"a".repeat(64),grade:"prime",units:3,beneficiary:"mill",instrument:"invoice",
       effectiveAt:basis.baseline.period.startAt,inspectBy:"2023-02-01T00:00:00.000Z",
-      serviceUntil:basis.baseline.period.endAt,offset:"72"};
+      serviceUntil:basis.baseline.period.endAt,offset:"72",offsetId:"c".repeat(64)};
     const workId = await fiscalSettlement({...basis,commitments:[{...basis.commitments[0],supply}]}, "");
     await history.assess("99");
     await driveMission(workId);

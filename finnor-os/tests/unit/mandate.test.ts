@@ -183,3 +183,18 @@ it("retains a separate duty after a scoped waiver and leaves competing clocks un
   expect(economicIntent(goal+cash)?.requirements?.liquidity).toBe(false);
   expect(economicIntent(goal+" Or over the next six months.")).toMatchObject({horizon:"unspecified",months:null});
 });
+
+it("requires an actual positive cash difference when the requested improvement concerns deposits", async () => {
+  const {settlementDuties}=await import("../../packages/orchestration/src/mandate-settlement");
+  const {revisePolicy}=await import("../../packages/orchestration/src/mission-policy");
+  const wording="Earn more net profit.";
+  const measure={programme:{},collectedCash:{lower:"10",upper:"10"},incrementalCash:{lower:"0",upper:"0"},lifecycleCashLower:"0"} as
+    unknown as NonNullable<Parameters<typeof settlementDuties>[2]>;
+  for (const text of ["Prove positive additional bank deposits.", "Confirm positive attributable bank credits.",
+      "Prove receipts are above zero.", "Verify receipts equal to our profit target."]) {
+    const old={intent:{},wording} as unknown as AcceptedMandate;
+    const values = text.includes("receipts") ? {...measure,collectedCash:{lower:"0",upper:"0"}} : measure;
+    expect(settlementDuties({...old,wording:wording+" "+text},undefined,values).length).toBeGreaterThan(0);
+    expect(settlementDuties(old,revisePolicy(undefined,"original",text,true),values).length).toBeGreaterThan(0);
+  }
+});

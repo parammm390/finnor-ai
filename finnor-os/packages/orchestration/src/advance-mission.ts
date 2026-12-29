@@ -294,6 +294,12 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
       outcome = "blocked";
       r.next = duty("review", "Controller step budget exhausted. Preserve the original duty for review.", root, null);
     }
+    // The owner may read an intermediate revision before challenge. Never
+    // expose an offer in that interval if even one leg is reserved.
+    if (r.event === "proposed" && (["pricing","contact","procurement","capacity"] as const)
+        .some(activity => restriction(activity, r.mandate.basis?.reservedDecisions, r.policy))) {
+      for (const proposal of r.proposals) if (proposal.production) delete proposal.production.exchange;
+    }
     r.revision++;
     r.observedAt = now.toISOString();
     const nextRunAt = r.next.dueAt ? new Date(r.next.dueAt) : null;

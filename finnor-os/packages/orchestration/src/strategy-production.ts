@@ -400,7 +400,7 @@ export function productionProposal(data: Operations, m: AcceptedMandate, now: nu
   const ceiling = m.basis.fundingCap && m.basis.approvalLimit
     ? [m.basis.fundingCap,m.basis.approvalLimit].map(fixed).reduce((a,b) => a < b ? a : b) : cash;
   const left = nodeLimit - search.visited - (test?.visited ?? 0);
-  const possible = search.complete && left > 0 && ceiling > cash && data.batches.some(b =>
+  const possible = !data.exchangeRefused && search.complete && left > 0 && ceiling > cash && data.batches.some(b =>
     data.orders.some(o => o.term === b.term && Date.parse(o.ship) < Date.parse(b.start)));
   const larger = possible ? portfolios(data,m,now,ceiling,left,false,true) : undefined;
   const found = larger?.complete ? compareExchange(m,data,larger.plans,describe,now,cash,ceiling,fixed(value),left-larger.visited) : undefined;

@@ -321,11 +321,11 @@ function ProductionDecision({ proposal, selected, money }: {
     </p>}
     <p>{review.contradictedBy ? "Before the count, shipping from stock projected" : "Shipping from stock alone projects"} {money(direct.net)} ({orders(direct)}).
       {incumbent && incumbent.selected.length > 0 && <> The existing plan projects {money(incumbent.net)} ({incumbent.selected.join(", ")}).</>}</p>
-    {review.exchange && <div>
+    {selected && !proposal.objections.length && review.exchange && <div>
       <strong>{review.exchange.stage === "check" ? "Check before dispatch" : "Draft for review"} · {review.exchange.term}</strong>
       <p>By {review.exchange.until}, check common title, inspection and the cash minimum.
-        Place {review.exchange.orders.join(", ")} in custody. Release only together against {review.exchange.batch} on {review.exchange.at}.
-        Apply {money(review.exchange.offset)} once and pay {money(review.exchange.payable)}.
+        One possible arrangement would hold {review.exchange.orders.join(", ")} in custody for simultaneous release against {review.exchange.batch} on {review.exchange.at}.
+        An offset of {money(review.exchange.offset)} would leave {money(review.exchange.payable)} payable.
         {review.exchange.inspector && <> Verify each quantity and grade with {review.exchange.inspector}.</>}</p>
       <p>Gross outlay {money(review.exchange.gross)} includes {money(review.exchange.premium)} in concessions and {money(review.exchange.fee)} for inspection.
         Cash needed {money(review.exchange.cash)}. Conditional net {money(review.exchange.conditionalNet)} versus {money(review.exchange.versus)}.
