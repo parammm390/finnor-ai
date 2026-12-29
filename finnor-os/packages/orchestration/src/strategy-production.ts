@@ -36,7 +36,7 @@ function describe(p: Plan): ProductionReview["direct"] {
 // Index only truly unassigned co-products. Skip ambiguous attribution,
 // existing demand (even expired offers) and any known internal use.
 function unmatchedOutputs(data: Operations) {
-  const demand = new Set([...data.orders.map(o => o.sku),
+  const demand = new Set([...data.orders.flatMap(o => [o.sku, ...o.additional?.map(x => x.sku) ?? []]),
     ...data.movements.filter(x => x.quantity < 0).map(x => x.sku)]);
   const outputs = data.movements.filter(x => x.quantity > 0).sort((a,b) => a.sku.localeCompare(b.sku));
   const bySale = new Map<string, { sku: string; units: number; availableAt: string; batch: string }>();
@@ -107,7 +107,8 @@ function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: big
     const lines = data.movements.filter(x => x.batch === job.id);
     const term = terms.get(job.term)!;
     return { job, members: [job], mask: 1 << i, fee: fixed(term.accessFee ?? "0"), pending: term.status === "pending" ? term.id : undefined,
-      issues: "ship" in job ? [{ sku: job.sku, quantity: -job.units }] : lines.filter(x => x.quantity < 0),
+      issues: "ship" in job ? [job, ...job.additional ?? []].map(x => ({ sku: x.sku, quantity: -x.units }))
+        : lines.filter(x => x.quantity < 0),
       receipts: lines.filter(x => x.quantity > 0), outlay: fixed(job.outlay), costs: fixed(job.cost),
       proceeds: "ship" in job ? fixed(job.proceeds) : 0n };
   });
@@ -141,7 +142,7 @@ function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: big
     if ("ship" in j) {
       for (let k = i; k < jobs.length; k++) {
         const o = jobs[k]!;
-        if (!("ship" in o) || o.sku !== j.sku || o.units !== j.units ||
+        if (!("ship" in o) || o.additional || o.sku !== j.sku || o.units !== j.units ||
             o.term !== j.term || o.ship !== j.ship || o.settle !== j.settle) break;
         group.push(o);
       }

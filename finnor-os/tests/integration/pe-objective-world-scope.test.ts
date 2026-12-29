@@ -4385,6 +4385,53 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   }
 
   // Regression property
+  it("rebuilds a mill comparison from separate working notes and withdraws disputed terms", async () => {
+    const { millLedger } = await import("../fixtures/mill-ledger");
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const id = randomUUID(), root = { entityType:"external_organization" as const, entityId:id };
+    await admin.query(`INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind)
+      VALUES($1,$2,$3,'Mill yard','other')`,[id,tenantId,randomUUID()]);
+    const write = (content: string, prior?: string) => withTenant(tenantId, async db => {
+      const source = prior ?? (await createEvidenceSourceTx(db,tenantId,{
+        sourceType:"tenant_observation",sourceKey:randomUUID(),title:"Mill yard" })).id;
+      return appendEvidenceVersionTx(db,tenantId,source,{ entityRefs:[{type:root.entityType,id}],content });
+    });
+    const notes = millLedger(Date.now());
+    const versions = [];
+    for (const note of notes) versions.push(await write(note));
+    const accepted = await http.request("actions",{instruction:trillionSentence,activeContext:context(root,"businessRoot"),
+      channel:"text",idempotencyKey:randomUUID()});
+    expect(accepted.status,JSON.stringify(accepted.body)).toBe(202);
+    const {workId,workInputId} = accepted.body, path = "works/"+workId;
+    const origin = (await missionRows(workId))[0].mandate;
+    const profile = { version:1,workInputId,root,
+      basis:{ ...operatingFacts(origin.period),companyId:id,reportingEntityId:id,perimeter:"Mill yard" } };
+    const response = await http.request(path+"/objective",{command:"record_evidence",expectedSequence:0,expectedRevision:1,profile});
+    expect(response.status,JSON.stringify(response.body)).toBe(201);
+    const review = async () => {
+      await recoverRunnableObjectives(tenantId);
+      await driveMission(workId);
+      const v = (await http.read(path)).body.work.mandateProgress;
+      expect(v.mandate.workInputId).toBe(workInputId);
+      expect(v.measures).toMatchObject({gap:origin.intent.target,netProfit:null,collectedCash:null});
+      expect((await http.read(path,"other")).status).toBe(404);
+      return v.proposals.find((p: {key:string}) => v.selected.includes(p.key));
+    };
+    const first = await review();
+    expect(first).toMatchObject({projectedNet:"66",cashRequired:"107",production:{
+      preferred:{orders:["Hills","Cross"],batches:["Alder"]},direct:{net:"57"} }});
+    expect(first.production.versions.slice().sort()).toEqual(versions.map(x=>x.versionId).sort());
+    const terms = versions[2]!;
+    const revision = await write(notes[2]!.replace("USD 19","USD 32"),terms.sourceId);
+    const next = await review();
+    expect(next).toMatchObject({projectedNet:"57",production:{preferred:{orders:["Loft"],batches:[]}}});
+    expect(next.production.versions).toContain(revision.versionId);
+    expect(next.production.versions).not.toContain(terms.versionId);
+    await write(notes[2]!.replace("may buy","cannot buy"),terms.sourceId);
+    expect(await review()).toBeUndefined();
+  }, 180_000);
+
+  // Regression property
   it("learns the invoice basis before switching dispatches and withdraws on a lost right", async () => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const { createMetricSeries, recordMetricObservation } = await import("../../packages/private-equity/src/digital-twin");

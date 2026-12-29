@@ -2045,8 +2045,8 @@
     },
     {
       "file": "packages/orchestration/src/mandate-research.ts",
-      "bytes": 33005,
-      "sha256": "92cd1f4491e8f2dfa41082dd7290f7baec6967571f2025e33e3765184030f311"
+      "bytes": 33592,
+      "sha256": "67186e9a926e2a343adf4d03a0e326f6348e5c207fec669c32e038e5bf26e00e"
     },
     {
       "file": "packages/orchestration/src/mandate-settlement.ts",
@@ -2310,13 +2310,23 @@
     },
     {
       "file": "packages/orchestration/src/strategy-operations.ts",
-      "bytes": 9068,
-      "sha256": "57c62cf1ba6d04bd30037021706aa4ecb2bfb4b22d48c1475a56c4b59792e470"
+      "bytes": 9237,
+      "sha256": "5acc022eab3056efb4bde7cb26ec82842c753b015b7f4eddd65da0c3e821494c"
     },
     {
       "file": "packages/orchestration/src/strategy-production.ts",
-      "bytes": 29616,
-      "sha256": "e54ac64bef1cbe6c1267eae8267e7af274db05102da00f8821ba1f3a6a7165fa"
+      "bytes": 29723,
+      "sha256": "08aa64cf27f6482996bd6004224541587cba67258552121429e349146a855c28"
+    },
+    {
+      "file": "packages/orchestration/src/strategy-service-notes.ts",
+      "bytes": 11742,
+      "sha256": "2af6d1939fca101aafc6d2d71103cb39bd47073ff23d3436b87483b8a71fffae"
+    },
+    {
+      "file": "packages/orchestration/src/strategy-shop-notes.ts",
+      "bytes": 19259,
+      "sha256": "95e85b38da46e53e7e3a66831f1aec1f28a4258bb004066dea379ab1bbba82b6"
     },
     {
       "file": "packages/orchestration/src/tiering.ts",
@@ -4345,13 +4355,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 316398,
-      "sha256": "a1834553f4950cf43d168cb3ded5f64578dcc045563dc6a8734269a774f4f8cf"
+      "bytes": 316747,
+      "sha256": "14b1d9c39aef20c6f39c6e74760e43ab792069766b266e9b329cc08651af1d93"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 120166,
-      "sha256": "e93b8dc6b0489b88a0130839195a52d62e8c8ee59fc9fff4ef330d63b0c0a062"
+      "bytes": 120299,
+      "sha256": "9c463d82131a5485ea6e87c299b98fe870ddc15e1f03c2df745fe906e7033308"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",

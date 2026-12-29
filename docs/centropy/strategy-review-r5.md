@@ -15,6 +15,15 @@ The search enumerates sums and maxima over counts and numeric fields with up to 
 
 The worker minimizes the charge for every changed subset over its invoice partitions. The highest surviving quantity applies to each invoice even if the highest charges come from different rules. Replacing a job once removes its old charge once. Gross replacement cash must fit after reserving outstanding commitments. The full ordinary alternative competes for the same resources. If the billing basis drifts, even agreement on one ticket can misprice the next one. Reject a switch without confirming the actual service terms.
 
+## Separate operating notes
+
+The same scoped reader can also compare one production run with a direct sale or allocate daily service bookings. See tests/fixtures/mill-ledger.ts and tests/unit/strategy-service-notes.test.ts under finnor-os for independent development examples. These are bounded English readers. Their economic concepts and accepted wording were supplied in development. Each expects a complete set of original observations for one company. Unknown charges, missing permissions or ambiguous terms withhold the comparison.
+
+* The mill example binds a dated inventory, one available run, multiple saleable outputs, licensed buyers, delivery charges, a shared permit, disposal terms and binding quotes. The signed mill check for 01.06 changes a single fee, then removes permission. It must return to the direct sale, then withdraw the comparison.
+* The service example binds a credential to a daily quantity and each job to a separate staffed slot. All costs including the first use are reserved before receipts. For 01.05, try reusing the same slot while spare credential capacity remains. Only one assignment may proceed in the forecast.
+
+Both readers feed strategy-operations.ts and strategy-production.ts. Existing forecasting and review constraints remain. These checks do not prove recognition of unrestricted correspondence, verify third-party claims or authorize an order.
+
 ## Reproduction
 
 Use Node 22.22.3 and both locked dependency installations. After the normal CI setup on disposable PostgreSQL 16 with vector and commit timestamps, Redis, roles, migrations, seed, fixture seam and LangGraph, run the following from the repository root. Finish generation before tests. Use an isolated service per signed suite.
@@ -22,8 +31,8 @@ Use Node 22.22.3 and both locked dependency installations. After the normal CI s
 ```sh
 npm run release:generate
 cd finnor-os
-REPORT_METER=1 node_modules/.bin/vitest run tests/unit/{strategy-meter,strategy-credit,strategy-production,mission-allocation,mandate,mandate-answer}.test.ts --maxWorkers=2
-node_modules/.bin/vitest run tests/integration/pe-objective-world-scope.test.ts -t 'learns the invoice basis|reprices a firm invoice|protects a refusal outlet|reconsiders a joint run' --maxWorkers=1
+REPORT_METER=1 node_modules/.bin/vitest run tests/unit/{strategy-meter,strategy-credit,strategy-production,strategy-shop-notes,strategy-service-notes,mission-allocation,mandate,mandate-answer}.test.ts --maxWorkers=2
+node_modules/.bin/vitest run tests/integration/pe-objective-world-scope.test.ts -t 'learns the invoice basis|reprices a firm invoice|protects a refusal outlet|reconsiders a joint run|rebuilds a mill comparison' --maxWorkers=1
 FINNOR_MOUNTED_METER_REVIEW=1 node_modules/.bin/vitest run tests/integration/pe-objective-world-scope.test.ts -t 'learns the invoice basis' --maxWorkers=1
 ```
 

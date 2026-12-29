@@ -1,6 +1,8 @@
 import { correctionRegister, discoverRepair } from "./venture-repair";
 import { createHash, randomInt } from "node:crypto";
 import { canExerciseAuthorityTx } from "../../authority/src/index";
+import { shopNotes } from "./strategy-shop-notes";
+import { serviceNotes } from "./strategy-service-notes";
 import { readStatements, type StatementBook } from "./strategy-meter";
 import { volumeChange } from "./strategy-credit";
 import { unrelatedTable, type OperatingSource } from "./strategy-operations";
@@ -462,6 +464,16 @@ async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: Accept
     if (book) {
       statements.push(book);
       return [...statementsOnly.map(({content: _content, ...s}) => s), ...meters];
+    }
+  }
+  if (canPrice && m.basis && contracts.length === rows.length && !exports.length && !meters.length &&
+      m.root.entityType === "external_organization" && m.root.entityId === m.basis.companyId &&
+      await visible(m.basis.companyId)) {
+    const now = Date.now();
+    const notes = shopNotes(m, contracts, now) ?? serviceNotes(m, contracts, now);
+    if (notes) {
+      exports.push(...notes);
+      return contracts.map(({ content: _body, ...signal }) => signal);
     }
   }
   const volume = volumeChange(m, contracts, Date.now());

@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "e93b8dc6b0489b88a0130839195a52d62e8c8ee59fc9fff4ef330d63b0c0a062"
+      "sha256": "9c463d82131a5485ea6e87c299b98fe870ddc15e1f03c2df745fe906e7033308"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -7116,7 +7116,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-research.ts",
-      "sha256": "92cd1f4491e8f2dfa41082dd7290f7baec6967571f2025e33e3765184030f311"
+      "sha256": "67186e9a926e2a343adf4d03a0e326f6348e5c207fec669c32e038e5bf26e00e"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-strategy.ts",
@@ -7188,11 +7188,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/strategy-operations.ts",
-      "sha256": "57c62cf1ba6d04bd30037021706aa4ecb2bfb4b22d48c1475a56c4b59792e470"
+      "sha256": "5acc022eab3056efb4bde7cb26ec82842c753b015b7f4eddd65da0c3e821494c"
     },
     {
       "path": "finnor-os/packages/orchestration/src/strategy-production.ts",
-      "sha256": "e54ac64bef1cbe6c1267eae8267e7af274db05102da00f8821ba1f3a6a7165fa"
+      "sha256": "08aa64cf27f6482996bd6004224541587cba67258552121429e349146a855c28"
     },
     {
       "path": "finnor-os/packages/shared-types/src/production-comparison.ts",
@@ -7265,7 +7265,15 @@ export default {
     {
       "path": "finnor-os/packages/shared-types/src/meter-comparison.ts",
       "sha256": "4248a48dd63448229b304534c1f26ab7a62d619e2cd519e10d8ac45efe43288b"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/strategy-service-notes.ts",
+      "sha256": "2af6d1939fca101aafc6d2d71103cb39bd47073ff23d3436b87483b8a71fffae"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/strategy-shop-notes.ts",
+      "sha256": "95e85b38da46e53e7e3a66831f1aec1f28a4258bb004066dea379ab1bbba82b6"
     }
   ],
-  "sourceDigest": "43c28f262fb8900799ff43b9e10801f4d489c5e65ea3dbdb1bb9ae1dfa291f05"
+  "sourceDigest": "b82b7d65bd5cd87b4f263d8e99c9104646a4f38263d1358a9b9bf7a9c7105b85"
 } as const;
