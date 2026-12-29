@@ -212,3 +212,34 @@ it("binds the independent buyer and release to each exclusive replacement",()=>{
   const denied={...book,terms:book.terms.map(t=>t.id==="T"?{...t,dealing:{status:"refused",party:"west"}}:t)};
   expect(run(denied,m2).production?.exchange).toBeUndefined();
 });
+
+it("makes two simultaneous supplier releases feasible only together under one cash cap",()=>{
+  const firm=structuredClone(m);
+  firm.basis!.availableCash="90";
+  const b=lab();
+  const batches=["red","blue"].map(id=>({id,term:id,start:at(7),finish:at(9),cost:"20",outlay:"20"}));
+  const orders=batches.flatMap(({id},i)=>[
+    {id:"early"+i,sku:"stock",units:1,term:i?"outer":id,proceeds:"15",cost:"1",outlay:"1",ship:at(5),settle:at(10),
+     ...(i&&{advance:{buyer:"north",payee:id,discount:"1",irrevocable:true,readyAt:at(6),until:at(4),inspector:"audit"+i}})},
+    {id:"final"+i,sku:id,units:1,term:"sale",proceeds:"38",cost:"1",outlay:"1",ship:at(11),settle:at(12)}]);
+  const terms=batches.map(({id},i)=>({id,status:"open",expires:at(15),dealing:{party:id,status:"indicative",inspector:"audit"+i,
+    batch:id,debit:"20",minimumCash:"0",inspectionCost:"1",until:at(4),acceptsDirectPayment:true}}));
+  const book={...b,batches,orders,terms:[...terms,...["sale","outer"].map(id=>({id,status:"open",expires:at(15)}))],
+    stock:[{sku:"stock",free:2},{sku:"meter",free:2}],
+    movements:batches.flatMap(({id})=>[{batch:id,quantity:-1,sku:"meter"},{batch:id,quantity:1,sku:id}])};
+  const choice=run(book,firm),x=choice.production!.exchange!;
+  expect(choice.projectedNet).toBe("28");
+  expect(x).toMatchObject({gross:"46",cash:"17",remaining:"3",offset:"15",payable:"25",conditionalNet:"59",fee:"2"});
+  expect(x.releases).toHaveLength(2);
+  expect(x.releases!.find(r=>r.party==="blue")?.directPayment).toMatchObject({total:"14",ownPayment:"6"});
+  expect(x.releases!.find(r=>r.party==="red")).toMatchObject({offset:"15",payable:"5",orders:["early0"]});
+  expect(new Set(x.orders).size).toBe(2);
+  const altered=structuredClone(firm);
+  altered.basis!.approvalLimit="45";
+  expect(run(book,altered).production?.exchange?.releases).toBeUndefined();
+  const withdrawn={...book,orders:orders.map(o=>o.id==="early0"?{...o,encumbered:true}:o)};
+  expect(run(withdrawn,firm).production?.exchange?.releases).toBeUndefined();
+  expect(run({...book,batches:[batches[0],{...batches[1],start:at(8)}]},firm).production?.exchange?.releases).toBeUndefined();
+  expect(run({...book,terms:book.terms.map(t=>t.id==="red"?{...t,dealing:{party:"red",status:"refused"}}:t)},firm)
+    .production?.exchange?.releases).toBeUndefined();
+});

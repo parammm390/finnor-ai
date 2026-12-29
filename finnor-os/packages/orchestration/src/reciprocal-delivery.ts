@@ -62,6 +62,23 @@ function substitutes(primary: Exchange, tied: Substitute[]) {
   return alternatives.size ? [...alternatives] : undefined;
 }
 
+type Release = NonNullable<Exchange["releases"]>[number];
+type Part = { at: string; terms: Release; quote: Indicative; cost: bigint;
+  discount: bigint; credit: bigint; invoices: Order[] };
+
+// Keep the claims that help but cannot fund this schedule alone. A path
+// takes at most one set per run. Do not assume that partial acceptance
+// preserves the cash limit or that two uncertain checks are independent.
+function compatible(parts: Part[], more: Part) {
+  const keys = (v: Part) => [v.terms.party, ...v.terms.directPayment?.legs.map(l=>l.buyer) ?? []]
+    .map(s=>s.toLowerCase());
+  const buyers = keys(more);
+  return parts.every(p => Date.parse(p.at) === Date.parse(more.at) &&
+    !p.invoices.some(a => more.invoices.some(b => a.id === b.id)) &&
+    !buyers.includes(p.terms.inspector.toLowerCase()) && !keys(p).includes(more.terms.inspector.toLowerCase()) &&
+    !keys(p).some(k=>buyers.includes(k)));
+}
+
 export function compareExchange<P extends Schedule>(mandate: AcceptedMandate, data: Operations, plans: P[],
   describe: (plan: P) => Exchange["schedule"], now: number, cash: bigint, ceiling: bigint,
   rival: bigint, limit: number, fallback?: { outlay: bigint; firstUse: string | null }) {
@@ -70,6 +87,7 @@ export function compareExchange<P extends Schedule>(mandate: AcceptedMandate, da
   let choices: Substitute[] = [];
   for (const p of plans) {
     if (p.pending || p.outlay <= cash || p.net <= rival) continue;
+    const groups: Part[][] = [];
     for (const run of p.jobs) {
       if ("ship" in run) continue;
       const quote = discussion(data, run.term, now);
@@ -99,6 +117,7 @@ export function compareExchange<P extends Schedule>(mandate: AcceptedMandate, da
         if (leg && screen && Date.parse(screen.by) >= Date.parse(o.advance!.until)) return [];
         return leg ? [{ o, leg }] : [];
       });
+      const group: Part[] = [];
       let tied: Substitute[] = [];
       let localNet: bigint | undefined;
       for (let mask = 1; mask < 2 ** eligible.length; mask++) {
@@ -115,14 +134,20 @@ export function compareExchange<P extends Schedule>(mandate: AcceptedMandate, da
         if (paid > payable) continue;
         const gross = p.outlay + fee + premium + check, cashNeeded = gross - offset - paid;
         const net = p.net - fee - premium - check - discount;
-        if (gross > ceiling || cashNeeded > cash || net <= rival) continue;
+        if (gross > ceiling || net <= rival) continue;
+        const orders = used.map(x => x.o.id);
+        const funding = legs.length ? {directPayment:{legs,total:decimal(paid),discount:decimal(discount),
+          ownPayment:decimal(payable-paid)}} : {};
+        if (quote && !screen && offset + paid > fee + premium) {
+          group.push({at:run.start,quote,invoices:used.map(u=>u.o),discount,credit:offset+paid,cost:fee+premium,
+            terms:{term:run.term,batch:run.id,party:quote.party,inspector:quote.inspector,orders,
+              face:decimal(debit),offset:decimal(offset),payable:decimal(payable),fee:decimal(fee),premium:decimal(premium),...funding}});
+        }
+        if (cashNeeded > cash) continue;
         const failed = rival - downside;
         const score = screen ? failed + (net - failed) * BigInt(screen.passBps) / 10000n : net;
         if (score <= rival || score < best) continue;
-        const orders = used.map(x => x.o.id);
-        const option = { orders, offset: decimal(offset), payable: decimal(payable),
-          ...(legs.length && { directPayment: { legs, total: decimal(paid), discount: decimal(discount),
-            ownPayment: decimal(payable - paid) } }),
+        const option = { orders, offset: decimal(offset), payable: decimal(payable), ...funding,
           cash: decimal(cashNeeded), remaining: decimal(cash - cashNeeded) };
         if (score > best || localNet !== net) { tied = []; localNet = net; }
         if (quote) tied.push(option);
@@ -147,6 +172,44 @@ export function compareExchange<P extends Schedule>(mandate: AcceptedMandate, da
           lots, schedule: describe(p), requiredStock: [...p.needs].map(([sku,units]) => ({ sku,units })),
         };
       }
+      if (group.length) groups.push(group);
+    }
+    // Explore only combinations still capable of improving the incumbent.
+    // Every attempted extension consumes the original shared node budget.
+    function extend(next: number, path: Part[], gross: bigint, needed: bigint, net: bigint): boolean {
+      for (let i=next; i<groups.length; i++) for (const part of groups[i]!) {
+        if (visited >= limit) return false;
+        visited++;
+        const total = gross + part.cost, due = needed + part.cost - part.credit;
+        const gain = net - part.cost - part.discount;
+        if (total > ceiling || gain <= best || !compatible(path,part)) continue;
+        const all = [...path,part];
+        if (due > cash) {
+          if (!extend(i+1,all,total,due,gain)) return false;
+          continue;
+        }
+        const first = all[0]!, releases = all.map(x=>x.terms);
+        const sum = (k:"face"|"offset"|"payable"|"fee"|"premium") =>
+          decimal(releases.reduce((n,item)=>n+fixed(item[k]),0n));
+        const lots = all.flatMap(v=>v.invoices.map(o=>({order:o.id,sku:o.sku,units:o.units,by:o.ship,face:o.proceeds})));
+        const digest = sha256({ mandate,versions:data.versions,jobs:p.jobs,releases,lots,
+          quotes:all.map(v=>v.quote),at:first.at,until }).slice(7);
+        best = gain;
+        choices = [];
+        exchange = {digest,stage:"draft",term:first.terms.term,batch:first.terms.batch,at:first.at,until,
+          face:sum("face"),offset:sum("offset"),payable:sum("payable"),premium:sum("premium"),fee:sum("fee"),
+          gross:decimal(total),cash:decimal(due),remaining:decimal(cash-due),maxExtra:decimal(min(cash-due,ceiling-total)),
+          conditionalNet:decimal(gain),versus:decimal(rival),orders:lots.map(l=>l.order),lots,releases,
+          schedule:describe(p),requiredStock:[...p.needs].map(([sku,units])=>({sku,units}))};
+      }
+      return true;
+    }
+    if (groups.length > 1) {
+      for (let i=0; i<groups.length-1; i++) for (const a of groups[i]!) {
+        const due = p.outlay + a.cost - a.credit, net = p.net - a.cost - a.discount;
+        if (due > cash && net > best && !extend(i+1,[a],p.outlay+a.cost,due,net))
+          return { visited, complete: false };
+      }
     }
   }
   if (exchange) {
@@ -165,6 +228,9 @@ export function exchangeReview(x: Exchange) {
   const advantage = decimal(fixed(x.diligence?.expectedNet ?? x.conditionalNet) - fixed(x.versus));
   if (x.stage === "check") return "Unpriced. Spend nothing. Use existing records only to check common title, " +
     "invoice limits, the eligible debit, inspection cost and minimum cash on " + x.term + ". Keep the funded plan.";
+  if (x.releases) return "Review simultaneous release across " + x.releases.length +
+    " suppliers. Verify every invoice and independent inspection. Require signed terms, separate permission and a single conditional release." +
+    " If any party declines, release nothing and retain the funded schedule.";
   const direct = x.directPayment
     ? " Require irrevocable buyer payments of " + x.directPayment.total + " to " + x.party +
       " at release. Our remaining payment is " + x.directPayment.ownPayment + "."
