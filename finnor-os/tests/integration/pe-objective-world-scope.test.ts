@@ -4883,6 +4883,116 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     }
   }, 210_000);
 
+  it("relearns a volume-dependent charge and drops its descendant on a late correction", async () => {
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const accepted = await http.request("actions", { instruction: portfolioSentence,
+      activeContext: context(fund, "businessRoot"), channel: "text", idempotencyKey: randomUUID() });
+    expect(accepted.status, JSON.stringify(accepted.body)).toBe(202);
+    const { workId, workInputId } = accepted.body;
+    const origin = (await missionRows(workId))[0].mandate;
+    const path = "works/" + workId;
+    const terms = { id: "handling", unit: "USD", ticksPerUnit: 1, volume: 96,
+      features: ["length", "width", "height", "depth"], fixedCost: 1200, materiality: 100 };
+    const closes = Date.now() + 3600_000;
+    const source = () => withTenant(tenantId, db => createEvidenceSourceTx(db, tenantId,
+      { sourceType: "tenant_observation", sourceKey: randomUUID(), title: "Handling costs" }));
+    const write = async (key: string, index: number, id: string, historyVersion?: string, amend = false) => withTenant(tenantId, async db => {
+      const stage = ["history", "validation", "replication"][index];
+      const period = index + (key === "kit" ? 0 : 3);
+      let seed = 1931 + period * 33;
+      const dimension = () => (seed = seed * 16807 % 2147483647) % 23 + 3;
+      const rows = Array.from({ length: terms.volume }, (_, i) => {
+        const a = dimension(), b = dimension(), c = dimension(), d = dimension();
+        const control = 100000 * (period + 1) + i;
+        const gap = a * b - c * d - 30;
+        const cost = amend ? 11 : key === "kit" ? -gap : 100 - gap * (c - d);
+        return { id: period + "-" + i, x: [a, b, c, d], control, alternative: control + cost, placebo: 0, intact: true };
+      });
+      const measurements = { instrument: "meter" + period, operator: "desk" + period, error: 0, rows };
+      const content = JSON.stringify({ schema: "finnor.paired-costs.v1", workInputId, opportunity: key, stage, terms, measurements });
+      return appendEvidenceVersionTx(db, tenantId, id, { content, snapshot: { usableUntil: key === "kit" ? new Date(closes).toISOString() : origin.period.endAt, adoptionMs: 100, historyVersion },
+        entityRefs: [{ type: fund.entityType, id: fund.entityId }] });
+    });
+    const study = async (key: string) => {
+      const training = await write(key, 0, (await source()).id);
+      const validation = (await source()).id, replication = (await source()).id;
+      return { training, validation, replication, row: { key, lever: "Resize " + key, activity: "capacity", exposure: "shop",
+        cost: "1200", cashRequired: "1200", contribution: "0",
+        evidence: "paired-costs:" + [training.sourceId, validation, replication].join(":") } };
+    };
+    const fallback = { key: "renew", lever: "Renew shop", activity: "procurement", exposure: "shop",
+      contribution: "3200", cost: "200", cashRequired: "200", evidence: "Existing quote" };
+    const basis = { companyId, ...operatingFacts(origin.period) };
+    const advance = async () => {
+      await recoverRunnableObjectives(tenantId);
+      await driveMission(workId, (await missionRows(workId)).length === 1);
+      const rows = await missionRows(workId);
+      const last = rows.at(-1);
+      await record("handling-decision", { rows, state: await state(workId), jobs: await missionJobs(workId) });
+      expect(last.mandate.workInputId).toBe(workInputId);
+      expect(last.measures).toMatchObject({ netProfit: null, collectedCash: null });
+      expect((await http.read(path, "other")).status).toBe(404);
+      expect((await http.read(path)).body.work.mandateProgress.selected).toEqual(last.selected);
+      return last;
+    };
+    const kit = await study("kit");
+    const profile = { version: 1, workInputId, root: fund, basis, opportunities: [fallback, kit.row] };
+    const save = async (expectedSequence: number) => {
+      const receipt = await http.request(path + "/objective", { command: "record_evidence", expectedSequence, expectedRevision: 1, profile });
+      expect(receipt.status, JSON.stringify(receipt.body)).toBe(201);
+      return advance();
+    };
+    const forecast = await save(0);
+    expect(forecast.selected).toEqual(["record/renew"]);
+    expect(forecast.proposals[1].projectedNet).toBeNull();
+    expect(forecast.method.comparison).toMatchObject({ validation: null, replication: null });
+    await write("kit", 1, kit.validation, kit.training.versionId);
+    const incomplete = await advance();
+    expect(incomplete.selected).toEqual(["record/renew"]);
+    expect(incomplete.method.comparison).toMatchObject({ predictor: forecast.method.comparison.predictor,
+      validation: expect.any(String), replication: null });
+    await write("kit", 2, kit.replication, kit.training.versionId);
+    const first = await advance();
+    expect(first.method.comparison.predictor).toBe(forecast.method.comparison.predictor);
+    expect(first.method.comparison.supportedMargin).toMatch(/^[a-f0-9]{64}$/);
+    expect(first.selected).toEqual(["record/kit"]);
+    expect(first.proposals[1].projectedNet).toEqual("5188");
+    const stack = await study("stack");
+    await write("stack", 1, stack.validation, stack.training.versionId);
+    await write("stack", 2, stack.replication, stack.training.versionId);
+    profile.opportunities.unshift(stack.row);
+    const next = await save(1);
+    expect(next.selected).toEqual(["record/stack"]);
+    expect(next.decisionRead?.proposalKey).toBe("record/stack");
+    expect(next.method.content).toContain(first.method.comparison.supportedMargin);
+    expect(next.proposals[0].projectedNet).toBe("34047");
+    expect(Date.parse(next.proposals[0].expiresAt)).toBe(closes - 100);
+    expect(Date.parse(next.next.dueAt)).toBe(closes - 100 - 60_000);
+    // A time-only change to the donor must hide even its indirect uses.
+    const metadata = (v: object) => admin.query(
+      "UPDATE finnor_os.evidence_sources SET metadata=$3 WHERE tenant_id=$1 AND id=$2",
+      [tenantId, kit.replication, JSON.stringify(v)]);
+    await metadata({ expiresAt: new Date(Date.now() - 60000).toISOString() });
+    const expired = (await http.read(path)).body.work.mandateProgress;
+    expect(expired.selected).toEqual([]);
+    expect(expired.method).toBeUndefined();
+    expect(JSON.stringify(expired)).not.toContain(first.method.comparison.supportedMargin);
+    await metadata({});
+    await write("kit", 2, kit.replication, kit.training.versionId, true);
+    const stale = (await http.read(path)).body.work.mandateProgress;
+    expect(stale.method).toBeUndefined();
+    expect(stale.selected).toEqual([]);
+    const changed = await advance();
+    expect(changed.selected).toEqual(["record/renew"]);
+    expect(changed.decisionRead?.proposalKey).toBe("record/renew");
+    expect(changed.proposals[0].projectedNet).toBeNull();
+    expect(changed.proposals[2].projectedNet).toBeNull();
+    expect(JSON.stringify(changed)).not.toContain(first.method.comparison.supportedMargin);
+    expect(changed.next.kind).toBe("review");
+    expect(await missionJobs(workId)).toHaveLength(1);
+    expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2", [tenantId, workId])).rows).toEqual([]);
+  }, 180_000);
+
   it.each(["actions", "objectives"])("learns a conditional cost reduction and withdraws it on conflicting originals via %s", async entry => {
     const instruction = "Increase incremental net profit by USD 80000 over the next twelve months while preserving liquidity.";
     if (entry === "actions" && process.env.FINNOR_MOUNTED_OPERATING_STUDY === "1") {

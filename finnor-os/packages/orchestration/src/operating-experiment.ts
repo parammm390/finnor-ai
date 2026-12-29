@@ -1,3 +1,4 @@
+import type { MarginProgram } from "../../capability-evolution/src/search-process";
 import { z } from "zod";
 
 // Paired digital replays only. No model output, script, reported "pass",
@@ -12,6 +13,9 @@ export const pairedCosts = z.strictObject({
     control: ticks, alternative: ticks, placebo: integer, intact: z.boolean(),
   })).min(16).max(256),
 });
+// Keep discovery and the quadratic threshold search at their old limit.
+// Independent replay is linear. Rare changes need larger fresh panels.
+export const marginPanel = pairedCosts.extend({ rows: z.array(pairedCosts.shape.rows.element).min(16).max(768) });
 export const operatingTerms = z.strictObject({
   id: token, features: z.array(token).min(1).max(6), unit: token,
   ticksPerUnit: ticks.positive(), volume: ticks.positive().max(1e6),
@@ -25,7 +29,34 @@ type Domain = { values: number[] } | { min: number; max: number };
 type Condition = { k: number; cut: number; equal: boolean; left: boolean };
 type Stratum = { value: number; side: "all" | "below" | "above"; boundary: number };
 type Segments = { group: number; scale: number; routes: Stratum[] };
-export type OperatingRule = { domain: Domain[]; combinations: string[]; cuts: Cut[]; mask: number; segments?: Segments; lookup?: string[]; branches?: Condition[][] };
+type ThresholdRule = { domain: Domain[]; combinations: string[]; cuts: Cut[]; mask: number; segments?: Segments; lookup?: string[]; branches?: Condition[][] };
+
+export type Margin = {
+  program: MarginProgram;
+  parent: MarginProgram | null;
+  inheritedFrom: string | null;
+  rival: ThresholdRule;
+  misses: number;
+  firstMiss: number;
+  regret: string;
+  attempts: number[];
+};
+export type OperatingRule = ThresholdRule & { margin?: Margin };
+
+// Independent rational interpreter. Never use a fitted dollar amount as
+// an observation. Keep the sign exact even when products exceed 2^53.
+export function marginValue(m: Margin, x: number[]) {
+  const inputs = [1n, ...x.map(BigInt)];
+  function evaluate(p: MarginProgram, unit: bigint) {
+    const numerator = p.terms.reduce((n, [c, i, j]) => n + BigInt(c) * inputs[i]! * inputs[j]!, 0n);
+    return { numerator, denominator: BigInt(p.scale) * unit * unit };
+  }
+  if (!m.parent) return evaluate(m.program, 1n);
+  const { numerator, denominator } = evaluate(m.parent, 1n);
+  for (let i = 0; i < inputs.length; i++) inputs[i] = inputs[i]! * denominator;
+  inputs.push(numerator);
+  return evaluate(m.program, denominator);
+}
 
 function cell(row: Pair, cuts: Cut[]) {
   let k = 0;
@@ -45,6 +76,7 @@ export function useAlternative(rule: OperatingRule, x: number[]) {
     const value = x[i]!;
     return Number.isSafeInteger(value) && ("values" in d ? d.values.includes(value) : value >= d.min && value <= d.max);
   }) || !rule.combinations.includes(combination(rule.domain, x))) return false;
+  if (rule.margin) return marginValue(rule.margin, x).numerator > 0n;
   if (rule.branches) return rule.branches.some(path => path.every(c =>
     (c.equal ? x[c.k] === c.cut : x[c.k]! <= c.cut) === c.left));
   if (rule.lookup) return rule.lookup.includes(x.join(","));
@@ -62,6 +94,16 @@ export function useAlternative(rule: OperatingRule, x: number[]) {
 }
 
 export function describeRule(rule: OperatingRule, features: string[]) {
+  if (rule.margin) {
+    const names = ["", ...features.map(name => "[" + name + "]"), "prior"];
+    const show = (p: MarginProgram) => {
+      const sum = p.terms.map(([c, i, j]) =>
+        [String(c), names[i], names[j]].filter(Boolean).join(" × ")).join(" + ").replaceAll("+ -", "− ");
+      return p.scale === 1 ? sum : "(" + sum + ") / " + p.scale;
+    };
+    const { parent, program } = rule.margin;
+    return (parent ? "prior = " + show(parent) + ". " : "") + "switch only when the predicted margin is positive. Margin in ticks = " + show(program);
+  }
   if (rule.branches) return "switch only when " + rule.branches.map(path => path.map(c =>
     features[c.k] + (c.equal ? c.left ? " = " : " != " : c.left ? " <= " : " > ") + c.cut).join(" and ")).join(" or ");
   if (rule.lookup) {
@@ -89,7 +131,7 @@ export function describeRule(rule: OperatingRule, features: string[]) {
 
 // The placebo is a paired difference on identical material. Two readings
 // per pair plus two per placebo. Add absolute bounds even for shared errors.
-// At the schema limits, 256 * 7e12 and every partial sum are safe integers.
+// At the replay limit, 768 * 7e12 and every partial sum are safe integers.
 // Scale by the operating volume only after switching to integer arithmetic.
 // A negative placebo is not a credit. Require the advantage under BOTH
 // no drift transfer and full additive transfer. Their minimum also bounds
@@ -101,8 +143,8 @@ function gross(sum: number, n: number, t: OperatingTerms) {
   const value = BigInt(sum) * BigInt(t.volume);
   return (value < 0n ? value - BigInt(n - 1) : value) / BigInt(n);
 }
-function checkBatch(terms: OperatingTerms, raw: unknown) {
-  const parsed = pairedCosts.safeParse(raw);
+function checkBatch(terms: OperatingTerms, raw: unknown, panel = pairedCosts) {
+  const parsed = panel.safeParse(raw);
   if (!parsed.success) return null;
   const { rows } = parsed.data;
   if (rows.some(r => r.x.length !== terms.features.length) || new Set(rows.map(r => r.id)).size !== rows.length ||
@@ -279,6 +321,7 @@ function replay(test: OperatingTest, batch: CostBatch, seen: Set<string>) {
   const { rows, error } = batch;
   let active = 0, wins = 0, total = 0, largest = 0, universal = 0, damage = 0, placebo = 0;
   let universalSafe = true, repeated = 0;
+  let errors = 0, changed = 0, better = 0, improvement = 0, biggest = 0;
   const groups = new Map<string, number>();
   if (rule.domain.every(d => "values" in d)) {
     for (const key of rule.combinations) if (useAlternative(rule, key.split(",").map(Number))) groups.set(key, 0);
@@ -287,14 +330,32 @@ function replay(test: OperatingTest, batch: CostBatch, seen: Set<string>) {
     // Distinct originals can legitimately quantize to the same readings.
     // Repetitions stay in all denominators and can hurt, but a repeated
     // favourable tuple cannot buy another win, even under a new row ID.
-    const key = signature(r), duplicate = seen.has(key);
+    // An exact predictor asserts one value per input. A common surcharge
+    // changes both readings but provides no new information about the margin.
+    const key = rule.margin ? JSON.stringify(r.x) : signature(r);
+    const duplicate = seen.has(key);
     seen.add(key);
     if (duplicate) repeated++;
     const value = lower(r, error);
     const gain = duplicate ? Math.min(0, value) : value;
     universal += gain;
     universalSafe &&= r.intact;
-    if (!useAlternative(rule, r.x)) continue;
+    const route = useAlternative(rule, r.x);
+    if (rule.margin) {
+      const { numerator, denominator } = marginValue(rule.margin, r.x);
+      if (numerator !== BigInt(value) * denominator) errors++;
+      const old = useAlternative(rule.margin.rival, r.x);
+      if (old !== route) {
+        // Even a duplicated loss must not buy another vote for avoiding it.
+        const delta = route ? value : -value;
+        const credit = duplicate ? Math.min(0, delta) : delta;
+        changed++;
+        improvement += credit;
+        biggest = Math.max(biggest, credit);
+        if (credit > 0) better++;
+      }
+    }
+    if (!route) continue;
     active++;
     const keyX = r.x.join(",");
     if (groups.has(keyX)) groups.set(keyX, groups.get(keyX)! + gain);
@@ -307,18 +368,24 @@ function replay(test: OperatingTest, batch: CostBatch, seen: Set<string>) {
   // Include inactive cases at zero and remove the largest favourable
   // observation without shrinking the denominator. No outlier deletion.
   const stressed = gross(total - largest, rows.length, terms);
+  const lift = gross(improvement - biggest, rows.length, terms);
   const failure = damage ? "output mismatch"
+    : rule.margin && errors ? "predicted margin contradicted"
+    : rule.margin && (!signGate(better, changed, test.signDenominator) || lift <= BigInt(terms.materiality))
+      ? "unconfirmed improvement over the original rule"
     : !signGate(wins, active, test.signDenominator) ? "insufficient positive signs"
     : stressed <= BigInt(terms.fixedCost) + BigInt(terms.materiality) ? "below materiality after costs"
     : [...groups.values()].some(n => n <= 0) ? "unconfirmed operating context"
-    : (active < rows.length || rule.cuts.length || rule.segments || rule.lookup || rule.branches) && universalSafe && total <= universal ? "unconditional switch is as good or better" : null;
+    : (active < rows.length || rule.cuts.length || rule.segments || rule.lookup || rule.branches || rule.margin) && universalSafe && total <= universal ? "unconditional switch is as good or better" : null;
   return { pairs: rows.length, active, wins, damage, placebo, error, repeated,
+    ...(rule.margin && { comparison: { errors, changed, better, lift: String(lift) } }),
     global: universalSafe ? gross(universal, rows.length, terms).toString() : null,
     gross: gross(total, rows.length, terms).toString(), stressed: stressed.toString(), failure };
 }
 
 export function evaluateOperatingTest(test: OperatingTest, first: unknown, second: unknown) {
-  const a = checkBatch(test.terms, first), b = checkBatch(test.terms, second);
+  const panel = test.rule.margin ? marginPanel : pairedCosts;
+  const a = checkBatch(test.terms, first, panel), b = checkBatch(test.terms, second, panel);
   if (!a || !b || !test.viable) return { status: "hold" as const, reason: "missing or invalid pairs or no viable test" };
   const ids = [...test.history.ids, ...a.rows.map(r => r.id), ...b.rows.map(r => r.id)];
   if (new Set(ids).size !== ids.length || a.instrument === b.instrument || b.instrument === test.history.instrument)

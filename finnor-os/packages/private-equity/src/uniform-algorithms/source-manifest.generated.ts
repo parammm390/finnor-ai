@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "4800c26bd40e3a73aea325bfc6fe88134426f7550eb27f93971afbdaaabd51cd"
+      "sha256": "4bc273764053e5082a93d8a42e9cfcc52b8c85b6225c49ca5ce7c577a0e69351"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "3c766c3f28a01b0dd348867eab967bd32a5dd84b0815ebd0147c58f3dce25fa6"
+      "sha256": "7b18aa03eb7c33008629eb16c678d02e562c3e964fc1622ff29dc1462ffae22b"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -720,7 +720,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/capability-evolution/src/search-process.ts",
-      "sha256": "bc82dad660d99c56b35414f49ce7c1cd028f75bebf9f54799289fce3e68365fe"
+      "sha256": "f8c4376d95f81ac35f465fbf3d66be855d91a7b94fd9f6368a2fa2ffbf378561"
     },
     {
       "path": "finnor-os/packages/capability-evolution/src/search.ts",
@@ -6964,7 +6964,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/capability-evolution/src/planner-worker.py",
-      "sha256": "dd3d63eb5856bd10a447864ec06be01d0e2bb7652550153118c2903c8974cfce"
+      "sha256": "b1454dfcedf1cabf35feab43598250b252511ed9733c46225f816b7a85fe9491"
     },
     {
       "path": "finnor-os/packages/capability-evolution/src/policy-verifier.ts",
@@ -7136,7 +7136,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/shared-types/src/mission-ports.ts",
-      "sha256": "34e3c15b3e730d6c4f22a2f42543c609d1e1adc8db8939e2f04f85f259fac647"
+      "sha256": "551f2c3ca0b1bee87fe43a9c32a1cb97b46771001064185d0778047430a63b59"
     },
     {
       "path": "src/components/centropy/thread/MandateProgress.tsx",
@@ -7204,11 +7204,15 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-operating-research.ts",
-      "sha256": "cac983313d39f57fd8ee39474cfadc3854a77d900eaf50e2d656988e9cd07ce4"
+      "sha256": "f780e55d6d00af2ae0bd8eb8d4f48962d8c92b85304e8b4f8734115810b5c774"
     },
     {
       "path": "finnor-os/packages/orchestration/src/operating-experiment.ts",
-      "sha256": "ae50e1137217f8c79ee2a9cf0d7a9058fe9ed4e6dc9c1a7648d68a5f25c13033"
+      "sha256": "cd02ccf4a1fe16474f17cba58e868edce4b3f1368f234e08141421dba187d45a"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/margin-learning.ts",
+      "sha256": "a35a7c1fef8af1b8b4723d71a91fadc48e0af2c5130b8de3a83f1316e01244be"
     },
     {
       "path": "finnor-os/packages/orchestration/src/transfer-measurement.ts",
@@ -7271,5 +7275,5 @@ export default {
       "sha256": "96f6d81ad38c756ee67e6f1d66f297a1c9348d62dc99af58ba697ea288993a00"
     }
   ],
-  "sourceDigest": "9d0fcd68640cf70fcbdd51986419cccacf60b527d1011c5d94295c69df383f0b"
+  "sourceDigest": "08e78f59de35dd6b670309000cab2976170cc372349401105aff211cf03441a6"
 } as const;

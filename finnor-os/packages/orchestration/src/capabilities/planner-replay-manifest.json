@@ -330,8 +330,8 @@
     },
     {
       "file": "packages/capability-evolution/src/planner-worker.py",
-      "bytes": 34651,
-      "sha256": "dd3d63eb5856bd10a447864ec06be01d0e2bb7652550153118c2903c8974cfce"
+      "bytes": 38457,
+      "sha256": "b1454dfcedf1cabf35feab43598250b252511ed9733c46225f816b7a85fe9491"
     },
     {
       "file": "packages/capability-evolution/src/policy-verifier.ts",
@@ -375,8 +375,8 @@
     },
     {
       "file": "packages/capability-evolution/src/search-process.ts",
-      "bytes": 14704,
-      "sha256": "bc82dad660d99c56b35414f49ce7c1cd028f75bebf9f54799289fce3e68365fe"
+      "bytes": 16927,
+      "sha256": "f8c4376d95f81ac35f465fbf3d66be855d91a7b94fd9f6368a2fa2ffbf378561"
     },
     {
       "file": "packages/capability-evolution/src/search.ts",
@@ -2045,8 +2045,8 @@
     },
     {
       "file": "packages/orchestration/src/mandate-operating-research.ts",
-      "bytes": 33381,
-      "sha256": "cac983313d39f57fd8ee39474cfadc3854a77d900eaf50e2d656988e9cd07ce4"
+      "bytes": 42349,
+      "sha256": "f780e55d6d00af2ae0bd8eb8d4f48962d8c92b85304e8b4f8734115810b5c774"
     },
     {
       "file": "packages/orchestration/src/mandate-progress.ts",
@@ -2072,6 +2072,11 @@
       "file": "packages/orchestration/src/mandate-strategy.ts",
       "bytes": 12353,
       "sha256": "4af67766ad0f39c3fbe04e36896c471534605d5571c3c666b7ee557d327dd7b5"
+    },
+    {
+      "file": "packages/orchestration/src/margin-learning.ts",
+      "bytes": 3789,
+      "sha256": "a35a7c1fef8af1b8b4723d71a91fadc48e0af2c5130b8de3a83f1316e01244be"
     },
     {
       "file": "packages/orchestration/src/mission-allocation.ts",
@@ -2135,8 +2140,8 @@
     },
     {
       "file": "packages/orchestration/src/operating-experiment.ts",
-      "bytes": 18306,
-      "sha256": "ae50e1137217f8c79ee2a9cf0d7a9058fe9ed4e6dc9c1a7648d68a5f25c13033"
+      "bytes": 21648,
+      "sha256": "cd02ccf4a1fe16474f17cba58e868edce4b3f1368f234e08141421dba187d45a"
     },
     {
       "file": "packages/orchestration/src/operational-query-runtime.ts",
@@ -4355,13 +4360,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 316584,
-      "sha256": "7d0142645a5532e191dc404611f939c7791c2ca0b1194ad56afb5d2de23c48dd"
+      "bytes": 316753,
+      "sha256": "ff1ae5834e0e70b8e97817a3899d20447ae72b17aa48cbb8096f91b6c7ac0e35"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 120244,
-      "sha256": "4800c26bd40e3a73aea325bfc6fe88134426f7550eb27f93971afbdaaabd51cd"
+      "bytes": 120305,
+      "sha256": "4bc273764053e5082a93d8a42e9cfcc52b8c85b6225c49ca5ce7c577a0e69351"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
@@ -4830,8 +4835,8 @@
     },
     {
       "file": "packages/shared-types/src/mission-ports.ts",
-      "bytes": 14208,
-      "sha256": "34e3c15b3e730d6c4f22a2f42543c609d1e1adc8db8939e2f04f85f259fac647"
+      "bytes": 14480,
+      "sha256": "551f2c3ca0b1bee87fe43a9c32a1cb97b46771001064185d0778047430a63b59"
     },
     {
       "file": "packages/shared-types/src/objectives.ts",
