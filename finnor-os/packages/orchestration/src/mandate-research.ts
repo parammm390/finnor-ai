@@ -368,16 +368,23 @@ async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: Accept
   };
   const counts: ResearchSignal[] = [];
   const contracts: (ResearchSignal & { content: string })[] = [];
-  for (const row of rows) {
-    if (!await canExerciseAuthorityTx(ctx, { operation: "query", capability: "query:evidence_source",
-      resource: { type: "evidence_source", id: row.source_id }, risk: "low", workId: m.workId }, client)) continue;
-    const { rows: [version] } = await client.query<{ excerpt: string; single_root: boolean; original: boolean; register: unknown; count_source: boolean }>(`
-      SELECT left(v.content,8192) AS excerpt, NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks x WHERE x.tenant_id=$1 AND x.source_id=$2 AND x.version_id=$3 AND x.entity_refs IS DISTINCT FROM $7::jsonb) AS single_root,
+  // Authorize each exact source in the same locked transaction. Plan the
+  // bounded read once. Zip the three identifiers, never take their product.
+  // The caller excludes expired, denied, sealed and derived versions.
+  if (!rows.length) return [];
+  await lockCurrentAuthorityTx(ctx, client);
+  const permitted = await canExerciseAuthorityBatchTx(ctx, rows.map(row => ({
+    operation: "query", capability: "query:evidence_source",
+    resource: { type: "evidence_source", id: row.source_id }, risk: "low", workId: m.workId,
+  })), client);
+  const allowed = rows.filter((_,i) => permitted[i]);
+  if (!allowed.length) return [];
+  const { rows: versions } = await client.query<{ version_id: string; source_id: string; excerpt: string;
+    single_root: boolean; original: boolean; register: unknown; count_source: boolean; }>(`
+      SELECT v.id AS version_id, v.source_id, left(v.content,8192) AS excerpt, scope.single_root,
         ($5 AND s.source_type='tenant_observation' AND s.scope='tenant' AND v.scope='tenant'
           AND s.metadata = '{}'::jsonb AND v.snapshot='{}'::jsonb AND v.retrieved_at<=statement_timestamp()
-          AND v.created_at<=statement_timestamp() AND NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks x
-            WHERE x.tenant_id=v.tenant_id AND x.source_id=v.source_id AND x.version_id=v.id
-              AND (x.entity_refs IS DISTINCT FROM $7::jsonb OR x.time_refs IS DISTINCT FROM '[]'::jsonb))) AS original,
+          AND v.created_at<=statement_timestamp() AND scope.single_root AND scope.undated) AS original,
         CASE WHEN $5 AND s.source_type='tenant_observation' THEN EXISTS (
           SELECT 1 FROM finnor_os.pe_metric_observations o
           JOIN finnor_os.pe_metric_series series ON series.tenant_id=o.tenant_id AND series.id=o.metric_series_id
@@ -388,14 +395,23 @@ async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: Accept
           ) ELSE false END AS count_source,
         CASE WHEN $5 AND s.source_type='tenant_observation' AND v.snapshot->>'companyId'=$6
           AND v.snapshot ?| ARRAY['stock','orders','movements','batches','terms','rows']
-          AND NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks x WHERE x.tenant_id=v.tenant_id
-            AND x.source_id=v.source_id AND x.version_id=v.id AND x.entity_refs IS DISTINCT FROM $7::jsonb)
+          AND scope.single_root
           THEN CASE WHEN octet_length(v.snapshot::text)<=65536 THEN v.snapshot ELSE '{}'::jsonb END END AS register
-      FROM finnor_os.evidence_source_versions v JOIN finnor_os.evidence_sources s
-        ON s.tenant_id=v.tenant_id AND s.id=v.source_id
-      WHERE v.tenant_id=$1 AND v.source_id=$2 AND v.id=$3 AND v.content_hash=$4`,
-    [m.tenantId, row.source_id, row.version_id, row.content_hash, Boolean(canPrice), m.basis?.companyId ?? null,
-      JSON.stringify([{ type: m.root.entityType, id: m.root.entityId }])]);
+      FROM unnest($2::uuid[], $3::uuid[], $4::text[]) AS request(source_id, version_id, digest)
+      JOIN finnor_os.evidence_source_versions v ON v.tenant_id=$1 AND v.source_id=request.source_id
+        AND v.id=request.version_id AND v.content_hash=request.digest
+      JOIN finnor_os.evidence_sources s ON s.tenant_id=v.tenant_id AND s.id=v.source_id
+      CROSS JOIN LATERAL (
+        SELECT coalesce(bool_and(x.entity_refs IS NOT DISTINCT FROM $7::jsonb),true) AS single_root,
+          coalesce(bool_and(x.time_refs IS NOT DISTINCT FROM '[]'::jsonb),true) AS undated
+        FROM finnor_os.evidence_chunks x WHERE x.tenant_id=v.tenant_id
+          AND x.source_id=v.source_id AND x.version_id=v.id
+      ) scope`,
+    [m.tenantId, allowed.map(r => r.source_id), allowed.map(r => r.version_id), allowed.map(r => r.content_hash),
+      Boolean(canPrice), m.basis?.companyId ?? null, JSON.stringify([{ type: m.root.entityType, id: m.root.entityId }])]);
+  // Restore the original candidate order even if the database reorders rows.
+  for (const row of allowed) {
+    const version = versions.find(v => v.version_id === row.version_id && v.source_id === row.source_id);
     if (!version) continue;
     const register = correctionRegister(version.excerpt, m.basis?.companyId);
     if (register) {

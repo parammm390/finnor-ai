@@ -162,3 +162,23 @@ and missing costs must leave the fallback intact. No broker, cash or
 earnings authority is introduced. This is a review forecast. Actual net
 value per fully loaded dollar, superiority to refreshed competitors and
 independent validation remain open under the same economic test above.
+
+## Repeated reads during pricing
+
+The same inspection can revisit several ordinary sources on each pass while
+holding back a challenge. In `recallPricingTx`, retain the authority lock and
+test every source. Send the permitted (source, version, digest) triples in
+one bounded statement with a per-version aggregate over visible chunks.
+Restore the candidate order before allocating and preserve the separate
+company checks. No version or permission is cached across inspections.
+
+Use I mandate tests, W and the R invoice, refusal, active measurement and
+transfer cases above. Check the changed choice under a new price and the
+withdrawal under lost rights within the existing deadline. A wrong digest,
+different company, mixed-root chunk or prior refusal must never create a
+new right. Compare the original single-row statement with the batch on a
+read-only snapshot under the same application identity. Include empty,
+reordered, one-element, mismatched and complete sets and compare each
+returned field. A discrepancy defeats the change. Repeated CPU timings in
+one fixture do not establish general superiority, cost per dollar, profit or
+independent verification. These remain open.
