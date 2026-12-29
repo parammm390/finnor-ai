@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 f4a7d8876db44f6eb05e05ee4e10fbc2ee2ecee4b3431650c7549d9a2dfa8fe4.
+// Generated from finnor-os/openapi.json, SHA-256 e45c4858518eb165175be514ff35be0eb6fcf96dc6c3e442628ad00bb5175f07.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -2775,6 +2775,11 @@ export interface paths {
                             packId: "deal_to_verified_closing_readiness" | "deal_request_resolution" | "critical_deal_dependency_resolution" | "general_operator_objective";
                             /** Format: uuid */
                             requestId: string;
+                            instance?: {
+                                /** Format: uuid */
+                                id: string;
+                                revision: number;
+                            };
                         };
                     };
                 };

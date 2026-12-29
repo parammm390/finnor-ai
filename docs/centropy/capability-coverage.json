@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-29T03:19:18.215Z",
-  "sourceBaseCommit": "012cfb1d80205ddd0f9e68983aecc26fcd926ce0",
+  "generatedAt": "2026-12-29T18:48:41.758Z",
+  "sourceBaseCommit": "ab89fcb6929856fa17e5615ce43e92e912c7742a",
   "manifestSha256": "1c3e75ebd5a77d63e30de627d8b0256432d18f53807c94140d64e2dc5bf0d4c9",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -72,7 +72,7 @@
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "works/:ref",
       "method": "GET",
-      "line": 1315,
+      "line": 1317,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -1016,6 +1016,7 @@
       "src/components/centropy/bots/bot-profiles.ts",
       "src/components/centropy/bots/choreography.ts",
       "src/components/centropy/bots/paint-bot.ts",
+      "src/components/centropy/bots/relief.ts",
       "src/components/centropy/bots/swarm-model.ts",
       "src/components/centropy/bots/use-bot-fleet.ts",
       "src/components/centropy/canvas/AnswerCanvas.tsx",
@@ -1337,7 +1338,7 @@
       },
       {
         "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
-        "sha256": "2d1b5ba761fd4be8ea8f1e87878fd2fdc19f2df2c4153e1a29978ebb89bdf3cd"
+        "sha256": "0de5a8aae58b8210bc8a939d2b957bcf80835b73439c9b2f84455fcc8a1e2f34"
       },
       {
         "file": "finnor-os/packages/shared-types/src/workspace-questions.ts",
@@ -1669,7 +1670,7 @@
       },
       {
         "file": "src/lib/centropy/openapi-types.ts",
-        "sha256": "b2ae870ae4e304cceae8fee28a61e9fafad1e86eb2bdee4534f7df690c15e8b2"
+        "sha256": "ce9733b86890bbf8ab9df6df45c20bb199d107c275423dd20614e08ee7ef4eb3"
       },
       {
         "file": "src/components/centropy/controls/OwnerResult.tsx",
@@ -1881,7 +1882,7 @@
       },
       {
         "file": "src/lib/jarvis/openapi-types.ts",
-        "sha256": "b2ae870ae4e304cceae8fee28a61e9fafad1e86eb2bdee4534f7df690c15e8b2"
+        "sha256": "ce9733b86890bbf8ab9df6df45c20bb199d107c275423dd20614e08ee7ef4eb3"
       },
       {
         "file": "src/components/centropy/canvas/ProgramSynthesisPanel.tsx",
@@ -2205,11 +2206,11 @@
       },
       {
         "file": "src/components/centropy/bots/SwarmField.tsx",
-        "sha256": "5d9deacae10da7134735ca60cfa0b576c3db9d212700c2ee9fae11b301f211d1"
+        "sha256": "617cc4eba7fdd8555dff3f9c2865d74c4d3e9dda164e0f0b04df8a8c9d1adc5c"
       },
       {
         "file": "src/components/centropy/bots/choreography.ts",
-        "sha256": "d55903b8d63f89d3c09bfcc5abcca780ff116459325d1b846fdbddcca31fe8bd"
+        "sha256": "6363bbefe0b7d8f1928f75eb05939f78c9c6dc8c35b0beb29b0bb5bcf2e8a2ea"
       },
       {
         "file": "src/components/centropy/bots/bot-profiles.ts",
@@ -2229,7 +2230,11 @@
       },
       {
         "file": "src/components/centropy/bots/Sprite.tsx",
-        "sha256": "a00b003c9dce834f4b2cd1c75d8fe48b9256dd859b48bb59305b89f7a4a7e305"
+        "sha256": "59e620304801556252fe864777176844dc9723a97acca513ca79fbff1dab5eb3"
+      },
+      {
+        "file": "src/components/centropy/bots/relief.ts",
+        "sha256": "1c1831bcd58c6950dbd900381b5134ed8b3812a83723a3bb95330c8ca28675f3"
       },
       {
         "file": "src/components/centropy/bots/BotWorkMap.tsx",
@@ -2241,11 +2246,11 @@
       },
       {
         "file": "src/components/centropy/bots/bot-motion.ts",
-        "sha256": "dc396d73bc79aa0d724d0b8eb06b7398237f9a2cb888e845234a9b01991c0521"
+        "sha256": "6594715d8707f76613711de0b07897fe1dbf6b1f89f62ebe10a8a58998ddb803"
       },
       {
         "file": "src/components/centropy/bots/paint-bot.ts",
-        "sha256": "93eb8404fa875691758be5a0f0c8d31815b9c595e2e3778bba54debc1cad2ae5"
+        "sha256": "f41a505faab35eed5d52068db6540431248c7ba2d63962583cfe070efbff060f"
       },
       {
         "file": "src/components/centropy/bots/BotDirectory.tsx",
@@ -2429,7 +2434,7 @@
       },
       {
         "file": "src/components/centropy/thread/VisualReply.tsx",
-        "sha256": "0f4c3d4e0f114d977039437f9b8d1ae40f1bae2ec974d79e37db87adfe97fdf5"
+        "sha256": "e1923ddeaeb62f8dd446ed8b0e8b040e2aaef40d4741b6c46ec6eb0fb796f5f0"
       },
       {
         "file": "src/components/centropy/thread/PublicSearch.tsx",
@@ -9806,7 +9811,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "works/:ref",
           "method": "GET",
-          "line": 1315,
+          "line": 1317,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {

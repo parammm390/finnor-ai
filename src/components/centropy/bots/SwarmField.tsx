@@ -3,7 +3,7 @@
 import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, Columns3, Maximize2, Minimize2, Orbit, ScanFace } from "lucide-react"
 import Link from "next/link"
 import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react"
-import { animateField, arrange, type FieldActor, type Gesture, type Point } from "./choreography"
+import { animateField, arrange, satellite, type FieldActor, type Gesture, type Point } from "./choreography"
 import { botFinishes, botScale, type BotCasing } from "./bot-profiles"
 import type { SwarmProps } from "./BotSwarm"
 import { inFlight, type SwarmGroup, type SwarmTask } from "./swarm-model"
@@ -39,15 +39,23 @@ export function SwarmField({ groups, templates, projection, choose, onOpen, href
   const tasks = selected?.tasks ?? []
   const still = appearance.paused || reduce
   const targets = selected ? tasks : groups
-  const cast = arrange(targets.length, bounds.width || 640, bounds.height, rows)
-  const hub = selected && !tasks.length ? { ...cast.hub, size: 145 } : cast.hub
+  const layout = arrange(targets.length, bounds.width || 640, bounds.height, rows)
+  const cast = gathered ? arrange(0, bounds.width || 640, bounds.height, false) : layout
+  const hub = selected && !tasks.length ? { ...cast.hub, size: Math.min(172, bounds.width * .39) } : cast.hub
   const active = groups.filter(g => g.tasks.some(inFlight)).length
   const total = groups.reduce((sum, g) => sum + g.tasks.length, 0)
   const completed = groups.reduce((sum, g) => sum + g.tasks.filter(t => t.assignment.state === "completed").length, 0)
+  const titles = new Set<string>()
+  const repeated = new Set<string>()
+  for (const task of tasks) {
+    const title = workTitle(task)
+    if (titles.has(title)) repeated.add(title)
+    titles.add(title)
+  }
   const intro = gathered ? "Release the swarm" : "Gather the swarm"
   const actors: Performer[] = [{
     key: "hub", name: selected ? "Back to swarm" : intro, state: gathered || hovered === "hub" || (total > 0 && completed === total) ? "happy" : "quiet",
-    action: () => selected ? select("") : gather(!gathered), color: "#f6f3ec", shape: "hub", spot: hub, label: "", hidden: !!selected,
+    action: () => { viewport.current?.scrollTo(0, 0); if (selected) select(""); else gather(!gathered) }, color: "#f6f3ec", shape: "hub", spot: hub, label: "", hidden: !!selected,
   }]
   function select(key: string) {
     focus(key)
@@ -63,26 +71,26 @@ export function SwarmField({ groups, templates, projection, choose, onOpen, href
     const { state, label } = activity(group)
     const key = profile.slug
     const hero = group === selected
-    const seat = selected || gathered ? hub : cast.seats[i]
+    const seat = selected ? hub : layout.seats[i]
     const color = botFinishes[look.finish]
-    const size = seat.size * botScale(profile)
+    const size = seat.size * botScale(profile) * (templates && !layout.dense ? 1.15 : 1)
     const hidden = gathered || (!!selected && !hero)
     actors.push({
       key, color, shape: look.casing, state, name: profile.name, spot: { ...seat, size },
-      hidden, moving: state === "working", label: templates || hero ? "" : label + (group.tasks.length > (cast.dense ? 4 : 8) ? " · " + group.tasks.length : ""),
+      hidden, moving: state === "working", label: templates || hero || !group.tasks.length && profile.name === label ? "" : label + (group.tasks.length ? " · " + group.tasks.length : ""),
       action: () => hero || templates ? choose(key) : select(key),
       detail: profile.responsibility,
     })
-    const visible = hero ? group.tasks : group.tasks.slice(0, cast.dense ? 4 : 8)
+    const visible = hero ? group.tasks : group.tasks.slice(0, layout.dense ? 4 : 8)
     visible.forEach((task, j) => {
       const { assignment: a, thread } = task
-      const direction = j % 2 ? -1 : 1
-      const angle = -.41 + Math.floor(j / 2) * .57
-      const radius = Math.min(seat.width * .405, size * .69 + 5)
-      const spot = hero ? cast.seats[j] : { x: seat.x + direction * radius * Math.cos(angle),
-        y: seat.y - radius * Math.sin(angle) - size * .14, size: Math.max(15, size * .35), width: 0 }
+      const spot = hero ? cast.seats[j] : satellite(seat, size, j, visible.length)
+      const job = describe(task)
+      const title = workTitle(task)
+      const repeat = repeated.has(title)
       actors.push({ key: "work:" + a.id, color, shape: look.casing, state: a.state, name: task.specialist,
-        caption: workTitle(task), detail: workTitle(task) + " · " + describe(task), label: a.state,
+        caption: repeat ? job.charAt(0).toUpperCase() + job.slice(1) : title,
+        detail: title.toLowerCase() === job.toLowerCase() ? title : title + " · " + job, label: a.state,
         hidden, parent: hero ? undefined : key, moving: inFlight(task), spot,
         action: () => onOpen(thread.id, thread, a.workId) })
     })
@@ -101,14 +109,14 @@ export function SwarmField({ groups, templates, projection, choose, onOpen, href
     return () => { observer.disconnect(); media.removeEventListener("change", sync) }
   }, [])
   useLayoutEffect(() => {
-    if (bounds.width) return animateField(stage.current!, actors, still, memory.current, pointer.current)
+    if (bounds.width) return animateField(stage.current!, actors, still, memory.current, pointer.current, hovered)
   })
   function locate(event: PointerEvent) {
     const box = stage.current!.getBoundingClientRect()
     return { x: event.clientX - box.left, y: event.clientY - box.top }
   }
   function finish() {
-    if (pointer.current.hold?.moved) suppress.current = true
+    if (pointer.current.hold?.moved) { suppress.current = true; hover("") }
     pointer.current.hold = null
   }
   function cycle(delta: number) {
@@ -119,7 +127,7 @@ export function SwarmField({ groups, templates, projection, choose, onOpen, href
     "--ink": actor.color, "--size": actor.spot.size + "px", "--caption": actor.spot.width + "px",
   }) as CSSProperties
   return <section aria-label="Swarm" className="ct-field" data-large={large || undefined} data-still={still || undefined}
-    data-dense={cast.dense || undefined}
+    data-dense={layout.dense || undefined} data-detail={!!selected || undefined}
     onKeyDown={e => {
       if (e.key === "Escape") {
         if (selected || gathered) select("")
@@ -129,11 +137,11 @@ export function SwarmField({ groups, templates, projection, choose, onOpen, href
     }}>
     <div className="ct-field__heads">
       {selected ? <button onClick={() => select("")}><ArrowLeft size={15}/>All bots</button> : templates ?
-        <h2>Create your first bot</h2> : <span aria-live="polite"><i data-on={active > 0} />{projection || (total
-          ? active + " working · " + completed + "/" + total + " assignments complete" : "No linked assignments")}</span>}
+        <h2>Create your first bot</h2> : <span aria-live="polite">{total > 0 && !projection ? <i style={{ "--progress": (completed / total * 360) + "deg" } as CSSProperties}/> : null}{projection || (total
+          ? completed + " of " + total + " assignments complete" : "No linked assignments")}</span>}
       <div>
-        <button aria-pressed={rows} title={rows ? "Orbit" : "Align in rows"} aria-label={rows ? "Orbit" : "Align in rows"}
-          onClick={() => { align(!rows); gather(false) }}>{rows ? <Orbit size={17}/> : <Columns3 size={16}/>}</button>
+        {(!selected || tasks.length > 0) && <button aria-pressed={rows} title={rows ? "Orbit" : "Align in rows"} aria-label={rows ? "Orbit" : "Align in rows"}
+          onClick={() => { align(!rows); gather(false) }}>{rows ? <Orbit size={17}/> : <Columns3 size={16}/>}</button>}
         <button aria-label={large ? "Exit focus mode" : "Focus mode"} title={large ? "Exit focus mode" : "Focus mode"}
           onClick={() => expand(!large)}>{large ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}</button>
       </div>
@@ -148,24 +156,23 @@ export function SwarmField({ groups, templates, projection, choose, onOpen, href
           if (hold && Math.hypot(at.x - hold.from.x, at.y - hold.from.y) > 5) hold.moved = true
         }} onPointerLeave={() => { pointer.current.at = null; hover("") }}
         onPointerCancel={finish} onPointerUp={finish} onLostPointerCapture={finish}>
-        <svg className="ct-field__links" width="100%" height="100%" aria-hidden>{actors.slice(1).map(a =>
-          <path data-link="" key={a.key} data-current={a.key === hovered} data-moving={a.moving}
-            style={style(a)} visibility={a.hidden || a.parent || templates || (cast.dense && a.key !== hovered) || (!selected && a.state === "quiet") ? "hidden" : "visible"}/>)}</svg>
+        <canvas className="ct-field__links" data-links="" aria-hidden />
         {actors.map((a, i) => <button type="button" key={a.key} data-actor={a.key} className="ct-actor"
           aria-label={[a.name, a.label, a.parent || selected && i > 0 ? a.detail : null].filter(Boolean).join(" · ")}
-          data-small={!!a.parent || undefined} data-state={a.state} data-hub={!i || undefined}
+          data-small={!!a.parent || undefined} data-muted={!!current && (current.parent || current.key) !== (a.parent || a.key) && !a.hidden && i > 0 && a.key !== focused || undefined}
+          data-state={a.state} data-hub={!i || undefined}
           disabled={a.hidden} aria-hidden={a.hidden} style={style(a)}
           onPointerDown={e => {
             if (e.button || !e.isPrimary) return
             suppress.current = false
             const from = locate(e)
             const p = memory.current.get(a.key) ?? a.spot
-            pointer.current.hold = { id: a.key, from, offset: { x: p.x - from.x, y: p.y - from.y }, moved: false, pointerId: e.pointerId }
+            pointer.current.hold = { id: a.key, from, offset: { x: p.x - from.x, y: p.y - from.y }, moved: false, pointerId: e.pointerId, trail: [] }
             e.currentTarget.setPointerCapture(e.pointerId)
           }} onFocus={e => { if (e.currentTarget.matches(":focus-visible")) hover(a.key) }}
-          onBlur={() => hover("")} onPointerEnter={() => hover(a.key)} onPointerLeave={() => hover("")}
+          onBlur={() => hover("")} onPointerMove={() => { if (!pointer.current.hold && a.key !== hovered) hover(a.key) }} onPointerLeave={() => hover("")}
           onClick={e => { if (!e.detail || !suppress.current) { hover(""); a.action() } }}>
-          <Sprite shape={a.shape} mood={a.state} />
+          <Sprite shape={a.shape} color={a.color} mood={a.state} small={!!a.parent} />
           {!a.parent && i > 0 && a.key !== selected?.profile.slug && <span><b>{a.caption ?? a.name}</b>{a.label && <small>{a.label}</small>}</span>}
         </button>)}
       </div>
@@ -174,9 +181,9 @@ export function SwarmField({ groups, templates, projection, choose, onOpen, href
       {selected && groups.length > 1 && <button aria-label="Previous bot" onClick={() => cycle(-1)}><ChevronLeft size={17}/></button>}
       <div>
         <strong>{current && current.key !== focused ? current.name + (current.label ? " · " + current.label : "")
-          : selected ? selected.profile.name : gathered ? "Together" : templates ? "Choose a bot to customize" : active ? "In motion" : "Your swarm"}</strong>
+          : selected ? selected.profile.name : gathered ? "Together" : templates ? "Choose a bot to customize" : active ? active + (active === 1 ? " bot working" : " bots working") : "Your swarm"}</strong>
         <p>{current?.detail || (selected ? tasks.length ? "Choose an assignment to open its conversation" : selected.profile.responsibility
-          : gathered ? "Tap the center to release your bots" : "Tap a bot to explore · Drag the center to lead the swarm")}</p>
+          : gathered ? "Tap the center to release your bots" : "Choose a bot or drag the center to lead the swarm")}</p>
         {selected && <div className="ct-field__actions">
           <button onClick={() => choose(focused)}><ScanFace size={15}/>Details</button>
           {!selected.profile.saved?.archived && <Link href={hrefFor(selected.profile)}>Message <ArrowUpRight size={14}/></Link>}

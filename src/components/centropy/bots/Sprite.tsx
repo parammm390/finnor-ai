@@ -1,26 +1,35 @@
-import type { BotCasing } from "./bot-profiles"
+"use client"
 
-// The silhouette is the bot's casing. Eyes carry expression independently of
-// hue so that a failed assignment still reads without color.
-export function Sprite({ shape, mood = "quiet" }: { shape: BotCasing | "hub"; mood?: string }) {
+import { useLayoutEffect, useRef } from "react"
+import { faceGeometry, printRelief, type Shell } from "./relief"
+
+export function Sprite({ shape, color, mood, small }: { shape: Shell; color: string; mood: string; small: boolean }) {
+  const shell = useRef<HTMLCanvasElement>(null)
+  const hub = shape === "hub"
+  useLayoutEffect(() => {
+    printRelief(shell.current!, { shape }, color, hub ? 320 : small ? 88 : 192)
+  }, [shape, color, small, hub])
   const face = mood === "completed" || mood === "done" || mood === "happy" ? "smile"
     : mood === "failed" ? "cross" : mood === "waiting" ? "line" : "dot"
-  return <svg aria-hidden viewBox="0 0 100 100" fill="currentColor" focusable="false">
-    {shape === "hub" ? <circle cx="50" cy="50" r="47" />
-      : shape === "keel" ? <path d="M38 14Q50 -5 62 14L97 76Q104 94 84 94H16Q-4 94 3 76Z"/>
-      : shape === "dial" ? <g>{Array.from({ length: 9 }, (_, i) =>
-          <rect key={i} x="41" y="1" height="35" width="18" rx="6" transform={"rotate(" + i * 40 + " 50 50)"} />)}
-          <circle cx="50" cy="50" r="38" /></g>
-      : shape === "sill" ? <rect x="1" y="22" width="98" height="56" rx="28" />
-      : shape === "relay" ? <rect x="9" y="7" width="82" height="86" rx="19" />
-      : shape === "orbit" ? <path d="M31 13C38 0 62 0 69 13L94 39Q104 50 94 61L69 87C62 100 38 100 31 87L6 61Q-4 50 6 39Z" />
-      : <g>{[26,74].flatMap(x => [26,74].map(y => <circle key={x+"."+y} cx={x} cy={y} r="24.7" />))}<circle cx="50" cy="50" r="28" /></g>}
-    <g data-eyes="" fill="#161619">
-      {[36,64].map(x => <g key={x} transform={"translate(" + x + " " + (shape === "keel" ? 64 : 49) + ")"}>
-        {face === "dot" ? <ellipse rx="6" ry="7.2" /> : <path fill="none" stroke="#161619" strokeWidth="5.6" strokeLinecap="round"
-          d={face === "smile" ? "M-7 2 Q0 -11 7 2" : face === "cross" ? "M-5 -5 L5 5M-5 5L5 -5" : "M-6 0H6"} />}
-      </g>)}
-      {shape === "hub" && face === "dot" && <circle cx="50" cy="50" r="2.3" />}
-    </g>
-  </svg>
+  const { y, spread } = faceGeometry(shape)
+  const r = small ? 6.9 : hub ? 5.3 : 5.8
+  return <i aria-hidden className="ct-sprite">
+    <canvas ref={shell}/>
+    <svg viewBox="0 0 100 100" focusable="false">
+      <g transform={"translate(50 " + y + ")"}>
+        <g data-eyes="" fill="#14131b">
+          {[-spread, spread].map(x => <g key={x} transform={"translate(" + x + " 0)"}>
+            {face === "dot" ? <>
+              <ellipse rx={r} ry={r * 1.32}/>
+              {!small && <ellipse cx="-1.75" cy="-3.1" rx="1.35" ry="1.6" fill="#fbfdff" opacity=".85"/>}
+            </> : <path fill="none" stroke="#18161d" strokeLinecap="round"
+              style={{ strokeWidth: small ? 6.8 : 5.1 }}
+              d={face === "smile" ? "M-6.6 1.7 Q0 -10.4 6.6 1.7" : face === "cross" ? "M-5 -5 L5 5M-5 5L5 -5" : "M-5.3 0H5.3"} />}
+          </g>)}
+          {hub && (face === "smile" ? <path d="M-5 4Q0 10 5 4" fill="none" stroke="#18161d" strokeLinecap="round" style={{ strokeWidth: 2.8 }}/>
+            : <ellipse cx="0" cy="2" rx="2.4" ry="2.8"/>)}
+        </g>
+      </g>
+    </svg>
+  </i>
 }

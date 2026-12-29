@@ -1174,6 +1174,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
               <div key={threadId ?? "world"} className="ct-thread__history" data-ready={investigation.loaded ? "true" : undefined}>
                 {messages.map((message, index) => {
                   const visual = visuals.get(message.id)
+                  const visualHeading = visual && visual.source !== "swarm" ? visual.document.pages[0].title + " · " : ""
                   const workId = message.role === "assistant" ? message.workId : null
                   const currentAnswer = workId && workId === activeWorkId && message.workInputId &&
                     message.workInputId === canvasWork?.inputs?.at(-1)?.id ? answerResult : null
@@ -1207,6 +1208,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
                     ? contextLabel : "deal " + clarifiedDeal.entityId.slice(0, 8))
                     : analysis && answerResult
                     ? `${answerResult.title}. ${analysis.status === "checked" ? "The calculation and its inputs are ready on the Canvas." : "The missing inputs are listed on the Canvas."}`
+                    : visualHeading && message.originalText.startsWith(visualHeading) ? message.originalText.slice(visualHeading.length)
                     : !referenceOnly ? message.originalText
                     : currentAnswer ? currentAnswer.text
                     : workId !== activeWorkId ? "Open this request to check its saved result."

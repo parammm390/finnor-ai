@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { arrange, step } from "../bots/choreography"
+import { arrange, follow, satellite, step, type Point } from "../bots/choreography"
 import { computeVisual } from "./ComputeDesk"
 import { projectTrack } from "./RunTrack"
 
@@ -12,6 +12,40 @@ describe("interactive surfaces", () => {
         expect(seats.every(s => s.x >= s.width / 2 && s.x + s.width / 2 <= width &&
           s.y > s.size / 2 && s.y + s.size / 2 + 40 < height)).toBe(true)
       }
+    }
+  })
+  it("preserves the leader's corners and spacing with sparse or frequent pointer updates", () => {
+    const track = (every: number) => {
+      const path: Point[] = []
+      for (let x = 0; x <= 90; x += every) follow(path, { x, y: 0 }, 14)
+      for (let y = 0; y <= 90; y += every) follow(path, { x: 90, y }, 14)
+      return path
+    }
+    track(1).forEach(({ x, y }, i) => {
+      expect(x).toBeCloseTo(track(90)[i].x, 6)
+      expect(y).toBeCloseTo(track(90)[i].y, 6)
+    })
+    expect(track(90)).toHaveLength(14)
+    expect(track(90)[10]).toEqual({ x: 90, y: 0 })
+    expect(track(90)[13]).toEqual({ x: 63, y: 0 })
+  })
+  it("keeps the leader in reach in a long fleet and assignments clear of labels", () => {
+    for (const n of [3, 6, 20, 30]) {
+      const { seats, hub } = arrange(n, 354, 427, false)
+      expect(hub.y + hub.size / 2).toBeLessThan(427)
+      const seat = seats[0]
+      for (let i = 0; i < 6; i++) {
+        const point = satellite(seat, seat.size, i, 6)
+        expect(point.y + point.size / 2).toBeLessThan(seat.y + seat.size / 2 + 8)
+      }
+    }
+    expect(arrange(0, 354, 427, true).hub.y).toBeGreaterThan(100)
+  })
+  it("fits all thirty labels without clipping at laptop widths", () => {
+    for (const [width, height] of [[1250, 496], [1310, 588]]) {
+      const layout = arrange(30, width, height, false)
+      expect(layout.height).toBe(height)
+      expect(layout.seats.every(s => s.y + s.size * 1.15 / 2 + 38 < height)).toBe(true)
     }
   })
   it("settles after a dropped frame and instantly respects paused motion", () => {
