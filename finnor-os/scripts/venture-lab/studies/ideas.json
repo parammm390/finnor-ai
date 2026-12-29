@@ -1,0 +1,98 @@
+[
+  {
+    "id":"28f519d278","also":["0ae425b243"],"title":"The outage desk","market":"Travel operations",
+    "buyer":"Hotel groups and rental operators with multiple booking channels",
+    "problem":"Reservations can change after a property loses access to its central system. A printed list goes stale, but a full manual recheck can overwhelm the desk.",
+    "product":"Before a planned cutover, prepare a short list of reservations worth reconfirming. During an outage a local desk keeps a time-stamped change log. Once service returns, reconcile exceptions against the booking partner before releasing any inventory.",
+    "transfer":"Borrow the separation of maintenance from day-to-day operations reported by United Rentals. Give local teams a narrow continuity service that works across reservation vendors.",
+    "alternative":"A nightly arrival export and the existing property management system's outage mode. Test the scheduling feature against the best simple desk rule.",
+    "model":"Subscription per property, including quarterly drills. Staff review time and integration costs come out of the margin.",
+    "experiment":"At two properties, rank the existing arrival list three days out. Recheck at most 20% each day. Compare the number of stale entries reached with random and advance-booking order. No cancellations or inventory releases.",
+    "stop":"Stop if the prototype cannot beat both simple ordering rules overall, performs below random at either property, or the staff time outweighs exceptions prevented.",
+    "category":["hotel","accommodation","car hire","vehicle rental","booking service"],"specific":[["reservation","booking"],["continuity","outage","reconcil","reconfirm"]]
+  },
+  {
+    "id":"ab3e5c617d","also":["9845bcffc9"],"title":"A shared washwater service","market":"Industrial field services",
+    "buyer":"Regional equipment rental depots too small for a dedicated washwater installation",
+    "problem":"Equipment washing generates waste streams that can be costly to handle separately at many small sites. It is unknown whether sites could share service economically.",
+    "product":"Operate a subscription for a rotating, independently serviced wash bay. Give each depot a fixed collection window, a separately documented acceptance decision from a licensed operator and an auditable cost per wash.",
+    "transfer":"Treat the disposal outlet as a capacity constraint before accepting a site. Waste Management's filing illustrates specialist disposal infrastructure. It does not establish that any outlet can accept this stream.",
+    "alternative":"Existing mobile wash contractors and licensed collection companies. A lower collection price alone is easy to copy.",
+    "model":"Monthly site membership plus a per-wash charge. Route travel, idle time, permitting, treatment and liability cover are variable costs.",
+    "experiment":"Use eight weeks of redacted invoices from three nearby sites, two written outlet quotes and one independently reviewed legal scope. Replay the route without moving material.",
+    "stop":"Stop if any waste classification lacks a lawful route or pooled, fully loaded costs fail to beat current invoices at the smallest site's volume.",
+    "category":["wastewater","washwater","wash water","liquid waste","interceptor","hazardous waste"],"specific":[["wash bay","vehicle wash","equipment wash","washwater","wash water"],["collect","treat","recycl","dispos"]]
+  },
+  {
+    "id":"494ae1b916","also":["703e6d78c9"],"title":"A licensing market for model failures","market":"AI evaluation",
+    "buyer":"Enterprise AI vendors and specialist content owners",
+    "problem":"A vendor needs hard test cases for a particular workflow and a defensible right to use them. The people who can supply them may need attribution, compensation and privacy protection.",
+    "product":"Let domain experts license a test without selling the underlying corpus. The buyer submits outputs for evaluation in a controlled setting. Experts receive a fee for each distinct, reproducible regression discovered across releases.",
+    "transfer":"Combine expert networks with enterprise acceptance testing. Package the correction, permitted uses and scoring criteria as one renewable license.",
+    "alternative":"Internal evaluation teams, test platforms and bulk data licenses. An ordinary labeled dataset may be cheaper.",
+    "model":"Annual evaluation subscription plus a capped fee per independently reproduced defect, shared with the rights holder.",
+    "experiment":"Commission 30 rights-cleared cases in one workflow. Hide five known regressions and compare with the buyer's current suite. Audit duplicate cases and false alarms.",
+    "stop":"Stop if rights cannot be verified, the tests add no unique reproducible failure or a buyer will not fund a second release.",
+    "category":["artificial intelligence","machine learning","generative ai","large language model"],"specific":[["evaluat","accuracy","benchmark","assurance"],["licens","royalt","dataset","test data"]]
+  },
+  {
+    "id":"cac2cdbc64","title":"A rehearsal for changing card rules","market":"Payments",
+    "buyer":"Product and compliance leads at marketplaces and billing platforms",
+    "problem":"The same card network change can be interpreted differently by the issuer, acquirer and marketplace. Each party may discover the mismatch only during implementation.",
+    "product":"Publish a shared calendar of versioned, synthetic transaction examples. Each participant privately marks its expected outcome. Return only the disagreements and the document clause that needs clarification before the effective date.",
+    "transfer":"Use the two-sided view described by American Express as a design principle for companies that do not own both sides. There is no access to its data or networks.",
+    "alternative":"Network bulletins, processor certification and compliance advisers. They may already cover the conflicting cases.",
+    "model":"Annual membership per participating processor with a smaller per-release validation fee for platforms.",
+    "experiment":"Obtain one licensed historical rule change and have two independent operators score 25 fictitious transactions without sharing expected outcomes. Compare with the standard release checklist.",
+    "stop":"Stop if the license prohibits comparison, the two sides cannot participate or no material disagreement survives the usual checklist.",
+    "category":["merchant acquiring","payment processing","card payment","payment service"],"specific":[["scheme rule","card network","card scheme"],["test","certification","compliance","validation"]]
+  },
+  {
+    "id":"7fa7233a94","title":"A second price for capital projects","market":"Industrial investment",
+    "buyer":"Capital committees allocating projects across transport and data infrastructure",
+    "problem":"Energy prices and emissions rules can change which asset should be replaced first. A single assumed price hides the point where the decision flips.",
+    "product":"For each competing project, calculate the emissions cost at which the preferred investment reverses. Sell a monitoring service that reopens a capital decision only when the threshold or a material assumption changes.",
+    "transfer":"Carnival reported applying a fuel-dependent planning premium. Adapt the practice to unlike assets. Its internal range is neither a market price nor an input to another company's forecast.",
+    "alternative":"Engineering models, investment spreadsheets and carbon accounting software. The switching threshold must change a real decision to matter.",
+    "model":"Fee per independently reviewed project portfolio. Include location-specific energy data, grid assumptions and engineering review.",
+    "experiment":"Blind the service to three historical project decisions, reconstruct the original cash flows and compare the resulting switch points with an independent engineer's model.",
+    "stop":"Stop if an existing tool already delivers the same warnings, the comparison boundaries differ or no feasible price range changes the ranking.",
+    "category":["decarbonisation","decarbonization","carbon reduction","energy efficiency"],"specific":[["carbon price","carbon cost","shadow price","cost of carbon"],["investment","appraisal","business case","capital"]]
+  },
+  {
+    "id":"9845bcffc9","title":"Contingent capacity for diverted material","market":"Municipal services",
+    "buyer":"Regional haulers and public waste authorities with mandatory diversion rules",
+    "problem":"A rejected load can leave a route without a compliant second destination. Aggregate annual recycling capacity tells a dispatcher little about next Tuesday.",
+    "product":"Prebook a small tranche of backup acceptance windows across independent processors. When a primary outlet declines a load, offer only slots with matching material specifications, route times and current authorization.",
+    "transfer":"Pair written diversion obligations with waste prevention programmes at large facilities. Verify each material and outlet separately. No partner commitment is assumed.",
+    "alternative":"Brokers, existing transfer stations and reciprocal overflow arrangements. The test is whether reserved slots reduce actual rejected-load costs.",
+    "model":"Monthly reservation fee shared with processors plus a redemption charge. Account for standby capacity that never gets used.",
+    "experiment":"Replay a quarter of refusal tickets against two licensed processors' historical spare windows. Compare transport, rejection, standby and administrative costs against the incumbent approach.",
+    "stop":"Stop if eligibility cannot be confirmed, capacity fails at the same times across outlets or the total cost rises.",
+    "category":["recycling","food waste","green waste","waste processing","waste treatment"],"specific":[["contingency","overflow","standby","backup","back-up"],["capacity","facility","processor","outlet"]]
+  },
+  {
+    "id":"ee3a78c168","title":"Recall service for environmental claims","market":"Travel and freight",
+    "buyer":"Companies selling travel and shipping products that carry environmental claims",
+    "problem":"A credit can be accepted under a standard and later challenged. A company may have no quick way to find every affected customer statement.",
+    "product":"Connect each retired credit lot to the exact invoice language and corporate reports that rely on it. When the evidence changes, generate a recall list, corrected draft disclosures and a queue for independent review.",
+    "transfer":"Work back from customer-facing offset offers to the evidence needed by freight and passenger operators. A trace proves lineage, never environmental impact.",
+    "alternative":"Registry exports, audit software and ESG disclosure systems. Existing transaction-level traceability would remove the opening.",
+    "model":"Annual fee per reporting entity and per recall drill. No commission on selling credits.",
+    "experiment":"Seed a withdrawn lot in an authorized test ledger and reconcile affected invoice and report statements against an independent audit sample.",
+    "stop":"Stop if any affected statement is missed, customer links cannot lawfully be retained or current audit tooling already covers the workflow.",
+    "category":["carbon offset","carbon credit","carbon registry","verified emissions"],"specific":[["withdraw","invalidat","retirement","recall"],["invoice","reporting","customer","statement"]]
+  },
+  {
+    "id":"703e6d78c9","title":"Buy a failed implementation before signing","market":"Enterprise software",
+    "buyer":"Enterprise procurement teams evaluating expensive software migrations",
+    "problem":"A polished demonstration can leave integration exceptions undiscovered until after a long sales process. The buyer bears the cost of learning them late.",
+    "product":"Build a marketplace for anonymized, permissioned implementation failure cases. Before a contract, a vendor must replay representative exceptions against the proposed configuration. A specialist earns a fee only for a case the buyer accepts as decision-relevant.",
+    "transfer":"Combine a two-sided marketplace with enterprise configuration acceptance. The new unit of sale is a reusable failure case, including its expected resolution.",
+    "alternative":"Paid proofs of concept, integrators and vendor test environments. Buyers may be unable to reuse another company's case.",
+    "model":"Fixed diligence fee per evaluation, shared with contributing implementers. Deduct privacy review and adaptation costs.",
+    "experiment":"Take five past exceptions from an authorized project, remove client details and have a second implementation team attempt reproduction without help.",
+    "stop":"Stop if cases leak client details, cannot reproduce on a second installation or never change a purchase or configuration decision.",
+    "category":["software implementation","system integration","systems integration","enterprise software"],"specific":[["pre-contract","proof of concept","pre-award"],["acceptance test","test case","configuration"]]
+  }
+]

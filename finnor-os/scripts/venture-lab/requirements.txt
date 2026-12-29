@@ -1,0 +1,6 @@
+numpy
+lxml
+requests
+scikit-learn==1.8.0
+tokenizers==0.21.4
+onnxruntime==1.32.0
