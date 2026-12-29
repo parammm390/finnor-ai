@@ -7260,7 +7260,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/strategy-meter.ts",
-      "sha256": "40aa78ef8a4404212b78b907ed59d92c90ec32343bea1ed1db7010eea2503d3b"
+      "sha256": "8f8e78b072fd3d5f8fa6dc06948cb61c4d5e5420c070d7c51b518ef9898e2853"
     },
     {
       "path": "finnor-os/packages/shared-types/src/meter-comparison.ts",
@@ -7275,5 +7275,5 @@ export default {
       "sha256": "95e85b38da46e53e7e3a66831f1aec1f28a4258bb004066dea379ab1bbba82b6"
     }
   ],
-  "sourceDigest": "b82b7d65bd5cd87b4f263d8e99c9104646a4f38263d1358a9b9bf7a9c7105b85"
+  "sourceDigest": "1671a27e5a406053faeedb0666a6529a0ea6f6dcf5adc01f479a70ead99ec5bf"
 } as const;

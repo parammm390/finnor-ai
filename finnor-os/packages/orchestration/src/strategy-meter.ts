@@ -101,7 +101,7 @@ function fit(book: StatementBook) {
 }
 
 type Lot = ServicePlan["lots"][number];
-function quote(rows: Dispatch[], tariff: Tariff, rules: Rule[]): Lot | undefined {
+function quote(rows: Dispatch[], tariff: Tariff, rules: Rule[]) {
   if (rows.length > 1 && (!tariff.jointService || rows.some(r => !r.jointService))) return;
   const when = Math.max(...rows.map(r => Date.parse(r.earliest)));
   if (when > Math.min(Date.parse(tariff.validThrough), ...rows.map(r => Date.parse(r.latest)))) return;
@@ -112,7 +112,8 @@ function quote(rows: Dispatch[], tariff: Tariff, rules: Rule[]): Lot | undefined
   // Charge the upper envelope separately on every invoice, even when
   // different rules maximize different invoices. No receipt finances work.
   const cost = rows.reduce((n,r) => n + fixed(r.changeCost), fixed(tariff.setupCost)) + BigInt(high)*fixed(tariff.unitPrice);
-  return { refs: rows.map(r => r.ref), at: new Date(when).toISOString(), low, high, cost: decimal(cost) };
+  const lot = { refs: rows.map(r => r.ref), at: new Date(when).toISOString(), low, high, cost: decimal(cost) };
+  return { lot, quantities };
 }
 
 /** For a fixed subset of changed dispatches the displaced bills are
@@ -124,13 +125,22 @@ function scheduleFor(book: StatementBook, rules: Rule[], headroom: bigint): Serv
   const ceiling = 1 << dispatches.length;
   const charge = new Map<number, bigint>([[0,0n]]);
   const covers = new Map<number, Lot[]>([[0,[]]]);
+  // At identical guaranteed net, compare each consistent price law on
+  // the *whole* allocation. The upper charge less the actual charge is
+  // measured in units at the same strictly positive price. Prefer a tie
+  // only when no law loses and at least one improves. Never book upside.
+  const slack = new Map<number,number[]>();
+  const dominates = (a: number[], b: number[]) =>
+    a.every((v,i) => v >= b[i]!) && a.some((v,i) => v > b[i]!);
   let best = 0n, single = 0n, winner = 0, saved = 0n;
   const independent = new Map<number,bigint>([[0,0n]]);
   for (let mask = 1; mask < ceiling; mask++) {
     const rows = dispatches.filter((_,i) => mask & (1<<i));
     const gross = rows.reduce((v,r) => v + fixed(r.avoidable), 0n);
-    const lot = quote(rows, tariff, rules);
-    if (lot) {
+    const offer = quote(rows, tariff, rules);
+    if (offer) {
+      const { lot, quantities } = offer;
+      slack.set(mask, quantities.map(q => lot.high-q));
       covers.set(mask, [lot]);
       charge.set(mask, fixed(lot.cost));
       if (rows.length === 1) independent.set(mask, fixed(lot.cost));
@@ -146,12 +156,18 @@ function scheduleFor(book: StatementBook, rules: Rule[], headroom: bigint): Serv
       const b = mask ^ a;
       if (!charge.has(a) || !charge.has(b)) continue;
       const cost = charge.get(a)! + charge.get(b)!;
-      if (charge.has(mask) && cost >= charge.get(mask)!) continue;
+      const previous = charge.get(mask);
+      if (previous !== undefined && cost > previous) continue;
+      const right = slack.get(b)!;
+      const both = slack.get(a)!.map((v,i) => v+right[i]!);
+      if (cost === previous && !dominates(both, slack.get(mask)!)) continue;
+      slack.set(mask, both);
       charge.set(mask, cost);
       covers.set(mask, [...covers.get(a)!, ...covers.get(b)!]);
     }
     const cost = charge.get(mask);
-    if (cost === undefined || cost > headroom || gross-cost <= best) continue;
+    if (cost === undefined || cost > headroom || gross-cost < best) continue;
+    if (gross-cost === best && (!winner || !dominates(slack.get(mask)!,slack.get(winner)!))) continue;
     winner = mask;
     saved = gross;
     best = gross-cost;
@@ -160,11 +176,39 @@ function scheduleFor(book: StatementBook, rules: Rule[], headroom: bigint): Serv
     avoidable: decimal(saved), expense: decimal(charge.get(winner)!), net: decimal(best), singleNet: decimal(single) };
 }
 
+// Before spending the one read, ask what is lost if two rules are
+// confused. Every entry is a difference in possible contribution on a
+// lawful invoice relative to retaining the same jobs. Preserve vetoes,
+// setup, conversion, cap and gross cash even during experimental design.
+// The maximum over invoices is a diagnostic, never a portfolio price.
+function disputedCharges(book: StatementBook, rules: Rule[], cash: bigint) {
+  const atRisk = rules.map(() => rules.map(() => 0n));
+  const { dispatches, tariff } = book;
+  if (rules.length < 2) return atRisk;
+  for (let mask = 1; mask < (1 << dispatches.length); mask++) {
+    const rows = dispatches.filter((_,i) => mask & (1<<i));
+    const gross = rows.reduce((a,r) => a + fixed(r.avoidable), 0n);
+    const values = rules.map(rule => {
+      const lot = quote(rows, tariff, [rule])?.lot;
+      if (!lot) return 0n;
+      const cost = fixed(lot.cost);
+      return cost <= cash && gross > cost ? gross-cost : 0n;
+    });
+    for (const [i,x] of values.entries()) for (let j=0; j<i; j++) {
+      const y = values[j]!, gap = x > y ? x-y : y-x;
+      if (gap > atRisk[i]![j]!) atRisk[i]![j] = gap;
+    }
+  }
+  return atRisk;
+}
+
 // If there is no open measurement, design a read-only reconciliation
 // from archived lines. Split rival explanations on a pair never billed
 // together. The reference binds a later observation to those exact rows.
 // No order, external test, or right to combine live jobs is created.
-function designCheck(book: StatementBook, rules: Rule[]) {
+function designCheck(book: StatementBook, rules: Rule[], cash: bigint) {
+  const exposure = disputedCharges(book,rules,cash);
+  let smallest: bigint | undefined;
   const rows = book.posted.flatMap(b => b.lines.map((line,index) => ({
     ref: { number:b.number, line:index+1 }, line,
   }))).slice(0,32);
@@ -175,8 +219,8 @@ function designCheck(book: StatementBook, rules: Rule[]) {
     if (a.ref.number === b.ref.number) continue;
     const lines = [a.line,b.line];
     const counts = new Map<number,number>();
-    for (const r of rules) {
-      const v = r.apply(lines);
+    const readings = rules.map(r => r.apply(lines));
+    for (const v of readings) {
       counts.set(v,1+(counts.get(v) ?? 0));
     }
     tested++;
@@ -184,7 +228,16 @@ function designCheck(book: StatementBook, rules: Rule[]) {
     if (Math.min(...values) <= 0 || Math.max(...values) > book.tariff.maxUnits) continue;
     const split = rules.length - Math.max(...counts.values());
     const spread = Math.max(...values)-Math.min(...values);
-    if (split < separation || (split === separation && spread <= range)) continue;
+    // Minimize the worst monetary disagreement left by the reading.
+    // A probe separating many spellings of the same price can be useless.
+    let unresolved = 0n;
+    for (const [k,v] of readings.entries()) for (let l=0; l<k; l++) {
+      const gap = exposure[k]![l]!;
+      if (v === readings[l] && gap > unresolved) unresolved = gap;
+    }
+    if (smallest !== undefined && (unresolved > smallest || (unresolved === smallest &&
+        (split < separation || (split === separation && spread <= range))))) continue;
+    smallest = unresolved;
     separation = split;
     range = spread;
     const sample = [a.ref,b.ref];
@@ -200,7 +253,7 @@ export function meterProposal(book: StatementBook, headroom: bigint | null): Str
   if (!rules.length || rules.length > 32) return;
   const plans = new Map<string, ServicePlan>();
   let best = 0n, ambiguity = Infinity;
-  const design = book.unbilled.length ? undefined : designCheck(book,rules);
+  const design = book.unbilled.length ? undefined : designCheck(book,rules,headroom);
   const tickets = design?.best ? [design.best] : book.unbilled;
   let meter: MeterReview | undefined;
   // A ticket is valuable only if at least one possible answer can change

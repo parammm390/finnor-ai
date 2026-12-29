@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { fixed } from "../../packages/orchestration/src/mandate-intake";
 import { sha256 } from "../../packages/planning/src/canonical";
 import { randomUUID } from "node:crypto";
 import { readStatements, checkMeter, meterProposal } from "../../packages/orchestration/src/strategy-meter";
@@ -248,4 +249,43 @@ it("preserves individual service when the provider withdraws only the right to c
   expect(build(data)!.read().projectedNet).toBe("12");
   data.contract.tariff.validThrough = day(4);
   expect(build(data)).toBeUndefined();
+});
+
+// Regression property
+it("compares the invoice at risk before choosing which archived charges to reconcile", () => {
+  const a = item("blue",7,"east"), b = item("red",4,"east");
+  const data = source();
+  data.invoices.posted = [[a],[{...a,carrier:"west"}],[b],[{...b,carrier:"west"}],[a,b]].map((lines,i) => ({
+    number:"R"+i, lines, units:[7,7,4,4,11][i]!,
+  }));
+  data.contract.tariff = {unitPrice:"1",setupCost:"2",maxUnits:100,jointService:true,orderBy:day(3),validThrough:day(8)};
+  data.schedule.dispatches = ["east","west"].flatMap(carrier =>
+    ["N","P","H"].map((zone,i) => ({
+      ref:carrier+i, attributes:item(zone,5+i,carrier), earliest:day(carrier==="east"?4+i:4),
+      latest:day(carrier==="east"?4+i:6), avoidable:String(7+i), changeCost:"0", jointService:true,
+    })));
+  data.invoices.unbilled = [];
+  const { proposal, read, world } = build(data)!;
+  const sample = proposal.meter!.sample!;
+  const lines = sample.map(ref => data.invoices.posted.find(b => b.number === ref.number)!.lines[ref.line-1]!);
+  expect(lines[0]!.zone).toEqual(lines[1]!.zone);
+  expect(lines[0]!.carrier).not.toEqual(lines[1]!.carrier);
+  const n = lines[0]!.load;
+  world.metricObservations[0]!.valueNumeric = String(n);
+  expect(read().projectedNet).toBe("24");
+  world.metricObservations[0]!.valueNumeric = String(2*n);
+  expect(read().projectedNet).toBe("6");
+
+  // Force an ambiguous ticket. The same guaranteed saving supports
+  // multiple covers. Only the aligned cover improves one rival bill
+  // without sacrificing any other. Do not recognize that upside.
+  data.invoices.unbilled = [{number:"repeat",lines:[a,a]}];
+  const ambiguous = build(data)!;
+  ambiguous.world.metricObservations[0]!.valueNumeric = "7";
+  const chosen = ambiguous.read();
+  expect(chosen).toMatchObject({projectedNet:"6",cashRequired:"42"});
+  const plan = chosen.meter!.predictions.find(p=>p.units===7)!.plan;
+  expect(plan.lots.map(l=>l.refs.join("/")).sort()).toEqual(["east0/west0","east1/west1","east2/west2"]);
+  const constrained = build(data,fixed("41"))!;
+  expect(constrained.proposal.meter!.predictions.every(p=>fixed(p.plan.expense)<=fixed("41"))).toBe(true);
 });
