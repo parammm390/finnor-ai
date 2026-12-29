@@ -1,11 +1,11 @@
 "use client"
 
 import { Maximize2, Minimize2, RotateCcw } from "lucide-react"
-import { useEffect, useRef, useState, type PointerEvent } from "react"
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react"
 import type { VisualProgramData } from "../../../../finnor-os/packages/shared-types/src/interactive-visual"
 import { mountVisual, type VisualPanel } from "./visual-runtime"
 
-export function ProgramReply({ scene }: { scene: VisualProgramData }) {
+export function ProgramReply({ scene, children }: { scene: VisualProgramData; children: ReactNode }) {
   const [wide, setWide] = useState(false)
   const [version, reset] = useState(0)
   // A polling refresh can recreate the parsed object. Only restart the VM
@@ -22,12 +22,12 @@ export function ProgramReply({ scene }: { scene: VisualProgramData }) {
           {wide ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}
         </button>
       </header>
-      <Stage key={version + serialized} scene={scene} serialized={serialized} />
+      <Stage key={version + serialized} scene={scene} serialized={serialized}>{children}</Stage>
     </div>
   </div>
 }
 
-function Stage({ scene, serialized }: { scene: VisualProgramData; serialized: string }) {
+function Stage({ scene, serialized, children }: { scene: VisualProgramData; serialized: string; children: ReactNode }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const machine = useRef<ReturnType<typeof mountVisual> | null>(null)
   const [panel, display] = useState<VisualPanel | "failed">()
@@ -53,9 +53,10 @@ function Stage({ scene, serialized }: { scene: VisualProgramData; serialized: st
       down: type === "down" || (type === "move" && target.hasPointerCapture(event.pointerId)) })
   }
 
-  if (panel === "failed") return <div className="ct-program__notice" role="alert">
-    This visual couldn’t run. Restart it or ask for a new version.
-  </div>
+  if (panel === "failed") return <>
+    <div className="ct-program__notice" role="alert">This visual couldn’t run. Restart it or ask for a new version.</div>
+    {children}
+  </>
   return <>
     <div className="ct-program__stage" data-empty={panel?.hasArt === false || undefined} style={{ backgroundColor: scene.background }}>
       {!panel && <span role="status">Opening visual…</span>}

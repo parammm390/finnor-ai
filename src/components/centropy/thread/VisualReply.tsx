@@ -14,7 +14,12 @@ const sourceText = { library: "Centropy", generated: "AI illustration", supplied
 const number = (n: number) => n.toLocaleString(undefined, { maximumSignificantDigits: 8 })
 
 export default function VisualReply({ document, source }: Props) {
-  if (document.version === 2) return source === "generated" ? <ProgramReply scene={document} /> : null
+  if (document.version === 2) return source === "generated" ? <ProgramReply scene={document}>
+    {document.items.length > 1 && <details className="ct-program__reader">
+      <summary>Browse {document.items.length} generated items</summary>
+      <Scene page={{ title: document.title, mode: "deck", tone: "apricot", items: document.items }} />
+    </details>}
+  </ProgramReply> : null
   return <PagedReply document={document} source={source} />
 }
 

@@ -19,12 +19,12 @@ const guide = [
 ].join("\n")
 
 const collectionRepair = [
-  "Return only one short JavaScript function. No markdown, HTML, browser APIs or imports.",
+  "Return one short JavaScript function without markdown. No imports, DOM or browser APIs.",
   `Implement function render(${visualParameters.join(",")}) { /* code */ }`,
-  "This function runs on every event e with persistent state s and a populated items array. Do not define helpers or data. Use the existing items, each with label and detail strings.",
-  "First update the numeric selection: if e.type is 'button', set s.index to Number(e.id). Default to zero only if s.index is undefined. Keep the selection across moves and resizes.",
-  "Next ALWAYS loop through items, calling button(String(i),items[i].label,i===s.index) for each i. Do this even on the first call. No condition around the button call.",
-  "Finally display the selected item's label and detail with caption(items[s.index].label, items[s.index].detail). Draw the current selection at the center with text(items[s.index].label,e.w/2,e.h/2,48,'#ffffff'). Never hardcode a particular label. Compose original artwork around it with circle(x,y,radius,hexColor) or rect(x,y,w,h,hexColor). All helpers already exist.",
+  "A render call receives the event e, mutable state s, populated items and UI helpers. Do not declare any data, setup, or helpers. Keep the code under ten lines.",
+  "Use three steps. First initialize s.index to 0 if undefined, then update it to Number(e.id) if e.type === 'button'.",
+  "Next use a numeric for loop from i=0 to i<items.length and call button(String(i), items[i].label, i===s.index) for each index. Never use an object as a button id.",
+  "Lastly, set const item = items[s.index]. Show its label and detail with caption(item.label,item.detail). Draw text(item.label,e.w/2,e.h/2,48,'#ffffff') with a color, size and position suited to the request. Use only button, caption and text. All three steps must run on every render.",
 ].join("\n")
 
 const drawingRepair = [

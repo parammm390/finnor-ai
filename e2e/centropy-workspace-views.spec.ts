@@ -699,7 +699,8 @@ test("visual programs support drawing, animated state, pointer and slider input,
       caption('Taps ' + s.n, 'Radius ' + s.r + ' / ' + s.steps);
     ` },
     { ...base, title: "Bad loop", program: "while (true) {}" },
-    { ...base, title: "Bad frame", program: "circle(1,2,3,'url(https://example.test)')" },
+    { ...base, title: "Bad frame", program: "circle(1,2,3,'url(https://example.test)')",
+      items: [{ label: "One", detail: "First generated detail" }, { label: "Two", detail: "Second generated detail" }] },
     { ...base, title: "New scene", program: "button('done', 'Continue'); if (e.type === 'button') caption('Works again')" },
   )
   await send("/visual A planet I can resize")
@@ -723,7 +724,11 @@ test("visual programs support drawing, animated state, pointer and slider input,
   await send("/visual a rotating shape")
   await expect(page.getByRole("region", { name: "Bad loop" }).getByRole("alert")).toBeVisible()
   await send("/visual an illustration")
-  await expect(page.getByRole("region", { name: "Bad frame" }).getByRole("alert")).toBeVisible()
+  const failed = page.getByRole("region", { name: "Bad frame" })
+  await expect(failed.getByRole("alert")).toBeVisible()
+  await failed.getByText("Browse 2 generated items").click()
+  await failed.getByRole("button", { name: "Next", exact: true }).click()
+  await expect(failed).toContainText("Second generated detail")
   await send("/visual one more interaction")
   const next = page.getByRole("region", { name: "New scene" })
   await expect(next.getByRole("button", { name: "Continue" })).toBeVisible()

@@ -216,6 +216,8 @@
   .ct-scene__meter { margin: 0; }
   .ct-scene__meter i { display: none; }
 }
+.ct-program__reader summary { padding: 12px 4px 0; color: var(--tone); cursor: pointer; font-size: 14px; }
+.ct-program__reader[open] summary { margin-bottom: 12px; }
 .ct-program__stage {
   background: #171719;
   position: relative;

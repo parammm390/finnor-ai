@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "a40307b1c2a9f3f6eaf7a7e501fe751652c2a24ac65e4e3d471d9fc763f81be3"
+      "sha256": "770aab5720febf52a9d2851b91afe63be49e05e1921a889ec806a687809aff0a"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -7208,7 +7208,7 @@ export default {
     },
     {
       "path": "src/components/centropy/thread/VisualReply.tsx",
-      "sha256": "c401cdbf3f009903ce7c8354bf6e1b88419e868a2fca0770804b69f3ac08cc8f"
+      "sha256": "41636abd3d3e6ec9d6e7bfe5d8080a73309fcd6f6757a35226c790ebb53a4dab"
     },
     {
       "path": "src/components/centropy/thread/run-track.css",
@@ -7216,7 +7216,7 @@ export default {
     },
     {
       "path": "src/components/centropy/thread/visual-reply.css",
-      "sha256": "0efe1925313b4ff0a71719227cadae6af06beaf61a497d934dffdd9f6f5a6cc5"
+      "sha256": "1153fab85f20c55284f900626354dd101534274f24941dc5c03abfa09afebcc4"
     },
     {
       "path": "src/components/centropy/bots/relief.ts",
@@ -7224,7 +7224,7 @@ export default {
     },
     {
       "path": "src/components/centropy/thread/ProgramReply.tsx",
-      "sha256": "178d7cc0bd513a1801ca6d7b5c59bcd389c90755034614fe52394f86b9acadd4"
+      "sha256": "7495ebcc136be783cd4c4d432256bca993d1bdc167278827d55f85439df8de84"
     },
     {
       "path": "src/components/centropy/thread/visual-runtime.ts",
@@ -7235,5 +7235,5 @@ export default {
       "sha256": "7398a773d18de94f5912db54cc9ae2a09a588c618badcc07bafb67af08dd9fa6"
     }
   ],
-  "sourceDigest": "8598339f1510a82a8661203e2794acd23df2bd31f6dab060074773612bc8564f"
+  "sourceDigest": "b2c4b5496353f1cae4c8d21c8efad48ff77dd7b01e0929f16fa323eacb9a2fdd"
 } as const;
