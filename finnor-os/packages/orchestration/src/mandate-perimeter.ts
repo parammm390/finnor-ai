@@ -306,69 +306,104 @@ function probes(edges:Edge[]) {
   return ask;
 }
 
-// Check that the unsettled portions of the two books could describe a
-// single population. Link each left batch to each intersecting right
-// batch with capacity equal to its members' combined ceilings. Augment
-// from unpaid left balances, rerouting earlier assignments as necessary.
-// A graph cycle is evidence of ambiguity only if a feasible circulation
-// can actually move value around it.
-function reconcileCycle(edges:Edge[],due:Map<Packet,bigint>) {
-  if (edges.length>256) return;
-  const at=new Map<Packet,Edge[]>(), balance=new Map(due);
-  const cap=new Map<Edge,bigint>(), paid=new Map<Edge,bigint>();
-  for (const e of edges) {
-    if (e.ids.some(x=>x.cap===undefined)) return;
-    cap.set(e,e.ids.reduce((sum,x)=>sum+x.cap!,0n));
-    paid.set(e,0n);
-    for (const p of e.packets) {
-      if (!at.has(p)) at.set(p,[]);
-      at.get(p)!.push(e);
+// Optimize the decision across both partitions at once. Represent each
+// intersection by two parallel capacities. Money that can belong to the
+// preferred route costs zero. Each unit forced onto the other route costs
+// one. Unverified memberships may all move against the decision. Thus
+// reversing the preference gives the two outer bounds, even in a cycle.
+function reconcileCycle(edges:Edge[],due:Map<Packet,bigint>,assigned:Set<string>) {
+  if (edges.length>256 || edges.some(e=>e.ids.some(x=>x.cap===undefined))) return;
+  const left=new Set(edges.map(e=>e.packets[0]!));
+  const right=new Set(edges.map(e=>e.packets[1]!));
+  type Arc = {from:Packet; to:Packet; capacity:bigint; cost:number; reverse:Arc};
+  let budget=2_000_000;
+  function extreme(prefer:number) {
+    const arcs=new Map<Packet,Arc[]>(), links=new Map<Edge,Arc[]>();
+    for (const p of [...left,...right]) arcs.set(p,[]);
+    for (const e of edges) {
+      const a=e.packets[0]!,b=e.packets[1]!;
+      const free=e.ids.reduce((n,x)=>!assigned.has(x.id) || x.lane===prefer ? n+x.cap! : n,0n);
+      const total=e.ids.reduce((n,x)=>n+x.cap!,0n);
+      const pair=[free,total-free].map((capacity,cost)=>{
+        const forward={from:a,to:b,capacity,cost} as Arc;
+        const back={from:b,to:a,capacity:0n,cost:-cost,reverse:forward};
+        forward.reverse=back;
+        arcs.get(a)!.push(forward);
+        arcs.get(b)!.push(back);
+        return forward;
+      });
+      links.set(e,pair);
     }
-  }
-  const room=(e:Edge,p:Packet)=>e.packets[0]===p ? cap.get(e)!-paid.get(e)! : paid.get(e)!;
-  const next=(e:Edge,p:Packet)=>e.packets[e.packets[0]===p?1:0]!;
-  const from=new Set(edges.map(e=>e.packets[0]!));
-  const path=(start:Packet,target?:Packet,skip?:Edge)=>{
-    const back=new Map<Packet,Edge>(),queue=[start];
-    for (const p of queue) {
-      if (target ? p===target : !from.has(p) && balance.get(p)!>0n) {
-        const result:Edge[]=[];
-        let end=p;
-        while (end!==start) {
-          const e=back.get(end)!;
-          result.push(e);end=next(e,end);
+    const balance=new Map(due);
+    for (const start of left) while (balance.get(start)!>0n) {
+      // Each augmentation preserves minimum cost for the supplied
+      // balances. Rerouting earlier units can have negative cost, so a
+      // first reachable destination need not be the cheapest.
+      const dist=new Map([[start,0]]),back=new Map<Packet,Arc>();
+      const queue=[start],pending=new Set(queue);
+      for (const p of queue) {
+        pending.delete(p);
+        for (const arc of arcs.get(p)!) {
+          if (--budget<0) return;
+          const cost=dist.get(p)!+arc.cost;
+          if (!arc.capacity || cost>=(dist.get(arc.to) ?? Infinity)) continue;
+          dist.set(arc.to,cost);
+          back.set(arc.to,arc);
+          if (!pending.has(arc.to)) { queue.push(arc.to); pending.add(arc.to); }
         }
-        return {end:p,steps:result.reverse()};
       }
-      for (const e of at.get(p)!) {
-        const q=next(e,p);
-        if (e===skip || q===start || back.has(q) || room(e,p)<=0n) continue;
-        back.set(q,e);queue.push(q);
+      let end:Packet|undefined;
+      for (const p of right) if (balance.get(p)!>0n && dist.has(p) && (!end || dist.get(p)!<dist.get(end)!)) end=p;
+      if (!end) return;
+      let amount=balance.get(start)!;
+      if (balance.get(end)!<amount) amount=balance.get(end)!;
+      const path:Arc[]=[];
+      for (let p:Packet=end;p!==start;) {
+        const arc=back.get(p);
+        if (!arc || path.length>=arcs.size) return;
+        path.push(arc);
+        if (amount>arc.capacity) amount=arc.capacity;
+        p=arc.from;
       }
+      for (const arc of path) {
+        arc.capacity-=amount;
+        arc.reverse.capacity+=amount;
+      }
+      balance.set(start,balance.get(start)!-amount);
+      balance.set(end,balance.get(end)!-amount);
     }
-  };
-  let budget=2048;
-  for (const a of from) while (balance.get(a)!>0n) {
-    if (!budget--) return;
-    const route=path(a);
-    if (!route) return;
-    let amount=balance.get(a)!,p=a;
-    if (amount>balance.get(route.end)!) amount=balance.get(route.end)!;
-    for (const e of route.steps) {
-      if (amount>room(e,p)) amount=room(e,p);
-      p=next(e,p);
+    if ([...balance.values()].some(v=>v!==0n)) return;
+    const gain=new Map<string,bigint>(),paid=new Map<Edge,bigint>();
+    for (const [e,pair] of links) {
+      const day=e.packets[0]!.day;
+      const favored=pair[0]!.reverse.capacity,other=pair[1]!.reverse.capacity;
+      gain.set(day,(gain.get(day) ?? 0n)+favored-other);
+      paid.set(e,favored+other);
     }
-    p=a;
-    for (const e of route.steps) {
-      paid.set(e,paid.get(e)!+(from.has(p)?amount:-amount));
-      p=next(e,p);
-    }
-    balance.set(a,balance.get(a)!-amount);
-    balance.set(p,balance.get(p)!-amount);
+    return {gain,paid,arcs,links};
   }
-  if ([...balance.values()].some(v=>v!==0n)) return;
-  const variable=edges.filter(e=>e.packets.some(p=>room(e,p)>0n && path(next(e,p),p,e)));
-  return {paid,variable};
+  const upper=extreme(0);
+  if (!upper) return;
+  // A cell varies iff some available residual arc can return through
+  // other cells. A transfer between parallel arcs changes no cell total.
+  const variable=edges.filter(e=>{
+    const pair=upper.links.get(e)!;
+    return [pair[0]!.from,pair[0]!.to].some(start=>{
+      const excluded=new Set(pair.flatMap(a=>[a,a.reverse]));
+      const step=[...excluded].find(a=>a.from===start && a.capacity>0n);
+      if (!step) return false;
+      const seen=new Set([step.to]);
+      for (const p of seen) for (const arc of upper.arcs.get(p)!) {
+        if (excluded.has(arc) || !arc.capacity) continue;
+        if (arc.to===start) return true;
+        seen.add(arc.to);
+      }
+      return false;
+    });
+  });
+  const lower=variable.length ? extreme(1) : upper;
+  if (!lower) return;
+  return {paid:upper.paid,variable,best:upper.gain,adverse:lower.gain};
 }
 
 function crossing(frame:Frame, parts:Partition[], assigned:Set<string>) {
@@ -427,12 +462,18 @@ function crossing(frame:Frame, parts:Partition[], assigned:Set<string>) {
   if ([...incident].some(([p,links])=>due.get(p)!<0n || !links.size && due.get(p)!==0n)) return;
   if (intersections!==cells.size) {
     if (parts.length!==2) return;
-    const residual=reconcileCycle([...new Set([...incident.values()].flatMap(set=>[...set]))],due);
+    const residual=reconcileCycle([...new Set([...incident.values()].flatMap(set=>[...set]))],due,assigned);
     if (!residual) return;
     if (residual.variable.length) {
       const requests=probes(residual.variable);
-      if (!requests.length || requests.length>32) return;
-      return {requests};
+      if (!requests.length) return;
+      for (const [date,best] of residual.best) {
+        const block=days.get(date) ?? {low:0n,high:0n,worst:0n,best:0n};
+        block.worst-=residual.adverse.get(date)!;
+        block.best+=best;
+        days.set(date,block);
+      }
+      return {requests,days};
     }
     // Use a solved amount only when no alternating residual path
     // could change it. Never treat an arbitrary feasible plan as truth.
@@ -500,7 +541,7 @@ export function checkPerimeter(d: Journey, arrivals: Raw[], outcomes: Raw[], tab
   if (assigned && !anchor.sources.length)
     return decision(d,check,"unavailable","The route witness is no longer available. Recheck the earlier assignment before relying on the comparison.");
   if (anchor.conflict) return decision(d,check,"ambiguous","A separate route record contradicts the assignment learned at intake. Withhold the comparison and reconcile the original handoff.");
-  check.basis=hash(["batch-4",d.forecast.basis,d.registers,d.outcomes,d.controls ?? [],check.frames,frame.roster,anchor.sources]);
+  check.basis=hash(["batch-5",d.forecast.basis,d.registers,d.outcomes,d.controls ?? [],check.frames,frame.roster,anchor.sources]);
   const locked=old?.basis===check.basis && old.revision<=revision ? old : undefined;
   check.revision=locked?.revision ?? revision+1;
   const byDay=new Map<string,{gap:bigint;original:bigint;n:number[]}>();
@@ -560,21 +601,12 @@ export function checkPerimeter(d: Journey, arrivals: Raw[], outcomes: Raw[], tab
     const cross=packets.length===ledgers.length && packets.length<=3 ? crossing(frame,packets,anchor.anchored) : undefined;
     if (!cross) return decision(d,check,"inconclusive","The closing batches do not identify consistent intersections. Check membership, amounts and unresolved overlaps.");
     if (cross.requests) {
-      // An unidentifiable cell need not matter to the decision. Each
-      // individual partition supplies a conservative interval. Intersect
-      // those intervals by day before asking for another observation.
-      const single=packets.map(p=>crossing(frame,[p],anchor.anchored));
       let floor=fixed(d.lower),ceiling=fixed(d.upper),positive=true;
       for (const [day,block] of byDay) {
-        const [left,right]=single.map(s=>s?.days?.get(day));
-        if (!left || !right) {
-          if (block.n[0] || block.n[1]) return decision(d,check,"inconclusive","Reconcile the missing daily margins.");
-          continue;
-        }
-        const worst=left.worst>right.worst?left.worst:right.worst;
-        const best=left.best<right.best?left.best:right.best;
-        floor+=worst;ceiling+=best;
-        if (block.original+worst<=composition) positive=false;
+        const bounds=cross.days.get(day);
+        if (!bounds) continue;
+        floor+=bounds.worst;ceiling+=bounds.best;
+        if (block.original+bounds.worst<=composition) positive=false;
       }
       check.lower=decimal(floor);check.upper=decimal(ceiling);
       if ((floor>0n && positive) || ceiling<0n) {
@@ -583,6 +615,7 @@ export function checkPerimeter(d: Journey, arrivals: Raw[], outcomes: Raw[], tab
           ? decision(d,check,"reversed","Even the favorable batch limits reverse the recorded gain. Preserve the alternative.")
           : decision(d,check,"robust","Both closing books leave some amounts unknown. A reversible trial survives every allocation within their daily limits.");
       }
+      if (cross.requests.length>32) return decision(d,check,"inconclusive","Too many unresolved intersections. Seek a different grouping.");
       check.subtotals=cross.requests;
       check.question="Request "+cross.requests.length+" intersection "+(cross.requests.length===1?"subtotal":"subtotals")+
         " in a separate close. Include the remaining members of each day and the known calibration batches.";

@@ -547,6 +547,17 @@ it("recovers the sign from two intersecting closing books, rejects cycles and co
   const stable=read(...small);
   expect(stable).toMatchObject({choice:"test_faster",perimeter:{status:"robust",lower:"84",upper:"156"}});
   expect(stable.perimeter?.subtotals).toBeUndefined();
+  // Each partition alone admits an adverse 75 per day. The two
+  // together force at least 25 onto the faster route each day.
+  const unequal=(book:typeof first,swap=false)=>source(book.map((x,i)=>i%3
+    ? {...x,net_gbp:(i%3===1)!==swap?"25":"50"} : x));
+  for (const one of [unequal(first),unequal(second)]) expect(read(one).choice).toBe("measure");
+  const together=read(unequal(first),unequal(second));
+  expect(together).toMatchObject({choice:"test_faster",perimeter:{status:"robust",lower:"45",upper:"345"}});
+  expect(together.perimeter?.subtotals).toBeUndefined();
+  const opposite=read(unequal(first),unequal(second,true));
+  expect(opposite).toMatchObject({choice:"measure",perimeter:{lower:"-105",upper:"195"}});
+  expect(opposite.perimeter?.subtotals).toHaveLength(3);
   second[1]!.net_gbp="41";
   const mismatch=read(source(first),source(second));
   expect(mismatch.perimeter?.status).toBe("inconclusive");
