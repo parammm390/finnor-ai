@@ -43,9 +43,88 @@ function explorer(facts: FulfillmentFacts, cash: number, book: ReturnType<typeof
   const upper = Array<number>(book.length + 1).fill(0);
   for (let k = book.length - 1; k >= 0; --k) upper[k] = upper[k + 1]! + (excluded(k) ? 0 : book[k]!.upper);
 
+  // A relaxed market can buy the cheapest stock and freight independently
+  // and sell individual units to the highest bidders. For any volume it
+  // earns at least as much as a legal plan of that volume. Marginal gains
+  // never increase, and pre-sale spend never decreases.
+  const prices = book.map(({request}, i) => ({i, ...request})).sort((a,b) => b.unitPriceCents - a.unitPriceCents);
+  const ranked = (rows: { unitCostCents: number }[]) =>
+    rows.map(({unitCostCents}, i) => ({i, unitCostCents})).sort((a,b) => a.unitCostCents - b.unitCostCents);
+  const lots = ranked(facts.lots), lanes = ranked(facts.lanes);
+  function relaxed(k: number, balance: number) {
+    let gain = 0, l = 0, t = 0, available = 0, slots = 0;
+    for (const bid of prices) {
+      if (bid.i < k || excluded(bid.i)) continue;
+      let wanted = bid.units;
+      while (wanted) {
+        while (!available && l < lots.length) available = stock[lots[l++]!.i]!;
+        while (!slots && t < lanes.length) slots = capacity[lanes[t++]!.i]!;
+        if (!available || !slots) return gain;
+        const rate = lots[l-1]!.unitCostCents + lanes[t-1]!.unitCostCents;
+        if (rate >= bid.unitPriceCents || rate > balance) return gain;
+        const n = Math.min(available, slots, wanted, rate ? Math.floor(balance / rate) : wanted);
+        gain += n * (bid.unitPriceCents - rate);
+        balance -= n * rate;
+        available -= n;
+        slots -= n;
+        wanted -= n;
+      }
+    }
+    return gain;
+  }
+
+  // Further bounds for the remaining portfolio relax the problem three different
+  // ways. Each stock unit can earn at most its best remaining margin, and
+  // the same is true of a freight slot. Each order gets its cheapest live
+  // route, ignoring competition from other orders. Taking the minimum is
+  // safe even when filling a profitable order requires a loss on some units.
+  const lotMargin = stock.map(() => 0);
+  const laneMargin = capacity.map(() => 0);
+  function remaining(k: number, balance: number) {
+    lotMargin.fill(0);
+    laneMargin.fill(0);
+    let orders = 0;
+    for (let o = k; o < book.length; ++o) {
+      if (excluded(o)) continue;
+      const { request: q, routes } = book[o]!;
+      const needed = q.splitAllowed ? 1 : q.units;
+      let cheapest: number | undefined;
+      let seenLots = 0, seenLanes = 0, free = 0, space = 0;
+      for (const { i, j, cost } of routes) {
+        if (stock[i]! < needed || capacity[j]! < needed) continue;
+        if (cheapest === undefined) {
+          if (cost * q.units > balance || cost >= q.unitPriceCents) break;
+          cheapest = cost;
+        }
+        if (!(seenLots & (1 << i))) { free += stock[i]!; seenLots |= 1 << i; }
+        if (!(seenLanes & (1 << j))) { space += capacity[j]!; seenLanes |= 1 << j; }
+        const margin = q.unitPriceCents - cost;
+        lotMargin[i] = Math.max(lotMargin[i]!, margin);
+        laneMargin[j] = Math.max(laneMargin[j]!, margin);
+      }
+      if (cheapest !== undefined && Math.min(free, space) >= q.units)
+        orders += q.units * (q.unitPriceCents - cheapest);
+    }
+    return Math.min(orders,
+      stock.reduce((n, units, i) => n + units * lotMargin[i]!, 0),
+      capacity.reduce((n, units, j) => n + units * laneMargin[j]!, 0));
+  }
+
+  // Two completed prefixes reaching the same remaining inventory and
+  // freight slots have spent exactly the same (additive unit costs). The
+  // higher-revenue one dominates. Keep this cache local to one search.
+  const visited = book.map(() => new Map<string, number>());
   function* visit(k: number, revenue: number, cost: number): Generator<Witness | null> {
     yield null;
     if (k === book.length || revenue - cost + upper[k]! <= state.floor) return;
+    if (revenue - cost + relaxed(k, cash - cost) <= state.floor) return;
+    if (k > 0 && revenue - cost + remaining(k, cash - cost) <= state.floor) return;
+    if (k > 0) {
+      const key = String.fromCharCode(...stock, ...capacity);
+      const seen = visited[k]!;
+      if ((seen.get(key) ?? -1) >= revenue) return;
+      seen.set(key, revenue);
+    }
     const { request, routes } = book[k]!;
     const sale = request.unitPriceCents * request.units;
 
