@@ -1802,6 +1802,7 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/orchestration/src/strategy-credit.ts",
   "finnor-os/packages/orchestration/src/mandate-operating-research.ts",
   "finnor-os/packages/orchestration/src/operating-experiment.ts",
+  "finnor-os/packages/orchestration/src/operating-offers.ts",
   "finnor-os/packages/orchestration/src/margin-learning.ts",
   "finnor-os/packages/orchestration/src/transfer-measurement.ts",
   "finnor-os/packages/orchestration/src/active-measurement.ts",

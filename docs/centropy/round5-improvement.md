@@ -42,7 +42,7 @@ private FINNOR_PE_OBJECTIVE_EVIDENCE_DIR outside the tree for each W run.
 # I
 (cd finnor-os && node_modules/.bin/vitest run tests/integration/{scope1-orchestration-concurrency,phase7-workforce-concurrency,planner-*,mandate-*}.test.ts --maxWorkers=1)
 # W
-(cd finnor-os && FINNOR_MOUNTED_OPERATING_STUDY=1 FINNOR_MOUNTED_MANDATE=1 node_modules/.bin/vitest run tests/integration/pe-objective-world-scope.test.ts -t 'learns a conditional cost reduction.*actions|restores the pending assessment in the signed workspace|relearns a volume-dependent' --maxWorkers=1)
+(cd finnor-os && FINNOR_MOUNTED_OPERATING_STUDY=1 FINNOR_MOUNTED_MANDATE=1 node_modules/.bin/vitest run tests/integration/pe-objective-world-scope.test.ts -t 'learns a conditional cost reduction.*actions|restores the pending assessment in the signed workspace|relearns a volume-dependent|allocates randomized contacts' --maxWorkers=1)
 # R
 node scripts/release/centropy-batch.mjs --verify e9e16610d4068e82
 # Q
@@ -124,3 +124,61 @@ For a stronger challenge, freeze this revision and let an independent
 owner choose new work, rival methods and observation dates. Charge for
 abstentions and the entire history of unsuccessful comparisons. Repeat
 after withdrawing the parent and after removing every proposed change.
+
+## Limited contact capacity
+
+A second input to the same operating owner permits a single study in the
+recorded opportunities alongside ordinary funded alternatives. Use activity
+`contact`, zero quoted contribution, the fixed cost and cash covering both fees.
+Reference three distinct tenant observation sources as
+`randomized-offers:<history>:<validation>:<replication>`. Use the same entity,
+usable window, adoption lag and history version binding as in the paired
+comparison. Each original is a compact JSON object with schema
+`finnor.randomized-offers.v1`, workInputId, opportunity, stage, terms and
+measurements. See U `operating-offers` and the W case `allocates randomized
+contacts` for complete data and replay. Commands above include both.
+
+Each observation represents an eligible unit, including those with zero
+outcome. Supply three parallel randomized arms in order of no intervention
+and two fixed offers. Report counts and totals by preassigned cell. Use
+integer USD cents and fixed per-unit bounds. A constrained decision ranks
+increment above leaving the cell untreated. Validate that decision on
+two reserved cohorts standardized to the history mix. Common control
+coefficients cancel before bounding the difference. Use simultaneous
+two-sided Hoeffding intervals over all cells, arms and both cohorts with
+a 5 percent family error allowance for this fixed study. No guarantee
+covers adaptive repeats across studies, interference, selection bias,
+fabricated aggregates or changed economics. The record owner must
+independently substantiate assignment, disjointness, inclusions, range,
+maturity, contribution after all other costs and stable mix. Labels and
+aggregate counts cannot prove these facts.
+
+Expect the less frequent group to displace the higher gross response group
+and a funded alternative in this controlled example. Require the plan before
+both reserves, strict improvement over no contact, either uniform draw and
+gross response targeting on each reserve, and full pricing. A corrected
+reserve removes credit. Spend alone, retrospective inputs, failed repeats
+and missing costs must leave the fallback intact. No broker, cash or
+earnings authority is introduced. This is a review forecast. Actual net
+value per fully loaded dollar, superiority to refreshed competitors and
+independent validation remain open under the same economic test above.
+
+## Repeated reads during pricing
+
+The same inspection can revisit several ordinary sources on each pass while
+holding back a challenge. In `recallPricingTx`, retain the authority lock and
+test every source. Send the permitted (source, version, digest) triples in
+one bounded statement with a per-version aggregate over visible chunks.
+Restore the candidate order before allocating and preserve the separate
+company checks. No version or permission is cached across inspections.
+
+Use I mandate tests, W and the R invoice, refusal, active measurement and
+transfer cases above. Check the changed choice under a new price and the
+withdrawal under lost rights within the existing deadline. A wrong digest,
+different company, mixed-root chunk or prior refusal must never create a
+new right. Compare the original single-row statement with the batch on a
+read-only snapshot under the same application identity. Include empty,
+reordered, one-element, mismatched and complete sets and compare each
+returned field. A discrepancy defeats the change. Repeated CPU timings in
+one fixture do not establish general superiority, cost per dollar, profit or
+independent verification. These remain open.
