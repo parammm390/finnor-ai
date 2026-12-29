@@ -133,8 +133,10 @@ function explorer(facts: FulfillmentFacts, cash: number, book: ReturnType<typeof
   function* visit(k: number, revenue: number, cost: number): Generator<Witness | null> {
     yield null;
     if (k === book.length || revenue - cost + upper[k]! <= state.floor) return;
-    if (revenue - cost + relaxed(k, cash - cost) <= state.floor) return;
-    if (k > 0 && revenue - cost + remaining(k, cash - cost) <= state.floor) return;
+    const marketBound = revenue - cost + relaxed(k, cash - cost);
+    if (marketBound <= state.floor) return;
+    const ceiling = Math.min(marketBound, revenue - cost + (k ? remaining(k, cash - cost) : upper[k]!));
+    if (ceiling <= state.floor) return;
     if (k > 0) {
       const key = String.fromCharCode(...stock, ...capacity);
       const seen = visited[k]!;
@@ -171,11 +173,14 @@ function explorer(facts: FulfillmentFacts, cash: number, book: ReturnType<typeof
           path.pop();
           capacity[j]! += units;
           stock[i]! += units;
+          // A descendant (or a peer) may have attained the entire
+          // parent's upper bound. Stop enumerating equivalent routings.
+          if (state.floor >= ceiling) return;
         }
       }
     }
     if (!excluded(k)) yield* fill(0, request.units, cost);
-    if (!required(k)) yield* visit(k + 1, revenue, cost);
+    if (state.floor < ceiling && !required(k)) yield* visit(k + 1, revenue, cost);
   }
   const state: Worker = { floor: 0, search: visit(0, 0, 0), done: false };
   return state;

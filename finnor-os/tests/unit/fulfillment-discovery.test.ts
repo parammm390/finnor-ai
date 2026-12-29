@@ -73,3 +73,15 @@ it("detects a bottleneck inside each origin instead of starving the next feasibl
     contributionCents: 200, exhaustive: true, plan: [{ requestId: "small", units: 2 }],
   });
 });
+
+it("stops enumerating equivalent routings when an incumbent reaches the market ceiling", () => {
+  const facts = structuredClone(base);
+  facts.lots = [2101,1921,1954,2045,1821].map((unitCostCents,i) => ({
+    ...base.lots[0]!, id: "l" + i, units: i === 4 ? 1 : 3, held: 0, unitCostCents,
+  }));
+  facts.lanes = [504,198].map((unitCostCents,i) => ({
+    ...base.lanes[0]!, id: "f" + i, capacity: i ? 4 : 9, unitCostCents,
+  }));
+  facts.requests = facts.requests.map(r => ({...r, units: r.splitAllowed ? 13 : 2, unitPriceCents: r.splitAllowed ? 3242 : 2630}));
+  expect(reviewFulfillment(facts,34190)).toMatchObject({exhaustive:true, contributionCents:10934});
+});
