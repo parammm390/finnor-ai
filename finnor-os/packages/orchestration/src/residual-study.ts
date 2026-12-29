@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { extendFilter, validFilter, type Filter } from "../../capability-evolution/src/residual-program";
 import { measureFilter } from "../../capability-evolution/src/residual-verifier";
-import { designOperatingTest, evaluateOperatingTest, type CostBatch, type OperatingTest } from "./operating-experiment";
+import { designOperatingTest, evaluateOperatingTest, pairedCosts, signature, type CostBatch, type OperatingTest } from "./operating-experiment";
 import type { Transfers } from "./transfer-measurement";
 
 // A failed representation, not a request to improve. The program only sees
@@ -15,6 +15,25 @@ const receipt = z.strictObject({
 });
 type Receipt = z.infer<typeof receipt>;
 type Result = { probes: number; reason: string; winner?: { test: OperatingTest; receipt: Receipt; protocol: string } };
+
+// A flat bill cannot support a routing policy. It can still expose
+// a recurring loss on distinct originals. Only the native pilot may
+// trigger this search. No constant reading earns a favorable sign.
+// The new pilot and both confirmations still need independent variation.
+export function uniformLoss(t: Transfers, input: unknown): CostBatch | null {
+  const result = pairedCosts.safeParse(input);
+  if (!result.success) return null;
+  const { rows, instrument, error, operator } = result.data;
+  const { frame } = t.panels[0]!;
+  if (error !== 0 || instrument !== frame.instrument || operator !== frame.operator ||
+      rows.length !== t.discovery.length || new Set(rows.map(r => r.id)).size !== rows.length ||
+      new Set(rows.map(signature)).size !== 1) return null;
+  return rows.every((r, i) => {
+    const original = frame.cases[t.discovery[i]!]!;
+    return r.id === original.id && r.control === original.control && r.x.length === 1 && r.x[0] === original.x[0] &&
+      r.intact && !r.placebo && r.alternative > r.control;
+  }) ? result.data : null;
+}
 
 function comparison(t: Transfers, sample: CostBatch, lengths: number[], depth: number): CostBatch {
   // Every additional pass pays the full conversion rate. Even the cheapest

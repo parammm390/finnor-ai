@@ -7204,7 +7204,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-operating-research.ts",
-      "sha256": "61289925d4698548c79b60dda21d482ca91f2c27074fdf6a8a0ed79c14511489"
+      "sha256": "cac983313d39f57fd8ee39474cfadc3854a77d900eaf50e2d656988e9cd07ce4"
     },
     {
       "path": "finnor-os/packages/orchestration/src/operating-experiment.ts",
@@ -7224,7 +7224,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/residual-study.ts",
-      "sha256": "48fc9a1c199933be6a70701243b16678121034532789dbee5d6ec89b2bb3d588"
+      "sha256": "0a1b298d4709d78a15d2cb7b272a1105a315b1b690bcc0d0aa786d4dd60c696d"
     },
     {
       "path": "finnor-os/packages/orchestration/src/active-measurement.ts",
@@ -7271,5 +7271,5 @@ export default {
       "sha256": "96f6d81ad38c756ee67e6f1d66f297a1c9348d62dc99af58ba697ea288993a00"
     }
   ],
-  "sourceDigest": "765f6409bf7134a82502950c1a8a4eb192a8fed65096b47e860e55b93fc0bdc5"
+  "sourceDigest": "9d0fcd68640cf70fcbdd51986419cccacf60b527d1011c5d94295c69df383f0b"
 } as const;

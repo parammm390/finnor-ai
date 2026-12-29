@@ -8,7 +8,7 @@ import { sha256 } from "../../planning/src/canonical";
 import type { TenantContext } from "../../shared-types/src/index";
 import { Instant, type AcceptedMandate, type MissionRecords } from "../../shared-types/src/mandate-v1";
 import { MissionRevision, type MandateRevision, type StrategyProposal } from "../../shared-types/src/mission-ports";
-import { challengeReplacement, proposeReplacement } from "./residual-study";
+import { challengeReplacement, proposeReplacement, uniformLoss } from "./residual-study";
 import { designScreen } from "./research-screen";
 import type { Transfers } from "./transfer-measurement";
 import { decimal, fixed } from "./mandate-intake";
@@ -301,12 +301,13 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
     const screen = transfers ? designScreen(original.terms, input, targets.length) : null;
     let t = transfers ? screen?.test : designOperatingTest(original.terms, input, targets.length);
     let replacement: Plan["replacement"];
-    if (transfers && screen && !t?.viable) {
+    const failed = transfers && !t?.viable ? screen?.history ?? uniformLoss(transfers, input) : null;
+    if (transfers && failed) {
       // Compare optimistic pilot value against displacement and reserve
       // the maximum number of comparisons before buying another look.
       const discovery = transfers.discovery;
       const reps = transfers.panels.slice(1).reduce((n, panel) => n + panel.frame.cases.length, 0);
-      const best = screen.history.rows.reduce((sum, row) => sum +
+      const best = failed.rows.reduce((sum, row) => sum +
         BigInt(row.control - 2 * transfers.conversionCharge - 23 * transfers.byteCharge), 0n);
       const optimistic = (best * BigInt(original.terms.volume) / BigInt(discovery.length)
         - BigInt(original.terms.fixedCost)) * fixed("1") / unit;
@@ -317,7 +318,7 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
         if (phase === "challenge" && !locked) continue;
         const old = phase === "challenge" ? locked : undefined;
         const result = old?.startsWith("hold ") ? { probes: Number(old.slice(5)), winner: undefined,
-          reason: "The pilot did not qualify a replacement." } : proposeReplacement(transfers, screen.history, targets.length, old, study.parent?.program);
+          reason: "The pilot did not qualify a replacement." } : proposeReplacement(transfers, failed, targets.length, old, study.parent?.program);
         if (!Number.isInteger(result.probes) || result.probes < 0 || result.probes > discovery.length * 8) return;
         spent += pilot(result.probes * transfers.probeCharge, original.terms.ticksPerUnit);
         replacement = result.winner;
@@ -366,7 +367,6 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
   }
   if (plan.transfers) {
     if (!firstPass || study.sources.some(w => w.cutoff <= Date.now())) return;
-    if (!plan.screen) return;
     if (plan.replacement) {
       const scale = BigInt(test.terms.ticksPerUnit);
       const ceil = (value: bigint) => (value * scale + fixed("1") - 1n) / fixed("1");
@@ -399,6 +399,7 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
       p.experiment = "Review the reversible encoding against the current delivery quote. Confirm receiver support and all costs before adoption.";
       return;
     }
+    if (!plan.screen) return;
     const { testTransfers } = await import("./transfer-measurement");
     const { panels } = plan.transfers;
     const scale = BigInt(test.terms.ticksPerUnit);

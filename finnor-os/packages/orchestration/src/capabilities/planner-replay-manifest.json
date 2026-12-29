@@ -2045,8 +2045,8 @@
     },
     {
       "file": "packages/orchestration/src/mandate-operating-research.ts",
-      "bytes": 33296,
-      "sha256": "61289925d4698548c79b60dda21d482ca91f2c27074fdf6a8a0ed79c14511489"
+      "bytes": 33381,
+      "sha256": "cac983313d39f57fd8ee39474cfadc3854a77d900eaf50e2d656988e9cd07ce4"
     },
     {
       "file": "packages/orchestration/src/mandate-progress.ts",
@@ -2295,8 +2295,8 @@
     },
     {
       "file": "packages/orchestration/src/residual-study.ts",
-      "bytes": 8317,
-      "sha256": "48fc9a1c199933be6a70701243b16678121034532789dbee5d6ec89b2bb3d588"
+      "bytes": 9410,
+      "sha256": "0a1b298d4709d78a15d2cb7b272a1105a315b1b690bcc0d0aa786d4dd60c696d"
     },
     {
       "file": "packages/orchestration/src/runtime-bridge.ts",
@@ -4356,7 +4356,7 @@
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
       "bytes": 316584,
-      "sha256": "2775729df9e7d9b8708af1a75787c543c0f88d3d861e1876040e79f410bdf8ab"
+      "sha256": "7d0142645a5532e191dc404611f939c7791c2ca0b1194ad56afb5d2de23c48dd"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",

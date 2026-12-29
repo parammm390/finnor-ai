@@ -3836,6 +3836,45 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       ORDER BY j.run_at`, [tenantId, workId])).rows;
   }
 
+  it("studies uniform losses without awarding the failed method a positive sign", async () => {
+    const accepted = await http.request("actions", { instruction: portfolioSentence, channel: "text",
+      idempotencyKey: randomUUID(), activeContext: context(fund, "businessRoot") });
+    expect(accepted.status).toBe(202);
+    const { workId, workInputId } = accepted.body;
+    const origin = (await missionRows(workId))[0].mandate;
+    const source = await withTenant(tenantId, db => createEvidenceSourceTx(db, tenantId,
+      { sourceType: "tenant_observation", sourceKey: randomUUID(), title: "Archive" }));
+    const { framedReadings } = await import("../fixtures/stream-readings");
+    const files = framedReadings(true).map(b => b.toString("base64"));
+    const original = await withTenant(tenantId, db =>
+      appendEvidenceVersionTx(db, tenantId, source.id, {
+        snapshot: { usableUntil: origin.period.endAt, adoptionMs: 1000 },
+        entityRefs: [{ type: fund.entityType, id: fund.entityId }],
+        content: JSON.stringify({ schema: "finnor.transfer-costs.v1", workInputId, opportunity: "archive", unit: "USD",
+          ticksPerUnit: 100, volume: 1000, fixedCost: 500, materiality: 100, byteCharge: 2, conversionCharge: 70, probeCharge: 1, files }),
+      }));
+    const opportunities = [
+      { key: "archive", lever: "Review outbound archive", activity: "capacity", exposure: "delivery", contribution: "0",
+        cost: "5", cashRequired: "5", evidence: "evidence_source:" + source.id },
+      { key: "supplier", lever: "Renew supplier", activity: "procurement", exposure: "delivery", contribution: "300",
+        cost: "10", cashRequired: "10", evidence: "Renewal quote" },
+    ];
+    await missionProfile(workInputId, operatingFacts(origin.period), { opportunities });
+    await driveMission(workId, true);
+    const rows = await missionRows(workId), head = rows.at(-1);
+    const forecast = rows.find(row => row.event === "proposed").method;
+    expect(forecast.content).toContain(original.versionId);
+    expect(forecast.content).not.toContain("Replication ·");
+    expect(head.method.content).toContain(forecast.digest);
+    expect(forecast.content).toContain("Raw gzip lost on 16/16");
+    expect(head.method.content).toContain("96 reserved probes");
+    expect(head.selected).toEqual(["record/archive"]);
+    expect(head.decisionRead.proposalKey).toBe(head.selected[0]);
+    expect(head.proposals[0].deliveryTest.program).toEqual([[9, 1]]);
+    expect(head.measures).toMatchObject({ netProfit: null, collectedCash: null, gap: origin.intent.target });
+    await record("uniform-loss", { rows });
+  }, 180_000);
+
   it("replaces a failed delivery method on the signed worker and drops it on corrected costs", async () => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const accepted = await http.request("actions", { instruction: portfolioSentence, channel: "text",

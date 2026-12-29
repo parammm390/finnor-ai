@@ -3,9 +3,9 @@ import { expect, it } from "vitest";
 import { extendFilter, validFilter } from "../../packages/capability-evolution/src/residual-program";
 import { measureFilter } from "../../packages/capability-evolution/src/residual-verifier";
 import { discoveryPanel, prepareTransfers, separateArchives } from "../../packages/orchestration/src/transfer-measurement";
-import { proposeReplacement, challengeReplacement } from "../../packages/orchestration/src/residual-study";
+import { proposeReplacement, challengeReplacement, uniformLoss } from "../../packages/orchestration/src/residual-study";
 import { designScreen } from "../../packages/orchestration/src/research-screen";
-import { readings, secondArchive } from "../fixtures/stream-readings";
+import { readings, secondArchive, framedReadings } from "../fixtures/stream-readings";
 
 function setup(bytes = readings()) {
   const t = prepareTransfers({ schema: "finnor.transfer-costs.v1", workInputId: randomUUID(), opportunity: "archive",
@@ -101,4 +101,26 @@ it("inherits only a checked program and defeats a cold restart on a different lo
   const other = setup(readings(18, 5, 5)).result.winner!.receipt.code;
   expect(proposeReplacement(t, pilot, 1, undefined, other).winner).toBeUndefined();
   expect(proposeReplacement(t, pilot, 1)).toEqual(result);
+});
+
+it("treats identical losses on different originals as a question and never credits a repeated gain", () => {
+  for (const wide of [false, true]) {
+    const { t, pilot, result } = setup(framedReadings(wide));
+    expect(designScreen(t.terms, pilot)).toBeNull();
+    expect(uniformLoss(t, pilot)).toEqual(pilot);
+    for (const edit of [{ intact: false }, { alternative: pilot.rows[0]!.control },
+      { id: pilot.rows[0]!.id }, { placebo: 1 }, { x: [2] }]) {
+      expect(uniformLoss(t, { ...pilot, rows: pilot.rows.map(r => ({ ...r, ...edit })) })).toBeNull();
+    }
+    const { test, receipt } = result.winner!;
+    const outcome = challengeReplacement(t, test, receipt.code, {
+      spent: BigInt(t.discovery.length + result.probes), displaced: 29000n, cutoff: Infinity,
+    });
+    expect(outcome.attempts).toBe(96);
+    if (wide) expect(outcome.net!).toBeGreaterThan(29000n);
+    else {
+      expect(outcome.net).toBeNull();
+      expect(outcome.reason).toContain("insufficient positive signs");
+    }
+  }
 });

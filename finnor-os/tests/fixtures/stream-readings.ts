@@ -27,3 +27,23 @@ export function secondArchive() {
     return bytes;
   });
 }
+
+// Equal-length frames. The failed codec can have exactly one distinct
+// bill on this pilot even though every source and timing profile differs.
+export function framedReadings(wide = false) {
+  let seed = 45123;
+  const draw = () => (seed = seed * 16807 % 2147483647) % 256;
+  return Array.from({ length: 96 }, (_, i) => {
+    const bytes = Buffer.alloc(720);
+    for (let j = 0; j < bytes.length; j++)
+      bytes[j] = j < 9 ? draw() : bytes[j - 9]! + draw() % (6 + i % 20);
+    if (wide) {
+      let state = 321 + i;
+      for (let j = 9; j < bytes.length; j++) {
+        state = state * 16807 % 2147483647;
+        bytes[j] = bytes[j - 9]! + state % (5 + i % 51);
+      }
+    }
+    return bytes;
+  });
+}
