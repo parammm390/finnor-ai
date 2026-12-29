@@ -42,10 +42,10 @@ export const ProductionComparison = z.strictObject({
     party: z.string().max(64).optional(), inspector: z.string().max(64).optional(),
     until: Instant, at: Instant, gross: Amount, cash: Amount, face: Amount, offset: Amount,
     payable: Amount, premium: Amount, fee: Amount, maxExtra: Amount, conditionalNet: Amount,
-    // When several suppliers must release together the enclosing amounts
-    // are totals. Each named debit has its own instructions and inspector.
+    // Amounts above cover the entire package. A dated bilateral package
+    // gives each entry its own instant. Otherwise all share the outer at.
     releases: z.array(z.strictObject({
-      term: z.string().max(64), batch: z.string().max(64), party: z.string().max(64), inspector: z.string().max(64),
+      at: Instant.optional(), term: z.string().max(64), batch: z.string().max(64), party: z.string().max(64), inspector: z.string().max(64),
       orders: identifiers, face: Amount, payable: Amount, offset: Amount, fee: Amount, premium: Amount,
       directPayment: directPayment.optional(),
     })).min(2).max(32).optional(),

@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { exchangeReview } from "../../packages/orchestration/src/reciprocal-delivery";
 import { availableHeadroom, challengeStrategies } from "../../packages/orchestration/src/mandate-strategy";
 import { productionProposal } from "../../packages/orchestration/src/strategy-production";
 import { readOperations } from "../../packages/orchestration/src/strategy-operations";
@@ -242,4 +243,36 @@ it("makes two simultaneous supplier releases feasible only together under one ca
   expect(run({...book,batches:[batches[0],{...batches[1],start:at(8)}]},firm).production?.exchange?.releases).toBeUndefined();
   expect(run({...book,terms:book.terms.map(t=>t.id==="red"?{...t,dealing:{party:"red",status:"refused"}}:t)},firm)
     .production?.exchange?.releases).toBeUndefined();
+});
+
+it("locks bilateral invoices before the first of two dated exchanges, without spending later receipts",()=>{
+  const firm=structuredClone(m);
+  firm.basis!.availableCash="90";
+  const batches=["mill","kiln"].map((id,i)=>({id,term:id,start:at(8-i),finish:at(9),cost:"20",outlay:"20"}));
+  const orders=batches.flatMap(({id},i)=>[
+    {id:"part"+i,sku:"stock",units:1,term:id,proceeds:"15",cost:"1",outlay:"1",ship:at(5),settle:at(10)},
+    {id:"sale"+i,sku:id,units:1,term:"sale",proceeds:"38",cost:"1",outlay:"1",ship:at(11),settle:at(12)}]);
+  const terms=batches.map(({id},i)=>({id,status:"open",expires:at(15),dealing:{party:id,status:"indicative",inspector:"audit"+i,
+    batch:id,debit:"20",minimumCash:"0",inspectionCost:"1",until:at(4)}}));
+  const book={...lab(),batches,orders,terms:[...terms,{id:"sale",status:"open",expires:at(15)}],
+    stock:[{sku:"stock",free:2},{sku:"meter",free:2}],
+    movements:batches.flatMap(({id})=>[{batch:id,quantity:-1,sku:"meter"},{batch:id,quantity:1,sku:id}])};
+  const choice=run(book,firm);
+  expect(choice.projectedNet).toBe("28");
+  const x=choice.production!.exchange!;
+  expect(x).toMatchObject({gross:"46",cash:"16",remaining:"4",offset:"30",payable:"10",conditionalNet:"60",fee:"2",
+    at:at(7),batch:"kiln",releases:[{batch:"kiln",at:at(7),orders:["part1"]},{batch:"mill",at:at(8),orders:["part0"]}]});
+  expect(exchangeReview(x)).toContain("before dispatch");
+  const changed=run({...book,batches:[{...batches[0],start:at(6)},batches[1]]},firm).production!.exchange!;
+  expect(changed.batch).toBe("mill");
+  expect(changed.digest).not.toBe(x.digest);
+  for(const patch of [{ship:at(7)},{settle:at(8)},{encumbered:true}]) {
+    const adjusted=orders.map(o=>o.id==="part0"?{...o,...patch}:o);
+    expect(run({...book,orders:adjusted},firm).production?.exchange?.releases).toBeUndefined();
+  }
+  const deny={...book,terms:book.terms.map(t=>t.id==="kiln"?{...t,dealing:{status:"refused",party:"kiln"}}:t)};
+  expect(run(deny,firm).production?.exchange?.releases).toBeUndefined();
+  const tight=structuredClone(firm);
+  tight.basis!.availableCash="85";
+  expect(run(book,tight).production?.exchange?.releases).toBeUndefined();
 });

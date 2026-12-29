@@ -73,7 +73,16 @@ function compatible(parts: Part[], more: Part) {
   const keys = (v: Part) => [v.terms.party, ...v.terms.directPayment?.legs.map(l=>l.buyer) ?? []]
     .map(s=>s.toLowerCase());
   const buyers = keys(more);
-  return parts.every(p => Date.parse(p.at) === Date.parse(more.at) &&
+  // Independent bilateral set-offs can mature on different dates if
+  // every claim can be in custody before the first exchange. A buyer's
+  // payment instruction cannot stand in for that continuing custody.
+  const at = Date.parse(more.at);
+  if (parts.some(p => Date.parse(p.at) !== at)) {
+    const first = Math.min(at, ...parts.map(p => Date.parse(p.at)));
+    if ([...parts,more].some(p => p.terms.directPayment ||
+        p.invoices.some(o => Date.parse(o.ship) >= first))) return false;
+  }
+  return parts.every(p =>
     !p.invoices.some(a => more.invoices.some(b => a.id === b.id)) &&
     !buyers.includes(p.terms.inspector.toLowerCase()) && !keys(p).includes(more.terms.inspector.toLowerCase()) &&
     !keys(p).some(k=>buyers.includes(k)));
@@ -188,7 +197,9 @@ export function compareExchange<P extends Schedule>(mandate: AcceptedMandate, da
           if (!extend(i+1,all,total,due,gain)) return false;
           continue;
         }
-        const first = all[0]!, releases = all.map(x=>x.terms);
+        const dated = all.some(v=>Date.parse(v.at) !== Date.parse(all[0]!.at));
+        if (dated) all.sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
+        const first = all[0]!, releases = all.map(v=>dated ? {...v.terms,at:v.at} : v.terms);
         const sum = (k:"face"|"offset"|"payable"|"fee"|"premium") =>
           decimal(releases.reduce((n,item)=>n+fixed(item[k]),0n));
         const lots = all.flatMap(v=>v.invoices.map(o=>({order:o.id,sku:o.sku,units:o.units,by:o.ship,face:o.proceeds})));
@@ -228,6 +239,9 @@ export function exchangeReview(x: Exchange) {
   const advantage = decimal(fixed(x.diligence?.expectedNet ?? x.conditionalNet) - fixed(x.versus));
   if (x.stage === "check") return "Unpriced. Spend nothing. Use existing records only to check common title, " +
     "invoice limits, the eligible debit, inspection cost and minimum cash on " + x.term + ". Keep the funded plan.";
+  if (x.releases?.some(r=>r.at)) return "Review separate dates for " + x.releases.length +
+    " suppliers. Require permission and binding terms from every party before dispatch. Hold each invoice in custody before the first exchange." +
+    " Require full funding. Verify title and inspection independently at each release. If anyone declines, keep the funded plan.";
   if (x.releases) return "Review simultaneous release across " + x.releases.length +
     " suppliers. Verify every invoice and independent inspection. Require signed terms, separate permission and a single conditional release." +
     " If any party declines, release nothing and retain the funded schedule.";

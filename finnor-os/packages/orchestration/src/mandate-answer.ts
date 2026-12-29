@@ -208,8 +208,11 @@ export function answerMandate(brief: MandateBrief, topic: MandateQuestion, quest
         const exchange = selected.find(proposal => proposal.production?.exchange)?.production?.exchange;
         if (exchange) {
           const d = exchange.directPayment, risk = exchange.diligence;
-          if (exchange.releases) return "Review a single release across " + exchange.releases.length +
-            " suppliers on " + exchange.at + ". Each must accept its own payment and inspection terms before any release." +
+          if (exchange.releases) return (exchange.releases.some(v=>v.at)
+            ? "Review separate exchanges with " + exchange.releases.length + " suppliers starting " + exchange.at +
+              ". Secure every agreement before dispatch. Require custody of every invoice before the first release."
+            : "Review a single release across " + exchange.releases.length +
+              " suppliers on " + exchange.at + ". Each must accept its own payment and inspection terms before any release.") +
             " Combined cash required " + money(r,exchange.cash) + ". Conditional net " + money(r,exchange.conditionalNet) +
             " versus " + money(r,exchange.versus) + ". No approval or performance established. If any party declines, keep the funded option." + next;
           const route = d ? "Buyers would pay " + money(r,d.total) + " directly to " + exchange.party +

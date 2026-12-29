@@ -159,3 +159,29 @@ it("requires independent agreement on the opening instant of a payment window",(
   for(const row of [book.directed[0]!,survey.directed[0]!,d])row.notBefore=at(4);
   expect(pay(at(3))).toBe(false);
 });
+
+it("requires each independent supplier payment at its own agreed instant",()=>{
+  const rows=[2,3].map((day,i)=>{
+    const {bank,invoice,check}=records();
+    const party="vendor"+i, ref=(i?"b":"c").repeat(64), title=(i?"1":"2").repeat(64);
+    const dueAt=at(day);
+    const contract={...supply,agreement:ref,beneficiary:party,offsetId:title,effectiveAt:dueAt};
+    const obligation={obligation:"purchase"+i,amount:"33",dueAt,supply:contract};
+    const entries=bank.map(v=>({...v,id:v.id+i,at:dueAt,agreement:ref,beneficiary:party}));
+    return {obligation,entries,invoice:{...invoice,agreement:ref,beneficiary:party,id:"bill"+i,offsetId:title,
+      at:dueAt,entries:structuredClone(entries)},check:{...check,agreement:ref,id:"survey"+i,offsetId:title,
+      receipts:check.receipts.map(v=>({...v,id:v.id+i}))}};
+  });
+  const terms=OperatingBasis.parse({...basis,commitments:rows.map(r=>r.obligation)});
+  const packet=new Map<string,unknown>([["FINANCIAL_SOURCE",rows.map(r=>r.invoice)],
+    ["INDEPENDENT_VALUER",rows.map(r=>r.check)],["TREASURY_SOURCE",rows.flatMap(r=>r.entries)]]);
+  const review=()=>reconcileDeliveries(terms,packet,at(13)).released;
+  expect(review()).toBe(true);
+  const late=rows[1]!;
+  late.entries[0]!.at=late.invoice.entries[0]!.at=late.invoice.at=at(2);
+  expect(review()).toBe(false);
+  late.entries[0]!.at=late.invoice.entries[0]!.at=late.invoice.at=at(3);
+  expect(review()).toBe(true);
+  late.check.released=false;
+  expect(review()).toBe(false);
+});

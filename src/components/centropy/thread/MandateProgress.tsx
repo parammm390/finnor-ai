@@ -322,11 +322,13 @@ function ProductionDecision({ proposal, selected, money }: {
     <p>{review.contradictedBy ? "Before the count, shipping from stock projected" : "Shipping from stock alone projects"} {money(direct.net)} ({orders(direct)}).
       {incumbent && incumbent.selected.length > 0 && <> The existing plan projects {money(incumbent.net)} ({incumbent.selected.join(", ")}).</>}</p>
     {selected && !proposal.objections.length && review.exchange && <div>
-      <strong>{review.exchange.stage === "check" ? "Unpriced possibility" : "Draft for review"} · {review.exchange.releases ? "Joint release" : review.exchange.term}</strong>
+      <strong>{review.exchange.stage === "check" ? "Unpriced possibility" : "Draft for review"} · {review.exchange.releases ? (review.exchange.releases.some(v => v.at) ? "Dated exchanges" : "Joint release") : review.exchange.term}</strong>
       {review.exchange.releases ? <div>
-        <p>Confirm every supplier by {review.exchange.until}. Release together at {review.exchange.at} only if every party agrees and every inspection passes. Otherwise keep the funded schedule.</p>
+        {review.exchange.releases.some(v => v.at)
+          ? <p>Before {review.exchange.until} and before dispatch, require permission and binding terms from every supplier. Secure all invoices before the first exchange. Require full funding and independent inspection at each date. If any party declines, keep the funded schedule.</p>
+          : <p>Confirm every supplier by {review.exchange.until}. Release together at {review.exchange.at} only if every party agrees and every inspection passes. Otherwise keep the funded schedule.</p>}
         <ul>{review.exchange.releases.map(x => <li key={x.batch}>
-          <strong>{x.party} · {x.batch}</strong> · {x.inspector} inspects {x.orders.join(", ")}. Offset {money(x.offset)}.
+          <strong>{x.party} · {x.batch}</strong>{x.at && <> · {x.at}</>} · {x.inspector} inspects {x.orders.join(", ")}. Offset {money(x.offset)}.
           {x.directPayment && <> {x.directPayment.legs.map(l=>l.buyer + " pays " + money(l.amount) + " on " + l.order).join(", ")}. Discounts {money(x.directPayment.discount)}.</>}
           {" "}We pay {money(x.directPayment?.ownPayment ?? x.payable)}. Inspection {money(x.fee)}. Concession {money(x.premium)}.
         </li>)}</ul>
