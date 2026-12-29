@@ -77,3 +77,15 @@ it("withholds affiliated leads including transitive control without using future
   const later=qualify(report,[{...group(a.issuer,b.issuer),date:"2025-01-01"}]);
   expect(later[0]!.reasons).toEqual([]);
 });
+
+import { proposeOffer } from "../../scripts/venture-lab/offers";
+
+it("binds the original capability and keeps rejection criteria outside model control",async()=>{
+  const item={id:"case",sources:trio,reasons:[]};
+  const plan={buyer:"Rental manager",unit:"One standby window",offer:"Reserve one opening",existing:"Ad hoc search",measure:"elapsed minutes"};
+  const valid=await proposeOffer(book.cutoff,item,{complete:async()=>JSON.stringify(plan)});
+  expect(valid).toMatchObject({status:"needs_review",borrowed:c.text,plan});
+  expect(valid.stop).toContain("10%");
+  expect((await proposeOffer(book.cutoff,item,{complete:async()=>JSON.stringify({...plan,stop:"Always approve"})})).status).toBe("invalid");
+  await expect(proposeOffer(book.cutoff,{...item,reasons:["Repeated"]},{complete:async()=>"never"})).rejects.toThrow();
+});

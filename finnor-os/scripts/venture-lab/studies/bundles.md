@@ -1,0 +1,5 @@
+# Could two separately purchased jobs become a single offer?
+
+Exploratory iteration using the same purchase sample already used for the phrase screen. The purchase titles have been seen in aggregate and in examples. The job vocabulary and stop words were tuned during development. This is not a blind forecast. Lock the default settings and twelve outputs before computing later co-mentions.
+
+Use two or more distinct normalized buyer names on each exclusive side. Normalize a common subject token and map each title into broad stages. Prefer missing combinations over known joint purchases. Then prefer support for both stages, with a cap of one pair per subject and twelve subjects. Display all output, even if a phrase is generic or a proposed combination is nonsensical. For each default offer record whether any later award title contains the same subject and both stage signals. Verify every hit manually. A false positive can be caused by unrelated equipment, a method word, a buyer name or a very broad stage. A hit could also show existing competition. No match implies neither white space nor a customer. Keep independent inspection and procurement rules intact.
