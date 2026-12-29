@@ -541,7 +541,24 @@ it("recovers the sign from two intersecting closing books, rejects cycles and co
     changed[2]!.net_gbp="99";
     expect(read(a,source(changed)).choice).toBe("measure");
   }
-  expect(read(source(ledger(0,true,true)),source(ledger(1,true,true))).perimeter?.status).toBe("inconclusive");
+  const first=ledger(0,true,true),second=ledger(1,true,true);
+  expect(read(source(first),source(second)).perimeter?.subtotals).toHaveLength(3);
+  second[1]!.net_gbp="41";
+  const mismatch=read(source(first),source(second));
+  expect(mismatch.perimeter?.status).toBe("inconclusive");
+  expect(mismatch.perimeter?.subtotals).toBeUndefined();
+  // Equal totals can still require more than one intersection can hold.
+  for (const book of [first,second]) {
+    book[1]!.net_gbp="100";
+    book[2]!.net_gbp="0";
+  }
+  const impossible=read(source(first),source(second));
+  expect(impossible.choice).toBe("measure");
+  expect(impossible.perimeter?.subtotals).toBeUndefined();
+  for (const book of [first,second]) for (const [i,row] of book.entries()) if (i%3) row.net_gbp="0";
+  const forced=read(source(first),source(second));
+  expect(forced.perimeter).toMatchObject({status:"confirmed",lower:"120",upper:"120"});
+  expect(forced.perimeter?.subtotals).toBeUndefined();
 });
 
 it("keeps discovery separate from validation on incomplete upstream and physical registers",()=>{

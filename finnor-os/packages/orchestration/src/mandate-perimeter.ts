@@ -306,6 +306,71 @@ function probes(edges:Edge[]) {
   return ask;
 }
 
+// Check that the unsettled portions of the two books could describe a
+// single population. Link each left batch to each intersecting right
+// batch with capacity equal to its members' combined ceilings. Augment
+// from unpaid left balances, rerouting earlier assignments as necessary.
+// A graph cycle is evidence of ambiguity only if a feasible circulation
+// can actually move value around it.
+function reconcileCycle(edges:Edge[],due:Map<Packet,bigint>) {
+  if (edges.length>256) return;
+  const at=new Map<Packet,Edge[]>(), balance=new Map(due);
+  const cap=new Map<Edge,bigint>(), paid=new Map<Edge,bigint>();
+  for (const e of edges) {
+    if (e.ids.some(x=>x.cap===undefined)) return;
+    cap.set(e,e.ids.reduce((sum,x)=>sum+x.cap!,0n));
+    paid.set(e,0n);
+    for (const p of e.packets) {
+      if (!at.has(p)) at.set(p,[]);
+      at.get(p)!.push(e);
+    }
+  }
+  const room=(e:Edge,p:Packet)=>e.packets[0]===p ? cap.get(e)!-paid.get(e)! : paid.get(e)!;
+  const next=(e:Edge,p:Packet)=>e.packets[e.packets[0]===p?1:0]!;
+  const from=new Set(edges.map(e=>e.packets[0]!));
+  const path=(start:Packet,target?:Packet,skip?:Edge)=>{
+    const back=new Map<Packet,Edge>(),queue=[start];
+    for (const p of queue) {
+      if (target ? p===target : !from.has(p) && balance.get(p)!>0n) {
+        const result:Edge[]=[];
+        let end=p;
+        while (end!==start) {
+          const e=back.get(end)!;
+          result.push(e);end=next(e,end);
+        }
+        return {end:p,steps:result.reverse()};
+      }
+      for (const e of at.get(p)!) {
+        const q=next(e,p);
+        if (e===skip || q===start || back.has(q) || room(e,p)<=0n) continue;
+        back.set(q,e);queue.push(q);
+      }
+    }
+  };
+  let budget=2048;
+  for (const a of from) while (balance.get(a)!>0n) {
+    if (!budget--) return;
+    const route=path(a);
+    if (!route) return;
+    let amount=balance.get(a)!,p=a;
+    if (amount>balance.get(route.end)!) amount=balance.get(route.end)!;
+    for (const e of route.steps) {
+      if (amount>room(e,p)) amount=room(e,p);
+      p=next(e,p);
+    }
+    p=a;
+    for (const e of route.steps) {
+      paid.set(e,paid.get(e)!+(from.has(p)?amount:-amount));
+      p=next(e,p);
+    }
+    balance.set(a,balance.get(a)!-amount);
+    balance.set(p,balance.get(p)!-amount);
+  }
+  if ([...balance.values()].some(v=>v!==0n)) return;
+  const variable=edges.filter(e=>e.packets.some(p=>room(e,p)>0n && path(next(e,p),p,e)));
+  return {paid,variable};
+}
+
 function crossing(frame:Frame, parts:Partition[], assigned:Set<string>) {
   const books=parts.map(p=>new Map(p.groups.flatMap(g=>g.members.map(id=>[id,g] as const))));
   const cells=new Map<string,Edge>();
@@ -324,10 +389,8 @@ function crossing(frame:Frame, parts:Partition[], assigned:Set<string>) {
   const queue=[...incident.keys()].filter(p=>incident.get(p)!.size===1);
   const days=new Map<string,{low:bigint;high:bigint;worst:bigint;best:bigint}>();
   let intersections=0;
-  for (const p of queue) {
-    const edge=incident.get(p)!.values().next().value;
-    if (!edge) continue;
-    const amount=due.get(p)!;
+  function account(edge:Edge,amount:bigint) {
+    const p=edge.packets[0]!;
     if (amount<0n) return;
     const day=days.get(p.day) ?? {low:0n,high:0n,worst:0n,best:0n};
     let fast=0n,other=0n,unknown=0n,knownFast=0n,knownOther=0n;
@@ -347,6 +410,13 @@ function crossing(frame:Frame, parts:Partition[], assigned:Set<string>) {
     day.best+=difference(knownFast+unknown);
     days.set(p.day,day);
     intersections++;
+    return true;
+  }
+  for (const p of queue) {
+    const edge=incident.get(p)!.values().next().value;
+    if (!edge) continue;
+    const amount=due.get(p)!;
+    if (!account(edge,amount)) return;
     for (const end of edge.packets) {
       const links=incident.get(end)!;
       links.delete(edge);
@@ -357,9 +427,16 @@ function crossing(frame:Frame, parts:Partition[], assigned:Set<string>) {
   if ([...incident].some(([p,links])=>due.get(p)!<0n || !links.size && due.get(p)!==0n)) return;
   if (intersections!==cells.size) {
     if (parts.length!==2) return;
-    const requests=probes([...new Set([...incident.values()].flatMap(set=>[...set]))]);
-    if (!requests.length || requests.length>32) return;
-    return {requests};
+    const residual=reconcileCycle([...new Set([...incident.values()].flatMap(set=>[...set]))],due);
+    if (!residual) return;
+    if (residual.variable.length) {
+      const requests=probes(residual.variable);
+      if (!requests.length || requests.length>32) return;
+      return {requests};
+    }
+    // Use a solved amount only when no alternating residual path
+    // could change it. Never treat an arbitrary feasible plan as truth.
+    for (const [edge,amount] of residual.paid) if (!account(edge,amount)) return;
   }
   return {days,intersections};
 }
@@ -423,7 +500,7 @@ export function checkPerimeter(d: Journey, arrivals: Raw[], outcomes: Raw[], tab
   if (assigned && !anchor.sources.length)
     return decision(d,check,"unavailable","The route witness is no longer available. Recheck the earlier assignment before relying on the comparison.");
   if (anchor.conflict) return decision(d,check,"ambiguous","A separate route record contradicts the assignment learned at intake. Withhold the comparison and reconcile the original handoff.");
-  check.basis=hash(["batch-2",d.forecast.basis,d.registers,d.outcomes,d.controls ?? [],check.frames,frame.roster,anchor.sources]);
+  check.basis=hash(["batch-3",d.forecast.basis,d.registers,d.outcomes,d.controls ?? [],check.frames,frame.roster,anchor.sources]);
   const locked=old?.basis===check.basis && old.revision<=revision ? old : undefined;
   check.revision=locked?.revision ?? revision+1;
   const byDay=new Map<string,{gap:bigint;original:bigint;n:number[]}>();
@@ -484,7 +561,8 @@ export function checkPerimeter(d: Journey, arrivals: Raw[], outcomes: Raw[], tab
     if (!cross) return decision(d,check,"inconclusive","The closing batches do not identify consistent intersections. Check membership, amounts and unresolved overlaps.");
     if (cross.requests) {
       check.subtotals=cross.requests;
-      check.question="Request "+cross.requests.length+" intersection subtotal(s) in a separate close. Include the remaining members of each day and the known calibration batches. No individual amounts are needed.";
+      check.question="Request "+cross.requests.length+" intersection "+(cross.requests.length===1?"subtotal":"subtotals")+
+        " in a separate close. Include the remaining members of each day and the known calibration batches.";
       return decision(d,check,"inconclusive","Both books allow offsetting transfers that leave all reported totals unchanged. Verify the intersections before changing service.");
     }
     let low=fixed(d.lower),high=fixed(d.upper),worst=low,best=high,positive=true;
