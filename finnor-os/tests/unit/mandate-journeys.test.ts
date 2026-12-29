@@ -162,6 +162,11 @@ it("recovers the route difference from a complete daily control without inventin
   // Known west 160, east 150. Unallocated 10 must sit on west.
   expect(closed).toMatchObject({ lower: "60", upper: "60", choice: "test_faster" });
   expect(closed.routes[0]).toMatchObject({ observedContribution: "480", unresolved: 3, refused: 0 });
+  const outside=source([...h.requests.map(r=>({ref:r.caseId,stamp:r.requestedAt})),{ref:"omitted",stamp:at}]);
+  const wider=[source(h.work),source(h.requests),source(h.results),source(days),outside];
+  const pre=compareJourneys(wider,"GBP",[],1).journeys;
+  expect(compareJourneys(wider,"GBP",pre,2).journeys[0]).toMatchObject({
+    choice:"measure",perimeter:{status:"unavailable",frames:[outside.origin.versionId]}});
   expect(run(days,true)).toMatchObject({ lower: "0", upper: "240", choice: "measure" });
   expect(run(days.map(d => ({ ...d, totalContribution: "309.999999999999" }))).choice).toBe("recheck");
   expect(run(days.map(d => ({ ...d, caseIds: [...d.caseIds.slice(1), "substitute"] }))).choice).toBe("recheck");
@@ -435,7 +440,7 @@ it("charges no measurement for an invariant decision and refuses a conflicting o
     expect(compareJourneys([...core,book],"GBP",waiting,3,noCharge).journeys[0]?.choice).toBe("measure");
   }
   const altered=books(true); altered[2]!.net_gbp="17";
-  for (const more of [[source(altered)],[only,source(books(false))]]) {
+  for (const more of [[source(altered)],[only,source(altered)],[only,source(books(false))]]) {
     expect(compareJourneys([...core,...more],"GBP",waiting,3,settings).journeys[0]).toMatchObject({
       choice:"measure",perimeter:{status:"inconclusive"}});
   }
@@ -473,4 +478,68 @@ it("will not silently forget the checkpoint when the holdout changes, remaining 
     expect(compareJourneys([...initial,changed],"GBP",opening,2).journeys[0]).toMatchObject({
       choice:"measure",perimeter:{status:"ambiguous",frames:[changed.origin.versionId]}});
   }
+});
+
+it("keeps a damaged earlier register visible and refuses wrong measures and premature closes",()=>{
+  const {initial,opening,rows,other,core,books,settings,waiting}=admissionStudy();
+  for (const bad of [null,"yesterday",undefined]) {
+    const broken=source([...rows,...other.map((x,i)=>i?x:{...x,date:bad})]);
+    expect(compareJourneys([...initial,broken],"GBP",opening,2).journeys[0]).toMatchObject({
+      choice:"measure",perimeter:{status:"ambiguous"}});
+  }
+  for (const corrupt of [
+    [...rows,...other,rows[0]], [...rows,...other,other[1]],
+    [{...rows[0],extra:"ignored"},...rows.slice(1),...other],
+    [{...rows[0],date:at},...rows.slice(1),...other],
+  ]) {
+    expect(compareJourneys([...initial,source(corrupt)],"GBP",opening,2).journeys[0]?.choice).toBe("measure");
+  }
+  const tax=source(books(true).map(({number,net_gbp})=>({number,tax_gbp:net_gbp})));
+  const denied={...settings,inspect:()=>{throw Error("A different measure cannot settle the question");}};
+  expect(compareJourneys([...core,tax],"GBP",waiting,3,denied).journeys[0]?.choice).toBe("measure");
+  const late=source([...rows,...other.map((r,i)=>!i?{...r,date:"2025-05-03T23:01:00Z"}:r)]);
+  // Move the paired row too, preserving the daily balance.
+  const moved=JSON.parse(late.content);
+  moved[14].date="2025-05-03T23:02:00Z";
+  const list=[...initial,source(moved)];
+  const close=source(books(true));
+  close.origin.asOf="2025-05-03T22:00:00Z";
+  const plan=compareJourneys(list,"GBP",opening,2).journeys;
+  expect(compareJourneys([...list,close],"GBP",plan,3,settings).journeys[0]).toMatchObject({
+    choice:"measure",perimeter:{status:"inconclusive"}});
+  list.at(-1)!.origin.asOf="2025-05-01T00:00:00Z";
+  expect(compareJourneys(list,"GBP",opening,2).journeys[0]?.choice).toBe("measure");
+});
+
+it("recovers the sign from two intersecting closing books, rejects cycles and counts every member once",()=>{
+  const {core,rows,other,opening,settings}=admissionStudy();
+  const stations=source([...rows,...other].map(x=>({port:x.group==="p"?"west":"east",time:x.date,scan:x.claim})));
+  const prefix=[...core,stations];
+  const pre=compareJourneys(prefix,"GBP",opening,2).journeys;
+  const read=(...extra:ActivitySource[])=>JourneyComparison.parse(compareJourneys([...prefix,...extra],"GBP",pre,3,settings).journeys[0]);
+  const ledger=(index:number,up:boolean,cycle=false)=>[0,4,8].flatMap(offset=>{
+    const labels=other.slice(offset,offset+4).map(x=>x.claim);
+    return [
+      {bag:rows.slice(offset,offset+4).map(x=>x.claim),net_gbp:"280"},
+      {bag:cycle?[labels[0],labels[2+index]]:[labels[index]],net_gbp:cycle?"40":up?"35":"10"},
+      {bag:cycle?[labels[1],labels[3-index]]:labels.filter((_,k)=>k!==index),net_gbp:cycle?"40":up?"85":"90"},
+    ];
+  });
+  for (const up of [false,true]) {
+    const a=source(ledger(0,up)),b=source(ledger(1,up).reverse());
+    for (const one of [a,b]) expect(read(one).choice).toBe("measure");
+    const both=read(b,a);
+    expect(both).toMatchObject({choice:up?"test_faster":"protect_access",perimeter:{
+      batches:{intersections:9},lower:up?"180":"-60",upper:up?"180":"-60"}});
+    const stale=compareJourneys([...prefix,a],"GBP",[both],4).journeys[0]!;
+    expect(stale.choice).toBe("measure");
+    expect(JSON.stringify(stale)).not.toContain(b.origin.versionId);
+    const invalid=ledger(1,up);
+    invalid[1]!.bag.push(invalid[2]!.bag[0]!);
+    expect(read(a,source(invalid)).choice).toBe("measure");
+    const changed=ledger(1,up);
+    changed[2]!.net_gbp="99";
+    expect(read(a,source(changed)).choice).toBe("measure");
+  }
+  expect(read(source(ledger(0,true,true)),source(ledger(1,true,true))).perimeter?.status).toBe("inconclusive");
 });

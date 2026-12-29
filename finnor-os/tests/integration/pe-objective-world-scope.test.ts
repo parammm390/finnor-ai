@@ -6014,7 +6014,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect((await state(workId)).loop.query_count).toBe(1);
   }, 60_000);
 
-  it.each([true,false])("reconstructs arrivals before enrollment and revises a funded investigation (kept %s)", async kept => {
+  it.each([[true,false],[false,false],[true,true],[false,true]] as const)(
+    "reconstructs arrivals before enrollment and revises a funded investigation (kept %s, pooled %s)", async (kept,pooled) => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const root = { entityType: "pe_fund" as const,
       entityId: String((await createFund(ctx,{ name:"Rental operations",baseCurrency:"USD" })).row.id) };
@@ -6031,11 +6032,15 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       return appendEvidenceVersionTx(db,tenantId,id,{content:JSON.stringify(rows),entityRefs:refs,
         timeRefs:[{kind:"effective",validTo:expires}]});
     });
-    const requests=[], jobs=[], completions=[], entries=[], close=[];
+    const requests=[], jobs=[], completions=[], entries=[], close=[], stations=[];
+    const bundles=new Map<number,{known:string[];early:string[];late:string[];other:string[]}>();
     for (const day of [1,2,3]) for (const r of ["desk","locker"]) for(let i=0;i<6;i++) {
       const at=(h:number)=>new Date(Date.UTC(2025,4,day,h,i)).toISOString();
       const ticket={caseId:randomUUID(),process:"hire"},tag=randomUUID(),short=r==="locker";
       entries.push({sticker:ticket.caseId,side:short?"Q":"R",visit:tag,pass:at(7),cap_usd:i<2?"90":"25"});
+      stations.push({token:tag,when:at(6),rack:r});
+      if (!bundles.has(day)) bundles.set(day,{known:[],early:[],late:[],other:[]});
+      bundles.get(day)![i<2?"known":!short?"other":i<4?"early":"late"].push(tag);
       const value=short?"80":"60";
       if(i<2) {
         jobs.push({...ticket,route:r,operatorId:"shift"+i,startedAt:at(9),finishedAt:at(short?10:11)});
@@ -6068,11 +6073,28 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect((await http.request(path+"/objective",{command:"record_evidence",profile,expectedRevision:1,expectedSequence:0})).status).toBe(201);
     const missing=await inspect();
     expect(missing.selected).toEqual(["record/rates"]);
-    const receipt=await post(close.reverse());
+    const packets=(early:boolean)=>[...bundles.values()].flatMap(day=>[
+      {parcel:day.known,net_usd:"280"},
+      {parcel:early?day.early:day.late,net_usd:kept?"35":"10"},
+      {parcel:[...day.other,...early?day.late:day.early],net_usd:kept?"85":"90"},
+    ]);
+    // Neither partition by itself determines the sign. No per-person
+    // closing record is posted in these variants.
+    if (pooled) {
+      await post(stations);
+      await post(packets(true));
+    }
+    const receipt=await post(pooled?packets(false).reverse():close.reverse());
     const after=await inspect();
     const measured=after.fieldEvidence.journeys[0];
-    expect(measured.perimeter).toMatchObject({status:kept?"confirmed":"reversed",witnesses:[receipt.versionId],
-      lower:kept?"120":"-180",upper:kept?"120":"-180"});
+    const expected=pooled?(kept?"180":"-60"):(kept?"120":"-180");
+    expect(measured.perimeter).toMatchObject({status:kept?"confirmed":"reversed",
+      lower:expected,upper:expected});
+    expect(measured.perimeter.witnesses).toContain(receipt.versionId);
+    if (pooled) {
+      expect(measured.perimeter.batches.intersections).toBe(9);
+      expect(measured.perimeter.sensitivity.anchored).toBe(24);
+    }
     expect(measured.perimeter.read.reservedMicros).toBeGreaterThan(0);
     expect(after.selected).toEqual([kept?"record/accelerate":"record/rates"]);
     expect(after.decisionRead.activity).toBe(kept?"capacity":"pricing");
@@ -6082,7 +6104,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect(pre.fieldEvidence.journeys[0].perimeter).toEqual(plan.perimeter);
     expect(history.filter(s=>s.fieldEvidence?.journeys[0]?.perimeter?.read).every(s=>
       s.fieldEvidence.journeys[0].perimeter.read.step===measured.perimeter.read.step)).toBe(true);
-    if (!kept && process.env.FINNOR_MOUNTED_MANDATE==="1") {
+    if (!kept && !pooled && process.env.FINNOR_MOUNTED_MANDATE==="1") {
       const { withMountedWorkspace,signIn }=await import("../../scripts/transformation/mounted-financial-explanation");
       const output=join(evidenceDirectory,"checkpoint");
       await mkdir(output,{recursive:true,mode:0o700});
@@ -6116,7 +6138,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect(withdrawn.fieldEvidence.journeys[0].perimeter.status).toBe("unavailable");
     expect((await http.read(path,"other")).status).toBe(404);
     expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2",[tenantId,workId])).rows).toEqual([]);
-    await record("outside-intake-"+kept,{plan,missing:missing.selected,measured,choice:after.selected,
+    await record("outside-intake-"+kept+"-"+pooled,{plan,missing:missing.selected,measured,choice:after.selected,
       read:after.decisionRead,withdrawn:withdrawn.selected,wake:withdrawn.next});
   },process.env.FINNOR_MOUNTED_MANDATE==="1"?300_000:180_000);
 

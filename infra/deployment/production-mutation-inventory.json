@@ -332,6 +332,7 @@
     {
       "id": "release-harness-tests",
       "paths": [
+        "scripts/release/centropy-batch.mjs",
         "scripts/release/p8-water-retirement-policy.test.mjs",
         "scripts/release/compute-plane-policy.test.mjs",
         "scripts/release/pr-verdict-policy.test.mjs",

@@ -146,7 +146,10 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
             : <p>Difference including earlier arrivals · {money(audit.lower)}
               {audit.lower !== audit.upper && <> to {money(audit.upper)}</>}.</p>}
           {audit.question !== journey.reason && <p>{audit.question}</p>}
-          {audit.sensitivity && <p>Keeping each day’s group sizes fixed, changing unverified routes allows {money(audit.sensitivity.lower)}
+          {audit.batches && <p>{audit.batches.columns.length} closing {audit.batches.columns.length === 1 ? "book" : "books"} reconciled
+            across {audit.batches.intersections} groups. Individual amounts remain unknown.</p>}
+          {audit.sensitivity && <p>{audit.batches ? "Allowing unverified routes to vary gives an outer range of" :
+            "Keeping each day’s group sizes fixed, changing unverified routes allows"}{" "} {money(audit.sensitivity.lower)}
             {" to "}{money(audit.sensitivity.upper)}. Separate route records agree on {audit.sensitivity.anchored} omitted arrivals.
             {audit.sensitivity.followUp && <> Verify row {audit.sensitivity.followUp.row} of the checkpoint first.
               Confirmation would tighten the adverse bound by {money(audit.sensitivity.followUp.tightensBy)}.</>}</p>}
@@ -185,6 +188,8 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
             {audit.projection && <> Closing check · checkpoint column {audit.projection[0]} links to column {audit.projection[1]}.
               The contribution is in column {audit.projection[2]}.</>}
             {audit.read && <> The check used worker step {audit.read.step}, with {audit.read.reservedMicros} estimated cost micros reserved.</>}</p>}
+          {audit?.batches?.columns.map((cols,i) => <p key={i}>Closing book {audit.witnesses[i]} · checkpoint column {cols[0]}
+            {" "}links to the batch listed in column {cols[1]}. Column {cols[2]} holds the total.</p>)}
           <p>Only recorded arrivals are covered. Bounds assume each outcome lies between zero and its quote.
             Staff assignment and changes in demand can explain the difference. Causation, cash and incremental profit remain unverified.</p>
           {journey.routes.map(route => <p key={route.route}>{route.route} · {route.tickets} tickets · {route.operators} recorded operators
