@@ -4,6 +4,34 @@ import { requestedDeadline } from "../../packages/orchestration/src/delegated-wo
 import { chooseInvestigation, challengeStrategies, proposeFromRead, proposeStrategies } from "../../packages/orchestration/src/mandate-strategy";
 import { LedgerRef, type AcceptedMandate, type MissionRecords } from "../../packages/shared-types/src/mandate-v1";
 
+it("keeps a separate cash floor and outstanding commitments when only a receipt test is waived", async () => {
+  const { economicRequirements, proofDuties } = await import("../../packages/orchestration/src/mandate-intake");
+  const { revisePolicy } = await import("../../packages/orchestration/src/mission-policy");
+  const { settlementDuties } = await import("../../packages/orchestration/src/mandate-settlement");
+  const mandate = { intent:{}, wording:"Earn more net profit." } as unknown as AcceptedMandate;
+  const waivers = ["Collections are optional", "Do not require positive cash", "Cash verification is not necessary"];
+  const duties = "maintain the cash buffer and meet our covenants";
+  for (const waiver of waivers) {
+    expect(economicRequirements(waiver)).toMatchObject({collections:false,positive:false,liquidity:false,obligations:false});
+    const floor = "Maintain our cash reserves even if " + waiver;
+    expect(settlementDuties({...mandate,wording:floor})).toEqual([proofDuties.liquidity]);
+    expect(settlementDuties(mandate,revisePolicy(undefined,"original",floor,true))).toEqual([proofDuties.liquidity]);
+    for (const terms of [waiver+" while we "+duties, duties+" even though "+waiver, waiver+", provided we "+duties]) {
+      expect(economicRequirements(terms)).toMatchObject({collections:false,positive:false,liquidity:true,obligations:true});
+      const original = {...mandate,wording:mandate.wording+" "+terms};
+      const policy = revisePolicy(undefined,"original",terms,true);
+      const later = revisePolicy(policy,"original","Observe the current position.",true);
+      for (const missing of [settlementDuties(original),settlementDuties(mandate,policy),settlementDuties(mandate,later)]) {
+        expect(missing).toEqual(expect.arrayContaining([proofDuties.liquidity,proofDuties.obligations]));
+        expect(missing).not.toContain(proofDuties.collections);
+      }
+    }
+  }
+  expect(economicRequirements("Verify receipts although positive cash is optional.")).toMatchObject({
+    collections:true,positive:false,liquidity:false,obligations:false});
+  expect(economicRequirements("Do not require a cash buffer.")).toMatchObject({liquidity:false});
+});
+
 describe("accepted mandate", () => {
   const accepted = new Date("2024-02-29T17:00:00.000Z");
   it("separates the anniversary, fiscal calendar, and ordinary monitoring clocks", () => {

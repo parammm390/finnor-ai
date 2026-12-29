@@ -26,6 +26,17 @@ export const proofDuties = {
   obligations: "independent finance and performance review of outstanding obligations",
 };
 
+// A waiver names a particular proof. Isolate that phrase before
+// interpreting the rest in either order. Splitting only at punctuation
+// can make an independent financial or service duty disappear. Retain
+// the rest of the wording, including conditions we cannot yet discharge.
+function scopeCashWaivers(clause: string) {
+  const directed = /\b(?:do not|don't|never) (?:require|verify|check|measure) (?:a |the )?(?:positive |incremental |additional )?(?:cash collections?|cash verification|verification of cash|collections?|receipts?|cash(?! (?:floor|reserves?|balances?|buffers?|flows?|burn|conversion|generation)\b))\b/g;
+  const optional = /\b(?:positive |incremental |additional )?(?:cash collections?|cash verification|verification of cash|collections?|cash) (?:is |are )?(?:optional|not (?:required|necessary))\b/g;
+  // Leave the source itself unchanged for audit and for other readers.
+  return clause.replace(directed, " ").replace(optional, " ").trim();
+}
+
 // Keep proof of collection separate from the amount of profit. A request to
 // measure cash can be met by an independently established zero. A request to
 // collect cash cannot. Re-read old mandates from their immutable wording.
@@ -34,7 +45,8 @@ export function economicRequirements(wording: string): NonNullable<Intent["requi
   const clauses = text.split(/(?<!\d)\.|\.(?!\d)|[;!?]|,?\s+and\s+(?=(?:independently |also )?(?:verify|obtain|ensure|confirm|require|collect|protect|preserve|comply|honou?r)\b)/);
   let collections = false, positive = false, incremental = false, liquidity = false, obligations = false;
   let unbound = false;
-  for (const clause of clauses) {
+  for (const input of clauses) {
+    const clause = scopeCashWaivers(input);
     const money = /\b(?:cash|collections?|receipts?|remittances?|bank deposits?|payments? received|funds received|money received)\b/.test(clause);
     const waived = /\b(?:do not|don't|never) (?:require|verify|check|measure)\b|\b(?:cash|collections?|cash verification|verification of cash) (?:is |are )?(?:optional|not (?:required|necessary))\b/.test(clause);
     const check = /\b(?:verif\w*|proof|prove|confirm\w*|evidence|reconcil\w*|audit\w*|certif\w*|measure\w*|report|show|demonstrate|substantiate|validate|track|document|independent\w*|received|collect\w*|reali[sz]ed|require\w*)\b/.test(clause);
