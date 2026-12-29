@@ -322,14 +322,28 @@ function ProductionDecision({ proposal, selected, money }: {
     <p>{review.contradictedBy ? "Before the count, shipping from stock projected" : "Shipping from stock alone projects"} {money(direct.net)} ({orders(direct)}).
       {incumbent && incumbent.selected.length > 0 && <> The existing plan projects {money(incumbent.net)} ({incumbent.selected.join(", ")}).</>}</p>
     {selected && !proposal.objections.length && review.exchange && <div>
-      <strong>{review.exchange.stage === "check" ? "Check before dispatch" : "Draft for review"} · {review.exchange.term}</strong>
+      <strong>{review.exchange.stage === "check" ? "Unpriced possibility" : "Draft for review"} · {review.exchange.term}</strong>
       <p>By {review.exchange.until}, check common title, inspection and the cash minimum.
         One possible arrangement would hold {review.exchange.orders.join(", ")} in custody for simultaneous release against {review.exchange.batch} on {review.exchange.at}.
         An offset of {money(review.exchange.offset)} would leave {money(review.exchange.payable)} payable.
         {review.exchange.inspector && <> Verify each quantity and grade with {review.exchange.inspector}.</>}</p>
+      {review.exchange.directPayment && <div>
+        <strong>Pay the supplier directly at release</strong>
+        <ul>{review.exchange.directPayment.legs.map(leg => <li key={leg.order}>{leg.buyer} · {leg.order} · {money(leg.amount)} after a discount of {money(leg.discount)}. Funds ready by {leg.readyAt}.</li>)}</ul>
+        <p>Require irrevocable payment of {money(review.exchange.directPayment.total)} to {review.exchange.party} before production.
+          We would pay the remaining {money(review.exchange.directPayment.ownPayment)}. Deduct the discounts once and remove the original collections.</p>
+      </div>}
+      {review.exchange.substitutes && <details>
+        <summary>Alternative invoices at the same margin</summary>
+        <p>Use only one set, chosen before signing. If a party refuses, withdraw every set.</p>
+        <ul>{review.exchange.substitutes.map(x => <li key={x.orders.join(",")}>{x.orders.join(", ")} · offset {money(x.offset)} · payable {money(x.payable)} · cash needed {money(x.cash)}</li>)}</ul>
+      </details>}
+      {review.exchange.diligence && <p>Resolve by {review.exchange.diligence.by}. The review costs {money(review.exchange.diligence.cost)}.
+        A failure costs a further {money(review.exchange.diligence.failureCost)}, leaving {money(review.exchange.diligence.onFailure)} net on the fallback.
+        At the stated {review.exchange.diligence.passBps / 100}% success rate, the weighted estimate is {money(review.exchange.diligence.expectedNet)}.</p>}
       <p>Gross outlay {money(review.exchange.gross)} includes {money(review.exchange.premium)} in concessions and {money(review.exchange.fee)} for inspection.
         Cash needed {money(review.exchange.cash)}. Conditional net {money(review.exchange.conditionalNet)} versus {money(review.exchange.versus)}.
-        {review.exchange.stage === "check" && " Assumes zero fees and the full eligible debit until checked."}
+        {review.exchange.stage === "check" && " Assumes zero fees and the full eligible debit. Do not spend money on this check."}
         {" "}No permission, signed terms or earnings established.</p>
     </div>}
     {missingBuyer && <p>One market to test before {missingBuyer.decideBefore} · {missingBuyer.batch} would also yield {missingBuyer.units} units of {missingBuyer.sku}.

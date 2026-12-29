@@ -272,7 +272,7 @@ export default {
     },
     {
       "path": "finnor-os/openapi.json",
-      "sha256": "7f97ee2ea2dbaca4227102597bac856e83b75fdf5171b06442491d42f5682776"
+      "sha256": "f1bb7256c4dcd60d2c0f776004fd28ef478919e74368bdd43971d76c665a6ab2"
     },
     {
       "path": "finnor-os/docs/authz-matrix.md",
@@ -292,11 +292,11 @@ export default {
     },
     {
       "path": "src/lib/centropy/openapi-types.ts",
-      "sha256": "dac382d1b728111ba58c1832640d72dcc25413ff50345edee30824dc363e05cb"
+      "sha256": "1b0f5ef493e60ea8f4f6bb9b8f9e0146fecaa70b187cd1511668792b3b076238"
     },
     {
       "path": "src/lib/jarvis/openapi-types.ts",
-      "sha256": "dac382d1b728111ba58c1832640d72dcc25413ff50345edee30824dc363e05cb"
+      "sha256": "1b0f5ef493e60ea8f4f6bb9b8f9e0146fecaa70b187cd1511668792b3b076238"
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "6b4cf01f1d5a525fd13b453ee694f36aba18825d29fab479f9bed724f21ad06f"
+      "sha256": "badf9ded0ddfbada56e80022be6b2709870ffc1e6758487cea1ab4cbfbf745c6"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -7120,7 +7120,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-strategy.ts",
-      "sha256": "f59d06b1a81d6fef040ee1f4fb1ffb92f0ced56b8005e1b2c8b283d0d9a6a656"
+      "sha256": "6b2d87c22655cb9b65737942a7688f8ef23b47fbdb29143c5eaa55c2b7a1f84a"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mission-policy.ts",
@@ -7132,7 +7132,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/shared-types/src/mandate-v1.ts",
-      "sha256": "5dae696816b83a5315f52a3b8ee4e4ac4f478fbeb314fca7a36f3b45bf99c0af"
+      "sha256": "805be546443e2ff86cc5a3f9d51faadefaccd96ae624a4811305b393615a083c"
     },
     {
       "path": "finnor-os/packages/shared-types/src/mission-ports.ts",
@@ -7140,7 +7140,7 @@ export default {
     },
     {
       "path": "src/components/centropy/thread/MandateProgress.tsx",
-      "sha256": "a1aaf1ae64869f89a36973fb5e2b07404f4d925dbbf70a6a4c2cd6495139dcc4"
+      "sha256": "5dfe4c2382b0b3bb5d3e4908cb99b02cbe398b2ee0ef3811e5511d31755222cb"
     },
     {
       "path": "finnor-os/packages/private-equity/src/mandate-finance.ts",
@@ -7152,7 +7152,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-answer.ts",
-      "sha256": "82fd8989c35d3dceddecd18db2359b4833adfd6106099c318840a8353b61eed3"
+      "sha256": "6c2c1723f439f8b3318397fb10b7de19b9705fa63cc8665e1cb366cc05184d4b"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-conversation.ts",
@@ -7188,15 +7188,15 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/strategy-operations.ts",
-      "sha256": "085fc891d29bc42a583fa167f7cd9da106f53e89efa62fce53063080442eacec"
+      "sha256": "1e2335647d6687e149846f87b5fc463374f30c309bbcfc8aa7d56a9f623cfa8b"
     },
     {
       "path": "finnor-os/packages/orchestration/src/strategy-production.ts",
-      "sha256": "4ac01b30053f7f200e65d905001ba9c0e4d22e309b9b909f349e232efbea48a3"
+      "sha256": "e175bb8ea904bfe5c92850aab8a10b83a646eb91550cdcd319bd0e10c0909b8c"
     },
     {
       "path": "finnor-os/packages/shared-types/src/production-comparison.ts",
-      "sha256": "d9593e53d9e9bc47facb54804ede2484706f937696b54fef8a3f60434fb47b3d"
+      "sha256": "2c8723058fa2d6f896b298efe79916f4f0058bfb3654ddc94d7121bfa9bb4aa6"
     },
     {
       "path": "finnor-os/packages/orchestration/src/strategy-credit.ts",
@@ -7260,12 +7260,12 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/delivery-settlement.ts",
-      "sha256": "a8d4fc000857998d517e8f8ca591213e7a0988037932df4062583da8579877a7"
+      "sha256": "168166651d57277946c771dd6a1fbafe2a19a017a19ff51704c01bce645bff82"
     },
     {
       "path": "finnor-os/packages/orchestration/src/reciprocal-delivery.ts",
-      "sha256": "f91ee347cd514a397ea58a07f6ad3a2be90fc1021be1e576e120474f736a7b81"
+      "sha256": "4d15724b0201cf7625f65e540bce6c1c25162bd9b47781bb834b25c68facd1ee"
     }
   ],
-  "sourceDigest": "deedd9586ba79873eaaa1ff2d3e29015d96eec9fa8d0126d2921cc0be498c4a7"
+  "sourceDigest": "489664db537d2270af477ee85ebad8a423f724d63be9193ea1686053f55faf79"
 } as const;

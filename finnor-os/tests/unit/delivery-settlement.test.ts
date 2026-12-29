@@ -85,3 +85,27 @@ it("does not release the same receivable twice or require cash on a wholly offse
   second.invoice.offsetId=second.check.offsetId=full.commitments![1]!.supply!.offsetId="c".repeat(64);
   expect(reconcileDeliveries(full,read(),at(13)).released).toBe(true);
 });
+
+it("matches each buyer's directed payment, its discount and timing even when totals agree",()=>{
+  const direct={buyer:"reader",claim:"c".repeat(64),amount:"23",face:"25",discount:"2",by:at(5)};
+  function trial(){
+    const r=records(), scoped=structuredClone(basis);
+    scoped.commitments![0]!.supply!.directed=[{...direct}];
+    const invoice=Object.assign(r.invoice,{directed:[{...direct}]}), survey=Object.assign(r.check,{directed:[{...direct}]});
+    const link={claim:direct.claim,payer:direct.buyer};
+    const paid=Object.assign(r.bank[0]!,link), booked=Object.assign(r.invoice.entries[0]!,link);
+    return {scoped,invoice,survey,paid,booked,r,judge:()=>reconcileDeliveries(scoped,r.read(),at(13)).released};
+  }
+  expect(trial().judge()).toBe(true);
+  const changes:Record<string,(t:ReturnType<typeof trial>)=>void>={
+    ledger:t=>t.invoice.directed[0]!.amount="22", inspector:t=>t.survey.directed[0]!.discount="1",
+    missing:t=>t.survey.directed=[], swap:t=>t.paid.payer=t.booked.payer="another",
+    unlinked:t=>t.booked.claim="d".repeat(64), unscoped:t=>t.scoped.commitments![0]!.supply!.directed=undefined,
+    shifted:t=>{t.paid.amount=t.booked.amount="22";t.r.bank[1]!.amount=t.invoice.entries[1]!.amount="11"},
+    late:t=>{t.paid.at=t.booked.at=at(6);t.r.bank[1]!.at=t.invoice.entries[1]!.at=at(7)},
+    repeated:t=>{t.paid.claim=t.booked.claim=offsetId;
+      for(const a of [t.scoped.commitments![0]!.supply!.directed!,t.invoice.directed,t.survey.directed])a[0]!.claim=offsetId},
+    invalidFace:t=>{for(const a of [t.scoped.commitments![0]!.supply!.directed!,t.invoice.directed,t.survey.directed])a[0]!.face="24"},
+  };
+  for(const [name,change]of Object.entries(changes)){const t=trial();change(t);expect(t.judge(),name).toBe(false)}
+});

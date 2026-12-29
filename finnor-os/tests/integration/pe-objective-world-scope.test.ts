@@ -4532,6 +4532,77 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect((await admin.query("SELECT 1 FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2",[tenantId,workId])).rowCount).toBe(0);
   },120_000);
 
+  it("keeps buyer funding conditional through a signed price change and a lien", async () => {
+    const plant=randomUUID(),root={entityType:"external_organization" as const,entityId:plant};
+    await admin.query(`INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind)
+      VALUES($1,$2,$3,'Bindery','other')`,[plant,tenantId,randomUUID()]);
+    const start=Date.now(),hour=(n:number)=>new Date(start+n*3600000).toISOString();
+    const source=await withTenant(tenantId,db=>createEvidenceSourceTx(db,tenantId,{
+      sourceType:"tenant_observation",sourceKey:randomUUID(),title:"Bindery register"}));
+    const revise=async(discount:string,encumbered=false)=>{
+      const terms=["papers","covers","customer"].map(id=>({id,status:"open",expires:hour(48)}));
+      const advance={payee:"binder",inspector:"survey",until:hour(4),irrevocable:true};
+      const snapshot={companyId:plant,currency:"USD",validUntil:hour(50),
+        terms:[...terms,{id:"bind",status:"open",expires:hour(48),dealing:{batch:"edition",status:"indicative",
+          inspector:"survey",party:"binder",minimumCash:"102",debit:"102",until:hour(5),inspectionCost:"2",acceptsDirectPayment:true}}],
+        stock:["slot","paper","cover"].map(sku=>({sku,free:1})),
+        batches:[{id:"edition",term:"bind",cost:"102",outlay:"102",start:hour(12),finish:hour(18)}],
+        movements:[{batch:"edition",sku:"slot",quantity:-1},{batch:"edition",sku:"book",quantity:1}],
+        orders:[
+          {id:"P",sku:"paper",term:"papers",proceeds:"40",cost:"3",ship:hour(6),settle:hour(24),
+            advance:{...advance,buyer:"west",discount:"2",readyAt:hour(7)}},
+          {id:"K",sku:"cover",term:"covers",proceeds:"32",cost:"2",ship:hour(8),settle:hour(30),encumbered,
+            advance:{...advance,buyer:"east",discount,readyAt:hour(9)}},
+          {id:"E",sku:"book",term:"customer",proceeds:"190",cost:"4",ship:hour(19),settle:hour(40)},
+        ].map(o=>({...o,units:1,outlay:o.cost}))};
+      await withTenant(tenantId,db=>appendEvidenceVersionTx(db,tenantId,source.id,{
+        content:JSON.stringify(snapshot),snapshot,entityRefs:[{type:root.entityType,id:plant}]}));
+    };
+    await revise("3");
+    const reply=await http.request("actions",{instruction:"Add USD 180 in net profit over the next six months. Protect cash and check collections separately.",
+      activeContext:context(root),channel:"text",idempotencyKey:randomUUID()});
+    expect(reply.status,JSON.stringify(reply.body)).toBe(202);
+    const {workId,threadId}=reply.body,path="works/"+workId;
+    const origin=(await missionRows(workId))[0].mandate;
+    const profile={version:1,workInputId:origin.workInputId,root,basis:{...operatingFacts(origin.period),companyId:plant,
+      reportingEntityId:plant,availableCash:"105",liquidityFloor:"40",approvalLimit:"180",fundingCap:"180",
+      commitments:[{amount:"20",dueAt:hour(10),obligation:"Earlier dispatch"}]}};
+    const saved=await http.request(path+"/objective",{command:"record_evidence",expectedSequence:0,expectedRevision:1,profile});
+    expect(saved.status,JSON.stringify(saved.body)).toBe(201);
+    const {recoverRunnableObjectives}=await import("../../packages/orchestration/src/objective-loop");
+    const read=async()=>(await http.read(path)).body.work.mandateProgress;
+    const step=async()=>{
+      await recoverRunnableObjectives(tenantId);
+      await driveMission(workId);
+      const current=await read();
+      const plan=current.proposals.find((p:{key:string})=>current.selected.includes(p.key));
+      expect(current.mandate.workInputId).toBe(origin.workInputId);
+      expect(plan).toMatchObject({projectedNet:"67",cashRequired:"5"});
+      expect(current.measures).toMatchObject({gap:"180",netProfit:null,collectedCash:null});
+      return {revision:current.revision,plan,next:current.next};
+    };
+    const short=await step();
+    expect(short.plan.production.exchange).toBeUndefined();
+    await revise("2");
+    const exact=await step();
+    expect(exact.plan.production.exchange).toMatchObject({stage:"draft",payable:"102",offset:"0",cash:"45",gross:"113",
+      remaining:"0",conditionalNet:"145",directPayment:{discount:"4",total:"68",ownPayment:"34"}});
+    expect(exact.next.reason).toContain("irrevocable");
+    expect(exact.next.dueAt).toBe(hour(4));
+    const ask=await http.request("actions",{instruction:"What are you inventing?",threadId,activeContext:context(root),
+      channel:"text",idempotencyKey:randomUUID()});
+    expect(ask.body.conversationOnly).toBe(true);
+    expect(ask.body.answer.spokenSummary).toContain("directly to binder");
+    expect((await read()).revision).toBe(exact.revision);
+    await revise("2",true);
+    expect((await read()).selected).toEqual([]);
+    const held=await step();
+    expect(held.plan.production.exchange).toBeUndefined();
+    expect((await http.read(path,"other")).status).toBe(404);
+    expect((await admin.query("SELECT 1 FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2",[tenantId,workId])).rowCount).toBe(0);
+    await record("direct-buyer-review",{workId,workInputId:origin.workInputId,short,exact,held,answer:ask.body.answer.spokenSummary});
+  },120_000);
+
   it("protects a refusal outlet before choosing early work on a pending license", async () => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const { createMetricSeries, recordMetricObservation } = await import("../../packages/private-equity/src/digital-twin");

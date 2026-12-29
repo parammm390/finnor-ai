@@ -12,6 +12,16 @@ For a pre-existing supply duty, the accepted basis can attach `supply` to a comm
 
 The finance owner rejects circular, conflicting and unrelated corrections. A manual statement cannot establish destination performance by itself. Reused destination evidence, a partial reading paired with a full label and a post-assessment outcome cannot supply independent credit. Unassigned and abandoned costs still reduce the result. Revenue earned before the authorized change remains in the books without proving causal gain. The current record carries no independently checkable allocation of shared margin. Overlapping interventions therefore retain their costs and cannot earn separate credit through a joint document reference. `verifiedTx` rechecks the original duties against the current assessment. A collection percentage needs a denominator. A cash flow requirement needs outflows. Nominal receipts cannot establish those unsupported conditions or satisfy a continuing warranty. The earnings answer separates profit, collections, incremental cash, baseline, refunds and residual gap.
 
+## Conditional buyer payments and the cost of learning
+
+The operations reader passes optional terms into the production comparison. The Work view and mandate answer display the result. An earlier order can mark its invoice as `encumbered` to prevent reuse without cancelling the sale. An unpledged order may indicate an `advance` with a buyer, payee, independent inspector, discount, readiness time `readyAt`, expiration `until` and `irrevocable` set to true. The named supplier must accept direct payment in its indicative terms. Match the inspector and payee, require readiness between delivery and the conversion run, and account for discounts once. Compare whole invoices under the same search budget, including mixes of offsets and direct payments. When a single offset becomes unavailable the review can show equal-net substitutes on the same schedule. Select at most one set before agreement. A refusal still binds.
+
+A term may supply `diligence` with deadline `by`, success estimate `passBps` in basis points, unconditional `cost` and extra `failureCost` on rejection. The review requires a price and time for both branches. Keep enough cash for the existing funded plan even on rejection. Weight the proposed net after check costs against the fallback after all rejection costs. The probability is an input assumption. A question without priced terms grants no budget. No action is dispatched.
+
+After separate approval and performance, an existing supply duty can name `directed` payments. Its amount includes cash payable by buyers. Each direction specifies a unique claim digest, buyer, invoice face, discount, amount and deadline `by`. The books and survey must agree on these terms. Both ledger and treasury must tie each directed movement to the named payer and claim. Reconciliation can hold the duty open even if the total clears. A proposal cannot populate these records or establish profit.
+
+For W, the buyer funding case needs 46 of company cash against a limit of 45. A one-unit reduction in discounts makes a conditional 145 feasible against 67. Pledge one necessary invoice and the option must disappear. The measured gap stays 180 in all three states. For U, change the rejection cost, time or probability and check the funded alternative. Change one payer while preserving the total and verify the delivery remains open. Separate identity resolution, reliability of the estimates, external enforcement, adoption and causal improvement over a competent worksheet remain open.
+
 ## Replay from a clean development checkout
 
 Use Node 22.22.3. Run both dependency installs, the release generator and the CI disposable PostgreSQL 16 and Redis setup. Use a fresh loopback cluster with vector, commit timestamps, the CI app role, migrations, seed, fixture seam and LangGraph. The workforce concurrency suite expects the CI local role setup on its own disposable server. Never point these tests at operating data. Set S3, S5 and S6 to the CI selection and destination interpreters (3.11.15, 3.12.13 and 3.12.13 respectively) and CHROMIUM to the local test binary. Check that each named selection actually ran. The letter in the table identifies the command and the file stem identifies its test path.
@@ -29,7 +39,7 @@ cd finnor-os
 # U
 node_modules/.bin/vitest run tests/unit/{mandate,mandate-answer,delivery-settlement,reciprocal-delivery,strategy-production,price-leakage-attribution,enterprise-field-programme,field-programme-evidence}.test.ts --maxWorkers=1
 # W
-node_modules/.bin/vitest run tests/integration/pe-objective-world-scope.test.ts -t 'separates reciprocal|inspection and release' --maxWorkers=1
+node_modules/.bin/vitest run tests/integration/pe-objective-world-scope.test.ts -t 'separates reciprocal|inspection and release|keeps buyer funding' --maxWorkers=1
 # C
 node_modules/.bin/vitest run tests/integration/{mandate-finance,scope1-orchestration-concurrency,phase6-plan-concurrency,phase7-workforce-concurrency}.test.ts --maxWorkers=1
 # D

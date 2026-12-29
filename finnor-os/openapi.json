@@ -38326,6 +38326,54 @@
                                         "offsetId": {
                                           "type": "string",
                                           "pattern": "^[a-f0-9]{64}$"
+                                        },
+                                        "directed": {
+                                          "minItems": 1,
+                                          "maxItems": 32,
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "claim": {
+                                                "type": "string",
+                                                "pattern": "^[a-f0-9]{64}$"
+                                              },
+                                              "buyer": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 256
+                                              },
+                                              "face": {
+                                                "type": "string",
+                                                "maxLength": 48,
+                                                "pattern": "^-?\\d+(?:\\.\\d{1,12})?$"
+                                              },
+                                              "discount": {
+                                                "type": "string",
+                                                "maxLength": 48,
+                                                "pattern": "^-?\\d+(?:\\.\\d{1,12})?$"
+                                              },
+                                              "amount": {
+                                                "type": "string",
+                                                "maxLength": 48,
+                                                "pattern": "^-?\\d+(?:\\.\\d{1,12})?$"
+                                              },
+                                              "by": {
+                                                "type": "string",
+                                                "format": "date-time",
+                                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                              }
+                                            },
+                                            "required": [
+                                              "claim",
+                                              "buyer",
+                                              "face",
+                                              "discount",
+                                              "amount",
+                                              "by"
+                                            ],
+                                            "additionalProperties": false
+                                          }
                                         }
                                       },
                                       "required": [

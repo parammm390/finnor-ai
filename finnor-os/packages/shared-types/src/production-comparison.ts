@@ -37,6 +37,18 @@ export const ProductionComparison = z.strictObject({
     party: z.string().max(64).optional(), inspector: z.string().max(64).optional(),
     until: Instant, at: Instant, gross: Amount, cash: Amount, face: Amount, offset: Amount,
     payable: Amount, premium: Amount, fee: Amount, maxExtra: Amount, conditionalNet: Amount,
+    // Mutually exclusive replacements on the very same schedule and margin.
+    substitutes: z.array(z.strictObject({ orders: identifiers, offset: Amount, cash: Amount,
+      payable: Amount, remaining: Amount })).min(1).max(32).optional(),
+    directPayment: z.strictObject({
+      total: Amount, discount: Amount, ownPayment: Amount,
+      legs: z.array(z.strictObject({ order: z.string().max(64), buyer: z.string().max(64), amount: Amount,
+        discount: Amount, readyAt: Instant })).min(1).max(32),
+    }).optional(),
+    diligence: z.strictObject({
+      cost: Amount, failureCost: Amount, by: Instant, passBps: z.int().min(0).max(10000),
+      onFailure: Amount, fallbackCash: Amount, expectedNet: Amount,
+    }).optional(),
     versus: Amount, remaining: Amount, orders: identifiers, schedule: plan,
     lots: z.array(z.strictObject({ order: z.string().max(64), sku: z.string().max(64),
       units: z.int().positive(), by: Instant, face: Amount })).min(1).max(32),

@@ -206,10 +206,20 @@ export function answerMandate(brief: MandateBrief, topic: MandateQuestion, quest
         "What the organization already knew is unverified." + change;
       case "inventions": {
         const exchange = selected.find(proposal => proposal.production?.exchange)?.production?.exchange;
-        if (exchange) return "Test a simultaneous exchange on " + exchange.term + ". Apply " + money(r, exchange.offset) +
-          " from " + exchange.orders.join(", ") + " only against simultaneous release for " + exchange.batch +
-          ". Conditional net " + money(r, exchange.conditionalNet) + " versus " + money(r, exchange.versus) +
-          ". Terms and permission remain unverified." + next;
+        if (exchange) {
+          const d = exchange.directPayment, risk = exchange.diligence;
+          const route = d ? "Buyers would pay " + money(r,d.total) + " directly to " + exchange.party +
+            " against inspected orders " + d.legs.map(l => l.order).join(", ") + " with discounts of " + money(r,d.discount) +
+            ". We would still owe " + money(r,d.ownPayment) + " on that debit."
+            : "Apply " + money(r, exchange.offset) + " from " + exchange.orders.join(", ") +
+              " only against simultaneous release for " + exchange.batch + ".";
+          const boundary = exchange.stage === "check" ? " Unpriced ceiling only. Spend nothing."
+            : exchange.substitutes ? " An alternative set can replace a blocked claim before agreement. Choose only one set." : "";
+          return "Test a simultaneous exchange on " + exchange.term + ". " + route +
+            " Conditional net " + money(r, exchange.conditionalNet) + " versus " + money(r, exchange.versus) +
+            (risk ? ". If rejected, " + money(r,risk.onFailure) + ". Weighted estimate " + money(r,risk.expectedNet) : "") +
+            "." + boundary + " Terms and permission remain unverified." + next;
+        }
         return (r.method ? "Draft " + r.method.file + " v" + r.method.version + " · " + r.method.digest :
         "No current invention artifact") + ". Constraint · " + block + ". " +
         (p ? "Hypothesis · " + p.lever + ". Test · " + p.experiment + " Source " + p.source + "." : "No recorded test design.") +

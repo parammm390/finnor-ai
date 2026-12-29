@@ -95,3 +95,87 @@ it("keeps fewer titles exposed when the same margin fits either arrangement",()=
   m2.basis!.availableCash="100";
   expect(run(lab(),m2).production?.exchange).toMatchObject({conditionalNet:"158",orders:["n1","n2"],cash:"27"});
 });
+
+it("finds a single replacement for an encumbered invoice before commitment",()=>{
+  const liquid=structuredClone(m);
+  liquid.basis!.availableCash="135";
+  const book=lab(), primary=run(book,liquid).production!.exchange!;
+  expect(primary.orders).toEqual(["n0"]);
+  expect(primary.substitutes).toEqual([{orders:["n1"],offset:"40",payable:"50",cash:"58",remaining:"7"}]);
+  const held=run({...book,orders:book.orders.map((o,i)=>({...o,encumbered:i===0}))},liquid).production!.exchange!;
+  expect(held.orders).toEqual(["n1"]);
+  expect(held.conditionalNet).toBe(primary.conditionalNet);
+  expect(held.digest).not.toBe(primary.digest);
+  expect(held.substitutes?.flatMap(x=>x.orders)).not.toContain("n0");
+  const blocked=run({...book,orders:book.orders.map(o=>({...o,encumbered:true}))},liquid);
+  expect(blocked.production?.exchange).toBeUndefined();
+  expect(blocked.projectedNet).toBe("122");
+});
+
+it("prices the cost of a negative answer and keeps both paths funded until the decision",()=>{
+  const liquid=structuredClone(m);
+  liquid.basis!.availableCash="130";
+  const book=lab();
+  const screen=(change:Record<string,unknown>,quote=true)=>run({...book,terms:book.terms.map(t=>t.id==="T"?
+    {...t,dealing:quote?t.dealing:undefined,diligence:{cost:"2",failureCost:"10",passBps:2609,by:at(2),...change}}:t)},liquid);
+  const best=screen({});
+  expect(best.production?.exchange).toMatchObject({gross:"100",cash:"55",conditionalNet:"156",versus:"122",
+    diligence:{expectedNet:"122.0014",onFailure:"110",fallbackCash:"16",cost:"2",failureCost:"10"}});
+  expect(best.projectedNet).toBe("122");
+  for(const bad of [{passBps:2608},{passBps:0},{by:at(3)},{by:at(1)},{failureCost:"55",passBps:10000}])
+    expect(screen(bad).production?.exchange).toBeUndefined();
+  expect(screen({},false).production?.exchange).toBeUndefined();
+  const rival={...best,key:"separate",production:undefined,projectedNet:"123",exposure:"alternative"};
+  expect(challengeStrategies(liquid,[best,rival],"200",[],undefined,new Date(now)).proposals[0]!.production?.exchange).toBeUndefined();
+});
+
+function buyerBook() {
+  const b=lab();
+  const orders=b.orders.map((o,i)=>i>=4?o:{...o,term:"buyer"+i,advance:{buyer:"reader"+i,payee:"west",
+    inspector:"keeper",discount:"2",until:at(3),readyAt:at(6),irrevocable:true}});
+  const terms=b.terms.map(t=>t.id==="T"?{...t,dealing:{...t.dealing!,acceptsDirectPayment:true}}:t);
+  return {...b,orders,terms:[...terms,...orders.slice(0,4).map(o=>({id:o.term,status:"open",expires:at(14)}))]};
+}
+
+it("prices independent direct payments without using quoted receipts as company cash",()=>{
+  const book=buyerBook();
+  const draft=run(book).production!.exchange!;
+  expect(draft).toMatchObject({offset:"0",payable:"90",gross:"98",cash:"17",conditionalNet:"154",orders:["n0","n1"],
+    directPayment:{total:"81",discount:"4",ownPayment:"9"}});
+  expect(draft.directPayment!.legs.map(l=>l.buyer)).toEqual(["reader0","reader1"]);
+  expect(run(book).projectedNet).toBe("122");
+  expect(run({...book,terms:book.terms.map(t=>"dealing" in t&&t.dealing?
+    {...t,dealing:{...t.dealing,acceptsDirectPayment:false}}:t)}).production?.exchange).toBeUndefined();
+  for(const change of [{readyAt:at(8)},{readyAt:at(4)},{until:at(1)},{payee:"other"},{buyer:"keeper"},
+    {buyer:"WEST"},{inspector:"other"},{discount:"46"}]){
+    const orders=book.orders.map(o=>"advance" in o?{...o,advance:{...o.advance,...change}}:o);
+    expect(run({...book,orders}).production?.exchange).toBeUndefined();
+  }
+  expect(run(book,m,18).production?.exchange).toBeUndefined();
+});
+
+it("compares mixed funding with independent enumeration and preserves the earlier commitment",()=>{
+  for (const cash of [5,15,25,35,45,55]) for (const cut of [0,3,8,15]) {
+    const mandate=structuredClone(m);mandate.basis!.availableCash=String(70+cash);
+    const book=buyerBook(), prices=[45,40,31,10];
+    const orders=book.orders.map((o,i)=>i<2?{...o,term:"T",advance:undefined}:
+      "advance" in o?{...o,advance:{...o.advance,discount:String(cut)}}:o);
+    let optimum=122;
+    for(let state=0;state<81;state++){
+      let off=0,direct=0,discount=0,earned=0,n=0,valid=true;
+      for(const [i,face]of prices.entries()){
+        const mode=Math.floor(state/3**i)%3;
+        if(mode){earned+=face;n++}
+        if(mode!==2)continue;
+        if(i<2)off+=face;
+        else if(cut<face){direct+=face-cut;discount+=cut}else valid=false;
+      }
+      const premium=Math.max(0,18+off-90),gross=94+n+premium;
+      if(valid && off<=90 && direct<=90-off+premium && gross-off-direct<=cash)
+        optimum=Math.max(optimum,earned+130-gross-discount);
+    }
+    const choice=run({...book,orders},mandate);
+    expect(choice.projectedNet).toBe("122");
+    expect(choice.production?.exchange?.conditionalNet??"122").toBe(String(optimum));
+  }
+});
