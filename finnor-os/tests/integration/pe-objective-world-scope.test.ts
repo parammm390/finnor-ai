@@ -4800,7 +4800,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       expect((await admin.query("SELECT 1 FROM finnor_os.work_mandate_attempts WHERE tenant_id=$1 AND work_id=$2 AND proposal_key LIKE 'contrast/%'",[tenantId,workId])).rowCount).toBe(0);
       return;
     }
-    expect(quote.projectedNet).toBe(mode==="volume" ? "201" : "408");
+    expect(quote.projectedNet).toBe(mode==="volume" ? "165" : "354");
     expect(outcome.selected).toEqual([quote.key]);
     const deny=randomUUID();
     await admin.query(`INSERT INTO finnor_os.role_authority_grants(id,tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required)
@@ -4824,7 +4824,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     }
   },120_000);
 
-  it.each([true,false,"conflicting","declined"] as const)("discovers operating contrasts from a closed job ledger with current use recorded = %s", async (known) => {
+  it.each([true,false,"conflicting","declined","repeated"] as const)("discovers operating contrasts from a closed job ledger with current use recorded = %s", async (known) => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const bookRoot={entityType:"pe_fund" as const,
       entityId:String((await createFund(ctx,{name:"Operating review "+randomUUID(),baseCurrency:"USD"})).row.id)};
@@ -4851,8 +4851,9 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         const x = 3 + i % 6;
         const y = x + (i % 4 < 2 ? 1 : -1);
         const charge = 170 + i + (i * lot % 7);
+        const shift = known==="repeated" || lot===1 ? 0 : lot===2 ? -1 : 1;
         return [0, 1].map(k => ({ process: "finishing", jobId: "lot" + lot + "." + i,
-          inputs: { jaw: x, pitch: y, press: k ? "c" : "d" }, ...(known && {inUse:k===0}), cost: String(charge - k * sign * (x < y ? 27 : -31)),
+          inputs: { jaw: x, pitch: y, press: k ? "c" : "d" }, ...(known && {inUse:k===0}), cost: String(charge - k * sign * (x < y ? 27+shift : -31-shift)),
           currency: "USD", accepted: true, uncertainty: "1", device: station, operator: "staff." + station,
           setupCost: "15", leadTimeMs: 60000 }));
       }).flat();
@@ -4893,12 +4894,12 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       expect(final.selected).toEqual(["record/standing"]);
       expect(final.proposals.some((p:{key:string})=>p.key.startsWith("contrast/"))).toBe(false);
       expect(final.decisionRead?.proposalKey ?? "").not.toMatch(/^contrast\//);
-      expect(spoken.body.answer.spokenSummary).not.toContain("560");
+      expect(spoken.body.answer.spokenSummary).not.toContain("537");
       expect(final.measures).toMatchObject({netProfit:null,collectedCash:null});
       expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2", [tenantId,workId])).rows).toEqual([]);
       return;
     }
-    if (!known) {
+    if (!known || known==="repeated") {
       expect(final.selected).toEqual(["record/standing"]);
       expect(final.proposals.find((p: {key:string})=>p.key.startsWith("contrast/")).projectedNet).toBeNull();
       expect(final.decisionRead?.proposalKey ?? "").not.toMatch(/^contrast\//);
@@ -4908,8 +4909,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     }
     expect(final.selected[0]).toMatch(/^contrast\//);
     expect(final.decisionRead.proposalKey).toBe(final.selected[0]);
-    expect(final.proposals.find((p: {key:string})=>p.key===final.selected[0]).projectedNet).toBe("560");
-    expect(spoken.body.answer.spokenSummary).toContain("560");
+    expect(final.proposals.find((p: {key:string})=>p.key===final.selected[0]).projectedNet).toBe("537");
+    expect(spoken.body.answer.spokenSummary).toContain("537");
     expect(final.measures).toMatchObject({netProfit:null,collectedCash:null});
     expect(final.mandate.workInputId).toBe(workInputId);
     expect((await http.read(path,"other")).status).toBe(404);

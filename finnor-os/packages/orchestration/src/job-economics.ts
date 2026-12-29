@@ -463,20 +463,30 @@ export function analyzeJobs(b: Ledger, incumbent?: JobRule, diagnostic=false): J
   // mix as the witness. Never resample favorable groups to get power.
   const design=controls(b,best,diagnostic);
   if (rival) design.push(rival);
-  const protectPaidJobs=design.some(control=>compare(jobs,best,control).changed<minimumSigns);
+  const preferred=best;
+  const protectPaidJobs=design.some(control=>compare(jobs,preferred,control).changed<minimumSigns);
   if (protectPaidJobs) {
-    // A rare exception can hide a profitable fixed change. Consider the
-    // fixed hypothesis only before registration. It must beat every
-    // other constant and improve every changed job over actual use.
-    if (incumbent || diagnostic || best===fixed || b.installed===undefined ||
-        !improvesPaidJobs(b,fixed)) return null;
-    for (const control of controls(b,fixed)) {
-      const check=compare(jobs,fixed,control);
-      if (check.changed<minimumSigns || !signGate(check.wins,check.changed,denominator)) return null;
-    }
-    best=fixed;
-    rival=undefined;
-    simple=undefined;
+    // An untestable exception must not veto a testable coarser policy.
+    // Keep every measured field and every paid job in the comparison.
+    if (incumbent || diagnostic || best===fixed || b.installed===undefined) return null;
+    const proposals=[...new Set([simpler,threshold,simple,fixed])].filter((x):x is JobRule=>!!x && x!==best);
+    const eligible=proposals.flatMap(rule=>{
+      if (!improvesPaidJobs(b,rule)) return [];
+      const comparison=rule===fixed ? undefined : rule.first.table ? threshold : rule!==simple ? simple : undefined;
+      const against=controls(b,rule);
+      if (comparison) against.push(comparison);
+      if (against.some(k=>{
+        const check=compare(jobs,rule,k);
+        return check.changed<minimumSigns || !signGate(check.wins,check.changed,denominator) ||
+          check.stressed<=(k===comparison ? 0 : b.setupCost);
+      })) return [];
+      return [{rule,comparison,gain:guarantee(b,rule)}];
+    });
+    const candidate=eligible.sort((x,y)=>y.gain-x.gain)[0];
+    if (!candidate) return null;
+    best=candidate.rule;
+    rival=candidate.comparison;
+    if (best===fixed) simple=undefined;
     ties.length=0;
   }
   const predicted=guarantee(b,best,diagnostic);
@@ -540,9 +550,12 @@ export function compatible(test: JobTest,b: Ledger) {
 // A novel receipt for an unchanged job supplies no evidence for a switch.
 // Match the decisive pair only, so changing a third price cannot create
 // a new contrast. Pool all prior jobs, including those previously unused.
-// Charge multiplicities under the most adverse common translation.
+// Cover a common translation and allow separately rebased input groups.
+// A single pair always admits some nonzero translation. Require two
+// witnesses for a group-specific offset. Count exact matches even alone.
 function repeatedChanges(b:Ledger,changes:Change[],seen:Ledger[]) {
   const shifts=new Map<number,number>();
+  const byColumn=b.columns.map(()=>new Map<string|number,Map<number,number>>());
   const pairs=new Map<string,Change[]>();
   for (const change of changes) {
     const key=JSON.stringify([change.choice,change.alternative]);
@@ -567,13 +580,29 @@ function repeatedChanges(b:Ledger,changes:Change[],seen:Ledger[]) {
     for (const [key,prices] of current) {
       const old=prior.get(key);
       if (!old) continue;
+      const [values]=JSON.parse(key) as [(string|number)[],number];
       for (const [price,n] of prices) for (const [before,m] of old) {
         const shift=price-before;
         const count=(shifts.get(shift) ?? 0)+Math.min(n,m);
         most=Math.max(most,count);
         shifts.set(shift,count);
+        for (const [i,parts] of byColumn.entries()) {
+          const level=values[i]!;
+          const offsets=parts.get(level) ?? new Map<number,number>();
+          offsets.set(shift,(offsets.get(shift) ?? 0)+Math.min(n,m));
+          parts.set(level,offsets);
+        }
       }
     }
+  }
+  for (const parts of byColumn) {
+    let sum=0;
+    for (const offsets of parts.values()) {
+      let largest=offsets.get(0) ?? 0;
+      for (const matches of offsets.values()) if (matches>=2) largest=Math.max(largest,matches);
+      sum+=largest;
+    }
+    most=Math.max(most,sum);
   }
   return most;
 }
@@ -582,7 +611,7 @@ type Reserve = {seen:Ledger[]; displaced:number};
 export function exercise(test: JobTest,b: Ledger,diagnostic=false,reserve?:Reserve) {
   if (!compatible(test,b) || !intact(b)) return {valid:false as const,reason:"changed scope, calibration terms or quality"};
   if (test.protectPaidJobs && !improvesPaidJobs(b,test.rule))
-    return {valid:false as const,reason:"The fixed switch no longer improves every changed job over paid use"};
+    return {valid:false as const,reason:"The simpler switch no longer improves every changed job over paid use"};
   // The incumbent is one constant. The only other constant must be
   // dominated even on its optimistic whole-account bound at every cut.
   if (test.settlement && (!b.installed || fullMargin(b,test.settlement)>0))
@@ -602,15 +631,14 @@ export function exercise(test: JobTest,b: Ledger,diagnostic=false,reserve?:Reser
     const check=compare(b.jobs,test.rule,control,changes);
     const overlap=reserve ? repeatedChanges(b,changes,reserve.seen) : 0;
     // Worst case removes wins first. Stress the remaining evidence
-    // again without its largest win. The full-book forecast may only
-    // survive if the smaller evidence set would itself justify inquiry.
+    // again without its largest win. Give no price credit for the excluded jobs.
     const remaining=check.changed-overlap;
     const wins=Math.max(0,check.wins-overlap);
     const lost=changes.map(x=>Math.max(0,x.gain)).sort((a,b)=>b-a)
       .slice(0,overlap+1).reduce((sum,x)=>sum+x,0);
     const supported=remaining>=minimumSigns && check.total-lost>required &&
       signGate(wins,remaining,denominator);
-    return {...check,remaining,supported};
+    return {...check,remaining,supported,stressed:check.total-lost};
   };
   const checks=rivals.map(k=>contrast(k,test.setup+(reserve?.displaced ?? 0)));
   const stressed=Math.min(...checks.map(c=>c.stressed));

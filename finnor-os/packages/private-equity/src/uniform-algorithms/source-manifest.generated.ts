@@ -7208,11 +7208,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/job-economics.ts",
-      "sha256": "6b858a463b2b8d23dc3a42a7254efc2d1f6812293faeb5bf0bd5f9985eae0e6a"
+      "sha256": "ac17f8bd6bcf712a8f8d9eaf07fbd4717face93dc4bf5cb58c949314de0b4bc3"
     },
     {
       "path": "finnor-os/packages/orchestration/src/job-investigation.ts",
-      "sha256": "866c52b45efb0e6068994c9b2e14781e48740a0e31b0a72a2122b8668e7e8712"
+      "sha256": "333fa72021de45aa6c517a15962fa05a257581bc7cf4b103ac177ccd1554f10b"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-job-inquiry.ts",
@@ -7271,5 +7271,5 @@ export default {
       "sha256": "96f6d81ad38c756ee67e6f1d66f297a1c9348d62dc99af58ba697ea288993a00"
     }
   ],
-  "sourceDigest": "3a6c6046d4779ef38799f12ab942008b2f6bbf92a2089c2e60bd06aba6647d7f"
+  "sourceDigest": "2efe650a7069b25ba01f903b82163d1b6db2a117a986466c709d122b6137a926"
 } as const;

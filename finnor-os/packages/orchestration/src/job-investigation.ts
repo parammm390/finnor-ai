@@ -81,7 +81,7 @@ function specification(t: JobTest) {
       " at "+t.settlement.atLeast+" jobs and cannot pay even with favorable errors." :
       uniform(t.rule) ? " over the closest other fixed setting." : " over every constant. Best fixed on opening costs "+t.winner+".")+
     " Setup " + moneyText(t.setup) + ". Single input " + moneyText(t.single) + ".",
-    ...(t.protectPaidJobs ? ["Too few changes to test the exception. The fixed switch must improve every changed job over paid use after both error allowances."] : []),
+    ...(t.protectPaidJobs ? ["Too few changes to test the exception. The simpler switch must improve every changed job over paid use after both error allowances."] : []),
     ...(t.probe ? [t.probe] : []),
     ...t.support.flatMap(s=>s.gap ? [s.gap] : []),
     ...(t.rival ? ["Competing policy. "+ruleText(t.rival,t.axis)+" Predicted margin "+moneyText(t.incremental)+"."] : [])].join(" ");
@@ -156,7 +156,7 @@ export function investigateJobs(c: Inquiry) {
     "Test a margin of " + moneyText(plan.gain) + " after setup for a comparable book of " + t.n +
       ". Compared "+plans.length+" timely fits in "+candidates.length+" opening sheets.",
     "Only observed input and rule values qualify. Precommit "+lock+". Require two fresh sheets of "+t.n+" jobs identifying current practice on each. Need at least "+minimumSigns+" distinct new jobs and "+minimumSigns+" changes per contrast. Change device and operator for the second.",
-    "For each contrast remove possible repeats at a common price shift. The remaining changes alone must pass signs and cover costs. Project only for a comparable full book.",
+    "Exclude possible repeats under common or group price shifts from each price and sign test. Only remaining changes can pay costs.",
     "Charge both absolute errors and remove the largest win. Require intact work, positive margins and fair signs at 1/960 per contrast. Four cuts maximum. Preserve estimate misses. Decide on the lower stressed result. Stop on failure.",
   ];
   let second="0";

@@ -66,7 +66,7 @@ it("discards the late distraction, charges setup and does not convert a borrowed
   q.sources.push(source(2,receipts(2,1,true)));
   expect(commit(q).projected).toBeNull();
   const finish=(last:JobSource)=>investigateJobs({...q,sources:[...q.sources,last]});
-  expect(finish(source(3,receipts(3,1,true)))?.projected).toBe("560");
+  expect(finish(source(3,receipts(3,1,true)))?.projected).toBe("510");
   const copied=receipts(2);
   copied.forEach((row,i)=>{row.device="another";row.operator="else";row.cost=String(Number(row.cost)+5);row.jobId="v"+Math.floor(i/2)});
   expect(finish(source(3,copied))?.projected).toBeNull();
@@ -145,7 +145,7 @@ it("finds a uniform switch but never invents the paid alternative",()=>{
   const opening=commit(c);
   expect(opening.projected).toBeNull();
   expect(opening.content).toContain("Verify which setting is in use");
-  for (const [a,z,want] of [["a","a","408"],[undefined,undefined,null],["a","b",null],["b","b",null]] as const) {
+  for (const [a,z,want] of [["a","a","372"],[undefined,undefined,null],["a","b",null],["b","b",null]] as const) {
     const q=structuredClone(c);
     q.sources.push(source(2,flatCost(2,a)));
     expect(commit(q).projected).toBeNull();
@@ -173,7 +173,7 @@ it("uses routine single executions to request a crossover and refuses another ob
   q.sources.push(source(2,flatCost(2,"a")));
   expect(commit(q).projected).toBeNull();
   q.sources.push(source(3,flatCost(3,"a")));
-  expect(investigateJobs(q)?.projected).toBe("408");
+  expect(investigateJobs(q)?.projected).toBe("372");
   q.sources[0]=source(1,routine(1).slice(1));
   expect(investigateJobs(q)).toBeNull();
 });
@@ -221,7 +221,7 @@ it("measures displacement against the actual choices even when the current sched
   });
   const c=open();
   expect(commit(c).content).toContain("Current practice unknown");
-  for (const [left,right,want] of [[12,12,"260"],[12,0,null],[0,0,null],[12,9,null]] as const) {
+  for (const [left,right,want] of [[12,12,"210"],[12,0,null],[0,0,null],[12,9,null]] as const) {
     const q=structuredClone(c);
     q.sources.push(source(2,work(2,left)));
     expect(commit(q).projected).toBeNull();
@@ -268,6 +268,17 @@ it("holds unresolved terms and limits the paid conversion below a whole-account 
   q.sources.push(source(2,flatCost(2,"a")));
   expect(commit(q).projected).toBeNull();
   q.sources.push(source(3,flatCost(3,"a")));
+  // The original repeated margins can no longer displace the renewal.
+  expect(investigateJobs(q)?.projected).toBeNull();
+  const varied=(n:number)=>flatCost(n,"a").map(row=>({...row,
+    cost:(Number(row.cost)+(row.inUse?(3-n)/10:0)).toFixed(2)}));
+  q.history=[];
+  q.now=1200;
+  q.sources=[source(1,varied(1)),contract(terms)];
+  expect(commit(q).projected).toBeNull();
+  q.sources.push(source(2,varied(2)));
+  expect(commit(q).projected).toBeNull();
+  q.sources.push(source(3,varied(3)));
   const decision=investigateJobs(q)!;
   expect(decision.projected).toBe("201");
   expect(decision.content).toContain("700");
@@ -300,7 +311,7 @@ it("challenges a stable policy with later books and never raises its price after
   };
   q.sources=[];
   wave(1,0); wave(2,0);
-  expect(wave(3,0).projected).toBe("408");
+  expect(wave(3,0).projected).toBe("372");
   const saved=structuredClone(q);
   expect(wave(4,2).projected).toBe("314");
   expect(wave(5,-5).projected).toBe("314");
@@ -332,7 +343,7 @@ it("separates decisions invisible in every one- and two-input margin",()=>{
   q.sources=[];
   for (const i of [1,2,3]) {
     q.sources.push(source(i,book(i)));
-    expect(commit(q).projected).toBe(i===3?"1066":null);
+    expect(commit(q).projected).toBe(i===3?"491":null);
   }
 });
 
@@ -403,7 +414,7 @@ it("registers a safe fixed alternative when an exception cannot be distinguished
     q.sources.push(source(2,book(2,rare)));
     expect(commit(q).summary).toContain("First comparison cleared");
     const last=(price:number)=>investigateJobs({...q,sources:[...q.sources,source(3,book(3,rare,price))]});
-    expect(last(64)?.projected).toBe("693");
+    expect(last(64)?.projected).toBe("645");
     // A single unprofitable job, including a zero after errors,
     // vetoes this switch even if the aggregate remains attractive.
     for(const price of [50,52]) {
@@ -458,4 +469,43 @@ it("withholds repetitive receipts even when an unfiltered mixed-use estimate wou
   const result=exercise(t,c,false,{seen:[a,b],displaced:1800000});
   expect(result.valid).toBe(false);
   expect(result.checks![2]!.remaining).toBeLessThan(10);
+});
+
+it("retains a supported split when a smaller exception cannot be tested",()=>{
+  const sheet=(wave:number,loss=false)=>Array.from({length:72},(_,i)=>
+    ["old","east","west","fast"].map((lane,k)=>{
+      const blue=i%2===0;
+      const prices=[220,blue?180:290,blue?285:175,blue&&i<12?176:320];
+      return {...receipts(wave)[0]!,jobId:"batch."+wave+"."+i,
+        inputs:{lane,area:blue?"blue":"gold",shift:i<12?"early":"late"},
+        inUse:k===0,cost:String(i*(149+2*wave)+(loss&&i===0&&k===1?240:prices[k]!))};
+    })).flat();
+  const q=open();
+  q.sources=[source(1,sheet(1))];
+  const plan=commit(q);
+  expect(plan.rule.first.quantity.a).toBe("area");
+  expect(plan.rule.first.high).not.toBe(plan.rule.first.low);
+  expect(plan.content).toContain("every changed job");
+  q.sources.push(source(2,sheet(2)));
+  expect(commit(q).projected).toBeNull();
+  const quote=(loss:boolean)=>investigateJobs({...q,sources:[...q.sources,source(3,sheet(3,loss))]});
+  expect(Number(quote(false)?.projected)).toBeGreaterThan(180);
+  expect(quote(true)?.projected).toBeNull();
+});
+
+it("removes independent group rebasing from a decision as well as from its sign count",()=>{
+  const work=(n:number,reuse:number)=>readJobs(Array.from({length:60},(_,i)=>
+    ["paid","new"].map(lane=>{
+      const old=i<reuse;
+      const base=90+(old?99:97+2*n)*i+(old?(i%3)*30*n:0);
+      return {...receipts(n)[0]!,jobId:n+"."+i,inUse:lane==="paid",
+        inputs:{lane,bucket:"u"+(i%3)},cost:String(base+(lane==="paid"?22:0))};
+    })).flat())!;
+  const a=work(1,0),t=analyzeJobs(a)!;
+  const check=(n:number)=>exercise(t,work(2,n),false,{seen:[a],displaced:0});
+  expect(check(0).valid).toBe(true);
+  expect(check(60).valid).toBe(false);
+  const partial=check(18);
+  expect(partial.valid).toBe(true);
+  expect(partial.stressed).toBe(41*20*10000);
 });
