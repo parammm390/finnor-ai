@@ -610,8 +610,8 @@
     },
     {
       "file": "packages/db/index.ts",
-      "bytes": 207375,
-      "sha256": "88ae8b259a5fb172c6196e6b23989b0d6bde087f83ced322f944ea14e5ecbcab"
+      "bytes": 208589,
+      "sha256": "b0e4dc875f5e988350d6a3f69cdb92659fe3c9fed4aa423b610c25e2df739f0e"
     },
     {
       "file": "packages/db/keyset.ts",
@@ -625,13 +625,13 @@
     },
     {
       "file": "packages/db/migration-head.ts",
-      "bytes": 170,
-      "sha256": "08ae718295fd32d2b5c03f6574e3000fd38da1b0264c1bd911d9b0ecc57a4130"
+      "bytes": 168,
+      "sha256": "65f3d13e9f47598c0e380e7c087e32367b39c42fcb3cfc703c446e1b13401b6c"
     },
     {
       "file": "packages/db/migration-order.ts",
-      "bytes": 5663,
-      "sha256": "a8271a5a685f8caf2206f496521e493957ac0cf1936c830ea24e50bc3971d3ce"
+      "bytes": 5779,
+      "sha256": "8fe5567d3227c7a290e9ee7b4b2022e50f3fceb130c4da24f3dc48d6dffe170c"
     },
     {
       "file": "packages/db/migrations/0150_portfolio_resource_clearing.sql",
@@ -695,8 +695,8 @@
     },
     {
       "file": "packages/db/schema.ts",
-      "bytes": 327965,
-      "sha256": "411c5307196efe057ff5bd13dd77be7f0f55661134dd8cd45e238a6d614c100c"
+      "bytes": 329027,
+      "sha256": "8eb5393374a438ba7a61f14f6ecc4e9452362ffc5878ceea4fe240e3d36f228c"
     },
     {
       "file": "packages/db/scoped-schema.ts",
@@ -1785,8 +1785,8 @@
     },
     {
       "file": "packages/orchestration/src/conversation-memory.ts",
-      "bytes": 29842,
-      "sha256": "c8050172c2c89bcdaa1e133db3f6bef76a2ae344a37ce8f2a1d8014d66147150"
+      "bytes": 29882,
+      "sha256": "da7e32d576466f349c652e70796d2ce18c23ecc96fe673991cba6cd14e91bfd1"
     },
     {
       "file": "packages/orchestration/src/conversation-prompt.ts",
@@ -3101,7 +3101,7 @@
     {
       "file": "packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
       "bytes": 10536,
-      "sha256": "3548b824b45884bb9ab066898c1a5c91598004f48f7cbb3f7fa0e11458bab794"
+      "sha256": "779822613b87dab6f93f7eaca183fdaac8c454bb6c2d9fd21d86e0e100e07a41"
     },
     {
       "file": "packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -3601,7 +3601,7 @@
     {
       "file": "packages/private-equity/src/policy-learning/source-manifest.generated.ts",
       "bytes": 15499,
-      "sha256": "3f1225572e982287a2361d0d45033f87e84c90d4d7e1725dd613953cc1326fdf"
+      "sha256": "d3213f250d4505c6ac1637cdc35f5492f579d660088537bfb88ab11ae8aed443"
     },
     {
       "file": "packages/private-equity/src/policy-learning/source-paths.ts",
@@ -4171,7 +4171,7 @@
     {
       "file": "packages/private-equity/src/system-identification/source-manifest.generated.ts",
       "bytes": 21443,
-      "sha256": "7cd4db418de4fe27c6fa33d2f361063733cc441e29041efbb67f8f473f1a0b42"
+      "sha256": "87d1e22cd0caaa9473987f2c7c283e9d7dbe8aca831160ad17fb873809bef0f5"
     },
     {
       "file": "packages/private-equity/src/system-identification/source-paths.ts",
@@ -4230,13 +4230,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 311396,
-      "sha256": "fb19f41dc3db01906c925eb975d7db41bbc37105462d8f21a1516ffb1f1b93b2"
+      "bytes": 312660,
+      "sha256": "29282423b1ee8b2ba79e3b04036110519d696db7dbde9e6a8011325e3cc087c3"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 118296,
-      "sha256": "1c592d0598f3036465ac2b2bb550e14abc83fc7ce2127722b8db9ac59f6ccca0"
+      "bytes": 118696,
+      "sha256": "256b7d1554c00b8429198f9fd042ea902bce9f63f725fab2865e5efa7f45ef33"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
@@ -4560,8 +4560,8 @@
     },
     {
       "file": "packages/shared-types/src/conversation-context.ts",
-      "bytes": 4250,
-      "sha256": "c9755f202870e85f83df0aa74cf8f7bbfe6b154b1b6ac4ed243e120cd5fc2092"
+      "bytes": 4292,
+      "sha256": "196fdb9882f706450ae8d65e160428dc4bbc98f20a7594c34b816c139cc7f7d9"
     },
     {
       "file": "packages/shared-types/src/conversation-memory.ts",
@@ -4612,6 +4612,11 @@
       "file": "packages/shared-types/src/elicitation-protocol.ts",
       "bytes": 7532,
       "sha256": "1b94d8cf6af4aeb862f3db14ae9050f9cfd2848791e52ac420642471778c030f"
+    },
+    {
+      "file": "packages/shared-types/src/employee-bots.ts",
+      "bytes": 2006,
+      "sha256": "10aae9814286b20e6c6e5ef29ffd30fbcd801a9c03c3c49108ea2810646f138f"
     },
     {
       "file": "packages/shared-types/src/enterprise-applications.ts",

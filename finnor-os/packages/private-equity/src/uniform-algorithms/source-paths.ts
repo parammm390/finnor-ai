@@ -1786,5 +1786,13 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/shared-types/src/mission-ports.ts",
   "src/components/centropy/thread/MandateProgress.tsx",
   "finnor-os/packages/private-equity/src/mandate-finance.ts",
-  "finnor-os/packages/shared-types/src/finance-projection-v1.ts"
+  "finnor-os/packages/shared-types/src/finance-projection-v1.ts",
+  "finnor-os/packages/shared-types/src/employee-bots.ts",
+  "src/components/centropy/bots/BotEditor.tsx",
+  "src/components/centropy/bots/BotSwarm.tsx",
+  "src/components/centropy/bots/BotWorkMap.tsx",
+  "src/components/centropy/bots/InstallCentropy.tsx",
+  "src/components/centropy/bots/swarm-model.ts",
+  "src/components/centropy/bots/swarm.css",
+  "src/components/centropy/bots/use-bot-fleet.ts"
 ] as const;

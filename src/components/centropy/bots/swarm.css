@@ -384,3 +384,21 @@
   .ct-fleet__filters input::placeholder { font-size: 13px; }
   .ct-fleet__items:not([data-list]) { --portrait: clamp(96px, 26cqw, 140px); }
 }
+
+.ct-bot-profile:not(:has(.ct-bot-conversation-column :is(h3,li,p,[role]))) {
+  grid-template-columns: minmax(0,1fr);
+  width: min(100%, 818px);
+  margin-inline: auto;
+}
+.ct-bot-profile .ct-bot-conversation-column:not(:has(h3,li,p,[role])) { display: none; }
+.ct-swarm-setup { display: grid; grid-template-columns: clamp(86px, 11cqw, 132px) minmax(0, 1fr); align-items: center; gap: 16px; margin-bottom: 20px; }
+.ct-swarm-setup .ct-bot-avatar[data-avatar=stage] { height: clamp(80px, 10cqw, 110px); }
+.ct-swarm-setup p { margin: 6px 0 12px; }
+.ct-swarm-setup__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+@container bots (max-width: 490px) {
+  .ct-swarm-setup { gap: 10px; align-items: start; }
+  .ct-swarm-setup > div { display: contents; }
+  .ct-swarm-setup > .ct-bot-avatar { grid-row: 1 / 3; }
+  .ct-swarm-setup p { font-size: 12px; margin: 0; }
+  .ct-swarm-setup__actions { grid-column: 1 / -1; }
+}

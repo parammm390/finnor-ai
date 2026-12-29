@@ -96,7 +96,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/migration-head.ts",
-      "sha256": "08ae718295fd32d2b5c03f6574e3000fd38da1b0264c1bd911d9b0ecc57a4130"
+      "sha256": "65f3d13e9f47598c0e380e7c087e32367b39c42fcb3cfc703c446e1b13401b6c"
     },
     {
       "path": "finnor-os/packages/db/migrations/0189_x3_enterprise_applications.sql",
@@ -196,7 +196,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/index.ts",
-      "sha256": "88ae8b259a5fb172c6196e6b23989b0d6bde087f83ced322f944ea14e5ecbcab"
+      "sha256": "b0e4dc875f5e988350d6a3f69cdb92659fe3c9fed4aa423b610c25e2df739f0e"
     },
     {
       "path": "finnor-os/packages/security/src/auth.ts",
@@ -240,7 +240,7 @@ export default {
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",
-      "sha256": "a78edea3f553431df2df3176c14a9bc72715937c10abcef83a22653272c9d48f"
+      "sha256": "1c3e75ebd5a77d63e30de627d8b0256432d18f53807c94140d64e2dc5bf0d4c9"
     },
     {
       "path": "package-lock.json",

@@ -341,6 +341,7 @@ test("bot setup opens the selected deal review without starting work", async ({ 
   await expect(page.getByRole("button", { name: /Start for Deal/ })).toBeVisible()
   if (process.env.CENTROPY_CAPTURE_LAYOUTS) await page.screenshot({ path: info.outputPath("Review.png") })
   await page.getByRole("link", { name: "All bots", exact: true }).click()
+  await page.getByRole("list", { name: "Your bots" }).getByRole("button", { name: /Atlas/ }).click()
   await expect(page.getByRole("link", { name: "Message" })).toHaveAttribute("href", /root=.*805/)
   expect(writes).toEqual([])
 })

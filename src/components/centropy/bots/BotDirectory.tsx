@@ -77,10 +77,11 @@ export function BotDirectory({
       <div className="ct-bot-profile" style={botTint(look)}>
         <section className="ct-bot-profile__main" aria-labelledby="ct-bot-profile-title">
           {setup ? <div className="ct-swarm-setup">
-            <h2 id="ct-bot-profile-title">Set up {selected.name}</h2>
+            <BotAvatar profile={selected} appearance={look} mode="stage" paused={appearance.paused} />
+            <div><h2 id="ct-bot-profile-title">Set up {selected.name}</h2>
             <p>{selected.responsibility}</p>
-            {hasDeal && <button type="button" className="ct-workspace-action" onClick={onChooseDeal}><Globe2 size={15} aria-hidden /> {dealLabel} · Change deal</button>}
-            <Link className="ct-workspace-action" href={hrefFor(selected)}>Open bot <ArrowRight size={15} aria-hidden /></Link>
+            <div className="ct-swarm-setup__actions">{hasDeal && <button type="button" className="ct-workspace-action" onClick={onChooseDeal}><Globe2 size={15} aria-hidden /> {dealLabel} · Change deal</button>}
+            <Link className="ct-workspace-action" href={hrefFor(selected)}>Open bot <ArrowRight size={15} aria-hidden /></Link></div></div>
           </div> : <div className="ct-bot-profile__console">
             <div className="ct-bot-profile__identity">
               <div className="ct-bot-profile__intro" key={selected.slug}>

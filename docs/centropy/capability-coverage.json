@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-29T01:58:21.651Z",
-  "sourceBaseCommit": "ad4a74740f1f12e48c088a9149695f7c7a97a176",
+  "generatedAt": "2026-12-29T02:09:05.294Z",
+  "sourceBaseCommit": "c420f56a284e82c0e43e096dd3e557a75bcae44a",
   "manifestSha256": "1c3e75ebd5a77d63e30de627d8b0256432d18f53807c94140d64e2dc5bf0d4c9",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1006,6 +1006,7 @@
       "src/components/centropy/bots/BotDirectory.tsx",
       "src/components/centropy/bots/BotEditor.tsx",
       "src/components/centropy/bots/BotSwarm.tsx",
+      "src/components/centropy/bots/BotWorkMap.tsx",
       "src/components/centropy/bots/DealPicker.tsx",
       "src/components/centropy/bots/InstallCentropy.tsx",
       "src/components/centropy/bots/bot-motion.ts",
@@ -1330,7 +1331,7 @@
       },
       {
         "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
-        "sha256": "0c05e6ae65e1b34cc8f5d6f4f52472b7e2b106e49961335535c6acdf7d925bd6"
+        "sha256": "30d3f55a5c7dad56d36a3167da813dde75b20312753ce022a2dd05acef355c97"
       },
       {
         "file": "finnor-os/packages/shared-types/src/workspace-questions.ts",
@@ -2186,11 +2187,15 @@
       },
       {
         "file": "src/components/centropy/bots/BotDirectory.tsx",
-        "sha256": "5a25aee3ce501375a0103b542bd1d37ba38134a17e7324263630b782aa90a932"
+        "sha256": "80addd962bc295331dce273f79750743240a8e7a5af199e8a9c4b4984e91a6a9"
       },
       {
         "file": "src/components/centropy/bots/BotSwarm.tsx",
-        "sha256": "ad62e256c861e053b0bc2ed40c93ddac75730a98362ea4de12502a6bc480fe91"
+        "sha256": "429e64134ea66bcd8ca09e62627b7c79f83d62af956877595d10ebe9de293840"
+      },
+      {
+        "file": "src/components/centropy/bots/BotWorkMap.tsx",
+        "sha256": "83b743fe7f3c64a4a1cc79888aeb8eaf3733e9846598f5f550602bbfa04b2b69"
       },
       {
         "file": "src/components/centropy/bots/BotAvatar.tsx",
@@ -2210,27 +2215,27 @@
       },
       {
         "file": "src/components/centropy/bots/bot-motion.ts",
-        "sha256": "c4b6e15bc79a616deac353bd8bc6ca6452d65cdf5fd618186dd5f224355ede3c"
+        "sha256": "dc396d73bc79aa0d724d0b8eb06b7398237f9a2cb888e845234a9b01991c0521"
       },
       {
         "file": "src/components/centropy/bots/paint-bot.ts",
         "sha256": "93eb8404fa875691758be5a0f0c8d31815b9c595e2e3778bba54debc1cad2ae5"
       },
       {
+        "file": "src/components/centropy/bots/swarm-model.ts",
+        "sha256": "6fe00bb84e87e1a7a1d28ade66c0052600146e82eda921e2c4fe6a499dc25109"
+      },
+      {
         "file": "src/components/centropy/bots/BotEditor.tsx",
-        "sha256": "b7a1a54dddf91bb25f1b3a056e104a9d654c0244d0496a352f29d0d2bfb97849"
+        "sha256": "7d61f1ac8072f1ced191fb5e497f50bd5c3cb53775f717fe58f43b349dab0776"
       },
       {
         "file": "src/components/centropy/bots/use-bot-fleet.ts",
-        "sha256": "ab8dfef75c36604469bc6d4bd3fe8eb1d7a87e58e5f16c61f1933d4c64e7fa5b"
+        "sha256": "1a086924cabcf2e616e2f3458c6bf816f3e3f4954f81bd8dd8f10a5d7dfeab6e"
       },
       {
         "file": "src/components/centropy/bots/InstallCentropy.tsx",
         "sha256": "1a672555f847f68307e4f3be15b309ee7dfb8640a60bd911fd1e25f88fe808c7"
-      },
-      {
-        "file": "src/components/centropy/bots/swarm-model.ts",
-        "sha256": "6fe00bb84e87e1a7a1d28ade66c0052600146e82eda921e2c4fe6a499dc25109"
       },
       {
         "file": "src/components/centropy/bots/BotConversations.tsx",
@@ -53578,7 +53583,8 @@
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
         "finnor-os/tests/integration/outcome-pack-week.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
-        "finnor-os/tests/integration/private-equity-phase3.test.ts"
+        "finnor-os/tests/integration/private-equity-phase3.test.ts",
+        "finnor-os/tests/integration/threads-pagination.test.ts"
       ],
       "source": "finnor-os/packages/orchestration/src/plugin-registry.ts",
       "planning": {
