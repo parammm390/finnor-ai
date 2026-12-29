@@ -179,3 +179,20 @@ it("compares mixed funding with independent enumeration and preserves the earlie
     expect(choice.production?.exchange?.conditionalNet??"122").toBe(String(optimum));
   }
 });
+
+it("excludes internal counterparties from conditional financing",()=>{
+  const basis=structuredClone(m);
+  basis.basis!.reportingEntityId="branch";
+  const book=buyerBook();
+  expect(run(book,basis).production?.exchange?.directPayment?.total).toBe("81");
+  for(const internal of [companyId.toUpperCase(),"BRANCH"]){
+    for(const role of ["buyer","party","inspector"]){
+      const orders=book.orders.map(o=>"advance" in o?{...o,advance:{...o.advance,[role==="party"?"payee":role]:internal}}:o);
+      const terms=book.terms.map(t=>"dealing" in t&&t.dealing&&role!=="buyer"?
+        {...t,dealing:{...t.dealing,[role]:internal}}:t);
+      const plan=run({...book,orders,terms},basis);
+      expect(plan.projectedNet).toBe("122");
+      expect(plan.production?.exchange,role).toBeUndefined();
+    }
+  }
+});

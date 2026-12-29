@@ -1,6 +1,7 @@
 import type { AcceptedMandate } from "../../shared-types/src/mandate-v1";
 import { sha256 } from "../../planning/src/canonical";
 import type { ProductionReview } from "../../shared-types/src/production-comparison";
+import { internalParty } from "./delivery-settlement";
 import { decimal, fixed } from "./mandate-intake";
 import { nextOperatingCut, type Operations } from "./strategy-operations";
 
@@ -29,9 +30,10 @@ type Substitute = NonNullable<Exchange["substitutes"]>[number];
 // Other buyers can fund the supplier, but only by a separately priced,
 // irrevocable instruction against inspected goods. The buyer cannot also
 // be the inspector or supplier. No loan, second collection or future sale.
-function direct(o: Order, quote: Indicative | undefined, data: Operations, now: number, at: number) {
+function direct(mandate: AcceptedMandate, o: Order, quote: Indicative | undefined, data: Operations, now: number, at: number) {
   const a = o.advance;
-  if (!a || !quote?.acceptsDirectPayment || a.payee !== quote.party || a.inspector !== quote.inspector ||
+  if (!a || !quote?.acceptsDirectPayment || internalParty(mandate.basis,a.buyer) ||
+      a.payee !== quote.party || a.inspector !== quote.inspector ||
       Date.parse(a.until) <= now || Date.parse(a.readyAt) < Date.parse(o.ship) || Date.parse(a.readyAt) > at ||
       fixed(a.discount) >= fixed(o.proceeds) || a.buyer.toLowerCase() === a.inspector.toLowerCase() ||
       data.terms.some(t => t.dealing?.party.toLowerCase() === a.buyer.toLowerCase())) return;
@@ -69,7 +71,8 @@ export function compareExchange<P extends Schedule>(mandate: AcceptedMandate, da
     for (const run of p.jobs) {
       if ("ship" in run) continue;
       const quote = discussion(data, run.term, now);
-      if (quote === null || (quote && quote.batch !== run.id)) continue;
+      if (quote === null || (quote && (quote.batch !== run.id || internalParty(mandate.basis,quote.party) ||
+          internalParty(mandate.basis,quote.inspector)))) continue;
       const term = data.terms.find(t => t.id === run.term)!;
       const screen = term.diligence;
       const check = fixed(screen?.cost ?? "0"), downside = check + fixed(screen?.failureCost ?? "0");
@@ -90,7 +93,7 @@ export function compareExchange<P extends Schedule>(mandate: AcceptedMandate, da
         if (!("ship" in o) || o.encumbered || Date.parse(o.ship) >= at || at >= Date.parse(o.settle) ||
             fixed(o.proceeds) <= 0n) return [];
         if (o.term === run.term) return o.advance ? [] : [{ o, leg: undefined }];
-        const leg = direct(o, quote, data, now, at);
+        const leg = direct(mandate,o, quote, data, now, at);
         if (leg && screen && Date.parse(screen.by) >= Date.parse(o.advance!.until)) return [];
         return leg ? [{ o, leg }] : [];
       });

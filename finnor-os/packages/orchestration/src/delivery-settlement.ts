@@ -21,6 +21,15 @@ const unique = (ids: string[]) => new Set(ids).size === ids.length;
 const time = Date.parse;
 const held = (reason: string, agreement?: string) => ({ released: false, reason, agreement });
 
+// Reject every known spelling of an internal principal on either side of
+// an external transfer. Matching references cannot prove independence.
+export const partyKey = (s: string) => s.normalize("NFKC").trim().toLowerCase();
+export function internalParty(basis: ReportingBasis | undefined, party: string) {
+  const key = partyKey(party);
+  return !basis || !key || [basis.companyId,basis.reportingEntityId,basis.reportingEntityRef?.id]
+    .some(id => !!id && partyKey(id) === key);
+}
+
 type Directions = z.infer<typeof DirectedReceipts>;
 function sameClaims(expected: Directions, found: Directions = []) {
   return expected.length === found.length && expected.every(d => found.some(x =>
@@ -54,7 +63,7 @@ export function reconcileDeliveries(basis: ReportingBasis, records: ReadonlyMap<
     const invoice = invoices.data.find(i => i.agreement === ref);
     const check = surveys.data.find(i => i.agreement === ref);
     const due = time(order.dueAt), first = time(d.effectiveAt);
-    if (!invoice || !check || (fixed(d.offset) > 0n) !== !!d.offsetId ||
+    if (!invoice || !check || internalParty(basis,d.beneficiary) || (fixed(d.offset) > 0n) !== !!d.offsetId ||
         invoice.offsetId !== d.offsetId || check.offsetId !== d.offsetId || invoice.currency !== basis.currency || invoice.beneficiary !== d.beneficiary ||
         invoice.instrument !== d.instrument || invoice.units !== d.units || fixed(invoice.offset) !== fixed(d.offset) ||
         fixed(check.offset) !== fixed(d.offset) || fixed(invoice.amount) !== fixed(order.amount) + fixed(d.offset) ||
@@ -63,7 +72,8 @@ export function reconcileDeliveries(basis: ReportingBasis, records: ReadonlyMap<
       return held("Invoice, date, title or service release differs", ref);
     const claims = d.directed ?? [];
     if (!sameClaims(claims,invoice.directed) || !sameClaims(claims,check.directed) ||
-        claims.some(c => c.buyer.trim() !== c.buyer || c.buyer.toLowerCase() === d.beneficiary.toLowerCase() ||
+        claims.some(c => c.buyer.trim() !== c.buyer || internalParty(basis,c.buyer) ||
+          partyKey(c.buyer) === partyKey(d.beneficiary) ||
           fixed(c.face) !== fixed(c.amount) + fixed(c.discount) || time(c.by) < first || time(c.by) > due))
       return held("Directed receivable, buyer, discount or deadline differs",ref);
     const directed = new Map(claims.map(c => [c.claim,0n]));
@@ -80,14 +90,22 @@ export function reconcileDeliveries(basis: ReportingBasis, records: ReadonlyMap<
     }
     if (usable !== d.units) return held("Usable delivery differs", ref);
     let paid = 0n, own = 0n, previous = -Infinity;
+    const simultaneous = new Map<string,string>();
     for (const entry of invoice.entries) {
       const e = movements.get(entry.id);
       if (!e || entry.agreement !== ref || e.agreement !== ref || e.beneficiary !== d.beneficiary ||
           e.instrument !== d.instrument || e.currency !== basis.currency || entry.currency !== e.currency ||
           entry.instrument !== e.instrument || entry.beneficiary !== e.beneficiary ||
           entry.direction !== e.direction || fixed(entry.amount) !== fixed(e.amount) || fixed(e.amount) <= 0n ||
-          time(entry.at) !== time(e.at) || time(e.at) <= previous || time(e.at) < time(invoice.at) || time(e.at) > due)
+          time(entry.at) !== time(e.at) || time(e.at) < previous || time(e.at) < time(invoice.at) || time(e.at) > due)
         return held("Unmatched bank movement or settlement time", ref);
+      // Independent accounts can settle at the same instant. In one
+      // account, opposite movements with no ordering could hide a breach.
+      if (time(e.at) !== previous) simultaneous.clear();
+      const account = e.claim ?? "owner";
+      if (simultaneous.has(account) && simultaneous.get(account) !== e.direction)
+        return held("Unordered reversal on the same account",ref);
+      simultaneous.set(account,e.direction);
       previous = time(e.at);
       const delta = (e.direction === "cleared" ? 1n : -1n) * fixed(e.amount);
       if (entry.claim !== e.claim || entry.payer !== e.payer || (!!e.claim !== !!e.payer))

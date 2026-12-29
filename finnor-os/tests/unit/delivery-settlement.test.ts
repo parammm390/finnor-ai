@@ -109,3 +109,33 @@ it("matches each buyer's directed payment, its discount and timing even when tot
   };
   for(const [name,change]of Object.entries(changes)){const t=trial();change(t);expect(t.judge(),name).toBe(false)}
 });
+
+it("distinguishes simultaneous funding from ambiguous reversals and self payment",()=>{
+  function simultaneous(buyer:string){
+    const r=records(), scoped=structuredClone(basis);
+    const d={buyer,claim:"b".repeat(64),amount:"23",face:"25",discount:"2",by:at(5)};
+    scoped.commitments![0]!.supply!.directed=[d];
+    Object.assign(r.invoice,{directed:[{...d}]});
+    Object.assign(r.check,{directed:[{...d}]});
+    for(const entries of [r.invoice.entries,r.bank]){
+      Object.assign(entries[0]!,{payer:buyer,claim:d.claim});
+      entries[1]!.at=at(3);
+    }
+    return {r,scoped,check:()=>reconcileDeliveries(scoped,r.read(),at(13)).released};
+  }
+  const distinct=simultaneous("external");
+  expect(distinct.check()).toBe(true);
+  for(const entries of [distinct.r.invoice.entries,distinct.r.bank]){
+    entries.push({...entries[1]!,id:"return",amount:"1",direction:"returned"},
+      {...entries[1]!,id:"replace",amount:"1"});
+  }
+  expect(distinct.check()).toBe(false);
+  for(const key of [basis.companyId.toUpperCase(),basis.reportingEntityId,"ＰＬＡＮＴ"]){
+    const own=simultaneous(key);
+    own.r.invoice.entries[1]!.at=own.r.bank[1]!.at=at(4);
+    expect(own.check()).toBe(false);
+  }
+  const self=simultaneous("external");
+  self.scoped.reportingEntityId=beneficiary;
+  expect(self.check()).toBe(false);
+});
