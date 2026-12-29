@@ -31,20 +31,22 @@ export const proofDuties = {
 // collect cash cannot. Re-read old mandates from their immutable wording.
 export function economicRequirements(wording: string): NonNullable<Intent["requirements"]> {
   const text = unquotedInstruction(wording).toLowerCase().replace(/’/g, "'").replace(/\s+/g, " ");
-  const clauses = text.split(/(?<!\d)\.|\.(?!\d)|[;!?]|,?\s+and\s+(?=(?:independently |also )?(?:verify|obtain|ensure|confirm|require|collect|protect|preserve|comply|honou?r)\b)/);
+  // A negative cash target can coexist with a duty to verify cash.
+  // Scope waivers to one clause and preserve separate affirmative duties.
+  const clauses = text.split(/(?<!\d)\.|\.(?!\d)|[;!?]|,?\s+(?:but|yet|however)\s+|,?\s+and\s+(?=(?:independently |also )?(?:verify|obtain|ensure|confirm|require|collect|protect|preserve|comply|honou?r)\b)/);
   let collections = false, positive = false, incremental = false, liquidity = false, obligations = false;
   let unbound = false;
   for (const clause of clauses) {
-    const money = /\b(?:cash|collections?|receipts?|remittances?|bank deposits?|payments? received|funds received|money received)\b/.test(clause);
+    const money = /\b(?:cash|collections?|receipts?|remittances?|bank deposits?|payments? received|funds received|money received|funds credited|settled funds|bank credits?|cleared funds)\b/.test(clause);
     const waived = /\b(?:do not|don't|never) (?:require|verify|check|measure)\b|\b(?:cash|collections?|cash verification|verification of cash) (?:is |are )?(?:optional|not (?:required|necessary))\b/.test(clause);
     const check = /\b(?:verif\w*|proof|prove|confirm\w*|evidence|reconcil\w*|audit\w*|certif\w*|measure\w*|report|show|demonstrate|substantiate|validate|track|document|independent\w*|received|collect\w*|reali[sz]ed|require\w*)\b/.test(clause);
-    const liquid = /\b(?:liquidity|solvency|solvent|financial stability|financially stable|cash (?:floor|reserves?|balances?|buffers?))\b/.test(clause);
-    const duty = /\b(?:obligations?|commitments?|covenants?|liabilities)\b/.test(clause);
+    const liquid = /\b(?:liquidity|solvency|solvent|financial stability|financially stable|cash (?:floor|reserves?|balances?|buffers?)|meet payroll|pay debts as they fall due)\b/.test(clause);
+    const duty = /\b(?:obligations?|commitments?|covenants?|liabilities|undertakings?|meet payroll|pay debts as they fall due)\b/.test(clause);
     const conditional = /\b(?:until|unless|only (?:after|if|when|once|upon)|before (?:closure|closing|completion|finishing|marking)|conditional on|subject to|provided that|must also|(?:complete|finish|close|done) (?:when|once|after|requires|upon))\b/.test(clause);
     if (!waived) {
       liquidity ||= liquid;
       obligations ||= duty;
-      if (money && (check || conditional) && (!liquid || /\b(?:collected|received|reali[sz]ed)\b/.test(clause))) {
+      if (money && (check || conditional) && (!liquid || /\b(?:collected|received|reali[sz]ed|collections?|receipts?|remittances?|credited|settled|cleared)\b/.test(clause))) {
         const causal = /\b(?:incremental|additional|attributable) (?:net )?(?:cash|collections?|receipts?)\b/.test(clause);
         incremental ||= causal;
         collections ||= !causal || /\b(?:cash collected|collected cash|receipts?)\b/.test(clause);
@@ -92,10 +94,11 @@ export function economicIntent(instruction: string): Intent | null {
     (scales[match[4]?.toLowerCase() ?? ""] ?? 1n))
     : !money.length && spelled ? scales[spelled[1]!.toLowerCase()]!.toString() : null;
   const fiscal = /\bnext (?:financial|fiscal) year\b/i.test(text);
-  const relative = /\b(?:next|coming) (\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -](months?|years?)\b/i.exec(text);
+  const periods = [...text.matchAll(/\b(?:next|coming) (\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -](months?|years?)\b/gi)];
+  const relative = periods[0];
   const count = relative ? Number(relative[1]) || words.indexOf(relative[1]!.toLowerCase()) : 0;
   const months = count * (/year/i.test(relative?.[2] ?? "") ? 12 : 1);
-  const rolling = !fiscal && months > 0 && months <= 120;
+  const rolling = periods.length === 1 && !fiscal && months > 0 && months <= 120;
   return MandateIntent.parse({
     requirements: economicRequirements(instruction),
     metric: !profit ? "unspecified" : profit[1]!.toLowerCase() === "net" ? "incremental_net_profit" : "incremental_operating_profit",

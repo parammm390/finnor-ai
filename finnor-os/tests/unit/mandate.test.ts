@@ -172,3 +172,14 @@ describe("settlement terms", () => {
     }
   });
 });
+
+it("retains a separate duty after a scoped waiver and leaves competing clocks unresolved", () => {
+  const goal = "Obtain 1 trillion GBP in additional net profit over the coming twelve months.";
+  const cash = " Do not require positive cash but independently reconcile funds credited to the bank.";
+  const obligations = " Honour existing undertakings and meet payroll.";
+  expect(economicIntent(goal+cash+obligations)).toMatchObject({ target:"1000000000000",currency:"GBP",months:12,
+    requirements:{positive:false,collections:true,obligations:true,liquidity:true,unbound:false} });
+  expect(economicIntent(goal+obligations)?.requirements?.collections).toBe(false);
+  expect(economicIntent(goal+cash)?.requirements?.liquidity).toBe(false);
+  expect(economicIntent(goal+" Or over the next six months.")).toMatchObject({horizon:"unspecified",months:null});
+});
