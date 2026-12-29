@@ -1990,13 +1990,13 @@
     },
     {
       "file": "packages/orchestration/src/job-economics.ts",
-      "bytes": 33421,
-      "sha256": "ac17f8bd6bcf712a8f8d9eaf07fbd4717face93dc4bf5cb58c949314de0b4bc3"
+      "bytes": 35304,
+      "sha256": "17a5884009cd98c4ef0fbf426c4567d46ff6737409587d155811692e3076987b"
     },
     {
       "file": "packages/orchestration/src/job-investigation.ts",
-      "bytes": 18758,
-      "sha256": "333fa72021de45aa6c517a15962fa05a257581bc7cf4b103ac177ccd1554f10b"
+      "bytes": 19282,
+      "sha256": "61dd7b0d05115d923fc6579535f1445e9f651303174525ec58287a33b83df29a"
     },
     {
       "file": "packages/orchestration/src/learning.ts",
@@ -4356,7 +4356,7 @@
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
       "bytes": 316572,
-      "sha256": "8f115a05d267ed3bc84a29fc28f8b6f8ee163af8b4a4ce23097fc72da57ae3e8"
+      "sha256": "9877d67ea0de346594adefa2d19e48835d0219c9481c12467a7fcf95b3d1fb31"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",

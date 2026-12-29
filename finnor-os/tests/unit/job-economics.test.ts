@@ -509,3 +509,65 @@ it("removes independent group rebasing from a decision as well as from its sign 
   expect(partial.valid).toBe(true);
   expect(partial.stressed).toBe(41*20*10000);
 });
+
+it("makes extra inputs beat the best smaller table even when a single input helps",()=>{
+  const rows=(lot:number,size:number,exception=17)=>Array.from({length:12*size},(_,i)=>{
+    const row=i%3,side=i%6<3,finish=i%12<6;
+    const margin=row===0 && side && finish ? exception : side===(row===1) ? 37 : -37;
+    const price=200+(89+lot*2)*i;
+    return ["a","b"].map(lane=>({...receipts(lot)[0]!,jobId:lot+"."+i,inUse:lane==="a",
+      inputs:{lane,row:"group"+row,side:side?"left":"right",finish:finish?"wet":"dry"},
+      cost:String(price-(lane==="b"?margin:0))}));
+  }).flat();
+  for (const size of [8,12]) {
+    const fit=analyzeJobs(readJobs(rows(1,size))!)!;
+    if(size===8) {
+      expect(fit.protectPaidJobs).toBe(true);
+      expect(fit.rule.first.joint).toEqual(["row","side"]);
+    } else {
+      expect(fit.rule.first.joint).toEqual(["finish","row","side"]);
+      expect(fit.coarser?.first.joint).toEqual(["row","side"]);
+      expect(fit.lowerMargin).toBe(11*15*10000);
+      expect(fit.rival).toBeDefined();
+      const held=exercise(fit,readJobs(rows(2,size))!);
+      expect(held.checks?.at(-1)).toMatchObject({changed:12,wins:12});
+    }
+    const inquiry=open();
+    inquiry.sources=[];
+    for (const lot of [1,2]) {
+      inquiry.sources.push(source(lot,rows(lot,size)));
+      expect(commit(inquiry).projected).toBeNull();
+    }
+    const price=(margin:number)=>investigateJobs({...inquiry,sources:[...inquiry.sources,source(3,rows(3,size,margin))]});
+    expect(Number(price(16)?.projected)).toBeGreaterThan(180);
+    if (size===12) {
+      expect(price(16)?.content).toContain("Margin over the smaller table");
+      expect(price(-17)?.projected).toBeNull();
+    }
+    if (size===8) {
+      expect(price(-17)?.rule.first.joint).toEqual(["row","side"]);
+      const damaged=rows(3,size);
+      damaged.find(r=>r.inputs.row==="group1" && r.inputs.side==="left" && r.inputs.lane==="b")!.cost="99999";
+      expect(investigateJobs({...inquiry,sources:[...inquiry.sources,source(3,damaged)]})?.projected).toBeNull();
+    }
+  }
+});
+
+it("does not let the name of a setting decide a tied group on a smaller table",()=>{
+  for (const reverse of [false,true]) {
+    const rows=Array.from({length:64},(_,i)=>{
+      const left=i%2===0,right=i%4<2,edge=i%8<4;
+      const choose=(left!==right) || (edge && left && right);
+      return ["first","last"].map((lane,k)=>({...receipts(1)[0]!,jobId:"job."+i,
+        inputs:{lane,left:left?"up":"down",right:right?"inside":"outside",edge:edge?"wet":"dry"},
+        inUse:Boolean(k)===reverse,cost:String(300+i+(Boolean(k)!==(choose!==reverse)?27:0))}));
+    }).flat();
+    const book=readJobs(rows)!;
+    const fit=analyzeJobs(book)!;
+    expect(fit.rule.first.joint).toEqual(["edge","left","right"]);
+    expect(fit.coarser).toBeUndefined();
+    expect(exercise(fit,book).valid).toBe(true);
+    for(const job of book.jobs) expect(job.paid[selectSetting(fit.rule,job.inputs)]!.cost).toBe(
+      Math.min(...Object.values(job.paid).map(r=>r.cost)));
+  }
+});

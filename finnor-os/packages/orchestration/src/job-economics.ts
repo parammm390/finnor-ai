@@ -310,7 +310,8 @@ function support(b:Ledger,rule:JobRule) {
 }
 export type JobTest = {
   process: string; axis: string; settings: string[]; n: number; currency: string; setup: number; lead: number;
-  settlement?:Settlement; support: ReturnType<typeof support>; domain: ReturnType<typeof ranges>; rule: JobRule; rival?: JobRule; predicted: number;
+  settlement?:Settlement; support: ReturnType<typeof support>; domain: ReturnType<typeof ranges>; rule: JobRule; rival?: JobRule;
+  coarser?: JobRule; lowerMargin?: number; predicted: number;
   protectPaidJobs?: true;
   basis: Ledger["basis"]; installed?: string | null; probe?: string; single: number; searched: number; incremental: number; winner: string;
 };
@@ -447,54 +448,81 @@ export function analyzeJobs(b: Ledger, incumbent?: JobRule, diagnostic=false): J
     best={first:{table,quantity:{op:"value",a:d.k},threshold:0,low:winner,high:winner}};
   }
   const simpler=best;
+  // Compare an interaction against the best viable smaller table.
+  // Keep a separate minimum for each arity. Even a cheaper training
+  // fit can be unusable if its choice in a cell depends on a tie.
+  const boundary=cost;
+  const frontier=new Map<number,{rule:JobRule;cost:number}>();
   if (!incumbent) for (const {fields,table,total} of partitions(b)) {
     searched+=settings.length**table.length;
+    if (total>=boundary) continue;
+    const rule:JobRule={first:{joint:fields,table,quantity:{op:"value",a:fields[0]!},threshold:0,low:winner,high:winner}};
+    if (total<(frontier.get(fields.length)?.cost ?? boundary) && everyCellPays(b,rule,diagnostic))
+      frontier.set(fields.length,{rule,cost:total});
     if (total>=cost) continue;
     cost=total;
     ties.length=0;
-    best={first:{joint:fields,table,quantity:{op:"value",a:fields[0]!},threshold:0,low:winner,high:winner}};
+    best=rule;
   }
   const fixed:JobRule={first:{quantity:{op:"value",a:b.axis},threshold:0,low:winner,high:winner}};
   if (!best && !incumbent && (diagnostic || b.installed!==winner)) best=fixed;
   if (!best) return null;
-  let rival=incumbent ?? (best.first.joint ? simpler : best.first.table ? threshold : best!==simple ? simple : undefined);
+  function challengers(rule:JobRule) {
+    if (rule===fixed && !incumbent) return {};
+    const rival=incumbent ?? (rule.first.joint ? simpler : rule.first.table ? threshold : rule!==simple ? simple : undefined);
+    const width=rule.first.joint?.length ?? 0;
+    // Keep the original rival as well. A cheaper table on the opening
+    // book can fail while that original alternative still works.
+    let lower:{rule:JobRule;cost:number}|undefined;
+    for (const [size,other] of frontier)
+      if (size<width && (!lower || other.cost<lower.cost)) lower=other;
+    return {rival,coarser:lower?.rule};
+  }
+  let {rival,coarser}=challengers(best);
   // Require an attainable design against every named alternative,
   // including a simpler rule or a prior discovery. Use the full opening
   // mix as the witness. Never resample favorable groups to get power.
   const design=controls(b,best,diagnostic);
   if (rival) design.push(rival);
+  if (coarser) design.push(coarser);
   const preferred=best;
   const protectPaidJobs=design.some(control=>compare(jobs,preferred,control).changed<minimumSigns);
   if (protectPaidJobs) {
     // An untestable exception must not veto a testable coarser policy.
     // Keep every measured field and every paid job in the comparison.
     if (incumbent || diagnostic || best===fixed || b.installed===undefined) return null;
-    const proposals=[...new Set([simpler,threshold,simple,fixed])].filter((x):x is JobRule=>!!x && x!==best);
+    const tables=[...frontier.values()].map(x=>x.rule).filter(r=>
+      r.first.joint!.length < (preferred.first.joint?.length ?? 0));
+    const proposals=[...new Set([...tables,simpler,threshold,simple,fixed])].filter((x):x is JobRule=>!!x && x!==best);
     const eligible=proposals.flatMap(rule=>{
       if (!improvesPaidJobs(b,rule)) return [];
-      const comparison=rule===fixed ? undefined : rule.first.table ? threshold : rule!==simple ? simple : undefined;
+      const {rival:comparison,coarser:lower}=challengers(rule);
       const against=controls(b,rule);
       if (comparison) against.push(comparison);
+      if (lower) against.push(lower);
       if (against.some(k=>{
         const check=compare(jobs,rule,k);
         return check.changed<minimumSigns || !signGate(check.wins,check.changed,denominator) ||
-          check.stressed<=(k===comparison ? 0 : b.setupCost);
+          check.stressed<=(k===comparison || k===lower ? 0 : b.setupCost);
       })) return [];
-      return [{rule,comparison,gain:guarantee(b,rule)}];
+      return [{rule,comparison,lower,gain:guarantee(b,rule)}];
     });
     const candidate=eligible.sort((x,y)=>y.gain-x.gain)[0];
     if (!candidate) return null;
     best=candidate.rule;
     rival=candidate.comparison;
+    coarser=candidate.lower;
     if (best===fixed) simple=undefined;
     ties.length=0;
   }
   const predicted=guarantee(b,best,diagnostic);
+  const lowerMargin=coarser ? compare(jobs,best,coarser).stressed : undefined;
   const incremental=rival ? compare(jobs,best,rival).stressed : predicted;
+  if (lowerMargin!==undefined && lowerMargin<=0) return null;
   if (predicted<=b.setupCost || incremental<=0) return null;
   const probe=ties.map(peer=>distinguish(b,best!,peer)).find(Boolean);
   return { ...(protectPaidJobs ? {protectPaidJobs:true as const} : {}), basis:b.basis,installed:b.installed,probe, process:b.process,axis:b.axis,settings,n,currency:b.currency,setup:b.setupCost,lead:b.leadTimeMs,
-    support:support(b,best), domain, rule:best,...(rival ? {rival} : {}), predicted,incremental,
+    support:support(b,best), domain, rule:best,...(rival ? {rival} : {}),...(coarser ? {coarser,lowerMargin} : {}), predicted,incremental,
     single:simple ? Math.max(0,guarantee(b,simple)) : 0,searched,winner };
 }
 
@@ -540,7 +568,7 @@ export function compatible(test: JobTest,b: Ledger) {
   return b.basis===test.basis && !b.matchedIds && (test.installed===undefined || test.installed===b.installed) && b.process===test.process && b.currency===test.currency && b.setupCost===test.setup &&
     b.leadTimeMs===test.lead && b.axis===test.axis && b.jobs.length===test.n &&
     b.settings.join("/")===test.settings.join("/") && b.columns.length===test.domain.length &&
-    covered(test.rule,b) && (!test.rival || covered(test.rival,b)) &&
+    covered(test.rule,b) && (!test.rival || covered(test.rival,b)) && (!test.coarser || covered(test.coarser,b)) &&
     test.support.every(({quantity,points})=>b.jobs.every(j=>points.includes(compute(quantity,j.inputs)))) &&
     test.domain.every(({k,levels,values})=>b.jobs.every(({inputs:v})=>levels
       ? typeof v[k]==="string" && levels.includes(v[k] as string)
@@ -607,6 +635,20 @@ function repeatedChanges(b:Ledger,changes:Change[],seen:Ledger[]) {
   return most;
 }
 
+// Apply the same group condition to the competing operating table at
+// registration as to the chosen one at confirmation. Every included
+// cell must cover both errors and the loss of its largest favorable job.
+function everyCellPays(b:Ledger,rule:JobRule,diagnostic:boolean) {
+  const f=rule.first;
+  if (!f.joint || !f.table || rule.then) return true;
+  return f.table.every(([key,setting])=>{
+    const jobs=b.jobs.filter(j=>contextKey(f,j.inputs)===key);
+    return b.settings.every(k=>k===setting || compare(jobs,rule,k).stressed>0) &&
+      (diagnostic || b.installed===undefined || jobs.every(j=>j.current===setting) ||
+        compare(jobs,rule,{current:true}).stressed>0);
+  });
+}
+
 type Reserve = {seen:Ledger[]; displaced:number};
 export function exercise(test: JobTest,b: Ledger,diagnostic=false,reserve?:Reserve) {
   if (!compatible(test,b) || !intact(b)) return {valid:false as const,reason:"changed scope, calibration terms or quality"};
@@ -616,15 +658,8 @@ export function exercise(test: JobTest,b: Ledger,diagnostic=false,reserve?:Reser
   // dominated even on its optimistic whole-account bound at every cut.
   if (test.settlement && (!b.installed || fullMargin(b,test.settlement)>0))
     return {valid:false as const,reason:"The fee no longer rules out a full conversion"};
-  // A profitable mixture cannot justify a losing subgroup hidden inside
-  // a learned joint assignment. Recheck each against every paid switch.
-  const f=test.rule.first;
-  if (f.joint && !test.rule.then && f.table?.some(([key,setting])=>{
-    const jobs=b.jobs.filter(j=>contextKey(f,j.inputs)===key);
-    return b.settings.some(k=>k!==setting && compare(jobs,test.rule,k).stressed<=0) ||
-      (!diagnostic && b.installed!==undefined && jobs.some(j=>j.current!==setting) &&
-        compare(jobs,test.rule,{current:true}).stressed<=0);
-  })) return {valid:false as const,reason:"A measured combination no longer pays"};
+  if (!everyCellPays(b,test.rule,diagnostic))
+    return {valid:false as const,reason:"A measured combination no longer pays"};
   const rivals=test.settlement ? [b.installed!] : controls(b,test.rule,diagnostic);
   const contrast=(control:Rival,required:number)=>{
     const changes:Change[]=[];
@@ -643,8 +678,11 @@ export function exercise(test: JobTest,b: Ledger,diagnostic=false,reserve?:Reser
   const checks=rivals.map(k=>contrast(k,test.setup+(reserve?.displaced ?? 0)));
   const stressed=Math.min(...checks.map(c=>c.stressed));
   if (test.rival) checks.push(contrast(test.rival,0));
-  // At most four cuts, two policies per cut, six contrasts per policy in this
-  // campaign. Exact one-sided fair signs, conditional on independent jobs.
+  if (test.coarser) checks.push(contrast(test.coarser,0));
+  // Either four original and two extension checks, or one failed
+  // comparison then two policies on each diagnostic book. Each uses
+  // at most four constants, paid use and two rivals. Under independent
+  // fair signs the campaign allowance is at most 42/960.
   // A sign result does not bound a monetary mean or establish causation.
   const enough=checks.every(c=>c.changed>=minimumSigns);
   const valid=enough && stressed>test.setup && checks.every(c=>c.stressed>0 && signGate(c.wins,c.changed,denominator));

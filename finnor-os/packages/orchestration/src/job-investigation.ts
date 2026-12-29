@@ -69,8 +69,10 @@ function record(b: Ledger,t: JobTest,seen:Ledger[],displaced:number,diagnostic=f
   const calibration=result.stressed===undefined ? "" : result.stressed<t.predicted ?
     " Forecast missed by "+moneyText(t.predicted-result.stressed)+"." :
       result.valid ? " Forecast met or exceeded." : " Amount alone cannot validate this forecast.";
+  const extra=t.coarser && result.checks?.at(-1);
+  const margin=extra ? " Margin over the smaller table "+moneyText(extra.stressed)+"." : "";
   return { result, text:result.checks ? result.checks.map(c=>c.wins+"/"+c.changed+" ("+c.remaining+" distinguishable)").join(", ") +
-    " favorable. Stressed " + moneyText(result.stressed!) + ". " + result.reason + "." + calibration : result.reason };
+    " favorable. Stressed " + moneyText(result.stressed!) + ". " + result.reason + "." + calibration + margin : result.reason };
 }
 function specification(t: JobTest) {
   const ranges=t.domain.map(d=>d.k+"="+(d.levels ? d.levels.join("|") : d.values!.length<=12 ? d.values!.join("|") : d.values!.length+" observed values"));
@@ -84,6 +86,10 @@ function specification(t: JobTest) {
     ...(t.protectPaidJobs ? ["Too few changes to test the exception. The simpler switch must improve every changed job over paid use after both error allowances."] : []),
     ...(t.probe ? [t.probe] : []),
     ...t.support.flatMap(s=>s.gap ? [s.gap] : []),
+    ...(t.rule.first.joint && !t.rule.then && t.rule.first.joint.length>2 ?
+      [t.coarser ? "Also beat this smaller table with paying groups. "+ruleText(t.coarser,t.axis)+
+        " Predicted margin "+moneyText(t.lowerMargin!)+". Extra method costs could erase it." :
+        "No qualifying smaller joint table improved on the opening controls in this search."] : []),
     ...(t.rival ? ["Competing policy. "+ruleText(t.rival,t.axis)+" Predicted margin "+moneyText(t.incremental)+"."] : [])].join(" ");
 }
 function prospective(s: JobSource,at: number) {
