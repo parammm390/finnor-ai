@@ -14,7 +14,10 @@ describe("interactive turns", () => {
     for (const prompt of ["Send an interactive report", "Visualize our deal closing", "Visualize X and publish it",
       "Visualize the latest evidence", "Show me all bots", "A-Z", "What is a visual?"]) expect(visualRequest(prompt)).toBeUndefined()
     expect(visualRequest("Visualize my bots")).toEqual({ local: { source: "swarm" } })
-    expect(visualRequest("Visualize A to Z in a very funny way")?.local?.source).toBe("library")
+    for (const prompt of ["Visualize A to Z in a very funny way", "Visualize A-Z", "Can you visualize the alphabet as mammals?",
+      "/visual Turn ice → water → steam into a temperature simulation", "Build me an interactive pendulum with a slider"]) {
+      expect(visualRequest(prompt)).toEqual({})
+    }
     expect(visualRequest("Visualize A-Z of chemistry")?.local).toBeUndefined()
     expect(visualRequest("/visual whale migration")).toEqual({})
     expect(visualRequest("Visualize launch -> cruise -> approach")?.local).toMatchObject({
@@ -24,24 +27,36 @@ describe("interactive turns", () => {
       source: "supplied", document: { pages: [{ mode: "compare", items: [{ value: 0 }, { value: -3.25 }] }] },
     })
   })
-  it("passes only this turn to the provider, bounds output and validates each mode", async () => {
+  it("sends only the current brief and fresh variation to the provider and accepts its code", async () => {
     const input = "Make an interactive quiz about waves"
-    const choices = ["Moon", "Wind"]
-    const result = await composeVisual(input, ctx, "auto", controller.signal, {
-      name: "fixture", async complete(opts) {
-        expect(JSON.parse(opts.user)).toEqual({ creativeRequest: input })
-        expect(opts).toMatchObject({ purpose: "answer", channel: "text", json: true, signal: controller.signal, deadlineMs: 30000 })
-        return JSON.stringify({ version: 1, pages: [
-          page, { ...page, mode: "quiz", items: items.map((item, i) => ({ ...item, choices, correct: i })) },
-          { ...page, mode: "constellation" }, { ...page, mode: "sequence" },
-        ] })
-      },
-    })
-    expect(result.source === "generated" && result.document.pages).toHaveLength(4)
-    for (const invalid of [{ source: "swarm" }, { ...doc, script: "hello()" }, { ...doc, pages: [{ ...page, mode: "quiz" }] },
-      { ...doc, pages: [{ ...page, mode: "compare" }] }, { ...doc, pages: [{ ...page, items: [...items, { ...items[0], href: "https://example.test" }] }] },
-      { ...doc, pages: [{ ...page, items: Array(64).fill({ label: "A", detail: "海".repeat(300) }) }] }]) {
-      await expect(composeVisual(input, ctx, undefined, controller.signal, {
+    const variations = new Set<string>()
+    for (const color of ["#aab", "#bbb"]) {
+      const program = `s.n ??= 0; if (e.type === 'button') s.n++; button('q', items[s.n % 2].label); circle(24, 24, 7, '${color}')`
+      const generated = { version: 2, title: "Water", description: "Tap to start.", items, program }
+      const result = await composeVisual(input, ctx, "auto", controller.signal, {
+        name: "fixture", async complete(opts) {
+          const request = JSON.parse(opts.user)
+          expect(request).toEqual({ creativeRequest: input, variation: expect.any(String) })
+          variations.add(request.variation)
+          expect(opts).toMatchObject({ purpose: "answer", channel: "text", json: true,
+            signal: controller.signal, maxOutputTokens: 4096, deadlineMs: 30000 })
+          return JSON.stringify(generated)
+        },
+      })
+      expect(result).toEqual({ source: "generated", document: generated })
+      for (const source of ["supplied", "library", "python"]) {
+        expect(readVisual({ role: "assistant", resolutionSnapshot: { visual: { source, document: generated } } })).toBeUndefined()
+      }
+    }
+    expect(variations.size).toBe(2)
+  })
+  it("rejects broken or oversized programs and cannot fall back to canned content", async () => {
+    const valid = { version: 2, title: "Water", description: "Try it.", program: "button('a', 'A')" }
+    for (const invalid of [{ source: "swarm" }, doc, { ...valid, program: "if (" }, { ...valid, program: "" },
+      { ...valid, background: "url(https://example.test)" }, { ...valid, program: "海".repeat(9000) },
+      { ...valid, program: " ".repeat(32000) }, { ...valid, items: [...items, { ...items[0], href: "https://example.test" }] },
+      { ...valid, items: Array(65).fill(items[0]) }]) {
+      await expect(composeVisual("Visualize A to Z", ctx, undefined, controller.signal, {
         name: "invalid", async complete() { return JSON.stringify(invalid) },
       })).rejects.toThrow()
     }

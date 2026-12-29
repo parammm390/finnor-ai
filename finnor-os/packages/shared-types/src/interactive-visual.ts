@@ -1,7 +1,6 @@
 import { z } from "zod"
 
-// Persist only data. There are deliberately no HTML, script, action, route,
-// style, resource or tool fields in the language the model can author.
+// v1 supports literal data, legacy messages and verified Python output.
 const text = (max: number) => z.string().trim().min(1).max(max)
 const scalar = z.number().finite().min(-1e12).max(1e12)
 const item = z.object({
@@ -25,7 +24,21 @@ export const VisualDocument = z.object({
   version: z.literal(1), pages: z.array(VisualPage).min(1).max(6),
 }).strict().refine(doc => new TextEncoder().encode(JSON.stringify(doc)).length <= 24000)
 
+// The only code-bearing variant belongs to a private generated turn.
+// The payload is untrusted, including after a successful schema check.
+export const VisualProgram = z.object({
+  version: z.literal(2),
+  title: text(90),
+  description: text(300),
+  background: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
+  items: z.array(item.pick({ label: true, glyph: true, detail: true, value: true }).strict()).max(64).default([]),
+  program: text(14000),
+}).strict().refine(doc => new TextEncoder().encode(JSON.stringify(doc)).length <= 24000)
+export type VisualProgramData = z.infer<typeof VisualProgram>
+export const visualParameters = ["e", "s", "items", "rect", "circle", "line", "arc", "text", "button", "slider", "caption", "animate"] as const
+
 export const VisualReplySchema = z.union([
+  z.object({ source: z.literal("generated"), document: VisualProgram }).strict(),
   z.object({ source: z.enum(["supplied", "library", "generated"]), document: VisualDocument }).strict(),
   // Only the server may issue this marker. No stored data or model fields
   // can select a tenant, employee, work item or even a particular bot.

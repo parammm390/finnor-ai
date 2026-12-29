@@ -1174,7 +1174,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
               <div key={threadId ?? "world"} className="ct-thread__history" data-ready={investigation.loaded ? "true" : undefined}>
                 {messages.map((message, index) => {
                   const visual = visuals.get(message.id)
-                  const visualHeading = visual && visual.source !== "swarm" ? visual.document.pages[0].title + " · " : ""
+                  const visualHeading = visual && visual.source !== "swarm" && visual.document.version === 1 ? visual.document.pages[0].title + " · " : ""
                   const workId = message.role === "assistant" ? message.workId : null
                   const currentAnswer = workId && workId === activeWorkId && message.workInputId &&
                     message.workInputId === canvasWork?.inputs?.at(-1)?.id ? answerResult : null

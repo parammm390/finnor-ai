@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Check, Dices, Maximize2, Minimize2, Pause, Play,
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react"
 import type { PageSpec, VisualReplyData } from "../../../../finnor-os/packages/shared-types/src/interactive-visual"
 import { printRelief } from "../bots/relief"
+import { ProgramReply } from "./ProgramReply"
 import "./visual-reply.css"
 
 type Document = Exclude<VisualReplyData, { source: "swarm" }>["document"]
@@ -13,6 +14,11 @@ const sourceText = { library: "Centropy", generated: "AI illustration", supplied
 const number = (n: number) => n.toLocaleString(undefined, { maximumSignificantDigits: 8 })
 
 export default function VisualReply({ document, source }: Props) {
+  if (document.version === 2) return source === "generated" ? <ProgramReply scene={document} /> : null
+  return <PagedReply document={document} source={source} />
+}
+
+function PagedReply({ document, source }: { document: Extract<Document, { version: 1 }>; source: Props["source"] }) {
   const [at, setAt] = useState(0)
   const [wide, setWide] = useState(false)
   const root = useRef<HTMLDivElement>(null)

@@ -1,4 +1,5 @@
 import { visualCaption, visualRequest } from "../finnor-os/packages/orchestration/src/local-visual"
+import type { VisualProgramData } from "../finnor-os/packages/shared-types/src/interactive-visual"
 import type { SavedBot } from "../finnor-os/packages/shared-types/src/employee-bots"
 import { CanvasCutManifestSchema } from "../finnor-os/packages/shared-types/src/canvas-cut"
 import { createHash } from "node:crypto"
@@ -573,13 +574,16 @@ test("World opens an authorized record from the keyboard and keeps its selection
   expect(writes).toEqual([])
 })
 
-async function interactiveChat(page: Page) {
+// Only mock the wire response. Chromium must run the saved program through
+// the same worker and validation boundary as an actual provider result.
+async function interactiveChat(page: Page, ...generated: VisualProgramData[]) {
   const thread = { ...threads[0], title: "Interactive visuals", summaryThroughSequence: 0, activeReferences: [], unresolvedReferences: [], outcomeRefs: [] }
   const messages: object[] = []
   await page.route("**/api/centropy/actions", async route => {
     const { instructionId, instruction } = route.request().postDataJSON()
-    const visual = visualRequest(instruction)?.local
-    if (!visual) return route.fulfill({ status: 400 })
+    const request = visualRequest(instruction)
+    if (!request || (!request.local && !generated.length)) return route.fulfill({ status: 400 })
+    const visual = request.local ?? { source: "generated" as const, document: generated.shift()! }
     const turn = { threadId: thread.id, instructionId, channel: "text", workId: null, workInputId: null,
       resolutionSnapshot: null, resolutionProvenance: [], companyTruthSnapshot: null, outcomeRefs: [], createdAt: date }
     const sequence = messages.length + 1
@@ -638,28 +642,86 @@ test("interactive visuals persist with their message and support new subjects an
   const saved = makeFleet(6)
   await workspace(page, false, saved)
   await linkWork(page, saved)
-  const send = await interactiveChat(page)
+  const send = await interactiveChat(page, {
+    version: 2, title: "An underwater alphabet", description: "Pick a letter or type it on the canvas.",
+    items: Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ", label => ({ label, detail: "Diver " + label })),
+    program: `
+      s.i ??= 0;
+      if (e.type === "key" && e.key.length === 1) s.i = e.key.toUpperCase().charCodeAt(0) - 65;
+      if (e.type === "button") s.i = e.id === "next" ? (s.i+1)%items.length : Number(e.id);
+      text(items[s.i].label, e.w/2, e.h/2, 72, "#ffd099");
+      caption(items[s.i].detail, "Under the sea");
+      items.forEach((item,i) => button(String(i), item.label, i === s.i));
+      button("next", "Next");
+    `,
+  })
   await page.getByRole("button", { name: "Add a source or tool" }).click()
   await page.getByRole("button", { name: "Create a visual" }).click()
   await page.getByRole("button", { name: "A playful alphabet" }).click()
   await expect(page.getByLabel("Message Centropy", { exact: true })).toHaveValue("Visualize A to Z in a very funny way")
   await page.getByLabel("Message Centropy", { exact: true }).press("Enter")
-  const deck = page.getByRole("region", { name: "The alphabet after hours" })
+  const deck = page.getByRole("region", { name: "An underwater alphabet" })
   await deck.getByRole("button", { name: "J", exact: true }).click()
-  await expect(deck).toContainText("Jellyfish")
+  await expect(deck).toContainText("Diver J")
   await deck.getByRole("button", { name: "Next" }).click()
-  await expect(deck).toContainText("Kangaroo")
-  await deck.getByRole("button", { name: "Next" }).press("z")
+  await expect(deck).toContainText("Diver K")
+  await deck.locator("canvas").press("z")
   await expect(deck.getByRole("button", { name: "Z", exact: true })).toHaveAttribute("aria-pressed", "true")
-  await expect(deck).toContainText("Zebra")
-  await deck.getByRole("button", { name: "Next" }).press("ArrowRight")
-  await expect(deck).toContainText("Apple")
+  await expect(deck).toContainText("Diver Z")
+  await deck.getByRole("button", { name: "Next" }).click()
+  await expect(deck).toContainText("Diver A")
   await page.reload()
-  await expect(deck.locator(".ct-scene__deck button")).toHaveCount(26)
+  await expect(deck.getByRole("button", { name: /^[A-Z]$/ })).toHaveCount(26)
   await send("Visualize East: -5, West: 10, South: 2")
   const bars = page.getByRole("region", { name: "Side by side" })
   await bars.getByRole("button", { name: /West/ }).click()
   await expect(bars).toContainText("-15")
   await send("Visualize my bots")
   await expect(page.locator(".ct-swarm-embed .ct-field [data-small]")).toHaveCount(8)
+})
+
+test("visual programs support drawing, animated state, pointer and slider input, and contain failures", async ({ page }) => {
+  await workspace(page)
+  const base = { version: 2 as const, description: "Try the controls.", items: [] }
+  const send = await interactiveChat(page,
+    { ...base, title: "Orbit", program: `
+      if ([typeof fetch, typeof window, typeof document, typeof location, typeof process, typeof postMessage,
+        typeof XMLHttpRequest, typeof WebSocket, typeof localStorage, typeof navigator, typeof require]
+        .some(t => t !== 'undefined')) throw Error('Unexpected access');
+      s.n ??= 0; s.r ??= 40; s.steps ??= 0;
+      if (e.type === 'tick') s.steps++;
+      if (s.steps < 3) animate();
+      if (e.type === 'down') s.n++;
+      if (e.type === 'slider') s.r = e.value;
+      circle(e.w/2, e.h/2, s.r, '#4488ff');
+      line(0,0,10,10,'#fff'); arc(40,40,18,0,Math.PI,'#ccc'); rect(0,15,10,8,'#aa9933',2);
+      slider('radius','Radius',10,100,s.r);
+      caption('Taps ' + s.n, 'Radius ' + s.r + ' / ' + s.steps);
+    ` },
+    { ...base, title: "Bad loop", program: "while (true) {}" },
+    { ...base, title: "Bad frame", program: "circle(1,2,3,'url(https://example.test)')" },
+    { ...base, title: "New scene", program: "button('done', 'Continue'); if (e.type === 'button') caption('Works again')" },
+  )
+  await send("/visual A planet I can resize")
+  const orbit = page.getByRole("region", { name: "Orbit", exact: true })
+  await expect(orbit).toContainText("Radius 40 / 3")
+  const canvas = orbit.locator("canvas")
+  expect(await canvas.evaluate(c => Array.from(c.getContext("2d")!.getImageData(c.width/2, c.height/2, 1, 1).data))).toEqual([68, 136, 255, 255])
+  await canvas.click()
+  await expect(orbit).toContainText("Taps 1")
+  await orbit.getByRole("slider").press("ArrowRight")
+  await expect(orbit).toContainText("Radius 41")
+  await orbit.getByRole("button", { name: "Expand visual" }).click()
+  await expect(orbit).toContainText("Radius 41")
+  await orbit.getByRole("button", { name: "Shrink visual" }).click()
+  await orbit.getByRole("button", { name: "Restart visual" }).click()
+  await expect(orbit).toContainText("Radius 40 / 3")
+  await send("/visual a rotating shape")
+  await expect(page.getByRole("region", { name: "Bad loop" }).getByRole("alert")).toBeVisible()
+  await send("/visual an illustration")
+  await expect(page.getByRole("region", { name: "Bad frame" }).getByRole("alert")).toBeVisible()
+  await send("/visual one more interaction")
+  const next = page.getByRole("region", { name: "New scene" })
+  await next.getByRole("button", { name: "Continue" }).click()
+  await expect(next).toContainText("Works again")
 })

@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-29T18:48:41.758Z",
-  "sourceBaseCommit": "ab89fcb6929856fa17e5615ce43e92e912c7742a",
+  "generatedAt": "2026-12-29T19:52:33.076Z",
+  "sourceBaseCommit": "b8650cd6641bcd426ba41432b70731c55170f9fe",
   "manifestSha256": "1c3e75ebd5a77d63e30de627d8b0256432d18f53807c94140d64e2dc5bf0d4c9",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1195,6 +1195,7 @@
       "src/components/centropy/thread/ObjectiveControl.tsx",
       "src/components/centropy/thread/OutcomePacks.tsx",
       "src/components/centropy/thread/PendingEffects.tsx",
+      "src/components/centropy/thread/ProgramReply.tsx",
       "src/components/centropy/thread/PromptBoxMotion.module.css",
       "src/components/centropy/thread/PromptBoxMotion.tsx",
       "src/components/centropy/thread/PublicResearchSetup.tsx",
@@ -1220,6 +1221,8 @@
       "src/components/centropy/thread/use-investigation.ts",
       "src/components/centropy/thread/use-source-review.ts",
       "src/components/centropy/thread/use-thread-viewport.ts",
+      "src/components/centropy/thread/visual-runtime.ts",
+      "src/components/centropy/thread/visual.worker.ts",
       "src/components/centropy/world/ConfidentialComputationPanel.tsx",
       "src/components/centropy/world/GrowthOperatingProgramPanel.tsx",
       "src/components/centropy/world/GrowthOwnerControls.tsx",
@@ -1338,7 +1341,7 @@
       },
       {
         "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
-        "sha256": "0de5a8aae58b8210bc8a939d2b957bcf80835b73439c9b2f84455fcc8a1e2f34"
+        "sha256": "4cbf231d9a3cc4109097665bdaf4838b7e86fcef01a8cc645cdf7995c52ea6c3"
       },
       {
         "file": "finnor-os/packages/shared-types/src/workspace-questions.ts",
@@ -2198,7 +2201,7 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/interactive-visual.ts",
-        "sha256": "3517811700dc84854c46bd57749a48a45a245e41c1f0819dc7ae70c5a6415a6a"
+        "sha256": "d92bfea380fc1a4839a9eb09d9a5bd2cf8ae9d7c40a01f9d9d57888650dfa9be"
       },
       {
         "file": "src/components/centropy/bots/BotSwarm.tsx",
@@ -2434,7 +2437,19 @@
       },
       {
         "file": "src/components/centropy/thread/VisualReply.tsx",
-        "sha256": "e1923ddeaeb62f8dd446ed8b0e8b040e2aaef40d4741b6c46ec6eb0fb796f5f0"
+        "sha256": "c401cdbf3f009903ce7c8354bf6e1b88419e868a2fca0770804b69f3ac08cc8f"
+      },
+      {
+        "file": "src/components/centropy/thread/ProgramReply.tsx",
+        "sha256": "f3426ebbd4ddfcd11d2509474d5e60f7098ead3dfbb6e8373b46148dbf0dd95a"
+      },
+      {
+        "file": "src/components/centropy/thread/visual-runtime.ts",
+        "sha256": "7862f2af427092e651fa161fc52edebe9c8574a37105976d8a74f9bfefbd2fc7"
+      },
+      {
+        "file": "src/components/centropy/thread/visual.worker.ts",
+        "sha256": "7398a773d18de94f5912db54cc9ae2a09a588c618badcc07bafb67af08dd9fa6"
       },
       {
         "file": "src/components/centropy/thread/PublicSearch.tsx",

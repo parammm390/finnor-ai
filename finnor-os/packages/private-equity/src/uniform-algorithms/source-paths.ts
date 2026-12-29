@@ -1804,5 +1804,8 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/thread/VisualReply.tsx",
   "src/components/centropy/thread/run-track.css",
   "src/components/centropy/thread/visual-reply.css",
-  "src/components/centropy/bots/relief.ts"
+  "src/components/centropy/bots/relief.ts",
+  "src/components/centropy/thread/ProgramReply.tsx",
+  "src/components/centropy/thread/visual-runtime.ts",
+  "src/components/centropy/thread/visual.worker.ts"
 ] as const;

@@ -1,0 +1,107 @@
+import variant from "@jitl/quickjs-singlefile-browser-release-sync"
+import { newQuickJSWASMModuleFromVariant } from "quickjs-emscripten-core"
+import { z } from "zod"
+import { visualParameters, type VisualProgramData } from "../../../../finnor-os/packages/shared-types/src/interactive-visual"
+
+// No QuickJS bindings to the host. The only boundary is a string in and a
+// validated frame out. Never inspect arbitrary guest properties or errors.
+const num = z.number().min(-100000).max(100000)
+const radius = num.nonnegative()
+const color = z.string().regex(/^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i)
+const stroke = num.positive().max(100)
+const xy = { x: num, y: num, color }
+const draw = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("rect"), ...xy, w: num, h: num, r: radius }),
+  z.object({ op: z.literal("circle"), ...xy, r: radius }),
+  z.object({ op: z.literal("line"), ...xy, x2: num, y2: num, width: stroke }),
+  z.object({ op: z.literal("arc"), ...xy, r: radius, start: num, end: num, width: stroke }),
+  z.object({ op: z.literal("text"), ...xy, value: z.string().max(360), size: num.positive().max(500),
+    align: z.enum(["left", "center", "right"]), weight: num.min(100).max(1000) }),
+])
+
+const control = { id: z.string().min(1).max(64), label: z.string().trim().min(1).max(90) }
+const controls = z.array(z.discriminatedUnion("type", [
+  z.object({ type: z.literal("button"), ...control, active: z.boolean() }),
+  z.object({ type: z.literal("slider"), ...control, min: num, max: num, value: num, step: num.positive() })
+    .refine(c => c.min < c.max && c.min <= c.value && c.value <= c.max),
+])).max(72).refine(rows => new Set(rows.map(c => c.id)).size === rows.length)
+const frame = z.object({
+  draw: z.array(draw).max(600), controls, animate: z.boolean(),
+  caption: z.object({ title: z.string().max(140), detail: z.string().max(600) }).optional(),
+}).refine(f => f.draw.length > 0 || f.caption || f.controls.length > 0)
+
+export type VisualFrame = z.infer<typeof frame>
+export type WorkerResult = { frame: VisualFrame } | { failed: true }
+
+// This entire string is interpreted inside WebAssembly. Helpers accumulate
+// commands locally so we never call back across the VM boundary while drawing.
+function guest({ items, program }: VisualProgramData) {
+  return `(() => {
+    "use strict";
+    const render = function(${visualParameters.join(",")}) {
+      ${program}
+    };
+    const s = {}, items = ${JSON.stringify(items)};
+    return raw => {
+      const out = { draw: [], controls: [], animate: false };
+      const paint = op => { if (out.draw.length >= 600) throw 0; out.draw.push(op) };
+      render(JSON.parse(raw), s, items,
+        (x,y,w,h,color,r=0) => paint({op:"rect",x,y,w,h,color,r}),
+        (x,y,r,color) => paint({op:"circle",x,y,r,color}),
+        (x,y,x2,y2,color,width=2) => paint({op:"line",x,y,x2,y2,color,width}),
+        (x,y,r,start,end,color,width=2) => paint({op:"arc",x,y,r,start,end,color,width}),
+        (value,x,y,size,color,align="center",weight=500) => paint({op:"text",value:String(value),x,y,size,color,align,weight}),
+        (id,label,active=false) => { out.controls.push({type:"button",id:String(id),label:String(label),active:!!active}) },
+        (id,label,min,max,value,step=1) => { out.controls.push({type:"slider",id:String(id),label:String(label),min,max,value,step}) },
+        (title,detail="") => { out.caption = {title:String(title),detail:String(detail)} },
+        () => { out.animate = true }
+      );
+      return JSON.stringify(out);
+    };
+  })()`
+}
+
+async function createMachine(doc: VisualProgramData) {
+  const engine = await newQuickJSWASMModuleFromVariant(variant)
+  const vm = engine.newContext()
+  vm.runtime.setMemoryLimit(8 * 1024 * 1024)
+  vm.runtime.setMaxStackSize(256 * 1024)
+  let until = performance.now() + 150
+  vm.runtime.setInterruptHandler(() => performance.now() > until)
+  const compiled = vm.evalCode(guest(doc), "visual.js", { type: "global" })
+  if (compiled.error) {
+    compiled.error.dispose()
+    throw new Error("compile")
+  }
+  return (event: unknown) => {
+    until = performance.now() + 80
+    const input = vm.newString(JSON.stringify(event))
+    const result = vm.callFunction(compiled.value, vm.undefined, input)
+    input.dispose()
+    if (result.error) {
+      result.error.dispose()
+      throw new Error("render")
+    }
+    try {
+      if (vm.typeof(result.value) !== "string") throw new Error("format")
+      const raw = vm.getString(result.value)
+      if (raw.length > 96000) throw new Error("size")
+      return frame.parse(JSON.parse(raw))
+    } finally {
+      result.value.dispose()
+    }
+  }
+}
+
+// One private worker per mounted interactive reply. The client terminates
+// the worker (including the entire WASM heap) on failure, reset or unmount.
+let render: Awaited<ReturnType<typeof createMachine>> | undefined
+self.onmessage = async ({ data }: MessageEvent<{ doc?: VisualProgramData; event: unknown }>) => {
+  try {
+    if (data.doc) render = await createMachine(data.doc)
+    if (!render) throw new Error("init")
+    self.postMessage({ frame: render(data.event) } satisfies WorkerResult)
+  } catch {
+    self.postMessage({ failed: true } satisfies WorkerResult)
+  }
+}
