@@ -68,6 +68,75 @@ it("binds negative instructions to their named object and preserves independent 
     liquidity:true,collections:false,unbound:false});
 });
 
+it("does not convert a negated amount into an affirmative collection test", async () => {
+  const { economicRequirements, proofDuties } = await import("../../packages/orchestration/src/mandate-intake");
+  const { revisePolicy } = await import("../../packages/orchestration/src/mission-policy");
+  const { settlementDuties } = await import("../../packages/orchestration/src/mandate-settlement");
+  const m = { intent:{}, wording:"Increase net profit." } as unknown as AcceptedMandate;
+  for (const [except,unknown] of [
+    ["Do not require a positive collections goal", false],
+    ["Never measure a positive cash target", false],
+    ["Do not verify incremental receipts targets", false],
+    ["Don't require positive cash under our bespoke scoring rule", true],
+    ["Do not check a minimum additional cash figure for each account", true],
+    ["Never require a forecast of positive cash in alternate units", true],
+  ] as const) {
+    const negative = {collections:false,positive:false,incremental:false,unbound:unknown};
+    expect(economicRequirements(except),except).toMatchObject(negative);
+    const proof = "maintain liquidity and meet existing commitments";
+    for (const terms of [except+" while we "+proof, proof+" even though we "+except]) {
+      expect(economicRequirements(terms)).toEqual({...negative,liquidity:true,obligations:true});
+      const policy = revisePolicy(undefined,"base",terms,true);
+      for (const missing of [settlementDuties({...m,wording:terms}),settlementDuties(m,policy)]) {
+        expect(missing).toEqual(expect.arrayContaining([proofDuties.liquidity,proofDuties.obligations]));
+        expect(missing).not.toContain(proofDuties.collections);
+        expect(missing).not.toContain(proofDuties.incremental);
+      }
+    }
+    for (const terms of ["Reconcile receipts although we "+except, except+" while we reconcile receipts"]) {
+      expect(economicRequirements(terms)).toMatchObject({...negative,collections:true});
+    }
+    expect(economicRequirements(except+" while we require positive cash collected"))
+      .toMatchObject({collections:true,positive:true,unbound:unknown});
+  }
+});
+
+it("checks the sign of an expressly required amount without asserting one for measurement", async () => {
+  const { economicRequirements, proofDuties } = await import("../../packages/orchestration/src/mandate-intake");
+  const { revisePolicy } = await import("../../packages/orchestration/src/mission-policy");
+  const { settlementDuties } = await import("../../packages/orchestration/src/mandate-settlement");
+  const m = {intent:{},wording:"Raise net profit."} as unknown as AcceptedMandate;
+  const measured = (value:string) => ({programme:{},collectedCash:{lower:value,upper:value}} as
+    unknown as NonNullable<Parameters<typeof settlementDuties>[2]>);
+  for (const subject of ["Receipts", "Cash receipts", "Cash collected", "Collections"]) {
+    for (const predicate of ["must remain positive","have to be strictly positive","shall exceed zero","must be above 0"]) {
+      const direction = subject+" "+predicate;
+      const original = {...m,wording:direction};
+      const policy = revisePolicy(undefined,"v1",direction,true);
+      expect(economicRequirements(direction),direction).toMatchObject({collections:true,positive:true,unbound:false});
+      for (const evidence of [undefined,measured("0"),measured("5")]) {
+        const missing = settlementDuties(original,undefined,evidence);
+        expect(missing).toEqual(settlementDuties(m,policy,evidence));
+        if (!evidence) expect(missing).toContain(proofDuties.collections);
+        else expect(missing.length).toBe(evidence.collectedCash?.lower==="0"?1:0);
+      }
+    }
+    for (const predicate of ["do not have to be positive","need not be positive","are not required to exceed zero"]) {
+      const exception = subject+" "+predicate;
+      expect(settlementDuties({...m,wording:exception}),exception).toEqual([]);
+      expect(economicRequirements("Reconcile collections even though "+exception))
+        .toMatchObject({collections:true,positive:false,unbound:false});
+    }
+  }
+  for (const term of ["A positive cash goal is not required","No positive cash objective is required",
+      "Positive cash targets are unnecessary","We do not need a positive collections target"]) {
+    expect(economicRequirements(term),term).toMatchObject({collections:false,positive:false,incremental:false,unbound:false});
+  }
+  expect(economicRequirements("Cash receipts must not be positive")).toMatchObject({positive:false,unbound:true});
+  expect(economicRequirements("Report receipts")).toMatchObject({collections:true,positive:false});
+  expect(economicRequirements("Maintain a positive cash balance")).toMatchObject({liquidity:true,collections:false});
+});
+
 describe("accepted mandate", () => {
   const accepted = new Date("2024-02-29T17:00:00.000Z");
   it("separates the anniversary, fiscal calendar, and ordinary monitoring clocks", () => {

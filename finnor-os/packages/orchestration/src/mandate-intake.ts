@@ -33,15 +33,46 @@ const waiverObject = [
   /(?:(?:a|an|the|our|any|some) )?/.source,
   /(?:(?:positive|incremental|additional|new|net|actual|independent|extra|further|advance|upfront|initial|immediate|minimum|bank|gross|separate|verified|direct) ){0,4}/.source,
   /(?:cash (?:collections?|verification|received|collected|floor|reserves?|balances?|buffers?|deposits?|receipts?)|verification of cash|collections?|receipts?|remittances?|deposits?|payments?|cash|liquidity|solvency)/.source,
+  /(?: (?:targets?|goals?|objectives?|thresholds?|requirements?|tests?))?/.source,
 ].join("");
-const waiverVerb = /\b(?:do not|don't|never) (?:require|verify|check|measure)\b/;
-const directedWaiver = new RegExp(waiverVerb.source + " " + waiverObject +
-  /(?=$|[,.:]| (?:while|and|with|without|as|when|although|even|though|unless|provided|if|but|yet|because|so|however|whereas|despite|instead|still|then)\b)/.source, "g");
+const knownWaiver = new RegExp("^" + waiverObject + "$");
 const optionalWaiver = new RegExp(/\b/.source + waiverObject +
-  / (?:is |are )?(?:optional|not (?:required|necessary))\b/.source, "g");
+  / (?:is |are )?(?:optional|unnecessary|not (?:required|necessary|needed))\b/.source, "g");
+const absentTarget = new RegExp(/\bno /.source + waiverObject +
+  / (?:(?:is|are) )?(?:required|needed|necessary)\b/.source, "g");
 
-function scopeCashWaivers(clause: string) {
-  return clause.replace(directedWaiver, " ").replace(optionalWaiver, " ").trim();
+// A receipt can be measured at zero. A stated lower bound is different.
+// Read both subject-first and amount-first forms without treating a bank
+// balance, a positive profit or a bare reporting request as a cash target.
+const amountSubject = /\b(?:cash(?: (?:receipts?|collections?|received|collected))?|collections?|receipts?|remittances?|payments? received|bank deposits?|funds received|money received)/.source;
+const positivePredicate = / (?:(?:always|be|remain|stay|strictly|turn|kept) ){0,4}(?:positive|(?:exceed|above|over|greater than|more than) (?:zero|0(?![.\d])))\b/.source;
+const mandatoryAmount = new RegExp(amountSubject +
+  / (?:must|shall|needs? to|has to|have to|(?:is|are) required to)/.source + positivePredicate);
+const optionalAmount = new RegExp(amountSubject +
+  / (?:needs? not|needn't|(?:does|do) not (?:have|need) to|(?:is|are) not required to)/.source + positivePredicate, "g");
+const forbiddenAmount = new RegExp(amountSubject + / (?:must|shall) not/.source + positivePredicate, "g");
+
+// Find the end of the negative instruction independently of which nouns
+// the reader understands. The next predicate may be a separate obligation.
+const negativeProof = [
+  /\b(?:do not|don't|never) (?:require|verify|check|measure|need)\b/.source,
+  /(.*?)/.source,
+  /(?=$|[,.:]| (?:while|and|with|without|as|when|although|even|though|unless|provided|if|but|yet|because|so|however|whereas|despite|instead|still|then|except|plus|must|shall|always|continue|ensure|maintain|keep|stay|remain|meet|honou?r|preserve|protect|reconcile|verify|check|measure|require|pay|confirm|obtain|comply|satisfy|prove)\b)/.source,
+].join("");
+function scopeCashWaivers(input: string) {
+  let unresolved = false;
+  const clause = input.replace(optionalAmount, " ").replace(absentTarget, " ")
+    .replace(forbiddenAmount, () => {
+      // An upper bound needs a different proof from a lower bound.
+      unresolved = true;
+      return " ";
+    }).replace(new RegExp(negativeProof, "g"), (_, object: string) => {
+      // Never present a negated amount to the positive target reader.
+      // An unrecognized object still requires review before settlement.
+      if (!knownWaiver.test(object.trim())) unresolved = true;
+      return " ";
+    }).replace(optionalWaiver, " ").trim();
+  return { clause, unresolved };
 }
 
 // Keep proof of collection separate from the amount of profit. A request to
@@ -53,21 +84,21 @@ export function economicRequirements(wording: string): NonNullable<Intent["requi
   let collections = false, positive = false, incremental = false, liquidity = false, obligations = false;
   let unbound = false;
   for (const input of clauses) {
-    const clause = scopeCashWaivers(input);
+    const { clause, unresolved } = scopeCashWaivers(input);
+    unbound ||= unresolved;
     const money = /\b(?:cash|collections?|receipts?|remittances?|bank deposits?|payments? received|funds received|money received)\b/.test(clause);
-    // Unknown waiver scope keeps closure open and cannot erase a duty.
-    if (waiverVerb.test(clause)) unbound = true;
     const check = /\b(?:verif\w*|proof|prove|confirm\w*|evidence|reconcil\w*|audit\w*|certif\w*|measure\w*|report|show|demonstrate|substantiate|validate|track|document|independent\w*|received|collect\w*|reali[sz]ed|require\w*)\b/.test(clause);
     const liquid = /\b(?:liquidity|solvency|solvent|financial stability|financially stable|cash (?:floor|reserves?|balances?|buffers?))\b/.test(clause);
     const duty = /\b(?:obligations?|commitments?|covenants?|liabilities)\b/.test(clause);
     const conditional = /\b(?:until|unless|only (?:after|if|when|once|upon)|before (?:closure|closing|completion|finishing|marking)|conditional on|subject to|provided that|must also|(?:complete|finish|close|done) (?:when|once|after|requires|upon))\b/.test(clause);
     liquidity ||= liquid;
     obligations ||= duty;
-    if (money && (check || conditional) && (!liquid || /\b(?:collected|received|reali[sz]ed)\b/.test(clause))) {
+    const requiresPositive = mandatoryAmount.test(clause);
+    if (requiresPositive || (money && (check || conditional) && (!liquid || /\b(?:collected|received|reali[sz]ed)\b/.test(clause)))) {
       const causal = /\b(?:incremental|additional|attributable) (?:net )?(?:cash|collections?|receipts?)\b/.test(clause);
       incremental ||= causal;
       collections ||= !causal || /\b(?:cash collected|collected cash|receipts?)\b/.test(clause);
-      positive ||= /\b(?:positive|nonzero|non-zero|collect|receive|paid|(?:has been|is|was|must be) (?:collected|received)|cash comes in)\b/.test(clause);
+      positive ||= requiresPositive || /\b(?:positive|nonzero|non-zero|collect|receive|paid|(?:has been|is|was|must be) (?:collected|received)|cash comes in)\b/.test(clause);
     }
     // Unsupported qualifiers must never silently disappear into a net-profit
     // target or into a weaker requirement to measure cash.
