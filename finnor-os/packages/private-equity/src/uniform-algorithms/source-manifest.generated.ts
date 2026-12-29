@@ -7176,12 +7176,12 @@ export default {
     },
     {
       "path": "src/components/centropy/bots/swarm.css",
-      "sha256": "b573a6623bccb68916c0637061478c4aeac1681d69b3527010bf62ff3a8b18b8"
+      "sha256": "6ee8f988bd692a3a1a4339913fc87ec16776c24abef762a216f7f3bad349a6bb"
     },
     {
       "path": "src/components/centropy/bots/use-bot-fleet.ts",
       "sha256": "1a086924cabcf2e616e2f3458c6bf816f3e3f4954f81bd8dd8f10a5d7dfeab6e"
     }
   ],
-  "sourceDigest": "5e2d93a24e3428a18e341e35fb725ed371a6ad2881a7b740cb03beb877373984"
+  "sourceDigest": "0bd842e2e7564019fc26506fedd2b8fa35b6d61307bbe0e9be155ef0ce791c02"
 } as const;
