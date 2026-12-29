@@ -7104,7 +7104,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-intake.ts",
-      "sha256": "9eddd520bfcfb842458e044d708514b10fcf9ba496dab53f866bf3d0d9575d2a"
+      "sha256": "a226f6ca74730ebb580ed1823c3260dec517cf60847b5e9dac41d14bbf5586bf"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-measures.ts",
@@ -7124,7 +7124,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mission-policy.ts",
-      "sha256": "01e8696e77883f290577be0a147c4fa784e021493b8cedaa4219797ecbd28ebf"
+      "sha256": "a20d6b354bb4c406bfe192359fc9a6416598e9e3a106098eaa4ea894d824c322"
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-field-programme.ts",
@@ -7172,7 +7172,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-settlement.ts",
-      "sha256": "cd04e0211cd36984017fc3c5436343396f75dc5f256e4edf5eaa3eca6204518d"
+      "sha256": "d11f96e269448d456f2bd70f316bfbf9ffda7608385278f574005fcd7d458b3d"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-journeys.ts",
@@ -7267,5 +7267,5 @@ export default {
       "sha256": "f91ee347cd514a397ea58a07f6ad3a2be90fc1021be1e576e120474f736a7b81"
     }
   ],
-  "sourceDigest": "48e97912b6ed9c96583ef81a3b372c0ed2a15cf9727ab833b9102d747394c402"
+  "sourceDigest": "deedd9586ba79873eaaa1ff2d3e29015d96eec9fa8d0126d2921cc0be498c4a7"
 } as const;
