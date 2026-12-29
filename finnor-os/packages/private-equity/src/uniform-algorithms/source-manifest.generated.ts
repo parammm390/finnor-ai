@@ -7208,7 +7208,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/job-economics.ts",
-      "sha256": "8d6de529ece500e5049f2837abf8d8ff150ffc0e70053cf3dff7b3560e8a4353"
+      "sha256": "8a2cf3cdda04de1af65bd7f2c64981a483ee14cf41a73b6a679e48207024f6d6"
     },
     {
       "path": "finnor-os/packages/orchestration/src/job-investigation.ts",
@@ -7271,5 +7271,5 @@ export default {
       "sha256": "96f6d81ad38c756ee67e6f1d66f297a1c9348d62dc99af58ba697ea288993a00"
     }
   ],
-  "sourceDigest": "ce00b3f2c1a3e69ffa8266a2da1f48b05438e5bbcb548d70430b6150befc57b4"
+  "sourceDigest": "c3eac0631d3b0edcee5c7414a257d60490bd534dac7ea2014653714742ced0a2"
 } as const;

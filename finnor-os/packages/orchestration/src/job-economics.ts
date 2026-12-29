@@ -470,6 +470,12 @@ export function analyzeJobs(b: Ledger, incumbent?: JobRule, diagnostic=false): J
   }
   if (!best) return null;
   const rival=incumbent ?? (best.first.joint ? simpler : best.first.table ? threshold : best!==simple ? simple : undefined);
+  // Require an attainable design against every named alternative,
+  // including a simpler rule or a prior discovery. Use the full opening
+  // mix as the witness. Never resample favorable groups to get power.
+  const design=controls(b,best,diagnostic);
+  if (rival) design.push(rival);
+  if (design.some(control=>compare(jobs,best,control).changed<minimumSigns)) return null;
   const predicted=guarantee(b,best,diagnostic);
   const incremental=rival ? compare(jobs,best,rival).stressed : predicted;
   if (predicted<=b.setupCost || incremental<=0) return null;

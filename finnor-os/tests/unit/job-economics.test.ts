@@ -341,6 +341,12 @@ it("rejects impossible splits without discarding feasible fixed switches on smal
     const q=open();
     q.fallback=0;
     q.sources=[source(1,receipts(1,1,true).slice(0,n*2))];
+    // The multivariate comparison also has a closer one-input rival.
+    // Even at twenty jobs its changed subset is too small.
+    expect(investigateJobs(q)).toBeNull();
+    const one=receipts(1,1,true).slice(0,n*2).map(r=>({...r,
+      inputs:{lane:r.inputs.lane,side:r.inputs.u<r.inputs.v?"left":"right"}}));
+    q.sources=[source(1,one)];
     expect(investigateJobs(q)!==null).toBe(n===20);
     q.sources=[source(1,flatCost(1,"a").slice(0,n*2))];
     expect(investigateJobs(q)?.content).toContain("10 changes per contrast");
@@ -362,4 +368,19 @@ it("requires distinguishable work even under invoice rebasing, repeated rows and
   }
   q.sources.push(source(2,flatCost(3,"a")));
   expect(commit(q).summary).toContain("First comparison cleared");
+});
+
+it("checks the design against a simpler rival even when both fixed comparisons have enough changes",()=>{
+  const sample=(n:number)=>readJobs(Array.from({length:n},(_,id)=>{
+    const row=id%4,section=id>>2&1;
+    const best=section^(row===3?1:0);
+    return ["a","b"].map((lane,k)=>({...receipts(2)[0]!,jobId:"cell."+id,
+      inputs:{lane,section:section?"red":"blue",row:"g"+row},inUse:k===0,
+      cost:String(90+id+(k===best?0:15))}));
+  }).flat())!;
+  expect(analyzeJobs(sample(32))).toBeNull();
+  const design=analyzeJobs(sample(48))!;
+  expect(design.rule.first.joint).toHaveLength(2);
+  expect(design.rival).toBeDefined();
+  expect(exercise(design,sample(48)).checks?.at(-1)?.changed).toBe(12);
 });
