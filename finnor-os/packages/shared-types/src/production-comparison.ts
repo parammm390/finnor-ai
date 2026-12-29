@@ -13,7 +13,7 @@ const plan = z.strictObject({
 export const ProductionComparison = z.strictObject({
   versions: z.array(z.uuid()).min(1).max(8),
   expires: Instant, complete: z.boolean(), visited: z.int().nonnegative(),
-  incumbent: z.strictObject({ net: Amount, selected: z.array(z.string().max(512)).max(40) }).optional(),
+  incumbent: z.strictObject({ net: Amount, selected: z.array(z.string().max(512)).max(64) }).optional(),
   rights: z.array(z.strictObject({
     id: z.string().max(64), fee: Amount, without: Amount, displaced: identifiers,
     economicLimit: Amount, fundingLimit: Amount,

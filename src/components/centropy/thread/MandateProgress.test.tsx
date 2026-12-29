@@ -110,4 +110,23 @@ describe("Current mandate on Work", () => {
   it("rejects unbound profit even if the interval parses", () => {
     expect(MissionRevision.safeParse({ ...value, measures: { ...value.measures, netProfit: money } }).success).toBe(false)
   })
+  it("keeps an unfilled post and a bounded comparison separate from a real reservation", () => {
+    const input = { ...value, selected: ["solo"], readId: id(5), evidenceDigest: "f".repeat(64),
+      proposals: [{ key: "solo", lever: "Finish", experiment: "Check prices", exposure: "paint", source: "Buyer report",
+        objections: [], projectedNet: "200", cashRequired: "90",
+        allocation: { foregoneNet: "50", alternative: [1], alternativeNet: "150", alternativeCeiling: "175" } },
+      { key: "pair", lever: "Seal", experiment: "Check coverage", exposure: "tools", source: "Shop floor",
+        objections: [], posts: [3, 3, 3], projectedNet: "230", cashRequired: "10" }],
+      organization: { mode: "delegated", ownerId: value.ownerId, generation: 1, readId: id(5), evidenceDigest: "f".repeat(64),
+        reason: "Check coverage", groups: [{ keys: ["solo"], latestStartAt: period.endAt, fallback: "Hold",
+          testStaffing: true, stepId: id(6), status: "checked",
+          findings: [{ key: "solo", downside: "-5", breakEvenBps: 20, switchBps: null, nextEvidence: "Confirm" }],
+          vacancy: { index: 1, post: 2, plan: [1], qualified: 2, startBy: period.endAt, net: "230", toTie: "30", freeCash: "90" } }] } }
+    const ui = renderToStaticMarkup(<MandateProgress value={MissionRevision.parse(input)} />)
+    for (const term of ["Specialist review", "3 posts compete for 2 available units", "USD 30", "USD 90",
+      "No capacity has been reserved", "Search incomplete", "USD 175", "Feasible plan"]) expect(ui).toContain(term)
+    expect(ui).not.toContain("Best plan without")
+    input.organization.groups[0].vacancy.index = 2
+    expect(MissionRevision.safeParse(input).success).toBe(false)
+  })
 })

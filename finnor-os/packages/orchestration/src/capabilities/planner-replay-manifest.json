@@ -1575,8 +1575,8 @@
     },
     {
       "file": "packages/orchestration/src/advance-mission.ts",
-      "bytes": 56675,
-      "sha256": "aacda58a39757e18bf0aa24152c6d4737e36cb2304f2a2e6725a8bd456dcbe66"
+      "bytes": 56974,
+      "sha256": "05b6486a900be7c9f298d89cd1628b946e2a7311d11bc8270bfe24bdd5160088"
     },
     {
       "file": "packages/orchestration/src/authority-runtime.ts",
@@ -2005,8 +2005,8 @@
     },
     {
       "file": "packages/orchestration/src/mandate-answer.ts",
-      "bytes": 15221,
-      "sha256": "36cf120d7f2494b2d825a3c22fb12e9270a53f1040f8e444d76a8a89ab0383f9"
+      "bytes": 17058,
+      "sha256": "c54456ff9edc2f2f46a0c2bbfab09b56447668c96c76c2bdf5a2f0e54c645187"
     },
     {
       "file": "packages/orchestration/src/mandate-conversation.ts",
@@ -2040,13 +2040,13 @@
     },
     {
       "file": "packages/orchestration/src/mandate-progress.ts",
-      "bytes": 27285,
-      "sha256": "bdc8f63e9db5ea49949db16ba3dff3802ac5f095c3c7169b66378d87f4b2d625"
+      "bytes": 29310,
+      "sha256": "44adaea93f690b3662c710991606e706849401ff906590cce7d9b8da04c9f0eb"
     },
     {
       "file": "packages/orchestration/src/mandate-research.ts",
-      "bytes": 30960,
-      "sha256": "8fcf583c59b8a8ea1eb89f1f37cb64131dcd0076af3fa525e1135f1b27180e2c"
+      "bytes": 31786,
+      "sha256": "5d7829bac4fc55a86eb1181e119443a750a1385964e3c0912601c490994416d2"
     },
     {
       "file": "packages/orchestration/src/mandate-settlement.ts",
@@ -2060,13 +2060,13 @@
     },
     {
       "file": "packages/orchestration/src/mandate-strategy.ts",
-      "bytes": 12353,
-      "sha256": "4af67766ad0f39c3fbe04e36896c471534605d5571c3c666b7ee557d327dd7b5"
+      "bytes": 11731,
+      "sha256": "781ba037bd68fa39a7aaa5325d00a166e1805efa7c81db927ede0dd8b4dbac05"
     },
     {
       "file": "packages/orchestration/src/mission-allocation.ts",
-      "bytes": 9201,
-      "sha256": "551159ff602bc9fb9d24034b1f381a000bcbe1a697477ee992ed1329f2f6409d"
+      "bytes": 17967,
+      "sha256": "201352a813889d5bdb2049d5d2cd5ff184e41229dce6a3d508234bca39af5de1"
     },
     {
       "file": "packages/orchestration/src/mission-capacity.ts",
@@ -2085,8 +2085,8 @@
     },
     {
       "file": "packages/orchestration/src/mission-organization.ts",
-      "bytes": 8894,
-      "sha256": "c9a9fe057b177741f05801e36a094f1244fa6eb00373c4395bcc2337c65ce9d1"
+      "bytes": 12371,
+      "sha256": "bb0bd84c5076b9d3a62220059d0fc088b8c664f4b90b0a8e25531d68a97e64d8"
     },
     {
       "file": "packages/orchestration/src/mission-policy.ts",
@@ -4341,7 +4341,7 @@
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
       "bytes": 316061,
-      "sha256": "6df3d5fd3a95dcd39192c9af12136b8e33cc53f0c736d911db05254211a90443"
+      "sha256": "158ac7958c97a85182feda881a5dbb360984c9453e7733d22368e8ac6f7ed5cd"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
@@ -4805,8 +4805,8 @@
     },
     {
       "file": "packages/shared-types/src/mandate-v1.ts",
-      "bytes": 7962,
-      "sha256": "cd3492e7b6af0baf7eb537f31bcd195cb7e4144e9e0a45b14c92106e2cb78e44"
+      "bytes": 8743,
+      "sha256": "eb8c3f8e6e58cff2524fdbf2d4bd56322b42e4bb10e25fb520810c931e7cc261"
     },
     {
       "file": "packages/shared-types/src/mission-evidence.ts",
@@ -4815,8 +4815,8 @@
     },
     {
       "file": "packages/shared-types/src/mission-ports.ts",
-      "bytes": 13823,
-      "sha256": "4c15772882d07b33b032118d1dfe5e693e362c6730c3a67438fb33a587d07674"
+      "bytes": 15074,
+      "sha256": "283dcb27624a406ad8ae38484389086bb6550f03ceb6d235427e8064a366aeaa"
     },
     {
       "file": "packages/shared-types/src/objectives.ts",
@@ -4871,7 +4871,7 @@
     {
       "file": "packages/shared-types/src/production-comparison.ts",
       "bytes": 3574,
-      "sha256": "349341766fd03388436d175c4efff47a6f1a90ae386958d172f813dcd7bc7455"
+      "sha256": "6d91808de432222109fda25e41b870f3215f2cc36de7f4a8069a27a53b1dd545"
     },
     {
       "file": "packages/shared-types/src/repair-rule.ts",

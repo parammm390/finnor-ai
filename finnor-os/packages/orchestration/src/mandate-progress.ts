@@ -7,7 +7,7 @@ import type { workInputs, workObjectiveLoops } from "../../db/schema";
 import { appendMandateRevisionTx, evidenceDutiesFor, mandateHeadTx } from "../../db/mandate-revisions";
 import { sha256 } from "../../planning/src/canonical";
 import type { TenantContext } from "../../shared-types/src/index";
-import { MissionProfile, RecordMissionEvidence, type EvidenceSubmission, MandateV1, type AcceptedMandate, type Intent, type MissionRecords } from "../../shared-types/src/mandate-v1";
+import { OperatingBasis, MissionProfile, RecordMissionEvidence, type EvidenceSubmission, MandateV1, type AcceptedMandate, type Intent, type MissionRecords } from "../../shared-types/src/mandate-v1";
 import type { EvidenceDuty, FinanceRead, MandateRevision, MissionInspection } from "../../shared-types/src/mission-ports";
 import type { PeWorldRootRef } from "../../shared-types/src/private-equity";
 import { decimal, fixed, resolvePeriod } from "./mandate-intake";
@@ -88,6 +88,7 @@ async function recordsTx(client: PoolClient, ctx: TenantContext, root: PeWorldRo
     delete profile.obligationStatement;
     delete profile.distributionStatement;
     delete profile.opportunities;
+    delete profile.roster;
   }
   if (profile.capacity) {
     const ids = profile.capacity.requests.map(r => r.buyer);
@@ -163,6 +164,13 @@ function resolveMandate(original: AcceptedMandate, records: MissionRecords | nul
   // never an implicit extension of a cap, perimeter or period.
   const conflict = original.basis && (!basis || Object.entries(original.basis).some(([key, v]) =>
     key !== "fiscalYears" && key !== "availableCash" &&
+    // A newly reported liability may consume headroom immediately. Require
+    // the entire previous list as an unchanged prefix, including duplicates.
+    // Evidence alone can never discharge, reprice or postpone an earlier duty.
+    !(key === "commitments" && Array.isArray(v) && basis.commitments &&
+      same(v, basis.commitments.slice(0, v.length))) &&
+    !(typeof v === "string" && (key === "fundingCap" || key === "approvalLimit" || key === "liquidityFloor") &&
+      basis[key] !== undefined && (key === "liquidityFloor" ? fixed(basis[key]) >= fixed(v) : fixed(basis[key]) <= fixed(v))) &&
     // Later records may reserve more decisions, never silently release an
     // accepted restriction. The immutable revision still shows the old set.
     !(key === "reservedDecisions" && Array.isArray(v) && basis.reservedDecisions &&
@@ -228,7 +236,30 @@ export async function acceptMandateTx(db: Db, ctx: TenantContext, loop: MissionL
 export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, head: MandateRevision,
   reader?: FinanceRead, recordSplit = false): Promise<MissionInspection & { studies: Awaited<ReturnType<typeof operatingCutTx>>; operations?: Operations; canQueryWorld: boolean; settlement: Awaited<ReturnType<typeof inspectSettlementTx>> | null; profile: MissionRecords | null; readable: boolean }> {
   const original = head.mandate;
-  const { sequence, profile, authority, validUntil, readable, fingerprint, fund } = await recordsTx(client, ctx, original.root, original.workInputId, original.workId);
+  const records = await recordsTx(client, ctx, original.root, original.workInputId, original.workId);
+  const { sequence, profile, authority, validUntil, readable, fund } = records;
+  let { fingerprint } = records;
+  // An input-specific comparison must not freeze the company's cash.
+  // Read only the live ceiling after the same owner, root and company
+  // authorization. Keep the signed evidence unchanged. Neither source
+  // can raise the other's limit or supply a missing balance.
+  if (profile?.workInputId && profile.basis.availableCash !== undefined) {
+    const b = profile.basis;
+    const { rows: [balance] } = await client.query<{ cash: unknown }>(`
+      SELECT m#>'{basis,availableCash}' AS cash FROM (
+        SELECT business_facts->'mandateV1' AS m FROM finnor_os.tenant_operating_profiles WHERE tenant_id=$1
+      ) AS company WHERE NOT (m ? 'workInputId') AND m->>'version'='1'
+        AND m->'root'=$2::jsonb AND m#>>'{basis,companyId}'=$3
+        AND m#>>'{basis,reportingEntityId}'=$4 AND m#>>'{basis,perimeter}'=$5
+        AND m#>>'{basis,currency}'=$6 AND m#>'{basis}' ? 'availableCash'`,
+      [ctx.tenantId, JSON.stringify(profile.root), b.companyId, b.reportingEntityId, b.perimeter, b.currency]);
+    if (balance) {
+      const cash = OperatingBasis.shape.availableCash.safeParse(balance.cash);
+      if (!cash.success || cash.data === undefined) delete b.availableCash;
+      else if (fixed(cash.data) < fixed(profile.basis.availableCash)) b.availableCash = cash.data;
+      fingerprint = sha256(profile);
+    }
+  }
   const { mandate, unknowns, conflict } = resolveMandate(original, profile, fund);
   if (!readable) unknowns.unshift("current permission to inspect the accepted subject");
   const financeAllowed = readable && !conflict && profile && await canExerciseAuthorityTx(ctx, { operation: "query",

@@ -1,3 +1,7 @@
+import { allocateInvestigations, rankedInvestigations } from "../../packages/orchestration/src/mission-allocation";
+import { examineGroup, noticeDue, organizeInvestigations, reviewWindow } from "../../packages/orchestration/src/mission-organization";
+import type { MandateRevision } from "../../packages/shared-types/src/mission-ports";
+import type { EvidenceCut } from "../../packages/shared-types/src/mission-evidence";
 import { describe, expect, it } from "vitest";
 import { MissionProfile, type AcceptedMandate, type MissionRecords } from "../../packages/shared-types/src/mandate-v1";
 import { fixed } from "../../packages/orchestration/src/mandate-intake";
@@ -189,5 +193,110 @@ describe("capacity without a proposed experiment", () => {
     expect(choice.selected).toEqual(["capacity/internal", "record/saving"]);
     expect(choice.uncovered).toBe("55");
     expect(choice.proposals[1]?.allocation).toMatchObject({ alternativeNet: "41", foregoneNet: "4" });
+  });
+});
+
+describe("staffing a constrained review", () => {
+  const mandate = { basis, period: { startAt: at(0), endAt: at(100_000) },
+    grant: { controllerDeadline: at(20_000) } } as unknown as AcceptedMandate;
+  const run = (rows: Offer[], roster: MissionRecords["roster"] = [], cut?: EvidenceCut) => {
+    const records = MissionProfile.parse({ version: 1, root: null, basis, opportunities: rows, roster });
+    return challengeStrategies(mandate, proposeStrategies(records, null), "100", [], undefined, now, cut);
+  };
+
+  it("keeps the last expiring option beyond the old hold and reprices the joint input", () => {
+    const rows = [offer("standalone", 95, 10), ...Array.from({ length: 29 }, (_, i) => offer("old" + i, 1, 5)),
+      offer("right", 60, 5), offer("left", 55, 5, { expiresAt: at(3000), leadTimeMs: 1000 })];
+    expect(challenge(rows).selected).toEqual(["record/left", "record/right"]);
+    expect(challenge(rows).first).toBe("record/left");
+    expect(challenge(rows, new Date(+now + 2000)).selected).toEqual(["record/standalone"]);
+    rows.at(-1)!.requires = ["old0"];
+    expect(challenge(rows.reverse()).selected).toEqual(["record/standalone"]);
+    expect(challenge(Array.from({ length: 32 }, (_, i) => offer("free" + i, 1, 0))).selected).toHaveLength(32);
+  });
+
+  it("prices a whole-book rival after either route is withdrawn, including when it wins", () => {
+    for (const net of [91, 130]) {
+      const rows = proposeStrategies({ version: 1, root: null, basis,
+        opportunities: [offer("a", 55, 5), offer("b", 60, 5)] } as MissionRecords, null);
+      rows.splice(1, 0, { ...rows[0]!, source: "Invoice", key: "volume/test", projectedNet: String(net) });
+      const result = challengeStrategies(mandate, rows, "300", [], undefined, now);
+      if (net === 91) {
+        expect(result.proposals[0]!.allocation).toMatchObject({ foregoneNet: "24", alternative: [1], alternativeNet: "91" });
+        expect(result.proposals[2]!.allocation).toMatchObject({ foregoneNet: "24", alternative: [1], alternativeNet: "91" });
+      } else {
+        expect(result.proposals[1]!.allocation).toMatchObject({ foregoneNet: "15", alternative: [0, 2], alternativeNet: "115" });
+        expect(result.proposals[0]!.allocation).toBeUndefined();
+      }
+    }
+  });
+
+  it("withdraws a derived replacement with its parent and spends attention where independence is missing", () => {
+    const id = (n: number) => "00000000-0000-4000-8000-" + n.toString().padStart(12, "0");
+    const evidence = (n: number) => "evidence_source_version:" + id(n);
+    const origin = (n: number, derivedFrom: string[] = []) => ({ sourceId: id(n + 10), versionId: id(n),
+      contentHash: String(n).repeat(64), asOf: at(-200), knownAt: at(-100), expiresAt: null, derivedFrom });
+    const rows = [offer("core", 50, 5, { evidence: evidence(1) }), offer("other", 25, 5, { evidence: "Dispatch" }),
+      offer("copy", 49, 5, { exposure: "core", evidence: evidence(2) })];
+    const cut = { origins: [origin(1,[id(3)]), origin(2,[id(4)]), origin(3), origin(4,[id(3)])],
+      limited: false, recheckAt: null, journeys: [] };
+    const result = run(rows, [], cut);
+    expect(result.proposals[0]!.allocation).toMatchObject({ foregoneNet: "1", commonLoss: "50", sharedEstimates: 2 });
+    expect(rankedInvestigations(result.proposals,result.selected,now)[0]?.key).toBe("record/core");
+    const revision = { ...result, mandate, measures: { gap: "100" }, unknowns: [], fieldEvidence: cut,
+      generation: 1, ownerId: id(7), evidenceDigest: "b".repeat(64), readId: id(8) } as unknown as MandateRevision;
+    const group = organizeInvestigations(revision, limits, 2, now)!.groups[0]!;
+    expect(examineGroup(revision, group, now)).toMatchObject({ exposedNet: "50", substitute: [1], substituteNet: "25" });
+    const independent = run(rows, [], { ...cut, origins: [origin(1), origin(2)] });
+    expect(rankedInvestigations(independent.proposals, independent.selected, now)[0]?.key).toBe("record/other");
+  });
+
+  const limits = { maxSteps: 20, stepCount: 3, maxParallelNodes: 3, maxNodeAttempts: 6, nodeAttemptCount: 1,
+    maxEstimatedCostMicros: 5000, reservedEstimatedCostMicros: 700 };
+  it("proves a contested shortage, keeps it hypothetical and withdraws the check when a real unit arrives", () => {
+    const rows = [offer("solo", 95, 10), offer("east", 55, 4, { qualifications: ["cut"], expiresAt: at(8000), leadTimeMs: 2000 }),
+      offer("west", 60, 5, { qualifications: ["press"] })];
+    const cross = { asset: "bay 1", qualifiedFor: ["cut", "press"], available: true };
+    const spare = { asset: "bay 2", qualifiedFor: ["other"], available: true };
+    const result = run(rows,[cross,spare]);
+    expect(result.selected).toEqual(["record/solo"]);
+    const r = { ...result, mandate, measures: { gap: "100" }, unknowns: [], readId: "r", evidenceDigest: "d",
+      next: { kind: "review", dueAt: at(4000) }, observedAt: at(100), generation: 1 } as unknown as MandateRevision;
+    const org = organizeInvestigations(r,limits,1,now)!;
+    expect(org.mode).toBe("delegated");
+    const g = org.groups[0]!;
+    Object.assign(g,examineGroup(r,g,now),{ status: "checked" });
+    expect(g.vacancy).toMatchObject({ plan: [1,2], qualified: 1, net: "115", toTie: "20", freeCash: "1", startBy: at(6000) });
+    r.organization = org;
+    expect(reviewWindow(r,now)).toBe(+now + 4000);
+    expect(noticeDue(r,new Date(+now + 4000))).toBe(true);
+    const qualified = { ...spare, qualifiedFor: ["cut"] };
+    const restored = run(rows,[cross,qualified]);
+    expect(restored.selected).toEqual(["record/east","record/west"]);
+    expect(restored.proposals.slice(1,3).map(p => p.allocation?.placement)).toEqual([[1],[0]]);
+    expect(organizeInvestigations({ ...r, ...restored },limits,2,now)).toMatchObject({ mode: "pooled" });
+    expect(run(rows,[cross,{ ...qualified, asset: "ＢＡＹ  1" }]).selected).toEqual(["record/solo"]);
+    expect(run(rows,[cross,{ ...qualified, available: false }]).selected).toEqual(["record/solo"]);
+    expect(run([rows[0]!,{ ...rows[1]!, resourceKeys: [" BAY  2 "] },rows[2]!],[cross,qualified]).selected).toEqual(["record/solo"]);
+    const fixedPost = offer("fixed", 190, 3, { resourceKeys: [" BAY 2 "] });
+    expect(run([rows[0]!, fixedPost], [cross, { ...qualified, available: false }]).selected).toEqual(["record/solo"]);
+    expect(run([rows[0]!, fixedPost], [cross, qualified]).selected).toEqual(["record/fixed"]);
+    const denied = { ...r, proposals: r.proposals.map(p => p.key === "record/west" ? { ...p, objections: ["Restricted"] } : p) };
+    expect(examineGroup(denied, g, now).vacancy).toBeUndefined();
+    expect(organizeInvestigations(r, { ...limits, nodeAttemptCount: 6 }, 2, now)?.mode).toBe("pooled");
+  });
+
+  it("bounds an interrupted search and preserves feasible alternatives without asserting optimality", () => {
+    const rows = [offer("a", 70, 6), offer("b", 55, 5), offer("c", 55, 5), offer("d", 1, 4)];
+    const plan = run(rows);
+    const checked = plan.proposals.map(p => ({ ...p, objections: [...p.objections] }));
+    const bounded = allocateInvestigations(checked,fixed("10"),mandate,now,"130",undefined,0);
+    expect(bounded.limited).toBe(true);
+    expect(bounded.selected).toEqual(["record/a","record/d"]);
+    const proof = checked[0]!.allocation!;
+    expect(proof).toMatchObject({ ceiling: "114", alternativeCeiling: "114", alternativeNet: "55" });
+    expect(fixed(proof.ceiling!)).toBeGreaterThanOrEqual(fixed("110"));
+    expect(plan.selected).toEqual(["record/b","record/c"]);
+    expect(chooseInvestigation("130",checked,bounded.selected,now).kind).toBe("investigate");
   });
 });

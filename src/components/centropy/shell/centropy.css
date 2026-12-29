@@ -982,6 +982,11 @@ button.ct-canvas-row:hover svg { color: var(--ct-accent); }
 .ct-mandate > dl { margin: 12px 0; }
 .ct-mandate > details { margin-top: 9px; padding: 7px 0; border-top: 1px solid var(--ct-line); }
 .ct-mandate section { margin-top: 12px; }
+.ct-mandate__staffing { padding: 12px; border: 1px solid var(--ct-line); border-radius: 10px; }
+.ct-mandate__staffing strong { color: var(--ct-text); font-size: 14px; }
+.ct-mandate__staffing p { margin-top: 6px; }
+.ct-mandate .ct-mandate__staffing dl { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); margin: 10px 0; padding: 9px 0; border-block: 1px solid var(--ct-line); }
+.ct-mandate__staffing dd:last-child { color: var(--ct-accent); font-weight: 600; }
 .ct-mandate section ul { margin: 5px 0; padding-left: 18px; list-style: disc; }
 .ct-mandate dl { display: grid; grid-template-columns: minmax(7em, 1fr) minmax(0, 1.3fr); gap: 4px 12px; }
 .ct-mandate dt, .ct-mandate p { color: var(--ct-muted); }

@@ -368,11 +368,18 @@ async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: Accept
   };
   const counts: ResearchSignal[] = [];
   const contracts: (ResearchSignal & { content: string })[] = [];
+  // Keep per-source authorization. Read the admitted identities together
+  // so every bid sees the same statement clock. Rejoin by exact tuple,
+  // never by row order or independent lists of source and version IDs.
+  const authorized: Candidate[] = [];
   for (const row of rows) {
-    if (!await canExerciseAuthorityTx(ctx, { operation: "query", capability: "query:evidence_source",
-      resource: { type: "evidence_source", id: row.source_id }, risk: "low", workId: m.workId }, client)) continue;
-    const { rows: [version] } = await client.query<{ excerpt: string; single_root: boolean; original: boolean; register: unknown; count_source: boolean }>(`
-      SELECT left(v.content,8192) AS excerpt, NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks x WHERE x.tenant_id=$1 AND x.source_id=$2 AND x.version_id=$3 AND x.entity_refs IS DISTINCT FROM $7::jsonb) AS single_root,
+    if (await canExerciseAuthorityTx(ctx, { operation: "query", capability: "query:evidence_source",
+      resource: { type: "evidence_source", id: row.source_id }, risk: "low", workId: m.workId }, client)) authorized.push(row);
+  }
+  if (!authorized.length) return [];
+  const { rows: facts } = await client.query<{ id: string; excerpt: string; single_root: boolean; original: boolean; register: unknown; count_source: boolean }>(`
+      SELECT v.id, left(v.content,8192) AS excerpt, NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks x
+        WHERE x.tenant_id=$1 AND x.source_id=v.source_id AND x.version_id=v.id AND x.entity_refs IS DISTINCT FROM $7::jsonb) AS single_root,
         ($5 AND s.source_type='tenant_observation' AND s.scope='tenant' AND v.scope='tenant'
           AND s.metadata = '{}'::jsonb AND v.snapshot='{}'::jsonb AND v.retrieved_at<=statement_timestamp()
           AND v.created_at<=statement_timestamp() AND NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks x
@@ -391,12 +398,16 @@ async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: Accept
           AND NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks x WHERE x.tenant_id=v.tenant_id
             AND x.source_id=v.source_id AND x.version_id=v.id AND x.entity_refs IS DISTINCT FROM $7::jsonb)
           THEN CASE WHEN octet_length(v.snapshot::text)<=65536 THEN v.snapshot ELSE '{}'::jsonb END END AS register
-      FROM finnor_os.evidence_source_versions v JOIN finnor_os.evidence_sources s
-        ON s.tenant_id=v.tenant_id AND s.id=v.source_id
-      WHERE v.tenant_id=$1 AND v.source_id=$2 AND v.id=$3 AND v.content_hash=$4`,
-    [m.tenantId, row.source_id, row.version_id, row.content_hash, Boolean(canPrice), m.basis?.companyId ?? null,
-      JSON.stringify([{ type: m.root.entityType, id: m.root.entityId }])]);
-    if (!version) continue;
+      FROM unnest($2::uuid[], $3::uuid[], $4::text[]) AS permitted(source_id, version_id, content_hash)
+      JOIN finnor_os.evidence_source_versions v ON v.tenant_id=$1 AND v.scope='tenant'
+        AND v.source_id=permitted.source_id AND v.id=permitted.version_id AND v.content_hash=permitted.content_hash
+      JOIN finnor_os.evidence_sources s ON s.tenant_id=v.tenant_id AND s.id=v.source_id AND s.scope='tenant'`,
+    [m.tenantId, authorized.map(r => r.source_id), authorized.map(r => r.version_id), authorized.map(r => r.content_hash),
+      Boolean(canPrice), m.basis?.companyId ?? null, JSON.stringify([{ type: m.root.entityType, id: m.root.entityId }])]);
+  const versions = new Map(facts.map(fact => [fact.id, fact]));
+  if (versions.size !== authorized.length || authorized.some(row => !versions.has(row.version_id))) return [];
+  for (const row of authorized) {
+    const version = versions.get(row.version_id)!;
     const register = correctionRegister(version.excerpt, m.basis?.companyId);
     if (register) {
       if (!m.basis || m.reportingCurrency !== m.basis.currency || !version.single_root ||

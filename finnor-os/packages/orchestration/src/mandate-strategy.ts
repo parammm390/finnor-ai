@@ -45,7 +45,7 @@ export function proposeStrategies(records: MissionRecords | null, priorRead: str
   ].map(([key, lever, experiment]) => ({ key: "hypothesis/" + key, activity: topicActivity(key), lever: lever!, experiment: experiment!, source,
     exposure: "unverified", projectedNet: null, cashRequired: null, objections: [] }));
   return [...(records?.opportunities ?? []).map(item => ({
-    ...opportunityTerms(item),
+    ...opportunityTerms(item, records?.roster),
     activity: activityFor(item.lever, item.activity), key: "record/" + item.key, lever: item.lever, exposure: item.exposure, source: item.evidence,
     experiment: "Reconcile the eligible cohort, displacement, dated cash outflows and all incremental costs against the control.",
     estimate: { contribution: item.contribution, incrementalCost: item.cost },
@@ -94,7 +94,7 @@ export function availableHeadroom(m: AcceptedMandate) {
       fixed(b.fundingCap), fixed(b.approvalLimit)].reduce((a, v) => v < a ? v : a) : null;
 }
 
-/** Exact bounded subset search. Conservatively hold back every dated obligation
+/** Bounded subset search. Conservatively hold back every dated obligation
  * before using any cash. No netting against possible future receipts. */
 export function challengeStrategies(m: AcceptedMandate, proposals: StrategyProposal[], gap: string | null, unknowns: string[], policy?: MissionPolicyState, now = new Date(), cut?: EvidenceCut) {
   const headroom = availableHeadroom(m);
@@ -118,22 +118,9 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
       "registered reporting entity and eligible population"].includes(x))) objections.push("Incomplete mandate evidence");
     return { ...p, objections };
   });
-  // A production or volume offer can consume the whole operating book.
-  const ordinary = checked.filter(p => !p.production && !p.key.startsWith("volume/"));
-  let { selected, best } = allocateInvestigations(ordinary, headroom, m, now, gap);
-  // Allocation uses positions within its input. Work and the principal's
-  // alternatives refer to positions in the complete proposal list.
-  for (const p of ordinary) if (p.allocation) {
-    p.allocation.alternative = p.allocation.alternative.map(i => checked.indexOf(ordinary[i]!));
-  }
-  const incumbent = { net: decimal(best), selected };
-  for (const p of checked) {
-    if ((!p.production && !p.key.startsWith("volume/")) || p.objections.length || !p.projectedNet || fixed(p.projectedNet) <= best) continue;
-    best = fixed(p.projectedNet);
-    selected = [p.key];
-  }
+  const { selected, best, incumbent, limited } = allocateInvestigations(checked, headroom, m, now, gap, cut);
   const uncovered = gap === null ? null : decimal(fixed(gap) > best ? fixed(gap) - best : 0n);
-  const constraint = unknowns.find(x => x !== "independent finance assessment") ??
+  const constraint = limited ? "Search budget reached. A better feasible comparison may remain." : unknowns.find(x => x !== "independent finance assessment") ??
     (uncovered !== "0" ? checked.find(p => p.projectedNet && p.objections.length)?.objections[0] ??
       "Eligible non-overlapping contribution falls short" : "Independent attribution outstanding");
   for (const p of checked) if (p.production) {
