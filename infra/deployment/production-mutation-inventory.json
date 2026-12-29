@@ -200,6 +200,7 @@
     {
       "id": "local-release-certification",
       "paths": [
+        "scripts/release/centropy-batch.mjs",
         "finnor-os/scripts/release/action-hardening-spec.ts",
         "finnor-os/scripts/release/discover-action-registry.ts",
         "finnor-os/scripts/release/generate-environment-contract.ts",

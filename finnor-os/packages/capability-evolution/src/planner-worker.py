@@ -1,6 +1,8 @@
 """Fixed S8 interpreter. Establish the allowlist before touching a request."""
 from datetime import date
 import itertools
+import math
+from fractions import Fraction
 import functools
 import ctypes
 import errno
@@ -669,7 +671,103 @@ def decide(frame):
             "decision": result}
 
 
+def margin_value(program, x):
+    values = [1, *x]
+    value = sum(c * values[i] * values[j] for c, i, j in program["terms"])
+    return Fraction(value, program["scale"])
+
+
+def solve_margin(points, columns):
+    """Identify the coefficients from independent pivots, never fit a label per row."""
+    pivots = {}
+    for x, y in points:
+        values = [1, *x]
+        row = [Fraction(values[i] * values[j]) for i, j in columns] + [Fraction(y)]
+        for i in range(len(columns)):
+            if not row[i]:
+                continue
+            if i in pivots:
+                scale = row[i]
+                row = [a - b * scale for a, b in zip(row, pivots[i])]
+            else:
+                pivots[i] = [a / row[i] for a in row]
+                break
+        else:
+            if row[-1]:
+                return None
+        if len(pivots) == len(columns):
+            break
+    if len(pivots) != len(columns):
+        return None
+    weights = [Fraction(0)] * len(columns)
+    for i in reversed(range(len(columns))):
+        row = pivots[i]
+        weights[i] = row[-1] - sum(row[j] * weights[j] for j in range(i + 1, len(columns)))
+    scale = math.lcm(*(c.denominator for c in weights))
+    terms = [[int(c * scale), i, j] for c, (i, j) in zip(weights, columns) if c]
+    if not 1 <= len(terms) <= 12 or scale > 10**6 or any(abs(c) > 10**9 for c, _, _ in terms):
+        return None
+    return {"terms": terms, "scale": scale}
+
+
+def derive_margin(frame):
+    # No source names, case IDs, validation rows, competing quotes or policy.
+    # A previous result is a new *operand*. Its interactions can express a
+    # different function at the same depth and with fewer unknown parameters.
+    parent = frame.get("parent")
+    rows = frame["rows"]
+    n = len(rows[0]) - 1
+    if not 1 <= n <= 6 or not 32 <= len(rows) <= 256:
+        raise ValueError("margin budget")
+    points = []
+    for row in sorted(rows):
+        if len(row) != n + 1:
+            raise ValueError("margin width")
+        x = row[:-1]
+        if parent:
+            x.append(margin_value(parent, x))
+        points.append((x, row[-1]))
+    linear = [(0, j) for j in range(n + 1)]
+    if parent:
+        spaces = [linear + [(i, n + 1) for i in range(n + 2)]]
+    else:
+        spaces = [linear, linear + list(itertools.combinations_with_replacement(range(1, n + 1), 2))]
+    attempts = []
+    for columns in spaces:
+        if len(points) < 2 * (len(columns) + 2):
+            continue
+        attempts.append(len(columns))
+        # Each disjoint half must identify the *same* program with excess
+        # observations. A contradiction anywhere vetoes it, including tails.
+        program = solve_margin(points[::2], columns)
+        if not program or (parent and not any(j == n + 1 for _, _, j in program["terms"])):
+            continue
+        if any(margin_value(program, x) != y for x, y in points):
+            continue
+        if solve_margin(points[1::2], columns) == program:
+            return {"attempts": attempts, "program": program}
+    return {"attempts": attempts, "program": None}
+
+
+def predict_margin(frame):
+    # Inputs only. Reprice and apply support tests in the external checker.
+    if len(frame["vectors"]) > 256:
+        raise ValueError("replay budget")
+    parent = frame.get("parent")
+    result = []
+    for x in frame["vectors"]:
+        if parent:
+            x = [*x, margin_value(parent, x)]
+        value = margin_value(frame["program"], x)
+        result.append("+" if value > 0 else "-" if value < 0 else "0")
+    return "".join(result)
+
+
 def interpret(frame):
+    if frame.get("kind") == "derive_margin":
+        return derive_margin(frame)
+    if frame.get("kind") == "predict_margin":
+        return predict_margin(frame)
     if frame.get("kind") == "synthesize":
         return synthesize(frame["problem"])
     if frame.get("kind") == "analyze" and "decision" in frame:
@@ -735,7 +833,7 @@ try:
     if framed and not chunk:
         raise ValueError("truncated frame")
     frame = json.loads(data)
-    if len(data) > 4096 and frame.get("kind") != "analyze":
+    if len(data) > 4096 and frame.get("kind") not in ("analyze", "derive_margin", "predict_margin"):
         raise ValueError("frame size")
     encoded = json.dumps(interpret(frame), ensure_ascii=False, separators=(",", ":")).encode()
     if len(encoded) > 4096:
