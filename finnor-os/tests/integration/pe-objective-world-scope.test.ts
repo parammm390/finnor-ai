@@ -6162,6 +6162,23 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           }
         });
     }
+    if (kept && !pooled) {
+      // Identical numbers can represent a different business measure.
+      // Correct the meaning on the same source and preserve the prior read.
+      await post(close.map(r=>({...r,metric:"security_deposit"})),receipt.sourceId);
+      expect((await http.read(path)).body.work.mandateProgress.selected).toEqual([]);
+      const disputed=await inspect();
+      expect(disputed.fieldEvidence.journeys[0].perimeter.status).toBe("inconclusive");
+      expect(disputed.fieldEvidence.journeys[0].perimeter.read).toBeUndefined();
+      expect(disputed.selected).toEqual(["record/rates"]);
+      const corrected=await post(close.map(r=>({...r,metric:"contribution"})),receipt.sourceId);
+      const restored=await inspect();
+      const latest=restored.fieldEvidence.journeys[0].perimeter;
+      expect(latest.witnesses).toEqual([corrected.versionId]);
+      expect(latest.read.step).not.toEqual(measured.perimeter.read.step);
+      expect(restored.selected).toEqual(["record/accelerate"]);
+      expect((await missionRows(workId)).some(x=>x.fieldEvidence?.journeys[0]?.perimeter?.read?.step===measured.perimeter.read.step)).toBe(true);
+    }
     await post([],entry.sourceId);
     const current=(await http.read(path)).body.work.mandateProgress;
     expect(current.selected).toEqual([]);

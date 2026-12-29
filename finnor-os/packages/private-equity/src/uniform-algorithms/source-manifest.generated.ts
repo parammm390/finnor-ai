@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "54e74d2fc9160ad6b7b492335e93bdaa02403e61206eb9f2ca77182cf3a797cf"
+      "sha256": "06d1b0bf20457c8c1bad82672a403d25a51d27f08c73b4f725b76d7526a2a379"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -7116,7 +7116,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-research.ts",
-      "sha256": "78ee0121206a439b1ac5c2830232fa04509e6aacd7a1883e9a2aa7584d21398b"
+      "sha256": "7a8a3b87b07739156bf767cc8f62484c378073332ae1b5a85d88493116f617c3"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-strategy.ts",
@@ -7140,7 +7140,7 @@ export default {
     },
     {
       "path": "src/components/centropy/thread/MandateProgress.tsx",
-      "sha256": "add6d854f13321c364e5a21f4fa9e9303790faed0f32981933340e8084ab897a"
+      "sha256": "cd64cd54f557dadbd07c52203095e1add2f33dbce5b3c3c3a737c0060698dff7"
     },
     {
       "path": "finnor-os/packages/private-equity/src/mandate-finance.ts",
@@ -7176,11 +7176,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-journeys.ts",
-      "sha256": "30903098d8ac5a5e0f91b366718c8e235037159895daeb85751c4509e8045d3a"
+      "sha256": "5eab887d08d92341f17a3768e5a6336d4326da887df1239fe44ef1c29f36197d"
     },
     {
       "path": "finnor-os/packages/shared-types/src/mission-evidence.ts",
-      "sha256": "1147d39c3df2183c80d405ea037169e8f1dbd83f1fb4b8b22fcae4fb2e26561e"
+      "sha256": "bbdc3c1fd93738522284c6fdd576aa1d077b8b6d0511979edf1200955151353d"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-split.ts",
@@ -7260,8 +7260,8 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-perimeter.ts",
-      "sha256": "933c9a123504fe0b16aad7d29bc20644d48c0d79c021ddbe3e7d4e535edff1a7"
+      "sha256": "bc51bd7cfdf0be314e0d50d8060b324a3f5d1863ecd97a56045cd001cefc6f26"
     }
   ],
-  "sourceDigest": "7709bb2648eb35f30ab3105aea431c48d7a0824483d64c0365069d498b60e5df"
+  "sourceDigest": "9fa3029f7625bc6c4871be06dfaea15d240143ba810085abdd7aa2ff0d06d3b6"
 } as const;

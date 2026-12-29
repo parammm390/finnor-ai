@@ -6,7 +6,7 @@ import type { ActivitySource, Raw, IntakeGuard } from "./mandate-journeys";
 
 type Check = NonNullable<Journey["perimeter"]>;
 type Row = Record<string,unknown>;
-type Observation = { id: string; lane: number; day: string; at: number; value: bigint };
+type Observation = { id: string; lane: number; day: string; at: number; closed: number; value: bigint };
 export type Table = { malformed:boolean; origin: ActivitySource["origin"]; keys: string[]; rows: Row[] };
 export type InspectionCost = NonNullable<Check["read"]>;
 type Outside = { id: string; lane: number; day: string; cap?: bigint };
@@ -14,10 +14,28 @@ type Frame = { table: Table; index: Map<string,Row>; roster: string; extra: Outs
 const hash = (data: unknown) => sha256(data).slice(7);
 const money = (n: unknown): n is string => typeof n === "string" && /^\d{1,22}(?:\.\d{1,12})?$/.test(n);
 const key = (s: unknown): s is string => typeof s === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$/.test(s);
-// A unit suffix and an in-sample fit cannot turn taxes, deposits or
-// list prices into contribution. Require the business measure too.
-const contribution=(field:string,currency:string)=>["CONTRIBUTION","MARGIN","CONTRIBUTION_MARGIN","NET","SETTLED"]
+// Money role and numeric calibration are independent conditions. Compact
+// two-column books have a fixed local naming contract. If an export adds
+// descriptors, require every one to be understood on *every* row. Never
+// project a matching amount out of a differently typed record.
+const role=(v:unknown)=>typeof v==="string"?v.trim().toUpperCase().replace(/[ ._-]+/g,"_"):"";
+const contribution=(field:string,currency:string)=>["CONTRIBUTION","MARGIN","CONTRIBUTION_MARGIN","OPERATING_CONTRIBUTION","NET","SETTLED"]
   .some(label=>field.toUpperCase()===label+"_"+currency);
+function measureKeys(t:Table) {
+  return t.keys.filter(k=>["MEASURE","METRIC","BUSINESS_MEASURE","BUSINESSMEASURE","AMOUNT_TYPE","AMOUNTTYPE"].includes(role(k)));
+}
+function closingFields(t:Table,currency:string) {
+  const typed=measureKeys(t).length>0;
+  return t.keys.filter(k=>contribution(k,currency) || (typed &&
+    ["AMOUNT_","VALUE_","EARNED_"].some(prefix=>k.toUpperCase()===prefix+currency)));
+}
+function validMeasure(t:Table,currency:string) {
+  const fields=closingFields(t,currency), labels=measureKeys(t);
+  const units=t.keys.filter(k=>["CURRENCY","CURRENCY_CODE","CURRENCYCODE"].includes(role(k)));
+  if (fields.length!==1 || t.keys.length!==2+labels.length+units.length) return false;
+  return t.rows.every(r=>labels.every(k=>["CONTRIBUTION","OPERATING_CONTRIBUTION","CONTRIBUTION_MARGIN"].includes(role(r[k])))
+    && units.every(k=>r[k]===currency));
+}
 const byVersion = (a: Table,b: Table) => a.origin.versionId<b.origin.versionId?-1:a.origin.versionId>b.origin.versionId?1:0;
 const dayOf = (at: number) => new Date(at).toISOString().slice(0,10);
 const ids = (tables: Table[]) => tables.map(t=>t.origin.versionId).sort();
@@ -66,7 +84,7 @@ function frames(t: Table, known: Map<string,Observation>, currency: string, inva
     if (t.rows.some(r=>Object.values(r).some(v=>key(v) && known.has(v)))) invalid.add(t.origin.versionId);
     return found;
   }
-  const monetary=t.keys.some(k=>contribution(k,currency));
+  const monetary=closingFields(t,currency).length>0;
   for (const [column,name] of t.keys.entries()) {
     const shared=t.rows.filter(r=>key(r[name]) && known.has(r[name]));
     if (!shared.length || (shared.length===t.rows.length && t.rows.length<=known.size)) continue;
@@ -121,7 +139,7 @@ function project(frame: Frame, ledger: Table, known: Map<string,Observation>, cu
   const results: Witness[] = [];
   if (ledger.malformed || ledger.rows.length!==frame.index.size || Date.parse(ledger.origin.asOf)<last ||
       frame.table.origin.sourceId===ledger.origin.sourceId) return results;
-  const amounts=ledger.keys.filter(k=>contribution(k,currency));
+  const amounts=closingFields(ledger,currency);
   if (!amounts.length) return results;
   for (const [c,id] of ledger.keys.entries()) {
     const entries=unique(ledger,id);
@@ -152,9 +170,14 @@ function project(frame: Frame, ledger: Table, known: Map<string,Observation>, cu
 // not cover every omission. Require literal routes on all the known cases.
 function anchors(frame: Frame, books: Table[], known: Map<string,Observation>, d: Journey) {
   const anchored=new Set<string>(), sources=new Set<string>();
-  let conflict=false;
+  let conflict=false, service=false;
   const seen=[...known.values()];
   const routes=new Set(d.routes.map(r=>r.route));
+  const window=new Map<string,{start:number;end:number}>();
+  for (const x of seen) {
+    const w=window.get(x.day) ?? {start:x.at,end:x.closed};
+    window.set(x.day,{start:Math.min(x.at,w.start),end:Math.max(x.closed,w.end)});
+  }
   const links=frame.table.keys.filter((k,i)=>i!==frame.columns[0]-1 && unique(frame.table,k));
   for (const book of books) {
     if (book.origin.sourceId===frame.table.origin.sourceId) continue;
@@ -180,12 +203,28 @@ function anchors(frame: Frame, books: Table[], known: Map<string,Observation>, d
           const at=Date.parse(String(get(x.id)![k]));
           return at<x.at && dayOf(at)===x.day;
         }));
-        if (!early.length || !labels.length) continue;
+        // Admission is not service. Look for an independently keyed
+        // log in the interval between request and completion. A change
+        // of route invalidates even a unanimous original assignment.
+        const later=clocks.filter(k=>seen.every(x=>{
+          const at=Date.parse(String(get(x.id)![k]));
+          return x.at<at && at<=x.closed && dayOf(at)===x.day;
+        }));
+        if (!(early.length || later.length) || !labels.length) continue;
         justified=true;
+        if (later.length) {
+          service=true;
+          if (outside.length!==frame.extra.length) conflict=true;
+        }
         for (const x of outside) {
           const row=get(x.id)!;
           const checkpoint=Date.parse(String(frame.index.get(x.id)![frame.table.keys[frame.columns[2]-1]!]));
-          if (early.some(k=>dayOf(Date.parse(String(row[k])))!==x.day || Date.parse(String(row[k]))>checkpoint)
+          const w=window.get(x.day)!;
+          const valid=(k:string,after:boolean)=>{
+            const at=Date.parse(String(row[k]));
+            return dayOf(at)===x.day && (after ? Math.max(checkpoint,w.start)<at && at<=w.end : at<=checkpoint);
+          };
+          if (early.some(k=>!valid(k,false)) || later.some(k=>!valid(k,true))
             || labels.some(k=>row[k]!==d.routes[x.lane]!.route)) conflict=true;
           else anchored.add(x.id);
         }
@@ -193,7 +232,7 @@ function anchors(frame: Frame, books: Table[], known: Map<string,Observation>, d
       if (!justified) conflict=true;
     }
   }
-  return {anchored,sources:[...sources].sort(),conflict};
+  return {anchored,sources:[...sources].sort(),conflict,service};
 }
 
 // With a fixed number of slots per lane, the minimum gives the smallest
@@ -247,7 +286,7 @@ type Packet = { row:number; members:string[]; amount:bigint; day:string };
 type Partition = { groups:Packet[]; columns:[number,number,number] };
 function partition(frame:Frame, book:Table, known:Map<string,Observation>, currency:string, last:number): Partition | undefined {
   if (book.malformed || Date.parse(book.origin.asOf)<last || book.origin.sourceId===frame.table.origin.sourceId) return;
-  const amounts=book.keys.filter(k=>contribution(k,currency));
+  const amounts=closingFields(book,currency);
   const lists=book.keys.filter(k=>book.rows.every(r=>Array.isArray(r[k])));
   if (amounts.length!==1 || lists.length!==1) return;
   const list=lists[0]!, amount=amounts[0]!;
@@ -510,13 +549,13 @@ export function checkPerimeter(d: Journey, arrivals: Raw[], outcomes: Raw[], tab
     }
     return;
   }
-  const ends = new Map<string,bigint>();
-  for (const t of outcomes) for (const r of t.rows) if (money(r.contribution)) ends.set(String(r.caseId),fixed(r.contribution));
+  const ends = new Map<string,{value:bigint;closed:number}>();
+  for (const t of outcomes) for (const r of t.rows) if (money(r.contribution)) ends.set(String(r.caseId),{value:fixed(r.contribution),closed:Date.parse(String(r.occurredAt))});
   const known=new Map<string,Observation>();
   for (const t of arrivals) for (const r of t.rows) {
     const id=String(r.caseId),at=Date.parse(String(r.requestedAt)),value=ends.get(id);
     if (value===undefined || !Number.isFinite(at)) return;
-    known.set(id,{id,day:dayOf(at),at,lane:Number(r.route!==d.forecast.faster),value});
+    known.set(id,{id,day:dayOf(at),at,lane:Number(r.route!==d.forecast.faster),...value});
   }
   const contenders=[...tables].sort(byVersion);
   const invalid=new Set<string>();
@@ -538,10 +577,13 @@ export function checkPerimeter(d: Journey, arrivals: Raw[], outcomes: Raw[], tab
   check.holdout=frame.holdout;
   const anchor=anchors(frame,contenders,known,d);
   if (anchor.sources.length) check.anchors=anchor.sources;
+  if (anchor.service) check.service=true;
+  if ((recorded?.service || old?.service) && !anchor.service)
+    return decision(d,check,"unavailable","Restore the service record before relying on earlier assignments.");
   if (assigned && !anchor.sources.length)
     return decision(d,check,"unavailable","The route witness is no longer available. Recheck the earlier assignment before relying on the comparison.");
   if (anchor.conflict) return decision(d,check,"ambiguous","A separate route record contradicts the assignment learned at intake. Withhold the comparison and reconcile the original handoff.");
-  check.basis=hash(["batch-5",d.forecast.basis,d.registers,d.outcomes,d.controls ?? [],check.frames,frame.roster,anchor.sources]);
+  check.basis=hash(["batch-6",d.forecast.basis,d.registers,d.outcomes,d.controls ?? [],check.frames,frame.roster,anchor.sources]);
   const locked=old?.basis===check.basis && old.revision<=revision ? old : undefined;
   check.revision=locked?.revision ?? revision+1;
   const byDay=new Map<string,{gap:bigint;original:bigint;n:number[]}>();
@@ -581,7 +623,11 @@ export function checkPerimeter(d: Journey, arrivals: Raw[], outcomes: Raw[], tab
   const ledgers=tables.filter(t=>!check.frames.includes(t.origin.versionId) && !anchor.sources.includes(t.origin.versionId) &&
     (t.rows.length===frame.index.size || t.rows.some(r=>Object.values(r).some(Array.isArray)) ||
       t.rows.some(r=>Object.values(r).some(v=>key(v) && links.has(v)))) &&
-    t.keys.some(k=>contribution(k,d.currency)));
+    closingFields(t,d.currency).length>0);
+  if (ledgers.some(t=>!validMeasure(t,d.currency))) {
+    check.witnesses=ids(ledgers);
+    return decision(d,check,"inconclusive","Verify the definition and currency of contribution for every closing entry before using the amounts.");
+  }
   const inspected=hash(ids(ledgers));
   if (locked?.inspected===inspected && locked.read) {
     return decision(d,locked,locked.status,previous!.reason);
@@ -633,6 +679,27 @@ export function checkPerimeter(d: Journey, arrivals: Raw[], outcomes: Raw[], tab
     check.sensitivity={lower:decimal(worst),upper:decimal(best),anchored:anchor.anchored.size};
     if (high<0n) return decision(d,check,"reversed","The reconciled closing batches reverse the gain under the recorded assignment. Preserve the alternative and investigate access.");
     if (worst>0n && positive) return decision(d,check,"confirmed","Closing batches support a reversible test even under adverse assignments. Individual outcomes and causes remain unknown.");
+    // One book can hide the decisive transfer inside a mixed batch.
+    // Ask for one side of that batch, never a list of personal amounts.
+    // The complementary sum follows by subtraction. Record positions
+    // relative to the frozen checkpoint and the exact book version.
+    if (packets.length===1 && anchor.anchored.size===frame.extra.length && worst<=0n && best>0n &&
+        [...byDay].every(([day,b])=>b.original+(cross.days.get(day)?.best ?? 0n)>composition)) {
+      const rows=new Map([...frame.index.keys()].map((id,i)=>[id,i+1]));
+      const extra=new Map(frame.extra.map(x=>[x.id,x]));
+      const splits=packets[0]!.groups.flatMap(group=>{
+        const members=group.members.map(id=>extra.get(id)!);
+        if (!group.amount || group.amount===members.reduce((v,x)=>v+x.cap!,0n)) return [];
+        const sides=[0,1].map(lane=>members.filter(x=>x.lane===lane && x.cap!>0n)).sort((a,b)=>a.length-b.length);
+        if (!sides[0]!.length) return [];
+        return [{batch:group.row,positions:sides[0]!.map(x=>rows.get(x.id)!).sort((a,b)=>a-b)}];
+      });
+      if (splits.length && splits.length<=32 && splits.every(p=>p.positions.length<=64)) {
+        check.splits=splits;
+        check.question="Request a contribution subtotal for each specified subset. Keep its complement, other groups and calibration batches separate in the second book.";
+        return decision(d,check,"inconclusive","Different transfers inside a mixed closing batch can change the decision without changing any reported total.");
+      }
+    }
     return decision(d,check,"inconclusive","The closing totals allow competing assignments. Seek a different grouping or verify the omitted routes.");
   }
   const results=ledgers.flatMap(t=>project(frame,t,known,d.currency,last));

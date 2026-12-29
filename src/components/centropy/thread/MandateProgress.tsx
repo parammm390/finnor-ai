@@ -146,6 +146,13 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
             : <p>Difference including earlier arrivals · {money(audit.lower)}
               {audit.lower !== audit.upper && <> to {money(audit.upper)}</>}.</p>}
           {audit.question !== journey.reason && <p>{audit.question}</p>}
+          {audit.service && <p>A separate route record covers the service window. Check any disagreement before using the original assignment.</p>}
+          {audit.splits && <details>
+            <summary>Which arrivals to total together</summary>
+            <p>Starting register {audit.frames[0]}. Closing book {audit.witnesses[0]}. Count rows from one.</p>
+            {audit.splits.map(x => <p key={x.batch}>
+              For closing row {x.batch}, total starting rows {x.positions.join(", ")} together.</p>)}
+          </details>}
           {audit.subtotals && <details>
             <summary>Which closing batches to check</summary>
             <p>First book {audit.witnesses[0]}. Second book {audit.witnesses[1]}.</p>

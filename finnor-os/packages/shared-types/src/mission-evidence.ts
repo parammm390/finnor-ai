@@ -48,6 +48,8 @@ const Perimeter = z.object({
   lower: Amount.nullable(), upper: Amount.nullable(), revision: count,
   columns: z.tuple([count,count,count]).optional(),
   projection: z.tuple([count,count,count]).optional(),
+  service:z.literal(true).optional(),
+  splits:z.array(z.object({batch:count,positions:z.array(count).min(1).max(64)}).strict()).min(1).max(32).optional(),
   subtotals:z.array(z.object({ first:count,second:count,members:count }).strict()).min(1).max(32).optional(),
   batches: z.object({ columns:z.array(z.tuple([count,count,count])).min(1).max(3),intersections:count }).strict().optional(),
   anchors: z.array(id).max(32).optional(),
