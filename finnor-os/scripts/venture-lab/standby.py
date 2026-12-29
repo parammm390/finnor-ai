@@ -13,7 +13,7 @@ def month(totals,caps,cut=3):
     total=sum(totals)
     return dict(reserved=allowance,budget=reduced,actual=total,individual=sum(max(0,x-y) for x,y in zip(totals,caps)),
                 together=max(0,total-allowance),reduced=max(0,total-reduced))
-def study(file):
+def study(file,column='papertonscollected'):
     book=defaultdict(dict)
     with file.open(encoding='utf-8-sig') as data:
         for row in csv.DictReader(data):
@@ -22,8 +22,8 @@ def study(file):
             k=(row['borough'].strip(),int(row['communitydistrict']))
             stamp=f'{year}-{m:02d}'
             if stamp in book[k]:raise ValueError('Duplicate district month')
-            if not row['papertonscollected']:continue
-            v=Decimal(row['papertonscollected'])*100
+            if not row[column]:continue
+            v=Decimal(row[column])*100
             if v!=int(v) or v<0:raise ValueError('Unexpected unit')
             book[k][stamp]=int(v)
     valid={k:b for k,b in book.items() if set(b)==set(MONTHS)}
@@ -46,8 +46,9 @@ def study(file):
 if __name__=='__main__':
     p=argparse.ArgumentParser()
     p.add_argument('source',type=Path);p.add_argument('output',type=Path)
+    p.add_argument('--column',choices=['papertonscollected','mgptonscollected'],default='papertonscollected')
     a=p.parse_args()
-    result=study(a.source)
+    result=study(a.source,a.column)
     print({k:v for k,v in result.items() if k!='rows'})
     for r in result['rows']:print(r['borough'],r['individual']/100,r['reduced']/100)
     a.output.write_text(json.dumps(result,indent=2)+'\n')

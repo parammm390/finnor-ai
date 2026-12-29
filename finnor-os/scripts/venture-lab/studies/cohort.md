@@ -1,0 +1,3 @@
+# Transfer to unseen issuers
+
+Use the first 500 rows of the same SEC ticker file, exclude all initial companies and their share classes by CIK, sample 50 distinct issuers by the ordering in sample.py. No replacement for unavailable reports or failed extractions. Use the unchanged extraction and ranking on 2025 filings. Report every match up to 24. For the first three independent matches in order run the CPU model, without the eight drafts or the issuer list. Keep failures and abstentions. Do not equate schema fit with quality. Inspect actual evidence, name any unsupported leap, compare with an existing option and specify a measurable rejection test before advancing any idea. This is a research exercise. The language models can have prior knowledge.

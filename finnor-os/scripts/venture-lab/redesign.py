@@ -12,8 +12,8 @@ def apportion(total,weights):
     for k in order[:total-sum(q)]:q[k]+=1
     return q
 
-def evaluate(file):
-    old=study(file)
+def evaluate(file,column='papertonscollected'):
+    old=study(file,column)
     if old['districts']!=59 or old['excluded']:raise ValueError('Population changed')
     areas=old['rows']
     flat=[a['tests'][0]['budget'] for a in areas]
@@ -26,7 +26,7 @@ def evaluate(file):
             y,m=[int(t) for t in r['month'].split('/')]
             if y!=2026 or not 1<=m<=10:continue
             k=(r['borough'].strip(),int(r['communitydistrict']),m)
-            v=Decimal(r['papertonscollected'])*100
+            v=Decimal(r[column])*100
             if k in future or v!=int(v) or v<0:raise ValueError('Invalid or duplicate volume')
             future[k]=int(v)
     if len(future)!=590:raise ValueError('Need exactly ten complete months for 59 districts')
@@ -47,8 +47,9 @@ def evaluate(file):
 if __name__=='__main__':
     p=argparse.ArgumentParser()
     p.add_argument('source',type=Path);p.add_argument('output',type=Path)
+    p.add_argument('--column',choices=['papertonscollected','mgptonscollected'],default='papertonscollected')
     a=p.parse_args()
-    result=evaluate(a.source)
+    result=evaluate(a.source,a.column)
     a.output.write_text(json.dumps(result,indent=2)+'\n')
     print({k:v for k,v in result.items() if k!='rows'})
     for r in result['rows']:print(r['borough'],r['independent']/100,r['flat']/100,r['peak']/100,r['mean']/100)
