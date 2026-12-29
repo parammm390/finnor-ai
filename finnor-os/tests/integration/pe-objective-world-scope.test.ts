@@ -6014,8 +6014,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect((await state(workId)).loop.query_count).toBe(1);
   }, 60_000);
 
-  it.each([[true,false],[false,false],[true,true],[false,true]] as const)(
-    "reconstructs arrivals before enrollment and revises a funded investigation (kept %s, pooled %s)", async (kept,pooled) => {
+  it.each([[true,false,false],[false,false,false],[true,true,false],[false,true,false],[true,true,true],[false,true,true]] as const)(
+    "reconstructs arrivals before enrollment and revises a funded investigation (kept %s, pooled %s, crossed %s)", async (kept,pooled,crossed) => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const root = { entityType: "pe_fund" as const,
       entityId: String((await createFund(ctx,{ name:"Rental operations",baseCurrency:"USD" })).row.id) };
@@ -6075,24 +6075,55 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect(missing.selected).toEqual(["record/rates"]);
     const packets=(early:boolean)=>[...bundles.values()].flatMap(day=>[
       {parcel:day.known,net_usd:"280"},
-      {parcel:early?day.early:day.late,net_usd:kept?"35":"10"},
-      {parcel:[...day.other,...early?day.late:day.early],net_usd:kept?"85":"90"},
+      ...(crossed?[
+        {parcel:[...day.early,...day.other.slice(early?0:2,early?2:4)],net_usd:"45"},
+        {parcel:[...day.late,...day.other.slice(early?2:0,early?4:2)],net_usd:"45"},
+      ]:[
+        {parcel:early?day.early:day.late,net_usd:kept?"35":"10"},
+        {parcel:[...day.other,...(early?day.late:day.early)],net_usd:kept?"85":"90"},
+      ]),
     ]);
     // Neither partition by itself determines the sign. No per-person
     // closing record is posted in these variants.
+    const books=new Map<string,ReturnType<typeof packets>>();
     if (pooled) {
       await post(stations);
-      await post(packets(true));
+      const left=packets(true);
+      books.set((await post(left)).versionId,left);
     }
-    const receipt=await post(pooled?packets(false).reverse():close.reverse());
-    const after=await inspect();
+    const right=packets(false).reverse();
+    const receipt=await post(pooled?right:close.reverse());
+    books.set(receipt.versionId,right);
+    let after=await inspect();
+    const charges=new Set<string>();
+    if (crossed) {
+      const study=after.fieldEvidence.journeys[0].perimeter;
+      expect(study.status).toBe("inconclusive");
+      expect(study.subtotals).toHaveLength(3);
+      expect(after.selected).toEqual(["record/rates"]);
+      charges.add(study.read.step);
+      const first=books.get(study.witnesses[0])!,second=books.get(study.witnesses[1])!;
+      // Supply only the new grouping chosen by the worker. Both measured
+      // worlds have identical totals in every preceding packet.
+      const probes=study.subtotals as {first:number;second:number;members:number}[];
+      const reply=probes.flatMap(p=>{
+        const hit=first[p.first-1]!.parcel.filter(v=>second[p.second-1]!.parcel.includes(v));
+        expect(hit).toHaveLength(2);
+        const day=[...bundles.values()].find(b=>[...b.other,...b.early,...b.late].includes(hit[0]!))!;
+        const value=day.other.includes(hit[0]!)?(kept?10:40):(kept?35:5);
+        return [{parcel:day.known,net_usd:"280"},{parcel:hit,net_usd:String(value)},
+          {parcel:[...day.other,...day.early,...day.late].filter(v=>!hit.includes(v)),net_usd:String(90-value)}];
+      });
+      await post(reply);
+      after=await inspect();
+    }
     const measured=after.fieldEvidence.journeys[0];
-    const expected=pooled?(kept?"180":"-60"):(kept?"120":"-180");
+    const expected=crossed?(kept?"270":"-90"):pooled?(kept?"180":"-60"):(kept?"120":"-180");
     expect(measured.perimeter).toMatchObject({status:kept?"confirmed":"reversed",
       lower:expected,upper:expected});
     expect(measured.perimeter.witnesses).toContain(receipt.versionId);
     if (pooled) {
-      expect(measured.perimeter.batches.intersections).toBe(9);
+      expect(measured.perimeter.batches.intersections).toBe(crossed?12:9);
       expect(measured.perimeter.sensitivity.anchored).toBe(24);
     }
     expect(measured.perimeter.read.reservedMicros).toBeGreaterThan(0);
@@ -6102,8 +6133,10 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const history=await missionRows(workId);
     const pre=history.find(s=>s.revision===plan.perimeter.revision);
     expect(pre.fieldEvidence.journeys[0].perimeter).toEqual(plan.perimeter);
+    charges.add(measured.perimeter.read.step);
+    expect(charges.size).toBe(crossed?2:1);
     expect(history.filter(s=>s.fieldEvidence?.journeys[0]?.perimeter?.read).every(s=>
-      s.fieldEvidence.journeys[0].perimeter.read.step===measured.perimeter.read.step)).toBe(true);
+      charges.has(s.fieldEvidence.journeys[0].perimeter.read.step))).toBe(true);
     if (!kept && !pooled && process.env.FINNOR_MOUNTED_MANDATE==="1") {
       const { withMountedWorkspace,signIn }=await import("../../scripts/transformation/mounted-financial-explanation");
       const output=join(evidenceDirectory,"checkpoint");
@@ -6138,7 +6171,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect(withdrawn.fieldEvidence.journeys[0].perimeter.status).toBe("unavailable");
     expect((await http.read(path,"other")).status).toBe(404);
     expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2",[tenantId,workId])).rows).toEqual([]);
-    await record("outside-intake-"+kept+"-"+pooled,{plan,missing:missing.selected,measured,choice:after.selected,
+    await record("outside-intake-"+kept+"-"+pooled+"-"+crossed,{plan,missing:missing.selected,measured,choice:after.selected,
       read:after.decisionRead,withdrawn:withdrawn.selected,wake:withdrawn.next});
   },process.env.FINNOR_MOUNTED_MANDATE==="1"?300_000:180_000);
 

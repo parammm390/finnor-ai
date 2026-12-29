@@ -2,7 +2,7 @@ import { sha256 } from "../../planning/src/canonical";
 import { Instant } from "../../shared-types/src/mandate-v1";
 import type { Journey } from "../../shared-types/src/mission-evidence";
 import { decimal, fixed } from "./mandate-intake";
-import type { ActivitySource, Raw } from "./mandate-journeys";
+import type { ActivitySource, Raw, IntakeGuard } from "./mandate-journeys";
 
 type Check = NonNullable<Journey["perimeter"]>;
 type Row = Record<string,unknown>;
@@ -30,7 +30,7 @@ export function auxiliary(source: ActivitySource, rows: unknown[]) {
   // checkpoint. Detect overlap before requiring complete observations.
   const records=rows.map(row=>row && typeof row==="object" && !Array.isArray(row) ? row as Row : {});
   const keys=[...new Set(records.flatMap(r=>Object.keys(r)))].sort();
-  if (keys.length<2) return;
+  if (!keys.length) return;
   const malformed=keys.length>20 || keys.some(k=>!key(k)) || records.some(r=>
     Object.keys(r).length!==keys.length || Object.values(r).some(v=>v!==null && typeof v==="object" && !(Array.isArray(v) && v.every(key))));
   return {origin:source.origin,keys,rows:records,malformed};
@@ -58,32 +58,34 @@ function frames(t: Table, known: Map<string,Observation>, currency: string, inva
   const days = new Set(seen.map(x=>x.day));
   const ceiling = t.keys.filter(k=>["CAP_"+currency,"CEILING_"+currency,"MAX_"+currency].includes(k.toUpperCase()));
   const found: Frame[] = [];
+  // Discovery and validation have different denominators. A single
+  // shared case with an earlier scan can falsify apparent completeness.
+  // Missing cases, damaged times or duplicates defeat validation but must
+  // never hide the overlap and restore a positive recommendation.
   if (t.keys.length>20) {
-    // Do not let an unrelated wide export suppress independent work.
-    const ids=new Set(t.rows.flatMap(r=>Object.values(r).filter(key)));
-    if (seen.every(x=>ids.has(x.id))) invalid.add(t.origin.versionId);
+    if (t.rows.some(r=>Object.values(r).some(v=>key(v) && known.has(v)))) invalid.add(t.origin.versionId);
     return found;
   }
+  const monetary=t.keys.some(k=>contribution(k,currency));
   for (const [column,name] of t.keys.entries()) {
-    const present=new Map(t.rows.map(r=>[r[name],r]));
-    if (!seen.every(x=>present.has(x.id))) continue;
-    const before=(x:Observation,k:string)=>{
-      const v=present.get(x.id)![k];
-      if (typeof v!=="string" || !Instant.safeParse(v).success) return false;
+    const shared=t.rows.filter(r=>key(r[name]) && known.has(r[name]));
+    if (!shared.length || (shared.length===t.rows.length && t.rows.length<=known.size)) continue;
+    const before=(r:Row,k:string)=>{
+      const v=r[k], x=known.get(String(r[name]));
+      if (!x || typeof v!=="string" || !Instant.safeParse(v).success) return false;
       const at=Date.parse(v);
       return at<x.at && dayOf(at)===x.day;
     };
-    // One damaged timestamp must not restore the optimistic recommendation.
-    const early=t.keys.filter(k=>k!==name && seen.filter(x=>before(x,k)).length>=seen.length-1);
-    if (!early.length) continue;
+    const early=t.keys.filter(k=>k!==name && shared.some(r=>before(r,k)));
+    if (!early.length && monetary) continue;
     invalid.add(t.origin.versionId);
     const index=unique(t,name);
-    if (!index || t.malformed || !enough) continue;
+    if (!index || t.malformed || !enough || !seen.every(x=>index.has(x.id)) || index.size<=known.size) continue;
     if (ceiling.length && (ceiling.length!==1 || seen.some(x=>{
       const amount=index.get(x.id)![ceiling[0]!];
       return !money(amount) || fixed(amount)<x.value;
     }))) continue;
-    const complete=early.filter(k=>seen.every(x=>before(x,k)) && t.rows.every(r=>
+    const complete=early.filter(k=>shared.every(r=>before(r,k)) && t.rows.every(r=>
       Instant.safeParse(r[k]).success && Date.parse(String(r[k]))<=Date.parse(t.origin.asOf)));
     for (const stamp of complete) for (const [group,g] of t.keys.entries()) {
       if (g===stamp || g===name || !t.rows.every(r=>key(r[g]))) continue;
@@ -151,34 +153,44 @@ function project(frame: Frame, ledger: Table, known: Map<string,Observation>, cu
 function anchors(frame: Frame, books: Table[], known: Map<string,Observation>, d: Journey) {
   const anchored=new Set<string>(), sources=new Set<string>();
   let conflict=false;
+  const seen=[...known.values()];
+  const routes=new Set(d.routes.map(r=>r.route));
+  const links=frame.table.keys.filter((k,i)=>i!==frame.columns[0]-1 && unique(frame.table,k));
   for (const book of books) {
-    if (book.malformed || book.origin.sourceId===frame.table.origin.sourceId || book.rows.length<=known.size || book.rows.length>frame.index.size) continue;
-    const clocks=book.keys.filter(k=>book.rows.every(r=>Instant.safeParse(r[k]).success));
-    if (!clocks.length) continue;
-    for (const field of book.keys) {
-      const indexed=unique(book,field);
-      if (!indexed) continue;
-      for (const link of frame.table.keys) {
-        if (link===frame.table.keys[frame.columns[0]-1] || !unique(frame.table,link)) continue;
-        const get=(id:string)=>indexed.get(String(frame.index.get(id)![link]));
-        const seen=[...known.values()];
+    if (book.origin.sourceId===frame.table.origin.sourceId) continue;
+    if (!book.rows.some(r=>Object.values(r).some(v=>key(v) && routes.has(v)))) continue;
+    for (const link of links) {
+      const fromFrame=(id:string)=>String(frame.index.get(id)![link]);
+      const extras=new Set(frame.extra.map(x=>fromFrame(x.id)));
+      if (!book.rows.some(r=>Object.values(r).some(v=>key(v) && extras.has(v)))) continue;
+      sources.add(book.origin.versionId);
+      if (book.malformed || book.rows.length>frame.index.size) { conflict=true;continue; }
+      const clocks=book.keys.filter(k=>book.rows.every(r=>
+        Instant.safeParse(r[k]).success && Date.parse(String(r[k]))<=Date.parse(book.origin.asOf)));
+      let justified=false;
+      for (const field of book.keys) {
+        const indexed=unique(book,field);
+        if (!indexed) continue;
+        const get=(id:string)=>indexed.get(fromFrame(id));
         if (seen.some(r=>!get(r.id))) continue;
+        const outside=frame.extra.filter(x=>get(x.id));
+        if (!outside.length || outside.length+known.size!==book.rows.length) continue;
         const labels=book.keys.filter(k=>seen.every(x=>get(x.id)![k]===d.routes[x.lane]!.route));
-        if (!labels.length) continue;
         const early=clocks.filter(k=>seen.every(x=>{
           const at=Date.parse(String(get(x.id)![k]));
-          return at<x.at && at<=Date.parse(book.origin.asOf) && dayOf(at)===x.day;
+          return at<x.at && dayOf(at)===x.day;
         }));
-        if (!early.length) continue;
-        for (const x of frame.extra) {
-          const row=get(x.id);
-          if (!row) continue;
-          sources.add(book.origin.versionId);
-          if (early.some(k=>dayOf(Date.parse(String(row[k])))!==x.day || Date.parse(String(row[k]))>Date.parse(book.origin.asOf))
+        if (!early.length || !labels.length) continue;
+        justified=true;
+        for (const x of outside) {
+          const row=get(x.id)!;
+          const checkpoint=Date.parse(String(frame.index.get(x.id)![frame.table.keys[frame.columns[2]-1]!]));
+          if (early.some(k=>dayOf(Date.parse(String(row[k])))!==x.day || Date.parse(String(row[k]))>checkpoint)
             || labels.some(k=>row[k]!==d.routes[x.lane]!.route)) conflict=true;
           else anchored.add(x.id);
         }
       }
+      if (!justified) conflict=true;
     }
   }
   return {anchored,sources:[...sources].sort(),conflict};
@@ -231,7 +243,7 @@ function stress(d: Journey, frame: Frame, witness: Witness, verified: Set<string
 // outcomes, are the unknowns. A closing book is admissible only when it
 // partitions the checkpoint once, by day, and independently reproduces
 // all known contributions on separate calibration batches.
-type Packet = { members:string[]; amount:bigint; day:string };
+type Packet = { row:number; members:string[]; amount:bigint; day:string };
 type Partition = { groups:Packet[]; columns:[number,number,number] };
 function partition(frame:Frame, book:Table, known:Map<string,Observation>, currency:string, last:number): Partition | undefined {
   if (book.malformed || Date.parse(book.origin.asOf)<last || book.origin.sourceId===frame.table.origin.sourceId) return;
@@ -258,7 +270,7 @@ function partition(frame:Frame, book:Table, known:Map<string,Observation>, curre
       if (ids.length!==keys.length) { groups.length=0;break; }
       const day=days.get(ids[0]!)!;
       if (ids.some(id=>days.get(id)!==day)) { groups.length=0;break; }
-      groups.push({members:ids,amount:fixed(value),day});
+      groups.push({row:groups.length+1,members:ids,amount:fixed(value),day});
     }
     if (pending.size || !groups.length || groups.length!==book.rows.length) continue;
     const outside=groups.filter(g=>!known.has(g.members[0]!));
@@ -270,24 +282,41 @@ function partition(frame:Frame, book:Table, known:Map<string,Observation>, curre
   return match;
 }
 
-type Edge = { a: Packet; b: Packet; ids: Outside[] };
+type Edge = { packets:Packet[]; ids:Outside[] };
+
+// A non-tree edge closes a cycle. Measuring the corresponding intersection
+// breaks that cycle. The remaining forest is solvable by subtraction.
+// Prefer larger intersections as probes when the graph permits a choice.
+// This count identifies all cell sums. A decision can need fewer.
+function probes(edges:Edge[]) {
+  const parent=new Map<Packet,Packet>();
+  const find=(p:Packet)=>{
+    let root=p;
+    while (parent.has(root)) root=parent.get(root)!;
+    if (root!==p) parent.set(p,root);
+    return root;
+  };
+  const ask:NonNullable<Check["subtotals"]>=[];
+  for (const edge of edges.sort((a,b)=>a.ids.length-b.ids.length)) {
+    const a=edge.packets[0]!,b=edge.packets[1]!;
+    const root=find(a),other=find(b);
+    if (root!==other) parent.set(root,other);
+    else ask.push({first:a.row,second:b.row,members:edge.ids.length});
+  }
+  return ask;
+}
+
 function crossing(frame:Frame, parts:Partition[], assigned:Set<string>) {
-  const first=parts[0]!.groups;
-  // One partition is also useful. Treat its opposite margin as a copy
-  // for the algebra only, without adding a second evidence source.
-  const second=parts[1]?.groups ?? first.map(p=>({...p}));
-  const ends=(groups:Packet[])=>new Map(groups.flatMap(g=>g.members.map(id=>[id,g] as const)));
-  const left=ends(first),right=ends(second);
-  const cells=new Map<Packet,Map<Packet,Edge>>();
+  const books=parts.map(p=>new Map(p.groups.flatMap(g=>g.members.map(id=>[id,g] as const))));
+  const cells=new Map<string,Edge>();
   const incident=new Map<Packet,Set<Edge>>(),due=new Map<Packet,bigint>();
-  for (const p of [...first,...second]) {incident.set(p,new Set());due.set(p,p.amount);}
+  for (const p of parts.flatMap(p=>p.groups)) {incident.set(p,new Set());due.set(p,p.amount);}
   for (const row of frame.extra) {
-    const a=left.get(row.id)!,b=right.get(row.id)!;
-    if (!cells.has(a)) cells.set(a,new Map());
-    const link=cells.get(a)!;
-    if (!link.has(b)) link.set(b,{a,b,ids:[]});
-    const e=link.get(b)!;
-    incident.get(a)!.add(e);incident.get(b)!.add(e);
+    const packets=books.map(book=>book.get(row.id)!);
+    const id=packets.map(p=>p.row).join("/");
+    if (!cells.has(id)) cells.set(id,{packets,ids:[]});
+    const e=cells.get(id)!;
+    for (const group of packets) incident.get(group)!.add(e);
     e.ids.push(row);
   }
   // Eliminate leaves. In a cycle, totals can move around the cycle
@@ -318,14 +347,20 @@ function crossing(frame:Frame, parts:Partition[], assigned:Set<string>) {
     day.best+=difference(knownFast+unknown);
     days.set(p.day,day);
     intersections++;
-    for (const end of [edge.a,edge.b]) {
+    for (const end of edge.packets) {
       const links=incident.get(end)!;
       links.delete(edge);
       due.set(end,due.get(end)!-amount);
       if (links.size===1) queue.push(end);
     }
   }
-  if ([...incident].some(([p,links])=>links.size || due.get(p)!==0n)) return;
+  if ([...incident].some(([p,links])=>due.get(p)!<0n || !links.size && due.get(p)!==0n)) return;
+  if (intersections!==cells.size) {
+    if (parts.length!==2) return;
+    const requests=probes([...new Set([...incident.values()].flatMap(set=>[...set]))]);
+    if (!requests.length || requests.length>32) return;
+    return {requests};
+  }
   return {days,intersections};
 }
 
@@ -337,22 +372,21 @@ function decision(d: Journey, check: Check, status: Check["status"], reason: str
 }
 
 export function checkPerimeter(d: Journey, arrivals: Raw[], outcomes: Raw[], tables: Table[], previous: Journey | undefined,
-  revision: number, recorded?: string, inspect?: (journey: Journey) => InspectionCost | undefined) {
+  revision: number, recorded?: IntakeGuard, inspect?: (journey: Journey) => InspectionCost | undefined) {
   const old=previous?.perimeter;
-  const required=recorded ?? old?.roster;
+  const required=recorded?.roster ?? old?.roster;
+  const observed=required || recorded?.checkpoint || old?.frames.length;
+  const assigned=recorded?.assignment || old?.anchors?.length;
   const check: Check={ frames:[],witnesses:[],matched:0,outside:[0,0],holdout:0,lower:null,upper:null,
     revision:0,status:"unavailable",question:"Verify the independent starting population, then trace every unmatched arrival to a separate outcome." };
   if (d.choice!=="test_faster" || d.lower===null || d.upper===null) return;
-  if (required && !tables.length) return decision(d,check,"unavailable","The independent starting population is no longer verifiable. Recheck it before using the ticket estimate.");
+  if (observed && !tables.length) return decision(d,check,"unavailable","The independent starting population is no longer verifiable. Recheck it before using the ticket estimate.");
   if (!tables.length) return;
   if (tables.length>32) return decision(d,check,"ambiguous","Too many possible registers to rule out missing demand.");
   if (d.routes.some(r=>r.unresolved!==0)) {
     const admitted=new Set(arrivals.flatMap(t=>t.rows.map(r=>String(r.caseId))));
-    const overlapping=tables.filter(t=>t.rows.length>admitted.size && (t.keys.length>20 || t.keys.some(k=>{
-      const values=new Set(t.rows.map(r=>r[k]));
-      return [...admitted].every(id=>values.has(id));
-    })));
-    if (required || overlapping.length) {
+    const overlapping=tables.filter(t=>t.rows.some(r=>Object.values(r).some(v=>key(v) && admitted.has(v))));
+    if (observed || overlapping.length) {
       check.frames=ids(overlapping);
       return decision(d,check,"unavailable","A daily total covers admitted cases only. Resolve the wider population and missing outcomes before relying on this comparison.");
     }
@@ -366,14 +400,14 @@ export function checkPerimeter(d: Journey, arrivals: Raw[], outcomes: Raw[], tab
     if (value===undefined || !Number.isFinite(at)) return;
     known.set(id,{id,day:dayOf(at),at,lane:Number(r.route!==d.forecast.faster),value});
   }
-  const contenders=tables.filter(t=>t.rows.length>known.size).sort(byVersion);
+  const contenders=[...tables].sort(byVersion);
   const invalid=new Set<string>();
   const candidates=contenders.flatMap(t=>frames(t,known,d.currency,invalid));
   check.frames=[...new Set([...invalid,...candidates.map(c=>c.table.origin.versionId)])].sort();
   if (invalid.size) return decision(d,check,"ambiguous","An earlier register overlaps intake but its timing, assignment or limits cannot be reconciled. Verify before relying on the observed gain.");
   const frame=candidates[0];
   if (!frame) {
-    if (required) return decision(d,check,"unavailable","Re-establish the independent starting population before relying on the surviving records.");
+    if (observed) return decision(d,check,"unavailable","Re-establish the independent starting population before relying on the surviving records.");
     return;
   }
 
@@ -386,8 +420,10 @@ export function checkPerimeter(d: Journey, arrivals: Raw[], outcomes: Raw[], tab
   check.holdout=frame.holdout;
   const anchor=anchors(frame,contenders,known,d);
   if (anchor.sources.length) check.anchors=anchor.sources;
+  if (assigned && !anchor.sources.length)
+    return decision(d,check,"unavailable","The route witness is no longer available. Recheck the earlier assignment before relying on the comparison.");
   if (anchor.conflict) return decision(d,check,"ambiguous","A separate route record contradicts the assignment learned at intake. Withhold the comparison and reconcile the original handoff.");
-  check.basis=hash(["batch-1",d.forecast.basis,d.registers,d.outcomes,d.controls ?? [],check.frames,frame.roster,anchor.sources]);
+  check.basis=hash(["batch-2",d.forecast.basis,d.registers,d.outcomes,d.controls ?? [],check.frames,frame.roster,anchor.sources]);
   const locked=old?.basis===check.basis && old.revision<=revision ? old : undefined;
   check.revision=locked?.revision ?? revision+1;
   const byDay=new Map<string,{gap:bigint;original:bigint;n:number[]}>();
@@ -422,8 +458,11 @@ export function checkPerimeter(d: Journey, arrivals: Raw[], outcomes: Raw[], tab
   }
   if (floor && ceiling && safe>0n && [...byDay].every(([key,day])=>day.gap-losses.get(key)!>composition))
     return decision(d,check,"robust","Even assigning every omitted request its adverse limit leaves a gain. Verify eligibility before a reversible trial.");
+  const links=new Set(frame.table.keys.filter(k=>unique(frame.table,k))
+    .flatMap(k=>frame.table.rows.map(r=>String(r[k]))));
   const ledgers=tables.filter(t=>!check.frames.includes(t.origin.versionId) && !anchor.sources.includes(t.origin.versionId) &&
-    (t.rows.length===frame.index.size || t.keys.some(k=>Array.isArray(t.rows[0]![k]))) &&
+    (t.rows.length===frame.index.size || t.rows.some(r=>Object.values(r).some(Array.isArray)) ||
+      t.rows.some(r=>Object.values(r).some(v=>key(v) && links.has(v)))) &&
     t.keys.some(k=>contribution(k,d.currency)));
   const inspected=hash(ids(ledgers));
   if (locked?.inspected===inspected && locked.read) {
@@ -441,8 +480,13 @@ export function checkPerimeter(d: Journey, arrivals: Raw[], outcomes: Raw[], tab
   if (ledgers.some(t=>t.keys.some(k=>Array.isArray(t.rows[0]![k])))) {
     const partitions=ledgers.sort(byVersion).map(t=>partition(frame,t,known,d.currency,last));
     const packets=partitions.filter((p):p is Partition=>!!p);
-    const cross=packets.length===ledgers.length && packets.length<=2 ? crossing(frame,packets,anchor.anchored) : undefined;
+    const cross=packets.length===ledgers.length && packets.length<=3 ? crossing(frame,packets,anchor.anchored) : undefined;
     if (!cross) return decision(d,check,"inconclusive","The closing batches do not identify consistent intersections. Check membership, amounts and unresolved overlaps.");
+    if (cross.requests) {
+      check.subtotals=cross.requests;
+      check.question="Request "+cross.requests.length+" intersection subtotal(s) in a separate close. Include the remaining members of each day and the known calibration batches. No individual amounts are needed.";
+      return decision(d,check,"inconclusive","Both books allow offsetting transfers that leave all reported totals unchanged. Verify the intersections before changing service.");
+    }
     let low=fixed(d.lower),high=fixed(d.upper),worst=low,best=high,positive=true;
     for (const [day,block] of byDay) {
       const b=cross.days.get(day);

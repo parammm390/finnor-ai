@@ -146,6 +146,12 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
             : <p>Difference including earlier arrivals · {money(audit.lower)}
               {audit.lower !== audit.upper && <> to {money(audit.upper)}</>}.</p>}
           {audit.question !== journey.reason && <p>{audit.question}</p>}
+          {audit.subtotals && <details>
+            <summary>Which closing batches to check</summary>
+            <p>First book {audit.witnesses[0]}. Second book {audit.witnesses[1]}.</p>
+            {audit.subtotals.map(x => <p key={x.first + "/" + x.second}>
+              First book row {x.first} and second book row {x.second} share {x.members} arrivals. Obtain a total for that intersection.</p>)}
+          </details>}
           {audit.batches && <p>{audit.batches.columns.length} closing {audit.batches.columns.length === 1 ? "book" : "books"} reconciled
             across {audit.batches.intersections} groups. Individual amounts remain unknown.</p>}
           {audit.sensitivity && <p>{audit.batches ? "Allowing unverified routes to vary gives an outer range of" :

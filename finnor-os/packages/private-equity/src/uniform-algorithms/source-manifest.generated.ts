@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "2034cc4d2ce8fb412965227f05cb4b37d76aca3071f4acfabc43b4daad315be9"
+      "sha256": "54e74d2fc9160ad6b7b492335e93bdaa02403e61206eb9f2ca77182cf3a797cf"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -7116,7 +7116,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-research.ts",
-      "sha256": "d38d12497da85b60a38d3ec7655b412734ffaf6c662febfa3b194a55be194de5"
+      "sha256": "78ee0121206a439b1ac5c2830232fa04509e6aacd7a1883e9a2aa7584d21398b"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-strategy.ts",
@@ -7140,7 +7140,7 @@ export default {
     },
     {
       "path": "src/components/centropy/thread/MandateProgress.tsx",
-      "sha256": "63f118162a5b36ba17585b1d52d892dc8095ce8336233e9da917b26dec870c01"
+      "sha256": "add6d854f13321c364e5a21f4fa9e9303790faed0f32981933340e8084ab897a"
     },
     {
       "path": "finnor-os/packages/private-equity/src/mandate-finance.ts",
@@ -7176,11 +7176,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-journeys.ts",
-      "sha256": "75be85a70860affa16fc260a8d3fd60e6bb4463750ffb12c2222ccdf11105b1a"
+      "sha256": "30903098d8ac5a5e0f91b366718c8e235037159895daeb85751c4509e8045d3a"
     },
     {
       "path": "finnor-os/packages/shared-types/src/mission-evidence.ts",
-      "sha256": "fa88923e0e31571609730269d524c8da4600ee46625a405170ba4ee26a728ed8"
+      "sha256": "1147d39c3df2183c80d405ea037169e8f1dbd83f1fb4b8b22fcae4fb2e26561e"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-split.ts",
@@ -7260,8 +7260,8 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-perimeter.ts",
-      "sha256": "add176931cafd29b6fed787ec436cf37d95d9f46c35c96ae917cfce08720510b"
+      "sha256": "3a90fefddf01fc43646edf25a3983975eab2cdf61cac4fb1d2a9f12d6056358e"
     }
   ],
-  "sourceDigest": "c1039f043bbeed86a992d2ea52589724d8e785ab4982be8f48bab7b182fd9628"
+  "sourceDigest": "1f9b82e5dfac1a8d967d6b852e9854c61f40cf2d4dedaf9af9306604aa473d6a"
 } as const;

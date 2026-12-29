@@ -26,7 +26,7 @@ export type ActivitySource = { committedAt?: string; versionNumber?: number; ori
 export type Raw = Pick<ActivitySource, "committedAt" | "versionNumber"> & { origin: Origin; rows: Record<string, unknown>[]; positions: Map<object, number> };
 // An earlier admission is a coverage requirement, never a usable outcome.
 // These internal guards are not serialized with a new decision.
-export type IntakeGuard = { sources: string[]; minimum: Map<string, number>; roster?: string; admissions?: Journey["admissions"] };
+export type IntakeGuard = { sources: string[]; minimum: Map<string, number>; roster?: string; checkpoint?: boolean; assignment?: boolean; admissions?: Journey["admissions"] };
 type Inspection = SplitContext & { inspect?: (journey: Journey) => InspectionCost | undefined; intake?: Map<string, IntakeGuard> };
 type Group = SplitSources & { companyId: string; process: string; logs: Raw[]; arrivals: Raw[]; outcomes: Raw[]; controls: Raw[]; disputed: Raw[] };
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -488,7 +488,7 @@ export function compareJourneys(sources: ActivitySource[], currency: string | nu
     if (decision) {
       const last = previous.find(j => j.forecast.basis === decision.forecast.basis);
       checkPerimeter(decision,group.arrivals,group.outcomes,books.get(group.companyId) ?? [],last,revision,
-        context?.intake?.get(group.companyId + "/" + group.process)?.roster,context?.inspect);
+        context?.intake?.get(group.companyId + "/" + group.process),context?.inspect);
       journeys.push(decision);
     }
     if (journeys.length > 8) return overflow;

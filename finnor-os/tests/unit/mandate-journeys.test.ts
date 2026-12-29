@@ -543,3 +543,26 @@ it("recovers the sign from two intersecting closing books, rejects cycles and co
   }
   expect(read(source(ledger(0,true,true)),source(ledger(1,true,true))).perimeter?.status).toBe("inconclusive");
 });
+
+it("keeps discovery separate from validation on incomplete upstream and physical registers",()=>{
+  const {initial,rows,other,core,opening,books,settings,waiting}=admissionStudy();
+  const list=[...rows,...other];
+  for (const data of [list.slice(1),list.slice(-13),list.filter((_,i)=>i%2===0),
+      list.map((r,i)=>i%2===0?{...r,date:null}:r)]) {
+    const broken=source(data);
+    const caught=compareJourneys([...initial,broken],"GBP",opening,2).journeys;
+    expect(caught[0]).toMatchObject({choice:"measure",perimeter:{status:"ambiguous"}});
+    expect(compareJourneys(initial,"GBP",caught,3).journeys[0]?.choice).toBe("measure");
+  }
+  const unrelated=source(other.map(r=>({...r,batch:"new-"+r.batch})));
+  expect(compareJourneys([...initial,unrelated],"GBP",opening,2).journeys[0]?.choice).toBe("test_faster");
+  const station=list.map(x=>({port:x.group==="p"?"west":"east",time:x.date,scan:x.claim}));
+  for (const changes of [
+    [{...station[12],memo:"info",port:"east"},...station.slice(0,12)],
+    [...station.slice(0,12),{...station[12],time:"2025-05-01T23:59:59Z"}],
+    [station[13]],
+  ]) {
+    const view=[...core,source(books(true)),source(changes)];
+    expect(compareJourneys(view,"GBP",waiting,3,settings).journeys[0]).toMatchObject({choice:"measure",perimeter:{status:"ambiguous"}});
+  }
+});

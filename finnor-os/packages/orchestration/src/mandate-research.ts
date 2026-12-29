@@ -266,8 +266,10 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
     // Do not load old evidence bodies, customer keys, amounts or choices.
     const companiesInView = [...new Set(activity.map(a => a.companyId))];
     const required = await client.query<{ company: string; process: string; route: string; minimum: number; sources: string[];
-      roster: string | null; admissions: IntakeGuard["admissions"] | null }>(`
+      roster: string | null; checkpoint: boolean | null; assignment: boolean | null; admissions: IntakeGuard["admissions"] | null }>(`
       SELECT j->>'companyId' AS company, j->>'process' AS process, lane->>'route' AS route,
+        bool_or(jsonb_array_length(j#>'{perimeter,frames}')>0) AS checkpoint,
+        bool_or(jsonb_array_length(j#>'{perimeter,anchors}')>0) AS assignment,
         (array_agg(j#>>'{perimeter,roster}' ORDER BY r.revision DESC)
           FILTER (WHERE j#>>'{perimeter,roster}' IS NOT NULL))[1] AS roster,
         max((lane->>'arrivals')::int) AS minimum, array_agg(DISTINCT o->>'sourceId') AS sources,
@@ -283,6 +285,8 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
       const key = r.company + "/" + r.process;
       const prior: IntakeGuard = intake.get(key) ?? { sources: [], minimum: new Map<string, number>() };
       if (r.roster) prior.roster = r.roster;
+      if (r.checkpoint) prior.checkpoint = true;
+      if (r.assignment) prior.assignment = true;
       if (r.admissions) prior.admissions = r.admissions;
       prior.sources = [...new Set([...prior.sources, ...r.sources])];
       prior.minimum.set(r.route, r.minimum);
