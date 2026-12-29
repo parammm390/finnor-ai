@@ -1817,5 +1817,9 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/orchestration/src/capabilities/planner-basis.ts",
   "finnor-os/packages/orchestration/src/capabilities/prediction-feedback.ts",
   "finnor-os/packages/orchestration/src/delivery-settlement.ts",
-  "finnor-os/packages/orchestration/src/reciprocal-delivery.ts"
+  "finnor-os/packages/orchestration/src/reciprocal-delivery.ts",
+  "finnor-os/packages/orchestration/src/strategy-meter.ts",
+  "finnor-os/packages/shared-types/src/meter-comparison.ts",
+  "finnor-os/packages/orchestration/src/strategy-service-notes.ts",
+  "finnor-os/packages/orchestration/src/strategy-shop-notes.ts"
 ] as const;

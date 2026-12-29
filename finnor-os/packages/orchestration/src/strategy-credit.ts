@@ -64,7 +64,9 @@ function agreement(terms: string, other: string[]) {
 
 const nextYear = /\bnext (?:fiscal|financial) year\b/;
 const location = "(?:site|plant|factory|branch|location|depot|outlet|warehouse|facility|store|office|campus)";
-const place = new RegExp("\\b(?:"+location+"\\s+([a-z0-9-]+)|([a-z0-9-]+)\\s+"+location+")\\b","g");
+// In "for factory A" the identifier follows the location label. Only
+// read a leading identifier when a quantity or a boundary follows it.
+const place = new RegExp("\\b(?:"+location+"\\s+([a-z0-9-]+)|([a-z0-9-]+)\\s+"+location+"(?= \\d|[.,;:]|$))\\b","g");
 const pooled = /\b(?:both|two|2) (?:[a-z-]+ )?(?:sites|plants|factories|branches|locations|depots|outlets|warehouses|facilities|stores|offices|campuses)\b/;
 
 // Reconcile the roster population before pricing. A fragment that already
@@ -79,7 +81,7 @@ function population(records: string[], item: string, rate: string, modifier?: st
     if (!lines.length || lines.length > 64 || (records.length > 1 && lines.length !== 1)) return;
     const sites = [...text.matchAll(place)].map(x => x[1] ?? x[2]!).filter(x =>
       !/^(?:a[n]?other|each|every|the|for|per|all|both|by|at|this|that|of|from|our|orders?|totals?|only|complete|roster|final)$/.test(x));
-    if (records.length > 1 && sites.length !== 1) return;
+    if (sites.length > lines.length || (records.length > 1 && sites.length !== 1)) return;
     for (const name of sites) {
       if (names.has(name)) return;
       names.add(name);
@@ -87,7 +89,21 @@ function population(records: string[], item: string, rate: string, modifier?: st
     total += lines.reduce((n,x) => n + Number(x[1]), 0);
   }
   if (pooled.test(rate) ? names.size !== 2 : records.length > 1) return;
+  // "Within the same fiscal year" says nothing about pooling sites.
+  if (names.size > 1 && !/\b(?:combined|aggregate|pool(?:ed)?|together|across)\b/.test(rate)) return;
   return total;
+}
+
+// A matched amount cannot vouch for the rest of its sentence. Consume the
+// actual extracted facts and a small language for each document. Keep an
+// unexplained qualifier, amount or restriction out of the priced comparison.
+function uncovered(text: string, contract: string, facts: (string | RegExp)[]) {
+  if (/\b(?:consent|approval|authorization|permission|pending|withheld|prohibited|declined|reversed|occupied)\b/.test(text)) return true;
+  const reference = new RegExp("\\b(?:"+label+"\\.? (?:no\\.? |#)?)?"+contract+"(?: agreement| contract| tariff)?\\b","g");
+  let rest = text.replace(reference, " ").replace(nextYear, " ");
+  for (const fact of facts) rest = rest.replace(fact, " ");
+  rest = rest.replace(/\b(?:a|an|the|is|are|of|for|in|on|to|and|at|per (?:unit|item|piece)|each)\b/g," ");
+  return /[^\s,;:.]/.test(rest);
 }
 
 // Dates in ordinary notes must name an actual instant. Date.parse alone
@@ -134,7 +150,8 @@ export function volumeChange(m: AcceptedMandate, inputs: RecordText[], now: numb
       !/\b(?:within|same|during|in that) (?:the )?(?:same )?(?:financial|fiscal) year\b/.test(rate.text) ||
       !/\b(?:no other|only|all)\b/.test(service.text) ||
       !/\b(?:non[- ]?refundable|irrevocable)\b/.test(offer.text)) return;
-  const money = (r: typeof rate) => [...r.text.matchAll(new RegExp("\\b"+currency+"\\s+(\\d{1,15}(?:\\.\\d{1,12})?)(?![\\d,]|\\.\\d)","gi"))].map(x=>x[1]!);
+  const charge = new RegExp("\\b"+currency+"\\s+(\\d{1,15}(?:\\.\\d{1,12})?)(?![\\d,]|\\.\\d)","gi");
+  const money = (r: typeof rate) => [...r.text.matchAll(charge)].map(x=>x[1]!);
   const price = unique(money(offer)), serviceCost = unique(money(service));
   const amounts = money(rate);
   if (!price || !serviceCost || amounts.length !== 2 || bases.some(b=>money(b).length)) return;
@@ -169,7 +186,22 @@ export function volumeChange(m: AcceptedMandate, inputs: RecordText[], now: numb
   const retrospective = /\b(?:retroactive(?:ly)?|back to (?:the )?first|all (?:purchases|units|eligible units)|from (?:the )?first unit)\b/.test(rate.text);
   const prospective = /\b(?:onward|thereafter|prospective(?:ly)?|above the threshold|excess only)\b/.test(rate.text);
   if (retrospective === prospective || /\b(?:not|never|non)[ -]retroactive/.test(rate.text)) return;
-  const firstEligible = retrospective ? 1 : Number(rate.text.match(/\b(?:from (?:number |unit )?|starting (?:at )?(?:unit )?)(\d+) onward/)?.[1]);
+  const tier = rate.text.match(/\b(?:from (?:number |unit )?|starting (?:at )?(?:unit )?)(\d+) onward/);
+  const firstEligible = retrospective ? 1 : Number(tier?.[1]);
+  const roster = new RegExp("\\b\\d{1,9} "+(amount[2] ? "(?:"+amount[2]+" )?" : "")+item+"s?\\b","g");
+  const named = supplier && !codes(rate.text).has(contract) ? [supplier] : [];
+  const criterion = "if purchases "+trigger[0];
+  if (uncovered(rate.text, contract, [charge, rate.text.includes(criterion) ? criterion : trigger[0], ...named, pooled, ...(tier ? [tier[0]] : []),
+      /\b(?:irrevocabl[ey]|guaranteed|binding|settlement|within|during|in that|same|fiscal year|financial year)\b/g,
+      /\b(?:aggregate|combined|across|together|pooled|count|retroactive(?:ly)?|all (?:eligible )?units|all purchases|back to (?:the )?first|from (?:the )?first unit)\b/g,
+      /\b(?:invoice|supplier|buyer|price|from|purchases?|charges?|bills?|costs?|rebates?|credits?|discounts?|earns?|volume|us|with|by|when)\b/g]) ||
+      bases.some(r => uncovered(r.text, contract, [place, roster, ...named,
+        /\b(?:committed|non[- ]?cancel+l?able|binding|guaranteed volume|firm|orders?|complete|list|roster|only(?= (?:committed|binding|firm|orders?))|final|entire|exhaustive|no other|with|by|from)\b/g])) ||
+      uncovered(service.text, contract, [charge,
+        /\b(?:no other|only|all|incremental|handling|service|variable|additional|costs?|adding|added|extra)\b/g]) ||
+      uncovered(offer.text, contract, [charge, amount[0], (free ?? confirmed)![0], normalize(period[0]), normalize(delivery[0]),
+        /\b(?:prepaid|pre[- ]?payment|paid upfront|pays? in advance|non[- ]?refundable|irrevocable|(?:new )?request|accept|buyer|customer|offers?|order)\b/g,
+        /\b(?:(?:stated )?price is not negotiable|will not negotiate|will not pay more)\b/])) return;
   const terms = { committed, additional, threshold, firstEligible, price, unitCost, serviceCost, credit };
   const q = marginalInvoice(terms);
   if (!q || fixed(q.gain) <= 0n) return;

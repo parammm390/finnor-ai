@@ -4385,6 +4385,161 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   }
 
   // Regression property
+  it("rebuilds a mill comparison from separate working notes and withdraws disputed terms", async () => {
+    const { millLedger } = await import("../fixtures/mill-ledger");
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const id = randomUUID(), root = { entityType:"external_organization" as const, entityId:id };
+    await admin.query(`INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind)
+      VALUES($1,$2,$3,'Mill yard','other')`,[id,tenantId,randomUUID()]);
+    const write = (content: string, prior?: string) => withTenant(tenantId, async db => {
+      const source = prior ?? (await createEvidenceSourceTx(db,tenantId,{
+        sourceType:"tenant_observation",sourceKey:randomUUID(),title:"Mill yard" })).id;
+      return appendEvidenceVersionTx(db,tenantId,source,{ entityRefs:[{type:root.entityType,id}],content });
+    });
+    const notes = millLedger(Date.now());
+    const versions = [];
+    for (const note of notes) versions.push(await write(note));
+    const accepted = await http.request("actions",{instruction:trillionSentence,activeContext:context(root,"businessRoot"),
+      channel:"text",idempotencyKey:randomUUID()});
+    expect(accepted.status,JSON.stringify(accepted.body)).toBe(202);
+    const {workId,workInputId} = accepted.body, path = "works/"+workId;
+    const origin = (await missionRows(workId))[0].mandate;
+    const profile = { version:1,workInputId,root,
+      basis:{ ...operatingFacts(origin.period),companyId:id,reportingEntityId:id,perimeter:"Mill yard" } };
+    const response = await http.request(path+"/objective",{command:"record_evidence",expectedSequence:0,expectedRevision:1,profile});
+    expect(response.status,JSON.stringify(response.body)).toBe(201);
+    const review = async () => {
+      await recoverRunnableObjectives(tenantId);
+      await driveMission(workId);
+      const v = (await http.read(path)).body.work.mandateProgress;
+      expect(v.mandate.workInputId).toBe(workInputId);
+      expect(v.measures).toMatchObject({gap:origin.intent.target,netProfit:null,collectedCash:null});
+      expect((await http.read(path,"other")).status).toBe(404);
+      return v.proposals.find((p: {key:string}) => v.selected.includes(p.key));
+    };
+    const first = await review();
+    expect(first).toMatchObject({projectedNet:"66",cashRequired:"107",production:{
+      preferred:{orders:["Hills","Cross"],batches:["Alder"]},direct:{net:"57"} }});
+    expect(first.production.versions.slice().sort()).toEqual(versions.map(x=>x.versionId).sort());
+    const terms = versions[2]!;
+    const revision = await write(notes[2]!.replace("USD 19","USD 32"),terms.sourceId);
+    const next = await review();
+    expect(next).toMatchObject({projectedNet:"57",production:{preferred:{orders:["Loft"],batches:[]}}});
+    expect(next.production.versions).toContain(revision.versionId);
+    expect(next.production.versions).not.toContain(terms.versionId);
+    await write(notes[2]!.replace("may buy","cannot buy"),terms.sourceId);
+    expect(await review()).toBeUndefined();
+  }, 180_000);
+
+  // Regression property
+  it("learns the invoice basis before switching dispatches and withdraws on a lost right", async () => {
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const { createMetricSeries, recordMetricObservation } = await import("../../packages/private-equity/src/digital-twin");
+    const id = randomUUID(), root = { entityType:"external_organization" as const, entityId:id };
+    await admin.query(`INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind)
+      VALUES($1,$2,$3,'Dispatch desk','other')`,[id,tenantId,randomUUID()]);
+    const start = Date.now(), at = (hours: number) => new Date(start + hours * 3600000).toISOString();
+    const write = (body: object | string, previous?: string) => withTenant(tenantId, async db => {
+      const source = previous ?? (await createEvidenceSourceTx(db,tenantId,{
+        sourceType:"tenant_observation",sourceKey:randomUUID(),title:"Dispatch desk" })).id;
+      return appendEvidenceVersionTx(db,tenantId,source,{ entityRefs:[{type:root.entityType,id}],
+        content: typeof body === "string" ? body : JSON.stringify({ companyId:id, currency:"USD", account:"annual", ...body }) });
+    });
+    const line = (grade: string, size: number, bay = grade) => ({ grade, size, bay });
+    const x = line("cold",4), y = line("dry",3), z = line("bulk",8);
+    const invoices = await write({
+      posted: [[x],[x,y],[x,y,z],[x,line("cold",7),y]].map((lines,i) => ({
+        number:"t"+i, units:[4,7,15,10][i], lines })),
+      unbilled:[{number:"open1", lines:[x,y]}, {number:"open2",lines:[x,line("cold",5,"back")]}],
+    });
+    await write({dispatches:[line("air",8,"east"),line("air",6,"west"),line("road",5,"north")].map((attributes,i) =>
+      ({ref:"D"+i, attributes, earliest:at(4), latest:at(12), jointService:true,
+        avoidable:["16","12","10"][i], changeCost:"1"}))});
+    const tariff = { orderBy:at(3), validThrough:at(18), jointService:true, unitPrice:"2", setupCost:"1", maxUnits:13 };
+    const terms = await write({tariff});
+    const accepted = await http.request("actions",{instruction:trillionSentence, activeContext:context(root,"businessRoot"),
+      channel:"text",idempotencyKey:randomUUID()});
+    expect(accepted.status,JSON.stringify(accepted.body)).toBe(202);
+    const {workId,workInputId,threadId} = accepted.body, path = "works/"+workId;
+    const origin = (await missionRows(workId))[0].mandate;
+    const profile = { version:1,workInputId,root,
+      basis:{ ...operatingFacts(origin.period),companyId:id,reportingEntityId:id,perimeter:"Dispatch desk" } };
+    const response = await http.request(path+"/objective",{command:"record_evidence",expectedSequence:0,expectedRevision:1,profile});
+    expect(response.status,JSON.stringify(response.body)).toBe(201);
+    const review = async () => {
+      await recoverRunnableObjectives(tenantId);
+      await driveMission(workId);
+      const v = (await http.read(path)).body.work.mandateProgress;
+      expect(v.mandate.workInputId).toBe(workInputId);
+      expect(v.measures).toMatchObject({gap:origin.intent.target, netProfit:null, collectedCash:null});
+      expect((await http.read(path,"other")).status).toBe(404);
+      return v;
+    };
+    const key = "meter/"+invoices.versionId;
+    const question = await review();
+    expect(question.selected).toEqual([]);
+    expect(question.decisionRead).toMatchObject({proposalKey:key, activity:"procurement"});
+    const proposal = (v: typeof question) => v.proposals.find((p: {key:string}) => p.key === key);
+    expect(proposal(question)).toMatchObject({ projectedNet:null, meter:{ticket:"open2",result:{status:"unconfirmed"}} });
+    expect(proposal(question).meter.predictions.map((p: {units:number}) => p.units).sort()).toEqual([5,9]);
+
+    const source = await write("Carrier statement");
+    const series = await createMetricSeries(ctx,{ subjectType:root.entityType,subjectId:id,metricKey:"open2",
+      name:"Charged service", unit:"billed_units",frequency:"instant" });
+    const measuredAt = new Date();
+    await recordMetricObservation(ctx,{ metricSeriesId:String(series.row.id),periodStart:measuredAt,periodEnd:measuredAt,
+      value:{type:"number",value:"5"}, evidence:{evidenceSourceId:source.sourceId,evidenceVersionId:source.versionId} });
+    const revised = await review();
+    expect(revised.selected).toEqual([key]);
+    expect(proposal(revised)).toMatchObject({projectedNet:"9",cashRequired:"19",meter:{
+      result:{status:"consistent",executionId:revised.readId,version:source.versionId,units:5} }});
+    expect(revised.decisionRead.executionId).not.toEqual(question.decisionRead.executionId);
+    expect(Date.parse(revised.next.dueAt)).toBe(Date.parse(tariff.orderBy) - 60_000);
+    const attempts = (await admin.query(`SELECT a.proposal_key, a.reserved_micros, s.query_execution_id
+      FROM finnor_os.work_mandate_attempts a JOIN finnor_os.work_objective_steps s ON a.tenant_id=s.tenant_id AND a.step_id=s.id
+      WHERE a.tenant_id=$1 AND a.work_id=$2 AND a.proposal_key=$3 ORDER BY a.revision`,[tenantId,workId,key])).rows;
+    expect(attempts.map(a => a.query_execution_id)).toEqual([question.readId,revised.readId]);
+    expect(attempts.every(a => Number(a.reserved_micros) > 0)).toBe(true);
+    const withdraw = async () => {
+      await write({tariff:{...tariff,jointService:false}},terms.sourceId);
+      expect((await http.read(path)).body.work.mandateProgress.selected).toEqual([]);
+      const veto = await review();
+      expect(veto.selected).toEqual([]);
+      expect(proposal(veto)).toBeUndefined();
+      expect((await http.read("threads/"+threadId)).status).toBe(200);
+      expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2",[tenantId,workId])).rows).toEqual([]);
+      await record("invoice-basis",{question,revised,veto,attempts});
+    };
+    if (process.env.FINNOR_MOUNTED_METER_REVIEW === "1") {
+      const { withMountedWorkspace, signIn } = await import("../../scripts/transformation/mounted-financial-explanation");
+      await withMountedWorkspace({output:evidenceDirectory,authOrigin:http.authOrigin,apiOrigin:http.origin,email:http.loginEmail},
+        async ({page,origin:app,steps,pageErrors}) => {
+          // Compile the development routes before the signed interaction deadline.
+          await page.request.get(app+"/centropy");
+          await signIn(page,app,http.loginEmail);
+          await page.goto(app+"/centropy/investigations/"+threadId);
+          const panel = page.getByRole("region",{name:"Billing comparison"});
+          const summary = page.locator(".ct-mandate > summary").first();
+          await summary.waitFor({timeout:30000});
+          if (!await panel.isVisible()) await summary.click();
+          for (const width of [1300,390]) {
+            await page.setViewportSize({width,height:880});
+            await panel.getByText("USD 9",{exact:true}).waitFor();
+            await panel.evaluate(e => e.scrollIntoView({block:"center",behavior:"instant"}));
+            expect(await panel.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+            await panel.screenshot({path:join(evidenceDirectory,"billing-"+width+".png")});
+          }
+          steps.push("Reopened the invoice comparison at desktop and mobile widths.");
+          await withdraw();
+          await page.reload();
+          await summary.waitFor({timeout:30000});
+          expect(await panel.count()).toBe(0);
+          expect(pageErrors).toEqual([]);
+        });
+    } else await withdraw();
+  },240_000);
+
+  // Regression property
   it("reprices a firm invoice and moves the paid read when an aggregate rebate becomes prospective", async () => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const id = randomUUID(), root = { entityType:"external_organization" as const, entityId:id };
@@ -6157,6 +6312,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     await record("unsolicited-capacity-question", { first, last });
   }, 120_000);
 
+  // Regression property
   it("transfers a reserved check after departure and rejects both stale checks on a later correction", async () => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const extra = await configureAgentProfile(tenantId, createDefaultPluginRegistry(), {

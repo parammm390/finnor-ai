@@ -185,6 +185,8 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
     {!schedule && value.proposals.some(p => p.production?.contradictedBy) &&
       value.proposals.filter(p => value.selected.includes(p.key)).map(p =>
         <p key={p.key}>Now investigating {p.lever} · {money(p.projectedNet)} projected.</p>)}
+    {value.proposals.map(p => p.meter && <BillingReview key={p.key} proposal={p}
+      selected={value.selected.includes(p.key)} money={money} />)}
     {value.proposals.map(p => p.production && <ProductionDecision key={p.key} proposal={p}
       selected={value.selected.includes(p.key)} money={money} />)}
     {capacity && <section aria-label="Capacity decision">
@@ -301,6 +303,43 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
   </details>
 }
 
+function BillingReview({ proposal, selected, money }: {
+  proposal: NonNullable<WorkAggregateView["mandateProgress"]>["proposals"][number]
+  selected: boolean
+  money: (amount: string | null) => string
+}) {
+  const { ticket, predictions, result, bills, formulas, tested, incumbent, sample } = proposal.meter!
+  const match = predictions.find(p => p.units === result?.units)
+  const plan = match?.plan
+  const at = (time: string) => new Date(time).toISOString().slice(0,19).replace("T"," ") + " UTC"
+  return <section aria-label="Billing comparison">
+    <strong>{selected ? "Investigate a change to dispatches" : "Keep the existing plan"}</strong>
+    <p>No payment or commitment authorized.</p>
+    {sample && <p>Reconcile {sample.map(s => s.number + " row " + s.line).join(" and ")} together without ordering service.</p>}
+    <p>{ticket} · {result?.status === "refuted" ? "The measured " + result.units + " units contradict every estimate."
+      : !match ? "Waiting for a separate measurement of billed units."
+      : "Measured " + match.units + " units. " + (match.rules.length === 1
+        ? "One billing rule fits." : match.rules.length + " possible billing rules remain.")}</p>
+    {plan && <><dl>
+      <dt>Avoidable charges</dt><dd>{money(plan.avoidable)}</dd>
+      <dt>Replacement and switching costs</dt><dd>{money(plan.expense)}</dd>
+      <dt>Projected saving</dt><dd>{money(plan.net)}</dd>
+      <dt>Best separate bookings</dt><dd>{money(plan.singleNet)}</dd>
+      <dt>Existing alternative</dt><dd>{money(incumbent ?? null)}</dd>
+    </dl>
+    {plan.lots.map(lot => <p key={lot.refs[0]}>{lot.refs.join(", ")} · {at(lot.at)}<br />
+      {lot.low === lot.high ? lot.high : lot.low + " to " + lot.high} units · budget {money(lot.cost)}</p>)}
+    {!!plan.unchanged.length && <p>Keep existing service for {plan.unchanged.join(", ")}.</p>}</>}
+    {proposal.expiresAt && <p>Order window closes {at(proposal.expiresAt)}.</p>}
+    <details><summary>How the charge was tested</summary>
+      <p>Compared {formulas} rules with {bills} bills and considered {tested} {sample ? "pairs of archived lines" : "open tickets"}.
+        Each group must meet every service window and fit the most expensive surviving estimate.</p>
+      {predictions.map(p => <p key={p.units}>{p.units} units would support {money(p.plan.net)} in projected savings.
+        <br />{p.rules.join(" · ")}</p>)}
+    </details>
+  </section>
+}
+
 function ProductionDecision({ proposal, selected, money }: {
   proposal: NonNullable<WorkAggregateView["mandateProgress"]>["proposals"][number]
   selected: boolean
@@ -343,12 +382,17 @@ function ProductionDecision({ proposal, selected, money }: {
       projects {money(review.otherCheck.expected)} after the fee. Reserve {money(review.otherCheck.outlay)}.
       The decision is due {review.otherCheck.decisionAt}.</p>}
     {joint && !review.contradictedBy && <div>
-      <p>Check {joint.terms.join(" and ")} together by {joint.decisionAt}. Both fees total {money(joint.cost)}.
+      <p>{joint.later ? <>Request both checks up front. Expect {joint.terms[0]} at {joint.decisionAt} and {joint.terms[1]} at {joint.later.decisionAt}.</>
+        : <>Check {joint.terms.join(" and ")} together by {joint.decisionAt}.</>} Both fees total {money(joint.cost)}.
         The two estimates are {joint.rates.map(rate => rate / 100 + "%").join(" and ")}.
         They leave the chance of both grants between {joint.overlap.map(rate => rate / 100 + "%").join(" and ")}.</p>
       <p>With fees deducted the forecast ranges from {money(joint.lower)} to {money(joint.upper)}.
         The best plan using at most one check projects {money(joint.fallback)}.</p>
       <p>Commit before either answer · {[...joint.common.batches, ...joint.common.orders].join(", ") || "nothing"}.</p>
+      {joint.later && <p>Through the second reply, including work already started
+        <br />If {joint.terms[0]} is refused · {[...joint.later.afterRefusal.batches, ...joint.later.afterRefusal.orders].join(", ") || "nothing"}
+        <br />If granted · {[...joint.later.afterAcceptance.batches, ...joint.later.afterAcceptance.orders].join(", ") || "nothing"}</p>}
+      <p>No payment or commitment authorized.</p>
       {[joint.neither, joint.first, joint.second, joint.both].map((plan, i) =>
         <p key={i}>{["Neither", joint.terms[0], joint.terms[1], "Both"][i]} · {orders(plan)} · {money(plan.net)} before check fees</p>)}
     </div>}

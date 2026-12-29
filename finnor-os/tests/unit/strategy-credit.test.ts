@@ -24,6 +24,7 @@ it("reprices the existing obligation once, holds gross cash and does not credit 
   expect(Proposal.parse(creditProposal(q))).toMatchObject({cashRequired:"34",projectedNet:"46.5"});
   const change = (a:string,b:string) => volumeChange(m,records.map(r => ({...r,content:r.content.replace(a,b)})),now);
   expect(change("on tariff P7","under P7")).toMatchObject({net:"46.5"});
+  expect(change("Accept before","New request. Accept before")).toMatchObject({net:"46.5"});
   expect(change("on tariff P7","under P8")).toBeUndefined();
   expect(change("retroactive to all units","from unit 50 onward")).toMatchObject({gain:"1.25",net:"-14.75"});
   expect(change("28 panels","32 panels")).toMatchObject({gain:"2.5",net:"-13.5"});
@@ -109,4 +110,36 @@ it("resolves the common contract identity independently of label order and disti
   expect(update(3," Payment is not guaranteed.")).toBeUndefined();
   expect(update(2," Payment was withdrawn.")).toBeUndefined();
   expect(volumeChange(m,byCode.map(r=>({...r,content:r.content.replace(/P7/g,"P7 or A1")})),now)).toBeUndefined();
+});
+
+it("withholds the comparison on an uncovered qualification while preserving an explicit fixed offer", () => {
+  const changed = (index:number,qualifier:string) => volumeChange(m,records.map((r,i)=>i===index ?
+    {versionId:randomUUID(),content:r.content+" "+qualifier}:r),now);
+  for (const [index,clause] of [
+    [0,"Eligibility is calculated per plant."], [0,"A countersignature is required."],
+    [0,"Rebates apply solely to wholesale buyers."], [1,"A second registration controls the northern lot."],
+    [2,"A $12 premium is payable."], [3,"The transfer was reversed."],
+    [3,"The purchaser declines."], [3,"All available places are occupied."],
+  ] as const) expect(changed(index,clause),clause).toBeUndefined();
+  expect(changed(3,"The stated price is not negotiable.")).toMatchObject({net:"46.5"});
+  // Settlement timing alone does not establish a pooled tariff.
+  expect(volumeChange(m,records.map(r=>({...r,content:r.content.replace("combined invoice","invoice")})),now))
+    .toBeUndefined();
+});
+
+// Regression property
+it("requires the whole clause to support the price even when the quote and dates are intact", () => {
+  const append = (at:number, note:string) => volumeChange(m,records.map((row,i)=>i!==at ? row :
+    {versionId:randomUUID(),content:row.content.slice(0,-1)+note+"."}),now);
+  for (const [index,qualification] of [
+    [0,", aggregate invoicing omits one location"], [0,", provided dispatch signs"],
+    [1,", firm orders only for Factory A"], [2," and all service costs exclude installation"],
+    [3,", with delivery rights held by another party"],
+    [3,", "+"and ".repeat(1500)+"fulfillment awaits a signature"],
+  ] as const) expect(append(index,qualification)).toBeUndefined();
+  expect(append(0,". Both factories count together")).toMatchObject({net:"46.5"});
+  const alternate = records.map(r => ({ ...r,content:r.content.replace("At least","If purchases reach")
+    .replace("retroactive to all units","from the first unit").replace("Factory A","A factory")
+    .replace("Request for","The buyer offers") }));
+  expect(volumeChange(m,alternate,now)).toMatchObject({net:"46.5"});
 });

@@ -27,6 +27,7 @@ const sheets = z.strictObject({
   batches: z.array(z.strictObject({ ...charges, start: Instant, finish: Instant })).max(32).optional(),
   orders: z.array(z.strictObject({
     ...charges, sku: code, units: quantity.positive(), proceeds: amount, ship: Instant, settle: Instant,
+    additional: z.array(z.strictObject({ sku: code, units: quantity.positive() })).min(1).max(8).optional(),
   })).max(32).optional(),
   terms: z.array(z.discriminatedUnion("status", [
     z.strictObject({ ...term, status: z.enum(["open", "revoked"]) }),
@@ -142,7 +143,7 @@ export function readOperations(m: AcceptedMandate, sources: OperatingSource[], n
       !unique([...orders,...batches].map(x => x.id)) || !unique(stock.map(x => x.sku)) ||
       !unique(terms.map(x => x.id)) || !unique(movements.map(x => x.batch + ":" + x.sku)) ||
       movements.some(x => !batches.some(b => b.id === x.batch)) ||
-      orders.some(o => instant(o.settle) < instant(o.ship)) ||
+      orders.some(o => instant(o.settle) < instant(o.ship) || !unique([o.sku, ...o.additional?.map(x => x.sku) ?? []])) ||
       batches.some(b => instant(b.start) >= instant(b.finish) ||
         !movements.some(x => x.batch === b.id && x.quantity < 0) ||
         !movements.some(x => x.batch === b.id && x.quantity > 0))) return;

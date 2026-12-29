@@ -358,3 +358,64 @@ it("prices another right when the preferred check is lost", () => {
   expect(p.production?.otherCheck).toMatchObject({term:"next",expected:"60",cost:"2"});
   expect(p.production?.joint).toBeUndefined();
 });
+
+// Regression property
+it("preserves work between replies even when the later outlet refuses", () => {
+  const f = ledger();
+  const die = { ...f.terms[1]!, status:"pending", decisionAt:at(2), passBps:7000, checkCost:"4" };
+  const buyer = { ...die, id:"export", decisionAt:at(5), passBps:9000, checkCost:"2" };
+  const whole = { ...f.orders[0]!, ship:at(3) };
+  const sale = { ...order("outside","cap",3,"140","4"), term:"export" };
+  const book = { ...f, terms:[buyer, f.terms[0]!, die], orders:[whole, sale, f.orders[2]!] };
+  // If the die is released, the run costs 65. The plug sale recovers
+  // 58 even on refusal. Otherwise the original stock can still sell.
+  const p = run(book)!;
+  expect(p).toMatchObject({ projectedNet:"82.7", cashRequired:"142", production:{
+    immediate:{net:"40"}, joint:{
+      terms:["die","export"], decisionAt:at(2), overlap:[6000,7000], cost:"6",
+      lower:"82.7", upper:"96.3", fallback:"40", common:{orders:[],batches:[]},
+      later:{decisionAt:at(5),afterRefusal:{orders:["whole"]},afterAcceptance:{batches:["cast"],costs:"65"}},
+      neither:{net:"40"}, second:{net:"40"}, first:{net:"-7",batches:["cast"]}, both:{net:"129",batches:["cast"]},
+    },
+  }});
+  expect(run({...book,terms:book.terms.slice().reverse()})).toEqual(p);
+  const bothEarly = run({...book,terms:[{...buyer,decisionAt:at(2)}, f.terms[0], die]})!;
+  expect(bothEarly.projectedNet).toBe("87.4");
+  expect(bothEarly.production?.joint?.later).toBeUndefined();
+  // Losing the residual outlet costs 58 in both branches where the die opens.
+  expect(run({...book,orders:[whole,sale]})).toMatchObject({
+    projectedNet:"42.1",cashRequired:"140",production:{joint:{first:{net:"-65"}}},
+  });
+  for (const terms of [[{...buyer,decisionAt:at(6)},f.terms[0],die],
+    [buyer,f.terms[0],{...die,decisionAt:at(3)}], [f.terms[0],die], [buyer,f.terms[0]]]) {
+    expect(run({...book,terms})?.projectedNet).toBe("40");
+  }
+  const parsed = readOperations(m,[{version,snapshot:book}],now)!;
+  expect(productionProposal(parsed,m,now,fixed("139.999999999999"))?.projectedNet).toBe("40");
+  const quoted = proposeStrategies(null,null,[],{data:parsed,mandate:m,now});
+  const open = challengeStrategies(m,quoted,"100",[]);
+  expect(chooseInvestigation("100",open.proposals,open.selected)).toMatchObject({kind:"investigate",
+    proposal:{projectedNet:"82.7",activity:"capacity"}});
+  expect(challengeStrategies(m,quoted,"100",[],{version:1,epoch:2,inputId:version,
+    instruction:"Freeze capacity",frozen:["capacity"]}).selected).toEqual([]);
+});
+
+it("prices competing releases at the adverse upper overlap and excludes a third unaffordable or late check", () => {
+  const early = {id:"quick",status:"pending",passBps:3000,checkCost:"2",decisionAt:at(2),expires:at(9)};
+  const late = {...early,id:"later",passBps:7000,decisionAt:at(5)};
+  const f = ledger();
+  const book = {...f,stock:[{sku:"press",free:1}],batches:[],movements:[],terms:[f.terms[0]!,early,late],
+    orders:[{...order("instant","press",1,"120","0"),term:"quick",ship:at(5)},
+      {...order("future","press",1,"90","0"),term:"later"}, order("local","press",1,"10","0")]};
+  // A delivery exactly at the second reply cannot use that reply.
+  expect(run(book)).toMatchObject({projectedNet:"71",production:{joint:{
+    lower:"71", upper:"95", fallback:"64", later:{afterAcceptance:{orders:["instant"]}, afterRefusal:{orders:[]}},
+  }}});
+  const together = {...book,validUntil:at(5),terms:[book.terms[0],early,{...late,decisionAt:at(2)}]};
+  for (const bad of [{checkCost:"151"},{decisionAt:at(5)}]) {
+    const q = run({...together,terms:[...together.terms,{...early,...bad,id:"blocked"}],
+      orders:[...book.orders,{...order("outlier","press",1,"900","0"),term:"blocked"}]})!;
+    expect(q.projectedNet).toBe(run(together)!.projectedNet);
+    expect(q.production?.excluded).toContain("outlier");
+  }
+});
