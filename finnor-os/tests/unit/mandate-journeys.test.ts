@@ -543,6 +543,10 @@ it("recovers the sign from two intersecting closing books, rejects cycles and co
   }
   const first=ledger(0,true,true),second=ledger(1,true,true);
   expect(read(source(first),source(second)).perimeter?.subtotals).toHaveLength(3);
+  const small=[first,second].map(book=>source(book.map((x,i)=>i%3?{...x,net_gbp:"6"}:x)));
+  const stable=read(...small);
+  expect(stable).toMatchObject({choice:"test_faster",perimeter:{status:"robust",lower:"84",upper:"156"}});
+  expect(stable.perimeter?.subtotals).toBeUndefined();
   second[1]!.net_gbp="41";
   const mismatch=read(source(first),source(second));
   expect(mismatch.perimeter?.status).toBe("inconclusive");

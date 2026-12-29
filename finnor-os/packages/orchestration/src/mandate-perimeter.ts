@@ -500,7 +500,7 @@ export function checkPerimeter(d: Journey, arrivals: Raw[], outcomes: Raw[], tab
   if (assigned && !anchor.sources.length)
     return decision(d,check,"unavailable","The route witness is no longer available. Recheck the earlier assignment before relying on the comparison.");
   if (anchor.conflict) return decision(d,check,"ambiguous","A separate route record contradicts the assignment learned at intake. Withhold the comparison and reconcile the original handoff.");
-  check.basis=hash(["batch-3",d.forecast.basis,d.registers,d.outcomes,d.controls ?? [],check.frames,frame.roster,anchor.sources]);
+  check.basis=hash(["batch-4",d.forecast.basis,d.registers,d.outcomes,d.controls ?? [],check.frames,frame.roster,anchor.sources]);
   const locked=old?.basis===check.basis && old.revision<=revision ? old : undefined;
   check.revision=locked?.revision ?? revision+1;
   const byDay=new Map<string,{gap:bigint;original:bigint;n:number[]}>();
@@ -560,6 +560,29 @@ export function checkPerimeter(d: Journey, arrivals: Raw[], outcomes: Raw[], tab
     const cross=packets.length===ledgers.length && packets.length<=3 ? crossing(frame,packets,anchor.anchored) : undefined;
     if (!cross) return decision(d,check,"inconclusive","The closing batches do not identify consistent intersections. Check membership, amounts and unresolved overlaps.");
     if (cross.requests) {
+      // An unidentifiable cell need not matter to the decision. Each
+      // individual partition supplies a conservative interval. Intersect
+      // those intervals by day before asking for another observation.
+      const single=packets.map(p=>crossing(frame,[p],anchor.anchored));
+      let floor=fixed(d.lower),ceiling=fixed(d.upper),positive=true;
+      for (const [day,block] of byDay) {
+        const [left,right]=single.map(s=>s?.days?.get(day));
+        if (!left || !right) {
+          if (block.n[0] || block.n[1]) return decision(d,check,"inconclusive","Reconcile the missing daily margins.");
+          continue;
+        }
+        const worst=left.worst>right.worst?left.worst:right.worst;
+        const best=left.best<right.best?left.best:right.best;
+        floor+=worst;ceiling+=best;
+        if (block.original+worst<=composition) positive=false;
+      }
+      check.lower=decimal(floor);check.upper=decimal(ceiling);
+      if ((floor>0n && positive) || ceiling<0n) {
+        check.question="No further subtotal is needed. Verify that the checkpoint covered eligible demand before testing any change.";
+        return ceiling<0n
+          ? decision(d,check,"reversed","Even the favorable batch limits reverse the recorded gain. Preserve the alternative.")
+          : decision(d,check,"robust","Both closing books leave some amounts unknown. A reversible trial survives every allocation within their daily limits.");
+      }
       check.subtotals=cross.requests;
       check.question="Request "+cross.requests.length+" intersection "+(cross.requests.length===1?"subtotal":"subtotals")+
         " in a separate close. Include the remaining members of each day and the known calibration batches.";

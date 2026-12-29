@@ -7260,8 +7260,8 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-perimeter.ts",
-      "sha256": "ef386656d0ca8ac57936d40961ebc8a3aaaad79082899b90c6eff436a1964863"
+      "sha256": "8557acfd21130ccbc94dfa951e60fb02329423b33c8583006c8e10ce43937817"
     }
   ],
-  "sourceDigest": "ba1d255b7144393a0147b5fb0645721d2d83b5473dbef048117b1282cec15e7f"
+  "sourceDigest": "524663a2941ef1e660dce4d0f9dc9816679709e0ccaab1ab61c0799f5f5d9205"
 } as const;
