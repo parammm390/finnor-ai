@@ -38322,6 +38322,10 @@
                                           "type": "string",
                                           "maxLength": 48,
                                           "pattern": "^-?\\d+(?:\\.\\d{1,12})?$"
+                                        },
+                                        "offsetId": {
+                                          "type": "string",
+                                          "pattern": "^[a-f0-9]{64}$"
                                         }
                                       },
                                       "required": [
