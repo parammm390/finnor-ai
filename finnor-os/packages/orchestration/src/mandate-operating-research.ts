@@ -8,12 +8,13 @@ import { sha256 } from "../../planning/src/canonical";
 import type { TenantContext } from "../../shared-types/src/index";
 import { Instant, type AcceptedMandate, type MissionRecords } from "../../shared-types/src/mandate-v1";
 import type { MandateRevision, StrategyProposal } from "../../shared-types/src/mission-ports";
+import { learnMargin, replayMargin, type PriorMargin } from "./margin-learning";
 import { designScreen } from "./research-screen";
 import type { Transfers } from "./transfer-measurement";
 import { decimal, fixed } from "./mandate-intake";
 import { restriction } from "./mission-policy";
 import { challengeStrategies } from "./mandate-strategy";
-import { describeRule, designOperatingTest, evaluateOperatingTest, operatingTerms, reviseOperatingTest, testRevision, type OperatingTest } from "./operating-experiment";
+import { describeRule, designOperatingTest, evaluateOperatingTest, operatingTerms, marginPanel, reviseOperatingTest, testRevision, type OperatingTest } from "./operating-experiment";
 
 const prefix = "paired-costs:";
 const observation = "evidence_source:";
@@ -26,8 +27,8 @@ const log = z.strictObject({
   stage: z.enum(["history", "validation", "replication"]), terms: operatingTerms, measurements: z.unknown(),
 });
 type Witness = { source: string; version: string; digest: string; cutoff: number };
-type Study = { key: string; sources: Witness[] };
-type Plan = { study: Study; test: OperatingTest; protocol: string; delta: bigint; displaced: bigint; transfers?: Transfers; screen?: NonNullable<ReturnType<typeof designScreen>> };
+type Study = { key: string; sources: Witness[]; pending?: string[] };
+type Plan = { study: Study; parentCutoff?: number; test: OperatingTest; protocol: string; delta: bigint; displaced: bigint; transfers?: Transfers; screen?: NonNullable<ReturnType<typeof designScreen>> };
 
 export function operatingSources(profile: MissionRecords | null) {
   // A zero-contribution record with a source link supplies an unpriced
@@ -117,18 +118,27 @@ export async function operatingCutTx(client: PoolClient, ctx: TenantContext, m: 
     origins.set(row.source, timing.data.historyVersion);
     if (cutoff > Date.now()) witnesses.set(row.source, { source: row.source, version: row.version, digest: row.digest, cutoff });
   }
+  // An authorized, genuinely empty reserve can receive its first result
+  // later. Never turn a denied, malformed or expired result into an empty one.
+  const missing = allowed.filter(id => !witnesses.has(id));
+  const empty = new Set(missing.length ? (await client.query<{ id: string }>(`
+    SELECT s.id FROM finnor_os.evidence_sources s
+    WHERE s.tenant_id=$1 AND s.id=ANY($2::uuid[]) AND s.source_type='tenant_observation'
+      AND s.scope='tenant' AND NOT EXISTS (SELECT FROM finnor_os.evidence_source_versions v
+        WHERE v.tenant_id=s.tenant_id AND v.source_id=s.id)`, [m.tenantId, missing])).rows.map(s => s.id) : []);
   return records.flatMap(({ key, ids }) => {
-    if (!ids.length || !ids.every(id => witnesses.has(id))) return [];
-    const sources = ids.map(id => witnesses.get(id)!);
-    // Do not refit on changed history and silently reuse the old holdouts.
-    if (ids.slice(1).some(id => origins.get(id) !== sources[0]!.version)) return [];
-    return [{ key, sources }];
+    const history = ids.length && witnesses.get(ids[0]!);
+    if (!history || !ids.slice(1).every(id => empty.has(id) ||
+        (witnesses.has(id) && origins.get(id) === history.version))) return [];
+    const sources = ids.filter(id => !empty.has(id)).map(id => witnesses.get(id)!);
+    return [{ key, sources, ...(sources.length < ids.length && { pending: ids }) }];
   });
 }
 
 async function readLog(client: PoolClient, r: MandateRevision, study: Study, index: number) {
   if (study.sources.some(s => s.cutoff <= Date.now())) return null;
-  const single = study.sources.length === 1;
+  if (study.pending && index !== 0) return null;
+  const single = !study.pending && study.sources.length === 1;
   const w = study.sources[single ? 0 : index]!;
   const { rows: [row] } = await client.query<{ content: string }>(`
     SELECT content FROM finnor_os.evidence_source_versions
@@ -160,13 +170,51 @@ function describe(t: OperatingTest) {
   const full = describeRule(t.rule, t.terms.features);
   return full.length <= 370 ? full : describeRule(t.rule, t.terms.features.map((_, i) => "column " + (i + 1)));
 }
+// A different Work, principal, permission revision, company, policy or
+// corrected witness cannot donate a learned operand. Do not read old
+// examples or run historical code. Rebuild from the current authorized
+// history and compare its identity to the previous selected result.
+function origin(r: MandateRevision, study: Study, test: OperatingTest) {
+  return sha256({ work: r.mandate.workId, input: r.mandate.workInputId, owner: r.ownerId, root: r.mandate.root,
+    company: r.mandate.basis?.companyId, policy: r.policy, authority: r.authorityRevision, generation: r.generation,
+    study, terms: test.terms, rule: test.rule }).slice(7);
+}
+
+function comparison(study: Study, t: OperatingTest) {
+  const ids = study.pending ?? study.sources.map(s => s.source);
+  return { registration: sha256([study.sources[0]!.version, ...ids]).slice(7),
+    validation: study.sources.find(s => s.source === ids[1])?.version ?? null,
+    replication: study.sources.find(s => s.source === ids[2])?.version ?? null,
+    predictor: sha256({ key: study.key, history: study.sources[0]!.version, terms: t.terms, rule: t.rule }).slice(7) };
+}
+
+async function previousTests(client: PoolClient, r: MandateRevision) {
+  const { rows } = await client.query<{ registration: string; validation: string | null; replication: string | null; predictor: string; supported: string | null; selected: string[] }>(`
+    SELECT c->>'registration' AS registration, c->>'validation' AS validation, c->>'replication' AS replication, c->>'predictor' AS predictor,
+      c->>'supportedMargin' AS supported, body->'selected' AS selected
+    FROM finnor_os.work_mandate_revisions
+    CROSS JOIN LATERAL (SELECT body->'method'->'comparison' AS c) proof
+    WHERE tenant_id=$1 AND work_id=$2 AND work_input_id=$3 AND owner_id=$4 AND generation=$5
+      AND (body->>'event'='challenged' OR (body->>'event'='proposed' AND
+        (c->>'validation' IS NULL OR c->>'replication' IS NULL))) AND c IS NOT NULL
+    ORDER BY revision DESC LIMIT 65`, [r.mandate.tenantId, r.mandate.workId, r.mandate.workInputId, r.ownerId, r.generation]);
+  return rows;
+}
+
 function register(r: MandateRevision, plan: Plan, receipts: string[], spent: bigint, next?: Plan) {
   const { test: t, study } = plan;
   const { terms } = t;
-  const cutoff = Math.min(...study.sources.map(w => w.cutoff));
+  const cutoff = Math.min(plan.parentCutoff ?? Infinity, ...study.sources.map(w => w.cutoff));
   return method([
     "Can " + label(study.key) + " beat the feasible portfolio after conversion, measurement and operating costs?",
     plan.protocol,
+    ...(t.rule.margin ? [
+      "History contradicted the old rule on " + t.rule.margin.misses + " pairs, starting at row " +
+      (t.rule.margin.firstMiss + 1) + ". Missed " + t.rule.margin.regret + " ticks at volume. " +
+      "Fit on two halves (" + t.rule.margin.attempts.join(", ") + " coefficients tried).",
+      "Require exact margins, including skipped rows, and a second sign test on changes vs the old rule after removing the largest gain from the lift.",
+      ...(t.rule.margin.inheritedFrom ? ["Reused current result " + t.rule.margin.inheritedFrom + "."] : []),
+    ] : []),
     "On " + t.history.ids.length + " digital pairs, " + describe(t) + ". Retain control outside the observed ranges and combinations of discrete values.",
     "Ignore repeat wins and retain losses. Revisit the rule if a new operating mix invalidates the comparison.",
     "Predicted gross " + t.predicted + " ticks vs switching all " + (t.global ?? "unsafe") +
@@ -183,6 +231,8 @@ function register(r: MandateRevision, plan: Plan, receipts: string[], spent: big
     ...(spent > 0n ? ["Pilot cost across all studies " + terms.unit + " " + decimal(spent) + "."] : []),
     "Reverse on a failed repeat, changed evidence or expiry at " + new Date(cutoff).toISOString() + ".",
     "Evidence versions " + study.sources.map(w => w.version).join(", "),
+    ...(study.pending ? ["Forecast only. Await the missing measurements on the registered sources. Retain the fallback."] : []),
+    ...(t.rule.margin || study.pending ? ["Predictor " + comparison(study, t).predictor] : []),
     "Locked " + sha256({ test: t, study, work: r.mandate.workId, input: r.mandate.workInputId,
       generation: r.generation, owner: r.ownerId, evidence: r.evidenceDigest }),
   ].join("\n"));
@@ -216,13 +266,39 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
     delete r.method;
     return;
   }
-  const pilot = (n: number, ticks: number) => (BigInt(n) * fixed("1") + BigInt(ticks - 1)) / BigInt(ticks);
+  const previous = studies.some(s => s.pending || s.sources.length === 3) ? await previousTests(client, r) : [];
+  const candidates = new Map<Study, { original: NonNullable<Awaited<ReturnType<typeof readLog>>>;
+    base?: OperatingTest; fitted?: OperatingTest }>();
+  const available: Array<PriorMargin & { test: OperatingTest; until: number }> = [];
+  const deadline = Math.min(Date.now() + 1000, Date.parse(r.mandate.grant.controllerDeadline));
+  // First reconstruct eligible donors. A different order of proposals
+  // cannot turn another untested candidate in this pass into a parent.
   for (const study of studies) {
     const p = targets.find(p => p.key === study.key);
     if (!p || r.measures.gap === "0" || restriction(p.activity ?? "other", r.mandate.basis?.reservedDecisions, r.policy)) continue;
     const original = await readLog(client, r, study, 0);
     const quote = profile?.opportunities?.find(row => "record/" + row.key === p.key && row.evidence === p.source);
     if (!original || !quote || fixed(quote.cost) * BigInt(original.terms.ticksPerUnit) !== BigInt(original.terms.fixedCost) * fixed("1")) continue;
+    if ("transfers" in original) {
+      candidates.set(study, { original });
+      continue;
+    }
+    const base = designOperatingTest(original.terms, original.measurements, targets.length);
+    if (!base) continue;
+    const until = Math.min(...study.sources.map(w => w.cutoff),
+      p.expiresAt ? Date.parse(p.expiresAt) - (p.leadTimeMs ?? 0) : Infinity);
+    if (until <= Date.now()) continue;
+    const fitted = await learnMargin(base, original.measurements, Math.min(deadline, until));
+    candidates.set(study, { original, base, fitted });
+    if (!fitted.rule.margin || study.pending) continue;
+    const id = origin(r, study, fitted);
+    if (previous.some(row => row.supported === id && row.selected.includes(study.key))) {
+      available.push({ origin: id, program: fitted.rule.margin.program, test: fitted, until });
+    }
+  }
+  const pilot = (n: number, ticks: number) => (BigInt(n) * fixed("1") + BigInt(ticks - 1)) / BigInt(ticks);
+  for (const [study, { original, base, fitted }] of candidates) {
+    const p = targets.find(p => p.key === study.key)!;
     const transfers = "transfers" in original ? original.transfers : undefined;
     const unit = BigInt(original.terms.ticksPerUnit);
     const improvement = (net: bigint) => projected(r, r.proposals.map(q => p === q ? { ...q, projectedNet: decimal(net) } : q)) - fallback;
@@ -252,7 +328,30 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
       input = result.measurements;
     }
     const screen = transfers ? designScreen(original.terms, input, targets.length) : null;
-    const t = transfers ? screen?.test : designOperatingTest(original.terms, input, targets.length);
+    let t = fitted ?? screen?.test;
+    let parentCutoff: number | undefined;
+    if (base && !fitted?.rule.margin) {
+      const compatible = available.filter(a => a.test.terms.id === base.terms.id &&
+        a.test.terms.unit === base.terms.unit && a.test.terms.ticksPerUnit === base.terms.ticksPerUnit &&
+        sha256(a.test.terms.features) === sha256(base.terms.features) &&
+        sha256(a.test.rule.domain) === sha256(base.rule.domain) &&
+        sha256(a.test.rule.combinations) === sha256(base.rule.combinations));
+      if (compatible.length === 1) {
+        const ancestor = compatible[0]!;
+        t = await learnMargin(base, input, Math.min(deadline, ancestor.until, ...study.sources.map(w => w.cutoff)), ancestor);
+        if (t.rule.margin) parentCutoff = ancestor.until;
+      }
+    }
+    if (base && t) {
+      const lock = comparison(study, t);
+      const reserve = [lock.validation, lock.replication].filter(Boolean);
+      if (previous.length > 64 || previous.some(row => row.predictor !== lock.predictor &&
+          (reserve.includes(row.validation) || reserve.includes(row.replication) ||
+            (row.registration === lock.registration && (!row.validation || !row.replication))))) {
+        p.experiment = "A changed predictor requires two fresh comparisons. Keep the fallback.";
+        continue;
+      }
+    }
     if (!t || !t.viable) {
       p.experiment = "History did not establish a material, quality-preserving switch after controls. Obtain fresh matched cases.";
       continue;
@@ -264,21 +363,28 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
       continue;
     }
     p.experiment = "Unverified potential portfolio gain " + t.terms.unit + " " + decimal(delta) + ". Reserved readings pending.";
-    plans.push({ study, test: t, delta, protocol: original.protocol, displaced: prediction - delta, transfers, screen: screen ?? undefined });
+    plans.push({ study, parentCutoff, test: t, delta, protocol: original.protocol, displaced: prediction - delta, transfers, screen: screen ?? undefined });
   }
   plans.sort((a, b) => a.delta === b.delta ? a.study.key.localeCompare(b.study.key) : a.delta > b.delta ? -1 : 1);
   for (const plan of plans) plan.delta -= spent;
-  const plan = plans.find(p => p.delta > 0n);
+  // A forecast for an empty reserve cannot crowd out a ready study.
+  const plan = plans.find(p => !p.study.pending && p.delta > 0n) ?? plans.find(p => p.delta > 0n);
   if (!plan) {
     if (phase === "propose") r.method = method("No admissible decision-changing comparison. Recheck units, time, access, quality and net advantage." +
       (spent ? " Pilot cost " + r.mandate.reportingCurrency + " " + decimal(spent) + "." : ""));
     return;
   }
-  const lock = register(r, plan, receipts, spent, plans[1]?.delta && plans[1].delta > 0n ? plans[1] : undefined);
+  const lock = register(r, plan, receipts, spent, plans.find(p => p !== plan && p.delta > 0n && !p.study.pending));
   // Keep enough space for results in the existing 4096 character Work
   // field. Never truncate the commitment or open a cut we cannot report.
   if (lock.content.length > 2850) {
     r.method = method("Prediction too large to audit in this Work. Retain the fallback and simplify the operating terms.");
+    return;
+  }
+  if (plan.study.pending) {
+    const p = targets.find(p => p.key === plan.study.key)!;
+    p.experiment = "Await the missing measurements. No forecast credit until both registered panels are checked.";
+    r.method = { ...lock, comparison: comparison(plan.study, plan.test) };
     return;
   }
   if (phase === "propose") { r.method = lock; return }
@@ -328,7 +434,8 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
     p.experiment = "Withhold the estimate. Validation unavailable or inconsistent.";
     return;
   }
-  const revision = reviseOperatingTest(test, a.measurements);
+  // A contradicted exact model is retired. Never refit it on a reserved panel.
+  const revision = test.rule.margin ? null : reviseOperatingTest(test, a.measurements);
   if (revision && (allowRevision || !firstPass)) {
     const { next, failed } = revision;
     const updated = method([lock.content, "Revision " + sha256(next) + " after " + failed + ".",
@@ -351,15 +458,32 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
     p.experiment = "Withhold the estimate. Evidence, units, scope or usable time changed.";
     return;
   }
+  const receipt = comparison(study, test);
+  if (test.rule.margin) {
+    const left = marginPanel.safeParse(a.measurements), right = marginPanel.safeParse(b.measurements);
+    if (!left.success || !right.success || !await replayMargin(test.rule.margin, [left.data, right.data], deadline) ||
+        (plan.parentCutoff ?? Infinity) <= Date.now() || study.sources.some(w => w.cutoff <= Date.now())) {
+      p.experiment = "Hold the forecast. Isolated replay was incomplete or the comparison expired.";
+      r.method = { ...prior, comparison: receipt };
+      return;
+    }
+  }
   const result = evaluateOperatingTest(test, a.measurements, b.measurements);
   if (result.status === "hold") {
+    r.method = { ...prior, comparison: receipt };
     p.experiment = "Withhold the estimate due to " + result.reason + ". Obtain fresh originals.";
     return;
   }
   const summary = (s: typeof result.validation) => s.wins + "/" + s.active + " wins in " + s.pairs +
     " pairs, " + s.repeated + " repeats, gross " + s.gross + ", stressed " + s.stressed + ", error " + s.error + ", placebo " + s.placebo +
-    ", all " + (s.global ?? "unsafe") + " ticks. " + (s.failure ?? "Passed");
+    ", all " + (s.global ?? "unsafe") + " ticks. " + (s.failure ?? "Passed") +
+    (s.comparison ? ". " + s.comparison.errors + " margin errors. Improved " + s.comparison.better + "/" +
+      s.comparison.changed + " changes, stressed lift " + s.comparison.lift + " ticks." : "");
   if (result.forecastTicks !== null && money(result.forecastTicks, test) > spent + plan.displaced) {
+    // The descendant must wake and lose eligibility at the earlier of
+    // its own and its parent's last usable time, including a silent expiry.
+    if (plan.parentCutoff && (!p.expiresAt || Date.parse(p.expiresAt) > plan.parentCutoff))
+      p.expiresAt = new Date(plan.parentCutoff).toISOString();
     p.projectedNet = decimal(money(result.forecastTicks, test) - spent);
     p.estimate = { contribution: decimal(money(result.forecastTicks, test) + money(String(test.terms.fixedCost), test)),
       incrementalCost: decimal(money(String(test.terms.fixedCost), test) + spent) };
@@ -376,6 +500,11 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
       " independent routed cases per cut. Seek new representative panels with at least " + missing.join(" and ") +
       " more respectively. Do not reuse or reweight old observations.";
   }
+  if (result.reason === "unconfirmed improvement over the original rule") {
+    const counts = [result.validation, result.replication].map(s => s.comparison!.changed);
+    p.experiment = "Keep the fallback. Changed " + counts.join(" and ") + " decisions. Require two fresh representative panels with at least " +
+      minimum + " changes each, even with perfect signs. Recheck stressed improvement after removing the biggest gain.";
+  }
   const diagnostic = !firstPass && revision && testRevision(test, revision.next, b.measurements);
   if (diagnostic) p.experiment = "Keep the fallback. The revised rule " + (diagnostic.failure ? "failed" : "survived") +
     " one new comparison. Require fresh confirmation and replication before any forecast.";
@@ -389,5 +518,8 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
     p.projectedNet = null;
     p.experiment = "Withhold the forecast. The full comparison exceeds the reporting limit.";
     r.method = method(prior.content + "\n" + p.experiment + " " + sha256(findings));
-  } else r.method = method(findings);
+  } else {
+    const supported = p.projectedNet !== null && test.rule.margin && !test.rule.margin.parent && result.distinctOperatorLabels;
+    r.method = { ...method(findings), comparison: { ...receipt, ...(supported && { supportedMargin: origin(r, study, test) }) } };
+  }
 }

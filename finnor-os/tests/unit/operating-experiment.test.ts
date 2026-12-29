@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
-import { expect, it } from "vitest";
-import { designOperatingTest, evaluateOperatingTest, useAlternative } from "../../packages/orchestration/src/operating-experiment";
+import { afterAll, expect, it } from "vitest";
+import { learnMargin, replayMargin } from "../../packages/orchestration/src/margin-learning";
+import { deriveMargin, drainIdleInterpreters, predictMargin } from "../../packages/capability-evolution/src/search-process";
+import { designOperatingTest, evaluateOperatingTest, marginValue, useAlternative, type CostBatch } from "../../packages/orchestration/src/operating-experiment";
 import { measureTransfers } from "../../packages/orchestration/src/transfer-measurement";
+
+afterAll(drainIdleInterpreters);
 
 const terms = { id: "batch", unit: "EUR", features: ["length"], ticksPerUnit: 100, volume: 32,
   fixedCost: 50, materiality: 5 };
@@ -142,4 +146,123 @@ it("keeps a pointwise decision when all settings repeat, regardless of the order
   expect(t.rule.lookup).toHaveLength(20);
   expect(useAlternative(t.rule, [899999999999])).toBe(false);
   expect(evaluateOperatingTest(t, make(1), make(2))).toMatchObject({ status: "supported", forecastTicks: "740" });
+});
+
+const envelope = { ...terms, features: ["a", "b", "c", "d"], ticksPerUnit: 1, fixedCost: 1200, volume: 96, materiality: 100 };
+const until = () => Date.now() + 1500;
+function charges(period: number, nested = false): CostBatch {
+  let seed = 1931 + 33 * period;
+  const value = () => (seed = seed * 16807 % 2147483647) % 23 + 3;
+  return { operator: "o" + period, instrument: "meter" + period, error: 0,
+    rows: Array.from({ length: 96 }, (_, i) => {
+      const a = value(), b = value(), c = value(), d = value();
+      const control = 100000 * (period + 1) + i;
+      const delta = a * b - c * d - 30;
+      return { x: [a,b,c,d], control, alternative: control - (nested ? delta * (c - d) - 100 : delta),
+        id: period + "-" + i, placebo: 0, intact: true };
+    }) };
+}
+
+it("separates unseen jobs across a moving boundary and measures what each inherited operation bought", async () => {
+  const history = charges(0), first = charges(1), second = charges(2);
+  const base = designOperatingTest(envelope, history)!;
+  expect(BigInt(base.predicted) - BigInt(envelope.fixedCost)).toBe(2922n);
+  expect(evaluateOperatingTest(base, first, second)).toMatchObject({ forecastTicks: "3518" });
+  const learned = await learnMargin(base, history, until());
+  const m = learned.rule.margin!;
+  expect(m).toMatchObject({ misses: 19, firstMiss: 8, regret: "882", parent: null });
+  expect(await replayMargin(m, [first, second], until())).toBe(true);
+  expect(evaluateOperatingTest(learned, first, second)).toMatchObject({ forecastTicks: "5188",
+    validation: { comparison: { changed: 16, better: 16, lift: "1186" } },
+    replication: { comparison: { changed: 24, better: 24, lift: "1573" } } });
+  expect(useAlternative(learned.rule, [26, 25, 3, 3])).toBe(false);
+
+  // The same observations without the previous operand cannot identify
+  // the second response surface. An unrelated prior is also insufficient.
+  const follow = charges(3, true), left = charges(4, true), right = charges(5, true);
+  const old = designOperatingTest(envelope, follow, 2)!;
+  expect(await learnMargin(old, follow, until())).toEqual(old);
+  expect(evaluateOperatingTest(old, left, right)).toMatchObject({ forecastTicks: null });
+  expect(await learnMargin(old, follow, until(), { origin: "other", program: { scale: 1, terms: [[2,1,1]] } })).toEqual(old);
+  const next = await learnMargin(old, follow, until(), { origin: "local", program: m.program });
+  expect(next.rule.margin?.inheritedFrom).toBe("local");
+  expect(evaluateOperatingTest(next, left, right)).toMatchObject({ status: "supported", forecastTicks: "34047" });
+  const ablated = structuredClone(next);
+  ablated.rule.margin!.parent!.terms.pop();
+  expect(evaluateOperatingTest(ablated, left, right)).toMatchObject({ forecastTicks: null });
+  for (const r of [...left.rows, ...right.rows]) expect(useAlternative(next.rule, r.x)).toBe(r.control > r.alternative);
+});
+
+it("keeps late losses, hears contradictions even on skipped jobs, and refuses a contaminated or incomplete replay", async () => {
+  const history = charges(0), a = charges(1), b = charges(2);
+  const base = designOperatingTest(envelope, history)!;
+  const test = await learnMargin(base, history, until());
+  const skipped = b.rows.find(r => !useAlternative(test.rule, r.x))!;
+  skipped.alternative++;
+  expect(evaluateOperatingTest(test, a, b)).toMatchObject({ reason: "predicted margin contradicted", forecastTicks: null });
+  skipped.alternative--;
+  const routed = b.rows.find(r => useAlternative(test.rule, r.x))!;
+  routed.intact = false;
+  expect(evaluateOperatingTest(test, a, b)).toMatchObject({ reason: "output mismatch", forecastTicks: null });
+  expect(evaluateOperatingTest(test, a, { ...a, instrument: "copy" }).status).toBe("hold");
+  expect(evaluateOperatingTest(test, a, null).status).toBe("hold");
+  expect(await replayMargin(test.rule.margin!, [a,b], 0)).toBe(false);
+  expect(await learnMargin(base, history, 0)).toEqual(base);
+  const noise = charges(0);
+  noise.rows[67]!.alternative++;
+  expect((await learnMargin(designOperatingTest(envelope, noise)!, noise, until())).rule.margin).toBeUndefined();
+  const shuffled = structuredClone(history);
+  shuffled.rows.reverse();
+  shuffled.rows.forEach((r, i) => r.id = "opaque" + i);
+  const other = designOperatingTest({ ...envelope, features: ["w", "u", "y", "z"] }, shuffled)!;
+  expect((await learnMargin(other, shuffled, until())).rule.margin?.program).toEqual(test.rule.margin!.program);
+});
+
+it("checks both integer interpreters, protects the verifier and rejects nonidentifiable responses", async () => {
+  const vectors = Array.from({ length: 48 }, (_, i) => [i,i,2*i]);
+  expect((await deriveMargin(vectors, null, until())).program).toBeNull();
+  expect((await deriveMargin(vectors.map(([a]) => [a!, a! * (a! + 1) / 2]), null, until())).program)
+    .toEqual({ scale: 2, terms: [[1,0,1],[1,1,1]] });
+  const bad = { scale: 1, terms: [[1,0,1]] as [number,number,number][] };
+  for (const key of ["release", "budget", "cases", "objective", "authority", "grader", "code"]) {
+    await expect(predictMargin([[1]], { ...bad, [key]: true }, null, until())).rejects.toThrow();
+  }
+  await expect(predictMargin([[1]], { scale: 1, terms: [[1,1,2]] }, null, until())).rejects.toThrow();
+  const h = charges(0);
+  const m = (await learnMargin(designOperatingTest(envelope, h)!, h, until())).rule.margin!;
+  const x = [1e12, 1e12 - 2, 1e12 - 1, 1e12 - 1];
+  expect(marginValue(m, x)).toEqual({ numerator: -31n, denominator: 1n });
+  expect(await predictMargin([x], m.program, null, until())).toBe("-");
+});
+
+
+it("scores a rare change across every bounded replay frame and includes the last correction", async () => {
+  const history = charges(0);
+  const base = designOperatingTest(envelope, history)!;
+  const t = await learnMargin(base, history, until());
+  const panel = (n: number) => ({ ...charges(n), rows: Array.from({ length: 8 }, (_, i) => charges(n+i).rows).flat() });
+  const a = panel(10), b = panel(20);
+  expect(await replayMargin(t.rule.margin!, [a, b], until())).toBe(true);
+  expect(evaluateOperatingTest(t, a, b)).toMatchObject({ status: "supported", replication: { pairs: 768 } });
+  b.rows.at(-1)!.alternative++;
+  expect(evaluateOperatingTest(t, a, b)).toMatchObject({ status: "rejected", replication: { comparison: { errors: 1 } } });
+  expect(designOperatingTest(envelope, a)).toBeNull();
+  expect(evaluateOperatingTest(base, a, b).status).toBe("hold");
+  b.rows.push(charges(30).rows[0]!);
+  expect(evaluateOperatingTest(t, a, b).status).toBe("hold");
+});
+
+it("gives no replication credit to the same comparison rebilled under other identifiers", async () => {
+  const history = charges(0), a = charges(1);
+  const t = await learnMargin(designOperatingTest(envelope, history)!, history, until());
+  const b = charges(2);
+  b.rows = a.rows.map((r, i) => ({
+    ...r, id: "new-" + i, control: r.control + i + 1, alternative: r.alternative + i + 1,
+  }));
+  expect(evaluateOperatingTest(t, a, b)).toMatchObject({ status: "hold", reason: "no new measurements" });
+  b.rows = charges(2).rows;
+  a.rows = history.rows.map((r, i) => ({
+    ...r, id: "other-" + i, control: r.control - 1, alternative: r.alternative - 1,
+  }));
+  expect(evaluateOperatingTest(t, a, b)).toMatchObject({ status: "hold", reason: "no new measurements" });
 });
