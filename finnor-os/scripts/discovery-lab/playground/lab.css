@@ -1,0 +1,166 @@
+:root {
+  color-scheme: light;
+  --ink: #142e2c;
+  --slate: #506460;
+  --edge: #d8dfda;
+  --paper: #f6f6f0;
+  --teal: #006c54;
+  --mint: #b8f2cb;
+  font: 15px/1.45 "Avenir Next", "Segoe UI", Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box }
+body,h1,h2,h3,p { margin: 0 }
+button,input,summary { font: inherit; color: inherit }
+button,summary,input[type=checkbox] { cursor: pointer }
+button, input[type=number], input::file-selector-button {
+  border: 1px solid #c5d1cb;
+  font-size: 14px;
+  border-radius: 7px;
+  padding: 8px 12px;
+  background: white;
+}
+button, input::file-selector-button { font-weight: 600 }
+button:hover, input::file-selector-button:hover { background: #e6f1e9 }
+:focus-visible { outline: 3px solid #04755d; outline-offset: 2px }
+small { color: var(--slate); font-size: 13px }
+.wrap { max-width: 1230px; width: 92%; margin-inline: auto }
+.row,.brand,.actions,button { display: flex; align-items: center; gap: 10px }
+.row { justify-content: space-between }
+header { border-bottom: 1px solid var(--edge); padding: 17px 0 }
+.brand { font-size: 21px; font-weight: 650; letter-spacing: -.7px }
+.brand span { font-size: 15px; font-weight: 500; letter-spacing: -.15px; margin-left: 6px; padding-left: 16px; border-left: 1px solid #bbc7be }
+#reset { background: transparent; border-color: transparent; gap: 7px }
+#reset:hover { border-color: var(--edge) }
+.lead { overflow-wrap: anywhere; display: flex; align-items: center; justify-content: space-between; padding-block: 32px 26px; gap: 22px }
+.lead p,.intro,.footnote,footer,dialog p { color: var(--slate); font-size: 14px }
+.tag { text-transform: uppercase; color: var(--teal); font-size: 11px; font-weight: 700; letter-spacing: 1.6px }
+h1 { font: 54px/1.1 Georgia,"Times New Roman",serif; letter-spacing: -.047em; margin-block: 5px }
+h2 { font-size: 20px; font-weight: 600; letter-spacing: -.55px }
+h3 { font-size: 16px; letter-spacing: -.2px }
+#tip { flex-shrink: 0; max-width: 350px; border-left: 2px solid #4ea087; padding-left: 16px; text-wrap: pretty }
+.grid { display: grid; grid-template-columns: minmax(458px,.97fr) 1.12fr; gap: 22px; align-items: start }
+.panel,dialog { background: white; border: 1px solid var(--edge); border-radius: 17px; overflow: hidden; box-shadow: 0 3px 8px #1f382504 }
+.panel { min-width: 0; overflow-wrap: anywhere }
+.inputs { padding: 24px }
+.intro { margin: 7px 0 16px }
+.cash { font-weight: 600; font-size: 15px }
+.cash input[type=number] { width: 140px; font-size: 17px; padding: 6px 10px }
+.group,.footnote { margin-top: 19px; padding-top: 15px; border-top: 1px solid var(--edge) }
+.fields { display: grid; align-items: center; gap: 8px; grid-template-columns: 1.85fr .88fr 1.3fr 1fr .94fr; margin-top: 5px }
+.lanes { grid-template-columns: 2.65fr 1fr 1.2fr .85fr }
+.sub { font-size: 12px; font-weight: 500; color: var(--slate); text-align: right; white-space: nowrap }
+.requests .sub:nth-child(5) { text-align: center }
+.name { font-size: 14px; font-weight: 600; line-height: 1.3 }
+.name small,.node small { display: block; font-weight: 400; font-size: 12px; margin-top: 2px }
+input[type=number] { appearance: textfield; -moz-appearance: textfield; width: 100%; min-width: 0; padding: 7px 6px; text-align: right; background: #fafbf9 }
+input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { appearance: none; margin: 0 }
+input[type=number]:hover { border-color: var(--teal) }
+input[type=checkbox] { appearance: none; width: 40px; height: 24px; margin: auto; background: #86958e; border-radius: 16px; padding: 3px }
+input[type=checkbox]::before { content: ""; background: white; display: block; border-radius: 50%; width: 18px; height: 18px }
+input[type=checkbox]:checked { background: var(--teal) }
+input[type=checkbox]:checked::before { transform: translateX(16px) }
+input[aria-invalid=true] { border-color: #a7210d; background: #fff0e8 }
+[role=alert]:not(:empty) { color: #932412; background: #fff1e7; padding: 10px; margin-top: 1rem; border-radius: 6px }
+.footnote,footer { font-size: 13px }
+#headline { color: white; background: #103a35; padding: 25px 28px }
+#headline .tag { color: var(--mint) }
+.badge { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #4e776e; border-radius: 18px; padding: 4px 9px; font-size: 12px }
+.badge::before { content: ""; background: var(--mint); width: 6px; height: 6px; border-radius: 50% }
+.amount { font: 62px/1.07 Georgia,"Times New Roman",serif; letter-spacing: -.045em; margin: 9px 0 }
+#headline p { color: #d2e6db; font-size: 14px }
+.compare { margin-top: 20px; padding-top: 17px; border-top: 1px solid #ffffff38; display: grid; grid-template-columns: 1fr 1fr; gap: 13px; color: #d2e6db; font-size: 13px }
+.compare > div { display: flex; flex-direction: column; justify-content: space-between }
+.compare b { display: block; margin-top: 3px; color: white; font-size: 23px; letter-spacing: -.6px; font-weight: 500 }
+.compare div:last-child b { color: var(--mint) }
+.summary { display: grid; grid-template-columns: repeat(4,1fr); gap: 10px; background: #eff4ee; padding: 18px 28px; color: var(--slate); font-size: 13px }
+.summary strong { display: block; color: var(--ink); font-size: 16px; font-weight: 600; margin-top: 2px }
+.breakdown { padding: 24px 28px 13px }
+#diagram { display: grid; grid-template-columns: 31% 38% 31%; margin: 19px 0 23px }
+#diagram > div { display: flex; flex-direction: column; justify-content: space-around; gap: 10px }
+.node { background: #ecf3ed; font-weight: 600; font-size: 15px; padding: 10px 14px; border-radius: 8px; border: 1px solid #d6e6db }
+#diagram > div:last-child .node { background: #e3f5ed; border-color: #b4dfcb }
+#diagram > div .node.unused { background: #fafbf9; color: var(--slate); border-style: dashed; border-color: #becac2 }
+#lines { width: 100%; min-height: 100%; height: 0; stroke: #36a482; stroke-opacity: .7; fill: none }
+.order { border-top: 1px solid var(--edge); padding: 14px 0 }
+.order .row span { color: var(--teal); font-weight: 600; text-align: right }
+.order p { font-size: 14px; margin-top: 5px; color: var(--slate) }
+footer { text-align: center; margin: 22px 0 30px }
+dialog { overflow-wrap: anywhere; width: min(94%,540px); padding: 24px; color: inherit; overflow: auto }
+dialog::backdrop { background: #08262280 }
+dialog p,dialog details { margin: 18px 0 10px }
+dialog input { max-width: 100% }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px }
+@media (max-width: 1080px) {
+  .grid { gap: 14px; grid-template-columns: minmax(425px,1fr) 1fr }
+  .inputs,.breakdown,#headline,.summary { padding: 18px }
+  .fields { gap: 6px }
+  .summary { grid-template-columns: 1fr 1fr }
+}
+@media (max-width: 940px) {
+  .wrap { width: min(94%,670px) }
+  .grid { grid-template-columns: 100% }
+  .lead { padding-block: 18px; gap: 14px; flex-wrap: wrap }
+  .lead h1 { font-size: 44px }
+  #tip { max-width: 100%; font-size: 14px }
+  .inputs { display: flex; flex-direction: column; overflow: visible }
+  .quick { position: sticky; top: 6px; z-index: 1; background: #103a35; color: white; padding: 11px 13px; font-size: 14px;
+    border-radius: 9px; display: flex; justify-content: space-between; gap: 5px; text-decoration: none; margin-bottom: 12px }
+  .quick b { color: var(--mint) }
+  html { scroll-padding-block: 70px }
+  input[type=number] { font-size: 16px }
+  .summary { grid-template-columns: repeat(4, 1fr) }
+}
+@media (min-width: 941px) { .quick { display: none } }
+@media (max-width: 600px) {
+  header { padding: 10px 0 }
+  .brand { font-size: 18px; gap: 4px }
+  .brand svg { width: 25px }
+  .brand span,#reset svg { display: none }
+  .actions { gap: 4px }
+  button { font-size: 12px; padding: 8px 7px }
+  .lead h1 { font-size: 39px }
+  .inputs,.breakdown,#headline,.summary { padding: 16px }
+  .fields { grid-template-columns: 1fr 1.5fr 1fr 1fr; gap: 7px }
+  .lanes { grid-template-columns: 1fr 1.5fr 1fr }
+  .name { grid-column: 1/-1; display: flex; align-items: baseline; gap: 8px; margin-top: 5px }
+  .sub { display: none }
+  .field { display: grid; gap: 4px; text-align: right; font-size: 12px; color: var(--slate) }
+  .field input { color: var(--ink) }
+  .field:has(input[type=checkbox]) { text-align: center }
+  .amount { font-size: clamp(33px,10.3vw,55px) }
+  .compare b { font-size: 19px }
+  .summary { grid-template-columns: 1fr 1fr }
+  #headline .tag { letter-spacing: .8px }
+  .node { padding: 8px 6px; font-size: 14px }
+  .badge { flex-shrink: 0; font-size: 11px }
+  #diagram { grid-template-columns: 36% 28% 36% }
+  .cash input[type=number] { width: 110px }
+  .name small { flex-shrink: 1 }
+  .breakdown .row small { text-align: right }
+}
+@media (min-width: 601px) { .field { display: contents } .field > span { display: none } }
+@media (forced-colors: active) { input[type=checkbox] { appearance: auto } }
+.terms { background: #f1f5ee; border-top: 1px solid var(--edge); padding: 20px clamp(16px,2vw,28px) }
+.terms p { color: var(--slate); margin: 6px 0 12px; font-size: 14px }
+.terms .actions { flex-wrap: wrap; gap: 6px }
+#investigate { color: white; background: var(--teal); border-color: transparent }
+#investigate:hover { background: var(--ink) }
+#investigate:disabled { background: var(--slate); cursor: default }
+#blocked { background: transparent }
+#alternative:not(:empty) { margin-top: 17px; border-top: 1px solid #cad6cc; padding-top: 16px }
+#alternative strong { color: var(--teal); font-size: 21px; letter-spacing: -.4px }
+#alternative ul { padding-left: 21px; font-weight: 600; margin: 12px 0 }
+#alternative small { display: block; margin-top: 10px }
+#alternative summary { font-weight: 600; font-size: 14px }
+#replay { padding: 18px 24px; margin-top: 20px }
+#replay summary { font-weight: 600 }
+#replay p { color: var(--slate); margin: 10px 0 15px; font-size: 14px }
+#cases { flex-wrap: wrap }
+#trial { border-bottom: 1px solid var(--edge); padding: 16px clamp(16px,2vw,28px); font-size: 14px }
+#trial small { display: block; margin: 6px 0 }
+#headline h2 { margin: 9px 0 }
+#reveal { color: var(--ink); margin-top: 14px }
+#reveal:focus-visible { outline-color: var(--mint) }

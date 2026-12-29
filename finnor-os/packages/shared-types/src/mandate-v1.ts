@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FulfillmentFacts } from "./fulfillment-discovery";
 import { PE_WORLD_ROOT_TYPES } from "./private-equity";
 
 export const Instant = z.string().datetime({ offset: true }).refine(v => !/\.\d{4}/.test(v));
@@ -78,6 +79,7 @@ export const MissionProfile = z.object({
   version: z.literal(1), root: Root.nullable(), basis: OperatingBasis,
   workInputId: id.optional(),
   capacity: CapacityFacts.optional(),
+  fulfillment: FulfillmentFacts.optional(),
   programme: ProgrammeReferences.optional(),
   operatingStatement: StatementReferences.optional(),
   distributionStatement: StatementReferences.optional(),

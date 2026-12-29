@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FulfillmentReview } from "./fulfillment-discovery";
 import type { TenantContext } from "./index";
 import type { EconomicRef } from "./economic-attribution";
 import type { FieldTestReconciliationResult } from "./field-test-attribution";
@@ -70,6 +71,7 @@ export const MissionRevision = z.object({
   version: z.literal(MISSION_EVENT_VERSION), mandate: MandateV1, revision: z.number().int().positive(),
   generation: z.number().int().positive(), ownerId: uuid,
   policy: MissionPolicy.optional(), capacity: CapacityDecision.optional(),
+  fulfillment: FulfillmentReview.optional(),
   evidenceSequence: z.number().int().nonnegative().optional(),
   authorityRevision: z.number().int().nonnegative().optional(),
   incident: z.object({ version: z.literal(1), stepId: uuid, reason: z.enum(["read_failed","evidence_changed","disputed"]),

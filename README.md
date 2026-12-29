@@ -20,6 +20,10 @@ The former `/centropy/deals`, `/centropy/work` and `/centropy/agents` URLs redir
 
 The Company Brain and Semantic Activity Theater are deterministic read projections over the existing P1–P7 system. They do not introduce another database, graph, event store, truth layer, authority system, action system, or agent system. Relationships and causes are rendered only when persisted source structure supports them.
 
+### Finding unserved demand
+
+An owner can submit dated stock, freight and unserved orders on the current objective. The thread shows a feasible allocation, its costs and the effect of disallowing split delivery. A changed snapshot withdraws the old estimate. The [discovery lab](finnor-os/scripts/discovery-lab/README.md) provides an offline playground, a signed database rehearsal, repeatable market tests, and independent model experiments.
+
 ## Product invariants
 
 - Tenant identity comes from authenticated context, never a client-provided tenant ID.

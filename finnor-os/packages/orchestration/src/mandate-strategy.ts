@@ -1,7 +1,7 @@
 import type { PeWorldStateResult } from "../../shared-types/src/operational-queries";
 import type { AcceptedMandate, MissionRecords } from "../../shared-types/src/mandate-v1";
 import { activityFor, restriction } from "./mission-policy";
-import type { MissionPolicyState, ResearchSignal, StrategyProposal } from "../../shared-types/src/mission-ports";
+import type { MandateRevision, MissionPolicyState, ResearchSignal, StrategyProposal } from "../../shared-types/src/mission-ports";
 import { decimal, fixed } from "./mandate-intake";
 
 function topicActivity(topic: string | undefined) {
@@ -82,6 +82,31 @@ export function availableHeadroom(m: AcceptedMandate) {
   return b?.availableCash && b.liquidityFloor && b.commitments && b.fundingCap && b.approvalLimit
     ? [fixed(b.availableCash) - fixed(b.liquidityFloor) - b.commitments.reduce((n, v) => n + fixed(v.amount), 0n),
       fixed(b.fundingCap), fixed(b.approvalLimit)].reduce((a, v) => v < a ? v : a) : null;
+}
+
+type FulfillmentWindow = { asOf: string; currency: string; requests: { dueDay: number }[] };
+
+// Day zero lasts 24 hours from the source instant. Include every order's
+// entire delivery day, so an exhaustive result never hides excluded demand.
+export function fulfillmentInWindow(m: AcceptedMandate, facts: FulfillmentWindow, now: number) {
+  if (!m.period) return false;
+  const day = 86_400_000, start = Date.parse(facts.asOf);
+  const close = Math.min(Date.parse(m.period.endAt), Date.parse(m.grant.controllerDeadline));
+  return Date.parse(m.period.startAt) <= start && start <= now && now < start + day && now < close &&
+    facts.requests.every(r => start + (r.dueDay + 1) * day <= close);
+}
+
+// Never finance the proposal from its own proceeds or round a fractional cent up.
+export function fulfillmentBudget(r: Pick<MandateRevision, "mandate" | "evidenceSequence" | "policy">,
+  facts: FulfillmentWindow, now: number) {
+  const m = r.mandate;
+  if (!r.evidenceSequence || !r.policy || !m.basis || !m.intent.target || !m.period ||
+      m.intent.metric === "unspecified" || m.basis.currency !== facts.currency || m.reportingCurrency !== facts.currency ||
+      !fulfillmentInWindow(m, facts, now) || restriction("capacity", m.basis.reservedDecisions, r.policy)) return null;
+  const headroom = availableHeadroom(m);
+  if (headroom === null || headroom < 0n) return null;
+  const cents = headroom / fixed("0.01");
+  return Number(cents > BigInt(Number.MAX_SAFE_INTEGER) ? BigInt(Number.MAX_SAFE_INTEGER) : cents);
 }
 
 /** Exact bounded subset search. Conservatively hold back every dated obligation

@@ -84,6 +84,36 @@ describe("selective mandate restrictions", () => {
     });
     expect(chooseInvestigation("0", proposals, selected)).toEqual({ kind: "review" });
   });
+  it("holds fulfillment forecasts to the source day, reporting window, permissions and up-front cash", async () => {
+    const { fulfillmentBudget } = await import("../../packages/orchestration/src/mandate-strategy");
+    const { revisePolicy } = await import("../../packages/orchestration/src/mission-policy");
+    const asOf = "2027-02-01T12:00:00Z", now = Date.parse(asOf), facts = { asOf, currency: "USD", requests: [{ dueDay: 0 }, { dueDay: 2 }] };
+    const period = { startAt: "2027-02-01T00:00:00Z", endAt: "2027-12-31T00:00:00Z" };
+    const basis = { availableCash: "8.999", liquidityFloor: "3", fundingCap: "7", approvalLimit: "6",
+      commitments: [{ amount: "1" }], currency: "USD", reservedDecisions: [] };
+    const mandate = { period, basis, intent, reportingCurrency: "USD", grant: { controllerDeadline: period.endAt } } as unknown as AcceptedMandate;
+    const policy = revisePolicy(undefined, "owner", "Freeze acquisitions.", true);
+    const r = { mandate, evidenceSequence: 1, policy };
+    expect(fulfillmentBudget(r, facts, now)).toBe(499);
+    expect(fulfillmentBudget(r, facts, now + 86_400_000 - 1)).toBe(499);
+    expect(fulfillmentBudget(r, facts, now + 86_400_000)).toBeNull();
+    expect(fulfillmentBudget(r, facts, now - 1)).toBeNull();
+    expect(fulfillmentBudget({ ...r, evidenceSequence: 0 }, facts, now)).toBeNull();
+    expect(fulfillmentBudget({ ...r, policy: revisePolicy(policy, "next", "Freeze capacity.") }, facts, now)).toBeNull();
+    const lastMinute = Date.parse("2027-02-02T11:59:00Z");
+    const delivery = "2027-02-03T12:01:00Z";
+    const atClose = (endAt: string) => ({ ...r, mandate: { ...mandate, period: { ...period, endAt } } });
+    expect(fulfillmentBudget(atClose(delivery), facts, lastMinute)).toBeNull();
+    expect(fulfillmentBudget(atClose("2027-02-04T11:59:59.999Z"), facts, lastMinute)).toBeNull();
+    expect(fulfillmentBudget(atClose("2027-02-04T12:00:00Z"), facts, lastMinute)).toBe(499);
+    for (const patch of [{ period: null }, { period: { ...period, endAt: asOf } }, { grant: { controllerDeadline: asOf } },
+      { period: { ...period, startAt: "2027-02-01T12:00:01Z" } }, { period: { ...period, endAt: delivery } },
+      { grant: { controllerDeadline: delivery } },
+      { reportingCurrency: "CAD" }, { basis: { ...basis, reservedDecisions: ["capacity"] } },
+      { basis: { ...basis, commitments: undefined } }, { basis: { ...basis, availableCash: "3.999" } }]) {
+      expect(fulfillmentBudget({ ...r, mandate: { ...mandate, ...patch } as AcceptedMandate }, facts, now)).toBeNull();
+    }
+  });
   it("retains a permitted price estimate when only acquisitions are reserved", () => {
     expect(challenge([])).toMatchObject({ selected: ["record/pricing"], uncovered: "988000000000" });
     expect(challenge(["Acquisitions"])).toMatchObject({ selected: ["record/pricing"], uncovered: "988000000000" });

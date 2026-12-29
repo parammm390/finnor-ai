@@ -38491,6 +38491,182 @@
                             ],
                             "additionalProperties": false
                           },
+                          "fulfillment": {
+                            "type": "object",
+                            "properties": {
+                              "source": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 256
+                              },
+                              "currency": {
+                                "type": "string",
+                                "const": "USD"
+                              },
+                              "asOf": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "lots": {
+                                "minItems": 1,
+                                "maxItems": 10,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9_-]{1,48}$"
+                                    },
+                                    "sku": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9_-]{1,48}$"
+                                    },
+                                    "site": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9_-]{1,48}$"
+                                    },
+                                    "units": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 30
+                                    },
+                                    "held": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 30
+                                    },
+                                    "unitCostCents": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 10000000
+                                    },
+                                    "readyDay": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 30
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "sku",
+                                    "site",
+                                    "units",
+                                    "held",
+                                    "unitCostCents",
+                                    "readyDay"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "lanes": {
+                                "minItems": 1,
+                                "maxItems": 12,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9_-]{1,48}$"
+                                    },
+                                    "from": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9_-]{1,48}$"
+                                    },
+                                    "to": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9_-]{1,48}$"
+                                    },
+                                    "days": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 30
+                                    },
+                                    "unitCostCents": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 10000000
+                                    },
+                                    "capacity": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 30
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "from",
+                                    "to",
+                                    "days",
+                                    "unitCostCents",
+                                    "capacity"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "requests": {
+                                "minItems": 1,
+                                "maxItems": 8,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9_-]{1,48}$"
+                                    },
+                                    "sku": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9_-]{1,48}$"
+                                    },
+                                    "destination": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9_-]{1,48}$"
+                                    },
+                                    "units": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 30
+                                    },
+                                    "unitPriceCents": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 10000000
+                                    },
+                                    "dueDay": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 30
+                                    },
+                                    "splitAllowed": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "sku",
+                                    "destination",
+                                    "units",
+                                    "unitPriceCents",
+                                    "dueDay",
+                                    "splitAllowed"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "source",
+                              "currency",
+                              "asOf",
+                              "lots",
+                              "lanes",
+                              "requests"
+                            ],
+                            "additionalProperties": false
+                          },
                           "programme": {
                             "type": "object",
                             "properties": {

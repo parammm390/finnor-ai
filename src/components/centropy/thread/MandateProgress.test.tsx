@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
+import type { FulfillmentReview } from "../../../../finnor-os/packages/shared-types/src/fulfillment-discovery"
 import { MissionRevision } from "../../../../finnor-os/packages/shared-types/src/mission-ports"
 import { MandateProgress } from "./MandateProgress"
 
@@ -89,5 +90,47 @@ describe("Current mandate on Work", () => {
   })
   it("rejects unbound profit even if the interval parses", () => {
     expect(MissionRevision.safeParse({ ...value, measures: { ...value.measures, netProfit: money } }).success).toBe(false)
+  })
+})
+
+describe("Order discovery in the owner’s mandate", () => {
+  const review: FulfillmentReview = {
+    status: "candidate", currency: "USD", asOf: "2026-01-03T22:00:00Z", source: "Depot <daily>",
+    exhaustive: true, searchSteps: 72, spendLimitCents: 300000, revenueCents: 369123, costCents: 250023,
+    contributionCents: 119100, singleSourceCents: 119097,
+    plan: [
+      { requestId: "R9", lotId: "A", laneId: "overnight", units: 1 },
+      { requestId: "R9", lotId: "B", laneId: "local", units: 2 },
+    ],
+    executionAuthorityGranted: false, verifiedProfit: null, verifiedCash: null,
+  }
+  const render = (fulfillment: FulfillmentReview) =>
+    renderToStaticMarkup(<MandateProgress value={{ ...value, fulfillment }} compact />)
+
+  it("shows a proposed split, the exact advantage over intact orders and the unchanged financial gap", () => {
+    const ui = render(review)
+    for (const text of [
+      "Projected contribution · USD 1,191.00", "Best without splits", "USD 1,190.97", "USD 0.03",
+      "USD 3,691.23", "USD 2,500.23", "USD 3,000.00", "1 request", "3 units",
+      "Standalone forecast", "Do not add this gain to other plans", "Delivery days count from the snapshot",
+      "Request R9", "1 unit from lot A via overnight", "2 units from lot B via local",
+      "Depot &lt;daily&gt;", review.asOf, "No dispatch authorized", "Verified net profit · Unavailable",
+      "Cash collected</dt><dd>Unavailable", "Gap to target</dt><dd>USD 100,000,000",
+    ]) expect(ui).toContain(text)
+    expect(ui).not.toContain("Gap if the selected plan succeeds")
+  })
+
+  it("keeps an unfinished search distinct from a proved absence of gain", () => {
+    const partial = { ...review, exhaustive: false, singleSourceCents: null }
+    const ui = render(partial)
+    expect(ui).toContain("A better plan may exist")
+    expect(ui).not.toContain("Best without splits")
+    const empty = { ...partial, plan: [], revenueCents: 0, costCents: 0, contributionCents: 0 }
+    const incomplete = render({ ...empty, status: "incomplete" })
+    expect(incomplete).toContain("Search stopped before finding a profitable plan")
+    expect(incomplete).not.toContain("No positive contribution")
+    const complete = render({ ...empty, status: "no_gain", exhaustive: true, singleSourceCents: 0 })
+    expect(complete).toContain("No positive contribution")
+    expect(complete).not.toContain("Projected contribution")
   })
 })

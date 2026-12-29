@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 f4a7d8876db44f6eb05e05ee4e10fbc2ee2ecee4b3431650c7549d9a2dfa8fe4.
+// Generated from finnor-os/openapi.json, SHA-256 95bd5ef665e510a3d4d2c8904ba9857b75b2afd72f7951bf9ddc5f43ceb2f073.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -5068,6 +5068,39 @@ export interface paths {
                                     cost: string;
                                     probability: string;
                                 };
+                            };
+                            fulfillment?: {
+                                source: string;
+                                /** @constant */
+                                currency: "USD";
+                                /** Format: date-time */
+                                asOf: string;
+                                lots: {
+                                    id: string;
+                                    sku: string;
+                                    site: string;
+                                    units: number;
+                                    held: number;
+                                    unitCostCents: number;
+                                    readyDay: number;
+                                }[];
+                                lanes: {
+                                    id: string;
+                                    from: string;
+                                    to: string;
+                                    days: number;
+                                    unitCostCents: number;
+                                    capacity: number;
+                                }[];
+                                requests: {
+                                    id: string;
+                                    sku: string;
+                                    destination: string;
+                                    units: number;
+                                    unitPriceCents: number;
+                                    dueDay: number;
+                                    splitAllowed: boolean;
+                                }[];
                             };
                             programme?: {
                                 registration: {

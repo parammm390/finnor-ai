@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "1c592d0598f3036465ac2b2bb550e14abc83fc7ce2127722b8db9ac59f6ccca0"
+      "sha256": "753a8c74bce1f0740c37ddfd640b6a2537cfd5d2ae800ddd68804e60dafa2f6f"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -272,7 +272,7 @@ export default {
     },
     {
       "path": "finnor-os/openapi.json",
-      "sha256": "f4a7d8876db44f6eb05e05ee4e10fbc2ee2ecee4b3431650c7549d9a2dfa8fe4"
+      "sha256": "95bd5ef665e510a3d4d2c8904ba9857b75b2afd72f7951bf9ddc5f43ceb2f073"
     },
     {
       "path": "finnor-os/docs/authz-matrix.md",
@@ -292,11 +292,11 @@ export default {
     },
     {
       "path": "src/lib/centropy/openapi-types.ts",
-      "sha256": "b2ae870ae4e304cceae8fee28a61e9fafad1e86eb2bdee4534f7df690c15e8b2"
+      "sha256": "44611e2f688629391047c986edf4245be26258848548d250f9f9f42996230353"
     },
     {
       "path": "src/lib/jarvis/openapi-types.ts",
-      "sha256": "b2ae870ae4e304cceae8fee28a61e9fafad1e86eb2bdee4534f7df690c15e8b2"
+      "sha256": "44611e2f688629391047c986edf4245be26258848548d250f9f9f42996230353"
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",
@@ -7096,7 +7096,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/advance-mission.ts",
-      "sha256": "7bcbb9e44a2db674ecab3a28e51f5863bf703d11675f79eb85b0f1c480021575"
+      "sha256": "05b09006272e1b227f52cda3fd7c0edace38bd9d5ffd49c9789d609b53c358db"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-finance.ts",
@@ -7112,7 +7112,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-progress.ts",
-      "sha256": "34053f652d3b6d4155a48edb633f062231c46466f2afaf3c9286f8cc7bc6521b"
+      "sha256": "1252bd30d33c16714adb90d6731906d479575160cd696cf9d921f106a0b7103f"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-research.ts",
@@ -7120,7 +7120,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-strategy.ts",
-      "sha256": "febb992882d90d3a748ae160f9d30525f940c6ef384671abe8038f22a59b18f6"
+      "sha256": "0973982531d8bfc6b92fa993d3281a28a53d244f129198949efc60abba22dd29"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mission-policy.ts",
@@ -7132,15 +7132,15 @@ export default {
     },
     {
       "path": "finnor-os/packages/shared-types/src/mandate-v1.ts",
-      "sha256": "9429ea2c1d2892d6342eaf5e00ce3cd208db88b6ed1b040c28599420e4599004"
+      "sha256": "c4b8f10ba7c4b5409419100bdff2037744b18dc1e8d4685eaf319f1547da7faf"
     },
     {
       "path": "finnor-os/packages/shared-types/src/mission-ports.ts",
-      "sha256": "c4ed71a64fa497be479a713a18458f18910f072034ffe2d3fd49cf6f6a29a2f9"
+      "sha256": "bb0eb95e457288365ccb012bb4ded370f7dd0910b0cf0fa8e52e869f35f1680c"
     },
     {
       "path": "src/components/centropy/thread/MandateProgress.tsx",
-      "sha256": "17a72e7946e9df080e8e661b7e375c7efbc95234409cb5742b3ec0c2b01dc850"
+      "sha256": "0eefb9022d2d16fd55f7c03653137fd9c64642bed20bfaafe4dbc958b6de079f"
     },
     {
       "path": "finnor-os/packages/private-equity/src/mandate-finance.ts",
@@ -7149,7 +7149,15 @@ export default {
     {
       "path": "finnor-os/packages/shared-types/src/finance-projection-v1.ts",
       "sha256": "fbeda26fbc1afb204e858cb51bec426a57a62f56e1f97c44d1523b22524096ae"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/fulfillment-discovery.ts",
+      "sha256": "e156396efc748965b1794d6af81110c4406c2aecca5ae4e5669d81b709e96d60"
+    },
+    {
+      "path": "finnor-os/packages/shared-types/src/fulfillment-discovery.ts",
+      "sha256": "5cfcb6fbb855af5d902e61ff6e36a4e06d4b9cf9459e43dcf1d9b63e60c76670"
     }
   ],
-  "sourceDigest": "fd0c00cdcec6867fca862b0000c65b7892fd7708c334d79eb73a9d5748fafcf5"
+  "sourceDigest": "97c21f32d043a424d4ac0f6fb2a1388d784c4231b3b0cd039220d53d91bc24fb"
 } as const;

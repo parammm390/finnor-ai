@@ -4141,6 +4141,128 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect(view.body.work.mandateProgress.decisionRead).toEqual(last.decisionRead);
   }, 145_000);
 
+  it("discovers fulfillment from signed raw records, reprices corrections and respects a freeze", async () => {
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const objective = "Generate an additional $1 trillion in net profit over the next twelve months. " +
+      "Preserve our financial stability, comply with our obligations and independently verify the cash realized.";
+    const accepted = await http.request("objectives", { objective, activeContext: context(fund), channel: "text",
+      idempotencyKey: randomUUID(), budgets: { maxSteps: 80, maxQueries: 10, maxEstimatedCostMicros: 800000, maxActions: 0 } });
+    expect(accepted.status, JSON.stringify(accepted.body)).toBe(202);
+    const { workId, workInputId } = accepted.body.objective;
+    const path = `works/${workId}/objective`;
+    const origin = (await missionRows(workId))[0].mandate;
+    const basis = { companyId, ...operatingFacts(origin.period), availableCash: "33021.009" };
+    // No submitted strategy. One protected unit leaves 2 + 3, exactly enough.
+    // Supply and freight cost 2 * (300 + 100) + 3 * (400 + 25) = 2075 cents.
+    // The alternative single-site lot costs 2175, above the 2100-cent cash cap.
+    const fulfillment = { source: "Dock snapshot v1", currency: "USD", asOf: new Date().toISOString(),
+      lots: [
+        { id: "X", sku: "P", site: "E", units: 3, held: 1, unitCostCents: 300, readyDay: 1 },
+        { id: "Y", sku: "P", site: "W", units: 3, held: 0, unitCostCents: 400, readyDay: 0 },
+        { id: "Z", sku: "P", site: "S", units: 5, held: 0, unitCostCents: 430, readyDay: 0 },
+      ],
+      lanes: [
+        { id: "E1", from: "E", to: "D", days: 1, unitCostCents: 100, capacity: 5 },
+        { id: "W1", from: "W", to: "D", days: 2, unitCostCents: 25, capacity: 3 },
+        { id: "S1", from: "S", to: "D", days: 1, unitCostCents: 5, capacity: 5 },
+      ],
+      requests: [{ id: "R1", sku: "P", destination: "D", units: 5, unitPriceCents: 900, dueDay: 2, splitAllowed: true }] };
+    const profile = { version: 1, workInputId, root: fund, basis, fulfillment };
+    const submit = { command: "record_evidence", expectedRevision: 1, expectedSequence: 0, profile };
+    // Even the identical data under this workInputId cannot substitute for
+    // the signed owner's submission.
+    await missionProfile(workInputId, basis, { fulfillment });
+    await driveMission(workId);
+    const implicit = (await missionRows(workId)).at(-1);
+    expect(implicit.mandate.basis).toMatchObject(basis);
+    expect(implicit.fulfillment).toBeUndefined();
+    expect((await http.request(path, submit, "other")).status).toBe(404);
+    expect((await http.request(path, { ...submit, profile: { ...profile, workInputId: randomUUID() } })).status).toBe(404);
+    for (const patch of [{ verifiedCash: 500 }, { plan: [] }, { executionAuthorityGranted: true }]) {
+      expect((await http.request(path, { ...submit, profile: { ...profile, fulfillment: { ...fulfillment, ...patch } } })).status).toBe(400);
+    }
+    for (const asOf of [new Date(Date.now() + 60_000), new Date(Date.now() - 86_400_000)]) {
+      expect((await http.request(path, { ...submit, profile: { ...profile, fulfillment: { ...fulfillment, asOf: asOf.toISOString() } } })).status).toBe(409);
+    }
+    expect((await http.request(path, { ...submit, profile: { ...profile, basis: { ...basis, currency: "EUR" } } })).status).toBe(409);
+    const receipt = await http.request(path, submit);
+    expect(receipt.status, JSON.stringify(receipt.body)).toBe(201);
+    expect((await http.request(path, submit)).body).toMatchObject({ sequence: 1, duplicate: true });
+
+    await recoverRunnableObjectives(tenantId);
+    await driveMission(workId, true);
+    const rows = await missionRows(workId);
+    const first = rows.at(-1);
+    expect(first.mandate.wording).toBe(objective);
+    expect(first.fulfillment).toMatchObject({ status: "candidate", currency: "USD", exhaustive: true, revenueCents: 4500,
+      costCents: 2075, contributionCents: 2425, spendLimitCents: 2100, singleSourceCents: 0,
+      executionAuthorityGranted: false, verifiedProfit: null, verifiedCash: null });
+    expect(first.fulfillment.plan).toHaveLength(2);
+    expect(first.fulfillment.plan).toEqual(expect.arrayContaining([
+      { requestId: "R1", lotId: "X", laneId: "E1", units: 2 },
+      { requestId: "R1", lotId: "Y", laneId: "W1", units: 3 },
+    ]));
+    expect(first.selected).toEqual([]);
+    expect(first.uncovered).toEqual("1000000000000");
+    expect(first.measures).toMatchObject({ netProfit: null, collectedCash: null, projected: null, gap: "1000000000000" });
+    const view = await http.read("works/" + workId);
+    expect(view.body.work.mandateProgress.fulfillment).toEqual(first.fulfillment);
+    expect(JSON.stringify((await http.read("works/" + workId, "other")).body)).not.toContain("Dock snapshot v1");
+
+    // A correction hides the prior estimate immediately, before a worker tick.
+    const correction = { ...submit, expectedSequence: 1, profile: { ...profile, fulfillment: { ...fulfillment,
+      source: "Dock snapshot v2", requests: fulfillment.requests.map(r => ({ ...r, splitAllowed: false })) } } };
+    expect((await http.request(path, correction)).status).toBe(201);
+    expect((await http.request(path, submit)).status).toBe(409);
+    expect((await http.read("works/" + workId)).body.work.mandateProgress.fulfillment).toBeUndefined();
+    await recoverRunnableObjectives(tenantId);
+    await driveMission(workId);
+    const second = (await missionRows(workId)).at(-1);
+    expect(second.fulfillment).toMatchObject({ status: "no_gain", contributionCents: 0, plan: [], source: "Dock snapshot v2" });
+    expect(second.evidenceDigest).not.toEqual(first.evidenceDigest);
+
+    // A current owner still needs live read authority, including on a retry.
+    const denyId = randomUUID();
+    const denied = await admin.query(`INSERT INTO finnor_os.role_authority_grants
+        (id,tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required)
+      SELECT $1,a.tenant_id,a.role_id,'query:company_context','external_organization','deny','high',false
+      FROM finnor_os.employee_role_assignments a JOIN finnor_os.employee_roles r
+        ON r.tenant_id=a.tenant_id AND r.id=a.role_id
+      WHERE a.tenant_id=$2 AND a.employee_id=$3 AND a.active AND r.active AND a.resource_scope->>'kind'='tenant'
+        AND a.effective_from<=statement_timestamp() AND (a.expires_at IS NULL OR a.expires_at>statement_timestamp())
+      ORDER BY (r.key='owner') DESC, a.id LIMIT 1 RETURNING id`, [denyId,tenantId,actorId]);
+    expect(denied.rowCount).toBe(1);
+    try {
+      expect((await http.request(path, correction)).status).toBe(404);
+      const restricted = await http.read("works/" + workId);
+      expect(JSON.stringify(restricted.body)).not.toContain("Dock snapshot");
+      expect(restricted.body.work?.mandateProgress?.fulfillment).toBeUndefined();
+    } finally {
+      await admin.query("DELETE FROM finnor_os.role_authority_grants WHERE tenant_id=$1 AND id=$2", [tenantId,denyId]);
+    }
+
+    const redirect = await http.request(path, { command: "redirect", expectedRevision: 1, objective: "Freeze capacity.", idempotencyKey: randomUUID() });
+    expect(redirect.status, JSON.stringify(redirect.body)).toBe(202);
+    expect((await http.request(path, { ...submit, expectedRevision: 2, expectedSequence: 2 })).status).toBe(201);
+    await driveMission(workId);
+    const frozen = (await missionRows(workId)).at(-1);
+    expect(frozen.policy.frozen).toContain("capacity");
+    expect(frozen.fulfillment).toBeUndefined();
+    expect(frozen.measures).toMatchObject({ netProfit: null, collectedCash: null, projected: null });
+    expect((await missionJobs(workId))).toHaveLength(1);
+    expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2", [tenantId,workId])).rows).toEqual([]);
+    const pause = await http.request(path, { command: "interrupt", expectedRevision: 2 });
+    expect(pause.status, JSON.stringify(pause.body)).toBe(200);
+    const pending = { ...submit, expectedRevision: 3, expectedSequence: 3 };
+    const blocked = await http.request(path, pending);
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error).toMatch(/resume.*resubmit/i);
+    const ordinary = { ...pending, profile: { version: 1, workInputId, root: fund, basis } };
+    expect((await http.request(path, ordinary)).status).toBe(201);
+    expect((await http.request(path, ordinary)).body).toMatchObject({ sequence: 4, duplicate: true });
+    await record("signed-fulfillment-discovery", { origin, implicit, fulfillment, first, second, frozen, pausedStatus: blocked.status });
+  }, 145_000);
+
   it("replans the capacity reversal on source withdrawal, ignores an irrelevant edit and requires contact permission", async () => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const accepted = await http.request("objectives", { objective: portfolioSentence, activeContext: context(fund),

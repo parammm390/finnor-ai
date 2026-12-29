@@ -7,12 +7,13 @@ import { appendMandateRevisionTx, mandateHeadTx } from "../../db/mandate-revisio
 import type { TenantContext } from "../../shared-types/src/index";
 import type { MandateRevision, MissionDecision, MissionInspection } from "../../shared-types/src/mission-ports";
 import type { ObjectiveSuccessVerification } from "../../shared-types/src/objectives";
+import { reviewFulfillment } from "./fulfillment-discovery";
 import { duty, emptyMeasures, inspectMissionTx, type MissionLoop } from "./mandate-progress";
 import { draftInvestigationMethod, stressBundle } from "./mandate-research";
 import type { PeWorldStateResult } from "../../shared-types/src/operational-queries";
 import { capacityProposal } from "./mission-capacity";
 import { revisePolicy, restriction } from "./mission-policy";
-import { chooseInvestigation, investigatePricing, challengeStrategies, proposeStrategies, proposeFromRead } from "./mandate-strategy";
+import { chooseInvestigation, fulfillmentBudget, investigatePricing, challengeStrategies, proposeStrategies, proposeFromRead } from "./mandate-strategy";
 import { objectiveConditionHash, parseObjectiveSuccessCondition } from "./objective-success";
 
 type Wake = (db: Db, loop: MissionLoop, runAt: Date, correlationId?: string) => Promise<boolean>;
@@ -107,6 +108,7 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
     if (verification) {
       outcome = "completed";
       r.event = "verified";
+      delete r.fulfillment;
       r.uncovered = "0";
       r.selected = [];
       r.proposals = [];
@@ -142,6 +144,12 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
       r.event = "proposed";
       r.proposals = proposeStrategies(profile, r.readId, r.research);
       if (r.capacity) r.proposals.push(capacityProposal(r.capacity));
+      // Owner-supplied records can reveal an operating opportunity, never a
+      // grant, independently verified profit or credit against the mandate.
+      if (profile?.fulfillment) {
+        const cents = fulfillmentBudget(r, profile.fulfillment, +now);
+        if (cents !== null) r.fulfillment = reviewFulfillment(profile.fulfillment, cents);
+      }
       r.next = duty("challenge", "Challenge displacement, overlap, liquidity and the comparison basis.", root, now);
     } else if (stage === "challenge") {
       r.event = "challenged";
@@ -233,7 +241,7 @@ export async function recordMissionChildTx(db: Db, loop: MissionLoop, step: Step
     if (step.planRevisionId) await client.query(`UPDATE finnor_os.work_plan_revisions SET status='superseded'
       WHERE tenant_id=$1 AND work_id=$2 AND id=$3 AND status='active'`, [loop.tenantId, loop.workId, step.planRevisionId]);
     await appendMandateRevisionTx(client, { ...r, event: "observed", ownerId: work.owner, source: null,
-      measures: emptyMeasures(r.mandate.intent.target), proposals: [], selected: [], readId: null, decisionRead: undefined, capacity: undefined, research: [],
+      measures: emptyMeasures(r.mandate.intent.target), proposals: [], selected: [], readId: null, decisionRead: undefined, capacity: undefined, fulfillment: undefined, research: [],
       evidenceDigest: null, observedAt: now.toISOString(), revision: r.revision+1,
       next: duty("observe", "Recheck changed evidence before using the previous result.", root, now) });
     return;
@@ -324,6 +332,7 @@ export async function recordMissionControlTx(db: Db, loop: MissionLoop, actorId:
   // observations remain in history and cannot authorize this generation.
   r.readId = null;
   delete r.decisionRead;
+  delete r.fulfillment;
   await appendMandateRevisionTx(client, { ...r, event: command, ownerId: actorId, observedAt: new Date().toISOString(),
     generation: loop.revision, revision: r.revision + 1, evidenceDigest: null,
     next: duty(stopped ? command === "cancel" ? "cancelled" : "paused" : "observe",
@@ -362,7 +371,7 @@ export async function recoverMissionSignals(tenantId: string, wake: Wake) {
       }
       if (loop.state === "completed") {
         await appendMandateRevisionTx(client, { ...r, revision: r.revision + 1, event: "withdrawn", source: null,
-          proposals: [], selected: [], readId: null, decisionRead: undefined, capacity: undefined, research: [], unknowns: ["current independent finance assessment"],
+          proposals: [], selected: [], readId: null, decisionRead: undefined, capacity: undefined, fulfillment: undefined, research: [], unknowns: ["current independent finance assessment"],
           evidenceDigest: null, uncovered: r.mandate.intent.target,
           measures: emptyMeasures(r.mandate.intent.target), observedAt: new Date().toISOString(), ownerId: work.owner,
           next: duty("observe", "Recheck the current independent assessment.", r.mandate.root, new Date()) });
@@ -451,7 +460,7 @@ export async function recordMissionReviewTx(db: Db, loop: MissionLoop, step: Ste
       [loop.tenantId,step.planRevisionId]);
     await appendMandateRevisionTx(client, { ...r, revision: r.revision+1, observedAt: now.toISOString(), event: "observed",
       ownerId: check.owner, source: null, measures: emptyMeasures(r.mandate.intent.target), proposals: [], research: [],
-      selected: [], readId: null, decisionRead: undefined, capacity: undefined, evidenceDigest: null, pending: duties, next: duty("observe", "Review changed authority or evidence.", r.mandate.root, now) });
+      selected: [], readId: null, decisionRead: undefined, capacity: undefined, fulfillment: undefined, evidenceDigest: null, pending: duties, next: duty("observe", "Review changed authority or evidence.", r.mandate.root, now) });
     return;
   }
   const { rows: [failed] } = await client.query(`SELECT s.id, l.id AS observation, l.outcome_class,
@@ -540,7 +549,7 @@ export async function fenceMissionNode(ctx: TenantContext, claimed: MissionLoop,
       [ctx.tenantId, step.planRevisionId]);
     await appendMandateRevisionTx(client, { ...r, revision: r.revision+1, observedAt: now.toISOString(), event: "observed",
       ownerId: work.owner, source: null, measures: emptyMeasures(r.mandate.intent.target), proposals: [], research: [],
-      selected: [], readId: null, decisionRead: undefined, capacity: undefined, evidenceDigest: null, next: duty("observe", "Review changed evidence or authority.", r.mandate.root, now) });
+      selected: [], readId: null, decisionRead: undefined, capacity: undefined, fulfillment: undefined, evidenceDigest: null, next: duty("observe", "Review changed evidence or authority.", r.mandate.root, now) });
     await wake(db, loop, now, loop.workId);
     return true;
   }, ctx.userId);

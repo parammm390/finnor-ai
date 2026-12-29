@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-JS_HASH'; style-src 'sha256-CSS_HASH'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Centropy · Order discovery lab</title>
+<style>/*CSS*/</style>
+</head>
+<body>
+<header><div class="wrap row">
+  <div class="brand">
+    <svg aria-hidden="true" width="32" height="32" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3.6">
+      <path d="M30 9a15 15 0 1 0 0 18M25 13a9 9 0 1 0 0 10"/><circle cx="18" cy="18" r="3" stroke="none" fill="currentColor"/>
+    </svg>
+    Centropy<span>Discovery lab</span>
+  </div>
+  <div class="actions">
+    <button id="open">Load JSON</button>
+    <button id="reset"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5v6h6M3 11a9 9 0 1 1 2 7"/></svg> Reset demo</button>
+  </div>
+</div></header>
+<main class="wrap">
+  <div class="lead">
+    <div>
+      <div class="tag" id="mode"></div>
+      <h1>Unfilled orders</h1>
+      <p><bdi id="source"></bdi> · <time id="snapshot"></time></p>
+    </div>
+    <div id="tip"></div>
+  </div>
+  <noscript>Open this file in a browser with JavaScript enabled to run the local search.</noscript>
+  <div class="grid">
+    <section class="panel inputs" aria-labelledby="inputs">
+      <div class="row"><h2 id="inputs">Change the inputs</h2><small>USD · per unit</small></div>
+      <p class="intro">Edit any figure. Days count from the snapshot. Reserve units stay off limits.</p>
+      <a href="#results" class="quick" id="quick"></a>
+      <label class="row cash">Available to spend ($)
+        <input id="cash" type="number" inputmode="decimal" required min="0" max="999999999" step="0.01">
+      </label>
+      <div id="records"></div>
+      <p role="alert" id="invalid"></p>
+      <p class="footnote">The plan must fill each chosen order in full and cover stock and freight before receiving any sales proceeds.</p>
+    </section>
+    <section class="panel results" aria-label="Search results" id="results">
+      <div id="headline" role="status" aria-atomic="true"></div>
+      <div id="trial" hidden>
+        <p id="reference" role="status"></p>
+        <small id="receipt"></small>
+        <button id="restore">Reload original</button>
+      </div>
+      <div id="decision"></div>
+      <section class="terms" aria-labelledby="terms">
+        <h2 id="terms">What would make this worth more?</h2>
+        <p>Test split delivery and extra freight capacity, alone and in pairs. No permissions granted, deals changed or buyers contacted.</p>
+        <div class="actions">
+          <button id="investigate" aria-controls="alternative">Test changes</button>
+          <button id="blocked">Load blocked order demo</button>
+        </div>
+        <div id="alternative" role="status" aria-atomic="true"></div>
+      </section>
+    </section>
+  </div>
+  <details id="replay" class="panel" hidden>
+    <summary>Replay a lab case</summary>
+    <p>Load a selected synthetic trial in place of the current inputs. Inspect the orders, stock and freight before revealing the result. Only the labels have been shortened.</p>
+    <div class="actions" id="cases"></div>
+  </details>
+  <footer>Offline simulation · Projected contribution is sales less stock and freight only. No orders placed, cash collected or profit verified.</footer>
+</main>
+<dialog id="load" aria-labelledby="load-title">
+  <div class="row"><h2 id="load-title">Try your own orders</h2><button id="close">Close</button></div>
+  <p>Choose a local JSON file like the example below. It stays on this device. Loading replaces all inputs and resets available spending to $0. Enter your own limit.</p>
+  <p>Use whole cents and days from 0 to 30. Include up to 10 lots, 12 routes and 8 requests, each with up to 30 units. IDs can use letters, numbers, dashes and underscores.</p>
+  <input aria-label="Order snapshot JSON" id="file" type="file" accept=".json,application/json">
+  <p role="alert" id="error"></p>
+  <details><summary>Example JSON</summary><pre id="example"></pre></details>
+</dialog>
+<script>/*JS*/</script>
+</body>
+</html>

@@ -1,7 +1,8 @@
+import type { FulfillmentReview } from "../../../../finnor-os/packages/shared-types/src/fulfillment-discovery"
 import type { WorkAggregateView } from "../product/contracts"
 
 export function MandateProgress({ value, compact = false }: { value: NonNullable<WorkAggregateView["mandateProgress"]>; compact?: boolean }) {
-  const { mandate, measures, next, unknowns, capacity, policy, decisionRead } = value
+  const { mandate, measures, next, unknowns, capacity, policy, decisionRead, fulfillment } = value
   const money = (n: string | null) => {
     if (n === null) return "Unavailable"
     const [whole, fraction] = n.split(".")
@@ -12,6 +13,7 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
   return <details className="ct-mandate" open={!compact}>
     <summary>Verified net profit · {interval(measures.netProfit)}
       {compact && <small> · Gap {money(measures.gap)}{policy?.frozen.length ? " · Restrictions in force" : ""}</small>}
+      {compact && fulfillment && <small> · {fulfillment.status === "candidate" ? "Order plan to review" : "Order search"}</small>}
     </summary>
     {compact && <p>{mandate.wording}</p>}
     {policy && policy.epoch > 1 && <section aria-label="Current instructions">
@@ -22,6 +24,7 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
     {decisionRead && <p>Completed {decisionRead.activity} investigation · {decisionRead.observed}</p>}
     {decisionRead?.pricing && <p>Pricing breaks even if at least {decisionRead.pricing.breakEvenRealizationBps / 100}% of the estimated uplift survives.
       Without an uplift the estimated result is {money(decisionRead.pricing.downsideIfNoUplift)}. {decisionRead.pricing.nextEvidence}</p>}
+    {fulfillment && <OrderDiscovery review={fulfillment} />}
     {capacity && <section aria-label="Capacity decision">
       <strong>{({ act: "Keep the fallback", test: "Test the alternate day", permission: "Contact permission needed", hold: "Capacity decision on hold" })[capacity.choice]}</strong>
       <p>{capacity.rationale}</p>
@@ -102,4 +105,49 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
       </div>)}
     </details>}
   </details>
+}
+
+function usd(cents: number) {
+  const digits = String(cents).padStart(3, "0")
+  return "USD " + digits.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "." + digits.slice(-2)
+}
+
+function count(n: number, label: string) {
+  return n + " " + label + (n === 1 ? "" : "s")
+}
+
+function OrderDiscovery({ review }: { review: FulfillmentReview }) {
+  const { plan, status, contributionCents, exhaustive, singleSourceCents } = review
+  const requests = Array.from(new Set(plan.map(row => row.requestId)))
+  const units = plan.reduce((total, row) => total + row.units, 0)
+  return <section aria-label="Order fulfillment review">
+    {status === "candidate" ? <>
+      <strong>Projected contribution · {usd(contributionCents)}</strong>
+      <p>{count(requests.length, "request")} · {count(units, "unit")} · Compared with leaving these requests unfilled.</p>
+      <p>Standalone forecast. Do not add this gain to other plans that may use the same funds or stock.</p>
+      {!exhaustive && <p>Search limit reached. A better plan may exist.</p>}
+      <dl>
+        <dt>Projected sales</dt><dd>{usd(review.revenueCents)}</dd>
+        <dt>Stock and freight</dt><dd>{usd(review.costCents)}</dd>
+        <dt>Spending limit</dt><dd>{usd(review.spendLimitCents)}</dd>
+        {exhaustive && singleSourceCents !== null && <>
+          <dt>Best without splits</dt><dd>{usd(singleSourceCents)}</dd>
+          <dt>Gain from allowing splits</dt><dd>{usd(contributionCents - singleSourceCents)}</dd>
+        </>}
+      </dl>
+      <details>
+        <summary>Review lots and routes</summary>
+        {requests.map(id => <div key={id}>
+          <strong>Request {id}</strong>
+          <ul>{plan.filter(row => row.requestId === id).map(row =>
+            <li key={row.lotId + "/" + row.laneId}>{count(row.units, "unit")} from lot {row.lotId} via {row.laneId}</li>
+          )}</ul>
+        </div>)}
+        <p>Recheck stock, deadlines and permission to split before committing.</p>
+      </details>
+    </> : <strong>{status === "no_gain" ? "No positive contribution under the supplied constraints."
+      : "Search stopped before finding a profitable plan. Other options remain unchecked."}</strong>}
+    <p>Snapshot · {review.source} · <time dateTime={review.asOf}>{review.asOf}</time></p>
+    <small>Delivery days count from the snapshot. No dispatch authorized. This review verifies neither profit nor cash.</small>
+  </section>
 }
