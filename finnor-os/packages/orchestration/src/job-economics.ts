@@ -634,7 +634,7 @@ function repeatedChanges(b:Ledger,changes:Change[],seen:Ledger[]) {
     group.push(change);
     pairs.set(key,group);
   }
-  let most=0, scaled=0, rounded=0;
+  let most=0, scaled=0, rounded=0, replaced=0;
   // An arbitrary pair can always be fitted by an affine map. A change
   // in both scale and level needs a second, different price pair.
   const transforms=new Map<string,{price:number;delta:number;n:number;varied:boolean}>();
@@ -651,6 +651,31 @@ function repeatedChanges(b:Ledger,changes:Change[],seen:Ledger[]) {
     // price list can apply in each cell. A cell can be charged only once.
     for (const old of seen) {
       const priorCells=new Map<string,Job[]>();
+      // A different fixed charge may have been added per hidden group.
+      // Match only unambiguous jobs within each input cell, once per
+      // date. Require two different cost contrasts to witness an offset.
+      const shiftsByAmount=new Map<number,{first:number;several:boolean;matches:number}>();
+      function unique(jobs:Job[]) {
+        const prices=new Map<string,{price:number;gap:number}|null>();
+        for (const j of jobs) {
+          const price=j.paid[choice]!.cost, gap=j.paid[alternative]!.cost-price;
+          if (!gap) continue;
+          const id=JSON.stringify([cell(j),gap]);
+          prices.set(id,prices.has(id)?null:{price,gap});
+        }
+        return prices;
+      }
+      const earlier=unique(old.jobs);
+      for(const [id,row] of unique(group.map(c=>c.job))) {
+        const prior=earlier.get(id);
+        if (!row || !prior) continue;
+        const delta=row.price-prior.price;
+        const part=shiftsByAmount.get(delta) ?? {first:row.gap,several:false,matches:0};
+        part.several ||= row.gap!==part.first;
+        part.matches++;
+        shiftsByAmount.set(delta,part);
+      }
+      replaced=Math.max(replaced,[...shiftsByAmount.values()].reduce((n,v)=>n+(v.several?v.matches:0),0));
       for (const job of old.jobs) {
         const key=cell(job),jobs=priorCells.get(key) ?? [];
         jobs.push(job);
@@ -743,7 +768,7 @@ function repeatedChanges(b:Ledger,changes:Change[],seen:Ledger[]) {
   // The same job may satisfy several models. Use the largest suspected
   // overlap, not their sum. This cannot prove custody or identify every
   // combination of unrelated adjustments.
-  return Math.max(most,scaled,rounded);
+  return Math.max(most,scaled,rounded,replaced);
 }
 
 // Apply the same group condition to the competing operating table at
@@ -758,6 +783,58 @@ function everyCellPays(b:Ledger,rule:JobRule,diagnostic:boolean) {
       (diagnostic || b.installed===undefined || jobs.every(j=>j.current===setting) ||
         compare(jobs,rule,{current:true}).stressed>0);
   });
+}
+
+// A service charge added to both amounts changes their ratio even when
+// the two readings still come from a single metered lot. For positive
+// balances subtract one possible common charge f, then compare the
+// difference divided by the sum. Scaling both balances preserves it.
+// Rounding each bill by at most half a grid unit gives the closed
+// interval [difference - grid, difference + grid] / (sum - 2f).
+function sparseAllocation(changes:Change[]) {
+  if (changes.length<minimumSigns) return false;
+  const pairs=changes.map(({job,choice,alternative})=>
+    [job.paid[choice]!.cost,job.paid[alternative]!.cost] as const);
+  const amounts=pairs.flat();
+  const grid=amounts.every(v=>v%100===0)?100:amounts.every(v=>v%10===0)?10:1;
+  const limit=BigInt(2*Math.min(...amounts)-grid);
+  if (limit<=0n) return false;
+  const charges=pairs.map(([x,y])=>({low:BigInt(y-x-grid),high:BigInt(y-x+grid),sum:BigInt(x+y)}));
+  // Scan integer fees in accounting units. A chain of ten disjoint
+  // intervals rules out every sparse explanation until two neighbors
+  // touch. Solve those linear inequalities exactly to skip whole ranges.
+  let fee=0n;
+  for (let pass=0;pass<64;pass++) {
+    const ranges=charges.map(r=>({...r,den:r.sum-2n*fee}));
+    ranges.sort((a,b)=>{
+      const d=a.high*b.den-b.high*a.den;
+      return d<0n?-1:d>0n?1:0;
+    });
+    // Earliest right endpoints stab every interval skipped by this
+    // greedy scan. If fewer than ten suffice, the objection is real.
+    const chain:typeof ranges=[];
+    for (const range of ranges) {
+      const last=chain.at(-1);
+      if (!last || range.low*last.den>last.high*range.den) chain.push(range);
+    }
+    if (chain.length<minimumSigns) return true;
+    // Spread the certificate across the entire chain. Using just the
+    // first ten can cause tiny jumps as nearly coincident prices cross.
+    let previous=chain[0]!, next=limit;
+    for (let i=1;i<minimumSigns;i++) {
+      const range=chain[Math.floor(i*(chain.length-1)/(minimumSigns-1))]!;
+      const speed=2n*(range.low-previous.high);
+      if (speed>0n) {
+        const slack=range.low*previous.den-previous.high*range.den;
+        const touch=fee+(slack+speed-1n)/speed;
+        if (touch<next) next=touch;
+      }
+      previous=range;
+    }
+    if (2n*next>=limit) return false;
+    fee=next;
+  }
+  return true; // No certificate inside the work limit. Request the meter records.
 }
 
 // When two charges are allocated to many orders in the same proportions,
@@ -820,7 +897,8 @@ export function exercise(test: JobTest,b: Ledger,diagnostic=false,reserve?:Reser
     const supported=remaining>=minimumSigns && check.total-lost>required &&
       signGate(wins,remaining,denominator);
     const stress=allocationStress(changes,overlap,required);
-    return {...check,remaining,supported,stress,stressed:reserve ? Math.min(check.total-lost,stress.net) : check.stressed};
+    const sparse=!!reserve && stress.valid && sparseAllocation(changes);
+    return {...check,remaining,supported,stress,sparse,stressed:reserve ? Math.min(check.total-lost,stress.net) : check.stressed};
   };
   const checks=rivals.map(k=>contrast(k,test.setup+(reserve?.displaced ?? 0)));
   const stressed=Math.min(...checks.map(c=>c.stressed));
@@ -833,9 +911,9 @@ export function exercise(test: JobTest,b: Ledger,diagnostic=false,reserve?:Reser
   // A sign result does not bound a monetary mean or establish causation.
   const enough=checks.every(c=>c.changed>=minimumSigns);
   const valid=enough && stressed>test.setup && checks.every(c=>c.stressed>0 && signGate(c.wins,c.changed,denominator));
-  if (reserve && checks.some(c=>c.stress.units<c.changed && !c.stress.valid))
+  if (reserve && checks.some(c=>c.sparse || (c.stress.units<c.changed && !c.stress.valid)))
     return {valid:false as const,unsupported:true as const,stressed,checks,
-      reason:"Possible shared readings. Obtain independent meter records before counting allocated amounts as separate evidence"};
+      reason:"Possible shared readings after fees or rounding. Obtain independent meter records before counting allocated amounts as separate evidence"};
   if (reserve && checks.some(c=>!c.supported && (valid || (c.changed>=minimumSigns && c.remaining<minimumSigns))))
     return {valid:false as const,unsupported:true as const,stressed,checks,reason:"Insufficient fresh support after removing repeated changes from a contrast"};
   return { valid,stressed,checks,reason:valid ? "cleared" : !enough ? "too few changes to test the advantage" :

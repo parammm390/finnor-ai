@@ -647,3 +647,37 @@ it("requires support from distinct price relationships before counting allocatio
     if (lots===12) expect(check.stressed).toBeLessThanOrEqual((11*(10*29-8))*10000);
   }
 });
+
+it("does not infer independent measurements from a common service charge and rounding",()=>{
+  const earlier=readJobs(flatCost(1,"a"))!;
+  const test=analyzeJobs(earlier)!;
+  for(const fee of [0,84300]) for(const rounded of [false,true]) for(const lots of [2,7,16]) {
+    const entries=flatCost(2,"a").map((row,i)=>{
+      const j=Math.floor(i/2), n=j%lots, weight=2+Math.floor(j/lots);
+      const rate=321355+7009*n+(row.inputs.lane==="a"?51861+203*n:0);
+      const price=weight*rate+fee;
+      return {...row,cost:(price/10000).toFixed(rounded?2:4)};
+    });
+    for(const data of [entries,[...entries].reverse()]) {
+      const check=exercise(test,readJobs(data)!,false,{seen:[earlier],displaced:0});
+      expect(check.valid,JSON.stringify({fee,rounded,lots})).toBe(lots===16);
+      if(lots<10) expect(check).toMatchObject({unsupported:true});
+    }
+  }
+});
+
+it("challenges changed price levels when multiple independent offsets each preserve a set of contrasts",()=>{
+  const entries=flatCost(1,"a").map((r,i)=>({...r,
+    cost:String(200+79*Math.floor(i/2)+(r.inUse?15+Math.floor(i/2)*2:0))}));
+  const book=readJobs(entries)!;
+  const test=analyzeJobs(book)!;
+  for (const moved of [false,true]) {
+    const later=flatCost(2,"a").map((r,i)=>{
+      const j=Math.floor(i/2);
+      return {...r,cost:(Number(entries[i]!.cost)+((j%5)+1)*11.74+(moved&&r.inUse?0.23*j+1:0)).toFixed(2)};
+    });
+    const check=exercise(test,readJobs(later.reverse())!,false,{seen:[book],displaced:0});
+    expect(check.valid).toBe(moved);
+    if(!moved) expect(check).toMatchObject({unsupported:true});
+  }
+});

@@ -163,7 +163,7 @@ export function investigateJobs(c: Inquiry) {
       ". Compared "+plans.length+" timely fits in "+candidates.length+" opening sheets.",
     "Only observed input and rule values qualify. Precommit "+lock+". Require two fresh sheets of "+t.n+" jobs identifying current practice on each. Need at least "+minimumSigns+" distinct new jobs and "+minimumSigns+" changes per contrast. Change device and operator for the second.",
     "Exclude possible repeats under common or group shifts, proportional repricing and corroborated scale plus offset changes, including rounded tariffs on matched groups. Only remaining changes can support signs and pay costs.",
-    "Charge both errors and remove the largest win. Also test signs and margin with proportional charges grouped. Require intact work, positive margins and fair signs at 1/960 per contrast. Four cuts maximum. Preserve estimate misses. Decide on the lower stressed result. Stop on failure.",
+    "Charge both errors and remove the largest win. Also test signs and margin with proportional charges grouped. Require distinct rates even after a common fee and rounding. Require intact work, positive margins and fair signs at 1/960 per contrast. Four cuts maximum. Preserve estimate misses. Decide on the lower stressed result. Stop on failure.",
   ];
   let second="0";
   function result(reason:string,gross?:number,policy=t) {
