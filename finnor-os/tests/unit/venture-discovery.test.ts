@@ -4,6 +4,8 @@ import { VentureBook, VentureDraft, VentureReview, type VentureSource } from "..
 import { invent } from "../../scripts/venture-lab/invent";
 import observations from "../../scripts/venture-lab/studies/observations.json";
 import ideas from "../../scripts/venture-lab/studies/ideas.json";
+import { qualify } from "../../scripts/venture-lab/qualify";
+import { proposeOffer } from "../../scripts/venture-lab/offers";
 
 const book=VentureBook.parse(observations);
 const base=findVentures(book);
@@ -33,7 +35,7 @@ describe("Business discovery from owner observations",()=>{
   it("rejects aliases for the same document, future facts, invalid dates, URLs and money",()=>{
     for(const patch of [{url:a.url},{url:"javascript:alert(1)"},{id:a.id},{date:"2025-01-01"},
       {date:"2024-02-30"},{verifiedProfit:1},{role:"sale"}])
-      expect(()=>review(a,{...b,...patch},c)).toThrow();
+      expect(VentureBook.safeParse({ cutoff:book.cutoff, evidence:[a,{...b,...patch},c] }).success).toBe(false);
     expect(()=>findVentures({...book,evidence:Array(49).fill(a)})).toThrow();
   });
   it("retains the strongest negative evidence even when a draft is attached",()=>{
@@ -65,7 +67,6 @@ describe("Business discovery from owner observations",()=>{
   });
 });
 
-import { qualify } from "../../scripts/venture-lab/qualify";
 
 it("withholds affiliated leads including transitive control without using future knowledge",()=>{
   const group=(l:string,r:string)=>({issuers:[l,r],date:"2024-01-01",url:a.url,explanation:"One group"});
@@ -78,7 +79,6 @@ it("withholds affiliated leads including transitive control without using future
   expect(later[0]!.reasons).toEqual([]);
 });
 
-import { proposeOffer } from "../../scripts/venture-lab/offers";
 
 it("binds the original capability and keeps rejection criteria outside model control",async()=>{
   const item={id:"case",sources:trio,reasons:[]};

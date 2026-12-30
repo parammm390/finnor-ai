@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-29T21:10:14.439Z",
-  "sourceBaseCommit": "aa666913610eab881e2f5f34dc796175f796317d",
+  "generatedAt": "2026-12-30T04:21:13.771Z",
+  "sourceBaseCommit": "d673a6e3eb9aef69c19b23fb9707fa9abe7368fe",
   "manifestSha256": "a78edea3f553431df2df3176c14a9bc72715937c10abcef83a22653272c9d48f",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -974,6 +974,7 @@
       "finnor-os/packages/shared-types/src/strategic-response.ts",
       "finnor-os/packages/shared-types/src/total-algorithm-theory.ts",
       "finnor-os/packages/shared-types/src/universal-actions.ts",
+      "finnor-os/packages/shared-types/src/venture-bundles.ts",
       "finnor-os/packages/shared-types/src/venture-discovery.ts",
       "finnor-os/packages/shared-types/src/vertical-runtime.ts",
       "finnor-os/packages/shared-types/src/work-committee-links.ts",
@@ -1184,6 +1185,7 @@
       "src/components/centropy/thread/ExecutionObject.tsx",
       "src/components/centropy/thread/MandateProgress.tsx",
       "src/components/centropy/thread/ObjectiveControl.tsx",
+      "src/components/centropy/thread/OfferBuilder.tsx",
       "src/components/centropy/thread/OutcomePacks.tsx",
       "src/components/centropy/thread/PendingEffects.tsx",
       "src/components/centropy/thread/PromptBoxMotion.module.css",
@@ -2175,7 +2177,15 @@
       },
       {
         "file": "src/components/centropy/thread/MandateProgress.tsx",
-        "sha256": "3e4e850ab6e5b8ce1158ac0bb25ede6634a6b4b7d2f4807bb611169a3f970a38"
+        "sha256": "f05f2bddc37bc3087a3158aae6dc1f288f7032297261acde1d533b76180ae4cf"
+      },
+      {
+        "file": "src/components/centropy/thread/OfferBuilder.tsx",
+        "sha256": "2ebd3b0db0118d8f53c494ff8e46926567301c7bfe20f5fe3f7d3ee5e18ba949"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/venture-bundles.ts",
+        "sha256": "bfd85d0828a5dfaf97ffed98e46f92f4d22aa5366536d3949b9719ebe2799bb3"
       },
       {
         "file": "src/components/centropy/thread/PublicResearchSetup.tsx",

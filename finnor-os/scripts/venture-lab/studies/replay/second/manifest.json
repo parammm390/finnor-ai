@@ -1,0 +1,380 @@
+[
+  {
+    "ticker": "NTR",
+    "year": 2025,
+    "error": "No 10-K in recent filings for this year"
+  },
+  {
+    "ticker": "FTS",
+    "year": 2025,
+    "error": "No 10-K in recent filings for this year"
+  },
+  {
+    "ticker": "MPC",
+    "cik": 1510295,
+    "company": "Marathon Petroleum Corp",
+    "date": "2025-02-27",
+    "url": "https://www.sec.gov/Archives/edgar/data/1510295/000151029525000012/mpc-20241231.htm",
+    "file": "MPC-2025.htm",
+    "sha256": "f25c9c4a65a484f78eb2f83dd69218e2fa4cd1f5d1f210a5592ada664deb8723"
+  },
+  {
+    "ticker": "SNPS",
+    "cik": 883241,
+    "company": "SYNOPSYS INC",
+    "date": "2025-12-22",
+    "url": "https://www.sec.gov/Archives/edgar/data/883241/000088324125000028/snps-20251031.htm",
+    "file": "SNPS-2025.htm",
+    "sha256": "919e78ee0405b6ec68eb8a222a19771c485a59bdeb8c9f5e5dd226c82c9b634c"
+  },
+  {
+    "ticker": "PAYX",
+    "cik": 723531,
+    "company": "PAYCHEX INC",
+    "date": "2025-07-11",
+    "url": "https://www.sec.gov/Archives/edgar/data/723531/000095017025095300/payx-20250531.htm",
+    "file": "PAYX-2025.htm",
+    "sha256": "9ca20c35610e43a7dae5b939868162f2bbf3f67aabe1b690e3f0019de78c9c97"
+  },
+  {
+    "ticker": "KKR",
+    "cik": 1404912,
+    "company": "KKR & Co. Inc.",
+    "date": "2025-02-28",
+    "url": "https://www.sec.gov/Archives/edgar/data/1404912/000140491225000015/kkr-20241231.htm",
+    "file": "KKR-2025.htm",
+    "sha256": "dbf867382f7c0e559a250cfa9754b5bb83f2320f31c29bfcc8a3f185e6c6e11c"
+  },
+  {
+    "ticker": "MDT",
+    "cik": 1613103,
+    "company": "Medtronic plc",
+    "date": "2025-06-20",
+    "url": "https://www.sec.gov/Archives/edgar/data/1613103/000161310325000091/mdt-20250425.htm",
+    "file": "MDT-2025.htm",
+    "sha256": "c6af4cea7283ae268171c8242cda5f687490aad48f112b6e5d491db63d17a83a"
+  },
+  {
+    "ticker": "CBRS",
+    "year": 2025,
+    "error": "No 10-K in recent filings for this year"
+  },
+  {
+    "ticker": "CYATY",
+    "year": 2025,
+    "error": "No 10-K in recent filings for this year"
+  },
+  {
+    "ticker": "TKOMY",
+    "year": 2025,
+    "error": "No 10-K in recent filings for this year"
+  },
+  {
+    "ticker": "VLO",
+    "cik": 1035002,
+    "company": "VALERO ENERGY CORP/TX",
+    "date": "2025-02-26",
+    "url": "https://www.sec.gov/Archives/edgar/data/1035002/000103500225000005/vlo-20241231.htm",
+    "file": "VLO-2025.htm",
+    "sha256": "78e85c679bf4362a6bbeb83e43ae6963c6108323196561054dc9ec9157ba724b"
+  },
+  {
+    "ticker": "WCN",
+    "cik": 1318220,
+    "company": "Waste Connections, Inc.",
+    "date": "2025-02-13",
+    "url": "https://www.sec.gov/Archives/edgar/data/1318220/000155837025000893/wcn-20241231x10k.htm",
+    "file": "WCN-2025.htm",
+    "sha256": "746031e3a1dba68957f29ce9fdaad8549380a37d77829defa9a51e3d316944ff"
+  },
+  {
+    "ticker": "FOXA",
+    "cik": 1754301,
+    "company": "Fox Corp",
+    "date": "2025-08-06",
+    "url": "https://www.sec.gov/Archives/edgar/data/1754301/000162828025038077/fox-20250630.htm",
+    "file": "FOXA-2025.htm",
+    "sha256": "0cd1ff1d6e3a931257fc7447a6bb43f9a0c9821823439372a4c8c9792c1f1679"
+  },
+  {
+    "ticker": "AIG",
+    "cik": 5272,
+    "company": "AMERICAN INTERNATIONAL GROUP, INC.",
+    "date": "2025-02-13",
+    "url": "https://www.sec.gov/Archives/edgar/data/5272/000000527225000012/aig-20241231.htm",
+    "file": "AIG-2025.htm",
+    "sha256": "e30e69a620b311f28435326501bf30530b2289506e5d536aad0e111427f81721"
+  },
+  {
+    "ticker": "WELL",
+    "cik": 766704,
+    "company": "WELLTOWER INC.",
+    "date": "2025-02-12",
+    "url": "https://www.sec.gov/Archives/edgar/data/766704/000076670425000009/well-20241231.htm",
+    "file": "WELL-2025.htm",
+    "sha256": "7c49367c06c74a30f6d9ca249b03a730e94fa7a9e994f8e8fb718cd676327f60"
+  },
+  {
+    "ticker": "SPOT",
+    "year": 2025,
+    "error": "No 10-K in recent filings for this year"
+  },
+  {
+    "ticker": "ALC",
+    "year": 2025,
+    "error": "No 10-K in recent filings for this year"
+  },
+  {
+    "ticker": "CCEP",
+    "year": 2025,
+    "error": "No 10-K in recent filings for this year"
+  },
+  {
+    "ticker": "CDNS",
+    "cik": 813672,
+    "company": "CADENCE DESIGN SYSTEMS INC",
+    "date": "2025-02-21",
+    "url": "https://www.sec.gov/Archives/edgar/data/813672/000081367225000024/cdns-20241231.htm",
+    "file": "CDNS-2025.htm",
+    "sha256": "876c27574f895ffb3fc479837d7d0ae98e45f018e9d20f4abfecd50e87034639"
+  },
+  {
+    "ticker": "BTI",
+    "year": 2025,
+    "error": "No 10-K in recent filings for this year"
+  },
+  {
+    "ticker": "SPG",
+    "cik": 1063761,
+    "company": "SIMON PROPERTY GROUP INC.",
+    "date": "2025-02-21",
+    "url": "https://www.sec.gov/Archives/edgar/data/1063761/000155837025001271/spg-20241231x10k.htm",
+    "file": "SPG-2025.htm",
+    "sha256": "22943935197778da4d6e7296cd3cfc5f6bd2ca55b1894756137e691f8b86c6d2"
+  },
+  {
+    "ticker": "HMC",
+    "year": 2025,
+    "error": "No 10-K in recent filings for this year"
+  },
+  {
+    "ticker": "D",
+    "cik": 715957,
+    "company": "DOMINION ENERGY, INC",
+    "date": "2025-02-27",
+    "url": "https://www.sec.gov/Archives/edgar/data/715957/000095017025028387/d-20241231.htm",
+    "file": "D-2025.htm",
+    "sha256": "35356686f95e2c917c6d52944da0e6afb4a425dcda374971c7365d4ce313833a"
+  },
+  {
+    "ticker": "COR",
+    "cik": 1140859,
+    "company": "Cencora, Inc.",
+    "date": "2025-11-25",
+    "url": "https://www.sec.gov/Archives/edgar/data/1140859/000114085925000131/cor-20250930.htm",
+    "file": "COR-2025.htm",
+    "sha256": "3ab7556f35d4893753fa46919393a06558ec5263340d6019746c449f1021c995"
+  },
+  {
+    "ticker": "SO",
+    "cik": 92122,
+    "company": "SOUTHERN CO",
+    "date": "2025-02-20",
+    "url": "https://www.sec.gov/Archives/edgar/data/92122/000009212225000018/so-20241231.htm",
+    "file": "SO-2025.htm",
+    "sha256": "66dcb6c957f2b64206e7ea1b768718c62ea528e5bd194dcb9709a039dc5c3871"
+  },
+  {
+    "ticker": "TDY",
+    "cik": 1094285,
+    "company": "TELEDYNE TECHNOLOGIES INC",
+    "date": "2025-02-21",
+    "url": "https://www.sec.gov/Archives/edgar/data/1094285/000109428525000053/tdy-20241229.htm",
+    "file": "TDY-2025.htm",
+    "sha256": "59b749d3a33f0d71f16258b869500c77c4232bf216fbd70224c841efbc60f780"
+  },
+  {
+    "ticker": "AFL",
+    "cik": 4977,
+    "company": "AFLAC INC",
+    "date": "2025-02-26",
+    "url": "https://www.sec.gov/Archives/edgar/data/4977/000000497725000047/afl-20241231.htm",
+    "file": "AFL-2025.htm",
+    "sha256": "f2f720cacd362c767f0b9018a084f8dbe3aaa133afbbabf8188d45cbe72ccbe4"
+  },
+  {
+    "ticker": "MDLZ",
+    "cik": 1103982,
+    "company": "Mondelez International, Inc.",
+    "date": "2025-02-05",
+    "url": "https://www.sec.gov/Archives/edgar/data/1103982/000110398225000030/mdlz-20241231.htm",
+    "file": "MDLZ-2025.htm",
+    "sha256": "34d618dc8667448848d60dd716d9a1a9a7ed8a982ae9228968f9c94a6767b2ec"
+  },
+  {
+    "ticker": "CNI",
+    "year": 2025,
+    "error": "No 10-K in recent filings for this year"
+  },
+  {
+    "ticker": "ETN",
+    "cik": 1551182,
+    "company": "Eaton Corp plc",
+    "date": "2025-02-27",
+    "url": "https://www.sec.gov/Archives/edgar/data/1551182/000155118225000006/etn-20241231.htm",
+    "file": "ETN-2025.htm",
+    "sha256": "eb18f6a007f7577b5264f520f4bead017a620c64e4e4e1aee28d45b26f62bea2"
+  },
+  {
+    "ticker": "MPLX",
+    "cik": 1552000,
+    "company": "MPLX LP",
+    "date": "2025-02-27",
+    "url": "https://www.sec.gov/Archives/edgar/data/1552000/000155200025000012/mplx-20241231.htm",
+    "file": "MPLX-2025.htm",
+    "sha256": "4679ac71d265c59d3fab8f6829149812179cd944eb9460eb6c8b55bf8941a8ec"
+  },
+  {
+    "ticker": "ARM",
+    "year": 2025,
+    "error": "No 10-K in recent filings for this year"
+  },
+  {
+    "ticker": "DUK",
+    "cik": 1326160,
+    "company": "Duke Energy CORP",
+    "date": "2025-02-27",
+    "url": "https://www.sec.gov/Archives/edgar/data/1326160/000132616025000072/duk-20241231.htm",
+    "file": "DUK-2025.htm",
+    "sha256": "a38eb7dfeb0b77bfc5fd5b8e67715c2bcc88b0f2ed2181a5475b660ad434a0af"
+  },
+  {
+    "ticker": "TDG",
+    "cik": 1260221,
+    "company": "TransDigm Group INC",
+    "date": "2025-11-12",
+    "url": "https://www.sec.gov/Archives/edgar/data/1260221/000126022125000081/tdg-20250930.htm",
+    "file": "TDG-2025.htm",
+    "sha256": "cf45497abc89ed20dd3cabe50f7bec44c197bef7b838355a566c61f94f265ec8"
+  },
+  {
+    "ticker": "SHG",
+    "year": 2025,
+    "error": "No 10-K in recent filings for this year"
+  },
+  {
+    "ticker": "VOD",
+    "year": 2025,
+    "error": "No 10-K in recent filings for this year"
+  },
+  {
+    "ticker": "DB",
+    "year": 2025,
+    "error": "No 10-K in recent filings for this year"
+  },
+  {
+    "ticker": "RVMD",
+    "cik": 1628171,
+    "company": "Revolution Medicines, Inc.",
+    "date": "2025-02-26",
+    "url": "https://www.sec.gov/Archives/edgar/data/1628171/000095017025027736/rvmd-20241231.htm",
+    "file": "RVMD-2025.htm",
+    "sha256": "01304c45d699ece4880cacb1dac3fba37ba30d1944bad185276d00e935a98eea"
+  },
+  {
+    "ticker": "CMCSA",
+    "cik": 1166691,
+    "company": "COMCAST CORP",
+    "date": "2025-01-31",
+    "url": "https://www.sec.gov/Archives/edgar/data/1166691/000116669125000011/cmcsa-20241231.htm",
+    "file": "CMCSA-2025.htm",
+    "sha256": "9caca4d1a96c4dd91790e056bae386a6eb32b31726359a53b060c2c160469feb"
+  },
+  {
+    "ticker": "MCO",
+    "cik": 1059556,
+    "company": "MOODYS CORP /DE/",
+    "date": "2025-02-14",
+    "url": "https://www.sec.gov/Archives/edgar/data/1059556/000105955625000025/mco-20241231.htm",
+    "file": "MCO-2025.htm",
+    "sha256": "1ba32841caf4598e22cb84a354cb0bd3f3f56ead75d14072ca15c14d607b9213"
+  },
+  {
+    "ticker": "MGCLY",
+    "year": 2025,
+    "error": "No 10-K in recent filings for this year"
+  },
+  {
+    "ticker": "CMI",
+    "cik": 26172,
+    "company": "CUMMINS INC",
+    "date": "2025-02-11",
+    "url": "https://www.sec.gov/Archives/edgar/data/26172/000002617225000007/cmi-20241231.htm",
+    "file": "CMI-2025.htm",
+    "sha256": "cb57f68b5a4bcaf3e0cc4f362735036fff6fb217d90adc53c7ad6789246e3ffe"
+  },
+  {
+    "ticker": "DLR",
+    "cik": 1297996,
+    "company": "DIGITAL REALTY TRUST, INC.",
+    "date": "2025-02-25",
+    "url": "https://www.sec.gov/Archives/edgar/data/1297996/000155837025001424/dlr-20241231x10k.htm",
+    "file": "DLR-2025.htm",
+    "sha256": "38dc0294d9e5d3179662e10f280019531409c929488c2215f06791d62ac526d8"
+  },
+  {
+    "ticker": "BSX",
+    "cik": 885725,
+    "company": "BOSTON SCIENTIFIC CORP",
+    "date": "2025-02-18",
+    "url": "https://www.sec.gov/Archives/edgar/data/885725/000088572525000011/bsx-20241231.htm",
+    "file": "BSX-2025.htm",
+    "sha256": "896bfbb7712119acae01fe984899bace23324a0b4c87255dcb559cf2fec3813a"
+  },
+  {
+    "ticker": "ECL",
+    "cik": 31462,
+    "company": "ECOLAB INC.",
+    "date": "2025-02-21",
+    "url": "https://www.sec.gov/Archives/edgar/data/31462/000155837025001263/ecl-20241231x10k.htm",
+    "file": "ECL-2025.htm",
+    "sha256": "25a2dd7f8738502463fe910288c43228a879596dfddd9760b9fcc33d9efe92f1"
+  },
+  {
+    "ticker": "BKR",
+    "cik": 1701605,
+    "company": "Baker Hughes Co",
+    "date": "2025-02-04",
+    "url": "https://www.sec.gov/Archives/edgar/data/1701605/000170160525000035/bkr-20241231.htm",
+    "file": "BKR-2025.htm",
+    "sha256": "0a8ec60372e66b99f16280bc517441d7fe82b0a0ade3cac6b6f8bd69eb68072f"
+  },
+  {
+    "ticker": "GEHC",
+    "cik": 1932393,
+    "company": "GE HealthCare Technologies Inc.",
+    "date": "2025-02-13",
+    "url": "https://www.sec.gov/Archives/edgar/data/1932393/000193239325000005/gehc-20241231.htm",
+    "file": "GEHC-2025.htm",
+    "sha256": "c2841985ee0fa364c3f550139200196b28207b4e2a7b18e4303d9d47c52c3d97"
+  },
+  {
+    "ticker": "ESLT",
+    "year": 2025,
+    "error": "No 10-K in recent filings for this year"
+  },
+  {
+    "ticker": "DEO",
+    "year": 2025,
+    "error": "No 10-K in recent filings for this year"
+  },
+  {
+    "ticker": "HOOD",
+    "cik": 1783879,
+    "company": "Robinhood Markets, Inc.",
+    "date": "2025-02-18",
+    "url": "https://www.sec.gov/Archives/edgar/data/1783879/000178387925000049/hood-20241231.htm",
+    "file": "HOOD-2025.htm",
+    "sha256": "340a18d8493fda3675dcc86b0e76559bfce03845dfac2fbfda8531c6a9e26b7b"
+  }
+]

@@ -1,3 +1,4 @@
+import { OfferBuilder } from "./OfferBuilder"
 import type { VentureReview } from "../../../../finnor-os/packages/shared-types/src/venture-discovery"
 import type { FulfillmentReview } from "../../../../finnor-os/packages/shared-types/src/fulfillment-discovery"
 import type { WorkAggregateView } from "../product/contracts"
@@ -27,6 +28,9 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
     {decisionRead?.pricing && <p>Pricing breaks even if at least {decisionRead.pricing.breakEvenRealizationBps / 100}% of the estimated uplift survives.
       Without an uplift the estimated result is {money(decisionRead.pricing.downsideIfNoUplift)}. {decisionRead.pricing.nextEvidence}</p>}
     {value.venture && <VentureDiscovery review={value.venture} />}
+    {policy && policy.frozen.length === 0 && mandate.basis?.reservedDecisions?.length === 0 &&
+      !["complete", "cancelled", "paused"].includes(next.kind) &&
+      <OfferBuilder key={[mandate.tenantId, value.ownerId, mandate.workId, value.generation].join("/")} />}
     {fulfillment && <OrderDiscovery review={fulfillment} />}
     {capacity && <section aria-label="Capacity decision">
       <strong>{({ act: "Keep the fallback", test: "Test the alternate day", permission: "Contact permission needed", hold: "Capacity decision on hold" })[capacity.choice]}</strong>

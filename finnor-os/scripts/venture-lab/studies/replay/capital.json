@@ -1,0 +1,170 @@
+{
+  "sources": {
+    "sales": {
+      "url": "https://www.eia.gov/electricity/data/state/xls/861/HS861%202010-.xlsx",
+      "sha256": "e4c74d03f4a6b8c68045e3d2d3392b81bb5230f5d9989edd3c7046611092af16"
+    },
+    "emissions": {
+      "url": "https://www.eia.gov/electricity/data/state/emission_annual.xlsx",
+      "sha256": "1c572dba04d0eeff8896d779e03cd532fb4bf3bc7fff88e9d815f5c824b6b01c"
+    },
+    "gen": {
+      "url": "https://www.eia.gov/electricity/data/state/annual_generation_state.xlsx",
+      "sha256": "678535c21b30c98bb1dc27632ec12db1beb3687f3bb524e4c8850f7d89fe71a1"
+    }
+  },
+  "metros": {
+    "GA": "Atlanta",
+    "MA": "Boston",
+    "IL": "Chicago",
+    "VA": "Culpeper",
+    "TX": "Dallas and Houston",
+    "CO": "Denver",
+    "CA": "Los Angeles and Silicon Valley",
+    "FL": "Miami",
+    "PA": "Philadelphia",
+    "WA": "Seattle"
+  },
+  "inputs": {
+    "2024": {
+      "GA": {
+        "sales": 108.7,
+        "emissions": 42717893.0,
+        "gen": 139805428.0,
+        "rate": 0.30555246395726493
+      },
+      "MA": {
+        "sales": 209.0,
+        "emissions": 8894986.0,
+        "gen": 20914890.0,
+        "rate": 0.42529441943036755
+      },
+      "IL": {
+        "sales": 118.1,
+        "emissions": 42893806.0,
+        "gen": 185012935.0,
+        "rate": 0.23184220065478126
+      },
+      "VA": {
+        "sales": 87.2,
+        "emissions": 29439188.0,
+        "gen": 102698615.0,
+        "rate": 0.2866561345544923
+      },
+      "TX": {
+        "sales": 85.5,
+        "emissions": 211902412.0,
+        "gen": 566502688.0,
+        "rate": 0.3740536743931566
+      },
+      "CO": {
+        "sales": 117.1,
+        "emissions": 25601953.0,
+        "gen": 58798395.0,
+        "rate": 0.4354192491138576
+      },
+      "CA": {
+        "sales": 255.4,
+        "emissions": 39594436.0,
+        "gen": 214191383.0,
+        "rate": 0.18485541035980893
+      },
+      "FL": {
+        "sales": 109.9,
+        "emissions": 92505102.0,
+        "gen": 266119236.0,
+        "rate": 0.34760772423080305
+      },
+      "PA": {
+        "sales": 110.3,
+        "emissions": 72323001.0,
+        "gen": 241498648.0,
+        "rate": 0.29947580079206076
+      },
+      "WA": {
+        "sales": 99.9,
+        "emissions": 11610306.0,
+        "gen": 102397711.0,
+        "rate": 0.11338442907185689
+      }
+    },
+    "2025": {
+      "GA": {
+        "sales": 115.3,
+        "emissions": 43991029.0,
+        "gen": 145688391.0,
+        "rate": 0.3019528783182182
+      },
+      "MA": {
+        "sales": 231.0,
+        "emissions": 9598505.0,
+        "gen": 22455567.0,
+        "rate": 0.42744433930347875
+      },
+      "IL": {
+        "sales": 131.0,
+        "emissions": 47698712.0,
+        "gen": 191820799.0,
+        "rate": 0.2486628783148797
+      },
+      "VA": {
+        "sales": 99.5,
+        "emissions": 31558505.0,
+        "gen": 106388642.0,
+        "rate": 0.29663415574004603
+      },
+      "TX": {
+        "sales": 85.6,
+        "emissions": 213765890.0,
+        "gen": 600981980.0,
+        "rate": 0.3556943421165473
+      },
+      "CO": {
+        "sales": 123.7,
+        "emissions": 23039715.0,
+        "gen": 56644901.0,
+        "rate": 0.40673943449914407
+      },
+      "CA": {
+        "sales": 261.6,
+        "emissions": 34317235.0,
+        "gen": 205105814.0,
+        "rate": 0.1673147841630662
+      },
+      "FL": {
+        "sales": 115.3,
+        "emissions": 91225953.0,
+        "gen": 268262996.0,
+        "rate": 0.3400616348890698
+      },
+      "PA": {
+        "sales": 124.2,
+        "emissions": 76835970.0,
+        "gen": 245720751.0,
+        "rate": 0.31269630133923854
+      },
+      "WA": {
+        "sales": 109.7,
+        "emissions": 10989525.0,
+        "gen": 101670382.0,
+        "rate": 0.1080897384648363
+      }
+    }
+  },
+  "results": [
+    {
+      "carbon": 75,
+      "flagged": 6,
+      "persisted": 2,
+      "added": 1,
+      "screenPassed": false
+    },
+    {
+      "carbon": 100,
+      "flagged": 6,
+      "persisted": 3,
+      "added": 1,
+      "screenPassed": false
+    }
+  ]
+}

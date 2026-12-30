@@ -1,0 +1,23 @@
+{
+  "audit.json": "ad0f392c370ff67c5e313596d3dfa427bcf3044aa2d87e69158808eade06dec1",
+  "automatic.jsonl": "8baf4161dc72272d57da1cabaaf58ee8b19757046f8f68691b6d833e6605992d",
+  "bundle-lock.json": "4b2e1c07fdabc9e3f42c2c274ba22f38f77a951d8b49b050368fd84e695af555",
+  "capital.json": "0c2bb095b35becb74c54e52541c6f39475ae3a5b9369d1d8d0ae773378b4e49c",
+  "context-check.json": "8e08dc1d593e297b47d79691dc74ce9318b84db6e6f562604a4d58591c14e899",
+  "edgar/manifest.json": "8cecbdc67f945ca7658dcc7de44e27faf23797f3fb15449abb784a625d1fcbd2",
+  "frozen.json": "491a5dbc3a146373df584f2e3ec5c0f7a3f2efced13bd726f57553ec78272c08",
+  "ground.json": "fc5640e1ae2832ae4fbaddbc146bd1b40a6a38f4b07fc6caf65daa33457bffdb",
+  "hotel.json": "608a2d6a7a57b32f0c2212ef7dd1b039d88a62d64586f12df63ddeca82673704",
+  "market-lock.json": "bb15ee59e9ebe98b787b176ba3a8de313afc2a8e2ed033367fe4cc0e2f57aeed",
+  "markets.json": "b70b2a1d9521ac414b09b2055feae6210a588c811a54c2341644a98e06a94a9f",
+  "new.json": "9b76d5be6ccbefc71b62c5465324280f9e17544f34f6b49c8584e931d67a50e6",
+  "offers.jsonl": "0922c94c7e18e591063cc1b725b371de9011751b9f8fb0c57b6e14d5590eac8a",
+  "purchases.json": "2b30fe368f3722034b0ee9736f60bde1b59489bb2e0e23ff71f24db4c1e123ae",
+  "redesign-mgp.json": "e0732ddac00a4cf7c254ae27dc12721067275082411f60662652cfd2858935ea",
+  "redesign.json": "59eeb2c241c2e00960cd690e6d62fa0fc13922ab55d5f39b533312aaefddd8ce",
+  "second/manifest.json": "e4fa6fa6a6eb7face043a959dfa31ab3d7f36762269f583e75f275c29af8401a",
+  "signed.json": "436ace8199f21a0db4553b72c0eeeef7c1718038e52a3cb39b4805e5f758137e",
+  "standby-mgp.json": "64126a3cd5cd0c3be46eac2c66cb555e74f18d9187a67257e5b551d876530049",
+  "standby.json": "577175c6bb778f4d7557054847a77a6465fbbd1a582341001a11a759757c179b",
+  "unseen.jsonl": "b42a0c3e0223fdfbe847e4e61956240ad811f6ea1822b85143f2cbd086763f2f"
+}

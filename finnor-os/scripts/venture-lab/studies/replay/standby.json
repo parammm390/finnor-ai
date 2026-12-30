@@ -1,0 +1,1289 @@
+{
+  "url": "https://data.cityofnewyork.us/resource/ebb7-mvp5.csv?$limit=50000",
+  "sha256": "38e4ce49fb0fffe5db5cd5e29b78a4854ed55b9a594defb75530e4271de1c6a8",
+  "districts": 59,
+  "excluded": [],
+  "unit": "hundredths of a ton",
+  "rows": [
+    {
+      "borough": "Bronx",
+      "districts": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "caps": [
+        28252,
+        26272,
+        17686,
+        34543,
+        30421,
+        27842,
+        40974,
+        37709,
+        30095,
+        35795,
+        34825,
+        43416
+      ],
+      "tests": [
+        {
+          "month": "2024-01",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 316090,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-02",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 255717,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-03",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 293443,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-04",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 281318,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-05",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 299443,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-06",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 290983,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-07",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 300432,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-08",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 293887,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-09",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 272840,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-10",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 283253,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-11",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 272513,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-12",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 348471,
+          "individual": 479,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-01",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 300629,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-02",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 249316,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-03",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 289364,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-04",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 295994,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-05",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 316824,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-06",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 297618,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-07",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 310254,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-08",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 276349,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-09",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 297651,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-10",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 296423,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-11",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 271953,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-12",
+          "reserved": 387830,
+          "budget": 376195,
+          "actual": 358002,
+          "individual": 135,
+          "together": 0,
+          "reduced": 0
+        }
+      ],
+      "individual": 614,
+      "reduced": 0,
+      "actual": 7068767,
+      "reserved": 9307920,
+      "budget": 9028680,
+      "together": 0
+    },
+    {
+      "borough": "Brooklyn",
+      "districts": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18
+      ],
+      "caps": [
+        83965,
+        59033,
+        52334,
+        43607,
+        35178,
+        63171,
+        46073,
+        38201,
+        35549,
+        55859,
+        65761,
+        85702,
+        30264,
+        53135,
+        62679,
+        17516,
+        38259,
+        65953
+      ],
+      "tests": [
+        {
+          "month": "2024-01",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 811912,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-02",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 667901,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-03",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 730761,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-04",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 745719,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-05",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 774148,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-06",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 721351,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-07",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 717778,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-08",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 687865,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-09",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 688981,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-10",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 749488,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-11",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 715384,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-12",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 886866,
+          "individual": 4269,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-01",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 778914,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-02",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 656976,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-03",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 740030,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-04",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 768422,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-05",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 821619,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-06",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 740231,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-07",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 738305,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-08",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 680870,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-09",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 792872,
+          "individual": 470,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-10",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 789424,
+          "individual": 587,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-11",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 725620,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-12",
+          "reserved": 932239,
+          "budget": 904271,
+          "actual": 917140,
+          "individual": 12279,
+          "together": 0,
+          "reduced": 12869
+        }
+      ],
+      "individual": 17605,
+      "reduced": 12869,
+      "actual": 18048577,
+      "reserved": 22373736,
+      "budget": 21702504,
+      "together": 0
+    },
+    {
+      "borough": "Manhattan",
+      "districts": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "caps": [
+        43466,
+        49300,
+        54551,
+        76484,
+        30829,
+        90666,
+        117195,
+        125896,
+        32220,
+        32592,
+        26169,
+        54419
+      ],
+      "tests": [
+        {
+          "month": "2024-01",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 591348,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-02",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 536407,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-03",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 562354,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-04",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 534762,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-05",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 614822,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-06",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 568101,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-07",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 542348,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-08",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 588263,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-09",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 575565,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-10",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 618704,
+          "individual": 24,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-11",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 577650,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-12",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 668825,
+          "individual": 45,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-01",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 624369,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-02",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 516489,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-03",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 551980,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-04",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 569865,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-05",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 642248,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-06",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 574416,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-07",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 592257,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-08",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 561225,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-09",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 599124,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-10",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 644992,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-11",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 556950,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-12",
+          "reserved": 733787,
+          "budget": 711773,
+          "actual": 673011,
+          "individual": 229,
+          "together": 0,
+          "reduced": 0
+        }
+      ],
+      "individual": 298,
+      "reduced": 0,
+      "actual": 14086075,
+      "reserved": 17610888,
+      "budget": 17082552,
+      "together": 0
+    },
+    {
+      "borough": "Queens",
+      "districts": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
+      ],
+      "caps": [
+        72233,
+        63340,
+        44641,
+        38880,
+        70286,
+        45546,
+        111295,
+        51199,
+        50315,
+        40779,
+        54007,
+        58335,
+        54530,
+        34649
+      ],
+      "tests": [
+        {
+          "month": "2024-01",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 705273,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-02",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 585973,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-03",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 643497,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-04",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 629402,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-05",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 681847,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-06",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 662733,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-07",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 687802,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-08",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 665084,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-09",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 612743,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-10",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 634211,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-11",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 601710,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-12",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 775670,
+          "individual": 11334,
+          "together": 0,
+          "reduced": 9337
+        },
+        {
+          "month": "2025-01",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 665269,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-02",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 548784,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-03",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 623037,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-04",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 646793,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-05",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 724435,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-06",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 672436,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-07",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 713721,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-08",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 634088,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-09",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 657217,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-10",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 675129,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-11",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 613661,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-12",
+          "reserved": 790035,
+          "budget": 766333,
+          "actual": 797504,
+          "individual": 24693,
+          "together": 7469,
+          "reduced": 31171
+        }
+      ],
+      "individual": 36027,
+      "reduced": 40508,
+      "actual": 15858019,
+      "reserved": 18960840,
+      "budget": 18391992,
+      "together": 7469
+    },
+    {
+      "borough": "Staten Island",
+      "districts": [
+        1,
+        2,
+        3
+      ],
+      "caps": [
+        79812,
+        60363,
+        87994
+      ],
+      "tests": [
+        {
+          "month": "2024-01",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 194374,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-02",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 158514,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-03",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 171906,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-04",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 170583,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-05",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 191496,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-06",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 176170,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-07",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 186086,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-08",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 164792,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-09",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 136379,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-10",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 174101,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-11",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 166438,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2024-12",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 226482,
+          "individual": 2101,
+          "together": 0,
+          "reduced": 5159
+        },
+        {
+          "month": "2025-01",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 184511,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-02",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 151886,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-03",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 168649,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-04",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 176154,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-05",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 200799,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-06",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 180625,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-07",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 190763,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-08",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 159833,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-09",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 173743,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-10",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 179215,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-11",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 165776,
+          "individual": 0,
+          "together": 0,
+          "reduced": 0
+        },
+        {
+          "month": "2025-12",
+          "reserved": 228169,
+          "budget": 221323,
+          "actual": 224076,
+          "individual": 1379,
+          "together": 0,
+          "reduced": 2753
+        }
+      ],
+      "individual": 3480,
+      "reduced": 7912,
+      "actual": 4273351,
+      "reserved": 5476056,
+      "budget": 5311752,
+      "together": 0
+    }
+  ],
+  "individual": 58024,
+  "reduced": 61289,
+  "actual": 59334789,
+  "reserved": 73729440,
+  "budget": 71517480,
+  "together": 7469,
+  "passed": false
+}

@@ -151,3 +151,15 @@ it("distinguishes a venture question from a funded decision and hides a blocked 
   expect(render({...venture,leads:[{...lead,stage:"investigate",challenge:null}]})).toContain(lead.question)
   expect(render({...venture,leads:[]})).toContain("No supported connection")
 })
+
+it("offers a local purchase search on an open owner mandate and hides it on freeze or reserved decisions", () => {
+  const render = (frozen:string[], reservedDecisions:string[]) => renderToStaticMarkup(<MandateProgress value={MissionRevision.parse({
+    ...value, mandate: { ...value.mandate, basis: { companyId: id(9), reportingEntityId: "Agency", perimeter: "Company",
+      accountingBasis: "Accrual", currency: "USD", reservedDecisions } },
+    policy: { version: 1, epoch: 1, inputId: id(3), instruction: "Explore new markets.", frozen }
+  })} />)
+  const search = "Explore new offers from purchases"
+  expect(render([],[])).toContain(search)
+  expect(render(["other"],[])).not.toContain(search)
+  expect(render([],["Pricing"])).not.toContain(search)
+})

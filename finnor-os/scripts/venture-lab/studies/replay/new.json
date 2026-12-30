@@ -1,0 +1,1199 @@
+{
+  "cutoff": "2025-12-31",
+  "records": 2294,
+  "issuers": 29,
+  "models": {
+    "mini.onnx": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1",
+    "tokenizer.json": "da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0"
+  },
+  "hashes": {
+    "vectors.npy": "4a5bae901424e6a983cda245a1f5a18e4a087c0138f495d89785b65087b185be",
+    "records.json": "4c5bc2ade3ab9da0167da62b8a75e139c6f6c1c15b6e2988bbbe534669bc4f0c"
+  },
+  "implementation": "f0849b94be8cc58f5dddf6acae3d9dddd8d08722475fc929984015fef22f7f4f",
+  "candidates": [
+    {
+      "id": "f087e65cfc",
+      "rank": 1,
+      "terms": [
+        "commercial construction",
+        "construction affect",
+        "infrastructure new",
+        "new residential",
+        "appliances infrastructure",
+        "restrictions installation"
+      ],
+      "score": 0.45535,
+      "evidence": [
+        {
+          "id": "20e46d505b630c",
+          "issuer": "1510295",
+          "ticker": "MPC",
+          "date": "2025-02-27",
+          "role": "constraint",
+          "text": "Certain municipalities have also proposed or enacted restrictions on the installation of natural gas appliances and infrastructure in new residential or commercial construction, which could affect demand for the natural gas that MPLX transports and stores.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1510295/000151029525000012/mpc-20241231.htm"
+        },
+        {
+          "id": "3fdf8d35964bef",
+          "issuer": "1552000",
+          "ticker": "MPLX",
+          "date": "2025-02-27",
+          "role": "constraint",
+          "text": "Certain municipalities have also proposed or enacted restrictions on the installation of natural gas appliances and infrastructure in new residential or commercial construction, which could affect demand for the natural gas that we transport and store.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1552000/000155200025000012/mplx-20241231.htm"
+        },
+        {
+          "id": "dda887a7d7c774",
+          "issuer": "92122",
+          "ticker": "SO",
+          "date": "2025-02-20",
+          "role": "asset",
+          "text": "Southern Company Gas' procurement plans for natural gas supply and transportation to serve regulated utility customers are reviewed and approved by the regulatory agencies in the states where it operates.",
+          "url": "https://www.sec.gov/Archives/edgar/data/92122/000009212225000018/so-20241231.htm"
+        },
+        {
+          "id": "e00e1ba465e828",
+          "issuer": "1552000",
+          "ticker": "MPLX",
+          "date": "2025-02-27",
+          "role": "asset",
+          "text": "This includes having access to both NGL and natural gas markets to allow for flexibility in our gathering and processing in addition to having critical connections to a strong sponsor and key market outlets for NGLs and natural gas.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1552000/000155200025000012/mplx-20241231.htm"
+        }
+      ]
+    },
+    {
+      "id": "82df02ab18",
+      "rank": 2,
+      "terms": [
+        "parts",
+        "components",
+        "products"
+      ],
+      "score": 0.43733,
+      "evidence": [
+        {
+          "id": "d774467a1165cc",
+          "issuer": "26172",
+          "ticker": "CMI",
+          "date": "2025-02-11",
+          "role": "constraint",
+          "text": "We manufacture, sell and service products globally and rely upon a global supply chain to deliver the raw materials, components, systems and parts that we need to manufacture and service our products.",
+          "url": "https://www.sec.gov/Archives/edgar/data/26172/000002617225000007/cmi-20241231.htm"
+        },
+        {
+          "id": "b112180b4fa79e",
+          "issuer": "1094285",
+          "ticker": "TDY",
+          "date": "2025-02-21",
+          "role": "constraint",
+          "text": "We have also outsourced from time to time the manufacturing of certain parts, components, subsystems and even finished products to single or limited sources, including international sources.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1094285/000109428525000053/tdy-20241229.htm"
+        },
+        {
+          "id": "e2a3ffc33bbc73",
+          "issuer": "31462",
+          "ticker": "ECL",
+          "date": "2025-02-21",
+          "role": "asset",
+          "text": "We manufacture most of our products and related equipment in Company-operated manufacturing facilities.",
+          "url": "https://www.sec.gov/Archives/edgar/data/31462/000155837025001263/ecl-20241231x10k.htm"
+        },
+        {
+          "id": "3bbeb18a13d3ef",
+          "issuer": "1613103",
+          "ticker": "MDT",
+          "date": "2025-06-20",
+          "role": "asset",
+          "text": "We manufacture products at facilities located in various countries throughout the world.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1613103/000161310325000091/mdt-20250425.htm"
+        }
+      ]
+    },
+    {
+      "id": "c333106c46",
+      "rank": 3,
+      "terms": [
+        "man disasters",
+        "natural man",
+        "acts terrorism",
+        "disputes acts",
+        "outages severe",
+        "pipeline releases"
+      ],
+      "score": 0.43025,
+      "evidence": [
+        {
+          "id": "d827d383cf773c",
+          "issuer": "1510295",
+          "ticker": "MPC",
+          "date": "2025-02-27",
+          "role": "constraint",
+          "text": "Our operations are subject to business interruptions, such as scheduled and unscheduled refinery turnarounds, unplanned maintenance, explosions, fires, refinery or pipeline releases, product quality incidents, power outages, severe weather, labor disputes, acts of terrorism, or other natural or man-made disasters.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1510295/000151029525000012/mpc-20241231.htm"
+        },
+        {
+          "id": "c9dd72afb3e447",
+          "issuer": "1552000",
+          "ticker": "MPLX",
+          "date": "2025-02-27",
+          "role": "constraint",
+          "text": "Our operations are subject to business interruptions, such as unplanned maintenance, explosions, fires, pipeline releases, product quality incidents, power outages, severe weather, labor disputes, acts of terrorism or other natural or man-made disasters.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1552000/000155200025000012/mplx-20241231.htm"
+        },
+        {
+          "id": "6c22b05d19033d",
+          "issuer": "715957",
+          "ticker": "D",
+          "date": "2025-02-27",
+          "role": "asset",
+          "text": "In addition, Corporate and Other includes the net impact of discontinued operations consisting primarily of the operations included in the East Ohio, PSNC and Questar Gas Transactions and a noncontrolling interest in Atlantic Coast Pipeline.",
+          "url": "https://www.sec.gov/Archives/edgar/data/715957/000095017025028387/d-20241231.htm"
+        },
+        {
+          "id": "592294cea9a5f0",
+          "issuer": "1510295",
+          "ticker": "MPC",
+          "date": "2025-02-27",
+          "role": "asset",
+          "text": "Also, shipping intermediate products between facilities during partial refinery shutdowns allows us to utilize processing capacity that is not directly affected by the shutdown work.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1510295/000151029525000012/mpc-20241231.htm"
+        }
+      ]
+    },
+    {
+      "id": "13b2282755",
+      "rank": 4,
+      "terms": [
+        "information technology",
+        "rely party",
+        "information",
+        "technology",
+        "products",
+        "products services"
+      ],
+      "score": 0.42934,
+      "evidence": [
+        {
+          "id": "850393ea57ec90",
+          "issuer": "1613103",
+          "ticker": "MDT",
+          "date": "2025-06-20",
+          "role": "constraint",
+          "text": "Furthermore, we rely on third-party vendors to supply and/or support certain aspects of our information technology systems and resulting products, and customers and payors use information technology systems to process payments relating to our products and services.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1613103/000161310325000091/mdt-20250425.htm"
+        },
+        {
+          "id": "3a169b8cf14299",
+          "issuer": "1551182",
+          "ticker": "ETN",
+          "date": "2025-02-27",
+          "role": "constraint",
+          "text": "Additionally, many of our products and services include, and we utilize and rely on third-party service-providers whose products include integrated software and information technology that collects data or connects to external and internal systems.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1551182/000155118225000006/etn-20241231.htm"
+        },
+        {
+          "id": "d4fc987d944f98",
+          "issuer": "723531",
+          "ticker": "PAYX",
+          "date": "2025-07-11",
+          "role": "asset",
+          "text": "Marketplace provides businesses best-in-breed third-party applications and trusted technology partners to seamlessly connect their favorite solutions to Paycor.",
+          "url": "https://www.sec.gov/Archives/edgar/data/723531/000095017025095300/payx-20250531.htm"
+        },
+        {
+          "id": "7df45e4546a50a",
+          "issuer": "1297996",
+          "ticker": "DLR",
+          "date": "2025-02-25",
+          "role": "asset",
+          "text": "We provide a global data center platform that supports our customers’ digital infrastructure and enables our customers to interconnect with their customers and partners.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1297996/000155837025001424/dlr-20241231x10k.htm"
+        }
+      ]
+    },
+    {
+      "id": "0fd7ab3ee4",
+      "rank": 5,
+      "terms": [
+        "infrastructure",
+        "rely"
+      ],
+      "score": 0.41195,
+      "evidence": [
+        {
+          "id": "c0ce04d4760f09",
+          "issuer": "1297996",
+          "ticker": "DLR",
+          "date": "2025-02-25",
+          "role": "constraint",
+          "text": "We rely on computer systems, hardware, software, online sites and networks, as well as physical, digital and operational technology infrastructure to support our internal and external operations (collectively, “Information Systems”).",
+          "url": "https://www.sec.gov/Archives/edgar/data/1297996/000155837025001424/dlr-20241231x10k.htm"
+        },
+        {
+          "id": "1c748578ba5c70",
+          "issuer": "26172",
+          "ticker": "CMI",
+          "date": "2025-02-11",
+          "role": "constraint",
+          "text": "We rely on the capacity, reliability and security of our IT environment and data security infrastructure in connection with various aspects of our business activities.",
+          "url": "https://www.sec.gov/Archives/edgar/data/26172/000002617225000007/cmi-20241231.htm"
+        },
+        {
+          "id": "6a7d9ced144783",
+          "issuer": "1166691",
+          "ticker": "CMCSA",
+          "date": "2025-01-31",
+          "role": "asset",
+          "text": "We operate national and regional data centers with equipment that is used to provide our services, and we maintain network operations centers with equipment necessary to monitor and manage the status of our services and network.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1166691/000116669125000011/cmcsa-20241231.htm"
+        },
+        {
+          "id": "384758e05f0c69",
+          "issuer": "1297996",
+          "ticker": "DLR",
+          "date": "2025-02-25",
+          "role": "asset",
+          "text": "We provide a flexible, global data center platform that allows our customers to achieve infrastructure deployments and controls matched to their business needs.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1297996/000155837025001424/dlr-20241231x10k.htm"
+        }
+      ]
+    },
+    {
+      "id": "671681df54",
+      "rank": 6,
+      "terms": [
+        "operating risks",
+        "result accidents",
+        "gas involve",
+        "storage natural",
+        "electricity transportation",
+        "risks result"
+      ],
+      "score": 0.41173,
+      "evidence": [
+        {
+          "id": "2fda56fd5dcc5e",
+          "issuer": "1326160",
+          "ticker": "DUK",
+          "date": "2025-02-27",
+          "role": "constraint",
+          "text": "Further, the generation of electricity and the transportation and storage of natural gas involve inherent operating risks that may result in accidents involving serious injury or loss of life, environmental damage or property damage.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1326160/000132616025000072/duk-20241231.htm"
+        },
+        {
+          "id": "0664dc8c239b58",
+          "issuer": "92122",
+          "ticker": "SO",
+          "date": "2025-02-20",
+          "role": "constraint",
+          "text": "Generation, transmission, and distribution of electricity and transportation and storage of natural gas involve risks that may result in accidents and other operating risks and costs and that may present potential exposures in excess of insurance coverage.",
+          "url": "https://www.sec.gov/Archives/edgar/data/92122/000009212225000018/so-20241231.htm"
+        },
+        {
+          "id": "96c61511b60451",
+          "issuer": "715957",
+          "ticker": "D",
+          "date": "2025-02-27",
+          "role": "asset",
+          "text": "Virginia Power manages a portfolio of natural gas transportation contracts (capacity) that provides for reliable natural gas deliveries to its gas turbine fleet, while minimizing costs.",
+          "url": "https://www.sec.gov/Archives/edgar/data/715957/000095017025028387/d-20241231.htm"
+        },
+        {
+          "id": "3596a3b02b0d77",
+          "issuer": "1318220",
+          "ticker": "WCN",
+          "date": "2025-02-13",
+          "role": "asset",
+          "text": "For 14 of these beneficial reuse projects, the processed gas is used to fuel electricity generators.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1318220/000155837025000893/wcn-20241231x10k.htm"
+        }
+      ]
+    },
+    {
+      "id": "5694db1b9a",
+      "rank": 7,
+      "terms": [
+        "refined products",
+        "refined",
+        "oil",
+        "products"
+      ],
+      "score": 0.41122,
+      "evidence": [
+        {
+          "id": "286e29bb9fe8d3",
+          "issuer": "1510295",
+          "ticker": "MPC",
+          "date": "2025-02-27",
+          "role": "constraint",
+          "text": "We are subject to interruptions of supply and increased costs as a result of our reliance on third-party transportation of crude oil and refined products.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1510295/000151029525000012/mpc-20241231.htm"
+        },
+        {
+          "id": "34a37f1ceb89d4",
+          "issuer": "1552000",
+          "ticker": "MPLX",
+          "date": "2025-02-27",
+          "role": "constraint",
+          "text": "In some cases, the producers or suppliers are responsible for gathering or delivering oil, natural gas, NGLs or refined products to our facilities or we rely on other third parties to deliver volumes to us on behalf of the producers or suppliers.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1552000/000155200025000012/mplx-20241231.htm"
+        },
+        {
+          "id": "28a97829cdbb0b",
+          "issuer": "1318220",
+          "ticker": "WCN",
+          "date": "2025-02-13",
+          "role": "asset",
+          "text": "We manage directly or indirectly the purchase of the oil and any subsequent sale of the oil to the customer, including any blending or enhancing activities that occur to the oil prior to shipment by pipeline.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1318220/000155837025000893/wcn-20241231x10k.htm"
+        },
+        {
+          "id": "b1fe81099e0716",
+          "issuer": "1510295",
+          "ticker": "MPC",
+          "date": "2025-02-27",
+          "role": "asset",
+          "text": "We own a fleet of transport trucks and trailers for the movement of refined products and crude oil.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1510295/000151029525000012/mpc-20241231.htm"
+        }
+      ]
+    },
+    {
+      "id": "4779103b97",
+      "rank": 8,
+      "terms": [
+        "matters including",
+        "responsibility",
+        "stakeholders",
+        "matters",
+        "human",
+        "focus"
+      ],
+      "score": 0.40973,
+      "evidence": [
+        {
+          "id": "6798867c85199b",
+          "issuer": "1140859",
+          "ticker": "COR",
+          "date": "2025-11-25",
+          "role": "constraint",
+          "text": "There is also continued focus, including by investors, customers, and other stakeholders, on corporate responsibility matters, including with respect to the use of certain materials and minerals, fleet electrification, sustainable packaging, emissions reporting, waste generation, supply chain diligence, human capital, and health and safety.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1140859/000114085925000131/cor-20250930.htm"
+        },
+        {
+          "id": "789c1ef944e069",
+          "issuer": "26172",
+          "ticker": "CMI",
+          "date": "2025-02-11",
+          "role": "constraint",
+          "text": "In recent years, there has been an increased focus from stakeholders on sustainability matters, including GHG emissions and climate-related risks, renewable energy, water stewardship, waste management, diversity, equity and inclusion, responsible sourcing and supply chain, human rights and social responsibility.",
+          "url": "https://www.sec.gov/Archives/edgar/data/26172/000002617225000007/cmi-20241231.htm"
+        },
+        {
+          "id": "7ef9d19041feb4",
+          "issuer": "31462",
+          "ticker": "ECL",
+          "date": "2025-02-21",
+          "role": "asset",
+          "text": "We deliver sustainable solutions that help companies around the world achieve their business goals while reducing environmental impacts.",
+          "url": "https://www.sec.gov/Archives/edgar/data/31462/000155837025001263/ecl-20241231x10k.htm"
+        },
+        {
+          "id": "7cf8d3e7c32db3",
+          "issuer": "26172",
+          "ticker": "CMI",
+          "date": "2025-02-11",
+          "role": "asset",
+          "text": "The environmental sustainability strategy includes nine specific goals to achieve by 2030, including science-based greenhouse gas (GHG) reduction targets for newly sold products and facilities, as well as aspirational targets for 2050.",
+          "url": "https://www.sec.gov/Archives/edgar/data/26172/000002617225000007/cmi-20241231.htm"
+        }
+      ]
+    },
+    {
+      "id": "50b24036b1",
+      "rank": 9,
+      "terms": [
+        "limited",
+        "market"
+      ],
+      "score": 0.39816,
+      "evidence": [
+        {
+          "id": "f62798f745c552",
+          "issuer": "1628171",
+          "ticker": "RVMD",
+          "date": "2025-02-26",
+          "role": "constraint",
+          "text": "The market opportunities for any of our current or future product candidates, if and when approved, may be limited to those patients who are ineligible for established therapies or for whom prior therapies have failed, and may be small.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1628171/000095017025027736/rvmd-20241231.htm"
+        },
+        {
+          "id": "7b3acf1eb2e82e",
+          "issuer": "885725",
+          "ticker": "BSX",
+          "date": "2025-02-18",
+          "role": "constraint",
+          "text": "Our primary competitors include large manufacturers with multiple lines of business and competing products, as well as a wide range of medical device companies that sell a single or limited number of competitive products or which participate in only a specific market segment or segments.",
+          "url": "https://www.sec.gov/Archives/edgar/data/885725/000088572525000011/bsx-20241231.htm"
+        },
+        {
+          "id": "a5c6b64fde6837",
+          "issuer": "1613103",
+          "ticker": "MDT",
+          "date": "2025-06-20",
+          "role": "asset",
+          "text": "We sell our medical devices and therapies through a combination of direct sales representatives and independent distributors globally.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1613103/000161310325000091/mdt-20250425.htm"
+        },
+        {
+          "id": "d6caa5cd64389d",
+          "issuer": "1932393",
+          "ticker": "GEHC",
+          "date": "2025-02-13",
+          "role": "asset",
+          "text": "We develop, manufacture, and market a broad portfolio of products, services, and complementary digital solutions used in the diagnosis, treatment, and monitoring of patients.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1932393/000193239325000005/gehc-20241231.htm"
+        }
+      ]
+    },
+    {
+      "id": "7d4d6baa86",
+      "rank": 10,
+      "terms": [
+        "generative ai",
+        "generative",
+        "ai",
+        "development",
+        "new",
+        "including"
+      ],
+      "score": 0.38237,
+      "evidence": [
+        {
+          "id": "76ed3453b5c510",
+          "issuer": "1754301",
+          "ticker": "FOXA",
+          "date": "2025-08-06",
+          "role": "constraint",
+          "text": "Other new technological developments are rapidly evolving in our industry such as the development and use of generative AI, including large language model applications, and the advantages and risks associated with its use are largely uncertain.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1754301/000162828025038077/fox-20250630.htm"
+        },
+        {
+          "id": "c463f707b1fb85",
+          "issuer": "723531",
+          "ticker": "PAYX",
+          "date": "2025-07-11",
+          "role": "constraint",
+          "text": "Our solutions rely on software and computing systems, including generative AI solutions, that can encounter development delays, complexities with integrating new technologies, and the underlying software may contain undetected errors, bias, viruses, or defects.",
+          "url": "https://www.sec.gov/Archives/edgar/data/723531/000095017025095300/payx-20250531.htm"
+        },
+        {
+          "id": "f54a4021d2baaf",
+          "issuer": "813672",
+          "ticker": "CDNS",
+          "date": "2025-02-21",
+          "role": "asset",
+          "text": "Verisium™ is our generative AI solution for multi-run verification that enables additional productivity, automation, and quality of results throughout the entire verification flow.",
+          "url": "https://www.sec.gov/Archives/edgar/data/813672/000081367225000024/cdns-20241231.htm"
+        },
+        {
+          "id": "0e0143c562f2c6",
+          "issuer": "1932393",
+          "ticker": "GEHC",
+          "date": "2025-02-13",
+          "role": "asset",
+          "text": "We deliver value through innovative medical technology solutions across the patient care continuum (including screening, diagnosis, and therapy, monitoring) by leveraging hardware, software, AI, and digital technologies.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1932393/000193239325000005/gehc-20241231.htm"
+        }
+      ]
+    },
+    {
+      "id": "6364118754",
+      "rank": 11,
+      "terms": [
+        "drought conditions",
+        "drought",
+        "water",
+        "restrict",
+        "conditions",
+        "certain"
+      ],
+      "score": 0.38166,
+      "evidence": [
+        {
+          "id": "3f22a0aa42afbc",
+          "issuer": "92122",
+          "ticker": "SO",
+          "date": "2025-02-20",
+          "role": "constraint",
+          "text": "Further, severe drought conditions can reduce the availability of water and restrict or prevent the operation of certain generating facilities.",
+          "url": "https://www.sec.gov/Archives/edgar/data/92122/000009212225000018/so-20241231.htm"
+        },
+        {
+          "id": "e6b728606d88aa",
+          "issuer": "1297996",
+          "ticker": "DLR",
+          "date": "2025-02-25",
+          "role": "constraint",
+          "text": "Also, drought conditions in certain markets have resulted in water usage restrictions and proposals to further restrict water usage.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1297996/000155837025001424/dlr-20241231x10k.htm"
+        },
+        {
+          "id": "009068768cfab6",
+          "issuer": "31462",
+          "ticker": "ECL",
+          "date": "2025-02-21",
+          "role": "asset",
+          "text": "Water provides water treatment products and technology programs for cooling water, wastewater, boiler water and process water applications.",
+          "url": "https://www.sec.gov/Archives/edgar/data/31462/000155837025001263/ecl-20241231x10k.htm"
+        },
+        {
+          "id": "1b40a769dd0fb1",
+          "issuer": "1103982",
+          "ticker": "MDLZ",
+          "date": "2025-02-05",
+          "role": "asset",
+          "text": "We also provide our annual CDP Climate Change, Water Security and Forests disclosure.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1103982/000110398225000030/mdlz-20241231.htm"
+        }
+      ]
+    },
+    {
+      "id": "35d79e36e8",
+      "rank": 12,
+      "terms": [
+        "countries",
+        "china",
+        "operations",
+        "products"
+      ],
+      "score": 0.38007,
+      "evidence": [
+        {
+          "id": "cbc357798f551a",
+          "issuer": "1932393",
+          "ticker": "GEHC",
+          "date": "2025-02-13",
+          "role": "constraint",
+          "text": "For example, policies in countries such as China and Russia that require the purchase of locally manufactured products or that are favorable to locally-based manufacturers, and our ability or decision to meet the requirements of such policies, may affect customer purchasing decisions and may have an adverse effect on our business, operations, or financial results.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1932393/000193239325000005/gehc-20241231.htm"
+        },
+        {
+          "id": "1593d24cc94b89",
+          "issuer": "1094285",
+          "ticker": "TDY",
+          "date": "2025-02-21",
+          "role": "constraint",
+          "text": "Many countries, including China, India and Saudi Arabia, have bolstered laws or regulations requiring the use of local suppliers and in-country manufacturing, which has had a negative impact on Teledyne’s revenues of instrumentation, commercial aerospace, marine and digital imaging products, as we currently have limited manufacturing operations in these countries.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1094285/000109428525000053/tdy-20241229.htm"
+        },
+        {
+          "id": "3bbeb18a13d3ef",
+          "issuer": "1613103",
+          "ticker": "MDT",
+          "date": "2025-06-20",
+          "role": "asset",
+          "text": "We manufacture products at facilities located in various countries throughout the world.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1613103/000161310325000091/mdt-20250425.htm"
+        },
+        {
+          "id": "1cf1c12dd47535",
+          "issuer": "1103982",
+          "ticker": "MDLZ",
+          "date": "2025-02-05",
+          "role": "asset",
+          "text": "We sell our products in over 150 countries and have operations in approximately 80 countries, including 147 principal manufacturing and processing facilities across 46 countries.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1103982/000110398225000030/mdlz-20241231.htm"
+        }
+      ]
+    },
+    {
+      "id": "4727866d2d",
+      "rank": 13,
+      "terms": [
+        "expand",
+        "products",
+        "develop"
+      ],
+      "score": 0.35301,
+      "evidence": [
+        {
+          "id": "9fefeec885d26b",
+          "issuer": "1103982",
+          "ticker": "MDLZ",
+          "date": "2025-02-05",
+          "role": "constraint",
+          "text": "Demand for our products could decrease and our profitability could suffer if we fail to expand and promote our product offerings successfully across product categories, rapidly develop products in faster growing and more profitable categories or reach consumers in efficient and effective ways leveraging data and analytics.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1103982/000110398225000030/mdlz-20241231.htm"
+        },
+        {
+          "id": "872a6ac36249c5",
+          "issuer": "885725",
+          "ticker": "BSX",
+          "date": "2025-02-18",
+          "role": "constraint",
+          "text": "If we are unable to develop and launch new products and enhanced products, our ability to maintain or expand our market position in the markets in which we participate may be materially adversely impacted.",
+          "url": "https://www.sec.gov/Archives/edgar/data/885725/000088572525000011/bsx-20241231.htm"
+        },
+        {
+          "id": "d17c7fe13331cf",
+          "issuer": "1754301",
+          "ticker": "FOXA",
+          "date": "2025-08-06",
+          "role": "asset",
+          "text": "It also enables us to engage audiences, develop deeper consumer relationships and create more compelling product offerings.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1754301/000162828025038077/fox-20250630.htm"
+        },
+        {
+          "id": "57a62bec12ae01",
+          "issuer": "1103982",
+          "ticker": "MDLZ",
+          "date": "2025-02-05",
+          "role": "asset",
+          "text": "Our advantaged global footprint, operating scale and portfolio of brands have all significantly contributed to building our market-leading positions across most of the product categories in which we sell.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1103982/000110398225000030/mdlz-20241231.htm"
+        }
+      ]
+    },
+    {
+      "id": "340fc3e57a",
+      "rank": 14,
+      "terms": [
+        "ghg emissions",
+        "ghg",
+        "emissions",
+        "oil",
+        "oil natural",
+        "increased"
+      ],
+      "score": 0.3514,
+      "evidence": [
+        {
+          "id": "5134e0abb3f7de",
+          "issuer": "1318220",
+          "ticker": "WCN",
+          "date": "2025-02-13",
+          "role": "constraint",
+          "text": "Increased regulation of GHG emissions from oil and natural gas E&P operations may also increase the costs to our customers of developing and producing hydrocarbons, and as a result, may have an indirect and adverse effect on the amount of oilfield waste delivered to our facilities by our customers.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1318220/000155837025000893/wcn-20241231x10k.htm"
+        },
+        {
+          "id": "2d0bad5dfc7940",
+          "issuer": "1701605",
+          "ticker": "BKR",
+          "date": "2025-02-04",
+          "role": "constraint",
+          "text": "Voluntary initiatives to reduce GHG emissions, as well as increased climate change awareness, may result in increased costs for the oil and gas industry to curb GHG emissions and could have an adverse impact on demand for oil and natural gas.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1701605/000170160525000035/bkr-20241231.htm"
+        },
+        {
+          "id": "5a1e9ce27a21fe",
+          "issuer": "715957",
+          "ticker": "D",
+          "date": "2025-02-27",
+          "role": "asset",
+          "text": "DESC’s natural gas tariffs include a purchased gas adjustment that provides for the recovery of prudently incurred gas costs, including transportation costs.",
+          "url": "https://www.sec.gov/Archives/edgar/data/715957/000095017025028387/d-20241231.htm"
+        },
+        {
+          "id": "7cf8d3e7c32db3",
+          "issuer": "26172",
+          "ticker": "CMI",
+          "date": "2025-02-11",
+          "role": "asset",
+          "text": "The environmental sustainability strategy includes nine specific goals to achieve by 2030, including science-based greenhouse gas (GHG) reduction targets for newly sold products and facilities, as well as aspirational targets for 2050.",
+          "url": "https://www.sec.gov/Archives/edgar/data/26172/000002617225000007/cmi-20241231.htm"
+        }
+      ]
+    },
+    {
+      "id": "30cba0276a",
+      "rank": 15,
+      "terms": [
+        "ability access",
+        "access capital",
+        "access",
+        "capital",
+        "ability"
+      ],
+      "score": 0.34114,
+      "evidence": [
+        {
+          "id": "8180670ff5db07",
+          "issuer": "1701605",
+          "ticker": "BKR",
+          "date": "2025-02-04",
+          "role": "constraint",
+          "text": "Our customers' access to capital is dependent on their ability to access the funds necessary to develop economically attractive projects based upon their expectations of future energy prices, required investments, and resulting returns.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1701605/000170160525000035/bkr-20241231.htm"
+        },
+        {
+          "id": "326b6aa2a44f0c",
+          "issuer": "1318220",
+          "ticker": "WCN",
+          "date": "2025-02-13",
+          "role": "constraint",
+          "text": "Our ability to access the capital markets may be restricted at a time when we would like, or need, to do so, or additional financing may not be available to us on favorable terms, which could have an impact on our flexibility to pursue additional acquisition opportunities.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1318220/000155837025000893/wcn-20241231x10k.htm"
+        },
+        {
+          "id": "43acb3e2464c93",
+          "issuer": "1783879",
+          "ticker": "HOOD",
+          "date": "2025-02-18",
+          "role": "asset",
+          "text": "This allows eligible customers to borrow a limited amount of funds from Robinhood to use as additional investing capital.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1783879/000178387925000049/hood-20241231.htm"
+        },
+        {
+          "id": "9d6c60daad3853",
+          "issuer": "1404912",
+          "ticker": "KKR",
+          "date": "2025-02-28",
+          "role": "asset",
+          "text": "Our balance sheet provides a significant source of capital for the growth and expansion of our business, which has allowed us to further align our interests with those of our investment vehicle investors.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1404912/000140491225000015/kkr-20241231.htm"
+        }
+      ]
+    },
+    {
+      "id": "8d7059ef0e",
+      "rank": 16,
+      "terms": [
+        "carbon",
+        "renewables",
+        "transition"
+      ],
+      "score": 0.34023,
+      "evidence": [
+        {
+          "id": "1a1b9925ba5d95",
+          "issuer": "1326160",
+          "ticker": "DUK",
+          "date": "2025-02-27",
+          "role": "constraint",
+          "text": "The rapid transition to and expansion of certain low-carbon resources, such as renewables without cost-effective storage, may challenge our ability to meet customer expectations of reliability and affordability in a carbon constrained environment, particularly as demand increases.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1326160/000132616025000072/duk-20241231.htm"
+        },
+        {
+          "id": "0b7259ceb4533e",
+          "issuer": "1551182",
+          "ticker": "ETN",
+          "date": "2025-02-27",
+          "role": "constraint",
+          "text": "Increasing demands for metals as the world electrifies may lead to scarcity and increased costs, as may uncertainty over carbon taxes and grid stability during a renewables transition.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1551182/000155118225000006/etn-20241231.htm"
+        },
+        {
+          "id": "c76fafde351580",
+          "issuer": "1701605",
+          "ticker": "BKR",
+          "date": "2025-02-04",
+          "role": "asset",
+          "text": "Energy transition solutions: We are positioned to support our customers' efforts to reduce their carbon footprint with a range of emissions-abatement products and services, which we refer to as \"new energy.\" This includes turnkey solutions for flare reduction, CCUS, hydrogen production, transportation, storage and distribution, geothermal and clean power solutions.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1701605/000170160525000035/bkr-20241231.htm"
+        },
+        {
+          "id": "bd24df55013870",
+          "issuer": "715957",
+          "ticker": "D",
+          "date": "2025-02-27",
+          "role": "asset",
+          "text": "This includes investing in and building upon previously proven technology, including large-scale battery storage, hydrogen and advanced nuclear technology.",
+          "url": "https://www.sec.gov/Archives/edgar/data/715957/000095017025028387/d-20241231.htm"
+        }
+      ]
+    },
+    {
+      "id": "be0fb4fe57",
+      "rank": 17,
+      "terms": [
+        "transfer",
+        "data",
+        "processing",
+        "countries"
+      ],
+      "score": 0.33571,
+      "evidence": [
+        {
+          "id": "822a909ccd378d",
+          "issuer": "1140859",
+          "ticker": "COR",
+          "date": "2025-11-25",
+          "role": "constraint",
+          "text": "We are required to comply with increasingly complex and changing data privacy regulations both in the U.S. and beyond that regulate the collection, storage, use, security, processing, and transfer of personal data, including particularly the transfer of personal data between or among countries.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1140859/000114085925000131/cor-20250930.htm"
+        },
+        {
+          "id": "6ff6c3c3186b8d",
+          "issuer": "885725",
+          "ticker": "BSX",
+          "date": "2025-02-18",
+          "role": "constraint",
+          "text": "Internationally, some countries have also passed laws that require individually identifiable data on their citizens to be maintained on local servers and that may restrict transfer or processing of that data.",
+          "url": "https://www.sec.gov/Archives/edgar/data/885725/000088572525000011/bsx-20241231.htm"
+        },
+        {
+          "id": "1fd1e223392416",
+          "issuer": "1166691",
+          "ticker": "CMCSA",
+          "date": "2025-01-31",
+          "role": "asset",
+          "text": "We offer domestic customers services on an unlimited data plan, on shared data plans or per gigabyte of data used.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1166691/000116669125000011/cmcsa-20241231.htm"
+        },
+        {
+          "id": "3b39079dd4d874",
+          "issuer": "1783879",
+          "ticker": "HOOD",
+          "date": "2025-02-18",
+          "role": "asset",
+          "text": "As required by the USA Patriot Act and other rules, we have established comprehensive AML, customer identification and transaction surveillance designed to prevent our financial services from being used to facilitate money laundering, terrorist financing, and other illicit activity.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1783879/000178387925000049/hood-20241231.htm"
+        }
+      ]
+    },
+    {
+      "id": "593ee2610a",
+      "rank": 18,
+      "terms": [
+        "including software",
+        "software",
+        "internal",
+        "complex",
+        "including"
+      ],
+      "score": 0.33286,
+      "evidence": [
+        {
+          "id": "d7d1679162c17b",
+          "issuer": "1059556",
+          "ticker": "MCO",
+          "date": "2025-02-14",
+          "role": "constraint",
+          "text": "Additionally, the Company makes significant investments in technology, including software for internal use, which can be expensive, time-intensive and complex to develop and implement.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1059556/000105955625000025/mco-20241231.htm"
+        },
+        {
+          "id": "233a038b952397",
+          "issuer": "1783879",
+          "ticker": "HOOD",
+          "date": "2025-02-18",
+          "role": "constraint",
+          "text": "Our products and internal systems also rely on software that is highly technical and complex (including software developed or maintained internally and/or by third parties and also including machine learning models) in order to collect, store, retrieve, transmit, manage and otherwise process immense amounts of data.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1783879/000178387925000049/hood-20241231.htm"
+        },
+        {
+          "id": "0e0143c562f2c6",
+          "issuer": "1932393",
+          "ticker": "GEHC",
+          "date": "2025-02-13",
+          "role": "asset",
+          "text": "We deliver value through innovative medical technology solutions across the patient care continuum (including screening, diagnosis, and therapy, monitoring) by leveraging hardware, software, AI, and digital technologies.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1932393/000193239325000005/gehc-20241231.htm"
+        },
+        {
+          "id": "409063f5e54443",
+          "issuer": "813672",
+          "ticker": "CDNS",
+          "date": "2025-02-21",
+          "role": "asset",
+          "text": "We provide our customers with technical support and maintenance to facilitate their use of our software, hardware and IP solutions.",
+          "url": "https://www.sec.gov/Archives/edgar/data/813672/000081367225000024/cdns-20241231.htm"
+        }
+      ]
+    },
+    {
+      "id": "343562c981",
+      "rank": 19,
+      "terms": [
+        "distribution platforms",
+        "platforms",
+        "distribution"
+      ],
+      "score": 0.33275,
+      "evidence": [
+        {
+          "id": "e2882de9ace1ac",
+          "issuer": "1754301",
+          "ticker": "FOXA",
+          "date": "2025-08-06",
+          "role": "constraint",
+          "text": "New distribution platforms and offerings, increased competition from new entrants and emerging technologies have added to the complexity of maintaining predictable revenue streams.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1754301/000162828025038077/fox-20250630.htm"
+        },
+        {
+          "id": "0593125f8775b0",
+          "issuer": "1166691",
+          "ticker": "CMCSA",
+          "date": "2025-01-31",
+          "role": "constraint",
+          "text": "Distribution platforms for viewing and purchasing content continue to challenge existing business models, increase the number of competitors that our businesses face, and have driven, and will continue to drive, changes in consumer behavior as consumers seek control over when, where and how they consume content and access communications services, and how much or for how long they pay for such content.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1166691/000116669125000011/cmcsa-20241231.htm"
+        },
+        {
+          "id": "59697201ddfa1a",
+          "issuer": "1103982",
+          "ticker": "MDLZ",
+          "date": "2025-02-05",
+          "role": "asset",
+          "text": "We also sell products directly to businesses and consumers through various pure play e-retail platforms, retailer digital platforms, our direct-to-consumer websites and social media platforms.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1103982/000110398225000030/mdlz-20241231.htm"
+        },
+        {
+          "id": "3de8048f7c6e39",
+          "issuer": "1754301",
+          "ticker": "FOXA",
+          "date": "2025-08-06",
+          "role": "asset",
+          "text": "Under the FOX banner, we produce and distribute content through some of the world’s leading and most valued brands.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1754301/000162828025038077/fox-20250630.htm"
+        }
+      ]
+    },
+    {
+      "id": "671e4922b7",
+      "rank": 20,
+      "terms": [
+        "software",
+        "defects",
+        "errors",
+        "potential"
+      ],
+      "score": 0.33177,
+      "evidence": [
+        {
+          "id": "d7bea68d3a7d57",
+          "issuer": "723531",
+          "ticker": "PAYX",
+          "date": "2025-07-11",
+          "role": "constraint",
+          "text": "We may experience software defects, undetected errors, and development delays, which could damage our relationship with clients, decrease our potential profitability and expose us to liability.",
+          "url": "https://www.sec.gov/Archives/edgar/data/723531/000095017025095300/payx-20250531.htm"
+        },
+        {
+          "id": "2408be9e64433f",
+          "issuer": "1783879",
+          "ticker": "HOOD",
+          "date": "2025-02-18",
+          "role": "constraint",
+          "text": "Our products and services rely on software and systems that are highly technical and have been, and may in the future be, subject to interruption, instability, and other potential flaws due to software errors, design defects, and other processing, operational, and technological failures, whether internal or external.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1783879/000178387925000049/hood-20241231.htm"
+        },
+        {
+          "id": "409063f5e54443",
+          "issuer": "813672",
+          "ticker": "CDNS",
+          "date": "2025-02-21",
+          "role": "asset",
+          "text": "We provide our customers with technical support and maintenance to facilitate their use of our software, hardware and IP solutions.",
+          "url": "https://www.sec.gov/Archives/edgar/data/813672/000081367225000024/cdns-20241231.htm"
+        },
+        {
+          "id": "30075eb598e6a3",
+          "issuer": "1094285",
+          "ticker": "TDY",
+          "date": "2025-02-21",
+          "role": "asset",
+          "text": "Our products include aircraft data and connectivity solutions, hardware systems, and software applications used by commercial airlines and the U.S. military, and we provide services related to our products.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1094285/000109428525000053/tdy-20241229.htm"
+        }
+      ]
+    },
+    {
+      "id": "beff47dc8b",
+      "rank": 21,
+      "terms": [
+        "harm",
+        "deficiencies",
+        "competitive harm",
+        "legal liability",
+        "ai",
+        "reputational harm"
+      ],
+      "score": 0.32726,
+      "evidence": [
+        {
+          "id": "188305fc8f0058",
+          "issuer": "1094285",
+          "ticker": "TDY",
+          "date": "2025-02-21",
+          "role": "constraint",
+          "text": "These deficiencies and other failures of AI systems could subject us to competitive harm, regulatory action, legal liability, and brand or reputational harm.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1094285/000109428525000053/tdy-20241229.htm"
+        },
+        {
+          "id": "77a228c915fec3",
+          "issuer": "1932393",
+          "ticker": "GEHC",
+          "date": "2025-02-13",
+          "role": "constraint",
+          "text": "These deficiencies could undermine the decisions, predictions, or analysis AI applications produce, as well as their adoption, subjecting us to competitive harm; legal liability, including under new legislation regulating AI in jurisdictions such as the EU or new applications of existing data protection, privacy, IP, and other laws; regulatory actions; and reputational harm.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1932393/000193239325000005/gehc-20241231.htm"
+        },
+        {
+          "id": "fb5af31e88f78c",
+          "issuer": "813672",
+          "ticker": "CDNS",
+          "date": "2025-02-21",
+          "role": "asset",
+          "text": "Our technology, enhanced by AI, allows our customers to build a virtual model or digital twin that accurately predicts how their design will work.",
+          "url": "https://www.sec.gov/Archives/edgar/data/813672/000081367225000024/cdns-20241231.htm"
+        },
+        {
+          "id": "33dfe913fcdd00",
+          "issuer": "1932393",
+          "ticker": "GEHC",
+          "date": "2025-02-13",
+          "role": "asset",
+          "text": "We also offer a suite of AI-enabled software and applications that help clinicians improve productivity, address staff shortages, and deliver better patient outcomes.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1932393/000193239325000005/gehc-20241231.htm"
+        }
+      ]
+    },
+    {
+      "id": "84036d0394",
+      "rank": 22,
+      "terms": [
+        "credit"
+      ],
+      "score": 0.32298,
+      "evidence": [
+        {
+          "id": "9fc5a98aff12e2",
+          "issuer": "1140859",
+          "ticker": "COR",
+          "date": "2025-11-25",
+          "role": "constraint",
+          "text": "Although we often try to obtain a security interest in assets and other arrangements intended to protect our credit exposure, we generally are either subordinated to the position of the primary lenders to our customers or substantially unsecured.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1140859/000114085925000131/cor-20250930.htm"
+        },
+        {
+          "id": "a4f54e8cc39dd9",
+          "issuer": "1260221",
+          "ticker": "TDG",
+          "date": "2025-11-12",
+          "role": "constraint",
+          "text": "The terms of existing or future debt instruments, the Securitization Facility, the indentures governing the Notes and the senior secured credit facility may restrict us from adopting any of these alternatives.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1260221/000126022125000081/tdg-20250930.htm"
+        },
+        {
+          "id": "cfa1d0d8eea86b",
+          "issuer": "1404912",
+          "ticker": "KKR",
+          "date": "2025-02-28",
+          "role": "asset",
+          "text": "We also manage structured credit investment vehicles in the form of CLOs that hold leveraged loans, high-yield bonds or a combination of both.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1404912/000140491225000015/kkr-20241231.htm"
+        },
+        {
+          "id": "9f91842f524c5d",
+          "issuer": "1059556",
+          "ticker": "MCO",
+          "date": "2025-02-14",
+          "role": "asset",
+          "text": "We provide tools that enable Banks, Insurers, Investors, Corporations and Governments to...",
+          "url": "https://www.sec.gov/Archives/edgar/data/1059556/000105955625000025/mco-20241231.htm"
+        }
+      ]
+    },
+    {
+      "id": "6c95e0f1eb",
+      "rank": 23,
+      "terms": [
+        "leases"
+      ],
+      "score": 0.30238,
+      "evidence": [
+        {
+          "id": "d81b2bfd3fab18",
+          "issuer": "1404912",
+          "ticker": "KKR",
+          "date": "2025-02-28",
+          "role": "constraint",
+          "text": "Infrastructure assets may rely on complex government licenses, concessions, leases or contracts, which may be difficult to obtain or maintain.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1404912/000140491225000015/kkr-20241231.htm"
+        },
+        {
+          "id": "d0a7cecdc07ba6",
+          "issuer": "766704",
+          "ticker": "WELL",
+          "date": "2025-02-12",
+          "role": "constraint",
+          "text": "Many of these ground leases impose significant limitations on our uses of the subject properties, restrict our ability to sell or otherwise transfer our interests in the properties or restrict the leasing of the properties.",
+          "url": "https://www.sec.gov/Archives/edgar/data/766704/000076670425000009/well-20241231.htm"
+        },
+        {
+          "id": "ecae1641e2bba7",
+          "issuer": "1297996",
+          "ticker": "DLR",
+          "date": "2025-02-25",
+          "role": "asset",
+          "text": "We often acquire operating properties with substantial in-place cash flow and some vacancy, which enables us to create upside through lease-up.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1297996/000155837025001424/dlr-20241231x10k.htm"
+        },
+        {
+          "id": "ac73ee5c00ff35",
+          "issuer": "1552000",
+          "ticker": "MPLX",
+          "date": "2025-02-27",
+          "role": "asset",
+          "text": "We currently own or lease, and have in the past owned or leased, properties that have been used over the years for natural gas gathering, processing and transportation, for NGL fractionation, for the storage, gathering and transportation of crude oil, or for the storage and transportation of refined products.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1552000/000155200025000012/mplx-20241231.htm"
+        }
+      ]
+    },
+    {
+      "id": "2dd42d3e38",
+      "rank": 24,
+      "terms": [
+        "increased regulatory",
+        "scrutiny",
+        "increased",
+        "regulatory",
+        "risk"
+      ],
+      "score": 0.27762,
+      "evidence": [
+        {
+          "id": "873520d5846ce8",
+          "issuer": "1404912",
+          "ticker": "KKR",
+          "date": "2025-02-28",
+          "role": "constraint",
+          "text": "The increased regulatory and legal complexity and heightened risk of public scrutiny could impact our reputation and lead to increased inquiries, investigations, challenges by federal or state authorities, and reactive stakeholder engagements.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1404912/000140491225000015/kkr-20241231.htm"
+        },
+        {
+          "id": "d89cdabf0b4e7e",
+          "issuer": "1059556",
+          "ticker": "MCO",
+          "date": "2025-02-14",
+          "role": "constraint",
+          "text": "Evolving and/or inconsistent expectations regarding climate-risk and other sustainability disclosures and reporting could also result in increased regulatory scrutiny and new regulatory actions at a corporate and business unit level.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1059556/000105955625000025/mco-20241231.htm"
+        },
+        {
+          "id": "1b40a769dd0fb1",
+          "issuer": "1103982",
+          "ticker": "MDLZ",
+          "date": "2025-02-05",
+          "role": "asset",
+          "text": "We also provide our annual CDP Climate Change, Water Security and Forests disclosure.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1103982/000110398225000030/mdlz-20241231.htm"
+        },
+        {
+          "id": "d17c7fe13331cf",
+          "issuer": "1754301",
+          "ticker": "FOXA",
+          "date": "2025-08-06",
+          "role": "asset",
+          "text": "It also enables us to engage audiences, develop deeper consumer relationships and create more compelling product offerings.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1754301/000162828025038077/fox-20250630.htm"
+        }
+      ]
+    }
+  ]
+}

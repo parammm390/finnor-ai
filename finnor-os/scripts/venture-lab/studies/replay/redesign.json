@@ -1,0 +1,481 @@
+{
+  "rows": [
+    {
+      "borough": "Bronx",
+      "reserved": {
+        "flat": 376195,
+        "mean": 355006,
+        "peak": 358936
+      },
+      "records": [
+        {
+          "month": 1,
+          "actual": 239265,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 2,
+          "actual": 242817,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 3,
+          "actual": 364900,
+          "independent": 1346,
+          "flat": 0,
+          "peak": 5964,
+          "mean": 9894
+        },
+        {
+          "month": 4,
+          "actual": 288303,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 5,
+          "actual": 300727,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 6,
+          "actual": 324939,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 7,
+          "actual": 326010,
+          "independent": 414,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 8,
+          "actual": 303771,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 9,
+          "actual": 332635,
+          "independent": 3610,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 10,
+          "actual": 315307,
+          "independent": 3115,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        }
+      ],
+      "independent": 8485,
+      "flat": 0,
+      "peak": 5964,
+      "mean": 9894
+    },
+    {
+      "borough": "Brooklyn",
+      "reserved": {
+        "flat": 904271,
+        "mean": 906430,
+        "peak": 919534
+      },
+      "records": [
+        {
+          "month": 1,
+          "actual": 633209,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 2,
+          "actual": 625067,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 3,
+          "actual": 963761,
+          "independent": 54004,
+          "flat": 59490,
+          "peak": 44227,
+          "mean": 57331
+        },
+        {
+          "month": 4,
+          "actual": 764777,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 5,
+          "actual": 767684,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 6,
+          "actual": 781131,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 7,
+          "actual": 769266,
+          "independent": 410,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 8,
+          "actual": 738141,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 9,
+          "actual": 839457,
+          "independent": 5606,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 10,
+          "actual": 824822,
+          "independent": 6368,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        }
+      ],
+      "independent": 66388,
+      "flat": 59490,
+      "peak": 44227,
+      "mean": 57331
+    },
+    {
+      "borough": "Manhattan",
+      "reserved": {
+        "flat": 711773,
+        "mean": 707427,
+        "peak": 674767
+      },
+      "records": [
+        {
+          "month": 1,
+          "actual": 494135,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 2,
+          "actual": 525078,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 3,
+          "actual": 628789,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 4,
+          "actual": 569170,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 5,
+          "actual": 582365,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 6,
+          "actual": 577956,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 7,
+          "actual": 601615,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 8,
+          "actual": 551802,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 9,
+          "actual": 629159,
+          "independent": 723,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 10,
+          "actual": 655997,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        }
+      ],
+      "independent": 723,
+      "flat": 0,
+      "peak": 0,
+      "mean": 0
+    },
+    {
+      "borough": "Queens",
+      "reserved": {
+        "flat": 766333,
+        "mean": 796417,
+        "peak": 799585
+      },
+      "records": [
+        {
+          "month": 1,
+          "actual": 559636,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 2,
+          "actual": 522012,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 3,
+          "actual": 783097,
+          "independent": 14437,
+          "flat": 16764,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 4,
+          "actual": 647854,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 5,
+          "actual": 678204,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 6,
+          "actual": 692901,
+          "independent": 80,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 7,
+          "actual": 715141,
+          "independent": 752,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 8,
+          "actual": 660521,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 9,
+          "actual": 694729,
+          "independent": 3349,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 10,
+          "actual": 699297,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        }
+      ],
+      "independent": 18618,
+      "flat": 16764,
+      "peak": 0,
+      "mean": 0
+    },
+    {
+      "borough": "Staten Island",
+      "reserved": {
+        "flat": 221323,
+        "mean": 214615,
+        "peak": 227073
+      },
+      "records": [
+        {
+          "month": 1,
+          "actual": 155157,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 2,
+          "actual": 138766,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 3,
+          "actual": 215941,
+          "independent": 750,
+          "flat": 0,
+          "peak": 0,
+          "mean": 1326
+        },
+        {
+          "month": 4,
+          "actual": 177887,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 5,
+          "actual": 181443,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 6,
+          "actual": 186657,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 7,
+          "actual": 196557,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 8,
+          "actual": 175246,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 9,
+          "actual": 176585,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        },
+        {
+          "month": 10,
+          "actual": 181821,
+          "independent": 0,
+          "flat": 0,
+          "peak": 0,
+          "mean": 0
+        }
+      ],
+      "independent": 750,
+      "flat": 0,
+      "peak": 0,
+      "mean": 1326
+    }
+  ],
+  "unit": "hundredths of a ton",
+  "passed": false,
+  "monthlyBudget": 2979895,
+  "independent": 94964,
+  "flat": 76254,
+  "peak": 50191,
+  "mean": 68551
+}

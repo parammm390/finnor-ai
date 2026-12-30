@@ -1,0 +1,986 @@
+[
+  {
+    "topic": "fire",
+    "first": "assessment",
+    "second": "maintenance",
+    "a": 0,
+    "b": 8,
+    "u": 4,
+    "v": 5,
+    "one": [
+      {
+        "buyer": "Lion Academy Trust",
+        "day": "2025-03-04",
+        "id": "007781-2025",
+        "ocid": "ocds-h6vhtk-04c63a",
+        "title": "External Fire Risk Assessment Audit Services - Primary Academies",
+        "url": "https://www.find-tender.service.gov.uk/Notice/007781-2025"
+      },
+      {
+        "buyer": "Magenta Living",
+        "day": "2025-04-08",
+        "id": "013554-2025",
+        "ocid": "ocds-h6vhtk-04fe84",
+        "title": "ML2024/015 - Fire Risk Assessment and Consultancy",
+        "url": "https://www.find-tender.service.gov.uk/Notice/013554-2025"
+      },
+      {
+        "buyer": "Department for Work and Pensions",
+        "day": "2025-04-15",
+        "id": "015172-2025",
+        "ocid": "ocds-h6vhtk-049bec",
+        "title": "DWP Fire Risk Assessment Services",
+        "url": "https://www.find-tender.service.gov.uk/Notice/015172-2025"
+      },
+      {
+        "buyer": "Great Yarmouth Borough Council",
+        "day": "2025-06-17",
+        "id": "032830-2025",
+        "ocid": "ocds-h6vhtk-054df9",
+        "title": "Fire Risk Assessments",
+        "url": "https://www.find-tender.service.gov.uk/Notice/032830-2025"
+      }
+    ],
+    "two": [
+      {
+        "buyer": "Dumfries and Galloway Health Board",
+        "day": "2025-02-04",
+        "id": "003572-2025",
+        "ocid": "ocds-h6vhtk-049a32",
+        "title": "NHSDG Estates & Property Fire Alarm Systems Maintenance Contract February 2025 - February 2028",
+        "url": "https://www.find-tender.service.gov.uk/Notice/003572-2025"
+      },
+      {
+        "buyer": "Southampton City Council",
+        "day": "2025-04-22",
+        "id": "016330-2025",
+        "ocid": "ocds-h6vhtk-04fd04",
+        "title": "Fire Sprinkler Servicing & Maintenance & Periodic Testing",
+        "url": "https://www.find-tender.service.gov.uk/Notice/016330-2025"
+      },
+      {
+        "buyer": "West Yorkshire Fire and Rescue Service",
+        "day": "2025-04-22",
+        "id": "016235-2025",
+        "ocid": "ocds-h6vhtk-04a4b5",
+        "title": "Rawdon Fire Station Refurbishment",
+        "url": "https://www.find-tender.service.gov.uk/Notice/016235-2025"
+      },
+      {
+        "buyer": "Bridgend County Borough Council",
+        "day": "2025-05-13",
+        "id": "020681-2025",
+        "ocid": "ocds-h6vhtk-04df18",
+        "title": "Provision of Fire & Intruder Alarm Equipment Servicing and Maintenance",
+        "url": "https://www.find-tender.service.gov.uk/Notice/020681-2025"
+      },
+      {
+        "buyer": "Antrim and Newtownabbey Borough Council",
+        "day": "2025-05-20",
+        "id": "023386-2025",
+        "ocid": "ocds-h6vhtk-04dde0",
+        "title": "PROVISION OF FIRE ALARM MAINTENANCE AT COUNCIL SITES THROUGHOUT THE BOROUGH",
+        "url": "https://www.find-tender.service.gov.uk/Notice/023386-2025"
+      }
+    ],
+    "joint": [],
+    "score": 49,
+    "title": "fire · assessment + maintenance",
+    "combined": [],
+    "product": "Offer assessment and maintenance under one agreement for buyers procuring “fire”. One supplier would own the handoff and invoice only after both acceptance checks.",
+    "test": "Start with the buyer of the first job. Ask for the separate quotes and last three handoff records. Compare total fees, delays and rework against one combined quote. Require a paid repeat before expanding.",
+    "stop": "Reject if the titles refer to different assets, the jobs must be independent, there is no handoff cost, a current supplier already solves it for less or no buyer would switch."
+  },
+  {
+    "topic": "waste",
+    "first": "operation",
+    "second": "collection",
+    "a": 5,
+    "b": 9,
+    "u": 3,
+    "v": 13,
+    "one": [
+      {
+        "buyer": "Leeds Beckett University",
+        "day": "2025-01-14",
+        "id": "001164-2025",
+        "ocid": "ocds-h6vhtk-049bf9",
+        "title": "Waste Management Services 743LC",
+        "url": "https://www.find-tender.service.gov.uk/Notice/001164-2025"
+      },
+      {
+        "buyer": "North Lanarkshire Council",
+        "day": "2025-01-28",
+        "id": "002811-2025",
+        "ocid": "ocds-h6vhtk-047b37",
+        "title": "IT and Technology Related Electrical Waste Management",
+        "url": "https://www.find-tender.service.gov.uk/Notice/002811-2025"
+      },
+      {
+        "buyer": "Leeds and York Partnership NHS Foundation Trust, trading as North of England NHS Commercial Procurement Collaborative (\"NOE CPC\")",
+        "day": "2025-02-25",
+        "id": "007213-2025",
+        "ocid": "ocds-h6vhtk-04834e",
+        "title": "NOE CPC Total Waste Management Services III",
+        "url": "https://www.find-tender.service.gov.uk/Notice/007213-2025"
+      },
+      {
+        "buyer": "Dudley Metropolitan Borough Council",
+        "day": "2025-03-04",
+        "id": "007773-2025",
+        "ocid": "ocds-h6vhtk-04e932",
+        "title": "Waste Management Software, In Cab Technology and Route Optimisation software",
+        "url": "https://www.find-tender.service.gov.uk/Notice/007773-2025"
+      }
+    ],
+    "two": [
+      {
+        "buyer": "the Education Authority",
+        "day": "2025-01-07",
+        "id": "000306-2025",
+        "ocid": "ocds-h6vhtk-046f24",
+        "title": "FMM-24-002 PROVISION OF DRY MIXED RECYCLING WASTE SERVICES FOR THE EDUCATION AUTHORITY",
+        "url": "https://www.find-tender.service.gov.uk/Notice/000306-2025"
+      },
+      {
+        "buyer": "Devon County Council",
+        "day": "2025-01-07",
+        "id": "000294-2025",
+        "ocid": "ocds-h6vhtk-04a7ae",
+        "title": "CP2517-24 Textile Waste Recycling Contract",
+        "url": "https://www.find-tender.service.gov.uk/Notice/000294-2025"
+      },
+      {
+        "buyer": "SPS",
+        "day": "2025-03-04",
+        "id": "007891-2025",
+        "ocid": "ocds-h6vhtk-046bee",
+        "title": "SPS-02138 Provision of Clinical and Washroom Waste Disposal Services",
+        "url": "https://www.find-tender.service.gov.uk/Notice/007891-2025"
+      },
+      {
+        "buyer": "West Sussex County Council",
+        "day": "2025-03-11",
+        "id": "008684-2025",
+        "ocid": "ocds-h6vhtk-04a33e",
+        "title": "Clinical Waste Collection and Disposal Contract (2025)",
+        "url": "https://www.find-tender.service.gov.uk/Notice/008684-2025"
+      },
+      {
+        "buyer": "Falkirk Council",
+        "day": "2025-03-18",
+        "id": "009989-2025",
+        "ocid": "ocds-h6vhtk-04ac14",
+        "title": "Bulky Waste Collection",
+        "url": "https://www.find-tender.service.gov.uk/Notice/009989-2025"
+      },
+      {
+        "buyer": "Lisburn and Castlereagh City Council",
+        "day": "2025-03-18",
+        "id": "009803-2025",
+        "ocid": "ocds-h6vhtk-04cd36",
+        "title": "T24/25-009 Tender for the provision of a Haulage service for Green, residual and street sweeping wastes from Council Household Recycling Centres",
+        "url": "https://www.find-tender.service.gov.uk/Notice/009803-2025"
+      },
+      {
+        "buyer": "Fenland District Council",
+        "day": "2025-03-25",
+        "id": "011217-2025",
+        "ocid": "ocds-h6vhtk-04a32a",
+        "title": "Food Waste Collection Vehicles",
+        "url": "https://www.find-tender.service.gov.uk/Notice/011217-2025"
+      },
+      {
+        "buyer": "Swindon Borough Council",
+        "day": "2025-03-25",
+        "id": "011103-2025",
+        "ocid": "ocds-h6vhtk-04b616",
+        "title": "Collection and Recycling of Garden Waste",
+        "url": "https://www.find-tender.service.gov.uk/Notice/011103-2025"
+      },
+      {
+        "buyer": "Ards and North Down Borough Council",
+        "day": "2025-03-25",
+        "id": "011099-2025",
+        "ocid": "ocds-h6vhtk-04b4e3",
+        "title": "ANDBC Tender for the Provision of Services for the Collection and Reprocessing of Various Waste Materials and Resources",
+        "url": "https://www.find-tender.service.gov.uk/Notice/011099-2025"
+      },
+      {
+        "buyer": "Newcastle City Council",
+        "day": "2025-04-15",
+        "id": "015262-2025",
+        "ocid": "ocds-h6vhtk-050342",
+        "title": "The Provision of a Waste Recovery and Disposal Service",
+        "url": "https://www.find-tender.service.gov.uk/Notice/015262-2025"
+      },
+      {
+        "buyer": "arc21",
+        "day": "2025-05-06",
+        "id": "019218-2025",
+        "ocid": "ocds-h6vhtk-03598c",
+        "title": "DPS for the Supply of Services Relating to the Treatment and Energy Recovery/Disposal of Residual Waste Arising - Call Off Contract E awarded in the period 1 January 2025 to 31 March 2025 (Quarter 1 of 2025)",
+        "url": "https://www.find-tender.service.gov.uk/Notice/019218-2025"
+      },
+      {
+        "buyer": "Derry City and Strabane District Council",
+        "day": "2025-05-20",
+        "id": "023132-2025",
+        "ocid": "ocds-h6vhtk-03a310",
+        "title": "T22-124ENV Provision for the services for the haulage, treatment, recycling and disposal of NWRWMG collected Local Authority Street Sweeping and Gully Waste",
+        "url": "https://www.find-tender.service.gov.uk/Notice/023132-2025"
+      },
+      {
+        "buyer": "Southampton City Council",
+        "day": "2025-06-10",
+        "id": "031251-2025",
+        "ocid": "ocds-h6vhtk-04e55c",
+        "title": "Agreement in relation to Waste Transfer and disposal",
+        "url": "https://www.find-tender.service.gov.uk/Notice/031251-2025"
+      },
+      {
+        "buyer": "Dudley Metropolitan Borough Council",
+        "day": "2025-06-10",
+        "id": "031120-2025",
+        "ocid": "ocds-h6vhtk-04d771",
+        "title": "Provision of an Anaerobic Digestion Facility for the Disposal of Food Waste",
+        "url": "https://www.find-tender.service.gov.uk/Notice/031120-2025"
+      }
+    ],
+    "joint": [],
+    "score": 46,
+    "title": "waste · operation + collection",
+    "combined": [],
+    "product": "Offer operation and collection under one agreement for buyers procuring “waste”. One supplier would own the handoff and invoice only after both acceptance checks.",
+    "test": "Start with the buyer of the first job. Ask for the separate quotes and last three handoff records. Compare total fees, delays and rework against one combined quote. Require a paid repeat before expanding.",
+    "stop": "Reject if the titles refer to different assets, the jobs must be independent, there is no handoff cost, a current supplier already solves it for less or no buyer would switch."
+  },
+  {
+    "topic": "material",
+    "first": "supply",
+    "second": "collection",
+    "a": 2,
+    "b": 9,
+    "u": 4,
+    "v": 3,
+    "one": [
+      {
+        "buyer": "University of Bristol",
+        "day": "2025-01-21",
+        "id": "002052-2025",
+        "ocid": "ocds-h6vhtk-04d519",
+        "title": "Supply of a machine head capable of carbon fibre material deposition using Rapid Tow Shearing (RTS) technology in both 2D and 3D applications.",
+        "url": "https://www.find-tender.service.gov.uk/Notice/002052-2025"
+      },
+      {
+        "buyer": "Aspire Housing Limited",
+        "day": "2025-02-11",
+        "id": "004636-2025",
+        "ocid": "ocds-h6vhtk-04b470",
+        "title": "Material Supply Solution",
+        "url": "https://www.find-tender.service.gov.uk/Notice/004636-2025"
+      },
+      {
+        "buyer": "Derbyshire County Council",
+        "day": "2025-02-11",
+        "id": "004465-2025",
+        "ocid": "ocds-h6vhtk-04bd2d",
+        "title": "PLACE626H Supply of Roadstone Materials",
+        "url": "https://www.find-tender.service.gov.uk/Notice/004465-2025"
+      },
+      {
+        "buyer": "Glasgow City Council",
+        "day": "2025-06-03",
+        "id": "029432-2025",
+        "ocid": "ocds-h6vhtk-040d2f",
+        "title": "Design, Supply and Install of a Materials Recovery Facility (MRF)",
+        "url": "https://www.find-tender.service.gov.uk/Notice/029432-2025"
+      }
+    ],
+    "two": [
+      {
+        "buyer": "THE HAVEBURY HOUSING PARTNERSHIP",
+        "day": "2025-01-07",
+        "id": "000280-2025",
+        "ocid": "ocds-h6vhtk-0495fc",
+        "title": "ASBESTOS - COLLECTION, ENCAPSULATION, REMOVAL & DISPOSAL OF ASBESTOS-CONTAINING MATERIALS (2025-2028)",
+        "url": "https://www.find-tender.service.gov.uk/Notice/000280-2025"
+      },
+      {
+        "buyer": "Ards and North Down Borough Council",
+        "day": "2025-03-25",
+        "id": "011099-2025",
+        "ocid": "ocds-h6vhtk-04b4e3",
+        "title": "ANDBC Tender for the Provision of Services for the Collection and Reprocessing of Various Waste Materials and Resources",
+        "url": "https://www.find-tender.service.gov.uk/Notice/011099-2025"
+      },
+      {
+        "buyer": "Chesterfield Borough Council",
+        "day": "2025-06-10",
+        "id": "031225-2025",
+        "ocid": "ocds-h6vhtk-04af96",
+        "title": "Provision for a Material Recycling Facility",
+        "url": "https://www.find-tender.service.gov.uk/Notice/031225-2025"
+      }
+    ],
+    "joint": [],
+    "score": 37,
+    "title": "material · supply + collection",
+    "combined": [],
+    "product": "Offer supply and collection under one agreement for buyers procuring “material”. One supplier would own the handoff and invoice only after both acceptance checks.",
+    "test": "Start with the buyer of the first job. Ask for the separate quotes and last three handoff records. Compare total fees, delays and rework against one combined quote. Require a paid repeat before expanding.",
+    "stop": "Reject if the titles refer to different assets, the jobs must be independent, there is no handoff cost, a current supplier already solves it for less or no buyer would switch."
+  },
+  {
+    "topic": "software",
+    "first": "supply",
+    "second": "operation",
+    "a": 2,
+    "b": 5,
+    "u": 4,
+    "v": 3,
+    "one": [
+      {
+        "buyer": "The Common Services Agency (more commonly known as NHS National Services Scotland) (NSS)",
+        "day": "2025-02-04",
+        "id": "003675-2025",
+        "ocid": "ocds-h6vhtk-04db83",
+        "title": "NHS Scotland National Finance System Software Licence and Support Services Agreement",
+        "url": "https://www.find-tender.service.gov.uk/Notice/003675-2025"
+      },
+      {
+        "buyer": "Scottish Government",
+        "day": "2025-02-11",
+        "id": "004466-2025",
+        "ocid": "ocds-h6vhtk-04be1f",
+        "title": "Purchase of Flow Imaging Microscopy System and Software",
+        "url": "https://www.find-tender.service.gov.uk/Notice/004466-2025"
+      },
+      {
+        "buyer": "Ministry of Defence",
+        "day": "2025-03-11",
+        "id": "008681-2025",
+        "ocid": "ocds-h6vhtk-04eb65",
+        "title": "Gatekeeper Software Licence",
+        "url": "https://www.find-tender.service.gov.uk/Notice/008681-2025"
+      },
+      {
+        "buyer": "Herefordshire Council",
+        "day": "2025-06-24",
+        "id": "034819-2025",
+        "ocid": "ocds-h6vhtk-0486b9",
+        "title": "Mini-competition for the procurement of a planning and regulatory services software replacement",
+        "url": "https://www.find-tender.service.gov.uk/Notice/034819-2025"
+      }
+    ],
+    "two": [
+      {
+        "buyer": "Air Commercial",
+        "day": "2025-02-04",
+        "id": "003702-2025",
+        "ocid": "ocds-h6vhtk-04db93",
+        "title": "Provision of an Enterprise License Agreement for a Governance, Risk Management and Compliance (GRC) Software",
+        "url": "https://www.find-tender.service.gov.uk/Notice/003702-2025"
+      },
+      {
+        "buyer": "Dudley Metropolitan Borough Council",
+        "day": "2025-03-04",
+        "id": "007773-2025",
+        "ocid": "ocds-h6vhtk-04e932",
+        "title": "Waste Management Software, In Cab Technology and Route Optimisation software",
+        "url": "https://www.find-tender.service.gov.uk/Notice/007773-2025"
+      },
+      {
+        "buyer": "Cornwall Council",
+        "day": "2025-03-25",
+        "id": "011014-2025",
+        "ocid": "ocds-h6vhtk-04f828",
+        "title": "Highways Asset Management software system",
+        "url": "https://www.find-tender.service.gov.uk/Notice/011014-2025"
+      }
+    ],
+    "joint": [],
+    "score": 37,
+    "title": "software · supply + operation",
+    "combined": [],
+    "product": "Offer supply and operation under one agreement for buyers procuring “software”. One supplier would own the handoff and invoice only after both acceptance checks.",
+    "test": "Start with the buyer of the first job. Ask for the separate quotes and last three handoff records. Compare total fees, delays and rework against one combined quote. Require a paid repeat before expanding.",
+    "stop": "Reject if the titles refer to different assets, the jobs must be independent, there is no handoff cost, a current supplier already solves it for less or no buyer would switch."
+  },
+  {
+    "topic": "food",
+    "first": "supply",
+    "second": "collection",
+    "a": 2,
+    "b": 9,
+    "u": 3,
+    "v": 3,
+    "one": [
+      {
+        "buyer": "Transport for Wales",
+        "day": "2025-02-11",
+        "id": "004492-2025",
+        "ocid": "ocds-h6vhtk-03cefe",
+        "title": "Supply of on-board Food and Beverage",
+        "url": "https://www.find-tender.service.gov.uk/Notice/004492-2025"
+      },
+      {
+        "buyer": "Derbyshire County Council",
+        "day": "2025-05-13",
+        "id": "020945-2025",
+        "ocid": "ocds-h6vhtk-049b38",
+        "title": "CCS032 Supply and Delivery of Frozen Food",
+        "url": "https://www.find-tender.service.gov.uk/Notice/020945-2025"
+      },
+      {
+        "buyer": "Scottish Prison Service",
+        "day": "2025-06-03",
+        "id": "029484-2025",
+        "ocid": "ocds-h6vhtk-03e45c",
+        "title": "SPS-02005 - Supply of Hot Food Trolleys to all SPS Sites",
+        "url": "https://www.find-tender.service.gov.uk/Notice/029484-2025"
+      }
+    ],
+    "two": [
+      {
+        "buyer": "the Education Authority",
+        "day": "2025-01-14",
+        "id": "001265-2025",
+        "ocid": "ocds-h6vhtk-047dcf",
+        "title": "CAT-24-001 Equipment for food holding, preparation and transport for the Education Authority",
+        "url": "https://www.find-tender.service.gov.uk/Notice/001265-2025"
+      },
+      {
+        "buyer": "Fenland District Council",
+        "day": "2025-03-25",
+        "id": "011217-2025",
+        "ocid": "ocds-h6vhtk-04a32a",
+        "title": "Food Waste Collection Vehicles",
+        "url": "https://www.find-tender.service.gov.uk/Notice/011217-2025"
+      },
+      {
+        "buyer": "Dudley Metropolitan Borough Council",
+        "day": "2025-06-10",
+        "id": "031120-2025",
+        "ocid": "ocds-h6vhtk-04d771",
+        "title": "Provision of an Anaerobic Digestion Facility for the Disposal of Food Waste",
+        "url": "https://www.find-tender.service.gov.uk/Notice/031120-2025"
+      }
+    ],
+    "joint": [],
+    "score": 36,
+    "title": "food · supply + collection",
+    "combined": [],
+    "product": "Offer supply and collection under one agreement for buyers procuring “food”. One supplier would own the handoff and invoice only after both acceptance checks.",
+    "test": "Start with the buyer of the first job. Ask for the separate quotes and last three handoff records. Compare total fees, delays and rework against one combined quote. Require a paid repeat before expanding.",
+    "stop": "Reject if the titles refer to different assets, the jobs must be independent, there is no handoff cost, a current supplier already solves it for less or no buyer would switch."
+  },
+  {
+    "topic": "door",
+    "first": "supply",
+    "second": "maintenance",
+    "a": 2,
+    "b": 8,
+    "u": 2,
+    "v": 5,
+    "one": [
+      {
+        "buyer": "Swindon Borough Council",
+        "day": "2025-01-07",
+        "id": "000417-2025",
+        "ocid": "ocds-h6vhtk-040b87",
+        "title": "Fire safety remediation – Supply and installation of fire doors, plus associated works",
+        "url": "https://www.find-tender.service.gov.uk/Notice/000417-2025"
+      },
+      {
+        "buyer": "B3Living",
+        "day": "2025-05-13",
+        "id": "021016-2025",
+        "ocid": "ocds-h6vhtk-04cf8b",
+        "title": "Supply & Install of Doors & Windows (Capital Works)",
+        "url": "https://www.find-tender.service.gov.uk/Notice/021016-2025"
+      }
+    ],
+    "two": [
+      {
+        "buyer": "South Ayrshire Council",
+        "day": "2025-01-14",
+        "id": "001161-2025",
+        "ocid": "ocds-h6vhtk-044bd8",
+        "title": "CE-05-24 - Measured Term Contract (MTC) Installation, Servicing & Maintenance of Door Entry Systems",
+        "url": "https://www.find-tender.service.gov.uk/Notice/001161-2025"
+      },
+      {
+        "buyer": "Halton Borough Council",
+        "day": "2025-01-21",
+        "id": "002059-2025",
+        "ocid": "ocds-h6vhtk-0498db",
+        "title": "Servicing, Maintenance and Repairs of Roller Shutters and Automatic Doors, Gates and Barriers",
+        "url": "https://www.find-tender.service.gov.uk/Notice/002059-2025"
+      },
+      {
+        "buyer": "NHS Wales Shared Services Partnership-Procurement Services (hosted by Velindre University NHS Trust)",
+        "day": "2025-04-08",
+        "id": "013714-2025",
+        "ocid": "ocds-h6vhtk-049bfe",
+        "title": "Award of WAST - Appliance Bay Doors - Service and Maintenance",
+        "url": "https://www.find-tender.service.gov.uk/Notice/013714-2025"
+      },
+      {
+        "buyer": "Scottish Ambulance Service",
+        "day": "2025-06-17",
+        "id": "032982-2025",
+        "ocid": "ocds-h6vhtk-04b6b1",
+        "title": "SAS2024829- Garage Doors, Gates and Barriers - Planned Preventative Maintenance, Reactive Repairs & Statutory Inspections",
+        "url": "https://www.find-tender.service.gov.uk/Notice/032982-2025"
+      },
+      {
+        "buyer": "West Midlands Fire And Rescue Authority",
+        "day": "2025-06-17",
+        "id": "032861-2025",
+        "ocid": "ocds-h6vhtk-04ceab",
+        "title": "The Planned Preventative Maintenance and Emergency Repairs of Appliance Bay doors, Roller shutters, Gates and Barriers.",
+        "url": "https://www.find-tender.service.gov.uk/Notice/032861-2025"
+      }
+    ],
+    "joint": [],
+    "score": 27,
+    "title": "door · supply + maintenance",
+    "combined": [],
+    "product": "Offer supply and maintenance under one agreement for buyers procuring “door”. One supplier would own the handoff and invoice only after both acceptance checks.",
+    "test": "Start with the buyer of the first job. Ask for the separate quotes and last three handoff records. Compare total fees, delays and rework against one combined quote. Require a paid repeat before expanding.",
+    "stop": "Reject if the titles refer to different assets, the jobs must be independent, there is no handoff cost, a current supplier already solves it for less or no buyer would switch."
+  },
+  {
+    "topic": "emergency",
+    "first": "maintenance",
+    "second": "collection",
+    "a": 8,
+    "b": 9,
+    "u": 2,
+    "v": 5,
+    "one": [
+      {
+        "buyer": "Sandwell Metropolitan Borough Council",
+        "day": "2025-03-25",
+        "id": "011140-2025",
+        "ocid": "ocds-h6vhtk-04a476",
+        "title": "Emergency Drain Clearance and Associated Underground Drainage Repairs",
+        "url": "https://www.find-tender.service.gov.uk/Notice/011140-2025"
+      },
+      {
+        "buyer": "West Midlands Fire And Rescue Authority",
+        "day": "2025-06-17",
+        "id": "032861-2025",
+        "ocid": "ocds-h6vhtk-04ceab",
+        "title": "The Planned Preventative Maintenance and Emergency Repairs of Appliance Bay doors, Roller shutters, Gates and Barriers.",
+        "url": "https://www.find-tender.service.gov.uk/Notice/032861-2025"
+      }
+    ],
+    "two": [
+      {
+        "buyer": "Yorkshire Ambulance Service NHS Trust",
+        "day": "2025-02-25",
+        "id": "007187-2025",
+        "ocid": "ocds-h6vhtk-04a6b0",
+        "title": "YAS 01 2024_25 Non-Emergency Patient Transport Framework Agreement",
+        "url": "https://www.find-tender.service.gov.uk/Notice/007187-2025"
+      },
+      {
+        "buyer": "NHS HUMBER AND NORTH YORKSHIRE INTEGRATED CARE BOARD",
+        "day": "2025-02-25",
+        "id": "007141-2025",
+        "ocid": "ocds-h6vhtk-04e7c0",
+        "title": "Non-Emergency Patient Transport Services",
+        "url": "https://www.find-tender.service.gov.uk/Notice/007141-2025"
+      },
+      {
+        "buyer": "NHS Greater Manchester Integrated Care Board",
+        "day": "2025-03-25",
+        "id": "011231-2025",
+        "ocid": "ocds-h6vhtk-04f8b4",
+        "title": "Greater Manchester Non-Emergency Patient Transport Services",
+        "url": "https://www.find-tender.service.gov.uk/Notice/011231-2025"
+      },
+      {
+        "buyer": "NHS SUFFOLK AND NORTH EAST ESSEX INTEGRATED CARE BOARD",
+        "day": "2025-03-25",
+        "id": "011101-2025",
+        "ocid": "ocds-h6vhtk-045a0c",
+        "title": "Non-Emergency Patient Transport Service",
+        "url": "https://www.find-tender.service.gov.uk/Notice/011101-2025"
+      },
+      {
+        "buyer": "NHS CHESHIRE AND MERSEYSIDE INTEGRATED CARE BOARD",
+        "day": "2025-04-29",
+        "id": "017525-2025",
+        "ocid": "ocds-h6vhtk-0508e9",
+        "title": "Non Emergency Patient Transport Services for Cheshire",
+        "url": "https://www.find-tender.service.gov.uk/Notice/017525-2025"
+      },
+      {
+        "buyer": "NHS CHESHIRE AND MERSEYSIDE INTEGRATED CARE BOARD",
+        "day": "2025-04-29",
+        "id": "017513-2025",
+        "ocid": "ocds-h6vhtk-0508e1",
+        "title": "Non Emergency Patient Transport Services for Merseyside",
+        "url": "https://www.find-tender.service.gov.uk/Notice/017513-2025"
+      }
+    ],
+    "joint": [],
+    "score": 27,
+    "title": "emergency · maintenance + collection",
+    "combined": [],
+    "product": "Offer maintenance and collection under one agreement for buyers procuring “emergency”. One supplier would own the handoff and invoice only after both acceptance checks.",
+    "test": "Start with the buyer of the first job. Ask for the separate quotes and last three handoff records. Compare total fees, delays and rework against one combined quote. Require a paid repeat before expanding.",
+    "stop": "Reject if the titles refer to different assets, the jobs must be independent, there is no handoff cost, a current supplier already solves it for less or no buyer would switch."
+  },
+  {
+    "topic": "patient",
+    "first": "operation",
+    "second": "collection",
+    "a": 5,
+    "b": 9,
+    "u": 2,
+    "v": 5,
+    "one": [
+      {
+        "buyer": "NHS Greater Glasgow and Clyde",
+        "day": "2025-04-08",
+        "id": "013764-2025",
+        "ocid": "ocds-h6vhtk-04ff18",
+        "title": "Provision of a Digital Platform for Scalable Virtual Wards/Remote Patient Management",
+        "url": "https://www.find-tender.service.gov.uk/Notice/013764-2025"
+      },
+      {
+        "buyer": "Calderdale and Huddersfield Solutions Limited",
+        "day": "2025-05-20",
+        "id": "023237-2025",
+        "ocid": "ocds-h6vhtk-04470b",
+        "title": "Electronic Chemotherapy Prescribing and Patient Management (ECPPM) as SAAS",
+        "url": "https://www.find-tender.service.gov.uk/Notice/023237-2025"
+      }
+    ],
+    "two": [
+      {
+        "buyer": "Yorkshire Ambulance Service NHS Trust",
+        "day": "2025-02-25",
+        "id": "007187-2025",
+        "ocid": "ocds-h6vhtk-04a6b0",
+        "title": "YAS 01 2024_25 Non-Emergency Patient Transport Framework Agreement",
+        "url": "https://www.find-tender.service.gov.uk/Notice/007187-2025"
+      },
+      {
+        "buyer": "NHS HUMBER AND NORTH YORKSHIRE INTEGRATED CARE BOARD",
+        "day": "2025-02-25",
+        "id": "007141-2025",
+        "ocid": "ocds-h6vhtk-04e7c0",
+        "title": "Non-Emergency Patient Transport Services",
+        "url": "https://www.find-tender.service.gov.uk/Notice/007141-2025"
+      },
+      {
+        "buyer": "NHS HUMBER AND NORTH YORKSHIRE INTEGRATED CARE BOARD",
+        "day": "2025-03-11",
+        "id": "008717-2025",
+        "ocid": "ocds-h6vhtk-04eb7b",
+        "title": "Same Day Patient Transport Services - North Yorkshire (Hambleton, Richmondshire and Whitby)",
+        "url": "https://www.find-tender.service.gov.uk/Notice/008717-2025"
+      },
+      {
+        "buyer": "NHS HUMBER AND NORTH YORKSHIRE INTEGRATED CARE BOARD",
+        "day": "2025-03-11",
+        "id": "008713-2025",
+        "ocid": "ocds-h6vhtk-04eb78",
+        "title": "Patient Discharge Transport Service - North Yorkshire",
+        "url": "https://www.find-tender.service.gov.uk/Notice/008713-2025"
+      },
+      {
+        "buyer": "NHS Greater Manchester Integrated Care Board",
+        "day": "2025-03-25",
+        "id": "011231-2025",
+        "ocid": "ocds-h6vhtk-04f8b4",
+        "title": "Greater Manchester Non-Emergency Patient Transport Services",
+        "url": "https://www.find-tender.service.gov.uk/Notice/011231-2025"
+      },
+      {
+        "buyer": "NHS SUFFOLK AND NORTH EAST ESSEX INTEGRATED CARE BOARD",
+        "day": "2025-03-25",
+        "id": "011101-2025",
+        "ocid": "ocds-h6vhtk-045a0c",
+        "title": "Non-Emergency Patient Transport Service",
+        "url": "https://www.find-tender.service.gov.uk/Notice/011101-2025"
+      },
+      {
+        "buyer": "NHS CHESHIRE AND MERSEYSIDE INTEGRATED CARE BOARD",
+        "day": "2025-04-29",
+        "id": "017525-2025",
+        "ocid": "ocds-h6vhtk-0508e9",
+        "title": "Non Emergency Patient Transport Services for Cheshire",
+        "url": "https://www.find-tender.service.gov.uk/Notice/017525-2025"
+      },
+      {
+        "buyer": "NHS CHESHIRE AND MERSEYSIDE INTEGRATED CARE BOARD",
+        "day": "2025-04-29",
+        "id": "017513-2025",
+        "ocid": "ocds-h6vhtk-0508e1",
+        "title": "Non Emergency Patient Transport Services for Merseyside",
+        "url": "https://www.find-tender.service.gov.uk/Notice/017513-2025"
+      }
+    ],
+    "joint": [],
+    "score": 27,
+    "title": "patient · operation + collection",
+    "combined": [],
+    "product": "Offer operation and collection under one agreement for buyers procuring “patient”. One supplier would own the handoff and invoice only after both acceptance checks.",
+    "test": "Start with the buyer of the first job. Ask for the separate quotes and last three handoff records. Compare total fees, delays and rework against one combined quote. Require a paid repeat before expanding.",
+    "stop": "Reject if the titles refer to different assets, the jobs must be independent, there is no handoff cost, a current supplier already solves it for less or no buyer would switch."
+  },
+  {
+    "topic": "vehicle",
+    "first": "supply",
+    "second": "maintenance",
+    "a": 2,
+    "b": 8,
+    "u": 2,
+    "v": 4,
+    "one": [
+      {
+        "buyer": "North East Lincolnshire Council",
+        "day": "2025-02-11",
+        "id": "004560-2025",
+        "ocid": "ocds-h6vhtk-049ba4",
+        "title": "Purchase of Two New Fixed Body Road Salting Vehicles",
+        "url": "https://www.find-tender.service.gov.uk/Notice/004560-2025"
+      },
+      {
+        "buyer": "Nuclear Restoration Services Limited (Dounreay)",
+        "day": "2025-05-13",
+        "id": "020673-2025",
+        "ocid": "ocds-h6vhtk-04c761",
+        "title": "Supply of a Heavy Weight Towing Vehicle",
+        "url": "https://www.find-tender.service.gov.uk/Notice/020673-2025"
+      }
+    ],
+    "two": [
+      {
+        "buyer": "Stafford Borough Council",
+        "day": "2025-01-14",
+        "id": "001197-2025",
+        "ocid": "ocds-h6vhtk-04887a",
+        "title": "Framework Agreement for the Provision of Maintenance & Servicing of Vehicles",
+        "url": "https://www.find-tender.service.gov.uk/Notice/001197-2025"
+      },
+      {
+        "buyer": "Scottish Police Authority",
+        "day": "2025-02-04",
+        "id": "003633-2025",
+        "ocid": "ocds-h6vhtk-047140",
+        "title": "Vehicle Accident Damage Repairs",
+        "url": "https://www.find-tender.service.gov.uk/Notice/003633-2025"
+      },
+      {
+        "buyer": "Scottish Ambulance Service",
+        "day": "2025-04-08",
+        "id": "013788-2025",
+        "ocid": "ocds-h6vhtk-04b6b8",
+        "title": "SAS2024833 - PPM Reactive Repairs & Statutory Inspections for Vehicle Workshop Equipment",
+        "url": "https://www.find-tender.service.gov.uk/Notice/013788-2025"
+      },
+      {
+        "buyer": "NHS Greater Glasgow and Clyde",
+        "day": "2025-06-17",
+        "id": "032896-2025",
+        "ocid": "ocds-h6vhtk-04ecfd",
+        "title": "NHS Greater Glasgow and Clyde Queen Elizabeth University Hospital Automatic Guided Vehicle Maintenance",
+        "url": "https://www.find-tender.service.gov.uk/Notice/032896-2025"
+      }
+    ],
+    "joint": [],
+    "score": 26,
+    "title": "vehicle · supply + maintenance",
+    "combined": [],
+    "product": "Offer supply and maintenance under one agreement for buyers procuring “vehicle”. One supplier would own the handoff and invoice only after both acceptance checks.",
+    "test": "Start with the buyer of the first job. Ask for the separate quotes and last three handoff records. Compare total fees, delays and rework against one combined quote. Require a paid repeat before expanding.",
+    "stop": "Reject if the titles refer to different assets, the jobs must be independent, there is no handoff cost, a current supplier already solves it for less or no buyer would switch."
+  },
+  {
+    "topic": "clinical",
+    "first": "assessment",
+    "second": "collection",
+    "a": 0,
+    "b": 9,
+    "u": 2,
+    "v": 3,
+    "one": [
+      {
+        "buyer": "THE UNIVERSITY OF BIRMINGHAM",
+        "day": "2025-01-21",
+        "id": "001970-2025",
+        "ocid": "ocds-h6vhtk-04d4e5",
+        "title": "Glo-BNHL Central Review of Imaging and Clinical Data",
+        "url": "https://www.find-tender.service.gov.uk/Notice/001970-2025"
+      },
+      {
+        "buyer": "NHS NORTH EAST AND NORTH CUMBRIA INTEGRATED CARE BOARD",
+        "day": "2025-03-11",
+        "id": "008811-2025",
+        "ocid": "ocds-h6vhtk-04ebc0",
+        "title": "CNE NHS111 Out of Hours Dental Clinical Assessment Service",
+        "url": "https://www.find-tender.service.gov.uk/Notice/008811-2025"
+      }
+    ],
+    "two": [
+      {
+        "buyer": "SPS",
+        "day": "2025-03-04",
+        "id": "007891-2025",
+        "ocid": "ocds-h6vhtk-046bee",
+        "title": "SPS-02138 Provision of Clinical and Washroom Waste Disposal Services",
+        "url": "https://www.find-tender.service.gov.uk/Notice/007891-2025"
+      },
+      {
+        "buyer": "West Sussex County Council",
+        "day": "2025-03-11",
+        "id": "008684-2025",
+        "ocid": "ocds-h6vhtk-04a33e",
+        "title": "Clinical Waste Collection and Disposal Contract (2025)",
+        "url": "https://www.find-tender.service.gov.uk/Notice/008684-2025"
+      },
+      {
+        "buyer": "Kent County Council",
+        "day": "2025-04-01",
+        "id": "012167-2025",
+        "ocid": "ocds-h6vhtk-041b24",
+        "title": "SC23096 – Clinical Collection, Reception and Disposal (CCRD) Services",
+        "url": "https://www.find-tender.service.gov.uk/Notice/012167-2025"
+      }
+    ],
+    "joint": [],
+    "score": 25,
+    "title": "clinical · assessment + collection",
+    "combined": [],
+    "product": "Offer assessment and collection under one agreement for buyers procuring “clinical”. One supplier would own the handoff and invoice only after both acceptance checks.",
+    "test": "Start with the buyer of the first job. Ask for the separate quotes and last three handoff records. Compare total fees, delays and rework against one combined quote. Require a paid repeat before expanding.",
+    "stop": "Reject if the titles refer to different assets, the jobs must be independent, there is no handoff cost, a current supplier already solves it for less or no buyer would switch."
+  },
+  {
+    "topic": "tree",
+    "first": "operation",
+    "second": "maintenance",
+    "a": 5,
+    "b": 8,
+    "u": 3,
+    "v": 2,
+    "one": [
+      {
+        "buyer": "Forestry and Land Scotland",
+        "day": "2025-01-07",
+        "id": "000332-2025",
+        "ocid": "ocds-h6vhtk-03e206",
+        "title": "FLS-0071-FW Responsive Chainsaw Operations, Arboriculture Work & Dangerous Tree Surveys",
+        "url": "https://www.find-tender.service.gov.uk/Notice/000332-2025"
+      },
+      {
+        "buyer": "London Borough Of Islington",
+        "day": "2025-01-28",
+        "id": "002880-2025",
+        "ocid": "ocds-h6vhtk-04d6d9",
+        "title": "Tree works operations",
+        "url": "https://www.find-tender.service.gov.uk/Notice/002880-2025"
+      },
+      {
+        "buyer": "Valleys to Coast",
+        "day": "2025-04-08",
+        "id": "013568-2025",
+        "ocid": "ocds-h6vhtk-03a4a7",
+        "title": "CCR00165 Provision of Tree Management Services",
+        "url": "https://www.find-tender.service.gov.uk/Notice/013568-2025"
+      }
+    ],
+    "two": [
+      {
+        "buyer": "London Borough of Haringey - Parks and Leisure",
+        "day": "2025-01-14",
+        "id": "001196-2025",
+        "ocid": "ocds-h6vhtk-029345",
+        "title": "Tree Maintenance - Reactive - Other Sites",
+        "url": "https://www.find-tender.service.gov.uk/Notice/001196-2025"
+      },
+      {
+        "buyer": "The Guinness Partnership Ltd",
+        "day": "2025-03-11",
+        "id": "008822-2025",
+        "ocid": "ocds-h6vhtk-0438dd",
+        "title": "Grounds Maintenance Services & Tree Works",
+        "url": "https://www.find-tender.service.gov.uk/Notice/008822-2025"
+      }
+    ],
+    "joint": [],
+    "score": 25,
+    "title": "tree · operation + maintenance",
+    "combined": [],
+    "product": "Offer operation and maintenance under one agreement for buyers procuring “tree”. One supplier would own the handoff and invoice only after both acceptance checks.",
+    "test": "Start with the buyer of the first job. Ask for the separate quotes and last three handoff records. Compare total fees, delays and rework against one combined quote. Require a paid repeat before expanding.",
+    "stop": "Reject if the titles refer to different assets, the jobs must be independent, there is no handoff cost, a current supplier already solves it for less or no buyer would switch."
+  },
+  {
+    "topic": "unit",
+    "first": "supply",
+    "second": "maintenance",
+    "a": 2,
+    "b": 8,
+    "u": 3,
+    "v": 2,
+    "one": [
+      {
+        "buyer": "ScotRail Trains Limited .",
+        "day": "2025-03-18",
+        "id": "010023-2025",
+        "ocid": "ocds-h6vhtk-04eec1",
+        "title": "Design, certification, supply and installation of Single Variable Rate Sanding (SVRS) to ScotRail’s Class 158 Diesel Multiple Units (DMUs)",
+        "url": "https://www.find-tender.service.gov.uk/Notice/010023-2025"
+      },
+      {
+        "buyer": "Bristol City Council",
+        "day": "2025-03-25",
+        "id": "011064-2025",
+        "ocid": "ocds-h6vhtk-036861",
+        "title": "BSH/HRA/Supply of Double Glazed Units and Sheet Glass - DPS",
+        "url": "https://www.find-tender.service.gov.uk/Notice/011064-2025"
+      },
+      {
+        "buyer": "NHS Somerset ICB",
+        "day": "2025-05-20",
+        "id": "023461-2025",
+        "ocid": "ocds-h6vhtk-04ded0",
+        "title": "Procurement for the provision of Covid Medicine Delivery Unit to Somerset Integrated Care Board",
+        "url": "https://www.find-tender.service.gov.uk/Notice/023461-2025"
+      }
+    ],
+    "two": [
+      {
+        "buyer": "North Cumbria Integrated Care NHS Foundation Trust",
+        "day": "2025-01-28",
+        "id": "002794-2025",
+        "ocid": "ocds-h6vhtk-04b270",
+        "title": "Planned Preventative Maintenance for Refrigeration, Air Conditioning and Air Handing Units, including Chillers and Drug Fridges",
+        "url": "https://www.find-tender.service.gov.uk/Notice/002794-2025"
+      },
+      {
+        "buyer": "Ministry of Defence",
+        "day": "2025-03-04",
+        "id": "007937-2025",
+        "ocid": "ocds-h6vhtk-04e98b",
+        "title": "The Repair, Maintenance and Modification of Various Line Replacement Units (LRUs) and Frame Electrical Layouts (FELs)",
+        "url": "https://www.find-tender.service.gov.uk/Notice/007937-2025"
+      }
+    ],
+    "joint": [],
+    "score": 25,
+    "title": "unit · supply + maintenance",
+    "combined": [],
+    "product": "Offer supply and maintenance under one agreement for buyers procuring “unit”. One supplier would own the handoff and invoice only after both acceptance checks.",
+    "test": "Start with the buyer of the first job. Ask for the separate quotes and last three handoff records. Compare total fees, delays and rework against one combined quote. Require a paid repeat before expanding.",
+    "stop": "Reject if the titles refer to different assets, the jobs must be independent, there is no handoff cost, a current supplier already solves it for less or no buyer would switch."
+  }
+]

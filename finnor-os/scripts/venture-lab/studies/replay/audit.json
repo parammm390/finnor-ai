@@ -1,0 +1,1293 @@
+{
+  "filings": {
+    "total": 48,
+    "available": 48,
+    "matched": 41,
+    "exact": 27,
+    "comparison": 2,
+    "rows": {
+      "dd09bfffa3": [
+        {
+          "ticker": "HD",
+          "source": "f9059bf54429a8",
+          "same": {
+            "issuer": "HD",
+            "id": "840443168a122d",
+            "url": "https://www.sec.gov/Archives/edgar/data/354950/000035495025000085/hd-20250202.htm",
+            "date": "2025-03-21",
+            "exact": false,
+            "meets": false,
+            "score": 0.6032
+          },
+          "comparison": {
+            "issuer": "VEEV",
+            "id": "bbe9e9d0868eb4",
+            "url": "https://www.sec.gov/Archives/edgar/data/1393052/000139305225000022/veev-20250131.htm",
+            "date": "2025-03-24",
+            "exact": false,
+            "meets": false,
+            "score": 0.6249
+          }
+        },
+        {
+          "ticker": "COST",
+          "source": "cea4d524b19a11",
+          "same": {
+            "issuer": "COST",
+            "id": "8d4541fcab4d9c",
+            "url": "https://www.sec.gov/Archives/edgar/data/909832/000090983225000101/cost-20250831.htm",
+            "date": "2025-10-08",
+            "exact": true,
+            "meets": true,
+            "score": 0.9935
+          },
+          "comparison": {
+            "issuer": "LYV",
+            "id": "c0f5ea5167d38b",
+            "url": "https://www.sec.gov/Archives/edgar/data/1335258/000133525825000028/lyv-20241231.htm",
+            "date": "2025-02-21",
+            "exact": false,
+            "meets": false,
+            "score": 0.4185
+          }
+        }
+      ],
+      "494ae1b916": [
+        {
+          "ticker": "ADBE",
+          "source": "42810ec1016c8c",
+          "same": {
+            "issuer": "ADBE",
+            "id": "de3d2cb2c79d94",
+            "url": "https://www.sec.gov/Archives/edgar/data/796343/000079634325000004/adbe-20241129.htm",
+            "date": "2025-01-13",
+            "exact": false,
+            "meets": true,
+            "score": 0.8745
+          },
+          "comparison": {
+            "issuer": "BKNG",
+            "id": "7d55a04feaac83",
+            "url": "https://www.sec.gov/Archives/edgar/data/1075531/000107553125000010/bkng-20241231.htm",
+            "date": "2025-02-20",
+            "exact": false,
+            "meets": false,
+            "score": 0.5187
+          }
+        },
+        {
+          "ticker": "CRM",
+          "source": "ec75b0da442f38",
+          "same": {
+            "issuer": "CRM",
+            "id": "0adf590c01f2c9",
+            "url": "https://www.sec.gov/Archives/edgar/data/1108524/000110852425000006/crm-20250131.htm",
+            "date": "2025-03-05",
+            "exact": false,
+            "meets": true,
+            "score": 0.9577
+          },
+          "comparison": {
+            "issuer": "PWR",
+            "id": "1df8c9edaad63b",
+            "url": "https://www.sec.gov/Archives/edgar/data/1050915/000105091525000005/pwr-20241231.htm",
+            "date": "2025-02-20",
+            "exact": false,
+            "meets": false,
+            "score": 0.3675
+          }
+        }
+      ],
+      "cebdfe35ef": [
+        {
+          "ticker": "CCL",
+          "source": "5abcf9f328e613",
+          "same": {
+            "issuer": "CCL",
+            "id": "74290d58e8a1de",
+            "url": "https://www.sec.gov/Archives/edgar/data/815097/000081509725000007/ccl-20241130.htm",
+            "date": "2025-01-27",
+            "exact": false,
+            "meets": true,
+            "score": 0.9021
+          },
+          "comparison": {
+            "issuer": "INTU",
+            "id": "9e2e405628d5d8",
+            "url": "https://www.sec.gov/Archives/edgar/data/896878/000089687825000035/intu-20250731.htm",
+            "date": "2025-09-03",
+            "exact": false,
+            "meets": false,
+            "score": 0.4845
+          }
+        },
+        {
+          "ticker": "XYL",
+          "source": "a5dff0be6db5a7",
+          "same": {
+            "issuer": "XYL",
+            "id": "a9bf4b9635c6fe",
+            "url": "https://www.sec.gov/Archives/edgar/data/1524472/000152447225000013/xyl-20241231.htm",
+            "date": "2025-03-03",
+            "exact": false,
+            "meets": true,
+            "score": 0.9768
+          },
+          "comparison": {
+            "issuer": "COST",
+            "id": "78543d13443865",
+            "url": "https://www.sec.gov/Archives/edgar/data/909832/000090983225000101/cost-20250831.htm",
+            "date": "2025-10-08",
+            "exact": false,
+            "meets": false,
+            "score": 0.5664
+          }
+        }
+      ],
+      "dbf10c0098": [
+        {
+          "ticker": "LUV",
+          "source": "8a99637bb7d273",
+          "same": {
+            "issuer": "LUV",
+            "id": "1f1ad9a49a5d7d",
+            "url": "https://www.sec.gov/Archives/edgar/data/92380/000009238025000024/luv-20241231.htm",
+            "date": "2025-02-07",
+            "exact": false,
+            "meets": true,
+            "score": 0.948
+          },
+          "comparison": {
+            "issuer": "VEEV",
+            "id": "93caf77d8749a1",
+            "url": "https://www.sec.gov/Archives/edgar/data/1393052/000139305225000022/veev-20250131.htm",
+            "date": "2025-03-24",
+            "exact": false,
+            "meets": false,
+            "score": 0.3932
+          }
+        },
+        {
+          "ticker": "AAL",
+          "source": "d1f189c3955796",
+          "same": {
+            "issuer": "AAL",
+            "id": "fcfabce99b407e",
+            "url": "https://www.sec.gov/Archives/edgar/data/6201/000000620125000010/aal-20241231.htm",
+            "date": "2025-02-19",
+            "exact": false,
+            "meets": false,
+            "score": 0.258
+          },
+          "comparison": {
+            "issuer": "HTZ",
+            "id": "270182431934bb",
+            "url": "https://www.sec.gov/Archives/edgar/data/1657853/000165785325000015/htz-20241231.htm",
+            "date": "2025-02-18",
+            "exact": false,
+            "meets": false,
+            "score": 0.0711
+          }
+        }
+      ],
+      "bdb22cc5ec": [
+        {
+          "ticker": "UPS",
+          "source": "4386a71fb0df9e",
+          "same": {
+            "issuer": "UPS",
+            "id": "8e162983d521ef",
+            "url": "https://www.sec.gov/Archives/edgar/data/1090727/000109072725000019/ups-20241231.htm",
+            "date": "2025-02-18",
+            "exact": false,
+            "meets": true,
+            "score": 0.9855
+          },
+          "comparison": {
+            "issuer": "INTU",
+            "id": "30b6b114f7f4e0",
+            "url": "https://www.sec.gov/Archives/edgar/data/896878/000089687825000035/intu-20250731.htm",
+            "date": "2025-09-03",
+            "exact": false,
+            "meets": false,
+            "score": 0.5179
+          }
+        },
+        {
+          "ticker": "FDX",
+          "source": "0f468c16661ddc",
+          "same": {
+            "issuer": "FDX",
+            "id": "c513ff7f6abf5f",
+            "url": "https://www.sec.gov/Archives/edgar/data/1048911/000104891125000011/fdx-20250531.htm",
+            "date": "2025-07-21",
+            "exact": true,
+            "meets": true,
+            "score": 0.9964
+          },
+          "comparison": {
+            "issuer": "DAL",
+            "id": "7260b0f048f4a5",
+            "url": "https://www.sec.gov/Archives/edgar/data/27904/000002790425000004/dal-20241231.htm",
+            "date": "2025-02-11",
+            "exact": false,
+            "meets": false,
+            "score": 0.3873
+          }
+        }
+      ],
+      "0ae425b243": [
+        {
+          "ticker": "ABNB",
+          "source": "44b40e7a0b40d3",
+          "same": {
+            "issuer": "ABNB",
+            "id": "8abaea635946af",
+            "url": "https://www.sec.gov/Archives/edgar/data/1559720/000155972025000010/abnb-20241231.htm",
+            "date": "2025-02-13",
+            "exact": false,
+            "meets": false,
+            "score": 0.5065
+          },
+          "comparison": {
+            "issuer": "MA",
+            "id": "2725a1431ef8a5",
+            "url": "https://www.sec.gov/Archives/edgar/data/1141391/000114139125000011/ma-20241231.htm",
+            "date": "2025-02-12",
+            "exact": false,
+            "meets": false,
+            "score": 0.4475
+          }
+        },
+        {
+          "ticker": "HLT",
+          "source": "2d1d45095ce257",
+          "same": {
+            "issuer": "HLT",
+            "id": "207411ddd9d00a",
+            "url": "https://www.sec.gov/Archives/edgar/data/1585689/000158568925000008/hlt-20241231.htm",
+            "date": "2025-02-06",
+            "exact": true,
+            "meets": true,
+            "score": 0.9941
+          },
+          "comparison": {
+            "issuer": "HTZ",
+            "id": "297034a16953ab",
+            "url": "https://www.sec.gov/Archives/edgar/data/1657853/000165785325000015/htz-20241231.htm",
+            "date": "2025-02-18",
+            "exact": false,
+            "meets": false,
+            "score": 0.4012
+          }
+        }
+      ],
+      "e15b704e93": [
+        {
+          "ticker": "RBLX",
+          "source": "431dd237102914",
+          "same": {
+            "issuer": "RBLX",
+            "id": "10b16482e2e18a",
+            "url": "https://www.sec.gov/Archives/edgar/data/1315098/000131509825000033/rblx-20241231.htm",
+            "date": "2025-02-18",
+            "exact": true,
+            "meets": true,
+            "score": 0.9959
+          },
+          "comparison": {
+            "issuer": "CRM",
+            "id": "a542a23b53985d",
+            "url": "https://www.sec.gov/Archives/edgar/data/1108524/000110852425000006/crm-20250131.htm",
+            "date": "2025-03-05",
+            "exact": false,
+            "meets": false,
+            "score": 0.6268
+          }
+        },
+        {
+          "ticker": "VEEV",
+          "source": "cef0ad0d3675ca",
+          "same": {
+            "issuer": "VEEV",
+            "id": "bbe9e9d0868eb4",
+            "url": "https://www.sec.gov/Archives/edgar/data/1393052/000139305225000022/veev-20250131.htm",
+            "date": "2025-03-24",
+            "exact": true,
+            "meets": true,
+            "score": 0.9938
+          },
+          "comparison": {
+            "issuer": "V",
+            "id": "55f1185fc76930",
+            "url": "https://www.sec.gov/Archives/edgar/data/1403161/000140316125000089/v-20250930.htm",
+            "date": "2025-11-06",
+            "exact": false,
+            "meets": false,
+            "score": 0.5197
+          }
+        }
+      ],
+      "f937ed6f7f": [
+        {
+          "ticker": "ROK",
+          "source": "39bf9c60063d19",
+          "same": {
+            "issuer": "ROK",
+            "id": "8d2a54a8996490",
+            "url": "https://www.sec.gov/Archives/edgar/data/1024478/000102447825000116/rok-20250930.htm",
+            "date": "2025-11-12",
+            "exact": true,
+            "meets": true,
+            "score": 0.9944
+          },
+          "comparison": {
+            "issuer": "WM",
+            "id": "b215d269ec86dd",
+            "url": "https://www.sec.gov/Archives/edgar/data/823768/000155837025001132/wm-20241231x10k.htm",
+            "date": "2025-02-19",
+            "exact": false,
+            "meets": false,
+            "score": 0.5678
+          }
+        },
+        {
+          "ticker": "RCL",
+          "source": "a913442140e076",
+          "same": {
+            "issuer": "RCL",
+            "id": "9ffa99bf1ea1a7",
+            "url": "https://www.sec.gov/Archives/edgar/data/884887/000088488725000050/rcl-20241231.htm",
+            "date": "2025-02-14",
+            "exact": true,
+            "meets": true,
+            "score": 0.993
+          },
+          "comparison": {
+            "issuer": "HD",
+            "id": "059fe840cccb8a",
+            "url": "https://www.sec.gov/Archives/edgar/data/354950/000035495025000085/hd-20250202.htm",
+            "date": "2025-03-21",
+            "exact": false,
+            "meets": false,
+            "score": 0.5771
+          }
+        }
+      ],
+      "acd1ea5fc9": [
+        {
+          "ticker": "ADBE",
+          "source": "460f1348653b50",
+          "same": {
+            "issuer": "ADBE",
+            "id": "9a5eaa8270252c",
+            "url": "https://www.sec.gov/Archives/edgar/data/796343/000079634325000004/adbe-20241129.htm",
+            "date": "2025-01-13",
+            "exact": false,
+            "meets": false,
+            "score": 0.5477
+          },
+          "comparison": {
+            "issuer": "AXP",
+            "id": "c74a48fa020a7a",
+            "url": "https://www.sec.gov/Archives/edgar/data/4962/000000496225000016/axp-20241231.htm",
+            "date": "2025-02-07",
+            "exact": false,
+            "meets": false,
+            "score": 0.468
+          }
+        },
+        {
+          "ticker": "NOW",
+          "source": "18e2f396d8bd37",
+          "same": {
+            "issuer": "NOW",
+            "id": "d1fd17e9f809ea",
+            "url": "https://www.sec.gov/Archives/edgar/data/1373715/000137371525000010/now-20241231.htm",
+            "date": "2025-01-30",
+            "exact": false,
+            "meets": false,
+            "score": 0.6023
+          },
+          "comparison": {
+            "issuer": "DIS",
+            "id": "da3954f4335220",
+            "url": "https://www.sec.gov/Archives/edgar/data/1744489/000174448925000155/dis-20250927.htm",
+            "date": "2025-11-13",
+            "exact": false,
+            "meets": false,
+            "score": 0.4753
+          }
+        }
+      ],
+      "cac2cdbc64": [
+        {
+          "ticker": "DASH",
+          "source": "2d96848a29e76e",
+          "same": {
+            "issuer": "DASH",
+            "id": "cc1be9f8e133df",
+            "url": "https://www.sec.gov/Archives/edgar/data/1792789/000162828025005715/dash-20241231.htm",
+            "date": "2025-02-14",
+            "exact": false,
+            "meets": false,
+            "score": 0.6973
+          },
+          "comparison": {
+            "issuer": "TSN",
+            "id": "d1f48357b4910b",
+            "url": "https://www.sec.gov/Archives/edgar/data/100493/000010049325000095/tsn-20250927.htm",
+            "date": "2025-11-10",
+            "exact": false,
+            "meets": false,
+            "score": 0.3959
+          }
+        },
+        {
+          "ticker": "BILL",
+          "source": "4fd7035ccf642d",
+          "same": {
+            "issuer": "BILL",
+            "id": "92fea5d33e5745",
+            "url": "https://www.sec.gov/Archives/edgar/data/1786352/000178635225000037/bill-20250630.htm",
+            "date": "2025-08-28",
+            "exact": true,
+            "meets": true,
+            "score": 0.9938
+          },
+          "comparison": {
+            "issuer": "CAR",
+            "id": "c44321a6173a3c",
+            "url": "https://www.sec.gov/Archives/edgar/data/723612/000072361225000005/car-20241231.htm",
+            "date": "2025-02-14",
+            "exact": false,
+            "meets": false,
+            "score": 0.3681
+          }
+        }
+      ],
+      "7fa7233a94": [
+        {
+          "ticker": "UNP",
+          "source": "e56643df04141a",
+          "same": {
+            "issuer": "UNP",
+            "id": "04f13a52e2a5b7",
+            "url": "https://www.sec.gov/Archives/edgar/data/100885/000010088525000042/unp-20241231.htm",
+            "date": "2025-02-07",
+            "exact": true,
+            "meets": true,
+            "score": 0.9933
+          },
+          "comparison": {
+            "issuer": "EQIX",
+            "id": "a87d702886be44",
+            "url": "https://www.sec.gov/Archives/edgar/data/1101239/000162828025005126/eqix-20241231.htm",
+            "date": "2025-02-12",
+            "exact": false,
+            "meets": true,
+            "score": 0.8261
+          }
+        },
+        {
+          "ticker": "EQIX",
+          "source": "c19d2a82fdeade",
+          "same": {
+            "issuer": "EQIX",
+            "id": "a87d702886be44",
+            "url": "https://www.sec.gov/Archives/edgar/data/1101239/000162828025005126/eqix-20241231.htm",
+            "date": "2025-02-12",
+            "exact": true,
+            "meets": true,
+            "score": 0.9948
+          },
+          "comparison": {
+            "issuer": "TGT",
+            "id": "665a7e977cc5e6",
+            "url": "https://www.sec.gov/Archives/edgar/data/27419/000002741925000018/tgt-20250201.htm",
+            "date": "2025-03-12",
+            "exact": false,
+            "meets": false,
+            "score": 0.4539
+          }
+        }
+      ],
+      "84a72387ef": [
+        {
+          "ticker": "PYPL",
+          "source": "c8ed7c95c74c3e",
+          "same": {
+            "issuer": "PYPL",
+            "id": "29a829c83a9228",
+            "url": "https://www.sec.gov/Archives/edgar/data/1633917/000163391725000019/pypl-20241231.htm",
+            "date": "2025-02-04",
+            "exact": true,
+            "meets": true,
+            "score": 0.9936
+          },
+          "comparison": {
+            "issuer": "FAST",
+            "id": "ddf6b03fd8821e",
+            "url": "https://www.sec.gov/Archives/edgar/data/815556/000081555625000065/fast-20241231.htm",
+            "date": "2025-02-06",
+            "exact": false,
+            "meets": false,
+            "score": 0.5235
+          }
+        },
+        {
+          "ticker": "AMZN",
+          "source": "a3f52f8a6cf7d9",
+          "same": {
+            "issuer": "AMZN",
+            "id": "70738b5d8715c3",
+            "url": "https://www.sec.gov/Archives/edgar/data/1018724/000101872425000004/amzn-20241231.htm",
+            "date": "2025-02-07",
+            "exact": true,
+            "meets": true,
+            "score": 0.991
+          },
+          "comparison": {
+            "issuer": "PCG",
+            "id": "563beb2b5c9603",
+            "url": "https://www.sec.gov/Archives/edgar/data/1004980/000100498025000010/pcg-20241231.htm",
+            "date": "2025-02-13",
+            "exact": false,
+            "meets": false,
+            "score": 0.4611
+          }
+        }
+      ],
+      "9845bcffc9": [
+        {
+          "ticker": "WM",
+          "source": "10c2304993466c",
+          "same": {
+            "issuer": "WM",
+            "id": "f27d10bd800208",
+            "url": "https://www.sec.gov/Archives/edgar/data/823768/000155837025001132/wm-20241231x10k.htm",
+            "date": "2025-02-19",
+            "exact": false,
+            "meets": false,
+            "score": 0.6256
+          },
+          "comparison": {
+            "issuer": "XYZ",
+            "id": "284f6002a1f92b",
+            "url": "https://www.sec.gov/Archives/edgar/data/1512673/000162828025007376/sq-20241231.htm",
+            "date": "2025-02-24",
+            "exact": false,
+            "meets": false,
+            "score": 0.3385
+          }
+        },
+        {
+          "ticker": "RSG",
+          "source": "645aa19b49e7fc",
+          "same": {
+            "issuer": "RSG",
+            "id": "f888eec88970f1",
+            "url": "https://www.sec.gov/Archives/edgar/data/1060391/000106039125000091/rsg-20241231.htm",
+            "date": "2025-02-14",
+            "exact": true,
+            "meets": true,
+            "score": 0.9938
+          },
+          "comparison": {
+            "issuer": "FDX",
+            "id": "51181b93044f36",
+            "url": "https://www.sec.gov/Archives/edgar/data/1048911/000104891125000011/fdx-20250531.htm",
+            "date": "2025-07-21",
+            "exact": false,
+            "meets": false,
+            "score": 0.2676
+          }
+        }
+      ],
+      "00cd01d5a8": [
+        {
+          "ticker": "WMT",
+          "source": "79c376a169cd98",
+          "same": {
+            "issuer": "WMT",
+            "id": "339fbfbc1d1a15",
+            "url": "https://www.sec.gov/Archives/edgar/data/104169/000010416925000021/wmt-20250131.htm",
+            "date": "2025-03-14",
+            "exact": false,
+            "meets": true,
+            "score": 0.9694
+          },
+          "comparison": {
+            "issuer": "PWR",
+            "id": "e6d84e01109f06",
+            "url": "https://www.sec.gov/Archives/edgar/data/1050915/000105091525000005/pwr-20241231.htm",
+            "date": "2025-02-20",
+            "exact": false,
+            "meets": false,
+            "score": 0.4147
+          }
+        },
+        {
+          "ticker": "AMZN",
+          "source": "341142c713b78b",
+          "same": {
+            "issuer": "AMZN",
+            "id": "0758e07a5b679e",
+            "url": "https://www.sec.gov/Archives/edgar/data/1018724/000101872425000004/amzn-20241231.htm",
+            "date": "2025-02-07",
+            "exact": true,
+            "meets": true,
+            "score": 0.9942
+          },
+          "comparison": {
+            "issuer": "AEP",
+            "id": "c4247e028b9b6a",
+            "url": "https://www.sec.gov/Archives/edgar/data/4904/000000490425000027/aep-20241231.htm",
+            "date": "2025-02-13",
+            "exact": false,
+            "meets": false,
+            "score": 0.4681
+          }
+        }
+      ],
+      "9268f4f624": [
+        {
+          "ticker": "URI",
+          "source": "18082691ec2137",
+          "same": {
+            "issuer": "URI",
+            "id": "c478a0d6714cb5",
+            "url": "https://www.sec.gov/Archives/edgar/data/1067701/000106770125000008/uri-20241231.htm",
+            "date": "2025-01-29",
+            "exact": false,
+            "meets": true,
+            "score": 0.8327
+          },
+          "comparison": {
+            "issuer": "LYV",
+            "id": "d1b0b12029ed6a",
+            "url": "https://www.sec.gov/Archives/edgar/data/1335258/000133525825000028/lyv-20241231.htm",
+            "date": "2025-02-21",
+            "exact": false,
+            "meets": false,
+            "score": 0.466
+          }
+        },
+        {
+          "ticker": "UNP",
+          "source": "4b6912f56d3a5d",
+          "same": {
+            "issuer": "UNP",
+            "id": "a8f6f919bdc055",
+            "url": "https://www.sec.gov/Archives/edgar/data/100885/000010088525000042/unp-20241231.htm",
+            "date": "2025-02-07",
+            "exact": false,
+            "meets": true,
+            "score": 0.9435
+          },
+          "comparison": {
+            "issuer": "RSG",
+            "id": "c3ddb105b35afe",
+            "url": "https://www.sec.gov/Archives/edgar/data/1060391/000106039125000091/rsg-20241231.htm",
+            "date": "2025-02-14",
+            "exact": false,
+            "meets": false,
+            "score": 0.4675
+          }
+        }
+      ],
+      "79bfbaaab6": [
+        {
+          "ticker": "LYFT",
+          "source": "9d2954e80e48f2",
+          "same": {
+            "issuer": "LYFT",
+            "id": "912861207694f9",
+            "url": "https://www.sec.gov/Archives/edgar/data/1759509/000175950925000025/lyft-20241231.htm",
+            "date": "2025-02-14",
+            "exact": true,
+            "meets": true,
+            "score": 0.9904
+          },
+          "comparison": {
+            "issuer": "EQIX",
+            "id": "1b35925b84a480",
+            "url": "https://www.sec.gov/Archives/edgar/data/1101239/000162828025005126/eqix-20241231.htm",
+            "date": "2025-02-12",
+            "exact": false,
+            "meets": false,
+            "score": 0.4245
+          }
+        },
+        {
+          "ticker": "BILL",
+          "source": "48218c053ea6ae",
+          "same": {
+            "issuer": "BILL",
+            "id": "8d488194ef7758",
+            "url": "https://www.sec.gov/Archives/edgar/data/1786352/000178635225000037/bill-20250630.htm",
+            "date": "2025-08-28",
+            "exact": true,
+            "meets": true,
+            "score": 0.9931
+          },
+          "comparison": {
+            "issuer": "CAG",
+            "id": "1430678dabb615",
+            "url": "https://www.sec.gov/Archives/edgar/data/23217/000155837025009180/tmb-20250525x10k.htm",
+            "date": "2025-07-10",
+            "exact": false,
+            "meets": false,
+            "score": 0.3615
+          }
+        }
+      ],
+      "856f044501": [
+        {
+          "ticker": "DASH",
+          "source": "e053acd6e55d43",
+          "same": {
+            "issuer": "DASH",
+            "id": "abc2907780b712",
+            "url": "https://www.sec.gov/Archives/edgar/data/1792789/000162828025005715/dash-20241231.htm",
+            "date": "2025-02-14",
+            "exact": true,
+            "meets": true,
+            "score": 0.9929
+          },
+          "comparison": {
+            "issuer": "DAL",
+            "id": "9b6b58e94b56d2",
+            "url": "https://www.sec.gov/Archives/edgar/data/27904/000002790425000004/dal-20241231.htm",
+            "date": "2025-02-11",
+            "exact": false,
+            "meets": false,
+            "score": 0.4676
+          }
+        },
+        {
+          "ticker": "LYFT",
+          "source": "b3f2066bb5375a",
+          "same": {
+            "issuer": "LYFT",
+            "id": "0e91b8adac506f",
+            "url": "https://www.sec.gov/Archives/edgar/data/1759509/000175950925000025/lyft-20241231.htm",
+            "date": "2025-02-14",
+            "exact": true,
+            "meets": true,
+            "score": 0.9928
+          },
+          "comparison": {
+            "issuer": "DASH",
+            "id": "abc2907780b712",
+            "url": "https://www.sec.gov/Archives/edgar/data/1792789/000162828025005715/dash-20241231.htm",
+            "date": "2025-02-14",
+            "exact": false,
+            "meets": true,
+            "score": 0.9494
+          }
+        }
+      ],
+      "ee3a78c168": [
+        {
+          "ticker": "FDX",
+          "source": "6ac2f04168746a",
+          "same": {
+            "issuer": "FDX",
+            "id": "558046f6acdc81",
+            "url": "https://www.sec.gov/Archives/edgar/data/1048911/000104891125000011/fdx-20250531.htm",
+            "date": "2025-07-21",
+            "exact": false,
+            "meets": true,
+            "score": 0.9222
+          },
+          "comparison": {
+            "issuer": "LYFT",
+            "id": "de5114f907ed72",
+            "url": "https://www.sec.gov/Archives/edgar/data/1759509/000175950925000025/lyft-20241231.htm",
+            "date": "2025-02-14",
+            "exact": false,
+            "meets": false,
+            "score": 0.4698
+          }
+        },
+        {
+          "ticker": "UAL",
+          "source": "8ef8a07f5e0193",
+          "same": {
+            "issuer": "UAL",
+            "id": "5e7483b6a3d97c",
+            "url": "https://www.sec.gov/Archives/edgar/data/100517/000010051725000046/ual-20241231.htm",
+            "date": "2025-02-27",
+            "exact": false,
+            "meets": true,
+            "score": 0.8308
+          },
+          "comparison": {
+            "issuer": "AMZN",
+            "id": "70f8c7ed3b5d72",
+            "url": "https://www.sec.gov/Archives/edgar/data/1018724/000101872425000004/amzn-20241231.htm",
+            "date": "2025-02-07",
+            "exact": false,
+            "meets": false,
+            "score": 0.4525
+          }
+        }
+      ],
+      "3b0f12afda": [
+        {
+          "ticker": "RBLX",
+          "source": "d1f53ead1079a4",
+          "same": {
+            "issuer": "RBLX",
+            "id": "a0b9fed2826b70",
+            "url": "https://www.sec.gov/Archives/edgar/data/1315098/000131509825000033/rblx-20241231.htm",
+            "date": "2025-02-18",
+            "exact": false,
+            "meets": true,
+            "score": 0.9835
+          },
+          "comparison": {
+            "issuer": "PLD",
+            "id": "4d50625bdd0d33",
+            "url": "https://www.sec.gov/Archives/edgar/data/1045609/000095017025021272/pld-20241231.htm",
+            "date": "2025-02-14",
+            "exact": false,
+            "meets": false,
+            "score": 0.3434
+          }
+        },
+        {
+          "ticker": "LYFT",
+          "source": "0ee9ea93e368e2",
+          "same": {
+            "issuer": "LYFT",
+            "id": "b69faedb761392",
+            "url": "https://www.sec.gov/Archives/edgar/data/1759509/000175950925000025/lyft-20241231.htm",
+            "date": "2025-02-14",
+            "exact": true,
+            "meets": true,
+            "score": 0.9933
+          },
+          "comparison": {
+            "issuer": "MSFT",
+            "id": "5956e4607df1b1",
+            "url": "https://www.sec.gov/Archives/edgar/data/789019/000095017025100235/msft-20250630.htm",
+            "date": "2025-07-30",
+            "exact": false,
+            "meets": false,
+            "score": 0.2956
+          }
+        }
+      ],
+      "703e6d78c9": [
+        {
+          "ticker": "NOW",
+          "source": "cce09700570cd4",
+          "same": {
+            "issuer": "NOW",
+            "id": "17bddd9642398b",
+            "url": "https://www.sec.gov/Archives/edgar/data/1373715/000137371525000010/now-20241231.htm",
+            "date": "2025-01-30",
+            "exact": false,
+            "meets": true,
+            "score": 0.7373
+          },
+          "comparison": {
+            "issuer": "LYFT",
+            "id": "efab975856b53e",
+            "url": "https://www.sec.gov/Archives/edgar/data/1759509/000175950925000025/lyft-20241231.htm",
+            "date": "2025-02-14",
+            "exact": false,
+            "meets": false,
+            "score": 0.4807
+          }
+        },
+        {
+          "ticker": "CRM",
+          "source": "41326d4bd07fa8",
+          "same": {
+            "issuer": "CRM",
+            "id": "750e8b5f1e2580",
+            "url": "https://www.sec.gov/Archives/edgar/data/1108524/000110852425000006/crm-20250131.htm",
+            "date": "2025-03-05",
+            "exact": true,
+            "meets": true,
+            "score": 0.9897
+          },
+          "comparison": {
+            "issuer": "UAL",
+            "id": "bb4bd733e6dd2f",
+            "url": "https://www.sec.gov/Archives/edgar/data/100517/000010051725000046/ual-20241231.htm",
+            "date": "2025-02-27",
+            "exact": false,
+            "meets": false,
+            "score": 0.4571
+          }
+        }
+      ],
+      "ba23344f3a": [
+        {
+          "ticker": "RCL",
+          "source": "5376fa454081e8",
+          "same": {
+            "issuer": "RCL",
+            "id": "171d1539177826",
+            "url": "https://www.sec.gov/Archives/edgar/data/884887/000088488725000050/rcl-20241231.htm",
+            "date": "2025-02-14",
+            "exact": true,
+            "meets": true,
+            "score": 0.9932
+          },
+          "comparison": {
+            "issuer": "H",
+            "id": "9e8cbd6e2773ed",
+            "url": "https://www.sec.gov/Archives/edgar/data/1468174/000146817425000009/h-20241231.htm",
+            "date": "2025-02-13",
+            "exact": false,
+            "meets": false,
+            "score": 0.6512
+          }
+        },
+        {
+          "ticker": "AMZN",
+          "source": "61dcaed412f075",
+          "same": {
+            "issuer": "AMZN",
+            "id": "a81ef9173c2c6f",
+            "url": "https://www.sec.gov/Archives/edgar/data/1018724/000101872425000004/amzn-20241231.htm",
+            "date": "2025-02-07",
+            "exact": true,
+            "meets": true,
+            "score": 0.9927
+          },
+          "comparison": {
+            "issuer": "SBUX",
+            "id": "c6daa982ff695f",
+            "url": "https://www.sec.gov/Archives/edgar/data/829224/000082922425000114/sbux-20250928.htm",
+            "date": "2025-11-14",
+            "exact": false,
+            "meets": false,
+            "score": 0.5663
+          }
+        }
+      ],
+      "ab3e5c617d": [
+        {
+          "ticker": "URI",
+          "source": "6cca24200486d4",
+          "same": {
+            "issuer": "URI",
+            "id": "7d9ada4293862d",
+            "url": "https://www.sec.gov/Archives/edgar/data/1067701/000106770125000008/uri-20241231.htm",
+            "date": "2025-01-29",
+            "exact": true,
+            "meets": true,
+            "score": 0.9953
+          },
+          "comparison": {
+            "issuer": "DOCU",
+            "id": "9852fa61fd5bcf",
+            "url": "https://www.sec.gov/Archives/edgar/data/1261333/000126133325000024/docu-20250131.htm",
+            "date": "2025-03-18",
+            "exact": false,
+            "meets": false,
+            "score": 0.3702
+          }
+        },
+        {
+          "ticker": "XYL",
+          "source": "145c7538b011c1",
+          "same": {
+            "issuer": "XYL",
+            "id": "b79dd8cd83f47d",
+            "url": "https://www.sec.gov/Archives/edgar/data/1524472/000152447225000013/xyl-20241231.htm",
+            "date": "2025-03-03",
+            "exact": false,
+            "meets": true,
+            "score": 0.9943
+          },
+          "comparison": {
+            "issuer": "FAST",
+            "id": "42485e5fbbb21a",
+            "url": "https://www.sec.gov/Archives/edgar/data/815556/000081555625000065/fast-20241231.htm",
+            "date": "2025-02-06",
+            "exact": false,
+            "meets": false,
+            "score": 0.5059
+          }
+        }
+      ],
+      "28f519d278": [
+        {
+          "ticker": "HLT",
+          "source": "90afaf0b5ad869",
+          "same": {
+            "issuer": "HLT",
+            "id": "46b2b1d493dc3f",
+            "url": "https://www.sec.gov/Archives/edgar/data/1585689/000158568925000008/hlt-20241231.htm",
+            "date": "2025-02-06",
+            "exact": true,
+            "meets": true,
+            "score": 0.994
+          },
+          "comparison": {
+            "issuer": "AXP",
+            "id": "3728126402e935",
+            "url": "https://www.sec.gov/Archives/edgar/data/4962/000000496225000016/axp-20241231.htm",
+            "date": "2025-02-07",
+            "exact": false,
+            "meets": false,
+            "score": 0.477
+          }
+        },
+        {
+          "ticker": "CAR",
+          "source": "c94c43d5a97c0a",
+          "same": {
+            "issuer": "CAR",
+            "id": "1909eec8f3e98a",
+            "url": "https://www.sec.gov/Archives/edgar/data/723612/000072361225000005/car-20241231.htm",
+            "date": "2025-02-14",
+            "exact": true,
+            "meets": true,
+            "score": 0.9955
+          },
+          "comparison": {
+            "issuer": "URI",
+            "id": "c478a0d6714cb5",
+            "url": "https://www.sec.gov/Archives/edgar/data/1067701/000106770125000008/uri-20241231.htm",
+            "date": "2025-01-29",
+            "exact": false,
+            "meets": false,
+            "score": 0.6858
+          }
+        }
+      ],
+      "75aae2d355": [
+        {
+          "ticker": "FAST",
+          "source": "f90bdd90608cd7",
+          "same": {
+            "issuer": "FAST",
+            "id": "87557605bf7b1a",
+            "url": "https://www.sec.gov/Archives/edgar/data/815556/000081555625000065/fast-20241231.htm",
+            "date": "2025-02-06",
+            "exact": true,
+            "meets": true,
+            "score": 0.9916
+          },
+          "comparison": {
+            "issuer": "AMZN",
+            "id": "775c92b9d5a474",
+            "url": "https://www.sec.gov/Archives/edgar/data/1018724/000101872425000004/amzn-20241231.htm",
+            "date": "2025-02-07",
+            "exact": false,
+            "meets": false,
+            "score": 0.5772
+          }
+        },
+        {
+          "ticker": "UBER",
+          "source": "f57e41f57c31d4",
+          "same": {
+            "issuer": "UBER",
+            "id": "df46f07fee82cb",
+            "url": "https://www.sec.gov/Archives/edgar/data/1543151/000154315125000008/uber-20241231.htm",
+            "date": "2025-02-14",
+            "exact": true,
+            "meets": true,
+            "score": 0.9932
+          },
+          "comparison": {
+            "issuer": "AEP",
+            "id": "414edeb4c5cbe3",
+            "url": "https://www.sec.gov/Archives/edgar/data/4904/000000490425000027/aep-20241231.htm",
+            "date": "2025-02-13",
+            "exact": false,
+            "meets": false,
+            "score": 0.4578
+          }
+        }
+      ]
+    }
+  },
+  "purchases": {
+    "total": 3211,
+    "days": 52,
+    "attempted": 52,
+    "capped": 2,
+    "attribution": "Contains public sector information licensed under the Open Government Licence v3.0.",
+    "licence": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+    "rows": {
+      "28f519d278": {
+        "related": 46,
+        "strict": 0,
+        "buyers": 41,
+        "examples": [
+          {
+            "id": "000338-2025",
+            "title": "Security and Concierge Services for Supported Accommodation Schemes 2024-2026",
+            "buyer": "Cardiff Council / SEWSCAP",
+            "url": "https://www.find-tender.service.gov.uk/Notice/000338-2025",
+            "day": "2025-01-07"
+          },
+          {
+            "id": "001234-2025",
+            "title": "New Build Residential Construction",
+            "buyer": "Scotland Excel",
+            "url": "https://www.find-tender.service.gov.uk/Notice/001234-2025",
+            "day": "2025-01-14"
+          },
+          {
+            "id": "001144-2025",
+            "title": "NCC1296 Temporary Storage and Site Accommodation",
+            "buyer": "Northumberland County Council",
+            "url": "https://www.find-tender.service.gov.uk/Notice/001144-2025",
+            "day": "2025-01-14"
+          }
+        ],
+        "matches": []
+      },
+      "ab3e5c617d": {
+        "related": 9,
+        "strict": 0,
+        "buyers": 9,
+        "examples": [
+          {
+            "id": "000422-2025",
+            "title": "Water Supply & Wastewater Services",
+            "buyer": "DUDLEY MBC",
+            "url": "https://www.find-tender.service.gov.uk/Notice/000422-2025",
+            "day": "2025-01-07"
+          },
+          {
+            "id": "011196-2025",
+            "title": "Water and Wastewater",
+            "buyer": "WIRRAL UNIVERSITY TEACHING HOSPITAL NHS FOUNDATION TRUST",
+            "url": "https://www.find-tender.service.gov.uk/Notice/011196-2025",
+            "day": "2025-03-25"
+          },
+          {
+            "id": "011128-2025",
+            "title": "Water Retail Services",
+            "buyer": "Police And Crime Commissioner For Durham",
+            "url": "https://www.find-tender.service.gov.uk/Notice/011128-2025",
+            "day": "2025-03-25"
+          }
+        ],
+        "matches": []
+      },
+      "494ae1b916": {
+        "related": 1,
+        "strict": 0,
+        "buyers": 1,
+        "examples": [
+          {
+            "id": "015206-2025",
+            "title": "Provision of Rent Analytics Software",
+            "buyer": "Torus62Ltd",
+            "url": "https://www.find-tender.service.gov.uk/Notice/015206-2025",
+            "day": "2025-04-15"
+          }
+        ],
+        "matches": []
+      },
+      "cac2cdbc64": {
+        "related": 1,
+        "strict": 0,
+        "buyers": 1,
+        "examples": [
+          {
+            "id": "059034-2025",
+            "title": "Online Payments and Student Debt Management System",
+            "buyer": "University of Hertfordshire",
+            "url": "https://www.find-tender.service.gov.uk/Notice/059034-2025",
+            "day": "2025-09-23"
+          }
+        ],
+        "matches": []
+      },
+      "7fa7233a94": {
+        "related": 11,
+        "strict": 0,
+        "buyers": 11,
+        "examples": [
+          {
+            "id": "007908-2025",
+            "title": "SLHD - Thermal Efficiency Works",
+            "buyer": "City of Doncaster Council",
+            "url": "https://www.find-tender.service.gov.uk/Notice/007908-2025",
+            "day": "2025-03-04"
+          },
+          {
+            "id": "007753-2025",
+            "title": "LocatED - Net Zero Accelerator delivery of decarbonisation interventions",
+            "buyer": "LocatED Property Limited",
+            "url": "https://www.find-tender.service.gov.uk/Notice/007753-2025",
+            "day": "2025-03-04"
+          },
+          {
+            "id": "011075-2025",
+            "title": "LCR Public Sector Decarbonisation Scheme Phase 3c",
+            "buyer": "Liverpool City Region Combined Authority",
+            "url": "https://www.find-tender.service.gov.uk/Notice/011075-2025",
+            "day": "2025-03-25"
+          }
+        ],
+        "matches": []
+      },
+      "9845bcffc9": {
+        "related": 40,
+        "strict": 0,
+        "buyers": 34,
+        "examples": [
+          {
+            "id": "000306-2025",
+            "title": "FMM-24-002 PROVISION OF DRY MIXED RECYCLING WASTE SERVICES FOR THE EDUCATION AUTHORITY",
+            "buyer": "the Education Authority",
+            "url": "https://www.find-tender.service.gov.uk/Notice/000306-2025",
+            "day": "2025-01-07"
+          },
+          {
+            "id": "000294-2025",
+            "title": "CP2517-24 Textile Waste Recycling Contract",
+            "buyer": "Devon County Council",
+            "url": "https://www.find-tender.service.gov.uk/Notice/000294-2025",
+            "day": "2025-01-07"
+          },
+          {
+            "id": "002811-2025",
+            "title": "IT and Technology Related Electrical Waste Management",
+            "buyer": "North Lanarkshire Council",
+            "url": "https://www.find-tender.service.gov.uk/Notice/002811-2025",
+            "day": "2025-01-28"
+          }
+        ],
+        "matches": []
+      },
+      "ee3a78c168": {
+        "related": 0,
+        "strict": 0,
+        "buyers": 0,
+        "examples": [],
+        "matches": []
+      },
+      "703e6d78c9": {
+        "related": 1,
+        "strict": 0,
+        "buyers": 1,
+        "examples": [
+          {
+            "id": "078770-2025",
+            "title": "MRI Software Housing Enterprise Licence",
+            "buyer": "Guildford Borough Council",
+            "url": "https://www.find-tender.service.gov.uk/Notice/078770-2025",
+            "day": "2025-12-02"
+          }
+        ],
+        "matches": []
+      }
+    }
+  }
+}

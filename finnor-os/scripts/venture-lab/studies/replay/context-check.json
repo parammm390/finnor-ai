@@ -1,0 +1,154 @@
+{
+  "fire": {
+    "supported": true,
+    "edges": 12,
+    "witnesses": [
+      {
+        "first": "013554-2025",
+        "second": "023386-2025",
+        "score": 0.4997,
+        "threshold": 0.3609
+      },
+      {
+        "first": "015172-2025",
+        "second": "020681-2025",
+        "score": 0.4498,
+        "threshold": 0.398
+      }
+    ]
+  },
+  "waste": {
+    "supported": true,
+    "edges": 41,
+    "witnesses": [
+      {
+        "first": "001164-2025",
+        "second": "031251-2025",
+        "score": 0.5985,
+        "threshold": 0.3271
+      },
+      {
+        "first": "002811-2025",
+        "second": "011103-2025",
+        "score": 0.5705,
+        "threshold": 0.4082
+      }
+    ]
+  },
+  "material": {
+    "supported": true,
+    "edges": 4,
+    "witnesses": [
+      {
+        "first": "029432-2025",
+        "second": "031225-2025",
+        "score": 0.758,
+        "threshold": 0.3811
+      },
+      {
+        "first": "004636-2025",
+        "second": "011099-2025",
+        "score": 0.3785,
+        "threshold": 0.3775
+      }
+    ]
+  },
+  "software": {
+    "supported": false,
+    "edges": 2,
+    "witnesses": [
+      {
+        "first": "008681-2025",
+        "second": "003702-2025",
+        "score": 0.5756,
+        "threshold": 0.3575
+      }
+    ]
+  },
+  "food": {
+    "supported": true,
+    "edges": 5,
+    "witnesses": [
+      {
+        "first": "004492-2025",
+        "second": "001265-2025",
+        "score": 0.3937,
+        "threshold": 0.3462
+      },
+      {
+        "first": "029484-2025",
+        "second": "031120-2025",
+        "score": 0.3313,
+        "threshold": 0.2649
+      }
+    ]
+  },
+  "door": {
+    "supported": true,
+    "edges": 4,
+    "witnesses": [
+      {
+        "first": "021016-2025",
+        "second": "013714-2025",
+        "score": 0.4713,
+        "threshold": 0.3941
+      },
+      {
+        "first": "000417-2025",
+        "second": "032982-2025",
+        "score": 0.3696,
+        "threshold": 0.3371
+      }
+    ]
+  },
+  "emergency": {
+    "supported": false,
+    "edges": 0,
+    "witnesses": []
+  },
+  "patient": {
+    "supported": false,
+    "edges": 1,
+    "witnesses": [
+      {
+        "first": "013764-2025",
+        "second": "007141-2025",
+        "score": 0.3812,
+        "threshold": 0.3755
+      }
+    ]
+  },
+  "vehicle": {
+    "supported": false,
+    "edges": 0,
+    "witnesses": []
+  },
+  "clinical": {
+    "supported": false,
+    "edges": 0,
+    "witnesses": []
+  },
+  "tree": {
+    "supported": true,
+    "edges": 4,
+    "witnesses": [
+      {
+        "first": "002880-2025",
+        "second": "001196-2025",
+        "score": 0.509,
+        "threshold": 0.2493
+      },
+      {
+        "first": "000332-2025",
+        "second": "008822-2025",
+        "score": 0.4665,
+        "threshold": 0.3893
+      }
+    ]
+  },
+  "unit": {
+    "supported": false,
+    "edges": 0,
+    "witnesses": []
+  }
+}

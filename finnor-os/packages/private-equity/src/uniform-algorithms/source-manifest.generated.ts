@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "5e46cb05caee9ea10858e435715179eec5f2a556d2f7e5abc9a249ceeea74ca7"
+      "sha256": "d67fc78fa9e01740490874726a08807806e6000c3d89a68f949b899b3f968ade"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "3f04669b09035d31f4eb69196489f75feb7df119a91a74692c29e1ccc5f42312"
+      "sha256": "a90230f1bbbf5a349ba3c713d2a708bbf8d58939684aee795b84b28681f7673e"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -4680,7 +4680,7 @@ export default {
     },
     {
       "path": "src/components/centropy/shell/centropy.css",
-      "sha256": "52737bc4f9ce977f7e76f6a29dcedbc72891f18c4e6f9e017fc63ef02f1bff7e"
+      "sha256": "2d879864d3244066020885acda8fd5c420226066acdfeee36397272c6ded6b5f"
     },
     {
       "path": "src/components/centropy/thread/Composer.tsx",
@@ -7140,7 +7140,7 @@ export default {
     },
     {
       "path": "src/components/centropy/thread/MandateProgress.tsx",
-      "sha256": "3e4e850ab6e5b8ce1158ac0bb25ede6634a6b4b7d2f4807bb611169a3f970a38"
+      "sha256": "f05f2bddc37bc3087a3158aae6dc1f288f7032297261acde1d533b76180ae4cf"
     },
     {
       "path": "finnor-os/packages/private-equity/src/mandate-finance.ts",
@@ -7165,7 +7165,15 @@ export default {
     {
       "path": "finnor-os/packages/shared-types/src/venture-discovery.ts",
       "sha256": "1f46cc9e31af6ade76f3bd75ee52d67cd191ef858ae828c67e5c415e7dc50764"
+    },
+    {
+      "path": "finnor-os/packages/shared-types/src/venture-bundles.ts",
+      "sha256": "bfd85d0828a5dfaf97ffed98e46f92f4d22aa5366536d3949b9719ebe2799bb3"
+    },
+    {
+      "path": "src/components/centropy/thread/OfferBuilder.tsx",
+      "sha256": "2ebd3b0db0118d8f53c494ff8e46926567301c7bfe20f5fe3f7d3ee5e18ba949"
     }
   ],
-  "sourceDigest": "1aa4ac8d77f17685faf8afd8bf4f8723c5593ced52eeea39fe94c7673cb73f62"
+  "sourceDigest": "d72af69647b1503205790ca3ea54bfc0cb142f8db9e54ac1fbabbfbba4ad0981"
 } as const;

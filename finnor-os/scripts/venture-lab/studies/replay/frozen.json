@@ -1,0 +1,1225 @@
+{
+  "cutoff": "2024-12-31",
+  "records": 4766,
+  "issuers": 60,
+  "models": {
+    "mini.onnx": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1",
+    "tokenizer.json": "da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0"
+  },
+  "hashes": {
+    "vectors.npy": "34bb17b6659477eef95e35cc1aaa02030ee817590da11ce2b6b3223f2f60bde7",
+    "records.json": "52cc35f399548144ada123ca471befef5a2887c249fb532c51f5224e68e6ab17"
+  },
+  "implementation": "f0849b94be8cc58f5dddf6acae3d9dddd8d08722475fc929984015fef22f7f4f",
+  "candidates": [
+    {
+      "id": "dd09bfffa3",
+      "rank": 1,
+      "terms": [
+        "processing services",
+        "provide payment",
+        "cards",
+        "debit cards",
+        "parties provide",
+        "rely parties"
+      ],
+      "score": 0.59277,
+      "evidence": [
+        {
+          "id": "f9059bf54429a8",
+          "issuer": "354950",
+          "ticker": "HD",
+          "date": "2024-03-13",
+          "role": "constraint",
+          "text": "We rely on third parties to provide payment processing services, including the processing of credit cards, debit cards, and other forms of electronic payment.",
+          "url": "https://www.sec.gov/Archives/edgar/data/354950/000035495024000062/hd-20240128.htm"
+        },
+        {
+          "id": "cea4d524b19a11",
+          "issuer": "909832",
+          "ticker": "COST",
+          "date": "2024-10-09",
+          "role": "constraint",
+          "text": "We rely on third parties to provide payment transaction processing services for credit and debit cards and our shop card.",
+          "url": "https://www.sec.gov/Archives/edgar/data/909832/000090983224000049/cost-20240901.htm"
+        },
+        {
+          "id": "dac6cac968d32f",
+          "issuer": "1786352",
+          "ticker": "BILL",
+          "date": "2024-08-23",
+          "role": "asset",
+          "text": "Card payments – Through a third-party service provider, we offer businesses using our accounts receivable solutions the convenience of accepting credit and debit card payments.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1786352/000178635224000035/bill-20240630.htm"
+        },
+        {
+          "id": "ef0bae8a1d1101",
+          "issuer": "1633917",
+          "ticker": "PYPL",
+          "date": "2024-02-08",
+          "role": "asset",
+          "text": "Our payments platform connects with financial services providers around the world and allows consumers to make purchases using a wide range of payment methods, regardless of where a merchant is located.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1633917/000163391724000024/pypl-20231231.htm"
+        }
+      ]
+    },
+    {
+      "id": "494ae1b916",
+      "rank": 2,
+      "terms": [
+        "ai",
+        "datasets machine",
+        "uncertainty new",
+        "proprietary datasets",
+        "datasets",
+        "learning models"
+      ],
+      "score": 0.53182,
+      "evidence": [
+        {
+          "id": "42810ec1016c8c",
+          "issuer": "796343",
+          "ticker": "ADBE",
+          "date": "2024-01-17",
+          "role": "constraint",
+          "text": "Uncertainty around new and evolving AI use, including generative AI, may require additional investment to develop responsible use frameworks, develop or license proprietary datasets and machine learning models and develop new approaches and processes to attribute or compensate content creators, which could be costly.",
+          "url": "https://www.sec.gov/Archives/edgar/data/796343/000079634324000006/adbe-20231201.htm"
+        },
+        {
+          "id": "ec75b0da442f38",
+          "issuer": "1108524",
+          "ticker": "CRM",
+          "date": "2024-03-06",
+          "role": "constraint",
+          "text": "Uncertainty around new and emerging AI applications such as generative AI content creation will require additional investment in the licensing or development of proprietary datasets, machine learning models and systems to test for accuracy, bias and other variables, which are often complex, may be costly and could impact our profit margin.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1108524/000110852424000005/crm-20240131.htm"
+        },
+        {
+          "id": "ccc155a4a202c2",
+          "issuer": "896878",
+          "ticker": "INTU",
+          "date": "2024-09-04",
+          "role": "asset",
+          "text": "Our scale of data, our investment in AI capabilities such as knowledge engineering, machine learning, and generative AI (GenAI), and our network of AI-powered virtual experts give us significant advantage as we deliver reimagined customer experiences.",
+          "url": "https://www.sec.gov/Archives/edgar/data/896878/000089687824000039/intu-20240731.htm"
+        },
+        {
+          "id": "6666bce993d234",
+          "issuer": "789019",
+          "ticker": "MSFT",
+          "date": "2024-07-30",
+          "role": "asset",
+          "text": "Our investment in gaining insights from data is becoming central to the value of the services we deliver to customers, including AI services, to operational efficiency and key opportunities in monetization, and to customer perceptions of quality.",
+          "url": "https://www.sec.gov/Archives/edgar/data/789019/000095017024087843/msft-20240630.htm"
+        }
+      ]
+    },
+    {
+      "id": "cebdfe35ef",
+      "rank": 3,
+      "terms": [
+        "supply chain",
+        "chain",
+        "rely",
+        "supply",
+        "operations"
+      ],
+      "score": 0.49386,
+      "evidence": [
+        {
+          "id": "5abcf9f328e613",
+          "issuer": "815097",
+          "ticker": "CCL",
+          "date": "2024-01-26",
+          "role": "constraint",
+          "text": "We rely on supply chain vendors to deliver key products to the operations of our businesses around the world.",
+          "url": "https://www.sec.gov/Archives/edgar/data/815097/000081509724000011/ccl-20231130.htm"
+        },
+        {
+          "id": "a5dff0be6db5a7",
+          "issuer": "1524472",
+          "ticker": "XYL",
+          "date": "2024-02-28",
+          "role": "constraint",
+          "text": "Our facilities, operations and business rely on a complex and highly reactive global supply chain, including suppliers (and their suppliers), some of which are a single- or sole-source, distributors, contract manufacturers, subcontractors, joint venture partners, utilities providers, and freight and logistics providers.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1524472/000152447224000006/xyl-20231231.htm"
+        },
+        {
+          "id": "f3c95f6cedb826",
+          "issuer": "104169",
+          "ticker": "WMT",
+          "date": "2024-03-15",
+          "role": "asset",
+          "text": "As a retailer and warehouse club operator, we utilize a global supply chain that includes both U.S. and international suppliers from whom we purchase the merchandise that we sell in our stores, clubs and online.",
+          "url": "https://www.sec.gov/Archives/edgar/data/104169/000010416924000056/wmt-20240131.htm"
+        },
+        {
+          "id": "df1164e2a50b8d",
+          "issuer": "1090727",
+          "ticker": "UPS",
+          "date": "2024-02-20",
+          "role": "asset",
+          "text": "Our global logistics and distribution business provides value-added fulfillment and transportation management services.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1090727/000109072724000008/ups-20231231.htm"
+        }
+      ]
+    },
+    {
+      "id": "dbf10c0098",
+      "rank": 4,
+      "terms": [
+        "prices",
+        "fuel",
+        "volatile",
+        "market",
+        "2023",
+        "high"
+      ],
+      "score": 0.48377,
+      "evidence": [
+        {
+          "id": "8a99637bb7d273",
+          "issuer": "92380",
+          "ticker": "LUV",
+          "date": "2024-02-06",
+          "role": "constraint",
+          "text": "As discussed under \"Business - Cost Structure,\" although market jet fuel prices remained volatile throughout the year, Fuel and oil expense for 2023 remained high, primarily due to higher capacity in response to consumer demand.",
+          "url": "https://www.sec.gov/Archives/edgar/data/92380/000009238024000027/luv-20231231.htm"
+        },
+        {
+          "id": "d1f189c3955796",
+          "issuer": "6201",
+          "ticker": "AAL",
+          "date": "2024-02-21",
+          "role": "constraint",
+          "text": "Market prices for aircraft fuel have fluctuated substantially over the past several years and prices continue to be highly volatile, with market spot prices ranging from a low of approximately $1.32 per gallon to a high of approximately $4.40 per gallon during the period from January 1, 2021 to December 31, 2023.",
+          "url": "https://www.sec.gov/Archives/edgar/data/6201/000000620124000010/aal-20231231.htm"
+        },
+        {
+          "id": "13ac4ccb4536f3",
+          "issuer": "100517",
+          "ticker": "UAL",
+          "date": "2024-02-29",
+          "role": "asset",
+          "text": "The price of aircraft fuel used by our operations has fluctuated substantially in the past several years.",
+          "url": "https://www.sec.gov/Archives/edgar/data/100517/000010051724000027/ual-20231231.htm"
+        },
+        {
+          "id": "972344912afddf",
+          "issuer": "815097",
+          "ticker": "CCL",
+          "date": "2024-01-26",
+          "role": "asset",
+          "text": "A premium for lowering our GHG emissions, ranging between $75 and $100 per metric ton depending on the type of fuel, was added to the cost of fuel during the strategic, capital, itinerary and other long-term planning processes and is used to evaluate the payback period and return on investment for capital projects.",
+          "url": "https://www.sec.gov/Archives/edgar/data/815097/000081509724000011/ccl-20231130.htm"
+        }
+      ]
+    },
+    {
+      "id": "bdb22cc5ec",
+      "rank": 5,
+      "terms": [
+        "governments",
+        "government",
+        "certain"
+      ],
+      "score": 0.47769,
+      "evidence": [
+        {
+          "id": "4386a71fb0df9e",
+          "issuer": "1090727",
+          "ticker": "UPS",
+          "date": "2024-02-20",
+          "role": "constraint",
+          "text": "We are subject to many laws governing our international operations, including those that prohibit improper payments to government officials and commercial customers, govern our environmental impact or labor matters, and restrict where we can do business, our shipments to certain countries and the information that we can provide to non-U.S. governments.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1090727/000109072724000008/ups-20231231.htm"
+        },
+        {
+          "id": "0f468c16661ddc",
+          "issuer": "1048911",
+          "ticker": "FDX",
+          "date": "2024-07-15",
+          "role": "constraint",
+          "text": "Additionally, the U.S. government has taken action to limit the ability of domestic companies to engage in commerce with certain foreign entities under certain circumstances, and foreign governments may investigate our compliance with these restrictions.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1048911/000095017024083577/fdx-20240531.htm"
+        },
+        {
+          "id": "6d5ba5df60d1b1",
+          "issuer": "100517",
+          "ticker": "UAL",
+          "date": "2024-02-29",
+          "role": "asset",
+          "text": "In connection with the Company's international services, the Company is regulated by both the U.S. government and the governments of the foreign countries or regions the Company serves.",
+          "url": "https://www.sec.gov/Archives/edgar/data/100517/000010051724000027/ual-20231231.htm"
+        },
+        {
+          "id": "585455fd7207df",
+          "issuer": "1633917",
+          "ticker": "PYPL",
+          "date": "2024-02-08",
+          "role": "asset",
+          "text": "Outside the U.S., we provide similar services customized for various countries and foreign jurisdictions through our foreign subsidiaries.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1633917/000163391724000024/pypl-20231231.htm"
+        }
+      ]
+    },
+    {
+      "id": "0ae425b243",
+      "rank": 6,
+      "terms": [
+        "systems disrupt",
+        "upgraded systems",
+        "support existing",
+        "existing systems",
+        "potential problems",
+        "costs potential"
+      ],
+      "score": 0.46948,
+      "evidence": [
+        {
+          "id": "44b40e7a0b40d3",
+          "issuer": "1559720",
+          "ticker": "ABNB",
+          "date": "2024-02-16",
+          "role": "constraint",
+          "text": "Costs and potential problems and interruptions associated with the implementation of new or upgraded systems and technology, such as those necessary to achieve compliance with PCI-DSS or with maintenance or adequate support of existing systems could also disrupt or reduce the efficiency of our operations.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1559720/000155972024000006/abnb-20231231.htm"
+        },
+        {
+          "id": "2d1d45095ce257",
+          "issuer": "1585689",
+          "ticker": "HLT",
+          "date": "2024-02-07",
+          "role": "constraint",
+          "text": "In addition, costs and potential problems or interruptions associated with the implementation of new or upgraded systems and technology or with maintenance or support of existing systems could also disrupt or reduce the efficiency of our operations.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1585689/000158568924000027/hlt-20231231.htm"
+        },
+        {
+          "id": "693cbfa199551d",
+          "issuer": "1067701",
+          "ticker": "URI",
+          "date": "2024-01-24",
+          "role": "asset",
+          "text": "This back-up facility also allows us to perform system upgrades and maintenance without interfering with the normal ongoing operation of our information technology systems.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1067701/000106770124000007/uri-20231231.htm"
+        },
+        {
+          "id": "238d5c6c1faada",
+          "issuer": "1108524",
+          "ticker": "CRM",
+          "date": "2024-03-06",
+          "role": "asset",
+          "text": "This approach allows us to spread the cost of delivering our services across our user base and scale our business faster than traditional software vendors while focusing our resources on building new functionality and enhancing existing offerings.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1108524/000110852424000005/crm-20240131.htm"
+        }
+      ]
+    },
+    {
+      "id": "e15b704e93",
+      "rank": 7,
+      "terms": [
+        "web services",
+        "amazon web",
+        "amazon",
+        "web",
+        "cloud",
+        "infrastructure"
+      ],
+      "score": 0.46515,
+      "evidence": [
+        {
+          "id": "431dd237102914",
+          "issuer": "1315098",
+          "ticker": "RBLX",
+          "date": "2024-02-21",
+          "role": "constraint",
+          "text": "We rely on Amazon Web Services for a portion of our cloud infrastructure in certain areas, and as a result any disruption of AWS would negatively affect our operations and significantly harm our business.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1315098/000131509824000026/rblx-20231231.htm"
+        },
+        {
+          "id": "cef0ad0d3675ca",
+          "issuer": "1393052",
+          "ticker": "VEEV",
+          "date": "2024-03-25",
+          "role": "constraint",
+          "text": "We rely on third-party providers—including Salesforce, Inc. and Amazon Web Services—for computing infrastructure, secure network connectivity, and other technology-related services needed to deliver our cloud solutions.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1393052/000139305224000013/veev-20240131.htm"
+        },
+        {
+          "id": "891f946e4ae66a",
+          "issuer": "896878",
+          "ticker": "INTU",
+          "date": "2024-09-04",
+          "role": "asset",
+          "text": "We use public cloud providers, such as Amazon Web Services and Google Cloud Platform for most of our systems, networks, and databases used to operate these online offerings.",
+          "url": "https://www.sec.gov/Archives/edgar/data/896878/000089687824000039/intu-20240731.htm"
+        },
+        {
+          "id": "bd5ddc17cb1c72",
+          "issuer": "1018724",
+          "ticker": "AMZN",
+          "date": "2024-02-02",
+          "role": "asset",
+          "text": "We serve developers and enterprises of all sizes, including start-ups, government agencies, and academic institutions, through AWS, which offers a broad set of on-demand technology services, including compute, storage, database, analytics, and machine learning, and other services.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1018724/000101872424000008/amzn-20231231.htm"
+        }
+      ]
+    },
+    {
+      "id": "f937ed6f7f",
+      "rank": 8,
+      "terms": [
+        "software",
+        "vulnerabilities",
+        "cyber"
+      ],
+      "score": 0.46415,
+      "evidence": [
+        {
+          "id": "39bf9c60063d19",
+          "issuer": "1024478",
+          "ticker": "ROK",
+          "date": "2024-11-12",
+          "role": "constraint",
+          "text": "Past global cyber-attacks have also been perpetuated by compromising software updates in widely used software products, posing the risk that vulnerabilities or malicious content could be inserted into our products.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1024478/000102447824000107/rok-20240930.htm"
+        },
+        {
+          "id": "a913442140e076",
+          "issuer": "884887",
+          "ticker": "RCL",
+          "date": "2024-02-21",
+          "role": "constraint",
+          "text": "A successful cyber security attack may target us directly, or it may be the result of a third party’s inadequate care, or resulting from vulnerabilities in licensed software.",
+          "url": "https://www.sec.gov/Archives/edgar/data/884887/000088488724000075/rcl-20231231.htm"
+        },
+        {
+          "id": "bf4d2efa4ff36a",
+          "issuer": "1657853",
+          "ticker": "HTZ",
+          "date": "2024-02-12",
+          "role": "asset",
+          "text": "Cyber threat actors also attempt to exploit vulnerabilities through software that is commonly used by companies in cloud-based services, programs and bundled software.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1657853/000165785324000022/htz-20231231.htm"
+        },
+        {
+          "id": "80527fdb23b3b2",
+          "issuer": "1315098",
+          "ticker": "RBLX",
+          "date": "2024-02-21",
+          "role": "asset",
+          "text": "We regularly monitor and screen usage of our Platform with the aim of identifying and preventing these activities, as well as regularly send cease-and desist letters to operators of third-party websites offering fraudulent Robux or digital goods offers.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1315098/000131509824000026/rblx-20231231.htm"
+        }
+      ]
+    },
+    {
+      "id": "acd1ea5fc9",
+      "rank": 9,
+      "terms": [
+        "subscription",
+        "subscription term",
+        "recognized applicable",
+        "applicable subscription",
+        "additional sales",
+        "rapidly increase"
+      ],
+      "score": 0.45756,
+      "evidence": [
+        {
+          "id": "460f1348653b50",
+          "issuer": "796343",
+          "ticker": "ADBE",
+          "date": "2024-01-17",
+          "role": "constraint",
+          "text": "Our subscription model could also make it difficult for us to rapidly increase our revenue from subscription-based or hosted services through additional sales in any period, as revenue from new customers will be recognized over the applicable subscription term.",
+          "url": "https://www.sec.gov/Archives/edgar/data/796343/000079634324000006/adbe-20231201.htm"
+        },
+        {
+          "id": "18e2f396d8bd37",
+          "issuer": "1373715",
+          "ticker": "NOW",
+          "date": "2024-01-25",
+          "role": "constraint",
+          "text": "Our subscription model also makes it difficult for us to rapidly increase our revenues through additional sales in any period, as revenues from new customers are generally recognized over the applicable subscription term.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1373715/000137371524000030/now-20231231.htm"
+        },
+        {
+          "id": "dc29cb9f1c3fed",
+          "issuer": "1792789",
+          "ticker": "DASH",
+          "date": "2024-02-20",
+          "role": "asset",
+          "text": "We also enable merchants to advertise and promote on our platform in order to acquire new consumers and drive incremental sales.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1792789/000162828024005600/dash-20231231.htm"
+        },
+        {
+          "id": "07988fa6380091",
+          "issuer": "1642896",
+          "ticker": "IOT",
+          "date": "2024-03-26",
+          "role": "asset",
+          "text": "We primarily sell subscriptions to our Connected Operations Cloud to large, medium-sized, and small businesses through direct sales.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1642896/000164289624000016/iot-20240203.htm"
+        }
+      ]
+    },
+    {
+      "id": "cac2cdbc64",
+      "rank": 10,
+      "terms": [
+        "interpret",
+        "rules",
+        "adopt new",
+        "rules interpret",
+        "new operating",
+        "networks adopt"
+      ],
+      "score": 0.45626,
+      "evidence": [
+        {
+          "id": "2d96848a29e76e",
+          "issuer": "1792789",
+          "ticker": "DASH",
+          "date": "2024-02-20",
+          "role": "constraint",
+          "text": "The payment card networks could adopt new operating rules or interpret or re-interpret existing rules in ways that might prohibit us from providing certain services to some users, be costly to implement, or difficult to follow.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1792789/000162828024005600/dash-20231231.htm"
+        },
+        {
+          "id": "4fd7035ccf642d",
+          "issuer": "1786352",
+          "ticker": "BILL",
+          "date": "2024-08-23",
+          "role": "constraint",
+          "text": "The payment card networks could adopt new operating rules or interpret or reinterpret existing rules that we or our processors might find difficult or even impossible to follow, or costly to implement.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1786352/000178635224000035/bill-20240630.htm"
+        },
+        {
+          "id": "6201e18b4d47ab",
+          "issuer": "4962",
+          "ticker": "AXP",
+          "date": "2024-02-09",
+          "role": "asset",
+          "text": "We maintain direct relationships with Card Members (as a card issuer) and merchants (as an acquirer), which provides us with direct access to information at both ends of the card transaction, distinguishing our integrated payments platform from the bankcard networks.",
+          "url": "https://www.sec.gov/Archives/edgar/data/4962/000000496224000013/axp-20231231.htm"
+        },
+        {
+          "id": "c3c82224fa5dcc",
+          "issuer": "1633917",
+          "ticker": "PYPL",
+          "date": "2024-02-08",
+          "role": "asset",
+          "text": "Merchant and consumer choice—our branded and unbranded card processing payment solutions support an open ecosystem that provides choice to both merchants and consumers, enabling flexibility to make and receive payments using a wide variety of different funding options and digital wallet solutions.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1633917/000163391724000024/pypl-20231231.htm"
+        }
+      ]
+    },
+    {
+      "id": "7fa7233a94",
+      "rank": 11,
+      "terms": [
+        "taxes",
+        "emissions",
+        "costs",
+        "restrictions",
+        "operating",
+        "including"
+      ],
+      "score": 0.44649,
+      "evidence": [
+        {
+          "id": "e56643df04141a",
+          "issuer": "100885",
+          "ticker": "UNP",
+          "date": "2024-02-09",
+          "role": "constraint",
+          "text": "Restrictions, caps, taxes, or other controls on emissions of GHGs, including diesel exhaust, could significantly increase our operating costs.",
+          "url": "https://www.sec.gov/Archives/edgar/data/100885/000143774924003599/unp20231231_10k.htm"
+        },
+        {
+          "id": "c19d2a82fdeade",
+          "issuer": "1101239",
+          "ticker": "EQIX",
+          "date": "2024-02-16",
+          "role": "constraint",
+          "text": "Restrictions on carbon dioxide or other GHG emissions could result in significant increases in operating or capital costs, including higher energy costs generally, and increased costs from carbon taxes, emission cap and trade programs and renewable portfolio standards that are imposed upon our electricity suppliers.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1101239/000162828024005350/eqix-20231231.htm"
+        },
+        {
+          "id": "972344912afddf",
+          "issuer": "815097",
+          "ticker": "CCL",
+          "date": "2024-01-26",
+          "role": "asset",
+          "text": "A premium for lowering our GHG emissions, ranging between $75 and $100 per metric ton depending on the type of fuel, was added to the cost of fuel during the strategic, capital, itinerary and other long-term planning processes and is used to evaluate the payback period and return on investment for capital projects.",
+          "url": "https://www.sec.gov/Archives/edgar/data/815097/000081509724000011/ccl-20231130.htm"
+        },
+        {
+          "id": "75b0082c68af27",
+          "issuer": "823768",
+          "ticker": "WM",
+          "date": "2024-02-13",
+          "role": "asset",
+          "text": "Operating costs, disposal costs and collection fees vary widely throughout the geographic areas in which we operate.",
+          "url": "https://www.sec.gov/Archives/edgar/data/823768/000155837024001049/wm-20231231x10k.htm"
+        }
+      ]
+    },
+    {
+      "id": "84a72387ef",
+      "rank": 12,
+      "terms": [
+        "amounts material",
+        "recorded amounts",
+        "excess recorded",
+        "losses excess",
+        "exposed losses",
+        "recorded"
+      ],
+      "score": 0.44133,
+      "evidence": [
+        {
+          "id": "c8ed7c95c74c3e",
+          "issuer": "1633917",
+          "ticker": "PYPL",
+          "date": "2024-02-08",
+          "role": "constraint",
+          "text": "We may be exposed to losses in excess of the amount recorded, and such amounts could be material.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1633917/000163391724000024/pypl-20231231.htm"
+        },
+        {
+          "id": "a3f52f8a6cf7d9",
+          "issuer": "1018724",
+          "ticker": "AMZN",
+          "date": "2024-02-02",
+          "role": "constraint",
+          "text": "Until the final resolution of such matters, we may be exposed to losses in excess of the amount recorded, and such amounts could be material.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1018724/000101872424000008/amzn-20231231.htm"
+        },
+        {
+          "id": "eb5e156edd32dd",
+          "issuer": "1060391",
+          "ticker": "RSG",
+          "date": "2024-02-29",
+          "role": "asset",
+          "text": "During the year ended December 31, 2023, approximately 68% of the total solid waste volume we collected was disposed at landfills we own or operate (internalization).",
+          "url": "https://www.sec.gov/Archives/edgar/data/1060391/000106039124000142/rsg-20231231.htm"
+        },
+        {
+          "id": "03cf34f7375910",
+          "issuer": "815556",
+          "ticker": "FAST",
+          "date": "2024-02-06",
+          "role": "asset",
+          "text": "Second, while a meaningful part of our revenue is derived from products that are incorporated into final products, we also have a significant portion of revenue that is derived from products used to maintain facilities.",
+          "url": "https://www.sec.gov/Archives/edgar/data/815556/000081555624000009/fast-20231231.htm"
+        }
+      ]
+    },
+    {
+      "id": "9845bcffc9",
+      "rank": 13,
+      "terms": [
+        "waste",
+        "yard waste",
+        "prohibit disposal",
+        "disposal certain",
+        "reduction source",
+        "governments mandate"
+      ],
+      "score": 0.43881,
+      "evidence": [
+        {
+          "id": "10c2304993466c",
+          "issuer": "823768",
+          "ticker": "WM",
+          "date": "2024-02-13",
+          "role": "constraint",
+          "text": "In addition, many state and local governments mandate diversion, recycling and waste reduction at the source and prohibit the disposal of certain types of materials at landfills, such as recyclables (cardboard, bottles and cans), yard waste, food waste and electronics.",
+          "url": "https://www.sec.gov/Archives/edgar/data/823768/000155837024001049/wm-20231231x10k.htm"
+        },
+        {
+          "id": "645aa19b49e7fc",
+          "issuer": "1060391",
+          "ticker": "RSG",
+          "date": "2024-02-29",
+          "role": "constraint",
+          "text": "Some state and local governments mandate waste reduction at the source and prohibit the disposal of certain types of wastes, such as yard waste, at landfills.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1060391/000106039124000142/rsg-20231231.htm"
+        },
+        {
+          "id": "e62592809dadcf",
+          "issuer": "1090727",
+          "ticker": "UPS",
+          "date": "2024-02-20",
+          "role": "asset",
+          "text": "In addition, we maintain numerous programs which seek to minimize waste and prevent pollution within our operations.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1090727/000109072724000008/ups-20231231.htm"
+        },
+        {
+          "id": "8363e662e3577c",
+          "issuer": "823768",
+          "ticker": "WM",
+          "date": "2024-02-13",
+          "role": "asset",
+          "text": "Our recycling operations provide communities and businesses with an alternative to traditional landfill disposal and support our strategic goals to extract more value from the materials we manage.",
+          "url": "https://www.sec.gov/Archives/edgar/data/823768/000155837024001049/wm-20231231x10k.htm"
+        }
+      ]
+    },
+    {
+      "id": "00cd01d5a8",
+      "rank": 14,
+      "terms": [
+        "fulfillment",
+        "operating challenging",
+        "networks increasingly",
+        "complex operating",
+        "add",
+        "add new"
+      ],
+      "score": 0.43807,
+      "evidence": [
+        {
+          "id": "79c376a169cd98",
+          "issuer": "104169",
+          "ticker": "WMT",
+          "date": "2024-03-15",
+          "role": "constraint",
+          "text": "As we continue to add new fulfillment centers, our fulfillment and technology networks become increasingly complex and operating them becomes more challenging.",
+          "url": "https://www.sec.gov/Archives/edgar/data/104169/000010416924000056/wmt-20240131.htm"
+        },
+        {
+          "id": "341142c713b78b",
+          "issuer": "1018724",
+          "ticker": "AMZN",
+          "date": "2024-02-02",
+          "role": "constraint",
+          "text": "As we continue to add fulfillment and data center capability or add new businesses with different requirements, our fulfillment and data center networks become increasingly complex and operating them becomes more challenging.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1018724/000101872424000008/amzn-20231231.htm"
+        },
+        {
+          "id": "c1c4173cbc700b",
+          "issuer": "27419",
+          "ticker": "TGT",
+          "date": "2024-03-13",
+          "role": "asset",
+          "text": "Our strategy continues to leverage stores as fulfillment hubs, with stores fulfilling more than 96 percent of total sales, which provides convenience for our guests at a reduced fulfillment cost.",
+          "url": "https://www.sec.gov/Archives/edgar/data/27419/000002741924000032/tgt-20240203.htm"
+        },
+        {
+          "id": "1fb4de150042ad",
+          "issuer": "815556",
+          "ticker": "FAST",
+          "date": "2024-02-06",
+          "role": "asset",
+          "text": "The distribution center and manufacturing location inventory, when combined with our trucking network, allows for fast, next-day service at a very competitive cost.",
+          "url": "https://www.sec.gov/Archives/edgar/data/815556/000081555624000009/fast-20231231.htm"
+        }
+      ]
+    },
+    {
+      "id": "9268f4f624",
+      "rank": 15,
+      "terms": [
+        "rely information",
+        "technology",
+        "rely",
+        "technology systems",
+        "information technology",
+        "control"
+      ],
+      "score": 0.4333,
+      "evidence": [
+        {
+          "id": "18082691ec2137",
+          "issuer": "1067701",
+          "ticker": "URI",
+          "date": "2024-01-24",
+          "role": "constraint",
+          "text": "We rely on our information technology systems to be able to monitor and control our operations, adjust to changing market conditions, implement strategic initiatives and support our online ordering system.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1067701/000106770124000007/uri-20231231.htm"
+        },
+        {
+          "id": "4b6912f56d3a5d",
+          "issuer": "100885",
+          "ticker": "UNP",
+          "date": "2024-02-09",
+          "role": "constraint",
+          "text": "We Rely on Technology and Technology Improvements in Our Business Operations – We rely on information technology in all aspects of our business, including technology systems operated by us or under control of third-parties.",
+          "url": "https://www.sec.gov/Archives/edgar/data/100885/000143774924003599/unp20231231_10k.htm"
+        },
+        {
+          "id": "ca1467f450c984",
+          "issuer": "815556",
+          "ticker": "FAST",
+          "date": "2024-02-06",
+          "role": "asset",
+          "text": "Our Information Systems teams develop, implement, secure, and maintain the computer-based technology used to support business functions within Fastenal.",
+          "url": "https://www.sec.gov/Archives/edgar/data/815556/000081555624000009/fast-20231231.htm"
+        },
+        {
+          "id": "59058c5b775d15",
+          "issuer": "1370637",
+          "ticker": "ETSY",
+          "date": "2024-02-22",
+          "role": "asset",
+          "text": "This team writes, deploys, and operates the software and services that enable us to run our business, including the web and mobile products we deploy externally and internally, and maintains our cloud environment and local office networks, and more.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1370637/000137063724000013/etsy-20231231.htm"
+        }
+      ]
+    },
+    {
+      "id": "79bfbaaab6",
+      "rank": 16,
+      "terms": [
+        "public",
+        "public companies",
+        "laws pertaining",
+        "pertaining public",
+        "public company",
+        "company investors"
+      ],
+      "score": 0.432,
+      "evidence": [
+        {
+          "id": "9d2954e80e48f2",
+          "issuer": "1759509",
+          "ticker": "LYFT",
+          "date": "2024-02-20",
+          "role": "constraint",
+          "text": "Certain members of our management team have limited experience managing a publicly traded company, interacting with public company investors and complying with the increasingly complex laws pertaining to public companies.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1759509/000175950924000019/lyft-20231231.htm"
+        },
+        {
+          "id": "48218c053ea6ae",
+          "issuer": "1786352",
+          "ticker": "BILL",
+          "date": "2024-08-23",
+          "role": "constraint",
+          "text": "Our management team has limited experience managing a publicly traded company, interacting with public company investors and securities analysts, and complying with the increasingly complex laws pertaining to public companies.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1786352/000178635224000035/bill-20240630.htm"
+        },
+        {
+          "id": "f6a26c02aaa9e8",
+          "issuer": "1108524",
+          "ticker": "CRM",
+          "date": "2024-03-06",
+          "role": "asset",
+          "text": "We also manage a portfolio of strategic investments in both privately held and publicly traded companies focused primarily on enterprise cloud companies, technology startups and SIs.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1108524/000110852424000005/crm-20240131.htm"
+        },
+        {
+          "id": "8f94534d7b4563",
+          "issuer": "1585689",
+          "ticker": "HLT",
+          "date": "2024-02-07",
+          "role": "asset",
+          "text": "We manage hotels and license our brands through our management and franchise segment.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1585689/000158568924000027/hlt-20231231.htm"
+        }
+      ]
+    },
+    {
+      "id": "856f044501",
+      "rank": 17,
+      "terms": [
+        "demands placed",
+        "support demands",
+        "unable support",
+        "area unable",
+        "platform rely",
+        "rely particular"
+      ],
+      "score": 0.42353,
+      "evidence": [
+        {
+          "id": "e053acd6e55d43",
+          "issuer": "1792789",
+          "ticker": "DASH",
+          "date": "2024-02-20",
+          "role": "constraint",
+          "text": "In addition, the Internet infrastructure that we and users of our platform rely on in any particular geographic area may be unable to support the demands placed upon it and could interfere with the speed and availability of our platform.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1792789/000162828024005600/dash-20231231.htm"
+        },
+        {
+          "id": "b3f2066bb5375a",
+          "issuer": "1759509",
+          "ticker": "LYFT",
+          "date": "2024-02-20",
+          "role": "constraint",
+          "text": "In addition, the Internet infrastructure that we and users of our platform rely on in any particular geographic area may be unable to support the demands placed upon it.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1759509/000175950924000019/lyft-20231231.htm"
+        },
+        {
+          "id": "e19a83885b9cf0",
+          "issuer": "1075531",
+          "ticker": "BKNG",
+          "date": "2024-02-22",
+          "role": "asset",
+          "text": "The systems infrastructure and web and database servers of our worldwide operations are hosted in data centers in Europe, Asia, and North America, and each provides services and support typical of hosted data centers.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1075531/000107553124000014/bkng-20231231.htm"
+        },
+        {
+          "id": "877a28feb1c14d",
+          "issuer": "1261333",
+          "ticker": "DOCU",
+          "date": "2024-03-21",
+          "role": "asset",
+          "text": "Our company operates co-location data centers in several locations and we also leverage public cloud infrastructure for an increasing number of services.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1261333/000126133324000045/docu-20240131.htm"
+        }
+      ]
+    },
+    {
+      "id": "ee3a78c168",
+      "rank": 18,
+      "terms": [
+        "leading reputational",
+        "reductions leading",
+        "additional ghg",
+        "verifiable additional",
+        "reflecting real",
+        "real verifiable"
+      ],
+      "score": 0.41875,
+      "evidence": [
+        {
+          "id": "6ac2f04168746a",
+          "issuer": "1048911",
+          "ticker": "FDX",
+          "date": "2024-07-15",
+          "role": "constraint",
+          "text": "There also is a risk that any voluntary carbon offset credits purchased, even if accepted by regulators, could be viewed by third parties as not sufficiently reflecting real, verifiable, and additional GHG reductions, leading to reputational harm.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1048911/000095017024083577/fdx-20240531.htm"
+        },
+        {
+          "id": "8ef8a07f5e0193",
+          "issuer": "100517",
+          "ticker": "UAL",
+          "date": "2024-02-29",
+          "role": "constraint",
+          "text": "There is also a risk that any carbon offsets purchased by the Company for CORSIA compliance, even if accepted by regulators, could be viewed by third parties as not sufficiently reflecting real, verifiable, and additional GHG reductions, leading to reputational harm.",
+          "url": "https://www.sec.gov/Archives/edgar/data/100517/000010051724000027/ual-20231231.htm"
+        },
+        {
+          "id": "c92094915c6e4e",
+          "issuer": "1585689",
+          "ticker": "HLT",
+          "date": "2024-02-07",
+          "role": "asset",
+          "text": "For any remaining unavoidable emissions, Hilton offers customers the opportunity to purchase high quality, verified Gold Standard or Verified Carbon Standard carbon offsets from a third party to address the environmental footprint.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1585689/000158568924000027/hlt-20231231.htm"
+        },
+        {
+          "id": "fd192b10e0c508",
+          "issuer": "1633917",
+          "ticker": "PYPL",
+          "date": "2024-02-08",
+          "role": "asset",
+          "text": "We offer credit products to eligible consumers in certain markets as a funding source at checkout.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1633917/000163391724000024/pypl-20231231.htm"
+        }
+      ]
+    },
+    {
+      "id": "3b0f12afda",
+      "rank": 19,
+      "terms": [
+        "source software",
+        "open source",
+        "open",
+        "source",
+        "software",
+        "platform"
+      ],
+      "score": 0.41687,
+      "evidence": [
+        {
+          "id": "d1f53ead1079a4",
+          "issuer": "1315098",
+          "ticker": "RBLX",
+          "date": "2024-02-21",
+          "role": "constraint",
+          "text": "The use of open source software used in our Platform has exposed us to security vulnerabilities in the past and will likely continue to expose us to security vulnerabilities in the future.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1315098/000131509824000026/rblx-20231231.htm"
+        },
+        {
+          "id": "0ee9ea93e368e2",
+          "issuer": "1759509",
+          "ticker": "LYFT",
+          "date": "2024-02-20",
+          "role": "constraint",
+          "text": "Our platform contains third-party open source software components, and failure to comply with the terms of the underlying open source software licenses could restrict our ability to provide our offerings.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1759509/000175950924000019/lyft-20231231.htm"
+        },
+        {
+          "id": "5233fefebcdde3",
+          "issuer": "1512673",
+          "ticker": "XYZ",
+          "date": "2024-02-22",
+          "role": "asset",
+          "text": "We supplement these first party capabilities with our open developer platform that enables integrations with third-party applications.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1512673/000162828024006354/sq-20231231.htm"
+        },
+        {
+          "id": "8dc24f6db48dd4",
+          "issuer": "1642896",
+          "ticker": "IOT",
+          "date": "2024-03-26",
+          "role": "asset",
+          "text": "Our Data Platform also empowers developers via an open API and provides enhanced privacy and security features that are tailored to our Applications.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1642896/000164289624000016/iot-20240203.htm"
+        }
+      ]
+    },
+    {
+      "id": "703e6d78c9",
+      "rank": 20,
+      "terms": [
+        "configuration challenges",
+        "implementation configuration",
+        "pressure implementation",
+        "expensive sales",
+        "larger enterprise",
+        "configuration"
+      ],
+      "score": 0.41638,
+      "evidence": [
+        {
+          "id": "cce09700570cd4",
+          "issuer": "1373715",
+          "ticker": "NOW",
+          "date": "2024-01-25",
+          "role": "constraint",
+          "text": "Targeting larger enterprise customers may result in longer and more expensive sales cycles, increased pricing pressure and implementation and configuration challenges.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1373715/000137371524000030/now-20231231.htm"
+        },
+        {
+          "id": "41326d4bd07fa8",
+          "issuer": "1108524",
+          "ticker": "CRM",
+          "date": "2024-03-06",
+          "role": "constraint",
+          "text": "A more time-consuming and expensive sales cycle, pricing pressure and implementation and configuration challenges as we target more of our sales efforts at larger enterprise customers.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1108524/000110852424000005/crm-20240131.htm"
+        },
+        {
+          "id": "410de82a44716b",
+          "issuer": "1370637",
+          "ticker": "ETSY",
+          "date": "2024-02-22",
+          "role": "asset",
+          "text": "In addition to bringing them an audience of tens of millions of buyers, we offer a range of features and services designed to help them generate more sales and run their businesses.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1370637/000137063724000013/etsy-20231231.htm"
+        },
+        {
+          "id": "238d5c6c1faada",
+          "issuer": "1108524",
+          "ticker": "CRM",
+          "date": "2024-03-06",
+          "role": "asset",
+          "text": "This approach allows us to spread the cost of delivering our services across our user base and scale our business faster than traditional software vendors while focusing our resources on building new functionality and enhancing existing offerings.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1108524/000110852424000005/crm-20240131.htm"
+        }
+      ]
+    },
+    {
+      "id": "ba23344f3a",
+      "rank": 21,
+      "terms": [
+        "personnel operations",
+        "management personnel",
+        "operations systems",
+        "strain management",
+        "strain",
+        "complexity"
+      ],
+      "score": 0.41585,
+      "evidence": [
+        {
+          "id": "5376fa454081e8",
+          "issuer": "884887",
+          "ticker": "RCL",
+          "date": "2024-02-21",
+          "role": "constraint",
+          "text": "These attempts to expand our business increase the complexity of our business, require significant levels of investment and can strain our management, personnel, operations and systems.",
+          "url": "https://www.sec.gov/Archives/edgar/data/884887/000088488724000075/rcl-20231231.htm"
+        },
+        {
+          "id": "61dcaed412f075",
+          "issuer": "1018724",
+          "ticker": "AMZN",
+          "date": "2024-02-02",
+          "role": "constraint",
+          "text": "The complexity of the current scale of our business can place significant strain on our management, personnel, operations, systems, technical performance, financial resources, and internal financial control and reporting functions, and our expansion increases these factors.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1018724/000101872424000008/amzn-20231231.htm"
+        },
+        {
+          "id": "e9edd15a189006",
+          "issuer": "1045609",
+          "ticker": "PLD",
+          "date": "2024-02-13",
+          "role": "asset",
+          "text": "Our scale and customer-focused strategy have compelled us to expand the services we provide.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1045609/000095017024014539/pld-20231231.htm"
+        },
+        {
+          "id": "4ececd96f08afd",
+          "issuer": "896878",
+          "ticker": "INTU",
+          "date": "2024-09-04",
+          "role": "asset",
+          "text": "We also supplement our internal development efforts by acquiring or licensing products and technology from third parties, and establishing other relationships that enable us to enhance or expand our offerings more rapidly.",
+          "url": "https://www.sec.gov/Archives/edgar/data/896878/000089687824000039/intu-20240731.htm"
+        }
+      ]
+    },
+    {
+      "id": "ab3e5c617d",
+      "rank": 22,
+      "terms": [
+        "hazardous",
+        "wastewater",
+        "hazardous materials",
+        "storage",
+        "materials",
+        "environmental"
+      ],
+      "score": 0.41101,
+      "evidence": [
+        {
+          "id": "6cca24200486d4",
+          "issuer": "1067701",
+          "ticker": "URI",
+          "date": "2024-01-24",
+          "role": "constraint",
+          "text": "While our operations generally do not raise significant environmental risks, we use hazardous materials to clean and maintain equipment, dispose of solid and hazardous waste and wastewater from equipment washing, and store and dispense petroleum products from above-ground storage tanks located at certain of our locations.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1067701/000106770124000007/uri-20231231.htm"
+        },
+        {
+          "id": "145c7538b011c1",
+          "issuer": "1524472",
+          "ticker": "XYL",
+          "date": "2024-02-28",
+          "role": "constraint",
+          "text": "Water and wastewater treatment operations, including those related to emerging contaminants, as well as the generation, handling, storage, use, transport, treatment, release or disposal of hazardous materials may result in contamination, environmental, personal or other liabilities or pose other significant risks that could cause us to incur significant costs and reputational harm.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1524472/000152447224000006/xyl-20231231.htm"
+        },
+        {
+          "id": "2c3360b9781345",
+          "issuer": "823768",
+          "ticker": "WM",
+          "date": "2024-02-13",
+          "role": "asset",
+          "text": "We also operate a hazardous waste facility at which we isolate treated hazardous waste in liquid form by injection into deep wells that have been drilled in certain acceptable geologic formations far below the base of fresh water to a point that is safely separated by other substantial geological confining layers.",
+          "url": "https://www.sec.gov/Archives/edgar/data/823768/000155837024001049/wm-20231231x10k.htm"
+        },
+        {
+          "id": "ac59f9a2174a14",
+          "issuer": "1050915",
+          "ticker": "PWR",
+          "date": "2024-02-22",
+          "role": "asset",
+          "text": "Through a recent acquisition, we also provide a variety of cleaning and other specialty environmental solutions to processing and petrochemical facilities throughout the United States.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1050915/000105091524000009/pwr-20231231.htm"
+        }
+      ]
+    },
+    {
+      "id": "28f519d278",
+      "rank": 23,
+      "terms": [
+        "reservation",
+        "performance",
+        "business"
+      ],
+      "score": 0.40947,
+      "evidence": [
+        {
+          "id": "90afaf0b5ad869",
+          "issuer": "1585689",
+          "ticker": "HLT",
+          "date": "2024-02-07",
+          "role": "constraint",
+          "text": "Our reservation system is an important component of our business operations and a disruption to its functioning could have an adverse effect on our performance and results.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1585689/000158568924000027/hlt-20231231.htm"
+        },
+        {
+          "id": "c94c43d5a97c0a",
+          "issuer": "723612",
+          "ticker": "CAR",
+          "date": "2024-02-16",
+          "role": "constraint",
+          "text": "We rely heavily on the satisfactory performance and availability of our information systems, including our reservation systems, websites and network infrastructure to attract and retain customers, accept reservations, process rental and sales transactions, manage our fleet of vehicles, account for our activities and otherwise conduct our business.",
+          "url": "https://www.sec.gov/Archives/edgar/data/723612/000072361224000007/car-20231231.htm"
+        },
+        {
+          "id": "69a10a8eb848ab",
+          "issuer": "884887",
+          "ticker": "RCL",
+          "date": "2024-02-21",
+          "role": "asset",
+          "text": "We have developed and implemented enhancements to our reservations system that provide us and our travel partners with additional capabilities, making it easier to do business with us.",
+          "url": "https://www.sec.gov/Archives/edgar/data/884887/000088488724000075/rcl-20231231.htm"
+        },
+        {
+          "id": "bc154d3a56790c",
+          "issuer": "1468174",
+          "ticker": "H",
+          "date": "2024-02-23",
+          "role": "asset",
+          "text": "We have a proprietary central reservation system that provides a comprehensive view of inventory, while allowing for local management of rates based on demand.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1468174/000146817424000014/h-20231231.htm"
+        }
+      ]
+    },
+    {
+      "id": "75aae2d355",
+      "rank": 24,
+      "terms": [
+        "competitors"
+      ],
+      "score": 0.40945,
+      "evidence": [
+        {
+          "id": "f90bdd90608cd7",
+          "issuer": "815556",
+          "ticker": "FAST",
+          "date": "2024-02-06",
+          "role": "constraint",
+          "text": "Our current or future competitors may include companies with similar or greater market presence, name recognition, and financial, marketing, technological, and other resources, and we believe they will continue to challenge us with their product selection, financial resources, technological advancements, and services.",
+          "url": "https://www.sec.gov/Archives/edgar/data/815556/000081555624000009/fast-20231231.htm"
+        },
+        {
+          "id": "f57e41f57c31d4",
+          "issuer": "1543151",
+          "ticker": "UBER",
+          "date": "2024-02-15",
+          "role": "constraint",
+          "text": "We anticipate that other competitors and potential competitors will expand their offerings, which will make maintaining and enhancing our reputation and brand increasingly more difficult and expensive.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1543151/000154315124000012/uber-20231231.htm"
+        },
+        {
+          "id": "ab9c6ce6d64759",
+          "issuer": "896878",
+          "ticker": "INTU",
+          "date": "2024-09-04",
+          "role": "asset",
+          "text": "The competitive landscape is also constantly evolving as we expand into new market segments and extend our capabilities, new companies emerge, and existing companies expand their capabilities (either directly or through acquisitions or partnerships) to include the markets in which we operate.",
+          "url": "https://www.sec.gov/Archives/edgar/data/896878/000089687824000039/intu-20240731.htm"
+        },
+        {
+          "id": "afbdd9a218f548",
+          "issuer": "1792789",
+          "ticker": "DASH",
+          "date": "2024-02-20",
+          "role": "asset",
+          "text": "The markets in which we operate are intensely competitive and characterized by shifting user preferences, fragmentation, and frequent introductions of new services and offerings.",
+          "url": "https://www.sec.gov/Archives/edgar/data/1792789/000162828024005600/dash-20231231.htm"
+        }
+      ]
+    }
+  ]
+}

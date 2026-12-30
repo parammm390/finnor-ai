@@ -1,0 +1,1685 @@
+{
+  "control": [
+    {
+      "buyers": 2,
+      "items": [
+        {
+          "buyer": "The Common Services Agency (more commonly known as NHS National Services Scotland) (NSS)",
+          "day": "2025-02-04",
+          "id": "003675-2025",
+          "ocid": "ocds-h6vhtk-04db83",
+          "title": "NHS Scotland National Finance System Software Licence and Support Services Agreement",
+          "url": "https://www.find-tender.service.gov.uk/Notice/003675-2025"
+        },
+        {
+          "buyer": "Ministry of Defence",
+          "day": "2025-03-11",
+          "id": "008681-2025",
+          "ocid": "ocds-h6vhtk-04eb65",
+          "title": "Gatekeeper Software Licence",
+          "url": "https://www.find-tender.service.gov.uk/Notice/008681-2025"
+        }
+      ],
+      "months": 2,
+      "phrase": "software licence"
+    },
+    {
+      "buyers": 2,
+      "items": [
+        {
+          "buyer": "University Of Edinburgh",
+          "day": "2025-01-14",
+          "id": "001260-2025",
+          "ocid": "ocds-h6vhtk-04d009",
+          "title": "Assistive Technology",
+          "url": "https://www.find-tender.service.gov.uk/Notice/001260-2025"
+        },
+        {
+          "buyer": "The Council of the Borough of Kirklees",
+          "day": "2025-06-03",
+          "id": "029559-2025",
+          "ocid": "ocds-h6vhtk-04e1ed",
+          "title": "KMCAS-192 Vision Connect, Opportunities in Assistive Technology and Peer Support",
+          "url": "https://www.find-tender.service.gov.uk/Notice/029559-2025"
+        }
+      ],
+      "months": 2,
+      "phrase": "assistive technology"
+    },
+    {
+      "buyers": 2,
+      "items": [
+        {
+          "buyer": "The Highland Council",
+          "day": "2025-01-21",
+          "id": "002009-2025",
+          "ocid": "ocds-h6vhtk-02aba1",
+          "title": "The Highland Council - Sheriff Officer Services",
+          "url": "https://www.find-tender.service.gov.uk/Notice/002009-2025"
+        },
+        {
+          "buyer": "Glasgow City Council",
+          "day": "2025-04-29",
+          "id": "017737-2025",
+          "ocid": "ocds-h6vhtk-04c2fb",
+          "title": "The Provision of Debt Management and Sheriff Officer Services",
+          "url": "https://www.find-tender.service.gov.uk/Notice/017737-2025"
+        }
+      ],
+      "months": 2,
+      "phrase": "sheriff officer"
+    },
+    {
+      "buyers": 3,
+      "items": [
+        {
+          "buyer": "Glasgow Life (Culture & Sport Glasgow)",
+          "day": "2025-04-15",
+          "id": "015340-2025",
+          "ocid": "ocds-h6vhtk-050377",
+          "title": "THE PROVISION OF MECHANICAL, ELECTRICAL AND PLUMBING MAINTENANCE AND REPAIR. VARIOUS GLASGOW LIFE VENUES",
+          "url": "https://www.find-tender.service.gov.uk/Notice/015340-2025"
+        },
+        {
+          "buyer": "The Chief Constable of Thames Valley Police",
+          "day": "2025-05-27",
+          "id": "027719-2025",
+          "ocid": "ocds-h6vhtk-0526f8",
+          "title": "Call-Off for the provision of The Supply of Electronic Screening Devices (Type Approved) and Associated Maintenance and Repair Services (Draeger Roadside Alcohol Testing Devices)",
+          "url": "https://www.find-tender.service.gov.uk/Notice/027719-2025"
+        },
+        {
+          "buyer": "Business Services Organisation, Procurement and Logistics Service",
+          "day": "2025-06-10",
+          "id": "031344-2025",
+          "ocid": "ocds-h6vhtk-04a2d4",
+          "title": "Maintenance and/or Repair of Endoscopes and Related Ancillary Equipment [5460920]",
+          "url": "https://www.find-tender.service.gov.uk/Notice/031344-2025"
+        }
+      ],
+      "months": 3,
+      "phrase": "maintenance repair"
+    },
+    {
+      "buyers": 3,
+      "items": [
+        {
+          "buyer": "Scotland Excel",
+          "day": "2025-02-04",
+          "id": "003727-2025",
+          "ocid": "ocds-h6vhtk-0326da",
+          "title": "Supply and Delivery of Technology Enabled Care Goods",
+          "url": "https://www.find-tender.service.gov.uk/Notice/003727-2025"
+        },
+        {
+          "buyer": "Herefordshire Council",
+          "day": "2025-04-22",
+          "id": "016306-2025",
+          "ocid": "ocds-h6vhtk-04be9e",
+          "title": "Tender for the provision of the Technology Enabled Care Service (TECS) in Herefordshire",
+          "url": "https://www.find-tender.service.gov.uk/Notice/016306-2025"
+        },
+        {
+          "buyer": "Fife Council",
+          "day": "2025-06-24",
+          "id": "034813-2025",
+          "ocid": "ocds-h6vhtk-0552c8",
+          "title": "CFM0333 Technology Enabled Care",
+          "url": "https://www.find-tender.service.gov.uk/Notice/034813-2025"
+        }
+      ],
+      "months": 3,
+      "phrase": "technology enabled"
+    },
+    {
+      "buyers": 3,
+      "items": [
+        {
+          "buyer": "Moray Council",
+          "day": "2025-04-01",
+          "id": "012143-2025",
+          "ocid": "ocds-h6vhtk-0492ae",
+          "title": "Children’s Residential Services",
+          "url": "https://www.find-tender.service.gov.uk/Notice/012143-2025"
+        },
+        {
+          "buyer": "Greater Manchester Combined Authority",
+          "day": "2025-04-22",
+          "id": "016263-2025",
+          "ocid": "ocds-h6vhtk-0456d0",
+          "title": "GMCA 693 Project Skyline: Greater Manchester Shared Children’s Residential Care Services",
+          "url": "https://www.find-tender.service.gov.uk/Notice/016263-2025"
+        },
+        {
+          "buyer": "Bridgend County Borough Council",
+          "day": "2025-05-13",
+          "id": "020823-2025",
+          "ocid": "ocds-h6vhtk-04ce83",
+          "title": "The Provision of Behaviour Analytic support to “Bridgend Councils Children’s residential service and supported accommodation for young adults who are care experienced”",
+          "url": "https://www.find-tender.service.gov.uk/Notice/020823-2025"
+        }
+      ],
+      "months": 2,
+      "phrase": "children residential"
+    },
+    {
+      "buyers": 2,
+      "items": [
+        {
+          "buyer": "Department of Agriculture, Environment and Rural Affairs",
+          "day": "2025-01-21",
+          "id": "001964-2025",
+          "ocid": "ocds-h6vhtk-04c9f4",
+          "title": "ID - 5674464 DAERA - NIEA - REFRIGERATED AUTOSAMPLING UNITS CHEMICAL HIGH RESOLUTION MONITORING LOUGH NEAGH",
+          "url": "https://www.find-tender.service.gov.uk/Notice/001964-2025"
+        },
+        {
+          "buyer": "Department of Agriculture, Environment and Rural Affairs",
+          "day": "2025-02-04",
+          "id": "003689-2025",
+          "ocid": "ocds-h6vhtk-04c8dd",
+          "title": "ID 5674399 - DAERA - NIEA - MULTIPARAMETER SONDES FOR HIGH RESOLUTION MONITORING OF LOUGH NEAGH INFLOWS",
+          "url": "https://www.find-tender.service.gov.uk/Notice/003689-2025"
+        },
+        {
+          "buyer": "Department of Environment Agriculture and Rural Affairs",
+          "day": "2025-02-04",
+          "id": "003661-2025",
+          "ocid": "ocds-h6vhtk-04c74b",
+          "title": "ID 5552389 DAERA - NIEA - Lough Neagh Inflowing River Investigations Monitoring Kit",
+          "url": "https://www.find-tender.service.gov.uk/Notice/003661-2025"
+        }
+      ],
+      "months": 2,
+      "phrase": "daera niea"
+    },
+    {
+      "buyers": 2,
+      "items": [
+        {
+          "buyer": "Dumfries and Galloway Health Board",
+          "day": "2025-02-04",
+          "id": "003572-2025",
+          "ocid": "ocds-h6vhtk-049a32",
+          "title": "NHSDG Estates & Property Fire Alarm Systems Maintenance Contract February 2025 - February 2028",
+          "url": "https://www.find-tender.service.gov.uk/Notice/003572-2025"
+        },
+        {
+          "buyer": "Antrim and Newtownabbey Borough Council",
+          "day": "2025-05-20",
+          "id": "023386-2025",
+          "ocid": "ocds-h6vhtk-04dde0",
+          "title": "PROVISION OF FIRE ALARM MAINTENANCE AT COUNCIL SITES THROUGHOUT THE BOROUGH",
+          "url": "https://www.find-tender.service.gov.uk/Notice/023386-2025"
+        }
+      ],
+      "months": 2,
+      "phrase": "fire alarm"
+    },
+    {
+      "buyers": 2,
+      "items": [
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-03-25",
+          "id": "011125-2025",
+          "ocid": "ocds-h6vhtk-04f86f",
+          "title": "NHS SY ICB - Doncaster Place - Flying Scotsman (Oprose Health) - GP LES",
+          "url": "https://www.find-tender.service.gov.uk/Notice/011125-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-03-25",
+          "id": "011118-2025",
+          "ocid": "ocds-h6vhtk-04f86a",
+          "title": "NHS SY ICB - Doncaster Place - Dunsville Medical Centre - GP LES",
+          "url": "https://www.find-tender.service.gov.uk/Notice/011118-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-03-25",
+          "id": "011078-2025",
+          "ocid": "ocds-h6vhtk-04f851",
+          "title": "NHS SY ICB - Doncaster Place - Denaby Medical Practice - GP LES",
+          "url": "https://www.find-tender.service.gov.uk/Notice/011078-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-08",
+          "id": "013709-2025",
+          "ocid": "ocds-h6vhtk-04fef0",
+          "title": "NHS SY ICB - Doncaster Place - Oakwood Surgery - GP LES",
+          "url": "https://www.find-tender.service.gov.uk/Notice/013709-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-08",
+          "id": "013701-2025",
+          "ocid": "ocds-h6vhtk-04feea",
+          "title": "NHS South Yorkshire ICB - Doncaster Place - St. Vincent Practice",
+          "url": "https://www.find-tender.service.gov.uk/Notice/013701-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-08",
+          "id": "013700-2025",
+          "ocid": "ocds-h6vhtk-04fee9",
+          "title": "NHS South Yorkshire ICB - Doncaster Place - St. Johns Group Practice",
+          "url": "https://www.find-tender.service.gov.uk/Notice/013700-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-08",
+          "id": "013699-2025",
+          "ocid": "ocds-h6vhtk-04fee8",
+          "title": "NHS South Yorkshire ICB - Doncaster Place - The Burns Practice",
+          "url": "https://www.find-tender.service.gov.uk/Notice/013699-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-08",
+          "id": "013698-2025",
+          "ocid": "ocds-h6vhtk-04fee7",
+          "title": "NHS South Yorkshire ICB - Doncaster Place - The Edlington Practice",
+          "url": "https://www.find-tender.service.gov.uk/Notice/013698-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-08",
+          "id": "013696-2025",
+          "ocid": "ocds-h6vhtk-04fee5",
+          "title": "NHS South Yorkshire ICB - Doncaster Place - The Lakeside Practice",
+          "url": "https://www.find-tender.service.gov.uk/Notice/013696-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-08",
+          "id": "013695-2025",
+          "ocid": "ocds-h6vhtk-04fee4",
+          "title": "NHS South Yorkshire ICB - Doncaster Place - The Mayflower Medical Practice",
+          "url": "https://www.find-tender.service.gov.uk/Notice/013695-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-08",
+          "id": "013692-2025",
+          "ocid": "ocds-h6vhtk-04fee1",
+          "title": "NHS South Yorkshire ICB - Doncaster Place - The Mount Group Practice",
+          "url": "https://www.find-tender.service.gov.uk/Notice/013692-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-08",
+          "id": "013691-2025",
+          "ocid": "ocds-h6vhtk-04fee0",
+          "title": "NHS South Yorkshire ICB - Doncaster Place - The Nayar Practice",
+          "url": "https://www.find-tender.service.gov.uk/Notice/013691-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-08",
+          "id": "013689-2025",
+          "ocid": "ocds-h6vhtk-04fede",
+          "title": "NHS South Yorkshire ICB - Doncaster Place - The New Surgery",
+          "url": "https://www.find-tender.service.gov.uk/Notice/013689-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-08",
+          "id": "013688-2025",
+          "ocid": "ocds-h6vhtk-04fedd",
+          "title": "NHS SY ICB - Doncaster Place - Northfield Surgery - GP LES",
+          "url": "https://www.find-tender.service.gov.uk/Notice/013688-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-08",
+          "id": "013686-2025",
+          "ocid": "ocds-h6vhtk-04fedb",
+          "title": "NHS South Yorkshire ICB - Doncaster Place - The Ransome Practice",
+          "url": "https://www.find-tender.service.gov.uk/Notice/013686-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-08",
+          "id": "013682-2025",
+          "ocid": "ocds-h6vhtk-04fed7",
+          "title": "NHS South Yorkshire ICB - Doncaster Place - The Regent Square Group Practice",
+          "url": "https://www.find-tender.service.gov.uk/Notice/013682-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-08",
+          "id": "013680-2025",
+          "ocid": "ocds-h6vhtk-04fed6",
+          "title": "NHS South Yorkshire ICB - Doncaster Place - The Rossington Practice",
+          "url": "https://www.find-tender.service.gov.uk/Notice/013680-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-08",
+          "id": "013679-2025",
+          "ocid": "ocds-h6vhtk-04fed5",
+          "title": "NHS South Yorkshire ICB - Doncaster Place - The Scott Practice",
+          "url": "https://www.find-tender.service.gov.uk/Notice/013679-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-08",
+          "id": "013678-2025",
+          "ocid": "ocds-h6vhtk-04fed4",
+          "title": "NHS South Yorkshire ICB - Doncaster Place - Thorne Moor Medical Practice",
+          "url": "https://www.find-tender.service.gov.uk/Notice/013678-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-08",
+          "id": "013677-2025",
+          "ocid": "ocds-h6vhtk-04fed3",
+          "title": "NHS South Yorkshire ICB - Doncaster Place -Scawsby Health Centre",
+          "url": "https://www.find-tender.service.gov.uk/Notice/013677-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-08",
+          "id": "013676-2025",
+          "ocid": "ocds-h6vhtk-04fed2",
+          "title": "NHS South Yorkshire ICB - Doncaster Place - Tickhill & Colliery Medical Practice",
+          "url": "https://www.find-tender.service.gov.uk/Notice/013676-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-08",
+          "id": "013675-2025",
+          "ocid": "ocds-h6vhtk-04fed1",
+          "title": "NHS South Yorkshire ICB - Doncaster Place - West End Clinic",
+          "url": "https://www.find-tender.service.gov.uk/Notice/013675-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-08",
+          "id": "013673-2025",
+          "ocid": "ocds-h6vhtk-04fed0",
+          "title": "NHS South Yorkshire ICB - Doncaster Place - Whitehouse Medical Centre",
+          "url": "https://www.find-tender.service.gov.uk/Notice/013673-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire ICB",
+          "day": "2025-04-08",
+          "id": "013672-2025",
+          "ocid": "ocds-h6vhtk-04fecf",
+          "title": "NHS South Yorkshire ICB - Doncaster Place - Petersgate Medical Practice",
+          "url": "https://www.find-tender.service.gov.uk/Notice/013672-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-08",
+          "id": "013604-2025",
+          "ocid": "ocds-h6vhtk-04fea1",
+          "title": "NHS SY ICB - Doncaster Place - Mexborough Health Centre - GP LES",
+          "url": "https://www.find-tender.service.gov.uk/Notice/013604-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-15",
+          "id": "015251-2025",
+          "ocid": "ocds-h6vhtk-050339",
+          "title": "NHS SY ICB - Doncaster Place - Chestnut Pharmacy",
+          "url": "https://www.find-tender.service.gov.uk/Notice/015251-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-15",
+          "id": "015244-2025",
+          "ocid": "ocds-h6vhtk-050334",
+          "title": "NHS SY ICB - Doncaster Place - Boots Pharmacy",
+          "url": "https://www.find-tender.service.gov.uk/Notice/015244-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-15",
+          "id": "015241-2025",
+          "ocid": "ocds-h6vhtk-050333",
+          "title": "NHS SY ICB - Doncaster Place - Bessacarr Pharmacy",
+          "url": "https://www.find-tender.service.gov.uk/Notice/015241-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-15",
+          "id": "015191-2025",
+          "ocid": "ocds-h6vhtk-050314",
+          "title": "NHS SY ICB - Doncaster Place - Bessacarr Pharmacy",
+          "url": "https://www.find-tender.service.gov.uk/Notice/015191-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-15",
+          "id": "015183-2025",
+          "ocid": "ocds-h6vhtk-05030e",
+          "title": "NHS SY ICB - Doncaster Place - Balby Pharmacy",
+          "url": "https://www.find-tender.service.gov.uk/Notice/015183-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire Integrated Care Board",
+          "day": "2025-04-15",
+          "id": "015176-2025",
+          "ocid": "ocds-h6vhtk-05030a",
+          "title": "NHS SY ICB - Doncaster Place - Balby Late Night Pharmacy",
+          "url": "https://www.find-tender.service.gov.uk/Notice/015176-2025"
+        }
+      ],
+      "months": 2,
+      "phrase": "icb doncaster"
+    },
+    {
+      "buyers": 2,
+      "items": [
+        {
+          "buyer": "Jisc Services Limited",
+          "day": "2025-01-28",
+          "id": "002869-2025",
+          "ocid": "ocds-h6vhtk-04d6d0",
+          "title": "Oxford University Press (OUP) Oxford Medicine Online (OxMed) Collection for Medical Schools with Trust Extension 2025-2028",
+          "url": "https://www.find-tender.service.gov.uk/Notice/002869-2025"
+        },
+        {
+          "buyer": "APUC Limited",
+          "day": "2025-02-11",
+          "id": "004609-2025",
+          "ocid": "ocds-h6vhtk-04ddd8",
+          "title": "SHEDL eBook Collections - Oxford University Press (OUP)",
+          "url": "https://www.find-tender.service.gov.uk/Notice/004609-2025"
+        }
+      ],
+      "months": 2,
+      "phrase": "press oup"
+    }
+  ],
+  "early": "3d2355cbdfbb747977e39ef83f76dd6af88ecdac4862d9a691f62cefc087adcc",
+  "eligible": 213,
+  "top": [
+    {
+      "buyers": 18,
+      "items": [
+        {
+          "buyer": "London Borough of Camden",
+          "day": "2025-01-21",
+          "id": "002072-2025",
+          "ocid": "ocds-h6vhtk-04d522",
+          "title": "Camden Mental Health Reach Out Alliance",
+          "url": "https://www.find-tender.service.gov.uk/Notice/002072-2025"
+        },
+        {
+          "buyer": "Devon Partnership NHS Trust",
+          "day": "2025-01-21",
+          "id": "002013-2025",
+          "ocid": "ocds-h6vhtk-04d4fe",
+          "title": "Primary Mental Health Treatment Requirements (MHTR)",
+          "url": "https://www.find-tender.service.gov.uk/Notice/002013-2025"
+        },
+        {
+          "buyer": "Moray Council",
+          "day": "2025-01-28",
+          "id": "002865-2025",
+          "ocid": "ocds-h6vhtk-04acb7",
+          "title": "18/1016 Mental Health and Wellbeing Services",
+          "url": "https://www.find-tender.service.gov.uk/Notice/002865-2025"
+        },
+        {
+          "buyer": "Hampshire and Isle of Wight Healthcare NHS Foundation Trust",
+          "day": "2025-02-11",
+          "id": "004578-2025",
+          "ocid": "ocds-h6vhtk-04ddc6",
+          "title": "Acute mental health in-patient beds",
+          "url": "https://www.find-tender.service.gov.uk/Notice/004578-2025"
+        },
+        {
+          "buyer": "Middlesbrough Council",
+          "day": "2025-02-18",
+          "id": "005677-2025",
+          "ocid": "ocds-h6vhtk-04e385",
+          "title": "Provision of Supported Accommodation for People with Mental Health Conditions",
+          "url": "https://www.find-tender.service.gov.uk/Notice/005677-2025"
+        },
+        {
+          "buyer": "Middlesbrough Council",
+          "day": "2025-02-18",
+          "id": "005673-2025",
+          "ocid": "ocds-h6vhtk-04e381",
+          "title": "Provision of Supported Accommodation for People with Mental Health Conditions",
+          "url": "https://www.find-tender.service.gov.uk/Notice/005673-2025"
+        },
+        {
+          "buyer": "HUMBER TEACHING NHS FOUNDATION TRUST",
+          "day": "2025-02-18",
+          "id": "005571-2025",
+          "ocid": "ocds-h6vhtk-04e33a",
+          "title": "Perinatal Mental Health Services",
+          "url": "https://www.find-tender.service.gov.uk/Notice/005571-2025"
+        },
+        {
+          "buyer": "NHS North East and North Cumbria Integrated Care Board",
+          "day": "2025-03-11",
+          "id": "008785-2025",
+          "ocid": "ocds-h6vhtk-04ebab",
+          "title": "Childrens Mental Health Schools Platform Sunderland & South Tyneside",
+          "url": "https://www.find-tender.service.gov.uk/Notice/008785-2025"
+        },
+        {
+          "buyer": "Hertfordshire County Council",
+          "day": "2025-03-18",
+          "id": "010031-2025",
+          "ocid": "ocds-h6vhtk-04eec7",
+          "title": "Contract for the Provision of Refugee and Asylum Seeker Mental Health Service",
+          "url": "https://www.find-tender.service.gov.uk/Notice/010031-2025"
+        },
+        {
+          "buyer": "Pennine Care NHS Foundation Trust",
+          "day": "2025-03-18",
+          "id": "009897-2025",
+          "ocid": "ocds-h6vhtk-04ee76",
+          "title": "CAMHS #Thrive and Mental Health Support Teams",
+          "url": "https://www.find-tender.service.gov.uk/Notice/009897-2025"
+        },
+        {
+          "buyer": "Pennine Care NHS Foundation Trust",
+          "day": "2025-03-18",
+          "id": "009889-2025",
+          "ocid": "ocds-h6vhtk-04ee72",
+          "title": "Mental Health Support Teams",
+          "url": "https://www.find-tender.service.gov.uk/Notice/009889-2025"
+        },
+        {
+          "buyer": "Pennine Care NHS Foundation Trust",
+          "day": "2025-03-18",
+          "id": "009882-2025",
+          "ocid": "ocds-h6vhtk-04ee6d",
+          "title": "CAMHS Emotional Health & Wellbeing and Mental Health Support Teams",
+          "url": "https://www.find-tender.service.gov.uk/Notice/009882-2025"
+        },
+        {
+          "buyer": "Pennine Care NHS Foundation Trust",
+          "day": "2025-03-18",
+          "id": "009876-2025",
+          "ocid": "ocds-h6vhtk-04ee6a",
+          "title": "Mental Health Support Teams",
+          "url": "https://www.find-tender.service.gov.uk/Notice/009876-2025"
+        },
+        {
+          "buyer": "The Royal Borough of Kingston upon Thames",
+          "day": "2025-04-15",
+          "id": "015287-2025",
+          "ocid": "ocds-h6vhtk-044793",
+          "title": "Mental Health Housing & Floating Support",
+          "url": "https://www.find-tender.service.gov.uk/Notice/015287-2025"
+        },
+        {
+          "buyer": "NHS CHESHIRE AND MERSEYSIDE INTEGRATED CARE BOARD",
+          "day": "2025-04-29",
+          "id": "017735-2025",
+          "ocid": "ocds-h6vhtk-050980",
+          "title": "Mental Health, Learning Disability and Community Services in Cheshire and Merseyside",
+          "url": "https://www.find-tender.service.gov.uk/Notice/017735-2025"
+        },
+        {
+          "buyer": "NHS CHESHIRE AND MERSEYSIDE INTEGRATED CARE BOARD",
+          "day": "2025-04-29",
+          "id": "017728-2025",
+          "ocid": "ocds-h6vhtk-05097a",
+          "title": "Mental Health, Learning Disability and Community Services in Cheshire and Merseyside",
+          "url": "https://www.find-tender.service.gov.uk/Notice/017728-2025"
+        },
+        {
+          "buyer": "NHS England",
+          "day": "2025-04-29",
+          "id": "017718-2025",
+          "ocid": "ocds-h6vhtk-050973",
+          "title": "Specialised Commissioning Retained Mental Health, Learning Disability and Autism Services (MHLDA)- London",
+          "url": "https://www.find-tender.service.gov.uk/Notice/017718-2025"
+        },
+        {
+          "buyer": "NHS England",
+          "day": "2025-04-29",
+          "id": "017666-2025",
+          "ocid": "ocds-h6vhtk-050952",
+          "title": "Specialised Commissioning Retained Mental Health, Learning Disability and Autism Services (MHLDA)- South West",
+          "url": "https://www.find-tender.service.gov.uk/Notice/017666-2025"
+        },
+        {
+          "buyer": "NHS England",
+          "day": "2025-04-29",
+          "id": "017654-2025",
+          "ocid": "ocds-h6vhtk-050948",
+          "title": "Specialised Commissioning Retained Mental Health, Learning Disability and Autism Services (MHLDA)- North East & Yorkshire",
+          "url": "https://www.find-tender.service.gov.uk/Notice/017654-2025"
+        },
+        {
+          "buyer": "NHS England",
+          "day": "2025-04-29",
+          "id": "017635-2025",
+          "ocid": "ocds-h6vhtk-05093e",
+          "title": "Specialised Commissioning Retained Mental Health, Learning Disability and Autism Services (MHLDA)- Midlands",
+          "url": "https://www.find-tender.service.gov.uk/Notice/017635-2025"
+        },
+        {
+          "buyer": "NHS England",
+          "day": "2025-04-29",
+          "id": "017622-2025",
+          "ocid": "ocds-h6vhtk-050934",
+          "title": "Specialised Commissioning Retained Mental Health, Learning Disability and Autism Services (MHLDA)- East of England",
+          "url": "https://www.find-tender.service.gov.uk/Notice/017622-2025"
+        },
+        {
+          "buyer": "CHESHIRE AND WIRRAL PARTNERSHIP NHS FOUNDATION TRUST",
+          "day": "2025-05-06",
+          "id": "019242-2025",
+          "ocid": "ocds-h6vhtk-050d7c",
+          "title": "Sub-Contract for Specialised Tier 4 Child and Adolescent Mental Health Inpatient Services for Cheshire and Merseyside",
+          "url": "https://www.find-tender.service.gov.uk/Notice/019242-2025"
+        },
+        {
+          "buyer": "CHESHIRE AND WIRRAL PARTNERSHIP NHS FOUNDATION TRUST",
+          "day": "2025-05-06",
+          "id": "019241-2025",
+          "ocid": "ocds-h6vhtk-050d7b",
+          "title": "Sub-Contract for Specialised Tier 4 Child and Adolescent Mental Health Inpatient Services for Cheshire and Merseyside",
+          "url": "https://www.find-tender.service.gov.uk/Notice/019241-2025"
+        },
+        {
+          "buyer": "CHESHIRE AND WIRRAL PARTNERSHIP NHS FOUNDATION TRUST",
+          "day": "2025-05-06",
+          "id": "019240-2025",
+          "ocid": "ocds-h6vhtk-050d7a",
+          "title": "Sub-Contract for Specialised Tier 4 Child and Adolescent Mental Health Inpatient Services for Cheshire and Merseyside",
+          "url": "https://www.find-tender.service.gov.uk/Notice/019240-2025"
+        },
+        {
+          "buyer": "City of York Council",
+          "day": "2025-05-13",
+          "id": "020943-2025",
+          "ocid": "ocds-h6vhtk-051247",
+          "title": "York Community Mental Health Hub",
+          "url": "https://www.find-tender.service.gov.uk/Notice/020943-2025"
+        },
+        {
+          "buyer": "NHS North Central London Integrated Care Board",
+          "day": "2025-05-27",
+          "id": "027811-2025",
+          "ocid": "ocds-h6vhtk-052735",
+          "title": "NCL ICB (QMJ) / Camden and Islington NHS Foundation Trust (TAF) 2024/25-27 Mental Health Contract",
+          "url": "https://www.find-tender.service.gov.uk/Notice/027811-2025"
+        },
+        {
+          "buyer": "NHS Sussex Integrated Care Board (ICB)",
+          "day": "2025-05-27",
+          "id": "027783-2025",
+          "ocid": "ocds-h6vhtk-047b74",
+          "title": "NHS Sussex ICB - Mental Health Support Services - Brighton and Hove / West Sussex",
+          "url": "https://www.find-tender.service.gov.uk/Notice/027783-2025"
+        },
+        {
+          "buyer": "NHS North Central London Integrated Care Board",
+          "day": "2025-05-27",
+          "id": "027682-2025",
+          "ocid": "ocds-h6vhtk-0526de",
+          "title": "NCL ICB (QMJ) / Tavistock and Portman NHS Foundation Trust (RNK) 2024/25-27 Mental Health Contract",
+          "url": "https://www.find-tender.service.gov.uk/Notice/027682-2025"
+        },
+        {
+          "buyer": "NHS North Central London Integrated Care Board",
+          "day": "2025-06-10",
+          "id": "031236-2025",
+          "ocid": "ocds-h6vhtk-054606",
+          "title": "arnet, Enfield and Haringey Mental Health NHS Trust (RRP) 2024/25-27 Mental Health Contract",
+          "url": "https://www.find-tender.service.gov.uk/Notice/031236-2025"
+        },
+        {
+          "buyer": "Hampshire and Isle of Wight Healthcare NHS Foundation Trust",
+          "day": "2025-06-10",
+          "id": "031112-2025",
+          "ocid": "ocds-h6vhtk-0545bf",
+          "title": "PICU mental health in-patient beds",
+          "url": "https://www.find-tender.service.gov.uk/Notice/031112-2025"
+        },
+        {
+          "buyer": "NHS North East London Integrated Care Board",
+          "day": "2025-06-17",
+          "id": "032805-2025",
+          "ocid": "ocds-h6vhtk-054de8",
+          "title": "East London NHS Foundation Trust - Mental Health Services - 2024/25.",
+          "url": "https://www.find-tender.service.gov.uk/Notice/032805-2025"
+        },
+        {
+          "buyer": "NHS Lancashire and South Cumbria Integrated Care Board",
+          "day": "2025-06-17",
+          "id": "032803-2025",
+          "ocid": "ocds-h6vhtk-054de7",
+          "title": "Mental Health Service: Hospital Engagement Work",
+          "url": "https://www.find-tender.service.gov.uk/Notice/032803-2025"
+        }
+      ],
+      "months": 6,
+      "phrase": "mental health"
+    },
+    {
+      "buyers": 14,
+      "items": [
+        {
+          "buyer": "NHS Greater Manchester Integrated Care Board",
+          "day": "2025-01-07",
+          "id": "000345-2025",
+          "ocid": "ocds-h6vhtk-04cddc",
+          "title": "Primary Care Services",
+          "url": "https://www.find-tender.service.gov.uk/Notice/000345-2025"
+        },
+        {
+          "buyer": "NHS Suffolk and North East Essex ICB",
+          "day": "2025-01-21",
+          "id": "002057-2025",
+          "ocid": "ocds-h6vhtk-04d51c",
+          "title": "Provision of Urgent Award Primary Care Alternative Provider Medical Services (APMS) for Forest Surgery",
+          "url": "https://www.find-tender.service.gov.uk/Notice/002057-2025"
+        },
+        {
+          "buyer": "Lewisham and Greenwich NHS Trust",
+          "day": "2025-03-04",
+          "id": "007900-2025",
+          "ocid": "ocds-h6vhtk-04c322",
+          "title": "Primary Care Partner (GP Services) for Urgent Treatment Centre",
+          "url": "https://www.find-tender.service.gov.uk/Notice/007900-2025"
+        },
+        {
+          "buyer": "NHS HUMBER AND NORTH YORKSHIRE INTEGRATED CARE BOARD",
+          "day": "2025-03-18",
+          "id": "009848-2025",
+          "ocid": "ocds-h6vhtk-04ee58",
+          "title": "Primary Care Medical Services for hard to reach Homeless People (Harrogate and Rural District)",
+          "url": "https://www.find-tender.service.gov.uk/Notice/009848-2025"
+        },
+        {
+          "buyer": "NHS CHESHIRE AND MERSEYSIDE INTEGRATED CARE BOARD",
+          "day": "2025-04-01",
+          "id": "012115-2025",
+          "ocid": "ocds-h6vhtk-04faf3",
+          "title": "APMS Primary Care Services at Townfield Health Centre in Wirral",
+          "url": "https://www.find-tender.service.gov.uk/Notice/012115-2025"
+        },
+        {
+          "buyer": "The North Yorkshire Council",
+          "day": "2025-04-22",
+          "id": "016308-2025",
+          "ocid": "ocds-h6vhtk-0505d1",
+          "title": "Primary Care - Pharmacy Services",
+          "url": "https://www.find-tender.service.gov.uk/Notice/016308-2025"
+        },
+        {
+          "buyer": "NHS NORTH EAST AND NORTH CUMBRIA INTEGRATED CARE BOARD",
+          "day": "2025-04-29",
+          "id": "017651-2025",
+          "ocid": "ocds-h6vhtk-050946",
+          "title": "SMI & Primary Care Smoking Cessation Service - The Bridges Medical Practice",
+          "url": "https://www.find-tender.service.gov.uk/Notice/017651-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire ICB",
+          "day": "2025-05-13",
+          "id": "020901-2025",
+          "ocid": "ocds-h6vhtk-051224",
+          "title": "NHS South Yorkshire ICB - GP Locally Commissioned Services Contract - Charnock Health Primary Care Centre",
+          "url": "https://www.find-tender.service.gov.uk/Notice/020901-2025"
+        },
+        {
+          "buyer": "NHS South Yorkshire ICB",
+          "day": "2025-05-13",
+          "id": "020876-2025",
+          "ocid": "ocds-h6vhtk-051218",
+          "title": "NHS South Yorkshire ICB - GP Locally Commissioned Services Contract - Charnock Health Primary Care Centre",
+          "url": "https://www.find-tender.service.gov.uk/Notice/020876-2025"
+        },
+        {
+          "buyer": "Bristol City Council",
+          "day": "2025-05-13",
+          "id": "020784-2025",
+          "ocid": "ocds-h6vhtk-04eccc",
+          "title": "PEP/PH Bristol Primary Care Services",
+          "url": "https://www.find-tender.service.gov.uk/Notice/020784-2025"
+        },
+        {
+          "buyer": "Darlington Borough Council",
+          "day": "2025-05-13",
+          "id": "020753-2025",
+          "ocid": "ocds-h6vhtk-0511be",
+          "title": "Primary Care support to the stop smoking service",
+          "url": "https://www.find-tender.service.gov.uk/Notice/020753-2025"
+        },
+        {
+          "buyer": "NHS North East London Integrated Care Board (NEL ICB)  London",
+          "day": "2025-06-10",
+          "id": "031363-2025",
+          "ocid": "ocds-h6vhtk-054646",
+          "title": "2.1b - Primary Care Occupational Health Service - Medical and Dental",
+          "url": "https://www.find-tender.service.gov.uk/Notice/031363-2025"
+        },
+        {
+          "buyer": "NHS North East London Integrated Care Board (NEL ICB)  London",
+          "day": "2025-06-10",
+          "id": "031361-2025",
+          "ocid": "ocds-h6vhtk-054645",
+          "title": "2.1c - Primary Care Occupational Health Service - Medical and Dental",
+          "url": "https://www.find-tender.service.gov.uk/Notice/031361-2025"
+        },
+        {
+          "buyer": "NHS North East London Integrated Care Board (NEL ICB)",
+          "day": "2025-06-10",
+          "id": "031353-2025",
+          "ocid": "ocds-h6vhtk-05463f",
+          "title": "2.1a - Primary Care Occupational Health Service - Medical and Dental",
+          "url": "https://www.find-tender.service.gov.uk/Notice/031353-2025"
+        },
+        {
+          "buyer": "NHS Lancashire and South Cumbria Integrated Care Board",
+          "day": "2025-06-17",
+          "id": "032842-2025",
+          "ocid": "ocds-h6vhtk-054dfe",
+          "title": "Primary Care Medical Cover",
+          "url": "https://www.find-tender.service.gov.uk/Notice/032842-2025"
+        },
+        {
+          "buyer": "NHS Shared Business Services Limited",
+          "day": "2025-06-24",
+          "id": "034831-2025",
+          "ocid": "ocds-h6vhtk-0552d2",
+          "title": "Framework Agreement for the Provision of Primary Care at Scale Services - Lot 5 PCAS Framework: Sutton",
+          "url": "https://www.find-tender.service.gov.uk/Notice/034831-2025"
+        },
+        {
+          "buyer": "The North Yorkshire Council",
+          "day": "2025-06-24",
+          "id": "034679-2025",
+          "ocid": "ocds-h6vhtk-055278",
+          "title": "Primary Care - GP Services",
+          "url": "https://www.find-tender.service.gov.uk/Notice/034679-2025"
+        }
+      ],
+      "months": 5,
+      "phrase": "primary care"
+    },
+    {
+      "buyers": 13,
+      "items": [
+        {
+          "buyer": "Rotherham Metropolitan Borough Council",
+          "day": "2025-01-21",
+          "id": "001972-2025",
+          "ocid": "ocds-h6vhtk-04d4e7",
+          "title": "Grounds Maintenance Equipment – Plant Refresh Program (phase 2)",
+          "url": "https://www.find-tender.service.gov.uk/Notice/001972-2025"
+        },
+        {
+          "buyer": "Rother District Council",
+          "day": "2025-02-18",
+          "id": "005652-2025",
+          "ocid": "ocds-h6vhtk-04568c",
+          "title": "ESPH NB RDC Grounds Maintenance Services (ESPH638 JB)",
+          "url": "https://www.find-tender.service.gov.uk/Notice/005652-2025"
+        },
+        {
+          "buyer": "The Police and Crime Commissioner for Surrey",
+          "day": "2025-02-18",
+          "id": "005540-2025",
+          "ocid": "ocds-h6vhtk-04b415",
+          "title": "Grounds Maintenance",
+          "url": "https://www.find-tender.service.gov.uk/Notice/005540-2025"
+        },
+        {
+          "buyer": "Highland Residential (Inverness) Limited",
+          "day": "2025-03-04",
+          "id": "007814-2025",
+          "ocid": "ocds-h6vhtk-04ccc0",
+          "title": "Grounds Maintenance Contract (including Assisted Garden Maintenance)",
+          "url": "https://www.find-tender.service.gov.uk/Notice/007814-2025"
+        },
+        {
+          "buyer": "The Guinness Partnership Ltd",
+          "day": "2025-03-11",
+          "id": "008822-2025",
+          "ocid": "ocds-h6vhtk-0438dd",
+          "title": "Grounds Maintenance Services & Tree Works",
+          "url": "https://www.find-tender.service.gov.uk/Notice/008822-2025"
+        },
+        {
+          "buyer": "Educo",
+          "day": "2025-03-18",
+          "id": "009948-2025",
+          "ocid": "ocds-h6vhtk-04a70d",
+          "title": "Ivy Learning Trust Grounds Maintenance Tender",
+          "url": "https://www.find-tender.service.gov.uk/Notice/009948-2025"
+        },
+        {
+          "buyer": "Manchester City Council",
+          "day": "2025-03-18",
+          "id": "009783-2025",
+          "ocid": "ocds-h6vhtk-04be7d",
+          "title": "P-0222 - Grounds Maintenance River Valleys & Urban Green Space",
+          "url": "https://www.find-tender.service.gov.uk/Notice/009783-2025"
+        },
+        {
+          "buyer": "ESPO",
+          "day": "2025-03-25",
+          "id": "011062-2025",
+          "ocid": "ocds-h6vhtk-04ac44",
+          "title": "245_25 Grounds Maintenance Services",
+          "url": "https://www.find-tender.service.gov.uk/Notice/011062-2025"
+        },
+        {
+          "buyer": "Hertsmere Borough Council",
+          "day": "2025-04-15",
+          "id": "015291-2025",
+          "ocid": "ocds-h6vhtk-03d7db",
+          "title": "HBC 0623 The provision of Grounds Maintenance and Cemetery Services",
+          "url": "https://www.find-tender.service.gov.uk/Notice/015291-2025"
+        },
+        {
+          "buyer": "Stonewater Limited",
+          "day": "2025-06-03",
+          "id": "029395-2025",
+          "ocid": "ocds-h6vhtk-04ced1",
+          "title": "00402-AST AWARD NOTICE Regional Grounds Maintenance (Multiple Lots)",
+          "url": "https://www.find-tender.service.gov.uk/Notice/029395-2025"
+        },
+        {
+          "buyer": "NHS Shared Business Services Limited",
+          "day": "2025-06-10",
+          "id": "031282-2025",
+          "ocid": "ocds-h6vhtk-03b447",
+          "title": "NHS SBS GROUNDS MAINTENANCE AND ASSOCIATED SERVICES FRAMEWORK",
+          "url": "https://www.find-tender.service.gov.uk/Notice/031282-2025"
+        },
+        {
+          "buyer": "Southampton City Council",
+          "day": "2025-06-17",
+          "id": "032943-2025",
+          "ocid": "ocds-h6vhtk-04abd9",
+          "title": "Grounds Maintenance Servicing & Repair Services",
+          "url": "https://www.find-tender.service.gov.uk/Notice/032943-2025"
+        },
+        {
+          "buyer": "Futura Learning Partnership",
+          "day": "2025-06-24",
+          "id": "034842-2025",
+          "ocid": "ocds-h6vhtk-04dd85",
+          "title": "Futura Learning Partnership Grounds Maintenance",
+          "url": "https://www.find-tender.service.gov.uk/Notice/034842-2025"
+        }
+      ],
+      "months": 5,
+      "phrase": "grounds maintenance"
+    },
+    {
+      "buyers": 11,
+      "items": [
+        {
+          "buyer": "Stoke-on-Trent City Council",
+          "day": "2025-01-21",
+          "id": "002014-2025",
+          "ocid": "ocds-h6vhtk-03cfcf",
+          "title": "Alternative Education Provision for Children and Young People including those with Special Educational Needs and Disabilities (SEND) - DPS - CA&FS - CSC/2023/686 *",
+          "url": "https://www.find-tender.service.gov.uk/Notice/002014-2025"
+        },
+        {
+          "buyer": "NHS BATH AND NORTH EAST SOMERSET, SWINDON AND WILTSHIRE INTEGRATED CARE BOARD",
+          "day": "2025-02-04",
+          "id": "003681-2025",
+          "ocid": "ocds-h6vhtk-04db85",
+          "title": "Non NHS Palliative Care Services - Children and Young People",
+          "url": "https://www.find-tender.service.gov.uk/Notice/003681-2025"
+        },
+        {
+          "buyer": "NHS Sussex Integrated Care Board",
+          "day": "2025-02-11",
+          "id": "004612-2025",
+          "ocid": "ocds-h6vhtk-04dddb",
+          "title": "Blended Counselling - West Sussex Children and Young People",
+          "url": "https://www.find-tender.service.gov.uk/Notice/004612-2025"
+        },
+        {
+          "buyer": "NHS Dorset Integrated Care Board",
+          "day": "2025-02-11",
+          "id": "004572-2025",
+          "ocid": "ocds-h6vhtk-04ddc0",
+          "title": "Complex Domiciliary (Home) Care Service – Adults & Children and Young People (Lot 20)/Domiciliary Care for Adults with Progressive Degenerative Conditions (Lot 21)",
+          "url": "https://www.find-tender.service.gov.uk/Notice/004572-2025"
+        },
+        {
+          "buyer": "NHS Dorset Integrated Care Board",
+          "day": "2025-02-11",
+          "id": "004566-2025",
+          "ocid": "ocds-h6vhtk-04ddbb",
+          "title": "Complex Domiciliary (Home) Care Service – Adults & Children and Young People (Lot 20)",
+          "url": "https://www.find-tender.service.gov.uk/Notice/004566-2025"
+        },
+        {
+          "buyer": "NHS Dorset Integrated Care Board",
+          "day": "2025-02-11",
+          "id": "004561-2025",
+          "ocid": "ocds-h6vhtk-04ddb8",
+          "title": "Complex Domiciliary (Home) Care Service – Adults & Children and Young People (Lot 20)",
+          "url": "https://www.find-tender.service.gov.uk/Notice/004561-2025"
+        },
+        {
+          "buyer": "NHS Dorset Integrated Care Board",
+          "day": "2025-02-11",
+          "id": "004549-2025",
+          "ocid": "ocds-h6vhtk-04ddb3",
+          "title": "Complex Domiciliary (Home) Care Service – Adults & Children and Young People (Lot 20)/Domiciliary Care for Adults with Progressive Degenerative Conditions (Lot 21)",
+          "url": "https://www.find-tender.service.gov.uk/Notice/004549-2025"
+        },
+        {
+          "buyer": "NHS Dorset Integrated Care Board",
+          "day": "2025-02-11",
+          "id": "004545-2025",
+          "ocid": "ocds-h6vhtk-04ddb1",
+          "title": "Complex Domiciliary (Home) Care Service – Adults & Children and Young People (Lot 20)/Domiciliary Care for Adults with Progressive Degenerative Conditions (Lot 21)",
+          "url": "https://www.find-tender.service.gov.uk/Notice/004545-2025"
+        },
+        {
+          "buyer": "NHS Dorset Integrated Care Board",
+          "day": "2025-02-11",
+          "id": "004542-2025",
+          "ocid": "ocds-h6vhtk-04ddaf",
+          "title": "Complex Domiciliary (Home) Care Service – Adults & Children and Young People (Lot 20)/Domiciliary Care for Adults with Progressive Degenerative Conditions (Lot 21)",
+          "url": "https://www.find-tender.service.gov.uk/Notice/004542-2025"
+        },
+        {
+          "buyer": "NHS Dorset Integrated Care Board",
+          "day": "2025-02-11",
+          "id": "004540-2025",
+          "ocid": "ocds-h6vhtk-04ddad",
+          "title": "Complex Domiciliary (Home) Care Service – Adults & Children and Young People (Lot 20)/Domiciliary Care for Adults with Progressive Degenerative Conditions (Lot 21)",
+          "url": "https://www.find-tender.service.gov.uk/Notice/004540-2025"
+        },
+        {
+          "buyer": "NHS Dorset Integrated Care Board",
+          "day": "2025-02-11",
+          "id": "004538-2025",
+          "ocid": "ocds-h6vhtk-04ddab",
+          "title": "Complex Domiciliary (Home) Care Service - Adults & Children and Young People (Lot 20) & Domiciliary Care for Adults with Progressive Degenerative Conditions (Lot 21)",
+          "url": "https://www.find-tender.service.gov.uk/Notice/004538-2025"
+        },
+        {
+          "buyer": "Rochdale Borough Council",
+          "day": "2025-03-04",
+          "id": "007902-2025",
+          "ocid": "ocds-h6vhtk-04e975",
+          "title": "13445 - Children and Young People's Drug and Alcohol Treatment Service",
+          "url": "https://www.find-tender.service.gov.uk/Notice/007902-2025"
+        },
+        {
+          "buyer": "London Borough of Barnet",
+          "day": "2025-03-04",
+          "id": "007846-2025",
+          "ocid": "ocds-h6vhtk-04e95a",
+          "title": "Barnet Integrated Substance Misuse Prevention, Treatment and Recovery Service for Young People and Adults",
+          "url": "https://www.find-tender.service.gov.uk/Notice/007846-2025"
+        },
+        {
+          "buyer": "Glasgow Life (Culture & Sport Glasgow)",
+          "day": "2025-03-04",
+          "id": "007772-2025",
+          "ocid": "ocds-h6vhtk-04e931",
+          "title": "Play Services for Children and Young People with Additional Support Needs and their Families",
+          "url": "https://www.find-tender.service.gov.uk/Notice/007772-2025"
+        },
+        {
+          "buyer": "NHS NOTTINGHAM AND NOTTINGHAMSHIRE INTEGRATED CARE BOARD",
+          "day": "2025-03-11",
+          "id": "008671-2025",
+          "ocid": "ocds-h6vhtk-04eb61",
+          "title": "Children and Young People Learning Disabilities and Autism Keyworking Service",
+          "url": "https://www.find-tender.service.gov.uk/Notice/008671-2025"
+        },
+        {
+          "buyer": "NHS NORTH EAST AND NORTH CUMBRIA INTEGRATED CARE BOARD",
+          "day": "2025-04-01",
+          "id": "012225-2025",
+          "ocid": "ocds-h6vhtk-04fb41",
+          "title": "Children and Young People's Autism and ADHD Assessment Waiting List Initiative",
+          "url": "https://www.find-tender.service.gov.uk/Notice/012225-2025"
+        },
+        {
+          "buyer": "Rochdale Borough Council",
+          "day": "2025-04-22",
+          "id": "016250-2025",
+          "ocid": "ocds-h6vhtk-0505aa",
+          "title": "13445 - Children and Young People's Drug and Alcohol Treatment Service",
+          "url": "https://www.find-tender.service.gov.uk/Notice/016250-2025"
+        },
+        {
+          "buyer": "East Ayrshire Council",
+          "day": "2025-05-13",
+          "id": "021002-2025",
+          "ocid": "ocds-h6vhtk-05126e",
+          "title": "Supported Accommodation for Young People (Whatriggs Road)",
+          "url": "https://www.find-tender.service.gov.uk/Notice/021002-2025"
+        },
+        {
+          "buyer": "NHS Norfolk and Waveney Integrated Care Board",
+          "day": "2025-05-20",
+          "id": "023168-2025",
+          "ocid": "ocds-h6vhtk-0417f9",
+          "title": "NW2024-29 The Children and Young People (CYP)",
+          "url": "https://www.find-tender.service.gov.uk/Notice/023168-2025"
+        }
+      ],
+      "months": 5,
+      "phrase": "young people"
+    },
+    {
+      "buyers": 9,
+      "items": [
+        {
+          "buyer": "Powys County Council",
+          "day": "2025-01-07",
+          "id": "000405-2025",
+          "ocid": "ocds-h6vhtk-04ce01",
+          "title": "Award of Dynamic Purchasing System for Domiciliary Care Services in Powys",
+          "url": "https://www.find-tender.service.gov.uk/Notice/000405-2025"
+        },
+        {
+          "buyer": "Powys County Council",
+          "day": "2025-01-07",
+          "id": "000404-2025",
+          "ocid": "ocds-h6vhtk-04ce00",
+          "title": "Award of Dynamic Purchasing System for Domiciliary Care Services in Powys",
+          "url": "https://www.find-tender.service.gov.uk/Notice/000404-2025"
+        },
+        {
+          "buyer": "Powys County Council",
+          "day": "2025-01-07",
+          "id": "000403-2025",
+          "ocid": "ocds-h6vhtk-04cdff",
+          "title": "Award of Dynamic Purchasing System for Domiciliary Care Services in Powys",
+          "url": "https://www.find-tender.service.gov.uk/Notice/000403-2025"
+        },
+        {
+          "buyer": "Powys County Council",
+          "day": "2025-01-07",
+          "id": "000381-2025",
+          "ocid": "ocds-h6vhtk-04cdf6",
+          "title": "Award of Dynamic Purchasing System for Domiciliary Care Services in Powys",
+          "url": "https://www.find-tender.service.gov.uk/Notice/000381-2025"
+        },
+        {
+          "buyer": "Powys County Council",
+          "day": "2025-01-07",
+          "id": "000380-2025",
+          "ocid": "ocds-h6vhtk-04cdf5",
+          "title": "Award of Dynamic Purchasing System for Domiciliary Care Services in Powys",
+          "url": "https://www.find-tender.service.gov.uk/Notice/000380-2025"
+        },
+        {
+          "buyer": "Powys County Council",
+          "day": "2025-01-07",
+          "id": "000374-2025",
+          "ocid": "ocds-h6vhtk-04cdf1",
+          "title": "Award of Dynamic Purchasing System for Domiciliary Care Services in Powys",
+          "url": "https://www.find-tender.service.gov.uk/Notice/000374-2025"
+        },
+        {
+          "buyer": "North Northamptonshire Council",
+          "day": "2025-01-07",
+          "id": "000275-2025",
+          "ocid": "ocds-h6vhtk-04b643",
+          "title": "North Northamptonshire Council - NHS Health Checks Dynamic Purchasing System (DPS) - Round 3 re-opening",
+          "url": "https://www.find-tender.service.gov.uk/Notice/000275-2025"
+        },
+        {
+          "buyer": "Devon County Council",
+          "day": "2025-01-21",
+          "id": "002082-2025",
+          "ocid": "ocds-h6vhtk-039ae9",
+          "title": "CP1185-15 Provision of Passenger Transport Dynamic Purchasing System",
+          "url": "https://www.find-tender.service.gov.uk/Notice/002082-2025"
+        },
+        {
+          "buyer": "The Sir John Brunner Foundation",
+          "day": "2025-01-21",
+          "id": "002081-2025",
+          "ocid": "ocds-h6vhtk-04d528",
+          "title": "The Sir John Brunner Foundation - 'The Chapel' Refurbishment Works via CPC Minor Works Dynamic Purchasing System",
+          "url": "https://www.find-tender.service.gov.uk/Notice/002081-2025"
+        },
+        {
+          "buyer": "Halton Borough Council",
+          "day": "2025-02-18",
+          "id": "005641-2025",
+          "ocid": "ocds-h6vhtk-03996a",
+          "title": "Environmental Services Dynamic Purchasing System",
+          "url": "https://www.find-tender.service.gov.uk/Notice/005641-2025"
+        },
+        {
+          "buyer": "SOMERSET COUNCIL",
+          "day": "2025-02-18",
+          "id": "005612-2025",
+          "ocid": "ocds-h6vhtk-04e354",
+          "title": "Dynamic Purchasing System for the Provision of Passenger Transport for Somerset County Council",
+          "url": "https://www.find-tender.service.gov.uk/Notice/005612-2025"
+        },
+        {
+          "buyer": "Powys County Council",
+          "day": "2025-02-25",
+          "id": "007123-2025",
+          "ocid": "ocds-h6vhtk-03965a",
+          "title": "Award of Dynamic Purchasing System for the Provision of Minor Construction Works across Powys",
+          "url": "https://www.find-tender.service.gov.uk/Notice/007123-2025"
+        },
+        {
+          "buyer": "Powys County Council",
+          "day": "2025-02-25",
+          "id": "007117-2025",
+          "ocid": "ocds-h6vhtk-048478",
+          "title": "Award of Dynamic Purchasing System for the Provision of Highways and Civil Engineering Works",
+          "url": "https://www.find-tender.service.gov.uk/Notice/007117-2025"
+        },
+        {
+          "buyer": "Natural Resources Wales",
+          "day": "2025-03-18",
+          "id": "010005-2025",
+          "ocid": "ocds-h6vhtk-04eeb3",
+          "title": "Direct Production Harvesting - Dynamic Purchasing System",
+          "url": "https://www.find-tender.service.gov.uk/Notice/010005-2025"
+        },
+        {
+          "buyer": "Ayrshire College",
+          "day": "2025-04-08",
+          "id": "013723-2025",
+          "ocid": "ocds-h6vhtk-04fef9",
+          "title": "Associate Traininers Dynamic Purchasing System for Ayrshire College",
+          "url": "https://www.find-tender.service.gov.uk/Notice/013723-2025"
+        },
+        {
+          "buyer": "Thirteen Housing Group",
+          "day": "2025-06-10",
+          "id": "031136-2025",
+          "ocid": "ocds-h6vhtk-0545cb",
+          "title": "DN424794 - Dynamic Purchasing System (DPS) for Compliance & Facilities Management Services",
+          "url": "https://www.find-tender.service.gov.uk/Notice/031136-2025"
+        }
+      ],
+      "months": 5,
+      "phrase": "dynamic purchasing"
+    },
+    {
+      "buyers": 8,
+      "items": [
+        {
+          "buyer": "Babergh District Council",
+          "day": "2025-02-04",
+          "id": "003577-2025",
+          "ocid": "ocds-h6vhtk-046edf",
+          "title": "Solar PV Servicing, Repairs and Maintenance Contract for Babergh District Council and Mid Suffolk District Council",
+          "url": "https://www.find-tender.service.gov.uk/Notice/003577-2025"
+        },
+        {
+          "buyer": "Islington Council",
+          "day": "2025-03-11",
+          "id": "008827-2025",
+          "ocid": "ocds-h6vhtk-042a3f",
+          "title": "2223-0413 Roofing Repairs and Maintenance Works (with Provision of Scaffolding)",
+          "url": "https://www.find-tender.service.gov.uk/Notice/008827-2025"
+        },
+        {
+          "buyer": "Leicester City Council",
+          "day": "2025-04-01",
+          "id": "012243-2025",
+          "ocid": "ocds-h6vhtk-04b142",
+          "title": "PAN3104 - Swimming Pool Repairs and maintenance",
+          "url": "https://www.find-tender.service.gov.uk/Notice/012243-2025"
+        },
+        {
+          "buyer": "The Mayor and Commonalty and Citizens of the City of London",
+          "day": "2025-04-22",
+          "id": "016200-2025",
+          "ocid": "ocds-h6vhtk-0472c0",
+          "title": "City of London Housing Responsive Repairs Maintenance and Voids Service - Lot 1 HRA & Lot 2 BRE",
+          "url": "https://www.find-tender.service.gov.uk/Notice/016200-2025"
+        },
+        {
+          "buyer": "Linthouse Housing Association",
+          "day": "2025-05-06",
+          "id": "019140-2025",
+          "ocid": "ocds-h6vhtk-04a380",
+          "title": "Repairs & Maintenance & Void Framework",
+          "url": "https://www.find-tender.service.gov.uk/Notice/019140-2025"
+        },
+        {
+          "buyer": "Fife Council",
+          "day": "2025-05-06",
+          "id": "019061-2025",
+          "ocid": "ocds-h6vhtk-04b070",
+          "title": "Repairs and Maintenance of Block Storage and Other Heaters",
+          "url": "https://www.find-tender.service.gov.uk/Notice/019061-2025"
+        },
+        {
+          "buyer": "Cathcart & District Housing Association Ltd",
+          "day": "2025-05-06",
+          "id": "019024-2025",
+          "ocid": "ocds-h6vhtk-049be3",
+          "title": "Repairs & Maintenance and Voids Framework 2025 – 2027",
+          "url": "https://www.find-tender.service.gov.uk/Notice/019024-2025"
+        },
+        {
+          "buyer": "Nottingham City Council",
+          "day": "2025-05-13",
+          "id": "020720-2025",
+          "ocid": "ocds-h6vhtk-04db8b",
+          "title": "CPU 4414 Air Handling Plant and Air Conditioning Geothermal Heat Pumps Repairs & Maintenance",
+          "url": "https://www.find-tender.service.gov.uk/Notice/020720-2025"
+        },
+        {
+          "buyer": "Islington Council",
+          "day": "2025-05-27",
+          "id": "027702-2025",
+          "ocid": "ocds-h6vhtk-04d668",
+          "title": "2324-0017 General Build Repairs and Maintenance Works",
+          "url": "https://www.find-tender.service.gov.uk/Notice/027702-2025"
+        },
+        {
+          "buyer": "Islington Council",
+          "day": "2025-06-10",
+          "id": "031327-2025",
+          "ocid": "ocds-h6vhtk-04dcc0",
+          "title": "2324-0057 Electrical Repairs and Maintenance Works",
+          "url": "https://www.find-tender.service.gov.uk/Notice/031327-2025"
+        }
+      ],
+      "months": 5,
+      "phrase": "repairs maintenance"
+    },
+    {
+      "buyers": 7,
+      "items": [
+        {
+          "buyer": "UNIVERSITY OF SOUTHAMPTON",
+          "day": "2025-01-07",
+          "id": "000307-2025",
+          "ocid": "ocds-h6vhtk-04b324",
+          "title": "Fall Protection Inspections, Equipment Servicing, Maintenance and Training",
+          "url": "https://www.find-tender.service.gov.uk/Notice/000307-2025"
+        },
+        {
+          "buyer": "South Ayrshire Council",
+          "day": "2025-01-14",
+          "id": "001161-2025",
+          "ocid": "ocds-h6vhtk-044bd8",
+          "title": "CE-05-24 - Measured Term Contract (MTC) Installation, Servicing & Maintenance of Door Entry Systems",
+          "url": "https://www.find-tender.service.gov.uk/Notice/001161-2025"
+        },
+        {
+          "buyer": "Halton Borough Council",
+          "day": "2025-01-21",
+          "id": "002059-2025",
+          "ocid": "ocds-h6vhtk-0498db",
+          "title": "Servicing, Maintenance and Repairs of Roller Shutters and Automatic Doors, Gates and Barriers",
+          "url": "https://www.find-tender.service.gov.uk/Notice/002059-2025"
+        },
+        {
+          "buyer": "Nottingham City Campus, Hucknall Road",
+          "day": "2025-01-28",
+          "id": "002899-2025",
+          "ocid": "ocds-h6vhtk-04851c",
+          "title": "Provision of Servicing and Maintenance of the Laundry Production Equipment at Nottingham City Hospital",
+          "url": "https://www.find-tender.service.gov.uk/Notice/002899-2025"
+        },
+        {
+          "buyer": "Southampton City Council",
+          "day": "2025-04-22",
+          "id": "016330-2025",
+          "ocid": "ocds-h6vhtk-04fd04",
+          "title": "Fire Sprinkler Servicing & Maintenance & Periodic Testing",
+          "url": "https://www.find-tender.service.gov.uk/Notice/016330-2025"
+        },
+        {
+          "buyer": "Bridgend County Borough Council",
+          "day": "2025-05-13",
+          "id": "020681-2025",
+          "ocid": "ocds-h6vhtk-04df18",
+          "title": "Provision of Fire & Intruder Alarm Equipment Servicing and Maintenance",
+          "url": "https://www.find-tender.service.gov.uk/Notice/020681-2025"
+        },
+        {
+          "buyer": "Department of Agriculture Environment and Rural Affairs",
+          "day": "2025-05-20",
+          "id": "023255-2025",
+          "ocid": "ocds-h6vhtk-04e4b8",
+          "title": "DAERA - Servicing and Maintenance of Plant Machinery 2025 - 2029 (ID 5574122)",
+          "url": "https://www.find-tender.service.gov.uk/Notice/023255-2025"
+        }
+      ],
+      "months": 3,
+      "phrase": "servicing maintenance"
+    },
+    {
+      "buyers": 6,
+      "items": [
+        {
+          "buyer": "West Berkshire District Council",
+          "day": "2025-02-11",
+          "id": "004563-2025",
+          "ocid": "ocds-h6vhtk-03a510",
+          "title": "Provision of a Care and Support Service – Extra Care Housing",
+          "url": "https://www.find-tender.service.gov.uk/Notice/004563-2025"
+        },
+        {
+          "buyer": "Leeds City Council",
+          "day": "2025-05-13",
+          "id": "020987-2025",
+          "ocid": "ocds-h6vhtk-051266",
+          "title": "Provision of managed extra care services at Assisi Place in Hunslet and Yew Tree and Rosewood Court in Moor Allerton",
+          "url": "https://www.find-tender.service.gov.uk/Notice/020987-2025"
+        },
+        {
+          "buyer": "Hampshire County Council",
+          "day": "2025-06-03",
+          "id": "029362-2025",
+          "ocid": "ocds-h6vhtk-052b30",
+          "title": "Younger Adults Extra Care Supported Living Services",
+          "url": "https://www.find-tender.service.gov.uk/Notice/029362-2025"
+        },
+        {
+          "buyer": "City of Bradford Metropolitan District Council",
+          "day": "2025-06-03",
+          "id": "029350-2025",
+          "ocid": "ocds-h6vhtk-052b27",
+          "title": "Extra Care Services at one scheme in the Bradford District",
+          "url": "https://www.find-tender.service.gov.uk/Notice/029350-2025"
+        },
+        {
+          "buyer": "Keystone Developments (LG) Limited",
+          "day": "2025-06-17",
+          "id": "032849-2025",
+          "ocid": "ocds-h6vhtk-035f85",
+          "title": "Keystone Developments (LG) Limited Professional Services and Consultancy Framework 2023 for new build residential, new build extra care and refurbishment projects",
+          "url": "https://www.find-tender.service.gov.uk/Notice/032849-2025"
+        },
+        {
+          "buyer": "The North Yorkshire Council",
+          "day": "2025-06-24",
+          "id": "034583-2025",
+          "ocid": "ocds-h6vhtk-04d4bf",
+          "title": "Provision of Background Support at Esk Moors Lodge Extra Care Scheme",
+          "url": "https://www.find-tender.service.gov.uk/Notice/034583-2025"
+        }
+      ],
+      "months": 3,
+      "phrase": "extra care"
+    },
+    {
+      "buyers": 5,
+      "items": [
+        {
+          "buyer": "Midlands Partnership Foundation Trust",
+          "day": "2025-02-04",
+          "id": "003636-2025",
+          "ocid": "ocds-h6vhtk-04db72",
+          "title": "Community Sexual Health and HIV Health promotion for MSM",
+          "url": "https://www.find-tender.service.gov.uk/Notice/003636-2025"
+        },
+        {
+          "buyer": "NHS England",
+          "day": "2025-03-11",
+          "id": "008696-2025",
+          "ocid": "ocds-h6vhtk-04d4f9",
+          "title": "Cervical Screening and Opportunistic Section 7a Immunisations in sexual health services across the East of England region",
+          "url": "https://www.find-tender.service.gov.uk/Notice/008696-2025"
+        },
+        {
+          "buyer": "Hampshire and Isle of Wight Healthcare NHS Foundation Trust",
+          "day": "2025-03-18",
+          "id": "010018-2025",
+          "ocid": "ocds-h6vhtk-04eebd",
+          "title": "Sexual Health Digital Outreach and Health Promotion service",
+          "url": "https://www.find-tender.service.gov.uk/Notice/010018-2025"
+        },
+        {
+          "buyer": "NHS England North East and Yorkshire",
+          "day": "2025-04-29",
+          "id": "017608-2025",
+          "ocid": "ocds-h6vhtk-050928",
+          "title": "Opportunistic Cervical Screening and HPV GBMSM Vaccinations in Integrated Sexual Health Services for Leeds and North & North East Lincolnshire",
+          "url": "https://www.find-tender.service.gov.uk/Notice/017608-2025"
+        },
+        {
+          "buyer": "Supply Chain Coordination Limited",
+          "day": "2025-06-17",
+          "id": "032831-2025",
+          "ocid": "ocds-h6vhtk-046de7",
+          "title": "Obstetrics, Gynaecology & Sexual Health",
+          "url": "https://www.find-tender.service.gov.uk/Notice/032831-2025"
+        }
+      ],
+      "months": 4,
+      "phrase": "sexual health"
+    },
+    {
+      "buyers": 5,
+      "items": [
+        {
+          "buyer": "NHS West Yorkshire Integrated Care Board",
+          "day": "2025-01-21",
+          "id": "002024-2025",
+          "ocid": "ocds-h6vhtk-04d506",
+          "title": "2024/25: Community Consultant Led Gastroenterology Service - NHS West Yorkshire Integrated Care Board (Leeds Health & Care Partnership)",
+          "url": "https://www.find-tender.service.gov.uk/Notice/002024-2025"
+        },
+        {
+          "buyer": "NHS West Yorkshire Integrated Care Board",
+          "day": "2025-01-21",
+          "id": "002022-2025",
+          "ocid": "ocds-h6vhtk-04d505",
+          "title": "2024/25: Community Consultant Led Gastroenterology Service - NHS West Yorkshire Integrated Care Board (Leeds Health & Care Partnership)",
+          "url": "https://www.find-tender.service.gov.uk/Notice/002022-2025"
+        },
+        {
+          "buyer": "NHS Frimley Integrated Care Board",
+          "day": "2025-03-25",
+          "id": "011045-2025",
+          "ocid": "ocds-h6vhtk-04f83f",
+          "title": "Community Chronic Pain Assessment and Treatment Service to NHS Frimley Integrated Care Board",
+          "url": "https://www.find-tender.service.gov.uk/Notice/011045-2025"
+        },
+        {
+          "buyer": "NHS South West London Integrated Care Board",
+          "day": "2025-05-20",
+          "id": "023470-2025",
+          "ocid": "ocds-h6vhtk-051975",
+          "title": "NHS South West London Integrated Care Board Planned Care - Ophthalmologist Services",
+          "url": "https://www.find-tender.service.gov.uk/Notice/023470-2025"
+        },
+        {
+          "buyer": "NHS South West London Integrated Care Board",
+          "day": "2025-05-20",
+          "id": "023469-2025",
+          "ocid": "ocds-h6vhtk-051974",
+          "title": "NHS South West London Integrated Care Board Planned Care - Ophthalmologist services.",
+          "url": "https://www.find-tender.service.gov.uk/Notice/023469-2025"
+        },
+        {
+          "buyer": "NHS South West London Integrated Care Board",
+          "day": "2025-05-20",
+          "id": "023467-2025",
+          "ocid": "ocds-h6vhtk-051973",
+          "title": "NHS South West London Integrated Care Board - Ophthalmologist Services",
+          "url": "https://www.find-tender.service.gov.uk/Notice/023467-2025"
+        },
+        {
+          "buyer": "NHS South West London Integrated Care Board",
+          "day": "2025-05-20",
+          "id": "023466-2025",
+          "ocid": "ocds-h6vhtk-051972",
+          "title": "NHS South West London Integrated Care Board - Planned Care Services",
+          "url": "https://www.find-tender.service.gov.uk/Notice/023466-2025"
+        },
+        {
+          "buyer": "NHS South West London Integrated Care Board",
+          "day": "2025-05-20",
+          "id": "023465-2025",
+          "ocid": "ocds-h6vhtk-051971",
+          "title": "NHS South West London Integrated Care Board - Planned Care Services",
+          "url": "https://www.find-tender.service.gov.uk/Notice/023465-2025"
+        },
+        {
+          "buyer": "NHS South West London Integrated Care Board",
+          "day": "2025-05-20",
+          "id": "023464-2025",
+          "ocid": "ocds-h6vhtk-051970",
+          "title": "NHS South West London Integrated Care Board - Planned Care Services",
+          "url": "https://www.find-tender.service.gov.uk/Notice/023464-2025"
+        },
+        {
+          "buyer": "NHS South West London Integrated Care Board",
+          "day": "2025-05-20",
+          "id": "023463-2025",
+          "ocid": "ocds-h6vhtk-05196f",
+          "title": "NHS South West London Integrated Care board - Planned Care Services.",
+          "url": "https://www.find-tender.service.gov.uk/Notice/023463-2025"
+        },
+        {
+          "buyer": "NHS Somerset ICB",
+          "day": "2025-05-20",
+          "id": "023461-2025",
+          "ocid": "ocds-h6vhtk-04ded0",
+          "title": "Procurement for the provision of Covid Medicine Delivery Unit to Somerset Integrated Care Board",
+          "url": "https://www.find-tender.service.gov.uk/Notice/023461-2025"
+        },
+        {
+          "buyer": "NHS Bath and North East Somerset, Swindon and Wiltshire Integrated Care Board",
+          "day": "2025-05-20",
+          "id": "023273-2025",
+          "ocid": "ocds-h6vhtk-0518d7",
+          "title": "Special Allocations Service to Bath and North East Somerset, Swindon and Wiltshire Integrated Care Board",
+          "url": "https://www.find-tender.service.gov.uk/Notice/023273-2025"
+        },
+        {
+          "buyer": "NHS Bath and North East Somerset, Swindon and Wiltshire Integrated Care Board",
+          "day": "2025-05-27",
+          "id": "027866-2025",
+          "ocid": "ocds-h6vhtk-052753",
+          "title": "Youth Worker Service to Bath and North East Somerset, Swindon and Wiltshire Integrated Care Board",
+          "url": "https://www.find-tender.service.gov.uk/Notice/027866-2025"
+        },
+        {
+          "buyer": "NHS Bath and North East Somerset, Swindon and Wiltshire Integrated Care Board",
+          "day": "2025-05-27",
+          "id": "027865-2025",
+          "ocid": "ocds-h6vhtk-052752",
+          "title": "Youth Worker Service to Bath and North East Somerset, Swindon and Wiltshire Integrated Care Board",
+          "url": "https://www.find-tender.service.gov.uk/Notice/027865-2025"
+        }
+      ],
+      "months": 3,
+      "phrase": "care board"
+    }
+  ],
+  "train": 1710
+}

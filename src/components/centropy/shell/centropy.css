@@ -978,3 +978,9 @@ button.ct-canvas-row:hover svg { color: var(--ct-accent); }
 .ct-mandate dt, .ct-mandate p { color: var(--ct-muted); }
 .ct-mandate dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .ct-mandate pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.ct-offer-builder { margin: 12px 0; padding: 10px; border: 1px solid var(--ct-line); border-radius: 10px; }
+.ct-offer-builder textarea, .ct-offer-builder select { width: 100%; min-width: 0; margin: 8px 0; padding: 8px; border: 1px solid var(--ct-line); border-radius: 7px; background: var(--ct-raised); color: var(--ct-text); font: inherit; }
+.ct-offer-builder textarea { min-height: 90px; resize: vertical; }
+.ct-offer-builder button { margin: 4px 8px 4px 0; border: 1px solid var(--ct-line); border-radius: 7px; padding: 7px 10px; background: var(--ct-raised); color: var(--ct-text); cursor: pointer; font: inherit; }
+.ct-offer-builder :focus-visible { outline: 2px solid var(--ct-accent); outline-offset: 2px; }
+.ct-offer-builder ul { padding-inline-start: 16px; }

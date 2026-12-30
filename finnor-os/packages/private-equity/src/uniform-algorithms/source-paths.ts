@@ -1790,5 +1790,7 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/orchestration/src/fulfillment-discovery.ts",
   "finnor-os/packages/shared-types/src/fulfillment-discovery.ts",
   "finnor-os/packages/orchestration/src/venture-discovery.ts",
-  "finnor-os/packages/shared-types/src/venture-discovery.ts"
+  "finnor-os/packages/shared-types/src/venture-discovery.ts",
+  "finnor-os/packages/shared-types/src/venture-bundles.ts",
+  "src/components/centropy/thread/OfferBuilder.tsx"
 ] as const;

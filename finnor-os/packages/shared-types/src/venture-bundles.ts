@@ -76,3 +76,17 @@ export function bundles(early:Purchase[],later:Purchase[]=[],min=2){
       stop:"Reject if the titles refer to different assets, the jobs must be independent, there is no handoff cost, a current supplier already solves it for less or no buyer would switch."};
   });
 }
+
+// Accept ordinary two-column spreadsheet pastes with no formula evaluation.
+export function parsePurchases(text:string): Purchase[] {
+  if(text.length>1500000)throw Error("Input too large");
+  const lines=text.split(/\r?\n/).filter(s=>s.trim());
+  if(!lines.length || lines.length>5000)throw Error("Invalid row count");
+  return lines.map(s=>{
+    const pair=s.split(s.includes("\t")?"\t":"|").map(x=>x.trim());
+    const [buyer,title]=pair;
+    if(pair.length!==2||!buyer||!title||buyer.length>360||title.length>260)
+      throw Error("Expected buyer and purchase title");
+    return {buyer,title};
+  });
+}

@@ -1,0 +1,76 @@
+{
+  "first": {
+    "leads": [
+      {
+        "draft": null,
+        "stage": "investigate",
+        "signal": [
+          "hazardous",
+          "wastewater",
+          "storage",
+          "material"
+        ],
+        "sources": [
+          {
+            "id": "145c7538b011c1",
+            "url": "https://www.sec.gov/Archives/edgar/data/1524472/000152447224000006/xyl-20231231.htm",
+            "date": "2024-02-28",
+            "role": "constraint",
+            "text": "Water and wastewater treatment operations, including those related to emerging contaminants, as well as the generation, handling, storage, use, transport, treatment, release or disposal of hazardous materials may result in contamination, environmental, personal or other liabilities or pose other significant risks that could cause us to incur significant costs and reputational harm.",
+            "issuer": "1524472",
+            "ticker": "XYL"
+          },
+          {
+            "id": "6cca24200486d4",
+            "url": "https://www.sec.gov/Archives/edgar/data/1067701/000106770124000007/uri-20231231.htm",
+            "date": "2024-01-24",
+            "role": "constraint",
+            "text": "While our operations generally do not raise significant environmental risks, we use hazardous materials to clean and maintain equipment, dispose of solid and hazardous waste and wastewater from equipment washing, and store and dispense petroleum products from above-ground storage tanks located at certain of our locations.",
+            "issuer": "1067701",
+            "ticker": "URI"
+          },
+          {
+            "id": "2c3360b9781345",
+            "url": "https://www.sec.gov/Archives/edgar/data/823768/000155837024001049/wm-20231231x10k.htm",
+            "date": "2024-02-13",
+            "role": "asset",
+            "text": "We also operate a hazardous waste facility at which we isolate treated hazardous waste in liquid form by injection into deep wells that have been drilled in certain acceptable geologic formations far below the base of fresh water to a point that is safely separated by other substantial geological confining layers.",
+            "issuer": "823768",
+            "ticker": "WM"
+          }
+        ],
+        "question": "Would XYL and URI pay for a shared service based on WM’s approach? Compare one documented failure in each workflow against the current alternative. Stop if neither would switch.",
+        "challenge": null
+      }
+    ],
+    "cutoff": "2024-12-31",
+    "examined": 6,
+    "verifiedDemand": null,
+    "verifiedProfit": null,
+    "unmatchedDrafts": 0,
+    "executionAuthorityGranted": false
+  },
+  "afterWithdrawal": {
+    "cutoff": "2024-12-31",
+    "examined": 5,
+    "leads": [],
+    "unmatchedDrafts": 0,
+    "verifiedDemand": null,
+    "verifiedProfit": null,
+    "executionAuthorityGranted": false
+  },
+  "ownerFrozen": [
+    "other"
+  ],
+  "measures": {
+    "gap": "1000000000000",
+    "postings": null,
+    "netProfit": null,
+    "projected": null,
+    "collectedCash": null,
+    "incrementalCosts": null,
+    "ownerDistributions": null,
+    "recognizedGrossBenefit": null,
+    "verifiedOperatingProfit": null
+  }
+}

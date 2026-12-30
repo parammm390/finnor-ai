@@ -1,0 +1,1204 @@
+[
+  {
+    "ticker": "UAL",
+    "cik": 100517,
+    "company": "United Airlines Holdings, Inc.",
+    "date": "2024-02-29",
+    "url": "https://www.sec.gov/Archives/edgar/data/100517/000010051724000027/ual-20231231.htm",
+    "file": "UAL-2024.htm",
+    "sha256": "be333b3490421188165291fc60b442216e629f149762bed776f56c71fc62e1e7"
+  },
+  {
+    "ticker": "UAL",
+    "cik": 100517,
+    "company": "United Airlines Holdings, Inc.",
+    "date": "2025-02-27",
+    "url": "https://www.sec.gov/Archives/edgar/data/100517/000010051725000046/ual-20241231.htm",
+    "file": "UAL-2025.htm",
+    "sha256": "fac6499e0c1f04efe9a258045137996ec4d80fbd4c2426e9946f92e9b2c0baa3"
+  },
+  {
+    "ticker": "DAL",
+    "cik": 27904,
+    "company": "DELTA AIR LINES, INC.",
+    "date": "2024-02-12",
+    "url": "https://www.sec.gov/Archives/edgar/data/27904/000002790424000003/dal-20231231.htm",
+    "file": "DAL-2024.htm",
+    "sha256": "465c5a725cf972027d9ea689dda48bf488d52c36a789c0f0db5258d82072f285"
+  },
+  {
+    "ticker": "DAL",
+    "cik": 27904,
+    "company": "DELTA AIR LINES, INC.",
+    "date": "2025-02-11",
+    "url": "https://www.sec.gov/Archives/edgar/data/27904/000002790425000004/dal-20241231.htm",
+    "file": "DAL-2025.htm",
+    "sha256": "3d3ff1e1d3548288465c4c8e7f31568467b7eaf9d9e92e7dedab9d5876175fa1"
+  },
+  {
+    "ticker": "LUV",
+    "cik": 92380,
+    "company": "SOUTHWEST AIRLINES CO",
+    "date": "2024-02-06",
+    "url": "https://www.sec.gov/Archives/edgar/data/92380/000009238024000027/luv-20231231.htm",
+    "file": "LUV-2024.htm",
+    "sha256": "0e8d660ca5e8d274b33b0926fe14697046a22819a69ed45b01d690099f67cfe2"
+  },
+  {
+    "ticker": "LUV",
+    "cik": 92380,
+    "company": "SOUTHWEST AIRLINES CO",
+    "date": "2025-02-07",
+    "url": "https://www.sec.gov/Archives/edgar/data/92380/000009238025000024/luv-20241231.htm",
+    "file": "LUV-2025.htm",
+    "sha256": "4bdc85708390f961ec1e39a5cbd4c54e0e86096a1080f9c491c8baf3240a3a1a"
+  },
+  {
+    "ticker": "AAL",
+    "cik": 6201,
+    "company": "American Airlines Group Inc.",
+    "date": "2024-02-21",
+    "url": "https://www.sec.gov/Archives/edgar/data/6201/000000620124000010/aal-20231231.htm",
+    "file": "AAL-2024.htm",
+    "sha256": "3816d5af164505dbf4fa6bd1660acc465db2ac80beaabdd3beb9dc53b9a42d3c"
+  },
+  {
+    "ticker": "AAL",
+    "cik": 6201,
+    "company": "American Airlines Group Inc.",
+    "date": "2025-02-19",
+    "url": "https://www.sec.gov/Archives/edgar/data/6201/000000620125000010/aal-20241231.htm",
+    "file": "AAL-2025.htm",
+    "sha256": "8cac2fc0774199ce95d02e8becb40224232d92cded9828ce6e276d7d8fe88107"
+  },
+  {
+    "ticker": "MAR",
+    "cik": 1048286,
+    "company": "MARRIOTT INTERNATIONAL INC /MD/",
+    "date": "2024-02-13",
+    "url": "https://www.sec.gov/Archives/edgar/data/1048286/000162828024004372/mar-20231231.htm",
+    "file": "MAR-2024.htm",
+    "sha256": "bf832bb8f3bc6fb3b3f87beede43d67bf478b97ad7d24eb36a3e7ceb8599b976"
+  },
+  {
+    "ticker": "MAR",
+    "cik": 1048286,
+    "company": "MARRIOTT INTERNATIONAL INC /MD/",
+    "date": "2025-02-11",
+    "url": "https://www.sec.gov/Archives/edgar/data/1048286/000162828025004818/mar-20241231.htm",
+    "file": "MAR-2025.htm",
+    "sha256": "1bd8e74bfcc7f6e5115d370e5096024de1a2394eaf962bc7f668bd6b9ce50a92"
+  },
+  {
+    "ticker": "HLT",
+    "cik": 1585689,
+    "company": "Hilton Worldwide Holdings Inc.",
+    "date": "2024-02-07",
+    "url": "https://www.sec.gov/Archives/edgar/data/1585689/000158568924000027/hlt-20231231.htm",
+    "file": "HLT-2024.htm",
+    "sha256": "35718de2bda229ea41c1cf20d7a39839198c218916df2b18870edec61ba376bc"
+  },
+  {
+    "ticker": "HLT",
+    "cik": 1585689,
+    "company": "Hilton Worldwide Holdings Inc.",
+    "date": "2025-02-06",
+    "url": "https://www.sec.gov/Archives/edgar/data/1585689/000158568925000008/hlt-20241231.htm",
+    "file": "HLT-2025.htm",
+    "sha256": "b41c9be3871f40d198bfc695ceb1547cff62b392f697c0d5ed9c577c5c3a74ad"
+  },
+  {
+    "ticker": "H",
+    "cik": 1468174,
+    "company": "Hyatt Hotels Corp",
+    "date": "2024-02-23",
+    "url": "https://www.sec.gov/Archives/edgar/data/1468174/000146817424000014/h-20231231.htm",
+    "file": "H-2024.htm",
+    "sha256": "7c72d46cfad0ce28f21e5d202ef402be3e4386c0fbf563a22d3fe7894a38c91b"
+  },
+  {
+    "ticker": "H",
+    "cik": 1468174,
+    "company": "Hyatt Hotels Corp",
+    "date": "2025-02-13",
+    "url": "https://www.sec.gov/Archives/edgar/data/1468174/000146817425000009/h-20241231.htm",
+    "file": "H-2025.htm",
+    "sha256": "49e40aab35d33eca1836a835d618e903a98adba6cdb63f33e1db38aec8d20473"
+  },
+  {
+    "ticker": "UBER",
+    "cik": 1543151,
+    "company": "Uber Technologies, Inc",
+    "date": "2024-02-15",
+    "url": "https://www.sec.gov/Archives/edgar/data/1543151/000154315124000012/uber-20231231.htm",
+    "file": "UBER-2024.htm",
+    "sha256": "65a8b82ab62b3663837eee947536b68eb6b8c1396f1787cc80227323ccce249f"
+  },
+  {
+    "ticker": "UBER",
+    "cik": 1543151,
+    "company": "Uber Technologies, Inc",
+    "date": "2025-02-14",
+    "url": "https://www.sec.gov/Archives/edgar/data/1543151/000154315125000008/uber-20241231.htm",
+    "file": "UBER-2025.htm",
+    "sha256": "e26db016e32b550faac2c44377a8797ad45b7417b96129dc915e149e77a90624"
+  },
+  {
+    "ticker": "LYFT",
+    "cik": 1759509,
+    "company": "Lyft, Inc.",
+    "date": "2024-02-20",
+    "url": "https://www.sec.gov/Archives/edgar/data/1759509/000175950924000019/lyft-20231231.htm",
+    "file": "LYFT-2024.htm",
+    "sha256": "cbe3a99f66509af2efb9aaf64e87ea1dbc3782031b175e75c87cc6c45041fd68"
+  },
+  {
+    "ticker": "LYFT",
+    "cik": 1759509,
+    "company": "Lyft, Inc.",
+    "date": "2025-02-14",
+    "url": "https://www.sec.gov/Archives/edgar/data/1759509/000175950925000025/lyft-20241231.htm",
+    "file": "LYFT-2025.htm",
+    "sha256": "97f976f0a65b663b18775146ba18b432d77178b85d2bd70887d9a4a79fe3ee8f"
+  },
+  {
+    "ticker": "ABNB",
+    "cik": 1559720,
+    "company": "Airbnb, Inc.",
+    "date": "2024-02-16",
+    "url": "https://www.sec.gov/Archives/edgar/data/1559720/000155972024000006/abnb-20231231.htm",
+    "file": "ABNB-2024.htm",
+    "sha256": "325e857c53565ec812bc26290a1d68eef33c18f9c2072c8e38ccb23f378b5763"
+  },
+  {
+    "ticker": "ABNB",
+    "cik": 1559720,
+    "company": "Airbnb, Inc.",
+    "date": "2025-02-13",
+    "url": "https://www.sec.gov/Archives/edgar/data/1559720/000155972025000010/abnb-20241231.htm",
+    "file": "ABNB-2025.htm",
+    "sha256": "76ea23fba0b1fef83fe43b61610d9b849ea4102a20fdeca79fcba56eaa2f1556"
+  },
+  {
+    "ticker": "EXPE",
+    "cik": 1324424,
+    "company": "Expedia Group, Inc.",
+    "date": "2024-02-09",
+    "url": "https://www.sec.gov/Archives/edgar/data/1324424/000132442424000007/expe-20231231.htm",
+    "file": "EXPE-2024.htm",
+    "sha256": "4b6b7c98212d0b38a5c2be554e294bac8e89c35f75d8b327ac6625c1ef663038"
+  },
+  {
+    "ticker": "EXPE",
+    "cik": 1324424,
+    "company": "Expedia Group, Inc.",
+    "date": "2025-02-07",
+    "url": "https://www.sec.gov/Archives/edgar/data/1324424/000132442425000008/expe-20241231.htm",
+    "file": "EXPE-2025.htm",
+    "sha256": "d09914ff79c16cd587462103aa2cd40f3ac5ba0a704df8ba9ced047ab61d6bf0"
+  },
+  {
+    "ticker": "BKNG",
+    "cik": 1075531,
+    "company": "Booking Holdings Inc.",
+    "date": "2024-02-22",
+    "url": "https://www.sec.gov/Archives/edgar/data/1075531/000107553124000014/bkng-20231231.htm",
+    "file": "BKNG-2024.htm",
+    "sha256": "5ff78bf4001b289dd3241f796c7a0994c5da1b4a449e29a29ed3b875cb9d290f"
+  },
+  {
+    "ticker": "BKNG",
+    "cik": 1075531,
+    "company": "Booking Holdings Inc.",
+    "date": "2025-02-20",
+    "url": "https://www.sec.gov/Archives/edgar/data/1075531/000107553125000010/bkng-20241231.htm",
+    "file": "BKNG-2025.htm",
+    "sha256": "ac800ab9167952d14e9af04a277059a068a7a2d0dc963a7053783ec376beac78"
+  },
+  {
+    "ticker": "CAR",
+    "cik": 723612,
+    "company": "AVIS BUDGET GROUP, INC.",
+    "date": "2024-02-16",
+    "url": "https://www.sec.gov/Archives/edgar/data/723612/000072361224000007/car-20231231.htm",
+    "file": "CAR-2024.htm",
+    "sha256": "5202b9f524f8e5a45e8c6e31b648ba0f6217f69ae5d95e38138a2afe570c3872"
+  },
+  {
+    "ticker": "CAR",
+    "cik": 723612,
+    "company": "AVIS BUDGET GROUP, INC.",
+    "date": "2025-02-14",
+    "url": "https://www.sec.gov/Archives/edgar/data/723612/000072361225000005/car-20241231.htm",
+    "file": "CAR-2025.htm",
+    "sha256": "c407a88aa4bc1c2e26e9a8be1f990681cf811f74e3b7b7d03ccab02aaf8134ed"
+  },
+  {
+    "ticker": "HTZ",
+    "cik": 1657853,
+    "company": "HERTZ GLOBAL HOLDINGS, INC",
+    "date": "2024-02-12",
+    "url": "https://www.sec.gov/Archives/edgar/data/1657853/000165785324000022/htz-20231231.htm",
+    "file": "HTZ-2024.htm",
+    "sha256": "1b129ef605d9cf43200b36e7ae4187878fea9d63edad162a5072f8ac60b30ca7"
+  },
+  {
+    "ticker": "HTZ",
+    "cik": 1657853,
+    "company": "HERTZ GLOBAL HOLDINGS, INC",
+    "date": "2025-02-18",
+    "url": "https://www.sec.gov/Archives/edgar/data/1657853/000165785325000015/htz-20241231.htm",
+    "file": "HTZ-2025.htm",
+    "sha256": "c29aeda8c2d8e4480030579b798eab47b523282403937ec448b293ed07f81ec2"
+  },
+  {
+    "ticker": "CCL",
+    "cik": 815097,
+    "company": "Carnival Corp Ltd.",
+    "date": "2024-01-26",
+    "url": "https://www.sec.gov/Archives/edgar/data/815097/000081509724000011/ccl-20231130.htm",
+    "file": "CCL-2024.htm",
+    "sha256": "a28fd7c0781759de90ef53424bc1a9281f01813907146aa8cb8a7d430e178590"
+  },
+  {
+    "ticker": "CCL",
+    "cik": 815097,
+    "company": "Carnival Corp Ltd.",
+    "date": "2025-01-27",
+    "url": "https://www.sec.gov/Archives/edgar/data/815097/000081509725000007/ccl-20241130.htm",
+    "file": "CCL-2025.htm",
+    "sha256": "c8b06b87863e3f4272e14bdd8047990d361761a18e788d802f7887fe4392e163"
+  },
+  {
+    "ticker": "RCL",
+    "cik": 884887,
+    "company": "ROYAL CARIBBEAN CRUISES LTD",
+    "date": "2024-02-21",
+    "url": "https://www.sec.gov/Archives/edgar/data/884887/000088488724000075/rcl-20231231.htm",
+    "file": "RCL-2024.htm",
+    "sha256": "3b81516700f7c628b56187e7f5940dc270d36347f69c3166a0eab3ab72465471"
+  },
+  {
+    "ticker": "RCL",
+    "cik": 884887,
+    "company": "ROYAL CARIBBEAN CRUISES LTD",
+    "date": "2025-02-14",
+    "url": "https://www.sec.gov/Archives/edgar/data/884887/000088488725000050/rcl-20241231.htm",
+    "file": "RCL-2025.htm",
+    "sha256": "c04c9d7be066d25190bd385c125f01653b1c4635923164ee202eead383fa7f17"
+  },
+  {
+    "ticker": "LYV",
+    "cik": 1335258,
+    "company": "Live Nation Entertainment, Inc.",
+    "date": "2024-02-22",
+    "url": "https://www.sec.gov/Archives/edgar/data/1335258/000133525824000017/lyv-20231231.htm",
+    "file": "LYV-2024.htm",
+    "sha256": "16de7c0775348ab7203d031d917417dfff09c0b3d6c4d099153ac193f59c6e64"
+  },
+  {
+    "ticker": "LYV",
+    "cik": 1335258,
+    "company": "Live Nation Entertainment, Inc.",
+    "date": "2025-02-21",
+    "url": "https://www.sec.gov/Archives/edgar/data/1335258/000133525825000028/lyv-20241231.htm",
+    "file": "LYV-2025.htm",
+    "sha256": "3f27d9b63269ae8699f9ca3c458b835a95c11eec71adcf9223a951636692f76b"
+  },
+  {
+    "ticker": "DIS",
+    "cik": 1744489,
+    "company": "Walt Disney Co",
+    "date": "2024-11-14",
+    "url": "https://www.sec.gov/Archives/edgar/data/1744489/000174448924000276/dis-20240928.htm",
+    "file": "DIS-2024.htm",
+    "sha256": "4556bb43a7d7b081b76bf28a74d6a354770459a9ac270915af4e5aed1c885805"
+  },
+  {
+    "ticker": "DIS",
+    "cik": 1744489,
+    "company": "Walt Disney Co",
+    "date": "2025-11-13",
+    "url": "https://www.sec.gov/Archives/edgar/data/1744489/000174448925000155/dis-20250927.htm",
+    "file": "DIS-2025.htm",
+    "sha256": "0ed3518823ac8ffd52c369b64684007633cccd51fa3c7e46ce73466ab0b18d1a"
+  },
+  {
+    "ticker": "V",
+    "cik": 1403161,
+    "company": "VISA INC.",
+    "date": "2024-11-13",
+    "url": "https://www.sec.gov/Archives/edgar/data/1403161/000140316124000058/v-20240930.htm",
+    "file": "V-2024.htm",
+    "sha256": "5d28c7a55b3c8605cb846dd4d49b14645e3f04f315c542b69fec9c6985a162e5"
+  },
+  {
+    "ticker": "V",
+    "cik": 1403161,
+    "company": "VISA INC.",
+    "date": "2025-11-06",
+    "url": "https://www.sec.gov/Archives/edgar/data/1403161/000140316125000089/v-20250930.htm",
+    "file": "V-2025.htm",
+    "sha256": "e264381b8bc47ef8aca9a9e8a075f3819fefc43515807649ec04791b3f08bb52"
+  },
+  {
+    "ticker": "MA",
+    "cik": 1141391,
+    "company": "Mastercard Inc",
+    "date": "2024-02-13",
+    "url": "https://www.sec.gov/Archives/edgar/data/1141391/000114139124000022/ma-20231231.htm",
+    "file": "MA-2024.htm",
+    "sha256": "bb345ef79b83d206feef566e060fff74aa4e0d745264e98cfbff2e7d078eef85"
+  },
+  {
+    "ticker": "MA",
+    "cik": 1141391,
+    "company": "Mastercard Inc",
+    "date": "2025-02-12",
+    "url": "https://www.sec.gov/Archives/edgar/data/1141391/000114139125000011/ma-20241231.htm",
+    "file": "MA-2025.htm",
+    "sha256": "3dc24e43f2925bcad20b7db6a6410788e53b88d92ce8ad3daa1824ad0ac56e69"
+  },
+  {
+    "ticker": "PYPL",
+    "cik": 1633917,
+    "company": "PayPal Holdings, Inc.",
+    "date": "2024-02-08",
+    "url": "https://www.sec.gov/Archives/edgar/data/1633917/000163391724000024/pypl-20231231.htm",
+    "file": "PYPL-2024.htm",
+    "sha256": "0fc698f7b75ea051ae331846d06dc71d3682fe08a2ccfe67ee2937c0daed97c7"
+  },
+  {
+    "ticker": "PYPL",
+    "cik": 1633917,
+    "company": "PayPal Holdings, Inc.",
+    "date": "2025-02-04",
+    "url": "https://www.sec.gov/Archives/edgar/data/1633917/000163391725000019/pypl-20241231.htm",
+    "file": "PYPL-2025.htm",
+    "sha256": "9cf8da00b82a2553f71f91cba1aa7146ac6b8c73de0eae1e1c476eef671c546f"
+  },
+  {
+    "ticker": "AXP",
+    "cik": 4962,
+    "company": "AMERICAN EXPRESS CO",
+    "date": "2024-02-09",
+    "url": "https://www.sec.gov/Archives/edgar/data/4962/000000496224000013/axp-20231231.htm",
+    "file": "AXP-2024.htm",
+    "sha256": "edc15fa967e609a8690f6776bdbb9f40a3e73ad868465abf4830f705219f7ad0"
+  },
+  {
+    "ticker": "AXP",
+    "cik": 4962,
+    "company": "AMERICAN EXPRESS CO",
+    "date": "2025-02-07",
+    "url": "https://www.sec.gov/Archives/edgar/data/4962/000000496225000016/axp-20241231.htm",
+    "file": "AXP-2025.htm",
+    "sha256": "3a4cfd12c7365714dcdfdc3810a922a0bbb624125e9a4be6ac00ea7639be0a7c"
+  },
+  {
+    "ticker": "XYZ",
+    "cik": 1512673,
+    "company": "Block, Inc.",
+    "date": "2024-02-22",
+    "url": "https://www.sec.gov/Archives/edgar/data/1512673/000162828024006354/sq-20231231.htm",
+    "file": "XYZ-2024.htm",
+    "sha256": "f4c734385830fca28c97aef044b225073183da1c104a8945fc15728ab862d661"
+  },
+  {
+    "ticker": "XYZ",
+    "cik": 1512673,
+    "company": "Block, Inc.",
+    "date": "2025-02-24",
+    "url": "https://www.sec.gov/Archives/edgar/data/1512673/000162828025007376/sq-20241231.htm",
+    "file": "XYZ-2025.htm",
+    "sha256": "cab7593076d5e3010b86ea3a159ec44e149bfd35f45ae04d33b285aef91453fe"
+  },
+  {
+    "ticker": "DASH",
+    "cik": 1792789,
+    "company": "DoorDash, Inc.",
+    "date": "2024-02-20",
+    "url": "https://www.sec.gov/Archives/edgar/data/1792789/000162828024005600/dash-20231231.htm",
+    "file": "DASH-2024.htm",
+    "sha256": "e19d438d34822495e20347035e911d787d72da5c3d24f97769ce0714ae7e2fbf"
+  },
+  {
+    "ticker": "DASH",
+    "cik": 1792789,
+    "company": "DoorDash, Inc.",
+    "date": "2025-02-14",
+    "url": "https://www.sec.gov/Archives/edgar/data/1792789/000162828025005715/dash-20241231.htm",
+    "file": "DASH-2025.htm",
+    "sha256": "e210fb8eeb94a2c01b4aaa4f67b858ffd664e3c7ea33c59b22a774aa422f49c8"
+  },
+  {
+    "ticker": "UPS",
+    "cik": 1090727,
+    "company": "UNITED PARCEL SERVICE INC",
+    "date": "2024-02-20",
+    "url": "https://www.sec.gov/Archives/edgar/data/1090727/000109072724000008/ups-20231231.htm",
+    "file": "UPS-2024.htm",
+    "sha256": "e4841668fc13639c9f49ef442c8a254eff29f2adcc08fa06fe7ca9c986e49404"
+  },
+  {
+    "ticker": "UPS",
+    "cik": 1090727,
+    "company": "UNITED PARCEL SERVICE INC",
+    "date": "2025-02-18",
+    "url": "https://www.sec.gov/Archives/edgar/data/1090727/000109072725000019/ups-20241231.htm",
+    "file": "UPS-2025.htm",
+    "sha256": "61d7f9a2ca170493188a81c8817ce02c216a0f3d581e4e89972885b67c9473e2"
+  },
+  {
+    "ticker": "FDX",
+    "cik": 1048911,
+    "company": "FEDEX CORP",
+    "date": "2024-07-15",
+    "url": "https://www.sec.gov/Archives/edgar/data/1048911/000095017024083577/fdx-20240531.htm",
+    "file": "FDX-2024.htm",
+    "sha256": "11fcc29bea1104db1d2b2b73564802caa79ae8ef9fc0e74858d49b4d4795cba9"
+  },
+  {
+    "ticker": "FDX",
+    "cik": 1048911,
+    "company": "FEDEX CORP",
+    "date": "2025-07-21",
+    "url": "https://www.sec.gov/Archives/edgar/data/1048911/000104891125000011/fdx-20250531.htm",
+    "file": "FDX-2025.htm",
+    "sha256": "1c61597aaec460164dbcc5f9a9342df53062255b1ae2b79e90aa810544a719db"
+  },
+  {
+    "ticker": "WM",
+    "cik": 823768,
+    "company": "WASTE MANAGEMENT INC",
+    "date": "2024-02-13",
+    "url": "https://www.sec.gov/Archives/edgar/data/823768/000155837024001049/wm-20231231x10k.htm",
+    "file": "WM-2024.htm",
+    "sha256": "b330ef5a16b040da57ce8e413bca9e3bb36acf08210d14a007547d02d8e38806"
+  },
+  {
+    "ticker": "WM",
+    "cik": 823768,
+    "company": "WASTE MANAGEMENT INC",
+    "date": "2025-02-19",
+    "url": "https://www.sec.gov/Archives/edgar/data/823768/000155837025001132/wm-20241231x10k.htm",
+    "file": "WM-2025.htm",
+    "sha256": "2e8ede7b57259423916fde88866ecfc0c080454a16673b3d759de5a132162df4"
+  },
+  {
+    "ticker": "RSG",
+    "cik": 1060391,
+    "company": "REPUBLIC SERVICES, INC.",
+    "date": "2024-02-29",
+    "url": "https://www.sec.gov/Archives/edgar/data/1060391/000106039124000142/rsg-20231231.htm",
+    "file": "RSG-2024.htm",
+    "sha256": "0f00718809f2e50b3707c01c1aa5e1168e750340a2f6f18ea746cdc6e63fd59c"
+  },
+  {
+    "ticker": "RSG",
+    "cik": 1060391,
+    "company": "REPUBLIC SERVICES, INC.",
+    "date": "2025-02-14",
+    "url": "https://www.sec.gov/Archives/edgar/data/1060391/000106039125000091/rsg-20241231.htm",
+    "file": "RSG-2025.htm",
+    "sha256": "a200a78a7c28b0071439308626c479264b24b0384b401f8b9d5eb61b304cee98"
+  },
+  {
+    "ticker": "WMT",
+    "cik": 104169,
+    "company": "Walmart Inc.",
+    "date": "2024-03-15",
+    "url": "https://www.sec.gov/Archives/edgar/data/104169/000010416924000056/wmt-20240131.htm",
+    "file": "WMT-2024.htm",
+    "sha256": "c43ded06cc9f849c556eb2de5a7018ad0250cd24aca694ed88d3f4a90644627f"
+  },
+  {
+    "ticker": "WMT",
+    "cik": 104169,
+    "company": "Walmart Inc.",
+    "date": "2025-03-14",
+    "url": "https://www.sec.gov/Archives/edgar/data/104169/000010416925000021/wmt-20250131.htm",
+    "file": "WMT-2025.htm",
+    "sha256": "cf6e79b546066927161e99b1e0b1b50e814c278e2eb2af876bec01f6db2febcd"
+  },
+  {
+    "ticker": "KR",
+    "cik": 56873,
+    "company": "KROGER CO",
+    "date": "2024-04-02",
+    "url": "https://www.sec.gov/Archives/edgar/data/56873/000155837024004603/kr-20240203x10k.htm",
+    "file": "KR-2024.htm",
+    "sha256": "3f832f1c16ef66815afe24f6dbe20216fc5fbe65c2bcdc8efc583287a3dc056b"
+  },
+  {
+    "ticker": "KR",
+    "cik": 56873,
+    "company": "KROGER CO",
+    "date": "2025-04-01",
+    "url": "https://www.sec.gov/Archives/edgar/data/56873/000155837025004267/kr-20250201x10k.htm",
+    "file": "KR-2025.htm",
+    "sha256": "47cf75413e9cbaf78de7ad9f4c67bc99ed8bbf4eed4978ae40703c8100dfc6e5"
+  },
+  {
+    "ticker": "TGT",
+    "cik": 27419,
+    "company": "TARGET CORP",
+    "date": "2024-03-13",
+    "url": "https://www.sec.gov/Archives/edgar/data/27419/000002741924000032/tgt-20240203.htm",
+    "file": "TGT-2024.htm",
+    "sha256": "546c010d84966ee419584fbc9e45614ef911b6b74236bf72ffdf4eec9b242516"
+  },
+  {
+    "ticker": "TGT",
+    "cik": 27419,
+    "company": "TARGET CORP",
+    "date": "2025-03-12",
+    "url": "https://www.sec.gov/Archives/edgar/data/27419/000002741925000018/tgt-20250201.htm",
+    "file": "TGT-2025.htm",
+    "sha256": "6b9833dbe195d532b712f2e3b0ee335df7052abbbcd6f837179b9e76b65680af"
+  },
+  {
+    "ticker": "HD",
+    "cik": 354950,
+    "company": "HOME DEPOT, INC.",
+    "date": "2024-03-13",
+    "url": "https://www.sec.gov/Archives/edgar/data/354950/000035495024000062/hd-20240128.htm",
+    "file": "HD-2024.htm",
+    "sha256": "51a48f7880d1878d566302041dd46e7a031b2f55667025e2275f1d4eb2036284"
+  },
+  {
+    "ticker": "HD",
+    "cik": 354950,
+    "company": "HOME DEPOT, INC.",
+    "date": "2025-03-21",
+    "url": "https://www.sec.gov/Archives/edgar/data/354950/000035495025000085/hd-20250202.htm",
+    "file": "HD-2025.htm",
+    "sha256": "7a4f97880ad004a27685c0e41a6e71179a4025001bb5952b7f24d85f78cfc451"
+  },
+  {
+    "ticker": "COST",
+    "cik": 909832,
+    "company": "COSTCO WHOLESALE CORP /NEW",
+    "date": "2024-10-09",
+    "url": "https://www.sec.gov/Archives/edgar/data/909832/000090983224000049/cost-20240901.htm",
+    "file": "COST-2024.htm",
+    "sha256": "5e912a48e5e48f8b80f243620c0be08ad0a89efacf816db77bb506750d0cc2a6"
+  },
+  {
+    "ticker": "COST",
+    "cik": 909832,
+    "company": "COSTCO WHOLESALE CORP /NEW",
+    "date": "2025-10-08",
+    "url": "https://www.sec.gov/Archives/edgar/data/909832/000090983225000101/cost-20250831.htm",
+    "file": "COST-2025.htm",
+    "sha256": "efe2ab6505186cf9c79a7e628d575659962eb3271a27783182dd784bebe41e4f"
+  },
+  {
+    "ticker": "TSN",
+    "cik": 100493,
+    "company": "TYSON FOODS, INC.",
+    "date": "2024-11-12",
+    "url": "https://www.sec.gov/Archives/edgar/data/100493/000010049324000119/tsn-20240928.htm",
+    "file": "TSN-2024.htm",
+    "sha256": "ea56ff8e456ad42464023453f737e1357034db289c49bfacd1e472943bbde9df"
+  },
+  {
+    "ticker": "TSN",
+    "cik": 100493,
+    "company": "TYSON FOODS, INC.",
+    "date": "2025-11-10",
+    "url": "https://www.sec.gov/Archives/edgar/data/100493/000010049325000095/tsn-20250927.htm",
+    "file": "TSN-2025.htm",
+    "sha256": "929447a50825e610e4e27a3eea2992562716b5ca1e32609a3b5a1a7ce036fb14"
+  },
+  {
+    "ticker": "CAG",
+    "cik": 23217,
+    "company": "CONAGRA BRANDS INC.",
+    "date": "2024-07-11",
+    "url": "https://www.sec.gov/Archives/edgar/data/23217/000155837024009764/tmb-20240526x10k.htm",
+    "file": "CAG-2024.htm",
+    "sha256": "3b8672fd88d554d4cbb41820e4e9e45a692734874fe47cec383bf3a190891043"
+  },
+  {
+    "ticker": "CAG",
+    "cik": 23217,
+    "company": "CONAGRA BRANDS INC.",
+    "date": "2025-07-10",
+    "url": "https://www.sec.gov/Archives/edgar/data/23217/000155837025009180/tmb-20250525x10k.htm",
+    "file": "CAG-2025.htm",
+    "sha256": "64145aff7befc889169119b5174eeb0ba33dd187d7bfc7f37262c9e87aef5ab3"
+  },
+  {
+    "ticker": "MCD",
+    "cik": 63908,
+    "company": "MCDONALDS CORP",
+    "date": "2024-02-22",
+    "url": "https://www.sec.gov/Archives/edgar/data/63908/000006390824000072/mcd-20231231.htm",
+    "file": "MCD-2024.htm",
+    "sha256": "ac017a7b8001c5e3450ef4bbe60e45b9d66b84ccdca0f2e15db2202039651249"
+  },
+  {
+    "ticker": "MCD",
+    "cik": 63908,
+    "company": "MCDONALDS CORP",
+    "date": "2025-02-25",
+    "url": "https://www.sec.gov/Archives/edgar/data/63908/000006390825000012/mcd-20241231.htm",
+    "file": "MCD-2025.htm",
+    "sha256": "119be6dda54995e9f609957f026f2a99d86c6a285c5d77452878156341ad0c40"
+  },
+  {
+    "ticker": "SBUX",
+    "cik": 829224,
+    "company": "STARBUCKS CORP",
+    "date": "2024-11-20",
+    "url": "https://www.sec.gov/Archives/edgar/data/829224/000082922424000057/sbux-20240929.htm",
+    "file": "SBUX-2024.htm",
+    "sha256": "36d38ace630d35fb158cae265ec71b5e8a518459a8565fc46e17cab8889e911f"
+  },
+  {
+    "ticker": "SBUX",
+    "cik": 829224,
+    "company": "STARBUCKS CORP",
+    "date": "2025-11-14",
+    "url": "https://www.sec.gov/Archives/edgar/data/829224/000082922425000114/sbux-20250928.htm",
+    "file": "SBUX-2025.htm",
+    "sha256": "f510db8066d5535b176f39454823d068ed14c815fca70b7d882519b93a13d9bc"
+  },
+  {
+    "ticker": "CAT",
+    "cik": 18230,
+    "company": "CATERPILLAR INC",
+    "date": "2024-02-16",
+    "url": "https://www.sec.gov/Archives/edgar/data/18230/000001823024000009/cat-20231231.htm",
+    "file": "CAT-2024.htm",
+    "sha256": "78c5905021f3d69a0d9506755fed360742acae770719ddeb1d664eac3e48716d"
+  },
+  {
+    "ticker": "CAT",
+    "cik": 18230,
+    "company": "CATERPILLAR INC",
+    "date": "2025-02-14",
+    "url": "https://www.sec.gov/Archives/edgar/data/18230/000001823025000008/cat-20241231.htm",
+    "file": "CAT-2025.htm",
+    "sha256": "352425f3055453806fea310a251b492384350e77f95f43bd575cf27d33bca94a"
+  },
+  {
+    "ticker": "DE",
+    "cik": 315189,
+    "company": "DEERE & CO",
+    "date": "2024-12-12",
+    "url": "https://www.sec.gov/Archives/edgar/data/315189/000155837024016169/de-20241027x10k.htm",
+    "file": "DE-2024.htm",
+    "sha256": "2750ee2a41d3e5d707e9caef271d9fe9b3728a6b9d4ffb3be8b6a42164a504b7"
+  },
+  {
+    "ticker": "DE",
+    "cik": 315189,
+    "company": "DEERE & CO",
+    "date": "2025-12-18",
+    "url": "https://www.sec.gov/Archives/edgar/data/315189/000110465925122321/de-20251102x10k.htm",
+    "file": "DE-2025.htm",
+    "sha256": "2addf63d75ac9336d53218fb0623d25bc7ddd484f69a3b62b5572ccbd4b49906"
+  },
+  {
+    "ticker": "URI",
+    "cik": 1067701,
+    "company": "UNITED RENTALS, INC.",
+    "date": "2024-01-24",
+    "url": "https://www.sec.gov/Archives/edgar/data/1067701/000106770124000007/uri-20231231.htm",
+    "file": "URI-2024.htm",
+    "sha256": "57a249b1f28cdd6d705b03171c1f34c7f6217eae36f214fcfe966266a0045fbf"
+  },
+  {
+    "ticker": "URI",
+    "cik": 1067701,
+    "company": "UNITED RENTALS, INC.",
+    "date": "2025-01-29",
+    "url": "https://www.sec.gov/Archives/edgar/data/1067701/000106770125000008/uri-20241231.htm",
+    "file": "URI-2025.htm",
+    "sha256": "845e3694275d8156a8c6a04bb3da6cfb19a842dad6fbb4a50b853f1b12c2051a"
+  },
+  {
+    "ticker": "FAST",
+    "cik": 815556,
+    "company": "FASTENAL CO",
+    "date": "2024-02-06",
+    "url": "https://www.sec.gov/Archives/edgar/data/815556/000081555624000009/fast-20231231.htm",
+    "file": "FAST-2024.htm",
+    "sha256": "7b4de877cbda9a159c92e76b00ac24a8ccbd484c885c15ac7b303a6b7fba8560"
+  },
+  {
+    "ticker": "FAST",
+    "cik": 815556,
+    "company": "FASTENAL CO",
+    "date": "2025-02-06",
+    "url": "https://www.sec.gov/Archives/edgar/data/815556/000081555625000065/fast-20241231.htm",
+    "file": "FAST-2025.htm",
+    "sha256": "7637397e7d520bb8f9ca668c4a0883a965d1027954c6638f798077da04a3eed7"
+  },
+  {
+    "ticker": "UNP",
+    "cik": 100885,
+    "company": "UNION PACIFIC CORP",
+    "date": "2024-02-09",
+    "url": "https://www.sec.gov/Archives/edgar/data/100885/000143774924003599/unp20231231_10k.htm",
+    "file": "UNP-2024.htm",
+    "sha256": "70d0f03621bb15a44822333d6a861133be411aca8120242237f0ee15390ca104"
+  },
+  {
+    "ticker": "UNP",
+    "cik": 100885,
+    "company": "UNION PACIFIC CORP",
+    "date": "2025-02-07",
+    "url": "https://www.sec.gov/Archives/edgar/data/100885/000010088525000042/unp-20241231.htm",
+    "file": "UNP-2025.htm",
+    "sha256": "ebfdcc58a9dd653046189956e047e043b82e0d4bded19e962d4c15f323bc470c"
+  },
+  {
+    "ticker": "CSX",
+    "cik": 277948,
+    "company": "CSX CORP",
+    "date": "2024-02-14",
+    "url": "https://www.sec.gov/Archives/edgar/data/277948/000027794824000010/csx-20231231.htm",
+    "file": "CSX-2024.htm",
+    "sha256": "1c9a9a1232a2cd510177ec174fed5a0521ba84a11b63b00ba71e5cdde0b0493a"
+  },
+  {
+    "ticker": "CSX",
+    "cik": 277948,
+    "company": "CSX CORP",
+    "date": "2025-02-27",
+    "url": "https://www.sec.gov/Archives/edgar/data/277948/000027794825000008/csx-20241231.htm",
+    "file": "CSX-2025.htm",
+    "sha256": "07ef7eb7986762317c6e4eac25d7e20920520c7672bf35472898d7bff4dfd9a7"
+  },
+  {
+    "ticker": "GE",
+    "cik": 40545,
+    "company": "GENERAL ELECTRIC CO",
+    "date": "2024-02-02",
+    "url": "https://www.sec.gov/Archives/edgar/data/40545/000004054524000027/ge-20231231.htm",
+    "file": "GE-2024.htm",
+    "sha256": "292bdf4a3328669c40a15d846eadba4d6db01a61975a5eeb94400716619d0251"
+  },
+  {
+    "ticker": "GE",
+    "cik": 40545,
+    "company": "GENERAL ELECTRIC CO",
+    "date": "2025-02-03",
+    "url": "https://www.sec.gov/Archives/edgar/data/40545/000004054525000015/ge-20241231.htm",
+    "file": "GE-2025.htm",
+    "sha256": "748c9f359dc4e7a28fce70bb86501e8c4aeae020a400ec4be640b78d0d446ca9"
+  },
+  {
+    "ticker": "PWR",
+    "cik": 1050915,
+    "company": "QUANTA SERVICES, INC.",
+    "date": "2024-02-22",
+    "url": "https://www.sec.gov/Archives/edgar/data/1050915/000105091524000009/pwr-20231231.htm",
+    "file": "PWR-2024.htm",
+    "sha256": "ab8cb4a3218b748e6c8abaffb04630d3bf01dab230a0ff3af35677c10f9b20dd"
+  },
+  {
+    "ticker": "PWR",
+    "cik": 1050915,
+    "company": "QUANTA SERVICES, INC.",
+    "date": "2025-02-20",
+    "url": "https://www.sec.gov/Archives/edgar/data/1050915/000105091525000005/pwr-20241231.htm",
+    "file": "PWR-2025.htm",
+    "sha256": "a00661bde4b539332698ebd761f0812b0641f46297f1397c99077486ef79d1b5"
+  },
+  {
+    "ticker": "AEP",
+    "cik": 4904,
+    "company": "AMERICAN ELECTRIC POWER CO INC",
+    "date": "2024-02-26",
+    "url": "https://www.sec.gov/Archives/edgar/data/4904/000000490424000020/aep-20231231.htm",
+    "file": "AEP-2024.htm",
+    "sha256": "53d7973bd9b5b880a53b3a946456e6acf499c1c7684f043146593076c4cf1b40"
+  },
+  {
+    "ticker": "AEP",
+    "cik": 4904,
+    "company": "AMERICAN ELECTRIC POWER CO INC",
+    "date": "2025-02-13",
+    "url": "https://www.sec.gov/Archives/edgar/data/4904/000000490425000027/aep-20241231.htm",
+    "file": "AEP-2025.htm",
+    "sha256": "7de22be96a4d78839667f4c5aebc7cf02bac4d98be22849f04f4e705eed747f6"
+  },
+  {
+    "ticker": "PCG",
+    "cik": 1004980,
+    "company": "PG&E Corp",
+    "date": "2024-02-22",
+    "url": "https://www.sec.gov/Archives/edgar/data/1004980/000100498024000014/pcg-20231231.htm",
+    "file": "PCG-2024.htm",
+    "sha256": "70e46b7a0bc5d3f0fb7c83603cef1741539aff3c38d59843dfa70fc2f5034cc2"
+  },
+  {
+    "ticker": "PCG",
+    "cik": 1004980,
+    "company": "PG&E Corp",
+    "date": "2025-02-13",
+    "url": "https://www.sec.gov/Archives/edgar/data/1004980/000100498025000010/pcg-20241231.htm",
+    "file": "PCG-2025.htm",
+    "sha256": "ce12784a4883c32954bbe76c18de2dffb583723d0224d0a2ba86af0d4f06b575"
+  },
+  {
+    "ticker": "XEL",
+    "cik": 72903,
+    "company": "XCEL ENERGY INC",
+    "date": "2024-02-21",
+    "url": "https://www.sec.gov/Archives/edgar/data/72903/000007290324000034/xel-20231231.htm",
+    "file": "XEL-2024.htm",
+    "sha256": "85741892a2fde6e0b03066098d4ceceadb0617301eee9154822a0335ee82cd3d"
+  },
+  {
+    "ticker": "XEL",
+    "cik": 72903,
+    "company": "XCEL ENERGY INC",
+    "date": "2025-02-27",
+    "url": "https://www.sec.gov/Archives/edgar/data/72903/000007290325000029/xel-20241231.htm",
+    "file": "XEL-2025.htm",
+    "sha256": "1766a737d090bd677938089f7ff426a740782013c3883f8affb03f67e3038b7c"
+  },
+  {
+    "ticker": "TT",
+    "cik": 1466258,
+    "company": "Trane Technologies plc",
+    "date": "2024-02-08",
+    "url": "https://www.sec.gov/Archives/edgar/data/1466258/000146625824000047/tt-20231231.htm",
+    "file": "TT-2024.htm",
+    "sha256": "58d7e2ee67577c0645cfcd25c479be8add7865490a450d31d88a3722e5871db8"
+  },
+  {
+    "ticker": "TT",
+    "cik": 1466258,
+    "company": "Trane Technologies plc",
+    "date": "2025-02-06",
+    "url": "https://www.sec.gov/Archives/edgar/data/1466258/000146625825000039/tt-20241231.htm",
+    "file": "TT-2025.htm",
+    "sha256": "b10670c3c7b1ff6a4a0d7cc49e1cb344ba2814c5dc93f96dd5ef5cdff576815f"
+  },
+  {
+    "ticker": "XYL",
+    "cik": 1524472,
+    "company": "Xylem Inc.",
+    "date": "2024-02-28",
+    "url": "https://www.sec.gov/Archives/edgar/data/1524472/000152447224000006/xyl-20231231.htm",
+    "file": "XYL-2024.htm",
+    "sha256": "89d0c789fe15839f8f04a109000ac1210bce49e6cc7477e5833d4ce6fcf367c3"
+  },
+  {
+    "ticker": "XYL",
+    "cik": 1524472,
+    "company": "Xylem Inc.",
+    "date": "2025-03-03",
+    "url": "https://www.sec.gov/Archives/edgar/data/1524472/000152447225000013/xyl-20241231.htm",
+    "file": "XYL-2025.htm",
+    "sha256": "4ee76711914d40954583dbc53c951be1c45637227de76e139eb688e2b95bbe0b"
+  },
+  {
+    "ticker": "ROK",
+    "cik": 1024478,
+    "company": "ROCKWELL AUTOMATION, INC",
+    "date": "2024-11-12",
+    "url": "https://www.sec.gov/Archives/edgar/data/1024478/000102447824000107/rok-20240930.htm",
+    "file": "ROK-2024.htm",
+    "sha256": "60f58b872d8dcc9081e51e6d3e6212b2acd72de5839b619be76ded68b40b0a7f"
+  },
+  {
+    "ticker": "ROK",
+    "cik": 1024478,
+    "company": "ROCKWELL AUTOMATION, INC",
+    "date": "2025-11-12",
+    "url": "https://www.sec.gov/Archives/edgar/data/1024478/000102447825000116/rok-20250930.htm",
+    "file": "ROK-2025.htm",
+    "sha256": "939428bd762097fc3de85baa21c849918615d228d263aa9ed326aeab70fb3e01"
+  },
+  {
+    "ticker": "PLD",
+    "cik": 1045609,
+    "company": "Prologis, Inc.",
+    "date": "2024-02-13",
+    "url": "https://www.sec.gov/Archives/edgar/data/1045609/000095017024014539/pld-20231231.htm",
+    "file": "PLD-2024.htm",
+    "sha256": "b73efe5cdc4e017eca6d344625fa0bdb572ceabcfcfa99fcc7a03292f5ddba7c"
+  },
+  {
+    "ticker": "PLD",
+    "cik": 1045609,
+    "company": "Prologis, Inc.",
+    "date": "2025-02-14",
+    "url": "https://www.sec.gov/Archives/edgar/data/1045609/000095017025021272/pld-20241231.htm",
+    "file": "PLD-2025.htm",
+    "sha256": "65f43870f7986b10086bc27598f9e103ca76b6c3e7d34cb1238a06630fa7c143"
+  },
+  {
+    "ticker": "EQIX",
+    "cik": 1101239,
+    "company": "EQUINIX INC",
+    "date": "2024-02-16",
+    "url": "https://www.sec.gov/Archives/edgar/data/1101239/000162828024005350/eqix-20231231.htm",
+    "file": "EQIX-2024.htm",
+    "sha256": "31134b78e2569ee8ad080e3cba8105e1f994480b3e4ef4f6cd6548b82b883218"
+  },
+  {
+    "ticker": "EQIX",
+    "cik": 1101239,
+    "company": "EQUINIX INC",
+    "date": "2025-02-12",
+    "url": "https://www.sec.gov/Archives/edgar/data/1101239/000162828025005126/eqix-20241231.htm",
+    "file": "EQIX-2025.htm",
+    "sha256": "db831f39af87d8dc1bc0cfe6f0be1c6657fca1de6ce34c5883a9cf683850ba8b"
+  },
+  {
+    "ticker": "ADBE",
+    "cik": 796343,
+    "company": "ADOBE INC.",
+    "date": "2024-01-17",
+    "url": "https://www.sec.gov/Archives/edgar/data/796343/000079634324000006/adbe-20231201.htm",
+    "file": "ADBE-2024.htm",
+    "sha256": "715fbcd1cdf238ff72d4fb6064b28b954ff2506409fadc2b93eeaaf61e85c970"
+  },
+  {
+    "ticker": "ADBE",
+    "cik": 796343,
+    "company": "ADOBE INC.",
+    "date": "2025-01-13",
+    "url": "https://www.sec.gov/Archives/edgar/data/796343/000079634325000004/adbe-20241129.htm",
+    "file": "ADBE-2025.htm",
+    "sha256": "ead7def5a5d61392e9607184b579a58d6d64691bd4b25032ec5e2cb254d8ce5a"
+  },
+  {
+    "ticker": "INTU",
+    "cik": 896878,
+    "company": "INTUIT INC.",
+    "date": "2024-09-04",
+    "url": "https://www.sec.gov/Archives/edgar/data/896878/000089687824000039/intu-20240731.htm",
+    "file": "INTU-2024.htm",
+    "sha256": "8ddd985297d85313a6fe35908043a33ad54ac4943d423ea75df9e6f7789dd749"
+  },
+  {
+    "ticker": "INTU",
+    "cik": 896878,
+    "company": "INTUIT INC.",
+    "date": "2025-09-03",
+    "url": "https://www.sec.gov/Archives/edgar/data/896878/000089687825000035/intu-20250731.htm",
+    "file": "INTU-2025.htm",
+    "sha256": "dd37fca737a0e53449ddd2b46090a979800fcb013eba6c25f0f52cdaac842d58"
+  },
+  {
+    "ticker": "MSFT",
+    "cik": 789019,
+    "company": "MICROSOFT CORP",
+    "date": "2024-07-30",
+    "url": "https://www.sec.gov/Archives/edgar/data/789019/000095017024087843/msft-20240630.htm",
+    "file": "MSFT-2024.htm",
+    "sha256": "3547b7971037780d3ca7de4bc1691ab8e3cfe0fe2e55bf17c699a02aecec1e79"
+  },
+  {
+    "ticker": "MSFT",
+    "cik": 789019,
+    "company": "MICROSOFT CORP",
+    "date": "2025-07-30",
+    "url": "https://www.sec.gov/Archives/edgar/data/789019/000095017025100235/msft-20250630.htm",
+    "file": "MSFT-2025.htm",
+    "sha256": "cdff35023ba952a7d86c69c632b928a4c8fac93b99fe534fe36a1791779926e4"
+  },
+  {
+    "ticker": "NOW",
+    "cik": 1373715,
+    "company": "ServiceNow, Inc.",
+    "date": "2024-01-25",
+    "url": "https://www.sec.gov/Archives/edgar/data/1373715/000137371524000030/now-20231231.htm",
+    "file": "NOW-2024.htm",
+    "sha256": "cc100a0bd94c078d2e39ade282de1e9859d0eccebd1388277e98d43161587fe4"
+  },
+  {
+    "ticker": "NOW",
+    "cik": 1373715,
+    "company": "ServiceNow, Inc.",
+    "date": "2025-01-30",
+    "url": "https://www.sec.gov/Archives/edgar/data/1373715/000137371525000010/now-20241231.htm",
+    "file": "NOW-2025.htm",
+    "sha256": "72cdd805b32d93067ec73a54283d7df93b173ea38f31a0815fd7880016fe47f8"
+  },
+  {
+    "ticker": "CRM",
+    "cik": 1108524,
+    "company": "Salesforce, Inc.",
+    "date": "2024-03-06",
+    "url": "https://www.sec.gov/Archives/edgar/data/1108524/000110852424000005/crm-20240131.htm",
+    "file": "CRM-2024.htm",
+    "sha256": "0a43be8b1ff240da15c25f8c841e50464ce2dc3d74a67758ef0ef9216049eeb4"
+  },
+  {
+    "ticker": "CRM",
+    "cik": 1108524,
+    "company": "Salesforce, Inc.",
+    "date": "2025-03-05",
+    "url": "https://www.sec.gov/Archives/edgar/data/1108524/000110852425000006/crm-20250131.htm",
+    "file": "CRM-2025.htm",
+    "sha256": "3851e5467e29af087fe2b50473d026b1a1b4d42eff245c8caacafcaf9c19e4f8"
+  },
+  {
+    "ticker": "VEEV",
+    "cik": 1393052,
+    "company": "VEEVA SYSTEMS INC",
+    "date": "2024-03-25",
+    "url": "https://www.sec.gov/Archives/edgar/data/1393052/000139305224000013/veev-20240131.htm",
+    "file": "VEEV-2024.htm",
+    "sha256": "1ffda38acd4827ab0e8fce324c3d4ef98e4c9267ac9dcafed5ee288fd6027a9a"
+  },
+  {
+    "ticker": "VEEV",
+    "cik": 1393052,
+    "company": "VEEVA SYSTEMS INC",
+    "date": "2025-03-24",
+    "url": "https://www.sec.gov/Archives/edgar/data/1393052/000139305225000022/veev-20250131.htm",
+    "file": "VEEV-2025.htm",
+    "sha256": "a002b77cb655bd3619b92cb6b21f032e4bf5db6304a05555b413f71ac56d8bad"
+  },
+  {
+    "ticker": "DOCU",
+    "cik": 1261333,
+    "company": "DOCUSIGN, INC.",
+    "date": "2024-03-21",
+    "url": "https://www.sec.gov/Archives/edgar/data/1261333/000126133324000045/docu-20240131.htm",
+    "file": "DOCU-2024.htm",
+    "sha256": "404c361314a1b8fe2b1a4602759d09262211f8f833304b275a3d245fea3dd2a6"
+  },
+  {
+    "ticker": "DOCU",
+    "cik": 1261333,
+    "company": "DOCUSIGN, INC.",
+    "date": "2025-03-18",
+    "url": "https://www.sec.gov/Archives/edgar/data/1261333/000126133325000024/docu-20250131.htm",
+    "file": "DOCU-2025.htm",
+    "sha256": "9e6a98723dc2cca3f403e8a6a2136caa79ffd1eda915b4775198f70ef984cc41"
+  },
+  {
+    "ticker": "TEAM",
+    "year": 2024,
+    "error": "No 10-K in recent filings for this year"
+  },
+  {
+    "ticker": "TEAM",
+    "cik": 1650372,
+    "company": "Atlassian Corp",
+    "date": "2025-08-15",
+    "url": "https://www.sec.gov/Archives/edgar/data/1650372/000165037225000036/team-20250630.htm",
+    "file": "TEAM-2025.htm",
+    "sha256": "f180e8024af084fd054d84c87749de7b7800378226adca65f446123e651c8bfb"
+  },
+  {
+    "ticker": "BILL",
+    "cik": 1786352,
+    "company": "BILL Holdings, Inc.",
+    "date": "2024-08-23",
+    "url": "https://www.sec.gov/Archives/edgar/data/1786352/000178635224000035/bill-20240630.htm",
+    "file": "BILL-2024.htm",
+    "sha256": "3077ae84b5d1b95a504e07eb3f638c9ddfd2fde07b2de92251edfe3ed608698d"
+  },
+  {
+    "ticker": "BILL",
+    "cik": 1786352,
+    "company": "BILL Holdings, Inc.",
+    "date": "2025-08-28",
+    "url": "https://www.sec.gov/Archives/edgar/data/1786352/000178635225000037/bill-20250630.htm",
+    "file": "BILL-2025.htm",
+    "sha256": "e3420bd0b8e214e8414a4279c43f2077f7bb5500a674b56d80aa69a39a5100e1"
+  },
+  {
+    "ticker": "IOT",
+    "cik": 1642896,
+    "company": "Samsara Inc.",
+    "date": "2024-03-26",
+    "url": "https://www.sec.gov/Archives/edgar/data/1642896/000164289624000016/iot-20240203.htm",
+    "file": "IOT-2024.htm",
+    "sha256": "cd62387743567503a4a99e4fe9a555b3449e6ea1116fe9334830362f043f14c3"
+  },
+  {
+    "ticker": "IOT",
+    "cik": 1642896,
+    "company": "Samsara Inc.",
+    "date": "2025-03-25",
+    "url": "https://www.sec.gov/Archives/edgar/data/1642896/000164289625000022/iot-20250201.htm",
+    "file": "IOT-2025.htm",
+    "sha256": "b782ad994cd7042a06d49582dd78e7674f683e7c5e4a17db1b967468ee6d55ba"
+  },
+  {
+    "ticker": "RBLX",
+    "cik": 1315098,
+    "company": "Roblox Corp",
+    "date": "2024-02-21",
+    "url": "https://www.sec.gov/Archives/edgar/data/1315098/000131509824000026/rblx-20231231.htm",
+    "file": "RBLX-2024.htm",
+    "sha256": "33930910bfa3d0f4a0a3a45895311e1b51d6f6f21f15293a7171270920d45919"
+  },
+  {
+    "ticker": "RBLX",
+    "cik": 1315098,
+    "company": "Roblox Corp",
+    "date": "2025-02-18",
+    "url": "https://www.sec.gov/Archives/edgar/data/1315098/000131509825000033/rblx-20241231.htm",
+    "file": "RBLX-2025.htm",
+    "sha256": "301760b197ea2f01809bec12be89a7e37406a968da41ead4e49f4539ef942872"
+  },
+  {
+    "ticker": "ETSY",
+    "cik": 1370637,
+    "company": "ETSY INC",
+    "date": "2024-02-22",
+    "url": "https://www.sec.gov/Archives/edgar/data/1370637/000137063724000013/etsy-20231231.htm",
+    "file": "ETSY-2024.htm",
+    "sha256": "aed73c44df7a7b42059ea4eed602802a1420a02c59bcf80a7d1536055a82e900"
+  },
+  {
+    "ticker": "ETSY",
+    "cik": 1370637,
+    "company": "ETSY INC",
+    "date": "2025-02-19",
+    "url": "https://www.sec.gov/Archives/edgar/data/1370637/000137063725000017/etsy-20241231.htm",
+    "file": "ETSY-2025.htm",
+    "sha256": "4cef5e48ac937b05da69cef2ccc42c03e3816d6078944c35cdb1df972792ed09"
+  },
+  {
+    "ticker": "AMZN",
+    "cik": 1018724,
+    "company": "AMAZON COM INC",
+    "date": "2024-02-02",
+    "url": "https://www.sec.gov/Archives/edgar/data/1018724/000101872424000008/amzn-20231231.htm",
+    "file": "AMZN-2024.htm",
+    "sha256": "be0c740b43c6a6f8979dfb16989e15b2befd35777d6cd1848d534ab289bf8caa"
+  },
+  {
+    "ticker": "AMZN",
+    "cik": 1018724,
+    "company": "AMAZON COM INC",
+    "date": "2025-02-07",
+    "url": "https://www.sec.gov/Archives/edgar/data/1018724/000101872425000004/amzn-20241231.htm",
+    "file": "AMZN-2025.htm",
+    "sha256": "079e31c35ff98d3869482ff33e11e9e1dc098654d82670ca36628cc18702411c"
+  },
+  {
+    "ticker": "EBAY",
+    "cik": 1065088,
+    "company": "EBAY INC",
+    "date": "2024-02-28",
+    "url": "https://www.sec.gov/Archives/edgar/data/1065088/000106508824000036/ebay-20231231.htm",
+    "file": "EBAY-2024.htm",
+    "sha256": "550051977e72050a07c87ab04736ffc2d06919b7a46d23f96a493b76e77378b7"
+  },
+  {
+    "ticker": "EBAY",
+    "cik": 1065088,
+    "company": "EBAY INC",
+    "date": "2025-02-27",
+    "url": "https://www.sec.gov/Archives/edgar/data/1065088/000106508825000037/ebay-20241231.htm",
+    "file": "EBAY-2025.htm",
+    "sha256": "68be0670ba5d6750a319fa897711b50e142279d1e4fcd4b96d461dd260f187f3"
+  }
+]
