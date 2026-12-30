@@ -7,7 +7,7 @@ import type { ActivitySource, Raw, IntakeGuard } from "./mandate-journeys";
 type Check = NonNullable<Journey["perimeter"]>;
 type Row = Record<string,unknown>;
 type Observation = { id: string; lane: number; day: string; at: number; closed: number; value: bigint };
-export type Table = { malformed:boolean; origin: ActivitySource["origin"]; keys: string[]; rows: Row[] };
+export type Table = { family?: string; dependent?: boolean; malformed:boolean; origin: ActivitySource["origin"]; keys: string[]; rows: Row[] };
 export type InspectionCost = NonNullable<Check["read"]>;
 type Outside = { id: string; lane: number; day: string; cap?: bigint };
 type Frame = { table: Table; index: Map<string,Row>; roster: string; extra: Outside[]; columns: [number,number,number]; holdout: number };
@@ -187,7 +187,8 @@ function anchors(frame: Frame, books: Table[], known: Map<string,Observation>, d
       const extras=new Set(frame.extra.map(x=>fromFrame(x.id)));
       if (!book.rows.some(r=>Object.values(r).some(v=>key(v) && extras.has(v)))) continue;
       sources.add(book.origin.versionId);
-      if (book.malformed || book.rows.length>frame.index.size) { conflict=true;continue; }
+      if (book.dependent || (book.family && book.family===frame.table.family) ||
+          book.malformed || book.rows.length>frame.index.size) { conflict=true;continue; }
       const clocks=book.keys.filter(k=>book.rows.every(r=>
         Instant.safeParse(r[k]).success && Date.parse(String(r[k]))<=Date.parse(book.origin.asOf)));
       let justified=false;
@@ -571,6 +572,8 @@ export function checkPerimeter(d: Journey, arrivals: Raw[], outcomes: Raw[], tab
   if (candidates.length!==1 || required && required!==frame.roster) {
     return decision(d,check,"ambiguous","Starting records disagree about eligibility or route. Reconcile missing and reassigned arrivals.");
   }
+  if (frame.table.dependent)
+    return decision(d,check,"ambiguous","The starting record shares an origin with the service records. Obtain a separate intake check.");
   check.matched=known.size;
   check.roster=frame.roster;
   check.columns=frame.columns;
@@ -624,6 +627,11 @@ export function checkPerimeter(d: Journey, arrivals: Raw[], outcomes: Raw[], tab
     (t.rows.length===frame.index.size || t.rows.some(r=>Object.values(r).some(Array.isArray)) ||
       t.rows.some(r=>Object.values(r).some(v=>key(v) && links.has(v)))) &&
     closingFields(t,d.currency).length>0);
+  const reliedOn = new Set([frame.table.family,...tables.filter(t=>anchor.sources.includes(t.origin.versionId)).map(t=>t.family)]);
+  if (ledgers.some(t=>t.dependent || (t.family && reliedOn.has(t.family)))) {
+    check.witnesses=ids(ledgers);
+    return decision(d,check,"inconclusive","A closing source shares an origin with an operating register. Obtain an independent close.");
+  }
   if (ledgers.some(t=>!validMeasure(t,d.currency))) {
     check.witnesses=ids(ledgers);
     return decision(d,check,"inconclusive","Verify the definition and currency of contribution for every closing entry before using the amounts.");

@@ -1,3 +1,7 @@
+import { answers, permittedReplies } from "./centropy-world/questions";
+import type { Review } from "./centropy-world/statement";
+import { isObservationTable } from "./centropy-world/exports";
+import { sourceCustody } from "./centropy-world/custody";
 import { jobRows } from "./job-economics";
 import { correctionRegister, discoverRepair } from "./venture-repair";
 import { createHash, randomInt } from "node:crypto";
@@ -33,12 +37,11 @@ const flags = {
 };
 const dates = z.object({ validFrom: Instant.optional(), validTo: Instant.optional(), validUntil: Instant.optional(),
   expiresAt: Instant.optional(), occurredAt: Instant.optional() });
-const parents = z.array(z.string().uuid()).max(16);
 const links = z.array(z.object({ type: z.string(), id: z.string().optional() }));
 const prefix = "evidence_source_version:";
 type Candidate = {
   source_id: string; source_type: string; version_id: string; content_hash: string;
-  original_sheet: boolean; version_number: number; committed_at: Date | null; as_of: Date; known_at: Date; checked_at: Date;
+  identity: unknown; body_bytes: number; original_sheet: boolean; version_number: number; committed_at: Date | null; as_of: Date; known_at: Date; checked_at: Date;
   entity_refs: unknown; time_refs: unknown; snapshot: Record<string, unknown>; metadata: Record<string, unknown>;
 };
 type Recall = { statements?: StatementBook; books?: import("./job-investigation").JobSource[]; research: ResearchSignal[]; fieldEvidence?: EvidenceCut };
@@ -59,13 +62,14 @@ function windowFor(row: Candidate) {
   return { start, end };
 }
 
-function original(row: Candidate, workId: string, until: number): Origin | undefined {
-  const from = parents.safeParse(row.snapshot.derivedFrom ?? []);
-  if (!from.success || (row.snapshot.workId !== undefined && row.snapshot.workId !== workId) ||
-      !Number.isFinite(+row.as_of) || !Number.isFinite(+row.known_at)) return;
-  return { sourceId: row.source_id, versionId: row.version_id, contentHash: row.content_hash,
+function original(row: Candidate, m: AcceptedMandate, until: number, companyId?: string) {
+  if (!Array.isArray(row.time_refs) || !Number.isFinite(+row.as_of) || !Number.isFinite(+row.known_at)) return;
+  const custody = sourceCustody(m, [row.identity, row.metadata, row.snapshot, ...row.time_refs], companyId);
+  if (!custody) return;
+  const origin: Origin = { sourceId: row.source_id, versionId: row.version_id, contentHash: row.content_hash,
     asOf: row.as_of.toISOString(), knownAt: row.known_at.toISOString(),
-    expiresAt: Number.isFinite(until) ? new Date(until).toISOString() : null, derivedFrom: from.data };
+    expiresAt: Number.isFinite(until) ? new Date(until).toISOString() : null, derivedFrom: custody.parents };
+  return { origin, families: custody.families };
 }
 
 // A permission to inspect a single source is narrower than permission to
@@ -123,30 +127,56 @@ async function candidates(client: PoolClient, ctx: TenantContext, m: AcceptedMan
         AND as_of<=statement_timestamp() AND retrieved_at<=statement_timestamp() AND created_at<=statement_timestamp()
       ORDER BY source_id,as_of DESC,version_number DESC
     ), scoped AS (
-      SELECT l.*, c.entity_refs,c.time_refs
+      SELECT l.*, c.entity_refs,c.time_refs, c.created_at AS chunk_at
       FROM latest l JOIN finnor_os.evidence_chunks c ON c.tenant_id=$1 AND c.scope='tenant'
         AND c.source_id=l.source_id AND c.version_id=l.id AND c.ordinal=1
-      WHERE c.entity_refs @> $3::jsonb
+      JOIN finnor_os.evidence_sources s ON s.tenant_id=c.tenant_id AND s.id=l.source_id AND s.scope='tenant'
+      WHERE s.created_at<=statement_timestamp() AND s.updated_at<=statement_timestamp()
+        AND c.entity_refs @> $3::jsonb
         AND NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks x WHERE x.tenant_id=$1 AND x.version_id=c.version_id
-          AND (x.entity_refs IS DISTINCT FROM c.entity_refs OR x.time_refs IS DISTINCT FROM c.time_refs))
+          AND (x.entity_refs IS DISTINCT FROM c.entity_refs OR x.time_refs IS DISTINCT FROM c.time_refs
+            OR x.created_at>statement_timestamp() OR x.scope IS DISTINCT FROM 'tenant' OR x.source_id IS DISTINCT FROM c.source_id))
       ORDER BY l.as_of DESC,l.source_id LIMIT 129
     )
-    SELECT c.source_id,c.id AS version_id,c.as_of,c.known_at,statement_timestamp() AS checked_at,v.version_number,
+    SELECT c.source_id,c.id AS version_id,c.as_of,
+      greatest(c.known_at, c.chunk_at, s.created_at, s.updated_at,
+        CASE WHEN current_setting('track_commit_timestamp')='on' THEN pg_xact_commit_timestamp(v.xmin) END) AS known_at,
+      statement_timestamp() AS checked_at,v.version_number,octet_length(v.content) AS body_bytes,
+      jsonb_strip_nulls(jsonb_build_object('publisher',s.publisher,'canonicalUrl',s.canonical_url)) AS identity,
       CASE WHEN current_setting('track_commit_timestamp')='on' THEN pg_xact_commit_timestamp(v.xmin) END AS committed_at,
       c.entity_refs,c.time_refs,v.content_hash,s.source_type,
       v.version_number=1 AND NOT EXISTS(SELECT FROM finnor_os.evidence_source_versions nv
-        WHERE nv.tenant_id=v.tenant_id AND nv.source_id=v.source_id AND nv.version_number>v.version_number)
+        WHERE nv.tenant_id=v.tenant_id AND nv.source_id=v.source_id AND nv.version_number>v.version_number
+          AND nv.as_of<=statement_timestamp() AND nv.retrieved_at<=statement_timestamp() AND nv.created_at<=statement_timestamp())
         AND s.created_at<=statement_timestamp() AND s.updated_at<=statement_timestamp()
         AND coalesce(v.snapshot->'derivedFrom','[]'::jsonb)='[]'::jsonb
         AND coalesce(s.metadata->'derivedFrom','[]'::jsonb)='[]'::jsonb
-        AND NOT EXISTS (SELECT FROM finnor_os.evidence_chunks x WHERE x.tenant_id=v.tenant_id
-          AND x.version_id=v.id AND (x.created_at>statement_timestamp() OR x.scope IS DISTINCT FROM 'tenant'
-            OR x.source_id IS DISTINCT FROM v.source_id)) AS original_sheet,
+        AS original_sheet,
       jsonb_strip_nulls(jsonb_build_object('validFrom',v.snapshot->'validFrom','validTo',v.snapshot->'validTo',
         'expiresAt',v.snapshot->'expiresAt','occurredAt',v.snapshot->'occurredAt','derivedFrom',v.snapshot->'derivedFrom',
-        'workId',v.snapshot->'workId','validUntil',v.snapshot->'validUntil')) AS snapshot,
+        'workId',v.snapshot->'workId','workInputId',v.snapshot->'workInputId','validUntil',v.snapshot->'validUntil',
+        'originId',v.snapshot->'originId','affiliateId',v.snapshot->'affiliateId','documentId',v.snapshot->'documentId',
+        'tenantId',v.snapshot->'tenantId','companyId',v.snapshot->'companyId',
+        'publisher',v.snapshot->'publisher','canonicalUrl',v.snapshot->'canonicalUrl'))
+        || CASE WHEN EXISTS (SELECT FROM finnor_os.evidence_source_versions prior
+               WHERE prior.tenant_id=v.tenant_id AND prior.source_id=v.source_id AND prior.scope='tenant'
+                 AND prior.version_number<v.version_number
+                 AND prior.as_of<=statement_timestamp() AND prior.retrieved_at<=statement_timestamp()
+                 AND prior.created_at<=statement_timestamp()
+                 AND ((prior.snapshot ? 'responseTo' AND prior.snapshot->'responseTo' IS DISTINCT FROM v.snapshot->'responseTo')
+                   OR (prior.snapshot ? 'workInputId' AND prior.snapshot->'workInputId' IS DISTINCT FROM v.snapshot->'workInputId')
+                   OR (prior.snapshot ? 'workId' AND prior.snapshot->'workId' IS DISTINCT FROM v.snapshot->'workId')
+                   OR (coalesce(prior.snapshot->'derivedFrom','[]'::jsonb)<>'[]'::jsonb
+                       AND coalesce(v.snapshot->'derivedFrom','[]'::jsonb)='[]'::jsonb)))
+             THEN '{"responseTo":false}'::jsonb
+             WHEN v.snapshot ? 'responseTo' THEN jsonb_build_object('responseTo',v.snapshot->'responseTo')
+             ELSE '{}'::jsonb END AS snapshot,
       jsonb_strip_nulls(jsonb_build_object('validFrom',s.metadata->'validFrom','validTo',s.metadata->'validTo',
-        'expiresAt',s.metadata->'expiresAt','validUntil',s.metadata->'validUntil','occurredAt',s.metadata->'occurredAt')) AS metadata
+        'expiresAt',s.metadata->'expiresAt','validUntil',s.metadata->'validUntil','occurredAt',s.metadata->'occurredAt',
+        'originId',s.metadata->'originId','affiliateId',s.metadata->'affiliateId','documentId',s.metadata->'documentId',
+        'publisher',s.metadata->'publisher','canonicalUrl',s.metadata->'canonicalUrl',
+        'companyId',s.metadata->'companyId','tenantId',s.metadata->'tenantId',
+        'workId',s.metadata->'workId','workInputId',s.metadata->'workInputId','derivedFrom',s.metadata->'derivedFrom')) AS metadata
     FROM scoped c JOIN finnor_os.evidence_source_versions v ON v.tenant_id=$1 AND v.source_id=c.source_id AND v.id=c.id
     JOIN finnor_os.evidence_sources s ON s.tenant_id=$1 AND s.scope='tenant' AND s.id=c.source_id
     ORDER BY c.as_of DESC,c.source_id`, [ctx.tenantId, allowed, root]);
@@ -166,28 +196,70 @@ function company(row: Candidate, m: AcceptedMandate) {
   return id;
 }
 
-function truncated(): Recall {
-  return { research: [], fieldEvidence: { origins: [], journeys: [], limited: true, recheckAt: null } };
+// Never publish the prefix of an over-budget cut. Keep the retry stable
+// between inspections and within the original calendar and controller grant.
+function incomplete(head: MandateRevision): Recall {
+  const m = head.mandate, now = Date.now();
+  const previous = head.fieldEvidence?.limited && head.fieldEvidence.recheckAt;
+  const day = 86_400_000, start = Date.parse(head.observedAt);
+  const retry = previous && Date.parse(previous) > now ? Date.parse(previous)
+    : start + Math.max(1, 1 + Math.floor((now - start) / day)) * day;
+  const until = Math.min(retry, Date.parse(m.grant.controllerDeadline), m.period ? Date.parse(m.period.endAt) : Infinity);
+  return { research: [], fieldEvidence: { origins: [], journeys: [], limited: true,
+    recheckAt: until > now ? new Date(until).toISOString() : null } };
+}
+
+// The ordered vector of immutable version IDs is the continuation for
+// this inspection. Charge the entire cut against the original byte cap
+// before the first page. A version mismatch invalidates the whole read.
+async function readBodies(client: PoolClient, tenant: string, rows: Candidate[]) {
+  if (rows.some(r => r.body_bytes > 262144) || rows.reduce((n,r) => n+r.body_bytes,0) > 4194304) return;
+  const bodies = new Map<string,string>();
+  for (let offset = 0; offset < rows.length; offset += 16) {
+    const page = rows.slice(offset, offset + 16);
+    const { rows: texts } = await client.query<{ id: string; body: string }>(`
+      SELECT v.id, v.content AS body
+      FROM unnest($2::uuid[], $3::uuid[], $4::text[]) AS request(source_id, version_id, digest)
+      JOIN finnor_os.evidence_source_versions v ON v.tenant_id=$1 AND v.scope='tenant'
+        AND v.source_id=request.source_id AND v.id=request.version_id AND v.content_hash=request.digest
+        AND octet_length(v.content)<=262144`,
+      [tenant, page.map(r => r.source_id), page.map(r => r.version_id), page.map(r => r.content_hash)]);
+    const values = new Map(texts.map(t => [t.id,t.body]));
+    for (const row of page) {
+      const body = values.get(row.version_id);
+      if (!body || Buffer.byteLength(body) !== row.body_bytes ||
+          createHash("sha256").update(body).digest("hex") !== row.content_hash) return;
+      bodies.set(row.version_id, body);
+    }
+  }
+  return bodies;
 }
 
 export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantContext, m: AcceptedMandate,
   head: MandateRevision, profile: MissionRecords | null, recordSplit = false, operatingSources?: OperatingSource[], sealed: string[] = [],
   inspect?: (journey: Journey) => InspectionCost | undefined): Promise<Recall> {
-  if (!m.root || ctx.tenantId !== m.tenantId) return empty();
+  if (!m.root || ctx.tenantId !== m.tenantId || head.mandate.tenantId !== ctx.tenantId ||
+      ctx.role !== "owner" || ctx.employeeId !== ctx.userId || head.ownerId !== ctx.userId ||
+      head.mandate.workId !== m.workId || head.mandate.workInputId !== m.workInputId ||
+      head.mandate.loopId !== m.loopId) return empty();
+  const truncated = () => incomplete(head);
   // Exclude reserved experiments before limits and availability checks.
   const rows = await candidates(client, ctx, m, sealed);
   if (!rows) return truncated();
   const origins = new Map<string, Origin>();
+  const families = new Map<string, string[]>();
   const companies = new Map<string, string>();
   const future = new Map<string,number>();
   let next = Infinity;
   for (const row of rows) {
     const window = windowFor(row);
     if (!window || window.end <= +row.checked_at || window.start >= window.end) continue;
-    const ref = original(row, m.workId, window.end);
-    if (!ref) continue;
     const id = company(row, m);
     if (id === false) continue;
+    const source = original(row, m, window.end, id ?? m.basis?.companyId);
+    if (!source) continue;
+    const ref = source.origin;
+    families.set(ref.versionId, source.families);
     if (id) companies.set(ref.versionId, id);
     else if (Array.isArray(row.entity_refs) && row.entity_refs.some(x => x?.type === "external_organization")) continue;
     if (window.start > +row.checked_at) future.set(ref.versionId, window.start);
@@ -206,8 +278,15 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
       future.delete(version);
     }
   }
-  for (const at of future.values()) next = Math.min(next, at);
 
+  const responses = rows.filter(r => origins.has(r.version_id) && "responseTo" in r.snapshot);
+  const targets = await permittedReplies(client, m, head, responses.length ? await lockCurrentAuthorityTx(ctx, client) : 0,
+    responses, origins, companies);
+  for (const row of responses) {
+    if (!targets.has(row.version_id)) origins.delete(row.version_id);
+    future.delete(row.version_id);
+  }
+  for (const at of future.values()) next = Math.min(next, at);
   // A declared copy contributes no independent vote. Require all ancestors
   // to remain current, in scope and readable, including on a quiet expiry.
   const usable = new Set<string>();
@@ -218,18 +297,22 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
   }
   // Neither temporal exclusion nor a company denial may fetch the text.
   // A partial scan must not select a route by dropping contrary observations.
-  const bodies = new Map<string,string>();
-  if (usable.size) {
-    const { rows: texts } = await client.query<{ id: string; body: string | null }>(`
-      SELECT id, CASE WHEN octet_length(content)<=262144 AND sum(octet_length(content)) OVER ()<=4194304
-        THEN content END AS body
-      FROM finnor_os.evidence_source_versions
-      WHERE tenant_id=$1 AND scope='tenant' AND id=ANY($2::uuid[])`, [ctx.tenantId, [...usable]]);
-    for (const { id, body } of texts) {
-      if (!body || createHash("sha256").update(body).digest("hex") !== origins.get(id)?.contentHash) return truncated();
-      bodies.set(id, body);
+  const bodies = await readBodies(client, ctx.tenantId, rows.filter(r => usable.has(r.version_id)));
+  if (!bodies || bodies.size !== usable.size) return truncated();
+  for (const [id, target] of targets) {
+    if (!bodies.has(id) || !answers(target, bodies.get(id)!, bodies)) usable.delete(id);
+  }
+  // An invalid reply also invalidates its dependants, including a later
+  // question which used that reply. Never let them re-enter as plain text.
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const id of usable) {
+      if (origins.get(id)!.derivedFrom.some(p => !usable.has(p)) ||
+          targets.get(id)?.dependencies.some(p => !usable.has(p))) {
+        usable.delete(id);
+        changed = true;
+      }
     }
-    if (bodies.size !== usable.size) return truncated();
   }
   const books: NonNullable<Recall["books"]> = [];
   const research: ResearchSignal[] = [], activity: ActivitySource[] = [];
@@ -242,7 +325,7 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
     const header=body.split("\n",1)[0]!;
     const tabular=header.length<=960 && /\bjobId\b/.test(header) && header.includes("input.") &&
       !/^[\[{]/.test(header.trimStart());
-    if (row.source_type === "tenant_observation" && (tabular || /^[\[{]/.test(body.trimStart()))) {
+    if (row.source_type === "tenant_observation" && (tabular || /^[\[{]/.test(body.trimStart()) || isObservationTable(body))) {
       if (companyId && companyId===m.basis?.companyId && ctx.role==="owner" && ctx.employeeId===ctx.userId &&
           (tabular || body.includes('"jobId"') && body.includes('"inputs"'))) {
         // Reuse the exact owner-, company-, time- and hash-checked body.
@@ -263,7 +346,7 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
             row.time_refs.every(v=>v && typeof v==="object" && (!("derivedFrom" in v) || Array.isArray(v.derivedFrom) && v.derivedFrom.length===0)),
           known:+row.known_at,asOf:+row.as_of,committed:row.committed_at?.getTime() ?? NaN });
       }
-      if (!tabular && companyId && !origin.derivedFrom.length) activity.push({ companyId, origin, content: body,
+      if (!tabular && companyId && !origin.derivedFrom.length) activity.push({ companyId, origin, content: body, families: families.get(origin.versionId),
         versionNumber: row.version_number, committedAt: row.committed_at?.toISOString() });
       continue;
     }
@@ -281,7 +364,7 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
     // missed every topic. Unresolved documents cannot silently cost zero.
     const included=new Set(books.map(b=>b.version));
     for (const row of rows) {
-      if (!usable.has(row.version_id) || included.has(row.version_id)) continue;
+      if (!usable.has(row.version_id) || included.has(row.version_id) || targets.has(row.version_id)) continue;
       const origin=origins.get(row.version_id)!;
       used.add(origin.versionId);
       books.push({id:origin.sourceId,version:origin.versionId,digest:origin.contentHash,process:"",
@@ -298,7 +381,7 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
   const statements: StatementBook[] = [];
   if (operatingSources) {
     const pricing = await recallPricingTx(client, ctx, m, book, bodies,
-      rows.filter(r => usable.has(r.version_id) && !origins.get(r.version_id)!.derivedFrom.length), statements);
+      rows.filter(r => usable.has(r.version_id) && !targets.has(r.version_id) && !origins.get(r.version_id)!.derivedFrom.length), statements);
     for (const signal of pricing) {
       if (!signal.repair && !signal.volume && !book.length && !statements.length) continue;
       used.add(signal.versionId);
@@ -371,10 +454,17 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
   }
   const until = [m.grant.controllerDeadline, m.period?.endAt, ...(m.basis?.commitments?.map(c => c.dueAt) ?? [])]
     .filter((d): d is string => !!d).reduce((a,b) => Date.parse(a) < Date.parse(b) ? a : b);
+  const reviews: Review[] = [];
   const comparison = compareJourneys(activity, m.reportingCurrency, previous, head.revision, {
-    workId: m.workId, now: rows[0]?.checked_at.toISOString() ?? head.observedAt, until, locks, intake, inspect,
+    target: m.intent.metric === "incremental_net_profit" ? m.intent.target : null, periodEnd: m.period?.endAt,
+    workId: m.workId, now: rows[0]?.checked_at.toISOString() ?? head.observedAt, until, locks, intake, inspect, reviews,
     draw: recordSplit ? () => randomInt(2) === 1 : undefined,
   });
+  for (const review of reviews) {
+    for (const version of review.versions) used.add(version);
+    const { sourceId, versionId, contentHash } = review.origin;
+    research.push({ sourceId, versionId, contentHash, topics: review.topics });
+  }
   if (comparison.limited || research.length > 8) return truncated();
   for (const j of comparison.journeys) {
     if (j.perimeter) for (const version of [...j.perimeter.frames,...j.perimeter.witnesses,...j.perimeter.anchors ?? []]) used.add(version);
@@ -386,7 +476,7 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
   if (profile?.capacity) citations.push(profile.capacity.source);
   for (const citation of citations) {
     const id = citation.slice(prefix.length);
-    if (citation.startsWith(prefix) && usable.has(id)) used.add(id);
+    if (citation.startsWith(prefix) && usable.has(id) && !targets.has(id) && !origins.get(id)!.derivedFrom.length) used.add(id);
   }
   for (const id of used) for (const parent of origins.get(id)!.derivedFrom) used.add(parent);
   if (used.size > 64) return truncated();
@@ -402,7 +492,7 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
 // version has no lexical hit. Free text never establishes a version binding.
 export function currentRecords(profile: MissionRecords | null, cut?: EvidenceCut) {
   if (!profile) return null;
-  const valid = new Set(cut?.origins.map(o => prefix + o.versionId));
+  const valid = new Set(cut?.limited ? [] : cut?.origins.filter(o => !o.derivedFrom.length).map(o => prefix + o.versionId));
   const current = (source: string) => !source.startsWith(prefix) || valid.has(source);
   return { ...profile, opportunities: profile.opportunities?.filter(p => current(p.evidence)),
     capacity: profile.capacity && current(profile.capacity.source) ? profile.capacity : undefined };
@@ -471,7 +561,7 @@ async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: Accept
           SELECT FROM finnor_os.evidence_source_versions old
           WHERE old.tenant_id=v.tenant_id AND old.source_id=v.source_id AND old.scope='tenant'
             AND old.snapshot->>'companyId'=$6 AND old.created_at<=statement_timestamp()
-            AND old.retrieved_at<=statement_timestamp()
+            AND old.retrieved_at<=statement_timestamp() AND old.as_of<=statement_timestamp()
             AND (old.snapshot @> '{"terms":[{"dealing":{"status":"refused"}}]}'::jsonb OR
                  old.snapshot @> '{"rows":[{"status":"refused"}]}'::jsonb OR
                  -- The flat reader folds case and removes spaces, underscores

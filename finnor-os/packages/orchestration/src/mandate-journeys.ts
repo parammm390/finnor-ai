@@ -1,4 +1,9 @@
 import { z } from "zod";
+import { capacityReview, constraintKind, technologyReview } from "./centropy-world/constraints";
+import { checkRoute, holdoutPlan } from "./centropy-world/route-check";
+import { observationRows } from "./centropy-world/exports";
+import { isStatement, reviewStatement, type Review } from "./centropy-world/statement";
+import { relatedSources } from "./centropy-world/custody";
 import { auxiliary, checkPerimeter, type InspectionCost, type Table } from "./mandate-perimeter";
 import { sha256 } from "../../planning/src/canonical";
 import { Instant } from "../../shared-types/src/mandate-v1";
@@ -22,26 +27,15 @@ type Ticket = z.infer<typeof Ticket>;
 type Arrival = z.infer<typeof Arrival>;
 type Outcome = z.infer<typeof Outcome>;
 type Route = Journey["routes"][number];
-export type ActivitySource = { committedAt?: string; versionNumber?: number; origin: Origin; companyId: string; content: string };
+export type ActivitySource = { families?: string[]; committedAt?: string; versionNumber?: number; origin: Origin; companyId: string; content: string };
 export type Raw = Pick<ActivitySource, "committedAt" | "versionNumber"> & { origin: Origin; rows: Record<string, unknown>[]; positions: Map<object, number> };
 // An earlier admission is a coverage requirement, never a usable outcome.
 // These internal guards are not serialized with a new decision.
 export type IntakeGuard = { sources: string[]; minimum: Map<string, number>; roster?: string; checkpoint?: boolean; assignment?: boolean; service?: boolean; admissions?: Journey["admissions"] };
-type Inspection = SplitContext & { inspect?: (journey: Journey) => InspectionCost | undefined; intake?: Map<string, IntakeGuard> };
-type Group = SplitSources & { companyId: string; process: string; logs: Raw[]; arrivals: Raw[]; outcomes: Raw[]; controls: Raw[]; disputed: Raw[] };
+type Inspection = SplitContext & { target?: string | null; periodEnd?: string | null; reviews?: Review[]; inspect?: (journey: Journey) => InspectionCost | undefined; intake?: Map<string, IntakeGuard> };
+type Group = SplitSources & { companyId: string; process: string; logs: Raw[]; capacity: Raw[]; technology: Raw[]; statements: Raw[]; arrivals: Raw[]; outcomes: Raw[]; controls: Raw[]; disputed: Raw[] };
 const iso = (ms: number) => new Date(ms).toISOString();
 const versions = (logs: Raw[]) => [...new Set(logs.map(x => x.origin.versionId))].sort();
-
-function records(content: string): unknown[] {
-  if (!/^[\[{]/.test(content.trimStart())) return [];
-  try {
-    const raw = JSON.parse(content);
-    return Array.isArray(raw) ? raw : [raw];
-  } catch {
-    try { return content.trim().split(/\r?\n/).map(line => JSON.parse(line)); }
-    catch { return []; }
-  }
-}
 
 // A register and its outcome witness must be separately sourced. Identical
 // copies cannot add another case. Never resolve a disputed case by row order.
@@ -92,14 +86,14 @@ function forecast(g: Group, currency: string, previous: Journey[], revision: num
     forecast: locked?.forecast ?? { basis, revision: revision + 1, faster: fast.route, alternative: slow.route,
       throughput: "If shorter service frees capacity, contribution should rise across comparable arrivals. Review a reversible trial.",
       selection: "If staff sort requests before service, the gain should vanish or reverse on a blind split. Retain refusals and losses to rivals. Preserve the alternative if contribution falls.",
-      check: "Join every request to its disposition. For gaps, check an independent whole-day total with the same intake IDs. For uneven staffing, compare a precommitted split within operator and quote before selection." },
+      check: "Join every request to its disposition. For gaps, check an independent whole-day total with the same intake IDs. For uneven staffing, compare a precommitted split within operator and quote before selection. " + holdoutPlan },
     choice: "measure", reason: "Check the intake register and a separate record of final outcomes before changing service.",
     identification: "observational", scope: "current_owner_work_only", blocks: 0, lower: null, upper: null, latestBlock: null,
   };
   if (fast.medianServiceMs === slow.medianServiceMs || Math.min(fast.tickets, slow.tickets) < 2) {
     decision.reason = "Too few distinct tickets or no separation in median service time.";
   } else if (locked) {
-    const uneven = reconcile(decision, g, jobs, locked, context?.intake?.get(g.companyId + "/" + g.process));
+    const uneven = reconcile(decision, g, jobs, locked, context?.intake?.get(g.companyId + "/" + g.process), context?.reviews);
     compareSplit(decision, g, locked, revision, context, uneven === true);
   }
   return decision;
@@ -203,7 +197,7 @@ function membership(logs: Raw[], intake: Map<string, Arrival>, required: Journey
   });
 }
 
-function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>, previous: Journey, guard?: IntakeGuard) {
+function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>, previous: Journey, guard?: IntakeGuard, reviews?: Review[]) {
   d.registers = versions(g.arrivals);
   d.outcomes = versions(g.outcomes);
   if (g.controls.length) d.controls = versions(g.controls);
@@ -220,6 +214,9 @@ function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>, previous: Jo
   // Losing both an intake and its closing tape can leave a perfect
   // but selected join. Do not price that subset. A new authorized
   // version of the same register can restore coverage.
+  // With no readable register there is no denominator. Use the same
+  // wording and null counts whether a prior register existed or not.
+  if (!intake.size) return;
   const counts = new Map<string,number>();
   for (const row of intake.values()) counts.set(row.route, (counts.get(row.route) ?? 0) + 1);
   const present = new Set(g.arrivals.map(a => a.origin.sourceId));
@@ -230,7 +227,6 @@ function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>, previous: Jo
     d.reason = "Reconcile the original intake population on both routes before relying on the available records.";
     return;
   }
-  if (!intake.size) return;
   const lanes = new Map(d.routes.map(r => [r.route, r]));
   for (const [id, job] of jobs) {
     const a = intake.get(id);
@@ -369,6 +365,10 @@ function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>, previous: Jo
   d.lower = decimal(lower);
   d.upper = decimal(upper);
   d.blocks = days.size;
+  if (reviews) {
+    const check = checkRoute(d,intake,final,g.logs);
+    if (check) reviews.push(check);
+  }
   const last = days.get([...days.keys()].sort().at(-1)!)!;
   // Pick the missing observation with greatest ability to settle the sign,
   // then the largest interval reduction. Point into the authorized register
@@ -444,24 +444,34 @@ export function compareJourneys(sources: ActivitySource[], currency: string | nu
   let remaining = 4096;
   const overflow = { limited: true, journeys: [] as Journey[] };
   if (!currency) return { ...overflow, limited: false };
-  for (const source of sources) {
-    const raw = records(source.content);
+  const visible = sources.filter(s => !s.origin.derivedFrom.length && (!context ||
+    (Date.parse(s.origin.asOf) <= Date.parse(context.now) && Date.parse(s.origin.knownAt) <= Date.parse(context.now) &&
+     (!s.committedAt || Date.parse(s.committedAt) <= Date.parse(context.now)) &&
+     (!s.origin.expiresAt || Date.parse(s.origin.expiresAt) > Date.parse(context.now)))));
+  const family = relatedSources(visible);
+  for (const source of visible) {
+    const raw = observationRows(source.content);
+    if (!raw) return overflow;
     remaining -= raw.length;
     if (remaining < 0) return overflow;
     const byGroup = new Map<Group, Raw>();
-    const kinds = new Set<"logs" | "arrivals" | "outcomes" | "controls" | keyof SplitSources>();
+    const kinds = new Set<"logs" | "capacity" | "technology" | "statements" | "arrivals" | "outcomes" | "controls" | keyof SplitSources>();
     for (const [offset,row] of raw.entries()) {
-      if (!row || typeof row !== "object" || !("process" in row) || !("caseId" in row || "intakeDay" in row) || !code.safeParse(row.process).success) continue;
+      if (!row || typeof row !== "object" || !("process" in row) || !code.safeParse(row.process).success) continue;
+      const kind = constraintKind(row);
+      if (kind) kinds.add(kind);
+      else if (!("caseId" in row || "intakeDay" in row)) continue;
+      if (isStatement(row)) kinds.add("statements");
       if ("queuedAt" in row) kinds.add("queues");
       if ("assignedAt" in row) kinds.add("dispatches");
-      if ("closedAt" in row) kinds.add("returns");
+      if ("closedAt" in row && !isStatement(row)) kinds.add("returns");
       if ("intakeDay" in row) kinds.add("controls");
       if ("finishedAt" in row || "startedAt" in row) kinds.add("logs");
       if ("requestedAt" in row || ("maxContribution" in row && !("queuedAt" in row))) kinds.add("arrivals");
       if ("occurredAt" in row || ("status" in row && !("closedAt" in row))) kinds.add("outcomes");
       const k = source.companyId + "/" + row.process;
       const group: Group = groups.get(k) ?? { process: String(row.process), companyId: source.companyId,
-        logs: [], arrivals: [], outcomes: [], controls: [], disputed: [], queues: [], dispatches: [], returns: [] };
+        logs: [], capacity: [], technology: [], statements: [], arrivals: [], outcomes: [], controls: [], disputed: [], queues: [], dispatches: [], returns: [] };
       groups.set(k, group);
       const log: Raw = byGroup.get(group) ?? { origin: source.origin, rows: [], positions: new Map(),
         committedAt: source.committedAt, versionNumber: source.versionNumber };
@@ -481,14 +491,55 @@ export function compareJourneys(sources: ActivitySource[], currency: string | nu
   }
   const journeys: Journey[] = [];
   for (const group of groups.values()) {
-    if (group.logs.length + group.arrivals.length + group.outcomes.length + group.controls.length +
+    if (group.capacity.length + group.technology.length + group.logs.length + group.statements.length + group.arrivals.length + group.outcomes.length + group.controls.length +
         group.disputed.length + group.queues.length + group.dispatches.length + group.returns.length > 32) return overflow;
-    if (!group.logs.length) continue;
-    const decision = forecast(group, currency, previous, revision, context);
+    const terms = { target: context?.target ?? null, periodEnd: context?.periodEnd ?? null,
+      now: Date.parse(context?.now ?? ""), currency };
+    const capacity = group.capacity.length ? capacityReview(group.capacity,terms,family) : undefined;
+    if (capacity) context?.reviews?.push(capacity);
+    if (group.technology.length) context?.reviews?.push(technologyReview(group.technology,terms,family));
+    if (!group.logs.length && !group.statements.length) continue;
+    // A different filename, affiliate or secondary export of the same
+    // record does not make a separate register or closing witness.
+    const roles = new Map<string, Raw[]>();
+    for (const logs of [group.logs, group.arrivals, group.outcomes, group.controls,
+      group.queues, group.dispatches, group.returns]) {
+      for (const log of logs) {
+        const key = family(log.origin), prior = roles.get(key);
+        if (prior && prior !== logs) group.disputed.push(log);
+        roles.set(key, logs);
+      }
+    }
+    if (capacity?.disputed) group.disputed.push(...group.capacity);
+    const forecasts: Review[] = [];
+    const decision = forecast(group, currency, previous, revision, context && { ...context, reviews: forecasts });
+    // Freeze a two-route forecast before using the closing tape. A single
+    // route still needs a two-way check of the independent populations.
+    if (!decision || previous.some(j => j.forecast.basis === decision.forecast.basis && j.forecast.revision <= revision)) {
+      const review = reviewStatement(group, currency, family);
+      if (review) {
+        context?.reviews?.push(review);
+        if (decision && review.disputed) {
+          decision.disputed = review.versions;
+          decision.choice = "recheck";
+          decision.reason = "Reconcile unmatched jobs, invoices and independent statements before comparing service.";
+          decision.lower = decision.upper = decision.latestBlock = null;
+          delete decision.split;
+          delete decision.probe;
+        }
+      }
+    }
     if (decision) {
+      if (capacity?.disputed && decision.choice === "recheck")
+        decision.reason = "Check the independent count and capacity calibration before changing the route.";
       const last = previous.find(j => j.forecast.basis === decision.forecast.basis);
-      checkPerimeter(decision,group.arrivals,group.outcomes,books.get(group.companyId) ?? [],last,revision,
+      const independent = (books.get(group.companyId) ?? []).map(b => ({
+        ...b, family:family(b.origin), dependent:roles.has(family(b.origin)),
+      }));
+      checkPerimeter(decision,group.arrivals,group.outcomes,independent,last,revision,
         context?.intake?.get(group.companyId + "/" + group.process),context?.inspect);
+      if (!decision.perimeter && !decision.split && !decision.disputed && decision.choice !== "recheck")
+        context?.reviews?.push(...forecasts);
       journeys.push(decision);
     }
     if (journeys.length > 8) return overflow;

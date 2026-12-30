@@ -423,6 +423,26 @@ export function discoverOpportunities(ctx: TenantContext, mandate: Mandate, cut:
   }
   const researchDigest = bilateral && research.size
     ? sha256({ roster: bilateral.roster, projection: bilateral.projection }) : null;
+  // A shared current record may appear under multiple economic origins.
+  // Reconcile the independently registered versions before reusing any
+  // cached row. Neither member order nor a version string proves priority.
+  // Do not let a denied or future observation affect a visible comparison.
+  const bindings = new Map<string,string>(), disputed = new Set<string>();
+  const identity = (f: DiscoveryFact) => sha256([f.ref.owner, f.ref.id, f.data.kind]);
+  for (const item of roster) {
+    const register = registers.get(item.id);
+    signal.throwIfAborted();
+    if (!offered.has(item.id) || !register?.complete || register.register === scope.principalId ||
+        !unique(register.expected.map(pin => pin.kind))) continue;
+    for (const f of sources.get(item.id) ?? []) {
+      if (f.knownAt > snapshot.knowledgeAt || f.effectiveAt > now || f.expiresAt <= now || f.ref.owner === register.register ||
+          !register.expected.some(pin => pin.kind === f.data.kind && sha256(pin.ref) === sha256(f.ref) &&
+            pin.digest === sha256({ scope, fact: f }))) continue;
+      const key = identity(f), version = sha256([f.ref, f.data]);
+      if (bindings.has(key) && bindings.get(key) !== version) disputed.add(key);
+      bindings.set(key,version);
+    }
+  }
   const prior = new Map(prev?.rows.map(row => [row.origin, row]));
   const rows: DiscoveryRow[] = [];
   const withdrawn: OpportunitySetV1["withdrawn"] = [];
@@ -430,7 +450,8 @@ export function discoverOpportunities(ctx: TenantContext, mandate: Mandate, cut:
   for (const origin of [...groups.keys()].sort(compare)) {
     signal.throwIfAborted();
     const members = groups.get(origin)!, old = prior.get(origin);
-    const inputs = members.map(item => ({ item, rows: sources.get(item.id) ?? [], register: registers.get(item.id),
+    const inputs = members.map(item => ({ item,
+      rows: (sources.get(item.id) ?? []).filter(f => !disputed.has(identity(f))), register: registers.get(item.id),
       checks: byMember.get(item.id) ?? [] }));
     const visible = inputs.map(v => v.rows.map(f => f.knownAt <= snapshot.knowledgeAt && f.effectiveAt <= now));
     const dependency = sha256({ scopeDigest, inputs, visible, ...(research.has(origin) && { researchDigest }) });
