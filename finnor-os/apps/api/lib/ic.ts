@@ -1,3 +1,4 @@
+import { CapitalForecastSchema } from "../../../packages/private-equity/src/capital-learning/forecast";
 import { IC_CONDITION_TYPES, IC_RECOMMENDATION_OUTCOMES, IC_VOTE_CHOICES } from "../../../packages/private-equity/src/ic-types";
 import { PE_ENTITY_TYPES, PeDomainError, type PeMutationContext } from "../../../packages/private-equity/src/types";
 import { type IcSourceLinkInput } from "../../../packages/private-equity/src/ic-repository";
@@ -209,6 +210,7 @@ export const IcDecisionProposalSchema = z.object({
 export const IcCloseVotingSchema = IcDecisionProposalSchema;
 
 export const IcFinalizeDecisionSchema = z.object({
+  forecast: CapitalForecastSchema.optional(),
   expectedPacketRevision,
   decisionProposalId: IcUuidSchema,
   expectedCaseVersion: caseVersion,

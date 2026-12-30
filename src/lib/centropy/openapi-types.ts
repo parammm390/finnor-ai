@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 f4a7d8876db44f6eb05e05ee4e10fbc2ee2ecee4b3431650c7549d9a2dfa8fe4.
+// Generated from finnor-os/openapi.json, SHA-256 fddd98dcddd01a17304d44b59b2334b49ca60df72796ae51789a0aaab089fd5b.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -7773,6 +7773,31 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        forecast?: {
+                            /** Format: date-time */
+                            horizon: string;
+                            benchmark: string;
+                            currency: string;
+                            probabilityTargetBeatsBenchmark: number;
+                            expectedTargetReturnBps: number;
+                            lowReturnBps: number;
+                            highReturnBps: number;
+                            /** @enum {string} */
+                            regime: "expansion" | "contraction" | "stress" | "transition" | "unknown";
+                            /** @enum {string} */
+                            risk: "underwriting" | "pricing" | "diligence" | "timing" | "execution" | "financing" | "negotiation";
+                            thesis: string;
+                            competingExplanation: string;
+                            criticalAssumption: string;
+                            reversalCondition: string;
+                            alternatives: {
+                                /** @enum {string} */
+                                action: "acquire" | "follow_on" | "operate" | "refinance" | "divest" | "retain_cash" | "renegotiate";
+                                terms: string;
+                                expectedReturnBps: number;
+                                downsideBps: number;
+                            }[];
+                        };
                         expectedPacketRevision: string;
                         /** Format: uuid */
                         decisionProposalId: string;

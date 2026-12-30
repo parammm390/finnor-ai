@@ -2469,6 +2469,11 @@
       "sha256": "36c84ed5771ccc91ab94ae9b6794ef574a58be9208da04a01b9e0f7f6949e429"
     },
     {
+      "file": "packages/private-equity/src/capital-learning/forecast.ts",
+      "bytes": 3523,
+      "sha256": "1d039ecb8073d50239b6a3e0091c9f0068530d6283743ceb7332750842a73a07"
+    },
+    {
       "file": "packages/private-equity/src/capital-program/challenge-reader.ts",
       "bytes": 8330,
       "sha256": "038820f2caedd3126773fa23274163247f9a49544dfbc17cf9a52a41b74706ec"
@@ -3240,8 +3245,8 @@
     },
     {
       "file": "packages/private-equity/src/ic-repository.ts",
-      "bytes": 214837,
-      "sha256": "4acd1fdf1d3a51554c39b0e523eb189eb68b0544b59350eea1375801ee3fe229"
+      "bytes": 215604,
+      "sha256": "ba3cffa49315ba79f1ed41f54baa74736d7b7fe0ff0b6ad9dd648aa13460f103"
     },
     {
       "file": "packages/private-equity/src/ic-telemetry.ts",
@@ -4230,13 +4235,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 311396,
-      "sha256": "fb19f41dc3db01906c925eb975d7db41bbc37105462d8f21a1516ffb1f1b93b2"
+      "bytes": 311576,
+      "sha256": "fe5bd8b997dac933398315646aea0d417ddf055b59c4b2e20af8cec317f3b676"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 118296,
-      "sha256": "1c592d0598f3036465ac2b2bb550e14abc83fc7ce2127722b8db9ac59f6ccca0"
+      "bytes": 118368,
+      "sha256": "beb64c6780805558cbdf18e9b9ed4c77a7e52508be52e2541db7b80031aae591"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
