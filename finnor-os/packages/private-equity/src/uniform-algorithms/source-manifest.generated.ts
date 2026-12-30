@@ -76,7 +76,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/allocation-checker.ts",
-      "sha256": "099da9aba3995bb43f54c135b5fadd543ff5e5397a8367be660678e6f1b6f17a"
+      "sha256": "5b9e78aa8678859a8f48dd7117370af27635536af43569b0306453ab4c6464f4"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/allocation-resource-check.ts",
@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "ac8755f67ad1aabc033ccde8ba49a5dd528798771a9d5b9aa712ea8719ca82ee"
+      "sha256": "2d718a8448cc19adbd56d59d38b509694e99c5209aadb40fb39da905117385f7"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -264,7 +264,7 @@ export default {
     },
     {
       "path": "finnor-os/scripts/generate-openapi.ts",
-      "sha256": "2b317f73af545706402658bf1dce60c765837edb6c0e086bc8b35190ca56e509"
+      "sha256": "ef5f0e7e02f1bc042f9f2ac1b3d3995c90ffc2aa45ede4fc6dd00335f800dc97"
     },
     {
       "path": "finnor-os/scripts/generate-authz-matrix.ts",
@@ -272,7 +272,7 @@ export default {
     },
     {
       "path": "finnor-os/openapi.json",
-      "sha256": "f857cca4bdcf317d897c5383c06bb84c7abc9843430f694e702e0913bca0af92"
+      "sha256": "4506d1e982a5f9640a58dc05142ee807b5a15763f79ed08723f3307315dccd97"
     },
     {
       "path": "finnor-os/docs/authz-matrix.md",
@@ -292,11 +292,11 @@ export default {
     },
     {
       "path": "src/lib/centropy/openapi-types.ts",
-      "sha256": "d94e246a8f2301b735eac1c70c5b2f54686070ba49cc98524e7d99242e09d1a7"
+      "sha256": "90da13937af5f44ba06de45a663216a8167331a22d933ea1197d915ba3f77b2f"
     },
     {
       "path": "src/lib/jarvis/openapi-types.ts",
-      "sha256": "d94e246a8f2301b735eac1c70c5b2f54686070ba49cc98524e7d99242e09d1a7"
+      "sha256": "90da13937af5f44ba06de45a663216a8167331a22d933ea1197d915ba3f77b2f"
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "3de7e64eed826f22161c5c03d9d00bbffe1bead52530adf2338d216118a63768"
+      "sha256": "79c1e1d39d9384108641f2f808d189c1278584ba21a5e9df3657e4f754b5abf6"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -7160,11 +7160,11 @@ export default {
     },
     {
       "path": "src/components/centropy/pe/CapitalReview.module.css",
-      "sha256": "bb34a1a845da24fa9b9c94f564b7b9866ba02efb087d5fa3e3cf03324dcbec5f"
+      "sha256": "fa79beab9d8039f4346391042b7268e709ca5cdf6b862fb3b68962436be890b4"
     },
     {
       "path": "src/components/centropy/pe/CapitalReview.tsx",
-      "sha256": "3bd8479bfd037882d673759bf7fedb3273e30b98827716747709fba1883fce83"
+      "sha256": "f01393e5382d1a0f283f50206222c6437d127ac597a7002182b161cba53f763d"
     },
     {
       "path": "src/components/centropy/pe/ForecastFeedback.tsx",
@@ -7173,7 +7173,11 @@ export default {
     {
       "path": "src/components/centropy/pe/TermsLab.tsx",
       "sha256": "7f4194e325fde1d158a7a83e2390da9644d85237c70bb1093d9aa0aa1a369516"
+    },
+    {
+      "path": "src/components/centropy/pe/FundReview.tsx",
+      "sha256": "2efe643d79361de0a86c91480a9fd7292a4c68e3549806dbbd15f7012ef66128"
     }
   ],
-  "sourceDigest": "92d6837159a970d1614ef84137378153ea721fc5129ee48c83b2e7262b1c73a1"
+  "sourceDigest": "dd3ee15556a5d1f2877cd56a94aa272bf7234a830f877cbd902c41267adfb21c"
 } as const;

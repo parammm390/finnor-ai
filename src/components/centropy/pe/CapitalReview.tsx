@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { BookOpen, ChevronRight, RefreshCw, X } from "lucide-react"
 import { centropyGet, centropyPost } from "../lib/api"
 import { RecordedFields } from "../controls/StructuredFields"
+import { FundReview } from "./FundReview"
 import { TermsLab } from "./TermsLab"
 import styles from "./CapitalReview.module.css"
 
@@ -188,10 +189,10 @@ export function CapitalReview({ onClose }: { onClose: () => void }) {
       <button type="button" onClick={refresh} aria-label="Refresh capital review"><RefreshCw size={16}/></button>
       <button type="button" onClick={onClose} aria-label="Close capital review"><X size={18}/></button></header>
     {failed ? <p role="alert">The review is unavailable. Check owner access or retry the read.</p> : !report ? <p role="status">Checking decisions and later evidence…</p> :
-      <><nav aria-label="Capital review sections">{["Findings","Ledger","Replay"].map(key =>
+      <><nav aria-label="Capital review sections">{["Findings","Ledger","Replay","Fund"].map(key =>
         <button type="button" key={key} aria-pressed={key === tab} onClick={() => setTab(key)}>{key}</button>)}</nav>
       <div className={styles.body}>
-        {tab === "Findings" ? <Summary report={report}/> : tab === "Replay" ? <Comparison audit={report.audit}/> :
+        {tab === "Fund" ? <FundReview/> : tab === "Findings" ? <Summary report={report}/> : tab === "Replay" ? <Comparison audit={report.audit}/> :
           <><input type="search" aria-label="Filter decisions" value={filter} onChange={event => setFilter(event.target.value)} placeholder="Find a decision, benchmark or status" />
           {rows?.map(item => <Decision key={item.id} item={item} cut={report.cut} refresh={refresh}/>)}
           {!rows?.length && <p>{filter ? "No matching decisions." : "No recorded decisions in this review."}</p>}</>}

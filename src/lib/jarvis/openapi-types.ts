@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 f857cca4bdcf317d897c5383c06bb84c7abc9843430f694e702e0913bca0af92.
+// Generated from finnor-os/openapi.json, SHA-256 4506d1e982a5f9640a58dc05142ee807b5a15763f79ed08723f3307315dccd97.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -5528,6 +5528,8 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    /** @description Recheck all authorized portfolio models. Cannot be combined with other options. */
+                    view?: "fund";
                     /** @description UTC knowledge cut with six fractional digits */
                     asOf?: string;
                     /** @description Inspect the original basis within the specified cut */

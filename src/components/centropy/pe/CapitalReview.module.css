@@ -63,3 +63,8 @@
 .terms label { font-size: 12px; display: flex; flex-direction: column; justify-content: end; gap: 6px; }
 .terms input { font-size: 14px; }
 .review select { width: 100%; padding: 10px; color: inherit; background: var(--ct-bg); border: 1px solid var(--ct-line-strong); border-radius: 8px; }
+
+@media (max-width: 440px) {
+  .review nav { gap: 2px; justify-content: space-between; }
+  .review nav button { padding: 8px 6px; }
+}

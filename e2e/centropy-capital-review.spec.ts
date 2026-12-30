@@ -32,6 +32,8 @@ test("an owner can review capital decisions without starting Work", async ({ pag
   await expect(dialog.getByRole("searchbox")).toBeVisible()
   await dialog.getByRole("button", { name: "Replay", exact: true }).click()
   await expect(dialog.getByText("Historical forecast replay")).toBeVisible()
+  await dialog.getByRole("button", { name: "Fund", exact: true }).click()
+  await expect(dialog.getByText("Fund resilience")).toBeVisible({ timeout: 30_000 })
   await page.keyboard.press("Escape")
   await expect(dialog).toHaveCount(0)
   await shortcut.click()

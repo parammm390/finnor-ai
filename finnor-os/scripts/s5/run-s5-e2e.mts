@@ -1,3 +1,4 @@
+import { readFund } from "../../packages/private-equity/src/capital-learning/fund";
 import { createUpstreamFixtureSupport } from './owner-fixture.mjs';
 /** Registered owner-boundary E2E proofs. No post-code unit tests or fake receipts. */
 import { strict as assert } from 'node:assert';
@@ -66,12 +67,16 @@ try{
   await postgres.initialise();await appendFile(join(dir,'postgresql.conf'),'\ntrack_commit_timestamp=on\n');await postgres.start();await postgres.createDatabase('s5_e2e');const url=`postgres://finnor:finnor@127.0.0.1:${port}/s5_e2e`;migrationCount=(await migrate(url)).length;
   admin=new pg.Client({connectionString:url});await admin.connect();await admin.query("ALTER ROLE finnor_app LOGIN PASSWORD 'finnor_app'");await admin.query("SET app.test_vertical_mode='explicit'");process.env.DATABASE_URL=`postgres://finnor_app:finnor_app@127.0.0.1:${port}/s5_e2e`;await closePool();
 
-  await challenge('coupled-choice-original-covenant-and-bound','coupled-and-omitted-covenant',corpus.cases.coupled,'B+C=32, exact feasible optimum; covenant rejects A+C=11; corrupted producer/bound cannot clear',async()=>{
-    const f=await fixture('coupled',3,[{id:'cash',unit:'USD',capacity:100,totalLimit:100},{id:'capacity',unit:'seat',capacity:2,totalLimit:100},{id:'leverage',unit:'debt-unit',capacity:100,totalLimit:100}]);
+  async function coupledPortfolio(name:string){
+    const f=await fixture(name,3,[{id:'cash',unit:'USD',capacity:100,totalLimit:100},{id:'capacity',unit:'seat',capacity:2,totalLimit:100},{id:'leverage',unit:'debt-unit',capacity:100,totalLimit:100}]);
     for(const row of corpus.cases.coupled.programmes)await policy(f,row.label,{cash:row.capital,leverage:row.leverage},{capacity:row.capacity});
     await resource(f,'cash','USD','STOCK',Array(4).fill('100'));await resource(f,'capacity','seat','OCCUPANCY',Array(4).fill('2'));
     await resource(f,'leverage','debt-unit','CUMULATIVE_EXPENDITURE',Array(4).fill('100'),undefined,[{id:'leverage-covenant',sourceRef:ref('covenant','BUSINESS_OWNER'),rightsRef:f.mandate.rightsRef,unit:'leverage-unit',terms:[{resourceId:'leverage',coefficient:'1',coefficientUnit:'leverage-unit/debt-unit'}],periods:[0,1,2,3],maximum:'10',safetyMargin:'0',basis:'CANONICAL_RESOURCE_USAGE'}]);
     f.input=clearing(f,Object.fromEntries(corpus.cases.coupled.programmes.map((r:any)=>[r.label,r.values])),[corpus.cases.coupled.interaction]);
+    return f;
+  }
+  await challenge('coupled-choice-original-covenant-and-bound','coupled-and-omitted-covenant',corpus.cases.coupled,'B+C=32, exact feasible optimum; covenant rejects A+C=11; corrupted producer/bound cannot clear',async()=>{
+    const f=await coupledPortfolio('coupled');
     const cleared=successful(await api(f,'clear',f.input));assert.equal(cleared.status,'FEASIBLE',JSON.stringify(cleared));assert.deepEqual(cleared.certificate.check.selectedPolicyIds.map((id:string)=>f.labels[id]).sort(),['B','C']);assert.equal(cleared.certificate.optimization.incumbent,'32');assert.equal(cleared.certificate.optimization.upperBound,'32');
     f.cleared=cleared;const issued=successful(await api(f,'read',{allocationRef:cleared.certificate.ref})),independent=oracle(issued.problem);assert.equal(independent.exact.optimum,'32');assert.equal(independent.numerical.originalExactCheck.value,'32');
     const invalidIds=f.policies.filter((p:any)=>['A','C'].includes(f.labels[p.ref.id])).map((p:any)=>p.ref.id),invalid=verifyCanonicalAllocation(issued.problem,invalidIds);assert.equal(invalid.feasible,false);assert(invalid.reasons.some(r=>r.startsWith('COVENANT_LIMIT:leverage-covenant')));
@@ -80,6 +85,23 @@ try{
     const falseBound=structuredClone(issued.certificate);falseBound.optimization.upperBound='31';const {ref:old,...body}=falseBound;falseBound.ref=allocationRef('S5','allocation-certificate',body);assert.throws(()=>verifyAllocationCertificate(issued.problem,falseBound),/False exact optimization/);
     const reverseCosts=structuredClone(issued.certificate);reverseCosts.optimization.opportunityCosts.reverse();const {ref:reverseRef,...reverseBody}=reverseCosts;reverseCosts.ref=allocationRef('S5','allocation-certificate',reverseBody);assert(verifyAllocationCertificate(issued.problem,reverseCosts).feasible);
     const persisted=await readback(f);assert.equal(persisted.role.rolsuper,false);assert.equal(persisted.role.rolbypassrls,false);assert(persisted.experience.some((e:any)=>e.body.type==='RESERVATION'));assert(persisted.history.some((e:any)=>e.operation==='s5_reservations'));
+    // The authenticated review must see the actual reservation. At 10% the
+    // leverage limit is exactly 9. At 20% it is 8 and B+C must give way to A.
+    const review=await readFund(f.ctx);
+    assert(review.records.some(e => e.kind === "RESERVATION"));
+    const model=review.models.find(m => m.certificate === cleared.certificate.ref.id)?.result;
+    assert(model?.state === "CHECKED");
+    assert.equal(model.checked,16);
+    assert.equal(model.stress[0]?.best?.objective,independent.exact.optimum);
+    assert.equal(model.stress.find(s => s.bps === 1000)?.originalSurvives,true);
+    const squeezed=model.stress.find(s => s.bps === 2000)!;
+    assert.equal(squeezed.originalSurvives,false);
+    assert.deepEqual(squeezed.best?.selected.map(id => f.labels[id]),["A"]);
+    assert.equal(squeezed.costOfResilience,"12");
+    assert.equal(model.executionAuthorityGranted,false);
+    assert.equal(review.economicCredit,null);
+    f.stressSelection=squeezed.best!.selected.map(id => f.labels[id]);
+    await artifact("coupled/resilience.json",review);
     await artifact('coupled/owner-and-reference.json',{input:f.input,cleared,issued,independent,invalid,hostileProducer:omitted,persisted});return {selected:['B','C'],exactOptimum:'32',independentRankingDiagnostic:'20',normalizedModelOnlyDelta:'0.12',ordinaryRole:persisted.role,artifact:'coupled/owner-and-reference.json'};
   });
 
@@ -91,6 +113,34 @@ try{
     await admin!.query("UPDATE finnor_os.users SET status='suspended' WHERE id=$1",[f.principal]);const revoked=await api(f,'read',{allocationRef:certificate.ref});assert.equal(revoked.status,404);await admin!.query("UPDATE finnor_os.users SET status='active' WHERE id=$1",[f.principal]);
     const released=successful(await api(f,'release',{allocationRef:certificate.ref,idempotencyKey:'coupled-release'}));assert.equal(released.reservation.status,'RELEASED');const repeat=successful(await api(f,'release',{allocationRef:certificate.ref,idempotencyKey:'coupled-release'}));assert.equal(repeat.reservation.revision,released.reservation.revision);
     const after=await readback(f);await artifact('coupled/identity-release.json',{validation,blocked,forged,replay,revoked,released,repeat,after});return {artifact:'coupled/identity-release.json',noProtectedAuthority:true};
+  });
+
+  await challenge('reclear-after-covenant-shock','temporal-and-optionality',{newMaximum:'8'},'Reclear the changed mandate with the original alternatives and verify the reserved selection',async()=>{
+    // Suspending the first owner invalidates its source rights even after
+    // reinstatement. Rebuild the same four choices under a fresh mandate.
+    const prediction=fixtures.coupled?.stressSelection;
+    assert.deepEqual(prediction,['A']);
+    const f=await coupledPortfolio('stressed');
+    const debt=f.resources.find((r:any)=>r.resourceId==='leverage');
+    const update=structuredClone(currentResourceInput(debt));
+    update.covenants[0].maximum='8';
+    const revised=successful(await api(f,'resource',{resource:update,expectedRef:debt.ref}));
+    const resourceRefs=f.resources.map((r:any)=>r===debt?revised.ref:r.ref);
+    const input={...f.input,resourceRefs,idempotencyKey:'controlled-stress-reclear'};
+    const result=successful(await api(f,'clear',input));
+    assert.equal(result.status,'FEASIBLE',JSON.stringify(result));
+    assert.deepEqual(result.certificate.check.selectedPolicyIds.map((id:string)=>f.labels[id]),prediction);
+    const allocationRef=result.certificate.ref;
+    const read=successful(await api(f,'read',{allocationRef}));
+    const verified=oracle(read.problem);
+    assert.equal(verified.exact.optimum,'20');
+    assert.equal(read.certificate.check.objective,verified.exact.optimum);
+    assert.equal(read.certificate.check.executionAuthorityGranted,false);
+    const released=successful(await api(f,'release',{allocationRef,idempotencyKey:'controlled-release'}));
+    assert.equal(released.reservation.status,'RELEASED');
+    const after=await readback(f);
+    await artifact('coupled/reclear.json',{result,read,verified,released,after});
+    return {selected:['A'],modelUtility:'20',released:true,protectedReceipt:null};
   });
 
   await challenge('liquidity-timing-uncertain-proceeds-and-existing-breach','temporal-and-optionality',corpus.cases.timing,'Future value cannot fund period0; the exact delayed S4 policy fits; uncertainty/breached obligations refuse',async()=>{

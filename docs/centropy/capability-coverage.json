@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-30T17:21:19.813Z",
-  "sourceBaseCommit": "4cfe875f6020e59d975f1dac81384bc82aa1dd9b",
+  "generatedAt": "2026-12-30T17:21:19.544Z",
+  "sourceBaseCommit": "b65c35c14f17cd527ff77b96d2016ab0f87387cd",
   "manifestSha256": "d681676c1031987c4a3042fe25680efcbda4d1b9831b9227c5dd338997e85559",
   "formsSha256": "e2f2c237093f25d438134f6038a4bfd55038dae25cd9a3daa11e3babf28685aa",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1147,6 +1147,7 @@
       "src/components/centropy/pe/DealComparison.tsx",
       "src/components/centropy/pe/DealEvidence.tsx",
       "src/components/centropy/pe/ForecastFeedback.tsx",
+      "src/components/centropy/pe/FundReview.tsx",
       "src/components/centropy/pe/TermsLab.tsx",
       "src/components/centropy/pe/context-routing.ts",
       "src/components/centropy/pe/contracts.ts",
@@ -1666,7 +1667,7 @@
       },
       {
         "file": "src/lib/centropy/openapi-types.ts",
-        "sha256": "d94e246a8f2301b735eac1c70c5b2f54686070ba49cc98524e7d99242e09d1a7"
+        "sha256": "90da13937af5f44ba06de45a663216a8167331a22d933ea1197d915ba3f77b2f"
       },
       {
         "file": "src/components/centropy/controls/OwnerResult.tsx",
@@ -1878,7 +1879,7 @@
       },
       {
         "file": "src/lib/jarvis/openapi-types.ts",
-        "sha256": "d94e246a8f2301b735eac1c70c5b2f54686070ba49cc98524e7d99242e09d1a7"
+        "sha256": "90da13937af5f44ba06de45a663216a8167331a22d933ea1197d915ba3f77b2f"
       },
       {
         "file": "src/components/centropy/canvas/ProgramSynthesisPanel.tsx",
@@ -2422,7 +2423,15 @@
       },
       {
         "file": "src/components/centropy/pe/CapitalReview.tsx",
-        "sha256": "3bd8479bfd037882d673759bf7fedb3273e30b98827716747709fba1883fce83"
+        "sha256": "f01393e5382d1a0f283f50206222c6437d127ac597a7002182b161cba53f763d"
+      },
+      {
+        "file": "src/components/centropy/pe/FundReview.tsx",
+        "sha256": "2efe643d79361de0a86c91480a9fd7292a4c68e3549806dbbd15f7012ef66128"
+      },
+      {
+        "file": "src/components/centropy/pe/CapitalReview.module.css",
+        "sha256": "fa79beab9d8039f4346391042b7268e709ca5cdf6b862fb3b68962436be890b4"
       },
       {
         "file": "src/components/centropy/pe/TermsLab.tsx",
@@ -2431,10 +2440,6 @@
       {
         "file": "finnor-os/packages/shared-types/src/capital-sensitivity.ts",
         "sha256": "87abb307a24ed3a74e6c333f00d187716fd1cd4b48c2f90d8efe4c2d4270c0c5"
-      },
-      {
-        "file": "src/components/centropy/pe/CapitalReview.module.css",
-        "sha256": "bb34a1a845da24fa9b9c94f564b7b9866ba02efb087d5fa3e3cf03324dcbec5f"
       },
       {
         "file": "src/app/centropy/bridge/page.tsx",
@@ -7327,14 +7332,21 @@
           "file": "src/components/centropy/pe/CapitalReview.tsx",
           "route": "private-equity/ic/learning",
           "method": "GET",
-          "line": 83,
+          "line": 84,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
           "file": "src/components/centropy/pe/CapitalReview.tsx",
           "route": "private-equity/ic/learning",
           "method": "GET",
-          "line": 177,
+          "line": 178,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        },
+        {
+          "file": "src/components/centropy/pe/FundReview.tsx",
+          "route": "private-equity/ic/learning",
+          "method": "GET",
+          "line": 62,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -43177,7 +43189,7 @@
           "file": "src/components/centropy/pe/CapitalReview.tsx",
           "route": "private-equity/digital-twin",
           "method": "POST",
-          "line": 51,
+          "line": 52,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],

@@ -810,8 +810,8 @@
     },
     {
       "file": "packages/epistemic-runtime/src/allocation-checker.ts",
-      "bytes": 32955,
-      "sha256": "099da9aba3995bb43f54c135b5fadd543ff5e5397a8367be660678e6f1b6f17a"
+      "bytes": 33058,
+      "sha256": "5b9e78aa8678859a8f48dd7117370af27635536af43569b0306453ab4c6464f4"
     },
     {
       "file": "packages/epistemic-runtime/src/allocation-contracts.ts",
@@ -4235,13 +4235,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 312385,
-      "sha256": "941a2e1578446374ef2f298925b8726b3a47bec5c4a3d08d594ab20145141885"
+      "bytes": 312540,
+      "sha256": "782abe26816b9693f314f9a9626c11a928306fe868d8749155f249d50fab7cff"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 118637,
-      "sha256": "ac8755f67ad1aabc033ccde8ba49a5dd528798771a9d5b9aa712ea8719ca82ee"
+      "bytes": 118684,
+      "sha256": "2d718a8448cc19adbd56d59d38b509694e99c5209aadb40fb39da905117385f7"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
