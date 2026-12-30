@@ -1,0 +1,8 @@
+{
+  "extends": "../finnor-os/tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": null,
+    "rootDirs": ["../finnor-os", "./types"],
+    "typeRoots": ["../finnor-os/node_modules/@types", "../finnor-os/node_modules"]
+  }
+}
