@@ -128,13 +128,21 @@ export function reviewStatement(g: CaseBooks, currency: string, family: (o: Orig
     if (!end || !item.payments.length || bill.tax === undefined || bill.cost === undefined ||
         bill.eliminated === undefined || bill.exposure === undefined || bill.ownershipBps === undefined) continue;
     const credits = item.credits.reduce((n,c) => n + fixed(c.row.amount),0n);
+    const collected = item.payments.reduce((n,p)=>n+fixed(p.row.amount),0n);
+    const refunds = item.payments.reduce((n,p)=>n+fixed(p.row.refund),0n);
+    // An agreeing ledger is not sufficient if receipts overpay an order
+    // or a refund has no matching credit. Reopen a close on later postings.
+    if (collected>fixed(bill.amount) || refunds>credits ||
+        item.payments.some(p=>at(p.row)<at(bill)) ||
+        [...item.payments,...item.credits].some(p=>at(p.row)>at(end)))
+      return disputed("Independent close disagrees with posted returns, tax, ownership or unrestricted cash");
     const cash = item.payments.reduce((n,p) => n + fixed(p.row.amount) - fixed(p.row.refund) - fixed(p.row.restricted),0n);
     // This close states its returns total explicitly. No implicit zero,
     // no rounding of a residual stake and no mixing of cash with earnings.
     const share = (fixed(bill.amount) - credits - fixed(bill.cost) - fixed(bill.tax) - fixed(bill.eliminated)) *
       BigInt(bill.ownershipBps);
     if (credits > fixed(bill.amount) || credits !== fixed(end.returns) || share !== fixed(end.net) * 10000n ||
-        cash !== fixed(end.cash) || [bill,...item.payments.map(p => p.row),...item.credits.map(c => c.row)].some(r => at(r) > at(end)))
+        cash !== fixed(end.cash) || at(bill)>at(end))
       return disputed("Independent close disagrees with posted returns, tax, ownership or unrestricted cash");
     if (!arrivals.has(item.caseId) || !work.has(item.caseId) || results.get(item.caseId)?.status !== "delivered") continue;
     matched++;
@@ -163,7 +171,7 @@ export function reviewStatement(g: CaseBooks, currency: string, family: (o: Orig
     : "Close unresolved. Check separate journal, credits, bank restrictions and ownership";
   return { origin, versions, disputed: issues > 0, topics: [
     arrivals.size + " requests, " + missing + " without tickets, " + offQueue + " off-queue jobs, " +
-      count("refused") + " refused, " + count("cancelled") + " cancelled, " + late.size + " late, " +
+      count("refused") + " refused, " + count("cancelled") + " cancelled, " + count("lost") + " lost, " + late.size + " late, " +
       minus(arrivals.keys(),results) + " without a disposition in this cut",
     unbilled + " worked without billing, " + minus(billed,work) + " billed without work, " + outside +
       " billed outside intake, " + unmatched + " unlinked lines. Check timing, exemptions and source coverage",

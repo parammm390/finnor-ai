@@ -59,3 +59,32 @@ export function relatedSources(sources: ActivitySource[]) {
   }
   return (origin: Origin) => root(source(origin));
 }
+
+// A connected object's identity lives in Core. Never let an uploader strip
+// that link by editing a title, URL or snapshot. Query only already permitted
+// editions. A connection is negative evidence of independence, not a trust mark.
+export async function connectedLineageTx(client: import("pg").PoolClient, tenant:string, versions:string[]) {
+  const families = new Map<string,Set<string>>(), rejected = new Set<string>();
+  if (versions.length) {
+    const {rows} = await client.query<{id:string; producer:string; object_key:string; usable:boolean}>(`
+      SELECT DISTINCT o.evidence_version_id AS id,
+        encode(sha256(convert_to(o.integration_id::text,'UTF8')),'hex') AS producer,
+        encode(sha256(convert_to(jsonb_build_array(o.provider,o.external_object_type,o.external_id)::text,'UTF8')),'hex') AS object_key,
+        NOT o.provider_deleted AND coalesce(o.conflict_state,'none')='none'
+          AND o.materialization_status IN ('observed','mapped','evidence_only','created','updated','unchanged','duplicate')
+          AND coalesce(o.mapping_status,'mapped') NOT IN ('ambiguous','tombstoned','unresolved')
+          AND greatest(o.observed_at,o.received_at,o.retrieved_at)<=statement_timestamp() AS usable
+      FROM finnor_os.external_ref_observations o
+      WHERE o.tenant_id=$1 AND o.evidence_version_id=ANY($2::uuid[])
+      ORDER BY 1,2,3,4 LIMIT 4097`,[tenant,versions]);
+    if (rows.length>4096) return;
+    for (const r of rows) {
+      if (!r.usable) rejected.add(r.id);
+      const links = families.get(r.id) ?? new Set<string>();
+      links.add("connection/"+r.producer);
+      links.add("object/"+r.object_key);
+      families.set(r.id,links);
+    }
+  }
+  return {families,rejected};
+}

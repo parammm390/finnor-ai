@@ -2,11 +2,12 @@
  * instructions. Unknown columns in a ticket are inert. A damaged table must
  * not turn into an empty source or a successfully read prefix. */
 const columns = [
-  "process", "caseId", "route", "requestedAt", "currency", "maxContribution", "operatorId",
+  "delegationId", "availableFrom", "availableUntil", "actionType", "amountUsd", "policyAt", "process", "caseId", "route", "requestedAt", "currency", "maxContribution", "operatorId",
   "startedAt", "finishedAt", "occurredAt", "status", "contribution", "competitorId",
   "dueAt", "exceptionAt", "invoiceLineId", "billedAt", "amount", "unit", "quantity",
   "returnId", "returnedAt", "paymentId", "paidAt", "restricted", "tax", "cost",
   "returns", "ownershipBps", "exposure", "eliminated", "closedAt", "net", "cash", "refund",
+  "lotId", "grossUnits", "reservedUnits", "blockedUnits", "proceeds", "variableCost", "unitTax", "trialId", "verdict",
   "measuredAt", "availableUnits", "perUnit", "fixedCost", "through", "referenceAt",
   "capability", "method", "integrationMs", "price", "integrationCost", "runningCost",
   "failureCost", "trials", "failures", "rightsUntil", "benchmarkAt", "requiredTrials",
@@ -18,7 +19,7 @@ export function isObservationTable(content: string) {
   const line = content.slice(0, 2048).split(/[\n\r]/, 1)[0]!;
   const fields = line.split(/[,\t;]/).map(cell => fold(cell.replace(/^"|"$/g, "")));
   return fields.includes("process") &&
-    (fields.includes("caseid") || fields.includes("availableunits") || fields.includes("capability"));
+    (fields.includes("lotid") || fields.includes("proceeds") || fields.includes("delegationid") || fields.includes("policyat") || fields.includes("caseid") || fields.includes("availableunits") || fields.includes("capability"));
 }
 
 function delimited(text: string): unknown[] | null {

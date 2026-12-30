@@ -655,6 +655,29 @@ it("withdraws every use of a contradictory shared equipment record, including an
   expect(first).toEqual(before);
 });
 
+it("reopens every registered use on a missing or expired certificate and restores it after reconciliation", () => {
+  const second = {...service,id:id(91),origin:"shared-production"};
+  const roster = [service,second,billing];
+  const bill = fact(positivePrice,billing.id);
+  const shared = restored.map(f=>({...f,member:second.id}));
+  const complete = [...restored,...shared,bill];
+  const first = observed(input(complete,roster));
+  const retained = first.rows.find(r=>r.origin===billing.origin)!;
+  const equipment = ready.find(f=>f.data.kind==="equipment")!;
+  const expired = complete.map(f=>f===equipment?{...f,expiresAt:now}:f);
+  for (const broken of [input(complete,roster,complete.filter(f=>f!==equipment)),input(expired,roster)]) {
+    broken.mandate.previous=first;
+    const withdrawn = observed(broken);
+    expect(withdrawn.candidates).toEqual([retained.revision]);
+    expect(withdrawn.withdrawn.map(w=>w.revision).sort()).toEqual(first.candidates.filter(c=>c!==retained.revision).sort());
+    const restoredCut = input(complete,roster);
+    restoredCut.mandate.previous=withdrawn;
+    const recovered = observed(restoredCut);
+    expect(recovered.candidates).toHaveLength(3);
+    expect(recovered.rows.find(r=>r.origin===billing.origin)).toEqual(retained);
+  }
+});
+
 it("resumes beyond a full review page, then withdraws the last slot on a corrected availability register", () => {
   const rows = Array.from({length:256},(_,i) => ({ ...billing,id:id(1000+i),origin:"lot-"+i,line:{...line,invoiceLineId:"invoice-"+i} }));
   const facts = rows.map(m => fact({...positivePrice,invoiceLineId:m.line.invoiceLineId},m.id));

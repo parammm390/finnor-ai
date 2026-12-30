@@ -7,13 +7,13 @@ export const holdoutPlan = "Hold the latest UTC intake day out. Fit one quote th
 type Request = { requestedAt: string; route: string; maxContribution: string };
 type Result = { occurredAt: string; contribution: string };
 type Cell = { balance: number; delta: bigint; pairs: number };
-type Day = Map<bigint,Cell>;
+export type Day = Map<bigint,Cell>;
 type Rule = { boundary: bigint; fastBelow: boolean; gain: bigint };
 
 // Estimate matched differences, never individual counterfactuals. Select
 // on training days only. Sorted prefix sums test both orientations of every
 // distinct threshold in O(n log n). Ties keep the smallest boundary.
-function fit(training: Day[]) {
+export function fit(training: Day[]) {
   const levels = new Map<bigint,{days:number;delta:bigint}>();
   let all = 0n;
   for (const day of training) for (const [quote,cell] of day) {

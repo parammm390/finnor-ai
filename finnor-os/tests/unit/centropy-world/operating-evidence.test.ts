@@ -38,6 +38,15 @@ it("checks exact physical headroom and refuses unsupported, affiliated or drifti
   expect(result.summary).toContain("24200 units required");
   expect(result.summary).toContain("USD ceiling 13800000, residual 9200000");
   expect(result.reviews[0]?.versions).toEqual([count.origin.versionId,check.origin.versionId].sort());
+  const independent = {...key,unit:measured.unit,referenceAt:at(7)};
+  const lots = source([{...independent,lotId:"east",grossUnits:"10000",reservedUnits:"500",blockedUnits:"100"},
+    {...independent,lotId:"west",grossUnits:"6200",reservedUnits:"450",blockedUnits:"150"}],"inventory");
+  const ledger = source([{...independent,proceeds:"1725",variableCost:"500",unitTax:"225",fixedCost:"1200000"}],"costs");
+  const reconstructed = review([lots,ledger,count]);
+  expect(reconstructed.summary).toContain("Reconciled 2 inventory lots");
+  expect(reconstructed.summary).toContain("24200 units required");
+  expect(reconstructed.summary).toContain("USD ceiling 13800000, residual 9200000");
+  expect(review([lots,{...ledger,families:["inventory"]},count]).reviews[0]?.disputed).toBe(true);
   for (const missing of [[count],[count,source([calibration],"owner")],
     [count,check,source([],"audit","owner")],
     [count,{...check,origin:{...check.origin,derivedFrom:[count.origin.versionId]}}],

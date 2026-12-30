@@ -1,8 +1,13 @@
-import { randomUUID } from "node:crypto";
+import universalActions, { acknowledgeDelegation, acceptDelegation, completeDelegation }
+  from "../../../packages/domain-plugins/universal-actions/index";
+import { ScopedToolRegistry, ToolRegistry } from "@finnor/tools";
+import { replayWorldEvidenceTx } from "../../../packages/orchestration/src/centropy-world/replay";
+import { randomUUID, randomInt } from "node:crypto";
 import pg from "pg";
+import { assembleOperatingContext } from "../../../packages/orchestration/src/operating-context";
 import { it, expect, vi } from "vitest";
 import { canExerciseAuthorityBatchTx } from "../../../packages/authority/src/index";
-import { closePool, configureTenantVertical, transactionClient, withTenant } from "@finnor/db";
+import { domainActions, closePool, configureTenantVertical, transactionClient, withTenant } from "@finnor/db";
 import { createEvidenceSourceTx, appendEvidenceVersionTx } from "@finnor/memory";
 import { createFund } from "@finnor/private-equity";
 import { createDefaultPluginRegistry } from "@finnor/orchestration";
@@ -156,6 +161,24 @@ it.skipIf(!database)("rechecks an off-page correction, targeted reply and revoca
         entityRefs:[{type:root.entityType,id:root.entityId},{type:"external_organization",id:companyId}]});
     },outsider);
     const external = await foreignReport();
+    // File the written process before the training books. Only the reader
+    // chooses a rule. The later requests do not even exist at registration.
+    const processKey = randomUUID(), incumbent = randomUUID(), alternative = randomUUID();
+    const routePolicy = await store(JSON.stringify([{process:processKey,route:incumbent,
+      policyAt:"2024-01-01T00:00:00Z",currency:"USD"}]));
+    const boundary = randomInt(100,500);
+    const enroll = (at:string,quotes:number[]) => quotes.flatMap(q=>[alternative,incumbent].map(route=>({
+      process:processKey,caseId:randomUUID(),currency:"USD",route,maxContribution:String(q),requestedAt:at,
+    })));
+    const settle = (population:ReturnType<typeof enroll>,at:string,reverse=false) => population.map(r=>{
+      const success = ((Number(r.maxContribution)<=boundary)===(r.route===alternative))!==reverse;
+      return {process:r.process,caseId:r.caseId,currency:r.currency,occurredAt:at,
+        status:success?"delivered":"lost",contribution:success?"77":"0"};
+    });
+    const training = [1,2,3].flatMap(d=>enroll("2025-05-0"+d+"T00:00:00Z",[boundary-50,boundary,boundary+80]));
+    await store(JSON.stringify(training));
+    await store(JSON.stringify(settle(training,"2025-05-04T00:00:00Z")));
+    const report = (m:MandateRevision) => m.research.find(r=>r.versionId===routePolicy.versionId)?.topics;
     const question = await advanceUntil(r => Boolean(r.fieldEvidence?.journeys[0]?.probe));
     const observed = question.fieldEvidence!.journeys[0]!;
     expect(observed.routes.reduce((n,r) => n+r.arrivals!,0)).toBe(roster.size);
@@ -163,6 +186,7 @@ it.skipIf(!database)("rechecks an off-page correction, targeted reply and revoca
     const initial = (await history()).find(x => x.revision===observed.forecast.revision)!;
     expect(initial.fieldEvidence!.journeys[0]!.outcomes).toEqual([]);
     for (const source of [copy,future,otherWork,external]) expect(JSON.stringify(question)).not.toContain(source.versionId);
+    expect(report(initial)?.[0]).toContain("at or below USD "+boundary);
     const responseTo = { version:1,workId,workInputId,revision:question.revision,evidenceDigest:question.evidenceDigest,
       versionId:register.versionId,row:observed.probe!.row };
     const pin = { responseTo };
@@ -179,6 +203,21 @@ it.skipIf(!database)("rechecks an off-page correction, targeted reply and revoca
     const affirmative = await advanceUntil(r => Boolean(r.fieldEvidence?.journeys[0]?.outcomes.includes(answer.versionId)));
     expect(affirmative.fieldEvidence!.journeys[0]).toMatchObject({choice:"test_faster",lower:"40",upper:"40"});
     for (const s of [malformed,stale,unpinned,badCompany]) expect(JSON.stringify(affirmative)).not.toContain(s.versionId);
+    const stamp = (await admin.query("SELECT clock_timestamp() AS stamp")).rows[0].stamp.toISOString();
+    const replay = (asOf:string, actor=userId) => withTenant(tenantId,db=>replayWorldEvidenceTx(db,
+      {...auth,userId:actor,employeeId:actor},workId,asOf),actor);
+    const fresh = enroll(new Date().toISOString(),[boundary-randomInt(1,50),boundary+randomInt(1,80)]);
+    await store(JSON.stringify(fresh));
+    expect(report(await read())?.join(" ")).toContain("Complete the later matched population");
+    const timestamp = new Date().toISOString();
+    const result = await store(JSON.stringify(settle(fresh,timestamp)));
+    const better = report(await read());
+    expect(better?.[0]).toEqual(report(initial)?.[0]);
+    expect(better?.[2]).toContain("2 later pairs. USD difference against written 77, against other 77");
+    await store(JSON.stringify(settle(fresh,timestamp,true)),{sourceId:result.sourceId});
+    const worse = report(await read());
+    expect(worse?.[0]).toEqual(report(initial)?.[0]);
+    expect(worse?.[2]).toContain("against written -77, against other -77");
     const correction = await store(JSON.stringify([{...outcomes[0],status:"refused",contribution:"0"}]),
       {sourceId:answer.sourceId,snapshot:pin});
     for (let i=0;i<19;i++) await store("Routine note "+i);
@@ -187,11 +226,18 @@ it.skipIf(!database)("rechecks an off-page correction, targeted reply and revoca
       forecast:observed.forecast,outcomes:expect.arrayContaining([correction.versionId])});
     expect(JSON.stringify(changed)).not.toContain(answer.versionId);
     expect((await history()).find(r => r.revision===affirmative.revision)).toEqual(affirmative);
+    const past = await replay(stamp);
+    expect(past?.cut).toEqual(affirmative.fieldEvidence);
+    expect(past?.changes).toEqual([{basis:observed.forecast.basis,replaced:[{from:answer.versionId,to:correction.versionId}]}]);
+    expect(past?.uses.find(r=>r.versionId===answer.versionId)?.firstCommittedAt).toBe(past?.committedAt);
+    expect(await replay(stamp,other)).toBeNull();
+    expect(await replay(new Date(Date.now()+3600000).toISOString())).toBeNull();
     const plain = await store("Supplier invoice, refunds and capacity observations");
     const beforeDeny = await read();
     expect(beforeDeny.research.map(s=>s.versionId)).toContain(plain.versionId);
     await grant(randomUUID(),"deny",[answer.sourceId,plain.sourceId]);
     const withheld = await read();
+    expect(await replay(stamp)).toBeNull();
     expect(withheld.fieldEvidence!.journeys[0]).toMatchObject({choice:"measure",lower:"-20",upper:"80"});
     expect(JSON.stringify(withheld)).not.toContain(correction.versionId);
     expect(JSON.stringify(withheld)).not.toContain(plain.versionId);
@@ -204,17 +250,46 @@ it.skipIf(!database)("rechecks an off-page correction, targeted reply and revoca
     const joined = await read();
     expect(joined.fieldEvidence?.origins.map(r=>r.versionId)).toContain(billing.versionId);
     expect(joined.research.find(s=>s.versionId===billing.versionId)?.topics.join(" ")).toContain("7 worked without billing");
-    await store(JSON.stringify(Array.from({length:4097},()=>({}))));
-    const partial = await read();
-    expect(partial.fieldEvidence).toMatchObject({limited:true,journeys:[],origins:[]});
-    expect(partial.research).toEqual([]);
-    expect(partial.selected).toEqual([]);
-    const retry = Date.parse(partial.fieldEvidence!.recheckAt!);
-    expect(retry).toBeGreaterThan(Date.now());
-    expect(retry).toBeLessThanOrEqual(Date.parse(partial.mandate.grant.controllerDeadline));
-    expect((await read()).fieldEvidence).toEqual(partial.fieldEvidence);
-
-    // Use the product's read-only authority port for this separate substitution check.
+    const opts = {workId,instruction:"Compare the evidence",includeMemory:true};
+    const now = new Date().toISOString(), marker = plain.versionId;
+    const planner = await assembleOperatingContext(auth,{...opts,conversationContext:{
+      version:1,ownerEmployeeId:userId,thread:{id:randomUUID(),title:marker,summary:marker,revision:1,
+        activeWorkId:workId,activeObjectiveLoopId:question.mandate.loopId,lastActivityAt:now,createdAt:now},
+      exactRecentMessages:[],summary:{text:marker,throughSequence:1},olderRelevantMessages:[],personalMemories:[],
+      zepFacts:[{fact:marker,source:"transfer"}],resolution:{status:"none",originalInstruction:opts.instruction,
+        resolvedReferences:[],candidates:[],unresolvedExpressions:[],clarificationQuestion:null,consequential:false,
+        senderIdentityRef:null,provenance:[]},
+    }});
+    expect(planner.context.conversationContext).toBeNull();
+    expect(planner.memory).toEqual({shortTerm:null,longTerm:null,semantic:[],episodic:[],patterns:null});
+    expect(JSON.stringify(planner)).not.toContain(plain.versionId);
+    await expect(assembleOperatingContext({...auth,userId:other,employeeId:other},opts))
+      .rejects.toThrow("Work control unavailable");
+    // The inspection itself has created no actions. Use the existing
+    // delegation plugin and native employee transitions as the roster.
+    expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2",[tenantId,workId])).rows).toEqual([]);
+    const payload = {workRef:{workId},targetRef:{partyType:"employee",partyId:other},
+      objective:"Cover the approvals shift",objectiveLoopRef:{objectiveLoopId:question.mandate.loopId},
+      evidenceRefs:[{entityType:"external_organization",entityId:companyId}]};
+    const actionType = "delegate_objective";
+    const [action] = await withTenant(tenantId,db=>db.insert(domainActions).values({
+      tenantId,workId,initiatedBy:userId,actionType,payload,status:"executing",
+    }).returning(),userId);
+    const draft = await universalActions.draft(actionType,payload,{id:randomUUID(),tenantId,
+      actionType,policy:{},requiresConfirmation:true,confirmationTemplate:null,version:1});
+    const execution = await universalActions.execute(draft,new ScopedToolRegistry(new ToolRegistry(),
+      {tenantId,domainActionId:action!.id,actorId:userId,purpose:actionType}));
+    expect(execution.status).toBe("success");
+    const {rows:[task]} = await admin.query(`SELECT d.id,a.id AS ack FROM finnor_os.delegations d
+      JOIN finnor_os.acknowledgement_requests a ON a.tenant_id=d.tenant_id AND a.delegation_id=d.id
+      WHERE d.tenant_id=$1 AND d.domain_action_id=$2`,[tenantId,action!.id]);
+    const shift = {process:randomUUID(),delegationId:task.id,availableFrom:new Date(Date.now()-60000).toISOString(),
+      availableUntil:new Date(Date.now()+3600000).toISOString(),actionType:"send_message",amountUsd:"20"};
+    const rota = await store(JSON.stringify([shift]),{metadata:{workId,workInputId}});
+    const coverage = async ()=>(await read()).research.find(s=>s.sourceId===rota.sourceId)?.topics[0];
+    expect(await coverage()).toBe("Approval coverage unconfirmed");
+    await acknowledgeDelegation({tenantId,delegationId:task.id,actorId:other,acknowledgementRequestId:task.ack});
+    await acceptDelegation({tenantId,delegationId:task.id,actorId:other});
     const delegate = randomUUID(), second = randomUUID();
     await admin.query(`INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind)
       VALUES($1,$2,$3,'Separate business','other')`,[second,tenantId,randomUUID()]);
@@ -226,6 +301,7 @@ it.skipIf(!database)("rechecks an off-page correction, targeted reply and revoca
       [companyId,second].map(id => ({operation:"approval", capability:"approve:send_message",
         resource:{type:"external_organization",id}, risk:"high", workId})), transactionClient(db)),other);
     expect(await rights()).toEqual([false,false]);
+    expect(await coverage()).toBe("Approval coverage unconfirmed");
     await admin.query("INSERT INTO finnor_os.employee_roles(id,tenant_id,key,name) VALUES($1,$2,$3,'Coverage')",
       [delegate,tenantId,randomUUID()]);
     await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,$4)",
@@ -233,9 +309,117 @@ it.skipIf(!database)("rechecks an off-page correction, targeted reply and revoca
     await admin.query(`INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required)
         VALUES($1,$2,'approve:send_message','external_organization','allow','high',false)`,[tenantId,delegate]);
     expect(await rights()).toEqual([true,false]);
+    await admin.query("UPDATE finnor_os.role_authority_grants SET max_amount_usd=20 WHERE tenant_id=$1 AND role_id=$2",
+      [tenantId,delegate]);
+    const accepted = "Accepted shift with current company, action and amount coverage";
+    expect(await coverage()).toBe(accepted);
+    for (const change of [{amountUsd:"20.000000000001"},{actionType:"allocate_resource"},
+      {availableFrom:new Date(Date.now()+600000).toISOString()}, {delegationId:randomUUID()}]) {
+      await store(JSON.stringify([{...shift,...change}]),{sourceId:rota.sourceId});
+      expect(await coverage()).toBe("Approval coverage unconfirmed");
+    }
+    const duplicate = await store(JSON.stringify([shift]),{sourceId:rota.sourceId});
+    expect(duplicate.versionId).toBe(rota.versionId);
+    expect(await coverage()).toBe("Approval coverage unconfirmed");
+    await store(JSON.stringify([{...shift,amountUsd:"19.99"}]),{sourceId:rota.sourceId});
+    expect(await coverage()).toBe(accepted);
     await admin.query("UPDATE finnor_os.employee_role_assignments SET active=false WHERE tenant_id=$1 AND role_id=$2",[tenantId,delegate]);
     expect(await rights()).toEqual([false,false]);
-    expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2",[tenantId,workId])).rows).toEqual([]);
+    expect(await coverage()).toBe("Approval coverage unconfirmed");
+    await completeDelegation({tenantId,delegationId:task.id,actorId:other,evidence:{outcome:"Shift ended"}});
+    expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2",
+      [tenantId,workId])).rows).toEqual([{id:action!.id}]);
+    // Exercise physical, technical and financial reviews through the
+    // signed inspector, on separate raw books without suggested choices.
+    const dated = (d:number)=>new Date(Date.UTC(2025,3,d)).toISOString();
+    const horizon = {process:randomUUID(),currency:"USD",through:question.mandate.period!.endAt};
+    const count = {...horizon,unit:"load"};
+    await store(JSON.stringify([{...count,measuredAt:dated(1),availableUnits:"44",perUnit:"100",fixedCost:"50"}]));
+    const lot = {...count,referenceAt:dated(2),lotId:randomUUID(),grossUnits:"60",blockedUnits:"4",reservedUnits:"12"};
+    const stock = await store(JSON.stringify([lot]));
+    await store(JSON.stringify([{...count,referenceAt:dated(2),proceeds:"116",variableCost:"11",unitTax:"5",fixedCost:"50"}]));
+    const technology = {...horizon,process:randomUUID(),capability:randomUUID()};
+    const quotes = ["5","9"].map(price=>({...technology,method:randomUUID(),measuredAt:dated(1),integrationMs:"3600",
+      rightsUntil:horizon.through,integrationCost:"2",runningCost:"3",price,failureCost:"8",requiredTrials:"2"}));
+    const offers = await store(JSON.stringify(quotes));
+    const workloads = [randomUUID(),randomUUID()];
+    const benchmark = await store(JSON.stringify(quotes.flatMap((q,i)=>workloads.map((trialId,n)=>({...technology,trialId,method:q.method,
+      benchmarkAt:dated(2),verdict:!i&&!n?"fail":"pass"})))));
+    const order = {process:randomUUID(),caseId:randomUUID()}, line = {...order,invoiceLineId:randomUUID(),currency:"USD"};
+    const tape = [{...order,route:"normal",currency:"USD",requestedAt:dated(1),maxContribution:"100"},
+      {...order,route:"normal",startedAt:dated(2),finishedAt:dated(3)},
+      {...order,occurredAt:dated(4),status:"delivered",contribution:"50",currency:"USD"},
+      {...line,billedAt:dated(5),amount:"100",unit:"pallet",quantity:"2",tax:"10",cost:"20",ownershipBps:"5000",
+        exposure:"15",eliminated:"10"},
+      {...line,returnedAt:dated(6),returnId:randomUUID(),amount:"10"},
+      {...line,paidAt:dated(7),paymentId:randomUUID(),amount:"100",restricted:"10",refund:"10"},
+      {...line,closedAt:dated(8),net:"25",cash:"80",returns:"10"}];
+    for (const entry of tape) await store(JSON.stringify([entry]));
+    const summary = async ()=>(await read()).research.flatMap(r=>r.topics).join(" ");
+    const full = await summary();
+    expect(full).toContain("51 units required");
+    expect(full).toContain("USD ceiling 4350, residual 650");
+    expect(full).toContain("Cost row 2 had 0 failed trials");
+    expect(full).toContain("USD owner share 25, unrestricted receipts 80, contractual exposure 15");
+    await store(JSON.stringify([{...line,returnedAt:dated(9),returnId:randomUUID(),amount:"4"}]));
+    await store(JSON.stringify([{...lot,reservedUnits:"16"}]),{sourceId:stock.sourceId});
+    const drift = await summary();
+    expect(drift).toContain("Independent close disagrees");
+    expect(drift).not.toContain("owner share");
+    expect(drift).toContain("Inventory or economics drift");
+    expect(drift).toContain("Cost row 2 had 0 failed trials");
+    // Two nominally separate books from the same connected producer
+    // cannot be each other's independent benchmark.
+    const connectionId = randomUUID();
+    await admin.query("INSERT INTO finnor_os.tenant_integrations(id,tenant_id,capability,binding) VALUES($1,$2,'inventory','emulator')",
+      [connectionId,tenantId]);
+    for (const r of [offers,benchmark]) await admin.query(`INSERT INTO finnor_os.external_ref_observations
+        (tenant_id,integration_id,provider,external_object_type,external_id,observed_at,observed_hash,observed_state,
+         materialization_status,evidence_source_id,evidence_version_id,conflict_state)
+        VALUES ($1,$2,'inventory','report',$3,now(),$4,'{}','observed',$5,$6,'none')`,
+      [tenantId,connectionId,randomUUID(),r.contentHash,r.sourceId,r.versionId]);
+    expect(await summary()).toContain("Technical comparison unsupported");
+    const large = await store(JSON.stringify(Array.from({length:4097},()=>({}))));
+    const partial = await read();
+    expect(partial.fieldEvidence).toMatchObject({limited:true,journeys:[],origins:[]});
+    expect(partial.research).toEqual([]);
+    expect(partial.selected).toEqual([]);
+    const retry = Date.parse(partial.fieldEvidence!.recheckAt!);
+    expect(retry).toBeGreaterThan(Date.now());
+    expect(retry).toBeLessThanOrEqual(Date.parse(partial.mandate.grant.controllerDeadline));
+    expect((await read()).fieldEvidence).toEqual(partial.fieldEvidence);
+
+    await store("No active records",{sourceId:large.sourceId});
+    // Exercise both candidate limits, not just the size of a denied body.
+    // The only difference between the reads is a new inaccessible population.
+    const privateCompany = randomUUID(), restriction = randomUUID();
+    await admin.query(`INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind)
+      VALUES($1,$2,$3,'Restricted business','other')`,[privateCompany,tenantId,randomUUID()]);
+    await admin.query("INSERT INTO finnor_os.employee_roles(id,tenant_id,key,name) VALUES($1,$2,$3,'Restricted area')",
+      [restriction,tenantId,randomUUID()]);
+    await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,$4)",
+      [tenantId,userId,restriction,{kind:"resources",resourceType:"external_organization",resourceIds:[privateCompany]}]);
+    await admin.query(`INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required)
+      VALUES($1,$2,'query:company_context','external_organization','deny','high',false)`,[tenantId,restriction]);
+    const beforeHidden = await http.read("works/"+workId);
+    expect(beforeHidden.status).toBe(200);
+    expect(beforeHidden.body.work.mandateProgress.fieldEvidence.limited).toBe(false);
+    const hidden = await admin.query(`WITH reports AS (
+        INSERT INTO finnor_os.evidence_sources(tenant_id,source_key,source_type,title)
+        SELECT $1,gen_random_uuid()::text,'tenant_observation','Anonymous report' FROM generate_series(1,4097)
+        RETURNING id
+      ), versions AS (
+        INSERT INTO finnor_os.evidence_source_versions(tenant_id,scope,source_id,version_number,content_hash,content,as_of,retrieved_at)
+        SELECT $1,'tenant',id,1,encode(sha256(convert_to('Invoice','UTF8')),'hex'),'Invoice',now(),now()
+        FROM reports RETURNING id,source_id
+      )
+      INSERT INTO finnor_os.evidence_chunks(tenant_id,scope,source_id,version_id,ordinal,content,token_count,entity_refs)
+      SELECT $1,'tenant',source_id,id,1,'Invoice',1,$2::jsonb FROM versions`,
+      [tenantId,JSON.stringify([{type:root.entityType,id:root.entityId},{type:"external_organization",id:privateCompany}])]);
+    expect(hidden.rowCount).toBe(4097);
+    const afterHidden = await http.read("works/"+workId);
+    expect(afterHidden.body.work.mandateProgress).toEqual(beforeHidden.body.work.mandateProgress);
+    expect(afterHidden).toEqual(beforeHidden);
   } finally {
     stop.abort();
     await http?.close();
@@ -244,4 +428,4 @@ it.skipIf(!database)("rechecks an off-page correction, targeted reply and revoca
     await admin.end();
     vi.unstubAllEnvs();
   }
-},150000);
+},210000);

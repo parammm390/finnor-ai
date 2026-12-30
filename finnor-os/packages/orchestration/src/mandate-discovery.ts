@@ -434,11 +434,23 @@ export function discoverOpportunities(ctx: TenantContext, mandate: Mandate, cut:
     signal.throwIfAborted();
     if (!offered.has(item.id) || !register?.complete || register.register === scope.principalId ||
         !unique(register.expected.map(pin => pin.kind))) continue;
-    for (const f of sources.get(item.id) ?? []) {
-      if (f.knownAt > snapshot.knowledgeAt || f.effectiveAt > now || f.expiresAt <= now || f.ref.owner === register.register ||
-          !register.expected.some(pin => pin.kind === f.data.kind && sha256(pin.ref) === sha256(f.ref) &&
-            pin.digest === sha256({ scope, fact: f }))) continue;
-      const key = identity(f), version = sha256([f.ref, f.data]);
+    const facts = sources.get(item.id) ?? [];
+    for (const pin of register.expected) {
+      if (pin.ref.owner === register.register) continue;
+      const key = sha256([pin.ref.owner,pin.ref.id,pin.kind]);
+      const members = facts.filter(f=>f.data.kind===pin.kind);
+      // An authorized register explicitly requires this certificate.
+      // Missing, expired or mismatched coverage cannot be repaired by a
+      // different member's cached copy. A later edition is not yet evidence.
+      if (members.length && members.every(f=>f.knownAt>snapshot.knowledgeAt || f.effectiveAt>now)) continue;
+      const matching = members.filter(f=>f.knownAt<=snapshot.knowledgeAt && f.effectiveAt<=now);
+      const f = matching[0];
+      if (matching.length!==1 || !f || f.expiresAt<=now || sha256(pin.ref)!==sha256(f.ref) ||
+          pin.digest!==sha256({scope,fact:f})) {
+        disputed.add(key);
+        continue;
+      }
+      const version = sha256([f.ref, f.data]);
       if (bindings.has(key) && bindings.get(key) !== version) disputed.add(key);
       bindings.set(key,version);
     }
@@ -451,7 +463,7 @@ export function discoverOpportunities(ctx: TenantContext, mandate: Mandate, cut:
     signal.throwIfAborted();
     const members = groups.get(origin)!, old = prior.get(origin);
     const inputs = members.map(item => ({ item,
-      rows: (sources.get(item.id) ?? []).filter(f => !disputed.has(identity(f))), register: registers.get(item.id),
+      rows: (sources.get(item.id) ?? []).filter(f => f.expiresAt <= now || !disputed.has(identity(f))), register: registers.get(item.id),
       checks: byMember.get(item.id) ?? [] }));
     const visible = inputs.map(v => v.rows.map(f => f.knownAt <= snapshot.knowledgeAt && f.effectiveAt <= now));
     const dependency = sha256({ scopeDigest, inputs, visible, ...(research.has(origin) && { researchDigest }) });

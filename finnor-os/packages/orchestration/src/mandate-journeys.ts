@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { prospective, type Registration } from "./centropy-world/prospective";
 import { capacityReview, constraintKind, technologyReview } from "./centropy-world/constraints";
 import { checkRoute, holdoutPlan } from "./centropy-world/route-check";
 import { observationRows } from "./centropy-world/exports";
@@ -27,13 +28,13 @@ type Ticket = z.infer<typeof Ticket>;
 type Arrival = z.infer<typeof Arrival>;
 type Outcome = z.infer<typeof Outcome>;
 type Route = Journey["routes"][number];
-export type ActivitySource = { families?: string[]; committedAt?: string; versionNumber?: number; origin: Origin; companyId: string; content: string };
+export type ActivitySource = { workBound?: boolean; families?: string[]; committedAt?: string; versionNumber?: number; origin: Origin; companyId: string; content: string };
 export type Raw = Pick<ActivitySource, "committedAt" | "versionNumber"> & { origin: Origin; rows: Record<string, unknown>[]; positions: Map<object, number> };
 // An earlier admission is a coverage requirement, never a usable outcome.
 // These internal guards are not serialized with a new decision.
 export type IntakeGuard = { sources: string[]; minimum: Map<string, number>; roster?: string; checkpoint?: boolean; assignment?: boolean; service?: boolean; admissions?: Journey["admissions"] };
-type Inspection = SplitContext & { target?: string | null; periodEnd?: string | null; reviews?: Review[]; inspect?: (journey: Journey) => InspectionCost | undefined; intake?: Map<string, IntakeGuard> };
-type Group = SplitSources & { companyId: string; process: string; logs: Raw[]; capacity: Raw[]; technology: Raw[]; statements: Raw[]; arrivals: Raw[]; outcomes: Raw[]; controls: Raw[]; disputed: Raw[] };
+type Inspection = SplitContext & { registrations?: Map<string,Registration>; target?: string | null; periodEnd?: string | null; reviews?: Review[]; inspect?: (journey: Journey) => InspectionCost | undefined; intake?: Map<string, IntakeGuard> };
+type Group = SplitSources & { companyId: string; process: string; policies: Raw[]; logs: Raw[]; capacity: Raw[]; technology: Raw[]; statements: Raw[]; arrivals: Raw[]; outcomes: Raw[]; controls: Raw[]; disputed: Raw[] };
 const iso = (ms: number) => new Date(ms).toISOString();
 const versions = (logs: Raw[]) => [...new Set(logs.map(x => x.origin.versionId))].sort();
 
@@ -455,11 +456,12 @@ export function compareJourneys(sources: ActivitySource[], currency: string | nu
     remaining -= raw.length;
     if (remaining < 0) return overflow;
     const byGroup = new Map<Group, Raw>();
-    const kinds = new Set<"logs" | "capacity" | "technology" | "statements" | "arrivals" | "outcomes" | "controls" | keyof SplitSources>();
+    const kinds = new Set<"policies" | "logs" | "capacity" | "technology" | "statements" | "arrivals" | "outcomes" | "controls" | keyof SplitSources>();
     for (const [offset,row] of raw.entries()) {
       if (!row || typeof row !== "object" || !("process" in row) || !code.safeParse(row.process).success) continue;
       const kind = constraintKind(row);
-      if (kind) kinds.add(kind);
+      if ("policyAt" in row) kinds.add("policies");
+      else if (kind) kinds.add(kind);
       else if (!("caseId" in row || "intakeDay" in row)) continue;
       if (isStatement(row)) kinds.add("statements");
       if ("queuedAt" in row) kinds.add("queues");
@@ -471,7 +473,7 @@ export function compareJourneys(sources: ActivitySource[], currency: string | nu
       if ("occurredAt" in row || ("status" in row && !("closedAt" in row))) kinds.add("outcomes");
       const k = source.companyId + "/" + row.process;
       const group: Group = groups.get(k) ?? { process: String(row.process), companyId: source.companyId,
-        logs: [], capacity: [], technology: [], statements: [], arrivals: [], outcomes: [], controls: [], disputed: [], queues: [], dispatches: [], returns: [] };
+        policies: [], logs: [], capacity: [], technology: [], statements: [], arrivals: [], outcomes: [], controls: [], disputed: [], queues: [], dispatches: [], returns: [] };
       groups.set(k, group);
       const log: Raw = byGroup.get(group) ?? { origin: source.origin, rows: [], positions: new Map(),
         committedAt: source.committedAt, versionNumber: source.versionNumber };
@@ -491,13 +493,21 @@ export function compareJourneys(sources: ActivitySource[], currency: string | nu
   }
   const journeys: Journey[] = [];
   for (const group of groups.values()) {
-    if (group.capacity.length + group.technology.length + group.logs.length + group.statements.length + group.arrivals.length + group.outcomes.length + group.controls.length +
+    if (group.policies.length + group.capacity.length + group.technology.length + group.logs.length + group.statements.length + group.arrivals.length + group.outcomes.length + group.controls.length +
         group.disputed.length + group.queues.length + group.dispatches.length + group.returns.length > 32) return overflow;
     const terms = { target: context?.target ?? null, periodEnd: context?.periodEnd ?? null,
       now: Date.parse(context?.now ?? ""), currency };
     const capacity = group.capacity.length ? capacityReview(group.capacity,terms,family) : undefined;
     if (capacity) context?.reviews?.push(capacity);
     if (group.technology.length) context?.reviews?.push(technologyReview(group.technology,terms,family));
+    if (group.policies.length) {
+      context?.reviews?.push(prospective(group,currency,family,context.registrations ?? new Map(),(requests,results)=>{
+        const arrivals = index<Arrival>(requests,Arrival,(r,at)=>r.currency===currency && Date.parse(r.requestedAt)<=at);
+        const outcomes = index<Outcome>(results,Outcome,(r,at)=>r.currency===currency && Date.parse(r.occurredAt)<=at &&
+          (r.status==="delivered" || fixed(r.contribution)===0n));
+        if (arrivals && outcomes) return {arrivals,outcomes};
+      }));
+    }
     if (!group.logs.length && !group.statements.length) continue;
     // A different filename, affiliate or secondary export of the same
     // record does not make a separate register or closing witness.

@@ -1,7 +1,11 @@
+import { staffingTx } from "./centropy-world/staffing";
+import { journeyVersions } from "./centropy-world/replay";
+import { registrationsTx } from "./centropy-world/prospective";
+import { visibilityTx } from "./centropy-world/visibility";
 import { answers, permittedReplies } from "./centropy-world/questions";
 import type { Review } from "./centropy-world/statement";
 import { isObservationTable } from "./centropy-world/exports";
-import { sourceCustody } from "./centropy-world/custody";
+import { connectedLineageTx, sourceCustody } from "./centropy-world/custody";
 import { jobRows } from "./job-economics";
 import { correctionRegister, discoverRepair } from "./venture-repair";
 import { createHash, randomInt } from "node:crypto";
@@ -91,15 +95,39 @@ export async function worldScanAllowed(client: PoolClient, ctx: TenantContext, m
 // superseded version back. Fetch bodies only after the scoped authority check.
 async function candidates(client: PoolClient, ctx: TenantContext, m: AcceptedMandate, sealed: string[]) {
   const root = JSON.stringify([{ type: m.root!.entityType, id: m.root!.entityId }]);
+  const visibility = await visibilityTx(client, ctx, m.workId);
+  if (!visibility) return null;
+  const { sources, companies } = visibility;
+  if (!sources.base && !sources.exceptions.length) return [];
+  // Keep the RLS-protected chunk scan on the outside of the join. When
+  // a new tenant has no statistics yet a reversed nested loop can scan
+  // its entire chunk population once per source. This lookup is unique.
   const { rows: ids } = await client.query<{ source_id: string }>(`
     SELECT DISTINCT c.source_id FROM finnor_os.evidence_chunks c
-    JOIN finnor_os.evidence_sources s ON s.tenant_id=c.tenant_id AND s.id=c.source_id
-    WHERE c.tenant_id=$1 AND c.scope='tenant' AND s.scope='tenant' AND s.source_type <> 'primary_record'
+    JOIN LATERAL (
+      SELECT 1 FROM finnor_os.evidence_sources s
+      WHERE s.tenant_id=c.tenant_id AND s.id=c.source_id AND s.scope='tenant' AND s.source_type <> 'primary_record'
+        AND coalesce(s.metadata->>'workId',$8)=$8 AND coalesce(s.metadata->>'workInputId',$9)=$9
+      LIMIT 1
+    ) eligible ON true
+    JOIN LATERAL (
+      SELECT v.id FROM finnor_os.evidence_source_versions v
+      WHERE v.tenant_id=c.tenant_id AND v.source_id=c.source_id AND v.scope='tenant'
+        AND v.as_of<=statement_timestamp() AND v.created_at<=statement_timestamp() AND v.retrieved_at<=statement_timestamp()
+      ORDER BY v.as_of DESC,v.version_number DESC LIMIT 1
+    ) latest ON latest.id=c.version_id
+    WHERE c.tenant_id=$1 AND c.scope='tenant'
+      AND c.ordinal=1 AND c.created_at<=statement_timestamp()
       AND NOT (c.source_id=ANY($3::uuid[]))
-      AND c.entity_refs @> $2::jsonb ORDER BY c.source_id LIMIT 4097`, [ctx.tenantId, root, sealed]);
+      AND c.entity_refs @> $2::jsonb
+      AND ($4::boolean <> (c.source_id=ANY($5::uuid[])))
+      AND NOT EXISTS (SELECT FROM jsonb_array_elements(c.entity_refs) AS person
+        WHERE person->>'type'='external_organization'
+          AND $6::boolean = (lower(person->>'id')=ANY($7::text[])))
+      ORDER BY c.source_id LIMIT 4097`, [ctx.tenantId, root, sealed,
+        sources.base,sources.exceptions,companies.base,companies.exceptions,m.workId,m.workInputId]);
   if (!ids.length) return [];
   if (ids.length > 4096) return null;
-  await lockCurrentAuthorityTx(ctx, client);
   const permits = await canExerciseAuthorityBatchTx(ctx, ids.map(r => ({
     operation: "query", capability: "query:evidence_source", workId: m.workId, risk: "low",
     resource: { type: "evidence_source", id: r.source_id },
@@ -120,22 +148,33 @@ async function candidates(client: PoolClient, ctx: TenantContext, m: AcceptedMan
   const allowed = await readableSources(scoped);
   if (!allowed.length) return [];
   const { rows } = await client.query<Candidate>(`
-    WITH latest AS (
-      SELECT DISTINCT ON (source_id) source_id, id, as_of, greatest(retrieved_at,created_at) AS known_at
-      FROM finnor_os.evidence_source_versions
-      WHERE tenant_id=$1 AND scope='tenant' AND source_id=ANY($2::uuid[])
-        AND as_of<=statement_timestamp() AND retrieved_at<=statement_timestamp() AND created_at<=statement_timestamp()
-      ORDER BY source_id,as_of DESC,version_number DESC
-    ), scoped AS (
+    WITH latest AS MATERIALIZED (
+      SELECT v.* FROM unnest($2::uuid[]) AS request(id)
+      JOIN LATERAL (
+        SELECT source_id, id, as_of, greatest(retrieved_at,created_at) AS known_at,
+          snapshot->>'workId' AS bound_work, snapshot->>'workInputId' AS bound_input
+        FROM finnor_os.evidence_source_versions
+        WHERE tenant_id=$1 AND scope='tenant' AND source_id=request.id
+          AND as_of<=statement_timestamp() AND retrieved_at<=statement_timestamp() AND created_at<=statement_timestamp()
+        ORDER BY as_of DESC,version_number DESC LIMIT 1
+      ) v ON true
+    ), scoped AS MATERIALIZED (
       SELECT l.*, c.entity_refs,c.time_refs, c.created_at AS chunk_at
-      FROM latest l JOIN finnor_os.evidence_chunks c ON c.tenant_id=$1 AND c.scope='tenant'
-        AND c.source_id=l.source_id AND c.version_id=l.id AND c.ordinal=1
-      JOIN finnor_os.evidence_sources s ON s.tenant_id=c.tenant_id AND s.id=l.source_id AND s.scope='tenant'
-      WHERE s.created_at<=statement_timestamp() AND s.updated_at<=statement_timestamp()
+      FROM latest l
+      JOIN LATERAL (
+        SELECT source_id,version_id,created_at,entity_refs,time_refs FROM finnor_os.evidence_chunks
+        WHERE tenant_id=$1 AND scope='tenant' AND source_id=l.source_id AND version_id=l.id AND ordinal=1 LIMIT 1
+      ) c ON true
+      WHERE EXISTS (SELECT FROM finnor_os.evidence_sources s WHERE s.tenant_id=$1 AND s.id=l.source_id
+        AND s.scope='tenant' AND s.created_at<=statement_timestamp() AND s.updated_at<=statement_timestamp())
         AND c.entity_refs @> $3::jsonb
+        AND coalesce(l.bound_work,$4)=$4 AND coalesce(l.bound_input,$5)=$5
+        AND NOT EXISTS (SELECT FROM jsonb_array_elements(c.entity_refs) AS person
+          WHERE person->>'type'='external_organization'
+            AND $6::boolean = (lower(person->>'id')=ANY($7::text[])))
         AND NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks x WHERE x.tenant_id=$1 AND x.version_id=c.version_id
           AND (x.entity_refs IS DISTINCT FROM c.entity_refs OR x.time_refs IS DISTINCT FROM c.time_refs
-            OR x.created_at>statement_timestamp() OR x.scope IS DISTINCT FROM 'tenant' OR x.source_id IS DISTINCT FROM c.source_id))
+            OR x.created_at>statement_timestamp() OR x.scope IS DISTINCT FROM 'tenant' OR x.source_id IS DISTINCT FROM c.source_id) OFFSET 0)
       ORDER BY l.as_of DESC,l.source_id LIMIT 129
     )
     SELECT c.source_id,c.id AS version_id,c.as_of,
@@ -177,9 +216,13 @@ async function candidates(client: PoolClient, ctx: TenantContext, m: AcceptedMan
         'publisher',s.metadata->'publisher','canonicalUrl',s.metadata->'canonicalUrl',
         'companyId',s.metadata->'companyId','tenantId',s.metadata->'tenantId',
         'workId',s.metadata->'workId','workInputId',s.metadata->'workInputId','derivedFrom',s.metadata->'derivedFrom')) AS metadata
-    FROM scoped c JOIN finnor_os.evidence_source_versions v ON v.tenant_id=$1 AND v.source_id=c.source_id AND v.id=c.id
-    JOIN finnor_os.evidence_sources s ON s.tenant_id=$1 AND s.scope='tenant' AND s.id=c.source_id
-    ORDER BY c.as_of DESC,c.source_id`, [ctx.tenantId, allowed, root]);
+    FROM scoped c
+    JOIN LATERAL (SELECT p.*,p.xmin FROM finnor_os.evidence_source_versions p
+      WHERE p.tenant_id=$1 AND p.source_id=c.source_id AND p.id=c.id LIMIT 1) v ON true
+    JOIN LATERAL (SELECT * FROM finnor_os.evidence_sources
+      WHERE tenant_id=$1 AND scope='tenant' AND id=c.source_id LIMIT 1) s ON true
+    ORDER BY c.as_of DESC,c.source_id`, [ctx.tenantId, allowed, root, m.workId, m.workInputId,
+      companies.base,companies.exceptions]);
   if (rows.length > 128) return null;
   if (!await connected(rows.map(r => r.source_id), rows.map(r => r.version_id))) return [];
   return rows;
@@ -220,9 +263,9 @@ async function readBodies(client: PoolClient, tenant: string, rows: Candidate[])
     const { rows: texts } = await client.query<{ id: string; body: string }>(`
       SELECT v.id, v.content AS body
       FROM unnest($2::uuid[], $3::uuid[], $4::text[]) AS request(source_id, version_id, digest)
-      JOIN finnor_os.evidence_source_versions v ON v.tenant_id=$1 AND v.scope='tenant'
-        AND v.source_id=request.source_id AND v.id=request.version_id AND v.content_hash=request.digest
-        AND octet_length(v.content)<=262144`,
+      JOIN LATERAL (SELECT id,content FROM finnor_os.evidence_source_versions
+        WHERE tenant_id=$1 AND scope='tenant' AND source_id=request.source_id AND id=request.version_id
+          AND content_hash=request.digest AND octet_length(content)<=262144 LIMIT 1) v ON true`,
       [tenant, page.map(r => r.source_id), page.map(r => r.version_id), page.map(r => r.content_hash)]);
     const values = new Map(texts.map(t => [t.id,t.body]));
     for (const row of page) {
@@ -244,7 +287,13 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
       head.mandate.loopId !== m.loopId) return empty();
   const truncated = () => incomplete(head);
   // Exclude reserved experiments before limits and availability checks.
+  // The RLS policy graph generates a very large plan. LLVM compilation
+  // alone can exceed the request deadline. Interpret this bounded scan,
+  // keeping every database policy, then restore the caller's JIT setting.
+  const {rows:[prior]} = await client.query<{jit:string}>("SHOW jit");
+  if (prior?.jit === "on") await client.query("SET LOCAL jit = off");
   const rows = await candidates(client, ctx, m, sealed);
+  if (prior?.jit === "on") await client.query("SET LOCAL jit = on");
   if (!rows) return truncated();
   const origins = new Map<string, Origin>();
   const families = new Map<string, string[]>();
@@ -279,6 +328,10 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
     }
   }
 
+  const native = await connectedLineageTx(client,ctx.tenantId,[...origins.keys()]);
+  if (!native) return truncated();
+  for (const id of native.rejected) origins.delete(id);
+  for (const [id,links] of native.families) families.get(id)?.push(...links);
   const responses = rows.filter(r => origins.has(r.version_id) && "responseTo" in r.snapshot);
   const targets = await permittedReplies(client, m, head, responses.length ? await lockCurrentAuthorityTx(ctx, client) : 0,
     responses, origins, companies);
@@ -347,6 +400,8 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
           known:+row.known_at,asOf:+row.as_of,committed:row.committed_at?.getTime() ?? NaN });
       }
       if (!tabular && companyId && !origin.derivedFrom.length) activity.push({ companyId, origin, content: body, families: families.get(origin.versionId),
+        workBound: (row.metadata.workId ?? row.snapshot.workId)===m.workId &&
+          (row.metadata.workInputId ?? row.snapshot.workInputId)===m.workInputId,
         versionNumber: row.version_number, committedAt: row.committed_at?.toISOString() });
       continue;
     }
@@ -455,23 +510,27 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
   const until = [m.grant.controllerDeadline, m.period?.endAt, ...(m.basis?.commitments?.map(c => c.dueAt) ?? [])]
     .filter((d): d is string => !!d).reduce((a,b) => Date.parse(a) < Date.parse(b) ? a : b);
   const reviews: Review[] = [];
+  const registrations = activity.length
+    ? await registrationsTx(client,head,activity.map(a=>a.origin.versionId)) : undefined;
   const comparison = compareJourneys(activity, m.reportingCurrency, previous, head.revision, {
     target: m.intent.metric === "incremental_net_profit" ? m.intent.target : null, periodEnd: m.period?.endAt,
-    workId: m.workId, now: rows[0]?.checked_at.toISOString() ?? head.observedAt, until, locks, intake, inspect, reviews,
+    workId: m.workId, now: rows[0]?.checked_at.toISOString() ?? head.observedAt, until, locks, intake, inspect, reviews, registrations,
     draw: recordSplit ? () => randomInt(2) === 1 : undefined,
   });
+  if (comparison.limited) return truncated();
+  const staffing = await staffingTx(client,ctx,m,activity,rows[0]?.checked_at.getTime() ?? Date.now());
+  if (staffing===null) return truncated();
+  if (staffing) reviews.push(staffing);
   for (const review of reviews) {
     if (review.recheckAt !== undefined) next = Math.min(next,review.recheckAt);
     for (const version of review.versions) used.add(version);
     const { sourceId, versionId, contentHash } = review.origin;
     research.push({ sourceId, versionId, contentHash, topics: review.topics });
   }
-  if (comparison.limited || research.length > 8) return truncated();
+  if (research.length > 8) return truncated();
   for (const j of comparison.journeys) {
-    if (j.perimeter) for (const version of [...j.perimeter.frames,...j.perimeter.witnesses,...j.perimeter.anchors ?? []]) used.add(version);
     if (j.split?.plan) next = Math.min(next, Date.parse(j.split.plan.until), Date.parse(until));
-    for (const id of [...j.tickets, ...j.registers, ...j.outcomes, ...j.controls ?? [], ...j.disputed ?? [],
-      ...j.split?.queues ?? [], ...j.split?.dispatches ?? [], ...j.split?.returns ?? []]) used.add(id);
+    for (const id of journeyVersions(j)) used.add(id);
   }
   const citations = profile?.opportunities?.map(p => p.evidence) ?? [];
   if (profile?.capacity) citations.push(profile.capacity.source);
