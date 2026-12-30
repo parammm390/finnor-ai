@@ -122,6 +122,42 @@ describe.skipIf(!available)("external EffectSet observation settlement", () => {
 
   afterAll(async () => { await closePool(); });
 
+  it.each(["workflow_steps", "integration_events"] as const)("recovers a process lost after the immutable receipt before %s", async table => {
+    const scenario = await waitingScenario("cut_" + table);
+    const stepCut = table === "workflow_steps";
+    const change = stepCut ? "UPDATE" : "INSERT";
+    const predicate = stepCut ? `OLD.id='${scenario.stepId}'::uuid` : `NEW.domain_action_id='${scenario.actionId}'::uuid`;
+    const admin = new pg.Client({ connectionString: DB_URL });
+    const name = "test_cut_" + scenario.stepId.replaceAll("-", "");
+    await admin.connect();
+    try {
+      await admin.query(`CREATE FUNCTION finnor_os.${name}() RETURNS trigger LANGUAGE plpgsql AS
+        $$ BEGIN RAISE EXCEPTION 'injected workflow disconnect'; END $$;
+        CREATE TRIGGER ${name} BEFORE ${change} ON finnor_os.${table} FOR EACH ROW
+        WHEN (${predicate}) EXECUTE FUNCTION finnor_os.${name}()`);
+      await expect(settle(scenario, "present", { amountUsd: 125 })).rejects.toThrow();
+    } finally {
+      await admin.query(`DROP TRIGGER IF EXISTS ${name} ON finnor_os.${table};
+        DROP FUNCTION IF EXISTS finnor_os.${name}()`);
+      await admin.end();
+    }
+    const read = () => withTenant(tenantId, async db => {
+      const [effect] = await db.select().from(businessEffects).where(eq(businessEffects.id, scenario.effectId));
+      const [step] = await db.select().from(workflowSteps).where(eq(workflowSteps.id, scenario.stepId));
+      const [run] = await db.select().from(workflowRuns).where(eq(workflowRuns.id, scenario.runId));
+      const [command] = await db.select().from(commands).where(eq(commands.id, scenario.commandId));
+      const events = await db.select().from(integrationEvents).where(and(eq(integrationEvents.tenantId, tenantId),
+        eq(integrationEvents.domainActionId, scenario.actionId), eq(integrationEvents.eventType, "effect.present")));
+      return { effect, step: step?.status, run: run?.status, command: command?.status, events: events.length };
+    });
+    const committed = await read();
+    expect(committed).toMatchObject({ effect: { status: "verified" }, step: stepCut ? "waiting_observation" : "completed", events: 0 });
+    for (let delivery = 0; delivery < 2; delivery++) {
+      await observeExternalEffectHandler({ tenantId, integrationOperationId: scenario.operationId });
+      expect(await read()).toEqual({ effect: committed.effect, step: "completed", run: "completed", command: "completed", events: 1 });
+    }
+  });
+
   it("keeps provider acknowledgement waiting, then verifies and advances only after matching read-back", async () => {
     const scenario = await waitingScenario("present");
     const [before] = await withTenant(tenantId, (db) => db.select().from(workflowSteps).where(eq(workflowSteps.id, scenario.stepId)));

@@ -152,6 +152,33 @@ function completedQuery(nodeId: string, attemptNumber = 1): PlanProgressStep {
 }
 
 describe("Scope 1 deterministic ready frontier and recovery protocol", () => {
+  it("propagates a closing deadline through a shared dependency and backfills when it cannot fit", () => {
+    const urgent = { ...queryNode("z"), estimatedCostMicros: 45 };
+    const timer = { ...waitNode("counsel"), dependsOn: ["review"], deadlineAt: "2026-09-17T00:04:00Z" };
+    const nodes = [queryNode("a"), urgent, queryNode("review", ["z"]), queryNode("extra", ["z"]), timer];
+    const select = (ordered: PlanNode[], available: number) =>
+      resolvePlanFrontier(graph(ordered), [], inspection(), limits({maxReady:1, remainingEstimatedCostMicros:available}));
+    expect(select(nodes, 45)).toMatchObject({ state: "ready", ready: [{ node: { id: "z" } }] });
+    expect(select([...nodes].reverse(), 45)).toMatchObject({ state: "ready", ready: [{ node: { id: "z" } }] });
+    expect(select(nodes, 44)).toMatchObject({ state: "ready", ready: [{ node: { id: "a" } }] });
+    expect(select([queryNode("a"), urgent, queryNode("review", ["z"]), timer], 45))
+      .toMatchObject({ state: "ready", ready: [{ node: { id: "z" } }] });
+  });
+
+  it("chooses cheaper equivalent reads while preserving the uncertainty fence for a different action", () => {
+    const cheap = { ...queryNode("z"), estimatedCostMicros: 1 };
+    expect(resolvePlanFrontier(graph([queryNode("a"), cheap]), [], inspection(), limits({maxReady:1})))
+      .toMatchObject({ state: "ready", ready: [{ node: {id:"z"} }] });
+    const retry = queryNode("a", [], "retry");
+    const action = actionNode("uncertain");
+    const failed = { ...completedQuery(retry.id), queryExecutionId: null, verificationResult: null,
+      iterationOutcome: "failed", failure: { code: "READ_FAILED" } };
+    const unknown = { ...completedQuery(action.id), queryExecutionId: null, verificationResult: null, domainActionId: "sent" };
+    const observed = inspection({actions:[{id:"sent",status:"completed"}]});
+    expect(resolvePlanFrontier(graph([retry, action, cheap]), [failed, unknown], observed, limits()))
+      .toMatchObject({state:"recovery",recovery:"reconcile",ready:[],nodeId:"uncertain"});
+  });
+
   it("returns a bounded, stable subset for 100 independent ready nodes", () => {
     const nodes = Array.from({ length: 100 }, (_, index) => queryNode(`node-${String(index).padStart(3, "0")}`));
     const forward = resolvePlanFrontier(graph(nodes), [], inspection(), limits({ maxReady: 12, maxConcurrent: 12 }));

@@ -20,7 +20,7 @@ type Replay = { revision:string; mode:string; smoke:boolean; workload:{tenants:n
   ticks:Array<{clock:string;sweepStartedAt:string;finishedAt:string}> };
 type Boundary = {
   kind:string; actionId?:string; loopId?:string; scopeId?:string; deadline?:string; committedAt?:string;
-  observed?:string; originalBoundMs?:number; latenessMs?:number;
+  disposition?:unknown; observed?:string; originalBoundMs?:number; latenessMs?:number;
   job?:{id:string;idempotency_key?:string;accepted_at?:string;status?:string};
 };
 const completed = (job:Job) => job.status==="completed" && !!job.finished_at && job.outcome==="completed";
@@ -77,7 +77,9 @@ for (let tick=0;tick<workload.ticks;tick++) {
 const events = JSON.parse(await readFile(boundaryFile,"utf8")) as {cases:Boundary[]};
 assert.deepEqual(events.cases.map(event=>event.kind),["deadline_between_sweeps","approval_before_expiry",
   "leader_changed_after_enqueue","missed_index_update","policy_revision","recover_expired_objective_lease",
-  "poll_after_missed_wake","configured_subscription_discovery"]);
+  "untimed_wait_hard_deadline","poll_after_missed_wake","configured_subscription_discovery"]);
+assert.deepEqual(events.cases.find(event=>event.kind==="untimed_wait_hard_deadline")?.disposition,
+  {state:"failed",status:"failed",wait_status:"cancelled",failures:1,claims:0});
 const originalPeriodicBoundMs=workload.minutesPerTick*60_000;
 const maxPeriodicDeliveryMs: Record<string,number> = {};
 const expiryOutcomes = new Map([[fixtureId("approval-survives-deploy"),"needs_human_review"],

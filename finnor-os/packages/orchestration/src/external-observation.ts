@@ -550,6 +550,78 @@ export async function settleExternalEffectObservation(
     }
   }
 
+  await publishObservation(observation, refs, loaded, settlement.summary, checkedAt);
+}
+
+/** Redeliver the committed result after a crash. The job supplies identities
+ * only. Require the exact provider member, final aggregate and linked action
+ * to agree in one snapshot before using the existing dispatch fence. */
+export async function resumeVerifiedObservation(
+  tenantId: string, effectId: string, stepId: string, refs: ExternalObservationReferences,
+): Promise<boolean> {
+  const binding = refs.integrationOperationId
+    ? sql`EXISTS (SELECT FROM finnor_os.integration_operations i
+        WHERE i.tenant_id=e.tenant_id AND i.id=${refs.integrationOperationId}::uuid
+          AND i.workflow_step_id=s.id AND i.business_effect_id=e.id AND i.verification_status='verified'
+          AND i.integration_id::text=proof.value->>'integrationId' AND i.provider=proof.value->>'provider'
+          AND i.observation=proof.value)`
+    : sql`EXISTS (SELECT FROM finnor_os.external_operations o
+        WHERE o.tenant_id=e.tenant_id AND o.business_effect_id=e.id AND o.domain_action_id=a.id
+          AND a.id=${refs.domainActionId}::uuid AND o.operation_key=${refs.externalOperationKey}
+          AND o.verification_status='verified' AND o.id::text=e.verification#>>'{observed,exactExternalOperationId}'
+          AND o.integration_id::text=proof.value->>'integrationId' AND o.provider=proof.value->>'provider'
+          AND o.observation=proof.value)`;
+  const [committed] = await withTenant(tenantId, async db => (await db.execute<{
+    observation: ExternalEffectObservation; summary: MemberSummary; verification: Record<string, unknown>;
+    runId: string; generation: number; status: string; effectActionId: string; actionWorkId: string | null;
+  }>(sql`
+    SELECT proof.value AS observation, e.verification, e.verification#>'{observed,operationMembers}' AS summary,
+      s.workflow_run_id AS "runId", s.dispatch_generation AS generation, s.status,
+      a.id AS "effectActionId", a.work_id AS "actionWorkId"
+    FROM finnor_os.business_effects e
+    JOIN finnor_os.domain_actions a ON a.tenant_id=e.tenant_id AND a.id=e.domain_action_id AND a.business_effect_id=e.id
+    JOIN finnor_os.workflow_steps s ON s.tenant_id=e.tenant_id AND s.business_effect_id=e.id AND s.domain_action_id=a.id
+    CROSS JOIN LATERAL (SELECT e.verification#>'{observed,latestObservation}' AS value) proof
+    WHERE e.tenant_id=${tenantId}::uuid AND e.id=${effectId}::uuid AND s.id=${stepId}::uuid
+      AND e.status='verified' AND a.status='completed' AND e.verification->>'state'='verified'
+      AND proof.value->>'classification'='present' AND proof.value->>'tenantId'=e.tenant_id::text
+      AND proof.value->>'businessEffectId'=e.id::text AND ${binding}
+      AND (s.status='waiting_observation' OR (s.status='failed' AND s.execution_state='reconciling')
+        OR (s.status='completed' AND s.execution_state='verified' AND NOT EXISTS (
+          SELECT FROM finnor_os.integration_events ev WHERE ev.tenant_id=e.tenant_id
+          AND ev.domain_action_id=a.id AND ev.correlation_id=e.id::text
+          AND ev.event_type='effect.present' AND ev.trust_class='trusted_runtime'
+          AND ev.occurred_at=(proof.value->>'observedAt')::timestamptz)))
+      AND (e.verification#>>'{observed,operationMembers,memberCount}')::int=greatest(1,(
+        SELECT count(*) FROM finnor_os.external_operations m WHERE m.tenant_id=e.tenant_id AND m.business_effect_id=e.id))
+      AND NOT EXISTS (SELECT FROM finnor_os.reconciliation_cases c
+        WHERE c.tenant_id=e.tenant_id AND c.business_effect_id=e.id AND c.status='open')
+      AND NOT EXISTS (SELECT FROM finnor_os.external_operations other
+        WHERE other.tenant_id=e.tenant_id AND other.business_effect_id=e.id
+          AND (other.verification_status IS DISTINCT FROM 'verified' OR (other.execution_state='verified'
+            OR (other.execution_state='reconciled' AND other.response->>'reconciliationOutcome'='happened_as_intended')) IS NOT TRUE))
+  `)).rows);
+  if (!committed) return false;
+  const { observation, verification, summary, generation, runId } = committed;
+  if (!Number.isFinite(Date.parse(observation.observedAt))) return false;
+  if (!summary || !summary.memberCount || summary.memberCount !== summary.verifiedCount) return false;
+  const result = { latestObservation: observation, verification, operationMembers: summary };
+  const fence: StepObservationFence = { kind: "observation", dispatchGeneration: generation };
+  if (committed.status === "failed") {
+    if (!await completeReconciledStep(tenantId, stepId, result, fence)) return false;
+  } else if (committed.status === "waiting_observation") {
+    await completeStep(tenantId, stepId, result, fence);
+  }
+  await advanceWorkflow(tenantId, runId);
+  await publishObservation(observation, refs, committed, summary, new Date(observation.observedAt));
+  return true;
+}
+
+async function publishObservation(
+  observation: ExternalEffectObservation, refs: ExternalObservationReferences,
+  loaded: { effectActionId: string | null; actionWorkId: string | null }, summary: MemberSummary, checkedAt: Date,
+) {
+  if (!loaded.effectActionId) throw Error("Missing action for observation");
   await ingestIntegrationEvent({
     tenantId: observation.tenantId,
     source: String(observation.provider),
@@ -566,7 +638,7 @@ export async function settleExternalEffectObservation(
       logicalOperationKey: refs.externalOperationKey ?? null,
       classification: observation.classification,
       externalObjectType: observation.externalObjectType,
-      operationMembers: settlement.summary,
+      operationMembers: summary,
     },
     evidenceRefs: observation.externalId ? [{ kind: "provider_object", ref: observation.externalId }] : [],
     trustClass: "trusted_runtime",

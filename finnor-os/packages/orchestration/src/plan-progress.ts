@@ -258,6 +258,53 @@ function defaultLimits(): ReadyFrontierLimits {
   };
 }
 
+/**
+ * Carry a downstream wait deadline back to the reads it needs. One reverse
+ * topological pass, including shared ancestors. Latencies are compiler facts,
+ * never model claims. Missing latency contributes no additional urgency.
+ */
+function orderReadyNodes(nodes: PlanNode[], satisfied: Set<string>, deadline: Date | string | null) {
+  const parentDeadline = deadline ? new Date(deadline).getTime() : Infinity;
+  const open = nodes.filter(node => !satisfied.has(node.id));
+  const byId = new Map(open.map(node => [node.id, node]));
+  const children = new Map(open.map(node => [node.id, 0]));
+  const unlocks = new Map<string, number>();
+  const latest = new Map<string, number>();
+  for (const node of open) {
+    const local = node.kind === "wait" && node.deadlineAt ? Date.parse(node.deadlineAt) : Infinity;
+    latest.set(node.id, Math.min(Number.isFinite(parentDeadline) ? parentDeadline : Infinity,
+      Number.isFinite(local) ? local : Infinity));
+    const missing = node.dependsOn.filter(id => byId.has(id));
+    for (const id of missing) children.set(id, children.get(id)! + 1);
+    if (missing.length === 1) unlocks.set(missing[0]!, (unlocks.get(missing[0]!) ?? 0) + 1);
+  }
+  const queue = open.filter(node => children.get(node.id) === 0);
+  for (const node of queue) {
+    const duration = node.estimatedLatencyMs;
+    const start = latest.get(node.id)! - (duration != null && Number.isSafeInteger(duration) && duration > 0 ? duration : 0);
+    latest.set(node.id, start);
+    for (const id of node.dependsOn) {
+      const parent = byId.get(id);
+      if (!parent) continue;
+      latest.set(id, Math.min(latest.get(id)!, start));
+      children.set(id, children.get(id)! - 1);
+      if (children.get(id) === 0) queue.push(parent);
+    }
+  }
+  const risk = (node: PlanNode) => node.kind === "action" ? Number(node.irreversible) * 3 +
+    ({ low: 0, medium: 1, high: 2 } as const)[node.risk] : 0;
+  const priority: Record<PlanNode["kind"], number> = { query: 0, wait: 1, action: 2, check: 3 };
+  const price = (node: PlanNode) => node.estimatedCostMicros ?? Infinity;
+  return (left: PlanNode, right: PlanNode) =>
+    // A deadline cannot promote a write past an independent safety read.
+    priority[left.kind] - priority[right.kind] ||
+    latest.get(left.id)! - latest.get(right.id)! ||
+    risk(left) - risk(right) ||
+    (unlocks.get(right.id) ?? 0) - (unlocks.get(left.id) ?? 0) ||
+    price(left) - price(right) ||
+    left.semanticHash.localeCompare(right.semanticHash) || left.id.localeCompare(right.id);
+}
+
 /** Deterministic, bounded executable frontier over canonical durable observations. */
 export function resolvePlanFrontier(graph: PlanGraph, steps: PlanProgressStep[], inspection: PlanProgressInspection, limits: ReadyFrontierLimits): PlanFrontier {
   const now = new Date(limits.now);
@@ -310,8 +357,10 @@ export function resolvePlanFrontier(graph: PlanGraph, steps: PlanProgressStep[],
     : { state: "recovery", ready: [], nodeId: null, cause: "deadline", recovery: "terminal_failure", reason: "The Objective deadline is exhausted.", observations };
 
   const byId = new Map(observations.map((observation) => [observation.nodeId, observation]));
-  const failed = graph.nodes.map((node) => ({ node, observation: byId.get(node.id)! }))
-    .filter((entry) => entry.observation.state === "failed" || entry.observation.state === "unknown")
+  // A lower-hash retry must never mask unresolved egress or an exhausted sibling.
+  const failed = ambiguous ?? graph.nodes.map((node) => ({ node, observation: byId.get(node.id)! }))
+    .filter(({ node, observation }) => observation.state === "failed" &&
+      (node.recovery.mode !== "retry" || observation.attemptNumber >= node.recovery.maxAttempts))
     .sort((left, right) => left.node.semanticHash.localeCompare(right.node.semanticHash))[0];
   if (failed) {
     const unknown = failed.observation.state === "unknown" || failed.observation.cause === "unknown_outcome";
@@ -325,12 +374,11 @@ export function resolvePlanFrontier(graph: PlanGraph, steps: PlanProgressStep[],
   }
 
   const satisfied = new Set(observations.filter((item) => item.state === "satisfied").map((item) => item.nodeId));
-  const priority: Record<PlanNode["kind"], number> = { query: 0, wait: 1, action: 2, check: 3 };
   const candidates = graph.nodes.filter((node) => {
     const observation = byId.get(node.id)!;
     const retry = observation.state === "failed" && node.recovery.mode === "retry" && observation.attemptNumber < node.recovery.maxAttempts;
     return (observation.state === "pending" || retry) && node.dependsOn.every((dependency) => satisfied.has(dependency));
-  }).sort((left, right) => priority[left.kind] - priority[right.kind] || left.semanticHash.localeCompare(right.semanticHash));
+  }).sort(orderReadyNodes(graph.nodes, satisfied, limits.deadlineAt));
 
   const slots = Math.max(0, Math.min(limits.maxReady, limits.maxConcurrent - limits.activeClaims));
   const occupied = new Set(limits.activeResourceKeys ?? []);

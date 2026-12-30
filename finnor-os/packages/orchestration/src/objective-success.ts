@@ -151,7 +151,23 @@ export function parseObjectiveCompletionEvidence(value: unknown): ObjectiveCompl
     if (!request.success) throw new Error(`Invalid objective completion query evidence: ${request.error}`);
     item.request = request.request;
   }
-  return evidence;
+  return distinctCitations(evidence);
+}
+
+function distinctCitations(items: ObjectiveCompletionEvidence[]) {
+  return [...new Map(items.map(item => [canonical(item), item])).values()];
+}
+
+// A different assertion about the same read, or a different milestone on
+// the same delegation, cannot supply a second independent source.
+function evidenceSource(item: ObjectiveCompletionEvidence): string {
+  switch (item.kind) {
+    case "canonical_query": return "query:" + canonical(item.request);
+    case "matched_event": return "event:" + item.integrationEventId;
+    case "business_effect": return "effect:" + item.businessEffectId;
+    case "delegation": return "delegation:" + item.delegationId;
+    case "computer_run": return "run:" + item.computerRunId;
+  }
 }
 
 export function objectiveForbidsCommunication(objective: string): boolean {
@@ -498,7 +514,7 @@ export interface ObjectiveSuccessInspection {
   businessEffects: EffectInspection[];
   delegations: Array<{ id: string; status: string; acknowledgedAt?: string | null; acceptedAt?: string | null; completedAt?: string | null }>;
   computerRuns: Array<{ id: string; status: string; evidence?: unknown[] }>;
-  eventWaits: Array<{ id: string; status: string; expectedEventType: string; matchedEventId?: string | null; planRevisionId?: string | null }>;
+  eventWaits: Array<{ id: string; status: string; expectedEventType: string; matchedEventId?: string | null; objectiveRevision?: number | null; planRevisionId?: string | null }>;
   integrationEvents: Array<{ id: string; eventType: string; status: string; workId?: string | null; source?: string; trustClass?: string }>;
 }
 
@@ -561,9 +577,11 @@ export async function inspectCurrentObjectiveSuccessState(
       status: workEventWaits.status,
       expectedEventType: workEventWaits.expectedEventType,
       matchedEventId: workEventWaits.matchedEventId,
+      objectiveRevision: workEventWaits.objectiveRevision,
       planRevisionId: workEventWaits.planRevisionId,
     }).from(workEventWaits).where(and(
       eq(workEventWaits.tenantId, tenantId),
+      eq(workEventWaits.workId, workId),
       eq(workEventWaits.objectiveLoopId, objectiveLoopId),
     )).orderBy(asc(workEventWaits.createdAt), asc(workEventWaits.id)).limit(MAX_HIGH_EGRESS_ROWS + 1));
     const matchedEventIds = waits.flatMap((row) => row.matchedEventId ? [row.matchedEventId] : []);
@@ -1088,6 +1106,7 @@ export async function evaluateObjectiveSuccessCondition(params: {
   loopId: string;
   stepNumber: number;
   planRevisionId?: string;
+  objectiveRevision?: number;
   condition: ObjectiveSuccessCondition;
   inspection: ObjectiveSuccessInspection;
   evidence: ObjectiveCompletionEvidence[];
@@ -1096,6 +1115,16 @@ export async function evaluateObjectiveSuccessCondition(params: {
   const queryExecutionIds: string[] = [];
   const standaloneRead = standaloneCanonicalRead(params.condition);
   const add = (index: number, criterion: ObjectiveSuccessCriterion, result: Omit<ObjectiveSuccessCriterionResult, "index" | "kind">) => results.push({ index, kind: criterion.kind, ...result });
+  // A document can trigger a new continuation plan within one objective
+  // revision. It cannot serve as proof for a replacement objective.
+  const eventsById = new Map(params.inspection.integrationEvents.map(event => [event.id, event]));
+  const matchedWaits = params.inspection.eventWaits.filter(wait => {
+    const event = wait.matchedEventId && eventsById.get(wait.matchedEventId);
+    return wait.status === "satisfied" && event && event.status === "matched"
+      && event.eventType === wait.expectedEventType && (event.workId == null || event.workId === params.workId)
+      && (params.objectiveRevision !== undefined ? wait.objectiveRevision === params.objectiveRevision
+        : !params.planRevisionId || wait.planRevisionId === params.planRevisionId);
+  });
   const rebateReadback = params.condition.documentDecisionKind === "portfolio_rebate"
     ? portfolioRebateReadback(params.inspection.businessEffects, params)
     : undefined;
@@ -1107,7 +1136,7 @@ export async function evaluateObjectiveSuccessCondition(params: {
     : params.evidence;
   if (params.planRevisionId && params.condition.criteria.some(criterion =>
     criterion.kind === "decision_evidence" && criterion.accepted.includes("matched_event"))) {
-    const matched = new Set(params.inspection.eventWaits.filter(wait =>
+    const matched = new Set(matchedWaits.filter(wait =>
       wait.planRevisionId === params.planRevisionId && wait.status === "satisfied",
     ).map(wait => wait.matchedEventId));
     const cited = new Set(evidence.flatMap(item => item.kind === "matched_event" ? [item.integrationEventId] : []));
@@ -1117,6 +1146,10 @@ export async function evaluateObjectiveSuccessCondition(params: {
       .map(event => ({ kind: "matched_event" as const, integrationEventId: event.id }))];
   }
 
+  evidence = distinctCitations(evidence);
+  // Scope reuse to this verification snapshot. The same citation in two
+  // criteria must consume only the read already charged to this objective.
+  const checks = new Map<ObjectiveCompletionEvidence, ObjectiveSuccessCriterionResult>();
   const validateEvidence = async (item: ObjectiveCompletionEvidence, index: number): Promise<ObjectiveSuccessCriterionResult> => {
     if (item.kind === "canonical_query") {
       const result = await evaluateObjectiveQueryCriterion({ renderAnswer: item.request.intent === "reviewed_analysis_v1",
@@ -1135,8 +1168,9 @@ export async function evaluateObjectiveSuccessCondition(params: {
       return { index, kind: "decision_evidence", satisfied, basis: satisfied ? "The exact objective Business Effect is verified by canonical business state." : "The cited Business Effect is missing, unverified, or proves only provider/workflow completion.", evidenceRefs: effect ? [{ type: "business_effect", id: effect.id }] : [] };
     }
     if (item.kind === "matched_event") {
-      const event = params.inspection.integrationEvents.find((row) => row.id === item.integrationEventId);
-      const wait = params.inspection.eventWaits.find((row) => row.matchedEventId === item.integrationEventId && row.status === "satisfied");
+      const event = eventsById.get(item.integrationEventId);
+      const wait = matchedWaits.find(row => row.matchedEventId === item.integrationEventId
+        && (!params.planRevisionId || row.planRevisionId === params.planRevisionId));
       const satisfied = Boolean(event && wait);
       return { index, kind: "decision_evidence", satisfied, basis: satisfied ? "The exact tenant-scoped wait was satisfied by the cited integration event." : "The cited event did not satisfy an exact wait owned by this objective.", evidenceRefs: event ? [{ type: "integration_event", id: event.id }, ...(wait ? [{ type: "work_event_wait", id: wait.id }] : [])] : [] };
     }
@@ -1176,8 +1210,10 @@ export async function evaluateObjectiveSuccessCondition(params: {
     } else if (criterion.kind === "private_equity_underwriting_scenario") {
       add(index, criterion, await privateEquityUnderwritingScenarioCriterion({ tenantId: params.tenantId, workId: params.workId, ...criterion }));
     } else if (criterion.kind === "matched_wait") {
-      const waits = params.inspection.eventWaits.filter((row) => row.status === "satisfied" && row.matchedEventId && (!criterion.eventType || row.expectedEventType === criterion.eventType));
-      add(index, criterion, { satisfied: waits.length >= criterion.minimumCount, basis: `${waits.length} exact objective waits satisfy the required event outcome; minimum ${criterion.minimumCount}.`, evidenceRefs: waits.flatMap((row) => [{ type: "work_event_wait", id: row.id }, ...(row.matchedEventId ? [{ type: "integration_event", id: row.matchedEventId }] : [])]) });
+      const waits = [...new Map(matchedWaits
+        .filter(row => !criterion.eventType || row.expectedEventType === criterion.eventType)
+        .map(row => [row.matchedEventId, row])).values()];
+      add(index, criterion, { satisfied: waits.length >= criterion.minimumCount, basis: `${waits.length} distinct matched events satisfy the required event outcome; minimum ${criterion.minimumCount}.`, evidenceRefs: waits.flatMap((row) => [{ type: "work_event_wait", id: row.id }, ...(row.matchedEventId ? [{ type: "integration_event", id: row.matchedEventId }] : [])]) });
     } else if (criterion.kind === "delegation_state") {
       const rows = params.inspection.delegations.filter((row) => delegationReached(row, criterion.requiredStatus));
       add(index, criterion, { satisfied: rows.length >= criterion.minimumCount, basis: `${rows.length} delegations reached ${criterion.requiredStatus}; minimum ${criterion.minimumCount}.`, evidenceRefs: rows.map((row) => ({ type: "delegation", id: row.id })) });
@@ -1197,8 +1233,18 @@ export async function evaluateObjectiveSuccessCondition(params: {
     } else if (criterion.kind === "decision_evidence") {
       const accepted = evidence.filter((item) => criterion.accepted.includes(item.kind));
       const checked: ObjectiveSuccessCriterionResult[] = [];
-      for (let evidenceIndex = 0; evidenceIndex < accepted.length; evidenceIndex += 1) checked.push(await validateEvidence(accepted[evidenceIndex]!, evidenceIndex));
-      const verified = checked.filter((row) => row.satisfied);
+      const sources = new Set<string>();
+      const verified: ObjectiveSuccessCriterionResult[] = [];
+      for (const item of accepted) {
+        const row = checks.get(item) ?? await validateEvidence(item, evidence.indexOf(item));
+        checks.set(item, row);
+        checked.push(row);
+        const source = evidenceSource(item);
+        if (row.satisfied && !sources.has(source)) {
+          sources.add(source);
+          verified.push(row);
+        }
+      }
       add(index, criterion, { satisfied: verified.length >= criterion.minimumCount, basis: `${verified.length} completion evidence items were deterministically verified; minimum ${criterion.minimumCount}.`, evidenceRefs: verified.flatMap((row) => row.evidenceRefs), observed: checked.map((row,i) => {
         const item = accepted[i];
         const data = row.observed;

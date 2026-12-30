@@ -2289,8 +2289,18 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             expect(observed.open_cases).toBeGreaterThan(0);
             expect(await claimStep(tenantId, stepId)).toBeNull();
             expect(submitted).toBe(1);
+            // Consume the exact scheduled recovery identity. A manual replay of
+            // the first job would hide a lost retry after a provider partition.
+            const retry = async (attempt: number) => {
+              const rows = (await admin.query(`SELECT payload, run_at>accepted_at AS delayed FROM finnor_os.jobs
+                WHERE tenant_id=$1 AND type='observe_external_effect' AND payload->>'integrationOperationId'=$2
+                AND payload->>'attempt'=$3`, [tenantId, recoveryJobs.rows[0].payload.integrationOperationId, String(attempt)])).rows;
+              expect(rows).toHaveLength(1);
+              expect(rows[0].delayed).toBe(true);
+              await observeExternalEffectHandler(rows[0].payload);
+            };
             readbackUnavailable = false;
-            await observeExternalEffectHandler(recoveryJobs.rows[0].payload);
+            await retry(2);
             const settled = async () => (await admin.query(`SELECT e.status AS effect_status, a.status AS action_status,
               (SELECT json_agg(json_build_object('state',o.execution_state,'verification',o.verification_status) ORDER BY o.id) FROM finnor_os.external_operations o WHERE o.tenant_id=e.tenant_id AND o.business_effect_id=e.id) AS operations,
               (SELECT json_agg(json_build_object('status',c.status,'outcome',c.resolution_outcome,'by',c.resolved_by) ORDER BY c.created_at) FROM finnor_os.reconciliation_cases c WHERE c.tenant_id=e.tenant_id AND c.business_effect_id=e.id) AS cases,
@@ -2320,9 +2330,15 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 2 });
             expect(await budget()).toEqual(ledger);
             await observeExternalEffectHandler(recoveryJobs.rows[0].payload);
+            if (lostRequestFixture) {
+              for (const attempt of [3, 4, 5]) await retry(attempt);
+              expect((await admin.query(`SELECT 1 FROM finnor_os.jobs WHERE tenant_id=$1
+                AND type='observe_external_effect' AND payload->>'integrationOperationId'=$2
+                AND payload->>'attempt'='6'`, [tenantId, recoveryJobs.rows[0].payload.integrationOperationId])).rowCount).toBe(0);
+            }
             const replayed = await settled();
             expect(replayed).toEqual(reconciled);
-            expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: lostRequestFixture ? 3 : 2 });
+            expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: lostRequestFixture ? 6 : 2 });
             expect(await claimStep(tenantId, stepId)).toBeNull();
             expect(await budget()).toEqual(ledger);
             await record(lostRequestFixture ? "sourcing-crash-not-found-stays-open" : "sourcing-crash-unknown-then-reconciled",
