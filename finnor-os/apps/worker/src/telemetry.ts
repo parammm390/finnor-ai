@@ -50,7 +50,7 @@ export async function collectComputeTelemetry(workloadClass: WorkloadClass): Pro
       SELECT type, "protocolVersion" AS protocol_version
         FROM jsonb_to_recordset($2::jsonb) AS row(type text,"protocolVersion" integer)
     ), eligible AS (
-      SELECT j.run_at FROM jobs j JOIN supported s
+      SELECT count(*) AS queued,min(j.run_at) AS oldest FROM jobs j JOIN supported s
         ON s.type=j.type AND s.protocol_version=j.protocol_version
        WHERE j.workload_class=$1 AND j.status='queued' AND j.run_at<=now()
          AND j.tenant_key<>'__missing_tenant__' AND j.required_compute_epoch<=$5
@@ -71,11 +71,12 @@ export async function collectComputeTelemetry(workloadClass: WorkloadClass): Pro
         THEN (meta->>'activeSseConnections')::int ELSE 0 END),0) AS active_connections
         FROM capacity WHERE $1='REALTIME'
     )
-    SELECT (SELECT count(*) FROM eligible)::text AS queued,
-           (SELECT greatest(0,extract(epoch FROM now()-min(run_at))) FROM eligible)::text AS oldest_age,
+    SELECT queued::text AS queued,
+           greatest(0,extract(epoch FROM now()-oldest))::text AS oldest_age,
            (SELECT running FROM active)::text AS running,
            (SELECT count(*) FROM capacity)::text AS task_count,
-           (SELECT active_connections FROM connections)::text AS active_connections`,
+           (SELECT active_connections FROM connections)::text AS active_connections
+      FROM eligible`,
   [workloadClass, compatibility, releaseSha, CURRENT_MIGRATION_HEAD, COMPUTE_CUTOVER_EPOCH]);
   const row = result.rows[0];
   if (!row) throw new Error(`No compute telemetry aggregate for ${workloadClass}`);

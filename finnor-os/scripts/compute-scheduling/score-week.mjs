@@ -12,12 +12,16 @@ function distribution(ms) {
   return { n: ms.length, p50Ms: percentile(.5), p95Ms: percentile(.95) };
 }
 
-function score(directory) {
+function scoreDirectory(directory) {
   const frozen = readFileSync(join(directory, "freeze.json"));
-  const { entries, hourMs, workerSlots, workerPollMs } = JSON.parse(frozen);
   const week = JSON.parse(readFileSync(join(directory, "week.json"), "utf8"));
-  assert.equal(createHash("sha256").update(frozen).digest("hex"), week.freezeSha256);
   assert.equal(readFileSync(join(directory, "freeze.sha256"), "utf8").trim(), week.freezeSha256);
+  return scoreWeek(frozen, week);
+}
+
+export function scoreWeek(frozen, week) {
+  assert.equal(createHash("sha256").update(frozen).digest("hex"), week.freezeSha256);
+  const { entries, hourMs, workerSlots, workerPollMs } = JSON.parse(frozen);
   const offered = new Map(entries.map(item => [item.workId, item]));
   assert.equal(offered.size, entries.length, "Duplicate offered Work");
   assert.equal(week.timelines.length, entries.length);
@@ -50,6 +54,10 @@ function score(directory) {
   const eligible = entries.filter(e => e.expected).length;
   const calls = Object.values(week.dbWork).reduce((n, count) => n + count, 0);
   const employee = week.employeeReads.filter(e => e.status === 200);
+  // The fixture captures jobs with the original workId in their payload.
+  // These are diagnostic counts, never extra assignments or completions.
+  const jobs = week.timelines.flatMap(row => row.facts?.jobs ?? []);
+  const failures = jobs.filter(job => job.status === "failed");
   return {
     revision: week.revision, freeze: week.freezeSha256, probe: week.probe, node: week.node,
     database: week.pgSettings, workerSlots, workerPollMs,
@@ -57,6 +65,8 @@ function score(directory) {
     controls: entries.length - eligible, controlsCompleted, workReads, truthMismatches,
     byPack: Object.fromEntries(byPack), faults: week.faults.length,
     intakeFaults: week.faults.filter(fault => fault.stage === "signed intake").length,
+    linkedJobs: { total: jobs.length, failed: failures.length,
+      deadlineExpired: failures.filter(job => job.last_error === "Objective deadline expired").length },
     scheduledToIntake: distribution(accepted), verifiedByDeadline: distribution(onTime),
     employeeReads: week.employeeReads.length,
     successfulEmployeeReads: distribution(employee.map(e => e.finishedAt - e.startedAt)),
@@ -65,7 +75,9 @@ function score(directory) {
   };
 }
 
-const results = process.argv.slice(2).map(score);
-assert(results.length, "Supply one or more Outcome Pack week evidence directories");
-assert(results.every(result => result.freeze === results[0].freeze), "Different offered workloads");
-console.log(JSON.stringify(results, null, 2));
+if (import.meta.main) {
+  const results = process.argv.slice(2).map(scoreDirectory);
+  assert(results.length, "Supply one or more Outcome Pack week evidence directories");
+  assert(results.every(result => result.freeze === results[0].freeze), "Different offered workloads");
+  console.log(JSON.stringify(results, null, 2));
+}

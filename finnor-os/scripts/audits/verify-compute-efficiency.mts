@@ -88,8 +88,26 @@ try {
     return { count, distinct, coldInputs, warmInputs: providerInputs - coldInputs, coldMs, warmMs };
   }
   const batches = [await batch(1024, 8), await batch(128, 128)];
+  // Keep the active set fixed as prior model calls accumulate. This measures
+  // the full intake pressure query, including checkout and queue eligibility.
+  const { readComputePressureSignals } = await import("../../apps/api/lib/backpressure");
+  await admin.query(`INSERT INTO finnor_os.compute_resource_leases
+    (resource_key,tenant_key,workload_class,owner_id,lease_token,fence,acquired_at,expires_at,released_at)
+    SELECT 'model:global',$1,'INTERACTIVE','replay',gen_random_uuid(),n,now()-interval '2 days',
+      now()-interval '1 day',now()-interval '1 day' FROM generate_series(1,$2::int) n`, [tenant, history]);
+  await admin.query("ANALYZE finnor_os.compute_resource_leases");
+  const pressure: number[] = [];
+  for (let i = -3; i < 30; i++) {
+    const start = performance.now();
+    const signals = await readComputePressureSignals(tenant, "INTERACTIVE");
+    if (i >= 0) pressure.push(performance.now() - start);
+    assert.equal(signals.globalGovernorSaturated, false, signals.readError);
+    assert.equal(signals.tenantGovernorSaturated, false, signals.readError);
+    assert.equal(signals.eligibleQueued, 0);
+  }
   console.log(JSON.stringify({ revision, harness, postgres, migrations: migrations.length, node: process.version,
-    ...measurements, batches, scope: "Disposable SQL and local adapter only. Inputs are not HTTP calls or spend." }));
+    ...measurements, pressureRead: { released: history, ...distribution(pressure) }, batches,
+    scope: "Disposable SQL and local adapter only. Inputs are not HTTP calls or spend." }));
 } finally {
   await stop();
 }
