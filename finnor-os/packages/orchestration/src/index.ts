@@ -1,6 +1,6 @@
 import { boundDealQuery } from "./deal-turn";
 import { parseDealTurn } from "@finnor/shared-types/src/deal-turn";
-import { requestsMonitoring, requestsProfitMandate } from "./delegated-work";
+import { requestsMonitoring } from "./delegated-work";
 import { currentMissionCompute, type MissionComputeReader } from "./mission-compute";
 export * from "./compute-admission";
 export * from "./mission-compute";
@@ -361,10 +361,10 @@ export class FinnorOrchestrator implements Orchestrator {
   private readonly missionComputeReader?: MissionComputeReader;
 
   async startObjective(objective: string, ctx: TenantContext, options: StartObjectiveOptions = {}) {
-    const started = await startWorkObjective(objective, ctx, options);
+    const { acceptedEconomicInput, ...started } = await startWorkObjective(objective, ctx, options);
     // An optional quote cannot invalidate an already accepted Work or grant
     // execution. No quote is issued on missing, expired or unauthorized input.
-    const compute = this.missionComputeReader && requestsProfitMandate(objective)
+    const compute = this.missionComputeReader && acceptedEconomicInput
       ? await currentMissionCompute(ctx, started, this.missionComputeReader).catch(() => null) : null;
     return { ...started, ...(compute ? { compute } : {}) };
   }

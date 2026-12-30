@@ -1,4 +1,4 @@
-import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
@@ -46,7 +46,8 @@ it.skipIf(!selected)("signed Work survives absent evidence, then quotes only fre
       if (url.pathname === "/api/objectives") credential = new Headers(init?.headers).get("authorization") ?? "";
       return originalFetch(input,init);
     });
-    await admin.query(await readFile(new URL("../../../../infra/aws/centropy-test/observer.sql",import.meta.url),"utf8"));
+    // Require the shipped migration. This fixture must never install its own read path.
+    expect((await admin.query("SELECT to_regclass('finnor_os.mission_compute_observations') AS target")).rows[0].target).toBeTruthy();
     const password = randomBytes(24).toString("hex");
     await admin.query("ALTER ROLE finnor_app LOGIN PASSWORD '"+password+"'");
     await admin.query("SET app.test_vertical_mode='explicit'");
@@ -131,16 +132,52 @@ it.skipIf(!selected)("signed Work survives absent evidence, then quotes only fre
         [tenant,workId,workInputId,{body,signature}]);
     };
     const quote = () => currentMissionCompute(ctx,work,productionMissionReader());
-    await put(assessment);
+    // A dedicated issuer cannot change Work or update an already published cut.
+    const issuer="observer_"+randomUUID().replaceAll("-","");
+    const issuerUrl=new URL(source);
+    issuerUrl.username=issuer;
+    issuerUrl.password=randomBytes(24).toString("hex");
+    await admin.query("CREATE ROLE "+issuer+" LOGIN PASSWORD '"+issuerUrl.password+"'");
+    const publisher = new pg.Client({connectionString:issuerUrl.toString()});
+    const publish = (body: unknown) => publisher.query("SELECT finnor_os.publish_mission_compute_observation($1) AS accepted",
+      [{body,signature:sign(null,Buffer.from(canonicalJson(body)),observer.privateKey).toString("base64url")}]);
+    try {
+      await admin.query("GRANT USAGE ON SCHEMA finnor_os TO "+issuer);
+      await admin.query("GRANT EXECUTE ON FUNCTION finnor_os.publish_mission_compute_observation(jsonb) TO "+issuer);
+      await publisher.connect();
+      await expect(publish(assessment)).rejects.toThrow("COMPUTE_PUBLISHER_DENIED");
+      await admin.query("INSERT INTO finnor_os.mission_compute_publishers SELECT $1,oid,rolname FROM pg_roles WHERE rolname=$2",[tenant,issuer]);
+      await expect(publish({...assessment,scope:{...scope,tenantId:randomUUID()}})).rejects.toThrow("COMPUTE_PUBLISHER_DENIED");
+      expect((await publish(assessment)).rows[0].accepted).toBe(true);
+      expect((await publish(assessment)).rows[0].accepted).toBe(false);
+      await expect(publish({...assessment,measurements:[]})).rejects.toThrow("COMPUTE_CONFLICT");
+      await expect(publish({...assessment,issuedAt:now-1})).rejects.toThrow("COMPUTE_CONFLICT");
+      await expect(publish({...assessment,scope:{...scope,revision:scope.revision+1}})).rejects.toThrow("COMPUTE_STALE_REVISION");
+      await expect(publisher.query("DELETE FROM finnor_os.mission_compute_history")).rejects.toMatchObject({code:"42501"});
+      expect((await admin.query("SELECT 1 FROM finnor_os.mission_compute_history WHERE tenant_id=$1",[tenant])).rowCount).toBe(1);
+    } finally {
+      await publisher.end();
+      await admin.query("DELETE FROM finnor_os.mission_compute_publishers WHERE tenant_id=$1",[tenant]);
+      await admin.query("DROP OWNED BY "+issuer);
+      await admin.query("DROP ROLE "+issuer);
+    }
     const good = await quote();
     expect(good).toMatchObject({ selected:"verify",executionAuthorityGranted:false,reservation:null,
       envelope:{available:50,held:0},parent:{companyId:company,workId,workInputId,budgetParent:objectiveLoopId} });
     expect(good?.estimates[0]?.totalCost?.display).toBe("0.000075");
+    const reopened = await http.read("works/"+workId);
+    expect(reopened.status).toBe(200);
+    expect(reopened.body.work.computeAdvice).toMatchObject({
+      revision:revision.revision,selected:"verify",executionAuthorityGranted:false,reservation:null,
+    });
+    expect(reopened.body.work.computeAdvice).not.toHaveProperty("parent");
+    expect((await http.read("works/"+workId,"other")).status).toBe(404);
     expect(await recheckMissionCompute(ctx,work)).toMatchObject({selected:"verify"});
     expect(await recheckMissionCompute({...ctx,userId:peer,employeeId:peer},work)).toBeNull();
     expect(await recheckMissionCompute({...ctx,tenantId:randomUUID()},work)).toBeNull();
     expect(await recheckMissionCompute(ctx,{...work,workInputId:randomUUID()})).toBeNull();
     await put({...assessment,issuedAt:now+1},assessment);
+    expect((await http.read("works/"+workId)).body.work.computeAdvice).toBeUndefined();
     expect(await quote()).toBeNull();
     await put({...assessment,currentRights:["send"]});
     expect(await quote()).toBeNull();
