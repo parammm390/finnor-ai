@@ -1,0 +1,221 @@
+{
+  "predictionLock": "cdf3d7c29aafbc08126df4b241cdce21cfc7d18ef1b0e57d748e7c3700df538c",
+  "issuerCount": 529,
+  "observed": 446,
+  "unobserved": 83,
+  "withheld": 124,
+  "eventCount": 142,
+  "candidate": {
+    "classificationTP_FN_FP_TN": [
+      124,
+      18,
+      44,
+      260
+    ],
+    "recall": [
+      0.8732394366197183,
+      0.8085240568352189,
+      0.9182925892206605
+    ],
+    "falsePositiveRate": [
+      0.14473684210526316,
+      0.10961798319194252,
+      0.18872214037377308
+    ],
+    "precision": [
+      0.7380952380952381,
+      0.666820251883295,
+      0.7987251439763975
+    ],
+    "brier": 0.08592313649611742,
+    "logLossBits": 0.42174230914124766,
+    "calibration": [
+      {
+        "n": 278,
+        "averagePrediction": 0.06813953980858005,
+        "observed": [
+          0.06474820143884892,
+          0.04134529281025884,
+          0.10001594992328855
+        ]
+      },
+      {
+        "n": 36,
+        "averagePrediction": 0.2836790144275481,
+        "observed": [
+          0.3333333333333333,
+          0.20214618741007417,
+          0.4966600225795522
+        ]
+      },
+      {
+        "n": 12,
+        "averagePrediction": 0.511471790078707,
+        "observed": [
+          0.4166666666666667,
+          0.19326031243460717,
+          0.6804886891575758
+        ]
+      },
+      {
+        "n": 54,
+        "averagePrediction": 0.7218769534690929,
+        "observed": [
+          0.8148148148148148,
+          0.6916405210859738,
+          0.8961731450557436
+        ]
+      },
+      {
+        "n": 66,
+        "averagePrediction": 0.8860879023704669,
+        "observed": [
+          0.9545454545454546,
+          0.8746668580009002,
+          0.9844217257868074
+        ]
+      }
+    ],
+    "regretUnits": 116,
+    "correctArithmetic": 1058,
+    "wrongArithmetic": [],
+    "timeMsMedianP95Max": [
+      0.4047459999999319,
+      2.971827999999732,
+      94.24560699999893
+    ],
+    "late": [],
+    "inferenceSeconds": 0.5990657719999936
+  },
+  "comparator": {
+    "classificationTP_FN_FP_TN": [
+      125,
+      17,
+      46,
+      258
+    ],
+    "recall": [
+      0.8802816901408451,
+      0.8166349467194361,
+      0.9238952209601391
+    ],
+    "falsePositiveRate": [
+      0.1513157894736842,
+      0.11539983556769748,
+      0.19593398941346787
+    ],
+    "precision": [
+      0.7309941520467836,
+      0.6599933034982717,
+      0.7918446101491714
+    ],
+    "brier": 0.08286106862314133,
+    "logLossBits": 0.41230098166870366,
+    "calibration": [
+      {
+        "n": 275,
+        "averagePrediction": 0.06943108009709269,
+        "observed": [
+          0.06181818181818182,
+          0.03895095176081889,
+          0.0967586340128134
+        ]
+      },
+      {
+        "n": 31,
+        "averagePrediction": 0.23468502725780954,
+        "observed": [
+          0.25806451612903225,
+          0.13701705836780645,
+          0.4324613595393014
+        ]
+      },
+      {
+        "n": 15,
+        "averagePrediction": 0.5601177896481687,
+        "observed": [
+          0.4666666666666667,
+          0.24809535232620916,
+          0.69883020124689
+        ]
+      },
+      {
+        "n": 55,
+        "averagePrediction": 0.7094030136751296,
+        "observed": [
+          0.7636363636363637,
+          0.636516337024307,
+          0.8563334418790891
+        ]
+      },
+      {
+        "n": 70,
+        "averagePrediction": 0.8681881164457604,
+        "observed": [
+          0.9714285714285714,
+          0.9016774380113607,
+          0.9921293881254095
+        ]
+      }
+    ],
+    "regretUnits": 114,
+    "correctArithmetic": 1058,
+    "wrongArithmetic": [],
+    "timeMsMedianP95Max": [
+      6.942586,
+      10.525324,
+      50.120222
+    ],
+    "late": [],
+    "inferenceSeconds": 3.9576838910000003
+  },
+  "comparatorName": "extra trees",
+  "signedWorkMsMedianP95Max": [
+    48.663854000000356,
+    147.29296199999953,
+    530.9148590000004
+  ],
+  "signedWorkSeconds": 33.479961035999956,
+  "differenceBrier": [
+    0.003062067872976096,
+    -0.002017757673417546,
+    0.008260023178306094
+  ],
+  "differenceRegretPerCase": [
+    0.004484304932735426,
+    -0.03811659192825112,
+    0.04708520179372197
+  ],
+  "worseDecisions": [
+    "0adb074a96cb0759b36d1365f650f5bfcadc133cda18f9f564cd4cfbf70c5548",
+    "433e638cfe3ce14227dbb02d20a78fe14c5304fd5dc1b6a5d258caf1149726d4",
+    "4f9c66939944ad2ffac3d14cbadf58b9bcde2cc2eaf0fa41181e39283bdc8430",
+    "5273956885815ce6f1c41ff126db418d77e777c32a074b9ffa7674e95fb1cee0",
+    "6e95cb2d71ec3f1efae2db9d9fd93492f5f5e83a57b8cbbca601d460a47a0d51",
+    "9bec632cedc7e0bd58db41384407cdf91f81bc8e332242fc8972e90be6e218f2",
+    "9c012e682176fe5ffecf85cfec04c571fc12fc782eff181107d18badcc5e3405",
+    "aa7fc077976ed299399fb49fb619b3eeeeb5955216bd1fe31fbf61f0c457f6e5",
+    "cd663c77514f144e7fc4628216e8f4686f43521f75f23b2c939a23f370ad77c1",
+    "e6d693b9852cc9d55b48eb0da734bc9f0abeffd5f1b1f57862e47bbf275eddd6"
+  ],
+  "betterDecisions": [
+    "26ee9d12bfe2fadbdee31aaa68a12258207a83c8bef39e6b4cc21f4cef9e7a4f",
+    "2f02dac2d899fd0c0c5e9bd49bd8c9ab5149611471b2eedb1bd0c3e0d3645ffc",
+    "3d0c098fcbb7c032cdb9f4292436f01127b6d6d695786d99b8c71cdd1136d1bd",
+    "4866aeb28174214e5c6a9e3fd29f601f15740cc60286e393befae889c0a911b7",
+    "71aaeddcd4d322cfcef89a9e493e04d7507d19f0c40246a62ea8c5f00851939f",
+    "796e3dd9b349ebb75d38213c36586e1e7ac3cfca28f281799e8065c563852773",
+    "9a6a5a4fd409d2eee3e4fd939c6405c55b48c3be113a8df38fb7471dab0cc566",
+    "a7a2e8151014ad692ef1a37f64595ba53e9b88e047faab2953bde2bed1ff4325",
+    "b55fb61d991cdae78bed325554895ab2acfbadebcecec523d55136326b797833",
+    "be99e993ca9ebe6cc9866a1bbbdddb655015d34661e474694af83b7bdf0af318",
+    "eb8d42c9309ff38fc20ae0948ed502ae855b6cb46c6244bf1965182dc5484c25"
+  ],
+  "worseSquaredErrorCount": 256,
+  "favorableCashAfterProfitLoss": 90,
+  "negativeCashAfterProfit": 15,
+  "fullCostUsd": null,
+  "independentExpertReview": null,
+  "informationPerDollar": null,
+  "peInvestmentRegret": null
+}

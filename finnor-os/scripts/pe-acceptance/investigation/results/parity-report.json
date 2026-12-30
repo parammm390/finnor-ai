@@ -1,0 +1,199 @@
+{
+  "predictionLock": "2a622f013e3b039e79f88b0082ef2bf7a6f5cdbe4d7c4ddb268d2f7c31b7b0fc",
+  "issuerCount": 281,
+  "observed": 216,
+  "unobserved": 65,
+  "withheld": 124,
+  "eventCount": 125,
+  "candidate": {
+    "classificationTP_FN_FP_TN": [
+      121,
+      4,
+      27,
+      64
+    ],
+    "recall": [
+      0.968,
+      0.9206059301136682,
+      0.9874868609482077
+    ],
+    "falsePositiveRate": [
+      0.2967032967032967,
+      0.21263490213534614,
+      0.3972403524586456
+    ],
+    "precision": [
+      0.8175675675675675,
+      0.7475822969536711,
+      0.8714844631561992
+    ],
+    "brier": 0.10755316661215014,
+    "logLossBits": 0.48342452190012986,
+    "calibration": [
+      {
+        "n": 68,
+        "averagePrediction": 0.08018089854181458,
+        "observed": [
+          0.058823529411764705,
+          0.02311076537906611,
+          0.1417168851960941
+        ]
+      },
+      {
+        "n": 17,
+        "averagePrediction": 0.2661811876856775,
+        "observed": [
+          0.5294117647058824,
+          0.3096323491502231,
+          0.7383489368862088
+        ]
+      },
+      {
+        "n": 5,
+        "averagePrediction": 0.527489726190796,
+        "observed": [
+          0.8,
+          0.37553462702999496,
+          0.9637758917743694
+        ]
+      },
+      {
+        "n": 23,
+        "averagePrediction": 0.7368071288037203,
+        "observed": [
+          0.6086956521739131,
+          0.4078552224423677,
+          0.7784237731260946
+        ]
+      },
+      {
+        "n": 103,
+        "averagePrediction": 0.9301340742267243,
+        "observed": [
+          0.912621359223301,
+          0.8422225365711445,
+          0.9533487790024989
+        ]
+      }
+    ],
+    "regretUnits": 43,
+    "correctArithmetic": null,
+    "wrongArithmetic": null,
+    "timeMsMedianP95Max": [
+      0.05082500000000323,
+      0.6797530000000052,
+      3.3036869999999965
+    ],
+    "late": [],
+    "inferenceSeconds": 0.045743038000000326
+  },
+  "comparator": {
+    "classificationTP_FN_FP_TN": [
+      121,
+      4,
+      27,
+      64
+    ],
+    "recall": [
+      0.968,
+      0.9206059301136682,
+      0.9874868609482077
+    ],
+    "falsePositiveRate": [
+      0.2967032967032967,
+      0.21263490213534614,
+      0.3972403524586456
+    ],
+    "precision": [
+      0.8175675675675675,
+      0.7475822969536711,
+      0.8714844631561992
+    ],
+    "brier": 0.10755316661215014,
+    "logLossBits": 0.48342452190012986,
+    "calibration": [
+      {
+        "n": 68,
+        "averagePrediction": 0.08018089854181458,
+        "observed": [
+          0.058823529411764705,
+          0.02311076537906611,
+          0.1417168851960941
+        ]
+      },
+      {
+        "n": 17,
+        "averagePrediction": 0.2661811876856775,
+        "observed": [
+          0.5294117647058824,
+          0.3096323491502231,
+          0.7383489368862088
+        ]
+      },
+      {
+        "n": 5,
+        "averagePrediction": 0.527489726190796,
+        "observed": [
+          0.8,
+          0.37553462702999496,
+          0.9637758917743694
+        ]
+      },
+      {
+        "n": 23,
+        "averagePrediction": 0.7368071288037203,
+        "observed": [
+          0.6086956521739131,
+          0.4078552224423677,
+          0.7784237731260946
+        ]
+      },
+      {
+        "n": 103,
+        "averagePrediction": 0.9301340742267243,
+        "observed": [
+          0.912621359223301,
+          0.8422225365711445,
+          0.9533487790024989
+        ]
+      }
+    ],
+    "regretUnits": 43,
+    "correctArithmetic": null,
+    "wrongArithmetic": null,
+    "timeMsMedianP95Max": [
+      10.380514,
+      19.659272,
+      58.382491
+    ],
+    "late": [],
+    "inferenceSeconds": 3.302793936
+  },
+  "comparatorName": "extra trees",
+  "signedWorkMsMedianP95Max": null,
+  "signedWorkSeconds": null,
+  "differenceBrier": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "differenceRegretPerCase": [
+    0,
+    0.0,
+    0.0
+  ],
+  "worseDecisions": [],
+  "betterDecisions": [],
+  "worseSquaredErrorCount": 0,
+  "favorableCashAfterProfitLoss": 34,
+  "negativeCashAfterProfit": 17,
+  "fullCostUsd": null,
+  "independentExpertReview": null,
+  "informationPerDollar": null,
+  "peInvestmentRegret": null,
+  "maxAbsDifference": 0.0,
+  "batchMs": {
+    "node": 18.505615000000006,
+    "python": 56.503187
+  }
+}
