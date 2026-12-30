@@ -49,6 +49,7 @@ import type {
 } from "@finnor/shared-types";
 import { RUN_CONTROL_TRANSITIONS, WORKFLOW_CONTROL_VERBS, workflowRetryBlocker, type RunControlVerb } from "@finnor/workflow-runtime/control-rules";
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { anyUuid, byParent, workActionColumns } from "./work-relations";
 
 const ACTION_LIMIT = 200;
 const WORKFLOW_STEP_LIMIT = 500;
@@ -280,27 +281,38 @@ export async function executionProjection(
   viewer: ExecutionProjectionViewer,
 ): Promise<ExecutionProjection | null> {
   return withTenant(tenantId, async (db) => {
-    const [work] = await db.select().from(works).where(and(eq(works.tenantId, tenantId), eq(works.id, workId))).limit(1);
+    const [work] = await db.select({
+      id: works.id, createdBy: works.createdBy, currentOwnerId: works.currentOwnerId,
+      status: works.status, executionModel: works.executionModel, initialInstruction: works.initialInstruction,
+      failure: works.failure, finalOutcome: works.finalOutcome, createdAt: works.createdAt, updatedAt: works.updatedAt,
+    }).from(works).where(and(eq(works.tenantId, tenantId), eq(works.id, workId))).limit(1);
     if (!work) return null;
 
     // Keep reads sequential on the transaction's single tenant-scoped pg client.
-    const actionRowsPlus = await db.select().from(domainActions).where(and(eq(domainActions.tenantId, tenantId), eq(domainActions.workId, workId))).orderBy(asc(domainActions.createdAt), asc(domainActions.id)).limit(ACTION_LIMIT + 1);
+    const actionRowsPlus = await db.select({
+      ...workActionColumns(domainActions),
+      initiatedBy: domainActions.initiatedBy,
+      authorityDecisionId: domainActions.authorityDecisionId,
+      authorityRevision: domainActions.authorityRevision,
+      authorityContext: domainActions.authorityContext,
+      predictedReceipt: domainActions.predictedReceipt,
+    }).from(domainActions).where(and(eq(domainActions.tenantId, tenantId), eq(domainActions.workId, workId))).orderBy(asc(domainActions.createdAt), asc(domainActions.id)).limit(ACTION_LIMIT + 1);
     const linkRows = await db.select().from(workEntityLinks).where(and(eq(workEntityLinks.tenantId, tenantId), eq(workEntityLinks.workId, workId))).orderBy(asc(workEntityLinks.createdAt));
     const runRows = await db.select().from(workflowRuns).where(and(eq(workflowRuns.tenantId, tenantId), eq(workflowRuns.workId, workId))).orderBy(asc(workflowRuns.createdAt));
     const objectiveRows = await db.select().from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, tenantId), eq(workObjectiveLoops.workId, workId))).orderBy(desc(workObjectiveLoops.updatedAt)).limit(1);
     const actionsTruncated = actionRowsPlus.length > ACTION_LIMIT;
     const actionRows = actionRowsPlus.slice(0, ACTION_LIMIT);
     const actionIds = actionRows.map((row) => row.id);
-    const effectRows = actionIds.length ? await db.select().from(businessEffects).where(and(eq(businessEffects.tenantId, tenantId), inArray(businessEffects.domainActionId, actionIds))).orderBy(asc(businessEffects.createdAt)) : [];
+    const effectRows = actionIds.length ? await db.select().from(businessEffects).where(and(eq(businessEffects.tenantId, tenantId), anyUuid(businessEffects.domainActionId, actionIds))).orderBy(asc(businessEffects.createdAt)) : [];
     const runIds = runRows.map((row) => row.id);
-    const workOrActionsForDelivery = or(eq(communicationDeliveries.workId, workId), ...(actionIds.length ? [inArray(communicationDeliveries.domainActionId, actionIds)] : []));
-    const workOrActionsForComputer = or(eq(computerRuns.workId, workId), ...(actionIds.length ? [inArray(computerRuns.domainActionId, actionIds)] : []));
+    const workOrActionsForDelivery = or(eq(communicationDeliveries.workId, workId), ...(actionIds.length ? [anyUuid(communicationDeliveries.domainActionId, actionIds)] : []));
+    const workOrActionsForComputer = or(eq(computerRuns.workId, workId), ...(actionIds.length ? [anyUuid(computerRuns.domainActionId, actionIds)] : []));
     const deliveryRows = await db.select().from(communicationDeliveries).where(and(eq(communicationDeliveries.tenantId, tenantId), workOrActionsForDelivery)).orderBy(desc(communicationDeliveries.updatedAt));
     const computerRowsPlus = await db.select().from(computerRuns).where(and(eq(computerRuns.tenantId, tenantId), workOrActionsForComputer)).orderBy(desc(computerRuns.createdAt)).limit(COMPUTER_RUN_LIMIT + 1);
     const computerRows = computerRowsPlus.slice(0, COMPUTER_RUN_LIMIT);
 
     const stepRowsPlus = runIds.length === 0 ? [] : await db.select().from(workflowSteps)
-      .where(and(eq(workflowSteps.tenantId, tenantId), inArray(workflowSteps.workflowRunId, runIds)))
+      .where(and(eq(workflowSteps.tenantId, tenantId), anyUuid(workflowSteps.workflowRunId, runIds)))
       .orderBy(asc(workflowSteps.workflowRunId), asc(workflowSteps.sequence)).limit(WORKFLOW_STEP_LIMIT + 1);
     const workflowStepsTruncated = stepRowsPlus.length > WORKFLOW_STEP_LIMIT;
     const stepRows = stepRowsPlus.slice(0, WORKFLOW_STEP_LIMIT);
@@ -310,27 +322,29 @@ export async function executionProjection(
       ? [step.businessEffectId] : []))];
     if (missingEffectIds.length) {
       const statuses = await db.select({ id: businessEffects.id, status: businessEffects.status }).from(businessEffects)
-        .where(and(eq(businessEffects.tenantId, tenantId), inArray(businessEffects.id, missingEffectIds)));
+        .where(and(eq(businessEffects.tenantId, tenantId), anyUuid(businessEffects.id, missingEffectIds)));
       for (const effect of statuses) effectStatuses.set(effect.id, effect.status);
     }
 
     const receiptWhere = or(
       eq(decisionReceipts.workId, workId),
-      ...(actionIds.length ? [inArray(decisionReceipts.domainActionId, actionIds)] : []),
-      ...(runIds.length ? [inArray(decisionReceipts.workflowRunId, runIds)] : []),
-      ...(stepIds.length ? [inArray(decisionReceipts.workflowStepId, stepIds)] : []),
+      ...(actionIds.length ? [anyUuid(decisionReceipts.domainActionId, actionIds)] : []),
+      ...(runIds.length ? [anyUuid(decisionReceipts.workflowRunId, runIds)] : []),
+      ...(stepIds.length ? [anyUuid(decisionReceipts.workflowStepId, stepIds)] : []),
     );
     const receiptRows = await db.select().from(decisionReceipts).where(and(eq(decisionReceipts.tenantId, tenantId), receiptWhere)).orderBy(desc(decisionReceipts.createdAt));
-    const decisionRows = await db.select().from(authorityDecisions).where(and(eq(authorityDecisions.tenantId, tenantId), or(eq(authorityDecisions.workId, workId), ...(actionIds.length ? [inArray(authorityDecisions.domainActionId, actionIds)] : [])))).orderBy(desc(authorityDecisions.createdAt));
-    const approvalRows = actionIds.length ? await db.select().from(authorityApprovalRequests).where(and(eq(authorityApprovalRequests.tenantId, tenantId), inArray(authorityApprovalRequests.domainActionId, actionIds))).orderBy(desc(authorityApprovalRequests.createdAt)) : [];
-    const integrationRows = stepIds.length ? await db.select().from(integrationOperations).where(and(eq(integrationOperations.tenantId, tenantId), inArray(integrationOperations.workflowStepId, stepIds))).orderBy(desc(integrationOperations.updatedAt)) : [];
-    const externalRows = actionIds.length ? await db.select().from(externalOperations).where(and(eq(externalOperations.tenantId, tenantId), inArray(externalOperations.domainActionId, actionIds))).orderBy(desc(externalOperations.updatedAt)) : [];
-    const reconRows = stepIds.length ? await db.select().from(reconciliationCases).where(and(eq(reconciliationCases.tenantId, tenantId), inArray(reconciliationCases.relatedStepId, stepIds))).orderBy(desc(reconciliationCases.createdAt)) : [];
-    const compensationRows = stepIds.length ? await db.select().from(compensationCases).where(and(eq(compensationCases.tenantId, tenantId), inArray(compensationCases.workflowStepId, stepIds))).orderBy(desc(compensationCases.createdAt)) : [];
-    const actionLogRows = actionIds.length ? await db.select().from(actionLog).where(and(eq(actionLog.tenantId, tenantId), inArray(actionLog.domainActionId, actionIds))).orderBy(desc(actionLog.timestamp)).limit(ACTION_LIMIT * 10) : [];
+    const decisionRows = await db.select().from(authorityDecisions).where(and(eq(authorityDecisions.tenantId, tenantId), or(eq(authorityDecisions.workId, workId), ...(actionIds.length ? [anyUuid(authorityDecisions.domainActionId, actionIds)] : [])))).orderBy(desc(authorityDecisions.createdAt));
+    const approvalRows = actionIds.length ? await db.select().from(authorityApprovalRequests).where(and(eq(authorityApprovalRequests.tenantId, tenantId), anyUuid(authorityApprovalRequests.domainActionId, actionIds))).orderBy(desc(authorityApprovalRequests.createdAt)) : [];
+    const integrationRows = stepIds.length ? await db.select().from(integrationOperations).where(and(eq(integrationOperations.tenantId, tenantId), anyUuid(integrationOperations.workflowStepId, stepIds))).orderBy(desc(integrationOperations.updatedAt)) : [];
+    const externalRows = actionIds.length ? await db.select().from(externalOperations).where(and(eq(externalOperations.tenantId, tenantId), anyUuid(externalOperations.domainActionId, actionIds))).orderBy(desc(externalOperations.updatedAt)) : [];
+    const reconRows = stepIds.length ? await db.select().from(reconciliationCases).where(and(eq(reconciliationCases.tenantId, tenantId), anyUuid(reconciliationCases.relatedStepId, stepIds))).orderBy(desc(reconciliationCases.createdAt)) : [];
+    const compensationRows = stepIds.length ? await db.select().from(compensationCases).where(and(eq(compensationCases.tenantId, tenantId), anyUuid(compensationCases.workflowStepId, stepIds))).orderBy(desc(compensationCases.createdAt)) : [];
+    const actionLogRows = actionIds.length ? await db.select({
+      id: actionLog.id, domainActionId: actionLog.domainActionId, output: actionLog.output,
+    }).from(actionLog).where(and(eq(actionLog.tenantId, tenantId), anyUuid(actionLog.domainActionId, actionIds))).orderBy(desc(actionLog.timestamp)).limit(ACTION_LIMIT * 10) : [];
     const approvalIds = approvalRows.map((row) => row.id);
     const approvalStepRows = approvalIds.length ? await db.select().from(authorityApprovalRequestSteps)
-      .where(and(eq(authorityApprovalRequestSteps.tenantId, tenantId), inArray(authorityApprovalRequestSteps.approvalRequestId, approvalIds)))
+      .where(and(eq(authorityApprovalRequestSteps.tenantId, tenantId), anyUuid(authorityApprovalRequestSteps.approvalRequestId, approvalIds)))
       .orderBy(asc(authorityApprovalRequestSteps.sequence)) : [];
 
     const computerRunIds = computerRows.map((row) => row.id);
@@ -347,7 +361,7 @@ export async function executionProjection(
                row_number() OVER (PARTITION BY cs.run_id ORDER BY cs.seq DESC) AS row_number
         FROM finnor_os.computer_steps cs
         WHERE cs.tenant_id=${tenantId}::uuid
-          AND cs.run_id IN (${sql.join(computerRunIds.map((id) => sql`${id}::uuid`), sql`, `)})
+          AND cs.run_id = ANY(${sql.param(computerRunIds)}::uuid[])
       )
       SELECT id, run_id, seq, phase, operation, status, summary, created_at, completed_at, total_count
       FROM ranked WHERE row_number <= ${COMPUTER_STEP_LIMIT}
@@ -386,7 +400,10 @@ export async function executionProjection(
     const targetValues = [...extractedRefs.values()];
     const uuidTargetValues = targetValues.filter((target) => UUID_TEXT.test(target.entityId));
     const labelRows = uuidTargetValues.length ? (await db.execute<{ entity_type: string; entity_id: string; label: string | null; status: string | null }>(sql`
-      WITH wanted(entity_type,entity_id) AS (VALUES ${sql.join(uuidTargetValues.map((target) => sql`(${target.entityType}::text,${target.entityId}::uuid)`), sql`, `)})
+      WITH wanted(entity_type,entity_id) AS (
+        SELECT * FROM unnest(${sql.param(uuidTargetValues.map(target => target.entityType))}::text[],
+                             ${sql.param(uuidTargetValues.map(target => target.entityId))}::uuid[])
+      )
       SELECT n.entity_type,n.entity_id,n.label,n.status
       FROM finnor_os.company_graph_nodes n JOIN wanted w ON w.entity_type=n.entity_type AND w.entity_id=n.entity_id
       WHERE n.tenant_id=${tenantId}::uuid
@@ -435,35 +452,25 @@ export async function executionProjection(
         sourceRef: `decision_receipts:${receipt.id}`,
       };
     });
-    const receiptsByAction = new Map<string, ExecutionReceipt[]>();
-    for (const receipt of projectedReceipts) if (receipt.domainActionId) receiptsByAction.set(receipt.domainActionId, [...(receiptsByAction.get(receipt.domainActionId) ?? []), receipt]);
-
-    const decisionsByAction = new Map<string, typeof decisionRows>();
-    for (const decision of decisionRows) if (decision.domainActionId) decisionsByAction.set(decision.domainActionId, [...(decisionsByAction.get(decision.domainActionId) ?? []), decision]);
+    const receiptsByAction = byParent(projectedReceipts, row => row.domainActionId);
+    const decisionsByAction = byParent(decisionRows, row => row.domainActionId);
     const approvalsByAction = new Map(approvalRows.map((row) => [row.domainActionId, row]));
-    const stepsByRun = new Map<string, typeof stepRows>();
-    for (const step of stepRows) stepsByRun.set(step.workflowRunId, [...(stepsByRun.get(step.workflowRunId) ?? []), step]);
-    const runIdsByAction = new Map<string, string[]>();
-    for (const step of stepRows) if (step.domainActionId) runIdsByAction.set(step.domainActionId, [...new Set([...(runIdsByAction.get(step.domainActionId) ?? []), step.workflowRunId])]);
+    const stepsByApproval = byParent(approvalStepRows, row => row.approvalRequestId);
+    const stepsByRun = byParent(stepRows, row => row.workflowRunId);
+    const stepsByAction = byParent(stepRows, row => row.domainActionId);
     const runById = new Map(runRows.map((row) => [row.id, row]));
-    const integrationsByStep = new Map<string, typeof integrationRows>();
-    for (const operation of integrationRows) integrationsByStep.set(operation.workflowStepId, [...(integrationsByStep.get(operation.workflowStepId) ?? []), operation]);
-    const externalByAction = new Map<string, typeof externalRows>();
-    for (const operation of externalRows) if (operation.domainActionId) {
-      externalByAction.set(operation.domainActionId, [...(externalByAction.get(operation.domainActionId) ?? []), operation]);
-    }
+    const integrationsByStep = byParent(integrationRows, row => row.workflowStepId);
+    const externalByAction = byParent(externalRows, row => row.domainActionId);
     const reconByStep = new Map(reconRows.map((row) => [row.relatedStepId!, row]));
     const compensationByStep = new Map(compensationRows.map((row) => [row.workflowStepId, row]));
-    const logsByAction = new Map<string, typeof actionLogRows>();
-    for (const entry of actionLogRows) logsByAction.set(entry.domainActionId, [...(logsByAction.get(entry.domainActionId) ?? []), entry]);
-    const deliveryByAction = new Map<string, typeof deliveryRows>();
-    for (const delivery of deliveryRows) deliveryByAction.set(delivery.domainActionId, [...(deliveryByAction.get(delivery.domainActionId) ?? []), delivery]);
-    const computerByAction = new Map(computerRows.map((row) => [row.domainActionId, row]));
+    const logsByAction = byParent(actionLogRows, row => row.domainActionId);
+    const deliveryByAction = byParent(deliveryRows, row => row.domainActionId);
+    const computerStepsByRun = byParent(computerStepRows, row => row.run_id);
     const effectByAction = new Map(effectRows.flatMap((row) => row.domainActionId ? [[row.domainActionId, row] as const] : []));
 
     let anyComputerTruncated = computerRowsPlus.length > COMPUTER_RUN_LIMIT;
     const projectComputer = (run: typeof computerRows[number]): ExecutionComputerRun => {
-      const bounded = computerStepRows.filter((step) => step.run_id === run.id).sort((a, b) => a.seq - b.seq);
+      const bounded = computerStepsByRun.get(run.id) ?? [];
       const stepCount = Number(bounded[0]?.total_count ?? 0);
       const stepsTruncated = stepCount > COMPUTER_STEP_LIMIT;
       anyComputerTruncated ||= stepsTruncated;
@@ -498,7 +505,7 @@ export async function executionProjection(
 
     const openReconciliationStepIds = new Set(reconRows.filter((row) => row.status === "open").map((row) => row.relatedStepId));
     const projectedWorkflows: ExecutionWorkflow[] = runRows.map((run) => {
-      const steps = (stepsByRun.get(run.id) ?? []).sort((a, b) => a.sequence - b.sequence);
+      const steps = stepsByRun.get(run.id) ?? [];
       const canControl = viewer.canControlRuns === true && !isRetiredWaterWorkflow(run.workflowType);
       const retryBlocked = canControl && run.status === "failed" ? workflowRetryBlocker({
         steps, effectStatuses, truncated: workflowStepsTruncated,
@@ -552,10 +559,10 @@ export async function executionProjection(
         ?? decisions.find((row) => row.operation !== "approval")
         ?? null;
       const approvalRow = approvalsByAction.get(action.id);
-      const approvalSteps = approvalRow ? approvalStepRows.filter((step) => step.approvalRequestId === approvalRow.id) : [];
+      const approvalSteps = approvalRow ? (stepsByApproval.get(approvalRow.id) ?? []) : [];
       const latestApprovalStep = approvalSteps.filter((step) => step.decidedAt).sort((a, b) => (b.decidedAt?.getTime() ?? 0) - (a.decidedAt?.getTime() ?? 0))[0];
       const dependencyRows = action.dependsOn.map((id) => actionById.get(id)).filter((row): row is typeof actionRows[number] => Boolean(row));
-      const actionRunIds = runIdsByAction.get(action.id) ?? [];
+      const actionRunIds = [...new Set((stepsByAction.get(action.id) ?? []).map(step => step.workflowRunId))];
       const actionRuns = actionRunIds.map((id) => runById.get(id)).filter((row): row is typeof runRows[number] => Boolean(row));
       const actionSteps = actionRuns.flatMap((run) => stepsByRun.get(run.id) ?? []).filter((step) => !step.domainActionId || step.domainActionId === action.id);
       const actionIntegrations = actionSteps.flatMap((step) => integrationsByStep.get(step.id) ?? []);
@@ -742,7 +749,11 @@ export async function executionProjection(
     });
 
     const dependents = new Map<string, string[]>();
-    for (const shell of nodeShells) for (const dependencyId of shell.action.dependsOn) dependents.set(dependencyId, [...(dependents.get(dependencyId) ?? []), shell.action.id]);
+    for (const shell of nodeShells) for (const dependencyId of shell.action.dependsOn) {
+      const ids = dependents.get(dependencyId);
+      if (ids) ids.push(shell.action.id);
+      else dependents.set(dependencyId, [shell.action.id]);
+    }
     for (const shell of nodeShells) {
       shell.node.dependentIds = dependents.get(shell.action.id) ?? [];
       shell.node.status = deriveExecutionNodeStatus({

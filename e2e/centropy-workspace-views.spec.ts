@@ -165,14 +165,20 @@ test("Work preserves filter history, groups repeated notices and opens only the 
 
 test("an interrupted review read keeps active work visible and retries without a write", async ({ page }) => {
   const writes = await workspace(page)
+  let reviewReads = 0
+  page.on("request", request => {
+    if (new URL(request.url()).pathname === "/api/centropy/read-models/attention") reviewReads++
+  })
   await page.route("**/api/centropy/read-models/attention?*", route => route.abort("failed"), { times: 1 })
   await page.goto("/centropy?view=work")
   const queue = page.getByRole("region", { name: "Investigations" })
   await expect(queue.getByRole("alert")).toContainText("Review requests are unavailable.")
   await expect(queue.locator("ol > li")).toHaveCount(5)
+  expect(reviewReads).toBe(1)
   await queue.getByRole("button", { name: "Retry loading work" }).click()
   await expect(queue.getByText("Review specialist access.")).toBeVisible()
   await expect(queue.getByRole("alert")).toHaveCount(0)
+  expect(reviewReads).toBe(2)
   expect(writes).toEqual([])
 })
 

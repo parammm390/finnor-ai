@@ -179,6 +179,8 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   const [underwritingRefresh, setUnderwritingRefresh] = useState(0)
   const [replayWork, setReplayWork] = useState<{ threadId: string; workId: string } | null>(null)
   const setReplayWorkId = (workId: string | null) => setReplayWork(workId && threadId ? { threadId, workId } : null)
+  const { key: mutationScopeKey, isCurrent: mutationIsCurrent, invalidate: invalidateSelection } =
+    usePrivateRequestScope(`centropy-selection:${pathname}?${routeQuery}|${threadId ?? "home"}`)
   const selectReplayWorkId = (workId: string | null) => {
     if (!threadId || (workId && !UUID.test(workId))) return
     invalidateSelection()
@@ -194,8 +196,6 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     const position = readingPositions.current.get(id)
     return position?.kind === "turn" ? position.sequence : undefined
   }, [])
-  const { key: mutationScopeKey, isCurrent: mutationIsCurrent, invalidate: invalidateSelection } =
-    usePrivateRequestScope(`centropy-selection:${pathname}?${routeQuery}|${threadId ?? "home"}`)
   const [draftSend, setDraftSend] = useState<DraftSend | null>(null)
   const sending = draftSend?.scope === mutationScopeKey ? draftSend : null
   // Home and the investigation are different route renderers. Starting a
@@ -284,7 +284,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     if (document.activeElement?.id === "centropy-instruction") {
       setComposerFocus({ key: destination, id: crypto.randomUUID() })
     }
-  }, [mutationScopeKey, setDrafts])
+  }, [mutationScopeKey, setDrafts, setDraftSend, setComposerFocus])
   const [trace, setTrace] = useState<{ scope: string; snapshot: InstructionTraceSnapshot } | null>(null)
   const traceRuntime = useRef<InstructionTraceRuntime | null>(null)
   const stopTrace = useCallback(() => {
@@ -547,7 +547,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
       return { ...current, text: [current.text.trimEnd(), text].filter(Boolean).join("\n\n") }
     })
     setComposerFocus({ key: draftKey, id: crypto.randomUUID() })
-  }, [draftKey, updateDraft])
+  }, [draftKey, updateDraft, setComposerFocus])
 
   function startDealQuestion(text: string) {
     insertPrompt(text)
@@ -1099,7 +1099,8 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     canvasWork, answerResult, threadAnswer, canvasSources.work.error, directoryDeal, clarifiedDeal,
     canvasRoot, contextLabel, hasResearch, hasProgress, compactWork, busy, redirecting, draftEmpty,
     draftBlank, selectionKey, mutationScopeKey, mutationIsCurrent, invalidateSelection, insertPrompt,
-    worldMode, openCanvas,
+    worldMode, openCanvas, setUnavailableThread, setRefreshToken, setCanvasRefresh, setDealPickerKey,
+    setResponseWork, setAnswerWorkDetails,
   ])
 
   if (auth.loading || auth.roleLoading && !auth.role) return <LoadingWorkspace />

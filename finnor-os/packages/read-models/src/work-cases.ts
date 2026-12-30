@@ -42,7 +42,8 @@ import {
   parseExactInstant,
   type ExactInstant,
 } from "@finnor/db";
-import { and, asc, desc, eq, gt, inArray, isNull, or, sql, type SQLWrapper } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { anyUuid, byParent, workActionColumns } from "./work-relations";
 
 const DEFAULT_WORK_CASE_LIMIT = 50;
 const MAX_WORK_CASE_LIMIT = 100;
@@ -417,23 +418,6 @@ function record(value: unknown): Record<string, unknown> | null {
 // inspectable on the action, but cannot match a PostgreSQL UUID column.
 const ENTITY_UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
-// Preserve an identical statement shape for small and full pages. These
-// keys originate in UUID columns or were checked against ENTITY_UUID above.
-function anyUuid(column: SQLWrapper, ids: string[]) {
-  return sql`${column} = ANY(${sql.param(ids)}::uuid[])`;
-}
-
-function byParent<T>(rows: readonly T[], key: (row: T) => string): Map<string, T[]> {
-  const groups = new Map<string, T[]>();
-  for (const row of rows) {
-    const id = key(row);
-    const group = groups.get(id);
-    if (group) group.push(row);
-    else groups.set(id, [row]);
-  }
-  return groups;
-}
-
 function stringValue(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
@@ -726,7 +710,7 @@ function findActionRoot(
   return { kind: "action", id: action.id };
 }
 
-function toWorkAction(row: typeof domainActions.$inferSelect): WorkAction {
+function toWorkAction(row: Pick<typeof domainActions.$inferSelect, keyof ReturnType<typeof workActionColumns> | "instructionId">): WorkAction {
   return {
     id: row.id,
     actionType: row.actionType,
@@ -857,7 +841,9 @@ export async function workCasesPage(tenantId: string, options: WorkCasesPageOpti
       ...(workIds.length ? [anyUuid(domainActions.workId, workIds)] : []),
       ...(instructionIds.length ? [anyUuid(domainActions.instructionId, instructionIds)] : []),
     ];
-    const actionRows = actionPredicates.length ? bounded(await db.select().from(domainActions).where(and(eq(domainActions.tenantId, tenantId), or(...actionPredicates))).orderBy(desc(domainActions.createdAt)).limit(MAX_CHILD_ROWS_PER_TABLE + 1)) : [];
+    const actionRows = actionPredicates.length ? bounded(await db.select({
+      ...workActionColumns(domainActions), instructionId: domainActions.instructionId, workId: domainActions.workId,
+    }).from(domainActions).where(and(eq(domainActions.tenantId, tenantId), or(...actionPredicates))).orderBy(desc(domainActions.createdAt)).limit(MAX_CHILD_ROWS_PER_TABLE + 1)) : [];
     const actionIds = actionRows.map((row) => row.id);
     const confirmationRows = actionIds.length ? bounded(await db.select().from(pendingConfirmations).where(and(eq(pendingConfirmations.tenantId, tenantId), anyUuid(pendingConfirmations.domainActionId, actionIds))).orderBy(desc(pendingConfirmations.createdAt)).limit(MAX_CHILD_ROWS_PER_TABLE + 1)) : [];
     const operationPredicates = [
