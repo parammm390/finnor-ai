@@ -164,7 +164,8 @@ it.skipIf(!target)("releases each original only in response to a persisted quest
         await drain(workId);
         const record=await revisions();
         const review=record.filter(r=>r.event==="challenged").at(-1)!;
-        const next=review.pending.find(d=>d.kind==="investigate" && d.proposalKey?.includes("/ask-"));
+        const next=review.next.kind==="investigate" && review.next.proposalKey?.includes("/ask-") ? review.next : undefined;
+        expect(review.pending.some(d=>d.proposalKey?.includes("/ask-"))).toBe(false);
         const view=(await http.read("works/"+workId)).body.work.mandateProgress;
         expect(view.measures).toMatchObject({netProfit:null,collectedCash:null});
         if(stage===2){
@@ -186,6 +187,19 @@ it.skipIf(!target)("releases each original only in response to a persisted quest
         expect(review.proposals.find(p=>p.key===next!.proposalKey)?.projectedNet).toBeNull();
         expect(next!.ownerId).toBe(actor);
         expect(seen.has(next!.proposalKey!)).toBe(false);
+        // A persisted proposal alone is insufficient. The real queue must
+        // spend one attempt on its key and link the exact successful read.
+        const attempts=await admin.query(`SELECT m.step_id,s.query_execution_id,m.reserved_micros
+          FROM finnor_os.work_mandate_attempts m
+          JOIN finnor_os.work_objective_steps s ON s.tenant_id=m.tenant_id AND s.id=m.step_id
+          JOIN finnor_os.work_query_executions q ON q.tenant_id=m.tenant_id AND q.id=s.query_execution_id
+            AND q.work_id=m.work_id AND q.status='succeeded'
+          WHERE m.tenant_id=$1 AND m.work_id=$2 AND m.revision=$3 AND m.proposal_key=$4`,
+          [tenantId,workId,review.revision,next!.proposalKey]);
+        expect(attempts.rows).toHaveLength(1);
+        expect(Number(attempts.rows[0].reserved_micros)).toBeGreaterThan(0);
+        expect(view.decisionRead).toMatchObject({proposalKey:next!.proposalKey,
+          stepId:attempts.rows[0].step_id, executionId:attempts.rows[0].query_execution_id});
         seen.add(next!.proposalKey!);
         expect(Date.parse(next!.expiresAt!)).toBeGreaterThan(Date.now());
         // Independently verify the frozen LEAD port against the real,

@@ -20,7 +20,7 @@ import { revisePolicy, restriction } from "./mission-policy";
 import { exchangeReview } from "./reciprocal-delivery";
 import { checkMeter, meterProposal } from "./strategy-meter";
 import { challengeCount, productionProposal } from "./strategy-production";
-import { availableHeadroom, chooseInvestigation, investigatePricing, challengeStrategies, proposeStrategies, proposeFromRead } from "./mandate-strategy";
+import { availableHeadroom, chooseEvidenceRequest, chooseInvestigation, investigatePricing, challengeStrategies, proposeStrategies, proposeFromRead } from "./mandate-strategy";
 import { economicSuccessCondition, objectiveConditionHash, parseObjectiveSuccessCondition } from "./objective-success";
 
 type Wake = (db: Db, loop: MissionLoop, runAt: Date, correlationId?: string) => Promise<boolean>;
@@ -43,6 +43,18 @@ async function canResumeChecks(db: Db, r: MandateRevision, loop: MissionLoop) {
       loop.reservedEstimatedCostMicros + remaining >= loop.maxEstimatedCostMicros) return false;
   const pool = await missionReadStaffing(db, loop.tenantId, "check");
   return pool.ready && pool.digest !== o.missingVerifierDigest;
+}
+
+// A contrast asks for evidence. Its deliberately unpriced proposal never
+// acquires investment, contact or payment authority through query execution.
+function isEvidenceKey(key?: string) {
+  return Boolean(key?.startsWith("contrast/") && key.includes("/ask-"));
+}
+
+function evidenceStillDue(r: MandateRevision, now: Date) {
+  if (!isEvidenceKey(r.next.proposalKey)) return true;
+  const current = chooseEvidenceRequest(r, now);
+  return !!current && current.proposalKey === r.next.proposalKey && current.expiresAt === r.next.expiresAt;
 }
 
 function reviewDuty(r: MandateRevision, loop: MissionLoop, now: Date) {
@@ -147,7 +159,8 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
       ? {step: step.id, reservedMicros: Number(step.estimatedCostReservationMicros)} : undefined);
     const { current: r, profile, canQueryWorld: readable } = inspect;
     const now = new Date(), root = r.mandate.root;
-    const changed = prior.evidenceDigest !== r.evidenceDigest || expiredDuringAttempt(prior, now);
+    const changed = prior.evidenceDigest !== r.evidenceDigest || expiredDuringAttempt(prior, now)
+      || !evidenceStillDue(prior, now);
     const verification = verifiedTx(loop, inspect);
     const disproved = prior.event === "read" && prior.readId && prior.next.kind === "review"
       ? prior.proposals.find(p => p.production?.contradictedBy === prior.readId)?.production : undefined;
@@ -241,8 +254,15 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
         r.method = draftInvestigationMethod(r.mandate.workInputId, r.bindingConstraint, r.evidenceDigest,
           r.proposals.find(p => p.production?.missingInput)?.production?.missingInput);
       const choice = chooseInvestigation(r.measures.gap, r.proposals, r.selected, now);
-      if (readable && root && loop.queryCount < loop.maxQueries && loop.stepCount + 2 < loop.maxSteps &&
-          loop.reservedEstimatedCostMicros < loop.maxEstimatedCostMicros && choice.kind === "investigate") {
+      // A reserved original has its own decision identity. Promote exactly
+      // that duty once, subject to the existing controller and admission caps.
+      const request = chooseEvidenceRequest(r, now);
+      r.pending = r.pending.filter(d => !isEvidenceKey(d.proposalKey));
+      const canAsk = readable && root && loop.queryCount < loop.maxQueries && loop.stepCount + 2 < loop.maxSteps &&
+        loop.reservedEstimatedCostMicros < loop.maxEstimatedCostMicros;
+      if (canAsk && request) {
+        r.next = request;
+      } else if (canAsk && root && choice.kind === "investigate") {
         const first = choice.proposal;
         r.next = { ...duty("investigate", first
           ? first.meter ? first.experiment : first.production ? "Check the required opening stock against current company counts."
@@ -354,7 +374,7 @@ export async function recordMissionChildTx(db: Db, loop: MissionLoop, step: Step
   if (!head || head.current.generation !== loop.revision || head.current.next.kind !== "investigate")
     throw new Error("Stale investigation");
   const r = head.current, now = new Date(), root = r.mandate.root;
-  if (work.owner !== r.ownerId || head.dirty || expiredDuringAttempt(r, now) || r.proposals.some(p => (p.production && Date.parse(p.production.expires) <= +now) || (p.expiresAt && Date.parse(p.expiresAt) <= +now)) || !await decisionCurrent(db, r)) {
+  if (work.owner !== r.ownerId || head.dirty || !evidenceStillDue(r, now) || expiredDuringAttempt(r, now) || r.proposals.some(p => (p.production && Date.parse(p.production.expires) <= +now) || (p.expiresAt && Date.parse(p.expiresAt) <= +now)) || !await decisionCurrent(db, r)) {
     if (step.planRevisionId) await client.query(`UPDATE finnor_os.work_plan_revisions SET status='superseded'
       WHERE tenant_id=$1 AND work_id=$2 AND id=$3 AND status='active'`, [loop.tenantId, loop.workId, step.planRevisionId]);
     await appendMandateRevisionTx(client, { ...r, event: "observed", ownerId: work.owner, source: null,
@@ -374,11 +394,14 @@ export async function recordMissionChildTx(db: Db, loop: MissionLoop, step: Step
         JOIN finnor_os.work_mandate_attempts m ON m.tenant_id=s.tenant_id AND m.step_id=s.id AND m.work_id=s.work_id
           AND m.generation=s.objective_revision AND m.revision=$11 AND m.evidence_digest=$12 AND m.plan_id=s.plan_revision_id
           AND m.node_id=s.plan_node_id AND m.policy_epoch=$13
+          AND m.activity=$14 AND m.proposal_key IS NOT DISTINCT FROM $15
+          AND m.deadline_at>clock_timestamp() AND m.reserved_micros=s.estimated_cost_reservation_micros
         WHERE s.tenant_id=q.tenant_id AND s.work_id=q.work_id AND s.id=$7 AND s.query_execution_id=q.id
           AND s.objective_loop_id=$8 AND s.objective_revision=$9 AND s.completed_at IS NOT NULL)`,
     [loop.tenantId, loop.workId, readId, JSON.stringify(root),
       `objective:${loop.id}:revision:${loop.revision}:step:${step.stepNumber}:decision-query`, r.ownerId, step.id, loop.id, loop.revision, r.mandate.workInputId,
-      r.revision, r.evidenceDigest, r.policy?.epoch ?? 1]) : { rows: [] };
+      r.revision, r.evidenceDigest, r.policy?.epoch ?? 1, r.next.activity ?? r.next.kind,
+      r.next.proposalKey ?? null]) : { rows: [] };
   const success = Boolean(read && !head.dirty && result?.execution?.id === readId &&
     result?.execution?.workId === loop.workId && result.execution.workInputId === r.mandate.workInputId &&
     result.execution.status === "succeeded" && same(result.root, root));
@@ -388,12 +411,16 @@ export async function recordMissionChildTx(db: Db, loop: MissionLoop, step: Step
     const observed = proposeFromRead(result, readId);
     if (r.next.activity && r.next.proposalKey) {
       const choice = chooseInvestigation(r.measures.gap, r.proposals, r.selected, now);
-      const proposal = r.proposals.find(p => p.key === r.next.proposalKey && (p.meter
-        ? choice.kind === "investigate" && choice.proposal === p : r.selected.includes(p.key)));
+      const evidence = isEvidenceKey(r.next.proposalKey);
+      const proposal = r.proposals.find(p => p.key === r.next.proposalKey && (evidence
+        ? evidenceStillDue(r, now) : p.meter
+          ? choice.kind === "investigate" && choice.proposal === p : r.selected.includes(p.key)));
       if (!proposal || proposal.activity !== r.next.activity ||
           restriction(proposal.key.startsWith("contrast/") ? "other" : r.next.activity, r.mandate.basis?.reservedDecisions, r.policy))
         throw new Error("Unbound proposal read");
-      let observation = observed.experiment;
+      let observation = evidence
+        ? "The business record was checked. The requested original still requires independent evidence. Keep the funded fallback."
+        : observed.experiment;
       if (proposal.meter && r.mandate.basis)
         observation = checkMeter(proposal, r.mandate.basis.companyId, result, r.mandate.acceptedAt, r.research, readId);
       if (proposal.production && r.mandate.basis) {
@@ -708,7 +735,7 @@ export async function fenceMissionNode(ctx: TenantContext, claimed: MissionLoop,
         step.planRevisionId,step.planNodeId,assignmentId,r.next.activity ?? r.next.kind,r.next.proposalKey ?? null]);
     const allowed = !r.next.activity || !restriction(r.next.proposalKey?.startsWith("contrast/") ? "other" :
       r.next.activity, r.mandate.basis?.reservedDecisions, r.policy);
-    if (bound && allowed && !expiredDuringAttempt(r, new Date()) && work.owner === ctx.userId && r.ownerId === ctx.userId && !head.dirty) {
+    if (bound && allowed && evidenceStillDue(r, new Date()) && !expiredDuringAttempt(r, new Date()) && work.owner === ctx.userId && r.ownerId === ctx.userId && !head.dirty) {
       // The profile trigger relinquishes a physical assignment immediately.
       // Its stale delivery may only request another governed owner for the
       // same attempt. A changed decision still retires the entire comparison.
