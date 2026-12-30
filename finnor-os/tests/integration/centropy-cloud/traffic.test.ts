@@ -60,7 +60,7 @@ async function burst(plane:Plane, count:number, offset:number, peer?:string) {
     let throttled = false;
     const assignment = Array.from({length:count},(_,i)=>classes[(i+offset)%classes.length]!);
     for (const [index,lane] of assignment.entries()) {
-      const throttle = lane === "BACKGROUND" && !throttled && count >= classes.length;
+      const throttle: boolean = lane === "BACKGROUND" && !throttled && count >= classes.length;
       throttled ||= throttle;
       await queues.get(lane)!.enqueue(kinds[lane],{burst:prefix,index,throttle,
         ...(lane==="REALTIME"?{}:{tenantId:peer && Math.floor(index/classes.length)%2 ? peer : SEED_TENANT_ID})},prefix+index,"batch",lane==="REALTIME"?100:0);

@@ -139,6 +139,7 @@ export function project(source: AssessmentInput, book: Prices | null, enabled: R
       if (allIn.length > 32) { rejected.push("cost_overflow"); continue; }
       route.costs = { ...r.costs, fee: allIn };
       route.upperTokens = bound;
+      route.usableUntil = Math.min(book.expiresAt,best.readyUntil);
       models.set(r.id,best);
     }
     routes.push(route);

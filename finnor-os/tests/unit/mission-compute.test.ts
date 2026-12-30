@@ -165,3 +165,19 @@ it("does not let an ill-formed optional forecast suppress the other routes or bu
   assert.equal(result.selected, "ask");
   assert.equal(result.estimates[0]?.reason, "invalid_distribution");
 });
+
+it("limits provider expiry to the route that depends on it, including metered queries", () => {
+  const f = facts(false), method = f.routes[0]!;
+  const model = { ...method, id:"metered", kind:"query" as const, upperTokens:2,
+    usableUntil:1190, costs:{...method.costs,fee:"0"} };
+  f.routes.unshift(model);
+  const denied = assess(f);
+  assert.equal(denied.selected,method.id);
+  assert.equal(denied.estimates[0]!.reason,"late");
+  assert.equal(denied.latestSafeStart,1800);
+  model.usableUntil=1300;
+  const available = assess(f);
+  assert.equal(available.selected,"metered");
+  assert.equal(available.latestSafeStart,1100);
+  assert.equal(available.modelRequired,true);
+});

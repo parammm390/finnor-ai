@@ -5,10 +5,11 @@ import { withTenantTransaction, withTenantClientTransaction, reserveModelBudgetT
   settleModelBudgetTx, withGovernedModelInvocation, outsideRequestRead } from "@finnor/db";
 import type { TenantContext } from "@finnor/shared-types";
 import { sha256 } from "../../../planning/src/canonical";
+import { assertRecoveryOwner, recoveryOwnerFromEnvironment, reserveRecoveryEffect } from "../../../db/recovery-authority";
 import { missionCutTx } from "../mission-compute";
 import { admitMissionCompute } from "../compute-admission";
 import { readComputeSource, readProductionCompute } from "./reader";
-import { Scope, priceActual, verified, type ModelOption } from "./inputs";
+import { Scope, priceActual, pricesAt, verified, type ModelOption } from "./inputs";
 
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._@/-]{0,119}$/);
@@ -43,6 +44,9 @@ export async function executeApprovedMeasurement<T>(ctx: TenantContext, work: Wo
   if (grant.inputDigest !== "sha256:"+createHash("sha256").update(payload).digest("hex"))
     throw Error("MISSION_PAYLOAD_CHANGED");
   signal.throwIfAborted();
+  const recovery = recoveryOwnerFromEnvironment();
+  if (!recovery) throw Error("MISSION_RECOVERY_AUTHORITY_UNAVAILABLE");
+  await assertRecoveryOwner(recovery);
   const deadlineAt = Math.min(grant.expiresAt, Date.now()+60000);
   const ownerId = "mission:"+randomUUID(), tenantId = ctx.tenantId;
   return withGovernedModelInvocation({ tenantId, provider: grant.provider, model: grant.model, ownerId,
@@ -73,8 +77,9 @@ export async function executeApprovedMeasurement<T>(ctx: TenantContext, work: Wo
         AND (trace_id=$3 OR detail->>'spendState'='HELD' OR detail->>'exceeded'='true') LIMIT 1`,
         [tenantId,work.objectiveLoopId,grant.operationId]);
       if (last.rowCount) throw Error("MISSION_REPLAY_OR_OUTSTANDING");
-      const end = Math.min(deadlineAt,view.parent.deadlineAt);
-      const requiredMs = view.parent.deadlineAt-quote.latestSafeStart;
+      const windowEnd = Math.min(view.parent.deadlineAt,view.prices.expiresAt,option.readyUntil);
+      const end = Math.min(deadlineAt,windowEnd);
+      const requiredMs = windowEnd-quote.latestSafeStart;
       const reservation = await reserveModelBudgetTx(c,{tenantId,provider:option.provider,model:option.model,
         traceId:grant.operationId,upperTokens:option.inputTokens+option.outputTokens,urgent:false,
         purpose:grant.purpose,parent:work.objectiveLoopId,deadlineAt:end});
@@ -102,6 +107,35 @@ export async function executeApprovedMeasurement<T>(ctx: TenantContext, work: Wo
     let throwAfter: string | undefined;
     let response: Awaited<ReturnType<Adapter>> | undefined;
     try {
+      combined.throwIfAborted();
+      // Fence independently of the application backup. A restored loop with
+      // no local debit cannot buy the same observation under another row ID.
+      await reserveRecoveryEffect(recovery,{
+        tenantId,workId:work.workId,ownerType:"mission_compute",ownerKey:work.workInputId,
+        operationKey:sha256([grant.scope.sourceDigest,grant.routeId,grant.inputDigest]),
+        operationId:grant.operationId,invocationId:grant.operationId,attemptId:hold.id,requestHash:grant.inputDigest,
+        provider:grant.provider,integrationId:null,targetKey:grant.model,
+        providerIdempotencyKey:null,providerIdempotencyScope:null,providerIdempotencyExpiresAt:null,
+      });
+      // The independent write can take time. Reopen the authoritative cut
+      // after it, including revocation, controller state and model withdrawal.
+      const admitted = await withTenantTransaction(tenantId,{userId:ctx.userId,isolation:"repeatable read",readOnly:true},
+        async (db,c) => {
+          const cut = await missionCutTx(db,ctx,work);
+          const view = cut && await readComputeSource(db,cut);
+          if (!view || sha256(view.source) !== grant.assessment || sha256(view.scope) !== sha256(grant.scope) ||
+            view.policy.frozen.length || view.budget.nowMs+requiredMs >= end ||
+            sha256(pricesAt(view.budget.nowMs)) !== grant.pricebook ||
+            process.env.FINNOR_MISSION_DISPATCH_PUBLIC_KEY !== policyKey) return false;
+          const result = await c.query(`SELECT l.id FROM finnor_os.work_objective_loops l
+            JOIN finnor_os.llm_calls h ON h.tenant_id=l.tenant_id AND h.id=$4 AND h.detail->>'parent'=l.id::text
+            WHERE l.tenant_id=$1 AND l.work_id=$2 AND l.id=$3 AND l.state='continue' AND h.detail->>'spendState'='HELD'`,
+            [tenantId,work.workId,work.objectiveLoopId,hold.id]);
+          return result.rowCount === 1 && await canExerciseAuthorityTx(ctx,{operation:"query",
+            capability:"query:mission_investigation",resource:{type:"external_organization",id:grant.scope.companyId},
+            workId:work.workId,risk:"low"},c,false);
+        });
+      if (!admitted) throw Error("MISSION_AUTHORIZATION_CHANGED");
       combined.throwIfAborted();
       if (Date.now()+requiredMs >= end) throw Error("MISSION_DEADLINE");
       entered = true;

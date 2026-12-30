@@ -113,10 +113,8 @@ export async function readProductionCompute(db: Db, cut: Cut, locking = false, o
   const projection = project(source, prices, enabled, now, remaining, data.outstanding ? 0 : budget.available ?? 0,
     policy.frozen.length > 0 || data.steps <= 0 || data.queries <= 0 || remaining === 0);
   if (!projection) return null;
-  const selectedDeadline = Math.min(deadline,
-    ...(projection.models.size && prices ? [prices.expiresAt,...[...projection.models.values()].map(m => m.readyUntil)] : []));
   const parent = { tenantId, principalId, companyId, workId, workInputId, budgetParent: objectiveLoopId,
-    mandateRevision: cut.mandateRevision, policyEpoch: cut.policyEpoch, deadlineAt: selectedDeadline,
+    mandateRevision: cut.mandateRevision, policyEpoch: cut.policyEpoch, deadlineAt: deadline,
     evidenceVersions: { instruction: cut.instructionDigest, source: scope.sourceDigest, assessment: sha256(source),
       routing: projection.digest, revision: String(scope.revision), policy: String(policy.epoch),
       remainingMicros: String(remaining), sequence: String(data.sequence), pricebook: prices ? sha256(prices) : "unavailable" } };

@@ -10,10 +10,12 @@ import { closePool, configureTenantVertical, getPool } from "@finnor/db";
 import { MissionProfile } from "../../../packages/shared-types/src/mandate-v1";
 import { MissionRevision } from "../../../packages/shared-types/src/mission-ports";
 import { canonicalJson, sha256 } from "../../../packages/planning/src/canonical";
+import { activateRecoveryOwner, initializeRecoveryAuthority, provisionRecoveryWorkerRole,
+  getRecoveryEffects, reserveRecoveryEffect, type RecoveryEffectInput } from "../../../packages/db/recovery-authority";
 import { assertDisposableDatabaseTarget } from "../../../packages/db/production-target-guard";
 import { browserHttpFixture } from "../../../scripts/v2/browser-http-fixture.mjs";
 import { startHeartbeat } from "../../../apps/worker/src/heartbeat";
-import { readWorkerFleetReadiness } from "../../../apps/api/lib/worker-readiness";
+import { readWorkerFleetReadiness, requireInteractiveWorkerReady } from "../../../apps/api/lib/worker-readiness";
 import { requireContext } from "../../../apps/api/lib/auth";
 import { recheckMissionCompute, productionMissionReader } from "../../../apps/api/lib/mission-production";
 import { currentMissionCompute } from "../../../packages/orchestration/src/mission-compute";
@@ -31,6 +33,10 @@ it.skipIf(!selected)("signed Work survives absent evidence, then quotes only fre
   const directory = await mkdtemp(join(tmpdir(),"cloud-config-"));
   const stop = new AbortController();
   let heartbeat: ReturnType<typeof startHeartbeat> | undefined;
+  const witness = new URL(source);
+  const dbName="finnor_cloud_recovery_"+randomUUID().replaceAll("-","");
+  witness.pathname="/"+dbName;
+  const workerRole="cloud_"+randomUUID().replaceAll("-","");
   const originalFetch = globalThis.fetch;
   let credential = "";
   try {
@@ -77,6 +83,9 @@ it.skipIf(!selected)("signed Work survives absent evidence, then quotes only fre
     expect(who.rows[0]).toEqual({current_user:"finnor_app",rolsuper:false,rolbypassrls:false});
     await configureTenantVertical({ tenantId:tenant,verticalKey:"private_equity",expectedVersion:0,
       createdBy:actor,sourceSystem:"integration:cloud" });
+    const permissions = await getPool().query(`SELECT
+      has_table_privilege(current_user,'finnor_os.mission_compute_observations','INSERT,UPDATE,DELETE') AS writable`);
+    expect(permissions.rows[0]?.writable).toBe(false);
     heartbeat = startHeartbeat(1000,stop.signal);
     await vi.waitFor(async () => expect((await readWorkerFleetReadiness()).legacyCompatibleWorkers).toBeGreaterThan(0),
       {timeout:5000,interval:100});
@@ -151,19 +160,27 @@ it.skipIf(!selected)("signed Work survives absent evidence, then quotes only fre
     expect((await admin.query("SELECT id FROM finnor_os.llm_calls WHERE tenant_id=$1",[tenant])).rowCount).toBe(0);
     // Exercise the real DB governor and meter with an isolated provider.
     // Neither bearer authentication nor the observer's signature can buy a call.
+    await admin.query("CREATE DATABASE "+dbName);
+    await initializeRecoveryAuthority(witness.toString());
+    const owner=await activateRecoveryOwner(witness.toString(),randomUUID(),"initial",null);
+    const recovery=await provisionRecoveryWorkerRole(witness.toString(),owner,workerRole,randomBytes(32).toString("hex"));
+    vi.stubEnv("FINNOR_RECOVERY_AUTHORITY_DATABASE_URL",recovery.databaseUrl);
+    vi.stubEnv("FINNOR_RECOVERY_DOMAIN_ID",recovery.domainId);
+    vi.stubEnv("FINNOR_RECOVERY_STACK_ID",recovery.stackId);
+    vi.stubEnv("FINNOR_RECOVERY_EPOCH",recovery.epoch);
     const policy = generateKeyPairSync("ed25519");
     vi.stubEnv("FINNOR_MISSION_DISPATCH_PUBLIC_KEY",policy.publicKey.export({format:"pem",type:"spki"}).toString());
-    const payload = Buffer.from("Classify the scoped record.");
     const makeGrant = () => {
+      const payload = Buffer.from("Classify scoped record "+randomUUID());
       const grant = { schema:"centropy.compute.attempt.v1",scope,operationId:randomUUID(),routeId:"verify",
         provider:service.provider,model:service.model,inputDigest:"sha256:"+createHash("sha256").update(payload).digest("hex"),
         pricebook:sha256(prices),assessment:sha256(assessment),maxMicros:75,maxTokens:40,
         expiresAt:future,purpose:"mission_investigation" };
-      return { body:grant,signature:sign(null,Buffer.from(canonicalJson(grant)),policy.privateKey).toString("base64url") };
+      return { payload, authorization:{ body:grant,signature:sign(null,Buffer.from(canonicalJson(grant)),policy.privateKey).toString("base64url") } };
     };
     let calls=0;
-    const execute = (approval:unknown,scenario="ok",token=new AbortController().signal) =>
-      executeApprovedMeasurement(ctx,work,approval,payload,token,async call => {
+    const execute = (approval:ReturnType<typeof makeGrant>,scenario="ok",token=new AbortController().signal) =>
+      executeApprovedMeasurement(ctx,work,approval.authorization,approval.payload,token,async call => {
         ++calls;
         const rows = await admin.query(`SELECT detail->>'spendState' state FROM finnor_os.llm_calls
           WHERE tenant_id=$1 AND trace_id=$2`,[tenant,call.operationId]);
@@ -173,7 +190,7 @@ it.skipIf(!selected)("signed Work survives absent evidence, then quotes only fre
           output:scenario==="unsafe"?{send:true}:{category:"A"},usage:scenario==="unknown"?null:{inputTokens:5,outputTokens:2}};
       },z.strictObject({category:z.enum(["A","B"])}));
     const approval = makeGrant();
-    await expect(execute({...approval,body:{...approval.body,maxTokens:5000}})).rejects.toThrow("MISSION_ATTEMPT_DENIED");
+    await expect(execute({...approval,authorization:{...approval.authorization,body:{...approval.authorization.body,maxTokens:5000}}})).rejects.toThrow("MISSION_ATTEMPT_DENIED");
     await expect(execute(approval,"ok",AbortSignal.abort())).rejects.toThrow();
     expect(calls).toBe(0);
     const result = await execute(approval);
@@ -204,16 +221,33 @@ it.skipIf(!selected)("signed Work survives absent evidence, then quotes only fre
       [objectiveLoopId])).rows[0].reserved_estimated_cost_micros).toBe("375");
     expect((await admin.query("SELECT id FROM finnor_os.compute_resource_leases WHERE tenant_key=$1 AND released_at IS NULL",[tenant])).rowCount).toBe(0);
     expect(await quote()).toBeNull();
+    // Replace the application epoch. A new job ID cannot re-admit a prior
+    // effect, even if its application receipt disappears during restoration.
+    const next=await activateRecoveryOwner(witness.toString(),owner.domainId,"replacement",owner.epoch);
+    const effects=await getRecoveryEffects({...next,databaseUrl:witness.toString()});
+    expect(effects).toHaveLength(5);
+    const original=effects[0]!.metadata as RecoveryEffectInput;
+    await expect(reserveRecoveryEffect({...next,databaseUrl:witness.toString()},
+      {...original,operationId:randomUUID(),invocationId:randomUUID(),attemptId:randomUUID()}))
+      .rejects.toMatchObject({code:"RECOVERY_WORK_RECONCILIATION_REQUIRED"});
+    await expect(execute(makeGrant())).rejects.toThrow();
+    expect(calls).toBe(5);
     const {demand:_, ...read} = assessment.measurements[0]!;
     await put({...assessment,measurements:[...assessment.measurements,{...read,id:"lookup",kind:"exact_read"}]});
     expect(await recheckMissionCompute(ctx,work)).toMatchObject({selected:"lookup",modelRequired:false});
     await admin.query("UPDATE finnor_os.employee_role_assignments SET active=false WHERE tenant_id=$1",[tenant]);
     expect(await recheckMissionCompute(ctx,work)).toBeNull();
+    await requireInteractiveWorkerReady();
+    stop.abort();
+    await heartbeat.markDraining();
+    await expect(requireInteractiveWorkerReady()).rejects.toMatchObject({status:503,code:"worker_fleet_unavailable"});
   } finally {
     stop.abort();
     await heartbeat?.markDraining();
     await http?.close();
     await closePool();
+    await admin.query("DROP DATABASE IF EXISTS "+dbName+" WITH (FORCE)");
+    await admin.query("DROP ROLE IF EXISTS "+workerRole);
     await admin.end();
     await rm(directory,{recursive:true});
     vi.unstubAllGlobals();
