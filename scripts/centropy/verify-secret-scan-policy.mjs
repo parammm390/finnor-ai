@@ -103,23 +103,50 @@ const historyScans = []
 const emptyIgnore = join(temporary, "empty-gitleaksignore")
 const scannerOptions = ["--redact=100", "--no-banner", "--ignore-gitleaks-allow", `--gitleaks-ignore-path=${emptyIgnore}`, "--log-level=error"]
 
+// Keep default policy, configured matches and configured clean inputs in
+// separate invocations. Each invocation has an independently known exit code.
+// The full file identity (including the fixture name) owns each finding.
+const batches = new Map()
 function scan(name, path, bytes, policy, expectedCount, fields = []) {
-  const directory = join(temporary, name)
-  const fixturePath = join(directory, path)
-  const report = join(temporary, `${name}-${policy}.json`)
+  const expectedExit = expectedCount ? 1 : 0
+  const key = policy + "-" + expectedExit
+  const directory = join(temporary, key)
+  const fixturePath = join(directory, name, path)
   mkdirSync(dirname(fixturePath), { recursive: true })
-  writeFileSync(fixturePath, bytes)
-  const result = spawnSync(binary, ["dir", directory, ...scannerOptions, "--report-format=json", `--report-path=${report}`, ...(policy === "configured" ? [`--config=${config}`] : [])], { encoding: "utf8", timeout: 30_000 })
-  if (![0, 1].includes(result.status)) throw new Error(`Scanner failed for ${name}/${policy}, exit ${result.status}`)
-  const findings = JSON.parse(readFileSync(report, "utf8"))
-  const summary = { fixture: name, path, policy, inputSha256: sha(bytes), inputBytes: Buffer.byteLength(bytes), fields, expectedFindingCount: expectedCount, exitCode: result.status, findingCount: findings.length, ruleIds: [...new Set(findings.map((item) => item.RuleID))].sort() }
+  writeFileSync(fixturePath, bytes, { flag: "wx" })
+  const summary = { fixture: name, path, policy, inputSha256: sha(bytes), inputBytes: Buffer.byteLength(bytes), fields, expectedFindingCount: expectedCount }
+  if (!batches.has(key)) batches.set(key, { directory, policy, expectedExit, files: new Map() })
+  batches.get(key).files.set(fixturePath, { summary, findings: [] })
   scans.push(summary)
-  if (findings.length !== expectedCount || result.status !== (expectedCount ? 1 : 0)) throw new Error(`Policy verification failed: ${JSON.stringify(summary)}`)
   return summary
 }
 
-function git(directory, args, input, env = {}) {
-  const result = spawnSync("git", ["-C", directory, ...args], { input, encoding: "utf8", env: { ...process.env, ...env }, timeout: 30_000 })
+function verifyBatches() {
+  for (const [key, { directory, policy, expectedExit, files }] of batches) {
+    const report = join(temporary, key + ".json")
+    const result = spawnSync(binary, ["dir", directory, ...scannerOptions, "--report-format=json", "--report-path=" + report,
+      ...(policy === "configured" ? ["--config=" + config] : [])], { encoding: "utf8", timeout: 30_000 })
+    if (result.error || result.status !== expectedExit) throw new Error("Unexpected scanner exit for " + key + ": " + result.status)
+    const rows = JSON.parse(readFileSync(report, "utf8"))
+    if (!Array.isArray(rows)) throw new Error("Invalid scanner report for " + key)
+    for (const finding of rows) {
+      if (typeof finding?.RuleID !== "string" || !finding.RuleID) throw new Error("Missing scanner rule identity")
+      const owner = files.get(finding.File)
+      if (!owner) throw new Error("Unexpected finding outside the fixture inventory")
+      owner.findings.push(finding)
+    }
+    for (const { summary, findings } of files.values()) {
+      // All members require the same exit. Record the observed process status.
+      summary.exitCode = result.status
+      summary.findingCount = findings.length
+      summary.ruleIds = [...new Set(findings.map(item => item.RuleID))].sort()
+      if (findings.length !== summary.expectedFindingCount) throw new Error("Policy verification failed: " + JSON.stringify(summary))
+    }
+  }
+}
+
+function git(directory, args, input) {
+  const result = spawnSync("git", ["-C", directory, ...args], { input, encoding: "utf8", timeout: 30_000 })
   if (result.status !== 0) throw new Error(`Temporary Git fixture failed for ${args[0]}, exit ${result.status}`)
   return result.stdout.trim()
 }
@@ -130,19 +157,24 @@ function historyProbe(name, placement) {
   git(directory, ["init", "--quiet"])
   const author = git(root, ["var", "GIT_AUTHOR_IDENT"])
   const committer = git(root, ["var", "GIT_COMMITTER_IDENT"])
-  const index = join(temporary, `index-${name}`)
+  // Import the same complete snapshots and explicit parent edges in a single
+  // Git process. Read back real commit IDs before checking the history scan.
+  const stream = []
+  const marks = join(temporary, name + ".marks")
   const files = { [m1Path]: metadata[0].bytes }
+  let next = 0
+  const data = bytes => "data " + Buffer.byteLength(bytes) + "\n" + bytes
   const object = (parents, label) => {
-    git(directory, ["read-tree", "--empty"], undefined, { GIT_INDEX_FILE: index })
-    for (const [path, bytes] of Object.entries(files)) {
-      const blob = git(directory, ["hash-object", "-w", "--stdin"], bytes)
-      git(directory, ["update-index", "--add", "--cacheinfo", `100644,${blob},${path}`], undefined, { GIT_INDEX_FILE: index })
-    }
-    const tree = git(directory, ["write-tree"], undefined, { GIT_INDEX_FILE: index })
-    const content = [`tree ${tree}`, ...parents.map((parent) => `parent ${parent}`), `author ${author}`, `committer ${committer}`, "", label, ""].join("\n")
-    return git(directory, ["hash-object", "-t", "commit", "-w", "--stdin"], content)
+    const mark = ":" + ++next
+    stream.push("commit refs/heads/scanner-proof", "mark " + mark, "author " + author,
+      "committer " + committer, data(label + "\n"))
+    parents.forEach((parent, i) => stream.push((i === 0 ? "from " : "merge ") + parent))
+    stream.push("deleteall")
+    for (const [path, bytes] of Object.entries(files)) stream.push("M 100644 inline " + path, data(bytes))
+    stream.push("")
+    return mark
   }
-  const base = object([], "Authored scanner proof base")
+  let base = object([], "Authored scanner proof base")
   let head = base
   let introduced
   for (let number = 1; number <= 34; number++) {
@@ -159,7 +191,7 @@ function historyProbe(name, placement) {
   const savedFiles = { ...files }
   if (placement === "side-parent") files["side-credential.ts"] = credential()
   files["side-marker.txt"] = "Authored side-parent proof\n"
-  const side = object([base], "Authored side-parent scanner proof")
+  let side = object([base], "Authored side-parent scanner proof")
   if (placement === "side-parent") introduced = side
   for (const path of Object.keys(files)) delete files[path]
   Object.assign(files, savedFiles)
@@ -167,7 +199,14 @@ function historyProbe(name, placement) {
   files[y3CheckerPath] = y3ContinuationCheck
   head = object([linearHead, side], "Authored merge scanner proof")
   if (placement === "merge-only") introduced = head
-  git(directory, ["update-ref", "refs/heads/scanner-proof", head])
+  git(directory, ["fast-import", "--quiet", "--export-marks=" + marks], stream.join("\n"))
+  const ids = new Map(readFileSync(marks, "utf8").trim().split("\n").map(line => line.split(" ")))
+  if (ids.size !== next) throw new Error("Incomplete scanner commit inventory")
+  base = ids.get(base)
+  head = ids.get(head)
+  side = ids.get(side)
+  if (introduced) introduced = ids.get(introduced)
+  if (git(directory, ["rev-parse", "refs/heads/scanner-proof"]) !== head) throw new Error("Wrong scanner fixture tip")
   git(directory, ["symbolic-ref", "HEAD", "refs/heads/scanner-proof"])
   const range = `${base}..${head}`
   const commits = git(directory, ["rev-list", range]).split("\n")
@@ -235,6 +274,7 @@ try {
   for (const name of Object.keys(migrationPins)) scan(`migration-altered-${name}`, migrationsPath, json({ [name]: authoredNegative }), "configured", 1, [name])
   scan("prose-altered-value", prosePaths[0], json({ verbatim: `token semantics, ${authoredNegative} time` }), "configured", 1, ["verbatim"])
   const aws = scan("default-aws-rule-active", m1Path, `const aws_access_key_id = '${authoredAwsId}';\n`, "configured", 1, ["aws_access_key_id"])
+  verifyBatches()
   if (!aws.ruleIds.includes("aws-access-token")) throw new Error("Default AWS credential detector was not preserved")
   historyProbe("allowed-metadata")
   historyProbe("late-commit", "late")
