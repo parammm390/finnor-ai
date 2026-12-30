@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {cashBaselineClose, cashBaselineReconciles, conservativeUsdMinorBounds, programmeSources,
+import {reviewRepeatEconomics,ownerProgress,cashBaselineClose, cashBaselineReconciles, conservativeUsdMinorBounds, programmeSources,
   evaluateCash,compareRealized,economicHeadroom,exactUsdMinor,type ProgrammePlan,type FinanceClose,type BankClose,
   type ComparisonClose,type HeadroomModel,controlPoint,type ControlTrace,controlTraceAtClosedCut} from '../../packages/epistemic-runtime/src/field-programme';
 
@@ -81,6 +81,12 @@ describe('Stage 4 separate realized/cash denominators',()=>{
     expect(compareRealized(plan,compare(),1899n)).toEqual({reason:'CONSERVATIVE_100X_NOT_MET',strongestUpperMinor:'19'});
     expect(compareRealized(plan,compare(),1900n)).toEqual({reason:null,strongestUpperMinor:'19'});
     expect(compareRealized(plan,compare(),null).reason).toBe('CONSERVATIVE_100X_NOT_MET');
+  });
+  it('does not reuse a close from a different inference policy or tail even when all rows match',()=>{
+    const c=compare();
+    for (const patch of [{inferencePolicyDigest:h(60)},{untilExclusive:ts(day)},{matchedEnvelopeDigest:h(91)}]) {
+      expect.soft(compareRealized(plan,{...c,...patch},1900n).strongestUpperMinor).toBeNull();
+    }
   });
   it.each(['missing-best','relabelled-stack','different-envelope','reused-trace','no-positive-control'])('withholds denominator: %s',why=>{
     const c=compare();
@@ -220,4 +226,39 @@ describe('Cash comparisons require an independent matched baseline', () => {
     expect(conservativeUsdMinorBounds({lower:'-.2',upper:'0'})).toBeNull();
     expect(exactUsdMinor('0.0001')).toBeNull();
   });
+});
+
+it('keeps an owner forecast, supported gap, signed loss and unknown cash separate at any scale',()=>{
+  const plan={schema:'finnor.net-profit-plan.v1' as const,closeDigest:h(5),asOf:ts(0),
+    estimatedToDateMinor:'2600000000',remainingMinor:'5100000000',afterCostsTaxAndOverlap:true as const};
+  expect(ownerProgress(10000000000n,plan,2100000000n,null,null)).toMatchObject({
+    forecastMinor:'7700000000',forecastGapMinor:'2300000000',evidenceGapMinor:'7900000000',incrementalCashMinor:null,
+    tenPercentSupported:null,forecastCreditGranted:false});
+  expect(ownerProgress(9n,null,-7n,0n,51n)).toMatchObject({forecastMinor:null,forecastGapMinor:null,
+    evidenceGapMinor:'16',incrementalCashMinor:'0',tenPercentRequiredMinor:'6',tenPercentSupported:false});
+  expect(ownerProgress(2n,plan,null,null,0n)).toMatchObject({forecastGapMinor:'0',evidenceGapMinor:null,tenPercentSupported:null});
+});
+
+it('requires separately paid renewals and robust dominance before expansion can enter review',()=>{
+  const sales=Array.from({length:4},(_,i)=>({unitId:'u'+i,buyerGroup:'g'+(i%2),contract:'c'+(i%2),
+    phase:i<2?'ORIGINAL':'RENEWAL',acceptedOrderAt:ts(day*i)}));
+  const rows=sales.map(({unitId},i)=>({unitId,disposition:'DELIVERED',cashMinor:'5',netMinor:'4',
+    delivery:{deliveredAt:ts(day*i+1),posting:{collectionId:'p'+i,amountMinor:'12',reversal:null}},
+    collectedAt:ts(day*i+2),refundedAt:null}));
+  const options=['EXPAND','INTERNAL','LICENSE','CLOSE'].map((strategy,i)=>({strategy,lowerMinor:String(30-i*5),upperMinor:String(31-i*5)}));
+  const terms={schema:'finnor.repeat-economics.v1',basisDigest:h(9),sales,options,stressedMonthNetMinor:'1',
+    noAffiliatesOrSubsidies:true,replacementTeamOperating:true,allCostsAndLossesIncluded:true,sameRightsAndHorizon:true};
+  const read=()=>reviewRepeatEconomics(terms,h(9),rows,11n,2n);
+  expect(read()).toMatchObject({renewedGroups:2,preferredForReview:'EXPAND',expansionAuthorityGranted:false});
+  terms.stressedMonthNetMinor='-1';
+  expect(read()?.preferredForReview).toBeNull();
+  options[2]!.lowerMinor='40'; options[2]!.upperMinor='50';
+  expect(read()?.preferredForReview).toBe('LICENSE');
+  options[1]!.upperMinor='40';
+  expect(read()?.preferredForReview).toBeNull();
+  sales[3]!.acceptedOrderAt=ts(1);
+  expect(read()).toBeNull();
+  sales[3]!.acceptedOrderAt=ts(day*3);
+  rows[3]!.delivery.posting.collectionId='p0';
+  expect(read()).toBeNull();
 });

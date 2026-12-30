@@ -175,6 +175,28 @@ export function conservativeUsdMinorBounds(dollars: EconomicInterval) {
     upper: upper.cents + (upper.scaled > 0n && upper.subcent ? 1n : 0n),
   };
 }
+// Explicit plan components. Neither open pipeline nor a booked invoice is
+// a forecast, an independent lower bound, or incremental cash.
+export const netProfitPlan = z.object({
+  schema:z.literal('finnor.net-profit-plan.v1'), closeDigest:sha, asOf:instant,
+  estimatedToDateMinor:signed, remainingMinor:signed, afterCostsTaxAndOverlap:z.literal(true),
+}).strict();
+export function ownerProgress(target:bigint, plan:z.infer<typeof netProfitPlan>|null,
+    lower:bigint|null, incrementalCash:bigint|null, confirmedRevenue:bigint|null) {
+  const gap=(amount:bigint|null)=>amount===null ? null : String(target>amount ? target-amount : 0n);
+  const total=plan ? BigInt(plan.estimatedToDateMinor)+BigInt(plan.remainingMinor) : null;
+  const floor=confirmedRevenue!==null && confirmedRevenue>0n ? (confirmedRevenue+9n)/10n : null;
+  return {
+    currency:'USD', scale:2, targetMinor:String(target),
+    estimatedToDateMinor:plan?.estimatedToDateMinor??null, remainingPlanMinor:plan?.remainingMinor??null,
+    forecastMinor:total?.toString()??null, forecastGapMinor:gap(total),
+    independentlySupportedLowerMinor:lower?.toString()??null, evidenceGapMinor:gap(lower),
+    incrementalCashMinor:incrementalCash?.toString()??null, tenPercentRequiredMinor:floor?.toString()??null,
+    tenPercentSupported:floor===null || lower===null ? null : lower>=floor,
+    forecastCreditGranted:false, executionAuthorityGranted:false,
+  };
+}
+
 const bounds = z.object({lowerMinor:signed,upperMinor:signed}).strict().refine(x=>BigInt(x.lowerMinor)<=BigInt(x.upperMinor));
 const binding = {registrationRef:sourceRef, assessmentRef:sourceRef, matchedEnvelopeDigest:sha, from:instant, untilExclusive:instant};
 const amounts = {unrestrictedMinor: signed, restrictedMinor: nonnegative};
@@ -367,6 +389,9 @@ export function evaluateCash(p: ProgrammePlan, finance:FinanceClose, bank:BankCl
 }
 export function compareRealized(p:ProgrammePlan, compare:ComparisonClose, candidateLowerMinor:bigint|null) {
   const registered=new Map(p.challengers.map(v=>[v.id,v]));
+  if (registered.size !== p.challengers.length || compare.inferencePolicyDigest !== p.inferencePolicyDigest ||
+      compare.matchedEnvelopeDigest !== p.matchedEnvelopeDigest || compare.untilExclusive !== p.tailEndExclusiveAt)
+    return {reason:'MATCHED_CONTROL_SET_INCOMPLETE',strongestUpperMinor:null};
   const seen=new Set<string>(), traces=new Set<string>(); let best:bigint|null=null, positive=false;
   for(const c of compare.controls){
     if(!registered.has(c.id)||seen.has(c.id)||traces.has(c.traceDigest)||registered.get(c.id)!.stackAndTermsDigest!==c.stackAndTermsDigest||
@@ -378,4 +403,64 @@ export function compareRealized(p:ProgrammePlan, compare:ComparisonClose, candid
   if(seen.size!==registered.size)return {reason:'MATCHED_CONTROL_SET_INCOMPLETE',strongestUpperMinor:null};
   if(!positive||best===null||best<=0n)return {reason:'POSITIVE_COMPARATOR_NOT_ESTABLISHED',strongestUpperMinor:null};
   return {reason:candidateLowerMinor===null||candidateLowerMinor<100n*best?'CONSERVATIVE_100X_NOT_MET':null,strongestUpperMinor:best.toString()};
+}
+
+// Private analytics on the already reconciled candidate history. Rows are
+// never supplied by the viewer. Each renewal needs a second earned, paid
+// delivery after the first collection, with no shared ultimate buyer group.
+const strategy = z.enum(['EXPAND','INTERNAL','LICENSE','CLOSE']);
+const commercialClose = z.object({
+  schema:z.literal('finnor.repeat-economics.v1'), basisDigest:sha,
+  sameRightsAndHorizon:z.literal(true), noAffiliatesOrSubsidies:z.literal(true),
+  replacementTeamOperating:z.literal(true), allCostsAndLossesIncluded:z.literal(true),
+  stressedMonthNetMinor:signed,
+  sales:z.array(z.object({unitId:text, buyerGroup:text, contract:text,
+    phase:z.enum(['ORIGINAL','RENEWAL']), acceptedOrderAt:instant}).strict()).min(4).max(4096),
+  options:z.array(z.object({strategy,lowerMinor:signed,upperMinor:signed}).strict()).length(4),
+}).strict();
+type PurchaseEvidence = {
+  unitId:string; disposition:string; collectedAt:string|null; refundedAt:string|null;
+  delivery:{deliveredAt:string;posting:{collectionId:string|null;amountMinor:string;reversal:unknown}|null}|null;
+  cashMinor:string; netMinor:string;
+};
+
+export function reviewRepeatEconomics(input:unknown, binding:string, rows:PurchaseEvidence[],
+    lower:bigint, cashLower:bigint) {
+  const parsed=commercialClose.safeParse(input);
+  if (!parsed.success || parsed.data.basisDigest!==binding) return null;
+  const {options,sales,stressedMonthNetMinor}=parsed.data;
+  if (new Set(options.map(o=>o.strategy)).size!==strategy.options.length ||
+      options.some(o=>BigInt(o.upperMinor)<BigInt(o.lowerMinor))) return null;
+  const byUnit=new Map(rows.map(row=>[row.unitId,row]));
+  const buyers=new Map<string,Map<string,{contract:string;ordered:number;paid:number}>>();
+  const payments=new Set<string>(), contracts=new Map<string,string>();
+  for (const sale of sales) {
+    const row=byUnit.get(sale.unitId), post=row?.delivery?.posting, pay=post?.collectionId;
+    if (!row?.delivery || row.disposition!=='DELIVERED' || !row.collectedAt || row.refundedAt ||
+        !pay || payments.has(pay) || post.reversal || BigInt(post.amountMinor)<=0n ||
+        (contracts.has(sale.contract) && contracts.get(sale.contract)!==sale.buyerGroup)) return null;
+    const ordered=Date.parse(sale.acceptedOrderAt), paid=Date.parse(row.collectedAt);
+    if (!(ordered<=Date.parse(row.delivery.deliveredAt) && Date.parse(row.delivery.deliveredAt)<=paid)) return null;
+    payments.add(pay);
+    contracts.set(sale.contract,sale.buyerGroup);
+    byUnit.delete(sale.unitId);
+    const orders=buyers.get(sale.buyerGroup)??new Map();
+    if (orders.has(sale.phase)) return null;
+    orders.set(sale.phase,{contract:sale.contract,ordered,paid});
+    buyers.set(sale.buyerGroup,orders);
+  }
+  // Every delivery must be explained. Nonadoption and losses are still
+  // charged to the aggregate even when a case had no sale.
+  if ([...byUnit.values()].some(r=>r.delivery || BigInt(r.netMinor)>0n || BigInt(r.cashMinor)>0n)) return null;
+  let repeated=0;
+  for (const orders of buyers.values()) {
+    const first=orders.get('ORIGINAL'), renewal=orders.get('RENEWAL');
+    if (!first || (renewal && (first.contract!==renewal.contract || renewal.ordered<=first.paid))) return null;
+    if (renewal) repeated++;
+  }
+  const positive=lower>0n && cashLower>0n && BigInt(stressedMonthNetMinor)>0n;
+  const dominant=options.find(a=>options.every(b=>a===b || BigInt(a.lowerMinor)>BigInt(b.upperMinor)));
+  return {distinctGroups:buyers.size, renewedGroups:repeated, stressedMonthNetMinor, positive,
+    preferredForReview:dominant?.strategy==='EXPAND' && (!positive || repeated<2) ? null : dominant?.strategy??null,
+    options, independentBuyerAuditRequired:true, expansionAuthorityGranted:false};
 }

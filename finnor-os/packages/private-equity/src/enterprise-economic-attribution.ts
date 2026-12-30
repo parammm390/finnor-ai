@@ -1,7 +1,7 @@
 /** Authenticated S7 owner. Submitted references are resolved from their actual
  * protected owner; caller JSON never supplies signatures or maturity authority. */
 import type { EconomicRef, OutcomeEstimand, EconomicAssignment, EconomicAccountingSubmission, EconomicEvidenceResolution, EconomicAssessmentInput, EconomicBenchmarkRegistration, EconomicAssessment, S7ModelComputeInvocation } from '../../shared-types/src/economic-attribution';
-import { parseOutcomeEstimand, parseEconomicAccountingSubmission, parseEconomicBenchmarkRegistration, assessEconomicAttribution, assessEconomicBenchmark, collectEconomicRefs, economicHash, EconomicContractError, parseEconomicAssessmentInput, parseEconomicBenchmarkInput, immutableEconomic } from '../../epistemic-runtime/src/economic-attribution';
+import { assessBenchmarkFeasibility, parseOutcomeEstimand, parseEconomicAccountingSubmission, parseEconomicBenchmarkRegistration, assessEconomicAttribution, assessEconomicBenchmark, collectEconomicRefs, economicHash, EconomicContractError, parseEconomicAssessmentInput, parseEconomicBenchmarkInput, immutableEconomic } from '../../epistemic-runtime/src/economic-attribution';
 import { resolveEconomicOwnerReference, ownerTransportRoute, readOwnerTransportEvent, readOwnerTransportExecutionHandoff } from '../../governed-execution/src/owner-transport';
 import { LedgerFault } from '../../governed-execution/src/protocol';
 import { economicActor, persistEconomicRecord, readEconomicReplay, readStoredEconomicRecord, listStoredEconomicHistory, economicHistoryManifest, ECONOMIC_MONETARY_NOTICE_KINDS, economicHistoryHasNewNotices, type EconomicRecordKind } from './economic-store';
@@ -107,13 +107,16 @@ export async function registerEnterpriseOutcomeEstimand(ctx: PeMutationContext, 
         return replay;
     if (mode === 'PROSPECTIVE' && (Date.parse(e.assignmentAt) <= Date.now() || Date.parse(e.outcomeAccessNotBefore) <= Date.now() || Date.parse(e.registeredAt) > Date.now() + 1000))
         fail('QUESTION_MUST_FREEZE_BEFORE_ASSIGNMENT_AND_OUTCOME_ACCESS');
+    // Preserve ordinary ITT research. A V1 question cannot authorize a paid
+    // qualification run, including when it is recorded before the benchmark.
+    const benchmarkFeasibility = assessBenchmarkFeasibility(e);
     const cut = await resolveEconomicSourceCut(ctx, collectEconomicRefs(e), e), mandate = cut.readbacks.get(e.mandateRef.id)?.reference.content as any;
     if (mandate && (mandate.tenantId !== ctx.auth.tenantId || mandate.principalId !== economicActor(ctx) || mandate.rightsRef !== input.rightsRef || Date.parse(mandate.validUntil) <= Date.now()))
         fail('AUTHORIZED_MANDATE_BINDING_INVALID');
     const prior = e.correctionOf ? await readStoredEconomicRecord(ctx, e.correctionOf.id) : null;
     if (prior && (prior.kind !== 'PREREGISTRATION' || !same(prior.ref, e.correctionOf)))
         fail('ORIGINAL_ESTIMAND_VERSION_REQUIRED');
-    return persistEconomicRecord(ctx, { kind: 'PREREGISTRATION', ...(mode === 'PROSPECTIVE' ? { freezeBefore: e.assignmentAt } : {}), payload: { estimand: e, mode, sourceQualification: cut.evidence.every(v => v.status === 'RESOLVED_AUTHENTICATED') ? 'AUTHENTICATED_SOURCE_COMMITMENTS_ONLY' : 'PREPARED_UNPROTECTED_OR_SOURCE_GAPS', sourceCut: cut.evidence }, rightsRef: input.rightsRef, idempotencyKey: key, semanticRequestDigest, ...(prior ? { revisionOf: prior.ref.id } : {}), validAt: e.registeredAt, horizon: 'H1', uncertainty: 'SOURCE_OR_COST_GAPS', dependencies: collectEconomicRefs(e) });
+    return persistEconomicRecord(ctx, { kind: 'PREREGISTRATION', ...(mode === 'PROSPECTIVE' ? { freezeBefore: e.assignmentAt } : {}), payload: { estimand: e, mode, benchmarkFeasibility, sourceQualification: cut.evidence.every(v => v.status === 'RESOLVED_AUTHENTICATED') ? 'AUTHENTICATED_SOURCE_COMMITMENTS_ONLY' : 'PREPARED_UNPROTECTED_OR_SOURCE_GAPS', sourceCut: cut.evidence }, rightsRef: input.rightsRef, idempotencyKey: key, semanticRequestDigest, ...(prior ? { revisionOf: prior.ref.id } : {}), validAt: e.registeredAt, horizon: 'H1', uncertainty: 'SOURCE_OR_COST_GAPS', dependencies: collectEconomicRefs(e) });
 }
 export async function readEnterpriseEconomicRecord(ctx: PeMutationContext, input: {
     id: string;
@@ -274,14 +277,19 @@ export async function registerEnterpriseEconomicBenchmark(ctx: PeMutationContext
     if (estimandRecord.kind !== 'PREREGISTRATION' || !same(estimandRecord.ref, registration.estimandRef))
         fail('BENCHMARK_ESTIMAND_BINDING_INVALID');
     const estimand = parseOutcomeEstimand(estimandRecord.payload.estimand);
-    if (registration.controllers.some(c => { const e = estimand.controllers.find(v => v.id === c.id); return !e || e.role !== c.role || !same(e.programmeRef, c.pinnedVersionRef); }))
+    const benchmarkFeasibility = assessBenchmarkFeasibility(estimand);
+    if (registration.controllers.length !== estimand.controllers.length || registration.controllers.some(c => { const e = estimand.controllers.find(v => v.id === c.id); return !e || e.role !== c.role || !same(e.programmeRef, c.pinnedVersionRef); }))
         fail('BENCHMARK_PINNED_REGIMES_MUST_MATCH_ESTIMAND');
-    if (Date.now() >= Date.parse(estimand.outcomeAccessNotBefore) || Date.parse(registration.registeredAt) > Date.parse(estimand.outcomeAccessNotBefore))
+    if (estimandRecord.payload.mode !== 'PROSPECTIVE' || estimandRecord.event.rightsRef !== input.rightsRef ||
+        !same(estimand.assignment.protocolRef, registration.protocolRef))
+        fail('BENCHMARK_PROSPECTIVE_PROTOCOL_OR_RIGHTS_MISMATCH');
+    if (Date.now() >= Date.parse(estimand.assignmentAt) || Date.parse(registration.registeredAt) >= Date.parse(estimand.assignmentAt) ||
+        Date.parse(registration.registeredAt) < Date.parse(estimandRecord.knowledgeAt))
         fail('BENCHMARK_MUST_FREEZE_BEFORE_SCORED_ACCESS');
     if (Date.parse(registration.registeredAt) > Date.now() + 1000)
         fail('BENCHMARK_REGISTRATION_CLOCK_INVALID');
     const cut = await resolveEconomicSourceCut(ctx, collectEconomicRefs(registration));
-    return persistEconomicRecord(ctx, { kind: 'BENCHMARK_REGISTRATION', freezeBefore: estimand.outcomeAccessNotBefore, semanticRequestDigest, payload: { registration, sourceCut: cut.evidence }, rightsRef: input.rightsRef, idempotencyKey: key, validAt: registration.registeredAt, horizon: 'H1', uncertainty: 'SOURCE_OR_COST_GAPS', dependencies: collectEconomicRefs(registration) });
+    return persistEconomicRecord(ctx, { kind: 'BENCHMARK_REGISTRATION', freezeBefore: estimand.assignmentAt, semanticRequestDigest, payload: { registration, benchmarkFeasibility, purpose: 'DIAGNOSTIC_ONLY', sourceCut: cut.evidence }, rightsRef: input.rightsRef, idempotencyKey: key, validAt: registration.registeredAt, horizon: 'H1', uncertainty: benchmarkFeasibility.reason, dependencies: collectEconomicRefs(registration) });
 }
 export async function assessEnterpriseEconomicBenchmark(ctx: PeMutationContext, input: {
     registrationId: string;
@@ -354,6 +362,12 @@ export async function assessEnterpriseEconomicBenchmark(ctx: PeMutationContext, 
             }
         }
     }
+    const benchmarkFeasibility = assessBenchmarkFeasibility(estimand);
     const assessment = assessEconomicBenchmark({ ...request, evidence: cut.evidence });
-    return persistEconomicRecord(ctx, { kind: 'BENCHMARK_ASSESSMENT', estimandId: registration.estimandRef.id, semanticRequestDigest, payload: { assessment, inputs: request, sourceCut: cut.evidence, nativeHistory: economicHistoryManifest(comparisonHistory) }, rightsRef: String(stored.event.rightsRef), idempotencyKey: input.idempotencyKey, validAt: assessedAt, horizon: 'H1', uncertainty: 'SOURCE_OR_COST_GAPS', dependencies: benchmarkRefs });
+    // Recompute from the immutable subject even for older registrations.
+    // Replays above return their original bytes. No new positive may escape
+    // a contradiction between the scientific preflight and submitted results.
+    if (!benchmarkFeasibility.qualificationGranted && (assessment.claimGranted || assessment.economic100x === 'PASS'))
+        fail('BENCHMARK_QUALIFICATION_NOT_ATTAINABLE');
+    return persistEconomicRecord(ctx, { kind: 'BENCHMARK_ASSESSMENT', estimandId: registration.estimandRef.id, semanticRequestDigest, payload: { assessment, benchmarkFeasibility, inputs: request, sourceCut: cut.evidence, nativeHistory: economicHistoryManifest(comparisonHistory) }, rightsRef: String(stored.event.rightsRef), idempotencyKey: input.idempotencyKey, validAt: assessedAt, horizon: 'H1', uncertainty: 'SOURCE_OR_COST_GAPS', dependencies: benchmarkRefs });
 }

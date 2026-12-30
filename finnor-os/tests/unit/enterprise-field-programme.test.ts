@@ -16,7 +16,7 @@ import {
 } from '../../packages/epistemic-runtime/src/realized-economics';
 import type { EconomicRef } from '../../packages/shared-types/src/economic-attribution';
 import type { FieldTestMandate } from '../../packages/shared-types/src/field-test-attribution';
-import { fieldProgrammeRead, readFieldProgramme, readPurchasingTrace } from '../../packages/private-equity/src/enterprise-field-programme';
+import { financeScopeDigest, readFinanceOperatingCut, fieldProgrammeRead, readFieldProgramme, readPurchasingTrace } from '../../packages/private-equity/src/enterprise-field-programme';
 import type { PeMutationContext } from '../../packages/private-equity/src/types';
 
 const { findRecord, history, signedSources, supplier } = vi.hoisted(() => ({
@@ -73,7 +73,7 @@ function scenario(buying=false) {
       ledgerDestinationRef:financeRoleRef, sourceIssuers:[...issuers].map(([owner,principalId])=>({owner,principalId})),
       shadowUntil:from, reversalWindowDays:1, eligibleLines },
   };
-  const sources = new Map<string, { ref: EconomicRef; claim: unknown; at: string }>();
+  const sources = new Map<string, { ref: EconomicRef; claim: unknown; at: string; operating?:unknown; annualRevenue?:unknown }>();
   const put = (source: EconomicRef, claim: unknown, at=registeredAt) => {
     sources.set(source.id, {ref:source,claim,at});
     return source;
@@ -157,7 +157,7 @@ function scenario(buying=false) {
       evidence:known.map(row=>({ref:row.ref,tenantId:ctx.auth.tenantId,sourceOrigin:'FIELD',status:'RESOLVED_AUTHENTICATED',signatureVerified:true,independent:true,
         protectedReceiptRef:row.ref,knowledgeAt:row.at,protectionDomain:'REVIEWED_PROTECTED_DOMAIN'})),
       readbacks:new Map(known.map(row=>[row.ref.id,{receipt:{principalId:issuers.get(row.ref.owner)},
-        reference:{content:{claim:row.claim,sourceOrigin:'FIELD'}}}])),
+        reference:{content:{claim:row.claim,sourceOrigin:'FIELD',operating:row.operating,annualRevenue:row.annualRevenue}}}])),
     };
   });
 
@@ -464,6 +464,12 @@ it('traces a $6m proposal to one credit, book, service loss, displaced order and
     .toEqual([expect.stringMatching(/cash collections/), expect.stringMatching(/unrestricted cash/)]);
   expect(programmeMeasures(gate, { ...programme, assessment: f.registrationRef }, f.mandateRef, period)).toBeNull();
   expect(programmeMeasures({ ...gate, sourceClass: 'NON_FIELD_SHADOW' }, programme, f.mandateRef, period)).toBeNull();
+  const invalid = structuredClone(gate);
+  invalid.fieldMeasurement!.lifecycleCash.dated!.find(e=>e.eventId==='collected')!.actualMinor='1';
+  expect(programmeMeasures(invalid,programme,f.mandateRef,period)).toBeNull();
+  const double = structuredClone(gate);
+  double.fieldMeasurement!.lifecycleCash.dated![1]!.eventId=double.fieldMeasurement!.lifecycleCash.dated![0]!.eventId;
+  expect(programmeMeasures(double,programme,f.mandateRef,period)).toBeNull();
   const replay = structuredClone(gate);
   replay.realizedEconomics.measurement!.history.push(replay.realizedEconomics.measurement!.history[0]!);
   expect(programmeMeasures(replay, programme, f.mandateRef, period)).toBeNull();
@@ -757,3 +763,74 @@ it.each(["operating_profit_before_financing_and_tax", "owner_distributions_net_o
     expect(await readMissionStatement(auth, mission, { ...source, workInputId: id(92) }, metric, refs, m, "rights", f.knowledgeAt)).toBeNull();
     expect(await read()).toEqual(amount);
   });
+
+it('withdraws only the dependent operating bridge on missing S6 owners, enrollment or a later entry',async()=>{
+  const f=scenario(), {ctx,mandate,mandateRef,knowledgeAt,put,sources}=f;
+  const scope:Parameters<typeof readFinanceOperatingCut>[1]={tenantId:ctx.auth.tenantId,principalId:ctx.auth.userId,
+    workId:id(50),inputId:mandate.episodeId,entityId:mandate.reportingEntityId,mandateId:mandateRef.id,rightsRef:'test',
+    policy:mandate.accountingBasis,from:mandate.periodStartAt,untilExclusive:mandate.periodEndAt,revision:'current',
+    purpose:'mandate-finance',currency:'USD',scale:2};
+  const expiresAt=instant(Date.now()+day), claim={facts:digest('controller-cut')},claimDigest=economicHash(claim);
+  const scopeDigest=financeScopeDigest(scope,claimDigest,expiresAt);
+  const service={unitId:'unit-a',activationRef:'provision',acceptanceRef:'accepted',controllerRef:'controller',
+    contractRef:'contract',policy:scope.policy,postingRef:'entry',adjustmentRef:null};
+  const acceptance={scopeDigest,schema:'finnor.service-acceptance.v1',activatedAt:instant(start),acceptedAt:f.effectAt,
+    obligationsComplete:true,service};
+  const destination=put(ref('DESTINATION_SOURCE','service'),acceptance,knowledgeAt);
+  const control=put(ref('CONTROL_SOURCE','comparator'),{scopeDigest,schema:'finnor.ordinary-service.v1',
+    ordinaryRef:'evaluator',ordinaryMinor:'44',roster:['unit-a','unit-b'],controlComplete:true},knowledgeAt);
+  const cashBasis={costs:[{ref:'paid',minor:'10'}],paidTax:{ref:'tax',minor:'4'},
+    ordinaryApplication:{ref:'ordinary',minor:'40'},complete:true};
+  const valuer=put(ref('INDEPENDENT_VALUER','match'),{scopeDigest,schema:'finnor.service-comparison.v1',control,destination,
+    expenses:[{ref:'incurred',minor:'10'}],costsComplete:true,exclusiveUnit:true,cashBasisDigest:economicHash(cashBasis)},knowledgeAt);
+  const treasury=put(ref('TREASURY_SOURCE','bank'),{scopeDigest,schema:'finnor.service-settlement.v1',cashBasis,
+    grossReceipt:{ref:'deposit',minor:'100',appliedMinor:'70',applicationRef:'apply',refunds:[],
+      reconciledAdjustmentRef:null,refundsComplete:true}},knowledgeAt);
+  const finance=put(ref('FINANCIAL_SOURCE','endorsed'),claim,knowledgeAt);
+  sources.get(finance.id)!.operating={schema:'finnor.finance-operating-links.v1',scopeDigest,expiresAt,destination,control,valuer,treasury};
+  const event={rightsRef:'test'},registered={...await findRecord(ctx,mandateRef.id),tenantId:scope.tenantId,principalId:scope.principalId};
+  const frozen=await history(ctx,mandateRef.id,f.registeredAt);
+  const actions=frozen.records.slice(2).map((r:{payload:unknown},i:number)=>({...r,event,kind:'SOURCE',ref:ref('S7','enrollment'+i),
+    estimandId:mandateRef.id,knowledgeAt:f.registeredAt,validAt:f.registeredAt}));
+  const book={event,ref:ref('S7','entry'),payload:{entryKind:'ACCOUNTING_LINE'},validAt:f.effectAt,knowledgeAt:instant(end-10)};
+  const a=f.currentHistory.records[0]!;
+  const latest={...a,event,revisionOf:null,validAt:instant(end),payload:{...a.payload,historyComplete:true,
+    operatingClose:{ref:finance,claimDigest}}};
+  const current={complete:true,hasFieldTestEntriesCommittedAfterCut:false,records:[registered,...actions,book,latest]};
+  const before={complete:true,records:[registered,...actions]};
+  const committed={complete:true,records:[registered,...actions,book]};
+  history.mockImplementation(async (_ctx,_id,at,qualified)=>{
+    expect(qualified).toBeUndefined();
+    return at===knowledgeAt?committed:at?before:current;
+  });
+  const read=()=>readFinanceOperatingCut(ctx,scope,new AbortController().signal);
+  expect(await read()).toMatchObject({service,comparison:{ordinaryMinor:'44'},cashBasis,grossReceipt:{appliedMinor:'70'}});
+  committed.records.pop();
+  expect(await read()).toBeNull();
+  committed.records.push(book);
+  before.records.pop();
+  expect(await read()).toMatchObject({service,comparison:null,grossReceipt:{minor:'100'}});
+  before.records.push(actions[1]);
+  acceptance.activatedAt=instant(end);
+  expect(await read()).toMatchObject({service:null,comparison:null,grossReceipt:{minor:'100'}});
+  acceptance.activatedAt=instant(start);
+  sources.delete(treasury.id);
+  expect(await read()).toMatchObject({service,comparison:{ordinaryMinor:'44'},grossReceipt:null});
+  sources.delete(control.id);
+  expect(await read()).toMatchObject({service,comparison:null,grossReceipt:null});
+  scope.workId=id(501);
+  expect(await read()).toBeNull();
+});
+
+it('requires an independently matched annual revenue statement before reporting the commercial floor',async()=>{
+  const f=matched(undefined,false,true), original=await f.read();
+  expect(original.ownerProgress).toMatchObject({tenPercentSupported:null,independentlySupportedLowerMinor:'420000000'});
+  expect(original.service).toMatchObject({eligible:1,delivered:1,lateDeliveries:0,humanRescueCount:null});
+  const annual={schema:'finnor.annual-revenue.v1',mandateRef:f.mandateRef,entity:f.mandate.reportingEntityId,
+    policy:f.mandate.accountingBasis,currency:'USD',periodStartAt:instant(Date.parse('2023-01-01Z')),
+    periodEndAt:f.mandate.periodStartAt,revenueMinor:'10000000000000',annualPeriodComplete:true};
+  f.sources.get(f.input.sources.finance.id)!.annualRevenue=annual;
+  expect((await f.read()).ownerProgress).toMatchObject({tenPercentSupported:false,tenPercentRequiredMinor:'1000000000000'});
+  annual.entity='unrelated';
+  expect((await f.read()).ownerProgress?.tenPercentSupported).toBeNull();
+});
