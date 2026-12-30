@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-30T00:59:39.596Z",
-  "sourceBaseCommit": "f07d441708281d97bd8a5f8ee3b595c24ef213b9",
+  "generatedAt": "2026-12-30T01:28:28.086Z",
+  "sourceBaseCommit": "de58a0eeafd1586fdd4917e7a22ec281a19551c2",
   "manifestSha256": "a78edea3f553431df2df3176c14a9bc72715937c10abcef83a22653272c9d48f",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1379,7 +1379,7 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/mandate-v1.ts",
-        "sha256": "8f64d7256637e59670e4cab80fa1bd992c735504937c48ce3b4c9bf2544db8f6"
+        "sha256": "fb3b3393341e532d9f0feba0f12e9d40654e1a66d7c8aa688bdcb8cc66c295b8"
       },
       {
         "file": "finnor-os/packages/shared-types/src/private-equity.ts",
@@ -1387,7 +1387,7 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/production-comparison.ts",
-        "sha256": "bab0c924ad35253cd152ae53649be3df83f92659c8285c8c0fce1f254c383c29"
+        "sha256": "13722d8eedf735be8d069ce280b7bf1546d9a3da95520f666c7bb9d40af3f595"
       },
       {
         "file": "finnor-os/packages/shared-types/src/repair-rule.ts",
@@ -1679,7 +1679,7 @@
       },
       {
         "file": "src/lib/centropy/openapi-types.ts",
-        "sha256": "3667c2e4b46874d9c1d923c5d9725e6333ea2e10f573bd99af511ffaef1f3748"
+        "sha256": "abc17c257b4397f4da509ca409f1b8e5834714271d22131fa1730b30559ed522"
       },
       {
         "file": "src/components/centropy/controls/OwnerResult.tsx",
@@ -1891,7 +1891,7 @@
       },
       {
         "file": "src/lib/jarvis/openapi-types.ts",
-        "sha256": "3667c2e4b46874d9c1d923c5d9725e6333ea2e10f573bd99af511ffaef1f3748"
+        "sha256": "abc17c257b4397f4da509ca409f1b8e5834714271d22131fa1730b30559ed522"
       },
       {
         "file": "src/components/centropy/canvas/ProgramSynthesisPanel.tsx",

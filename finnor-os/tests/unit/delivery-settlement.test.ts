@@ -185,3 +185,80 @@ it("requires each independent supplier payment at its own agreed instant",()=>{
   late.check.released=false;
   expect(review()).toBe(false);
 });
+
+function closing() {
+  const duties = structuredClone(basis);
+  const rows = ["north","south","east"].map((party,i) => {
+    const {invoice,check,bank} = records();
+    const ref = String(i+1).repeat(64), title = String(i+4).repeat(64);
+    const contract = {...supply, agreement:ref, beneficiary:party, offsetId:title};
+    const duty = {obligation:party, amount:"33", dueAt:at(10), supply:contract};
+    const entries = bank.map(e => ({...e, agreement:ref, beneficiary:party, at:at(10), id:e.id+i}));
+    return {duty, entries, book:{...invoice,agreement:ref,beneficiary:party,offsetId:title,
+        entries:structuredClone(entries),id:"i"+i},
+      survey:{...check,agreement:ref,offsetId:title,id:"s"+i,
+        receipts:check.receipts.map(x=>({...x,id:x.id+i}))}};
+  });
+  duties.commitments = rows.map(r=>r.duty);
+  const read = (cash:unknown=rows.flatMap(r=>r.entries)) => reconcileDeliveries(OperatingBasis.parse(duties),
+    new Map<string,unknown>([["FINANCIAL_SOURCE",rows.map(r=>r.book)],["TREASURY_SOURCE",cash],
+      ["INDEPENDENT_VALUER",rows.map(r=>r.survey)]]),at(14));
+  return {rows,read};
+}
+
+it("holds one early movement across a common exchange close even when the two accounts agree",()=>{
+  const {rows,read}=closing();
+  expect(read().released).toBe(true);
+  const early = new Date(Date.parse(at(10))-1).toISOString();
+  for (const r of rows) {
+    r.entries[0]!.at=r.book.entries[0]!.at=early;
+    expect(read().released).toBe(false);
+    r.entries[0]!.at=r.book.entries[0]!.at=at(10);
+  }
+  for (const r of rows) for(const e of [...r.entries,...r.book.entries]) e.at=early;
+  expect(read().released).toBe(false);
+  for (const r of rows) Object.assign(r.duty.supply,{release:{kind:"independent"}});
+  expect(read().released).toBe(true);
+});
+
+it("keeps a mixed exchange together without converting unrelated deadlines to payment instants",()=>{
+  const {rows,read}=closing();
+  const a=rows[0]!, b=rows[1]!, c=rows[2]!;
+  const buyer={claim:"9".repeat(64),buyer:"retailer",face:"25",discount:"2",amount:"23",by:at(10)};
+  for(const r of [b.duty.supply,b.book,b.survey]) Object.assign(r,{directed:[buyer]});
+  for(const e of [b.book.entries[0]!,b.entries[0]!]) Object.assign(e,{payer:buyer.buyer,claim:buyer.claim});
+  for(const r of [b,c]) {
+    for (const item of [r.duty.supply,r.book,r.survey]) Object.assign(item,{offset:"0",offsetId:undefined});
+    r.book.amount="33";
+  }
+  for(const e of [...c.book.entries,...c.entries])e.at=at(5);
+  expect(read().released).toBe(true);
+  a.book.entries[0]!.at=a.entries[0]!.at=at(7);
+  expect(read().released).toBe(false);
+});
+
+it("demands one settled destination transaction covering exactly the agreed transfers and duties",()=>{
+  const {rows,read}=closing();
+  const agreements=rows.map(r=>r.duty.supply.agreement), group="8".repeat(64);
+  const receipt={group,reference:"custody-42"};
+  const movements=rows.flatMap(r=>r.entries);
+  for(const r of rows) {
+    Object.assign(r.duty.supply,{release:{kind:"atomic",group,agreements,at:at(10)}});
+    for(const row of [r.book,r.survey]) Object.assign(row,{receipt:{...receipt}});
+  }
+  const commit={...receipt,agreements,at:at(10),status:"committed",entries:movements.map(e=>e.id)};
+  const cash={movements,commits:[commit]};
+  expect(read(cash).released).toBe(true);
+  expect(read().released).toBe(false);
+  for(const change of [{status:"pending"},{reference:"another"},{group:"7".repeat(64)},{at:at(9)},
+    {agreements:agreements.slice(1)}, {entries:commit.entries.slice(1)},
+    {entries:[...commit.entries,commit.entries[0]]},{entries:[...commit.entries,"foreign"]}])
+    expect(read({movements,commits:[{...commit,...change}]}).released).toBe(false);
+  expect(read({movements,commits:[commit,commit]}).released).toBe(false);
+  expect(read({movements,commits:commit.entries.map(id=>({...commit,entries:[id]}))}).released).toBe(false);
+  const last = rows.pop()!;
+  expect(read({movements:rows.flatMap(r=>r.entries),commits:[commit]}).released).toBe(false);
+  rows.push(last);
+  Object.assign(last.survey,{receipt:{group,reference:"another"}});
+  expect(read(cash).released).toBe(false);
+});

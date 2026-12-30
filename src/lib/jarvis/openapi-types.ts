@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 71e45ffff8578d8521950c48e3c8af52b24f1a99226a496db6dda9da21f7691c.
+// Generated from finnor-os/openapi.json, SHA-256 60e2acbde4da59f7b4fd36c341979b760de17ad5b0bab514afbae236cfed97c4.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -5056,6 +5056,17 @@ export interface paths {
                                             /** Format: date-time */
                                             by: string;
                                         }[];
+                                        release?: {
+                                            /** @constant */
+                                            kind: "independent";
+                                        } | {
+                                            /** @constant */
+                                            kind: "atomic";
+                                            group: string;
+                                            /** Format: date-time */
+                                            at: string;
+                                            agreements: string[];
+                                        };
                                     };
                                 }[];
                                 fundingCap?: string;

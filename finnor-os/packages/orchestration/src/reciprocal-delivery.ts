@@ -22,7 +22,8 @@ const max = (a: bigint, b: bigint) => a > b ? a : b;
 // party to get around it. Conflicting terms have no unique clearing basis.
 function discussion(data: Operations, id: string, now: number) {
   const term = data.terms.find(t => t.id === id);
-  if (term?.status !== "open") return null;
+  if (term?.status !== "open" ||
+      data.checks?.some(c => c.target === "exchange" && c.id === id && c.status !== "met")) return null;
   const limit = term.dealing;
   if (!limit) return data.terms.some(t => t.dealing) ? null : undefined;
   if (limit.status === "refused" || Date.parse(limit.until) <= now || limit.inspector.toLowerCase() === limit.party.toLowerCase() ||

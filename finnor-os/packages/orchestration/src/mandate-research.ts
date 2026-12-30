@@ -433,7 +433,7 @@ async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: Accept
           ORDER BY o.id LIMIT 2
           ) END AS billed_source,
         CASE WHEN $5 AND s.source_type='tenant_observation' AND v.snapshot->>'companyId'=$6
-          AND v.snapshot ?| ARRAY['stock','orders','movements','batches','terms','rows']
+          AND v.snapshot ?| ARRAY['stock','orders','movements','batches','terms','rows','operatingReadings']
           AND scope.single_root
           THEN CASE WHEN octet_length(v.snapshot::text)<=65536 THEN v.snapshot ELSE '{}'::jsonb END END AS register
       FROM unnest($2::uuid[], $3::uuid[], $4::text[]) AS request(source_id, version_id, digest)
@@ -481,7 +481,7 @@ async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: Accept
     };
     const topics = Object.entries(flags).filter(([, rx]) => rx.test(version.excerpt)).map(([key]) => key);
     const operating = version.register && !unrelatedTable(version.register);
-    if (operating) exports?.push({ version: row.version_id, snapshot: version.register, exchangeRefused: version.refused });
+    if (operating) exports?.push({ source: row.source_id, version: row.version_id, snapshot: version.register, exchangeRefused: version.refused });
     const signal = { sourceId: row.source_id, versionId: row.version_id, contentHash: row.content_hash, topics };
     // Use the complete hash-checked content. A long correction must veto
     // a partial tariff comparison even when it falls beyond the excerpt.

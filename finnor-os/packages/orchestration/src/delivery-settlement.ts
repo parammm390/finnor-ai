@@ -9,11 +9,18 @@ const key = { agreement: id, id, at: Instant };
 const payment = z.strictObject({ ...key, beneficiary: id, instrument: id, currency: id,
   payer: id.optional(), claim: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   amount, direction: z.enum(["cleared","returned"]) });
-const treasury = z.array(payment).max(256);
+const movements = z.array(payment).max(256);
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const receipt = z.strictObject({ group: digest, reference: id });
+const commit = receipt.extend({ status: z.literal("committed"), at: Instant,
+  agreements: z.array(digest).min(1).max(64), entries: z.array(id).max(256) });
+const treasury = z.union([movements.transform(entries => ({ entries, commits: [] })),
+  z.strictObject({ movements, commits: z.array(commit).min(1).max(64) })
+    .transform(t => ({ entries:t.movements, commits:t.commits }))]);
 const offsetId = z.string().regex(/^[a-f0-9]{64}$/).optional();
 const books = z.array(z.strictObject({ ...key, beneficiary: id, instrument: id, currency: id,
-  units, amount, offset: amount, offsetId, directed: DirectedReceipts.optional(), entries: z.array(payment).max(256), disputed: z.literal(false) })).min(1).max(64);
-const survey = z.array(z.strictObject({ ...key, offset: amount, offsetId, directed: DirectedReceipts.optional(), released: z.literal(true),
+  units, amount, offset: amount, offsetId, directed: DirectedReceipts.optional(), receipt: receipt.optional(), entries: z.array(payment).max(256), disputed: z.literal(false) })).min(1).max(64);
+const survey = z.array(z.strictObject({ ...key, offset: amount, offsetId, directed: DirectedReceipts.optional(), receipt: receipt.optional(), released: z.literal(true),
   receipts: z.array(z.strictObject({ id, at: Instant, units, grade: id, rejected: z.int().nonnegative(),
     returned: z.int().nonnegative(), returnedAt: Instant.optional() })).min(1).max(64) })).min(1).max(64);
 
@@ -38,6 +45,66 @@ function sameClaims(expected: Directions, found: Directions = []) {
     fixed(d.face) === fixed(x.face) && fixed(d.discount) === fixed(x.discount) && fixed(d.amount) === fixed(x.amount)));
 }
 
+type Duty = NonNullable<ReportingBasis["commitments"]>[number];
+const sameMembers = (expected: string[], actual: string[]) =>
+  expected.length === actual.length && unique(actual) && actual.every(x => expected.includes(x));
+
+// A legacy statement can give two financed purchases the same close
+// without saying if either may clear early. Hold the ambiguity if the
+// records show a split. This timing veto alone proves no atomic transfer.
+function sharedCloses(orders: Duty[]) {
+  const seen = new Set<number>(), common = new Set<number>();
+  for (const o of orders) {
+    const d = o.supply!;
+    if (d.release || fixed(o.amount) === 0n || (!d.offsetId && !d.directed?.length)) continue;
+    const due = time(o.dueAt);
+    if (seen.has(due)) common.add(due);
+    seen.add(due);
+  }
+  return common;
+}
+
+// Treasury reports actual committed batches. Match each batch against
+// the full contractual set and the independent ledger and survey, never
+// against a subset chosen from whichever movements happened to arrive.
+function jointEvidence(orders: Duty[], invoices: z.infer<typeof books>, checks: z.infer<typeof survey>,
+  commits: z.infer<typeof commit>[]) {
+  const groups = new Map<string,Duty[]>();
+  for (const order of orders) {
+    const { agreement, release } = order.supply!;
+    if (release?.kind !== "atomic") {
+      if (invoices.some(i => i.agreement === agreement && i.receipt) ||
+          checks.some(s => s.agreement === agreement && s.receipt)) return false;
+      continue;
+    }
+    const members = groups.get(release.group) ?? [];
+    members.push(order);
+    groups.set(release.group,members);
+  }
+  if (commits.length !== groups.size || !unique(commits.map(c => c.group)) ||
+      !unique(commits.map(c => c.reference))) return false;
+  for (const [group, members] of groups) {
+    const proof = commits.find(c => c.group === group);
+    const names = members.map(o => o.supply!.agreement);
+    if (!proof || !sameMembers(names,proof.agreements)) return false;
+    const at = time(proof.at), ids: string[] = [];
+    for (const o of members) {
+      const { agreement, release, effectiveAt } = o.supply!;
+      const invoice = invoices.find(i => i.agreement === agreement);
+      const survey = checks.find(s => s.agreement === agreement);
+      if (release?.kind !== "atomic" || !sameMembers(names,release.agreements) ||
+          at !== time(release.at) || at < time(effectiveAt) || at > time(o.dueAt) ||
+          invoice?.receipt?.group !== group || invoice.receipt.reference !== proof.reference ||
+          survey?.receipt?.group !== group || survey.receipt.reference !== proof.reference ||
+          time(invoice.at) > at || time(survey.at) < at ||
+          invoice.entries.some(e => time(e.at) !== at || e.direction !== "cleared")) return false;
+      ids.push(...invoice.entries.map(e => e.id));
+    }
+    if (!sameMembers(ids,proof.entries)) return false;
+  }
+  return true;
+}
+
 // Only readMissionStatement authenticates these three complete populations
 // under the same immutable assessment and perimeter. This calculation can
 // veto release. It never adds the amounts to income or authorizes a remedy.
@@ -51,14 +118,17 @@ export function reconcileDeliveries(basis: ReportingBasis, records: ReadonlyMap<
     return held("Incomplete independent records");
   const postings = invoices.data.flatMap(i => i.entries);
   if (orders.length !== invoices.data.length || orders.length !== surveys.data.length ||
-      postings.length !== bank.data.length || !unique(orders.map(o => o.supply!.agreement)) ||
+      postings.length !== bank.data.entries.length || !unique(orders.map(o => o.supply!.agreement)) ||
       !unique(orders.flatMap(o => [...(o.supply!.offsetId ? [o.supply!.offsetId] : []),
         ...(o.supply!.directed ?? []).map(x => x.claim)])) ||
       !unique(invoices.data.map(i => i.id)) || !unique(surveys.data.map(i => i.id)) ||
       !unique(surveys.data.flatMap(i => i.receipts.map(r => r.id))) ||
-      !unique(postings.map(e => e.id)) || !unique(bank.data.map(e => e.id)))
+      !unique(postings.map(e => e.id)) || !unique(bank.data.entries.map(e => e.id)))
     return held("Ambiguous coverage or reused evidence");
-  const movements = new Map(bank.data.map(e => [e.id, e]));
+  if (!jointEvidence(orders,invoices.data,surveys.data,bank.data.commits))
+    return held("Missing or inconsistent joint settlement receipt");
+  const common = sharedCloses(orders);
+  const movements = new Map(bank.data.entries.map(e => [e.id, e]));
   for (const order of orders) {
     const d = order.supply!, ref = d.agreement;
     const invoice = invoices.data.find(i => i.agreement === ref);
@@ -71,6 +141,9 @@ export function reconcileDeliveries(basis: ReportingBasis, records: ReadonlyMap<
         time(invoice.at) < first || time(invoice.at) > due || due > end || time(check.at) > end ||
         time(check.at) < time(d.serviceUntil))
       return held("Invoice, date, title or service release differs", ref);
+    if (!d.release && (d.offsetId || d.directed?.length) && common.has(due) &&
+        invoice.entries.some(e => time(e.at) !== due || e.direction !== "cleared"))
+      return held("Separate payment rights or common settlement time unconfirmed",ref);
     const claims = d.directed ?? [];
     if (!sameClaims(claims,invoice.directed) || !sameClaims(claims,check.directed) ||
         claims.some(c => c.buyer.trim() !== c.buyer || internalParty(basis,c.buyer) ||

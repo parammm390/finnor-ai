@@ -1,16 +1,31 @@
 import { z } from "zod";
 import { Amount, Instant, type AcceptedMandate } from "../../shared-types/src/mandate-v1";
+import type { ProductionReview } from "../../shared-types/src/production-comparison";
+import { fixed } from "./mandate-intake";
 
 const code = z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/);
 const quantity = z.int().min(0).max(1_000_000_000);
 const amount = Amount.refine(v => !v.startsWith("-") && v.length <= 30);
-const charges = { id: code, cost: amount, outlay: amount, term: code };
+// Limits belong to the register. Observations must arrive on a different,
+// identified source and refer to this exact edition of the register.
+// These are non-consumable conditions. Inventory still uses the lot ledger.
+const requirement = z.strictObject({ source: z.uuid(), key: code, unit: code,
+  minimum: Amount.optional(), maximum: Amount.optional() }).refine(r =>
+  (r.minimum !== undefined || r.maximum !== undefined) &&
+  (r.minimum === undefined || r.maximum === undefined || fixed(r.minimum) <= fixed(r.maximum)));
+const requires = z.array(requirement).min(1).max(4).optional();
+const measurements = z.strictObject({ companyId: z.uuid(), currency: z.string().regex(/^[A-Z]{3}$/),
+  validUntil: Instant, operatingReadings: z.array(z.strictObject({
+    forVersion: z.uuid(), key: code, unit: code, lower: Amount, upper: Amount,
+    observedAt: Instant, through: Instant,
+  })).max(256) });
+const charges = { id: code, cost: amount, outlay: amount, term: code, requires };
 // A trading limit is negative evidence or an indication for discussion.
 // Only an independent owner can establish title, assent or performance.
 const dealing = z.discriminatedUnion("status", [
   z.strictObject({ party: code, status: z.literal("refused") }),
   z.strictObject({ party: code, status: z.literal("indicative"), batch: code, debit: amount, minimumCash: amount,
-    inspectionCost: amount, inspector: code, until: Instant, acceptsDirectPayment: z.boolean().optional() }),
+    inspectionCost: amount, inspector: code, until: Instant, requires, acceptsDirectPayment: z.boolean().optional() }),
 ]);
 // The desk must decide before either schedule commits its first resource.
 // Costs on rejection are incremental to the screening expense in both outcomes.
@@ -44,8 +59,8 @@ const sheets = z.strictObject({
   ])).max(32).optional(),
 });
 type Sheet = z.infer<typeof sheets>;
-export type Operations = Required<Omit<Sheet, "companyId" | "currency">> & { versions: string[]; exchangeRefused?: boolean };
-export type OperatingSource = { version: string; snapshot: unknown; exchangeRefused?: boolean };
+export type Operations = Required<Omit<Sheet, "companyId" | "currency">> & { versions: string[]; checks?: ProductionReview["checks"]; exchangeRefused?: boolean };
+export type OperatingSource = { source?: string; version: string; snapshot: unknown; exchangeRefused?: boolean };
 
 const unique = (keys: string[]) => keys.length === new Set(keys).size;
 const instant = Date.parse;
@@ -68,8 +83,8 @@ const columnMap = new Map([
 // malformed operational inputs for the strict parser to reject as a unit.
 export function unrelatedTable(raw: unknown) {
   if (!raw || typeof raw !== "object" || !("rows" in raw) || !Array.isArray(raw.rows) || !raw.rows.length ||
-      ["stock","movements","batches","orders","terms"].some(k => Object.hasOwn(raw,k))) return false;
-  const operational = new Set([...columnMap.keys(), "advance", "encumbered", "diligence", "party", "dealing", "sku","order","batch","term","free","quantity","units","allocated",
+      ["stock","movements","batches","orders","terms","operatingReadings"].some(k => Object.hasOwn(raw,k))) return false;
+  const operational = new Set([...columnMap.keys(), "requires", "advance", "encumbered", "diligence", "party", "dealing", "sku","order","batch","term","free","quantity","units","allocated",
     "ship","settle","proceeds","cost","outlay","expires","contract","inventory"]);
   // Workflow timestamps and status occur in unrelated sheets too. Preserve
   // every partial register, bare status update and recognizable grant state.
@@ -127,11 +142,26 @@ export function readOperations(m: AcceptedMandate, sources: OperatingSource[], n
       (m.root.entityType === "external_organization" && m.root.entityId !== m.basis.companyId)) return;
   const data: Operations = { stock: [], batches: [], orders: [], movements: [], terms: [],
     versions: [], validUntil: m.period.endAt };
-  for (const { version, snapshot, exchangeRefused } of sources) {
+  const feeds = new Map<string,{version:string; sheet:z.infer<typeof measurements>}>();
+  const registers: { source?: string; version:string; sheet:Sheet }[] = [];
+  // Source identities are database UUIDs, regardless of text casing.
+  // Carry a historical veto even if this edition only reports readings.
+  if (!unique(sources.flatMap(s => s.source ? [s.source.toLowerCase()] : []))) return;
+  for (const { source, version, snapshot, exchangeRefused } of sources) {
     if (exchangeRefused) data.exchangeRefused = true;
+    if (snapshot && typeof snapshot === "object" && Object.hasOwn(snapshot,"operatingReadings")) {
+      const parsed = measurements.safeParse(snapshot);
+      if (!parsed.success || !source || !z.uuid().safeParse(source).success ||
+          !z.uuid().safeParse(version).success ||
+          parsed.data.companyId !== m.basis.companyId || parsed.data.currency !== m.reportingCurrency) return;
+      feeds.set(source.toLowerCase(),{version,sheet:parsed.data});
+      data.versions.push(version);
+      continue;
+    }
     const parsed = sheets.safeParse(flatRegister(snapshot) ?? snapshot);
     if (!parsed.success) return;
     const sheet = parsed.data;
+    registers.push({source,version,sheet});
     // Run charges and all of their movements must be from the same
     // immutable version. Losing read access cannot remove just an issue.
     if (sheet.movements?.some(x => !sheet.batches?.some(b => b.id === x.batch))) return;
@@ -146,7 +176,7 @@ export function readOperations(m: AcceptedMandate, sources: OperatingSource[], n
     data.terms.push(...sheet.terms ?? []);
   }
   const { stock, batches, orders, movements, terms, versions } = data;
-  if (!versions.length || versions.length > 8 || !unique(versions) || !orders.length ||
+  if (!versions.length || versions.length > 8 || !unique(versions.map(v => v.toLowerCase())) || !orders.length ||
       stock.length > 64 || terms.length > 32 || movements.length > 128 || batches.length + orders.length > 32 ||
       !unique([...orders,...batches].map(x => x.id)) || !unique(stock.map(x => x.sku)) ||
       !unique(terms.map(x => x.id)) || !unique(movements.map(x => x.batch + ":" + x.sku)) ||
@@ -155,6 +185,43 @@ export function readOperations(m: AcceptedMandate, sources: OperatingSource[], n
       batches.some(b => instant(b.start) >= instant(b.finish) ||
         !movements.some(x => x.batch === b.id && x.quantity < 0) ||
         !movements.some(x => x.batch === b.id && x.quantity > 0))) return;
+  // Intersect requirements before the search. A failed release condition
+  // removes that financing option, not the underlying funded business.
+  const checks: NonNullable<Operations["checks"]> = [];
+  for (const {source,version,sheet} of registers) {
+    const check = (target:"job"|"exchange", id:string, through:string, rules:z.infer<typeof requires>) => {
+      for (const rule of rules ?? []) {
+        const feed = feeds.get(rule.source.toLowerCase());
+        const rows = feed?.sheet.operatingReadings.filter(r => r.forVersion.toLowerCase() === version.toLowerCase() && r.key === rule.key);
+        const r = rows?.length === 1 ? rows[0] : undefined;
+        const base = {...rule,target,id,forVersion:version};
+        if (!source || !z.uuid().safeParse(source).success || !feed || !r ||
+            r.unit !== rule.unit || instant(r.observedAt) > now ||
+            instant(feed.sheet.validUntil) <= now || instant(r.through) < instant(through) ||
+            instant(r.through) <= now || fixed(r.lower) > fixed(r.upper)) {
+          checks.push({...base,status:"unavailable"});
+          continue;
+        }
+        if (instant(feed.sheet.validUntil) < instant(data.validUntil)) data.validUntil=feed.sheet.validUntil;
+        const below = (x:string) => rule.minimum !== undefined && fixed(x) < fixed(rule.minimum);
+        const above = (x:string) => rule.maximum !== undefined && fixed(x) > fixed(rule.maximum);
+        const status = below(r.upper) || above(r.lower) ? "outside"
+          : below(r.lower) || above(r.upper) ? "uncertain" : "met";
+        checks.push({...base,status,observation:feed.version,lower:r.lower,upper:r.upper});
+      }
+    };
+    for (const o of sheet.orders ?? []) check("job",o.id,o.settle,o.requires);
+    for (const b of sheet.batches ?? []) check("job",b.id,b.finish,b.requires);
+    for (const t of sheet.terms ?? []) {
+      const d=t.dealing;
+      if (d?.status === "indicative" && d.requires) {
+        const b=batches.find(b => b.id === d.batch && b.term === t.id);
+        if (!b) return;
+        check("exchange",t.id,b.start,d.requires);
+      }
+    }
+  }
+  if (checks.length) data.checks=checks;
   return data;
 }
 
