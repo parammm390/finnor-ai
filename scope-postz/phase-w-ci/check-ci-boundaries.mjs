@@ -106,8 +106,12 @@ const caller = yaml.load(readFileSync(join(source, ".github/workflows/phase-w-ve
 const nativeWorkflow = yaml.load(readFileSync(join(source, ".github/workflows/phase-w-native-episode.yml"), "utf8"));
 await check("native-main-and-integration-pr-route-not-w3-feature-only", () => {
   assert(caller.on.push.branches.includes("main"));
-  assert(Object.hasOwn(caller.on, "workflow_call") && Object.hasOwn(caller.on, "pull_request"));
-  assert(caller.on.pull_request.paths.includes("finnor-os/**") && caller.on.pull_request.paths.includes(".github/workflows/**"));
+  const route = yaml.load(readFileSync(join(source, ".github/workflows/phase-w-pr.yml"), "utf8"));
+  assert(Object.hasOwn(caller.on, "workflow_call") && !Object.hasOwn(caller.on, "pull_request"));
+  assert.equal(route.jobs.qualify.uses, "./.github/workflows/phase-w-verification.yml");
+  assert.equal(route.jobs.qualify.if, "${{ !github.event.pull_request.draft }}");
+  assert.deepEqual(route.on.pull_request.types, ["opened", "synchronize", "reopened", "ready_for_review", "converted_to_draft"]);
+  assert(route.on.pull_request.paths.includes("finnor-os/**") && route.on.pull_request.paths.includes(".github/workflows/**"));
 });
 await check("native-caller-reuses-actual-existing-workflow-interfaces", () => {
   for (const job of Object.values(caller.jobs).filter(value => value.uses)) {

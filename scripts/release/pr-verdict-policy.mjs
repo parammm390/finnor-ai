@@ -33,6 +33,8 @@ export function encodeChangedFiles(files) {
 
 export function requiresSourceChecks(files, { backend, root }) {
   return backend || root || files.some(path =>
+    /^(?:packages|app|components|styles|scope-postz)\//.test(path) ||
+    path === "scope-frontier5/x1-institutional-programme-compiler/verification-plan.json" ||
     ["README.md", "AGENTS.md", "docs/release/system-contract-map.md", "docs/release/private-equity-phase4.md"].includes(path))
 }
 
@@ -43,22 +45,25 @@ export function decodeChangedFiles(value) {
   return parsed
 }
 
-export function evaluateRequiredPrVerdict({ files, classifyResult, sourceResult, backendApplicable, backendResult, rootApplicable, rootResult, dependencyApplicable, securityResult, replayResult, readinessResult }) {
+export function evaluateRequiredPrVerdict({ draft = false, files, classifyResult, sourceResult, backendApplicable, backendResult, rootApplicable, rootResult, dependencyApplicable, securityResult, replayResult, readinessResult }) {
   const requiredOrNa = (applicable, result) => applicable
     ? { applicability: "REQUIRED", result }
     : { applicability: "N/A", result: "not_applicable" }
+  const runtime = (applicable, result) => draft && applicable && result === "skipped"
+    ? { applicability: "ON_READY_FOR_REVIEW", result: "deferred" }
+    : requiredOrNa(applicable, result)
   const verdict = {
-    schema: "finnor-pr-verdict.v1",
+    schema: draft ? "finnor-draft-feedback.v1" : "finnor-pr-verdict.v1",
     changedFiles: files,
     gates: {
       classify: { applicability: "REQUIRED", result: classifyResult },
       source: requiredOrNa(requiresSourceChecks(files, { backend: backendApplicable, root: rootApplicable }), sourceResult),
-      backend: requiredOrNa(backendApplicable, backendResult),
-      root: requiredOrNa(rootApplicable, rootResult),
+      backend: runtime(backendApplicable, backendResult),
+      root: runtime(rootApplicable, rootResult),
       gitleaks: { applicability: "REQUIRED_EVERY_PR", result: securityResult },
       dependencies: requiredOrNa(dependencyApplicable, securityResult),
-      replay: requiredOrNa(backendApplicable, replayResult),
-      readiness: requiredOrNa(backendApplicable, readinessResult),
+      replay: runtime(backendApplicable, replayResult),
+      readiness: runtime(backendApplicable, readinessResult),
     },
   }
   const failures = []
@@ -72,9 +77,9 @@ export function evaluateRequiredPrVerdict({ files, classifyResult, sourceResult,
   if (verdict.gates.backend.applicability === "REQUIRED" && verdict.gates.backend.result !== "success") failures.push("backend")
   if (verdict.gates.root.applicability === "REQUIRED" && verdict.gates.root.result !== "success") failures.push("root")
   if (verdict.gates.gitleaks.result !== "success") failures.push("universal security/gitleaks")
-  if (backendApplicable && replayResult !== "success") failures.push("Dealer Zero replay")
-  if (backendApplicable && readinessResult !== "success") failures.push("release readiness")
-  verdict.verdict = failures.length ? "FAIL" : "PASS"
+  if (verdict.gates.replay.applicability === "REQUIRED" && replayResult !== "success") failures.push("Dealer Zero replay")
+  if (verdict.gates.readiness.applicability === "REQUIRED" && readinessResult !== "success") failures.push("release readiness")
+  verdict.verdict = failures.length ? "FAIL" : draft ? "DRAFT_FEEDBACK_ONLY" : "PASS"
   return { verdict, failures }
 }
 export function changedPullRequestFiles({ base, head, cwd = process.cwd() }) {

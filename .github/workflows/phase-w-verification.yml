@@ -3,26 +3,6 @@ on:
   push:
     branches: [main]
   workflow_call:
-  pull_request:
-    paths:
-      - .github/workflows/**
-      - finnor-os/**
-      - packages/**
-      - scripts/**
-      - src/**
-      - app/**
-      - components/**
-      - public/**
-      - styles/**
-      - scope-postz/**
-      - scope-frontier5/x1-institutional-programme-compiler/verification-plan.json
-      - package.json
-      - package-lock.json
-      - next.config.*
-      - postcss.config.*
-      - tailwind.config.*
-      - tsconfig*.json
-      - vendor/**
 permissions:
   contents: read
 concurrency:

@@ -106,7 +106,7 @@ for (const workflowName of ["production-release.yml", "marketing-ci.yml", "secur
 const verdict = read(".github/workflows/pr-verdict.yml")
 requireInvariant(/^on:\n\s+pull_request:\n\s+branches: \[main(?:,\s*"codex\/frozen-\*")?\]/m.test(verdict), "universal PR verdict must cover main and the explicit frozen-scope review stack")
 requireInvariant(!/^\s+paths(?:-ignore)?:/m.test(verdict.split("jobs:")[0]), "universal PR verdict has a top-level path filter")
-requireInvariant(verdict.includes("name: required-pr-verdict"), "stable required-pr-verdict check is missing")
+requireInvariant(verdict.includes("name: ${{ github.event.pull_request.draft && 'Draft PR feedback' || 'required-pr-verdict' }}"), "stable required-pr-verdict check is missing")
 requireInvariant(read("scripts/release/pr-verdict-policy.mjs").includes('applicability: "N/A"'), "non-applicable PR scopes do not produce structured N/A")
 requireInvariant(read(".github/workflows/security.yml").includes("workflow_call:"), "security gates are not composed by the universal verdict")
 requireInvariant(verdict.includes("uses: ./.github/workflows/security.yml"), "universal verdict does not run gitleaks on every PR")
