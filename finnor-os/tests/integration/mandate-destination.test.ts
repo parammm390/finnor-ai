@@ -346,6 +346,16 @@ async function exercise(mode: Scenario, database: Awaited<ReturnType<typeof crea
         body: { changes: { readiness: mapping.dose }, operationId: observed.lastOperationId } });
       expect(result.authorityCalls.every((call: { authentication: string }) => call.authentication === "SIGNED_BEARER_REAL_HTTP")).toBe(true);
       const original = await read();
+      // The owner reopens the same effect through authenticated HTTP. None
+      // of these reads may make another attempt or stand in for settlement.
+      const lookup = { workId, intendedEffectRef:obligation.effectRef, approvalRef };
+      const resumed = await api(f,"read-reviewed-step",lookup);
+      expect(resumed.status).toBe(200);
+      expect(resumed.body).toEqual(JSON.parse(JSON.stringify(original)));
+      expect((await api(f,"read-reviewed-step",{ ...lookup, workId:randomUUID() })).status).toBe(404);
+      expect((await api(f,"read-reviewed-step",{ ...lookup, approvalRef:"0".repeat(64) })).status).toBe(404);
+      expect((await api(f,"read-reviewed-step",{ ...lookup, retry:true })).status).toBe(400);
+      expect((await signed()).handoff.attempts).toHaveLength(1);
       expect(handoff.attempts[0].event.detail).toMatchObject({
         reconciliationOwner: "S6", reconciliationDueAt: obligation.deadline.businessPeriodEndAt,
         firstReadCharge: { owner: "S5" }, automaticMutationRetry: false,

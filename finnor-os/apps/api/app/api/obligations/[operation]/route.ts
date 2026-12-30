@@ -23,6 +23,15 @@ import { LedgerFault } from '../../../../../../packages/governed-execution/src/p
 import { prepareEnterpriseElicitationHandoff } from '../../../../../../packages/private-equity/src/enterprise-obligations';
 import { ExperimentRefSchema } from '../../../../../../packages/epistemic-runtime/src/experiments';
 import {prepareEnterpriseCoalitionSchedule,readEnterpriseCoalitionSchedule,recordEnterpriseCoalitionConsent,readEnterpriseCoalitionConsentHistory} from '../../../../../../packages/private-equity/src/enterprise-obligations';
+// This read accepts identity only. Rights, original terms, current Work,
+// the native command and independent receipt are all resolved server-side.
+const reviewedStep = z.strictObject({
+  workId: z.uuid(),
+  intendedEffectRef: z.strictObject({
+    id: z.uuid(), semanticHash: z.string().regex(/^[a-f0-9]{64}$/), schemaVersion: z.literal(1),
+  }),
+  approvalRef: z.string().regex(/^[a-f0-9]{64}$/),
+});
 const coalitionPrepare=z.object({allocationRef:ExperimentRefSchema,consumptionRef:ExperimentRefSchema}).strict();
 const coalitionReference=z.object({scheduleRef:ExperimentRefSchema}).strict();
 const coalitionConsent=coalitionReference.extend({partyId:z.string().min(1).max(256),proposalVersion:z.string().regex(/^[a-f0-9]{64}$/),
@@ -37,6 +46,12 @@ async function boundedJson(req:Request):Promise<unknown>{
 }
 export async function POST(req:Request,{params}:{params:Promise<{operation:string}>}):Promise<Response>{
  try{const [auth,route]=await Promise.all([requireContext(req,{ownerDenied:()=>response({code:'OWNER_REQUIRED'},403)}),params]);const body=await boundedJson(req),ctx={auth};
+  if (route.operation === "read-reviewed-step") {
+    const check = reviewedStep.parse(body);
+    const { dispatchReviewedStep } = await import("../../../../../../packages/orchestration/src/mandate-dispatch");
+    const current = await dispatchReviewedStep(ctx, check.workId, check.intendedEffectRef, check.approvalRef, req.signal);
+    return current.status === "REFUSED" ? response({code:"REVIEWED_STEP_UNAVAILABLE"},404) : response(current);
+  }
   if(route.operation==='coalition-prepare')return response(await prepareEnterpriseCoalitionSchedule(ctx,coalitionPrepare.parse(body)));
   if(route.operation==='coalition-read')return response(await readEnterpriseCoalitionSchedule(ctx,coalitionReference.parse(body).scheduleRef));
   if(route.operation==='coalition-consent')return response(await recordEnterpriseCoalitionConsent(ctx,coalitionConsent.parse(body)));
