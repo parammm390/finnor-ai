@@ -4915,13 +4915,29 @@ async function recoverMissionNode(loop: typeof workObjectiveLoops.$inferSelect) 
  * performs the tenant-scoped inspection and all authority checks. */
 export async function recoverRunnableObjectives(tenantId: string): Promise<number> {
   // Close elapsed loops before a due event wait can wake them.
-  const due = await withTenant(tenantId, db => db.select({ id: workObjectiveLoops.id, workId: workObjectiveLoops.workId })
-    .from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, tenantId),
+  // Read bounded pages. A single broken Work must not roll back or starve
+  // unrelated deliveries. Report it after independent transactions finish.
+  const failures: unknown[] = [];
+  const pageSize = 64;
+  let after: string | undefined;
+  for (;;) {
+    const cursor: string | undefined = after;
+    const due: Array<{ id: string; workId: string }> = await withTenant(tenantId, db => db.select({
+      id: workObjectiveLoops.id, workId: workObjectiveLoops.workId,
+    }).from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, tenantId),
       inArray(workObjectiveLoops.state, ["continue", "waiting", "awaiting_approval"]),
-      sql`${workObjectiveLoops.deadlineAt} <= ${objectiveClock()}`))
-    .orderBy(asc(workObjectiveLoops.deadlineAt), asc(workObjectiveLoops.id)));
-  for (const loop of due) {
-    await withTenant(tenantId, db => expireObjectiveTx(db, tenantId, loop.id, loop.workId));
+      sql`${workObjectiveLoops.deadlineAt} <= ${objectiveClock()}`,
+      cursor ? sql`${workObjectiveLoops.id} > ${cursor}::uuid` : undefined,
+    )).orderBy(asc(workObjectiveLoops.id)).limit(pageSize));
+    for (const loop of due) {
+      try {
+        await withTenant(tenantId, db => expireObjectiveTx(db, tenantId, loop.id, loop.workId));
+      } catch (error) {
+        failures.push(new Error("Deadline recovery failed for " + loop.id, { cause: error }));
+      }
+    }
+    if (due.length < pageSize) break;
+    after = due[due.length - 1]!.id;
   }
   let enqueued = await recoverDueWorkEventWaits(tenantId);
   enqueued += await recoverMissionSignals(tenantId, scheduleIterationTx);
@@ -4977,6 +4993,7 @@ export async function recoverRunnableObjectives(tenantId: string): Promise<numbe
       if (await scheduleIteration(loop, new Date(), loop.workId)) enqueued++;
     }
   }
+  if (failures.length) throw new AggregateError(failures, failures.length + " objective deadlines require recovery");
   return enqueued;
 }
 
