@@ -276,3 +276,63 @@ it("locks bilateral invoices before the first of two dated exchanges, without sp
   tight.basis!.availableCash="85";
   expect(run(book,tight).production?.exchange?.releases).toBeUndefined();
 });
+
+it("reprices only the dependencies certified by a separate current reading and survives loss of the feed",()=>{
+  const source="2330c702-fbc9-46f7-b295-57ccecead9fc", version="338bfd7f-58eb-443e-9df1-5579563338ac";
+  const provider="36df65ee-8741-4b55-80cf-a11bc855e5ac", observed="32599bcf-7089-4c89-95ca-c4edc87b45e4";
+  const s=lab();
+  Object.assign(s.batches[0]!, {requires:[{source:provider,key:"drift",unit:"mm",maximum:"0.02"}]});
+  Object.assign(s.terms[0]!.dealing!,{requires:[{source:provider,key:"clearing",unit:"EUR",maximum:"90"}]});
+  const reading={forVersion:version,observedAt:at(1),through:at(18)};
+  const drift={...reading,key:"drift",unit:"mm",lower:"0.01",upper:"0.02"};
+  const floor={...reading,key:"clearing",unit:"EUR",lower:"85",upper:"90"};
+  const review=(operatingReadings:unknown[],from=provider,snapshot:unknown=s) => {
+    const data=readOperations(m,[{source,version,snapshot},
+      {source:from,version:observed,snapshot:{companyId,currency:"EUR",validUntil:at(20),operatingReadings}}],now);
+    return data && Proposal.parse(productionProposal(data,m,now,availableHeadroom(m))).production;
+  };
+  expect(review([drift,floor])?.exchange?.conditionalNet).toBe("158");
+  for(const change of [{upper:"0.020000000001"},{unit:"cm"},{through:at(8)},{observedAt:at(2)},
+    {forVersion:observed},{lower:"1"}]){
+    const p=review([{...drift,...change},floor]);
+    expect(p?.preferred.net).toBe("122");
+    expect(p?.exchange).toBeUndefined();
+  }
+  for(const readings of [[drift,drift,floor],[drift],[floor],[drift,{...floor,upper:"90.00001"}]]) {
+    const p=review(readings);
+    expect(p?.preferred.net).toBe("122");
+    expect(p?.exchange).toBeUndefined();
+  }
+  expect(review([floor,drift],source)?.exchange).toBeUndefined();
+  const sensor={source:provider,version:observed,snapshot:{companyId,currency:"EUR",
+    validUntil:at(2),operatingReadings:[floor,drift]}};
+  const book={source,version,snapshot:s};
+  const previous=readOperations(m,[book,sensor],now)!;
+  expect(previous.validUntil).toEqual(at(2));
+  expect(productionProposal(previous,m,Date.parse(at(2)),availableHeadroom(m))).toBeUndefined();
+  const stale=readOperations(m,[book,sensor],Date.parse(at(2)))!;
+  expect(productionProposal(stale,m,Date.parse(at(2)),availableHeadroom(m))?.production?.exchange).toBeUndefined();
+  expect(readOperations(m,[book,{...sensor,snapshot:{...sensor.snapshot,companyId:observed}}],now)).toBeUndefined();
+  expect(readOperations(m,[book,{...sensor,snapshot:{...sensor.snapshot,currency:"CAD"}}],now)).toBeUndefined();
+  const forged=readOperations(m,[{version,snapshot:s},sensor],now)!;
+  expect(productionProposal(forged,m,now,availableHeadroom(m))?.production?.exchange).toBeUndefined();
+  const missing=readOperations(m,[{source,version,snapshot:s}],now)!;
+  const held=productionProposal(missing,m,now,availableHeadroom(m))!;
+  expect(held.production?.preferred.net).toBe("122");
+  expect(held.production?.exchange).toBeUndefined();
+  expect(held.experiment).toContain("drift");
+  const ordinary=structuredClone(m);
+  ordinary.basis!.availableCash="180";
+  const funded=readOperations(ordinary,[{source,version,snapshot:s},
+    {source:provider,version:observed,snapshot:{companyId,currency:"EUR",validUntil:at(20),operatingReadings:[drift]}}],now)!;
+  expect(productionProposal(funded,ordinary,now,availableHeadroom(ordinary))?.production?.preferred.net).toBe("161");
+});
+
+it("recalculates the whole portfolio when an observation disqualifies the best paying order",()=>{
+  const s=lab(), provider="181f22b9-675e-4cdf-b430-c025180cdede";
+  Object.assign(s.orders[0]!,{requires:[{source:provider,key:"margin",unit:"kPa",minimum:"1.01"}]});
+  const result=run(s);
+  expect(result.production?.preferred.orders).toEqual(["n1","n2","n3"]);
+  expect(result.production?.exchange?.orders).toEqual(["n1","n2"]);
+  expect(result.production?.exchange?.conditionalNet).toBe("114");
+});

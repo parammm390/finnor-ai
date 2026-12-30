@@ -41,6 +41,15 @@ export const DirectedReceipts = z.array(z.strictObject({
   discount: nonnegative, amount: positive, notBefore: Instant.optional(), by: Instant,
 })).min(1).max(32);
 
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+// An indivisible instruction names its full membership in the signed
+// duties. Independent terms may specify their own settlement windows.
+const release = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("independent") }),
+  z.strictObject({ kind: z.literal("atomic"), group: digest, at: Instant,
+    agreements: z.array(digest).min(1).max(64) }),
+]);
+
 // Optional detail on an already binding obligation. The amount on the
 // commitment is cash still to fund. Never authorize a transfer from this.
 export const SupplyDuty = z.strictObject({
@@ -48,7 +57,7 @@ export const SupplyDuty = z.strictObject({
   grade: label, units: z.int().positive().max(1_000_000_000), effectiveAt: Instant,
   inspectBy: Instant, serviceUntil: Instant, offset: nonnegative,
   offsetId: z.string().regex(/^[a-f0-9]{64}$/).optional(),
-  directed: DirectedReceipts.optional(),
+  directed: DirectedReceipts.optional(), release: release.optional(),
 }).refine(d => Date.parse(d.effectiveAt) < Date.parse(d.inspectBy) &&
   Date.parse(d.inspectBy) <= Date.parse(d.serviceUntil));
 

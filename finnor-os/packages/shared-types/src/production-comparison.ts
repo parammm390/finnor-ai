@@ -17,6 +17,13 @@ const plan = z.strictObject({
 // from MissionProfile and RecordMissionEvidence. None of these are receipts.
 export const ProductionComparison = z.strictObject({
   versions: z.array(z.uuid()).min(1).max(8),
+  checks: z.array(z.strictObject({
+    target: z.enum(["job","exchange"]), id: z.string().min(1).max(64),
+    source: z.uuid(), forVersion: z.uuid(), observation: z.uuid().optional(),
+    key: z.string().min(1).max(64), unit: z.string().min(1).max(64),
+    minimum: Amount.optional(), maximum: Amount.optional(), lower: Amount.optional(), upper: Amount.optional(),
+    status: z.enum(["met","outside","uncertain","unavailable"]),
+  })).max(256).optional(),
   expires: Instant, complete: z.boolean(), visited: z.int().nonnegative(),
   incumbent: z.strictObject({ net: Amount, selected: z.array(z.string().max(512)).max(40) }).optional(),
   rights: z.array(z.strictObject({

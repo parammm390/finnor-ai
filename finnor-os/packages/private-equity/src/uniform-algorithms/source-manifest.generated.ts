@@ -272,7 +272,7 @@ export default {
     },
     {
       "path": "finnor-os/openapi.json",
-      "sha256": "71e45ffff8578d8521950c48e3c8af52b24f1a99226a496db6dda9da21f7691c"
+      "sha256": "60e2acbde4da59f7b4fd36c341979b760de17ad5b0bab514afbae236cfed97c4"
     },
     {
       "path": "finnor-os/docs/authz-matrix.md",
@@ -292,11 +292,11 @@ export default {
     },
     {
       "path": "src/lib/centropy/openapi-types.ts",
-      "sha256": "3667c2e4b46874d9c1d923c5d9725e6333ea2e10f573bd99af511ffaef1f3748"
+      "sha256": "abc17c257b4397f4da509ca409f1b8e5834714271d22131fa1730b30559ed522"
     },
     {
       "path": "src/lib/jarvis/openapi-types.ts",
-      "sha256": "3667c2e4b46874d9c1d923c5d9725e6333ea2e10f573bd99af511ffaef1f3748"
+      "sha256": "abc17c257b4397f4da509ca409f1b8e5834714271d22131fa1730b30559ed522"
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "04377d318757eb3f99361023fc170da55cf8704141651a1fa620655f79fba4e8"
+      "sha256": "8acb75975e176d4c8888edcb404ab8a56cf450049fb9fa01802c4c3f87498d11"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -7116,7 +7116,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-research.ts",
-      "sha256": "c76819a9edab1fe7d644a642c63ba5e7eb2863d8cf7b2a4abc9bddae25de5f43"
+      "sha256": "8ff95e6698f942ad3eacc73de1fa045b02cde1f32ff42b6d607e6231534dfe86"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-strategy.ts",
@@ -7132,7 +7132,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/shared-types/src/mandate-v1.ts",
-      "sha256": "8f64d7256637e59670e4cab80fa1bd992c735504937c48ce3b4c9bf2544db8f6"
+      "sha256": "fb3b3393341e532d9f0feba0f12e9d40654e1a66d7c8aa688bdcb8cc66c295b8"
     },
     {
       "path": "finnor-os/packages/shared-types/src/mission-ports.ts",
@@ -7188,15 +7188,15 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/strategy-operations.ts",
-      "sha256": "1e2335647d6687e149846f87b5fc463374f30c309bbcfc8aa7d56a9f623cfa8b"
+      "sha256": "694df151ad404596cf389e9e8e90a2f3950668eccaa84c4a457df7119055b6b6"
     },
     {
       "path": "finnor-os/packages/orchestration/src/strategy-production.ts",
-      "sha256": "e175bb8ea904bfe5c92850aab8a10b83a646eb91550cdcd319bd0e10c0909b8c"
+      "sha256": "5f4c1aec3984ab2e8bbd83f04676b96668ca4c0bc187dd03c256d8d0bff45024"
     },
     {
       "path": "finnor-os/packages/shared-types/src/production-comparison.ts",
-      "sha256": "dacc5a12c33e434578e274ff654f58ffae95f8c25a3e09cb696e27816fd1711f"
+      "sha256": "20ea7a5b4508b270170a3191144dec0b2d8b5099b9080e52d470ba5e8a94e494"
     },
     {
       "path": "finnor-os/packages/orchestration/src/strategy-credit.ts",
@@ -7260,12 +7260,12 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/delivery-settlement.ts",
-      "sha256": "aa9df3368dfca0698fbabd69d4b624d812dd62cbb4d190ab975c719a4c07a615"
+      "sha256": "7a4103e4973c3243cd718cc2fe5a2a8235dcfc29fef9714aa1d832e0ebcbb260"
     },
     {
       "path": "finnor-os/packages/orchestration/src/reciprocal-delivery.ts",
-      "sha256": "f7b1c99f65788ed4ea156dde8a389398ad9f8098f3477252744626da4259cf23"
+      "sha256": "314e578618d1ff1d0c6ce7ef493c4ab0b747724418e798f41d1c09579923cce6"
     }
   ],
-  "sourceDigest": "72476ce167e078e4898bb747c08083900361e365bcdea7fff15dfefdb68d6c41"
+  "sourceDigest": "d9884196a5aed4264f5b22f1ac91168a812c4bdfe83ff08e2b318dd873cf17b1"
 } as const;

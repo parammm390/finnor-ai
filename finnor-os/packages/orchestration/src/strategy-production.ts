@@ -95,7 +95,8 @@ function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: big
   const jobs = [...data.batches, ...data.orders].sort(earlier).filter(j => {
     const term = terms.get(j.term);
     const end = Date.parse("ship" in j ? j.ship : j.finish);
-    const ok = term && term.status !== "revoked" && Date.parse(term.expires) > end &&
+    const ok = !data.checks?.some(c => c.target === "job" && c.id === j.id && c.status !== "met") &&
+      term && term.status !== "revoked" && Date.parse(term.expires) > end &&
       time(j) > now && time(j) >= Date.parse(m.period!.startAt) && end < Date.parse(m.period!.endAt) &&
       ("ship" in j ? Date.parse(j.settle) < Date.parse(m.period!.endAt) : true) &&
       (term.status !== "pending" || Date.parse(term.decisionAt) > now && Date.parse(term.decisionAt) < time(j));
@@ -406,7 +407,7 @@ export function productionProposal(data: Operations, m: AcceptedMandate, now: nu
   const found = larger?.complete ? compareExchange(m,data,larger.plans,describe,now,cash,ceiling,fixed(value),left-larger.visited,
     joint || wait?.preferred ? undefined : { outlay: immediate.outlay, firstUse: preferred.firstUse }) : undefined;
   const exchangeSearch = larger && { visited: larger.visited + (found?.visited ?? 0), complete: !!found?.complete };
-  const production: ProductionReview = { ...search, exchange: found?.exchange, exchangeSearch, flows, rights, joint, otherCheck, missingBuyer, missingInput, inputSearch, reconsideredAfter, versions: data.versions, expires: nextOperatingCut(data, now),
+  const production: ProductionReview = { ...search, ...(data.checks && { checks:data.checks }), exchange: found?.exchange, exchangeSearch, flows, rights, joint, otherCheck, missingBuyer, missingInput, inputSearch, reconsideredAfter, versions: data.versions, expires: nextOperatingCut(data, now),
     direct: describe(direct), immediate: describe(immediate), preferred, threshold, requiredStock, wait,
     alternative: describe(joint || wait?.preferred ? immediate : open[1] ?? idle) };
   const first = preferred.batches[0];
@@ -418,9 +419,12 @@ export function productionProposal(data: Operations, m: AcceptedMandate, now: nu
     joint.lower + " to " + joint.upper + " after fees of " + joint.cost + ". The best plan with at most one check projects " +
     joint.fallback + ". " : wait?.preferred
     ? "Verify " + wait.term + " and the common commitments before relying on either outcome. " : "";
+  const hold = data.checks?.find(c => c.status !== "met");
+  const verify = hold ? "Check " + hold.key + " (" + hold.unit + ") for " + hold.id +
+    " before reconsidering the " + hold.target + ". " : "";
   return { activity: "capacity", key: "production/" + sha256(production).slice(7), lever,
     source: "evidence_source_version:" + data.versions[0], exposure: "production", production,
-    experiment: condition + countTest, cashRequired: decimal(outlay), projectedNet: value, objections: [] };
+    experiment: (verify + condition + countTest).slice(0,512), cashRequired: decimal(outlay), projectedNet: value, objections: [] };
 }
 
 // A world read can falsify a forecast. A matching number never authenticates

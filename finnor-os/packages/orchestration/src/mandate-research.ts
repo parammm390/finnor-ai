@@ -411,7 +411,7 @@ async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: Accept
               AND x.source_id=old.source_id AND x.version_id=old.id AND x.entity_refs IS DISTINCT FROM $7::jsonb)
         ) ELSE false END AS refused,
         CASE WHEN $5 AND s.source_type='tenant_observation' AND v.snapshot->>'companyId'=$6
-          AND v.snapshot ?| ARRAY['stock','orders','movements','batches','terms','rows']
+          AND v.snapshot ?| ARRAY['stock','orders','movements','batches','terms','rows','operatingReadings']
           AND NOT EXISTS (SELECT 1 FROM finnor_os.evidence_chunks x WHERE x.tenant_id=v.tenant_id
             AND x.source_id=v.source_id AND x.version_id=v.id AND x.entity_refs IS DISTINCT FROM $7::jsonb)
           THEN CASE WHEN octet_length(v.snapshot::text)<=65536 THEN v.snapshot ELSE '{}'::jsonb END END AS register
@@ -450,7 +450,7 @@ async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: Accept
     };
     const topics = Object.entries(flags).filter(([, rx]) => rx.test(version.excerpt)).map(([key]) => key);
     const operating = version.register && !unrelatedTable(version.register);
-    if (operating) exports?.push({ version: row.version_id, snapshot: version.register, exchangeRefused: version.refused });
+    if (operating) exports?.push({ source: row.source_id, version: row.version_id, snapshot: version.register, exchangeRefused: version.refused });
     const signal = { sourceId: row.source_id, versionId: row.version_id, contentHash: row.content_hash, topics };
     if (version.original && createHash("sha256").update(version.excerpt).digest("hex") === row.content_hash)
       contracts.push({ ...signal, content:version.excerpt });
