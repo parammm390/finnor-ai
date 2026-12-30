@@ -810,8 +810,8 @@
     },
     {
       "file": "packages/epistemic-runtime/src/allocation-checker.ts",
-      "bytes": 32955,
-      "sha256": "099da9aba3995bb43f54c135b5fadd543ff5e5397a8367be660678e6f1b6f17a"
+      "bytes": 33058,
+      "sha256": "5b9e78aa8678859a8f48dd7117370af27635536af43569b0306453ab4c6464f4"
     },
     {
       "file": "packages/epistemic-runtime/src/allocation-contracts.ts",
@@ -2469,6 +2469,11 @@
       "sha256": "36c84ed5771ccc91ab94ae9b6794ef574a58be9208da04a01b9e0f7f6949e429"
     },
     {
+      "file": "packages/private-equity/src/capital-learning/forecast.ts",
+      "bytes": 3566,
+      "sha256": "91ed18c54c5d0da86840a01ee829cfb948188dbd9b76358d049457097da04dd1"
+    },
+    {
       "file": "packages/private-equity/src/capital-program/challenge-reader.ts",
       "bytes": 8330,
       "sha256": "038820f2caedd3126773fa23274163247f9a49544dfbc17cf9a52a41b74706ec"
@@ -3240,8 +3245,8 @@
     },
     {
       "file": "packages/private-equity/src/ic-repository.ts",
-      "bytes": 214837,
-      "sha256": "4acd1fdf1d3a51554c39b0e523eb189eb68b0544b59350eea1375801ee3fe229"
+      "bytes": 215604,
+      "sha256": "ba3cffa49315ba79f1ed41f54baa74736d7b7fe0ff0b6ad9dd648aa13460f103"
     },
     {
       "file": "packages/private-equity/src/ic-telemetry.ts",
@@ -4230,13 +4235,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 311396,
-      "sha256": "fb19f41dc3db01906c925eb975d7db41bbc37105462d8f21a1516ffb1f1b93b2"
+      "bytes": 312999,
+      "sha256": "33949693b2e347c231b9a8f1e08d1f29bd1f2c870e9ce678dd95e5349a9a4b76"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 118296,
-      "sha256": "1c592d0598f3036465ac2b2bb550e14abc83fc7ce2127722b8db9ac59f6ccca0"
+      "bytes": 118819,
+      "sha256": "3f39a48dc5106fc747f1e0b258c94cd9e05595787ef284013d5a6bc10f652547"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
@@ -4785,8 +4790,8 @@
     },
     {
       "file": "packages/shared-types/src/workspace-questions.ts",
-      "bytes": 3970,
-      "sha256": "b3976d4e6ab051ac006f9e3b6ff7e11850964530c0c8a5af6198da437aeef688"
+      "bytes": 4307,
+      "sha256": "86dcb2e378df2d3fe9bddd7093f09987e8ac6a02fdfb63f41ccb6b21590a8965"
     },
     {
       "file": "packages/source-custody/package.json",

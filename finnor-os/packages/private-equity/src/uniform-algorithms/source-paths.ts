@@ -1786,5 +1786,15 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/shared-types/src/mission-ports.ts",
   "src/components/centropy/thread/MandateProgress.tsx",
   "finnor-os/packages/private-equity/src/mandate-finance.ts",
-  "finnor-os/packages/shared-types/src/finance-projection-v1.ts"
+  "finnor-os/packages/shared-types/src/finance-projection-v1.ts",
+  "finnor-os/packages/private-equity/src/capital-learning/forecast.ts",
+  "finnor-os/packages/shared-types/src/capital-sensitivity.ts",
+  "src/components/centropy/pe/CapitalReview.module.css",
+  "src/components/centropy/pe/CapitalReview.tsx",
+  "src/components/centropy/pe/ForecastFeedback.tsx",
+  "src/components/centropy/pe/TermsLab.tsx",
+  "src/components/centropy/pe/FundReview.tsx",
+  "docs/centropy/capital-fund-check.json",
+  "docs/centropy/capital-replay.json",
+  "src/components/centropy/pe/ResearchEvidence.tsx"
 ] as const;
