@@ -1,0 +1,37 @@
+name: Phase W pull request qualification
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    paths:
+      - .github/workflows/**
+      - finnor-os/**
+      - packages/**
+      - scripts/**
+      - src/**
+      - app/**
+      - components/**
+      - public/**
+      - styles/**
+      - scope-postz/**
+      - scope-frontier5/x1-institutional-programme-compiler/verification-plan.json
+      - package.json
+      - package-lock.json
+      - next.config.*
+      - postcss.config.*
+      - tailwind.config.*
+      - tsconfig*.json
+      - vendor/**
+permissions:
+  contents: read
+concurrency:
+  group: phase-w-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  qualify:
+    name: Run all Phase W controls
+    if: ${{ !github.event.pull_request.draft }}
+    uses: ./.github/workflows/phase-w-verification.yml
+  draft-source:
+    name: Check source on drafts outside main
+    if: ${{ github.event.pull_request.draft && github.base_ref != 'main' }}
+    uses: ./.github/workflows/source-checks.yml

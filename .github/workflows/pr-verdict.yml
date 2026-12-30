@@ -3,6 +3,7 @@ name: "PR - Code, build, tests and security"
 on:
   pull_request:
     branches: [main, "codex/frozen-*"]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
 
 permissions:
   actions: read
@@ -69,14 +70,14 @@ jobs:
     if: ${{ needs.classify.outputs.source == 'true' }}
     uses: ./.github/workflows/source-checks.yml
     with:
-      prepare_pr_assets: true
-      backend: ${{ needs.classify.outputs.backend == 'true' }}
-      root: ${{ needs.classify.outputs.root == 'true' }}
+      prepare_pr_assets: ${{ !github.event.pull_request.draft }}
+      backend: ${{ github.event.pull_request.draft || needs.classify.outputs.backend == 'true' }}
+      root: ${{ github.event.pull_request.draft || needs.classify.outputs.root == 'true' }}
 
   backend:
     name: "Backend and Z compiler checks"
     needs: [classify, source]
-    if: ${{ needs.classify.outputs.backend == 'true' }}
+    if: ${{ !github.event.pull_request.draft && needs.classify.outputs.backend == 'true' }}
     uses: ./.github/workflows/ci.yml
     with:
       pr_native_artifact: ${{ needs.source.outputs.pr_native_artifact }}
@@ -84,7 +85,7 @@ jobs:
   root:
     name: "Frontend checks"
     needs: [classify, source]
-    if: ${{ needs.classify.outputs.root == 'true' }}
+    if: ${{ !github.event.pull_request.draft && needs.classify.outputs.root == 'true' }}
     uses: ./.github/workflows/marketing-ci.yml
 
   security:
@@ -101,7 +102,7 @@ jobs:
   replay:
     name: "Business receipt replay"
     needs: [classify, source]
-    if: ${{ needs.classify.outputs.backend == 'true' }}
+    if: ${{ !github.event.pull_request.draft && needs.classify.outputs.backend == 'true' }}
     uses: ./.github/workflows/dealer-zero-replay.yml
     secrets:
       DEALER_ZERO_REPLAY_BASELINE: ${{ secrets.DEALER_ZERO_REPLAY_BASELINE }}
@@ -110,16 +111,18 @@ jobs:
   readiness:
     name: "Release readiness checks"
     needs: [classify, source]
-    if: ${{ needs.classify.outputs.backend == 'true' }}
+    if: ${{ !github.event.pull_request.draft && needs.classify.outputs.backend == 'true' }}
     uses: ./.github/workflows/release-readiness.yml
 
   verdict:
-    name: required-pr-verdict
+    # A skipped required check counts as success. Never emit that identity on a draft.
+    name: ${{ github.event.pull_request.draft && 'Draft PR feedback' || 'required-pr-verdict' }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     if: ${{ always() }}
     needs: [classify, source, backend, root, security, replay, readiness]
     env:
+      IS_DRAFT: ${{ github.event.pull_request.draft }}
       CLASSIFY_RESULT: ${{ needs.classify.result }}
       SOURCE_RESULT: ${{ needs.source.result }}
       BACKEND_APPLICABLE: ${{ needs.classify.outputs.backend }}
@@ -147,6 +150,7 @@ jobs:
           const applicable = (value) => value === "true"
           const { verdict, failures } = evaluateRequiredPrVerdict({
             files: readChangedFilesEvidence({ path: ".ci-verdict/changed-files.json", expectedSha256: process.env.CHANGED_FILES_SHA256, head: process.env.PR_HEAD_SHA, base: process.env.PR_BASE_SHA }),
+            draft: process.env.IS_DRAFT === "true",
             classifyResult: process.env.CLASSIFY_RESULT,
             sourceResult: process.env.SOURCE_RESULT,
             backendApplicable: applicable(process.env.BACKEND_APPLICABLE),
@@ -160,5 +164,5 @@ jobs:
           })
           appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n\`\`\`json\n${JSON.stringify(verdict, null, 2)}\n\`\`\`\n`)
           console.log(JSON.stringify(verdict))
-          if (failures.length) throw new Error(`required PR verdict failed: ${failures.join(", ")}`)
+          if (failures.length) throw new Error(`PR checks failed: ${failures.join(", ")}`)
           NODE

@@ -153,3 +153,23 @@ test("the PR verdict requires every applicable gate for every combination of cha
     }
   }
 })
+
+test("draft feedback cannot certify a missing build on transition to ready", () => {
+  const files = ["package-lock.json"]
+  const deferred = { backendResult: "skipped", rootResult: "skipped", replayResult: "skipped", readinessResult: "skipped" }
+  const draft = { ...deferred, draft: true }
+  assert.equal(evaluate(files, draft).verdict.verdict, "DRAFT_FEEDBACK_ONLY")
+  assert.deepEqual(evaluate(files, deferred).failures, ["backend", "root", "Dealer Zero replay", "release readiness"])
+  for (const check of ["sourceResult", "classifyResult", "securityResult", ...Object.keys(deferred)]) {
+    for (const result of ["failure", "cancelled", undefined]) {
+      assert.equal(evaluate(files, { ...draft, [check]: result }).verdict.verdict, "FAIL")
+    }
+  }
+})
+
+test("Phase W inputs outside the two package trees still require source diagnostics", () => {
+  for (const path of ["packages/a.ts", "app/a.ts", "components/a.ts", "styles/a.css", "scope-postz/a.json",
+    "scope-frontier5/x1-institutional-programme-compiler/verification-plan.json"]) {
+    assert.deepEqual(evaluate([path], { draft: true, sourceResult: "skipped" }).failures, ["source checks"])
+  }
+})

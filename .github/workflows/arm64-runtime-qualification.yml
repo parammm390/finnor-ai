@@ -2,6 +2,7 @@ name: ARM64 application runtime qualification
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     paths:
       - ".github/workflows/arm64-runtime-qualification.yml"
       - ".github/workflows/arm64-runtime-build.yml"
@@ -36,6 +37,7 @@ concurrency:
 
 jobs:
   native-runtime:
+    if: ${{ !github.event.pull_request.draft }}
     name: Qualify the exact pull request runtime on ARM64
     uses: ./.github/workflows/arm64-runtime-build.yml
     with:

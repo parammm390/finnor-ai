@@ -294,6 +294,7 @@
         ".github/workflows/dealer-zero-replay.yml",
         ".github/workflows/k6-nightly-lite.yml",
         ".github/workflows/phase-w-native-episode.yml",
+        ".github/workflows/phase-w-pr.yml",
         ".github/workflows/phase-w-verification.yml",
         ".github/workflows/planner-live-evals.yml",
         ".github/workflows/project-w4-owner.yml",

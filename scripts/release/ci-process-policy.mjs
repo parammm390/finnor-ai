@@ -135,8 +135,25 @@ function verifyWorkflowSet(workflows, workflowJob, productionConcurrencyGroup) {
   for (const name of ["backend", "root", "replay", "readiness"]) {
     require(/needs: \[classify, source\]/.test(workflowJob(pr, name)), `${name}: expensive PR work must wait for source checks`)
   }
+  for (const file of ["pr-verdict.yml", "arm64-runtime-qualification.yml", "phase-w-pr.yml"]) {
+    const trigger = workflows[file]?.split("permissions:")[0]
+    require(trigger?.includes("types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]"),
+      file + ": review transitions must re-evaluate this revision")
+  }
   const verdict = workflowJob(pr, "verdict")
-  require(verdict.includes("always()") && /needs: \[classify, source, backend, root, security, replay, readiness\]/.test(verdict), "stable PR verdict must consume every applicable result, even after failure")
+  require(verdict.includes("      IS_DRAFT: ${{ github.event.pull_request.draft }}\n")
+    && verdict.includes('            draft: process.env.IS_DRAFT === "true",\n'),
+    "draft feedback must come only from the event")
+  for (const [file, id, child] of [
+    ["phase-w-pr.yml", "qualify", "phase-w-verification.yml"],
+    ["arm64-runtime-qualification.yml", "native-runtime", "arm64-runtime-build.yml"],
+  ]) {
+    const route = workflowJob(workflows[file] ?? "", id)
+    require(route.includes("    if: ${{ !github.event.pull_request.draft }}\n")
+      && route.includes("    uses: ./.github/workflows/" + child + "\n"),
+      file + ": qualification must run on every applicable ready PR")
+  }
+  require(verdict.includes("    if: ${{ always() }}\n") && /needs: \[classify, source, backend, root, security, replay, readiness\]/.test(verdict), "stable PR verdict must consume every applicable result, even after failure")
   require(workflowJob(pr, "readiness").includes("uses: ./.github/workflows/release-readiness.yml"), "production readiness must be rehearsed before merge")
   const readiness = workflows["release-readiness.yml"] ?? ""
   require(readiness.includes("release:scope4-digital-twin") && readiness.includes("release:scope5-epistemic-impact") && readiness.includes("rehearse-historical-upgrade.ts"), "shared readiness must retain both certifications and historical upgrades")
@@ -159,7 +176,7 @@ function verifyWorkflowSet(workflows, workflowJob, productionConcurrencyGroup) {
     && earlyAssets.includes("if-no-files-found: error") && earlyAssets.includes("persist-credentials: false")
     && sourceWorkflow.includes("value: ${{ jobs.pr-native-assets.outputs.artifact_name }}"),
     "Early native preparation requires validated PR source and strict artifact output")
-  require(workflowJob(pr, "source").includes("prepare_pr_assets: true")
+  require(workflowJob(pr, "source").includes("prepare_pr_assets: ${{ !github.event.pull_request.draft }}")
     && workflowJob(pr, "backend").includes("pr_native_artifact: ${{ needs.source.outputs.pr_native_artifact }}")
     && projectZAssets.split("if: ${{ inputs.pr_native_artifact == '' }}").length === 4
     && projectZAssets.includes('test "$GITHUB_EVENT_NAME" = pull_request')
@@ -188,7 +205,7 @@ function verifyWorkflowSet(workflows, workflowJob, productionConcurrencyGroup) {
   for (const name of ["shards", "backend", "types", "inventory", "lint", "drift"]) {
     require(source.includes(`id: ${name}`) && source.includes(`steps.${name}.outcome`), `source aggregate must consume ${name} outcome`)
   }
-  require(/name: required-pr-verdict\b/.test(verdict), "protected main requires the unchanged required-pr-verdict name")
+  require(verdict.includes("name: ${{ github.event.pull_request.draft && 'Draft PR feedback' || 'required-pr-verdict' }}"), "protected main requires the unchanged required-pr-verdict name")
   const tests = workflowJob(ci, "test")
   require(tests.includes("shard: [1, 2, 3]") && tests.includes("--shard=${{ matrix.shard }}/3") && tests.includes("fail-fast: false"), "backend must execute all three independent test shards")
   const inventoryAt = tests.indexOf("node ../scripts/release/verify-test-shards.mjs")

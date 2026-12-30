@@ -411,6 +411,7 @@
         ".github/workflows/phase-w-native-episode.yml",
         ".github/workflows/project-w4-owner.yml",
         ".github/workflows/phase-w-verification.yml",
+        ".github/workflows/phase-w-pr.yml",
         "finnor-os/scripts/postz/phase-w-ci/native-evidence.mjs",
         "finnor-os/scripts/postz/phase-w-ci/stage-native-evidence.mjs",
         "finnor-os/scripts/postz/phase-w-ci/verify-native-evidence.mjs",
