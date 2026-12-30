@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { ArrowDown, ArrowRight, ArrowUp, Bot, BriefcaseBusiness, ChevronDown, CornerDownLeft, Globe2, House, LogOut, PanelLeft, PanelsTopLeft, Plus, Search, Settings, X } from "lucide-react"
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"
 import { useWorkspaceInteraction } from "./workspace-interaction"
 import { botTint, type BotAppearanceControls } from "../bots/BotDirectory"
 import { botProfiles } from "../bots/bot-profiles"
@@ -27,17 +27,31 @@ function ThreadList({ directory, selected, onOpen, drafts, appearance, filter = 
 }) {
   const [page, setPage] = useState({ filter, limit: 8 })
   const limit = page.filter === filter ? page.limit : 8
-  const terms = searchable(filter.trim()).split(/\s+/).filter(Boolean)
-  const threads = terms.length
-    ? directory.threads.filter(thread => {
-      const profile = thread.botPackId && botProfiles[thread.botPackId]
-      const entry = searchable([thread.title, investigationTitle(thread.title), thread.summary, thread.activeDeal?.label, thread.activeDeal?.id, profile ? profile.name : ""].join(" "))
-      return terms.every(term => entry.includes(term))
+  const filtering = Boolean(filter.trim())
+  // Heading parsing includes the deal request grammar. Reuse a search index
+  // while the same directory is open, and only build it for an actual search.
+  const index = useMemo(() => filtering ? directory.threads.map(thread => {
+    const profile = thread.botPackId && botProfiles[thread.botPackId]
+    return searchable([thread.title, investigationTitle(thread.title), thread.summary, thread.activeDeal?.label,
+      thread.activeDeal?.id, profile ? profile.name : ""].join(" "))
+  }) : null, [directory.threads, filtering])
+  const threads = useMemo(() => {
+    if (!index) return directory.threads
+    const terms = searchable(filter.trim()).split(/\s+/).filter(Boolean)
+    return directory.threads.filter((_, i) => terms.every(term => index[i].includes(term)))
+  }, [directory.threads, index, filter])
+  const shown = useMemo(() => {
+    const page = threads.slice(0, limit)
+    const current = threads.find(thread => thread.id === selected)
+    if (current && !page.includes(current)) page[limit - 1] = current
+    return page.map(thread => {
+      const { name, subject } = investigationHeading(thread.title)
+      const updated = new Date(thread.lastActivityAt)
+      const context = subject || (thread.activeDeal?.label !== name ? thread.activeDeal?.label : null)
+      return { thread, name, context, title: updated.toLocaleString(),
+        time: updated.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) }
     })
-    : directory.threads
-  const shown = threads.slice(0, limit)
-  const current = threads.find(thread => thread.id === selected)
-  if (current && !shown.includes(current)) shown[limit - 1] = current
+  }, [threads, limit, selected])
   function showMore() {
     setPage({ filter, limit: limit + 10 })
     if (threads.length <= limit && directory.nextCursor) void directory.loadOlder()
@@ -45,21 +59,16 @@ function ThreadList({ directory, selected, onOpen, drafts, appearance, filter = 
   return <>
     {directory.loading && !threads.length ? <div className="ct-list-skeleton" role="status"><span className="ct-visually-hidden">Loading Investigations…</span><i /><i /><i /></div> : null}
     {directory.error ? <p className="ct-session-state" role="alert">{directory.error} <button type="button" onClick={() => void (directory.nextCursor ? directory.loadOlder() : directory.refresh())}>Retry</button></p> : null}
-    {!directory.loading && !threads.length && !directory.error && terms.length > 0 ? <p className="ct-session-state">No matches in these investigations.</p> : null}
+    {!directory.loading && !threads.length && !directory.error && filtering ? <p className="ct-session-state">No matches in these investigations.</p> : null}
     <ul className="ct-session-list">
-      {shown.map(thread => {
+      {shown.map(({ thread, name, context, title, time }) => {
         const profile = thread.botPackId && botProfiles[thread.botPackId]
-        const { name, subject } = investigationHeading(thread.title)
-        const updated = new Date(thread.lastActivityAt)
-        const context = subject || (thread.activeDeal?.label !== name ? thread.activeDeal?.label : null)
         return <li key={thread.id}><button data-thread-option type="button" style={profile ? botTint(appearance(profile)) : undefined} aria-current={thread.id === selected ? "page" : undefined} onClick={() => onOpen(thread.id)} title={thread.title ?? undefined}>
           <span>
             <strong>{name || "Untitled investigation"}</strong>
             <small className="ct-session-meta">
               {context && <span>{context}</span>}
-              <time dateTime={thread.lastActivityAt} title={updated.toLocaleString()}>
-                {updated.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
-              </time>
+              <time dateTime={thread.lastActivityAt} title={title}>{time}</time>
             </small>
             {profile && <small>{profile.name}</small>}
             {drafts.get(thread.id)?.text.trim() && <em className="ct-session-draft">Draft</em>}
@@ -103,6 +112,7 @@ export function WorkspaceFrame({
   useEffect(() => { interaction.restoreFocus(workspace.current) }, [interaction, view, threadId])
   const [sidebar, setSidebar] = useState(true)
   const [filter, setFilter] = useState("")
+  const [finderOpen, setFinderOpen] = useState(false)
   const search = useRef<HTMLDialogElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const account = useRef<HTMLDetailsElement>(null)
@@ -114,6 +124,7 @@ export function WorkspaceFrame({
       if (document.querySelector("dialog[open]")) return
       setFilter("")
       dialog.showModal()
+      setFinderOpen(true)
     }
     searchInput.current?.focus({ preventScroll: true })
   }, [])
@@ -192,13 +203,13 @@ export function WorkspaceFrame({
     </div>
     <div className="ct-workspace__body">{children}</div>
 
-    <dialog className="ct-investigations ct-finder" ref={search} onKeyDown={navigateResults} aria-label="Recent Investigations">
+    <dialog className="ct-investigations ct-finder" ref={search} onClose={() => setFinderOpen(false)} onKeyDown={navigateResults} aria-label="Recent Investigations">
       <header>
         <label><Search size={16} aria-hidden /><input ref={searchInput} autoFocus value={filter} onChange={event => setFilter(event.target.value)} placeholder="Find an Investigation…" aria-label="Filter loaded Investigations" /></label>
         <button type="button" onClick={() => search.current?.close()} aria-label="Close Investigations"><X size={17} aria-hidden /></button>
       </header>
       <button type="button" className="ct-investigations__new" onClick={start}><Plus size={16} aria-hidden /> New investigation <ArrowRight size={14} aria-hidden /></button>
-      <ThreadList directory={directory} selected={threadId} onOpen={open} filter={filter} appearance={appearance} drafts={drafts} />
+      {finderOpen && <ThreadList directory={directory} selected={threadId} onOpen={open} filter={filter} appearance={appearance} drafts={drafts} />}
       <footer aria-hidden><span><ArrowUp size={12} /><ArrowDown size={12} /> Navigate</span><span><CornerDownLeft size={12} /> Open</span></footer>
     </dialog>
   </div>

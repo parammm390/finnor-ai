@@ -59,7 +59,7 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
   const refresh = useRef<(() => void) | null>(null)
   const withdraw = useRef<(() => void) | null>(null)
   const nonce = JSON.stringify([revision, underwritingRevision, completedInstructionId])
-  const previousNonce = useRef(nonce)
+  const previousRead = useRef({ key, nonce })
 
   useLayoutEffect(() => {
     if (!open) return
@@ -230,10 +230,13 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
   }, [open, key, isCurrent, workId, rootType, rootId, icCaseId, icAsOf, workRefresh])
 
   useLayoutEffect(() => {
-    if (previousNonce.current === nonce) return
-    previousNonce.current = nonce
-    refresh.current?.()
-  }, [nonce])
+    const previous = previousRead.current
+    previousRead.current = { key, nonce }
+    // Accepting a new Work changes both its scope and its refresh revision.
+    // The layout effect above already started a read for that new selection.
+    // Only invalidate an in-flight read when its own scope changed revision.
+    if (previous.key === key && previous.nonce !== nonce) refresh.current?.()
+  }, [key, nonce])
 
   const visible = open && display?.scope === key ? display : null
   const cut = visible?.cut ?? null

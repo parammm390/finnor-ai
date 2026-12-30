@@ -93,6 +93,14 @@ const subscribeHydration = () => () => {}
 const hydratedSnapshot = () => true
 const serverSnapshot = () => false
 
+function showSettings(area: SettingsArea) {
+  if (!document.querySelector("dialog[open]")) changeView({ settings: area })
+}
+
+function setMobilePane(pane: "thread" | "canvas") {
+  changeView({ pane })
+}
+
 export function CentropyWorkspace({ renderers }: { renderers: WorkspaceRenderers }) {
   const scope = usePrivateRequestScope("centropy-workspace")
   const auth = useCentropyAuth()
@@ -256,9 +264,6 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   useEffect(() => {
     if (dealPickerKey !== null && dealPickerKey !== selectionKey) setDealPickerKey(null)
   }, [dealPickerKey, selectionKey])
-  function showSettings(area: SettingsArea) {
-    if (!document.querySelector("dialog[open]")) changeView({ settings: area })
-  }
   const [density, setDensity] = useState<"comfortable" | "compact">("comfortable")
   const [responseWork, setResponseWork] = useState<{ threadId: string; workId: string; closingInstruction?: string } | null>(null)
   const redirecting = redirectScope === mutationScopeKey
@@ -289,7 +294,6 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   }, [])
   const defaultPane = worldMode || draftArtifactInUrl || requestedReplayWorkId || basisRequested || (requestedWorkId && !reviewActionId) ? "canvas" : "thread"
   const mobilePane = viewChoice(searchParams, "pane", ["thread", "canvas"], defaultPane)
-  const setMobilePane = (pane: "thread" | "canvas") => changeView({ pane })
   const [rootSelection, setRootSelection] = useState<{ key: string; value: PeWorldRootRef | null; explicit: boolean }>(() => ({ key: selectionKey, value: routeSelection.root, explicit: Boolean(routeSelection.root) || routeClearsContext }))
   const [objectSelection, setObjectSelection] = useState<{ key: string; value: CompanyBrainObjectRef | null }>(() => ({ key: selectionKey, value: worldMode ? routeSelection.selectedObject : null }))
   const explicitRoot = rootSelection.key === selectionKey ? rootSelection.value : routeSelection.root
@@ -334,7 +338,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   }, [mutationIsCurrent, mutationScopeKey, stopTrace])
 
   const messages = useMemo(() => investigation.loaded?.messages ?? [], [investigation.loaded?.messages])
-  const latestInstructionMessage = [...messages].reverse().find((message) => message.instructionId)
+  const latestInstructionMessage = messages.findLast(message => message.instructionId)
   const closingWithheld = closingAnswerWithheld(latestInstructionMessage)
   const latestInstructionId = latestInstructionMessage?.instructionId ?? null
   const visiblePending = pending?.threadId === threadId ? pending : null
@@ -413,8 +417,9 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   // The signed thread and its evidence were authorized in one database
   // snapshot. Only open the heavier source views for an explicit inspection
   // or an older answer without its own projection.
-  const threadAnswer = readingClosingAnswer && !investigation.error
-    ? readThreadClosing(investigation.loaded, activeWorkId) : null
+  const threadAnswer = useMemo(() => readingClosingAnswer && !investigation.error
+    ? readThreadClosing(investigation.loaded, activeWorkId) : null,
+  [readingClosingAnswer, investigation.error, investigation.loaded, activeWorkId])
   const awaitingClosing = Boolean(investigation.readRevision !== refreshToken && !investigation.error && !worldMode && !requestedWorkId &&
     !draftArtifactInUrl && !basisRequested && !replayWorkId && !focusedObject && !selectedIcCaseId &&
     visiblePending && !visiblePending.failed && responseWork?.threadId === threadId &&
@@ -437,8 +442,8 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   // on hard refusal or identity change. Composition and instrument mounting
   // must consume the same fenced Work, including during a retryable refresh.
   const canvasWork = canvasSources.work.data?.work.id === activeWorkId ? canvasSources.work.data : null
-  const waiting = currentWait(canvasWork)
-  const clarifiedDeal = confirmedDeal(canvasWork)
+  const waiting = useMemo(() => currentWait(canvasWork), [canvasWork])
+  const clarifiedDeal = useMemo(() => confirmedDeal(canvasWork), [canvasWork])
   const activeObjectiveId = canvasSources.work.data?.work.id === activeWorkId
     ? canvasSources.work.data.objectiveLoop?.id ?? null
     : investigation.loaded?.thread.activeWorkId === activeWorkId ? investigation.loaded.thread.activeObjectiveLoopId : null
@@ -474,7 +479,8 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     try { return composeCanvasDocument({ thread: investigation.loaded.thread, work: canvasWork, projection: canvasSources.projection.data, underwriting: canvasSources.underwriting.data, ic: canvasIc, basisIntent, cutSignature: canvasSources.signature, builtAt: canvasSources.checkedAt }) }
     catch { return null }
   }, [investigation.loaded, canvasWork, canvasSources.projection.data, canvasSources.underwriting.data, canvasIc, basisIntent, canvasSources.signature, canvasSources.checkedAt])
-  const answerResult = threadAnswer ?? (canvasSources.work.status === "ready" && canvasSources.work.data?.work.id === activeWorkId ? readAnswerResult(canvasSources.work.data) : null)
+  const answerResult = useMemo(() => threadAnswer ?? (canvasSources.work.status === "ready" ? readAnswerResult(canvasWork) : null),
+    [threadAnswer, canvasSources.work.status, canvasWork])
   // A refresh moves a finished read back to "loading". Mounting the full
   // operations dashboard in that gap both replaces the answer and launches
   // unrelated programme reads. Wait for this input's own checked record.
@@ -495,8 +501,8 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   const traceCanonicalWorkStatus = closing && !busy && visibleTrace?.instructionId === latestInstructionId ? "completed" : visibleTrace?.instructionId === latestInstructionId && latestInstructionMessage?.workId === canvasSources.work.data?.work.id
     ? canvasSources.work.data?.work.status ?? null : null
   const pendingActionSignature = canvasWork?.actions.filter((action) => ["pending", "needs_human_review", "blocked_integration_unavailable"].includes(action.status)).map((action) => `${action.id}:${action.status}`).join("|") ?? ""
-  const activity = !busy && !visiblePending && canvasSources.work.status === "ready" && !canvasSources.work.error && !canvasSources.gap
-    ? objectiveActivity(canvasWork) : []
+  const showActivity = !busy && !visiblePending && canvasSources.work.status === "ready" && !canvasSources.work.error && !canvasSources.gap
+  const activity = useMemo(() => showActivity ? objectiveActivity(canvasWork) : [], [showActivity, canvasWork])
   const latestStep = activity.at(-1)
   const progress = !worldMode && !draftArtifactInUrl && !replayWorkId && (threadId || busy)
     ? investigationProgress({
@@ -522,7 +528,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   const compactWork = Boolean(progress && !answerResult && !workDetailsOpen)
   const objectiveNeedsInput = ["awaiting_approval", "blocked", "failed"].includes(canvasWork?.objectiveLoop?.state ?? "")
 
-  function updateDraft(update: (previous: ConversationDraft) => ConversationDraft) {
+  const updateDraft = useCallback((update: (previous: ConversationDraft) => ConversationDraft) => {
     setDrafts(previous => {
       const stored = previous.get(editingKey)
       const current = stored === hiddenDraft ? EMPTY_DRAFT : stored ?? EMPTY_DRAFT
@@ -533,15 +539,15 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
       else next.delete(editingKey)
       return next
     })
-  }
+  }, [editingKey, hiddenDraft, setDrafts])
 
-  function insertPrompt(text: string) {
+  const insertPrompt = useCallback((text: string) => {
     updateDraft(current => {
       if (current.text.includes(text)) return current
       return { ...current, text: [current.text.trimEnd(), text].filter(Boolean).join("\n\n") }
     })
     setComposerFocus({ key: draftKey, id: crypto.randomUUID() })
-  }
+  }, [draftKey, updateDraft])
 
   function startDealQuestion(text: string) {
     insertPrompt(text)
@@ -938,16 +944,16 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     router.push(`/centropy/world${params.size ? `?${params.toString()}` : ""}`)
   }
 
-  function openCanvas() {
+  const openCanvas = useCallback(() => {
     invalidateSelection()
-    setReplayWorkId(null)
+    setReplayWork(null)
     if (!threadId) { router.push("/centropy"); return }
     const params = new URLSearchParams({ pane: "canvas" })
     if (canvasRoot) params.set("root", JSON.stringify({ entityType: canvasRoot.entityType, entityId: canvasRoot.entityId }))
     if (focusedObject && canvasRoot) params.set("object", JSON.stringify(focusedObject))
     if (!canvasRoot && routeClearsContext) params.set("context", "none")
     router.push(`/centropy/investigations/${threadId}${params.size ? `?${params.toString()}` : ""}`)
-  }
+  }, [invalidateSelection, threadId, canvasRoot, focusedObject, routeClearsContext, router])
 
   function worldHref(root: PeWorldRootRef, object?: CompanyBrainObjectRef) {
     const params = new URLSearchParams()
@@ -992,6 +998,109 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     insertPrompt(prompt ?? `Explain ${node.label} in this context. Show the sources, uncertainty, and consequences for the current objective.`)
     setMobilePane("thread")
   }
+
+  // Draft text belongs to the composer. History controls only care when it
+  // becomes empty or blank. Preserve the mounted transcript across keystrokes
+  // while still responding to every change of selection, access and evidence.
+  const draftEmpty = !draft.text
+  const draftBlank = !draft.text.trim()
+  const hasProgress = Boolean(progress)
+  const hasResearch = research.length > 0
+  const historyLoaded = Boolean(investigation.loaded)
+  const historyLoading = investigation.status === "loading"
+  const history = useMemo(() => (
+    <div key={threadId ?? "world"} className="ct-thread__history" data-ready={historyLoaded ? "true" : undefined}>
+      {messages.map((message, index) => {
+        const workId = message.role === "assistant" ? message.workId : null
+        const currentAnswer = workId && workId === activeWorkId && message.workInputId &&
+          message.workInputId === canvasWork?.inputs?.at(-1)?.id ? answerResult : null
+        const analysis = currentAnswer?.analysis
+        const previous = messages[index - 1]
+        const prompt = message.role === "assistant" && previous?.role === "user" && previous.instructionId === message.instructionId
+          ? previous.originalText : null
+        const closingResult = message.hydratedText && message.hydratedText === message.originalText &&
+          message.outcomeRefs.some(ref => ref.kind === "work_query" && ref.intent === "closing_readiness")
+        const snapshot = closingResult ? message.closingSnapshot : null
+        const formats = snapshot?.formats
+        const question = prompt && !workId && workspaceHelp(prompt) === message.originalText ? prompt : null
+        const wrongDirectory = currentAnswer?.record?.intent === "party_lookup" && prompt && musicSearchTerm(prompt)
+        const music = wrongDirectory || (question && musicSearchTerm(question))
+        const blockedRead = prompt && workId && workId === activeWorkId && canvasWork?.work.status === "blocked"
+          && parseDealTurn(prompt) && !redirecting && draftBlank
+        const referenceOnly = workId && message.outcomeRefs.length > 0
+          && message.originalText.startsWith(`Outcome recorded for Work ${workId} (input `)
+        const confirmed = message.role === "user" && clarifiedDeal && message.originalText === clarifiedDeal.entityId
+          && message.workInputId === canvasWork?.inputs?.at(-1)?.id
+        const reloadingDeal = message.role === "user" && message.workId === activeWorkId && !canvasWork
+          && directoryDeal && message.originalText === directoryDeal.id && !canvasSources.work.error
+        const withheld = closingAnswerWithheld(message)
+        const text = withheld
+          ? "I can’t verify this closing answer with your current access. Its evidence and files are hidden."
+          : formats?.length && snapshot
+          ? "I used the closing records for " + snapshot.name + " as of " + new Date(snapshot.asOf).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })
+            + ". " + (formats.length === 2 ? "Both drafts include" : "The draft includes") + " the decision, next steps and source references.\n\n" + message.originalText
+          : reloadingDeal ? "Selected " + directoryDeal.label
+          : confirmed ? "Monitor " + (canvasRoot?.entityId === clarifiedDeal.entityId && contextLabel
+          ? contextLabel : "deal " + clarifiedDeal.entityId.slice(0, 8))
+          : analysis && answerResult
+          ? `${answerResult.title}. ${analysis.status === "checked" ? "The calculation and its inputs are ready on the Canvas." : "The missing inputs are listed on the Canvas."}`
+          : !referenceOnly ? message.originalText
+          : currentAnswer ? currentAnswer.text
+          : workId !== activeWorkId ? "Open this request to check its saved result."
+          : hasProgress ? ""
+          : canvasSources.work.error ? "I couldn’t verify this result. Retry the source read."
+          : !canvasWork ? "Checking the saved result…"
+          : canvasWork.work.status === "completed" && hasResearch && canvasWork.inputs?.[0]?.id === message.workInputId
+            ? "Research complete. The answer and sources are below."
+          : canvasWork.work.status === "completed" ? "Open the saved record to review this result."
+          : "Review the current status and next step."
+        return <article className="ct-turn" data-role={message.role} data-turn-id={message.id} data-turn-sequence={message.sequence} key={message.id}>
+          <div className="ct-turn__identity" title={new Date(message.createdAt).toLocaleString()}>
+            <span>{message.role === "user" ? "You" : threadBot?.name ?? "Centropy"}</span>
+          </div>
+          {text && (message.role === "assistant" ? <AssistantReplyText text={text} arriving={arrivingReply === message.id} /> : <p>{text}</p>)}
+          {snapshot && workId && message.workInputId && (snapshot.formats.length > 0 || snapshot.evidence ||
+            (workId === activeWorkId && snapshot.executionId)) ? <DealDownloads
+            key={message.workInputId} workId={workId} input={message.workInputId} formats={snapshot.formats}
+            asOf={snapshot.asOf} executionId={snapshot.evidence?.execution.id ?? snapshot.executionId}
+            onUnavailable={() => {
+              if (!mutationIsCurrent(mutationScopeKey)) return
+              setUnavailableThread(threadId)
+              setRefreshToken(value => value + 1)
+              setCanvasRefresh(value => value + 1)
+            }} /> : null}
+          {snapshot && workId === activeWorkId && draftEmpty && !busy && !redirecting &&
+            canvasRoot?.entityType === "pe_deal" && canvasRoot.entityId === snapshot.dealId ?
+            <button type="button" className="ct-turn__link" onClick={() => insertPrompt("Recheck closing readiness.")}>Check for changes <ArrowRight size={14} /></button> : null}
+          {snapshot?.evidence && workId === activeWorkId && threadAnswer?.record?.execution?.id === snapshot.evidence.execution.id ?
+            <PriceSensitivity key={snapshot.evidence.execution.id} scope={snapshot.name} /> : null}
+          {question && asksForDeals(question) ? <button type="button" className="ct-turn__link" onClick={() => setDealPickerKey(selectionKey)}>Show available deals <ArrowRight size={13} /></button> : null}
+          {wrongDirectory && <p>This earlier search only checked the workspace directory. It did not find a recording.</p>}
+          {blockedRead && prompt && <button className="ct-turn__link" type="button" onClick={() => insertPrompt(prompt)}>
+            Ask again as a deal question <ArrowRight size={13} /></button>}
+          {music ? <a className="ct-turn__link" target="_blank" rel="noopener noreferrer" href={`https://www.youtube.com/results?search_query=${encodeURIComponent(music)}`}>Search YouTube for {music} ↗</a> : null}
+          {question && /\b(?:meet|meeting|appointment|calendar event)\??$/i.test(question.trim()) ? <button className="ct-turn__link" type="button" onClick={() => showSettings("connections")}>Review connections <ArrowRight size={13} /></button> : null}
+          {withheld ? <button type="button" className="ct-turn__link" disabled={historyLoading}
+            onClick={() => setRefreshToken(value => value + 1)}>Check access again</button>
+          : workId ? <button type="button" className="ct-turn__link" onClick={() => {
+            if (activeWorkId !== workId) {
+              invalidateSelection()
+              setResponseWork(threadId ? { threadId, workId } : null)
+            }
+            setAnswerWorkDetails(null)
+            if (worldMode) openCanvas()
+            else setMobilePane("canvas")
+          }}>{compactWork && workId === activeWorkId ? "View progress" : "View result"} <ArrowRight size={13} aria-hidden /></button> : null}
+        </article>
+      })}
+    </div>
+  ), [
+    threadId, historyLoaded, historyLoading, messages, threadBot, arrivingReply, activeWorkId,
+    canvasWork, answerResult, threadAnswer, canvasSources.work.error, directoryDeal, clarifiedDeal,
+    canvasRoot, contextLabel, hasResearch, hasProgress, compactWork, busy, redirecting, draftEmpty,
+    draftBlank, selectionKey, mutationScopeKey, mutationIsCurrent, invalidateSelection, insertPrompt,
+    worldMode, openCanvas,
+  ])
 
   if (auth.loading || auth.roleLoading && !auth.role) return <LoadingWorkspace />
   if (auth.authError || auth.roleError) return <div className="ct-auth-state"><LockKeyhole size={25} /><h1>Workspace unavailable</h1><p>{auth.authError ?? auth.roleError}</p><button type="button" onClick={auth.authError ? auth.retryAuth : auth.retryRole}>Retry</button><Link href="/centropy/login">Sign in again</Link>{auth.session ? <button type="button" onClick={() => void auth.signOut()}>Sign out</button> : null}</div>
@@ -1153,91 +1262,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
               {investigation.hasOlder ? <button className="ct-thread__older" type="button" onClick={() => { timeline.remember(); void investigation.loadOlder() }} disabled={investigation.olderLoading}>{investigation.olderLoading ? "Loading earlier turns…" : "Load earlier turns"}</button> : null}
               {investigation.olderError ? <p className="ct-thread__notice ct-thread__notice--error" role="alert">Earlier turns could not load: {investigation.olderError} <button type="button" onClick={() => void investigation.loadOlder()}>Retry earlier turns</button></p> : null}
 
-              <div key={threadId ?? "world"} className="ct-thread__history" data-ready={investigation.loaded ? "true" : undefined}>
-                {messages.map((message, index) => {
-                  const workId = message.role === "assistant" ? message.workId : null
-                  const currentAnswer = workId && workId === activeWorkId && message.workInputId &&
-                    message.workInputId === canvasWork?.inputs?.at(-1)?.id ? answerResult : null
-                  const analysis = currentAnswer?.analysis
-                  const previous = messages[index - 1]
-                  const prompt = message.role === "assistant" && previous?.role === "user" && previous.instructionId === message.instructionId
-                    ? previous.originalText : null
-                  const closingResult = message.hydratedText && message.hydratedText === message.originalText &&
-                    message.outcomeRefs.some(ref => ref.kind === "work_query" && ref.intent === "closing_readiness")
-                  const snapshot = closingResult ? message.closingSnapshot : null
-                  const formats = snapshot?.formats
-                  const question = prompt && !workId && workspaceHelp(prompt) === message.originalText ? prompt : null
-                  const wrongDirectory = currentAnswer?.record?.intent === "party_lookup" && prompt && musicSearchTerm(prompt)
-                  const music = wrongDirectory || (question && musicSearchTerm(question))
-                  const blockedRead = prompt && workId && workId === activeWorkId && canvasWork?.work.status === "blocked"
-                    && parseDealTurn(prompt) && !redirecting && !draft.text.trim()
-                  const referenceOnly = workId && message.outcomeRefs.length > 0
-                    && message.originalText.startsWith(`Outcome recorded for Work ${workId} (input `)
-                  const confirmed = message.role === "user" && clarifiedDeal && message.originalText === clarifiedDeal.entityId
-                    && message.workInputId === canvasWork?.inputs?.at(-1)?.id
-                  const reloadingDeal = message.role === "user" && message.workId === activeWorkId && !canvasWork
-                    && directoryDeal && message.originalText === directoryDeal.id && !canvasSources.work.error
-                  const withheld = closingAnswerWithheld(message)
-                  const text = withheld
-                    ? "I can’t verify this closing answer with your current access. Its evidence and files are hidden."
-                    : formats?.length && snapshot
-                    ? "I used the closing records for " + snapshot.name + " as of " + new Date(snapshot.asOf).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })
-                      + ". " + (formats.length === 2 ? "Both drafts include" : "The draft includes") + " the decision, next steps and source references.\n\n" + message.originalText
-                    : reloadingDeal ? "Selected " + directoryDeal.label
-                    : confirmed ? "Monitor " + (canvasRoot?.entityId === clarifiedDeal.entityId && contextLabel
-                    ? contextLabel : "deal " + clarifiedDeal.entityId.slice(0, 8))
-                    : analysis && answerResult
-                    ? `${answerResult.title}. ${analysis.status === "checked" ? "The calculation and its inputs are ready on the Canvas." : "The missing inputs are listed on the Canvas."}`
-                    : !referenceOnly ? message.originalText
-                    : currentAnswer ? currentAnswer.text
-                    : workId !== activeWorkId ? "Open this request to check its saved result."
-                    : progress ? ""
-                    : canvasSources.work.error ? "I couldn’t verify this result. Retry the source read."
-                    : !canvasWork ? "Checking the saved result…"
-                    : canvasWork.work.status === "completed" && research.length > 0 && canvasWork.inputs?.[0]?.id === message.workInputId
-                      ? "Research complete. The answer and sources are below."
-                    : canvasWork.work.status === "completed" ? "Open the saved record to review this result."
-                    : "Review the current status and next step."
-                  return <article className="ct-turn" data-role={message.role} data-turn-id={message.id} data-turn-sequence={message.sequence} key={message.id}>
-                    <div className="ct-turn__identity" title={new Date(message.createdAt).toLocaleString()}>
-                      <span>{message.role === "user" ? "You" : threadBot?.name ?? "Centropy"}</span>
-                    </div>
-                    {text && (message.role === "assistant" ? <AssistantReplyText text={text} arriving={arrivingReply === message.id} /> : <p>{text}</p>)}
-                    {snapshot && workId && message.workInputId && (snapshot.formats.length > 0 || snapshot.evidence ||
-                      (workId === activeWorkId && snapshot.executionId)) ? <DealDownloads
-                      key={message.workInputId} workId={workId} input={message.workInputId} formats={snapshot.formats}
-                      asOf={snapshot.asOf} executionId={snapshot.evidence?.execution.id ?? snapshot.executionId}
-                      onUnavailable={() => {
-                        if (!mutationIsCurrent(mutationScopeKey)) return
-                        setUnavailableThread(threadId)
-                        setRefreshToken(value => value + 1)
-                        setCanvasRefresh(value => value + 1)
-                      }} /> : null}
-                    {snapshot && workId === activeWorkId && !draft.text && !busy && !redirecting &&
-                      canvasRoot?.entityType === "pe_deal" && canvasRoot.entityId === snapshot.dealId ?
-                      <button type="button" className="ct-turn__link" onClick={() => insertPrompt("Recheck closing readiness.")}>Check for changes <ArrowRight size={14} /></button> : null}
-                    {snapshot?.evidence && workId === activeWorkId && threadAnswer?.record?.execution?.id === snapshot.evidence.execution.id ?
-                      <PriceSensitivity key={snapshot.evidence.execution.id} scope={snapshot.name} /> : null}
-                    {question && asksForDeals(question) ? <button type="button" className="ct-turn__link" onClick={() => setDealPickerKey(selectionKey)}>Show available deals <ArrowRight size={13} /></button> : null}
-                    {wrongDirectory && <p>This earlier search only checked the workspace directory. It did not find a recording.</p>}
-                    {blockedRead && prompt && <button className="ct-turn__link" type="button" onClick={() => insertPrompt(prompt)}>
-                      Ask again as a deal question <ArrowRight size={13} /></button>}
-                    {music ? <a className="ct-turn__link" target="_blank" rel="noopener noreferrer" href={`https://www.youtube.com/results?search_query=${encodeURIComponent(music)}`}>Search YouTube for {music} ↗</a> : null}
-                    {question && /\b(?:meet|meeting|appointment|calendar event)\??$/i.test(question.trim()) ? <button className="ct-turn__link" type="button" onClick={() => showSettings("connections")}>Review connections <ArrowRight size={13} /></button> : null}
-                    {withheld ? <button type="button" className="ct-turn__link" disabled={investigation.status === "loading"}
-                      onClick={() => setRefreshToken(value => value + 1)}>Check access again</button>
-                    : workId ? <button type="button" className="ct-turn__link" onClick={() => {
-                      if (activeWorkId !== workId) {
-                        invalidateSelection()
-                        setResponseWork(threadId ? { threadId, workId } : null)
-                      }
-                      setAnswerWorkDetails(null)
-                      if (worldMode) openCanvas()
-                      else setMobilePane("canvas")
-                    }}>{compactWork && workId === activeWorkId ? "View progress" : "View result"} <ArrowRight size={13} aria-hidden /></button> : null}
-                  </article>
-                })}
-              </div>
+              {history}
               {research.length > 0 && <WebResearchResults results={research} />}
               {!basisRequested && activeWorkId && canvasSources.work.data?.work.id === activeWorkId ? <VerifiedIcOutcome work={canvasSources.work.data} ic={canvasSources.ic.data} dealId={canvasRoot?.entityType === "pe_deal" ? canvasRoot.entityId : null} onOpenCanvas={() => setMobilePane("canvas")} /> : null}
               {activeWorkId && canvasSources.work.data?.work.id === activeWorkId ? <VerifiedUnderwritingOutcome work={canvasSources.work.data} underwriting={canvasSources.underwriting.data} dealId={canvasRoot?.entityType === "pe_deal" ? canvasRoot.entityId : null} onOpenCanvas={() => setMobilePane("canvas")} /> : null}
