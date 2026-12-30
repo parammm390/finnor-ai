@@ -57,4 +57,3 @@ Paths below are relative to `finnor-os` unless marked otherwise.
 * Rerun under isolated, production-shaped capacity with a signed observation source. Preserve the unmodified strongest comparator. Profile stale claims, retries, serialized provider accounting, expensive canonical reads and the cost of reinspection before increasing concurrency.
 * Measure attention with consenting users and include review, handoff, correction, incident response and credential repair. Require a blinded return-to-desk study before claiming 30-second comprehension. The desired multiplier is undefined without measured human hours in both arms.
 * Test multiple clock ratios, days of continuous operation, failover, billing and real provider readback on authorized accounts before considering any expansion of authority. The measured runs only establish the observations recorded here.
-
