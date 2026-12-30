@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-30T02:35:22.222Z",
-  "sourceBaseCommit": "946973c7dc0c0fe116ded6239740734ca28c234c",
+  "generatedAt": "2026-12-30T09:19:35.600Z",
+  "sourceBaseCommit": "31632a4c36fcb01c5140f9b70617f52f21d96be1",
   "manifestSha256": "a78edea3f553431df2df3176c14a9bc72715937c10abcef83a22653272c9d48f",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -850,6 +850,7 @@
     "finnor-os/packages/shared-types/src/economic-reads.ts:economicReadAcceptanceRequests",
     "finnor-os/packages/shared-types/src/economic-reads.ts:economicReadReplyKey",
     "finnor-os/packages/shared-types/src/economic-reads.ts:storedEconomicQuery",
+    "finnor-os/packages/shared-types/src/mandate-v1.ts:deliveryCheckpoints",
     "finnor-os/packages/shared-types/src/operating-context.ts:generalBusinessFacts",
     "finnor-os/packages/shared-types/src/operating-context.ts:operatingEvidenceRank",
     "finnor-os/packages/shared-types/src/repair-rule.ts:replayRepair",
@@ -1371,7 +1372,7 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/mission-ports.ts",
-        "sha256": "0c04fc0552394d1c881f9e0482c3d6a4d7aba311cdf662756a72092cc87b964f"
+        "sha256": "2d2adb6419f5697ee5615c8f70b5aa869c592fc61e767e9e57d5245a02354f76"
       },
       {
         "file": "finnor-os/packages/shared-types/src/meter-comparison.ts",
@@ -1379,7 +1380,7 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/mandate-v1.ts",
-        "sha256": "269ac1dd67cc8ff81bf77044f504299f85a63cf5c95bb119e01e58721433d681"
+        "sha256": "fc55ff608acd15dbe50d35ffba203bb8c4628e33107a063a61a310e5d9a0ff22"
       },
       {
         "file": "finnor-os/packages/shared-types/src/private-equity.ts",
@@ -1387,7 +1388,7 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/production-comparison.ts",
-        "sha256": "13722d8eedf735be8d069ce280b7bf1546d9a3da95520f666c7bb9d40af3f595"
+        "sha256": "c3751a7274c2fd7f9664b09fd83be1ab97b53a7acdc47fddae5bd4184f61e48d"
       },
       {
         "file": "finnor-os/packages/shared-types/src/repair-rule.ts",
@@ -1679,7 +1680,7 @@
       },
       {
         "file": "src/lib/centropy/openapi-types.ts",
-        "sha256": "65a45a54afe4cacfbff1159660b5df42a6dc0392135e7c3bb9a689090567577e"
+        "sha256": "bd9c9ead3610f4733d32d8f0cbbef91ebac176b5e50abddd8125eb42b999ff64"
       },
       {
         "file": "src/components/centropy/controls/OwnerResult.tsx",
@@ -1891,7 +1892,7 @@
       },
       {
         "file": "src/lib/jarvis/openapi-types.ts",
-        "sha256": "65a45a54afe4cacfbff1159660b5df42a6dc0392135e7c3bb9a689090567577e"
+        "sha256": "bd9c9ead3610f4733d32d8f0cbbef91ebac176b5e50abddd8125eb42b999ff64"
       },
       {
         "file": "src/components/centropy/canvas/ProgramSynthesisPanel.tsx",
@@ -2191,7 +2192,7 @@
       },
       {
         "file": "src/components/centropy/thread/MandateProgress.tsx",
-        "sha256": "b330c75a40a86ff8adba84e06ac03a6a09827809933501fb85a86a29f6f625e9"
+        "sha256": "6bc22dd0856d193d65d7a5704135275089ae0f07c4e23b9276e761569f35c7f0"
       },
       {
         "file": "src/components/centropy/thread/PublicResearchSetup.tsx",

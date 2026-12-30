@@ -28,8 +28,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const parsed = ControlObjectiveSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return Response.json({ error: parsed.error.issues.map((issue) => issue.message).join("; ") }, { status: 400 });
     if (parsed.data.command === "record_evidence") {
-      const { recordMissionEvidence } = await import("../../../../../../../packages/orchestration/src/mandate-progress");
-      const receipt = await recordMissionEvidence(ctx, id, parsed.data);
+      const { recordMissionEvidence, missionEvidenceRejection } = await import("../../../../../../../packages/orchestration/src/mandate-progress");
+      const receipt = await recordMissionEvidence(ctx, id, parsed.data).catch((error: unknown) => {
+        const failure = missionEvidenceRejection(error);
+        if (failure?.kind === "denied") throw new WorkControlAuthorizationError();
+        if (failure?.kind === "conflict") throw new WorkTransitionConflictError(failure.message);
+        throw error;
+      });
       return Response.json(receipt, { status: receipt.duplicate ? 200 : 201, headers: { "cache-control": "private, no-store" } });
     }
     const actorId = ctx.employeeId ?? ctx.userId;

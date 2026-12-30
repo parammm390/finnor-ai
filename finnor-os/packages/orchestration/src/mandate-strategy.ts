@@ -4,7 +4,7 @@ import type { PeWorldStateResult } from "../../shared-types/src/operational-quer
 import type { AcceptedMandate, MissionRecords } from "../../shared-types/src/mandate-v1";
 import { activityFor, restriction } from "./mission-policy";
 import type { MissionPolicyState, ResearchSignal, StrategyProposal } from "../../shared-types/src/mission-ports";
-import { allocateInvestigations, latestOpportunityStart, opportunityTerms, projectedNet, rankedInvestigations } from "./mission-allocation";
+import { allocateInvestigations, nonpositiveContribution, latestOpportunityStart, opportunityTerms, projectedNet, rankedInvestigations } from "./mission-allocation";
 import { decimal, fixed, proofDuties } from "./mandate-intake";
 import type { EvidenceCut } from "../../shared-types/src/mission-evidence";
 import { serviceObjection } from "./mandate-research";
@@ -47,7 +47,7 @@ export function proposeStrategies(records: MissionRecords | null, priorRead: str
   ].map(([key, lever, experiment]) => ({ key: "hypothesis/" + key, activity: topicActivity(key), lever: lever!, experiment: experiment!, source,
     exposure: "unverified", projectedNet: null, cashRequired: null, objections: [] }));
   return [...(records?.opportunities ?? []).map(item => ({
-    ...opportunityTerms(item),
+    ...opportunityTerms(item, records?.roster),
     activity: activityFor(item.lever, item.activity), key: "record/" + item.key, lever: item.lever, exposure: item.exposure, source: item.evidence,
     experiment: "Reconcile the eligible cohort, displacement, dated cash outflows and all incremental costs against the control.",
     estimate: { contribution: item.contribution, incrementalCost: item.cost },
@@ -100,7 +100,7 @@ const unpriced = "No costed eligible cohort";
 const proofOnly = (x: string) => [...Object.values(proofDuties), "independent finance assessment",
   "prospective field ledger registration", "registered reporting entity and eligible population"].includes(x);
 
-/** Exact bounded subset search. Conservatively hold back every dated obligation
+/** Bounded subset search. Conservatively hold back every dated obligation
  * before using any cash. No netting against possible future receipts. */
 export function challengeStrategies(m: AcceptedMandate, proposals: StrategyProposal[], gap: string | null, unknowns: string[], policy?: MissionPolicyState, now = new Date(), cut?: EvidenceCut) {
   const headroom = availableHeadroom(m);
@@ -126,71 +126,29 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
     if (unknowns.some(x => !proofOnly(x))) objections.push("Incomplete mandate evidence");
     return { ...p, objections };
   });
-  // A job policy, metered, production or volume offer can consume the whole operating book.
-  const exclusive=(p: StrategyProposal)=>p.production || p.meter || p.key.startsWith("volume/") || p.key.startsWith("contrast/");
-  const ordinary = checked.filter(p => !exclusive(p));
-  const wholeBook = checked.filter(exclusive);
-  for (const p of wholeBook) {
-    delete p.allocation;
-    const last = latestOpportunityStart(p, m);
-    if (last !== null && !(+now < last)) p.objections.push("Insufficient time before expiry");
-    if (p.cashRequired !== null && fixed(p.cashRequired) < 0n) p.objections.push("Invalid cash requirement");
-    if (p.requiredRefs?.length) p.objections.push("Missing independently funded inputs");
-    if (checked.some(q => q !== p && q.key === p.key)) p.objections.push("Ambiguous opportunity");
-  }
-  let { selected, best, including } = allocateInvestigations(ordinary, headroom, m, now, gap);
-  // Allocation uses positions within its input. Work and the principal's
-  // alternatives refer to positions in the complete proposal list.
-  for (const p of ordinary) if (p.allocation) {
-    p.allocation.alternative = p.allocation.alternative.map(i => checked.indexOf(ordinary[i]!));
-  }
-  const incumbent = { net: decimal(best), selected };
-  for (const p of checked) {
-    if (!exclusive(p) || p.meter || p.objections.length || !p.projectedNet || fixed(p.projectedNet) <= best) continue;
-    best = fixed(p.projectedNet);
-    selected = [p.key];
-  }
+  const { selected, best, incumbent, limited, including } = allocateInvestigations(checked, headroom, m, now, gap, cut);
+  // A billing experiment must clear the best feasible competing plan.
+  // Its own upside cannot count toward the incumbent or fund another job.
   for (const p of checked) if (p.meter) {
-    p.meter = { ...p.meter, incumbent: decimal(best) };
-    if (p.meter.result?.status !== "consistent" || p.objections.length || !p.projectedNet || fixed(p.projectedNet) <= best) continue;
-    best = fixed(p.projectedNet);
-    selected = [p.key];
-  }
-  // Losing a selected quote can free the entire book for a different use.
-  // Include verified exclusive alternatives in both directions. A conditional
-  // forecast must never lower the marginal value of the incumbent.
-  const priced = wholeBook.filter(p => !p.objections.length && p.projectedNet !== null &&
-    (!p.meter || p.meter.result?.status === "consistent") && fixed(p.projectedNet) > 0n);
-  const winner = priced.find(p => selected.includes(p.key));
-  for (const p of ordinary) if (winner) delete p.allocation;
-  for (const p of winner ? [winner] : ordinary.filter(q => selected.includes(q.key))) {
-    const last = latestOpportunityStart(p, m);
-    let alt = p.allocation?.alternativeNet ?? incumbent.net;
-    let positions = p.allocation?.alternative ?? incumbent.selected.map(key => checked.findIndex(q => q.key === key));
-    for (const q of priced) if (p !== q && fixed(q.projectedNet!) > fixed(alt)) {
-      alt = q.projectedNet!;
-      positions = [checked.indexOf(q)];
-    }
-    p.allocation = { foregoneNet: decimal(best - fixed(alt)), alternativeNet: alt, alternative: positions,
-      ...(last !== null && { latestStartAt: new Date(last).toISOString() }) };
+    p.meter = { ...p.meter, incumbent: p.allocation?.alternativeNet ?? decimal(best) };
   }
   const uncovered = gap === null ? null : decimal(fixed(gap) > best ? fixed(gap) - best : 0n);
   // A change to a single quote shifts every feasible bundle containing it
   // by the same amount. Compare the best such bundle against the entire
   // incumbent, even when a different use would monopolize the book.
-  for (const p of ordinary) {
+  for (const p of checked) {
     if (!p.key.startsWith("record/")) continue;
     const marker=" Holding rights, cash, delivery and costs fixed,";
     const base=p.experiment.split(marker)[0]!;
     p.experiment=base;
     const price=including.get(p);
-    if (price===undefined || gap===null || fixed(gap)<=best || selected.includes(p.key) || p.objections.length) continue;
+    if (limited || price===undefined || gap===null || fixed(gap)<=best || selected.includes(p.key) || p.objections.length) continue;
     const threshold=decimal(best-price+1n), target=decimal(fixed(gap)-price);
     const test=base+marker+" require "+threshold+" additional net to beat the fallback and "+
       target+" to close the forecast gap. Verify willingness and terms independently.";
     if (test.length<=512) p.experiment=test;
   }
-  const constraint = unknowns.find(x => x !== "independent finance assessment") ??
+  const constraint = limited ? "Search budget reached. A better feasible comparison may remain." : unknowns.find(x => x !== "independent finance assessment") ??
     (uncovered !== "0" ? checked.find(p => p.projectedNet && p.objections.length)?.objections[0] ??
       "Eligible non-overlapping contribution falls short" : "Independent attribution outstanding");
   for (const p of checked) if (p.production) {
@@ -208,7 +166,12 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
     const rival = [incumbent.net, p.production.immediate.net, p.production.otherCheck?.expected ?? "0"]
       .reduce((best,next) => fixed(best) >= fixed(next) ? best : next);
     const draft = p.production.exchange;
-    const exchange = draft && !p.objections.length && fixed(draft.diligence?.expectedNet ?? draft.conditionalNet) > best &&
+    // Screen the alternative against the whole funded plan. Keep the
+    // original objection, selection, allocation and remaining gap intact.
+    const exchange = draft && p.objections.every(reason => reason === nonpositiveContribution) &&
+      headroom !== null && fixed(draft.cash) <= headroom && !limited &&
+      fixed(draft.diligence?.expectedNet ?? draft.conditionalNet) > best &&
+      !restriction("capacity",b?.reservedDecisions,policy) &&
       Date.parse(draft.until) > +now && !restriction("pricing",b?.reservedDecisions,policy) &&
       !restriction("procurement",b?.reservedDecisions,policy) && !restriction("contact",b?.reservedDecisions,policy)
       ? { ...draft, versus: decimal(best) } : undefined;

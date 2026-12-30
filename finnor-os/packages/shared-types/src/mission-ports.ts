@@ -73,11 +73,18 @@ export const Proposal = z.object({
   projectedNet: Amount.nullable(), cashRequired: Amount.nullable(),
   source: key, objections: z.array(key).max(16),
   expiresAt: Instant.optional(), leadTimeMs: z.number().int().nonnegative().optional(),
+  // Bits address the same input's ordered roster, never worker IDs or grants.
+  posts: z.array(z.int().min(0).max(4294967295)).max(8).optional(),
+  occupied: z.int().min(0).max(4294967295).optional(), unavailable: z.literal(true).optional(),
   resourceRefs: z.array(digest).max(16).optional(), requiredRefs: z.array(digest).max(16).optional(),
   // Forecast sensitivity. Indexes refer to the same immutable revision's proposals.
   allocation: z.object({
-    foregoneNet: Amount, alternativeNet: Amount, alternative: z.array(z.number().int().min(0).max(39)).max(17),
+    foregoneNet: Amount, alternativeNet: Amount, alternative: z.array(z.number().int().min(0).max(63)).max(64),
     latestStartAt: Instant.optional(),
+    placement: z.array(z.int().min(0).max(31)).max(8).optional(),
+    // Present only when a larger outcome has not been ruled out.
+    ceiling: Amount.optional(), alternativeCeiling: Amount.optional(),
+    commonLoss: Amount.optional(), sharedEstimates: z.int().min(2).max(64).optional(),
   }).strict().optional(),
 }).strict();
 export const Investigation = z.object({
@@ -115,15 +122,21 @@ export const InvestigationFinding = z.object({
   switchBps: z.number().int().min(0).max(10000).nullable(), nextEvidence: key,
 }).strict();
 export const InvestigationGroup = z.object({
-  keys: z.array(key).min(1).max(17), latestStartAt: Instant, fallback: key,
+  keys: z.array(key).max(64), latestStartAt: Instant, fallback: key,
   status: z.enum(["pending", "checked", "unassigned"]),
-  substitute: z.array(z.number().int().min(0).max(39)).max(17).optional(),
-  substituteNet: Amount.optional(), exposedNet: Amount.optional(),
-  stepId: uuid.optional(), findings: z.array(InvestigationFinding).max(17).optional(),
+  testStaffing: z.literal(true).optional(),
+  vacancy: z.strictObject({
+    index: z.int().min(0).max(63), post: z.int().min(0).max(7), qualified: z.int().min(0).max(32),
+    plan: z.array(z.int().min(0).max(63)).min(1).max(64), startBy: Instant,
+    net: Amount, toTie: Amount, freeCash: Amount,
+  }).optional(),
+  substitute: z.array(z.number().int().min(0).max(63)).max(64).optional(),
+  substituteCeiling: Amount.optional(), substituteNet: Amount.optional(), exposedNet: Amount.optional(),
+  stepId: uuid.optional(), findings: z.array(InvestigationFinding).max(64).optional(),
 }).strict();
 export const MissionOrganization = z.object({
   readId: uuid, ownerId: uuid, generation: z.number().int().positive(), evidenceDigest: digest,
-  mode: z.enum(["pooled", "parallel"]), missingVerifierDigest: digest.optional(), reason: key, groups: z.array(InvestigationGroup).min(1).max(17),
+  mode: z.enum(["pooled", "parallel", "delegated"]), missingVerifierDigest: digest.optional(), reason: key, groups: z.array(InvestigationGroup).min(1).max(64),
 }).strict();
 export type Organization = z.infer<typeof MissionOrganization>;
 export const MissionRevision = z.object({
@@ -145,8 +158,8 @@ export const MissionRevision = z.object({
   event: z.enum(["accepted", "observed", "proposed", "challenged", "read", "failure", "recovery", "learning", "invention",
     "review", "verified", "withdrawn", "interrupt", "continue", "redirect", "cancel"]),
   observedAt: Instant, evidenceDigest: digest.nullable(), source: MissionSource.nullable(),
-  unknowns: z.array(key).max(64), measures: MissionMeasures, proposals: z.array(Proposal).max(40),
-  selected: z.array(key).max(40), uncovered: Amount.nullable(), bindingConstraint: key.nullable(),
+  unknowns: z.array(key).max(64), measures: MissionMeasures, proposals: z.array(Proposal).max(64),
+  selected: z.array(key).max(64), uncovered: Amount.nullable(), bindingConstraint: key.nullable(),
   lesson: z.object({ stepId: uuid, observationId: uuid.nullable(), reservedMicros: z.number().int().nonnegative(),
     recommendation: key }).strict().optional(),
   fund: z.object({ id: uuid, version: z.number().int().positive(), baseCurrency: z.string().regex(/^[A-Z]{3}$/) }).strict().nullable().default(null),
@@ -168,6 +181,15 @@ export const MissionRevision = z.object({
     if (o.readId !== r.readId || o.ownerId !== r.ownerId || o.generation !== r.generation ||
         o.evidenceDigest !== r.evidenceDigest || new Set(keys).size !== keys.length ||
         keys.length !== r.selected.length || keys.some(k => !r.selected.includes(k)) ||
+        o.groups.some(g => !g.keys.length && (!g.testStaffing || r.selected.length !== 0 ||
+          o.groups.length !== 1 || o.mode === "parallel" || !r.proposals.some(p => p.posts?.length) ||
+          g.substitute !== undefined || g.substituteNet !== undefined || g.exposedNet !== undefined ||
+          g.substituteCeiling !== undefined || (g.vacancy && (g.vacancy.net !== g.vacancy.toTie ||
+            g.latestStartAt !== g.vacancy.startBy)))) ||
+        o.groups.some(g => g.vacancy && (!g.testStaffing || g.status !== "checked" ||
+          !g.vacancy.plan.includes(g.vacancy.index) || g.vacancy.plan.some(i => !r.proposals[i]) ||
+          r.proposals[g.vacancy.index]?.posts?.[g.vacancy.post] === undefined ||
+          Date.parse(g.vacancy.startBy) > Date.parse(m.grant.controllerDeadline))) ||
         o.groups.some(g => Date.parse(g.latestStartAt) > Date.parse(m.grant.controllerDeadline) ||
           (g.status === "checked" ? !g.stepId || g.findings?.length !== g.keys.length ||
             g.findings.some((f,i) => f.key !== g.keys[i]) : g.findings || g.stepId)))

@@ -1,5 +1,5 @@
 import { isSuppliedEdit, unquotedInstruction } from "./conversation-intent";
-import { MandateIntent, type Intent, type ReportingBasis } from "../../shared-types/src/mandate-v1";
+import { deliveryProof, MandateIntent, type Intent, type ReportingBasis } from "../../shared-types/src/mandate-v1";
 
 // Same 12 decimal places as the field ledger. Do not price a large portfolio
 // using binary floats or lose the cost of a small reversal in the target.
@@ -20,6 +20,7 @@ const words = "zero one two three four five six seven eight nine ten eleven twel
 
 // These missing closing observations do not prevent a scoped investigation.
 export const proofDuties = {
+  deliveries: deliveryProof,
   collections: "independently verified cash collections from the bank and ledger",
   incremental: "incremental cash against the registered ledger baseline",
   liquidity: "dated ledger proof of unrestricted cash through settlement",

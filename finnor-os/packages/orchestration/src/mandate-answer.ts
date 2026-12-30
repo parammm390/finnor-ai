@@ -1,5 +1,6 @@
 import type { MandateRevision, StrategyProposal } from "../../shared-types/src/mission-ports";
 import type { MandateQuestion } from "../../shared-types/src/mandate-question";
+import { currentExchange } from "./reciprocal-delivery";
 import { rankedInvestigations } from "./mission-allocation";
 import { decimal, fixed } from "./mandate-intake";
 
@@ -80,6 +81,18 @@ function earnings(r: MandateRevision) {
       " Delivery and payment reconciliation remains open." : "");
 }
 
+function staffing(r: MandateRevision) {
+  const check = r.organization?.groups.find(g => g.status === "checked" && g.vacancy);
+  const v = check?.vacancy;
+  if (!v) return "";
+  return " The roster lists " + v.qualified + (v.qualified === 1 ? " available unit for " : " available units for ") +
+    (v.qualified + 1) + (v.qualified ? " competing posts." : " post.") + " Cover post " + (v.post + 1) + " on " + r.proposals[v.index]!.lever +
+    " before " + v.startBy + " and retest " + v.plan.map(i => r.proposals[i]!.lever).join(" + ") +
+    ". That plan forecasts " + money(r, v.net) + " before the extra unit. The gain disappears at " +
+    money(r, v.toTie) + " of extra cost. Upfront cash available after this plan is " + money(r, v.freeCash) +
+    ". Confirm qualifications, availability and full switching cost. Check " + check.stepId + ".";
+}
+
 function compare(r: MandateRevision, p: StrategyProposal) {
   const a = p.allocation;
   const comparison = p.meter;
@@ -90,12 +103,21 @@ function compare(r: MandateRevision, p: StrategyProposal) {
   return p.lever + " · forecast " + money(r, p.projectedNet) +
     (p.estimate ? " (" + money(r,p.estimate.contribution) + " less " + money(r,p.estimate.incrementalCost) + ")" : "") +
     ", cash required " + money(r,p.cashRequired) + "." +
-    (bill && comparison && p.projectedNet ? " Separate bookings project " + money(r,bill.plan.singleNet) +
+    (bill && comparison && p.projectedNet && !a?.alternativeCeiling ? " Separate bookings project " + money(r,bill.plan.singleNet) +
       ". Another " + money(r,decimal(fixed(p.projectedNet) - fixed(comparison.incumbent ?? "0"))) +
       " of added cost would erase the advantage over the incumbent. Recheck rights before " + p.expiresAt + "." : "") +
-    (a ? " Losing this option costs an estimated " + money(r, a.foregoneNet) + " after substitution. Best remaining plan " +
+    (a?.ceiling || a?.alternativeCeiling ?
+      " Search stopped early. The selected forecast is " + money(r,r.stress?.contribution ?? null) +
+      (a.ceiling ? " with an upper bound of " + money(r,a.ceiling) : "") + ". Without this option, " +
+      (alternatives?.join(", ") || "hold") + " gives " + money(r, a.alternativeNet) +
+      (a.alternativeCeiling ? " with an upper bound of " + money(r,a.alternativeCeiling) : "") + "." +
+      (a.latestStartAt ? " Start before " + a.latestStartAt + "." : "")
+      : a ? " Losing this option costs an estimated " + money(r, a.foregoneNet) + " after substitution. Best remaining plan " +
       (alternatives?.join(", ") || "hold") + " at " + money(r, a.alternativeNet) + "." +
       (a.latestStartAt ? " Start before " + a.latestStartAt + "." : "") : "") +
+    (a?.commonLoss && a.commonLoss !== a.foregoneNet ? " Withdrawing the shared evidence behind " +
+      a.sharedEstimates + " estimates puts " + money(r,a.commonLoss) + " at risk." : "") +
+    (a?.placement?.length ? " Matched roster positions " + a.placement.map(i => i + 1).join(", ") + ". No reservation." : "") +
     (finding?.switchBps != null ? " If only this quote changes, matching the substitute requires " +
       finding.switchBps / 100 + "% of gross benefit." : "") +
     (finding?.downside != null ? " With no benefit this quote contributes " + money(r, finding.downside) + "." : "") +
@@ -116,8 +138,8 @@ function decision(r: MandateRevision, p: StrategyProposal | undefined) {
   if (c?.choice === "permission" && (!p || p.key === "capacity/schedule")) return "Pending decision · " + contact;
   if (p) return "Decision for review · " + compare(r,p) +
     (r.stress ? " Without the largest exposure the forecast gap is " + money(r, r.stress.remaining) + "." : "") +
-    " This comparison grants no execution rights.";
-  return contact || "No funded decision is established. " + (r.bindingConstraint ?? r.unknowns[0] ?? r.next.reason) + ".";
+    staffing(r) + " This comparison grants no execution rights.";
+  return (contact || "No funded decision is established. " + (r.bindingConstraint ?? r.unknowns[0] ?? r.next.reason) + ".") + staffing(r);
 }
 
 function challenge(r: MandateRevision, question: string, selected: StrategyProposal[]) {
@@ -194,7 +216,8 @@ export function answerMandate(brief: MandateBrief, topic: MandateQuestion, quest
         const status = ["complete","cancelled","paused"].includes(r.next.kind);
         const focus = status || !lead || r.capacity?.choice === "permission" ? decision(r,lead)
           : "First review · " + lead.lever +
-            (lead.allocation ? ". Estimated value at stake after substitution " + money(r,lead.allocation.foregoneNet) : "") +
+            (lead.allocation?.ceiling || lead.allocation?.alternativeCeiling ? ". Search incomplete"
+              : lead.allocation ? ". Estimated value at stake after substitution " + money(r,lead.allocation.foregoneNet) : "") +
             (lead.allocation?.latestStartAt ? ". Start before " + lead.allocation.latestStartAt : "") + ".";
         return (r.policy?.frozen.length ? "Frozen · " + r.policy.frozen.join(", ") + ". " : "") +
           "Attributable profit " + interval(r,r.measures.netProfit) + ". Cash collected " + interval(r,r.measures.collectedCash) +
@@ -215,7 +238,7 @@ export function answerMandate(brief: MandateBrief, topic: MandateQuestion, quest
         }
         return decision(r,option ?? selected[0]) + change + next;
       }
-      case "blockers": return "Main constraint · " + block + ". " +
+      case "blockers": return "Main constraint · " + block + "." + staffing(r) + " " +
         (d ? "Check " + d.missing + " against " + d.source.replaceAll("_", " ") + " by " + d.expiresAt + ". Owner " + d.ownerId + "." : "") +
         (r.policy?.frozen.length ? " Restricted · " + r.policy.frozen.join(", ") + "." : "") +
         (r.unknowns.length > 1 ? " Also unresolved · " + r.unknowns.filter(x => x !== d?.missing).slice(0,2).join(", ") + "." : "") + next;
@@ -227,7 +250,7 @@ export function answerMandate(brief: MandateBrief, topic: MandateQuestion, quest
           r.mandate.root ? "No matching prior evidence surfaced in scoped recall. " : "A business subject is needed to search prior evidence. ") +
         "What the organization already knew is unverified." + change;
       case "inventions": {
-        const exchange = selected.find(proposal => proposal.production?.exchange)?.production?.exchange;
+        const exchange = currentExchange(r.proposals, brief.now);
         if (exchange) {
           const d = exchange.directPayment, risk = exchange.diligence;
           if (exchange.releases) return finding + (exchange.releases.some(v=>v.at)
@@ -266,7 +289,7 @@ export function answerMandate(brief: MandateBrief, topic: MandateQuestion, quest
         : "No strategy has been independently disproved by this record." +
         (r.incident ? " Reassessment triggered by " + r.incident.reason.replaceAll("_"," ") + " at step " + r.incident.stepId + "." : "") +
         change + (p?.objections.length ? " " + p.lever + " remains unproven · " + p.objections.join(". ") + "." : "");
-      case "capability": return "No measured tenfold improvement is supported. Limiting evidence · " + block + ". " +
+      case "capability": return "No measured tenfold improvement is supported. Limiting evidence · " + block + "." + staffing(r) + " " +
         (r.organization ? r.organization.groups.filter(g => g.status === "checked").length + " of " + r.organization.groups.length +
           " review groups have results. " + r.organization.reason + " " : "") +
         (r.lesson?.recommendation ?? read?.pricing?.nextEvidence ?? r.next.reason) +

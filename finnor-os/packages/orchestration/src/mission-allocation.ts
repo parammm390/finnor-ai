@@ -1,3 +1,4 @@
+import type { EvidenceCut } from "../../shared-types/src/mission-evidence";
 import type { AcceptedMandate, MissionRecords } from "../../shared-types/src/mandate-v1";
 import type { StrategyProposal } from "../../shared-types/src/mission-ports";
 import { sha256 } from "../../planning/src/canonical";
@@ -19,8 +20,9 @@ export function projectedNet(contribution: string, cost: string) {
 
 // Compare opaque references, never transfer resource names to a worker.
 // Exact identifiers bind conditions; normalizing can only add conflicts.
-export function opportunityTerms(item: Opportunity) {
+export function opportunityTerms(item: Opportunity, roster?: MissionRecords["roster"]) {
   return {
+    ...posts(item, roster),
     ...(item.expiresAt && { expiresAt: item.expiresAt }),
     ...(item.leadTimeMs !== undefined && { leadTimeMs: item.leadTimeMs }),
     ...(item.resourceKeys && { resourceRefs: item.resourceKeys.map(k => ref(canonical(k))) }),
@@ -57,21 +59,114 @@ export function largestExposureLoss(chosen: StrategyProposal[]) {
   return worst;
 }
 
-type Bundle = { mask: number; count: number; net: bigint; cash: bigint };
+// The roster is one contemporaneous comparison, not a pool of fungible
+// headcount. Ambiguous aliases cannot manufacture a second qualified unit.
+function posts(item: Opportunity, roster: MissionRecords["roster"] = []) {
+  const claims = [item.exposure, ...(item.resourceKeys ?? [])].map(canonical);
+  const ids = roster.map(a => canonical(a.asset));
+  let occupied = 0, unavailable = false;
+  const masks = item.qualifications?.map(() => 0);
+  for (const [i, asset] of roster.entries()) {
+    const id = ids[i]!;
+    const usable = asset.available && ids.indexOf(id) === ids.lastIndexOf(id);
+    if (claims.includes(id)) {
+      occupied |= 1 << i;
+      if (!usable) unavailable = true;
+    }
+    if (!usable) continue;
+    item.qualifications?.forEach((q, j) => {
+      if (asset.qualifiedFor.includes(q)) masks![j] = (masks![j]! | (1 << i)) >>> 0;
+    });
+  }
+  return { ...(masks?.length && { posts: masks }), ...(occupied && { occupied: occupied >>> 0 }),
+    ...(unavailable && { unavailable: true as const }) };
+}
+
+// Follow alternating paths before displacing a quote. A failed augment
+// means this set of posts cannot all be filled, even after reassignment.
+function place(rows: StrategyProposal[], probe = false) {
+  const occupied = rows.reduce((bits, p) => bits | (p.occupied ?? 0), 0);
+  const choices = rows.flatMap(p => p.posts ?? []);
+  if (choices.length > (probe ? 33 : 32)) return;
+  const owner = new Int8Array(32).fill(-1);
+  const positions: number[] = [];
+  let seen = 0;
+  let shortage: number | undefined;
+  function augment(job: number): boolean {
+    let available = choices[job]! & ~occupied;
+    while ((available &= ~seen)) {
+      const bit = available & -available, unit = 31 - Math.clz32(bit);
+      seen |= bit;
+      if (owner[unit] === -1 || augment(owner[unit]!)) {
+        owner[unit] = job;
+        positions[job] = unit;
+        return true;
+      }
+    }
+    return false;
+  }
+  for (let job = 0; job < choices.length; job++) {
+    seen = 0;
+    if (!augment(job)) {
+      if (!probe || shortage !== undefined) return;
+      // Every reachable unit is occupied by a post with no edge out of
+      // this set. Those posts plus this one witness a Hall deficiency.
+      shortage = 0;
+      for (let bits = seen; bits; bits &= bits - 1) shortage++;
+      positions[job] = -1;
+    }
+  }
+  return { positions, shortage };
+}
+
+// Two reports can quote different versions of the same ledger, copy
+// its contents, or depend on a common parent. Use only the visible cut.
+export function evidenceFamilies(rows: StrategyProposal[], cut?: EvidenceCut) {
+  const versions = new Map(cut?.origins.map(o => [o.versionId, o]));
+  const families = new Map<string, Set<string>>();
+  for (const row of rows) {
+    const roots = new Set([canonical(row.source)]);
+    const ids = new Set<string>();
+    if (row.source.startsWith("evidence_source_version:")) ids.add(row.source.slice("evidence_source_version:".length));
+    for (const id of ids) {
+      const origin = versions.get(id);
+      if (!origin) continue;
+      roots.add("ledger/" + origin.sourceId);
+      roots.add("copy/" + origin.contentHash);
+      for (const parent of origin.derivedFrom) ids.add(parent);
+    }
+    families.set(row.key, roots);
+  }
+  return (a: StrategyProposal, b: StrategyProposal) => {
+    const right = families.get(b.key)!;
+    for (const id of families.get(a.key)!) if (right.has(id)) return true;
+    return false;
+  };
+}
+
+type Bundle = { mask: bigint; count: number; net: bigint; cash: bigint };
+const empty: Bundle = { mask: 0n, count: 0, cash: 0n, net: 0n };
+const keyOrder = (a: StrategyProposal, b: StrategyProposal) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+// An ordinary schedule with no gain cannot be selected. This objection
+// alone says nothing about a separately costed conditional exchange.
+export const nonpositiveContribution = "Nonpositive contribution after costs";
+const wholeBook = (p: StrategyProposal) => Boolean(p.production || p.meter || p.key.startsWith("volume/") || p.key.startsWith("contrast/"));
 
 function better(a: Bundle, b: Bundle) {
   if (a.net !== b.net) return a.net > b.net;
   if (a.cash !== b.cash) return a.cash < b.cash;
-  return a.count < b.count;
+  if (a.count !== b.count) return a.count < b.count;
+  const difference = a.mask ^ b.mask;
+  return Boolean(a.mask & (difference & -difference));
 }
 
-const keyOrder = (a: StrategyProposal, b: StrategyProposal) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
-
-/** One traversal of the admitted cut computes both the best feasible bundle
- * and the best substitute for every lead. Losing one lead may strand other
- * work or free enough capital for an entirely different combination. */
+/** Compare feasible commitments and withdrawals in the same traversal.
+ * Each branch either takes a positive quote with its full prerequisite
+ * closure or excludes it. Standalone nonpositive quotes cannot improve
+ * a feasible set. A relaxation can ignore conflicts and costs, never
+ * invent an incumbent. On exhaustion bound each unresolved withdrawal. */
 export function allocateInvestigations(checked: StrategyProposal[], headroom: bigint | null, mandate: AcceptedMandate,
-  now: Date, gap: string | null) {
+  now: Date, gap: string | null, cut?: EvidenceCut, nodeLimit?: number, probe = false) {
   const keys = new Map<string, number>();
   for (const p of checked) {
     const key = canonical(p.key);
@@ -81,6 +176,7 @@ export function allocateInvestigations(checked: StrategyProposal[], headroom: bi
     delete p.allocation; // never carry the previous cut's sensitivities into a correction
     const last = latestOpportunityStart(p, mandate);
     if (last !== null && !(+now < last)) p.objections.push("Insufficient time before expiry");
+    if (p.unavailable) p.objections.push("A fixed resource is unavailable or ambiguous");
     if (p.key.startsWith("record/") && !canonical(p.key.slice(7))) p.objections.push("Missing opportunity identity");
     if (!canonical(p.exposure)) p.objections.push("Missing exposure identity");
     if ((p.resourceRefs && new Set(p.resourceRefs).size !== p.resourceRefs.length) ||
@@ -90,124 +186,260 @@ export function allocateInvestigations(checked: StrategyProposal[], headroom: bi
       p.objections.push("Ambiguous opportunity");
     if (p.cashRequired !== null && fixed(p.cashRequired) < 0n) p.objections.push("Invalid cash requirement");
   }
-  const admitted = checked.filter(p => !p.objections.length).sort(keyOrder);
-  const empty = { mask: 0, count: 0, cash: 0n, net: 0n };
-  const including = new Map<StrategyProposal,bigint>();
-  // The source contract admits 16 records plus two mutually exclusive capacity options.
-  // Never truncate a larger problem and imply that the remainder was priced.
+  const including = new Map<StrategyProposal, bigint>();
+  // A hypothesis can justify a read without being a priced job. Never
+  // infer a cash requirement or a net value from an empty objection list.
+  const admitted = checked.filter(p => !p.objections.length && p.projectedNet !== null &&
+    p.cashRequired !== null && (!p.meter || p.meter.result?.status === "consistent")).sort(keyOrder);
   function hold(reason: string) {
     for (const p of admitted) p.objections.push(reason);
-    return { selected: [] as string[], best: 0n, including };
+    return { selected: [] as string[], best: 0n, including, incumbent: { net: "0", selected: [] as string[] }, limited: false };
   }
   if (headroom === null) return hold("Liquidity or funding proof missing");
-  if (admitted.length > 18 || (admitted.length === 18 &&
-      !["capacity/internal", "capacity/schedule"].every(k => admitted.some(p => p.key === k && p.exposure === "capacity")))) return hold("Review the allocation scope before comparing this many quotes");
   const cap = headroom;
-  // An exposure can also be named as a resource. Only skip hashing
-  // when there are no opaque references to compare against it.
-  const opaque = admitted.some(p => p.resourceRefs?.length);
-  const indexes = new Map<string, number>();
-  if (admitted.some(p => p.requiredRefs?.length)) admitted.forEach((p,i) => indexes.set(ref(p.key),i));
-  const users = new Map<string, number>();
+  const shared = evidenceFamilies(admitted, cut);
+  const resources = admitted.map(p => new Set([ref(canonical(p.exposure)), ...(p.resourceRefs ?? [])]));
+  const indexes = new Map(admitted.map((p, i) => [ref(p.key), i]));
+  const bits = admitted.map((_, i) => 1n << BigInt(i));
+  const members = (mask: bigint) => admitted.filter((_, i) => mask & bits[i]!);
   const entries = admitted.map((p, i) => {
-    let conflicts = 0, required = 0;
-    const name = canonical(p.exposure);
-    for (const resource of [opaque ? ref(name) : name, ...(p.resourceRefs ?? [])]) {
-      const prior = users.get(resource) ?? 0;
-      conflicts |= prior;
-      users.set(resource, prior | (1 << i));
+    let conflicts = 0n, family = 0n;
+    for (const [j, other] of admitted.entries()) {
+      if (i !== j && (wholeBook(p) || wholeBook(other) ||
+          [...resources[i]!].some(id => resources[j]!.has(id)))) conflicts |= bits[j]!;
+      if (shared(p, other)) family |= bits[j]!;
     }
-    for (const id of p.requiredRefs ?? []) {
-      const j = indexes.get(id);
-      // Outside the set, so a missing or self-required input is infeasible.
-      required |= 1 << (j === undefined || j === i ? admitted.length : j);
-    }
-    return { conflicts, required, net: fixed(p.projectedNet!), cash: fixed(p.cashRequired!), last: latestOpportunityStart(p, mandate) };
-  });
-
-  // A binding budget connects even physically independent offers. Otherwise
-  // split the undirected conflict/dependency graph. Each local optimum adds
-  // to the other optima, including in every forced-in and forced-out cut.
-  const all = (1 << entries.length) - 1;
-  const coupled = entries.reduce((sum,e) => sum + e.cash, 0n) > cap;
-  const components: number[] = [];
-  if (coupled) components.push(all);
-  else for (const [i, item] of entries.entries()) {
-    let group = ((1 << i) | item.conflicts | item.required) & all;
-    for (let k = components.length - 1; k >= 0; k--) {
-      if (!(group & components[k]!)) continue;
-      group |= components[k]!;
-      components.splice(k, 1);
-    }
-    components.push(group);
-  }
-
-  const without = entries.map((): Bundle => empty);
-  let feasible = 0;
-  const winners = components.map(group => {
-    let local: Bundle = empty;
-    const ids = entries.flatMap((_,i) => group & (1 << i) ? [i] : []);
-    function search(start: number, current: Bundle, required: number) {
-      if ((required & current.mask) === required) {
-        feasible |= current.mask;
-        if (better(current, local)) local = current;
-        for (const i of ids) {
-          if (current.mask & (1 << i)) {
-            const p = admitted[i]!, value = including.get(p);
-            if (value === undefined || current.net > value) including.set(p,current.net);
-          } else if (better(current, without[i]!)) without[i] = current;
-        }
-      }
-      // Preserve the original ascending-key traversal for exact ties.
-      for (let j = start; j < ids.length; j++) {
-        const i = ids[j]!, item = entries[i]!, cash = current.cash + item.cash;
-        if (cash > cap || (current.mask & item.conflicts)) continue;
-        search(j + 1, { mask: current.mask | (1 << i), net: current.net + item.net,
-          cash, count: current.count + 1 }, required | item.required);
+    const required = new Set([i]);
+    let missing = false;
+    for (const j of required) {
+      for (const id of admitted[j]!.requiredRefs ?? []) {
+        const k = indexes.get(id);
+        if (k === undefined || k === j) missing = true;
+        else required.add(k);
       }
     }
-    search(0, empty, 0);
-    return { ids, local };
+    return { p, i, conflicts, family, required, missing, bit: bits[i]!, net: fixed(p.projectedNet!),
+      cash: fixed(p.cashRequired!), last: latestOpportunityStart(p, mandate) };
   });
-  const best = winners.reduce((sum, { local }) => ({
-    mask: sum.mask | local.mask, net: sum.net + local.net, cash: sum.cash + local.cash, count: sum.count + local.count,
-  }), empty);
-  for (const { ids, local } of winners) {
-    for (const i of ids) {
-      const alt = without[i]!, p = admitted[i]!, forced = including.get(p);
-      if (forced !== undefined) including.set(p, forced + best.net - local.net);
-      without[i] = { mask: alt.mask | (best.mask & ~local.mask), net: alt.net + best.net - local.net,
-        cash: alt.cash + best.cash - local.cash, count: alt.count + best.count - local.count };
+  const staffing = entries.some(e => e.p.posts?.length);
+  function add(bundle: Bundle, entry: typeof entries[number], excluded: bigint): Bundle | undefined {
+    if (entry.missing) return;
+    let { mask, cash, net, count } = bundle;
+    for (const j of entry.required) {
+      const row = entries[j]!;
+      if (mask & row.bit) continue;
+      if ((excluded & row.bit) || (mask & row.conflicts) || row.missing) return;
+      cash += row.cash;
+      if (cash > cap) return;
+      net += row.net;
+      mask |= row.bit;
+      count++;
+    }
+    if (staffing && !place(members(mask), probe)) return;
+    return { mask, net, cash, count };
+  }
+  // A maximum for each exclusion mask, including the ordinary incumbent
+  // used by production and a separate shock to every common source.
+  const comparisons = new Map<bigint, { plan: Bundle; upper: bigint }>();
+  function compare(mask: bigint) {
+    if (!comparisons.has(mask)) comparisons.set(mask, { plan: empty, upper: 0n });
+    return comparisons.get(mask)!;
+  }
+  const main = compare(0n);
+  const ordinary = compare(entries.reduce((mask,e) => wholeBook(e.p) ? mask | e.bit : mask, 0n));
+  const beforeMeter = compare(entries.reduce((mask,e) => e.p.meter ? mask | e.bit : mask, 0n));
+  const scenarios = entries.map(e => ({ loss: compare(e.bit), shock: compare(e.family) }));
+  function consider(bundle: Bundle) {
+    if (bundle.net <= 0n) return;
+    for (const [excluded, scenario] of comparisons) {
+      if (!(excluded & bundle.mask) && better(bundle, scenario.plan)) scenario.plan = bundle;
     }
   }
-  const members = (mask: number) => admitted.filter((_, i) => mask & (1 << i));
+  // A complete initial pass certifies feasibility individually. It also
+  // protects a late, expensive option from prefix or time truncation.
+  const candidates = entries.filter(e => {
+    const seed = add(empty, e, 0n);
+    if (!seed) e.p.objections.push(e.p.posts?.some(mask => !mask)
+      ? "No available qualified unit for a required post" : "No feasible bundle with all required inputs");
+    else consider(seed);
+    return seed && e.net > 0n;
+  }).sort((a,b) => {
+    const delta = a.net * b.cash - b.net * a.cash || a.net - b.net;
+    return delta > 0n ? -1 : delta < 0n ? 1 : a.i - b.i;
+  });
+  // Even a zero search budget retains a feasible multi-quote plan.
+  let greedy = empty;
+  for (const e of candidates) {
+    const next = add(greedy, e, 0n);
+    if (next && better(next, greedy)) { consider(next); greedy = next; }
+  }
+  let remaining = nodeLimit ?? (candidates.length <= 18 && !staffing ? 524288 : staffing ? 8192 : 32768);
+  // A cash-efficient prefix may consume every qualified unit. Before
+  // branching, also price a scarce post against the average cash per unit.
+  // Rebuild each affected fallback from scratch. Otherwise a withdrawal
+  // near the root can receive only a singleton before the budget runs out.
+  if (staffing && candidates.length > 0 && 2 ** candidates.length > remaining && remaining >= 4 * candidates.length) {
+    let units = entries.reduce((mask, e) => (e.p.posts ?? []).reduce((union, post) => union | post, mask), 0);
+    let count = 0;
+    while (units) { units &= units - 1; count++; }
+    const costs = entries.map(e => cap * BigInt(e.p.posts?.length ?? 0) + e.cash * BigInt(count));
+    const mixed = [...candidates].sort((a,b) => {
+      const delta = a.net * costs[b.i]! - b.net * costs[a.i]! || a.net - b.net;
+      return delta > 0n ? -1 : delta < 0n ? 1 : a.i - b.i;
+    });
+    const byNet = [...candidates].sort((a,b) => a.net === b.net ? a.i - b.i : a.net > b.net ? -1 : 1);
+    const reserve = Math.ceil(remaining * 3 / 4);
+    function pack(order: typeof candidates, excluded: bigint) {
+      let bundle = empty;
+      for (const e of order) {
+        if (remaining <= reserve) break;
+        if ((e.bit & (excluded | bundle.mask)) || (e.conflicts & bundle.mask)) continue;
+        remaining--;
+        const next = add(bundle, e, excluded);
+        if (next && better(next, bundle)) { bundle = next; consider(next); }
+      }
+      return bundle;
+    }
+    const balanced = pack(mixed, 0n), byValue = pack(byNet, 0n);
+    const bestOrder = better(balanced, byValue)
+      ? better(balanced, greedy) ? mixed : candidates
+      : better(byValue, greedy) ? byNet : candidates;
+    for (const mask of comparisons.keys()) if (mask & main.plan.mask) pack(bestOrder, mask);
+  }
+  function search(start: number, bundle: Bundle, excluded: bigint) {
+    while (start < candidates.length && (bundle.mask & candidates[start]!.bit)) start++;
+    if (start === candidates.length) return;
+    let upper = bundle.net, room = cap - bundle.cash;
+    for (let i = start; i < candidates.length; i++) {
+      const row = candidates[i]!;
+      if ((row.bit & bundle.mask) || (row.conflicts & bundle.mask)) continue;
+      // Fractional knapsack relaxes all remaining joint restrictions.
+      // Floor to the exact smallest unit because every net is integral.
+      if (row.cash > room) { upper += row.net * room / row.cash; break; }
+      upper += row.net;
+      room -= row.cash;
+    }
+    let useful = false;
+    for (const [mask, scenario] of comparisons) {
+      if (mask & bundle.mask) continue;
+      if (upper < scenario.plan.net || (upper === scenario.plan.net && bundle.cash >= scenario.plan.cash &&
+          bundle.count >= scenario.plan.count)) continue;
+      if (remaining > 0) { useful = true; break; }
+      if (upper > scenario.upper) scenario.upper = upper;
+    }
+    if (!useful) return;
+    remaining--;
+    const row = candidates[start]!;
+    const next = add(bundle, row, excluded);
+    if (next) { consider(next); search(start + 1, next, excluded); }
+    search(start + 1, bundle, excluded | row.bit);
+  }
+  search(0, empty, 0n);
+  // Keep a feasible incumbent on a tie. A whole-book switch needs a
+  // strict gain, even when it uses less cash or fewer assignments.
+  const best = ordinary.plan.net === main.plan.net ? ordinary.plan
+    : beforeMeter.plan.net === main.plan.net ? beforeMeter.plan : main.plan;
   const picked = members(best.mask);
   const afterLoss = best.net - largestExposureLoss(picked);
-  const amounts = [best.net, afterLoss];
+  const amounts = [best.net, afterLoss, main.upper];
   if (gap !== null) {
     const target = fixed(gap);
     if (target > best.net) amounts.push(target - best.net);
     if (target > afterLoss) amounts.push(target - afterLoss);
   }
   let used = best.mask;
-  for (const [i, alt] of without.entries()) {
-    if (!(best.mask & (1 << i))) continue;
-    amounts.push(alt.net, best.net - alt.net);
-    used |= alt.mask;
+  const { positions: placement, shortage } = place(picked, probe)!;
+  if (probe) {
+    const post = placement.indexOf(-1);
+    const vacancy = picked.flatMap(p => p.posts?.map((_, i) => ({ index: checked.indexOf(p), post: i })) ?? [])[post];
+    return { selected: picked.map(p => p.key), best: best.net, including, limited: main.upper > best.net,
+      incumbent: { net: decimal(ordinary.plan.net), selected: members(ordinary.plan.mask).map(p => p.key) },
+      vacancy: vacancy && shortage !== undefined ? { ...vacancy, qualified: shortage, freeCash: cap - best.cash } : undefined };
   }
-  if (amounts.some(n => decimal(n).length > 48)) return hold("Bundle exceeds the supported amount range");
-  for (const [i, p] of admitted.entries()) {
-    if (!(feasible & (1 << i))) p.objections.push("No feasible bundle with all required inputs");
-    if (!(best.mask & (1 << i))) {
-      if (!(used & (1 << i)) && entries[i]!.net <= 0n) p.objections.push("Nonpositive contribution after costs");
-      continue;
-    }
-    const alt = without[i]!, last = entries[i]!.last;
-    p.allocation = { foregoneNet: decimal(best.net - alt.net), alternativeNet: decimal(alt.net),
+  const limited = main.upper > best.net;
+  for (const e of entries) {
+    if (!(best.mask & e.bit)) continue;
+    const { loss, shock } = scenarios[e.i]!;
+    const alt = loss.plan;
+    const incomplete = loss.upper > alt.net;
+    amounts.push(alt.net, loss.upper);
+    used |= alt.mask | shock.plan.mask;
+    e.p.allocation = {
+      foregoneNet: decimal(best.net - alt.net), alternativeNet: decimal(alt.net),
       alternative: members(alt.mask).map(item => checked.indexOf(item)),
-      ...(last !== null && { latestStartAt: new Date(last).toISOString() }) };
+      ...(e.p.posts?.length && { placement: placement.splice(0, e.p.posts.length) }),
+      ...(e.last !== null && { latestStartAt: new Date(e.last).toISOString() }),
+      ...(limited && { ceiling: decimal(main.upper) }),
+      ...(incomplete && { alternativeCeiling: decimal(loss.upper) }),
+      ...((e.family & best.mask) === e.bit && (e.family & alt.mask) !== 0n && !limited && shock.upper <= shock.plan.net &&
+        { commonLoss: decimal(best.net - shock.plan.net), sharedEstimates: members(e.family).length }),
+    };
   }
-  return { selected: picked.map(p => p.key), best: best.net, including };
+  if (amounts.some(n => decimal(n).length > 48)) {
+    for (const p of picked) delete p.allocation;
+    return hold("Bundle exceeds the supported amount range");
+  }
+  // Strict improvement prices need a separate forced-in comparison. A
+  // profitable-subset bound alone misses negative prerequisites. Split only
+  // if the full cash demand fits and no qualified post can couple components.
+  // Omit these prices when the extra exhaustive pass cannot be bounded.
+  if (!limited && nodeLimit === undefined && entries.length <= (staffing ? 12 : 18)) {
+    const groups: bigint[] = [];
+    if (staffing || entries.reduce((n, e) => n + e.cash, 0n) > cap) {
+      groups.push((1n << BigInt(entries.length)) - 1n);
+    } else for (const row of entries) {
+      let mask = row.conflicts | row.bit;
+      for (const j of row.required) mask |= bits[j]!;
+      for (let i = groups.length - 1; i >= 0; i--) {
+        if (!(mask & groups[i]!)) continue;
+        mask |= groups[i]!;
+        groups.splice(i, 1);
+      }
+      groups.push(mask);
+    }
+    for (const mask of groups) {
+      const local = entries.filter(e => e.bit & mask);
+      let optimum = 0n;
+      function price(index: number, bundle: Bundle, excluded: bigint) {
+        while (index < local.length && (bundle.mask & local[index]!.bit)) index++;
+        if (index === local.length) {
+          if (bundle.net > optimum) optimum = bundle.net;
+          for (const e of local) if (e.bit & bundle.mask) {
+            const previous = including.get(e.p);
+            if (previous === undefined || previous < bundle.net) including.set(e.p, bundle.net);
+          }
+          return;
+        }
+        const entry = local[index]!;
+        const next = add(bundle, entry, excluded);
+        if (next) price(index + 1, next, excluded);
+        price(index + 1, bundle, excluded | entry.bit);
+      }
+      price(0, empty, 0n);
+      for (const e of local) {
+        const forced = including.get(e.p);
+        if (forced !== undefined) including.set(e.p, forced + best.net - optimum);
+      }
+    }
+  }
+  for (const e of entries) {
+    if (!(used & e.bit) && e.net <= 0n && !entries.some(other => other !== e && other.required.has(e.i))) e.p.objections.push(nonpositiveContribution);
+  }
+  return { selected: picked.map(p => p.key), best: best.net, including, limited,
+    incumbent: { net: decimal(ordinary.plan.net), selected: members(ordinary.plan.mask).map(p => p.key) } };
+}
+
+// Only a proven difference can move a lead ahead of another. Common
+// evidence matters when the apparent substitute would fail with it.
+export function reviewPriority(p: StrategyProposal) {
+  const a = p.allocation;
+  if (!a) return 0n;
+  const margin = fixed(a.foregoneNet);
+  if (a.alternativeCeiling) {
+    const lower = margin + fixed(a.alternativeNet) - fixed(a.alternativeCeiling);
+    return lower > 0n ? lower : 0n;
+  }
+  return a.commonLoss !== undefined ? fixed(a.commonLoss) : margin;
 }
 
 /** Dispatch heuristic, not a forecast of the cost of delay. Use remaining
@@ -217,9 +449,11 @@ export function rankedInvestigations(proposals: StrategyProposal[], selected: st
     ? Date.parse(p.allocation.latestStartAt) - +now : Number.MAX_SAFE_INTEGER;
   return proposals.filter(p => !p.objections.length && p.cashRequired !== null && selected.includes(p.key)
     && remaining(p) > 0).sort((a, b) => {
-    const left = fixed(a.allocation?.foregoneNet ?? "0"), right = fixed(b.allocation?.foregoneNet ?? "0");
+    const left = reviewPriority(a), right = reviewPriority(b);
     const urgency = left * BigInt(remaining(b)) - right * BigInt(remaining(a));
-    const difference = urgency || left - right || fixed(b.cashRequired!) - fixed(a.cashRequired!);
+    const difference = urgency || left - right ||
+      fixed(a.allocation?.foregoneNet ?? "0") - fixed(b.allocation?.foregoneNet ?? "0") ||
+      fixed(b.cashRequired!) - fixed(a.cashRequired!);
     return difference > 0n ? -1 : difference < 0n ? 1 : keyOrder(a, b);
   });
 }

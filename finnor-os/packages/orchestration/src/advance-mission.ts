@@ -7,6 +7,7 @@ import { appendMandateRevisionTx, mandateHeadTx } from "../../db/mandate-revisio
 import type { TenantContext } from "../../shared-types/src/index";
 import type { MandateRevision, MissionDecision } from "../../shared-types/src/mission-ports";
 import type { ObjectiveSuccessVerification } from "../../shared-types/src/objectives";
+import { deliveryCheckpoints } from "../../shared-types/src/mandate-v1";
 import { settlementDuties } from "./mandate-settlement";
 import { duty, emptyMeasures, inspectMissionTx, type MissionLoop } from "./mandate-progress";
 import { proposeJobInquiry } from "./mandate-job-inquiry";
@@ -17,7 +18,7 @@ import { completionCheckSlots, missionReadStaffing } from "./workforce-runtime";
 import { examineGroup, expiredDuringAttempt, noticeDue, organizeInvestigations, pendingGroups, reviewAssertion, reviewWindow, sensitivityReceipt } from "./mission-organization";
 import { capacityAlternatives } from "./mission-capacity";
 import { revisePolicy, restriction } from "./mission-policy";
-import { exchangeReview } from "./reciprocal-delivery";
+import { currentExchange, exchangeReview } from "./reciprocal-delivery";
 import { checkMeter, meterProposal } from "./strategy-meter";
 import { challengeCount, productionProposal } from "./strategy-production";
 import { availableHeadroom, chooseEvidenceRequest, chooseInvestigation, investigatePricing, challengeStrategies, proposeStrategies, proposeFromRead } from "./mandate-strategy";
@@ -64,19 +65,27 @@ function reviewDuty(r: MandateRevision, loop: MissionLoop, now: Date) {
   const remaining = Math.max(1, loop.maxSteps - loop.stepCount - 6);
   const interval = Math.max(86_400_000, Math.ceil((horizon - +now) / remaining));
   const obligations = (r.mandate.basis?.commitments ?? []).map(c => Date.parse(c.dueAt)).filter(date => date > +now);
-  const expiry = r.proposals.flatMap(p => p.production ? [Date.parse(p.production.expires)] : p.expiresAt ? [Date.parse(p.expiresAt)] : []);
+  // A quote already rejected at this cut must not keep a survivor
+  // awake forever or invalidate each successful replacement read.
+  const expiry = r.proposals.flatMap(p => p.production ? [Date.parse(p.production.expires)]
+    : p.expiresAt ? [Date.parse(p.expiresAt)] : []).filter(t => t > +now);
+  const delivery = Math.min(...deliveryCheckpoints(r.mandate, r.unknowns).map(Date.parse).filter(t => t > +now));
   const window = reviewWindow(r, now);
-  const dueAt = new Date(Math.min(horizon, +now + interval, window, ...expiry, r.fieldEvidence?.recheckAt ? Math.max(+now, Date.parse(r.fieldEvidence.recheckAt)) : Infinity, ...obligations));
+  const dueAt = new Date(Math.min(horizon, +now + interval, delivery, window, ...expiry, r.fieldEvidence?.recheckAt ? Math.max(+now, Date.parse(r.fieldEvidence.recheckAt)) : Infinity, ...obligations));
+  if (+dueAt === delivery)
+    return duty("review", "Recheck delivery inspection and service release against independent records. Retain the cash reserve.", r.mandate.root, dueAt);
   if (+dueAt === window)
-    return duty("review", "Recheck the expiring option and its funded substitute. Hold all commitments until authorized.", r.mandate.root, dueAt);
+    return duty("review", !r.selected.length && r.organization?.groups.some(g => g.vacancy)
+      ? "Recheck the missing qualification before the last useful start. No work is funded."
+      : "Recheck the expiring option and its funded substitute. Hold all commitments until authorized.", r.mandate.root, dueAt);
   if (r.missingRead)
     return duty("review", "No eligible reader could inspect the business record. Recheck when a qualified reader becomes available.", r.mandate.root, dueAt);
   if (r.organization?.groups.some(g => g.status === "unassigned"))
     return duty("review", "Restore an eligible verifier for the remaining exposure. Retain the completed checks.", r.mandate.root, dueAt);
   if (r.capacity?.choice === "permission")
     return duty("review", r.capacity.rationale, r.mandate.root, dueAt);
-  const exchange = r.proposals.find(p => r.selected.includes(p.key))?.production?.exchange;
-  if (exchange && r.measures.gap !== "0" && Date.parse(exchange.until) > +now)
+  const exchange = currentExchange(r.proposals, now);
+  if (exchange && r.measures.gap !== "0")
     return duty("review", exchangeReview(exchange), r.mandate.root, dueAt);
   const reason = r.unknowns[0] ?? (r.measures.gap !== "0" ? "additional independently attributable profit or a revised feasible plan"
     : "current independent evidence at the accepted close");
@@ -374,7 +383,7 @@ export async function recordMissionChildTx(db: Db, loop: MissionLoop, step: Step
   if (!head || head.current.generation !== loop.revision || head.current.next.kind !== "investigate")
     throw new Error("Stale investigation");
   const r = head.current, now = new Date(), root = r.mandate.root;
-  if (work.owner !== r.ownerId || head.dirty || !evidenceStillDue(r, now) || expiredDuringAttempt(r, now) || r.proposals.some(p => (p.production && Date.parse(p.production.expires) <= +now) || (p.expiresAt && Date.parse(p.expiresAt) <= +now)) || !await decisionCurrent(db, r)) {
+  if (work.owner !== r.ownerId || head.dirty || !evidenceStillDue(r, now) || expiredDuringAttempt(r, now) || r.proposals.some(p => (p.production && Date.parse(p.production.expires) <= +now) || (p.expiresAt && !p.objections.length && Date.parse(p.expiresAt) <= +now)) || !await decisionCurrent(db, r)) {
     if (step.planRevisionId) await client.query(`UPDATE finnor_os.work_plan_revisions SET status='superseded'
       WHERE tenant_id=$1 AND work_id=$2 AND id=$3 AND status='active'`, [loop.tenantId, loop.workId, step.planRevisionId]);
     await appendMandateRevisionTx(client, { ...r, event: "observed", ownerId: work.owner, source: null,
@@ -456,7 +465,8 @@ export async function recordMissionChildTx(db: Db, loop: MissionLoop, step: Step
     r.stress = stressBundle(r.proposals, r.selected, r.measures.gap);
     delete r.missingRead;
     r.readId = readId;
-    const slots = r.selected.length > 1 ? await completionCheckSlots(loop.tenantId, db, true) : 1;
+    const slots = r.selected.length > 1 || r.proposals.some(p => p.posts?.length || p.allocation?.commonLoss)
+      ? await completionCheckSlots(loop.tenantId, db, true) : 1;
     r.organization = organizeInvestigations(r, loop, slots, now);
     if (r.organization?.mode === "pooled") {
       for (const group of r.organization.groups) {
@@ -477,7 +487,7 @@ export async function recordMissionChildTx(db: Db, loop: MissionLoop, step: Step
   const review = duty("review", "Check the investigation against the original mandate.", root, now);
   await appendMandateRevisionTx(client, { ...r, event: success ? "read" : "failure", revision: r.revision + 1,
     observedAt: now.toISOString(), readId: success ? read.id : null,
-    next: success && r.organization?.mode === "parallel" ? duty("learn", r.organization.reason, root, now)
+    next: success && r.organization && r.organization.mode !== "pooled" ? duty("learn", r.organization.reason, root, now)
       : success ? review : duty("recover", "Inspect the failed assignment before any retry.", root, now),
     pending: success ? [] : [duty("learn", "Review the failed approach and retain its cost.", root, now),
       duty("invent", "Find an alternative source or comparison method.", root, now), review, r.next] });
@@ -654,7 +664,7 @@ export async function recordMissionReviewTx(db: Db, loop: MissionLoop, step: Ste
   const index = duties.findIndex(d => d.kind === kind);
   if (!kind || index < 0) throw new Error("Unrequested review");
   const now = new Date();
-  if (check.owner !== r.ownerId || head.dirty || expiredDuringAttempt(r, now) || r.proposals.some(p => (p.production && Date.parse(p.production.expires) <= +now) || (p.expiresAt && Date.parse(p.expiresAt) <= +now)) || !await decisionCurrent(db, r)) {
+  if (check.owner !== r.ownerId || head.dirty || expiredDuringAttempt(r, now) || r.proposals.some(p => (p.production && Date.parse(p.production.expires) <= +now) || (p.expiresAt && !p.objections.length && Date.parse(p.expiresAt) <= +now)) || !await decisionCurrent(db, r)) {
     await client.query("UPDATE finnor_os.work_plan_revisions SET status='superseded' WHERE tenant_id=$1 AND id=$2 AND status='active'",
       [loop.tenantId,step.planRevisionId]);
     await appendMandateRevisionTx(client, { ...r, revision: r.revision+1, observedAt: now.toISOString(), event: "observed",

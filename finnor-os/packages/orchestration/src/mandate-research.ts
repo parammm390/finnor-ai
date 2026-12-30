@@ -652,9 +652,9 @@ async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: Accept
           AND scope.single_root
           THEN CASE WHEN octet_length(v.snapshot::text)<=65536 THEN v.snapshot ELSE '{}'::jsonb END END AS register
       FROM unnest($2::uuid[], $3::uuid[], $4::text[]) AS request(source_id, version_id, digest)
-      JOIN finnor_os.evidence_source_versions v ON v.tenant_id=$1 AND v.source_id=request.source_id
+      JOIN finnor_os.evidence_source_versions v ON v.tenant_id=$1 AND v.scope='tenant' AND v.source_id=request.source_id
         AND v.id=request.version_id AND v.content_hash=request.digest
-      JOIN finnor_os.evidence_sources s ON s.tenant_id=v.tenant_id AND s.id=v.source_id
+      JOIN finnor_os.evidence_sources s ON s.tenant_id=v.tenant_id AND s.id=v.source_id AND s.scope='tenant'
       CROSS JOIN LATERAL (
         SELECT coalesce(bool_and(x.entity_refs IS NOT DISTINCT FROM $7::jsonb),true) AS single_root,
           coalesce(bool_and(x.time_refs IS NOT DISTINCT FROM '[]'::jsonb),true) AS undated
@@ -664,10 +664,13 @@ async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: Accept
       ) scope`,
     [m.tenantId, allowed.map(r => r.source_id), allowed.map(r => r.version_id), allowed.map(r => r.content_hash),
       Boolean(canPrice), m.basis?.companyId ?? null, JSON.stringify([{ type: m.root.entityType, id: m.root.entityId }])]);
-  // Restore the original candidate order even if the database reorders rows.
+  // A missing tuple could conceal a withdrawal. Reject partial reads and
+  // restore the authorized order even when the database reorders rows.
+  const byId = new Map(versions.map(v => [v.version_id, v]));
+  if (byId.size !== allowed.length || allowed.some(row =>
+    byId.get(row.version_id)?.source_id !== row.source_id)) return [];
   for (const row of allowed) {
-    const version = versions.find(v => v.version_id === row.version_id && v.source_id === row.source_id);
-    if (!version) continue;
+    const version = byId.get(row.version_id)!;
     const register = correctionRegister(version.excerpt, m.basis?.companyId);
     if (register) {
       if (!m.basis || m.reportingCurrency !== m.basis.currency || !version.single_root ||

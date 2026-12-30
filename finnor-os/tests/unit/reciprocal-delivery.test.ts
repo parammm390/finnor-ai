@@ -1,3 +1,4 @@
+import { answerMandate, type MandateBrief } from "../../packages/orchestration/src/mandate-answer";
 import { expect, it } from "vitest";
 import { exchangeReview } from "../../packages/orchestration/src/reciprocal-delivery";
 import { availableHeadroom, challengeStrategies } from "../../packages/orchestration/src/mandate-strategy";
@@ -372,4 +373,37 @@ it("compares source identities as UUIDs and retains vetoes on measurement feeds 
   expect(quote([book,{...sensor,source:remote.toUpperCase()}])?.exchange?.conditionalNet).toBe("158");
   const other={...counter,lower:"0",upper:"1",forVersion:version.toUpperCase()};
   expect(quote([book,{...sensor,snapshot:{...sensor.snapshot,operatingReadings:[other,counter]}}])?.exchange).toBeUndefined();
+});
+
+it.each([false, true])("surfaces a better conditional inquiry without funding its ordinary plan (idle %s)", idle => {
+  const book = lab();
+  if (idle) for (const o of book.orders) if (o.sku === "returnable") o.cost = o.proceeds;
+  const candidate = run(book);
+  const quote = candidate.production!.exchange!;
+  expect(quote?.stage).toBe("draft");
+  expect(candidate.projectedNet).toBe(idle ? "0" : "122");
+  const rival = Proposal.parse({ key: "record/alternative", activity: "capacity", lever: "Capacity",
+    source: "Independent estimate", experiment: "Check available labor", exposure: "labor",
+    projectedNet: idle ? "10" : "145", cashRequired: "15", posts: [1], objections: [] });
+  const challenge = (other = rival, terms = m, time = now) =>
+    challengeStrategies(terms, [candidate, other], "200", [], undefined, new Date(time));
+  const result = challenge();
+  expect(result.selected).toEqual([rival.key]);
+  expect(result.uncovered).toBe(idle ? "190" : "55");
+  const offer = result.proposals[0]!;
+  if (idle) expect(offer.objections).toContain("Nonpositive contribution after costs");
+  expect(offer.production!.exchange).toMatchObject({ digest: quote.digest, versus: rival.projectedNet });
+  const brief = { current: { ...result, mandate: m, revision: 3, research: [], unknowns: [],
+    next: { kind: "review", reason: "Retain the funded fallback" } }, events: [], now: new Date(now) } as unknown as MandateBrief;
+  const answer = (time: number) => answerMandate({ ...brief, now: new Date(time) }, "inventions", "What changed?");
+  expect(answer(now)).toContain("Conditional net EUR " + quote.conditionalNet + " versus EUR " + rival.projectedNet);
+  expect(answer(now)).toContain("permission remain unverified");
+  expect(answer(Date.parse(quote.until))).not.toContain("Conditional net");
+  expect(challenge({ ...rival, projectedNet: quote.conditionalNet }).proposals[0]!.production!.exchange).toBeUndefined();
+  expect(challenge(rival, m, Date.parse(quote.until)).proposals[0]!.production!.exchange).toBeUndefined();
+  for (const reserved of ["pricing", "contact", "procurement", "capacity"]) {
+    const terms = structuredClone(m);
+    terms.basis!.reservedDecisions = [reserved];
+    expect(challenge(rival, terms).proposals[0]!.production!.exchange).toBeUndefined();
+  }
 });

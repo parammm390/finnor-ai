@@ -36,7 +36,7 @@ export function settlementDuties(m: AcceptedMandate, policy?: MissionPolicyState
     missing.push("independent ledger reconciliation of the lower programme result after corrections");
   if (values?.financialExceptions?.length) missing.push("resolution of independent finance exceptions");
   if (m.basis?.commitments?.some(c => c.supply) && !values?.obligationStatement?.treasury)
-    missing.push("independent reconciliation of deliveries, service release, invoices and clearing");
+    missing.push(proofDuties.deliveries);
   else if (required.obligations && !values?.obligationStatement) missing.push(proofDuties.obligations);
   if (required.unbound) missing.push("independent evidence for the additional completion terms in the owner instruction");
   return missing;
