@@ -50,10 +50,9 @@ RETURNS timestamptz LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_cata
     -- A scan already admitted in this minute may have missed a later commit,
     -- or consumed only one page of a burst. Retry at the next admissible key.
     CASE WHEN 'recover_objectives'=ANY(p_types) AND (
-      EXISTS (SELECT FROM finnor_os.work_objective_loops
-        WHERE state IN ('continue','waiting','awaiting_approval') AND deadline_at<=statement_timestamp())
-      OR EXISTS (SELECT FROM finnor_os.work_mandate_watches w JOIN finnor_os.work_objective_loops l USING(tenant_id,work_id)
-        WHERE w.dirty AND l.state IN ('waiting','completed'))
+      EXISTS (SELECT FROM finnor_os.scheduler_objectives_needing_delivery
+        WHERE (state='waiting' AND next_run_at<=statement_timestamp())
+           OR (state='continue' AND lease_until<=statement_timestamp()))
       OR EXISTS (SELECT FROM finnor_os.work_event_waits WHERE status='waiting'
         AND deadline_at<=statement_timestamp()-interval '2 seconds')
     ) THEN date_trunc('minute',statement_timestamp())+interval '1 minute' END,
