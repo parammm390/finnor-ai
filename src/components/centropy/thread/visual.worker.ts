@@ -20,12 +20,14 @@ const draw = z.discriminatedUnion("op", [
     align: z.enum(["left", "center", "right"]), weight: num.min(100).max(1000) }),
 ])
 
+// A principal or a population can be much larger than a drawing coordinate.
+const amount = z.number().min(-1e12).max(1e12)
 const control = { id: z.string().min(1).max(64), label: z.string().trim().min(1).max(90) }
 const controls = z.array(z.discriminatedUnion("type", [
   z.object({ type: z.literal("button"), ...control, active: z.boolean() }),
   z.object({ type: z.literal("select"), ...control, options: z.array(z.string().trim().min(1).max(90)).min(1).max(32),
     value: num.int().nonnegative() }).refine(c => c.value < c.options.length),
-  z.object({ type: z.literal("slider"), ...control, min: num, max: num, value: num, step: num.positive(),
+  z.object({ type: z.literal("slider"), ...control, min: amount, max: amount, value: amount, step: amount.positive(),
     unit: z.string().max(16).optional() })
     .refine(c => c.min < c.max && c.min <= c.value && c.value <= c.max),
 ])).max(72).refine(rows => new Set(rows.map(c => c.id)).size === rows.length)
@@ -56,7 +58,7 @@ function guest({ items, program }: VisualProgramData) {
       const read = (type, id, initial, min, max, step) => {
         const selected = event.type === type && event.id === id ? event.value : values.get(id) ?? initial;
         const count = Math.min(Math.floor((max-min)/step + 1e-9), Math.max(0, Math.round((selected-min)/step)));
-        const value = Math.max(min, Math.min(max, Number((min + step * count).toPrecision(12))));
+        const value = Math.max(min, Math.min(max, Number((min + step * count).toPrecision(15))));
         values.set(id, value);
         return value;
       };

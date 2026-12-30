@@ -92,7 +92,7 @@ function Stage({ scene, serialized, children }: { scene: VisualProgramData; seri
         ? <button key={c.id} type="button" aria-pressed={c.active}
           onClick={() => machine.current?.send({ type: "button", id: c.id })}>{c.label}</button>
         : <label key={c.id}>
-          <span>{c.label}</span><output>{Number(c.value.toPrecision(10))}{c.unit}</output>
+          <span>{c.label}</span><output>{c.value}{c.unit}</output>
           {/* Stateful ranges track the pointer natively even while an earlier frame
               is in flight. Legacy sliders can also be updated by program logic. */}
           <input key={[c.min, c.max, c.step].join("/")} aria-label={c.label} type="range"
