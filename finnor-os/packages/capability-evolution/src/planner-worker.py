@@ -674,6 +674,9 @@ def decide(frame):
 def margin_value(program, x):
     values = [1, *x]
     value = sum(c * values[i] * values[j] for c, i, j in program["terms"])
+    if "hinge" in program:
+        axis, knot, weight = program["hinge"]
+        value += weight * max(0, values[axis] - knot)
     return Fraction(value, program["scale"])
 
 
@@ -708,6 +711,37 @@ def solve_margin(points, columns):
     if not 1 <= len(terms) <= 12 or scale > 10**6 or any(abs(c) > 10**9 for c, _, _ in terms):
         return None
     return {"terms": terms, "scale": scale}
+
+
+def fit_bend(points, width, axis):
+    """Identify one continuous rate change from two independently fitted tails.
+    A single crossing of the two lines determines the knot, without trying
+    cut points on reserve data or guessing a threshold from the domain.
+    """
+    ordered = sorted(points, key=lambda p: p[0][axis - 1])
+    n = width + 3
+    if len(ordered) < 2*n:
+        return None
+    columns = [(0, j) for j in range(width + 1)]
+    left = solve_margin(ordered[:n], columns)
+    right = solve_margin(ordered[-n:], columns)
+    if not left or not right:
+        return None
+    def coefficients(model):
+        return {j: Fraction(c, model["scale"]) for c, _, j in model["terms"]}
+    a, b = coefficients(left), coefficients(right)
+    diff = [b.get(j, 0) - a.get(j, 0) for j in range(width + 1)]
+    if not diff[axis] or any(diff[j] for j in range(1, width+1) if j != axis):
+        return None
+    knot = -diff[0] / diff[axis]
+    if knot.denominator != 1 or not ordered[n-1][0][axis-1] <= knot <= ordered[-n][0][axis-1]:
+        return None
+    unit = math.lcm(left["scale"], right["scale"])
+    terms = [[c * (unit // left["scale"]), i, j] for c, i, j in left["terms"]]
+    bend = int(diff[axis] * unit)
+    if unit > 10**6 or abs(bend) > 10**9 or any(abs(t[0]) > 10**9 for t in terms):
+        return None
+    return {"terms": terms, "scale": unit, "hinge": [axis, int(knot), bend]}
 
 
 def derive_margin(frame):
@@ -746,6 +780,13 @@ def derive_margin(frame):
             continue
         if solve_margin(points[1::2], columns) == program:
             return {"attempts": attempts, "program": program}
+    if not parent:
+        for axis in range(1, n+1):
+            attempts.append(n+3)
+            program = fit_bend(points[::2], n, axis)
+            if program and program == fit_bend(points[1::2], n, axis):
+                if all(margin_value(program, x) == y for x, y in points):
+                    return {"attempts": attempts, "program": program}
     return {"attempts": attempts, "program": None}
 
 

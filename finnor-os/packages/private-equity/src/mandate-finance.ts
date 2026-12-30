@@ -14,7 +14,7 @@ import type { PeMutationContext } from './types';
 
 const usd = (minor: bigint): FinanceMoney => ({ currency: 'USD', scale: 2, minor: String(minor) });
 const cents = (text: string) => typeof text === 'string' && /^(?:0|-?[1-9]\d{0,25})$/.test(text) ? BigInt(text) : null;
-const distinct = (keys: string[]) => keys.every(k => typeof k === 'string' && k.trim().length > 0) && new Set(keys).size === keys.length;
+const distinct = (keys: string[]) => keys.every(k => typeof k === 'string' && k.length > 0 && k.trim() === k) && new Set(keys).size === keys.length;
 
 /** Opt-in binding until Work progress exists. An S7 episode must name the
  * exact current input. Neither Work text nor a query string supplies records.
@@ -33,10 +33,10 @@ async function locate(c: PoolClient, tenant: string, owner: string, work: string
         AND a.id::text IN (roles.reviewer,roles.finance)) AS reviewers_active,
       EXISTS(SELECT 1 FROM finnor_os.s7_economic_records a
         JOIN finnor_os.s7_economic_records b ON a.tenant_id=b.tenant_id AND a.principal_id=b.principal_id
-          AND a.estimand_id<>b.estimand_id AND b.body #>> '{payload,entryKind}'='ACCOUNTING_LINE'
+          AND a.estimand_id<>b.estimand_id AND b.body #>> '{payload,entryKind}' IN ('ACCOUNTING_LINE','INCREMENTAL_COST')
           AND b.body #>> '{payload,entry,canonicalObjectId}'=a.body #>> '{payload,entry,canonicalObjectId}'
         WHERE a.tenant_id=r.tenant_id AND a.principal_id=r.principal_id AND a.estimand_id=r.record_id
-          AND a.body #>> '{payload,entryKind}'='ACCOUNTING_LINE') AS duplicate,
+          AND a.body #>> '{payload,entryKind}' IN ('ACCOUNTING_LINE','INCREMENTAL_COST')) AS duplicate,
       ARRAY(SELECT a.record_id FROM finnor_os.s7_economic_records a
           WHERE a.tenant_id=r.tenant_id AND a.principal_id=r.principal_id AND a.estimand_id=r.record_id
           ORDER BY a.knowledge_at,a.record_id LIMIT 4097) AS members
@@ -83,7 +83,7 @@ export async function financeReviewScopeTx(c: PoolClient, programme: {
   const lines = await c.query(`SELECT a.record_id FROM finnor_os.s7_economic_records a
     JOIN finnor_os.s7_economic_records r ON r.tenant_id=a.tenant_id AND r.principal_id=a.principal_id AND r.record_id=a.estimand_id
     WHERE a.tenant_id=$1 AND a.principal_id=$2 AND a.estimand_id=$3 AND a.kind='MEASUREMENT'
-      AND a.body #>> '{payload,entryKind}'='ACCOUNTING_LINE'
+      AND a.body #>> '{payload,entryKind}' IN ('ACCOUNTING_LINE','INCREMENTAL_COST')
       AND a.body #>> '{payload,entry,lineId}'=$4 AND a.body #>> '{payload,entry,reportingEntityId}'=$5
       AND a.body #>> '{payload,entry,priceLeakageBasis,kind}'='POSTING'
       AND a.body #>> '{payload,entry,sourceRef,owner}'='FINANCIAL_SOURCE'
@@ -105,6 +105,7 @@ function journalAt(m: FieldTestMandate, records: StoredEconomicRecord[]) {
   const keys = new Set<string>();
   const sources = new Set<string>();
   let valid = true, controller: string | null = null;
+  let postedAt: number | null = null;
   let intervention: string | null = null;
   for (const record of records) {
     if (record.payload.entryKind !== 'ACCOUNTING_LINE') continue;
@@ -112,7 +113,8 @@ function journalAt(m: FieldTestMandate, records: StoredEconomicRecord[]) {
     const minor = exactUsdMinor(line.amount.lower);
     const detail = line.priceLeakageBasis;
     if (record.kind !== 'MEASUREMENT' || record.revisionOf || line.sourceRef.owner !== 'FINANCIAL_SOURCE' ||
-        (line.controllerSignoffRef && line.controllerSignoffRef.owner !== 'FINANCIAL_SOURCE') ||
+        line.controllerSignoffRef?.owner !== 'FINANCIAL_SOURCE' || line.sourceRef.id === line.controllerSignoffRef.id ||
+        sources.has(line.controllerSignoffRef.id) ||
         sources.has(line.sourceRef.id) || (intervention !== null && line.interventionId !== intervention) ||
         !detail || !['POSTING','REVERSAL'].includes(detail.kind) || detail.supplierCredit ||
         line.reportingEntityId !== m.reportingEntityId || line.currency !== m.currency ||
@@ -120,7 +122,8 @@ function journalAt(m: FieldTestMandate, records: StoredEconomicRecord[]) {
         !m.priceLeakagePilot?.eligibleLines.some(item => item.interventionId === line.interventionId && item.arm === 'FINNOR') ||
         economicHash(detail.destinationRef) !== economicHash(m.priceLeakagePilot.ledgerDestinationRef) ||
         Date.parse(line.accrualAt) < Date.parse(m.periodStartAt) || Date.parse(line.accrualAt) >= Date.parse(m.periodEndAt) ||
-        Date.parse(line.periodCloseAt) < Date.parse(line.accrualAt) || Date.parse(line.periodCloseAt) > Date.now() ||
+        Date.parse(line.periodCloseAt) < Date.parse(line.accrualAt) || Date.parse(line.periodCloseAt) > Date.parse(record.knowledgeAt) ||
+        (detail.kind === 'REVERSAL' && (postedAt === null || Date.parse(line.periodCloseAt) < postedAt)) ||
         Date.parse(record.validAt) !== Date.parse(line.accrualAt) ||
         minor === null || minor !== exactUsdMinor(line.amount.upper) ||
         (detail.kind === 'POSTING' ? minor < 0n || detail.reversesLineId !== null : minor >= 0n || !detail.reversesLineId) ||
@@ -129,8 +132,12 @@ function journalAt(m: FieldTestMandate, records: StoredEconomicRecord[]) {
       continue;
     }
     sources.add(line.sourceRef.id);
+    sources.add(line.controllerSignoffRef.id);
     intervention = line.interventionId;
-    if (detail.kind === 'POSTING') controller = line.controllerSignoffRef?.id ?? null;
+    if (detail.kind === 'POSTING') {
+      controller = line.controllerSignoffRef?.id ?? null;
+      postedAt = Date.parse(line.periodCloseAt);
+    }
     keys.add(line.canonicalObjectId);
     journal.push({ ref: record.ref, lineId: line.lineId, amount: usd(minor), reverses: detail.reversesLineId });
   }
@@ -150,7 +157,8 @@ function model(m: FieldTestMandate, data: FinanceOperatingCut | null, lines: Ret
       service.policy !== m.accountingBasis || service.contractRef !== pilot.contractFamilyRef.id ||
       service.postingRef !== posting.ref.id || service.controllerRef !== lines.controller ||
       service.adjustmentRef !== (credit?.ref.id ?? null) ||
-      !distinct([service.activationRef,service.acceptanceRef,service.controllerRef,
+      !distinct([service.activationRef,service.acceptanceRef,service.controllerRef,service.contractRef,
+        posting.ref.id,...(credit ? [credit.ref.id] : []),
         ...(data.grossReceipt ? [data.grossReceipt.ref] : [])]))
     return { earned: null, change: null };
   const earned = usd(BigInt(posting.amount.minor) + BigInt(credit?.amount.minor ?? '0'));
@@ -227,13 +235,16 @@ function cashAt(data: FinanceOperatingCut | null, lines: ReturnType<typeof journ
   const balance = lines.posting && BigInt(lines.posting.amount.minor) + BigInt(lines.credit?.amount.minor ?? "0");
   if (balance === undefined || !bank.applicationRef || applied === null || applied < 0n ||
       applied > gross-refunded || applied > balance ||
-      !distinct([...refs,bank.applicationRef,...lines.journal.map(row=>row.ref.id)])) return observed;
+      !distinct([...refs,bank.applicationRef,...lines.journal.map(row=>row.ref.id),
+        ...(data.service ? [data.service.activationRef,data.service.acceptanceRef,data.service.controllerRef] : [])])) return observed;
   const appliedCut = {...observed,applied:usd(applied)};
   const basis = data?.cashBasis;
   if (!basis?.complete || !basis.costs.length) return appliedCut;
   const costs = [...basis.costs,basis.paidTax,basis.ordinaryApplication];
   if (!distinct([...refs,bank.applicationRef,...costs.map(row=>row.ref),
-      ...(data.comparison?.expenses.map(row=>row.ref) ?? []), ...lines.journal.map(row=>row.ref.id)])) return appliedCut;
+      ...(data.comparison ? [data.comparison.ordinaryRef,...data.comparison.expenses.map(row=>row.ref)] : []),
+      ...(data.service ? [data.service.activationRef,data.service.acceptanceRef,data.service.controllerRef] : []),
+      ...lines.journal.map(row=>row.ref.id)])) return appliedCut;
   let change = applied;
   for (const row of costs) {
     const amount = cents(row.minor);

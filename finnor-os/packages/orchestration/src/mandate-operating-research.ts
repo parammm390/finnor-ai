@@ -18,7 +18,11 @@ import { restriction } from "./mission-policy";
 import { challengeStrategies } from "./mandate-strategy";
 import { describeRule, designOperatingTest, evaluateOperatingTest, operatingTerms, marginPanel, reviseOperatingTest, testRevision, type OperatingTest } from "./operating-experiment";
 
+import { adoptionNet } from "./centropy-lab/capability";
+import { readStudy, researchScope, planStudy, assessChallenge, unexpectedEvidence,
+  type Protocol, type Registration } from "./centropy-lab/protocol";
 const prefix = "paired-costs:";
+const governed = "paired-costs-v2:";
 const offers = "randomized-offers:";
 const observation = "evidence_source:";
 const sourceList = z.tuple([z.uuid(), z.uuid(), z.uuid()]).refine(ids => new Set(ids).size === 3);
@@ -33,20 +37,20 @@ type Witness = { source: string; version: string; digest: string; cutoff: number
 type Review = { review: NonNullable<MissionRecords["deliveryReview"]>; sequence: number; generation: number;
   authority: number; policy?: MandateRevision["policy"]; admitting?: boolean };
 type Study = { key: string; sources: Witness[]; pending?: string[]; parent?: { digest: string; program: NonNullable<StrategyProposal["deliveryTest"]>["program"] } };
-type Plan = { study: Study; parentCutoff?: number; test: OperatingTest; protocol: string; delta: bigint; displaced: bigint; transfers?: Transfers; replacement?: ReturnType<typeof proposeReplacement>["winner"]; screen?: NonNullable<ReturnType<typeof designScreen>> };
+type Plan = { experiment?: Protocol; study: Study; parentCutoff?: number; test: OperatingTest; protocol: string; delta: bigint; displaced: bigint; transfers?: Transfers; replacement?: ReturnType<typeof proposeReplacement>["winner"]; screen?: NonNullable<ReturnType<typeof designScreen>> };
 
 export function operatingSources(profile: MissionRecords | null) {
   // A zero-contribution record with a source link supplies an unpriced
   // opportunity. Infer the instrument from the authorized source itself.
   // Preserve ordinary estimates and label-only references on old Work.
-  const studies = (profile?.opportunities ?? []).filter(p => p.evidence.startsWith(prefix) || p.evidence.startsWith(offers) ||
+  const studies = (profile?.opportunities ?? []).filter(p => p.evidence.startsWith(prefix) || p.evidence.startsWith(governed) || p.evidence.startsWith(offers) ||
     (p.evidence.startsWith(observation) && fixed(p.contribution) === 0n));
   return studies.map(p => {
     if (p.evidence.startsWith(observation)) {
       const source = z.uuid().safeParse(p.evidence.slice(observation.length));
       return { key: "record/" + p.key, ids: source.success ? [source.data] : [] };
     }
-    const tag = p.evidence.startsWith(offers) ? offers : prefix;
+    const tag = p.evidence.startsWith(offers) ? offers : p.evidence.startsWith(governed) ? governed : prefix;
     const ids = sourceList.safeParse(p.evidence.slice(tag.length).split(":"));
     return { key: "record/" + p.key, ids: ids.success ? ids.data : [] };
   });
@@ -189,8 +193,8 @@ async function readOriginal(client: PoolClient, r: MandateRevision, study: Study
   if (study.pending && index !== 0) return null;
   const single = !study.pending && study.sources.length === 1;
   const w = study.sources[single ? 0 : index]!;
-  const { rows: [row] } = await client.query<{ content: string }>(`
-    SELECT content FROM finnor_os.evidence_source_versions
+  const { rows: [row] } = await client.query<{ content: string; version_number:number }>(`
+    SELECT content,version_number FROM finnor_os.evidence_source_versions
     WHERE tenant_id=$1 AND source_id=$2 AND id=$3 AND content_hash=$4 AND scope='tenant'
       AND octet_length(content)<=131072`, [r.mandate.tenantId, w.source, w.version, w.digest]);
   if (!row || createHash("sha256").update(row.content).digest("hex") !== w.digest) return null;
@@ -198,16 +202,24 @@ async function readOriginal(client: PoolClient, r: MandateRevision, study: Study
   try { raw = JSON.parse(row.content); if (JSON.stringify(raw) !== row.content) return null } catch { return null }
   if (!raw || typeof raw !== "object" || !("workInputId" in raw) || raw.workInputId !== r.mandate.workInputId ||
       !("opportunity" in raw) || typeof raw.opportunity !== "string" || "record/" + raw.opportunity !== study.key) return null;
-  return raw;
+  return {raw,sourceVersion:row.version_number};
 }
 
 async function readLog(client: PoolClient, r: MandateRevision, study: Study, index: number) {
-  const raw = await readOriginal(client, r, study, index);
-  if (!raw) return null;
+  const item = await readOriginal(client, r, study, index);
+  if (!item) return null;
+  const {raw,sourceVersion}=item;
   if (!study.pending && study.sources.length === 1) {
     const { prepareTransfers } = await import("./transfer-measurement");
     const run = prepareTransfers(raw);
     return run?.terms.unit === r.mandate.reportingCurrency ? { ...run, transfers: run } : null;
+  }
+  const source = r.proposals.find(p=>p.key===study.key)?.source;
+  if (source?.startsWith(governed)) {
+    const ids=study.pending??study.sources.map(s=>s.source);
+    if(source!==governed+ids.join(":")) return null;
+    const verified=readStudy(raw,r,study,index,Date.now(),sourceVersion);
+    return verified ? { ...verified, verified, protocol:"Two independently attested digital comparisons." } : null;
   }
   const parsed = log.safeParse(raw);
   if (!parsed.success) return null;
@@ -244,9 +256,12 @@ function comparison(study: Study, t: OperatingTest) {
 }
 
 async function previousTests(client: PoolClient, r: MandateRevision) {
-  const { rows } = await client.query<{ registration: string; validation: string | null; replication: string | null; predictor: string; supported: string | null; selected: string[] }>(`
+  const { rows } = await client.query<Registration & { supported: string | null; selected: string[] }>(`
     SELECT c->>'registration' AS registration, c->>'validation' AS validation, c->>'replication' AS replication, c->>'predictor' AS predictor,
-      c->>'supportedMargin' AS supported, body->'selected' AS selected
+      c->>'supportedMargin' AS supported, body->'selected' AS selected,
+      CASE WHEN body->>'event'='proposed' THEN body#>>'{method,digest}' END AS commitment,
+      CASE WHEN current_setting('track_commit_timestamp')='on'
+        THEN ceil(extract(epoch FROM pg_xact_commit_timestamp(work_mandate_revisions.xmin))*1000)::float8 END AS committed
     FROM finnor_os.work_mandate_revisions
     CROSS JOIN LATERAL (SELECT body->'method'->'comparison' AS c) proof
     WHERE tenant_id=$1 AND work_id=$2 AND work_input_id=$3 AND owner_id=$4 AND generation=$5
@@ -274,7 +289,7 @@ async function investigateOffers(client: PoolClient, r: MandateRevision, study: 
     p.expiresAt ? Date.parse(p.expiresAt) - (p.leadTimeMs ?? 0) : Infinity);
   if (until <= Date.now()) return;
   const read = async (i: number) => {
-    const result = offerLog.safeParse(await readOriginal(client, r, study, i));
+    const result = offerLog.safeParse((await readOriginal(client, r, study, i))?.raw);
     return result.success && result.data.stage === ["history", "validation", "replication"][i] ? result.data : null;
   };
   const original = await read(0);
@@ -433,7 +448,7 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
   }
   const previous = studies.some(s => s.pending || s.sources.length === 3) ? await previousTests(client, r) : [];
   const candidates = new Map<Study, { original: NonNullable<Awaited<ReturnType<typeof readLog>>>;
-    base?: OperatingTest; fitted?: OperatingTest }>();
+    base?: OperatingTest; fitted?: OperatingTest; experiment?: Protocol }>();
   const available: Array<PriorMargin & { test: OperatingTest; until: number }> = [];
   const deadline = Math.min(Date.now() + 1000, Date.parse(r.mandate.grant.controllerDeadline));
   // First reconstruct eligible donors. A different order of proposals
@@ -448,21 +463,38 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
       candidates.set(study, { original });
       continue;
     }
+    let experiment:Protocol|undefined;
+    if ("verified" in original) {
+      if(original.verified.stage!=="history") continue;
+      const result=planStudy(original.verified,researchScope(r,study.pending??study.sources.map(w=>w.source)),Date.now());
+      if(!result || result.decision==="hold") {
+        p.experiment=result?.reason??"Hold. Rights, scope, incentive or approval of the imported method changed.";
+        continue;
+      }
+      experiment=result;
+    }
     const base = designOperatingTest(original.terms, original.measurements, targets.length);
     if (!base) continue;
     const until = Math.min(...study.sources.map(w => w.cutoff),
       p.expiresAt ? Date.parse(p.expiresAt) - (p.leadTimeMs ?? 0) : Infinity);
     if (until <= Date.now()) continue;
-    const fitted = await learnMargin(base, original.measurements, Math.min(deadline, until));
-    candidates.set(study, { original, base, fitted });
-    if (!fitted.rule.margin || study.pending) continue;
+    const fitted = await learnMargin(base, original.measurements,
+      Math.min(deadline, until,experiment?.deadline??Infinity),experiment?.prior);
+    if (experiment?.prior && !fitted.rule.margin) {
+      p.experiment="No independently reproducible fit using the permitted prior. Retain the fallback.";
+      continue;
+    }
+    candidates.set(study, { original, base, fitted, experiment });
+    // Governed transfers have their own exact authorization. Do not mix
+    // them with the original within-Work donor mechanism in either direction.
+    if (experiment || !fitted.rule.margin || study.pending) continue;
     const id = origin(r, study, fitted);
     if (previous.some(row => row.supported === id && row.selected.includes(study.key))) {
       available.push({ origin: id, program: fitted.rule.margin.program, test: fitted, until });
     }
   }
   const pilot = (n: number, ticks: number) => (BigInt(n) * fixed("1") + BigInt(ticks - 1)) / BigInt(ticks);
-  for (const [study, { original, base, fitted }] of candidates) {
+  for (const [study, { original, base, fitted, experiment }] of candidates) {
     const p = targets.find(p => p.key === study.key)!;
     const transfers = "transfers" in original ? original.transfers : undefined;
     const unit = BigInt(original.terms.ticksPerUnit);
@@ -495,7 +527,7 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
     const screen = transfers ? designScreen(original.terms, input, targets.length) : null;
     let t = fitted ?? screen?.test;
     let parentCutoff: number | undefined;
-    if (base && !fitted?.rule.margin) {
+    if (!experiment && base && !fitted?.rule.margin) {
       const compatible = available.filter(a => a.test.terms.id === base.terms.id &&
         a.test.terms.unit === base.terms.unit && a.test.terms.ticksPerUnit === base.terms.ticksPerUnit &&
         sha256(a.test.terms.features) === sha256(base.terms.features) &&
@@ -548,14 +580,22 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
       p.experiment = "History did not establish a material, quality-preserving switch after controls. Obtain fresh matched cases.";
       continue;
     }
-    const prediction = money((BigInt(t.predicted) - BigInt(t.terms.fixedCost)).toString(), t);
+    const adoption=experiment?.history.charter.need.alternatives.find(a=>a.route==="build");
+    const forecast=adoption ? adoptionNet(adoption,BigInt(t.predicted),BigInt(t.terms.fixedCost))
+      : BigInt(t.predicted)-BigInt(t.terms.fixedCost);
+    const prediction = money(String(forecast), t);
+    if(experiment && forecast<=experiment.requiredNet) {
+      p.experiment="Predicted gain cannot beat the strongest eligible alternative and materiality. Leave reserves unopened.";
+      continue;
+    }
     const delta = improvement(prediction);
     if (delta <= spent) {
       p.experiment = "No feasible portfolio improvement after costs and current restrictions. Reserved readings left unused.";
       continue;
     }
     p.experiment = "Unverified potential portfolio gain " + t.terms.unit + " " + decimal(delta) + ". Reserved readings pending.";
-    plans.push({ study, parentCutoff, test: t, delta, protocol: replacement ? replacement.protocol : original.protocol, displaced: prediction - delta, transfers, replacement, screen: screen ?? undefined });
+    plans.push({ study, experiment, parentCutoff:experiment?.deadline??parentCutoff, test: t, delta,
+      protocol: experiment?.statement ?? (replacement ? replacement.protocol : original.protocol), displaced: prediction - delta, transfers, replacement, screen: screen ?? undefined });
   }
   plans.sort((a, b) => a.delta === b.delta ? a.study.key.localeCompare(b.study.key) : a.delta > b.delta ? -1 : 1);
   for (const plan of plans) plan.delta -= spent;
@@ -630,7 +670,9 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
     const pilotTicks = (spent * scale + fixed("1") - 1n) / fixed("1");
     if (pilotTicks > 1000000000000n) return;
     const result = testTransfers(plan.transfers, plan.screen, Number(pilotTicks),
-      (plan.displaced * scale + fixed("1") - 1n) / fixed("1"));
+      (plan.displaced * scale + fixed("1") - 1n) / fixed("1"),
+      () => Date.now() < Date.parse(r.mandate.grant.controllerDeadline) &&
+        study.sources.every(w => w.cutoff > Date.now()));
     if (study.sources.some(w => w.cutoff <= Date.now())) {
       p.experiment = "Last usable time passed during measurement. Keep the fallback.";
     } else if (result.status === "supported") {
@@ -654,13 +696,21 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
       "Same operator. Independent operation, representativeness, adoption and cash remain unverified.", p.experiment].join("\n"));
     return;
   }
+  const receipt = comparison(study, test);
+  const registrations=plan.experiment ? previous.filter(x=>x.registration===receipt.registration &&
+    x.predictor===receipt.predictor && x.committed && x.commitment && !x.validation && !x.replication) : [];
+  if(plan.experiment && !registrations.length) {
+    p.experiment="Retain the fallback. No committed prediction with both panels still sealed. Leave results unopened.";
+    r.method={...prior,comparison:receipt};
+    return;
+  }
   const a = await readLog(client, r, study, 1);
   if (!a || !("measurements" in a) || sha256(a.terms) !== sha256(test.terms) || study.sources.some(s => s.cutoff <= Date.now())) {
     p.experiment = "Withhold the estimate. Validation unavailable or inconsistent.";
     return;
   }
   // A contradicted exact model is retired. Never refit it on a reserved panel.
-  const revision = test.rule.margin ? null : reviseOperatingTest(test, a.measurements);
+  const revision = test.rule.margin || plan.experiment ? null : reviseOperatingTest(test, a.measurements);
   if (revision && (allowRevision || !firstPass)) {
     const { next, failed } = revision;
     const updated = method([lock.content, "Revision " + sha256(next) + " after " + failed + ".",
@@ -683,7 +733,19 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
     p.experiment = "Withhold the estimate. Evidence, units, scope or usable time changed.";
     return;
   }
-  const receipt = comparison(study, test);
+  let release:ReturnType<typeof assessChallenge>|undefined;
+  let diagnosis="";
+  if (plan.experiment) {
+    const registration=registrations.find(x=>"verified" in a && a.verified.stage==="validation" &&
+      x.commitment===a.verified.registration);
+    if (!registration || !("verified" in a) || !("verified" in b)) {
+      p.experiment="Retain the fallback. Registration does not match the signed observations.";
+      r.method={...prior,comparison:receipt};
+      return;
+    }
+    release=assessChallenge(plan.experiment,test,a.verified,b.verified,registration,Date.now());
+    diagnosis=unexpectedEvidence(b.verified,a.verified.measurements);
+  }
   if (test.rule.margin) {
     const left = marginPanel.safeParse(a.measurements), right = marginPanel.safeParse(b.measurements);
     if (!left.success || !right.success || !await replayMargin(test.rule.margin, [left.data, right.data], deadline) ||
@@ -704,17 +766,25 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
     ", all " + (s.global ?? "unsafe") + " ticks. " + (s.failure ?? "Passed") +
     (s.comparison ? ". " + s.comparison.errors + " margin errors. Improved " + s.comparison.better + "/" +
       s.comparison.changed + " changes, stressed lift " + s.comparison.lift + " ticks." : "");
-  if (result.forecastTicks !== null && money(result.forecastTicks, test) > spent + plan.displaced) {
+  const adoption=plan.experiment?.history.charter.need.alternatives.find(a=>a.route==="build");
+  const fixedCost=BigInt(test.terms.fixedCost);
+  const adjusted=result.forecastTicks!==null && adoption
+    ? String(adoptionNet(adoption,BigInt(result.forecastTicks)+fixedCost,fixedCost)) : result.forecastTicks;
+  if (release?.accepted) plan.parentCutoff=release.expiresAt;
+  if (plan.experiment && (!release?.accepted || Date.now()>=(plan.parentCutoff??0))) {
+    p.experiment="Retain the fallback. " + (release?.accepted===false ? release.reason : "Approval expired.");
+  } else if (adjusted !== null && money(adjusted, test) > spent + plan.displaced &&
+      (!plan.experiment || BigInt(adjusted)>plan.experiment.requiredNet)) {
     // The descendant must wake and lose eligibility at the earlier of
     // its own and its parent's last usable time, including a silent expiry.
     if (plan.parentCutoff && (!p.expiresAt || Date.parse(p.expiresAt) > plan.parentCutoff))
       p.expiresAt = new Date(plan.parentCutoff).toISOString();
-    p.projectedNet = decimal(money(result.forecastTicks, test) - spent);
-    p.estimate = { contribution: decimal(money(result.forecastTicks, test) + money(String(test.terms.fixedCost), test)),
+    p.projectedNet = decimal(money(adjusted, test) - spent);
+    p.estimate = { contribution: decimal(money(adjusted, test) + money(String(test.terms.fixedCost), test)),
       incrementalCost: decimal(money(String(test.terms.fixedCost), test) + spent) };
     p.experiment = "Both digital samples cleared the tests. Review the conditional rule in the investigation method and recheck on new originals before rollout.";
   } else {
-    p.experiment = result.forecastTicks !== null ? "Retain the incumbent after metering and displacement costs." :
+    p.experiment = adjusted !== null ? "Retain the incumbent after metering and displacement costs." :
       "Keep the fallback. " + (result.validation.failure ? "Validation" : "Replication") +
       " failed due to " + result.reason + ". Check a fresh paired sample and calibration.";
   }
@@ -733,6 +803,9 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
   const diagnostic = !firstPass && revision && testRevision(test, revision.next, b.measurements);
   if (diagnostic) p.experiment = "Keep the fallback. The revised rule " + (diagnostic.failure ? "failed" : "survived") +
     " one new comparison. Require fresh confirmation and replication before any forecast.";
+  if (release?.accepted && p.projectedNet!==null)
+    p.experiment="Eligible "+release.decision+" forecast within the approved volume. Recheck before use. "+release.digest;
+  if (result.reason && diagnosis) p.experiment+=diagnosis;
   const findings = [prior.content, "Prediction " + prior.digest, "Validation · " + summary(result.validation),
     "Replication · " + summary(result.replication), result.distinctOperatorLabels ? "Different reported operators." : "Shared operator.",
     ...(diagnostic ? ["Revised rule · " + summary(diagnostic)] : []),

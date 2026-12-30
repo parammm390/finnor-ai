@@ -15,8 +15,8 @@ import { useWorkspaceOperation, useWorkspaceSettlements } from "../shell/workspa
 // The server enforces current authority on every read and worker claim.
 // Stop displaying the cached decision at its known boundary, including
 // when a suspended tab wakes up or the refresh fails.
-function useExpiredDecision(boundary: string | null | undefined, refresh: () => void) {
-  const deadline = boundary ? Date.parse(boundary) : Infinity
+function useExpiredDecision(boundary: string | number | null | undefined, refresh: () => void) {
+  const deadline = typeof boundary === "number" ? boundary : boundary ? Date.parse(boundary) : Infinity
   const subscribe = useCallback((notify: () => void) => {
     if (!Number.isFinite(deadline) || deadline <= Date.now()) return () => {}
     let timer: ReturnType<typeof setTimeout>
@@ -56,6 +56,11 @@ export function ObjectiveControl({ workId, source, compact = false, visibleReaso
   const operation = useWorkspaceOperation("objective:control", workId, { kind: "work", target: workId })
   const busy = Boolean(operation.pending)
   const expired = useExpiredDecision(source.data?.mandateProgress?.fieldEvidence?.recheckAt, onChanged)
+
+  // An expired quote removes only the suggestion. Current evidence and
+  // outstanding obligations remain visible while the new read is pending.
+  const advice = source.data?.computeAdvice
+  const quoteExpired = useExpiredDecision(advice?.validUntil, onChanged)
 
   // Canvas polling temporarily replaces controls with a loading indicator.
   // Keep the review tied to this Work and step across those reads.
@@ -100,7 +105,8 @@ export function ObjectiveControl({ workId, source, compact = false, visibleReaso
     {!compact ? <p>{objective.objective}</p> : null}
     {work.mandateProgress && (expired
       ? <p role="status">Evidence needs a current check. <button type="button" onClick={onChanged}>Refresh decision</button></p>
-      : <MandateProgress value={work.mandateProgress} compact={compact} />)}
+      : <MandateProgress value={work.mandateProgress} compact={compact}
+          advice={quoteExpired || terminal || workTerminal || blocked ? undefined : advice} />)}
     {reason ? <small className={reason === visibleReason ? "ct-objective__mobile-reason" : undefined}>{reason}</small> : null}
     {workStatus === "blocked" && objective.state === "blocked" && work.read?.complete === true &&
       (canReviewVerifier || objective.reason?.startsWith("This Work needs an active verifier with check:objective_success.")) ?

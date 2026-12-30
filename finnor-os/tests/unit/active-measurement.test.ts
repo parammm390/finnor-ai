@@ -166,3 +166,35 @@ it("challenges a nominal universal rule when its domain leaves even one original
   b.rows[33]!.alternative = b.rows[33]!.control + 1;
   expect(runActiveTest(t, cut(a), cut(b), free).status).toBe("supported");
 });
+
+it("does not make a selective rule win by erasing a rival's repeated positive outcome", () => {
+  const test = designOperatingTest(terms, sample(0))!;
+  const fresh = (stage: number) => {
+    const b = sample(stage);
+    for (const r of b.rows.slice(16)) r.alternative = r.control + 6;
+    for (const r of b.rows.slice(16,18)) {
+      r.control = 700 + stage;
+      r.alternative = r.control - 200;
+    }
+    // Even if a copy gets no independent vote, its economic value cannot
+    // simply vanish from the competitor. Outside gain is 400 - 46*6.
+    return b;
+  };
+  const a = fresh(3), b = fresh(4);
+  expect(evaluateOperatingTest(test, a, b).forecastTicks).toBeNull();
+  expect(runActiveTest(test, cut(a), cut(b), free).forecastTicks).toBeNull();
+});
+
+it("stops buying measurements when permission ends between probes, charging only attempted work", () => {
+  const plan = archive();
+  const history = discoveryPanel(plan)!;
+  const screen = designScreen(plan.terms,history.measurements)!;
+  let sent = 0;
+  for (const panel of plan.panels.slice(1)) {
+    const meter = panel.meter;
+    panel.meter = indices => { sent += indices.length; return meter(indices) };
+  }
+  const result = testTransfers(plan,screen,112,0n,() => sent === 0);
+  expect(sent).toBe(1);
+  expect(result).toMatchObject({status:"hold",probes:1,cost:"119",forecastTicks:null});
+});

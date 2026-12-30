@@ -168,7 +168,7 @@ export function discoveryPanel(plan: Transfers, locked?: string) {
 // the subsequent complete comparison pays exactly once per original.
 // Account for every requested observation even if the instrument fails.
 export function testTransfers(plan: Transfers, screen: NonNullable<ReturnType<typeof designScreen>>,
-  alreadySpent: number, displacedTicks: bigint) {
+  alreadySpent: number, displacedTicks: bigint, stillEligible?: () => boolean) {
   let attempts = 0, pilots = 0;
   const { panels, probeCharge } = plan;
   function reuse(panel: Transfers["panels"][number]): ProbeCut {
@@ -176,6 +176,7 @@ export function testTransfers(plan: Transfers, screen: NonNullable<ReturnType<ty
     const meter: Meter = indices => {
       const missing = indices.filter(i => !cache.has(i));
       if (missing.length) {
+        if (stillEligible && !stillEligible()) throw new Error("measurement permission ended");
         attempts += missing.length;
         const rows = panel.meter(missing);
         if (rows.length !== missing.length) throw new Error("partial receipt");
@@ -198,6 +199,8 @@ export function testTransfers(plan: Transfers, screen: NonNullable<ReturnType<ty
     // The pilot reads only selected originals. All must be accounted for
     // by the final test, so the price used in the forecast cannot differ.
     if (result.probes !== attempts || result.cost !== cost) throw new Error("inconsistent probe ledger");
+    if (stillEligible && !stillEligible()) return { ...result, status:"hold" as const, reason:"measurement permission ended",
+      forecastTicks:null, need:undefined, pilots };
     return { ...result, pilots };
   }
   return { ...result, probes: attempts, pilots, cost };

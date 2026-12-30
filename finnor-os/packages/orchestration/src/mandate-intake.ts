@@ -166,12 +166,9 @@ export function economicRequirements(wording: string): NonNullable<Intent["requi
   return { collections, positive, incremental, liquidity, obligations, unbound };
 }
 
-export function economicIntent(instruction: string): Intent | null {
-  if (isSuppliedEdit(instruction)) return null;
-  const text = unquotedInstruction(instruction).trim().replace(/\s+/g, " ");
-  const profit = /\b(net|operating) profits?\b/i.exec(text);
-  const ambition = /\b(?:ambition|aspiration|target|goal)\b/i.test(text);
-  const multiple = /\b(\d+(?:\.\d+)?)\s*[x×](?!\w)/i.exec(text);
+/** Single source for the monetary value of an unquoted, whitespace-normalized
+ * instruction. Eligibility, authorization and posting remain separate checks. */
+export function readMandateAmount(text: string) {
   // Normalize a trailing currency only when the amount is not already
   // prefixed. Keep the original wording as the authority for contradictions.
   const priced = text.replace(/(?<![\w.,$€£])(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,12})?(\s*(?:thousand|million|billion|trillion|bn|[kmbt]))?\s+(USD|EUR|GBP|CAD|AUD|JPY|INR|CHF|NZD|HKD|SGD)\b/gi,
@@ -179,10 +176,6 @@ export function economicIntent(instruction: string): Intent | null {
       ? raw : code + " " + n + (fraction ?? "") + (scale ?? ""));
   const money = [...priced.matchAll(/(?:(?:\b(USD|EUR|GBP|CAD|AUD|JPY|INR|CHF|NZD|HKD|SGD)\s*\$?)|[$€£])\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,12})?(?![.,]\d)\s*(thousand|million|billion|trillion|bn|[kmbt])?\b/gi)];
   const spelled = /\b(?:a |one |the )?(million|billion|trillion)[- ]dollar\b/i.exec(text);
-  if (!profit && !(ambition && (money.length || spelled || multiple))) return null;
-  if (/^(?:do not|don't|never|what|why|explain|estimate|calculate|compare|forecast|model|report|inspect|read|show|how|is|would|summari[sz]e)\b/i.test(text)) return null;
-  if (!/^(?:(?:please|can you|could you|i want you to|we need to) )*(?:generate|earn|increase|ensure|grow|create|deliver|achieve|pursue|make|produce|add|drive|target|maximize|raise|reach|realize|secure|improve|obtain|boost|build|\$\d|USD\s*\d)/i.test(text) && !ambition) return null;
-  if (!money.length && !multiple && !spelled && !/\b(?:additional|attributable|incremental)\b/i.test(text)) return null;
   const match = money.length === 1 && !spelled && !/[-−]\s*$/.test(priced.slice(0, money[0]!.index)) ? money[0] : null;
   const currencies = new Set([...text.matchAll(/\b(?:USD|EUR|GBP|CAD|AUD|JPY|INR|CHF|NZD|HKD|SGD)\b|€|£/gi)]
     .map(([symbol]) => symbol === "€" ? "EUR" : symbol === "£" ? "GBP" : symbol.toUpperCase()));
@@ -192,6 +185,24 @@ export function economicIntent(instruction: string): Intent | null {
   const target = inconsistent ? null : match ? decimal(fixed(match[2]!.replaceAll(",", "") + (match[3] ?? "")) *
     (scales[match[4]?.toLowerCase() ?? ""] ?? 1n))
     : !money.length && spelled ? scales[spelled[1]!.toLowerCase()]!.toString() : null;
+  return {
+    mentioned: Boolean(money.length || spelled),
+    currency: inconsistent ? null : currency,
+    target: target && target !== "0" && target.length <= 48 ? target : null,
+  };
+}
+
+export function economicIntent(instruction: string): Intent | null {
+  if (isSuppliedEdit(instruction)) return null;
+  const text = unquotedInstruction(instruction).trim().replace(/\s+/g, " ");
+  const profit = /\b(net|operating) profits?\b/i.exec(text);
+  const ambition = /\b(?:ambition|aspiration|target|goal)\b/i.test(text);
+  const multiple = /\b(\d+(?:\.\d+)?)\s*[x×](?!\w)/i.exec(text);
+  const amount = readMandateAmount(text);
+  if (!profit && !(ambition && (amount.mentioned || multiple))) return null;
+  if (/^(?:do not|don't|never|what|why|explain|estimate|calculate|compare|forecast|model|report|inspect|read|show|how|is|would|summari[sz]e)\b/i.test(text)) return null;
+  if (!/^(?:(?:please|can you|could you|i want you to|we need to) )*(?:generate|earn|increase|ensure|grow|create|deliver|achieve|pursue|make|produce|add|drive|target|maximize|raise|reach|realize|secure|improve|obtain|boost|build|\$\d|USD\s*\d)/i.test(text) && !ambition) return null;
+  if (!amount.mentioned && !multiple && !/\b(?:additional|attributable|incremental)\b/i.test(text)) return null;
   const fiscal = /\bnext (?:financial|fiscal) year\b/i.test(text);
   const periods = [...text.matchAll(/\b(?:next|coming) (\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -](months?|years?)\b/gi)];
   const relative = periods[0];
@@ -201,8 +212,8 @@ export function economicIntent(instruction: string): Intent | null {
   return MandateIntent.parse({
     requirements: economicRequirements(instruction),
     metric: !profit ? "unspecified" : profit[1]!.toLowerCase() === "net" ? "incremental_net_profit" : "incremental_operating_profit",
-    currency: inconsistent ? null : currency,
-    target: target && target !== "0" && target.length <= 48 ? target : null,
+    currency: amount.currency,
+    target: amount.target,
     multiple: multiple && multiple[1]!.length <= 48 && /^\d+(?:\.\d{1,12})?$/.test(multiple[1]!) &&
       /[1-9]/.test(multiple[1]!) ? multiple[1] : null,
     horizon: fiscal && !relative ? "next_fiscal_year" : rolling ? "rolling_months" : "unspecified",

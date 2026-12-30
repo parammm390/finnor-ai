@@ -10,7 +10,7 @@
     "requireCleanWorktree": true
   },
   "release": {
-    "requiredMigrationHead": "postz_zzzzzzzzzzzzzzzzzzzzzz_0242_mandate_settlement.sql",
+    "requiredMigrationHead": "postz_zzzzzzzzzzzzzzzzzzzzzzz_0243_mission_compute_observations.sql",
     "deliveryProfiles": {
       "ec2": {
         "accountId": "147192460071",

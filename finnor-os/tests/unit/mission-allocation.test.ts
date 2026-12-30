@@ -32,6 +32,19 @@ function challenge(opportunities: Offer[], instant = now, reservedDecisions: str
 }
 
 describe("priced mandate investigations", () => {
+  it("sets the strict improvement for a displaced bundle, including a compulsory loss",()=>{
+    const quotes=[offer("active",16,10),offer("candidate",14,6,{requires:["fixture"]}),
+      offer("fixture",-1,2),offer("spare",1,2),offer("denied",20,10,{expiresAt:at(-2)})];
+    const result=challenge(quotes);
+    expect(result.selected).toEqual(["record/active"]);
+    const text=result.proposals[1]!.experiment;
+    expect(text).toContain("2.000000000001");
+    expect(text).toContain("86");
+    expect(result.proposals[4]!.experiment).not.toContain("additional net");
+    const changed=structuredClone(quotes);
+    changed[1]!.contribution="17.000000000001";
+    expect(challenge(changed).selected).toEqual(["record/candidate","record/fixture","record/spare"]);
+  });
   it("keeps a separately financed investigation open while delivery evidence is due", () => {
     const supply = { agreement: "a".repeat(64), beneficiary: "Shipyard", instrument: "service",
       grade: "A", units: 1, effectiveAt: at(0), inspectBy: at(2000), serviceUntil: at(4000), offset: "0" };
@@ -216,6 +229,24 @@ describe("capacity without a proposed experiment", () => {
     expect(choice.uncovered).toBe("55");
     expect(choice.proposals[1]?.allocation).toMatchObject({ alternativeNet: "41", foregoneNet: "4" });
   });
+});
+
+it("replaces the entire portfolio when an exclusive option wins or becomes the runner-up", () => {
+  const records = MissionProfile.parse({ version: 1, root: null, basis,
+    opportunities: [offer("a", 10, 3), offer("b", 9, 3)] });
+  const m = { basis, grant: { controllerDeadline: at(20_000) } } as unknown as AcceptedMandate;
+  const rows = proposeStrategies(records, null);
+  const change = { ...rows[0]!, key: "contrast/retool", projectedNet: "18", expiresAt: at(10), leadTimeMs: 5 };
+  const solve = (time: Date) => challengeStrategies(m, [...rows, change], "100", [], undefined, time);
+  const ordinary = solve(now);
+  expect(ordinary.proposals[0]!.allocation).toMatchObject({ foregoneNet: "1", alternativeNet: "18", alternative: [rows.length] });
+  change.projectedNet = "22";
+  const alternative = solve(now);
+  expect(alternative.selected).toEqual([change.key]);
+  expect(alternative.proposals.at(-1)!.allocation).toMatchObject({
+    foregoneNet: "3", alternativeNet: "19", alternative: [0, 1], latestStartAt: at(5),
+  });
+  expect(solve(new Date(at(5))).selected).toEqual(ordinary.selected);
 });
 
 describe("staffing a constrained review", () => {

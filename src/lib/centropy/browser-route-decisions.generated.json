@@ -611,6 +611,7 @@
       ["obligations/read",4],
       ["obligations/read-commitment",4],
       ["obligations/read-execution-handoff",4],
+      ["obligations/read-reviewed-step",35],
       ["obligations/reconcile-request",34],
       ["obligations/schedule-request",35],
       ["obligations/validate",4],

@@ -187,7 +187,8 @@ export function* matchedLogs(input: unknown) {
   }
 }
 
-type Expression = { op: "value"|"difference"|"sum"|"distance"|"product"|"equal"; a: string; b?: string };
+type Expression = { op: "value"|"difference"|"sum"|"distance"|"product"|"equal"; a: string; b?: string }
+  | { op:"projection"; a:string; b:string; x:number; y:number };
 type Cut = { joint?: string[]; table?: [string|number,string][]; quantity: Expression; threshold: number; low: string; high: string };
 const settlement=z.strictObject({
   process:code, currency:z.string().regex(/^[A-Z]{3}$/), jobCount:z.int().min(16).max(160),
@@ -208,6 +209,7 @@ function compute(e: Expression, inputs: Values) {
     case "distance": return Math.abs(a-b);
     case "product": return a*b;
     case "equal": return Number(inputs[e.a] === e.b);
+    case "projection": return e.x*a+e.y*b;
   }
 }
 function contextKey(f:Cut,inputs:Values) {
@@ -232,6 +234,7 @@ function expression(e: Expression) {
   if (op==="value") return a;
   if (op==="equal") return "indicator(" + a + " = " + b + ")";
   if (op==="distance") return "abs(" + a + " - " + b + ")";
+  if (op==="projection") return "("+e.x+" * "+a+(e.y<0?" - ":" + ")+Math.abs(e.y)+" * "+b+")";
   return "(" + a + ({ sum:" + ",difference:" - ",product:" * " })[op] + b + ")";
 }
 export function ruleText({first:f,then:t,limit}: JobRule, axis: string) {
@@ -287,6 +290,47 @@ function controls(b:Ledger,rule:JobRule,diagnostic=false) {
 const guarantee = (b: Ledger,rule: JobRule,diagnostic=false) =>
   Math.min(...controls(b,rule,diagnostic).map(k => compare(b.jobs,rule,k).stressed));
 const upper = (r: Reading) => r.cost+r.uncertainty;
+
+// Learn the units of an interaction from the observed disagreements.
+// Require a distinct least-cost choice even after *both* errors. For a
+// potential pair of columns, every cross-group pair constrains the slope
+// of a separating line. Intersect those strict inequalities exactly, then
+// take an interior rational. No grid of guessed coefficients or cutoffs.
+function* projections(book:Ledger):Generator<JobRule> {
+  const groups=new Map<string,Job[]>();
+  for (const j of book.jobs) {
+    const winner=book.settings.find(k=>book.settings.every(other=>k===other ||
+      upper(j.paid[k]!)<j.paid[other]!.cost-j.paid[other]!.uncertainty));
+    if (!winner) return;
+    if (!groups.has(winner)) groups.set(winner,[]);
+    groups.get(winner)!.push(j);
+  }
+  if (groups.size!==2 || [...groups.values()].some(g=>g.length<minimumSigns)) return;
+  const [low,high]=[...groups.keys()].sort();
+  const left=groups.get(low!)!,right=groups.get(high!)!;
+  const fields=book.columns.filter(k=>typeof book.jobs[0]!.inputs[k]==="number");
+  for (const [i,a] of fields.entries()) for (const b of fields.slice(i+1)) {
+    directions: for (const sign of [1,-1]) {
+      let lower:[number,number]|undefined,upper:[number,number]|undefined;
+      // sign * (u_left - u_right) < slope * (v_right - v_left).
+      // Coordinate differences <= 2e6, products and scores <= 8e12.
+      for (const l of left) for (const r of right) {
+        const dx=sign*(Number(l.inputs[a])-Number(r.inputs[a]));
+        const dy=Number(r.inputs[b])-Number(l.inputs[b]);
+        if (!dy && dx>=0) continue directions;
+        if (dy>0 && (!lower || dx*lower[1]>lower[0]*dy)) lower=[dx,dy];
+        if (dy<0 && (!upper || -dx*upper[1]<upper[0]*-dy)) upper=[-dx,-dy];
+        if (lower && upper && lower[0]*upper[1]>=upper[0]*lower[1]) continue directions;
+      }
+      // A one-sided constraint already admits a single-column ordering.
+      if (!lower || !upper) continue;
+      const x=sign*(lower[1]+upper[1]), y=lower[0]+upper[0];
+      const quantity:Expression={op:"projection",a,b,x,y};
+      const threshold=Math.max(...left.map(j=>compute(quantity,j.inputs)));
+      yield {first:{quantity,threshold,low:low!,high:high!}};
+    }
+  }
+}
 function ranges(b: Ledger) {
   return b.columns.map(k=>{
     const v=b.jobs.map(j=>j.inputs[k]!);
@@ -464,12 +508,29 @@ export function analyzeJobs(b: Ledger, incumbent?: JobRule, diagnostic=false): J
     ties.length=0;
     best=rule;
   }
+  // A fitted separator has to defeat the strongest previously found rule,
+  // including tables. Never count matching its in-sample cost as a win.
+  const prior=best;
+  if (!incumbent && cost>jobs.reduce((v,j)=>v+Math.min(...settings.map(k=>upper(j.paid[k]!))),0)) {
+    for (const rule of projections(b)) {
+      searched++;
+      if (prior && compare(jobs,rule,prior).changed<minimumSigns) continue;
+      if (controls(b,rule,diagnostic).some(k=>compare(jobs,rule,k).changed<minimumSigns)) continue;
+      const total=jobs.reduce((v,j)=>v+upper(j.paid[selectSetting(rule,j.inputs)]!),0);
+      if (total>=cost) continue;
+      best=rule;
+      cost=total;
+      ties.length=0;
+      break;
+    }
+  }
   const fixed:JobRule={first:{quantity:{op:"value",a:b.axis},threshold:0,low:winner,high:winner}};
   if (!best && !incumbent && (diagnostic || b.installed!==winner)) best=fixed;
   if (!best) return null;
   function challengers(rule:JobRule) {
     if (rule===fixed && !incumbent) return {};
-    const rival=incumbent ?? (rule.first.joint ? simpler : rule.first.table ? threshold : rule!==simple ? simple : undefined);
+    const rival=incumbent ?? (rule.first.quantity.op==="projection" ? prior :
+      rule.first.joint ? simpler : rule.first.table ? threshold : rule!==simple ? simple : undefined);
     const width=rule.first.joint?.length ?? 0;
     // Keep the original rival as well. A cheaper table on the opening
     // book can fail while that original alternative still works.

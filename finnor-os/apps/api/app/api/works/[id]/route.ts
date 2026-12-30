@@ -250,6 +250,11 @@ async function readWork(req: Request, params: Promise<{ id: string }>, signal: A
     const outcomePack = await withTenant(ctx.tenantId, db => readWorkOutcomePack(db, ctx.tenantId, id));
     const standingSettlement = await readStandingSettlement(ctx.tenantId, id, requestEmployee(ctx));
     const disposition = await financeDisposition(ctx,gate,signal);
+    // A statement can arrive after intake. Recompute against the authenticated
+    // current input on reopen. Disclose neither the raw frontier nor a grant.
+    const advice = mandateProgress && isSignedWorkOwner(ctx) && process.env.FINNOR_MISSION_OBSERVER_PUBLIC_KEY
+      ? await (await import("../../../../lib/mission-production")).readMissionAdvice(ctx, id, mandateProgress)
+      : undefined;
     await authorizeWorkAnswer(ctx, id, work);
     await assertCurrentWorkResponse(ctx, gate, purpose);
     signal.throwIfAborted();
@@ -261,7 +266,9 @@ async function readWork(req: Request, params: Promise<{ id: string }>, signal: A
       ? { work: { ...work.work, status: "waiting", finalOutcome: null },
           objectiveLoop: { ...work.objectiveLoop, state: "waiting", successVerification: null, successVerifiedAt: null,
             completedAt: null, reason: mandateProgress.next.reason, nextStep: "review" } } : {};
-    return Response.json({ work: { ...work, ...pendingReview, outcomePack, standingSettlement, ...disposition, ...(mandateProgress ? { mandateProgress } : {}), ...(documentReview ? { documentReview } : {}) } },
+    const computeAdvice = advice && advice.validUntil > Date.now() ? advice : undefined;
+    return Response.json({ work: { ...work, ...pendingReview, outcomePack, standingSettlement, ...disposition,
+      ...(computeAdvice ? { computeAdvice } : {}), ...(mandateProgress ? { mandateProgress } : {}), ...(documentReview ? { documentReview } : {}) } },
       { headers: privateHeaders });
   } catch (err) {
     if (err instanceof PeDomainError && err.code === "PE_ENTITY_NOT_FOUND" || err instanceof AuthError && err.status === 404)

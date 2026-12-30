@@ -38,6 +38,37 @@ it("refuses isolated settings, incomplete support and confounded changes", () =>
   expect(analyzeJobs(readJobs(invariant)!)).toBeNull();
 });
 
+it("learns a separating direction from within-job costs across names, scales and reversed effects",()=>{
+  for(const [x,y,scale] of [["load","time",1],["zeta","alpha",29]] as const) {
+    for(const [a,b,cut] of [[5,2,46],[7,-3,24]] as const) {
+      function batch(lot:number,reverse=false,width=11,height=14) {
+        return Array.from({length:width*height},(_,i)=>{
+          const u=1+i%width,v=1+Math.floor(i/width);
+          const choose=(a*u+b*v<=cut)!==reverse;
+          return ["r","s"].map(setting=>({jobId:"task"+lot+"."+i,process:"unknown",currency:"USD",accepted:true,
+            inputs:{setting,[x]:u*scale,[y]:v},inUse:setting==="r",device:"meter"+lot,operator:"crew"+lot,
+            cost:String(400+17*i+lot*i%31+(setting==="r"?0:choose?-24-lot:24+lot)),
+            uncertainty:"1",setupCost:"6",leadTimeMs:1000}));
+        }).flat();
+      }
+      const history=readJobs(batch(1).reverse())!;
+      const plan=analyzeJobs(history)!;
+      const fresh=readJobs(batch(2))!;
+      const errors=fresh.jobs.filter(job=>selectSetting(plan.rule,job.inputs)!==
+        (job.paid.r!.cost<job.paid.s!.cost?"r":"s"));
+      expect(errors).toHaveLength(0);
+      expect(plan.rival).toBeDefined();
+      expect(exercise(plan,fresh).valid).toBe(true);
+      expect(exercise(plan,readJobs(batch(3,true))!).valid).toBe(false);
+      // In the narrow design a rescaled simple threshold already agrees
+      // on all but seven or eight jobs. Do not relax the signs rule.
+      const narrow=analyzeJobs(readJobs(batch(1,false,13,11))!);
+      if (scale===29) expect(narrow?.rule.first.quantity.op).not.toBe("projection");
+      else expect(narrow?.rule.first.quantity.op).toBe("projection");
+    }
+  }
+});
+
 import { createHash } from "node:crypto";
 import { investigateJobs, type JobSource, type Inquiry } from "../../packages/orchestration/src/job-investigation";
 
@@ -679,5 +710,35 @@ it("challenges changed price levels when multiple independent offsets each prese
     const check=exercise(test,readJobs(later.reverse())!,false,{seen:[book],displaced:0});
     expect(check.valid).toBe(moved);
     if(!moved) expect(check).toMatchObject({unsupported:true});
+  }
+});
+
+it("does not price a second book delivered before a separate replication decision", () => {
+  const c = open();
+  commit(c);
+  c.sources.push(source(2, receipts(2, 1, true)));
+  c.now = 3300;
+  // A backfill arrives before the first comparison has even been evaluated.
+  c.sources.push(source(3, receipts(3, 1, true)));
+  expect(investigateJobs(c)?.projected).toBeNull();
+  c.history.push({ at: 3200, key: c.history[0]!.key });
+  expect(investigateJobs(c)?.projected).toBeNull();
+});
+
+it("distinguishes a recorded prediction from a live request and enforces both response cutoffs",()=>{
+  const c=open();
+  commit(c);
+  c.sources.push(source(2,receipts(2,1,true)));
+  commit(c);
+  c.sources.push(source(3,receipts(3,1,true)));
+  expect(investigateJobs(c)?.projected).toBe("510");
+  for (const [i,arrival] of [2000,3000].entries()) {
+    const h=c.history[i]!;
+    for (const requestUntil of [0,arrival,NaN]) {
+      c.history[i]={...h,requestUntil};
+      expect(investigateJobs(c)?.projected).toBeNull();
+    }
+    c.history[i]={...h,requestUntil:arrival+1};
+    expect(investigateJobs(c)?.projected).toBe("510");
   }
 });

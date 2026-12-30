@@ -25,6 +25,7 @@ import {
 } from "@finnor/db";
 import { readComputePressureSignals } from "../../apps/api/lib/backpressure";
 import { CLASS_CLAIM_SQL, JobQueue } from "../../apps/worker/src/queue";
+import { collectComputeTelemetry } from "../../apps/worker/src/telemetry";
 import { scanApprovalExpiry } from "../../apps/worker/src/handlers/scan-approval-expiry";
 import { startHeartbeat, WORKER_HEARTBEAT_ID } from "../../apps/worker/src/heartbeat";
 import { migrate } from "../../packages/db/migrate";
@@ -944,6 +945,32 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
     expect(pressure.telemetryStatus).toBe("missing");
     const background = await readComputePressureSignals(SEED_TENANT_ID, "BACKGROUND");
     expect(background.eligibleQueued).toBe(0);
+    const published = await collectComputeTelemetry("INTERACTIVE");
+    expect(published.eligibleQueued).toBe(pressure.eligibleQueued);
+    expect(published.oldestEligibleAgeSeconds).toBeGreaterThanOrEqual(pressure.oldestEligibleAgeSeconds!);
+    expect(await collectComputeTelemetry("BACKGROUND")).toMatchObject({ eligibleQueued: 0, oldestEligibleAgeSeconds: 0 });
+  });
+
+  // Regression property
+  it("counts live model units for pressure across tenants and excludes released and expired leases", async () => {
+    const read = (tenant: string) => readComputePressureSignals(tenant, "INTERACTIVE");
+    await getPool().query(`
+      INSERT INTO compute_resource_leases
+        (resource_key,tenant_key,workload_class,units,owner_id,lease_token,fence,acquired_at,expires_at,released_at)
+      SELECT p.resource_key,$1,'INTERACTIVE',p.capacity,'scope3:pressure',gen_random_uuid(),1,
+             now()-interval '2 minutes',expiry,released
+        FROM compute_resource_policies p CROSS JOIN (VALUES
+          (now()-interval '1 minute',NULL::timestamptz),
+          (now()+interval '1 minute',now())
+        ) old(expiry,released) WHERE p.resource_key='model:global'`, [SEED_TENANT_ID]);
+    expect(await read(SEED_TENANT_ID)).toMatchObject({ globalGovernorSaturated: false, tenantGovernorSaturated: false });
+    await getPool().query(`
+      INSERT INTO compute_resource_leases
+        (resource_key,tenant_key,workload_class,units,owner_id,lease_token,fence,expires_at)
+      SELECT resource_key,$1,'BACKGROUND',capacity,'scope3:pressure',gen_random_uuid(),2,now()+interval '1 minute'
+        FROM compute_resource_policies WHERE resource_key='model:global'`, [SEED_TENANT_ID]);
+    expect(await read(SEED_TENANT_ID)).toMatchObject({ globalGovernorSaturated: true, tenantGovernorSaturated: true });
+    expect(await read(OTHER_TENANT_ID)).toMatchObject({ globalGovernorSaturated: true, tenantGovernorSaturated: false });
   });
 
   it("defers physical capacity contention without burning the logical attempt", async () => {
@@ -964,6 +991,27 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
       outcome: "capacity_deferred", failure_kind: "capacity_deferred",
     }]);
     expect(await worker.tick()).toBe(false);
+  });
+
+  it("honors a disabled optional resource and never renews any part of a revoked lease set", async () => {
+    const key = "model:local:"+randomUUID();
+    await getPool().query(`INSERT INTO compute_resource_policies
+      (resource_key,capacity,per_tenant_capacity,interactive_reserve,lease_seconds,source)
+      VALUES ($1,2,1,0,120,'scope3')`, [key]);
+    const input = { resourceKeys: ["model:global",key], requiredResourceKeys: ["model:global"],
+      tenantId: SEED_TENANT_ID, workloadClass: "INTERACTIVE" as const, ownerId: "scope3:"+randomUUID() };
+    const leases = await acquireComputeResourceLeases(input);
+    try {
+      await getPool().query("UPDATE compute_resource_policies SET enabled=false WHERE resource_key=$1", [key]);
+      expect(await renewComputeResourceLeases(leases)).toBe(false);
+      await expect(acquireComputeResourceLeases(input)).rejects.toThrow(/disabled/);
+      const renewed = await getPool().query("SELECT id FROM compute_resource_leases WHERE owner_id=$1 AND heartbeat_at<>acquired_at", [input.ownerId]);
+      expect(renewed.rowCount).toBe(0);
+    } finally {
+      await releaseComputeResourceLeases(leases, "scope3");
+      await getPool().query("DELETE FROM compute_resource_leases WHERE owner_id=$1", [input.ownerId]);
+      await getPool().query("DELETE FROM compute_resource_policies WHERE resource_key=$1", [key]);
+    }
   });
 
   it("globally fences configured provider permits and recovers a crashed holder after expiry", async () => {

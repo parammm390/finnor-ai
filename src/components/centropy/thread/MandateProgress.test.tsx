@@ -22,6 +22,19 @@ const value = MissionRevision.parse({
 })
 
 describe("Current mandate on Work", () => {
+  it("keeps quotes separate from authority and drops conflicting revisions and invalid terms", () => {
+    const advice = { revision: value.revision, decision: "investigate", selected: "verify", permissionFor: null,
+      validUntil: Date.parse(period.endAt), executionAuthorityGranted: false, reservation: null } as const
+    const show = (patch: Record<string, unknown> = {}) =>
+      renderToStaticMarkup(<MandateProgress value={value} advice={{ ...advice, ...patch }} />)
+    expect(show()).toContain("Recommended check · verify")
+    expect(show()).toContain("No budget reserved or execution authorized.")
+    expect(show({decision: "request_permission", selected: null, permissionFor: "review"})).toContain("Permission needed for review")
+    for (const mismatch of [{revision: 2}, {executionAuthorityGranted: true}, {reservation: "id"},
+      {validUntil: 0}, {validUntil: NaN}, {permissionFor: "review"}, {decision: "unknown"}]) {
+      expect(show(mismatch)).not.toContain("Compute advice")
+    }
+  })
   it("shows the full gap when only cash, postings and projections reach the target", () => {
     const ref = (owner: string, digit: string) => ({
       owner, id: "economic-record:" + digit.repeat(64), contentDigest: digit.repeat(64), version: "s7-economic-record-v2",

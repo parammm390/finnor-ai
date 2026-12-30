@@ -705,6 +705,19 @@ describe("private mandate finance at a committed Work cut", () => {
     expect(await read(workId)).toMatchObject({netCash:{minor:"0"},appliedCash:{minor:"0"},incrementalCash:null});
   },30000);
 
+  it("separates the controller, acceptance and bank application even when identifiers are reused", async () => {
+    const {workId,enter} = await enroll(await create(),"Harbor","340","-40");
+    const {evidence} = operating();
+    evidence.service.postingRef = await enter();
+    Object.assign(evidence.grossReceipt,{minor:"29000",refundsComplete:true,refunds:[],
+      reconciledAdjustmentRef:null,applicationRef:evidence.service.acceptanceRef,appliedMinor:"22000"});
+    const reused = await read(workId);
+    expect.soft(reused).toMatchObject({appliedCash:null,netCash:{minor:"29000"},earnedService:{minor:"34000"}});
+    evidence.grossReceipt.applicationRef = "application";
+    evidence.service.acceptanceRef = evidence.service.postingRef;
+    expect.soft(await read(workId)).toMatchObject({earnedService:null,modeledChange:null,netCash:{minor:"29000"}});
+  },30000);
+
   it("withdraws on a duplicate adjustment or a withdrawn assessor without deleting historical rows",async () => {
     const {enter,workId} = await enroll(await create());
     const {evidence} = operating();
@@ -739,6 +752,7 @@ describe("private mandate finance at a committed Work cut", () => {
       alternative:{ref:"all-enrolled",ordinaryMinor:"1400000",roster:["refused","A"]}});
     const before = await read(workId);
     expect(before.modeledChange?.minor).toBe("7000000");
+    expect(before.nextStep).toBe("INDEPENDENT_ASSESSMENT");
     const credit = await enter(true);
     expect((await read(workId)).modeledChange).toBeNull();
     evidence.service.adjustmentRef = credit;
@@ -765,6 +779,6 @@ describe("private mandate finance at a committed Work cut", () => {
       entry:{noticeId:"re-open",kind:"LATE_COST",affectedInterventionIds:["a"],affectedLineIds:["line-A"],
         effectiveAt:before.knowledgeAt,recordedAt:at,reason:"Late programme charge",sourceRef:ref("FINANCIAL_SOURCE","late-charge"),
         resolvedByReconciliationRef:null}});
-    expect(await read(workId)).toMatchObject({journal:next.journal,bridge:null,modeledChange:null,learningEligibility:"WITHDRAWN"});
+    expect(await read(workId)).toMatchObject({journal:next.journal,bridge:null,modeledChange:null,learningEligibility:"WITHDRAWN",nextStep:"REVIEW_NOTICE"});
   },30000);
 });

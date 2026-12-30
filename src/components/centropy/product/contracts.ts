@@ -359,6 +359,15 @@ export const standingSettlementView = z.object({
 export type StandingSettlementView = z.infer<typeof standingSettlementView>
 
 export interface WorkAggregateView {
+  computeAdvice?: {
+    revision: number
+    decision: "investigate" | "request_permission" | "retain"
+    selected: string | null
+    permissionFor: string | null
+    validUntil: number
+    executionAuthorityGranted: false
+    reservation: null
+  }
   mandateProgress?: import('../../../../finnor-os/packages/shared-types/src/mission-ports').MandateRevision
   standingSettlement?: StandingSettlementView[]
   entityLinks?: Array<{ tenantId: string; workId: string; entityType: string; entityId: string; relationship: "about" | "target" | "result" }>

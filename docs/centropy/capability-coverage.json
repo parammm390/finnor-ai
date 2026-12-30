@@ -8,19 +8,19 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-30T09:19:35.600Z",
-  "sourceBaseCommit": "31632a4c36fcb01c5140f9b70617f52f21d96be1",
-  "manifestSha256": "a78edea3f553431df2df3176c14a9bc72715937c10abcef83a22653272c9d48f",
+  "generatedAt": "2026-12-30T14:39:12.526Z",
+  "sourceBaseCommit": "c65c7ca2261b56a77a452138f2a30ee304db79b2",
+  "manifestSha256": "f3da6cca2941ed2be17e0ef27121d40b1b5d8f11428068e3bfa835214d3749e5",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
   "counts": {
-    "total": 794,
-    "http": 711,
+    "total": 795,
+    "http": 712,
     "planner": 83,
-    "classified": 794,
+    "classified": 795,
     "classificationCoveragePercent": 100,
     "unclassified": 0,
-    "backendApiWithoutMountedFrontend": 0,
+    "backendApiWithoutMountedFrontend": 1,
     "dynamicFrontendCalls": 108,
     "unresolvedDynamicCalls": 0,
     "disposition": {
@@ -30,6 +30,7 @@
       "RESTRICTED_SYSTEM_OR_ADMIN": 69,
       "PROVIDER_PROTOCOL_CALLBACK": 2,
       "INTENTIONAL_ALTERNATE_CANONICAL_INTAKE": 3,
+      "BACKEND_API_NO_MOUNTED_FRONTEND": 1,
       "CANONICAL_AGENT_CAPABILITY": 68,
       "HUMAN_ONLY_CANONICAL_DECISION": 11,
       "CANONICAL_RUNTIME_CONTROL": 2,
@@ -38,7 +39,9 @@
     }
   },
   "unclassifiedCapabilities": [],
-  "backendApiWithoutMountedFrontend": [],
+  "backendApiWithoutMountedFrontend": [
+    "http.post.obligations.read-reviewed-step"
+  ],
   "dynamicFrontendCalls": [
     {
       "file": "src/components/centropy/lib/api.ts",
@@ -590,7 +593,7 @@
       "file": "src/components/centropy/thread/ObjectiveControl.tsx",
       "route": "works/:ref/objective",
       "method": "POST",
-      "line": 73,
+      "line": 78,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -1288,7 +1291,7 @@
       },
       {
         "file": "src/lib/centropy/browser-route-decisions.generated.json",
-        "sha256": "83e213dc51b6f7bac9f2ec4f9a764187f8c67928be6f36844b86b7b6672d7510"
+        "sha256": "dc565749af220e09c5f59e5e8af3fb7c095c9aad36ab2a8346597a10223be3f3"
       },
       {
         "file": "src/lib/centropy/capability-manifest.ts",
@@ -1300,7 +1303,7 @@
       },
       {
         "file": "src/lib/centropy/capability-manifest.generated.json",
-        "sha256": "a78edea3f553431df2df3176c14a9bc72715937c10abcef83a22653272c9d48f"
+        "sha256": "f3da6cca2941ed2be17e0ef27121d40b1b5d8f11428068e3bfa835214d3749e5"
       },
       {
         "file": "src/lib/centropy/capability-projection-tags.generated.ts",
@@ -1356,7 +1359,7 @@
       },
       {
         "file": "src/components/centropy/product/contracts.ts",
-        "sha256": "e131a0d74a1b2ce375f09843b3fb53941a7241f7c6da8c387060c8ede250b3fb"
+        "sha256": "02c8b11e9c65db21f0edaaee5f006ed38274d68ad1f483282a4758833b47b125"
       },
       {
         "file": "src/components/centropy/product/source-health.ts",
@@ -2188,11 +2191,11 @@
       },
       {
         "file": "src/components/centropy/thread/ObjectiveControl.tsx",
-        "sha256": "4cbb83ff7fb322b60e4419acb03851a960c7f6546d666bf8c7315992bd7bae9c"
+        "sha256": "350e115ba7e20ef3ffdf286fc9318f1a202af35b1a06295ab027af0bf3d41f32"
       },
       {
         "file": "src/components/centropy/thread/MandateProgress.tsx",
-        "sha256": "6bc22dd0856d193d65d7a5704135275089ae0f07c4e23b9276e761569f35c7f0"
+        "sha256": "73376b5164a3187548f992d95de22eca06e46cf8fad6b365978ae1ad371c6c60"
       },
       {
         "file": "src/components/centropy/thread/PublicResearchSetup.tsx",
@@ -3071,6 +3074,8 @@
         "e2e/private-equity-product-contract.spec.ts",
         "finnor-os/tests/integration/artifact-os.test.ts",
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
+        "finnor-os/tests/integration/centropy-decide/prospective.test.ts",
+        "finnor-os/tests/integration/centropy-lab/governed.test.ts",
         "finnor-os/tests/integration/computer-execution-fabric.test.ts",
         "finnor-os/tests/integration/employee-desk.test.ts",
         "finnor-os/tests/integration/heartbeat.test.ts",
@@ -7839,6 +7844,8 @@
         "finnor-os/tests/integration/actions-revert.test.ts",
         "finnor-os/tests/integration/artifact-os.test.ts",
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
+        "finnor-os/tests/integration/centropy-cloud/production.test.ts",
+        "finnor-os/tests/integration/centropy-cloud/traffic.test.ts",
         "finnor-os/tests/integration/decision-receipts.test.ts",
         "finnor-os/tests/integration/employee-desk.test.ts",
         "finnor-os/tests/integration/external-effect-observation.test.ts",
@@ -7943,6 +7950,8 @@
         "e2e/centropy-workspace-views.spec.ts",
         "e2e/phase9-institutional-workstation.spec.ts",
         "finnor-os/tests/integration/actions-pending-receipts.test.ts",
+        "finnor-os/tests/integration/centropy-decide/prospective.test.ts",
+        "finnor-os/tests/integration/centropy-world/inspection.test.ts",
         "finnor-os/tests/integration/decision-receipts.test.ts",
         "finnor-os/tests/integration/historical-work.property.test.ts",
         "finnor-os/tests/integration/marketing-webhook-auth.test.ts",
@@ -8115,6 +8124,11 @@
         "finnor-os/tests/integration/artifact-os.test.ts",
         "finnor-os/tests/integration/auth-identity-bootstrap.test.ts",
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
+        "finnor-os/tests/integration/centropy-cloud/production.test.ts",
+        "finnor-os/tests/integration/centropy-cloud/traffic.test.ts",
+        "finnor-os/tests/integration/centropy-decide/prospective.test.ts",
+        "finnor-os/tests/integration/centropy-lab/governed.test.ts",
+        "finnor-os/tests/integration/centropy-world/inspection.test.ts",
         "finnor-os/tests/integration/clarification-request.test.ts",
         "finnor-os/tests/integration/computer-execution-fabric.test.ts",
         "finnor-os/tests/integration/heartbeat.test.ts",
@@ -9461,7 +9475,7 @@
           "file": "src/components/centropy/thread/ObjectiveControl.tsx",
           "route": "workforce/profiles",
           "method": "GET",
-          "line": 142,
+          "line": 148,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -9566,6 +9580,10 @@
         "finnor-os/tests/integration/actions-pending-receipts.test.ts",
         "finnor-os/tests/integration/artifact-os.test.ts",
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
+        "finnor-os/tests/integration/centropy-cloud/production.test.ts",
+        "finnor-os/tests/integration/centropy-decide/prospective.test.ts",
+        "finnor-os/tests/integration/centropy-lab/governed.test.ts",
+        "finnor-os/tests/integration/centropy-world/inspection.test.ts",
         "finnor-os/tests/integration/economic-constructor-process.test.ts",
         "finnor-os/tests/integration/employee-desk.test.ts",
         "finnor-os/tests/integration/employee-work-visibility.test.ts",
@@ -10140,6 +10158,9 @@
         "finnor-os/tests/integration/audit-immutability.test.ts",
         "finnor-os/tests/integration/backup-restore.test.ts",
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
+        "finnor-os/tests/integration/centropy-decide/prospective.test.ts",
+        "finnor-os/tests/integration/centropy-lab/governed.test.ts",
+        "finnor-os/tests/integration/centropy-world/inspection.test.ts",
         "finnor-os/tests/integration/clarification-request.test.ts",
         "finnor-os/tests/integration/computer-execution-fabric.test.ts",
         "finnor-os/tests/integration/conversation-outreach-recipients.test.ts",
@@ -15762,7 +15783,8 @@
       "tests": [
         "e2e/centropy-deal-delivery.spec.ts",
         "e2e/centropy-employee-desk.spec.ts",
-        "e2e/centropy-workspace-views.spec.ts"
+        "e2e/centropy-workspace-views.spec.ts",
+        "finnor-os/tests/integration/centropy-cloud/production.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/company-brain/canvas-cut/route.ts",
       "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
@@ -39345,6 +39367,7 @@
       "timeoutClass": "WRITE",
       "tests": [
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
+        "finnor-os/tests/integration/centropy-cloud/production.test.ts",
         "finnor-os/tests/integration/intake-durability.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/water-retirement-forward-head.test.ts"
@@ -40253,6 +40276,61 @@
       },
       "verificationPath": {
         "class": "canonical_read",
+        "backendSource": "finnor-os/apps/api/app/api/obligations/[operation]/route.ts"
+      },
+      "presentation": {
+        "targets": [
+          "CANVAS"
+        ],
+        "familyRendererSources": [],
+        "directRuntimeExecutionProvenByThisReport": false
+      },
+      "testEvidenceState": "SOURCE_REFERENCES_ONLY; executed proofs are indexed separately",
+      "compatibilityReason": null,
+      "externalConfiguration": null
+    },
+    {
+      "capabilityId": "http.post.obligations.read-reviewed-step",
+      "family": "obligations",
+      "owner": "@finnor/api",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "obligations/read-reviewed-step",
+      "routeDepth": 2,
+      "classification": "MUTATION",
+      "kind": "mutation",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [
+        "CANVAS"
+      ],
+      "invalidationTags": [
+        "obligations"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/obligations/[operation]/route.ts",
+      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "actualRouteOrTool": "POST /api/obligations/read-reviewed-step",
+      "frontendSourceBindings": [],
+      "humanForms": [],
+      "humanRoute": null,
+      "agentPath": null,
+      "authorityPath": {
+        "class": "backend_policy",
+        "backendSource": "finnor-os/apps/api/app/api/obligations/[operation]/route.ts",
+        "frontendNeverAuthorizes": true
+      },
+      "verificationPath": {
+        "class": "canonical_reread",
         "backendSource": "finnor-os/apps/api/app/api/obligations/[operation]/route.ts"
       },
       "presentation": {
@@ -49252,7 +49330,7 @@
           "file": "src/components/centropy/thread/ObjectiveControl.tsx",
           "route": "workforce/profiles",
           "method": "POST",
-          "line": 149,
+          "line": 155,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -49558,7 +49636,7 @@
           "file": "src/components/centropy/thread/ObjectiveControl.tsx",
           "route": "works/:ref/objective",
           "method": "POST",
-          "line": 73,
+          "line": 78,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -50474,6 +50552,8 @@
         "e2e/centropy-governed-message.spec.ts",
         "e2e/centropy-workspace-views.spec.ts",
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
+        "finnor-os/tests/integration/centropy-decide/prospective.test.ts",
+        "finnor-os/tests/integration/centropy-world/inspection.test.ts",
         "finnor-os/tests/integration/outcome-pack-week.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/phase6-performance.test.ts",
@@ -51727,6 +51807,7 @@
       "invalidationTags": [],
       "timeoutClass": "RUNTIME",
       "tests": [
+        "finnor-os/tests/integration/centropy-world/inspection.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/universal-action-fabric.test.ts"
       ],
@@ -53526,6 +53607,7 @@
       "timeoutClass": "RUNTIME",
       "tests": [
         "e2e/phase9-institutional-workstation.spec.ts",
+        "finnor-os/tests/integration/centropy-world/inspection.test.ts",
         "finnor-os/tests/integration/employee-work-visibility.test.ts",
         "finnor-os/tests/integration/private-equity-phase3.test.ts"
       ],
@@ -54735,6 +54817,7 @@
       "invalidationTags": [],
       "timeoutClass": "RUNTIME",
       "tests": [
+        "finnor-os/tests/integration/centropy-decide/prospective.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/private-equity-phase3.test.ts"
       ],
@@ -54922,6 +55005,8 @@
         "e2e/centropy-temporal-question.spec.ts",
         "finnor-os/tests/integration/artifact-os.test.ts",
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
+        "finnor-os/tests/integration/centropy-decide/prospective.test.ts",
+        "finnor-os/tests/integration/centropy-world/inspection.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/private-equity-p1-world-truth.test.ts",
         "finnor-os/tests/integration/private-equity-p4-underwriting.test.ts"
@@ -56909,6 +56994,7 @@
       "timeoutClass": "RUNTIME",
       "tests": [
         "e2e/centropy-governed-message.spec.ts",
+        "finnor-os/tests/integration/centropy-world/inspection.test.ts",
         "finnor-os/tests/integration/correlation-id.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/phase6-plan-concurrency.test.ts",

@@ -26,6 +26,47 @@ function facts(backup = true): MissionFrontier {
 const assess = (f: MissionFrontier) => admitMissionCompute(parent, f, envelope);
 const quote = (f: MissionFrontier) => assess(f).estimates[0]!;
 
+it("keeps a decisive late-listed investigation when earlier observations change no feasible choice", () => {
+  const f = facts(false);
+  // A one-slot choice per independent period has a known optimum. Each of
+  // the 1,024 combinations must remain available to the capacity solver.
+  for (let i = 0; i < 10; i++) {
+    const period = `p${i}`;
+    f.capacity.push({ period, available: 1 });
+    f.opportunities.push({ id: period, choices: [{ id: "only", period, slots: 1, contribution: "1" }] });
+  }
+  const decisive = f.routes[0]!;
+  for (let i = 0; i < 16; i++) {
+    const id = `survey-${i}`;
+    f.routes.unshift({ ...decisive, id, evidenceKey: id, outcomes: Array.from({ length: 16 }, (_, n) => ({
+      id: String(n), probability: "0.0625", facts: [`${id}-noise-${n}`],
+    })) });
+  }
+  const result = assess(f);
+  assert.equal(result.fallback.value.display, "24010");
+  assert.equal(result.selected, "ask");
+  assert.equal(result.estimates.at(-1)!.marginal?.display, "8200");
+  assert.deepEqual(result.estimates.at(-1)!.branches.map(b => b.choice.value.display), ["41010", "24010"]);
+  assert.ok(result.estimates.slice(0, -1).every(e => e.reason === "dominated" && e.branches.length === 16));
+  assert.equal(result.executionAuthorityGranted, false);
+});
+
+it("still rejects a genuinely oversized allocation without using a partial solution", () => {
+  const f = facts(false);
+  f.opportunities = [];
+  for (let i = 0; i < 13; i++) {
+    const period = `p${i}`;
+    f.capacity.push({ period, available: 1 });
+    f.opportunities.push({ id: period, choices: [
+      { id: "only", period, slots: 1, contribution: "1000", requires: ["moves"] },
+    ] });
+  }
+  const result = assess(f);
+  assert.equal(result.selected, null);
+  assert.equal(result.estimates[0]!.reason, "search_exhausted");
+  assert.equal(result.estimates[0]!.marginal, null);
+});
+
 it("re-optimizes each branch and reverses on the lost outside option alone", () => {
   const f = facts(), before = assess(f);
   assert.equal(before.fallback.value.display, "38000");
@@ -140,4 +181,44 @@ it("charges a capacity lot only if used and explores every legal combination ind
     assert.equal(result.fallback.value.display,String(now));
     assert.equal(Number(result.estimates[0]!.marginal!.display),(yes-now)*3/5-2000);
   }
+});
+
+it("keeps an independently permitted read when token coverage is unknown or uncapped", () => {
+  const f = facts(false);
+  const free: InspectionRoute = { ...f.routes[0]!, id: "read", evidenceKey: "document", kind: "exact_read", requiredRight: undefined };
+  const model: InspectionRoute = { ...free, id: "expensive", kind: "stronger_model", evidenceKey: "inference",
+    upperTokens: 50, costs: { ...free.costs, fee: "1" } };
+  f.routes = [model, free];
+  for (const unknown of [0,1]) {
+    const q = admitMissionCompute(parent, f, { ...envelope, cap: null, available: null, unknown });
+    assert.equal(q.selected, "read");
+    assert.equal(q.estimates[0]?.reason, "insufficient_compute");
+  }
+});
+
+it("does not let an ill-formed optional forecast suppress the other routes or buy extra search", () => {
+  const f = facts(false);
+  const broken = structuredClone(f.routes[0]!);
+  broken.id = "untrusted";
+  broken.outcomes[0]!.probability = "-0.4";
+  f.routes.unshift(broken);
+  const result = assess(f);
+  assert.equal(result.selected, "ask");
+  assert.equal(result.estimates[0]?.reason, "invalid_distribution");
+});
+
+it("limits provider expiry to the route that depends on it, including metered queries", () => {
+  const f = facts(false), method = f.routes[0]!;
+  const model = { ...method, id:"metered", kind:"query" as const, upperTokens:2,
+    usableUntil:1190, costs:{...method.costs,fee:"0"} };
+  f.routes.unshift(model);
+  const denied = assess(f);
+  assert.equal(denied.selected,method.id);
+  assert.equal(denied.estimates[0]!.reason,"late");
+  assert.equal(denied.latestSafeStart,1800);
+  model.usableUntil=1300;
+  const available = assess(f);
+  assert.equal(available.selected,"metered");
+  assert.equal(available.latestSafeStart,1100);
+  assert.equal(available.modelRequired,true);
 });

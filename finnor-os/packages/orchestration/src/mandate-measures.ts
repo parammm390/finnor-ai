@@ -20,6 +20,7 @@ export function programmeMeasures(gate: Gate, programme: Programme, registration
   if (!measured || !trace || gate.sourceClass !== "FIELD_ENDORSEMENTS" || gate.currency !== "USD" ||
       !same(gate.mandateRef, registration) || !same(gate.registrationRef, programme.registration) ||
       !same(measured.assessmentRef, programme.assessment) || !same(measured.bankRef, programme.sources.bank) ||
+      !measured.cashBaselineRef || !measured.cashAttributionRef ||
       !same(measured.financeRef, programme.sources.finance) || !same(measured.cashBaselineRef, programme.sources.cashBaseline) ||
       !same(measured.cashAttributionRef, programme.sources.cashAttribution)) return null;
   const inside = (at: string) => Date.parse(period.startAt) <= Date.parse(at) && Date.parse(at) < Date.parse(period.endAt);
@@ -31,12 +32,32 @@ export function programmeMeasures(gate: Gate, programme: Programme, registration
     Date.parse(cash.untilExclusive) >= end && cash.dated?.length === cash.eventCount;
   if (!covered) return null;
   const through = Date.parse(cash.untilExclusive!);
+  const bank = new Map<string, NonNullable<typeof cash.dated>[number]>();
+  let balance = 0n, previous = Date.parse(cash.from!);
+  for (const event of cash.dated!) {
+    const at = Date.parse(event.at);
+    balance += BigInt(event.incrementalMinor);
+    if (bank.has(event.eventId) || !(previous <= at && at < through) ||
+        balance !== BigInt(event.cumulativeIncrementalMinor)) return null;
+    previous = at;
+    bank.set(event.eventId, event);
+  }
+  if (balance !== BigInt(cash.incrementalMinor)) return null;
+  function settled(id: string, when: string, amount: bigint) {
+    const event = bank.get(id);
+    return event?.kind === "OPERATING" && event.at === when && BigInt(event.actualMinor) === amount &&
+      fresh(payments, id);
+  }
   let posted = 0n, collected = 0n, laterRefunds = 0n;
   for (const row of trace.history) {
     if (row.arm !== "CANDIDATE") continue;
+    if (!fresh(units, row.unitId)) return null;
     const book = row.delivery?.posting;
-    if (!book) continue;
-    if (!row.workId || !fresh(units, row.unitId) || !inside(book.earnedAt) ||
+    if (!book) {
+      if (row.collectedAt || row.refundedAt || BigInt(row.recognizedMinor) !== 0n) return null;
+      continue;
+    }
+    if (!row.workId || !inside(book.earnedAt) ||
         !fresh(lines, book.lineId) || !fresh(objects, book.canonicalId)) return null;
     const amount = BigInt(book.amountMinor), reversal = book.reversal;
     if (amount <= 0n || BigInt(row.recognizedMinor) !== (reversal ? 0n : amount)) return null;
@@ -45,10 +66,10 @@ export function programmeMeasures(gate: Gate, programme: Programme, registration
         || !fresh(lines, reversal.lineId) || !fresh(objects, reversal.canonicalId)) return null;
     if (book.collectionId) {
       if (!row.collectedAt || !(Date.parse(book.earnedAt) <= Date.parse(row.collectedAt) && Date.parse(row.collectedAt) < through)
-          || !fresh(payments, book.collectionId)) return null;
+          || !settled(book.collectionId, row.collectedAt, amount)) return null;
       if (inside(row.collectedAt)) collected += amount;
       if (reversal) {
-        if (!reversal.refundId || !row.refundedAt || !fresh(payments, reversal.refundId) ||
+        if (!reversal.refundId || !row.refundedAt || !settled(reversal.refundId, row.refundedAt, -amount) ||
             !(Date.parse(row.collectedAt) <= Date.parse(reversal.correctedAt) &&
               Date.parse(reversal.correctedAt) <= Date.parse(row.refundedAt) && Date.parse(row.refundedAt) < through)) return null;
         if (inside(row.refundedAt)) collected -= amount;

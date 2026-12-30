@@ -488,6 +488,8 @@ export interface StartObjectiveOptions extends ObjectiveBudgets {
 }
 
 export interface StartObjectiveResult {
+  /** Internal signal from the committed loop. Never derived from an API flag. */
+  acceptedEconomicInput?: true;
   workId: string;
   workInputId: string;
   instructionId: string;
@@ -1068,7 +1070,10 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
     return { loop: created, created: true } as const;
   });
   const loop = loopClaim.loop;
-  return { workId: input.workId, workInputId: input.workInputId, instructionId: input.instructionId, objectiveLoopId: loop.id, state: loop.state, duplicate: input.duplicate,
+  const accepted = isRecord(loop.successCondition) && isRecord(loop.successCondition.economic) &&
+    loop.successCondition.economic.kind === "independently_attributable" && loop.successCondition.economic.workInputId === input.workInputId;
+  return { ...(accepted && { acceptedEconomicInput: true as const }),
+    workId: input.workId, workInputId: input.workInputId, instructionId: input.instructionId, objectiveLoopId: loop.id, state: loop.state, duplicate: input.duplicate,
     ...(loop.state === "blocked" && (loop.reason === MISSING_COMPLETION_CHECK || loop.reason === MISSING_MONITOR_SCOPE) ? {readinessGap:loop.reason} : {}) };
 }
 

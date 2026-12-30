@@ -8,7 +8,9 @@ export type JobSource = {
   id: string; version: string; digest: string; process: string; content: string; original: boolean;
   committed: number; known: number; asOf: number; expires: number;
 };
-export type Commitment = { key: string; at: number };
+// The store supplies zero when the proposal did not carry a read duty.
+// An isolated caller recording a commitment directly can use the cut's end.
+export type Commitment = { key: string; at: number; requestUntil?: number };
 export type Inquiry = {
   now: number; until: number; currency: string; scope: string; fallback: number; cash: number;
   sources: JobSource[]; history: Commitment[];
@@ -95,6 +97,10 @@ function specification(t: JobTest) {
 function prospective(s: JobSource,at: number) {
   return Number.isFinite(at) && at>0 && s.committed>at && s.known>at && s.asOf>at;
 }
+function requested(s:JobSource,h:Commitment,end:number) {
+  const cutoff=Math.min(end,h.requestUntil ?? end);
+  return prospective(s,h.at) && [s.committed,s.known,s.asOf].every(v=>v<cutoff);
+}
 function search(s: JobSource,c: Inquiry,contract?:JobSource) {
   const input=raw(s), paired=readJobs(input);
   const options=paired ? [paired] : [...matchedLogs(input)];
@@ -144,9 +150,10 @@ export function investigateJobs(c: Inquiry) {
   if (chain[0]!==s || chain.filter(o=>o.committed<=opening).length!==1 || end<=c.now || !Number.isFinite(end) ||
       new Set(chain.map(o=>o.id)).size!==chain.length) return null;
   for (const old of c.history) {
-    const [kind,root,n,cut]=old.key.split("/");
-    if (kind!=="contrast" || root!==lock || !Number.isInteger(Number(n)) || Number(n)>chain.length ||
-        cut!==seal(Number(n)) || !(old.at>0)) return null;
+    const [kind,root,n,cut,stage,...extra]=old.key.split("/");
+    if (kind!=="contrast" || root!==lock || !/^[1-5]$/.test(n ?? "") || Number(n)>chain.length ||
+        cut!==seal(Number(n)) || !/^(0|[0-9a-f]{64})$/.test(stage ?? "") || extra.length ||
+        !(old.at>0) || chain[Number(n)-1]!.committed>old.at) return null;
   }
   const log=[
     t.settlement ? "Can a smaller conversion avoid the account charge and beat current use?" :
@@ -166,7 +173,7 @@ export function investigateJobs(c: Inquiry) {
     "Charge both errors and remove the largest win. Also test signs and margin with proportional charges grouped. Require distinct rates even after a common fee and rounding. Require intact work, positive margins and fair signs at 1/960 per contrast. Four cuts maximum. Preserve estimate misses. Decide on the lower stressed result. Stop on failure.",
   ];
   let second="0";
-  function result(reason:string,gross?:number,policy=t) {
+  function result(reason:string,gross?:number,policy=t, request?: "validate" | "replicate", ceiling=t.predicted) {
     const net=gross===undefined ? null : gross-policy.setup;
     const active=net!==null && net>c.fallback;
     const summary=reason+(active ? " Conditional "+c.currency+" "+moneyText(net)+" after setup." : " Keep the alternative.");
@@ -174,18 +181,22 @@ export function investigateJobs(c: Inquiry) {
       "Versions "+[...chain,...(contract ? [contract] : [])].map(o=>o.version).join(", ")].join("\n");
     if (content.length>4096 || summary.length>512) return null;
     return { key:["contrast",lock,chain.length,seal(chain.length),second].join("/"),
+      ...(request && { question: { stage: request, jobs: t.n, netIfSupported: moneyText(Math.min(ceiling,t.predicted)-t.setup),
+        grossToBeat: moneyText(t.setup+c.fallback), fallback: moneyText(c.fallback) } }),
       process:t.process, axis:t.axis, source:s.version, expires:new Date(end).toISOString(), summary, content,
       rule:policy.rule, setup:moneyText(t.setup), gross:active ? moneyText(gross!) : null,
       projected:active ? moneyText(net) : null };
   }
   const investigation=b.matchedIds ? "Verify equivalent output and controllability before any comparison." :
     "Check "+ruleText(t.rule,t.axis);
-  if (!initial) return result(investigation+" No reserved observations used.");
+  if (!initial) return result(investigation+" No reserved observations used.",undefined,t,"validate");
   const panels=chain.slice(1);
-  if (!panels.length) return result(investigation+" Await two fresh complete sheets.");
+  if (!panels.length) return result(investigation+" Await the original request. No second charge.");
   if (panels.length>4 || panels.some(s=>!prospective(s,opening) || !s.original) ||
       panels.some((s,i)=>i>0 && s.committed===panels[i-1]!.committed))
     return result("Withhold after a correction, excess data or ambiguous order.");
+  if (!requested(panels[0]!,initial,end))
+    return result("First comparison lacked a timely committed request.");
   const first=load(panels[0]!);
   if (!first || !compatible(t,first) || !fresh(first,[b])) return result("The first comparison is missing, repeated or outside the locked range.");
   const a=record(first,t,[b],c.fallback);
@@ -225,7 +236,19 @@ export function investigateJobs(c: Inquiry) {
       r==="changed" && u==="prior" ? "a transient exception" : "unresolved disagreement";
     return result("Evidence is consistent with "+why+". Reconfirm independently before use.");
   }
-  if (panels.length===1) return result("First comparison cleared. Await a separately operated instrument.");
+  if (panels.length===1) {
+    if (first.installed===undefined || a.result.stressed!<=t.setup+c.fallback)
+      return result("The comparison cannot establish an improvement over current practice after displacement.");
+    const asked=c.history.some(h=>h.key===["contrast",lock,2,seal(2),"0"].join("/"));
+    return result("First comparison cleared. Await a separately operated instrument.",undefined,t,
+      asked ? undefined : "replicate",a.result.stressed);
+  }
+  // An opening prediction cannot be used to authorize a retrospective
+  // second look. Require the committed first cut before the *earliest*
+  // knowledge, effective time and commit of the independent replication.
+  const replication=c.history.find(h=>h.key===["contrast", lock, 2, seal(2), "0"].join("/"));
+  if (!replication || !requested(panels[1]!,replication,end))
+    return result("Replication lacked a separate timely decision to request it.");
   const rep=load(panels[1]!);
   if (!rep || !fresh(rep,[b,first]) || !separate(rep,[b,first]) || !compatible(t,rep))
     return result("Replication lacks fresh originals, matching conditions or a separate meter and operator.");
@@ -271,6 +294,9 @@ export function investigateJobs(c: Inquiry) {
   log.push("Exception challenge. "+x.text);
   const revised=Math.min(gross,priorExtra.stressed!);
   if (panels.length===3) return result(x.result.valid ? "Require a second check of the exception." : "Discard the exception.",revised);
+  const repeatDecision=c.history.find(h=>h.key===["contrast", lock, 4, seal(4), second].join("/"));
+  if (!repeatDecision || !prospective(panels[3]!,repeatDecision.at))
+    return result("Exception replication arrived without a separate current request.");
   const last=load(panels[3]!);
   seen.push(extra);
   if (!last || last.installed!==rep.installed || !fresh(last,seen) || !separate(last,seen))

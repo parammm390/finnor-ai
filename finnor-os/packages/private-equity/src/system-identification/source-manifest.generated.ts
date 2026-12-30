@@ -140,7 +140,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "20a207df65884cb3085e92ae9d9f0cb1a436d6cfd0ec4569401fe9ae8292168e"
+      "sha256": "288af94d547df2501ce390b05bc123103138b72d72de33ec59a0cf092b6be25b"
     },
     {
       "path": "finnor-os/packages/authority/src/index.ts",
@@ -168,11 +168,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/compute-governor.ts",
-      "sha256": "bbd99b6bd29be2a56d5e195ba35a56c42ad8ec14a509a2bca0647d4e9c46135e"
+      "sha256": "34bdf4f1dcb85bd5c596fe81fb5833bf7edb961da24035d491f1686ecd2b51f0"
     },
     {
       "path": "finnor-os/packages/db/migration-head.ts",
-      "sha256": "8d1f83affd0509f833f24c01736c2d4d36d3bc2a72d40f5385be076e3ee41ed3"
+      "sha256": "1b7cd0e1484ea6c70b6a3d8bdd5e6240fcb50673d448cfd0d6ff6f70d83fbae2"
     },
     {
       "path": "finnor-os/packages/db/migrations/0190_x5_experience_policy.sql",
@@ -356,7 +356,7 @@ export default {
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",
-      "sha256": "a78edea3f553431df2df3176c14a9bc72715937c10abcef83a22653272c9d48f"
+      "sha256": "f3da6cca2941ed2be17e0ef27121d40b1b5d8f11428068e3bfa835214d3749e5"
     },
     {
       "path": "finnor-os/scripts/x3/stamp-source.mts",
@@ -416,7 +416,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "77c570901fff6df66b819e1754ebcef6c54e4518a5be9ecf8140989830888108"
+      "sha256": "cb558c142da911b43aa8cb541cc928667eba2a05649f84496d02115b8f3ee2cc"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/identification.ts",

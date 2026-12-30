@@ -11,6 +11,20 @@ import { marketFixture } from "../../scripts/w4/market-fixture";
 import { compileOperatingProgram } from "../../packages/private-equity/src/demand-to-business/compiler";
 import { COST_CATEGORIES } from "../../packages/private-equity/src/demand-to-business/contracts";
 
+it("bounds the remaining priced schedule search without claiming the open market is exhausted",()=>{
+  const {book,ctx}=strategyFixture();
+  const full=compareStrategies(book,ctx);
+  const limited=compareStrategies(book,{...ctx,maxNodes:2});
+  expect(limited.search.interrupted).toBe(true);
+  expect(limited.best).not.toBeNull();
+  expect(limited.search.pricedUpperMinor).toBeTruthy();
+  expect(BigInt(limited.search.pricedUpperMinor!)).toBeGreaterThanOrEqual(BigInt(full.best!.netMinor));
+  expect(BigInt(limited.search.pricedGapMinor!)).toBe(BigInt(limited.search.pricedUpperMinor!)-BigInt(limited.best!.netMinor));
+  expect(full.search.pricedGapMinor).toBe("0");
+  expect(full.search.pricedUpperMinor).toBe(full.best!.netMinor);
+  expect(limited.outsideBoundMinor).toBeNull();
+});
+
 function lab(expand = false) {
   const { book, ctx, at } = expand ? exclusiveMarket("2000000000000") : strategyFixture();
   if (!expand) {

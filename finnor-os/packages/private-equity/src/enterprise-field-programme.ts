@@ -12,7 +12,7 @@ import { readStandingSettlement } from '../../db/standing-settlement';
 import { discoverEconomicOwnerReference } from '../../governed-execution/src/owner-transport';
 import { programmeRoles, programmePlan, programmeEndorsements, programmeSources, programmeIntent, programmeFundingClaims, closeKey,
   conservativeUsdMinorBounds, cashBaselineClose, cashAttributionClaim, cashBaselineReconciles,
-  validProgramme, bankClose, financeClose, armTreasuryClose, sourceRef, comparisonClose, controlTrace, controlPoint, controlTraceAtClosedCut, controlTraceKey, exactUsdMinor, evaluateCash, economicHeadroom, compareRealized, fail,
+  validProgramme, ownerProgress, reviewRepeatEconomics, bankClose, financeClose, armTreasuryClose, sourceRef, comparisonClose, controlTrace, controlPoint, controlTraceAtClosedCut, controlTraceKey, exactUsdMinor, evaluateCash, economicHeadroom, compareRealized, fail,
   type ProgrammeRole } from '../../epistemic-runtime/src/field-programme';
 import { fieldAllocationClose, fieldCloseKey, fieldDestinationClose, fieldEnrollmentClaim, fieldUnitClaim, fieldMoney, fieldId,
   checkFieldCosts, checkFieldOutcomes, type AssessedFieldEvidence } from '../../epistemic-runtime/src/field-programme-evidence';
@@ -243,6 +243,8 @@ async function resolveFieldProgramme(ctx:PeMutationContext,v:z.infer<typeof fiel
   if(candidate !== null && candidate < 100_000_000_000_000n) reasons.add('FIRST_YEAR_PROFIT_AFTER_ALL_PROGRAMME_COSTS_BELOW_1T');
   let cash:ReturnType<typeof evaluateCash>|null=null,comparison:ReturnType<typeof compareRealized>|null=null;
   const supplierProofs = new Map<string,Awaited<ReturnType<typeof readProtectedFieldSupplierPosting>>>();
+  let repeat: {claim:unknown; binding:string}|null=null;
+  let confirmedRevenue: bigint | null = null;
   let adjustedCandidate: bigint | null = candidate;
   let fieldEvidence: { destination: EconomicRef; allocation: EconomicRef; costCoverageDigest: string | null;
     additionalProgrammeCostsMinor: string | null } | null = null;
@@ -283,6 +285,18 @@ async function resolveFieldProgramme(ctx:PeMutationContext,v:z.infer<typeof fiel
         readFinance.from !== readBank.from || readFinance.entityId !== m.reportingEntityId ||
         readBank.entityId !== m.reportingEntityId) {
       fail('FIELD_PROGRAMME_CLOSE_BINDING_MISMATCH');
+    }
+    const baseline = z.object({schema:z.literal('finnor.annual-revenue.v1'), mandateRef:sourceRef,
+      entity:fieldId, policy:fieldId, currency:z.literal('USD'), periodStartAt:z.string().datetime(),
+      periodEndAt:z.string().datetime(), revenueMinor:fieldMoney, annualPeriodComplete:z.literal(true),
+    }).strict().safeParse(economicSourceContent(cut.readbacks.get(outputs.finance.id))?.annualRevenue);
+    if (finance.field && baseline.success && same(baseline.data.mandateRef,mand.ref) &&
+        baseline.data.entity===m.reportingEntityId && baseline.data.policy===m.accountingBasis &&
+        baseline.data.periodEndAt===m.periodStartAt && signedMicros(baseline.data.periodStartAt)<signedMicros(m.periodStartAt) &&
+        BigInt(baseline.data.revenueMinor)===exactUsdMinor(m.annualRevenueBaseline)) {
+      const anniversary=new Date(baseline.data.periodStartAt);
+      anniversary.setUTCFullYear(anniversary.getUTCFullYear()+1);
+      if (anniversary.toISOString()===m.periodStartAt) confirmedRevenue=BigInt(baseline.data.revenueMinor);
     }
     if (!bank.field || !finance.field) reasons.add('GENERATED_OR_UNPROTECTED_CLOSE_IS_NOT_FIELD_EVIDENCE');
     if (Date.parse(bank.knowledgeAt) < Math.max(Date.parse(plan.tailEndExclusiveAt), Date.parse(assessment.knowledgeAt)) ||
@@ -337,6 +351,15 @@ async function resolveFieldProgramme(ctx:PeMutationContext,v:z.infer<typeof fiel
             reserved.fundedAccountsDigest !== enrolled.fundedAccountsDigest ||
             reserved.permissionAndRiskScopeDigest !== plan.permissionAndRiskScopeDigest) {
           fail('FIELD_PROGRAMME_EFFECT_AND_RESERVATION_CUT_MISMATCH');
+        }
+        const commercial:unknown=economicSourceContent(cut.readbacks.get(outputs.finance.id))?.commercial;
+        if (commercial && cashRefs && finance.field && destination.field && bank.field) {
+          const digest=economicHash(commercial);
+          const witness=economicSourceContent(ownerCut.readbacks.get(additional.destination.id));
+          const independent=economicSourceContent(cut.readbacks.get(cashRefs.attribution.id));
+          if (digest===witness?.commercialDigest && digest===independent?.commercialDigest)
+            repeat={claim:commercial,binding:economicHash([mand.ref,trial.ref,assessment.ref,outputs.bank,
+              plan.matchedEnvelopeDigest,plan.tailEndExclusiveAt])};
         }
         if (!destination.field || !allocation.field) reasons.add('GENERATED_OUTCOME_OR_RESERVATION_IS_NOT_FIELD_EVIDENCE');
         if (Date.parse(destination.knowledgeAt) < Math.max(Date.parse(plan.tailEndExclusiveAt), Date.parse(assessment.knowledgeAt)) ||
@@ -534,6 +557,21 @@ async function resolveFieldProgramme(ctx:PeMutationContext,v:z.infer<typeof fiel
     ceiling:certified, measurement:accepted, releaseAuthorityGranted:false,
     qualification:'ECONOMICS_ONLY_REQUIRES_INDEPENDENT_CAPACITY_AND_LATENCY_CAMPAIGN',
   };
+  const target=exactUsdMinor(m.targetAdditionalNetProfit);
+  const lower=measured && adjustedCandidate!==null && accepted && BigInt(accepted.candidateLowerMinor)<adjustedCandidate
+    ? BigInt(accepted.candidateLowerMinor) : measured ? adjustedCandidate : null;
+  const rows=accepted?.history.filter(row=>row.arm==='CANDIDATE');
+  const deliveries=rows?.flatMap(row=>row.delivery ? [row.delivery] : []);
+  const durations=deliveries?.map(row=>Date.parse(row.deliveredAt)-Date.parse(row.reservedAt)).sort((a,b)=>a-b);
+  const service=rows && deliveries && durations ? {
+    eligible:rows.length, delivered:deliveries.length, nonadopted:rows.filter(r=>r.disposition==='NONADOPTED').length,
+    failed:rows.filter(r=>r.disposition==='FAILED').length, denied:rows.filter(r=>r.disposition==='DENIED').length,
+    reversals:rows.filter(r=>r.disposition==='REVERSED').length,
+    lateDeliveries:deliveries.filter(r=>Date.parse(r.deliveredAt)>Date.parse(r.deadline)).length,
+    reservationToDeliveryP95Ms:durations.length ? durations[Math.ceil(.95*durations.length)-1] : null,
+    bookedHarmMinor:String(rows.reduce((sum,row)=>row.costs.reduce((n,c)=>c.kind==='HARM'?n+BigInt(c.amountMinor):n,sum),0n)),
+    humanRescueCount:null, fullyLoadedSpendMinor:null,
+  } : null;
   const gate = {schema:'finnor.field-programme-gate.v1',realizedEconomics,status:success?'PASSED_SINGLE_PERIMETER_SCREEN':'OPEN',
     scope:'ONE_PROSPECTIVELY_REGISTERED_USD_SITE',siteId:plan.siteId,currency:m.currency,
     sourceClass:field?'FIELD_ENDORSEMENTS':'NON_FIELD_SHADOW',registrationRef:trial.ref,mandateRef:mand.ref,
@@ -549,6 +587,11 @@ async function resolveFieldProgramme(ctx:PeMutationContext,v:z.infer<typeof fiel
     registeredRevenueBaseline:m.annualRevenueBaseline,registeredProfitTarget:m.targetAdditionalNetProfit,
     reasons:[...reasons, ...comparisonReasons],attributableProfitLowerMinor:success?adjustedCandidate!.toString():null,
     fieldEvidence:success?fieldEvidence:null, fieldMeasurement:measured,
+    ownerProgress:target===null || m.currency!=='USD' ? null : ownerProgress(target,null,lower,
+      measured ? BigInt(measured.lifecycleCash.incrementalMinor) : null,measured ? confirmedRevenue : null),
+    service, generalization:'UNPROVED_SINGLE_SITE',
+    commercialReview:repeat && rows && accepted && lower!==null ?
+      reviewRepeatEconomics(repeat.claim,repeat.binding,rows,lower,BigInt(accepted.candidateCashLowerMinor)):null,
     strongestControlUpperMinor:success?comparison!.strongestUpperMinor:null,lifecycleCash:success?cash:null,
     executionAuthorityGranted:false,aggregateCreditGranted:false,releaseAuthorityGranted:false};
   return {gate,plan,mandate:m,physical,evidence:assessment?.payload.assessmentEvidence as AssessedFieldEvidence|undefined};
@@ -949,9 +992,155 @@ export interface FinanceOperatingCut {
   } | null;
 }
 
-export async function readFinanceOperatingCut(_ctx: PeMutationContext, _scope: FinanceOperatingScope,
+// A finance close can carry pointers to separately signed operating evidence.
+// These private payloads are read from S6. No HTTP request supplies a cut,
+// role, amount, title to the claim, or an assertion of signer independence.
+const moneyEntry = z.object({ref:fieldId, minor:fieldMoney}).strict();
+const operatingLink = z.object({
+  schema:z.literal('finnor.finance-operating-links.v1'), scopeDigest:z.string().regex(/^[a-f0-9]{64}$/),
+  expiresAt:z.string().datetime(), destination:sourceRef.nullable(), control:sourceRef.nullable(),
+  valuer:sourceRef.nullable(), treasury:sourceRef.nullable(),
+}).strict();
+const observation = {scopeDigest:z.string().regex(/^[a-f0-9]{64}$/)};
+const serviceResult = z.object({...observation, schema:z.literal('finnor.service-acceptance.v1'),
+  activatedAt:z.string().datetime(),acceptedAt:z.string().datetime(),obligationsComplete:z.literal(true),
+  service:z.object({unitId:fieldId,activationRef:fieldId,acceptanceRef:fieldId,controllerRef:fieldId,
+    contractRef:fieldId,policy:fieldId,postingRef:fieldId,adjustmentRef:fieldId.nullable()}).strict(),
+}).strict();
+const ordinaryResult = z.object({...observation,schema:z.literal('finnor.ordinary-service.v1'),
+  ordinaryRef:fieldId,ordinaryMinor:fieldMoney,roster:z.array(fieldId).min(1).max(4096),
+  controlComplete:z.literal(true),
+}).strict();
+const reviewResult = z.object({...observation,schema:z.literal('finnor.service-comparison.v1'),
+  control:sourceRef,destination:sourceRef,expenses:z.array(moneyEntry).min(1).max(256),
+  costsComplete:z.literal(true),exclusiveUnit:z.literal(true),
+  illustrativeTaxBps:z.number().int().min(0).max(10000).optional(),
+  cashBasisDigest:z.string().regex(/^[a-f0-9]{64}$/).nullable(),
+}).strict();
+const settlementResult = z.object({...observation,schema:z.literal('finnor.service-settlement.v1'),
+  grossReceipt:z.object({ref:fieldId,minor:fieldMoney,appliedMinor:fieldMoney.nullable(),applicationRef:fieldId.optional(),
+    reconciledAdjustmentRef:fieldId.nullable(),refunds:z.array(moneyEntry).max(256),refundsComplete:z.boolean()}).strict(),
+  cashBasis:z.object({costs:z.array(moneyEntry).min(1).max(256),paidTax:moneyEntry,
+    ordinaryApplication:moneyEntry,complete:z.literal(true)}).strict().optional(),
+}).strict();
+
+export function financeScopeDigest(scope:FinanceOperatingScope, closeDigest:string, expiresAt:string) {
+  // The local delivery revision includes the resulting S7 assessment itself.
+  // It is fenced separately at delivery and must not form a hash cycle.
+  const {revision:_,...binding}=scope;
+  return economicHash({binding,closeDigest,expiresAt});
+}
+
+// A timestamp inside an assessment is not enrollment. Prove physical
+// visibility on the database clock, including controls, refusals and misses.
+export async function frozenFieldRoster(ctx:PeMutationContext, registration:EconomicRef,
+    m:ReturnType<typeof parseFieldTestMandate>, rights:unknown) {
+  const start=Date.parse(m.periodStartAt);
+  if (start>Date.now() || !rights) return null;
+  const frozen=await listStoredEconomicHistory(ctx,registration.id,new Date(start-1).toISOString());
+  if (!frozen.complete || !frozen.records.some(r=>r.kind==='PREREGISTRATION' && same(r.ref,registration) &&
+      r.event.rightsRef===rights && r.payload.mode==='PROSPECTIVE' && Date.parse(m.registeredAt)<=Date.parse(r.knowledgeAt))) return null;
+  const members=new Map<string,string>();
+  const units=new Set<string>();
+  for (const r of frozen.records) {
+    if (r.payload.entryKind!=='INTENDED_ACTION') continue;
+    const a=parseFieldTestIntendedAction(r.payload.entry);
+    if (r.kind!=='SOURCE' || r.revisionOf || r.event.rightsRef!==rights || r.estimandId!==registration.id ||
+        Date.parse(a.registeredAt)>Date.parse(r.knowledgeAt) || Date.parse(r.validAt)>=start ||
+        a.reportingEntityId!==m.reportingEntityId || members.has(a.interventionId) || units.has(a.unitId) ||
+        !a.expectedBaselineNetProfit) return null;
+    members.set(a.interventionId,a.unitId);
+    units.add(a.unitId);
+  }
+  const cohort=m.priceLeakagePilot?.eligibleLines;
+  if (!cohort || members.size!==cohort.length ||
+      cohort.some(row=>members.get(row.interventionId)!==row.invoiceLineId)) return null;
+  return members;
+}
+
+export async function readFinanceOperatingCut(ctx: PeMutationContext, scope: FinanceOperatingScope,
   signal: AbortSignal): Promise<FinanceOperatingCut | null> {
   signal.throwIfAborted();
-  // 02 owns source permission, accepted service, cost coverage and bank links.
-  return null;
+  if (scope.tenantId!==ctx.auth.tenantId || scope.principalId!==economicActor(ctx) ||
+      scope.principalId!==ctx.auth.userId || ctx.auth.role!=='owner' || scope.currency!=='USD' ||
+      scope.scale!==2 || scope.purpose!=='mandate-finance') return null;
+  const history=await listStoredEconomicHistory(ctx,scope.mandateId);
+  const registered=history.records.find(r=>r.kind==='PREREGISTRATION' && r.ref.id===scope.mandateId);
+  const assessments=history.records.filter(r=>r.kind==='ASSESSMENT');
+  const latest=assessments.at(-1);
+  if (!history.complete || !registered || registered.payload.mode!=='PROSPECTIVE' ||
+      registered.principalId!==scope.principalId || registered.tenantId!==scope.tenantId ||
+      registered.event.rightsRef!==scope.rightsRef || !latest || latest.payload.historyComplete!==true ||
+      latest.estimandId!==registered.ref.id || latest.event.rightsRef!==scope.rightsRef ||
+      latest.revisionOf!==(assessments.at(-2)?.ref.id??null) || !latest.payload.operatingClose) return null;
+  const at=latest.payload.historyKnowledgeAt;
+  if (typeof at!=='string' || !(Date.parse(at)<=Date.parse(latest.knowledgeAt)) ||
+      history.records.some(r=>r.kind==='INVALIDATION' || r.event.rightsRef!==scope.rightsRef ||
+        (r.payload.entryKind && Date.parse(r.knowledgeAt)>=Date.parse(at)))) return null;
+  const close=z.object({ref:sourceRef,claimDigest:z.string().regex(/^[a-f0-9]{64}$/)}).strict().parse(latest.payload.operatingClose);
+  const m=parseFieldTestMandate(registered.payload.mandate), pilot=m.priceLeakagePilot;
+  if (!pilot || m.episodeId!==scope.inputId || m.reportingEntityId!==scope.entityId || m.currency!==scope.currency ||
+      m.accountingBasis!==scope.policy || m.periodStartAt!==scope.from || m.periodEndAt!==scope.untilExclusive ||
+      pilot.eligibleLines.some(line=>line.supplierCredit) || close.ref.owner!=='FINANCIAL_SOURCE') return null;
+  const issuers=new Map(pilot.sourceIssuers.map(row=>[row.owner,row.principalId]));
+  const sourceScope={issuers,rightsRef:scope.rightsRef};
+  const roster=await frozenFieldRoster(ctx,registered.ref,m,registered.event.rightsRef);
+  if (issuers.get('BUSINESS_OWNER')!==scope.principalId || !issuers.has('FINANCIAL_SOURCE') ||
+      new Set(issuers.values()).size!==issuers.size) return null;
+  signal.throwIfAborted();
+  const signed=await resolveEconomicSourceCut(ctx,[close.ref],undefined,sourceScope);
+  const finance=source(signed,close.ref,'FINANCIAL_SOURCE',issuers);
+  const links=operatingLink.safeParse(economicSourceContent(signed.readbacks.get(close.ref.id))?.operating);
+  if (!finance?.field || !links.success || signed.evidence[0]?.tenantId!==scope.tenantId ||
+      economicHash(finance.claim)!==close.claimDigest || signedMicros(finance.knowledgeAt)<signedMicros(latest.validAt) ||
+      signedMicros(finance.knowledgeAt)>signedMicros(latest.knowledgeAt)) return null;
+  const {destination,control,valuer,treasury,scopeDigest,expiresAt}=links.data;
+  if (Date.parse(expiresAt)<=Date.now() || scopeDigest!==financeScopeDigest(scope,close.claimDigest,expiresAt)) return null;
+  if ((destination && destination.owner!=='DESTINATION_SOURCE') || (control && control.owner!=='CONTROL_SOURCE') ||
+      (valuer && valuer.owner!=='INDEPENDENT_VALUER') || (treasury && treasury.owner!=='TREASURY_SOURCE')) return null;
+  const refs=[destination,control,valuer,treasury].filter((r):r is EconomicRef=>!!r);
+  if (!refs.length || new Set([close.ref.id,...refs.map(r=>r.id)]).size!==refs.length+1 ||
+      refs.some(r=>!issuers.has(r.owner))) return null;
+  signal.throwIfAborted();
+  const cut=await resolveEconomicSourceCut(ctx,refs,undefined,sourceScope);
+  signal.throwIfAborted();
+  function claim(ref:EconomicRef|null,role:SourceRole) {
+    if (!ref || ref.owner!==role || !cut.evidence.some(d=>d.ref.id===ref.id && d.tenantId===scope.tenantId)) return null;
+    const proof=source(cut,ref,role,issuers);
+    return proof?.field && signedMicros(proof.knowledgeAt)>=signedMicros(latest!.validAt) &&
+      signedMicros(proof.knowledgeAt)<=signedMicros(finance!.knowledgeAt) ? proof.claim : null;
+  }
+  const accepted=serviceResult.safeParse(claim(destination,'DESTINATION_SOURCE'));
+  const observed=ordinaryResult.safeParse(claim(control,'CONTROL_SOURCE'));
+  const review=reviewResult.safeParse(claim(valuer,'INDEPENDENT_VALUER'));
+  const receipts=settlementResult.safeParse(claim(treasury,'TREASURY_SOURCE'));
+  const service=accepted.success && accepted.data.scopeDigest===scopeDigest &&
+    signedMicros(accepted.data.activatedAt)>=signedMicros(scope.from) &&
+    signedMicros(accepted.data.activatedAt)<=signedMicros(accepted.data.acceptedAt) &&
+    signedMicros(accepted.data.acceptedAt)<signedMicros(scope.untilExclusive) &&
+    signedMicros(accepted.data.acceptedAt)<=signedMicros(latest.validAt) &&
+    history.records.some(r=>r.payload.entryKind==='ACCOUNTING_LINE' && r.ref.id===accepted.data.service.postingRef &&
+      signedMicros(accepted.data.acceptedAt)<=signedMicros(r.validAt)) ? accepted.data.service : null;
+  const bank=receipts.success && receipts.data.scopeDigest===scopeDigest ? receipts.data : null;
+  let comparison:FinanceOperatingCut['comparison']=null;
+  if (service && roster && observed.success && review.success && review.data.scopeDigest===scopeDigest &&
+      observed.data.scopeDigest===scopeDigest && same(review.data.control,control) && same(review.data.destination,destination)) {
+    const {ordinaryMinor,ordinaryRef,roster:observedRoster,controlComplete}=observed.data;
+    const {expenses,exclusiveUnit,costsComplete,illustrativeTaxBps}=review.data;
+    comparison={ordinaryMinor,ordinaryRef,roster:observedRoster,controlComplete,expenses,exclusiveUnit,costsComplete,
+      reviewerId:issuers.get('INDEPENDENT_VALUER')!,...(illustrativeTaxBps!==undefined && {illustrativeTaxBps})};
+  }
+  const cashBasis=bank?.cashBasis && comparison && review.success &&
+    economicHash(bank.cashBasis)===review.data.cashBasisDigest ? bank.cashBasis : null;
+  // The live qualification overload checks Work objections through this
+  // same reader. Compare raw commit-visible cuts here to avoid re-entry.
+  const original=await listStoredEconomicHistory(ctx,scope.mandateId,at);
+  const current=await listStoredEconomicHistory(ctx,scope.mandateId);
+  signal.throwIfAborted();
+  const entries=(h:typeof history)=>h.records.filter(r=>r.payload.entryKind).map(r=>r.ref);
+  if (!original.complete || !current.complete || !same(entries(original),entries(current)) ||
+      !same(current.records.map(r=>r.ref),history.records.map(r=>r.ref)) || Date.parse(expiresAt)<=Date.now()) return null;
+  const facts={scope,knowledgeAt:finance.knowledgeAt,expiresAt,service,comparison,grossReceipt:bank?.grossReceipt??null,
+    ...(cashBasis && {cashBasis})};
+  return {...facts,cutDigest:economicHash([latest.ref,close,links.data,facts])};
 }

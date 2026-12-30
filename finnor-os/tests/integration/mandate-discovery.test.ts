@@ -633,3 +633,68 @@ it("schedules the first known effective instant and rejects borrowed grants on r
     expect(resumed).toMatchObject({ status: "hold", authorityGranted: false });
   }
 });
+
+it("withdraws every use of a contradictory shared equipment record, including an unchanged cached member", () => {
+  const second = { ...service, id:id(70), origin:"second-order" };
+  const equipment = ready.find(f => f.data.kind === "equipment")!;
+  const copy = restored.map(f => ({ ...f, member:second.id }));
+  const bill = fact(positivePrice,billing.id);
+  const roster = [service,second,billing];
+  const first = observed(input([...restored,...copy,bill],roster));
+  expect(first.candidates).toHaveLength(3);
+  const before = structuredClone(first);
+  const withdrawn = { ...fact({ kind:"equipment",ready:false },service.id,"2"), knownAt:now };
+  const revised = input([...restored.map(f => f===equipment ? withdrawn : f),...copy,bill],roster);
+  revised.mandate.previous = first;
+  const result = observed(revised);
+  const retained = first.rows.find(r => r.origin===billing.origin)!;
+  expect(result.candidates).toEqual([retained.revision]);
+  expect(result.rows.find(r => r.origin===billing.origin)).toEqual(retained);
+  expect(result.withdrawn.map(w => w.revision).sort()).toEqual(first.candidates.filter(c => c!==retained.revision).sort());
+  expect(result.withdrawn.every(w => w.pending==="cancel-dependent-only" && w.attempted==="reconcile")).toBe(true);
+  expect(first).toEqual(before);
+});
+
+it("reopens every registered use on a missing or expired certificate and restores it after reconciliation", () => {
+  const second = {...service,id:id(91),origin:"shared-production"};
+  const roster = [service,second,billing];
+  const bill = fact(positivePrice,billing.id);
+  const shared = restored.map(f=>({...f,member:second.id}));
+  const complete = [...restored,...shared,bill];
+  const first = observed(input(complete,roster));
+  const retained = first.rows.find(r=>r.origin===billing.origin)!;
+  const equipment = ready.find(f=>f.data.kind==="equipment")!;
+  const expired = complete.map(f=>f===equipment?{...f,expiresAt:now}:f);
+  for (const broken of [input(complete,roster,complete.filter(f=>f!==equipment)),input(expired,roster)]) {
+    broken.mandate.previous=first;
+    const withdrawn = observed(broken);
+    expect(withdrawn.candidates).toEqual([retained.revision]);
+    expect(withdrawn.withdrawn.map(w=>w.revision).sort()).toEqual(first.candidates.filter(c=>c!==retained.revision).sort());
+    const restoredCut = input(complete,roster);
+    restoredCut.mandate.previous=withdrawn;
+    const recovered = observed(restoredCut);
+    expect(recovered.candidates).toHaveLength(3);
+    expect(recovered.rows.find(r=>r.origin===billing.origin)).toEqual(retained);
+  }
+});
+
+it("resumes beyond a full review page, then withdraws the last slot on a corrected availability register", () => {
+  const rows = Array.from({length:256},(_,i) => ({ ...billing,id:id(1000+i),origin:"lot-"+i,line:{...line,invoiceLineId:"invoice-"+i} }));
+  const facts = rows.map(m => fact({...positivePrice,invoiceLineId:m.line.invoiceLineId},m.id));
+  const page = input([...facts,...restored],[...rows,service]);
+  page.mandate.maxReviews = 256;
+  const partial = observed(page);
+  expect(partial.coverage).toMatchObject({ cursor:256,holes:[service.origin] });
+  page.mandate.previous = partial;
+  page.mandate.maxReviews = 1;
+  const complete = observed(page);
+  expect(complete.rows.at(-1)?.status).toBe("eligible");
+  const replacement = fact({kind:"crew",granted:true,starts:[h(3),h(4)],occupied:[{at:h(4),valueMinor:"0"}]},service.id,"2");
+  const correction = input([...facts,...restored.filter(f => f!==crew),replacement].reverse(),[service,...rows]);
+  correction.mandate.previous = complete;
+  correction.mandate.maxReviews = 1;
+  const after = observed(correction);
+  expect(after.withdrawn.map(w => w.revision)).toEqual([complete.rows.at(-1)?.revision]);
+  expect(after.rows.slice(0,-1)).toEqual(complete.rows.slice(0,-1));
+  expect(after.rows.at(-1)?.explanations[0]?.missing?.field).toBe("uncommitted-crew");
+});

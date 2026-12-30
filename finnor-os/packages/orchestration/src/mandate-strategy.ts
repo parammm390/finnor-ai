@@ -4,12 +4,14 @@ import type { PeWorldStateResult } from "../../shared-types/src/operational-quer
 import type { AcceptedMandate, MissionRecords } from "../../shared-types/src/mandate-v1";
 import { activityFor, restriction } from "./mission-policy";
 import type { MissionPolicyState, ResearchSignal, StrategyProposal } from "../../shared-types/src/mission-ports";
-import { allocateInvestigations, nonpositiveContribution, opportunityTerms, projectedNet, rankedInvestigations } from "./mission-allocation";
+import { allocateInvestigations, nonpositiveContribution, latestOpportunityStart, opportunityTerms, projectedNet, rankedInvestigations } from "./mission-allocation";
 import { decimal, fixed, proofDuties } from "./mandate-intake";
 import type { EvidenceCut } from "../../shared-types/src/mission-evidence";
 import { serviceObjection } from "./mandate-research";
 import { passThreshold, productionProposal } from "./strategy-production";
 import type { Operations } from "./strategy-operations";
+import { sha256 } from "../../planning/src/canonical";
+import { Investigation, type EvidenceDuty, type MandateRevision } from "../../shared-types/src/mission-ports";
 
 function topicActivity(topic: string | undefined) {
   switch (topic) {
@@ -94,6 +96,10 @@ export function availableHeadroom(m: AcceptedMandate) {
       fixed(b.fundingCap), fixed(b.approvalLimit)].reduce((a, v) => v < a ? v : a) : null;
 }
 
+const unpriced = "No costed eligible cohort";
+const proofOnly = (x: string) => [...Object.values(proofDuties), "independent finance assessment",
+  "prospective field ledger registration", "registered reporting entity and eligible population"].includes(x);
+
 /** Bounded subset search. Conservatively hold back every dated obligation
  * before using any cash. No netting against possible future receipts. */
 export function challengeStrategies(m: AcceptedMandate, proposals: StrategyProposal[], gap: string | null, unknowns: string[], policy?: MissionPolicyState, now = new Date(), cut?: EvidenceCut) {
@@ -103,7 +109,7 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
     const objections: string[] = [];
     const service = serviceObjection(p, cut);
     if (service) objections.push(service);
-    if (p.projectedNet === null && (!p.meter || p.meter.result)) objections.push(p.estimate ? "Net estimate exceeds the supported amount range" : "No costed eligible cohort");
+    if (p.projectedNet === null && (!p.meter || p.meter.result)) objections.push(p.estimate ? "Net estimate exceeds the supported amount range" : unpriced);
     // A cost-only input can be justified only inside a profitable joint bundle.
     if (p.production?.contradictedBy) objections.push("Observed free units fall below the required balance");
     if (p.production && !p.production.complete) objections.push("Search budget reached. No economic limit established");
@@ -117,17 +123,31 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
     if (p.key.startsWith("volume/") && (restriction("pricing",b?.reservedDecisions,policy) ||
         restriction("capacity",b?.reservedDecisions,policy))) objections.push("Restricted sale or capacity");
     if (p.expiresAt && Date.parse(p.expiresAt) <= +now) objections.push("Offer expired");
-    if (unknowns.some(x => ![...Object.values(proofDuties), "independent finance assessment", "prospective field ledger registration",
-      "registered reporting entity and eligible population"].includes(x))) objections.push("Incomplete mandate evidence");
+    if (unknowns.some(x => !proofOnly(x))) objections.push("Incomplete mandate evidence");
     return { ...p, objections };
   });
-  const { selected, best, incumbent, limited } = allocateInvestigations(checked, headroom, m, now, gap, cut);
+  const { selected, best, incumbent, limited, including } = allocateInvestigations(checked, headroom, m, now, gap, cut);
   // A billing experiment must clear the best feasible competing plan.
   // Its own upside cannot count toward the incumbent or fund another job.
   for (const p of checked) if (p.meter) {
     p.meter = { ...p.meter, incumbent: p.allocation?.alternativeNet ?? decimal(best) };
   }
   const uncovered = gap === null ? null : decimal(fixed(gap) > best ? fixed(gap) - best : 0n);
+  // A change to a single quote shifts every feasible bundle containing it
+  // by the same amount. Compare the best such bundle against the entire
+  // incumbent, even when a different use would monopolize the book.
+  for (const p of checked) {
+    if (!p.key.startsWith("record/")) continue;
+    const marker=" Holding rights, cash, delivery and costs fixed,";
+    const base=p.experiment.split(marker)[0]!;
+    p.experiment=base;
+    const price=including.get(p);
+    if (limited || price===undefined || gap===null || fixed(gap)<=best || selected.includes(p.key) || p.objections.length) continue;
+    const threshold=decimal(best-price+1n), target=decimal(fixed(gap)-price);
+    const test=base+marker+" require "+threshold+" additional net to beat the fallback and "+
+      target+" to close the forecast gap. Verify willingness and terms independently.";
+    if (test.length<=512) p.experiment=test;
+  }
   const constraint = limited ? "Search budget reached. A better feasible comparison may remain." : unknowns.find(x => x !== "independent finance assessment") ??
     (uncovered !== "0" ? checked.find(p => p.projectedNet && p.objections.length)?.objections[0] ??
       "Eligible non-overlapping contribution falls short" : "Independent attribution outstanding");
@@ -172,4 +192,61 @@ export function chooseInvestigation(verifiedGap: string | null, proposals: Strat
     p.meter.predictions.some(a => fixed(a.plan.net) > fixed(p.meter!.incumbent ?? "0")));
   const proposal = question ?? rankedInvestigations(proposals, selected, now)[0];
   return { kind: "investigate" as const, proposal };
+}
+
+// The same immutable question must survive the proposal, challenge and
+// readback revisions. Bind the economic cut rather than the changing cursor.
+export function evidenceKey(r: Readonly<MandateRevision>, p: StrategyProposal, base: string) {
+  const { key, objections, allocation, ...terms } = p;
+  const digest = sha256({ version: 1, base, terms, mandate: r.mandate, owner: r.ownerId,
+    policy: r.policy, generation: r.generation, authority: r.authorityRevision, cut: r.evidenceDigest,
+    sequence: r.evidenceSequence, origins:r.fieldEvidence?.origins, recheck:r.fieldEvidence?.recheckAt,
+    method: r.method?.digest, gap: r.measures.gap,
+    fallback: r.proposals.filter(x => r.selected.includes(x.key)).map(x => [x.key,x.projectedNet,x.cashRequired,
+      x.expiresAt,x.leadTimeMs,x.resourceRefs,x.requiredRefs]) });
+  return base + "/ask-" + digest.slice(7);
+}
+
+/** A read duty is independent of investment selection. Only the native
+ * controller can check live authority, reserve a query and dispatch it.
+ * In particular, the existence of a key cannot confer evidence rights. */
+export function chooseEvidenceRequest(r: Readonly<MandateRevision>, now: Date): EvidenceDuty | null {
+  const m = r.mandate, cut = r.fieldEvidence, at = +now;
+  if (!Number.isFinite(at) || !(at >= Date.parse(r.observedAt)) || !r.evidenceDigest || !cut || cut.limited ||
+      !m.root || !m.period || !m.basis || !m.reportingCurrency || m.reportingCurrency !== m.basis.currency ||
+      !m.grant.maxQueries || !m.grant.maxEstimatedCostMicros || r.measures.gap === null || fixed(r.measures.gap) <= 0n ||
+      !r.method || r.method.comparison || sha256(r.method.content) !== r.method.digest ||
+      !["proposed","challenged"].includes(r.event) || restriction("other",m.basis.reservedDecisions,r.policy) ||
+      r.unknowns.some(x => !proofOnly(x))) return null;
+  const requests = r.proposals.filter(p => p.key.startsWith("contrast/") && p.key.includes("/ask-"));
+  const p = requests[0];
+  if (!p || requests.length !== 1 || !p.activity || !p.expiresAt || p.projectedNet !== null || p.estimate ||
+      p.meter || p.production || p.deliveryTest || r.selected.includes(p.key) || r.decisionRead?.proposalKey === p.key ||
+      p.objections.some(reason => reason !== unpriced) ||
+      p.key !== evidenceKey(r,p,p.key.slice(0,p.key.lastIndexOf("/ask-")))) return null;
+  let committedExpiry: string | undefined;
+  if (r.event==="challenged") {
+    const committed=[r.next,...r.pending].filter(d=>d.proposalKey===p.key);
+    const d=committed[0];
+    if (!d || committed.length!==1 || d.kind!=="investigate" || d.reason!==p.experiment ||
+        d.ownerId!==r.ownerId || d.activity!==p.activity || sha256(d.root)!==sha256(m.root) ||
+        !d.dueAt || !(Date.parse(d.dueAt) <= at) || !d.expiresAt || !(at < Date.parse(d.expiresAt))) return null;
+    committedExpiry = d.expiresAt;
+  }
+  const origin = cut.origins.filter(o => "evidence_source_version:" + o.versionId === p.source);
+  const headroom = availableHeadroom(m);
+  if (origin.length !== 1 || origin[0]!.derivedFrom.length || headroom === null || p.cashRequired === null ||
+      fixed(p.cashRequired) < 0n || fixed(p.cashRequired) > headroom ||
+      cut.origins.some(o => Date.parse(o.asOf) > at || Date.parse(o.knownAt) > at)) return null;
+  const fallback = r.proposals.filter(q => r.selected.includes(q.key));
+  if (fallback.length !== r.selected.length || fallback.some(q => q.objections.length || q.projectedNet === null)) return null;
+  const until = Math.min(Date.parse(p.expiresAt),Date.parse(m.period.endAt),Date.parse(m.grant.controllerDeadline),
+    ...fallback.map(q => latestOpportunityStart(q,m)!), ...cut.origins.map(o => o.expiresAt ? Date.parse(o.expiresAt) : Infinity),
+    ...(m.basis.commitments ?? []).map(c => Date.parse(c.dueAt)),
+    cut.recheckAt ? Date.parse(cut.recheckAt) : Infinity);
+  // Re-evaluation can never extend, truncate or invent a committed window.
+  if (!(at + (p.leadTimeMs ?? 0) < until) ||
+      (committedExpiry !== undefined && Date.parse(committedExpiry) !== until)) return null;
+  return Investigation.parse({ kind:"investigate", reason:p.experiment, activity:p.activity,
+    ownerId:r.ownerId, proposalKey:p.key, root:m.root, dueAt:now.toISOString(), expiresAt:new Date(until).toISOString() });
 }
