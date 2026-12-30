@@ -1,3 +1,4 @@
+import { deliveryCheckpoints, deliveryProof } from "../shared-types/src/mandate-v1";
 import type { PoolClient } from "pg";
 import { MissionRevision, type MandateRevision, type Requirement } from "../shared-types/src/mission-ports";
 
@@ -13,7 +14,7 @@ export async function mandateHeadTx(client: PoolClient, tenantId: string, workId
 
 function observationSource(missing: string): Requirement["source"] {
   if (missing.includes("permission")) return "authority";
-  if (missing.includes("finance") || missing.includes("ledger")) return "field_ledger";
+  if (missing === deliveryProof || missing.includes("finance") || missing.includes("ledger")) return "field_ledger";
   if (["declared metric", "absolute target", "reporting period"].includes(missing)) return "owner_instruction";
   return "operating_profile";
 }
@@ -37,7 +38,8 @@ export function evidenceDutiesFor(value: MandateRevision): Requirement[] {
   const previous = new Map(value.evidenceDuties?.map(d => [d.missing, d.expiresAt]));
   return value.unknowns.map(missing => ({
     missing, source: observationSource(missing), ownerId: value.ownerId, successor: "observe",
-    expiresAt: earliest([limit, previous.get(missing) ?? limit]),
+    expiresAt: earliest([limit, previous.get(missing) ?? limit, ...(missing === deliveryProof
+      ? deliveryCheckpoints(value.mandate, value.unknowns).filter(date => Date.parse(date) > Date.parse(value.observedAt)) : [])]),
   }));
 }
 

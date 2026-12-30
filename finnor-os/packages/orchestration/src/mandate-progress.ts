@@ -7,7 +7,7 @@ import type { workInputs, workObjectiveLoops } from "../../db/schema";
 import { appendMandateRevisionTx, evidenceDutiesFor, mandateHeadTx } from "../../db/mandate-revisions";
 import { sha256 } from "../../planning/src/canonical";
 import type { TenantContext } from "../../shared-types/src/index";
-import { MissionProfile, RecordMissionEvidence, type EvidenceSubmission, MandateV1, type AcceptedMandate, type Intent, type MissionRecords } from "../../shared-types/src/mandate-v1";
+import { OperatingBasis, MissionProfile, RecordMissionEvidence, type EvidenceSubmission, MandateV1, type AcceptedMandate, type Intent, type MissionRecords } from "../../shared-types/src/mandate-v1";
 import type { EvidenceDuty, FinanceRead, MandateRevision, MissionInspection } from "../../shared-types/src/mission-ports";
 import type { PeWorldRootRef } from "../../shared-types/src/private-equity";
 import { decimal, fixed, resolvePeriod } from "./mandate-intake";
@@ -91,6 +91,7 @@ async function recordsTx(client: PoolClient, ctx: TenantContext, root: PeWorldRo
     delete profile.distributionStatement;
     delete profile.opportunities;
     delete profile.deliveryReview;
+    delete profile.roster;
   }
   if (profile.capacity) {
     const ids = profile.capacity.requests.map(r => r.buyer);
@@ -110,6 +111,14 @@ async function recordsTx(client: PoolClient, ctx: TenantContext, root: PeWorldRo
   if (!(await client.query("SELECT id FROM finnor_os.external_organizations WHERE tenant_id=$1 AND id=$2",
     [ctx.tenantId, company])).rowCount) return empty;
   return { sequence: Number(row?.sequence ?? 0), authority, validUntil, readable, profile, fingerprint: sha256(profile), fund };
+}
+
+// Classify beside the writer. A dynamically loaded writer and its HTTP
+// caller can have different copies of the same database constructors.
+export function missionEvidenceRejection(error: unknown) {
+  if (error instanceof WorkControlAuthorizationError) return { kind: "denied" } as const;
+  if (error instanceof WorkTransitionConflictError) return { kind: "conflict", message: error.message } as const;
+  return null;
 }
 
 /** The same lock order as a controller iteration. A retry can recover its
@@ -175,6 +184,13 @@ function resolveMandate(original: AcceptedMandate, records: MissionRecords | nul
   // never an implicit extension of a cap, perimeter or period.
   const conflict = original.basis && (!basis || Object.entries(original.basis).some(([key, v]) =>
     key !== "fiscalYears" && key !== "availableCash" &&
+    // A newly reported liability may consume headroom immediately. Require
+    // the entire previous list as an unchanged prefix, including duplicates.
+    // Evidence alone can never discharge, reprice or postpone an earlier duty.
+    !(key === "commitments" && Array.isArray(v) && basis.commitments &&
+      same(v, basis.commitments.slice(0, v.length))) &&
+    !(typeof v === "string" && (key === "fundingCap" || key === "approvalLimit" || key === "liquidityFloor") &&
+      basis[key] !== undefined && (key === "liquidityFloor" ? fixed(basis[key]) >= fixed(v) : fixed(basis[key]) <= fixed(v))) &&
     // Later records may reserve more decisions, never silently release an
     // accepted restriction. The immutable revision still shows the old set.
     !(key === "reservedDecisions" && Array.isArray(v) && basis.reservedDecisions &&
@@ -240,7 +256,30 @@ export async function acceptMandateTx(db: Db, ctx: TenantContext, loop: MissionL
 export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, head: MandateRevision,
   reader?: FinanceRead, recordSplit = false, reservation?: InspectionCost): Promise<MissionInspection & { books?: import("./job-investigation").JobSource[]; studies: Awaited<ReturnType<typeof operatingCutTx>>; operations?: Operations; statements?: StatementBook; canQueryWorld: boolean; settlement: Awaited<ReturnType<typeof inspectSettlementTx>> | null; profile: MissionRecords | null; readable: boolean }> {
   const original = head.mandate;
-  const { sequence, profile, authority, validUntil, readable, fingerprint, fund } = await recordsTx(client, ctx, original.root, original.workInputId, original.workId);
+  const records = await recordsTx(client, ctx, original.root, original.workInputId, original.workId);
+  const { sequence, profile, authority, validUntil, readable, fund } = records;
+  let { fingerprint } = records;
+  // An input-specific comparison must not freeze the company's cash.
+  // Read only the live ceiling after the same owner, root and company
+  // authorization. Keep the signed evidence unchanged. Neither source
+  // can raise the other's limit or supply a missing balance.
+  if (profile?.workInputId && profile.basis.availableCash !== undefined) {
+    const b = profile.basis;
+    const { rows: [balance] } = await client.query<{ cash: unknown }>(`
+      SELECT m#>'{basis,availableCash}' AS cash FROM (
+        SELECT business_facts->'mandateV1' AS m FROM finnor_os.tenant_operating_profiles WHERE tenant_id=$1
+      ) AS company WHERE NOT (m ? 'workInputId') AND m->>'version'='1'
+        AND m->'root'=$2::jsonb AND m#>>'{basis,companyId}'=$3
+        AND m#>>'{basis,reportingEntityId}'=$4 AND m#>>'{basis,perimeter}'=$5
+        AND m#>>'{basis,currency}'=$6 AND m#>'{basis}' ? 'availableCash'`,
+      [ctx.tenantId, JSON.stringify(profile.root), b.companyId, b.reportingEntityId, b.perimeter, b.currency]);
+    if (balance) {
+      const cash = OperatingBasis.shape.availableCash.safeParse(balance.cash);
+      if (!cash.success || cash.data === undefined) delete b.availableCash;
+      else if (fixed(cash.data) < fixed(profile.basis.availableCash)) b.availableCash = cash.data;
+      fingerprint = sha256(profile);
+    }
+  }
   const { mandate, unknowns, conflict } = resolveMandate(original, profile, fund);
   if (!readable) unknowns.unshift("current permission to inspect the accepted subject");
   const financeAllowed = readable && !conflict && profile && await canExerciseAuthorityTx(ctx, { operation: "query",
@@ -362,6 +401,13 @@ export async function readMandateProgressTx(db: Db, ctx: TenantContext, workId: 
   if (owner?.id !== ctx.userId) return null;
   const { current, readable, profile } = await inspectMissionTx(client, ctx, head.current, financeRead);
   if (!readable || !profile && current.mandate.basis) return null;
+  // A conditional inquiry can expire independently of the funded plan.
+  // Suppress the inquiry on read without withdrawing the funded work.
+  for (const p of current.proposals) {
+    const review = p.production;
+    if (review?.exchange && (!review.incumbent || Date.parse(review.exchange.until) <= Date.now()))
+      delete review.exchange;
+  }
   const expired = current.proposals.some(p => current.selected.includes(p.key) &&
     p.allocation?.latestStartAt && Date.parse(p.allocation.latestStartAt) <= Date.now());
   if (head.dirty || head.current.evidenceDigest !== current.evidenceDigest || expired) {

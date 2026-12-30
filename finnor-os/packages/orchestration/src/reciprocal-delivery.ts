@@ -1,3 +1,5 @@
+import type { StrategyProposal } from "../../shared-types/src/mission-ports";
+import { nonpositiveContribution } from "./mission-allocation";
 import type { AcceptedMandate } from "../../shared-types/src/mandate-v1";
 import { sha256 } from "../../planning/src/canonical";
 import type { ProductionReview } from "../../shared-types/src/production-comparison";
@@ -240,6 +242,17 @@ export function compareExchange<P extends Schedule>(mandate: AcceptedMandate, da
     }
   }
   return { visited, complete: true, exchange };
+}
+
+// Only a challenged proposal has an incumbent. A draft may improve a
+// different funded schedule or an idle plan. It never pays down the gap.
+export function currentExchange(proposals: StrategyProposal[], now: Date) {
+  for (const p of proposals) {
+    const review = p.production;
+    const offer = review?.exchange;
+    if (offer && review?.incumbent && review.complete && !review.contradictedBy &&
+        Date.parse(offer.until) > +now && p.objections.every(reason => reason === nonpositiveContribution)) return offer;
+  }
 }
 
 export function exchangeReview(x: Exchange) {

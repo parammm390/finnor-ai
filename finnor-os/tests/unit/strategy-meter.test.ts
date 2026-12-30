@@ -82,6 +82,28 @@ it("tests a disputed billing unit before displacing the incumbent and prices the
   expect(challenge(alt.read()).selected).toEqual([incumbent.key]);
 });
 
+it("compares a confirmed booking against the entire staffed alternative and keeps a tie", () => {
+  const { proposal, read } = build(source())!;
+  const other = { ...incumbent, key: "record/second", exposure: "freight", projectedNet: "3", cashRequired: "15", posts: [2] };
+  const first = { ...incumbent, projectedNet: "5", cashRequired: "15", posts: [1] };
+  const compare = (meter: typeof incumbent, net: string) => challengeStrategies(mandate,
+    [first, meter, { ...other, projectedNet: net }], "120", [], undefined, today);
+  const pending = compare(proposal, "3");
+  expect(pending.proposals[1]!.meter?.incumbent).toBe("8");
+  expect(pending.selected).toEqual(["record/second", "record/service"]);
+  const unresolved = structuredClone(proposal.meter);
+  const booked = read();
+  const switchPlan = compare(booked, "3");
+  expect(switchPlan.selected).toEqual([booked.key]);
+  expect(switchPlan.proposals[1]).toMatchObject({ meter: { incumbent: "8" },
+    allocation: { alternative: [2, 0], alternativeNet: "8", foregoneNet: "1" } });
+  const tie = compare(booked, "4");
+  expect(tie.selected).toEqual(pending.selected);
+  expect(tie.proposals[1]!.meter?.incumbent).toBe("9");
+  expect(tie.proposals[0]!.allocation?.alternative).toEqual([1]);
+  expect(compare({ ...booked, meter: unresolved }, "3").selected).toEqual(pending.selected);
+});
+
 it("rejects ambiguous, foreign, stale and self-confirming readings and refutes a wrong prediction", () => {
   for (const change of ["foreign","stale","conflict","unverified","copy","miss","wrong unit","superseded"]) {
     const { world, sources, read } = build(source())!;

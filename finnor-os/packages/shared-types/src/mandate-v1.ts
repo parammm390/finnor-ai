@@ -32,6 +32,10 @@ export const MandateIntent = z.object({
   multiple: positive.nullable(),
 }).strict();
 
+// One outstanding ledger observation across selection, scheduling and settlement.
+// Its presence cannot establish delivery, spendability or permission.
+export const deliveryProof = "independent reconciliation of deliveries, service release, invoices and clearing";
+
 // An executed direction must identify the actual assigned receivable.
 // A proposal, customer name or quoted discount cannot supply this digest.
 export const DirectedReceipts = z.array(z.strictObject({
@@ -123,17 +127,28 @@ export const MissionProfile = z.object({
   operatingStatement: StatementReferences.optional(),
   distributionStatement: StatementReferences.optional(),
   obligationStatement: DutyReferences.optional(),
+  // One physical unit can cover one concurrent post. Qualifications are
+  // exact, scoped labels. Quotes already include the cost of use.
+  roster: z.array(z.strictObject({
+    asset: label.regex(/\S/), qualifiedFor: z.array(label.regex(/\S/)).min(1).max(16), available: z.boolean(),
+  })).max(32).optional(),
   opportunities: z.array(z.object({
     activity: MissionActivity.optional(),
     key: label, lever: label, exposure: label, contribution: Amount, cost: nonnegative,
     cashRequired: nonnegative, evidence: label,
     // Source terms only. A resource is indivisible across the quoted window.
     // A required quote must be funded alongside this one. No execution grant.
+    qualifications: z.array(label.regex(/\S/)).max(8).optional(),
     resourceKeys: z.array(label.regex(/\S/)).max(16).optional(),
     requires: z.array(label.regex(/\S/)).max(16).optional(),
     expiresAt: Instant.optional(), leadTimeMs: z.number().int().nonnegative().max(315_576_000_000).optional(),
-  }).strict().refine(o => !o.leadTimeMs || o.expiresAt, "Lead time needs a quoted expiry")).max(16).optional(),
-}).strict();
+  }).strict().refine(o => !o.leadTimeMs || o.expiresAt, "Lead time needs a quoted expiry")).max(32).optional(),
+}).strict().refine(profile => {
+  const rows = profile.opportunities ?? [];
+  // Leave room for bindings and findings in the existing revision limit.
+  return rows.length <= 16 || (new TextEncoder().encode(JSON.stringify(rows)).length <= 32768 &&
+    rows.reduce((n, p) => n + (p.requires?.length ?? 0) + (p.resourceKeys?.length ?? 0), 0) <= 256);
+}, "Extended comparison exceeds the revision evidence budget");
 
 // The caller supplies facts and native identifiers. Financial outcomes and
 // action grants are deliberately absent. Sequence fences edits between ticks.
@@ -141,7 +156,7 @@ export const RecordMissionEvidence = z.object({
   command: z.literal("record_evidence"),
   expectedRevision: z.number().int().positive(),
   expectedSequence: z.number().int().nonnegative().max(2147483646),
-  profile: MissionProfile.extend({ workInputId: id, root: Root }),
+  profile: MissionProfile.safeExtend({ workInputId: id, root: Root }),
 }).strict();
 export type EvidenceSubmission = z.infer<typeof RecordMissionEvidence>;
 
@@ -164,6 +179,13 @@ export const EconomicConditionV1 = z.object({
   intent: MandateIntent,
 }).strict();
 export type AcceptedMandate = z.infer<typeof MandateV1>;
+
+// A service checkpoint can precede payment. Keep the cash due date even
+// when delivery has already been reconciled.
+export function deliveryCheckpoints(mandate: AcceptedMandate, unknowns: readonly string[]) {
+  return unknowns.includes(deliveryProof) ? (mandate.basis?.commitments ?? []).flatMap(c =>
+    c.supply ? [c.supply.inspectBy, c.supply.serviceUntil] : []) : [];
+}
 export type EconomicCondition = z.infer<typeof EconomicConditionV1>;
 export type ReportingBasis = z.infer<typeof OperatingBasis>;
 export type MissionRecords = z.infer<typeof MissionProfile>;

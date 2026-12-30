@@ -94,16 +94,30 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
       {policy.frozen.length > 0 && <p>Frozen · {policy.frozen.map(a => a === "other" ? "Unclear scope requires review" : a).join(", ")}</p>}
     </section>}
     {organization && <section aria-label="Current investigation">
-      <strong>{organization.mode === "parallel" ? "Independent reviews" : "Shared review"}</strong>
+      <strong>{organization.mode === "parallel" ? "Independent reviews" : organization.mode === "delegated" ? "Specialist review" : "Shared review"}</strong>
       <p>{organization.reason}</p>
-      {organization.groups.map(group => <details key={group.keys[0]}>
-        <summary>{group.keys.map(displayKey).join(" + ")} · {group.status === "checked" ? "Analysis ready" :
+      {organization.groups.map(group => <details key={group.keys[0] ?? "staffing"}>
+        <summary>{group.keys.length ? group.keys.map(displayKey).join(" + ") : "Unfunded work"} · {group.status === "checked" ? "Analysis ready" :
           group.status === "pending" ? "Pending" : "Reviewer needed"}</summary>
         <p>Start before {group.latestStartAt} · Fallback · {group.fallback}</p>
         {group.exposedNet !== undefined && group.substituteNet !== undefined && <p>
           If this evidence is lost, {money(group.exposedNet)} of the forecast is at risk.
           The best substitute is {group.substitute?.map(i => value.proposals[i]?.lever).join(" + ") || "to hold"} at {money(group.substituteNet)}.
         </p>}
+        {group.substituteCeiling && group.substituteNet && <p>Search incomplete. A replacement yields {money(group.substituteNet)}.
+          The upper bound is {money(group.substituteCeiling)}.</p>}
+        {group.vacancy && <section className="ct-mandate__staffing" aria-label="Staffing comparison">
+          <strong>{group.vacancy.qualified + 1} {group.vacancy.qualified ? "posts compete" : "post waits"} for {group.vacancy.qualified} available {group.vacancy.qualified === 1 ? "unit" : "units"}</strong>
+          <p>Confirm coverage for {value.proposals[group.vacancy.index]?.lever}, post {group.vacancy.post + 1},
+            before <time dateTime={group.vacancy.startBy}>{group.vacancy.startBy.slice(0, 19).replace("T", " ")} UTC</time>.</p>
+          <dl>
+            <dt>With extra capacity</dt><dd>{group.vacancy.plan.map(i => value.proposals[i]?.lever).join(" + ")}</dd>
+            <dt>Forecast before extra cost</dt><dd>{money(group.vacancy.net)}</dd>
+            <dt>Cost that erases the gain</dt><dd>{money(group.vacancy.toTie)}</dd>
+            <dt>Cash left for upfront fees</dt><dd>{money(group.vacancy.freeCash)}</dd>
+          </dl>
+          <p>Check qualifications and switching costs. No capacity has been reserved.</p>
+        </section>}
         {group.findings?.map(f => <section key={f.key}>
           <strong>{displayKey(f.key)}</strong>
           {f.downside !== null && <p>Without the expected benefit · {money(f.downside)}</p>}
@@ -328,9 +342,15 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
         <p><strong>{item.lever}</strong> {value.selected.includes(item.key) ? "Selected for review. " : ""}{item.experiment}</p>
         {item.projectedNet !== null && <p>Projected net contribution · {money(item.projectedNet)}. Cash required · {money(item.cashRequired)}.</p>}
         {item.allocation && value.selected.includes(item.key) && <details>
-          <summary>Forecast at stake · {money(item.allocation.foregoneNet)}</summary>
+          <summary>{item.allocation.ceiling || item.allocation.alternativeCeiling ? "Search incomplete" :
+            "Forecast at stake · " + money(item.allocation.foregoneNet)}</summary>
+          {item.allocation.ceiling && <p>Portfolio forecast upper bound · {money(item.allocation.ceiling)}</p>}
+          {item.allocation.alternativeCeiling && <p>Replacement forecast upper bound · {money(item.allocation.alternativeCeiling)}</p>}
+          {item.allocation.commonLoss && item.allocation.commonLoss !== item.allocation.foregoneNet &&
+            <p>Loss if {item.allocation.sharedEstimates} estimates lose shared evidence · {money(item.allocation.commonLoss)}</p>}
+          {item.allocation.placement?.length && <p>Matched roster positions · {item.allocation.placement.map(i => i + 1).join(", ")}. No reservation.</p>}
           {item.estimate && <p>Contribution {money(item.estimate.contribution)} less incremental costs {money(item.estimate.incrementalCost)}.</p>}
-          <p>Best plan without this option · {item.allocation.alternative.map(i => value.proposals[i]?.lever).join(" + ") || "Hold"} · {money(item.allocation.alternativeNet)}</p>
+          <p>{item.allocation.alternativeCeiling ? "Feasible plan" : "Best plan"} without this option · {item.allocation.alternative.map(i => value.proposals[i]?.lever).join(" + ") || "Hold"} · {money(item.allocation.alternativeNet)}</p>
           {item.allocation.latestStartAt && <p>Start before {item.allocation.latestStartAt}</p>}
           <small>Mandate revision {value.revision} · Authority revision {value.authorityRevision ?? "unavailable"}. Forecast only.</small>
         </details>}
@@ -401,7 +421,8 @@ function ProductionDecision({ proposal, selected, money }: {
     </p>}
     <p>{review.contradictedBy ? "Before the count, shipping from stock projected" : "Shipping from stock alone projects"} {money(direct.net)} ({orders(direct)}).
       {incumbent && incumbent.selected.length > 0 && <> The existing plan projects {money(incumbent.net)} ({incumbent.selected.join(", ")}).</>}</p>
-    {selected && !proposal.objections.length && review.exchange && <div>
+    {incumbent && review.complete && !review.contradictedBy && review.exchange && <div>
+      {!selected && <p>Review this alternative separately. The funded choice and profit gap stay unchanged.</p>}
       <strong>{review.exchange.stage === "check" ? "Unpriced possibility" : "Draft for review"} · {review.exchange.releases ? (review.exchange.releases.some(v => v.at) ? "Dated exchanges" : "Joint release") : review.exchange.term}</strong>
       {review.exchange.releases ? <div>
         {review.exchange.releases.some(v => v.at)

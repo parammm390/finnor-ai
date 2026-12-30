@@ -110,4 +110,60 @@ describe("Current mandate on Work", () => {
   it("rejects unbound profit even if the interval parses", () => {
     expect(MissionRevision.safeParse({ ...value, measures: { ...value.measures, netProfit: money } }).success).toBe(false)
   })
+  it("keeps an unfilled post and a bounded comparison separate from a real reservation", () => {
+    const input = { ...value, selected: ["solo"], readId: id(5), evidenceDigest: "f".repeat(64),
+      proposals: [{ key: "solo", lever: "Finish", experiment: "Check prices", exposure: "paint", source: "Buyer report",
+        objections: [], projectedNet: "200", cashRequired: "90",
+        allocation: { foregoneNet: "50", alternative: [1], alternativeNet: "150", alternativeCeiling: "175" } },
+      { key: "pair", lever: "Seal", experiment: "Check coverage", exposure: "tools", source: "Shop floor",
+        objections: [], posts: [3, 3, 3], projectedNet: "230", cashRequired: "10" }],
+      organization: { mode: "delegated", ownerId: value.ownerId, generation: 1, readId: id(5), evidenceDigest: "f".repeat(64),
+        reason: "Check coverage", groups: [{ keys: ["solo"], latestStartAt: period.endAt, fallback: "Hold",
+          testStaffing: true, stepId: id(6), status: "checked",
+          findings: [{ key: "solo", downside: "-5", breakEvenBps: 20, switchBps: null, nextEvidence: "Confirm" }],
+          vacancy: { index: 1, post: 2, plan: [1], qualified: 2, startBy: period.endAt, net: "230", toTie: "30", freeCash: "90" } }] } }
+    const ui = renderToStaticMarkup(<MandateProgress value={MissionRevision.parse(input)} />)
+    for (const term of ["Specialist review", "3 posts compete for 2 available units", "USD 30", "USD 90",
+      "No capacity has been reserved", "Search incomplete", "USD 175", "Feasible plan"]) expect(ui).toContain(term)
+    expect(ui).not.toContain("Best plan without")
+    const [g] = input.organization.groups
+    const empty = { ...input, selected: [], organization: { ...input.organization, groups: [
+      { ...g, keys: [], findings: [], vacancy: { ...g.vacancy, toTie: g.vacancy.net } },
+    ] } }
+    const held = renderToStaticMarkup(<MandateProgress value={MissionRevision.parse(empty)} />)
+    expect(held).toContain("Unfunded work")
+    expect(held).toContain("USD 230")
+    expect(MissionRevision.safeParse({ ...empty, selected: ["solo"] }).success).toBe(false)
+    expect(MissionRevision.safeParse({ ...empty, organization: { ...empty.organization,
+      groups: [{ ...empty.organization.groups[0], testStaffing: undefined }] } }).success).toBe(false)
+    input.organization.groups[0].vacancy.index = 2
+    expect(MissionRevision.safeParse(input).success).toBe(false)
+  })
+})
+
+it("shows a challenged supplier alternative even when the ordinary schedule has no gain", () => {
+  const empty = { batches: [], orders: [], terms: [], proceeds: "0", costs: "0", outlay: "0", net: "0",
+    firstUse: null, collectBy: null }
+  const by = "2026-01-05T00:00:00Z"
+  const at = "2026-01-07T00:00:00Z"
+  const inquiry = { stage: "draft", term: "supply", batch: "assembly", party: "mill", inspector: "auditor",
+    until: by, at, gross: "20", cash: "10", offset: "10", fee: "0", premium: "0", face: "20", payable: "10",
+    conditionalNet: "16", versus: "0", digest: "a".repeat(64), remaining: "1", maxExtra: "1", orders: ["sale"],
+    lots: [{ order: "sale", sku: "item", units: 1, by, face: "10" }], requiredStock: [],
+    schedule: { ...empty, batches: ["assembly"], orders: ["sale", "later"], terms: ["supply"], proceeds: "36",
+      costs: "20", outlay: "20", net: "16", firstUse: by, collectBy: period.endAt } }
+  const render = (checked: boolean) => renderToStaticMarkup(<MandateProgress value={MissionRevision.parse({
+    ...value, proposals: [{ key: "production/alternative", activity: "capacity", lever: "Keep stock",
+      experiment: "Check delivery", source: "Operating register", exposure: "production", projectedNet: "0",
+      cashRequired: "0", objections: ["Nonpositive contribution after costs"], production: {
+        versions: [id(11)], expires: by, complete: true, visited: 10, rights: [], flows: [], direct: empty,
+        immediate: empty, alternative: empty, preferred: empty, excluded: [], blockedInputs: [], exchange: inquiry,
+        ...(checked && { incumbent: { net: "0", selected: [] } }),
+      } }],
+  })} />)
+  expect(render(false)).not.toContain("Draft for review")
+  const checked = render(true)
+  expect(checked).toContain("Draft for review")
+  expect(checked).toContain("Conditional net USD 16 versus USD 0")
+  expect(checked).not.toContain("Selected for investigation")
 })

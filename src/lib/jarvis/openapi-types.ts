@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 3c0e3bb357fa0571d91eff503dab97586f44f2ad1a2ab5b09b74a3b061726f1a.
+// Generated from finnor-os/openapi.json, SHA-256 5385308fcd902396b8bc7ca16c39b46b620d9515fd7813f9902273423ea3c64f.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -5254,6 +5254,11 @@ export interface paths {
                                     contentDigest: string;
                                 };
                             };
+                            roster?: {
+                                asset: string;
+                                qualifiedFor: string[];
+                                available: boolean;
+                            }[];
                             opportunities?: {
                                 /** @enum {string} */
                                 activity?: "acquisitions" | "pricing" | "capacity" | "procurement" | "contact" | "other";
@@ -5264,6 +5269,7 @@ export interface paths {
                                 cost: string;
                                 cashRequired: string;
                                 evidence: string;
+                                qualifications?: string[];
                                 resourceKeys?: string[];
                                 requires?: string[];
                                 /** Format: date-time */
