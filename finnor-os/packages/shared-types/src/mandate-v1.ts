@@ -32,6 +32,15 @@ export const MandateIntent = z.object({
   multiple: positive.nullable(),
 }).strict();
 
+// An executed direction must identify the actual assigned receivable.
+// A proposal, customer name or quoted discount cannot supply this digest.
+export const DirectedReceipts = z.array(z.strictObject({
+  claim: z.string().regex(/^[a-f0-9]{64}$/), buyer: label, face: positive,
+  // A deadline alone permits earlier payment. For a synchronized
+  // release the opening and closing instants must both be recorded.
+  discount: nonnegative, amount: positive, notBefore: Instant.optional(), by: Instant,
+})).min(1).max(32);
+
 // Optional detail on an already binding obligation. The amount on the
 // commitment is cash still to fund. Never authorize a transfer from this.
 export const SupplyDuty = z.strictObject({
@@ -39,6 +48,7 @@ export const SupplyDuty = z.strictObject({
   grade: label, units: z.int().positive().max(1_000_000_000), effectiveAt: Instant,
   inspectBy: Instant, serviceUntil: Instant, offset: nonnegative,
   offsetId: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  directed: DirectedReceipts.optional(),
 }).refine(d => Date.parse(d.effectiveAt) < Date.parse(d.inspectBy) &&
   Date.parse(d.inspectBy) <= Date.parse(d.serviceUntil));
 

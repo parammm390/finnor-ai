@@ -10,9 +10,16 @@ const charges = { id: code, cost: amount, outlay: amount, term: code };
 const dealing = z.discriminatedUnion("status", [
   z.strictObject({ party: code, status: z.literal("refused") }),
   z.strictObject({ party: code, status: z.literal("indicative"), batch: code, debit: amount, minimumCash: amount,
-    inspectionCost: amount, inspector: code, until: Instant }),
+    inspectionCost: amount, inspector: code, until: Instant, acceptsDirectPayment: z.boolean().optional() }),
 ]);
-const term = { id: code, expires: Instant, accessFee: amount.optional(), dealing: dealing.optional() };
+// The desk must decide before either schedule commits its first resource.
+// Costs on rejection are incremental to the screening expense in both outcomes.
+const diligence = z.strictObject({ cost: amount, failureCost: amount, by: Instant, passBps: z.int().min(0).max(10000) });
+const term = { id: code, expires: Instant, accessFee: amount.optional(), dealing: dealing.optional(), diligence: diligence.optional() };
+// A buyer may be willing to pay the conversion supplier directly against
+// neutral release of an earlier shipment. It never funds the ordinary plan.
+const advance = z.strictObject({ buyer: code, payee: code, inspector: code, discount: amount,
+  readyAt: Instant, until: Instant, irrevocable: z.literal(true) });
 
 // Operational facts in the reporting company's units. A batch is one available
 // run. Movements are its signed issues and good receipts, never a bill of
@@ -28,6 +35,7 @@ const sheets = z.strictObject({
   orders: z.array(z.strictObject({
     ...charges, sku: code, units: quantity.positive(), proceeds: amount, ship: Instant, settle: Instant,
     additional: z.array(z.strictObject({ sku: code, units: quantity.positive() })).min(1).max(8).optional(),
+    encumbered: z.boolean().optional(), advance: advance.optional(),
   })).max(32).optional(),
   terms: z.array(z.discriminatedUnion("status", [
     z.strictObject({ ...term, status: z.enum(["open", "revoked"]) }),
@@ -61,7 +69,7 @@ const columnMap = new Map([
 export function unrelatedTable(raw: unknown) {
   if (!raw || typeof raw !== "object" || !("rows" in raw) || !Array.isArray(raw.rows) || !raw.rows.length ||
       ["stock","movements","batches","orders","terms"].some(k => Object.hasOwn(raw,k))) return false;
-  const operational = new Set([...columnMap.keys(), "party", "dealing", "sku","order","batch","term","free","quantity","units","allocated",
+  const operational = new Set([...columnMap.keys(), "advance", "encumbered", "diligence", "party", "dealing", "sku","order","batch","term","free","quantity","units","allocated",
     "ship","settle","proceeds","cost","outlay","expires","contract","inventory"]);
   // Workflow timestamps and status occur in unrelated sheets too. Preserve
   // every partial register, bare status update and recognizable grant state.
@@ -154,6 +162,8 @@ export function readOperations(m: AcceptedMandate, sources: OperatingSource[], n
 // hash wall time itself, which would make observe -> propose impossible.
 export function nextOperatingCut(data: Operations, now: number) {
   const dates = [data.validUntil, ...data.orders.map(o => o.ship), ...data.batches.map(b => b.start),
+    ...data.orders.flatMap(o => o.advance ? [o.advance.until, o.advance.readyAt] : []),
+    ...data.terms.flatMap(t => t.diligence ? [t.diligence.by] : []),
     ...data.terms.flatMap(t => t.dealing?.status === "indicative" ? [t.dealing.until] : []),
     ...data.terms.flatMap(t => t.status === "pending" ? [t.expires, t.decisionAt] : [t.expires])];
   return new Date(Math.min(...dates.map(instant).filter(at => at > now))).toISOString();

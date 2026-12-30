@@ -1860,8 +1860,8 @@
     },
     {
       "file": "packages/orchestration/src/delivery-settlement.ts",
-      "bytes": 5524,
-      "sha256": "a8d4fc000857998d517e8f8ca591213e7a0988037932df4062583da8579877a7"
+      "bytes": 8969,
+      "sha256": "aa9df3368dfca0698fbabd69d4b624d812dd62cbb4d190ab975c719a4c07a615"
     },
     {
       "file": "packages/orchestration/src/durable-execution.ts",
@@ -2010,8 +2010,8 @@
     },
     {
       "file": "packages/orchestration/src/mandate-answer.ts",
-      "bytes": 17930,
-      "sha256": "c8c496dda6ade133fa8c7f6632b17871cbfd9dd8752c606eb3fa736230b7d034"
+      "bytes": 19580,
+      "sha256": "ad310a5b74e4fac7b93ae81309f7c944265249bc9b47a82da994252a6779f271"
     },
     {
       "file": "packages/orchestration/src/mandate-conversation.ts",
@@ -2065,8 +2065,8 @@
     },
     {
       "file": "packages/orchestration/src/mandate-strategy.ts",
-      "bytes": 13645,
-      "sha256": "7d9ab12d244c542e36297c64c5ace1fc78e7ea1e68565c0d35df954fa2aaeef5"
+      "bytes": 13677,
+      "sha256": "35a3fc026bc3bd63b3113902d5c6595e0b108b7c9a09693dbc1074f450cb1af6"
     },
     {
       "file": "packages/orchestration/src/margin-learning.ts",
@@ -2275,8 +2275,8 @@
     },
     {
       "file": "packages/orchestration/src/reciprocal-delivery.ts",
-      "bytes": 5900,
-      "sha256": "f91ee347cd514a397ea58a07f6ad3a2be90fc1021be1e576e120474f736a7b81"
+      "bytes": 16467,
+      "sha256": "c200b1aabd70480125e65bdffa4aada7f0896b476c1ec00bc6258849193aa37b"
     },
     {
       "file": "packages/orchestration/src/reflection.ts",
@@ -2330,13 +2330,13 @@
     },
     {
       "file": "packages/orchestration/src/strategy-operations.ts",
-      "bytes": 9954,
-      "sha256": "892310de9c068601ad86bf74dba59fb50334a935978336244f7fc8a7412b759f"
+      "bytes": 10889,
+      "sha256": "2bee783d75d387d055aedd437aa85e90725f81946f6046e01c175996f129539e"
     },
     {
       "file": "packages/orchestration/src/strategy-production.ts",
-      "bytes": 30790,
-      "sha256": "86d5dba05081e8fcee64c49fe56e7c0b5c5a92f8fac8cb18e3c4137dbb512dcb"
+      "bytes": 30925,
+      "sha256": "2b6b079b9841fe45c89b98e02b99a7f911dc84a7db4fbc20b4d5669dcd66c981"
     },
     {
       "file": "packages/orchestration/src/strategy-service-notes.ts",
@@ -4376,7 +4376,7 @@
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
       "bytes": 317432,
-      "sha256": "76391f6d579620d1452ca2bf79ff7b17c4ab601268e52de235881cbe2b053f25"
+      "sha256": "ec33e9778df4ad4dc5457004a84e036836d55db796ca71f68c1f337602746805"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
@@ -4840,8 +4840,8 @@
     },
     {
       "file": "packages/shared-types/src/mandate-v1.ts",
-      "bytes": 8705,
-      "sha256": "5dae696816b83a5315f52a3b8ee4e4ac4f478fbeb314fca7a36f3b45bf99c0af"
+      "bytes": 9267,
+      "sha256": "8f64d7256637e59670e4cab80fa1bd992c735504937c48ce3b4c9bf2544db8f6"
     },
     {
       "file": "packages/shared-types/src/meter-comparison.ts",
@@ -4910,8 +4910,8 @@
     },
     {
       "file": "packages/shared-types/src/production-comparison.ts",
-      "bytes": 4736,
-      "sha256": "ee9db67a6129792c4b7353d2410539e99c3a5a61ea26cd823dc4f458b49d199e"
+      "bytes": 6171,
+      "sha256": "bab0c924ad35253cd152ae53649be3df83f92659c8285c8c0fce1f254c383c29"
     },
     {
       "file": "packages/shared-types/src/repair-rule.ts",

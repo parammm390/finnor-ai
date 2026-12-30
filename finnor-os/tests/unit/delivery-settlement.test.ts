@@ -85,3 +85,103 @@ it("does not release the same receivable twice or require cash on a wholly offse
   second.invoice.offsetId=second.check.offsetId=full.commitments![1]!.supply!.offsetId="c".repeat(64);
   expect(reconcileDeliveries(full,read(),at(13)).released).toBe(true);
 });
+
+it("matches each buyer's directed payment, its discount and timing even when totals agree",()=>{
+  const direct={buyer:"reader",claim:"c".repeat(64),amount:"23",face:"25",discount:"2",by:at(5)};
+  function trial(){
+    const r=records(), scoped=structuredClone(basis);
+    scoped.commitments![0]!.supply!.directed=[{...direct}];
+    const invoice=Object.assign(r.invoice,{directed:[{...direct}]}), survey=Object.assign(r.check,{directed:[{...direct}]});
+    const link={claim:direct.claim,payer:direct.buyer};
+    const paid=Object.assign(r.bank[0]!,link), booked=Object.assign(r.invoice.entries[0]!,link);
+    return {scoped,invoice,survey,paid,booked,r,judge:()=>reconcileDeliveries(scoped,r.read(),at(13)).released};
+  }
+  expect(trial().judge()).toBe(true);
+  const changes:Record<string,(t:ReturnType<typeof trial>)=>void>={
+    ledger:t=>t.invoice.directed[0]!.amount="22", inspector:t=>t.survey.directed[0]!.discount="1",
+    missing:t=>t.survey.directed=[], swap:t=>t.paid.payer=t.booked.payer="another",
+    unlinked:t=>t.booked.claim="d".repeat(64), unscoped:t=>t.scoped.commitments![0]!.supply!.directed=undefined,
+    shifted:t=>{t.paid.amount=t.booked.amount="22";t.r.bank[1]!.amount=t.invoice.entries[1]!.amount="11"},
+    late:t=>{t.paid.at=t.booked.at=at(6);t.r.bank[1]!.at=t.invoice.entries[1]!.at=at(7)},
+    repeated:t=>{t.paid.claim=t.booked.claim=offsetId;
+      for(const a of [t.scoped.commitments![0]!.supply!.directed!,t.invoice.directed,t.survey.directed])a[0]!.claim=offsetId},
+    invalidFace:t=>{for(const a of [t.scoped.commitments![0]!.supply!.directed!,t.invoice.directed,t.survey.directed])a[0]!.face="24"},
+  };
+  for(const [name,change]of Object.entries(changes)){const t=trial();change(t);expect(t.judge(),name).toBe(false)}
+});
+
+it("distinguishes simultaneous funding from ambiguous reversals and self payment",()=>{
+  function simultaneous(buyer:string){
+    const r=records(), scoped=structuredClone(basis);
+    const d={buyer,claim:"b".repeat(64),amount:"23",face:"25",discount:"2",by:at(5)};
+    scoped.commitments![0]!.supply!.directed=[d];
+    Object.assign(r.invoice,{directed:[{...d}]});
+    Object.assign(r.check,{directed:[{...d}]});
+    for(const entries of [r.invoice.entries,r.bank]){
+      Object.assign(entries[0]!,{payer:buyer,claim:d.claim});
+      entries[1]!.at=at(3);
+    }
+    return {r,scoped,check:()=>reconcileDeliveries(scoped,r.read(),at(13)).released};
+  }
+  const distinct=simultaneous("external");
+  expect(distinct.check()).toBe(true);
+  for(const entries of [distinct.r.invoice.entries,distinct.r.bank]){
+    entries.push({...entries[1]!,id:"return",amount:"1",direction:"returned"},
+      {...entries[1]!,id:"replace",amount:"1"});
+  }
+  expect(distinct.check()).toBe(false);
+  for(const key of [basis.companyId.toUpperCase(),basis.reportingEntityId,"ＰＬＡＮＴ"]){
+    const own=simultaneous(key);
+    own.r.invoice.entries[1]!.at=own.r.bank[1]!.at=at(4);
+    expect(own.check()).toBe(false);
+  }
+  const self=simultaneous("external");
+  self.scoped.reportingEntityId=beneficiary;
+  expect(self.check()).toBe(false);
+});
+
+it("requires independent agreement on the opening instant of a payment window",()=>{
+  const r=records(), scoped=structuredClone(basis);
+  const d={buyer:"publisher",claim:"b".repeat(64),amount:"23",face:"25",discount:"2",notBefore:at(3),by:at(3)};
+  scoped.commitments![0]!.supply!.directed=[d];
+  const book=Object.assign(r.invoice,{directed:[{...d}]}), survey=Object.assign(r.check,{directed:[{...d}]});
+  const pay=(time:string)=>{
+    for(const items of [r.bank,r.invoice.entries])
+      Object.assign(items[0]!,{at:time,payer:d.buyer,claim:d.claim});
+    return reconcileDeliveries(scoped,r.read(),at(13)).released;
+  };
+  expect(pay(at(3))).toBe(true);
+  expect(pay(new Date(Date.parse(at(3))-1).toISOString())).toBe(false);
+  expect(pay(new Date(Date.parse(at(3))+1).toISOString())).toBe(false);
+  survey.directed[0]!.notBefore=at(2);
+  expect(pay(at(3))).toBe(false);
+  survey.directed[0]!.notBefore=d.notBefore;
+  for(const row of [book.directed[0]!,survey.directed[0]!,d])row.notBefore=at(4);
+  expect(pay(at(3))).toBe(false);
+});
+
+it("requires each independent supplier payment at its own agreed instant",()=>{
+  const rows=[2,3].map((day,i)=>{
+    const {bank,invoice,check}=records();
+    const party="vendor"+i, ref=(i?"b":"c").repeat(64), title=(i?"1":"2").repeat(64);
+    const dueAt=at(day);
+    const contract={...supply,agreement:ref,beneficiary:party,offsetId:title,effectiveAt:dueAt};
+    const obligation={obligation:"purchase"+i,amount:"33",dueAt,supply:contract};
+    const entries=bank.map(v=>({...v,id:v.id+i,at:dueAt,agreement:ref,beneficiary:party}));
+    return {obligation,entries,invoice:{...invoice,agreement:ref,beneficiary:party,id:"bill"+i,offsetId:title,
+      at:dueAt,entries:structuredClone(entries)},check:{...check,agreement:ref,id:"survey"+i,offsetId:title,
+      receipts:check.receipts.map(v=>({...v,id:v.id+i}))}};
+  });
+  const terms=OperatingBasis.parse({...basis,commitments:rows.map(r=>r.obligation)});
+  const packet=new Map<string,unknown>([["FINANCIAL_SOURCE",rows.map(r=>r.invoice)],
+    ["INDEPENDENT_VALUER",rows.map(r=>r.check)],["TREASURY_SOURCE",rows.flatMap(r=>r.entries)]]);
+  const review=()=>reconcileDeliveries(terms,packet,at(13)).released;
+  expect(review()).toBe(true);
+  const late=rows[1]!;
+  late.entries[0]!.at=late.invoice.entries[0]!.at=late.invoice.at=at(2);
+  expect(review()).toBe(false);
+  late.entries[0]!.at=late.invoice.entries[0]!.at=late.invoice.at=at(3);
+  expect(review()).toBe(true);
+  late.check.released=false;
+  expect(review()).toBe(false);
+});

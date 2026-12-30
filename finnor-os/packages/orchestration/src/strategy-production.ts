@@ -435,9 +435,10 @@ export function productionProposal(data: Operations, m: AcceptedMandate, now: nu
     ? [m.basis.fundingCap,m.basis.approvalLimit].map(fixed).reduce((a,b) => a < b ? a : b) : cash;
   const left = nodeLimit - search.visited - (test?.visited ?? 0);
   const possible = !data.exchangeRefused && search.complete && left > 0 && ceiling > cash && data.batches.some(b =>
-    data.orders.some(o => o.term === b.term && Date.parse(o.ship) < Date.parse(b.start)));
+    data.orders.some(o => !o.encumbered && (o.term === b.term || o.advance) && Date.parse(o.ship) < Date.parse(b.start)));
   const larger = possible ? portfolios(data,m,now,ceiling,left,false,true) : undefined;
-  const found = larger?.complete ? compareExchange(m,data,larger.plans,describe,now,cash,ceiling,fixed(value),left-larger.visited) : undefined;
+  const found = larger?.complete ? compareExchange(m,data,larger.plans,describe,now,cash,ceiling,fixed(value),left-larger.visited,
+    joint || wait?.preferred ? undefined : { outlay: immediate.outlay, firstUse: preferred.firstUse }) : undefined;
   const exchangeSearch = larger && { visited: larger.visited + (found?.visited ?? 0), complete: !!found?.complete };
   const production: ProductionReview = { ...search, exchange: found?.exchange, exchangeSearch, flows, rights, joint, otherCheck, missingBuyer, missingInput, inputSearch, reconsideredAfter, versions: data.versions, expires: nextOperatingCut(data, now),
     direct: describe(direct), immediate: describe(immediate), preferred, threshold, requiredStock, wait,

@@ -159,7 +159,7 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
     const rival = [incumbent.net, p.production.immediate.net, p.production.otherCheck?.expected ?? "0"]
       .reduce((best,next) => fixed(best) >= fixed(next) ? best : next);
     const draft = p.production.exchange;
-    const exchange = draft && !p.objections.length && fixed(draft.conditionalNet) > best &&
+    const exchange = draft && !p.objections.length && fixed(draft.diligence?.expectedNet ?? draft.conditionalNet) > best &&
       Date.parse(draft.until) > +now && !restriction("pricing",b?.reservedDecisions,policy) &&
       !restriction("procurement",b?.reservedDecisions,policy) && !restriction("contact",b?.reservedDecisions,policy)
       ? { ...draft, versus: decimal(best) } : undefined;

@@ -2,6 +2,11 @@ import { z } from "zod";
 import { Amount, Instant } from "./mandate-v1";
 
 const identifiers = z.array(z.string().min(1).max(64)).max(32);
+const directPayment = z.strictObject({
+  total: Amount, discount: Amount, ownPayment: Amount,
+  legs: z.array(z.strictObject({ order: z.string().max(64), buyer: z.string().max(64), amount: Amount,
+    discount: Amount, readyAt: Instant })).min(1).max(32),
+});
 const plan = z.strictObject({
   batches: identifiers, orders: identifiers, terms: identifiers,
   proceeds: Amount, costs: Amount, outlay: Amount, net: Amount,
@@ -37,8 +42,24 @@ export const ProductionComparison = z.strictObject({
     party: z.string().max(64).optional(), inspector: z.string().max(64).optional(),
     until: Instant, at: Instant, gross: Amount, cash: Amount, face: Amount, offset: Amount,
     payable: Amount, premium: Amount, fee: Amount, maxExtra: Amount, conditionalNet: Amount,
+    // Amounts above cover the entire package. A dated bilateral package
+    // gives each entry its own instant. Otherwise all share the outer at.
+    releases: z.array(z.strictObject({
+      at: Instant.optional(), term: z.string().max(64), batch: z.string().max(64), party: z.string().max(64), inspector: z.string().max(64),
+      orders: identifiers, face: Amount, payable: Amount, offset: Amount, fee: Amount, premium: Amount,
+      directPayment: directPayment.optional(),
+    })).min(2).max(32).optional(),
+    // Mutually exclusive replacements on the very same schedule and margin.
+    substitutes: z.array(z.strictObject({ orders: identifiers, offset: Amount, cash: Amount,
+      payable: Amount, remaining: Amount, directPayment: directPayment.optional() })).min(1).max(32).optional(),
+    directPayment: directPayment.optional(),
+    diligence: z.strictObject({
+      cost: Amount, failureCost: Amount, by: Instant, passBps: z.int().min(0).max(10000),
+      onFailure: Amount, fallbackCash: Amount, expectedNet: Amount,
+    }).optional(),
     versus: Amount, remaining: Amount, orders: identifiers, schedule: plan,
     lots: z.array(z.strictObject({ order: z.string().max(64), sku: z.string().max(64),
+      additional: z.array(z.strictObject({ sku: z.string().max(64), units: z.int().positive() })).min(1).max(8).optional(),
       units: z.int().positive(), by: Instant, face: Amount })).min(1).max(32),
     requiredStock: z.array(z.strictObject({ sku: z.string().max(64), units: z.int().positive() })).max(64),
   }).optional(),
