@@ -3257,7 +3257,7 @@ export class ObjectiveLoopRuntime {
           }
           const inspection = await inspectCurrentObjectiveSuccessState(params.tenantId, params.workId, loop.id);
           const verification = await evaluateObjectiveSuccessCondition({ tenantId: params.tenantId, workId: params.workId,
-            loopId: loop.id, stepNumber: claimed.step.stepNumber, condition, inspection, evidence: [] });
+            loopId: loop.id, objectiveRevision: loop.revision, stepNumber: claimed.step.stepNumber, condition, inspection, evidence: [] });
           if (verification.state !== "verified") return await block(
             "The original accepted read condition is not currently verified; it was not replaced with a weaker condition.");
           const current = await currentIterationState(params.tenantId, loop.id, claimed.step.id, loop.revision, leaseOwner);
@@ -3477,7 +3477,7 @@ export class ObjectiveLoopRuntime {
       if (proof?.verified === true && verification?.state === "verified") {
         if (economicReadAcceptanceRequests(loop.successCondition)) {
           const current = await evaluateObjectiveSuccessCondition({ tenantId: params.tenantId, workId: params.workId,
-            loopId: loop.id, stepNumber: step.stepNumber, condition: parseObjectiveSuccessCondition(loop.successCondition),
+            loopId: loop.id, objectiveRevision: loop.revision, stepNumber: step.stepNumber, condition: parseObjectiveSuccessCondition(loop.successCondition),
             inspection: await inspectCurrentObjectiveSuccessState(params.tenantId, params.workId, loop.id), evidence: [] });
           if (current.state !== "verified" || proof.successConditionHash !== planningHash(loop.successCondition)
               || completedPlan?.workInputId !== inspection.work.workInputId
@@ -4246,6 +4246,7 @@ export class ObjectiveLoopRuntime {
         tenantId: params.tenantId,
         workId: params.workId,
         loopId: loop.id,
+        objectiveRevision: loop.revision,
         stepNumber: step.stepNumber,
         planRevisionId,
         condition,
