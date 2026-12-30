@@ -1,20 +1,9 @@
 import type { EconomicCommitment } from "@finnor/memory";
 import type { ObjectiveSuccessCondition } from "@finnor/shared-types";
 import { unquotedInstruction } from "./conversation-intent";
+import { readMandateAmount } from "./mandate-intake";
 
 const words = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
-const scales: Record<string, number> = { k: 3, thousand: 3, m: 6, million: 6, b: 9, billion: 9, t: 12, trillion: 12 };
-
-function monetaryTarget(text: string) {
-  const amounts = [...text.matchAll(/(\$|€|£|\b(?:USD|EUR|GBP|CAD|AUD|NZD|JPY|CHF)\b)\s*(\d{1,30}(?:,\d{3})*(?:\.\d{1,12})?)\s*(thousand|million|billion|trillion|[kmbt])?\b/gi)];
-  if (amounts.length !== 1) return null;
-  const [, mark, number, scale] = amounts[0]!;
-  const [whole, decimal = ""] = number!.replaceAll(",", "").split(".");
-  const places = scales[scale?.toLowerCase() ?? ""] ?? 0;
-  const units = BigInt(whole! + decimal.padEnd(places, "0")).toString();
-  const fraction = decimal.slice(places).replace(/0+$/, "");
-  return { amount: units + (fraction ? "." + fraction : ""), currency: mark === "$" ? null : mark === "€" ? "EUR" : mark === "£" ? "GBP" : mark!.toUpperCase() };
-}
 
 function period(text: string, accepted: Date): EconomicCommitment["period"] {
   const durations = [...text.matchAll(/\b(?:next|coming|over|for|within)\s+([a-z]+|[1-9]\d{0,2})[ -]months?\b/gi)];
@@ -44,20 +33,22 @@ export function isEconomicDelegation(input: string) {
 export function economicCommitment(input: string, accepted: Date): EconomicCommitment | undefined {
   if (!isEconomicDelegation(input)) return;
   const text = unquotedInstruction(input).replace(/\s+/g, " ");
-  const money = monetaryTarget(text);
+  const money = readMandateAmount(text);
   // Keep the modifier when the amount separates it from the metric.
-  const qualified = money && /\b(?:additional|incremental|extra)\s+(?:[$€£]|[A-Z]{3}\s+)\s*[\d,.]+\s*(?:thousand|million|billion|trillion|[kmbt])?\s+(?:in\s+)?net profit\b/i.test(text);
+  const qualified = money.target !== null && /\b(?:additional|incremental|extra)\s+(?:[$€£]|[A-Z]{3}\s+)\s*[\d,.]+\s*(?:thousand|million|billion|trillion|[kmbt])?\s+(?:in\s+)?net profit\b/i.test(text);
   const metric = qualified || /\b(?:additional|incremental|extra)\s+net profit\b|\b(?:increase|grow|add)\b.*\bnet profit\b/i.test(text)
     ? "incremental_net_profit" as const : null;
-  const scale = /\b(?:a |one )?(thousand|million|billion|trillion)[- ]dollar\b/i.exec(text)?.[1];
-  const target = money?.amount ?? (scale && !/\d/.test(text) ? "1" + "0".repeat(scales[scale.toLowerCase()]!) : null);
+  // Preserve the older memory-only wording without letting a failed
+  // numeric parse fall through to a different, invented amount.
+  const thousand = !money.mentioned && !/\d/.test(text) && /\bthousand[- ]dollar\b/i.test(text);
+  const target = money.target ?? (thousand ? "1000" : null);
   const multiplier = /\b([1-9]\d*(?:\.\d+)?)\s*(?:×|x\b)/i.exec(text)?.[1] ?? null;
   const window = period(text, accepted);
-  return { metric, target, multiplier, currency: money?.currency ?? null, period: window,
+  return { metric, target, multiplier, currency: money.currency, period: window,
     proof: "unavailable", unprovenTarget: target, executionAuthorityGranted: false,
     missingBasis: [...(!metric ? ["metric"] : []), ...(!target && !multiplier ? ["target"] : []),
       ...(!window.start ? [window.kind === "next_financial_year" ? "fiscal_calendar" : "period"] : []),
-      ...(!money?.currency ? ["reporting_currency"] : []), "reporting_perimeter", "matched_baseline", "comparator",
+      ...(!money.currency ? ["reporting_currency"] : []), "reporting_perimeter", "matched_baseline", "comparator",
       "incremental_costs", "liquidity_floor", "dated_commitments", "approval_limits", "reserved_decisions"] };
 }
 

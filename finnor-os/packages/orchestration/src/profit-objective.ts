@@ -1,28 +1,32 @@
 import {DecisionFacts} from "../../shared-types/src/decision";
 import { z } from "zod";
 import { unquotedInstruction } from "./conversation-intent";
+import { readMandateAmount } from "./mandate-intake";
 
 // Monetary amounts are decimal major units. Do not infer USD from '$'.
-const scales: Record<string, number> = { k: 3, thousand: 3, m: 6, million: 6, b: 9, billion: 9, t: 12, trillion: 12 };
 const words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 export function profitTarget(statement: string) {
   const text = unquotedInstruction(statement).trim().replace(/\s+/g, " ");
   // Both amount-first and metric-first mandates share one decimal grammar.
   // Parse a copy only. The original Work instruction remains the obligation.
   const metric = "(?:additional|incremental) net profit";
-  const amount = /(?:(USD|CAD|AUD|EUR|GBP) ?|\$)(\d{1,15}(?:\.\d{1,2})?)\s*(k|m|b|t|thousand|million|billion|trillion)?\b/.source;
+  const amount = /(?:(USD|CAD|AUD|EUR|GBP) ?|\$)((?:\d{1,3}(?:,\d{3}){1,4}|\d{1,15})(?:\.\d{1,2})?)\s*(k|m|b|t|thousand|million|billion|trillion)?\b/.source;
   const match = new RegExp("^(?:please )?(?:generate|earn|achieve|deliver|produce|target|pursue|reach) (?:an? )?" +
     amount + "(?: in)? " + metric + "\\b", "i").exec(text) ??
     new RegExp("^(?:please )?(?:increase|grow|raise|improve) " + metric + " by " + amount + "(?= |[.!?]?$)", "i").exec(text);
+  // Keep the narrow eligibility grammar for this two-decimal planner.
+  // Resolve the value from the whole instruction, including contradictions.
   if (!match) return null;
-  const [whole, fraction = ""] = match[2]!.split(".");
-  const minor = BigInt(whole + fraction.padEnd(2, "0")) * 10n ** BigInt(scales[match[3]?.toLowerCase() ?? ""] ?? 0);
-  if (!minor) return null;
+  const { target, currency } = readMandateAmount(text);
+  if (!target || (currency && !["USD", "CAD", "AUD", "EUR", "GBP"].includes(currency))) return null;
+  const [whole, fraction = ""] = target.split(".");
+  if (fraction.length > 2) return null;
+  const minor = BigInt(whole!) * 100n + BigInt(fraction.padEnd(2, "0"));
   const rolling = /\b(?:over|during|for|in|within) (?:the )?next ([a-z]+|\d{1,3}) months?\b/i.exec(text)?.[1]?.toLowerCase();
   const count = rolling && (/^\d+$/.test(rolling) ? Number(rolling) : words.indexOf(rolling));
   const fiscal = /\bnext (?:financial|fiscal) year\b/i.test(text);
   return { statement, metric: "INCREMENTAL_NET_PROFIT_AFTER_ALL_COSTS" as const, targetMinor: minor.toString(),
-    currency: match[1]?.toUpperCase() ?? null, portfolio: /\bportfolio\b/i.test(text),
+    currency, portfolio: /\bportfolio\b/i.test(text),
     period: count && count > 0 && !fiscal ? { kind: "rolling" as const, months: count }
       : fiscal && !rolling ? { kind: "next_fiscal" as const } : { kind: "unresolved" as const } };
 }
