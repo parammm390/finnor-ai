@@ -21,8 +21,8 @@ const empty = (key: string): Directory => ({
   key, threads: [], nextCursor: null, loading: true, olderLoading: false, error: null,
 })
 
-export function useInvestigationDirectory(enabled: boolean, botPackId?: OutcomePackId) {
-  const { key, isCurrent, allowed } = usePrivateRequestScope(`investigation-directory:${botPackId ?? "all"}`)
+export function useInvestigationDirectory(enabled: boolean, botPackId?: OutcomePackId, botId?: string, botsOnly = false) {
+  const { key, isCurrent, allowed } = usePrivateRequestScope(`investigation-directory:${botPackId ?? "all"}:${botId ?? ""}:${botsOnly}`)
   const [state, setState] = useState(() => empty(key))
   const request = useRef(0)
   const paging = useRef(false)
@@ -37,13 +37,13 @@ export function useInvestigationDirectory(enabled: boolean, botPackId?: OutcomeP
       ? { ...previous, error: null, olderLoading: false }
       : empty(key))
     try {
-      const page = await listInvestigationPage(30, undefined, botPackId)
+      const page = await listInvestigationPage(botsOnly ? 100 : 30, undefined, botPackId, botId, botsOnly)
       if (request.current === sequence && isCurrent(key)) setState({ ...empty(key), ...page, loading: false })
     } catch (cause) {
       if (request.current === sequence && isCurrent(key))
         setState({ ...empty(key), loading: false, error: userMessage(cause, "Investigations are unavailable") })
     }
-  }, [botPackId, enabled, isCurrent, key])
+  }, [botId, botsOnly, botPackId, enabled, isCurrent, key])
 
   const loadOlder = useCallback(async () => {
     if (!cursor || paging.current || !enabled || !isCurrent(key)) return
@@ -51,7 +51,7 @@ export function useInvestigationDirectory(enabled: boolean, botPackId?: OutcomeP
     paging.current = true
     setState(previous => ({ ...previous, olderLoading: true, error: null }))
     try {
-      const page = await listInvestigationPage(30, cursor, botPackId)
+      const page = await listInvestigationPage(botsOnly ? 100 : 30, cursor, botPackId, botId, botsOnly)
       if (request.current !== sequence || !isCurrent(key)) return
       setState(previous => {
         const seen = new Set(previous.threads.map(thread => thread.id))
@@ -70,7 +70,7 @@ export function useInvestigationDirectory(enabled: boolean, botPackId?: OutcomeP
     } finally {
       if (request.current === sequence) paging.current = false
     }
-  }, [botPackId, cursor, enabled, isCurrent, key])
+  }, [botId, botsOnly, botPackId, cursor, enabled, isCurrent, key])
 
   useEffect(() => {
     let active = true

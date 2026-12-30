@@ -41,10 +41,13 @@ import type { PromptRunStatus } from "../thread/PromptBoxMotion"
 import { ObjectiveControl } from "../thread/ObjectiveControl"
 import { VerifiedIcOutcome } from "../thread/VerifiedIcOutcome"
 import { VerifiedUnderwritingOutcome } from "../thread/VerifiedUnderwritingOutcome"
+import { readVisual } from "../../../../finnor-os/packages/shared-types/src/interactive-visual"
+import { InlineSwarm } from "../bots/BotSwarm"
 import { BotDirectory, botTint, useBotAppearance } from "../bots/BotDirectory"
+import { useBotFleet } from "../bots/use-bot-fleet"
 import { BotConversationSwitcher } from "../bots/BotConversationSwitcher"
 import { ThreadCanvasDivider } from "./ThreadCanvasDivider"
-import { botHref, botProfiles, bots, type BotProfile } from "../bots/bot-profiles"
+import { botHref, botKey, botProfiles, bots, type BotProfile } from "../bots/bot-profiles"
 import { WorkspaceFrame, type WorkspaceView } from "./WorkspaceFrame"
 import { LoadingWorkspace, SignedOutWorkspace } from "./WorkspaceEntry"
 import { userMessage } from "../lib/user-message"
@@ -56,6 +59,7 @@ import "./centropy.css"
 import "./workspace.css"
 import "./investigation.css"
 
+const VisualReply = lazy(() => import("../thread/VisualReply"))
 const PublicSearch = lazy(() => import("../thread/PublicSearch").then(module => ({ default: module.PublicSearch })))
 const BrowserDesk = lazy(() => import("../thread/ResearchTools").then(module => ({ default: module.BrowserDesk })))
 const PdfDesk = lazy(() => import("../thread/ResearchTools").then(module => ({ default: module.PdfDesk })))
@@ -140,8 +144,13 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   const reviewActionId = requestedWorkId && reviewParam && UUID.test(reviewParam) ? reviewParam : null
   const worldMode = pathname === "/centropy/world"
   const botsMode = pathname === "/centropy/bots"
-  const requestedBot = bots.find(profile => profile.slug === searchParams.get("bot")) ?? null
+  const directory = useInvestigationDirectory(ready)
+  const botDirectory = useInvestigationDirectory(ready && botsMode, undefined, undefined, true)
+  const slug = searchParams.get("bot")
+  const fleet = useBotFleet(ready && (botsMode || Boolean(fromRoute || slug) || directory.threads.some(thread => !!thread.botId)))
+  const requestedBot = [...fleet.profiles, ...bots].find(profile => profile.slug === slug && !profile.saved?.archived) ?? null
   const draftBot = botsMode ? requestedBot : null
+  const botSetup = Boolean(draftBot && searchParams.get("setup") === "1")
   const worldThreadId = worldMode && UUID.test(searchParams.get("threadId") ?? "") ? searchParams.get("threadId") : null
   const draftArtifactInUrl = searchParams.get("artifactMode") === "draft" && UUID.test(searchParams.get("artifactDocumentId") ?? "") && UUID.test(searchParams.get("artifactVersionId") ?? "")
   const requestedReplayWorkId = UUID.test(searchParams.get("replayWorkId") ?? "") ? searchParams.get("replayWorkId") : null
@@ -155,8 +164,8 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   useWorkspaceThread(threadId)
   const view: WorkspaceView = worldMode ? "world" : botsMode ? "bots"
     : threadId || draftArtifactInUrl ? "investigation" : searchParams.get("view") === "work" ? "work" : "home"
-  const selectionScope = threadId ?? draftBot?.packId ?? view
-  const draftKey = threadId ?? (draftBot ? `bot:${draftBot.packId}` : "home")
+  const selectionScope = threadId ?? (draftBot ? botKey(draftBot) : view)
+  const draftKey = threadId ?? (draftBot ? `bot:${botKey(draftBot)}` : "home")
   const [composerFocus, setComposerFocus] = useState<{ key: string; id: string } | null>(null)
   const browserSettings = useBrowserPreferences()
   const appearance = useBotAppearance(browserSettings.value.motion === "reduced",
@@ -194,13 +203,13 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   // private read on the departing page cancels it midway through navigation
   // and causes the destination to request the same evidence again.
   const investigation = useInvestigation(threadId, ready, refreshToken, readSequence, requestedWorkId)
-  const directory = useInvestigationDirectory(ready)
   const [openingThread, setOpeningThread] = useState<ConversationThreadSummary | null>(null)
   const threadSummary = investigation.loaded?.thread ?? (investigation.status === "loading"
     ? directory.threads.find(thread => thread.id === threadId) ?? (openingThread?.id === threadId ? openingThread : undefined)
     : undefined)
   const botPackId = threadSummary?.botPackId
-  const threadBot = botPackId ? botProfiles[botPackId] : null
+  const threadBot = threadSummary?.botId ? fleet.profiles.find(profile => profile.slug === threadSummary.botId) ?? null
+    : botPackId ? botProfiles[botPackId] : null
   const [answerWorkDetails, setAnswerWorkDetails] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [aiCapacityDisabled, setAiCapacityDisabled] = useState<boolean | null>(null)
@@ -263,7 +272,11 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   const [responseWork, setResponseWork] = useState<{ threadId: string; workId: string; closingInstruction?: string } | null>(null)
   const redirecting = redirectScope === mutationScopeKey
   const editingKey = sending?.destination ?? draftKey
-  const storedDraft = drafts.get(editingKey) ?? EMPTY_DRAFT
+  // An unsent draft, including one deliberately cleared, wins over the bot's
+  // default instructions. Existing conversations always start with an empty reply.
+  const brief = editingKey === draftKey && !sending ? draftBot?.saved?.brief : undefined
+  const defaultDraft: ConversationDraft = brief ? { text: brief, channel: "text" } : EMPTY_DRAFT
+  const storedDraft = drafts.get(editingKey) ?? defaultDraft
   const hiddenDraft = sending && sending.state !== "failed" ? sending.submitted : null
   const draft = storedDraft === hiddenDraft ? EMPTY_DRAFT : storedDraft
   const awaitingSend = busy || sending?.state === "checking" || sending?.state === "opening"
@@ -334,6 +347,8 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   }, [mutationIsCurrent, mutationScopeKey, stopTrace])
 
   const messages = useMemo(() => investigation.loaded?.messages ?? [], [investigation.loaded?.messages])
+  const visuals = useMemo(() => new Map(messages.map(message => [message.id, readVisual(message)])), [messages])
+  const swarmTurn = messages.findLast(message => visuals.get(message.id)?.source === "swarm")
   const latestInstructionMessage = [...messages].reverse().find((message) => message.instructionId)
   const closingWithheld = closingAnswerWithheld(latestInstructionMessage)
   const latestInstructionId = latestInstructionMessage?.instructionId ?? null
@@ -525,11 +540,11 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   function updateDraft(update: (previous: ConversationDraft) => ConversationDraft) {
     setDrafts(previous => {
       const stored = previous.get(editingKey)
-      const current = stored === hiddenDraft ? EMPTY_DRAFT : stored ?? EMPTY_DRAFT
+      const current = stored === hiddenDraft ? EMPTY_DRAFT : stored ?? defaultDraft
       const changed = update(current)
       if (changed === current) return previous
       const next = new Map(previous)
-      if (changed.text) next.set(editingKey, changed)
+      if (changed.text || brief) next.set(editingKey, changed)
       else next.delete(editingKey)
       return next
     })
@@ -552,7 +567,8 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     if (!draftBot) return undefined
     const requestId = draftOrigin.current.get(draftKey) ?? crypto.randomUUID()
     draftOrigin.current.set(draftKey, requestId)
-    return { packId: draftBot.packId, requestId }
+    const saved = draftBot.saved
+    return { packId: draftBot.packId, requestId, instance: saved ? { id: saved.id, revision: saved.revision } : undefined }
   }
 
   const newestAssistant = messages.findLast(message => message.role === "assistant")
@@ -906,10 +922,11 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
     router.push("/centropy")
   }
 
-  function botHrefWithRoot(profile: BotProfile) {
-    if (!canvasRoot) return botHref(profile)
+  function botHrefWithRoot(profile?: BotProfile) {
+    const href = profile ? botHref(profile) : "/centropy/bots"
+    if (!canvasRoot) return href
     const { entityType, entityId } = canvasRoot
-    return `${botHref(profile)}&root=${encodeURIComponent(JSON.stringify({ entityType, entityId }))}`
+    return `${href}${profile ? "&" : "?"}root=${encodeURIComponent(JSON.stringify({ entityType, entityId }))}`
   }
 
   function chooseDeal(root: PeWorldRootRef, label: string) {
@@ -1073,7 +1090,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
       Choose a deal to check its records <ArrowRight size={15} /></button> : null}
     <Composer
     key={draftKey}
-    sources={showSources && <SourcePicker select={openSource} chooseDeal={() => setDealPickerKey(selectionKey)} hasDeal={canvasRoot?.entityType === "pe_deal"} />}
+    sources={showSources && <SourcePicker select={openSource} visualize={!draft.text.trim() ? insertPrompt : undefined} chooseDeal={() => setDealPickerKey(selectionKey)} hasDeal={canvasRoot?.entityType === "pe_deal"} />}
     draft={draft}
     onDraftChange={updateDraft}
     onSubmit={(instruction, channel, model) => {
@@ -1105,13 +1122,14 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
 
   return <WorkspaceFrame preferences={browserSettings.value} view={view} density={density} mobilePane={mobilePane} onPaneChange={setMobilePane}
     directory={directory} threadId={threadId} email={auth.session.user.email} onNew={startInvestigation}
-    appearance={appearance.appearance} drafts={drafts}
+    profiles={fleet.profiles} appearance={appearance.appearance} drafts={drafts}
     onOpen={openInvestigation} onWorld={openWorld} onCanvas={openCanvas} onSettings={() => showSettings("preferences")} onSignOut={() => void auth.signOut()}>
-    {view === "bots" ? <BotDirectory selected={draftBot} hrefFor={botHrefWithRoot} appearance={appearance} drafts={drafts} threads={directory.threads}
+    {view === "bots" ? <BotDirectory key={fleet.key} fleet={fleet} missing={Boolean(slug && !draftBot)} selected={draftBot} hrefFor={botHrefWithRoot} homeHref={botHrefWithRoot()} setup={botSetup} dealLabel={contextLabel}
+      appearance={appearance} drafts={drafts} directory={botDirectory}
       onOpen={openInvestigation} onExample={() => { if (draftBot) insertPrompt(draftBot.example) }}
       onChooseDeal={() => setDealPickerKey(selectionKey)} hasDeal={canvasRoot?.entityType === "pe_deal"}
       composer={<>{composer}{submissionNotice}</>}
-      mission={draftBot ? <Suspense fallback={<p role="status">Opening mission review…</p>}><OutcomePacks key={draftBot.packId}
+      mission={draftBot ? <Suspense fallback={<p role="status">Opening mission review…</p>}><OutcomePacks key={botKey(draftBot) + (botSetup ? "-setup-" + canvasRoot?.entityId : "")} setup={botSetup} saved={draftBot.saved}
         root={canvasRoot} run={null} onStart={aiCapacityDisabled === false ? startOutcomePack : undefined} preferredPack={draftBot.packId} /></Suspense> : null} />
       : view === "home" ? <main className="ct-home-stage" aria-label="Centropy Home">
         <div className="ct-home-stage__inner">
@@ -1133,12 +1151,12 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
       {view !== "work" ? <section className="ct-thread" id="ct-workspace-thread" aria-label="Centropy conversation">
         <header className="ct-thread__header">
           <div className="ct-thread__title">
-            {threadBot ? <BotConversationSwitcher profile={threadBot} appearance={appearance} activeThread={threadId}
+            {threadBot ? <BotConversationSwitcher profiles={fleet.profiles} profile={threadBot} appearance={appearance} activeThread={threadId}
               drafts={drafts} threads={directory.threads} hrefFor={botHrefWithRoot} onOpen={openInvestigation} />
               : null}
             <h1>{investigationTitle(threadSummary?.title) || (threadId ? "Investigation" : "New investigation")}</h1>
           </div>
-          <Link href={threadBot ? botHrefWithRoot(threadBot) : "/centropy"} aria-label={threadBot ? `New ${threadBot.name} conversation` : "New investigation"}><Plus size={17} aria-hidden /></Link>
+          <Link href={threadBot?.saved?.archived ? "/centropy/bots" : threadBot ? botHrefWithRoot(threadBot) : "/centropy"} aria-label={threadBot?.saved?.archived ? "Browse bots" : threadBot ? `New ${threadBot.name} conversation` : "New investigation"}><Plus size={17} aria-hidden /></Link>
           {simpleThread ? <button className="ct-canvas-switch" type="button" aria-expanded={!threadOnly}
             onClick={() => setMobilePane(threadOnly ? "canvas" : "thread")}>{threadOnly ? "Open Canvas" : "Hide Canvas"}</button> : null}
         </header>
@@ -1155,6 +1173,8 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
 
               <div key={threadId ?? "world"} className="ct-thread__history" data-ready={investigation.loaded ? "true" : undefined}>
                 {messages.map((message, index) => {
+                  const visual = visuals.get(message.id)
+                  const visualHeading = visual && visual.source !== "swarm" && visual.document.version === 1 ? visual.document.pages[0].title + " · " : ""
                   const workId = message.role === "assistant" ? message.workId : null
                   const currentAnswer = workId && workId === activeWorkId && message.workInputId &&
                     message.workInputId === canvasWork?.inputs?.at(-1)?.id ? answerResult : null
@@ -1188,6 +1208,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
                     ? contextLabel : "deal " + clarifiedDeal.entityId.slice(0, 8))
                     : analysis && answerResult
                     ? `${answerResult.title}. ${analysis.status === "checked" ? "The calculation and its inputs are ready on the Canvas." : "The missing inputs are listed on the Canvas."}`
+                    : visualHeading && message.originalText.startsWith(visualHeading) ? message.originalText.slice(visualHeading.length)
                     : !referenceOnly ? message.originalText
                     : currentAnswer ? currentAnswer.text
                     : workId !== activeWorkId ? "Open this request to check its saved result."
@@ -1203,6 +1224,12 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
                       <span>{message.role === "user" ? "You" : threadBot?.name ?? "Centropy"}</span>
                     </div>
                     {text && (message.role === "assistant" ? <AssistantReplyText text={text} arriving={arrivingReply === message.id} /> : <p>{text}</p>)}
+                    {visual && (visual.source === "swarm"
+                      ? message === swarmTurn ? <InlineSwarm appearance={appearance} drafts={drafts} hrefFor={botHrefWithRoot} onOpen={openInvestigation} />
+                        : <a href="/centropy/bots" className="ct-inline">Open swarm</a>
+                      : <Suspense fallback={<p role="status">Preparing visual…</p>}>
+                          <VisualReply source={visual.source} document={visual.document} />
+                        </Suspense>)}
                     {snapshot && workId && message.workInputId && (snapshot.formats.length > 0 || snapshot.evidence ||
                       (workId === activeWorkId && snapshot.executionId)) ? <DealDownloads
                       key={message.workInputId} workId={workId} input={message.workInputId} formats={snapshot.formats}
@@ -1328,7 +1355,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
         </>}
       </main> : null}
     </div>}
-    {dealPickerKey === selectionKey ? <DealPicker onClose={() => setDealPickerKey(null)} onSelect={chooseDeal} /> : null}
+    {dealPickerKey === selectionKey ? <DealPicker description={botSetup ? "Select the deal whose sources and permissions you want to review." : undefined} onClose={() => setDealPickerKey(null)} onSelect={chooseDeal} /> : null}
     {settingsArea && dealPickerKey !== selectionKey ? <Suspense fallback={<p role="status">Opening Settings…</p>}><SettingsDialog browser={browserSettings} area={settingsArea} onClose={() => { interaction.clearRecordGroup("settings:"); changeView({ settings: null }, "replace") }} onChanged={() => { setCanvasRefresh((value) => value + 1); setRefreshToken((value) => value + 1) }} /></Suspense> : null}
 
   </WorkspaceFrame>

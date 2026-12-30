@@ -7,18 +7,30 @@ Choose the entry point for the person doing the work.
 | Person and task | Entry point | What opens |
 | --- | --- | --- |
 | Owner investigating a deal | `/centropy` | Thread, composer and persisted Canvas. WORLD opens Company Brain, Digital Twin, Work and workforce inspection in context. |
-| Owner starting or resuming bot work | `/centropy/bots` | Bot responsibilities, private conversations and mission review for a selected deal. |
+| Owner starting or resuming bot work | `/centropy/bots` | Interactive swarm, private bots, conversations, assignments and mission review for a selected deal. |
 | Owner reviewing running work and decisions | `/centropy?view=work` | Active Work, attention, workflow recovery and artifact creation. |
 | Employee picking up assigned work | `/centropy/desk` | The employee's scoped Work list, with links to individual briefs. |
 | Employee returning to a brief | `/centropy/desk/work?workId=<uuid>` | The current brief and affected review for an accessible Work record. A direct link still requires server-side visibility. |
 | Workforce participant inspecting their contracts | `/centropy/workforce` | The participant workspace under that person's current authority. |
 | Person signing in | `/centropy/login` | The sign-in flow for the configured identity provider. |
 
+**Follow work in motion.** In Bots, drag the center to gather the swarm, release to regroup, or choose a bot to see its assignments. The small shapes are specialists attached to visible conversations. Select one to open the exact Work. In an investigation, expand Activity to scrub the recorded instruction events or return to the latest event. Playback only changes the view.
+
+**Create an interactive reply.** In a blank composer, open **+ → Create a visual**. Try `Visualize my bots`, `Visualize Draft → Review → Sign`, `Visualize A to Z in a very funny way` or `/visual make a quiz about the water cycle`. The last example uses the configured answer model. The [visual reply contract](docs/centropy/visual-replies.md) describes how a private reply persists, how the swarm refreshes, and how to produce the same visuals with Python.
+
 The route pages own these renderers. The shared [host](src/components/centropy/shell/CentropyHost.tsx) keeps drafts and focus across [workspace routes](docs/centropy/route-renderer-boundaries.md). The [product guide](AGENTS.md) explains which employee problems to solve, when to use durable AI work and how Finnor intends to measure additional profit.
 
 The former `/centropy/deals`, `/centropy/work` and `/centropy/agents` URLs redirect into the workspace. They are retained entry links, not separate primary surfaces.
 
 The Company Brain and Semantic Activity Theater are deterministic read projections over the existing P1–P7 system. They do not introduce another database, graph, event store, truth layer, authority system, action system, or agent system. Relationships and causes are rendered only when persisted source structure supports them.
+
+## Saved bots
+
+The four responsibilities are templates. Owners can create several bots from any one of them. A bot has its own name, instructions, appearance and conversation history. For example, a closing checklist and a diligence follow-up can both use Custom mission and still keep separate drafts, checks and Work links. Older conversations remain under their original template. Archiving hides a bot from the active gallery and preserves its conversations.
+
+Message opens editable instructions. Set up mission opens a Deal review with Shadow selected. Saving a bot never grants authority, starts a run or changes a worker profile. The assignment map follows visible conversations to their active Work IDs and the specialists assigned to that Work. Ambiguous links are omitted.
+
+Roll out migration 0237 before the matching API and web application. New conversations reference the saved revision. Existing threads need no backfill.
 
 ## Product invariants
 

@@ -1,18 +1,16 @@
 import { botFinishes, type BotAppearance, type BotCasing, type BotProfile } from "./bot-profiles"
-import { paintBot, type RGB } from "./paint-bot"
+import { paintBot, type Outfit } from "./paint-bot"
 
 export type PortraitMode = "icon" | "tile" | "stage"
 
 type Axis = { value: number; goal: number; speed: number }
-type Outfit = { casing: BotCasing; enamel: RGB; signal: RGB }
 type Gesture = { id: number; x: number; y: number; dragged: boolean }
 
 const axis = (): Axis => ({ value: 0, goal: 0, speed: 0 })
 const clamp = (value: number, limit = 1) => Math.max(-limit, Math.min(limit, value))
-const mix = (a: number, b: number, t: number) => a + (b - a) * t
-const color = (hex: string): RGB => [Number.parseInt(hex.slice(1, 3), 16), Number.parseInt(hex.slice(3, 5), 16), Number.parseInt(hex.slice(5, 7), 16)]
-const mixColor = (a: RGB, b: RGB, t: number): RGB => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)]
 const response: Record<BotCasing, { body: number; eye: number; pull: number }> = {
+  orbit: { body: 15, eye: 29, pull: 24 },
+  relay: { body: 17, eye: 30, pull: 19 },
   keel: { body: 16, eye: 34, pull: 30 },
   dial: { body: 21, eye: 38, pull: 23 },
   sill: { body: 14, eye: 28, pull: 27 },
@@ -74,15 +72,18 @@ export function mountBotPortrait(element: HTMLCanvasElement, mode: PortraitMode)
   function draw(now = performance.now()) {
     if (!outfit || !width || !height || !ctx || !surface) return
     let turn = 0
+    let fade = 1
+    let previous: Outfit | undefined
     if (change) {
-      const progress = Math.max(0, Math.min(1, (now - change.at) / 300))
-      const t = 1 - (1 - progress) ** 3
-      outfit = {
-        casing: progress < .44 ? change.from.casing : change.to.casing,
-        enamel: mixColor(change.from.enamel, change.to.enamel, t),
-        signal: mixColor(change.from.signal, change.to.signal, t),
+      const progress = clamp((now - change.at) / 320)
+      if (change.from.casing === change.to.casing) {
+        previous = change.from
+        outfit = change.to
+        fade = 1 - (1 - progress) ** 3
+      } else {
+        outfit = progress < .5 ? change.from : change.to
+        turn = Math.sin(progress * Math.PI)
       }
-      if (change.from.casing !== change.to.casing) turn = Math.sin(progress * Math.PI)
       if (progress === 1) change = null
     }
     const blinkPhase = Math.min(1, (now - blinkAt) / 220)
@@ -91,7 +92,8 @@ export function mountBotPortrait(element: HTMLCanvasElement, mode: PortraitMode)
     const lid = 1 - .94 * (closing * (1 - reopening) ** 2)
     const idlePhase = Math.min(1, (now - idleGlanceAt) / 800)
     const glance = Math.sin(idlePhase * Math.PI) * (engaged ? 0 : (beat % 2 ? -.21 : .26))
-    paintBot(ctx, width, height, outfit.casing, outfit.enamel, outfit.signal, {
+    paintBot(ctx, width, height, outfit, {
+      previous, fade,
       gaze: { x: eyeX.value + glance, y: eyeY.value - Math.abs(glance) * .37 },
       tilt: { x: turnX.value + glance * .44, y: turnY.value },
       drag: { x: pullX.value, y: pullY.value },
@@ -123,7 +125,7 @@ export function mountBotPortrait(element: HTMLCanvasElement, mode: PortraitMode)
 
   function scheduleBlink(first = false) {
     window.clearTimeout(idleTimer)
-    if (!canMove() || !identity) return
+    if (!canMove() || !identity || mode === "tile") return
     idleTimer = window.setTimeout(() => {
       beat += 1
       blinkAt = performance.now()
@@ -269,7 +271,7 @@ export function mountBotPortrait(element: HTMLCanvasElement, mode: PortraitMode)
 
   return {
     update(profile: BotProfile, appearance: BotAppearance, freeze: boolean) {
-      const subjectChanged = identity !== profile
+      const subjectChanged = identity?.slug !== profile.slug
       const changed = subjectChanged || lastAppearance?.casing !== appearance.casing || lastAppearance?.finish !== appearance.finish
       const pauseChanged = paused !== freeze
       identity = profile
@@ -283,7 +285,7 @@ export function mountBotPortrait(element: HTMLCanvasElement, mode: PortraitMode)
         rest()
       }
       if (changed) {
-        const next = { casing: appearance.casing, enamel: color(botFinishes[appearance.finish]), signal: color(botFinishes[profile.appearance.finish]) }
+        const next = { casing: appearance.casing, color: botFinishes[appearance.finish] }
         if (outfit && canMove()) change = { from: outfit, to: next, at: performance.now() }
         else { outfit = next; change = null }
         lastAppearance = appearance

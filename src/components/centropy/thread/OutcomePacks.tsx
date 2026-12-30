@@ -116,13 +116,15 @@ function verificationState(value: unknown): string | null {
   return typeof state === "string" ? state : null
 }
 
-export function OutcomePacks({ root, run, onStart, preferredPack }: {
+export function OutcomePacks({ root, run, onStart, preferredPack, setup = false, saved }: {
+  saved?: import("../../../../finnor-os/packages/shared-types/src/employee-bots").SavedBot
+  setup?: boolean
   root: PeWorldRootRef | null
   run: WorkAggregateView["outcomePack"]
   onStart?: (packId: PackIdValue, mode: PackMode, title: string, input: Record<string, unknown>) => Promise<void>
   preferredPack?: OutcomePackId
 }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(setup)
   const [catalog, setCatalog] = useState<OutcomePack[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [selected, setSelected] = useState<PackIdValue | null>(null)
@@ -154,11 +156,13 @@ export function OutcomePacks({ root, run, onStart, preferredPack }: {
   }, [open, reload, canStart, dealId])
 
   useEffect(() => {
-    setSelected(null)
-    setGeneralObjective("")
+    setSelected(setup && preferredPack ? preferredPack : null)
+    if (setup) setMode("shadow")
+    setGeneralObjective(saved?.brief ?? "")
+    setGeneralCheck(saved?.check ?? "closing_readiness")
     setReviewNote("")
     setReviewNotice(null)
-  }, [dealId])
+  }, [dealId, preferredPack, setup, saved?.brief, saved?.check])
 
   async function submitReviewerReceipt(pack: OutcomePack, outcome: "accepted" | "rejected") {
     const runId = pack.installation?.eligibleReviewRunId
@@ -202,6 +206,7 @@ export function OutcomePacks({ root, run, onStart, preferredPack }: {
     } finally { setBusy(false) }
   }
 
+  if (preferredPack && dealId && !onStart) return <p role="status">Mission setup is unavailable for this workspace.</p>
   if ((!dealId || !onStart) && !run) return null
   return <section className="ct-missions" aria-label="Outcome Pack missions">
     {run ? <div className="ct-missions__current">
@@ -217,14 +222,17 @@ export function OutcomePacks({ root, run, onStart, preferredPack }: {
       {run.latestAutonomyDecision?.reasonCodes.length ? <p className="ct-missions__caveat">Authority reasons: {run.latestAutonomyDecision.reasonCodes.map(words).join(", ")}</p> : null}
       <small>Progress and verification are read from this Work and its persisted Outcome Pack run.</small>
     </div> : null}
-    {dealId && onStart ? <button type="button" className="ct-missions__toggle" aria-expanded={open} onClick={() => setOpen((value) => !value)}><ShieldCheck size={15} aria-hidden /> {open ? "Close bounded missions" : "Explore bounded missions"} <ArrowRight size={14} aria-hidden /></button> : null}
+    {dealId && onStart ? <button type="button" className="ct-missions__toggle" aria-expanded={open} onClick={() => setOpen((value) => !value)}><ShieldCheck size={15} aria-hidden /> {preferredPack ? (open ? "Close installation review" : "Review bot installation") : (open ? "Close bounded missions" : "Explore bounded missions")} <ArrowRight size={14} aria-hidden /></button> : null}
     {open && onStart ? <div className="ct-missions__catalog">
-      <p>Deal missions bind one exact Deal to durable Work, an explicit success condition, and recorded evidence. Starting one changes the active Work in this Investigation.</p>
+      {preferredPack && catalog && !catalog.some(pack => pack.definition.id === preferredPack) &&
+        <p role="status">This bot is unavailable for the selected deal.</p>}
+      {setup ? <p>Check what this bot can read and what needs approval. A shadow run simulates effects. Starting a run creates work for this deal.</p> :
+        <p>Deal missions bind one exact Deal to durable Work, an explicit success condition, and recorded evidence. Starting one changes the active Work in this Investigation.</p>}
       {!catalog && !error ? <p role="status">Reading mission readiness…</p> : null}
       {error ? <p className="ct-missions__error" role="alert">{error} <button type="button" onClick={() => { setError(null); setReload((value) => value + 1) }}>Retry</button></p> : null}
       {reviewNotice ? <p className="ct-missions__notice" role="status">{reviewNotice}</p> : null}
       {catalog?.filter(pack => !preferredPack || pack.definition.id === preferredPack).map((pack) => <article key={pack.definition.id}>
-        <button type="button" className="ct-missions__pack" aria-expanded={selected === pack.definition.id} onClick={() => { setSelected(selected === pack.definition.id ? null : pack.definition.id); setReviewNote(""); setReviewNotice(null); setMode(["APPROVAL_CERTIFIED", "AUTOPILOT_ELIGIBLE"].includes(pack.readiness.state) ? "approval" : "shadow") }}><span><strong>{pack.definition.title}</strong><small><span className="ct-facts"><span>{pack.installation ? `${formatInstallationStage(pack.installation.stage)} ` : ""}{pack.readiness.state.replaceAll("_", " ")}</span><span>{pack.setting.enabled ? "enabled" : "disabled"}</span></span></small></span><ArrowRight size={15} aria-hidden /></button>
+        <button type="button" className="ct-missions__pack" aria-expanded={selected === pack.definition.id} onClick={() => { setSelected(selected === pack.definition.id ? null : pack.definition.id); setReviewNote(""); setReviewNotice(null); setMode(!setup && ["APPROVAL_CERTIFIED", "AUTOPILOT_ELIGIBLE"].includes(pack.readiness.state) ? "approval" : "shadow") }}><span><strong>{pack.definition.title}</strong><small><span className="ct-facts"><span>{pack.installation ? `${formatInstallationStage(pack.installation.stage)} ` : ""}{pack.readiness.state.replaceAll("_", " ")}</span><span>{pack.setting.enabled ? "enabled" : "disabled"}</span></span></small></span><ArrowRight size={15} aria-hidden /></button>
         {selected === pack.definition.id ? <div className="ct-missions__review">
           {pack.template && pack.installation ? <div className="ct-missions__install">
             <div className="ct-missions__install-head">

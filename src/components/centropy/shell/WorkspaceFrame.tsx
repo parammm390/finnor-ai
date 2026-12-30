@@ -5,7 +5,7 @@ import { ArrowDown, ArrowRight, ArrowUp, Bot, BriefcaseBusiness, ChevronDown, Co
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"
 import { useWorkspaceInteraction } from "./workspace-interaction"
 import { botTint, type BotAppearanceControls } from "../bots/BotDirectory"
-import { botProfiles } from "../bots/bot-profiles"
+import { botProfiles, type BotProfile } from "../bots/bot-profiles"
 import { investigationHeading, investigationTitle } from "../thread/thread-contract"
 import type { ConversationDraft } from "../thread/Composer"
 import type { useInvestigationDirectory } from "../thread/use-investigation-directory"
@@ -17,7 +17,8 @@ function searchable(text: string) {
   return text.normalize("NFKD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase()
 }
 
-function ThreadList({ directory, selected, onOpen, drafts, appearance, filter = "" }: {
+function ThreadList({ profiles, directory, selected, onOpen, drafts, appearance, filter = "" }: {
+  profiles: BotProfile[]
   directory: Directory
   selected: string | null
   onOpen: (id: string) => void
@@ -30,7 +31,7 @@ function ThreadList({ directory, selected, onOpen, drafts, appearance, filter = 
   const terms = searchable(filter.trim()).split(/\s+/).filter(Boolean)
   const threads = terms.length
     ? directory.threads.filter(thread => {
-      const profile = thread.botPackId && botProfiles[thread.botPackId]
+      const profile = thread.botId ? profiles.find(item => item.slug === thread.botId) : thread.botPackId && botProfiles[thread.botPackId]
       const entry = searchable([thread.title, investigationTitle(thread.title), thread.summary, thread.activeDeal?.label, thread.activeDeal?.id, profile ? profile.name : ""].join(" "))
       return terms.every(term => entry.includes(term))
     })
@@ -48,7 +49,7 @@ function ThreadList({ directory, selected, onOpen, drafts, appearance, filter = 
     {!directory.loading && !threads.length && !directory.error && terms.length > 0 ? <p className="ct-session-state">No matches in these investigations.</p> : null}
     <ul className="ct-session-list">
       {shown.map(thread => {
-        const profile = thread.botPackId && botProfiles[thread.botPackId]
+        const profile = thread.botId ? profiles.find(item => item.slug === thread.botId) : thread.botPackId && botProfiles[thread.botPackId]
         const { name, subject } = investigationHeading(thread.title)
         const updated = new Date(thread.lastActivityAt)
         const context = subject || (thread.activeDeal?.label !== name ? thread.activeDeal?.label : null)
@@ -73,9 +74,10 @@ function ThreadList({ directory, selected, onOpen, drafts, appearance, filter = 
 }
 
 export function WorkspaceFrame({
-  view, density, preferences, mobilePane, onPaneChange, directory, threadId, email, appearance, drafts,
+  profiles, view, density, preferences, mobilePane, onPaneChange, directory, threadId, email, appearance, drafts,
   onNew, onOpen, onWorld, onCanvas, onSettings, onSignOut, children,
 }: {
+  profiles: BotProfile[]
   view: WorkspaceView
   density: "comfortable" | "compact"
   preferences?: import("../controls/browser-preferences").BrowserPreferences
@@ -101,7 +103,9 @@ export function WorkspaceFrame({
     return () => interaction.captureFocus(element)
   }, [interaction])
   useEffect(() => { interaction.restoreFocus(workspace.current) }, [interaction, view, threadId])
-  const [sidebar, setSidebar] = useState(true)
+  const [history, setHistory] = useState(true)
+  const [botHistory, setBotHistory] = useState(false)
+  const [sidebar, setSidebar] = view === "bots" ? [botHistory, setBotHistory] as const : [history, setHistory] as const
   const [filter, setFilter] = useState("")
   const search = useRef<HTMLDialogElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
@@ -183,7 +187,7 @@ export function WorkspaceFrame({
     <aside className="ct-sidebar" id="ct-workspace-sidebar" aria-label="Investigation history" inert={!sidebar}>
       <div className="ct-sidebar__head"><h2>Investigations</h2></div>
       <button type="button" className="ct-sidebar__new" onClick={start}><Plus size={16} aria-hidden /> New investigation</button>
-      <div className="ct-sidebar__list"><ThreadList directory={directory} selected={threadId} onOpen={open} appearance={appearance} drafts={drafts} /></div>
+      <div className="ct-sidebar__list"><ThreadList profiles={profiles} directory={directory} selected={threadId} onOpen={open} appearance={appearance} drafts={drafts} /></div>
     </aside>
 
     <div className="ct-mobile-switch" role="group" aria-label="Workspace view">
@@ -198,7 +202,7 @@ export function WorkspaceFrame({
         <button type="button" onClick={() => search.current?.close()} aria-label="Close Investigations"><X size={17} aria-hidden /></button>
       </header>
       <button type="button" className="ct-investigations__new" onClick={start}><Plus size={16} aria-hidden /> New investigation <ArrowRight size={14} aria-hidden /></button>
-      <ThreadList directory={directory} selected={threadId} onOpen={open} filter={filter} appearance={appearance} drafts={drafts} />
+      <ThreadList profiles={profiles} directory={directory} selected={threadId} onOpen={open} filter={filter} appearance={appearance} drafts={drafts} />
       <footer aria-hidden><span><ArrowUp size={12} /><ArrowDown size={12} /> Navigate</span><span><CornerDownLeft size={12} /> Open</span></footer>
     </dialog>
   </div>

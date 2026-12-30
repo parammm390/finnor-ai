@@ -1,3 +1,5 @@
+import { composeVisual } from "../../../../../packages/orchestration/src/visual-turn";
+import { visualCaption, visualRequest, type VisualRequest } from "../../../../../packages/orchestration/src/local-visual";
 import { requireDealResultAccess } from "../../../../../packages/orchestration/src/deal-result-access";
 // POST /api/actions — submit a new instruction (voice transcript or text) (§8).
 
@@ -155,7 +157,7 @@ const routeToComputeLane = (route: keyof typeof computeLanes) => computeLanes[ro
 const privateDraftAndWatch = /^\s*(watch\s+.+?)[.!;]\s*(draft\s+.+?)[.!;]\s*(?:do not|don['’]t) send[.!]?\s*$/isu;
 
 async function submitPrivateTurn(body: SubmitInstruction, ctx: Awaited<ReturnType<typeof requireContext>>, instructionId: string, signal: AbortSignal,
-  { needsModel, combined, exactAnswer }: { needsModel?: boolean; combined?: { draft: string; watch: string } | null; exactAnswer?: string }) {
+  { needsModel, combined, exactAnswer, visual }: { visual?: VisualRequest; needsModel?: boolean; combined?: { draft: string; watch: string } | null; exactAnswer?: string }) {
   await enforceRouteRateLimit(`intake:${ctx.tenantId}`, Number(process.env.RATE_LIMIT_INTAKE_PER_MINUTE ?? 20));
   const ownerEmployeeId = await resolveCanonicalHumanPrincipal(ctx);
   const key = body.idempotencyKey ?? instructionId;
@@ -188,11 +190,16 @@ async function submitPrivateTurn(body: SubmitInstruction, ctx: Awaited<ReturnTyp
   const previous = history?.reply;
   if (denied && !previous) return denied;
   let answer;
+  let scene = visual?.local;
   try {
     if (previous) {
       answer = { kind: "answer", intent: "conversation", readOnly: true, spokenSummary: previous.originalText,
         display: { title: "CENTROPY", facts: [] }, evidence: [], asOf: previous.createdAt,
         freshness: { status: "unknown", observedAt: previous.createdAt } };
+    } else if (visual) {
+      scene ??= await composeVisual(body.instruction, ctx, body.modelSelection, signal);
+      answer = { kind: "answer", intent: "conversation", readOnly: true,
+        spokenSummary: visualCaption(scene), display: { title: "CENTROPY", facts: [] }, evidence: [] };
     } else if (!needsModel) {
       const correction = arithmeticCorrection(body.instruction);
       if (correction) {
@@ -215,10 +222,13 @@ async function submitPrivateTurn(body: SubmitInstruction, ctx: Awaited<ReturnTyp
     }
   } catch (error) {
     if (!needsModel || signal.aborted) throw error;
+    if (visual) return Response.json({ error: "I couldn’t compose that visual. Try a smaller set or supply items separated by arrows.",
+      code: "visual_unavailable", instructionId: acceptedId, threadId }, { status: 503 });
     return Response.json({ error: "The text model is unavailable. Retry this private turn.",
       code: "private_rewrite_unavailable", instructionId: acceptedId, threadId }, { status: 503 });
   }
   const assistant = previous ? { message: previous, duplicate: true } : await appendEmployeeConversationMessage({
+    ...(scene ? { resolutionSnapshot: { visual: scene } } : {}),
     ...turn, role: "assistant", originalText: answer.spokenSummary, instructionId: acceptedId,
     idempotencyKey: `assistant:${acceptedId}`, transportProvenance: { kind: "assistant_response", canonical: true },
   });
@@ -297,6 +307,12 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
         const last = prior && (await hydrateEmployeeConversationAnswers(ctx, prior, req.signal)).messages.at(-1);
         if (last?.closingSnapshot?.dealId === root.entityId && last.workId === prior?.thread.activeWorkId) dealTurn = followUp;
       }
+    }
+    const visual = !dealTurn && !body.data.workId && body.data.channel === "text" && visualRequest(body.data.instruction);
+    if (visual) {
+      compute.selectedLane = "conversation";
+      recordComputeLane("conversation");
+      return await submitPrivateTurn(body.data, ctx, instructionId, req.signal, { visual, needsModel: !visual.local });
     }
     const rewrite = !dealTurn && isSuppliedEdit(body.data.instruction);
     const draftAndWatch = privateDraftAndWatch.exec(body.data.instruction);

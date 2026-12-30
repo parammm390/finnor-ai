@@ -1,23 +1,15 @@
 import { workspaceExamples } from "../../../../finnor-os/packages/shared-types/src/workspace-questions"
 import type { OutcomePackId } from "../../../../finnor-os/packages/shared-types/src/outcome-packs"
 
-export const botCasings = ["keel", "dial", "sill", "crown"] as const
-export const botFinishes = {
-  glacier: "#7ac7db",
-  iris: "#a29bef",
-  amber: "#dbaf64",
-  jade: "#79b9a2",
-  copper: "#bf7960",
-  orchid: "#c985bd",
-  silver: "#a7aaa8",
-  graphite: "#676e77",
-}
+import { botCasings, botFinishes, botSizes, type SavedBot } from "../../../../finnor-os/packages/shared-types/src/employee-bots"
+export { botCasings, botFinishes, botSizes }
 
 export type BotCasing = typeof botCasings[number]
 export type BotFinish = keyof typeof botFinishes
 export type BotAppearance = { casing: BotCasing; finish: BotFinish }
 
 export type BotProfile = {
+  saved?: SavedBot
   packId: OutcomePackId
   slug: string
   name: string
@@ -68,3 +60,18 @@ export const botProfiles: Record<OutcomePackId, BotProfile> = {
 
 export const bots = Object.values(botProfiles)
 export const botHref = (profile: BotProfile) => `/centropy/bots?bot=${profile.slug}`
+
+export const botKey = (profile: BotProfile) => profile.saved?.id ?? profile.packId
+export const botScale = (profile: BotProfile) => {
+  const size = profile.saved?.size ?? ({ closing: "large", dependencies: "small" } as Record<string, string>)[profile.slug]
+  return size === "large" ? 1.15 : size === "small" ? .8 : 1
+}
+
+export function savedProfile(saved: SavedBot): BotProfile {
+  const template = botProfiles[saved.packId]
+  return {
+    ...template, saved, slug: saved.id, name: saved.name, responsibility: saved.brief,
+    example: saved.brief, appearance: { finish: saved.finish, casing: saved.casing },
+    blinkEvery: template.blinkEvery + parseInt(saved.id.slice(-4), 16) % 2100,
+  }
+}

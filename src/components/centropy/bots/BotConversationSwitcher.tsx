@@ -6,11 +6,12 @@ import { useId, useRef, useState, type KeyboardEvent, type MouseEvent } from "re
 import { BotAvatar } from "./BotAvatar"
 import { BotConversations } from "./BotConversations"
 import { botTint, type BotAppearanceControls } from "./BotDirectory"
-import { botProfiles, bots, type BotProfile } from "./bot-profiles"
+import { bots, type BotProfile } from "./bot-profiles"
 import type { ConversationDraft } from "../thread/Composer"
 import type { ConversationThreadSummary } from "../thread/thread-contract"
 
-export function BotConversationSwitcher({ profile, appearance, activeThread, drafts, threads, hrefFor, onOpen }: {
+export function BotConversationSwitcher({ profiles, profile, appearance, activeThread, drafts, threads, hrefFor, onOpen }: {
+  profiles: BotProfile[]
   profile: BotProfile
   appearance: BotAppearanceControls
   activeThread: string | null
@@ -23,9 +24,10 @@ export function BotConversationSwitcher({ profile, appearance, activeThread, dra
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(false)
-  const [selected, setSelected] = useState(profile.packId)
+  const [selected, setSelected] = useState(profile.slug)
   const [filter, setFilter] = useState("")
-  const selectedProfile = botProfiles[selected]
+  const choices = [...profiles.filter(bot => !bot.saved?.archived || bot.slug === profile.slug), ...bots]
+  const selectedProfile = choices.find(bot => bot.slug === selected) ?? profile
 
   function show(event: MouseEvent<HTMLButtonElement>) {
     const panel = dialog.current
@@ -33,7 +35,7 @@ export function BotConversationSwitcher({ profile, appearance, activeThread, dra
     const anchor = event.currentTarget.getBoundingClientRect()
     panel.style.setProperty("--ct-switch-left", `${anchor.left}px`)
     panel.style.setProperty("--ct-switch-top", `${Math.min(anchor.bottom + 8, window.innerHeight * .24)}px`)
-    setSelected(profile.packId)
+    setSelected(profile.slug)
     setFilter("")
     panel.showModal()
     setOpen(true)
@@ -96,12 +98,12 @@ export function BotConversationSwitcher({ profile, appearance, activeThread, dra
         <button type="button" aria-label="Close conversation switcher" onClick={() => dialog.current?.close()}><X size={17} aria-hidden /></button>
       </header>
       <div className="ct-bot-switcher__bots" role="tablist" aria-label="Bots" onKeyDown={selectWithArrow}>
-        {bots.map(bot => {
+        {choices.map(bot => {
           const look = appearance.appearance(bot)
-          const chosen = selected === bot.packId
-          return <button type="button" role="tab" key={bot.packId} id={id + "-" + bot.slug}
+          const chosen = selectedProfile.slug === bot.slug
+          return <button type="button" role="tab" key={bot.slug} id={id + "-" + bot.slug}
             aria-selected={chosen} aria-controls={id + "-results"} tabIndex={chosen ? 0 : -1}
-            onClick={() => setSelected(bot.packId)} style={botTint(look)}>
+            onClick={() => setSelected(bot.slug)} style={botTint(look)}>
             <BotAvatar profile={bot} appearance={look} mode="tile" paused={appearance.paused} />
             <span>{bot.name}</span>
           </button>
@@ -116,7 +118,7 @@ export function BotConversationSwitcher({ profile, appearance, activeThread, dra
           onOpen={(id, summary) => { dialog.current?.close(); onOpen(id, summary) }} /> : null}
       </div>
       <footer className="ct-bot-switcher__footer">
-        <Link href={hrefFor(selectedProfile)} onClick={() => dialog.current?.close()}>Open {selectedProfile.name}<ArrowUpRight size={14} aria-hidden /></Link>
+        <Link href={selectedProfile.saved?.archived ? "/centropy/bots" : hrefFor(selectedProfile)} onClick={() => dialog.current?.close()}>{selectedProfile.saved?.archived ? "Browse bots" : "Open " + selectedProfile.name}<ArrowUpRight size={14} aria-hidden /></Link>
       </footer>
     </dialog>
   </div>

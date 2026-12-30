@@ -74,8 +74,9 @@ export function BotConversations({ profile, onOpen, drafts, withAttention = fals
   initialThreads: readonly ConversationThreadSummary[]
   filter?: string
 }) {
-  const directory = useInvestigationDirectory(true, profile.packId)
-  const threads = directory.loading ? initialThreads.filter(thread => thread.botPackId === profile.packId) : directory.threads
+  const directory = useInvestigationDirectory(true, profile.packId, profile.saved?.id)
+  const threads = (directory.loading ? initialThreads : directory.threads).filter(thread =>
+    thread.botPackId === profile.packId && thread.botId === profile.saved?.id)
   const [page, setPage] = useState({ filter, limit: 8 })
   const limit = page.filter === filter ? page.limit : 8
   const words = filter.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
@@ -99,7 +100,7 @@ export function BotConversations({ profile, onOpen, drafts, withAttention = fals
       if (matching.length <= limit && directory.nextCursor) void directory.loadOlder()
     }}>Show more</button> : null}
   </section>
-    {withAttention && directory.threads.some(thread => thread.activeWorkId)
-      ? <BotAttention threads={directory.threads} onOpen={onOpen} /> : null}
+    {withAttention && threads.some(thread => thread.activeWorkId)
+      ? <BotAttention threads={threads} onOpen={onOpen} /> : null}
   </div>
 }

@@ -55,6 +55,8 @@ export const ConversationThreadSummarySchema = z.object({
   activeWorkId: z.string().uuid().nullable(),
   activeObjectiveLoopId: z.string().uuid().nullable(),
   botPackId: z.enum(OUTCOME_PACK_IDS).optional(),
+  botId: z.string().uuid().optional(),
+  botRevision: z.number().int().positive().optional(),
   lastActivityAt: z.string().datetime(),
   createdAt: z.string().datetime(),
 })
