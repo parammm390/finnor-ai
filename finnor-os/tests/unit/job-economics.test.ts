@@ -632,3 +632,18 @@ it("does not count a newly rounded tariff on previously observed charges as new 
   }));
   expect(exercise(test,readJobs(fresh)!,false,reserve).valid).toBe(true);
 });
+
+it("requires support from distinct price relationships before counting allocations as independent work",()=>{
+  const earlier=readJobs(flatCost(1,"a"))!;
+  const test=analyzeJobs(earlier)!;
+  for (const lots of [1,3,6,12,48]) {
+    const rows=flatCost(2,"a").map((row,i)=>{
+      const j=Math.floor(i/2), n=j%lots, units=1+Math.floor(j/lots);
+      return {...row,cost:String(units*(1403+17*n+(row.inputs.lane==="a"?29:0)))};
+    });
+    const check=exercise(test,readJobs(rows.reverse())!,false,{seen:[earlier],displaced:0});
+    expect(check.valid).toBe(lots>=12);
+    if (lots<10) expect(check).toMatchObject({unsupported:true});
+    if (lots===12) expect(check.stressed).toBeLessThanOrEqual((11*(10*29-8))*10000);
+  }
+});

@@ -71,7 +71,7 @@ function record(b: Ledger,t: JobTest,seen:Ledger[],displaced:number,diagnostic=f
       result.valid ? " Forecast met or exceeded." : " Amount alone cannot validate this forecast.";
   const extra=t.coarser && result.checks?.at(-1);
   const margin=extra ? " Margin over the smaller table "+moneyText(extra.stressed)+"." : "";
-  return { result, text:result.checks ? result.checks.map(c=>c.wins+"/"+c.changed+" ("+c.remaining+" distinguishable)").join(", ") +
+  return { result, text:result.checks ? result.checks.map(c=>c.wins+"/"+c.changed+" ("+c.remaining+" distinguishable"+(c.stress.units<c.changed?", "+c.stress.units+" price groups":"")+")").join(", ") +
     " favorable. Stressed " + moneyText(result.stressed!) + ". " + result.reason + "." + calibration + margin : result.reason };
 }
 function specification(t: JobTest) {
@@ -163,7 +163,7 @@ export function investigateJobs(c: Inquiry) {
       ". Compared "+plans.length+" timely fits in "+candidates.length+" opening sheets.",
     "Only observed input and rule values qualify. Precommit "+lock+". Require two fresh sheets of "+t.n+" jobs identifying current practice on each. Need at least "+minimumSigns+" distinct new jobs and "+minimumSigns+" changes per contrast. Change device and operator for the second.",
     "Exclude possible repeats under common or group shifts, proportional repricing and corroborated scale plus offset changes, including rounded tariffs on matched groups. Only remaining changes can support signs and pay costs.",
-    "Charge both absolute errors and remove the largest win. Require intact work, positive margins and fair signs at 1/960 per contrast. Four cuts maximum. Preserve estimate misses. Decide on the lower stressed result. Stop on failure.",
+    "Charge both errors and remove the largest win. Also test signs and margin with proportional charges grouped. Require intact work, positive margins and fair signs at 1/960 per contrast. Four cuts maximum. Preserve estimate misses. Decide on the lower stressed result. Stop on failure.",
   ];
   let second="0";
   function result(reason:string,gross?:number,policy=t) {

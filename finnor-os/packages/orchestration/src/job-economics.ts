@@ -760,6 +760,41 @@ function everyCellPays(b:Ledger,rule:JobRule,diagnostic:boolean) {
   });
 }
 
+// When two charges are allocated to many orders in the same proportions,
+// the total matters for cash but the orders may share one measurement.
+// Challenge the signs and the largest-loss case on that coarser unit.
+// A price relationship is a sensitivity check, never proof of custody.
+function allocationStress(changes:Change[],overlap:number,required:number) {
+  const rates=new Map<string,{scale:number;varies:boolean;net:number}>();
+  const members=changes.map(({job,choice,alternative,gain})=>{
+    const x=job.paid[choice]!.cost,y=job.paid[alternative]!.cost;
+    const scale=divisor(x,y);
+    const key=(x/scale)+"/"+(y/scale);
+    const rate=rates.get(key) ?? {scale,varies:false,net:0};
+    rate.varies ||= rate.scale!==scale;
+    rate.net+=gain;
+    rates.set(key,rate);
+    return {key,rate,job,gain};
+  });
+  // The same posted amount can apply to unrelated inputs. A changed
+  // scale on the same rate is also consistent with dividing a single
+  // meter total among orders. Collapse those across *all* inputs.
+  const units=new Map<string,number>();
+  for (const {key,rate,job,gain} of members) {
+    const id=rate.varies ? key : key+":"+JSON.stringify(Object.keys(job.inputs).sort().map(k=>job.inputs[k]));
+    units.set(id,(units.get(id) ?? 0)+gain);
+  }
+  const amounts=[...rates.values()].map(g=>g.net);
+  const net=amounts.reduce((sum,value)=>sum+value,0)-Math.max(0,...amounts);
+  // Stress the full common-rate model, then test the allocation model
+  // after deducting earlier overlap from the favorable units first.
+  const remaining=Math.max(0,units.size-overlap);
+  const wins=Math.max(0,[...units.values()].filter(x=>x>0).length-overlap);
+  return {units:rates.size,net,valid:rates.size>=minimumSigns && net>required &&
+    signGate(amounts.filter(x=>x>0).length,rates.size,denominator) &&
+    remaining>=minimumSigns && signGate(wins,remaining,denominator)};
+}
+
 type Reserve = {seen:Ledger[]; displaced:number};
 export function exercise(test: JobTest,b: Ledger,diagnostic=false,reserve?:Reserve) {
   if (!compatible(test,b) || !intact(b)) return {valid:false as const,reason:"changed scope, calibration terms or quality"};
@@ -784,7 +819,8 @@ export function exercise(test: JobTest,b: Ledger,diagnostic=false,reserve?:Reser
       .slice(0,overlap+1).reduce((sum,x)=>sum+x,0);
     const supported=remaining>=minimumSigns && check.total-lost>required &&
       signGate(wins,remaining,denominator);
-    return {...check,remaining,supported,stressed:check.total-lost};
+    const stress=allocationStress(changes,overlap,required);
+    return {...check,remaining,supported,stress,stressed:reserve ? Math.min(check.total-lost,stress.net) : check.stressed};
   };
   const checks=rivals.map(k=>contrast(k,test.setup+(reserve?.displaced ?? 0)));
   const stressed=Math.min(...checks.map(c=>c.stressed));
@@ -797,6 +833,9 @@ export function exercise(test: JobTest,b: Ledger,diagnostic=false,reserve?:Reser
   // A sign result does not bound a monetary mean or establish causation.
   const enough=checks.every(c=>c.changed>=minimumSigns);
   const valid=enough && stressed>test.setup && checks.every(c=>c.stressed>0 && signGate(c.wins,c.changed,denominator));
+  if (reserve && checks.some(c=>c.stress.units<c.changed && !c.stress.valid))
+    return {valid:false as const,unsupported:true as const,stressed,checks,
+      reason:"Possible shared readings. Obtain independent meter records before counting allocated amounts as separate evidence"};
   if (reserve && checks.some(c=>!c.supported && (valid || (c.changed>=minimumSigns && c.remaining<minimumSigns))))
     return {valid:false as const,unsupported:true as const,stressed,checks,reason:"Insufficient fresh support after removing repeated changes from a contrast"};
   return { valid,stressed,checks,reason:valid ? "cleared" : !enough ? "too few changes to test the advantage" :
