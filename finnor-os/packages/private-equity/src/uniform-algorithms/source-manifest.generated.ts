@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "1c592d0598f3036465ac2b2bb550e14abc83fc7ce2127722b8db9ac59f6ccca0"
+      "sha256": "ac8755f67ad1aabc033ccde8ba49a5dd528798771a9d5b9aa712ea8719ca82ee"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -264,7 +264,7 @@ export default {
     },
     {
       "path": "finnor-os/scripts/generate-openapi.ts",
-      "sha256": "9fe4215f789aa904ce1a137f07b64837baf69a10baa722ecb71f88c784befb83"
+      "sha256": "2b317f73af545706402658bf1dce60c765837edb6c0e086bc8b35190ca56e509"
     },
     {
       "path": "finnor-os/scripts/generate-authz-matrix.ts",
@@ -272,7 +272,7 @@ export default {
     },
     {
       "path": "finnor-os/openapi.json",
-      "sha256": "f4a7d8876db44f6eb05e05ee4e10fbc2ee2ecee4b3431650c7549d9a2dfa8fe4"
+      "sha256": "f857cca4bdcf317d897c5383c06bb84c7abc9843430f694e702e0913bca0af92"
     },
     {
       "path": "finnor-os/docs/authz-matrix.md",
@@ -292,19 +292,19 @@ export default {
     },
     {
       "path": "src/lib/centropy/openapi-types.ts",
-      "sha256": "b2ae870ae4e304cceae8fee28a61e9fafad1e86eb2bdee4534f7df690c15e8b2"
+      "sha256": "d94e246a8f2301b735eac1c70c5b2f54686070ba49cc98524e7d99242e09d1a7"
     },
     {
       "path": "src/lib/jarvis/openapi-types.ts",
-      "sha256": "b2ae870ae4e304cceae8fee28a61e9fafad1e86eb2bdee4534f7df690c15e8b2"
+      "sha256": "d94e246a8f2301b735eac1c70c5b2f54686070ba49cc98524e7d99242e09d1a7"
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",
-      "sha256": "a78edea3f553431df2df3176c14a9bc72715937c10abcef83a22653272c9d48f"
+      "sha256": "d681676c1031987c4a3042fe25680efcbda4d1b9831b9227c5dd338997e85559"
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "286aa87938adf07a54d67bc336acc34f1b3854748fe13d67fa2f9f3a2ce5e24a"
+      "sha256": "3de7e64eed826f22161c5c03d9d00bbffe1bead52530adf2338d216118a63768"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -392,7 +392,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/api/lib/ic.ts",
-      "sha256": "6f26b98350d1fd7f30ae6f54e49ffe3ea2de6254b2c284669c277028e7a8dbd1"
+      "sha256": "57985a0c3ffe50ccdba9223178b7624800746e32c4ce873fd2b23ea946911867"
     },
     {
       "path": "finnor-os/apps/api/lib/operating-profile.ts",
@@ -2420,7 +2420,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/ic-repository.ts",
-      "sha256": "4acd1fdf1d3a51554c39b0e523eb189eb68b0544b59350eea1375801ee3fe229"
+      "sha256": "ba3cffa49315ba79f1ed41f54baa74736d7b7fe0ff0b6ad9dd648aa13460f103"
     },
     {
       "path": "finnor-os/packages/private-equity/src/ic-telemetry.ts",
@@ -4156,7 +4156,7 @@ export default {
     },
     {
       "path": "src/components/centropy/controls/CanonicalRecordForm.tsx",
-      "sha256": "9ac89e058d022c0abe9d2c7cb9a6d879c8681cf499ad591759c955edee4b4bdb"
+      "sha256": "1658c182f87e3c42c656468c3390001ddc2aa5d1ba0732eef9a27ef2e583d3bb"
     },
     {
       "path": "src/components/centropy/controls/HumanControlDesk.tsx",
@@ -4204,7 +4204,7 @@ export default {
     },
     {
       "path": "src/lib/centropy/human-forms.generated.json",
-      "sha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538"
+      "sha256": "e2f2c237093f25d438134f6038a4bfd55038dae25cd9a3daa11e3babf28685aa"
     },
     {
       "path": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
@@ -4672,7 +4672,7 @@ export default {
     },
     {
       "path": "src/components/centropy/shell/CentropyWorkspace.tsx",
-      "sha256": "75a20159b740dc8eda0de9d1a8ea2eb5f4b9e27964fc29f3e22ed723a30ab25c"
+      "sha256": "7fac72311beedfb9a6dd33ba4cd2716bbf1fe225adde5f243c1f4831fe0b9e88"
     },
     {
       "path": "src/components/centropy/shell/HomeCanvas.tsx",
@@ -6396,7 +6396,7 @@ export default {
     },
     {
       "path": "src/lib/centropy/browser-route-decisions.generated.json",
-      "sha256": "83e213dc51b6f7bac9f2ec4f9a764187f8c67928be6f36844b86b7b6672d7510"
+      "sha256": "07d803d7598d7a9874e3487c4a81c94abb6a146376d3ebfd6cc676f67237b63b"
     },
     {
       "path": "src/lib/centropy/browser-route-decisions.ts",
@@ -6508,7 +6508,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/shared-types/src/workspace-questions.ts",
-      "sha256": "b3976d4e6ab051ac006f9e3b6ff7e11850964530c0c8a5af6198da437aeef688"
+      "sha256": "86dcb2e378df2d3fe9bddd7093f09987e8ac6a02fdfb63f41ccb6b21590a8965"
     },
     {
       "path": "src/components/centropy/bots/DealPicker.tsx",
@@ -7149,7 +7149,31 @@ export default {
     {
       "path": "finnor-os/packages/shared-types/src/finance-projection-v1.ts",
       "sha256": "fbeda26fbc1afb204e858cb51bec426a57a62f56e1f97c44d1523b22524096ae"
+    },
+    {
+      "path": "finnor-os/packages/private-equity/src/capital-learning/forecast.ts",
+      "sha256": "91ed18c54c5d0da86840a01ee829cfb948188dbd9b76358d049457097da04dd1"
+    },
+    {
+      "path": "finnor-os/packages/shared-types/src/capital-sensitivity.ts",
+      "sha256": "87abb307a24ed3a74e6c333f00d187716fd1cd4b48c2f90d8efe4c2d4270c0c5"
+    },
+    {
+      "path": "src/components/centropy/pe/CapitalReview.module.css",
+      "sha256": "bb34a1a845da24fa9b9c94f564b7b9866ba02efb087d5fa3e3cf03324dcbec5f"
+    },
+    {
+      "path": "src/components/centropy/pe/CapitalReview.tsx",
+      "sha256": "3bd8479bfd037882d673759bf7fedb3273e30b98827716747709fba1883fce83"
+    },
+    {
+      "path": "src/components/centropy/pe/ForecastFeedback.tsx",
+      "sha256": "637e91a54a0be627e7333529317310b7d73412e62ed4e7c37d5acbe4e8154b31"
+    },
+    {
+      "path": "src/components/centropy/pe/TermsLab.tsx",
+      "sha256": "7f4194e325fde1d158a7a83e2390da9644d85237c70bb1093d9aa0aa1a369516"
     }
   ],
-  "sourceDigest": "fd0c00cdcec6867fca862b0000c65b7892fd7708c334d79eb73a9d5748fafcf5"
+  "sourceDigest": "7eaf26f9a092fe8495795dae4c61c4684eef31b8478242ca705b3c97baea32dd"
 } as const;
