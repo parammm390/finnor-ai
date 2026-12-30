@@ -14,7 +14,7 @@ import { CanvasCutManifestSchema, type CanvasCutManifest, type CanvasOwner } fro
 import { verifiedWorkDeck, verifiedWorkIcCase } from "../../../packages/shared-types/src/work-committee-links";
 import { readStandingSettlement } from "../../../packages/db/standing-settlement";
 import { authorizeCanvasIcRun, getUnderwritingRun } from "@finnor/private-equity/src/underwriting-repository";
-import { requestEmployee, requireVisibleWork } from "./work-access";
+import { isSignedWorkOwner, requestEmployee, requireVisibleWork } from "./work-access";
 import { authorizeWorkAnswer, readWorkDocumentReview, readWorkOutcomePack } from "./work-presentation";
 
 type Selection = { workId: string | null; root: PeWorldRootRef | null; icCaseId: string | null; icAsOf?: string | null | false };
@@ -65,7 +65,9 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
         const value = await workAggregate(tenantId, workId, db);
         if (!value) return withheld("work");
         await authorizeWorkAnswer(auth, workId, value, client);
-        return { ...value, mandateProgress: undefined as import("../../../packages/shared-types/src/mission-ports").MandateRevision | undefined, canvasChoices: undefined as CanvasChoices | undefined, standingSettlement: await readStandingSettlement(tenantId, workId, requestEmployee(auth), db), documentReview: undefined as Awaited<ReturnType<typeof readWorkDocumentReview>>["documentReview"], outcomePack: await readWorkOutcomePack(db, tenantId, workId) };
+        return { ...value,
+          computeAdvice: undefined as Awaited<ReturnType<typeof import("./mission-production").readMissionAdvice>>,
+          mandateProgress: undefined as import("../../../packages/shared-types/src/mission-ports").MandateRevision | undefined, canvasChoices: undefined as CanvasChoices | undefined, standingSettlement: await readStandingSettlement(tenantId, workId, requestEmployee(auth), db), documentReview: undefined as Awaited<ReturnType<typeof readWorkDocumentReview>>["documentReview"], outcomePack: await readWorkOutcomePack(db, tenantId, workId) };
       }).catch(error => withheld("work", error)) : null;
       const workHead = work && work.read.complete ? work.events.at(-1)?.seq ?? null
         : work ? (await client.query<{ seq: number }>(
@@ -170,6 +172,10 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
   const mission = !past && workId && (snapshot.work?.objectiveLoop?.successCondition as { economic?: unknown } | undefined)?.economic
     ? await (await import("../../../packages/orchestration/src/mandate-progress")).readMandateProgress(auth, workId).catch(() => null)
     : null;
+  const advice = mission && workId && isSignedWorkOwner(auth) && process.env.FINNOR_MISSION_OBSERVER_PUBLIC_KEY
+    ? await (await import("./mission-production")).readMissionAdvice(auth, workId, mission)
+    : undefined;
+  signal.throwIfAborted();
   const { work, workReview, graph, underwriting, committee } = await withTenantTransaction(tenantId,
     { userId: auth.userId, isolation: "repeatable read", readOnly: true }, async (db, client) => {
       let work = snapshot.work;
@@ -309,6 +315,8 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
       planRevision: work.planRevisions.at(-1)?.revision ?? null, authorityRevision: projection.beliefView.rights.revision } }
     : committee?.ic ?? null;
   const selectedCase = graph ? snapshot.decision?.underwritingVersion ?? null : null;
+  if (work?.mandateProgress && advice && advice.validUntil > Date.now() &&
+      work.mandateProgress.revision === advice.revision) work.computeAdvice = advice;
   const sources = { work, projection, underwriting, ic };
   const manifest = CanvasCutManifestSchema.parse({
     format: "centropy.canvas.cut.v1",

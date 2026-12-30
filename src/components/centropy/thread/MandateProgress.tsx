@@ -48,7 +48,22 @@ function RepairSample({ finding }: { finding: NonNullable<ResearchSignal["repair
   </details>
 }
 
-export function MandateProgress({ value, compact = false }: { value: NonNullable<WorkAggregateView["mandateProgress"]>; compact?: boolean }) {
+export function MandateProgress({ value, compact = false, advice }: {
+  value: NonNullable<WorkAggregateView["mandateProgress"]>
+  compact?: boolean
+  advice?: WorkAggregateView["computeAdvice"]
+}) {
+  const quote = advice && advice.revision === value.revision && value.event !== "withdrawn" &&
+    value.event !== "verified" && value.event !== "cancel" && value.event !== "interrupt" &&
+    advice.executionAuthorityGranted === false && advice.reservation === null &&
+    Number.isSafeInteger(advice.validUntil) && advice.validUntil <= 8.64e15 && advice.validUntil > Date.parse(value.observedAt)
+    ? advice : undefined
+  const suggestion = quote?.decision === "investigate" && quote.selected && quote.permissionFor === null
+    ? "Recommended check · " + quote.selected
+    : quote?.decision === "request_permission" && quote.permissionFor && quote.selected === null
+      ? "Permission needed for " + quote.permissionFor
+      : quote?.decision === "retain" && quote.selected === null && quote.permissionFor === null
+        ? "Keep the current plan" : null
   const { mandate, measures, next, unknowns, capacity, policy, decisionRead, organization } = value
   const money = (n: string | null) => {
     if (n === null) return "Unavailable"
@@ -81,6 +96,11 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
       {review && <span className="ct-mandate__review">Next review · <time dateTime={review}>
         {new Date(review).toISOString().slice(0, 16).replace("T", " ")} UTC</time></span>}
     </summary>
+    {quote && suggestion && <p aria-label="Compute advice">
+      {suggestion}. Recheck before <time dateTime={new Date(quote.validUntil).toISOString()}>
+        {new Date(quote.validUntil).toISOString().slice(0, 19).replace("T", " ")} UTC</time>.
+      {" "}No budget reserved or execution authorized.
+    </p>}
     {review && (scope || currency) && <p className="ct-mandate__scope">
       {scope ? "Confirm which company and operations to include" : "Confirm the reporting currency"}
       {scope && currency ? " and the reporting currency" : ""}.</p>}

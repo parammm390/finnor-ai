@@ -172,12 +172,19 @@ it.skipIf(!selected)("signed Work survives absent evidence, then quotes only fre
     });
     expect(reopened.body.work.computeAdvice).not.toHaveProperty("parent");
     expect((await http.read("works/"+workId,"other")).status).toBe(404);
+    const canvas = (identity: "actor" | "other" = "actor") =>
+      http!.request("company-brain/canvas-cut",{root:null, workId, icCaseId:null},identity);
+    const current = await canvas();
+    expect(current.status).toBe(200);
+    expect(current.body.sources.work.computeAdvice).toEqual(reopened.body.work.computeAdvice);
+    expect((await canvas("other")).body.sources?.work?.computeAdvice).toBeUndefined();
     expect(await recheckMissionCompute(ctx,work)).toMatchObject({selected:"verify"});
     expect(await recheckMissionCompute({...ctx,userId:peer,employeeId:peer},work)).toBeNull();
     expect(await recheckMissionCompute({...ctx,tenantId:randomUUID()},work)).toBeNull();
     expect(await recheckMissionCompute(ctx,{...work,workInputId:randomUUID()})).toBeNull();
     await put({...assessment,issuedAt:now+1},assessment);
     expect((await http.read("works/"+workId)).body.work.computeAdvice).toBeUndefined();
+    expect((await canvas()).body.sources.work.computeAdvice).toBeUndefined();
     expect(await quote()).toBeNull();
     await put({...assessment,currentRights:["send"]});
     expect(await quote()).toBeNull();
