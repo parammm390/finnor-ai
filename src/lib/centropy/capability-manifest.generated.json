@@ -17091,6 +17091,36 @@
       "source": "finnor-os/apps/api/app/api/obligations/[operation]/route.ts"
     },
     {
+      "capabilityId": "http.post.obligations.read-reviewed-step",
+      "family": "obligations",
+      "owner": "@finnor/api",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "obligations/read-reviewed-step",
+      "routeDepth": 2,
+      "classification": "MUTATION",
+      "kind": "mutation",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [
+        "CANVAS"
+      ],
+      "invalidationTags": [
+        "obligations"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/obligations/[operation]/route.ts"
+    },
+    {
       "capabilityId": "http.post.obligations.reconcile-request",
       "family": "obligations",
       "owner": "@finnor/api",
