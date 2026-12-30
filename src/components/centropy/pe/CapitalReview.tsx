@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { BookOpen, ChevronRight, RefreshCw, X } from "lucide-react"
 import { centropyGet, centropyPost } from "../lib/api"
 import { RecordedFields } from "../controls/StructuredFields"
+import { ResearchEvidence } from "./ResearchEvidence"
 import { FundReview } from "./FundReview"
 import { TermsLab } from "./TermsLab"
 import styles from "./CapitalReview.module.css"
@@ -21,7 +22,7 @@ type Score = { count: number; brier: number; calibrationError: number; repeatedH
   proxy: { regretBps: number; worstFivePercentBps: number } }
 type Report = {
   cut: string; recommendation: string; digest: string
-  coverage: { offered: number; declined: number; rejectedScored: number; scored: number; states: Record<string, number> }
+  coverage: { offered: number; declined: number; rejectedScored: number; rejectedWinners: string[]; outsideRange: string[]; scored: number; states: Record<string, number> }
   hypotheses: { risk: string; change: string; cases: string[]; meanForecast: number; proposedProbability: number; possibleRate: number[] }[]
   decisions: Choice[]
   audit: { scores: Record<string, Score | null>; offered: number; holdout: number; comparisons: unknown[]; regimes: unknown[] }
@@ -112,6 +113,13 @@ function Summary({ report }: { report: Report }) {
       <span key={state} style={{ flex:count }} data-state={state} />)}</div>}
     {Object.entries(c.states).map(([state,count]) => <div key={state} className={styles.line}><span>{label(state)}</span><b>{count}</b></div>)}
     {!c.offered && <p>Use the forecast option when finalizing a committee decision. At its horizon, add the target and benchmark returns in the ledger with the exact evidence version.</p>}
+    {!!c.rejectedWinners.length && <details><summary>Declined targets above benchmark · {c.rejectedWinners.length}</summary>
+      <p>Revisit the screening rationale. The price and return available to the fund are unknown.</p>
+      {report.decisions.filter(d => c.rejectedWinners.includes(d.id)).map(d => <p key={d.id}>{d.title} · +{d.observation.excess} bps · {d.id}</p>)}
+    </details>}
+    {!!c.outsideRange.length && <details><summary>Outcomes outside the forecast range · {c.outsideRange.length}</summary>
+      {report.decisions.filter(d => c.outsideRange.includes(d.id)).map(d => <p key={d.id}>{d.title} · {d.observation.targetReturnBps} bps against {d.forecast?.lowReturnBps} to {d.forecast?.highReturnBps} bps · {d.id}</p>)}
+    </details>}
     {report.hypotheses.map(h => <section key={h.risk}><h3>Test a change in {h.risk}</h3><p>{h.change}</p>
       <p>Mean forecast {percent(h.meanForecast)}. The proposed estimate after shrinkage is {percent(h.proposedProbability)}. Counting all unknowns as misses or hits gives an observed success range of {h.possibleRate.map(percent).join(" to ")}.</p>
       <small>Cases with high-confidence misses</small>{h.cases.map(id => <p key={id}>{report.decisions.find(d => d.id === id)?.title} · {id}</p>)}
@@ -155,8 +163,9 @@ function Comparison({ audit }: { audit: Report["audit"] }) {
       <details><summary>Challenger decisions</summary><RecordedFields value={audit.comparisons}/></details>
       <details><summary>Results by market regime</summary><RecordedFields value={audit.regimes}/></details>
     </> : <p>No mature observations in the test period.</p>}
-    <h3>Other evidence</h3>
+    <h3>Other evidence for this owner</h3>
     {["Controlled verification", "Prospective shadow", "Realized economics"].map(k => <div className={styles.line} key={k}><span>{k}</span><span>No linked result</span></div>)}
+    <ResearchEvidence/>
   </>
 }
 

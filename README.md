@@ -6,6 +6,7 @@ Choose the entry point for the person doing the work.
 
 | Person and task | Entry point | What opens |
 | --- | --- | --- |
+| Owner reviewing recent capital decisions | [Capital review](docs/centropy/capital-learning.md) | Evidence coverage, frozen forecasts, conditional bid terms, portfolio constraints and independent replay. |
 | Owner investigating a deal | `/centropy` | Thread, composer and persisted Canvas. WORLD opens Company Brain, Digital Twin, Work and workforce inspection in context. |
 | Owner starting or resuming bot work | `/centropy/bots` | Bot responsibilities, private conversations and mission review for a selected deal. |
 | Owner reviewing running work and decisions | `/centropy?view=work` | Active Work, attention, workflow recovery and artifact creation. |

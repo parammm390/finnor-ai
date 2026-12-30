@@ -1793,5 +1793,8 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/pe/CapitalReview.tsx",
   "src/components/centropy/pe/ForecastFeedback.tsx",
   "src/components/centropy/pe/TermsLab.tsx",
-  "src/components/centropy/pe/FundReview.tsx"
+  "src/components/centropy/pe/FundReview.tsx",
+  "docs/centropy/capital-fund-check.json",
+  "docs/centropy/capital-replay.json",
+  "src/components/centropy/pe/ResearchEvidence.tsx"
 ] as const;

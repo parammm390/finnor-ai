@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "2d718a8448cc19adbd56d59d38b509694e99c5209aadb40fb39da905117385f7"
+      "sha256": "3f39a48dc5106fc747f1e0b258c94cd9e05595787ef284013d5a6bc10f652547"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "79c1e1d39d9384108641f2f808d189c1278584ba21a5e9df3657e4f754b5abf6"
+      "sha256": "f9d87825c0a4ed3a65bfd9b6558ff37ae631cefa565a2ce4b319784b9fcb85ba"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -7164,7 +7164,7 @@ export default {
     },
     {
       "path": "src/components/centropy/pe/CapitalReview.tsx",
-      "sha256": "f01393e5382d1a0f283f50206222c6437d127ac597a7002182b161cba53f763d"
+      "sha256": "dd1b04ff67f93c92baeba5563b904c80aff2954b4c25bd27238e48b9ec0cbff7"
     },
     {
       "path": "src/components/centropy/pe/ForecastFeedback.tsx",
@@ -7177,7 +7177,19 @@ export default {
     {
       "path": "src/components/centropy/pe/FundReview.tsx",
       "sha256": "2efe643d79361de0a86c91480a9fd7292a4c68e3549806dbbd15f7012ef66128"
+    },
+    {
+      "path": "docs/centropy/capital-fund-check.json",
+      "sha256": "2b3e6fddd0fbc1f2b881f58354b91df2e73157980b6a4f4e17d54289b70c0682"
+    },
+    {
+      "path": "docs/centropy/capital-replay.json",
+      "sha256": "2657838fecad8889f7466f697bbb08bc6b84c3c9022a34d7402b6d17c2da069a"
+    },
+    {
+      "path": "src/components/centropy/pe/ResearchEvidence.tsx",
+      "sha256": "bcff0a4a33397c74dc027be50c5b327a367ce9de88ef84f00294538fb16957c2"
     }
   ],
-  "sourceDigest": "dd3ee15556a5d1f2877cd56a94aa272bf7234a830f877cbd902c41267adfb21c"
+  "sourceDigest": "ec449a844877985cfebefb2636e6edd1bba5895475b567b46202d3e195c5f2cf"
 } as const;
