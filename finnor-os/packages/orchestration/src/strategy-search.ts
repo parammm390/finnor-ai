@@ -239,7 +239,7 @@ function solve(candidates: Candidate[], ctx: StrategyContext, truncated: boolean
     function adjust(o:Candidate,start:number,factor:bigint,repeat:boolean) {
       for(const use of o.resources) {
         const row=free.get(use.id)!;
-        for(let t=start;t<start+o.duration;t++) row[t]=row[t]!+factor*adjusted(o,use,repeat);
+        for(let t=start;t<start+(use.timing==="start"?1:o.duration);t++) row[t]=row[t]!+factor*adjusted(o,use,repeat);
       }
     }
     function visit(next: number) {
@@ -286,7 +286,7 @@ function solve(candidates: Candidate[], ctx: StrategyContext, truncated: boolean
             }
             const blocked=option.resources.find(use=>{
               const row=free.get(use.id)!;
-              for(let t=start;t<start+option.duration;t++) if(row[t]!<adjusted(option,use,repeat)){
+              for(let t=start;t<start+(use.timing==="start"?1:option.duration);t++) if(row[t]!<adjusted(option,use,repeat)){
                 blockers.add("RESOURCE_LIMIT:"+use.id+":"+t); return true;
               }
               return false;
@@ -316,7 +316,21 @@ function solve(candidates: Candidate[], ctx: StrategyContext, truncated: boolean
     additionalNetMinor: String(BigInt(best.netMinor) - BigInt(rival.netMinor) + 1n),
     holdingFixed: "All other net benefits, costs, rights, timing and capacity",
   } : null;
+  // Bound the *priced schedule* only. Relax calendar, cash, supply and
+  // reservations, allow every eligible reuse credit, but a unit of demand
+  // can still pay only once. No bound on omitted or undiscovered routes.
+  let pricedUpperMinor:string|null=null, pricedGapMinor:string|null=null;
+  if (best && !truncated) {
+    const paid=new Map<string,bigint>();
+    if (!complete) for (const o of options) {
+      const value=BigInt(o.netMinor)+BigInt(o.reuse?.costMinor ?? 0);
+      if (value>(paid.get(o.economicUnit) ?? 0n)) paid.set(o.economicUnit,value);
+    }
+    const upper=complete ? BigInt(best.netMinor) : [...paid.values()].reduce((a,b)=>a+b,0n);
+    pricedUpperMinor=String(upper);
+    pricedGapMinor=String(upper-BigInt(best.netMinor));
+  }
   return { tiedSchedules:ties.map(t=>t.schedule), tiedCount, best, incumbent: incumbent as Plan | null, idle: idle as Plan | null, strongestRejected: complete ? rival : null, reverseIf,
-    blockers: [...blockers].sort(), search: { complete, visited, cap, truncated, interrupted },
+    blockers: [...blockers].sort(), search: { complete, visited, cap, truncated, interrupted, pricedUpperMinor, pricedGapMinor },
     status: !complete ? "inconclusive" : best ? "conditional" : "infeasible" };
 }

@@ -107,6 +107,9 @@ export function compareStrategies(raw: StrategyBook, ctx: StrategyContext) {
   const field=proposal.discovery?evaluateField({...raw,goal:proposal.goal},ctx,proposal.discovery):null;
   const result = field?.base ?? searchStrategies(goal, options, ctx, proposal.truncated);
   if(field && (!field.result.complete || field.result.conflicts.length)){
+    // The portfolio also includes conditional worlds. A closed base
+    // schedule alone cannot bound a partially explored policy.
+    result.search.pricedUpperMinor=null;result.search.pricedGapMinor=null;
     result.status="inconclusive";result.search.complete=false;result.search.interrupted=true;
     result.reverseIf=null;result.strongestRejected=null;
   }

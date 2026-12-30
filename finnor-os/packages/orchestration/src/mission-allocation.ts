@@ -85,11 +85,12 @@ export function allocateInvestigations(checked: StrategyProposal[], headroom: bi
   }
   const admitted = checked.filter(p => !p.objections.length).sort(keyOrder);
   const empty = { mask: 0, count: 0, cash: 0n, net: 0n };
+  const including = new Map<StrategyProposal,bigint>();
   // The source contract admits 16 records plus two mutually exclusive capacity options.
   // Never truncate a larger problem and imply that the remainder was priced.
   function hold(reason: string) {
     for (const p of admitted) p.objections.push(reason);
-    return { selected: [] as string[], best: 0n };
+    return { selected: [] as string[], best: 0n, including };
   }
   if (headroom === null) return hold("Liquidity or funding proof missing");
   if (admitted.length > 18 || (admitted.length === 18 &&
@@ -116,7 +117,10 @@ export function allocateInvestigations(checked: StrategyProposal[], headroom: bi
       feasible |= current.mask;
       if (better(current, best)) best = current;
       for (let i = 0; i < entries.length; i++) {
-        if (!(current.mask & (1 << i)) && better(current, without[i]!)) without[i] = current;
+        if (current.mask & (1 << i)) {
+          const p=admitted[i]!, value=including.get(p);
+          if (value===undefined || current.net>value) including.set(p,current.net);
+        } else if (better(current, without[i]!)) without[i] = current;
       }
     }
     for (let i = start; i < entries.length; i++) {
@@ -154,7 +158,7 @@ export function allocateInvestigations(checked: StrategyProposal[], headroom: bi
       alternative: members(alt.mask).map(item => checked.indexOf(item)),
       ...(last !== null && { latestStartAt: new Date(last).toISOString() }) };
   }
-  return { selected: picked.map(p => p.key), best: best.net };
+  return { selected: picked.map(p => p.key), best: best.net, including };
 }
 
 /** Dispatch heuristic, not a forecast of the cost of delay. Use remaining
