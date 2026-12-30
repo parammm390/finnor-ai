@@ -168,6 +168,10 @@ function verifyWorkflowSet(workflows, workflowJob, productionConcurrencyGroup) {
   ].join("\n")
   require(certificates.split("\n").map(line => line.trim()).join("\n").includes(installBoth),
     "readiness must install and await both locked workspaces before checking shared contracts")
+  for (const [file, workflow] of Object.entries(workflows)) {
+    require(!/^ +(?:- +)?continue-on-error:|\|\|\s*true\b/m.test(workflow),
+      file + ": report each failure and propagate its exit status")
+  }
   const sourceWorkflow = workflows["source-checks.yml"] ?? ""
   const earlyAssets = workflowJob(sourceWorkflow, "pr-native-assets")
   require(earlyAssets.includes("needs: validate") && earlyAssets.includes("if: ${{ github.event_name == 'pull_request' && inputs.backend && inputs.prepare_pr_assets }}")

@@ -785,11 +785,11 @@ jobs:
           if test "$existing_digest" = "None" -o -z "$existing_digest"; then
             node scripts/release/production-mutation-guard.mjs authorize ecr-publish
             aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$registry"
-            trap 'docker logout "$registry" >/dev/null 2>&1 || true' EXIT
+            trap 'docker logout "$registry" >/dev/null || exit 1' EXIT
             docker tag "$image" "$registry/finnor-worker:${FINNOR_COMMIT_SHA}"
             docker push "$registry/finnor-worker:${FINNOR_COMMIT_SHA}"
-            docker logout "$registry" >/dev/null
             trap - EXIT
+            docker logout "$registry" >/dev/null
           else
             echo "Reusing immutable ECR image $existing_digest for $FINNOR_COMMIT_SHA"
           fi

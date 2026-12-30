@@ -13,14 +13,13 @@
 // Usage: node scripts/lighthouse-gate.mjs <url> <chromePath>
 // Writes lighthouse-run-N.json per attempt and prints the median result as JSON.
 // Exits 0 when the median clears performance>=.90, accessibility>=.95, cls<=.01
-// across at least MIN_SAMPLES real samples; exits 1 (with the shortfall printed)
+// across exactly three scheduled samples; exits 1 (with the shortfall printed)
 // otherwise.
 
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 
-const MIN_SAMPLES = 3
-const MAX_ATTEMPTS = 5
+const SAMPLES = 3
 const THRESHOLDS = { performance: 0.9, accessibility: 0.95, cls: 0.01 }
 
 const [, , url, chromePath] = process.argv
@@ -37,7 +36,7 @@ function median(values) {
 }
 
 const samples = []
-for (let attempt = 1; attempt <= MAX_ATTEMPTS && samples.length < MIN_SAMPLES; attempt++) {
+for (let attempt = 1; attempt <= SAMPLES; attempt++) {
   const outPath = `./lighthouse-run-${attempt}.json`
   try {
     execFileSync(
@@ -66,8 +65,8 @@ for (let attempt = 1; attempt <= MAX_ATTEMPTS && samples.length < MIN_SAMPLES; a
     const performance = report.categories?.performance?.score
     const accessibility = report.categories?.accessibility?.score
     const cls = report.audits?.["cumulative-layout-shift"]?.numericValue
-    if (typeof performance !== "number" || typeof accessibility !== "number" || typeof cls !== "number") {
-      console.error(`lighthouse attempt ${attempt} produced an incomplete report, discarding`)
+    if (report.runtimeError || ![performance, accessibility, cls].every(Number.isFinite)) {
+      console.error(`lighthouse attempt ${attempt} produced an incomplete report`)
       continue
     }
     samples.push({ performance, accessibility, cls })
@@ -85,7 +84,7 @@ const result = {
 }
 
 const failed =
-  result.sampleCount < MIN_SAMPLES ||
+  result.sampleCount !== SAMPLES ||
   result.performance === null || result.performance < THRESHOLDS.performance ||
   result.accessibility === null || result.accessibility < THRESHOLDS.accessibility ||
   result.cls === null || result.cls > THRESHOLDS.cls

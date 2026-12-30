@@ -976,7 +976,7 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["missing-source-aggregate", "source-checks.yml", "fail-closed aggregate", text => text.replace("sourceCheckFailures", "ignoredSourceFailures")],
     ["missing-generated-source-chain", "source-checks.yml", "full generated chain", text => text.replace("npm run release:generated:check", "true")],
     ["source-lint-discards-exit-code", "source-checks.yml", "source lint must consume", text => text.replace('test "$LINT_EXIT_CODE" = 0', "true")],
-    ["missing-economic-constructor-check", "source-checks.yml", "full generated chain", text => text.replace("node --import=tsx scripts/y1/build-constructor.mts --check", "true")],
+    ["missing-economic-constructor-check", "source-checks.yml", "full generated chain", text => text.replace("node --import=tsx scripts/y1/build-constructor.mts --check || report_failure", "true || report_failure")],
     ["missing-backend-execution-proof", "ci.yml", "observed Vitest results", text => text.replace("node ../scripts/release/verify-test-execution.mjs", "echo")],
   ]
   // Keep every mutation on disk and run the real verifier against all workflows.
@@ -1122,4 +1122,30 @@ test("pinned Node executes the actual Dealer Zero comparator without installing 
     }
     records.push({ case: "standalone-dealer-comparison", passed: true })
   } finally { rmSync(dir, { force: true, recursive: true }) }
+})
+
+test("Lighthouse never replaces a failed sample with another draw", () => {
+  const directory = mkdtempSync(join(tmpdir(), "audit-samples-"))
+  try {
+    writeFileSync(join(directory, "npx"), `#!/bin/bash
+set -eu
+echo sample >> count
+path=\${!#}
+if [[ "$path" == *run-1.json ]]; then
+  case "$FAULT" in
+    crash) exit 1 ;;
+    incomplete) echo '{}' > "\${path#*=}"; exit 0 ;;
+  esac
+fi
+echo '{"categories":{"performance":{"score":0.91},"accessibility":{"score":0.96}},"audits":{"cumulative-layout-shift":{"numericValue":0}}}' > "\${path#*=}"
+`, { mode: 0o700 })
+    for (const fault of ["crash", "incomplete", "none"]) {
+      writeFileSync(join(directory, "count"), "")
+      const run = spawnSync(process.execPath, [join(root, "scripts/lighthouse-gate.mjs"), "http://127.0.0.1", "fixture"], {
+        cwd: directory, env: { PATH: directory + ":/usr/bin:/bin", FAULT: fault }, encoding: "utf8", timeout: 5000,
+      })
+      assert.equal(run.status, fault === "none" ? 0 : 1, run.stderr)
+      assert.equal(readFileSync(join(directory, "count"), "utf8"), "sample\n".repeat(3))
+    }
+  } finally { rmSync(directory, { recursive: true, force: true }) }
 })

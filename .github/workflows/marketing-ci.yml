@@ -79,7 +79,7 @@ jobs:
       # server's parent process alive for the server's entire real lifetime.
       - name: Start server, wait for it, run Playwright e2e
         env:
-          PLAYWRIGHT_BASE_URL: http://localhost:3000
+          PLAYWRIGHT_BASE_URL: http://127.0.0.1:3000
           TEST_OWNER_EMAIL: ${{ secrets.TEST_OWNER_EMAIL }}
           TEST_OWNER_PASSWORD: ${{ secrets.TEST_OWNER_PASSWORD }}
         run: |
@@ -88,26 +88,37 @@ jobs:
             FINNOR_BUILD_ID="finnor-${GITHUB_SHA:0:12}" FINNOR_ENVIRONMENT=ci \
             FINNOR_DEPLOYMENT_ID="public-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" FINNOR_RELEASE_SOURCE=github-actions \
             node "$RUNNER_TEMP/finnor-frontend/server.js" > server.log 2>&1 & server_pid=$!
-          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          stop_server() {
+            if kill -0 "$server_pid" 2>/dev/null; then
+              kill "$server_pid"
+            else
+              echo "::error::Standalone server exited before browser checks finished"
+              return 1
+            fi
+          }
+          trap stop_server EXIT
           node --input-type=module <<'NODE'
           const until = Date.now() + 60_000
           while (true) {
             try {
-              const response = await fetch("http://localhost:3000", { signal: AbortSignal.timeout(2_000) })
-              if (response.ok) break
-            } catch {}
+              const response = await fetch("http://127.0.0.1:3000", { signal: AbortSignal.timeout(2_000) })
+              if (!response.ok) throw new Error("Frontend responded with HTTP " + response.status)
+              break
+            } catch (error) {
+              if (error.cause?.code !== "ECONNREFUSED") throw error
+            }
             if (Date.now() >= until) throw new Error("Production-build server did not become ready")
             await new Promise(resolve => setTimeout(resolve, 500))
           }
-          const response = await fetch("http://localhost:3000/api/release", { signal: AbortSignal.timeout(2_000) })
+          const response = await fetch("http://127.0.0.1:3000/api/release", { signal: AbortSignal.timeout(2_000) })
           const release = await response.json()
           const sha = process.env.GITHUB_SHA
           if (!response.ok || release.service !== "finnor-frontend" || release.commitSha !== sha
+              || release.deploymentId !== "public-ci-" + process.env.GITHUB_RUN_ID + "-" + process.env.GITHUB_RUN_ATTEMPT
               || release.buildId !== `finnor-${sha.slice(0, 12)}` || release.traceable !== true) {
             throw new Error("Standalone frontend did not serve the checked-out revision")
           }
           NODE
-          set +e
           chrome_path="$(node -e 'const { chromium } = require("@playwright/test"); process.stdout.write(chromium.executablePath())')"
           # Playwright's downloaded Chromium needs the no-sandbox launch mode on
           # GitHub's containerized Linux runner; without it Lighthouse waits until
@@ -127,15 +138,17 @@ jobs:
           # scripts/lighthouse-gate.mjs takes several samples and gates on the
           # median instead of one draw — the same fix lighthouse-ci's own
           # `numberOfRuns` option exists for. This does not relax the 0.90 bar.
-          node scripts/lighthouse-gate.mjs 'http://localhost:3000/centropy?lowPower=1' "$chrome_path" > lighthouse-gate.log 2>&1
-          lighthouse_status=$?
+          lighthouse_status=0
+          node scripts/lighthouse-gate.mjs 'http://127.0.0.1:3000/centropy?lowPower=1' "$chrome_path" > lighthouse-gate.log 2>&1 || lighthouse_status=$?
           # This workflow certifies the unauthenticated marketing/public boundary.
           # The authenticated and labelled-fixture suites have separate release
           # gates and require their own credentials/build flags; running every e2e
           # file here caused hundreds of intentional skips and fixture timeouts.
-          npx playwright test e2e/private-equity-product-contract.spec.ts --reporter=list > playwright.log 2>&1
-          test_status=$?
-          kill "$server_pid" 2>/dev/null || true
+          test_status=0
+          npx playwright test e2e/private-equity-product-contract.spec.ts --reporter=list > playwright.log 2>&1 || test_status=$?
+          trap - EXIT
+          server_status=0
+          stop_server || server_status=$?
           if [ "$lighthouse_status" -ne 0 ] || [ "$test_status" -ne 0 ]; then
             for log in lighthouse-gate.log playwright.log; do
               tail -n 35 "$log" | while IFS= read -r line; do
@@ -143,8 +156,10 @@ jobs:
               done
             done
           fi
-          test "$lighthouse_status" -eq 0 && exit "$test_status"
-          exit "$lighthouse_status"
+          if (( lighthouse_status || test_status || server_status )); then
+            echo "::error::Lighthouse=$lighthouse_status Playwright=$test_status server=$server_status"
+            exit 1
+          fi
       - name: Retain public browser gate diagnostics
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -154,6 +169,8 @@ jobs:
             server.log
             lighthouse-gate.log
             playwright.log
+            test-results/playwright/**/trace.zip
+            test-results/playwright/**/*.png
             artifacts/route-chunks.json
           if-no-files-found: warn
           retention-days: 7
