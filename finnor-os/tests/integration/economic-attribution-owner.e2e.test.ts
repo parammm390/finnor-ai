@@ -43,6 +43,16 @@ describe('S7 native economic attribution proofs', () => {
         expect(cases.length).toBeGreaterThan(0);
         expect(cases.every((result: { status: string }) => result.status === 'PASS')).toBe(true);
         expect(report.sourcesUnchanged).toBe(true);
+        if (family === 'integrated') {
+          // The two authenticated HTTP calls precede the first S2 draw.
+          const {question, benchmark} = report.results[0].observed;
+          expect(question.payload.benchmarkFeasibility).toMatchObject({
+            status: 'IMPOSSIBLE', reason: 'SIMULTANEOUS_RADIUS_FLOOR',
+            qualificationGranted: false, spendingAuthorityGranted: false,
+          });
+          expect(benchmark.payload.purpose).toBe('DIAGNOSTIC_ONLY');
+          expect(benchmark.payload.benchmarkFeasibility).toEqual(question.payload.benchmarkFeasibility);
+        }
         console.log(JSON.stringify({ family, evidence, cases: cases.length, sourcesUnchanged: true,
           artifactSha256: createHash('sha256').update(bytes).digest('hex'), qualification: report.qualification }));
       } catch (error) {

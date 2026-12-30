@@ -30,6 +30,8 @@ export async function resolveMissionFinance(client: PoolClient, ctx: TenantConte
   if (!original || original.payload.mode !== "PROSPECTIVE" || original.principalId !== ctx.userId ||
       original.tenantId !== m.tenantId || Date.parse(original.knowledgeAt) >= Date.parse(m.period.startAt)) return null;
   const contract = parseFieldTestMandate(original.payload.mandate);
+  if (!original.event.rightsRef || Date.parse(contract.registeredAt) > Date.parse(original.knowledgeAt) ||
+      history.records.some(r => r.event.rightsRef !== original.event.rightsRef)) return null;
   if (!same(contract.reportingEntityRef, basis.reportingEntityRef) || !same(contract.eligiblePopulationRef, basis.eligiblePopulationRef) ||
       contract.reportingEntityId !== basis.reportingEntityId || contract.accountingBasis !== basis.accountingBasis ||
       contract.currency !== basis.currency || !sameInstant(contract.periodStartAt, m.period.startAt) ||
@@ -89,6 +91,11 @@ export async function resolveMissionFinance(client: PoolClient, ctx: TenantConte
       latest.payload.fieldGateStatus !== result.fieldGate.status ||
       (result.fieldGate.status === "CLOSED" && (result.evidenceClass !== "EMPIRICALLY_VERIFIED" || result.fieldGate.blockingReasons.length))) return null;
   if (contract.priceLeakagePilot) {
+    const { frozenFieldRoster } = await import("../../private-equity/src/enterprise-field-programme");
+    const enrolled = await frozenFieldRoster(native, registration, contract, original.event.rightsRef);
+    const audit = result.fieldAttributionLedger.interventions;
+    if (!enrolled || audit.length !== enrolled.size || new Set(audit.map(a => a.interventionId)).size !== enrolled.size ||
+        audit.some(a => enrolled.get(a.interventionId) !== a.unitId)) return null;
     const projection = await readEnterpriseFieldTestValue(native, latest.ref.id);
     if (projection.status !== "AS_RECONCILED" || !same(projection.assessmentRef, latest.ref) ||
         !result.priceLeakage?.financeRecognized || !result.priceLeakage.completeEligibleCohort) return null;
@@ -134,5 +141,10 @@ export async function resolveMissionFinance(client: PoolClient, ctx: TenantConte
       if (ownerDistributions) Object.assign(supplementary, { ownerDistributions, distributionStatement });
     }
   }
+  // Owner statements can outlive the initial snapshot. A reversal committed
+  // while resolving them must withdraw the whole stale decision.
+  const final = await listStoredEconomicHistory(native, registration.id, undefined, cut);
+  if (!final.complete || final.hasFieldTestEntriesCommittedAfterCut !== false ||
+      !same(final.records.map(r => r.ref), history.records.map(r => r.ref))) return null;
   return { source, registration, reconciliation: result, supplementary };
 }

@@ -49,7 +49,7 @@ import {
 import { economicSourceContent, resolveEconomicSourceCut } from './enterprise-economic-attribution';
 import { LedgerFault } from '../../governed-execution/src/protocol';
 import { readProtectedFieldSupplierPosting } from './enterprise-supplier-credit-posting';
-import { programmePlan } from '../../epistemic-runtime/src/field-programme';
+import { programmePlan, netProfitPlan, ownerProgress, exactUsdMinor, conservativeUsdMinorBounds } from '../../epistemic-runtime/src/field-programme';
 import type { AssessedFieldEvidence } from '../../epistemic-runtime/src/field-programme-evidence';
 import {
   economicActor,
@@ -560,6 +560,42 @@ export async function reconcileEnterpriseFieldTestLedger(
     };
   }
 
+  // Keep a locator, never caller-supplied operating money. Only a close the
+  // normal S7 join actually authenticated may point at supplementary evidence.
+  const signoff = requestBase.priceLeakage?.close?.financeSignoffRef;
+  const witness = signoff && cut.evidence.find(row => row.ref.id === signoff.id && economicHash(row.ref) === economicHash(signoff));
+  const authenticated = signoff && signoff.owner==='FINANCIAL_SOURCE' && witness?.status === 'RESOLVED_AUTHENTICATED' && witness.signatureVerified &&
+    witness.independent && witness.protectedReceiptRef && witness.sourceOrigin === 'FIELD' &&
+    witness.protectionDomain === 'REVIEWED_PROTECTED_DOMAIN' && witness.tenantId === ctx.auth.tenantId &&
+    Date.parse(witness.knowledgeAt)>=asOfMs && Date.parse(witness.knowledgeAt)<=Date.now()
+    ? {ref:signoff,claimDigest:economicHash(priceLeakageFinanceClaim(requestBase))} : null;
+  const body = authenticated && economicSourceContent(cut.readbacks.get(authenticated.ref.id));
+  const operatingClose = body?.operating ? authenticated : null;
+  const forecast = netProfitPlan.safeParse(body?.netProfitPlan);
+  const target = mandate.currency==='USD' ? exactUsdMinor(mandate.targetAdditionalNetProfit) : null;
+  const plan = forecast.success && forecast.data.closeDigest===authenticated?.claimDigest &&
+    forecast.data.asOf===input.asOf && asOfMs>=Date.parse(mandate.periodStartAt) &&
+    (asOfMs<Date.parse(mandate.periodEndAt) || forecast.data.remainingMinor==='0') ? forecast.data : null;
+  const audit = reconciliation.fieldAttributionLedger;
+  const enrolled = plan && authenticated && history.complete && mandate.priceLeakagePilot ?
+    await (await import('./enterprise-field-programme')).frozenFieldRoster(ctx,mandateRecord.ref,mandate,
+      mandateRecord.event.rightsRef) : null;
+  const supported = enrolled && audit.interventions.length===enrolled.size &&
+    new Set(audit.interventions.map(row=>row.interventionId)).size===enrolled.size &&
+    audit.interventions.every(row=>enrolled.get(row.interventionId)===row.unitId) &&
+    reconciliation.priceLeakage?.completeEligibleCohort &&
+    reconciliation.priceLeakage.financeRecognized && reconciliation.fieldGate.independentFieldEvidenceEstablished &&
+    reconciliation.fieldGate.blockingReasons.every(reason=>reason==='ATTRIBUTABLE_LOWER_BOUND_BELOW_REGISTERED_TARGET' ||
+      reason==='ATTRIBUTABLE_LOWER_BOUND_BELOW_200M_TARGET') &&
+    audit.completeCosts && audit.claimCurrent && !audit.overlappingExposureUnitIds.length &&
+    audit.causalIdentification==='DESIGN_BASED_CONDITIONAL' && audit.attributableNetProfitAfterCosts
+    ? conservativeUsdMinorBounds(audit.attributableNetProfitAfterCosts)?.lower??null : null;
+  // Historical statement only. Later notices must be resolved by the
+  // current-value owner. This close carries no independent bank comparison.
+  const progress = authenticated && target!==null && plan ? {
+    asOf:input.asOf, basis:'HISTORICAL_RECONCILIATION', financeRef:authenticated.ref,
+    ...ownerProgress(target,plan,supported,null,null),
+  } : null;
   const resolvedRestatementNotices = restatementNotices.filter(
     (n) => n.resolvedByReconciliationRef !== null,
   );
@@ -574,6 +610,8 @@ export async function reconcileEnterpriseFieldTestLedger(
       resolvedRestatementNotices,
       historyKnowledgeAt: history.knowledgeAt,
       historyComplete: history.complete,
+      ...(operatingClose && {operatingClose}),
+      ...(progress && {ownerProgress:progress}),
       ...(assessmentEvidence ? {assessmentEvidence} : {}),
     },
     rightsRef: String(mandateRecord.event.rightsRef),

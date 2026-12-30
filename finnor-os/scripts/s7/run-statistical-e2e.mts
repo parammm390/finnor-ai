@@ -10,7 +10,7 @@ const output=resolve(process.env.FINNOR_S7_EVIDENCE_DIR??'../scope-7/scope-evide
 const sources=['packages/epistemic-runtime/src/economic-attribution.ts','packages/shared-types/src/economic-attribution.ts','scripts/s7/run-statistical-e2e.mts','scripts/s7/economic-fixtures.mts'];
 const snapshots=()=>Promise.all(sources.map(async path=>({path,sha256:createHash('sha256').update(await readFile(path)).digest('hex')})));
 const before=await snapshots();const runtime=await import('../../packages/epistemic-runtime/src/economic-attribution');
-import {economicFixture as fixture} from './economic-fixtures.mjs';
+const {economicFixture:fixture,profitTrial}=await import('./economic-fixtures.mjs');
 const R=(id:string,owner='S2')=>({owner,id,version:'generated-source-v1',contentDigest:createHash('sha256').update(id).digest('hex')});
 const results:any[]=[];function prng(seed:number){let x=seed>>>0;return()=>{x^=x<<13;x^=x>>>17;x^=x<<5;return(x>>>0)/4294967296;};}
 async function record(id:string,fn:()=>any){try{results.push({id,status:'PASS',observed:await fn()});}catch(error){results.push({id,status:'FAIL',error:String(error)});}await writeFile(join(output,'partial-results.json'),JSON.stringify({results,before,qualification:'INCOMPLETE_RUN_UNTIL_FINAL_SOURCE_FREEZE'},null,2));console.log(JSON.stringify({id,status:results.at(-1).status,error:results.at(-1).error}));}
@@ -105,5 +105,143 @@ for (const n of [24, 64]) for (const effect of [0, 30, -30]) await record('monte
         meanScore: scoreTotal / trials, empiricalBias: scoreTotal / trials - effect, biasMonteCarlo95Radius: 400 * r,
         averageWidth: width / trials, positiveCreditRate: positiveCredit / trials,
         truth: 'withheld generated potential outcomes; no field evidence' };
+});
+await record('V1-simultaneous-ceiling-and-weight-concentration',()=>{
+    const e=fixture(2,0,1).input.estimand;
+    assert.equal(runtime.assessBenchmarkFeasibility(runtime.parseOutcomeEstimand(e)).reason,'REQUIRED_REGIMES_ABSENT');
+    const roles=['PINNED_CURRENT_FINNOR','FRONTIER_SPECIALIST','MUSE','DOTS','EXPERT_PE'];
+    e.controllers.push(...roles.map(role=>({...e.controllers[1],role,id:role})));
+    e.assignment.probabilities=Object.fromEntries(e.controllers.map((c:{id:string})=>[c.id,c.id==='bau'?'0.16':'0.14']));
+    e.clusters=Array.from({length:4096},(_,i)=>({...e.clusters[0],id:String(i),weight:'0.000244140625',
+        sourceManifestRef:R('manifest-'+i,'FINANCIAL_SOURCE')}));
+    const check=()=>runtime.assessBenchmarkFeasibility(runtime.parseOutcomeEstimand(e));
+    const observational={...e,assignment:{kind:'OBSERVATIONAL_UNIDENTIFIED',reasons:['selection'],
+        protocolRef:e.assignment.protocolRef,exposureMappingRef:e.assignment.exposureMappingRef}};
+    assert.equal(runtime.assessBenchmarkFeasibility(runtime.parseOutcomeEstimand(observational)).reason,'UNIDENTIFIED_ASSIGNMENT');
+    const equal=check(), oracle=Math.sqrt(4096/(8*Math.log(240)));
+    assert.equal(equal.status,'IMPOSSIBLE');
+    assert(Number(equal.conservativeMultipleUpper)>=oracle && Number(equal.conservativeMultipleUpper)-oracle<1e-12);
+    const p=e.clusters[0];
+    p.weight='0.999999995905';
+    for(const c of e.clusters.slice(1)) c.weight='0.000000000001';
+    const concentrated=check();
+    assert.equal(concentrated.designMultipleUpper,'1');
+    e.analysis.registeredLooks.push('2023-12-01T00:00:00.000Z');
+    e.outcomeAccessNotBefore=e.analysis.registeredLooks[1];
+    assert(Number(check().conservativeMultipleUpper)<oracle);
+    for (const c of e.clusters) c.wealthSupport={lower:'0',upper:'0'};
+    assert.equal(check().reason,'NO_POSITIVE_SUPPORT');
+    return {equal,concentrated,oracle};
+});
+const gains=[0,8700,-110,38,17,42,7];
+const evaluate=(f:ReturnType<typeof profitTrial>)=>{
+    const result=runtime.reviewProfitBenchmarkV2(f.trial,f.assignment,f.close,f.pages);
+    const simultaneous=result.intervals.every((v,i)=>BigInt(v.lowerMinor)<=f.truth[i]! && BigInt(v.upperMinor)>=f.truth[i]!);
+    assert.equal(result.claimGranted,false);
+    assert.equal(result.promotionGranted,false);
+    return {result,truthMinor:f.truth.map(String),simultaneous};
+};
+await record('V2-same-random-draws-frozen-predictions-vs-unadjusted',()=>{
+    const seed=28647,n=81920;
+    const start=performance.now();
+    // Frozen imperfect predictors. The two designs use identical draws.
+    const f=profitTrial(n,gains,[0,8600,-90,35,10,40,19],seed);
+    const measured=evaluate(f);
+    assert(measured.simultaneous);
+    assert.equal(measured.result.numerical100x,'PASS');
+    assert.equal(measured.result.absoluteTarget,'FAIL');
+    assert.equal(measured.result.commercialTenPercent,'PASS');
+    assert.equal(measured.result.strongestUpper.controller,'regime-5');
+    assert.equal(measured.result.retained,n);
+    assert(measured.result.bytes>8*1024*1024);
+    assert.equal(measured.result.productivity100x,'PASS');
+    const reopened=evaluate({...f,close:{...f.close,noUnresolvedCorrections:false}});
+    assert.equal(reopened.result.numerical100x,'INCONCLUSIVE');
+    assert.deepEqual(reopened.result.problems,['REOPEN_CLOSE']);
+    const removed=evaluate({...f, close:{...f.close,gates:f.close.gates.filter(g=>g.regime!==measured.result.strongestUpper.controller)}});
+    assert.equal(removed.result.numerical100x,'INCONCLUSIVE');
+    assert.equal(removed.result.commercialTenPercent,'PASS');
+    const immaterial={...f.trial,materialMinor:String(n*100)};
+    const reassigned={...f.assignment,trialDigest:runtime.economicHash(immaterial)};
+    const insufficient=evaluate({...f,trial:immaterial,assignment:reassigned,
+        close:{...f.close,drawDigest:runtime.economicHash(reassigned)}});
+    assert.equal(insufficient.result.material,false);
+    assert.equal(insufficient.result.numerical100x,'INCONCLUSIVE');
+    const costly=evaluate({...f,close:{...f.close,gates:f.close.gates.map((g,i)=>i===1 ?
+      {...g,loadedSpendMinor:String(1000*n)}:g)}});
+    assert.equal(costly.result.numerical100x,'PASS');
+    assert.equal(costly.result.productivity100x,'FAIL');
+    const unadjusted=evaluate(profitTrial(n,gains,gains.map(()=>0),seed));
+    assert.equal(unadjusted.result.numerical100x,'INCONCLUSIVE');
+    assert(unadjusted.simultaneous);
+    assert(Number(unadjusted.result.intervals[1]!.radiusMinor)>Number(measured.result.intervals[1]!.radiusMinor));
+    return {seed,measured,unadjusted,reopened:reopened.result.problems,removed:removed.result.problems,highCost:costly.result.productivity100x,elapsedMs:performance.now()-start};
+});
+await record('V2-known-truth-family-calibration',()=>{
+    // Both sides of 100, null, negative rivals and concentrated weights.
+    const families=[[0,0,0,0,0,0,0],[0,4199,-2,20,42,7,5],[0,4201,8,3,42,3,10],[0,900,-110,-40,-70,-100,-30]];
+    return families.map((g,j)=>{
+        let covered=0,passes=0;
+        const trials=80,n=512;
+        for(let i=0;i<trials;i++) {
+            const observed=evaluate(profitTrial(n,g,g,175931+i*371+j,(p,o)=>{
+                if (i%10===0 && o===0) p.enrollment[0]![2]='100000000000000000001';
+            }));
+            if(observed.simultaneous) covered++;
+            if(observed.result.numerical100x==='PASS') passes++;
+        }
+        assert(covered/trials>=.95);
+        assert.equal(passes,0);
+        return {gains:g,covered,trials,passes,n};
+    });
+});
+await record('V2-negative-and-reopened-controls',()=>{
+    const losses=[0,-500,50,100,600,150,750];
+    const adverse=evaluate(profitTrial(4096,losses,losses,9343));
+    assert.equal(adverse.result.numerical100x,'FAIL');
+    assert(adverse.simultaneous);
+    const small=profitTrial(256,gains,gains,73423);
+    const short=structuredClone(small);
+    short.close.operations[1].pop();
+    assert(evaluate(short).result.problems.includes('OPERATIONAL_WINDOW_UNVERIFIED'));
+    const alias=structuredClone(small);
+    alias.trial.institutions[1]=alias.trial.institutions[0];
+    alias.assignment.trialDigest=runtime.economicHash(alias.trial);
+    alias.close.drawDigest=runtime.economicHash(alias.assignment);
+    assert.throws(()=>evaluate(alias),/DUPLICATE_V2_INSTITUTION/);
+    const repeated=structuredClone(small);
+    repeated.trial.looks.push('2023-04-01T00:00:00.000Z');
+    repeated.assignment.trialDigest=runtime.economicHash(repeated.trial);
+    repeated.close.drawDigest=runtime.economicHash(repeated.assignment);
+    assert(BigInt(evaluate(repeated).result.intervals[1]!.radiusMinor)>BigInt(evaluate(small).result.intervals[1]!.radiusMinor));
+    assert.equal(evaluate(small).result.powerAtForecast,'INSUFFICIENT_POWER_AT_FORECAST');
+    const incomplete=profitTrial(512,gains,gains,245,(page,i)=>{ if(i===0) page.outcomes[0]![3]=null; });
+    const uncertain=evaluate(incomplete);
+    assert.equal(uncertain.result.missing,1);
+    const costGap=structuredClone(small);
+    costGap.close.gates[1]!.completeCosts=false;
+    assert(evaluate(costGap).result.absoluteProblems.includes('UNQUALIFIED_REGIME'));
+    assert.equal(uncertain.result.retained,512);
+    assert(uncertain.simultaneous);
+    const held=[];
+    for(const flag of ['independentClusters','noInterference','disjointClaims','noUnresolvedCorrections','fullPeriodAndTail'] as const){
+        const c=structuredClone(small); c.close[flag]=false;
+        const result=evaluate(c).result;
+        assert(result.problems.length && result.numerical100x==='INCONCLUSIVE');
+        held.push(...result.problems);
+    }
+    const incompleteGate=structuredClone(small);
+    incompleteGate.close.gates.splice(5,1);
+    assert(evaluate(incompleteGate).result.problems.includes('INCOMPLETE_GATES'));
+    for(const key of ['enrollment','assignments','outcomes'] as const) {
+        const c=structuredClone(small); c.pages[0]![key].reverse();
+        assert.throws(()=>evaluate(c),/V2_MANIFEST_MISMATCH/);
+        assert.throws(()=>evaluate(profitTrial(512,gains,gains,12,(page,offset)=>{
+            if(offset) page[key][0]![key==='outcomes'?2:1]=key==='enrollment'?'cause-0000000':key==='assignments'?'draw-0000000':'statement-0000000';
+        })),/V2_DUPLICATE_OR_UNMATCHED_CLUSTER/);
+    }
+    assert.throws(()=>evaluate({...small,pages:[]}),/V2_POPULATION_INCOMPLETE/);
+    assert.throws(()=>evaluate({...small,close:{...small.close,look:small.trial.start}}),/V2_PROSPECTIVE_CUT_MISMATCH/);
+    return {adverse,uncertain,held};
 });
 const after=await snapshots(),unchanged=JSON.stringify(before)===JSON.stringify(after);await writeFile(join(output,'results.json'),JSON.stringify({results,before,after,sourcesUnchanged:unchanged,resources:process.resourceUsage(),node:process.version,qualification:'GENERATED_KNOWN_EFFECT_DESIGN_CONDITIONAL_INFERENCE_ONLY',rerun:'FINNOR_S7_EVIDENCE_DIR=<new-dir> node --import=tsx scripts/s7/run-statistical-e2e.mts'},null,2)+'\n');process.exitCode=results.some(v=>v.status==='FAIL')||!unchanged?1:0;

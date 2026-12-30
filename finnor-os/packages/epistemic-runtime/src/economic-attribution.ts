@@ -587,6 +587,65 @@ export function collectEconomicRefs(value: unknown): EconomicRef[] {
     walk(value);
     return [...refs.values()];
 }
+export interface BenchmarkFeasibility {
+    method: OutcomeEstimand['analysis']['method'];
+    status: 'IMPOSSIBLE' | 'MISSING_EVIDENCE' | 'POWER_REVIEW_REQUIRED';
+    reason: 'REQUIRED_REGIMES_ABSENT' | 'UNIDENTIFIED_ASSIGNMENT' | 'NO_POSITIVE_SUPPORT'
+        | 'SIMULTANEOUS_RADIUS_FLOOR' | 'NO_POWER_CERTIFICATE';
+    targetMultiple: '100';
+    clusters: number;
+    contrasts: number;
+    looks: number;
+    /** Upper bounds on the certifiable multiple, never on economic performance. */
+    conservativeMultipleUpper: string | null;
+    designMultipleUpper: string | null;
+    power: 'NOT_ASSESSED';
+    spendingAuthorityGranted: false;
+    qualificationGranted: false;
+}
+
+/**
+ * Pre-outcome, for a parsed V1 registration. Let d_i = w_i (U_i-L_i),
+ * D = sum d_i. A material rival has LCB > 0, hence UCB >= min(D,2r)
+ * even after support clipping. The candidate LCB cannot exceed D.
+ * Every score width is >= d_i / min(p_rival,p_BAU) >= 2 d_i.
+ * Thus r² >= 2 log(40*K*looks) D²/n by Cauchy-Schwarz. The tighter
+ * certificate retains the actual weights and the most favorable rival p.
+ * Use the very same rational log upper as the implemented radius, for
+ * which sqrt rounding can only increase r. Round both ratio bounds up.
+ * This says nothing about the power of a different design or the field screen.
+ */
+export function assessBenchmarkFeasibility(e: OutcomeEstimand): BenchmarkFeasibility {
+    const clusters = e.clusters.length, contrasts = e.controllers.length - 1, looks = e.analysis.registeredLooks.length;
+    const result = (status: BenchmarkFeasibility['status'], reason: BenchmarkFeasibility['reason'],
+        bound: Q | null = null, design: Q | null = null): BenchmarkFeasibility => ({
+        method: e.analysis.method, status, reason, clusters, contrasts, looks, targetMultiple: '100',
+        conservativeMultipleUpper: bound?.out(true) ?? null, designMultipleUpper: design?.out(true) ?? null,
+        power: 'NOT_ASSESSED', spendingAuthorityGranted: false, qualificationGranted: false,
+    });
+    if (role.options.some(required => !e.controllers.some(c => c.role === required)) ||
+        e.controllers.filter(c => c.role === 'FINNOR').length !== 1)
+        return result('MISSING_EVIDENCE', 'REQUIRED_REGIMES_ABSENT');
+    if (e.assignment.kind !== 'INDEPENDENT_CLUSTER_RANDOMIZATION')
+        return result('MISSING_EVIDENCE', 'UNIDENTIFIED_ASSIGNMENT');
+    let width = ZERO, squares = ZERO;
+    for (const c of e.clusters) {
+        const d = Q.dec(c.weight).mul(Q.dec(c.wealthSupport.upper).sub(Q.dec(c.wealthSupport.lower)));
+        width = width.add(d);
+        squares = squares.add(d.mul(d));
+    }
+    if (width.n === 0n) return result('IMPOSSIBLE', 'NO_POSITIVE_SUPPORT');
+    const log = logUpper(new Q(BigInt(40 * contrasts * looks)));
+    const p = e.assignment.probabilities;
+    const best = min([Q.dec(p[e.businessAsUsualId]!), max(e.controllers
+        .filter(c => c.role !== 'FINNOR' && c.role !== 'BUSINESS_AS_USUAL').map(c => Q.dec(p[c.id]!)))]);
+    const bound = max([ONE, sqrtUpper(new Q(BigInt(clusters)).div(new Q(8n).mul(log)))]);
+    const numerator = width.mul(best);
+    const design = max([ONE, sqrtUpper(numerator.mul(numerator).div(new Q(2n).mul(log).mul(squares)))]);
+    return design.cmp(new Q(100n)) < 0 ? result('IMPOSSIBLE', 'SIMULTANEOUS_RADIUS_FLOOR', bound, design)
+        : result('POWER_REVIEW_REQUIRED', 'NO_POWER_CERTIFICATE', bound, design);
+}
+
 const benchmarkSchema = z.object({ schema: z.literal('finnor.economic-benchmark-registration.v1'), key: T.max(256), registeredAt: DT, protocolRef: R, estimandRef: R, matchedEnvelopeRef: R, controllers: z.array(z.object({ id: T, role, pinnedVersionRef: R, required: z.literal(true) }).strict()).min(7).max(32), epsilon: D, absoluteValueFloor: D, minimumDecisionPayoff: D, downsideLimit: D, primaryHorizonMonths: z.literal(36), minimumClosedLoopDays: z.literal(90), multiplicityRef: R, powerStoppingRef: R, pricebookRef: R, capabilityFrontierRef: R, refreshAsOf: DT, nextRefreshAt: DT }).strict();
 export function parseEconomicBenchmarkRegistration(v: unknown): EconomicBenchmarkRegistration {
     const r = benchmarkSchema.parse(v) as EconomicBenchmarkRegistration;
@@ -645,3 +704,262 @@ export function assessEconomicBenchmark(value: unknown): EconomicBenchmarkAssess
 }
 /** Exact outward sum of independently reconciled, disjoint observed wealth. */
 export function sumEconomicIntervals(values: Array<EconomicInterval | null>): EconomicInterval | null { return values.some(v => !v) ? null : output(values.reduce<I>((a, v) => add(a, interval(v!)), empty())); }
+
+/**
+ * Review-only V2. Total first-year incremental net profit in registered minor
+ * units, not V1 discounted owner wealth. No HTTP decoder, receipt or promotion.
+ * Three separate manifests commit the population before any assignment, S2
+ * draws before exposure and independent outcomes at a registered cut. Digests
+ * attest byte identity only. Authenticity and field applicability require the
+ * respective owners. Only generated challenges are accepted here.
+ */
+const digestV2 = z.string().regex(/^[a-f0-9]{64}$/);
+const moneyV2 = z.string().regex(/^(?:0|-?[1-9]\d{0,25})$/);
+const naturalV2 = moneyV2.refine(x => BigInt(x) > 0n);
+const idV2 = z.string().regex(/^[A-Za-z0-9._:-]{1,80}$/);
+const instantV2 = z.string().datetime({ precision: 3 });
+const pagesV2 = z.array(digestV2).min(1).max(512);
+const regimeV2 = z.object({
+    id: idV2, role, versionDigest: digestV2, probabilityUnits: z.number().int().positive().max(999999),
+}).strict();
+const trialV2 = z.object({
+    method: z.literal('FROZEN_RESIDUAL_HT_V2'), origin: z.literal('GENERATED_CHALLENGE'),
+    currency: z.string().regex(/^[A-Z]{3}$/), scale: z.number().int().min(0).max(12),
+    tenant: idV2, entity: idV2, accountingBasis: idV2, matchedRightsDigest: digestV2,
+    populationDigest: digestV2, protocolDigest: digestV2, powerPlanDigest: digestV2,
+    institutions: z.tuple([idV2,idV2]), // development, then held-out transfer
+    registeredAt: instantV2, start: instantV2, end: instantV2, tailEnd: instantV2,
+    looks: z.array(instantV2).min(1).max(32),
+    regimes: z.array(regimeV2).min(7).max(32),
+    targetMinor: naturalV2, absoluteFloorMinor: naturalV2, materialMinor: naturalV2, revenueMinor: naturalV2,
+    // Each frozen stratum gives the same support to every regime. The
+    // predictions may be terrible. They need only be fixed before the draw.
+    strata: z.array(z.object({ lower: moneyV2, upper: moneyV2, predictions: z.array(moneyV2).min(7).max(32) }).strict()).min(1).max(256),
+    clusters: z.number().int().min(1).max(131072), enrollmentPages: pagesV2,
+}).strict();
+const drawV2 = z.object({
+    trialDigest: digestV2, assignedAt: instantV2, law: z.literal('SEEDED_CATEGORICAL_CHALLENGE_V1'),
+    assignmentPages: pagesV2,
+}).strict();
+const gateV2 = z.object({
+    regime: idV2, versionDigest: digestV2, matchedRightsDigest: digestV2,
+    completeCosts: z.boolean(), loadedSpendMinor: naturalV2.nullable(),
+    reach: z.boolean(), resource: z.boolean(), safety: z.boolean(), downside: z.boolean(), payoff: z.boolean(),
+}).strict();
+const cutV2 = z.object({
+    drawDigest: digestV2, look: instantV2, outcomePages: pagesV2,
+    operations: z.tuple([z.array(z.string().date()).max(366),z.array(z.string().date()).max(366)]),
+    independentClusters: z.boolean(), noInterference: z.boolean(), disjointClaims: z.boolean(),
+    noUnresolvedCorrections: z.boolean(), fullPeriodAndTail: z.boolean(),
+    gates: z.array(gateV2).max(32),
+}).strict();
+// Ordered one-to-one joins. A missed/declined unit still has an assignment
+// and an outcome row (possibly null). Each cause represents one entire
+// interference cluster, each origin one consolidated signed statement.
+const pageV2 = z.object({
+    enrollment: z.array(z.tuple([idV2, idV2, naturalV2, z.number().int().nonnegative(), idV2])).min(1).max(256),
+    assignments: z.array(z.tuple([idV2, idV2, z.number().int().min(0).max(999999)])).min(1).max(256),
+    outcomes: z.array(z.tuple([idV2, idV2, idV2, z.tuple([moneyV2, moneyV2]).nullable()])).min(1).max(256),
+}).strict();
+export type ProfitTrialV2 = z.infer<typeof trialV2>;
+export type ProfitDrawV2 = z.infer<typeof drawV2>;
+export type ProfitCutV2 = z.infer<typeof cutV2>;
+export type ProfitPageV2 = z.infer<typeof pageV2>;
+
+/**
+ * For one regime, X_i = I_i w_i (Y_i - f_i) / p and |X_i| <= B=A/p.
+ * A=max w_i(U_i-L_i). With t=1/(2B), independence gives
+ * E product(1+t X_i) <= exp(t sum E X_i). Apply Markov, then
+ * log(1+x) >= x-x² for |x|<=1/2, also for -t. Add back sum w_i f_i.
+ * Radius = [sum_obs (w_i(Y_i-f_i))²/(2A) + 2A log(40*K*looks)]/p.
+ * The union bound covers both signs of all K totals at all registered
+ * looks. Subtract the same BAU interval. No between-arm independence or
+ * variance model is used. Missing endpoints widen sums and squares.
+ */
+export function reviewProfitBenchmarkV2(trial: ProfitTrialV2, assignment: ProfitDrawV2, close: ProfitCutV2,
+    pages: Iterable<ProfitPageV2>) {
+    const began = performance.now();
+    // Internal review port only. Bound cardinalities before schema traversal.
+    if (trial.regimes.length > 32 || trial.looks.length > 32 || trial.strata.length > 256 ||
+        trial.strata.some(s => s.predictions.length > 32) || trial.enrollmentPages.length > 512 ||
+        assignment.assignmentPages.length > 512 || close.outcomePages.length > 512 || close.gates.length > 32 ||
+        close.operations.length > 2 || close.operations.some(days => days.length > 366))
+        refuse('V2_HEADER_LIMIT');
+    const e = trialV2.parse(trial), draw = drawV2.parse(assignment), cut = cutV2.parse(close);
+    const count = e.enrollmentPages.length, k = e.regimes.length;
+    const budget = () => {
+        if (performance.now() - began > 30000) refuse('V2_ELAPSED_BUDGET');
+    };
+    const year = new Date(e.start);
+    year.setUTCFullYear(year.getUTCFullYear() + 1);
+    if (e.populationDigest !== economicHash(e.enrollmentPages) || draw.trialDigest !== economicHash(e) || cut.drawDigest !== economicHash(draw) ||
+        !(e.registeredAt < draw.assignedAt && draw.assignedAt < e.start && year.toISOString() === e.end &&
+            e.end < e.tailEnd && e.looks.every(t => t >= e.tailEnd) && e.looks.includes(cut.look)) ||
+        draw.assignmentPages.length !== count || cut.outcomePages.length !== count)
+        refuse('V2_PROSPECTIVE_CUT_MISMATCH');
+    unique(e.looks, 'V2_LOOK');
+    unique(e.institutions, 'V2_INSTITUTION');
+    unique(e.regimes.map(a => a.id), 'V2_REGIME');
+    unique(e.regimes.map(a => a.versionDigest), 'V2_PROGRAMME');
+    unique(cut.gates.map(a => a.regime), 'V2_GATE');
+    const index = (name: z.infer<typeof role>) => e.regimes.findIndex(a => a.role === name);
+    if (role.options.some(r => index(r) < 0) || ['FINNOR','BUSINESS_AS_USUAL'].some(r => e.regimes.filter(a => a.role === r).length !== 1) ||
+        e.regimes.reduce((total, a) => total + a.probabilityUnits, 0) !== 1000000)
+        refuse('V2_REGIMES_OR_LAW_INVALID');
+    const strata = e.strata.map(s => {
+        const lo = BigInt(s.lower), hi = BigInt(s.upper), predictions = s.predictions.map(BigInt);
+        if (lo > hi || predictions.length !== k || predictions.some(f => f < lo || f > hi)) refuse('V2_SUPPORT_INVALID');
+        return { lo, hi, predictions, mass: 0n };
+    });
+    let threshold = 0;
+    const arms = e.regimes.map(a => ({
+        ...a, threshold: threshold += a.probabilityUnits, n: 0, lower: 0n, upper: 0n, squares: 0n,
+        gate: cut.gates.find(g => g.regime === a.id),
+    }));
+    const problems = new Set<string>();
+    const sites = new Map(e.institutions.map((site,i) => {
+        const days = cut.operations[i]!;
+        unique(days, 'V2_OPERATING_DATE');
+        if (days.length < 90 || days.some(d => d < e.start.slice(0,10) || d >= e.end.slice(0,10)))
+            problems.add('OPERATIONAL_WINDOW_UNVERIFIED');
+        const observed = { site, clusters:0, days:days.length, arms:new Set<number>() };
+        return [site, observed] as const;
+    }));
+    if (!cut.independentClusters || !cut.noInterference) problems.add('DEPENDENCE_UNRESOLVED');
+    if (!cut.disjointClaims) problems.add('OVERLAPPING_PROGRAMMES');
+    if (!cut.noUnresolvedCorrections || !cut.fullPeriodAndTail) problems.add('REOPEN_CLOSE');
+    if (cut.gates.some(g => !arms.some(a => a.id === g.regime))) refuse('V2_UNREGISTERED_GATE');
+    // A missing rival blocks relative claims. Keep the original K-arm
+    // correction even for the separately qualified candidate vs BAU.
+    const absoluteProblems = new Set(problems);
+    const primary = (a: typeof arms[number]) => a.role === 'FINNOR' || a.role === 'BUSINESS_AS_USUAL';
+    if (cut.gates.length !== k) problems.add('INCOMPLETE_GATES');
+    for (const a of arms) {
+        const g = a.gate;
+        if (!g || g.versionDigest !== a.versionDigest || g.matchedRightsDigest !== e.matchedRightsDigest ||
+            !g.completeCosts || !g.reach || !g.resource || !g.safety || !g.downside || !g.payoff) {
+            problems.add('UNQUALIFIED_REGIME');
+            if (primary(a)) absoluteProblems.add('UNQUALIFIED_REGIME');
+        }
+    }
+    let n = 0, page = 0, missing = 0, previous = '', bytes = 0, largest = 0n, lower = 0n, upper = 0n;
+    const causes = new Set<string>(), receipts = new Set<string>(), origins = new Set<string>();
+    for (const input of pages) {
+        budget();
+        if (page >= count || input.enrollment.length > 256 || input.assignments.length > 256 || input.outcomes.length > 256)
+            refuse('V2_PAGE_LIMIT');
+        const { enrollment, assignments, outcomes } = pageV2.parse(input);
+        if (enrollment.length !== assignments.length || enrollment.length !== outcomes.length ||
+            economicHash(enrollment) !== e.enrollmentPages[page] || economicHash(assignments) !== draw.assignmentPages[page] ||
+            economicHash(outcomes) !== cut.outcomePages[page]) refuse('V2_MANIFEST_MISMATCH');
+        bytes += Buffer.byteLength(JSON.stringify(input));
+        if (bytes > 64 * 1024 * 1024) refuse('V2_STREAM_BYTE_LIMIT');
+        for (const [i, [id, cause, weight, stratum, institution]] of enrollment.entries()) {
+            const [key, receipt, u] = assignments[i]!, [unit, controller, origin, outcome] = outcomes[i]!;
+            const s = strata[stratum] ?? refuse('V2_UNKNOWN_STRATUM');
+            const arm = arms.findIndex(a => u < a.threshold);
+            if (id <= previous || id !== key || id !== unit || arms[arm]!.id !== controller ||
+                causes.has(cause) || receipts.has(receipt) || origins.has(origin)) refuse('V2_DUPLICATE_OR_UNMATCHED_CLUSTER');
+            const site = sites.get(institution) ?? refuse('V2_UNREGISTERED_INSTITUTION');
+            site.clusters++;
+            site.arms.add(arm);
+            causes.add(cause);
+            receipts.add(receipt);
+            origins.add(origin);
+            previous = id;
+            n++;
+            const w = BigInt(weight), width = w * (s.hi - s.lo), f = s.predictions[arm]!;
+            largest = width > largest ? width : largest;
+            lower += w * s.lo;
+            upper += w * s.hi;
+            s.mass += w;
+            const l = outcome ? BigInt(outcome[0]) : s.lo, h = outcome ? BigInt(outcome[1]) : s.hi;
+            if (l < s.lo || h > s.hi || l > h) refuse('V2_REGISTERED_SUPPORT_REFUTED');
+            if (!outcome) {
+                missing++;
+                if (primary(arms[arm]!)) absoluteProblems.add('MISSING_OUTCOMES');
+            }
+            const x = w * (l - f), y = w * (h - f), a = arms[arm]!;
+            a.n++;
+            a.lower += x;
+            a.upper += y;
+            a.squares += x*x > y*y ? x*x : y*y;
+        }
+        page++;
+    }
+    if (page !== count || n !== e.clusters) refuse('V2_POPULATION_INCOMPLETE');
+    for (const site of sites.values()) {
+        if (site.clusters < 30) {
+            problems.add('TOO_FEW_INDEPENDENT_BLOCKS');
+            absoluteProblems.add('TOO_FEW_INDEPENDENT_BLOCKS');
+        }
+        if (arms.some((a,i) => primary(a) && !site.arms.has(i))) absoluteProblems.add('SITE_MISSING_REGIME');
+        if (site.arms.size !== k) problems.add('SITE_MISSING_REGIME');
+    }
+    if (missing) problems.add('MISSING_OUTCOMES');
+    if (arms.some(a => !a.n)) problems.add('REGIME_UNOBSERVED');
+    const log = logUpper(new Q(BigInt(40 * k * e.looks.length)));
+    const rounding = (q: Q, up: boolean) => q.n / q.d + (q.n % q.d === 0n ? 0n : up && q.n > 0n ? 1n : !up && q.n < 0n ? -1n : 0n);
+    const totals = arms.map((a, j) => {
+        const forecast = new Q(strata.reduce((total, s) => total + s.mass * s.predictions[j]!, 0n));
+        const p = new Q(BigInt(a.probabilityUnits), 1000000n);
+        const radius = largest === 0n ? ZERO : new Q(a.squares, 2n * largest).add(new Q(2n * largest).mul(log)).div(p);
+        const l = max([new Q(lower), forecast.add(new Q(a.lower).div(p)).sub(radius)]);
+        const h = min([new Q(upper), forecast.add(new Q(a.upper).div(p)).add(radius)]);
+        if (l.cmp(h) > 0) refuse('V2_CONTRADICTORY_INTERVAL');
+        const minimumRadius = new Q(2n * largest).mul(log).div(p);
+        return { l: rounding(l, false), h: rounding(h, true), radius: rounding(radius, true),
+            planned: forecast.n, plannedLower: rounding(max([new Q(lower), forecast.sub(minimumRadius)]), false),
+            plannedUpper: rounding(min([new Q(upper), forecast.add(minimumRadius)]), true) };
+    });
+    const base = index('BUSINESS_AS_USUAL'), candidate = index('FINNOR');
+    const intervals = totals.map((a, i) => ({
+        controller: arms[i]!.id, assigned: arms[i]!.n, radiusMinor: String(a.radius),
+        lowerMinor: String(i === base ? 0n : a.l - totals[base]!.h),
+        upperMinor: String(i === base ? 0n : a.h - totals[base]!.l),
+    }));
+    // Prospective point alternative Y_ij = f_ij for every unit and regime.
+    // The interval is then deterministic for every draw. Failure here means
+    // zero power for this specific alternative, not global impossibility.
+    const plannedRivals = totals.filter((_, i) => i !== candidate && i !== base);
+    const treated = totals[candidate]!, ordinary = totals[base]!;
+    const plannedWin = (value: bigint, controls: bigint[]) => controls.some(c => c >= BigInt(e.materialMinor)) &&
+        value >= BigInt(e.absoluteFloorMinor) && controls.every(c => value >= 100n * c);
+    const powerAtForecast = !plannedWin(treated.planned - ordinary.planned, plannedRivals.map(a => a.planned - ordinary.planned))
+        ? 'ALTERNATIVE_BELOW_GATE'
+        : plannedRivals.some(a => a.plannedLower - ordinary.plannedUpper >= BigInt(e.materialMinor)) &&
+            plannedWin(treated.plannedLower - ordinary.plannedUpper, plannedRivals.map(a => a.plannedUpper - ordinary.plannedLower))
+            ? 'SEPARATED_IF_ALL_REGIMES_OBSERVED' : 'INSUFFICIENT_POWER_AT_FORECAST';
+    const f = intervals[candidate]!, rivals = intervals.filter((_, i) => i !== candidate && i !== base);
+    const strongest = (key: 'lowerMinor' | 'upperMinor') => rivals.reduce((a,b) => BigInt(a[key]) > BigInt(b[key]) ? a : b);
+    const best = strongest('upperMinor'), material = BigInt(strongest('lowerMinor').lowerMinor) >= BigInt(e.materialMinor);
+    const thresholdResult = (goal: bigint) => absoluteProblems.size ? 'INCONCLUSIVE' :
+        BigInt(f.lowerMinor) >= goal ? 'PASS' : BigInt(f.upperMinor) < goal ? 'FAIL' : 'INCONCLUSIVE';
+    const multiple = !material || problems.size ? 'INCONCLUSIVE' :
+        BigInt(f.lowerMinor) >= 100n * BigInt(best.upperMinor) && BigInt(f.lowerMinor) >= BigInt(e.absoluteFloorMinor) ? 'PASS' :
+        BigInt(f.upperMinor) < 100n * BigInt(strongest('lowerMinor').lowerMinor) || BigInt(f.upperMinor) < BigInt(e.absoluteFloorMinor)
+            ? 'FAIL' : 'INCONCLUSIVE';
+    // The productivity comparison conditions on exact, fixed, independently
+    // closed full-regime loaded costs. Uncertain spend needs its own bounds.
+    const productivity = intervals.map((iv, i) => ({
+        ...iv, spendMinor: problems.size ? null : arms[i]!.gate?.loadedSpendMinor ?? null,
+    }));
+    const competing = productivity.filter((_,i) => i !== base && i !== candidate);
+    const spend = productivity[candidate]!.spendMinor;
+    const productivity100x = !material || !spend || competing.some(c => !c.spendMinor) ? 'INCONCLUSIVE' :
+        competing.every(c => BigInt(f.lowerMinor)*BigInt(c.spendMinor!) >= 100n*BigInt(c.upperMinor)*BigInt(spend)) ? 'PASS' :
+        competing.some(c => BigInt(f.upperMinor)*BigInt(c.spendMinor!) < 100n*BigInt(c.lowerMinor)*BigInt(spend)) ? 'FAIL' : 'INCONCLUSIVE';
+    budget();
+    return immutableEconomic({
+        method: e.method, status: 'REVIEW_ONLY' as const, claimGranted: false as const, promotionGranted: false as const,
+        trialDigest: draw.trialDigest, cutDigest: economicHash(cut), retained: n, missing, bytes, intervals,
+        institutions: [...sites.values()].map(({site,clusters,days,arms})=>({site,clusters,days,regimes:arms.size})),
+        // Pooled performance is not out-of-site replication. Separate
+        // site-specific inference and an approved power plan remain gates.
+        generalization:'WITHHELD', absoluteProblems:[...absoluteProblems], problems: [...problems], powerAtForecast, material, strongestUpper: best, numerical100x: multiple,
+        absoluteTarget: thresholdResult(BigInt(e.targetMinor)), commercialTenPercent: thresholdResult((BigInt(e.revenueMinor) + 9n) / 10n),
+        // Exact numerator and denominator. No ratio of two estimates, or use
+        // of matched spending ceilings as if they were actual loaded spend.
+        productivity, productivity100x,
+    });
+}
