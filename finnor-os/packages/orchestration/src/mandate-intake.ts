@@ -75,6 +75,37 @@ function scopeCashWaivers(input: string) {
   return { clause, unresolved };
 }
 
+// This exception affects only the interpretation of a *new* instruction.
+// It never clears a previous restriction. In particular, "do not verify"
+// can prohibit a read, even if settlement no longer needs that evidence.
+const proofException = new RegExp(/\b(?:do not|don't) (?:require|need) /.source + waiverObject + /\b/.source);
+const continuingDuty = [
+  /(?:(?:we|you|the company|the business|it) )?(?:(?:must|shall|still|always|also) ){0,2}/.source,
+  "(?:" + /(?:remain|stay|remaining|staying|be) (?:solvent|financially stable)|keep(?:ing)? (?:us|the business|the company|it) solvent/.source + "|",
+  /(?:maintain|maintaining|preserve|preserving|protect|protecting|ensure|ensuring|keep|keeping) (?:our |the )?(?:liquidity|solvency|financial stability|cash (?:reserves?|buffers?|balances?|floor))/.source + "|",
+  /(?:meet|honou?r|uphold|satisfy|fulfill?) (?:all |our |existing ){0,2}(?:obligations?|commitments?|covenants?)/.source + ")",
+].join("");
+const link = /(?:, ?|,? (?:and|but|while|while we|although|though|even if|even though|provided|provided that|yet|with) )/.source;
+const dutyAndWaiver = new RegExp("^(?:" + continuingDuty + link +
+  "(?:we |you )?waiver|waiver" + link + continuingDuty + ")$");
+
+export function onlyProofException(input: string) {
+  const text = input.toLowerCase().replace(/’/g, "'").trim().replace(/\s+/g, " ").replace(/^please /, "");
+  const match = proofException.exec(text);
+  if (!match || !/\b(?:cash|collections?|receipts?)\b/.test(match[0])) return false;
+  const rest = text.replace(proofException, "waiver");
+  return rest === "waiver" || dutyAndWaiver.test(rest);
+}
+
+// For collected cash the settlement test already compares the lower
+// amount with later refunds. Keep a recognized placement of this same
+// qualifier from interrupting the financial subject and predicate.
+const refundQualifier = /\b(?:net of|after(?: deducting| subtracting| accounting for)?) (?:(?:all|later|any|subsequent|customer) ){0,3}refunds?\b/.source;
+const refundPlacement = new RegExp(
+  "\\( *" + refundQualifier + " *\\)|, *" + refundQualifier + " *,|" + refundQualifier, "g");
+const interruptedCondition = new RegExp(amountSubject +
+  /[^;!.?]{0,150}\b(?:must|shall|has to|have to|needs? to)\b[^;!.?]{0,100}\b(?:positive|exceed|greater than|above)\b/.source);
+
 // Keep proof of collection separate from the amount of profit. A request to
 // measure cash can be met by an independently established zero. A request to
 // collect cash cannot. Re-read old mandates from their immutable wording.
@@ -84,7 +115,8 @@ export function economicRequirements(wording: string): NonNullable<Intent["requi
   let collections = false, positive = false, incremental = false, liquidity = false, obligations = false;
   let unbound = false;
   for (const input of clauses) {
-    const { clause, unresolved } = scopeCashWaivers(input);
+    const { clause, unresolved } = scopeCashWaivers(
+      input.replace(refundPlacement, " ").replace(/\s+/g, " ").trim());
     unbound ||= unresolved;
     const money = /\b(?:cash|collections?|receipts?|remittances?|bank deposits?|payments? received|funds received|money received)\b/.test(clause);
     const check = /\b(?:verif\w*|proof|prove|confirm\w*|evidence|reconcil\w*|audit\w*|certif\w*|measure\w*|report|show|demonstrate|substantiate|validate|track|document|independent\w*|received|collect\w*|reali[sz]ed|require\w*)\b/.test(clause);
@@ -94,6 +126,7 @@ export function economicRequirements(wording: string): NonNullable<Intent["requi
     liquidity ||= liquid;
     obligations ||= duty;
     const requiresPositive = mandatoryAmount.test(clause);
+    if (!requiresPositive && interruptedCondition.test(clause)) unbound = true;
     if (requiresPositive || (money && (check || conditional) && (!liquid || /\b(?:collected|received|reali[sz]ed)\b/.test(clause)))) {
       const causal = /\b(?:incremental|additional|attributable) (?:net )?(?:cash|collections?|receipts?)\b/.test(clause);
       incremental ||= causal;

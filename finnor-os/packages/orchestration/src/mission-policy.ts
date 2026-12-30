@@ -1,4 +1,4 @@
-import { economicRequirements } from "./mandate-intake";
+import { economicRequirements, onlyProofException } from "./mandate-intake";
 import type { Activity, MissionPolicyState } from "../../shared-types/src/mission-ports";
 
 // This vocabulary can limit an already authorized activity. It cannot grant
@@ -38,6 +38,7 @@ export function revisePolicy(previous: MissionPolicyState | undefined, inputId: 
   if (prior) for (const key of Object.keys(prior) as (keyof typeof prior)[]) requirements[key] ||= prior[key];
   const frozen = new Set(previous?.frozen ?? []);
   for (const clause of instruction.split(/[.;!\n]+/)) {
+    if (onlyProofException(clause)) continue;
     // A gate on closing the Work does not freeze unrelated investigations.
     // Mixed prohibitions and unclear scopes still go through the normal guard.
     const completion = /^(?:please )?(?:do not|don['’]t|never) (?:mark (?:this |the )?(?:work|objective|task) (?:as )?(?:complete|done)|close|finish|complete)(?: (?:this|the) (?:work|objective|task))? (?:until|unless|before) (.+)$/i.exec(clause.trim());
