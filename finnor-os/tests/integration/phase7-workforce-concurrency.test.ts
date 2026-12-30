@@ -287,7 +287,7 @@ describe.skipIf(!available)("P7 assignment, crash, reassignment, and learning co
     });
   });
 
-  it.each(["early return", "operator handoff"])("holds an unresolved action for reconciliation after %s", async (handoff) => {
+  it.each(["early return", "operator handoff", "budget exhaustion before step linkage"])("holds an unresolved action for reconciliation after %s", async (handoff) => {
     const f = await fixture("action");
     const requested = await requestAssignment(f);
     expect(requested.status).toBe("assigned");
@@ -300,9 +300,15 @@ describe.skipIf(!available)("P7 assignment, crash, reassignment, and learning co
        VALUES($1,$2,'create_task',$3::jsonb,'executing',$4,$5,$6,$7,$8)`,
       [actionId, tenantId, JSON.stringify(f.payload), f.planRevisionId, f.nodeId, f.workId, f.stepId, actorId],
     );
-    await admin.query("UPDATE finnor_os.work_objective_steps SET domain_action_id=$2 WHERE id=$1", [f.stepId, actionId]);
-    if (handoff === "early return") await finalizeWorkforceAssignment({ ...claim, objectiveOutcome: "continue" });
-    else await reassignWorkforceAssignment({ tenantId, assignmentId: claim.assignmentId, actor });
+    if (handoff === "budget exhaustion before step linkage") {
+      await admin.query("UPDATE finnor_os.work_objective_loops SET action_count=max_actions WHERE id=$1", [f.loopId]);
+      expect((await claimWorkforceAssignment(claim)).status).toBe("reconciliation_required");
+      expect((await claimWorkforceAssignment({ ...claim, leaseOwner: "new-worker" })).status).toBe("reconciliation_required");
+    } else {
+      await admin.query("UPDATE finnor_os.work_objective_steps SET domain_action_id=$2 WHERE id=$1", [f.stepId, actionId]);
+      if (handoff === "early return") await finalizeWorkforceAssignment({ ...claim, objectiveOutcome: "continue" });
+      else await reassignWorkforceAssignment({ tenantId, assignmentId: claim.assignmentId, actor });
+    }
     expect(await requestAssignment(f)).toMatchObject({ status: "blocked", ineligibility: { effect: ["RECONCILIATION_REQUIRED"] } });
     expect((await admin.query("SELECT execution_state,claim_owner FROM finnor_os.work_objective_steps WHERE id=$1", [f.stepId])).rows)
       .toEqual([{ execution_state: "reconciliation_required", claim_owner: null }]);
@@ -388,9 +394,11 @@ describe.skipIf(!available)("P7 assignment, crash, reassignment, and learning co
     expect(routed.status).toBe("assigned");
     if (routed.status !== "assigned") return;
     expect(routed.assignment.agentRevisionId).toBe(routeRevision);
+    const repeated = { tenantId, assignmentId: routed.assignment.id, leaseOwner: "route-check" };
+    expect((await claimWorkforceAssignment(repeated)).status).toBe("claimed");
     delete process.env.GROQ_API_KEY;
     expect((await requestAssignment(runningFixture)).status).toBe("unassigned");
-    expect((await claimWorkforceAssignment({ tenantId, assignmentId: routed.assignment.id, leaseOwner: "route-check" })).status).toBe("reassigned");
+    expect((await claimWorkforceAssignment(repeated)).status).toBe("reassigned");
     const unavailable = await requestAssignment(routeFixture);
     expect(unavailable.status).toBe("unassigned");
     expect((await admin.query(`SELECT state,reassignment_reason FROM finnor_os.workforce_assignments WHERE id=$1`, [routed.assignment.id])).rows[0])
@@ -402,6 +410,10 @@ describe.skipIf(!available)("P7 assignment, crash, reassignment, and learning co
     expect(replacement).toMatchObject({ status: "assigned", created: true, assignment: { previousAssignmentId: running.assignment.id } });
     if (replacement.status !== "assigned") return;
     expect((await claimWorkforceAssignment({ tenantId, assignmentId: replacement.assignment.id, leaseOwner: "active-route" })).status).toBe("claimed");
+    const routeReplacement = await requestAssignment(routeFixture);
+    expect(routeReplacement.status).toBe("assigned");
+    if (routeReplacement.status !== "assigned") return;
+    expect((await claimWorkforceAssignment({ tenantId, assignmentId: routeReplacement.assignment.id, leaseOwner: "restored-route" })).status).toBe("claimed");
 
     const budgetFixture = await fixture();
     const budgeted = await requestAssignment(budgetFixture);
@@ -559,6 +571,7 @@ describe.skipIf(!available)("P7 assignment, crash, reassignment, and learning co
     if (replacement.status !== "assigned") return;
     expect(replacement.assignment.agentRevisionId).toBe(newRevisionId);
     expect(replacement.assignment.previousAssignmentId).toBe(first.assignment.id);
+    expect((await claimWorkforceAssignment({ tenantId, assignmentId: replacement.assignment.id, leaseOwner: "new-revision-worker" })).status).toBe("claimed");
     const revisionRows = await withTenant(tenantId, (db) => db.select().from(agentProfileRevisions).where(eq(agentProfileRevisions.agentProfileId, profileB)));
     expect(revisionRows.map((row) => [row.revision, row.status]).sort((a, b) => Number(a[0]) - Number(b[0]))).toEqual([[1, "superseded"], [2, "active"]]);
     await admin.query(`UPDATE finnor_os.agent_profiles SET status='enabled' WHERE id=$1`, [profileA]);

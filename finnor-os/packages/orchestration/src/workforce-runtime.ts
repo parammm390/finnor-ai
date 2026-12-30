@@ -348,6 +348,7 @@ export async function requestWorkforceAssignment(params: {
     const [objectiveStep] = await db.select({
       objectiveRevision: workObjectiveSteps.objectiveRevision, attemptNumber: workObjectiveSteps.attemptNumber,
       executionRole: workObjectiveSteps.executionRole, executionState: workObjectiveSteps.executionState,
+      claimOwner: workObjectiveSteps.claimOwner,
       budgetReservedAt: workObjectiveSteps.budgetReservedAt,
       stepNumber: workObjectiveSteps.stepNumber,
     }).from(workObjectiveSteps).where(and(
@@ -399,6 +400,22 @@ export async function requestWorkforceAssignment(params: {
         eq(workforceAssignments.planNodeId, params.node.id), inArray(workforceAssignments.state, [...ACTIVE_ASSIGNMENT_STATES]),
       )).limit(1);
     let existing = owner?.assignment;
+    if (!existing && objectiveStep.claimOwner && ["running", "claimed"].includes(objectiveStep.executionState ?? "")) {
+      // Profile and revision triggers retire the physical assignment directly.
+      // Under the step lock, recover only its matching abandoned logical claim.
+      const [prior] = await db.select().from(workforceAssignments).where(and(
+        eq(workforceAssignments.tenantId, params.tenantId), eq(workforceAssignments.workId, params.workId),
+        eq(workforceAssignments.objectiveStepId, params.objectiveStepId),
+        eq(workforceAssignments.planRevisionId, params.planRevisionId), eq(workforceAssignments.planNodeId, params.node.id),
+      )).orderBy(desc(workforceAssignments.createdAt), desc(workforceAssignments.id)).limit(1);
+      if (prior?.state === "reassigned" && (prior.reassignmentReason === "AGENT_DISABLED" || prior.reassignmentReason === "AGENT_REVISION_SUPERSEDED")) {
+        if (await assignmentHasAmbiguousEffectTx(db, prior)) {
+          await holdForReconciliationTx(db, prior);
+          return { status: "blocked", reason: "Reconcile the previous action before dispatching another worker.", ineligibility: { effect: ["RECONCILIATION_REQUIRED"] } as Record<string, string[]> };
+        }
+        await releaseAssignmentStepTx(db, prior, objectiveStep.claimOwner);
+      }
+    }
     if (existing && (existing.objectiveStepId !== params.objectiveStepId || existing.capability !== capability
         || existing.nodeKind !== params.node.kind || existing.objectiveLoopId !== params.objectiveLoop.id)) {
       return { status: "blocked", reason: "Another logical attempt owns this PlanNode.", ineligibility: { step: ["PLAN_ATTEMPT_STALE"] } as Record<string, string[]> };
@@ -647,11 +664,11 @@ async function lockAssignmentStepTx(db: Db, tenantId: string, assignmentId: stri
   return step;
 }
 
-async function releaseAssignmentStepTx(db: Db, assignment: typeof workforceAssignments.$inferSelect) {
-  if (!assignment.leaseOwner || !assignment.objectiveStepId) return;
+async function releaseAssignmentStepTx(db: Db, assignment: typeof workforceAssignments.$inferSelect, owner = assignment.leaseOwner) {
+  if (!owner || !assignment.objectiveStepId) return;
   await db.update(workObjectiveSteps).set({ executionState: "scheduled", claimOwner: null, claimUntil: null }).where(and(
     eq(workObjectiveSteps.tenantId, assignment.tenantId), eq(workObjectiveSteps.id, assignment.objectiveStepId),
-    eq(workObjectiveSteps.claimOwner, assignment.leaseOwner), inArray(workObjectiveSteps.executionState, ["claimed", "running"]),
+    eq(workObjectiveSteps.claimOwner, owner), inArray(workObjectiveSteps.executionState, ["claimed", "running"]),
     sql`${workObjectiveSteps.completedAt} IS NULL`,
   ));
 }
@@ -737,19 +754,23 @@ export type WorkforceClaimResult =
 
 async function assignmentHasAmbiguousEffectTx(db: Db, assignment: typeof workforceAssignments.$inferSelect): Promise<boolean> {
   if (assignment.nodeKind !== "action" || (!assignment.domainActionId && !assignment.objectiveStepId)) return false;
-  const [action] = await db.select({
+  const actions = await db.select({
     status: domainActions.status, effectStatus: businessEffects.status,
   }).from(domainActions).leftJoin(businessEffects, and(
     eq(businessEffects.tenantId, domainActions.tenantId), eq(businessEffects.domainActionId, domainActions.id),
   )).where(and(
-    eq(domainActions.tenantId, assignment.tenantId),
-    assignment.domainActionId ? eq(domainActions.id, assignment.domainActionId) : eq(domainActions.id,
-      db.select({ id: workObjectiveSteps.domainActionId }).from(workObjectiveSteps).where(and(
-        eq(workObjectiveSteps.tenantId, assignment.tenantId), eq(workObjectiveSteps.id, assignment.objectiveStepId!),
-      ))),
-  )).limit(1);
-  if (action?.effectStatus && ["executing", "executed", "partially_verified", "unverified", "reconciliation_required"].includes(action.effectStatus)) return true;
-  return action?.status === "executing" || (action?.status === "completed" && action.effectStatus !== "verified");
+    eq(domainActions.tenantId, assignment.tenantId), eq(domainActions.workId, assignment.workId),
+    // A crash can leave the action's step link committed before finishIteration
+    // has recorded the reverse link on the step or the assignment.
+    assignment.domainActionId ? eq(domainActions.id, assignment.domainActionId) :
+      sql`(${domainActions.objectiveStepId} = ${assignment.objectiveStepId} OR ${domainActions.id} = (
+        SELECT s.domain_action_id FROM ${workObjectiveSteps} s
+        WHERE s.tenant_id = ${assignment.tenantId} AND s.id = ${assignment.objectiveStepId}
+      ))`,
+  ));
+  return actions.some(action => action.status === "executing"
+    || (action.status === "completed" && action.effectStatus !== "verified")
+    || ["executing", "executed", "partially_verified", "unverified", "reconciliation_required"].includes(action.effectStatus ?? ""));
 }
 
 async function holdForReconciliationTx(db: Db, assignment: typeof workforceAssignments.$inferSelect) {
@@ -876,12 +897,18 @@ export async function claimWorkforceAssignment(params: {
     if (scope?.stepExecutionState === "reconciliation_required") {
       return { status: "reconciliation_required", reason: "Reconcile the previous action before dispatching another worker." };
     }
+    if (assignment.state === "waiting") return { status: "busy", reason: "Assignment is waiting for a durable observation." };
     if (!scope || scope.planStatus !== "active" || scope.profileStatus !== "enabled" || scope.revisionStatus !== "active" || scope.revisionProfileId !== assignment.agentProfileId
       || scope.stepCompletedAt !== null || ["blocked", "completed", "failed", "cancelled"].includes(scope.loopState)
       || ["completed", "failed", "cancelled"].includes(scope.workStatus)
       || (assignment.objectiveRevision !== null && assignment.objectiveRevision !== scope.loopRevision)
       || (scope.stepObjectiveRevision !== null && scope.stepObjectiveRevision !== scope.loopRevision)
       || (assignment.nodeAttempt !== null && assignment.nodeAttempt !== scope.stepAttemptNumber)) {
+      if (assignment.state === "running" && await assignmentHasAmbiguousEffectTx(db, assignment)) {
+        await holdForReconciliationTx(db, assignment);
+        return { status: "reconciliation_required", reason: "Reconcile the previous action before dispatching another worker." };
+      }
+      await releaseAssignmentStepTx(db, assignment);
       await db.update(workforceAssignments).set({ state: "cancelled", completedAt: new Date(), leaseOwner: null, leaseUntil: null, failure: { code: "ASSIGNMENT_SCOPE_STALE" }, updatedAt: new Date() }).where(eq(workforceAssignments.id, assignment.id));
       return { status: "invalid", reason: "Assignment plan/profile/revision is no longer current." };
     }
@@ -923,6 +950,11 @@ export async function claimWorkforceAssignment(params: {
         ? "AUTONOMY_BUDGET_EXHAUSTED"
         : null;
     if (reassignmentReason) {
+      if (assignment.state === "running" && await assignmentHasAmbiguousEffectTx(db, assignment)) {
+        await holdForReconciliationTx(db, assignment);
+        return { status: "reconciliation_required", reason: "Reconcile the previous action before dispatching another worker." };
+      }
+      await releaseAssignmentStepTx(db, assignment);
       await db.update(workforceAssignments).set({
         state: "reassigned",
         completedAt: new Date(),

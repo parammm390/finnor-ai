@@ -224,6 +224,23 @@ describe("Scope 1 deterministic ready frontier and recovery protocol", () => {
     expect(result).toMatchObject({ state: "waiting", waiting: [{ nodeId: "claimed" }] });
   });
 
+  it("reconciles a released worker's unresolved effect before retry, cancellation or deadline handling", () => {
+    const node = actionNode("unresolved");
+    const held: PlanProgressStep = {
+      ...completedQuery(node.id), queryExecutionId: null, verificationResult: null,
+      completedAt: null, executionState: "reconciliation_required", claimOwner: null, claimUntil: null,
+    };
+    const other = queryNode("a", [], "retry");
+    const failed = { ...completedQuery(other.id), iterationOutcome: "failed", verificationResult: null };
+    const plan = graph([other, node]);
+    for (const options of [limits(), limits({ cancelled: true, workExecutable: false }),
+      limits({ now: "2026-09-19T00:00:00.000Z" })]) {
+      const result = resolvePlanFrontier(plan, [failed, held], inspection(), options);
+      expect(result).toMatchObject({ state: "recovery", nodeId: node.id, ready: [], recovery: "reconcile" });
+      expect(result.observations[1]).toMatchObject({ state: "unknown", cause: "unknown_outcome", stepId: held.id });
+    }
+  });
+
   it("indexes source rows once, retaining the first observation and newest logical attempt without mutating history", () => {
     const nodes = Array.from({ length: 100 }, (_, index) => actionNode("send-" + index));
     const steps = nodes.flatMap(node => {

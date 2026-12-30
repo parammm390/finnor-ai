@@ -173,6 +173,13 @@ function observe(node: PlanNode, latest: PlanProgressStep | undefined, inspectio
   const attempts = latest ? Math.max(0, latest.attemptNumber ?? 1) : 0;
   if (!latest) return { nodeId: node.id, state: "pending", attemptNumber: 0 };
   if (latest.completedAt === null) {
+    // A hold deliberately has no lease. Treating it as a live claim would
+    // leave the Objective waiting indefinitely for a worker that was fenced.
+    if (latest.executionState === "reconciliation_required") return {
+      nodeId: node.id, state: "unknown", cause: "unknown_outcome",
+      reason: "Reconcile the prior external action before dispatching another worker.",
+      stepId: latest.id, attemptNumber: attempts,
+    };
     const claimUntil = latest.claimUntil ? new Date(latest.claimUntil) : null;
     if (!claimUntil || claimUntil > now || latest.executionState === "waiting") {
       return { nodeId: node.id, state: latest.executionState === "waiting" ? "waiting" : "claimed", reason: "The node already has a durable logical attempt.", stepId: latest.id, attemptNumber: attempts };
@@ -325,28 +332,31 @@ export function resolvePlanFrontier(graph: PlanGraph, steps: PlanProgressStep[],
     };
     return observe(node, latest.get(node.id), sources, now);
   });
-  if (!limits.planActive || !limits.workExecutable) return { state: "recovery", ready: [], nodeId: null, cause: "stale", recovery: "replan", reason: "The PlanRevision or Work is no longer executable.", observations };
   const ambiguous = graph.nodes.map((node, index) => ({ node, observation: observations[index]! }))
     .filter((entry) => entry.observation.state === "unknown" || entry.observation.cause === "unknown_outcome")
     .sort((left, right) => left.node.semanticHash.localeCompare(right.node.semanticHash))[0];
-  if (limits.cancelled) return ambiguous
-    ? { state: "recovery", ready: [], nodeId: ambiguous.node.id, cause: "cancellation", recovery: "reconcile", reason: ambiguous.observation.reason ?? "Cancellation raced an unknown external outcome; reconciliation is required.", observations }
-    : { state: "recovery", ready: [], nodeId: null, cause: "cancellation", recovery: "cancel", reason: "Cancellation forbids new node execution.", observations };
-  if (limits.deadlineAt && now >= new Date(limits.deadlineAt)) return ambiguous
-    ? { state: "recovery", ready: [], nodeId: ambiguous.node.id, cause: "deadline", recovery: "reconcile", reason: ambiguous.observation.reason ?? "The deadline expired with an unknown external outcome; reconciliation is required.", observations }
-    : { state: "recovery", ready: [], nodeId: null, cause: "deadline", recovery: "terminal_failure", reason: "The Objective deadline is exhausted.", observations };
+  // Resolve unknown external effects before considering a different node's
+  // retry, even when cancellation has already made the Work non-executable.
+  const expired = limits.deadlineAt && now >= new Date(limits.deadlineAt);
+  if (ambiguous) return {
+    state: "recovery", ready: [], nodeId: ambiguous.node.id, recovery: "reconcile",
+    cause: limits.cancelled ? "cancellation" : expired ? "deadline" : "observation",
+    reason: ambiguous.observation.reason ?? "Reconcile the unknown external outcome before continuing.", observations,
+  };
+  if (!limits.planActive || !limits.workExecutable) return { state: "recovery", ready: [], nodeId: null, cause: "stale", recovery: "replan", reason: "The PlanRevision or Work is no longer executable.", observations };
+  if (limits.cancelled) return { state: "recovery", ready: [], nodeId: null, cause: "cancellation", recovery: "cancel", reason: "Cancellation forbids new node execution.", observations };
+  if (expired) return { state: "recovery", ready: [], nodeId: null, cause: "deadline", recovery: "terminal_failure", reason: "The Objective deadline is exhausted.", observations };
 
   const byId = new Map(observations.map((observation) => [observation.nodeId, observation]));
   const failed = graph.nodes.map((node) => ({ node, observation: byId.get(node.id)! }))
-    .filter((entry) => entry.observation.state === "failed" || entry.observation.state === "unknown")
+    .filter((entry) => entry.observation.state === "failed")
     .sort((left, right) => left.node.semanticHash.localeCompare(right.node.semanticHash))[0];
   if (failed) {
-    const unknown = failed.observation.state === "unknown" || failed.observation.cause === "unknown_outcome";
-    const retryable = !unknown && failed.node.recovery.mode === "retry" && failed.observation.attemptNumber < failed.node.recovery.maxAttempts;
+    const retryable = failed.node.recovery.mode === "retry" && failed.observation.attemptNumber < failed.node.recovery.maxAttempts;
     if (!retryable) return {
       state: "recovery", ready: [], nodeId: failed.node.id,
       cause: failed.observation.cause === "unknown_outcome" ? "observation" : (failed.observation.cause ?? "failure"),
-      recovery: unknown ? "reconcile" : failed.node.recovery.mode === "recover" ? "reconcile" : failed.node.recovery.mode,
+      recovery: failed.node.recovery.mode === "recover" ? "reconcile" : failed.node.recovery.mode,
       reason: failed.observation.reason ?? "The node requires deterministic recovery.", observations,
     };
   }
