@@ -266,6 +266,75 @@
 }
 .ct-program__controls output { font-variant-numeric: tabular-nums; color: var(--tone); }
 .ct-program__controls input { grid-column: 1 / -1; width: 100%; accent-color: var(--tone); height: 26px; }
+/* Keep the generated work in the reading flow. A single surface carries
+   the drawing, with its assumptions and conclusion set in live text. */
+.ct-program { --tone: #9dcbff; color-scheme: dark; }
+.ct-program:not([data-wide]) > .ct-visual__body {
+  border: 0;
+  border-top: 1px solid #ffffff20;
+  border-radius: 0;
+  padding: 12px 0 0;
+  background: transparent;
+}
+.ct-program > .ct-visual__body > header { padding-left: 0; }
+.ct-program > .ct-visual__body > header b { font-size: 15px; font-weight: 570; }
+.ct-program > .ct-visual__body > header span { color: var(--dim); }
+.ct-program__menus { display: flex; flex-wrap: wrap; gap: 10px; padding-bottom: 12px; }
+.ct-program__menus label {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  font-size: 13px;
+  color: var(--dim);
+}
+.ct-program__menus select {
+  grid-area: 2 / 1;
+  width: 100%;
+  min-width: 0;
+  padding: 9px 36px 9px 12px;
+  color: var(--fg);
+  background: #2b2b2e;
+  border: 1px solid #ffffff1b;
+  border-radius: 12px;
+  appearance: none;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  transition: background-color .15s ease;
+}
+.ct-program__menus select:hover { background: #343437; }
+.ct-program__menus svg { grid-area: 2 / 1; place-self: center end; margin-right: 12px; pointer-events: none; }
+.ct-program :is(select,input):focus-visible { outline: 2px solid var(--tone); outline-offset: 3px; }
+.ct-program__stage[data-compact] canvas { height: clamp(170px, 38cqw, 300px); }
+.ct-program__controls label { min-width: 0; column-gap: 12px; grid-template-columns: minmax(0,1fr) auto; }
+.ct-program__controls input { cursor: pointer; min-width: 0; margin: 0; }
+.ct-program__metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr));
+  margin: 12px 0 0;
+  border-block: 1px solid #ffffff20;
+  gap: 14px;
+  padding: 15px 4px;
+}
+.ct-program__metrics :is(dt,dd) {
+  margin: 0;
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.ct-program__metrics dt + dd {
+  margin-block: 3px;
+  color: var(--fg);
+  font-size: clamp(19px, 4cqw, 26px);
+  font-weight: 550;
+  letter-spacing: -.025em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.ct-program__explanation { white-space: pre-line; line-height: 1.6; padding-top: 15px; color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   .ct-visual *, .ct-visual *::after { animation: none !important; transition: none !important; }
   .ct-visual .ct-scene :is(.ct-scene__glyph,.ct-scene__stamp,.ct-scene__deck button i) { transform: none !important; }

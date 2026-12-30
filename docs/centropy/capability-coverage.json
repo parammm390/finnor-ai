@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-29T20:18:54.395Z",
-  "sourceBaseCommit": "224975d68652b35df88cf18a4b0c74c934a2124c",
+  "generatedAt": "2026-12-30T04:13:27.949Z",
+  "sourceBaseCommit": "5a8290e9d3c875ae350ffddb9a65b5a672866868",
   "manifestSha256": "1c3e75ebd5a77d63e30de627d8b0256432d18f53807c94140d64e2dc5bf0d4c9",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -2441,15 +2441,15 @@
       },
       {
         "file": "src/components/centropy/thread/ProgramReply.tsx",
-        "sha256": "7495ebcc136be783cd4c4d432256bca993d1bdc167278827d55f85439df8de84"
+        "sha256": "af4462feb522b04b5ba6b1d6101985ec7b65db9886cb52254b12317173d38983"
       },
       {
         "file": "src/components/centropy/thread/visual-runtime.ts",
-        "sha256": "463fcb06aa4b9e1f16a7e9c5404d2902bc2bd58bd61ee11dd0df793afad80532"
+        "sha256": "9356fcc518f230b99955e31812182b961eb8186e0c0f7628375ad02201e819e2"
       },
       {
         "file": "src/components/centropy/thread/visual.worker.ts",
-        "sha256": "5db79ddc77512e170caff1dcda3f77754505e1c2686443a99199534221875f32"
+        "sha256": "6604f5d82e8d3dcb9b0ec6451533f8af9f21069354a6e91f3798595c6174d804"
       },
       {
         "file": "src/components/centropy/thread/PublicSearch.tsx",

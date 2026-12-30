@@ -4,10 +4,10 @@ export type VisualInput =
   | { type: "key"; key: string }
   | { type: "down" | "move" | "up" | "leave"; x: number; y: number; down: boolean }
   | { type: "button"; id: string }
-  | { type: "slider"; id: string; value: number }
+  | { type: "slider" | "select"; id: string; value: number }
   | { type: "start" | "resize" | "tick" }
 
-export type VisualPanel = Pick<VisualFrame, "controls" | "caption"> & { hasArt: boolean }
+export type VisualPanel = Pick<VisualFrame, "controls" | "caption" | "metrics" | "explanation"> & { hasArt: boolean }
 
 function draw(canvas: HTMLCanvasElement, frame: VisualFrame, w: number, h: number) {
   const scale = Math.min(window.devicePixelRatio || 1, 2)
@@ -38,7 +38,10 @@ function draw(canvas: HTMLCanvasElement, frame: VisualFrame, w: number, h: numbe
     } else {
       pen.fillStyle = mark.color
       if (mark.op === "rect") pen.roundRect(mark.x, mark.y, mark.w, mark.h, mark.r)
-      else pen.arc(mark.x, mark.y, mark.r, 0, Math.PI * 2)
+      else if (mark.op === "polygon") {
+        for (const [x, y] of mark.points) pen.lineTo(x, y)
+        pen.closePath()
+      } else pen.arc(mark.x, mark.y, mark.r, 0, Math.PI * 2)
       pen.fill()
     }
   }
@@ -76,8 +79,8 @@ export function mountVisual(canvas: HTMLCanvasElement, serialized: string,
     if ("failed" in data) return fail()
     try {
       draw(canvas, data.frame, w, h)
-      const { controls, caption, animate } = data.frame
-      const panel = { controls, caption, hasArt: data.frame.draw.length > 0 }
+      const { controls, caption, metrics, explanation, animate } = data.frame
+      const panel = { controls, caption, metrics, explanation, hasArt: data.frame.draw.length > 0 }
       const encoded = JSON.stringify(panel)
       if (previousPanel !== encoded) display(panel)
       previousPanel = encoded

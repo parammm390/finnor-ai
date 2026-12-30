@@ -7216,7 +7216,7 @@ export default {
     },
     {
       "path": "src/components/centropy/thread/visual-reply.css",
-      "sha256": "1153fab85f20c55284f900626354dd101534274f24941dc5c03abfa09afebcc4"
+      "sha256": "59dafc0f03bc7b477d407017f41f0756470e59ac6b0ff578b1a1d22accfa118f"
     },
     {
       "path": "src/components/centropy/bots/relief.ts",
@@ -7224,16 +7224,16 @@ export default {
     },
     {
       "path": "src/components/centropy/thread/ProgramReply.tsx",
-      "sha256": "7495ebcc136be783cd4c4d432256bca993d1bdc167278827d55f85439df8de84"
+      "sha256": "af4462feb522b04b5ba6b1d6101985ec7b65db9886cb52254b12317173d38983"
     },
     {
       "path": "src/components/centropy/thread/visual-runtime.ts",
-      "sha256": "463fcb06aa4b9e1f16a7e9c5404d2902bc2bd58bd61ee11dd0df793afad80532"
+      "sha256": "9356fcc518f230b99955e31812182b961eb8186e0c0f7628375ad02201e819e2"
     },
     {
       "path": "src/components/centropy/thread/visual.worker.ts",
-      "sha256": "5db79ddc77512e170caff1dcda3f77754505e1c2686443a99199534221875f32"
+      "sha256": "6604f5d82e8d3dcb9b0ec6451533f8af9f21069354a6e91f3798595c6174d804"
     }
   ],
-  "sourceDigest": "1501c617806f82c0ba590d27658d660ef1be950518dc49cb45b5df5ee259002f"
+  "sourceDigest": "08ee44063b4cab793eaefaf044c55bf7334034a489aa654f5bb5b2691fca75ae"
 } as const;

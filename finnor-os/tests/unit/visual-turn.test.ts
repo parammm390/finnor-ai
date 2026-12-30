@@ -10,7 +10,39 @@ const doc = { version: 1, pages: [page] }
 const controller = new AbortController()
 const ctx = { tenantId: "test", correlationId: "visual-test" } as TenantContext
 describe("interactive turns", () => {
-  it("accepts only standalone visual prompts, reserving live reads for the owner projection", () => {
+  it("recognizes a request to explore a standalone question inside the brief", () => {
+    for (const prompt of [
+      "Can we lower inference costs? Figure it out, visualize. Show the assumptions.",
+      "Explain how an orbit works and let me vary gravity to see the effect.",
+      "What is compounding? Include an interactive example with sliders for the rate and duration.",
+      "How do shadows move? Give me a model I can play with.",
+      "I have 50 units. Please visualize how long they will last at different daily rates.",
+      "Compare two strategies and visualize the trade-offs.",
+      "How does changing the length of a pendulum affect its period?",
+      "What happens to monthly payments if I double the deposit?",
+    ]) expect(visualRequest(prompt), prompt).toEqual({})
+    for (const prompt of [
+      "Explain what the word visualize means",
+      "Can we visualize our pipeline?",
+      "Do not visualize the answer.",
+      "Please don’t visualize that, just explain.",
+      "Never show me an interactive model.",
+      "Explain compounding and visualize my balance",
+      "Find the latest evidence and visualize it",
+      "Publish the summary, then visualize it",
+      "Visualize my bots and then delete one",
+      "I need a table. No sliders please.",
+      "Explain the current task with sliders",
+      "Visualize.",
+      "Please summarize how to visualize a workflow.",
+      "How does changing our payment schedule affect the deal?",
+      "Look up the spreadsheet and give me a model I can play with.",
+      "Can you explain the article above and let me vary the inputs?",
+      "Let me move the ticket to a different queue.",
+      "Explain costs, but don't include an interactive example.",
+    ]) expect(visualRequest(prompt), prompt).toBeUndefined()
+  })
+  it("keeps literal inputs local and reserves live reads for the owner projection", () => {
     for (const prompt of ["Send an interactive report", "Visualize our deal closing", "Visualize X and publish it",
       "Visualize the latest evidence", "Show me all bots", "A-Z", "What is a visual?"]) expect(visualRequest(prompt)).toBeUndefined()
     expect(visualRequest("Visualize my bots")).toEqual({ local: { source: "swarm" } })

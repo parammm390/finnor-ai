@@ -680,6 +680,49 @@ test("interactive visuals persist with their message and support new subjects an
   await expect(page.locator(".ct-swarm-embed .ct-field [data-small]")).toHaveCount(8)
 })
 
+test("visual programs recalculate a worked answer locally across controls and resizing", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await workspace(page)
+  const send = await interactiveChat(page, {
+    version: 2, title: "Routing budget", description: "Count only the specialists that run.", items: [],
+    program: `
+      const i = e.select("mode","Workload",["One request","Batch of 10"]);
+      const active = e.range("count","Active specialists",1,30,2);
+      const calls = (i ? 10 : 1) * active;
+      const x = e.w / 2, y = e.h / 2;
+      e.polygon([[x-30,y],[x,y-14],[x+30,y],[x,y+14]],"#72adff");
+      for (let j=0; j<active; j++) circle(x+(j-(active-1)/2)*e.w/32, y+40, 3, "#eee");
+      e.metric("Calls",calls,"Excludes routing");
+      e.metric("Pool used",(active / 30 * 100).toFixed(1) + "%");
+      e.explain("Each request uses " + active + " of 30 specialists.\\n\\nThis workload makes " + calls + " calls.");
+    `,
+  })
+  let submissions = 0
+  page.on("request", request => {
+    if (request.method() === "POST" && request.url().endsWith("/api/centropy/actions")) submissions++
+  })
+  await send("Could we cut inference costs? Figure it out, visualize. Show the assumptions.")
+  const answer = page.getByRole("region", { name: "Routing budget" })
+  const workload = answer.getByRole("combobox", { name: "Workload" })
+  const count = answer.getByRole("slider", { name: "Active specialists" })
+  await expect(page.getByText("Count only the specialists that run.", { exact: true })).toBeVisible()
+  await expect(answer).toContainText("This workload makes 2 calls.")
+  await workload.selectOption({ label: "Batch of 10" })
+  await expect(answer).toContainText("This workload makes 20 calls.")
+  await count.press("ArrowRight")
+  await expect(answer.getByText("10.0%", { exact: true })).toBeVisible()
+  await expect(answer).toContainText("This workload makes 30 calls.")
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(count).toHaveValue("3")
+  await expect(workload).toHaveValue("1")
+  await count.press("End")
+  await expect(answer).toContainText("This workload makes 300 calls.")
+  expect(await answer.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await answer.getByRole("button", { name: "Restart visual" }).click()
+  await expect(answer).toContainText("This workload makes 2 calls.")
+  expect(submissions).toBe(1)
+})
+
 test("visual programs support drawing, animated state, pointer and slider input, and contain failures", async ({ page }) => {
   await workspace(page)
   const base = { version: 2 as const, description: "Try the controls.", items: [] }
