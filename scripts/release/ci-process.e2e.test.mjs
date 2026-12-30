@@ -45,19 +45,21 @@ test("Vitest success requires the planned files and executed assertions", () => 
   assert.throws(() => verify({ ...report, numPassedTests: 2 }), /passed count disagrees/)
 })
 
-test("the operating-week replay requires execution when an evidence directory is supplied", () => {
-  const directory = tmpdir()
-  const required = "tests/integration/keyset-pagination.test.ts"
-  const replay = "tests/integration/outcome-pack-week.test.ts"
-  const shard = "3/3"
-  const row = (file, status) => ({ name: join(directory, file), status: "passed", assertionResults: [{ status }] })
-  const input = { directory, shard,
-    inventory: { schema: "finnor.ci-shard-coverage.v1", status: "PASS", lists: [{ shard, files: [required, replay] }] },
-    report: { success: true, testResults: [row(required, "passed"), row(replay, "skipped")],
-      numPassedTests: 1, numPendingTests: 1, numTotalTests: 2 } }
-  assert.equal(verifyTestExecution({ ...input, env: {} }).skipped, 1)
-  assert.throws(() => verifyTestExecution({ ...input, env: { FINNOR_OUTCOME_WEEK_EVIDENCE: directory } }), /outcome-pack-week.*was skipped/)
-})
+for (const [period, flag] of [["week", "FINNOR_OUTCOME_WEEK_EVIDENCE"], ["month", "FINNOR_MONTH_EVIDENCE"]]) {
+  test(`the operating-${period} replay requires execution when an evidence directory is supplied`, () => {
+    const directory = tmpdir()
+    const required = "tests/integration/keyset-pagination.test.ts"
+    const replay = `tests/integration/outcome-pack-${period}.test.ts`
+    const shard = "3/3"
+    const row = (file, status) => ({ name: join(directory, file), status: "passed", assertionResults: [{ status }] })
+    const input = { directory, shard,
+      inventory: { schema: "finnor.ci-shard-coverage.v1", status: "PASS", lists: [{ shard, files: [required, replay] }] },
+      report: { success: true, testResults: [row(required, "passed"), row(replay, "skipped")],
+        numPassedTests: 1, numPendingTests: 1, numTotalTests: 2 } }
+    assert.equal(verifyTestExecution({ ...input, env: {} }).skipped, 1)
+    assert.throws(() => verifyTestExecution({ ...input, env: { [flag]: directory } }), new RegExp(`outcome-pack-${period}.*was skipped`))
+  })
+}
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
 const records = []

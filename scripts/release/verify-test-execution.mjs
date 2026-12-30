@@ -17,6 +17,7 @@ const optionalSuites = new Map([
 ])
 const evidenceDirectorySuites = new Map([
   ["tests/integration/microsoft365-sync-replay.test.ts", "D01_REPLAY_OUTPUT"],
+  ["tests/integration/outcome-pack-month.test.ts", "FINNOR_MONTH_EVIDENCE"],
   ["tests/integration/outcome-pack-week.test.ts", "FINNOR_OUTCOME_WEEK_EVIDENCE"],
 ])
 
