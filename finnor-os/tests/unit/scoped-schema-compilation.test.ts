@@ -6,6 +6,28 @@ import { scopedSchemaDb } from "../../packages/db/scoped-schema";
 import { transactionClient, transactionDb } from "../../packages/db";
 
 describe("scoped schema compilation", () => {
+  it("keeps relational and ordinary builders on their original session after delayed use", async () => {
+    const calls: string[][] = [[], []];
+    const databases = calls.map(log => transactionDb({
+      query: async (q: { text: string }) => { log.push(q.text); return { rows: [] }; },
+    } as unknown as pg.PoolClient));
+    const a = databases[0]!, b = databases[1]!;
+    const ordinary = a.select({ id: schema.users.id }).from(schema.users);
+    const relational = b.query.users.findFirst();
+    Object.freeze(a);
+    Object.freeze(a.query);
+    Object.freeze(b._.schema);
+    await ordinary;
+    await relational;
+    expect(calls[0]).toEqual([ordinary.toSQL().sql]);
+    expect(calls[1]).toEqual([relational.toSQL().sql]);
+    expect(a._.session).not.toBe(b._.session);
+    expect(a.query.users).not.toBe(b.query.users);
+    expect(a.query.users.findFirst().toSQL()).toEqual(relational.toSQL());
+    expect(Object.isFrozen(b.query)).toBe(false);
+    expect(Object.isFrozen(a._.schema)).toBe(false);
+  });
+
   it("preserves canonical full descriptors and relational SQL on separate clients", async () => {
     const calls: string[][]=[[],[]];
     const clients=calls.map(log=>({query:async(q:{text:string}|string)=>{log.push(typeof q==="string"?q:q.text);return {rows:[]};}} as unknown as pg.PoolClient));

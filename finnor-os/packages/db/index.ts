@@ -4,7 +4,7 @@
 //  - adminDb(): migrations/seed/queue only (jobs table is not tenant data; payloads carry tenant_id).
 
 import { type NodePgDatabase } from "drizzle-orm/node-postgres";
-import { scopedSchemaDb } from "./scoped-schema";
+import { lazyObject, scopedSchemaDb } from "./scoped-schema";
 import type pg from "pg";
 import * as schema from "./schema";
 import { and, asc, desc, eq, getTableColumns, gt, inArray, isNull, lt, ne, notInArray, or, sql, type GetColumnData, type SQL } from "drizzle-orm";
@@ -122,30 +122,7 @@ export async function lockTenantMaterialCutTx(db: Db, tenantId: string): Promise
   );
 }
 export function transactionDb(client: pg.PoolClient): Db {
-  const target = {} as Db;
-  let initialized = false;
-  const hydrate = () => {
-    if (!initialized) {
-      const db = scopedSchemaDb(client);
-      Object.setPrototypeOf(target, Object.getPrototypeOf(db));
-      Object.defineProperties(target, Object.getOwnPropertyDescriptors(db));
-      initialized = true;
-    }
-    return target;
-  };
-  const proxy = new Proxy(target, {
-    get: (_target, key, receiver) => Reflect.get(hydrate(), key, receiver),
-    set: (_target, key, value, receiver) => Reflect.set(hydrate(), key, value, receiver),
-    has: (_target, key) => Reflect.has(hydrate(), key),
-    ownKeys: () => Reflect.ownKeys(hydrate()),
-    getOwnPropertyDescriptor: (_target, key) => Reflect.getOwnPropertyDescriptor(hydrate(), key),
-    defineProperty: (_target, key, descriptor) => Reflect.defineProperty(hydrate(), key, descriptor),
-    deleteProperty: (_target, key) => Reflect.deleteProperty(hydrate(), key),
-    getPrototypeOf: () => Reflect.getPrototypeOf(hydrate()),
-    setPrototypeOf: (_target, prototype) => Reflect.setPrototypeOf(hydrate(), prototype),
-    isExtensible: () => Reflect.isExtensible(hydrate()),
-    preventExtensions: () => Reflect.preventExtensions(hydrate()),
-  });
+  const proxy = lazyObject(() => scopedSchemaDb(client));
   scopedOrmClients.set(proxy, client);
   return proxy;
 }
