@@ -20,10 +20,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            finnor-os/package-lock.json
+          package-manager-cache: false
       - name: Install both locked workspaces
         run: bash scripts/release/ci-install-workspaces.sh
       - name: Prepare exact locked scientific runtime

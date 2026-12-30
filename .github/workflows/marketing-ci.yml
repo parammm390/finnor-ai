@@ -38,10 +38,7 @@ jobs:
         with:
           # Match the Node runtime used by the repository's other CI workflows.
           node-version: 22.22.3
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            finnor-os/package-lock.json
+          package-manager-cache: false
       - name: Install both locked workspaces
         run: bash scripts/release/ci-install-workspaces.sh
       # Phase 7 §7.8: no-restricted-properties(Math.random) under src/components/

@@ -28,6 +28,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
+          package-manager-cache: false
       - name: Validate workflows before dependency or image work
         run: node scripts/release/verify-ci-workflows.mjs
         env:
@@ -55,6 +56,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
+          package-manager-cache: false
       - name: Verify release and Git process contracts in parallel with source checks
         env:
           FINNOR_CI_PROCESS_EVIDENCE_DIR: ${{ runner.temp }}/finnor-ci-process
@@ -87,10 +89,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            finnor-os/package-lock.json
+          package-manager-cache: false
       # Root types import the workspace, so both locked graphs are required even
       # for a UI-only change. No dependency directories are shared between jobs.
       - name: Install both locked workspaces

@@ -21,8 +21,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
-          cache: npm
-          cache-dependency-path: finnor-os/package-lock.json
+          package-manager-cache: false
       - run: npm ci
       - name: Probe production and staging PE tenant isolation
         env:

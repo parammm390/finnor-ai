@@ -91,7 +91,7 @@ function verifyWorkflowSet(workflows, workflowJob, productionConcurrencyGroup) {
     .join("\n")
   require(imageCheck.includes("cache-from: |\n" + cacheImports)
     && workflowJob(production, "runtime-artifact").includes("cache-from: |\n" + cacheImports)
-    && imageCheck.includes("cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=max,scope=finnor-worker-{0}', runner.arch) || '' }}"),
+    && imageCheck.includes("cache-to: ${{ github.ref == 'refs/heads/main' && format('type=gha,mode=max,scope=finnor-worker-{0}', runner.arch) || '' }}"),
     "the worker smoke must read shared build caches without exporting a cache on pull requests")
   require(/^  push:\n    branches: \[main\]\n    paths:/m.test(workerCacheWorkflow)
     && [".github/workflows/worker-build-cache.yml", ".dockerignore", "finnor-os/Dockerfile.worker",
@@ -436,6 +436,26 @@ function verifyWorkflowSet(workflows, workflowJob, productionConcurrencyGroup) {
     const setup = build.split(/^      - /m).find(step => step.includes("uses: docker/setup-buildx-action@"))
     require(setup?.includes("keep-state: ${{ github.event_name == 'pull_request' && runner.environment == 'github-hosted' }}")
       && !setup.includes("cleanup:"), "BuildKit state may only remain on disposable PR runners with builder cleanup")
+  }
+  // All dependency installs are cold. Only the four reviewed BuildKit
+  // producers may publish persistent state, on the default branch.
+  const exports = new Map([
+    ["ci.yml", imageCheck], ["production-release.yml", runtimeArtifact],
+    ["arm64-runtime-build.yml", armBuilder], ["worker-build-cache.yml", workerCache],
+  ])
+  require(runtimeArtifact.includes("cache-to: ${{ github.ref == 'refs/heads/main' && format('type=gha,mode=max,scope=finnor-worker-{0}', runner.arch) || '' }}"),
+    "Production worker cache writes require main")
+  for (const [file, workflow] of Object.entries(workflows)) {
+    const writes = workflow.match(/^ +cache-to:/gm) ?? []
+    require(writes.length === Number(exports.has(file)) && !/uses:\s*actions\/cache(?:\/save)?@/i.test(workflow),
+      file + ": unexpected cache writer")
+    for (const step of workflow.split(/^      - /m)) {
+      const action = step.match(/^(?:        )?uses: (\S+)@/m)?.[1]
+      if (action === "actions/setup-node") require(/^          package-manager-cache: false$/m.test(step)
+        && !/^ +cache:/m.test(step), file + ": setup-node must not upload npm caches")
+      if (action === "docker/setup-buildx-action") require(/^          cache-binary: false$/m.test(step), "Disable implicit buildx cache writes")
+      if (action === "docker/setup-qemu-action") require(/^          cache-image: false$/m.test(step), "Disable implicit QEMU cache writes")
+    }
   }
   const z0 = workflowJob(workflows["project-z0-native.yml"] ?? "", "original-owner")
   require(z0.split("\n").some(line => line.includes("name: native-lifecycle-") && line.includes("format('-{0}', matrix.mode)")),

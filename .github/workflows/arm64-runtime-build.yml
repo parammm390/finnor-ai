@@ -47,8 +47,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
-          cache: npm
-          cache-dependency-path: finnor-os/package-lock.json
+          package-manager-cache: false
       - name: Freeze exact release metadata on a native ARM64 runner
         run: |
           set -euo pipefail
@@ -87,6 +86,7 @@ jobs:
         run: bash scripts/release/ci-image-space.sh
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
         with:
+          cache-binary: false
           # Still remove the builder and its credentials. The disposable PR VM owns the layer volume.
           keep-state: ${{ github.event_name == 'pull_request' && runner.environment == 'github-hosted' }}
       - name: Build the exact ARM64 application and worker image
