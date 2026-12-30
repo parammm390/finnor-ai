@@ -32,10 +32,18 @@ export function opportunityTerms(item: Opportunity, roster?: MissionRecords["ros
 
 /** Exclusive boundary. Starting at this instant would consume the entire
  * remaining window before completion could be verified. */
+function mandateDeadline(mandate: AcceptedMandate) {
+  return Math.min(mandate.period?.endAt ? Date.parse(mandate.period.endAt) : Infinity,
+    mandate.grant?.controllerDeadline ? Date.parse(mandate.grant.controllerDeadline) : Infinity);
+}
+
+function lastStart(item: Window, deadline: number) {
+  const end = item.expiresAt ? Math.min(deadline, Date.parse(item.expiresAt)) : deadline;
+  return end === Infinity ? null : end - (item.leadTimeMs ?? 0);
+}
+
 export function latestOpportunityStart(item: Window, mandate: AcceptedMandate): number | null {
-  const bounds = [item.expiresAt, mandate.period?.endAt, mandate.grant?.controllerDeadline]
-    .filter((date): date is string => !!date).map(Date.parse);
-  return bounds.length ? Math.min(...bounds) - (item.leadTimeMs ?? 0) : null;
+  return lastStart(item, mandateDeadline(mandate));
 }
 
 /** Stress one lost exposure without adding new substitutes. Remove every
@@ -167,30 +175,38 @@ function better(a: Bundle, b: Bundle) {
  * invent an incumbent. On exhaustion bound each unresolved withdrawal. */
 export function allocateInvestigations(checked: StrategyProposal[], headroom: bigint | null, mandate: AcceptedMandate,
   now: Date, gap: string | null, cut?: EvidenceCut, nodeLimit?: number, probe = false) {
+  // Keep derived values local to this cut. A correction can change any of
+  // the terms, so nothing is memoized across requests or revisions.
+  const deadline = mandateDeadline(mandate);
   const keys = new Map<string, number>();
-  for (const p of checked) {
+  const facts = checked.map((p, position) => {
     const key = canonical(p.key);
     keys.set(key, (keys.get(key) ?? 0) + 1);
-  }
-  for (const p of checked) {
+    return { p, position, key, exposure: canonical(p.exposure), last: lastStart(p, deadline),
+      cash: p.cashRequired === null ? null : fixed(p.cashRequired) };
+  });
+  for (const { p, key, exposure, last, cash } of facts) {
     delete p.allocation; // never carry the previous cut's sensitivities into a correction
-    const last = latestOpportunityStart(p, mandate);
     if (last !== null && !(+now < last)) p.objections.push("Insufficient time before expiry");
     if (p.unavailable) p.objections.push("A fixed resource is unavailable or ambiguous");
     if (p.key.startsWith("record/") && !canonical(p.key.slice(7))) p.objections.push("Missing opportunity identity");
-    if (!canonical(p.exposure)) p.objections.push("Missing exposure identity");
+    if (!exposure) p.objections.push("Missing exposure identity");
     if ((p.resourceRefs && new Set(p.resourceRefs).size !== p.resourceRefs.length) ||
         (p.requiredRefs && new Set(p.requiredRefs).size !== p.requiredRefs.length))
       p.objections.push("Repeated resource or required input");
-    if (keys.get(canonical(p.key))! > 1)
+    if (keys.get(key)! > 1)
       p.objections.push("Ambiguous opportunity");
-    if (p.cashRequired !== null && fixed(p.cashRequired) < 0n) p.objections.push("Invalid cash requirement");
+    if (cash !== null && cash < 0n) p.objections.push("Invalid cash requirement");
+    // Callers can also present a raw quote. Keep an existing inquiry
+    // objection intact and never pass a missing price into arithmetic.
+    if (!p.objections.length && (cash === null || p.projectedNet === null))
+      p.objections.push("Missing cash requirement or net estimate");
   }
   const including = new Map<StrategyProposal, bigint>();
-  // A hypothesis can justify a read without being a priced job. Never
-  // infer a cash requirement or a net value from an empty objection list.
-  const admitted = checked.filter(p => !p.objections.length && p.projectedNet !== null &&
-    p.cashRequired !== null && (!p.meter || p.meter.result?.status === "consistent")).sort(keyOrder);
+  const terms = facts.filter(({p}) => !p.objections.length &&
+    (!p.meter || p.meter.result?.status === "consistent")).sort((a, b) => keyOrder(a.p, b.p));
+  const admitted = terms.map(row => row.p);
+  const position = new Map(terms.map(row => [row.p, row.position]));
   function hold(reason: string) {
     for (const p of admitted) p.objections.push(reason);
     return { selected: [] as string[], best: 0n, including, incumbent: { net: "0", selected: [] as string[] }, limited: false };
@@ -198,11 +214,11 @@ export function allocateInvestigations(checked: StrategyProposal[], headroom: bi
   if (headroom === null) return hold("Liquidity or funding proof missing");
   const cap = headroom;
   const shared = evidenceFamilies(admitted, cut);
-  const resources = admitted.map(p => new Set([ref(canonical(p.exposure)), ...(p.resourceRefs ?? [])]));
+  const resources = terms.map(({p, exposure}) => new Set([ref(exposure), ...(p.resourceRefs ?? [])]));
   const indexes = new Map(admitted.map((p, i) => [ref(p.key), i]));
   const bits = admitted.map((_, i) => 1n << BigInt(i));
   const members = (mask: bigint) => admitted.filter((_, i) => mask & bits[i]!);
-  const entries = admitted.map((p, i) => {
+  const entries = terms.map(({ p, last, cash }, i) => {
     let conflicts = 0n, family = 0n;
     for (const [j, other] of admitted.entries()) {
       if (i !== j && (wholeBook(p) || wholeBook(other) ||
@@ -219,7 +235,7 @@ export function allocateInvestigations(checked: StrategyProposal[], headroom: bi
       }
     }
     return { p, i, conflicts, family, required, missing, bit: bits[i]!, net: fixed(p.projectedNet!),
-      cash: fixed(p.cashRequired!), last: latestOpportunityStart(p, mandate) };
+      cash: cash!, last };
   });
   const staffing = entries.some(e => e.p.posts?.length);
   function add(bundle: Bundle, entry: typeof entries[number], excluded: bigint): Bundle | undefined {
@@ -351,7 +367,7 @@ export function allocateInvestigations(checked: StrategyProposal[], headroom: bi
   const { positions: placement, shortage } = place(picked, probe)!;
   if (probe) {
     const post = placement.indexOf(-1);
-    const vacancy = picked.flatMap(p => p.posts?.map((_, i) => ({ index: checked.indexOf(p), post: i })) ?? [])[post];
+    const vacancy = picked.flatMap(p => p.posts?.map((_, i) => ({ index: position.get(p)!, post: i })) ?? [])[post];
     return { selected: picked.map(p => p.key), best: best.net, including, limited: main.upper > best.net,
       incumbent: { net: decimal(ordinary.plan.net), selected: members(ordinary.plan.mask).map(p => p.key) },
       vacancy: vacancy && shortage !== undefined ? { ...vacancy, qualified: shortage, freeCash: cap - best.cash } : undefined };
@@ -366,7 +382,7 @@ export function allocateInvestigations(checked: StrategyProposal[], headroom: bi
     used |= alt.mask | shock.plan.mask;
     e.p.allocation = {
       foregoneNet: decimal(best.net - alt.net), alternativeNet: decimal(alt.net),
-      alternative: members(alt.mask).map(item => checked.indexOf(item)),
+      alternative: members(alt.mask).map(item => position.get(item)!),
       ...(e.p.posts?.length && { placement: placement.splice(0, e.p.posts.length) }),
       ...(e.last !== null && { latestStartAt: new Date(e.last).toISOString() }),
       ...(limited && { ceiling: decimal(main.upper) }),

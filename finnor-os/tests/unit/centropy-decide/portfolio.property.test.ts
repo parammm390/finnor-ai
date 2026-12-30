@@ -86,3 +86,19 @@ it("matches every forced inclusion and removal under arbitrary constraints and i
       }
     }), { numRuns: 500, verbose: true });
 }, 30_000);
+
+it("keeps the funded fallback when a raw offer is missing cash or value", () => {
+  const rows: StrategyProposal[] = ["fallback","unpriced","no capital proof"].map((key,i) => ({
+    key, lever:"change", exposure:key, experiment:"check", source:"input", objections:[],
+    projectedNet:i===1 ? null : decimal(BigInt(i+1)*scale),
+    cashRequired:i===2 ? null : decimal(scale),
+  }));
+  const plan = allocateInvestigations(rows,5n*scale,mandate,now,null);
+  expect(plan.selected).toEqual(["fallback"]);
+  expect(plan.best).toBe(scale);
+  for (const invalid of rows.slice(1)) {
+    expect(invalid.objections.length).toBeGreaterThan(0);
+    expect(plan.including.has(invalid)).toBe(false);
+    expect(invalid.allocation).toBeUndefined();
+  }
+});
