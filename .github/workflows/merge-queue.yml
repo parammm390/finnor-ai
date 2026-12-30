@@ -1,0 +1,127 @@
+name: Verify the complete merge candidate
+on:
+  merge_group:
+    types: [checks_requested]
+    branches: [main]
+permissions:
+  contents: read
+  actions: read
+# A candidate can contain several pull requests. It must never cancel another group.
+concurrency:
+  group: verify-merge-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  owners:
+    name: Queue owners
+    uses: ./.github/workflows/phase-w-verification.yml
+  backend:
+    name: Queue backend
+    uses: ./.github/workflows/ci.yml
+    with:
+      run_worker_image: true
+  frontend:
+    name: Queue frontend
+    uses: ./.github/workflows/marketing-ci.yml
+  security:
+    name: Queue security
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    uses: ./.github/workflows/security.yml
+    with:
+      run_dependency_scan: true
+  readiness:
+    name: Queue readiness
+    uses: ./.github/workflows/release-readiness.yml
+    with:
+      gate: all
+  replay:
+    name: Verify staging receipts
+    environment: ci-integration-sandbox
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22.22.3
+          package-manager-cache: false
+      - name: Compare normalized Dealer Zero receipts
+        working-directory: finnor-os
+        env:
+          DEALER_ZERO_REPLAY_BASELINE: ${{ secrets.DEALER_ZERO_REPLAY_BASELINE }}
+          DEALER_ZERO_REPLAY_CANDIDATE: ${{ secrets.DEALER_ZERO_QUEUE_CANDIDATE }}
+        run: node --experimental-strip-types scripts/replay-dealer-zero.ts
+  arm:
+    name: Queue ARM
+    uses: ./.github/workflows/arm64-runtime-build.yml
+    with:
+      revision: ${{ github.sha }}
+      publish: false
+
+  isolated:
+    name: Disposable verification (${{ matrix.suite }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [p2-postgres-transient, scope3-compute-load, scope3-compute-plane, microsoft365-sync-replay, outcome-pack-week]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22.22.3
+          package-manager-cache: false
+      - run: bash scripts/release/ci-install-workspaces.sh
+      - name: Require every assertion in its own cluster
+        run: bash scripts/ci/isolated.sh "${{ matrix.suite }}"
+
+  live:
+    name: Protected service verification
+    # Provision only a disposable test tenant, environment approval and test credentials.
+    environment: ci-integration-sandbox
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22.22.3
+          package-manager-cache: false
+      - run: bash scripts/release/ci-install-workspaces.sh
+      - name: Run all three live suites on the dedicated test tenant
+        working-directory: finnor-os
+        env:
+          CI_SANDBOX_HOST: ${{ vars.CI_SANDBOX_HOST }}
+          CI_SANDBOX: ${{ secrets.CI_SANDBOX }}
+        run: node ../scripts/ci/suites.mjs live
+
+  verdict:
+    name: required-pr-verdict
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    if: ${{ always() }}
+    needs: [owners, backend, frontend, security, readiness, replay, arm, isolated, live]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Reject omissions and synthetic green results
+        run: node --test scripts/ci/queue.test.mjs
+      - name: Audit every expanded job for this exact attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json"
+          node scripts/ci/queue.mjs "$RUNNER_TEMP/jobs.json"

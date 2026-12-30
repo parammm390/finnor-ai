@@ -63,9 +63,20 @@ function load(name: string): ReceiptLike[] {
   const raw = value.startsWith("[") ? value : readFileSync(value, "utf8");
   const parsed = JSON.parse(raw);
   if (!Array.isArray(parsed)) throw new Error(`${name} must be a JSON receipt array`);
+  const absent = (part: unknown) => part == null || (typeof part === "string" && !part.trim()) || (typeof part === "object" && !Object.keys(part).length);
+  if (!parsed.length || parsed.some((row) =>
+    !row || typeof row !== "object" || Array.isArray(row) || absent(row.proposedAction ?? row.action)
+    || absent(row.expectedResult ?? row.expected) || absent(row.actualResult ?? row.actual ?? row.failure)))
+    throw new Error("Expected nonempty receipts with actions, expected and observed results");
   return parsed as ReceiptLike[];
 }
 
+if (process.env.GITHUB_EVENT_NAME === "merge_group") {
+  const evidence = JSON.parse(required("DEALER_ZERO_REPLAY_CANDIDATE"));
+  if (!/^[0-9a-f]{40}$/.test(process.env.GITHUB_SHA ?? "") || evidence?.revision !== process.env.GITHUB_SHA
+      || !Array.isArray(evidence?.receipts)) throw new Error("Staging receipts must identify the exact merge group");
+  process.env.DEALER_ZERO_REPLAY_CANDIDATE = JSON.stringify(evidence.receipts);
+}
 const baseline = load("DEALER_ZERO_REPLAY_BASELINE");
 const candidate = load("DEALER_ZERO_REPLAY_CANDIDATE");
 const report = diffNormalizedReceipts(baseline, candidate);
