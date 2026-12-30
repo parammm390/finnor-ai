@@ -368,7 +368,7 @@ export default {
     },
     {
       "path": "package-lock.json",
-      "sha256": "4a8089f31b59753b00fe8567cb344786dfc14e67f0a0d6434c49359b31c00a1a"
+      "sha256": "a5e6c98a1f75536a47abb47808a84cf0961e1acabf00a6a3a2b491dcb3c0b011"
     },
     {
       "path": "finnor-os/apps/api/app/api/interventions/[operation]/route.ts",
@@ -2308,7 +2308,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "085e870fe264102157b933ae931451a02005fd215f8d138d194a7f283ae5a644"
+      "sha256": "0acda98ca749e081a6f119f6751d2f5c241faaf6d74def2a6e175feaf60b9dbc"
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -2752,7 +2752,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "9dce8132bac1182586e669003ce4f46145b1fa4b0300a4d4f06cfd8a314d66a3"
+      "sha256": "19c854cc2b17901dac407dea85258d29ea7a05548888f77fd6c2c0ed83e7985a"
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3172,7 +3172,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-manifest.generated.ts",
-      "sha256": "9897c7a38955277a09a56562a7747b0e2a7448fbea45c521b0519ce963cd2f21"
+      "sha256": "af3933b6780b9e88b622a1e88328cb94b8f650a7f808212d02e46afd33be8b44"
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-paths.ts",
@@ -4580,7 +4580,7 @@ export default {
     },
     {
       "path": "package.json",
-      "sha256": "0a0448b21250ca71a9a790049003f507a4d3cf95b38e2a10fe651c45e9d29bd8"
+      "sha256": "8a5345ae099744920f7017064d2f167246f80d354022dfdc9bdb2a60f23a7dc4"
     },
     {
       "path": "scope-frontier5/x1-institutional-programme-compiler/profile.json",
@@ -7235,5 +7235,5 @@ export default {
       "sha256": "d7915cc34bf6ddf5f5cbcd3e502605a76502210396c04005971abb6b52509b4b"
     }
   ],
-  "sourceDigest": "c4859a98b0036267dbd7cde54979ccaf84929c31879081dab3192edcb6624e7a"
+  "sourceDigest": "7d2fdaf055a15b4e347c29c0bad916e7aab59c0810d69b373e928421e17ee04f"
 } as const;
