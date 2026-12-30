@@ -19,6 +19,7 @@ export function CanonicalRecordForm({ form, original, onBusy, initialValues = {}
     paths: pathValues, review: null as Review | null, ack: false, idempotencyKey: crypto.randomUUID(), namedFacts: {} as Record<string, string>,
   }), Boolean(draftScope))
   const { body, paths, review, ack } = draft
+  const forecast = (body as Record<string, unknown>).forecast
   const operation = useWorkspaceOperation(`${draftScope ?? "local"}:record`, identity, { kind: "session" }, Boolean(draftScope))
   const busy = Boolean(operation.pending)
   useLayoutEffect(() => {
@@ -62,8 +63,8 @@ export function CanonicalRecordForm({ form, original, onBusy, initialValues = {}
       {form.pathFields.map((key) => <label className="ct-record-field__scalar" key={key}>{key === "id" ? "Exact record reference" : `${key.replace(/([a-z])([A-Z])/g, "$1 $2")} reference`}<input data-workspace-field={`path:${key}`} required value={paths[key] ?? ""} readOnly={Boolean(pathValues[key])} onChange={(e) => { setObserved(null); setVerification(null); setError(null); setDraft(previous => ({ ...previous, paths: { ...previous.paths, [key]: e.target.value.trim() }, review: null, ack: false, idempotencyKey: crypto.randomUUID() })) }} /></label>)}
       {Object.keys(fixedValues).length ? <RecordedFields value={fixedValues} /> : null}
       {original ? <p>The original fields are locked. Review the complete record before submitting it.</p> : <StructuredFields schema={form.schema} value={body} set={edit} omit={omit} namedFacts={draft.namedFacts} onNamedFact={(name, value) => setDraft(previous => ({ ...previous, namedFacts: { ...previous.namedFacts, [name]: value } }))} />}
-      {form.routePattern === "private-equity/ic/cases/:id/finalize" && body.forecast && typeof body.forecast === "object"
-        ? <ForecastFeedback forecast={body.forecast} /> : null}
+      {form.routePattern === "private-equity/ic/cases/:id/finalize" && forecast && typeof forecast === "object"
+        ? <ForecastFeedback forecast={forecast as Record<string, unknown>} /> : null}
       {!review ? <button data-workspace-field={draftScope ? "prepare" : undefined} className="ct-record-primary" type="submit" disabled={!writable || busy}>{form.readOnly ? "Review query" : "Review record change"}</button> : null}
       </fieldset>
     </form>
