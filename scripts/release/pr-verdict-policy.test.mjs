@@ -173,3 +173,32 @@ test("Phase W inputs outside the two package trees still require source diagnost
     assert.deepEqual(evaluate([path], { draft: true, sourceResult: "skipped" }).failures, ["source checks"])
   }
 })
+
+test("every root file sent to the worker selects backend and ARM qualification", () => {
+  const allowlist = readFileSync(new URL("../../finnor-os/Dockerfile.worker.dockerignore", import.meta.url), "utf8")
+  const arm = readFileSync(new URL("../../.github/workflows/arm64-runtime-qualification.yml", import.meta.url), "utf8")
+  const inputs = allowlist.split("\n").filter(line => line.startsWith("!") && !line.endsWith("/") && !line.startsWith("!finnor-os/"))
+  assert.ok(inputs.length > 0)
+  for (const line of inputs) {
+    const file = line.slice(1)
+    assert.equal(classifyPullRequestFiles([file]).backend, true, file)
+    assert.ok(arm.includes('      - "' + file + '"'), file)
+    assert.deepEqual(evaluate([file], { backendResult: "skipped" }).failures, ["backend"], file)
+  }
+})
+
+test("shared configuration and storage changes cannot pass on one workspace alone", () => {
+  for (const file of ["tsconfig.json", "finnor-os/tsconfig.base.json", "finnor-os/package-lock.json",
+    "schema.sql", "data/schemas/input.json", "finnor-os/packages/db/migrations/rename.sql", ".github/workflows/new.yml"]) {
+    const scope = classifyPullRequestFiles([file])
+    assert.ok(scope.root && scope.backend, file)
+    assert.deepEqual(evaluate([file], { backendResult: "failure", rootResult: "skipped" }).failures, ["backend", "root"], file)
+  }
+})
+
+test("a new package manager needs an actual scanner before it can be approved", () => {
+  for (const path of ["bun.lock", "finnor-os/bun.lockb", "yarn.lock", "pnpm-lock.yaml"]) {
+    assert.deepEqual(classifyPullRequestFiles([path]), { backend: true, root: true, dependencies: true })
+    assert.match(evaluate([path]).failures[0], /Register the new lockfile/)
+  }
+})
