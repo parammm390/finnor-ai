@@ -261,12 +261,14 @@ export function chooseEvidenceRequest(r: Readonly<MandateRevision>, now: Date): 
       p.meter || p.production || p.deliveryTest || r.selected.includes(p.key) || r.decisionRead?.proposalKey === p.key ||
       p.objections.some(reason => reason !== unpriced) ||
       p.key !== evidenceKey(r,p,p.key.slice(0,p.key.lastIndexOf("/ask-")))) return null;
+  let committedExpiry: string | undefined;
   if (r.event==="challenged") {
     const committed=[r.next,...r.pending].filter(d=>d.proposalKey===p.key);
     const d=committed[0];
     if (!d || committed.length!==1 || d.kind!=="investigate" || d.reason!==p.experiment ||
         d.ownerId!==r.ownerId || d.activity!==p.activity || sha256(d.root)!==sha256(m.root) ||
-        !d.expiresAt || at>=Date.parse(d.expiresAt)) return null;
+        !d.dueAt || !(Date.parse(d.dueAt) <= at) || !d.expiresAt || !(at < Date.parse(d.expiresAt))) return null;
+    committedExpiry = d.expiresAt;
   }
   const origin = cut.origins.filter(o => "evidence_source_version:" + o.versionId === p.source);
   const headroom = availableHeadroom(m);
@@ -279,7 +281,9 @@ export function chooseEvidenceRequest(r: Readonly<MandateRevision>, now: Date): 
     ...fallback.map(q => latestOpportunityStart(q,m)!), ...cut.origins.map(o => o.expiresAt ? Date.parse(o.expiresAt) : Infinity),
     ...(m.basis.commitments ?? []).map(c => Date.parse(c.dueAt)),
     cut.recheckAt ? Date.parse(cut.recheckAt) : Infinity);
-  if (!(at + (p.leadTimeMs ?? 0) < until)) return null;
+  // Re-evaluation can never extend, truncate or invent a committed window.
+  if (!(at + (p.leadTimeMs ?? 0) < until) ||
+      (committedExpiry !== undefined && Date.parse(committedExpiry) !== until)) return null;
   return Investigation.parse({ kind:"investigate", reason:p.experiment, activity:p.activity,
     ownerId:r.ownerId, proposalKey:p.key, root:m.root, dueAt:now.toISOString(), expiresAt:new Date(until).toISOString() });
 }
