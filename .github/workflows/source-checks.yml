@@ -94,22 +94,29 @@ jobs:
       # Root types import the workspace, so both locked graphs are required even
       # for a UI-only change. No dependency directories are shared between jobs.
       - name: Install both locked workspaces
+        id: install
         run: bash scripts/release/ci-install-workspaces.sh
       - name: Verify the actual backend inventory is partitioned exactly once
         id: shards
-        continue-on-error: true
-        if: ${{ inputs.backend }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && inputs.backend }}
         run: node scripts/release/verify-test-shards.mjs
         env:
           FINNOR_CI_PROCESS_EVIDENCE_DIR: ${{ runner.temp }}/finnor-ci-process
       - name: Check full backend types, constructor and isolated migration rehearsals
         id: backend
-        continue-on-error: true
-        if: ${{ inputs.backend }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && inputs.backend }}
         working-directory: finnor-os
         run: |
           set -euo pipefail
           report_failure() {
+            case "$1" in
+              run-owners.mts) cmd='FINNOR_R1_EVIDENCE_DIR=$(mktemp -d)/evidence node --import=tsx scripts/r1/run-owners.mts runtime-migrations' ;;
+              run-integrated.mts) cmd='node --import=tsx scripts/r4/run-integrated.mts --migration-only --output "$(mktemp -d)/evidence"' ;;
+              constructor) cmd='node --import=tsx scripts/y1/build-constructor.mts --check' ;;
+              typecheck) cmd='npm run typecheck' ;;
+              *) cmd="node --import=tsx scripts/release/$1" ;;
+            esac
+            echo "::error::Reproduce with cd finnor-os && $cmd" >&2
             printf '::error::Backend check %s exited with status %s\n' "$1" "$2" >&2
             status=1
           }
@@ -128,8 +135,8 @@ jobs:
           )
           # Start the mandatory full compiler in place of speculative diagnostics.
           # The database rehearsals use private clusters and never write source.
-          available_kib="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo 2>/dev/null || true)"
-          processors="$(nproc 2>/dev/null || true)"
+          available_kib="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)"
+          processors="$(nproc)"
           status=0
           run_migrations &
           migrations=$!
@@ -146,36 +153,35 @@ jobs:
           exit "$status"
       - name: Check all root types against the workspace
         id: types
-        continue-on-error: true
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
+          set -euo pipefail
           npx --no-install next typegen
           npx --no-install tsc --noEmit -p tsconfig.json
       - name: Check every generated contract and the retirement boundary
         id: inventory
-        continue-on-error: true
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         env:
           RUN_ROOT_LINT: ${{ inputs.root }}
         run: |
+          set -euo pipefail
           lint_log="$RUNNER_TEMP/finnor-root-lint.log"
           lint_pid=
           if [[ "$RUN_ROOT_LINT" == true ]]; then
-            available_kib="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo 2>/dev/null || true)"
+            available_kib="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)"
             if [[ "$available_kib" =~ ^[0-9]+$ ]] && (( available_kib >= 8 * 1024 * 1024 && $(nproc) >= 4 )); then
               npm run lint > "$lint_log" 2>&1 &
               lint_pid=$!
             fi
           fi
           status=0
-          node --test scripts/centropy/route-methods.test.mjs || status=1
+          node --test scripts/centropy/route-methods.test.mjs || { echo "::error::Reproduce with node --test scripts/centropy/route-methods.test.mjs"; status=1; }
           if ! npm run release:generated:check; then
             status=1
-            # Preserve individual diagnostics if the combined command cannot finish.
-            npm run centropy:client:check || true
-            npm run centropy:manifest:check || true
-            npm run centropy:forms:check || true
-            npm run centropy:coverage:check || true
+            # The owner runs the entire check plan and prints every failed command.
+            echo "::error::Reproduce with npm run release:generated:check"
           fi
-          npm run release:p8-zero-resurrection || status=1
+          npm run release:p8-zero-resurrection || { echo "::error::Reproduce with npm run release:p8-zero-resurrection"; status=1; }
           if [[ "$RUN_ROOT_LINT" == true ]]; then
             lint_status=0
             if [[ -n "$lint_pid" ]]; then
@@ -188,8 +194,7 @@ jobs:
           exit "$status"
       - name: Lint root source and scripts
         id: lint
-        continue-on-error: true
-        if: ${{ inputs.root }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && inputs.root }}
         env:
           LINT_EXIT_CODE: ${{ steps.inventory.outputs.lint_exit_code }}
         run: |
@@ -197,26 +202,29 @@ jobs:
           test "$LINT_EXIT_CODE" = 0
       - name: Reject generated source drift
         id: drift
-        continue-on-error: true
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: git diff --exit-code
       - name: Collect generated updates for review
-        if: ${{ steps.backend.outcome == 'failure' || steps.inventory.outcome == 'failure' || steps.drift.outcome == 'failure' }}
-        continue-on-error: true
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && (steps.backend.outcome == 'failure' || steps.inventory.outcome == 'failure' || steps.drift.outcome == 'failure') }}
         env:
           DIAGNOSTICS: ${{ runner.temp }}/finnor-ci-process
         run: |
           mkdir -p "$DIAGNOSTICS"
+          status=0
           {
-            npm --prefix finnor-os run build:inputs:generate || true
-            (cd finnor-os && node --import=tsx scripts/postx/y5/generate-source.mts) || true
-            npm --prefix finnor-os run capabilities:planner-manifest || true
-            npm run centropy:coverage || true
+            npm --prefix finnor-os run build:inputs:generate || status=1
+            (cd finnor-os && node --import=tsx scripts/postx/y5/generate-source.mts) || status=1
+            npm --prefix finnor-os run capabilities:planner-manifest || status=1
+            npm run centropy:coverage || status=1
           } > "$DIAGNOSTICS/generated-commands.log" 2>&1
           git diff --binary > "$DIAGNOSTICS/generated.patch"
+          if (( status )); then cat "$DIAGNOSTICS/generated-commands.log" >&2; fi
+          exit "$status"
       - name: Fail closed after collecting independent source diagnostics
         id: aggregate
         if: ${{ always() }}
         env:
+          INSTALL_OUTCOME: ${{ steps.install.outcome }}
           BACKEND_REQUIRED: ${{ inputs.backend }}
           ROOT_REQUIRED: ${{ inputs.root }}
           SHARDS_OUTCOME: ${{ steps.shards.outcome }}
@@ -229,10 +237,18 @@ jobs:
           node --input-type=module <<'NODE'
           import { appendFileSync } from "node:fs"
           import { sourceCheckFailures } from "./scripts/release/ci-process-policy.mjs"
+          if (process.env.INSTALL_OUTCOME !== "success") throw new Error("Source prerequisites " + process.env.INSTALL_OUTCOME + ". Run bash scripts/release/ci-install-workspaces.sh")
           const names = ["shards", "backend", "types", "inventory", "lint", "drift"]
           const outcomes = Object.fromEntries(names.map(name => [name, process.env[name.toUpperCase() + "_OUTCOME"]]))
           const failures = sourceCheckFailures({ backend: process.env.BACKEND_REQUIRED === "true", root: process.env.ROOT_REQUIRED === "true", outcomes })
           appendFileSync(process.env.GITHUB_STEP_SUMMARY, "\nSource diagnostics: " + JSON.stringify({ outcomes, failures }) + "\n")
+          const repro = {
+            shards: "node scripts/release/verify-test-shards.mjs",
+            types: "npx --no-install next typegen && npx --no-install tsc --noEmit -p tsconfig.json",
+            lint: "npm run lint",
+            drift: "git diff --exit-code",
+          }
+          for (const name of failures) console.error("::error::" + name + " " + outcomes[name] + (repro[name] ? ". Run " + repro[name] : ". See subcheck output"))
           if (failures.length) throw new Error("Source checks failed: " + failures.join(", "))
           NODE
       - name: Retain workflow and source diagnostics

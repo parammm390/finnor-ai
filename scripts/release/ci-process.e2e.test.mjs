@@ -1123,3 +1123,29 @@ test("pinned Node executes the actual Dealer Zero comparator without installing 
     records.push({ case: "standalone-dealer-comparison", passed: true })
   } finally { rmSync(dir, { force: true, recursive: true }) }
 })
+
+test("Lighthouse never replaces a failed sample with another draw", () => {
+  const directory = mkdtempSync(join(tmpdir(), "audit-samples-"))
+  try {
+    writeFileSync(join(directory, "npx"), `#!/bin/bash
+set -eu
+echo sample >> count
+path=\${!#}
+if [[ "$path" == *run-1.json ]]; then
+  case "$FAULT" in
+    crash) exit 1 ;;
+    incomplete) echo '{}' > "\${path#*=}"; exit 0 ;;
+  esac
+fi
+echo '{"categories":{"performance":{"score":0.91},"accessibility":{"score":0.96}},"audits":{"cumulative-layout-shift":{"numericValue":0}}}' > "\${path#*=}"
+`, { mode: 0o700 })
+    for (const fault of ["crash", "incomplete", "none"]) {
+      writeFileSync(join(directory, "count"), "")
+      const run = spawnSync(process.execPath, [join(root, "scripts/lighthouse-gate.mjs"), "http://127.0.0.1", "fixture"], {
+        cwd: directory, env: { PATH: directory + ":/usr/bin:/bin", FAULT: fault }, encoding: "utf8", timeout: 5000,
+      })
+      assert.equal(run.status, fault === "none" ? 0 : 1, run.stderr)
+      assert.equal(readFileSync(join(directory, "count"), "utf8"), "sample\n".repeat(3))
+    }
+  } finally { rmSync(directory, { recursive: true, force: true }) }
+})
