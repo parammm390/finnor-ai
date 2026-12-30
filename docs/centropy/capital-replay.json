@@ -1,0 +1,648 @@
+{
+  "schema": "finnor.public-capital-replay.v1",
+  "source": "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/10_Industry_Portfolios_CSV.zip",
+  "vintage": "202610 CRSP, monthly value weighted, truncated after December 2025",
+  "sourceCsvSha256": "f1f9882b556d8b5e25f7a7574b6028a68cc990d5ea09c319604cf81e2bde81c9",
+  "protocol": {
+    "version": "capital-replay-1",
+    "memory": 256,
+    "priorMass": 8,
+    "bins": 5,
+    "developmentFraction": 0.5,
+    "minHoldout": 30,
+    "minGain": 0.005,
+    "alpha": 0.05,
+    "tailFraction": 0.05,
+    "maxPeriods": 2000,
+    "maxRegimeDamage": 0.02,
+    "promotion": "DISABLED"
+  },
+  "evaluationLockSha256": "1a26ba41b7d7258f949ab645c69e1caa340f205ed6b667fb778a1b628a99353c",
+  "historical": {
+    "periods": 1182,
+    "holdout": 591,
+    "firstTest": "197610",
+    "lastTest": "202512",
+    "methods": {
+      "A": {
+        "count": 591,
+        "brier": 0.2486928934010142,
+        "meanBias": 0.011590524534686928,
+        "calibrationError": 0.011590524534686916,
+        "repeatedHighConfidenceErrors": 0,
+        "proxy": {
+          "meanMarginBps": 53.29103214890017,
+          "downsideRmsBps": 285.67971902333585,
+          "worstFivePercentBps": -940.2,
+          "regretBps": 138.99830795262267,
+          "deployed": 569,
+          "marginPerDeployedUnitBps": 55.35149384885764,
+          "downsideAdjusted": 0.1865411809108755
+        },
+        "secondHalfLossChange": 0.001535730645900013
+      },
+      "B": {
+        "count": 591,
+        "brier": 0.24994520462275543,
+        "meanBias": 0.004389068348459249,
+        "calibrationError": 0.0043890683484592505,
+        "repeatedHighConfidenceErrors": 0,
+        "proxy": {
+          "meanMarginBps": 52.16751269035533,
+          "downsideRmsBps": 291.7990001942817,
+          "worstFivePercentBps": -963.5,
+          "regretBps": 140.12182741116752,
+          "deployed": 591,
+          "marginPerDeployedUnitBps": 52.16751269035533,
+          "downsideAdjusted": 0.1787789288367056
+        },
+        "secondHalfLossChange": 0.0005488477385142687
+      },
+      "C": {
+        "count": 591,
+        "brier": 0.2551607936018615,
+        "meanBias": 0.020927577270515196,
+        "calibrationError": 0.04564310265135822,
+        "repeatedHighConfidenceErrors": 0,
+        "proxy": {
+          "meanMarginBps": 31.16243654822335,
+          "downsideRmsBps": 254.24986710686375,
+          "worstFivePercentBps": -872.7666666666667,
+          "regretBps": 161.12690355329948,
+          "deployed": 419,
+          "marginPerDeployedUnitBps": 43.95465393794749,
+          "downsideAdjusted": 0.12256618618064201
+        },
+        "secondHalfLossChange": 0.0137174136890518
+      },
+      "D": {
+        "count": 591,
+        "brier": 0.25978433905025,
+        "meanBias": -3.0432509304445914e-17,
+        "calibrationError": 0.05388520109332294,
+        "repeatedHighConfidenceErrors": 0,
+        "proxy": {
+          "meanMarginBps": 17.62605752961083,
+          "downsideRmsBps": 245.0635436778231,
+          "worstFivePercentBps": -858.8666666666667,
+          "regretBps": 174.66328257191202,
+          "deployed": 354,
+          "marginPerDeployedUnitBps": 29.426553672316384,
+          "downsideAdjusted": 0.07192443749521235
+        },
+        "secondHalfLossChange": -0.0021506795382282284
+      },
+      "withoutRisk": {
+        "count": 591,
+        "brier": 0.2523251635164238,
+        "meanBias": 0.00936258907353375,
+        "calibrationError": 0.014464922512729711,
+        "repeatedHighConfidenceErrors": 0,
+        "proxy": {
+          "meanMarginBps": 50.47208121827411,
+          "downsideRmsBps": 277.5797685689318,
+          "worstFivePercentBps": -935.3666666666667,
+          "regretBps": 141.81725888324874,
+          "deployed": 516,
+          "marginPerDeployedUnitBps": 57.80813953488372,
+          "downsideAdjusted": 0.18182910620065706
+        },
+        "secondHalfLossChange": 0.006371934438092225
+      },
+      "withoutRegimeAndRisk": {
+        "count": 591,
+        "brier": 0.24994520462275543,
+        "meanBias": 0.004389068348459249,
+        "calibrationError": 0.0043890683484592505,
+        "repeatedHighConfidenceErrors": 0,
+        "proxy": {
+          "meanMarginBps": 52.16751269035533,
+          "downsideRmsBps": 291.7990001942817,
+          "worstFivePercentBps": -963.5,
+          "regretBps": 140.12182741116752,
+          "deployed": 591,
+          "marginPerDeployedUnitBps": 52.16751269035533,
+          "downsideAdjusted": 0.1787789288367056
+        },
+        "secondHalfLossChange": 0.0005488477385142687
+      }
+    },
+    "comparisons": [
+      {
+        "arm": "B",
+        "verdict": "REJECT",
+        "gain": -0.001252311221738997,
+        "simultaneousLowerBoundIfIndependent": -0.13515529105647903,
+        "regression": false,
+        "worseTail": true,
+        "worseRegret": true
+      },
+      {
+        "arm": "C",
+        "verdict": "REJECT",
+        "gain": -0.006467900200846335,
+        "simultaneousLowerBoundIfIndependent": -0.14037088003558637,
+        "regression": false,
+        "worseTail": false,
+        "worseRegret": true
+      },
+      {
+        "arm": "D",
+        "verdict": "REJECT",
+        "gain": -0.011091445649235586,
+        "simultaneousLowerBoundIfIndependent": -0.14499442548397562,
+        "regression": false,
+        "worseTail": false,
+        "worseRegret": true
+      },
+      {
+        "arm": "withoutRisk",
+        "verdict": "REJECT",
+        "gain": -0.0036322701154085663,
+        "simultaneousLowerBoundIfIndependent": -0.1375352499501486,
+        "regression": false,
+        "worseTail": false,
+        "worseRegret": true
+      },
+      {
+        "arm": "withoutRegimeAndRisk",
+        "verdict": "REJECT",
+        "gain": -0.001252311221738997,
+        "simultaneousLowerBoundIfIndependent": -0.13515529105647903,
+        "regression": false,
+        "worseTail": true,
+        "worseRegret": true
+      }
+    ],
+    "byRegime": {
+      "expansion": {
+        "count": 354,
+        "brier": {
+          "A": 0.2491101694915252,
+          "B": 0.24966499548645193,
+          "C": 0.2556735642154034,
+          "D": 0.2603341356600804,
+          "withoutRisk": 0.2506185581314765,
+          "withoutRegimeAndRisk": 0.24966499548645193
+        }
+      },
+      "transition": {
+        "count": 141,
+        "brier": {
+          "A": 0.24363475177304963,
+          "B": 0.24524343206403154,
+          "C": 0.24973062059754614,
+          "D": 0.24981115447563898,
+          "withoutRisk": 0.24927750325666106,
+          "withoutRegimeAndRisk": 0.24524343206403154
+        }
+      },
+      "contraction": {
+        "count": 65,
+        "brier": {
+          "A": 0.25634615384615406,
+          "B": 0.2582318376068376,
+          "C": 0.26061572916453773,
+          "D": 0.2761720527992717,
+          "withoutRisk": 0.2659232124305507,
+          "withoutRegimeAndRisk": 0.2582318376068376
+        }
+      },
+      "stress": {
+        "count": 31,
+        "brier": {
+          "A": 0.2508870967741935,
+          "B": 0.25715529562487033,
+          "C": 0.2625660447257541,
+          "D": 0.2645065852261882,
+          "withoutRisk": 0.2571633965318941,
+          "withoutRegimeAndRisk": 0.25715529562487033
+        }
+      }
+    },
+    "learningVsInformationBrierGain": -0.005215588979106067,
+    "incrementalEconomicCredit": null
+  },
+  "delayed": {
+    "periods": 1182,
+    "holdout": 591,
+    "firstTest": "197610",
+    "lastTest": "202512",
+    "methods": {
+      "A": {
+        "count": 591,
+        "brier": 0.2486928934010142,
+        "meanBias": 0.011590524534686928,
+        "calibrationError": 0.011590524534686916,
+        "repeatedHighConfidenceErrors": 0,
+        "proxy": {
+          "meanMarginBps": 53.29103214890017,
+          "downsideRmsBps": 285.67971902333585,
+          "worstFivePercentBps": -940.2,
+          "regretBps": 138.99830795262267,
+          "deployed": 569,
+          "marginPerDeployedUnitBps": 55.35149384885764,
+          "downsideAdjusted": 0.1865411809108755
+        },
+        "secondHalfLossChange": 0.001535730645900013
+      },
+      "B": {
+        "count": 591,
+        "brier": 0.2500469535869612,
+        "meanBias": 0.004399323181049098,
+        "calibrationError": 0.0043993231810491,
+        "repeatedHighConfidenceErrors": 0,
+        "proxy": {
+          "meanMarginBps": 52.16751269035533,
+          "downsideRmsBps": 291.7990001942817,
+          "worstFivePercentBps": -963.5,
+          "regretBps": 140.12182741116752,
+          "deployed": 591,
+          "marginPerDeployedUnitBps": 52.16751269035533,
+          "downsideAdjusted": 0.1787789288367056
+        },
+        "secondHalfLossChange": 0.0004442826461141802
+      },
+      "C": {
+        "count": 591,
+        "brier": 0.256718168971828,
+        "meanBias": 0.021763126237473018,
+        "calibrationError": 0.06388412969546363,
+        "repeatedHighConfidenceErrors": 0,
+        "proxy": {
+          "meanMarginBps": 39.32825719120135,
+          "downsideRmsBps": 246.51445319598963,
+          "worstFivePercentBps": -837.8,
+          "regretBps": 152.9610829103215,
+          "deployed": 426,
+          "marginPerDeployedUnitBps": 54.56103286384977,
+          "downsideAdjusted": 0.15953732806057294
+        },
+        "secondHalfLossChange": 0.014637819898384002
+      },
+      "D": {
+        "count": 591,
+        "brier": 0.2609357322360047,
+        "meanBias": 0.00013015749056355237,
+        "calibrationError": 0.040218664584146836,
+        "repeatedHighConfidenceErrors": 0,
+        "proxy": {
+          "meanMarginBps": 15.157360406091371,
+          "downsideRmsBps": 250.24156518761333,
+          "worstFivePercentBps": -873.5666666666667,
+          "regretBps": 177.13197969543148,
+          "deployed": 354,
+          "marginPerDeployedUnitBps": 25.305084745762713,
+          "downsideAdjusted": 0.06057091432723201
+        },
+        "secondHalfLossChange": -0.0008930459142321712
+      },
+      "withoutRisk": {
+        "count": 591,
+        "brier": 0.2529586889753756,
+        "meanBias": 0.009642039696196147,
+        "calibrationError": 0.014552346535436977,
+        "repeatedHighConfidenceErrors": 0,
+        "proxy": {
+          "meanMarginBps": 49.2927241962775,
+          "downsideRmsBps": 278.57704660790904,
+          "worstFivePercentBps": -935.3666666666667,
+          "regretBps": 142.99661590524533,
+          "deployed": 516,
+          "marginPerDeployedUnitBps": 56.457364341085274,
+          "downsideAdjusted": 0.17694467220645033
+        },
+        "secondHalfLossChange": 0.007448003380466556
+      },
+      "withoutRegimeAndRisk": {
+        "count": 591,
+        "brier": 0.2500469535869612,
+        "meanBias": 0.004399323181049098,
+        "calibrationError": 0.0043993231810491,
+        "repeatedHighConfidenceErrors": 0,
+        "proxy": {
+          "meanMarginBps": 52.16751269035533,
+          "downsideRmsBps": 291.7990001942817,
+          "worstFivePercentBps": -963.5,
+          "regretBps": 140.12182741116752,
+          "deployed": 591,
+          "marginPerDeployedUnitBps": 52.16751269035533,
+          "downsideAdjusted": 0.1787789288367056
+        },
+        "secondHalfLossChange": 0.0004442826461141802
+      }
+    },
+    "comparisons": [
+      {
+        "arm": "B",
+        "verdict": "REJECT",
+        "gain": -0.0013540601859458915,
+        "simultaneousLowerBoundIfIndependent": -0.13525704002068592,
+        "regression": false,
+        "worseTail": true,
+        "worseRegret": true
+      },
+      {
+        "arm": "C",
+        "verdict": "REJECT",
+        "gain": -0.008025275570812864,
+        "simultaneousLowerBoundIfIndependent": -0.1419282554055529,
+        "regression": false,
+        "worseTail": false,
+        "worseRegret": true
+      },
+      {
+        "arm": "D",
+        "verdict": "REJECT",
+        "gain": -0.012242838834990347,
+        "simultaneousLowerBoundIfIndependent": -0.14614581866973037,
+        "regression": true,
+        "worseTail": false,
+        "worseRegret": true
+      },
+      {
+        "arm": "withoutRisk",
+        "verdict": "REJECT",
+        "gain": -0.0042657955743605055,
+        "simultaneousLowerBoundIfIndependent": -0.13816877540910052,
+        "regression": false,
+        "worseTail": false,
+        "worseRegret": true
+      },
+      {
+        "arm": "withoutRegimeAndRisk",
+        "verdict": "REJECT",
+        "gain": -0.0013540601859458915,
+        "simultaneousLowerBoundIfIndependent": -0.13525704002068592,
+        "regression": false,
+        "worseTail": true,
+        "worseRegret": true
+      }
+    ],
+    "byRegime": {
+      "expansion": {
+        "count": 354,
+        "brier": {
+          "A": 0.2491101694915252,
+          "B": 0.24983792010937247,
+          "C": 0.2573671426914528,
+          "D": 0.2620975829906726,
+          "withoutRisk": 0.2508737886657311,
+          "withoutRegimeAndRisk": 0.24983792010937247
+        }
+      },
+      "transition": {
+        "count": 141,
+        "brier": {
+          "A": 0.24363475177304963,
+          "B": 0.24509638793010727,
+          "C": 0.24957440091519748,
+          "D": 0.24719879138864415,
+          "withoutRisk": 0.24880216619971088,
+          "withoutRegimeAndRisk": 0.24509638793010727
+        }
+      },
+      "contraction": {
+        "count": 65,
+        "brier": {
+          "A": 0.25634615384615406,
+          "B": 0.2583070450635399,
+          "C": 0.26349080344135345,
+          "D": 0.28008648156577143,
+          "withoutRisk": 0.2681169987988554,
+          "withoutRegimeAndRisk": 0.2583070450635399
+        }
+      },
+      "stress": {
+        "count": 31,
+        "brier": {
+          "A": 0.2508870967741935,
+          "B": 0.2576315233516413,
+          "C": 0.2675992450595261,
+          "D": 0.2699942737163581,
+          "withoutRisk": 0.2638888271191415,
+          "withoutRegimeAndRisk": 0.2576315233516413
+        }
+      }
+    },
+    "learningVsInformationBrierGain": -0.006671215384866758,
+    "incrementalEconomicCredit": null
+  },
+  "controlled": {
+    "periods": 480,
+    "holdout": 240,
+    "firstTest": "240",
+    "lastTest": "479",
+    "methods": {
+      "A": {
+        "count": 240,
+        "brier": 0.28000000000000014,
+        "meanBias": 0.1999999999999979,
+        "calibrationError": 0.1999999999999979,
+        "repeatedHighConfidenceErrors": 94,
+        "proxy": {
+          "meanMarginBps": 0.2,
+          "downsideRmsBps": 0.6324555320336759,
+          "worstFivePercentBps": -1,
+          "regretBps": 0.4,
+          "deployed": 240,
+          "marginPerDeployedUnitBps": 0.2,
+          "downsideAdjusted": 0.31622776601683794
+        },
+        "secondHalfLossChange": -0.24000000000000027
+      },
+      "B": {
+        "count": 240,
+        "brier": 0.2750177041786224,
+        "meanBias": -0.1154012329049787,
+        "calibrationError": 0.1442198261603086,
+        "repeatedHighConfidenceErrors": 0,
+        "proxy": {
+          "meanMarginBps": -0.05416666666666667,
+          "downsideRmsBps": 0.45643546458763845,
+          "worstFivePercentBps": -1,
+          "regretBps": 0.6541666666666667,
+          "deployed": 87,
+          "marginPerDeployedUnitBps": -0.14942528735632185,
+          "downsideAdjusted": -0.11867322079278599
+        },
+        "secondHalfLossChange": -0.009253270690446125
+      },
+      "C": {
+        "count": 240,
+        "brier": 0.1595773962779373,
+        "meanBias": 0.013652909636522832,
+        "calibrationError": 0.09173984135005622,
+        "repeatedHighConfidenceErrors": 0,
+        "proxy": {
+          "meanMarginBps": 0.4,
+          "downsideRmsBps": 0.3651483716701107,
+          "worstFivePercentBps": -1,
+          "regretBps": 0.2,
+          "deployed": 160,
+          "marginPerDeployedUnitBps": 0.6,
+          "downsideAdjusted": 1.0954451150103324
+        },
+        "secondHalfLossChange": -0.0012177863965331104
+      },
+      "D": {
+        "count": 240,
+        "brier": 0.17423570019723864,
+        "meanBias": -0.04647435897435859,
+        "calibrationError": 0.06314102564102567,
+        "repeatedHighConfidenceErrors": 1,
+        "proxy": {
+          "meanMarginBps": 0.3625,
+          "downsideRmsBps": 0.3415650255319866,
+          "worstFivePercentBps": -1,
+          "regretBps": 0.2375,
+          "deployed": 143,
+          "marginPerDeployedUnitBps": 0.6083916083916084,
+          "downsideAdjusted": 1.0612913293315298
+        },
+        "secondHalfLossChange": -0.03308678500986184
+      },
+      "withoutRisk": {
+        "count": 240,
+        "brier": 0.1595773962779373,
+        "meanBias": 0.013652909636522832,
+        "calibrationError": 0.09173984135005622,
+        "repeatedHighConfidenceErrors": 0,
+        "proxy": {
+          "meanMarginBps": 0.4,
+          "downsideRmsBps": 0.3651483716701107,
+          "worstFivePercentBps": -1,
+          "regretBps": 0.2,
+          "deployed": 160,
+          "marginPerDeployedUnitBps": 0.6,
+          "downsideAdjusted": 1.0954451150103324
+        },
+        "secondHalfLossChange": -0.0012177863965331104
+      },
+      "withoutRegimeAndRisk": {
+        "count": 240,
+        "brier": 0.2750177041786224,
+        "meanBias": -0.1154012329049787,
+        "calibrationError": 0.1442198261603086,
+        "repeatedHighConfidenceErrors": 0,
+        "proxy": {
+          "meanMarginBps": -0.05416666666666667,
+          "downsideRmsBps": 0.45643546458763845,
+          "worstFivePercentBps": -1,
+          "regretBps": 0.6541666666666667,
+          "deployed": 87,
+          "marginPerDeployedUnitBps": -0.14942528735632185,
+          "downsideAdjusted": -0.11867322079278599
+        },
+        "secondHalfLossChange": -0.009253270690446125
+      }
+    },
+    "comparisons": [
+      {
+        "arm": "B",
+        "verdict": "REJECT",
+        "gain": 0.00498229582137746,
+        "simultaneousLowerBoundIfIndependent": -0.20514301136753216,
+        "regression": true,
+        "worseTail": false,
+        "worseRegret": true
+      },
+      {
+        "arm": "C",
+        "verdict": "INCONCLUSIVE",
+        "gain": 0.12042260372206225,
+        "simultaneousLowerBoundIfIndependent": -0.08970270346684737,
+        "regression": false,
+        "worseTail": false,
+        "worseRegret": false
+      },
+      {
+        "arm": "D",
+        "verdict": "REJECT",
+        "gain": 0.10576429980276164,
+        "simultaneousLowerBoundIfIndependent": -0.10436100738614798,
+        "regression": true,
+        "worseTail": false,
+        "worseRegret": false
+      },
+      {
+        "arm": "withoutRisk",
+        "verdict": "INCONCLUSIVE",
+        "gain": 0.12042260372206225,
+        "simultaneousLowerBoundIfIndependent": -0.08970270346684737,
+        "regression": false,
+        "worseTail": false,
+        "worseRegret": false
+      },
+      {
+        "arm": "withoutRegimeAndRisk",
+        "verdict": "REJECT",
+        "gain": 0.00498229582137746,
+        "simultaneousLowerBoundIfIndependent": -0.20514301136753216,
+        "regression": true,
+        "worseTail": false,
+        "worseRegret": true
+      }
+    ],
+    "byRegime": {
+      "stress": {
+        "count": 80,
+        "brier": {
+          "A": 0.5200000000000002,
+          "B": 0.27216384197319243,
+          "C": 0.16097141319536215,
+          "D": 0.1576923076923077,
+          "withoutRisk": 0.16097141319536215,
+          "withoutRegimeAndRisk": 0.27216384197319243
+        }
+      },
+      "expansion": {
+        "count": 160,
+        "brier": {
+          "A": 0.15999999999999964,
+          "B": 0.27644463528133734,
+          "C": 0.15888038781922492,
+          "D": 0.182507396449704,
+          "withoutRisk": 0.15888038781922492,
+          "withoutRegimeAndRisk": 0.27644463528133734
+        }
+      }
+    },
+    "learningVsInformationBrierGain": 0.11544030790068513,
+    "incrementalEconomicCredit": null
+  },
+  "retrieval": {
+    "candidate": "8f7cf1cdb72edb675b89e59f3cc410dde4ac57072863166d21d499c80f2ea12a",
+    "image": "node@sha256:e58326d0d441090181ac150dc2078d3e2cf6a0d42e809aebba3ef5880935ffdd",
+    "results": {
+      "historical": {
+        "verifiedPredictions": 7092,
+        "digest": "73c881310da73f4333cb247aa18ea0108068a7efa5b287eab9d06a2a9a2be7af"
+      },
+      "delayed": {
+        "verifiedPredictions": 7092,
+        "digest": "7c4725e55bd812591fa341bd4d39a5fc94652896bfddd67c206461eccedfada4"
+      },
+      "controlled": {
+        "verifiedPredictions": 2880,
+        "digest": "8109c75caebd826c9f8491deaee3f36a1f6cf3d2cfe91526cd72ce8257a6c99b"
+      }
+    },
+    "model": "indexed-window-v1",
+    "qualification": "RETRIEVAL_EQUIVALENCE_ONLY",
+    "authorized": false,
+    "promotion": "DISABLED",
+    "rollback": "discard candidate, retain capital-replay-1"
+  },
+  "prospectiveShadow": null,
+  "realizedLive": null,
+  "discoveryCost": null,
+  "distanceTo100x": null,
+  "limits": [
+    "A fixed momentum proxy stands in for a missing historic FINNOR deployment.",
+    "B uses pooling. C adds risk and regime. D is a rolling empirical reference.",
+    "Repeated monthly market decisions share exposures. Vintage publication dates are unavailable.",
+    "The controlled reversal tests mechanics. Only the public history has market basis points.",
+    "No causal effect, investment performance or savings have been established."
+  ]
+}

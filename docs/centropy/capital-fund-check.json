@@ -1,0 +1,64 @@
+{
+  "qualification": "CONTROLLED_MODEL_ONLY",
+  "original": {
+    "selected": [
+      "B",
+      "C"
+    ],
+    "worstValue": "32",
+    "localClearingMs": 665.3,
+    "operatingCost": null
+  },
+  "stress": [
+    {
+      "bps": 0,
+      "feasible": 6,
+      "selected": [
+        "B",
+        "C"
+      ],
+      "worstValue": "32",
+      "originalSurvives": true
+    },
+    {
+      "bps": 500,
+      "feasible": 6,
+      "selected": [
+        "B",
+        "C"
+      ],
+      "worstValue": "32",
+      "originalSurvives": true
+    },
+    {
+      "bps": 1000,
+      "feasible": 6,
+      "selected": [
+        "B",
+        "C"
+      ],
+      "worstValue": "32",
+      "originalSurvives": true
+    },
+    {
+      "bps": 2000,
+      "feasible": 5,
+      "selected": [
+        "A"
+      ],
+      "worstValue": "20",
+      "originalSurvives": false
+    }
+  ],
+  "reclear": {
+    "selected": [
+      "A"
+    ],
+    "worstValue": "20",
+    "localClearingMs": 1771.25,
+    "operatingCost": null
+  },
+  "finalReservationStatus": "RELEASED",
+  "externalEffects": 0,
+  "economicCredit": null
+}
