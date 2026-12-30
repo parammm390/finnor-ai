@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-30T17:22:03.117Z",
-  "sourceBaseCommit": "b65c35c14f17cd527ff77b96d2016ab0f87387cd",
+  "generatedAt": "2026-12-30T17:25:39.419Z",
+  "sourceBaseCommit": "4f282df4bef29c7d1c8c3f0b5d7c0f970bd1fa45",
   "manifestSha256": "d681676c1031987c4a3042fe25680efcbda4d1b9831b9227c5dd338997e85559",
   "formsSha256": "e2f2c237093f25d438134f6038a4bfd55038dae25cd9a3daa11e3babf28685aa",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -908,6 +908,7 @@
       "src/app/centropy/world/page.tsx"
     ],
     "files": [
+      "docs/centropy/capital-fund-check.json",
       "docs/centropy/capital-replay.json",
       "finnor-os/apps/api/lib/canvas-choices.ts",
       "finnor-os/apps/api/lib/desk-decision-view.ts",
@@ -2429,11 +2430,15 @@
       },
       {
         "file": "src/components/centropy/pe/ResearchEvidence.tsx",
-        "sha256": "3145809181a033fccaf8ba15d5264f89a659b355fe2e8704846ef4e54247328e"
+        "sha256": "bcff0a4a33397c74dc027be50c5b327a367ce9de88ef84f00294538fb16957c2"
       },
       {
         "file": "docs/centropy/capital-replay.json",
         "sha256": "2657838fecad8889f7466f697bbb08bc6b84c3c9022a34d7402b6d17c2da069a"
+      },
+      {
+        "file": "docs/centropy/capital-fund-check.json",
+        "sha256": "2b3e6fddd0fbc1f2b881f58354b91df2e73157980b6a4f4e17d54289b70c0682"
       },
       {
         "file": "src/components/centropy/pe/CapitalReview.module.css",

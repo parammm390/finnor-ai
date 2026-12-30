@@ -276,7 +276,7 @@ export default {
     },
     {
       "path": "finnor-os/docs/authz-matrix.md",
-      "sha256": "8fc1661c81c856fdf04fd27e722e724402eac8366e52eb56056043d674c3db2e"
+      "sha256": "3f9dca5a8ded79328a2653dcc42f2e93d222139c089005d869f374dd810a60b2"
     },
     {
       "path": "scripts/centropy/generate-capability-manifest.mjs",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "ea9f62b691862eb15585db7f17da93c2a09393eb0d16474f5c27a511ae66771a"
+      "sha256": "f9d87825c0a4ed3a65bfd9b6558ff37ae631cefa565a2ce4b319784b9fcb85ba"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -2308,7 +2308,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "3548b824b45884bb9ab066898c1a5c91598004f48f7cbb3f7fa0e11458bab794"
+      "sha256": "b1b8815444cbdfff4507d63ffa991caebfc679372a39ce8361718b7dba0a37f6"
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -2752,7 +2752,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "3f1225572e982287a2361d0d45033f87e84c90d4d7e1725dd613953cc1326fdf"
+      "sha256": "ce26bc677569ad2a1cae74a754e916cdb3fae3cd4771795c145546339103809b"
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3172,7 +3172,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-manifest.generated.ts",
-      "sha256": "7cd4db418de4fe27c6fa33d2f361063733cc441e29041efbb67f8f473f1a0b42"
+      "sha256": "7500a2d23203eb0c3d0b87c16c71ab59ac00023c70bbb76114ed13cf76fb055b"
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-paths.ts",
@@ -7191,5 +7191,5 @@ export default {
       "sha256": "bcff0a4a33397c74dc027be50c5b327a367ce9de88ef84f00294538fb16957c2"
     }
   ],
-  "sourceDigest": "c679f4a17986ab3fce68e4649aca36fdd8e236392f4eb2c310d72f0e736c46fa"
+  "sourceDigest": "ec449a844877985cfebefb2636e6edd1bba5895475b567b46202d3e195c5f2cf"
 } as const;
